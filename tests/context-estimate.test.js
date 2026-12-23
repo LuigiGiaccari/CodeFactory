@@ -64,7 +64,7 @@ test("the read-only draft estimate includes the context used to route and send e
     return Response.json({choices:[{message:{content:"The function adds its two arguments."}}]});
   });
   const engine = await createEngine({profilePath,home});
-  await engine.addMemory({workspace,scope:"workspace",text:"Prefer numeric examples."});
+  await engine.addMemory({workspace,scope:"workspace",text:"Prefer numeric examples.",applyMode:"always"});
   const input = {workspace,prompt:"Explain this function.",mode:"ask",
     attachments:[await engine.readSelection(workspace,"src/sum.js",1,1)]};
   const preview = await engine.estimateContext(input);

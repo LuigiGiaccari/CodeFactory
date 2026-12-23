@@ -20,8 +20,13 @@
   function position() {
     if (!owner) return;
     const box = owner.getBoundingClientRect();
-    const message = owner.getAttribute("aria-description");
+    let message = owner.getAttribute("aria-description");
     if (!message || !box.width || !box.height || box.bottom <= 0 || box.top >= innerHeight) return close();
+    // Desktop shortens related chats to their distinctive suffix. Show the
+    // original title in visual help without duplicating the accessible name.
+    const title = owner.querySelector(".side-title");
+    if (title && (title.scrollWidth > title.clientWidth || title.querySelector(".side-title-prefix")))
+      message = title.textContent+" · "+message;
     if (tip.textContent !== message) tip.textContent = message;
     const gap = 5, edge = 6;
     // Keep neighboring chat rows clickable while a status tooltip is open.

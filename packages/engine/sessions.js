@@ -131,7 +131,6 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     for (const block of blocks) {
       for (const found of block.matchAll(occurrences)) {
         if (!snippet) snippet=snippetAt(blocks.join(" "),offset+found.index,found[0]);
-        if (archivedOnly) return snippet;
         count++;
       }
       offset+=block.length+1;

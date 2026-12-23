@@ -29,7 +29,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     const archived=await withSession(projectHome,workspace,undefined,async(session,_dir,save)=>{
       session.title=archiveTitle;
       session.messages=Array.from({length:112},(_,i)=>({role:i%2 ? "assistant" : "user",
-        content:i===55 ? "Measure the barometer before boarding." : "Archived entry "+i}));
+        content:i===55 ? "Measure the barometer before boarding. Check the BAROMETER again." : "Archived entry "+i}));
       await save();
       return session.sessionId;
     });
@@ -74,7 +74,16 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     // The main window refreshes live session metadata whenever it regains focus.
     // Keep an archived hit from page two available through that refresh.
     await query.fill("Archived entry");
-    await page.locator("#sideSearchMore").click();
+    await page.locator("#sideSearchMore").waitFor();
+    await results.locator(".side-more-matches summary").click();
+    await results.locator(".side-match").nth(59).click();
+    const position=reader.locator("#archiveMatchPosition");
+    await position.getByText("Match 60 of 60 loaded",{exact:true}).waitFor();
+    await reader.getByRole("button",{name:"Next archived match"}).click();
+    await position.getByText("Match 61 of 111",{exact:true}).waitFor();
+    await reader.press("Shift+F3");
+    await position.getByText("Match 60 of 111",{exact:true}).waitFor();
+    await reader.press("Escape");
     const oldest=results.locator(".side-match").filter({hasText:/Archived entry 0$/});
     await oldest.click();
     await reader.getByText("Archived entry 0",{exact:true}).waitFor();
@@ -89,16 +98,23 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.equal(await oldest.evaluate(button=>document.activeElement===button),true,"Return keyboard focus to the opened archive hit");
     await query.fill(messageMatch);
     await results.locator(".side-match").click();
-    await reader.locator("mark").getByText(messageMatch,{exact:true}).waitFor();
+    await reader.locator("mark[aria-current]").getByText(messageMatch,{exact:true}).waitFor();
+    assert.equal(await reader.locator("mark").count(),2);
+    await reader.press("F3");
+    await position.getByText("Match 2 of 2",{exact:true}).waitFor();
+    assert.equal(await reader.locator("mark[aria-current]").textContent(),"BAROMETER");
     await reader.getByRole("button",{name:"Earlier messages"}).click();
     await reader.getByText("Archived entry 0",{exact:true}).waitFor();
     await reader.getByRole("button",{name:"Newer messages"}).click();
-    await reader.locator("mark").waitFor();
+    await reader.locator("mark[aria-current]").waitFor();
     await reader.getByRole("button",{name:"Latest messages"}).click();
     await reader.getByText("Archived entry 111",{exact:true}).waitFor();
     await reader.press("Escape");
     assert.deepEqual(await listSessions(projectHome,workspace),[]);
-    await results.getByRole("button",{name:"Restore "+archiveTitle}).click();
+    await results.getByRole("button",{name:"Restore "+archiveTitle}).waitFor();
+    await results.locator(".side-match").click();
+    await reader.getByRole("button",{name:"Restore conversation"}).click();
+    await reader.waitFor({state:"hidden"});
     await page.locator("#sideSessionEmpty").getByText("No matching conversations.",{exact:true}).waitFor();
     assert.deepEqual((await listSessions(projectHome,workspace)).map(s=>s.sessionId),[archived]);
     await scope.selectOption("all");

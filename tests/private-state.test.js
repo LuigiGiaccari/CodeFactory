@@ -84,19 +84,10 @@ test("private notes require trusted clone groups and reject stale edits",async t
   assert.equal((await api.addMemory({workspace,scope:"workspace",text:note.text})).id,note.id);
   await api.updateMemory({workspace,...note,previousText:note.text,text:"Use millimetres."});
   await assert.rejects(api.removeMemory({workspace,...note,previousText:note.text}),/changed/);
-  const data={home,config,workspace};
-  let captures=0;
-  const session={};
-  assert.match(await memoryPrompt({...data,session,save:async()=>captures++}),/millimetres/);
+  const data={home,config,workspace,prompt:"millimetres"};
+  assert.match(await memoryPrompt(data),/millimetres/);
   await api.removeMemory({workspace,...note});
-  assert.match(await memoryPrompt({...data,session,save:async()=>captures++}),/millimetres/);
-  assert.equal(captures,1);
-  assert.doesNotMatch(JSON.stringify(session),/millimetres/);
   assert.equal(await memoryPrompt(data),"");
-  await api.memorySettings({workspace,enabled:false});
-  assert.equal(await memoryPrompt({...data,session}),"");
-  await api.memorySettings({workspace,enabled:true});
-  assert.equal(await memoryPrompt({...data,session}),"");
   assert.deepEqual(await fs.readdir(workspace),[".git"]);
 });
 
@@ -209,26 +200,36 @@ test("full memory stores return relevant live notes within the selected model's 
   assert.ok(Math.ceil(Buffer.byteLength(JSON.stringify(found.content))/4)<=128);
   assert.equal((await read("missingkeyword")).content,"No notes found.");
   assert.doesNotMatch((await read("keyneedle",other)).content,/workspace keyneedle/);
-  const session={}, options={home,workspace,config,model:"small",prompt:"keyneedle",session};
+  const options={home,workspace,config,model:"small",prompt:"keyneedle"};
   const preview=await memoryPrompt(options);
-  assert.equal(await memoryPrompt({...options,save:async()=>{}}),preview);
+  assert.match(preview,/workspace keyneedle command/);
+  assert.doesNotMatch(preview,/Unrelated|字/);
   assert.ok(Math.ceil(Buffer.byteLength(JSON.stringify(preview))/4)<=128);
-  await fs.unlink(path.join(home,"memory-context",session.memoryCapture.id+".json"));
-  assert.equal(await memoryPrompt(options),"");
 });
 
-test("empty captures survive resume without snapshot files and failed captures leave no dangling pointer",async t=>{
+test("manual notes use meaningful words, explicit apply modes and the shared memory budget",async t=>{
   const {workspace,api,home,config}=await setup(t);
-  const options={home,workspace,config,prompt:"telemetry"}, session={};
-  assert.equal(await memoryPrompt({...options,session,save:async()=>{}}),"");
+  const options={home,workspace,config,prompt:"Please rename the sidebar icons"};
+  const note=await api.addMemory({workspace,text:"Please calibrate the spectrometers weekly."});
+  assert.equal(note.applyMode,"relevant");
+  assert.equal(await memoryPrompt(options),"");
+  assert.match(await memoryPrompt({...options,prompt:"Inspect SPECTROMETERS"}),/calibrate/);
+  const pinned=await api.addMemory({workspace,text:"Use HTTPS for GitHub.",applyMode:"always"});
+  config.memory={maxTokens:28};
+  const both=await memoryPrompt({...options,prompt:"Calibrate spectrometers"});
+  assert.match(both,/HTTPS/);
+  assert.doesNotMatch(both,/calibrate/);
+  assert.equal((await memoryCall({...options,call:{name:"recall_memory",arguments:'{"query":"sidebar"}'}})).content,"No notes found.");
+  await api.memorySettings({workspace,enabled:false});
+  assert.equal(await memoryPrompt(options),"");
+  await api.memorySettings({workspace,enabled:true});
+  assert.match(await memoryPrompt(options),/HTTPS/);
+  await api.updateMemory({workspace,id:pinned.id,applyMode:"relevant",previousApplyMode:"always"});
+  assert.equal(await memoryPrompt(options),"");
+  await assert.rejects(api.updateMemory({workspace,id:pinned.id,text:"Unexpected",previousApplyMode:"always"}),/changed/);
+  await assert.rejects(api.removeMemory({workspace,scope:pinned.scope,id:pinned.id,previousApplyMode:"always"}),/changed/);
+  await assert.rejects(api.addMemory({workspace,text:"Invalid mode",applyMode:"typo"}),/apply mode/);
   await assert.rejects(fs.access(path.join(home,"memory-context")),{code:"ENOENT"});
-  await api.addMemory({workspace,text:"Use telemetry counters."});
-  assert.equal(await memoryPrompt({...options,session:JSON.parse(JSON.stringify(session))}),"");
-  const fresh={};
-  await assert.rejects(memoryPrompt({...options,session:fresh,save:async()=>{throw Error("disk full");}}),/disk full/);
-  assert.deepEqual(fresh,{});
-  assert.deepEqual(await fs.readdir(path.join(home,"memory-context")),[]);
-  assert.match(await memoryPrompt({...options,session:fresh,save:async()=>{}}),/telemetry counters/);
 });
 
 test("multi-conversation import is explicit, idempotent and preserves source, visible text and charges",async t=>{

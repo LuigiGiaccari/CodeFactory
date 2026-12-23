@@ -24,6 +24,11 @@ module.exports = async function memoryDrafts(page,app) {
   await dialog.locator("#memorySave").click();
   const id=await findNote(original.slice(0,80));
   await noteButton(id).click();
+  const applyMode=dialog.getByRole("combobox",{name:"Apply note"});
+  assert.equal(await applyMode.inputValue(),"relevant");
+  await applyMode.selectOption("always");
+  await dialog.locator("#memorySave").click();
+  await dialog.locator("#memoryFields:not(:disabled)").waitFor();
   await text.fill(edited);
   await newNote.click();
   await dialog.locator("#memoryScope").selectOption("workspace");
@@ -81,6 +86,7 @@ module.exports = async function memoryDrafts(page,app) {
   assert.equal(await text.inputValue(),edited);
   for (const key of [id,second]) {
     await noteButton(key).click();
+    assert.equal(await applyMode.inputValue(),key===id ? "always" : "relevant");
     await dialog.locator("#memoryRemove").click();
     await noteButton(key).waitFor({state:"detached"});
   }

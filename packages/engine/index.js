@@ -551,7 +551,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       lessons = "Saved project lessons could not be read for this turn.";
     }
     const usedBytes = lessons ? Buffer.byteLength(JSON.stringify(lessons)) + 4 : 0;
-    notes = await memoryPrompt({...scope,prompt:request.content,session,save,model:selected,usedBytes,onNotes});
+    notes = await memoryPrompt({...scope,prompt:activeRequest,model:selected,usedBytes,onNotes});
     routing.estimatedTokens = estimateInput();
   }
   await refreshProjectLessons();

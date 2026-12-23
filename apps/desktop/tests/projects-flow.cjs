@@ -330,12 +330,17 @@ module.exports = async function verifyProjects(app,page,home) {
   await attention.locator("summary").press("Enter");
   await page.locator("#sideAttentionFilter").selectOption("complete");
   assert.equal(await attention.locator("#sideNextDecision").isVisible(),false);
+  assert.notEqual(await attention.locator("#sideAttentionLabel").textContent(),"Waiting for you");
+  await attention.getByRole("list",{name:"Ready for review"}).waitFor();
+  await page.locator("#sideGroups").waitFor();
   await page.locator("#sideActiveFilter").click();
   await drawing.waitFor();
   assert.ok(await attention.isHidden());
   await page.locator("#sideActiveFilter").click();
   assert.equal(await page.locator("#sideAttentionFilter").inputValue(),"complete");
   const mark = attention.getByRole("button",{name:"Mark reviewed: Compare the drawing specification",exact:true});
+  await mark.locator("svg").waitFor();
+  assert.ok((await mark.locator("..").boundingBox()).height<=54,"Completed chats use compact review rows");
   await mark.press("Enter");
   await mark.waitFor({state:"detached"});
   await page.locator("#sideAttentionFilter").selectOption("all");

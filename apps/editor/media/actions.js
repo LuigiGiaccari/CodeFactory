@@ -194,7 +194,7 @@ function memoryControls(by,post) {
   const browser=window.createDesktopMemoryBrowser?.(by,noteDescription);
   const dialog=by("memoryDialog"), leave=by("memoryLeave");
   const list=by("memoryList"), text=by("memoryText"), scope=by("memoryScope");
-  const status=by("memoryStatus");
+  const status=by("memoryStatus"), applyMode=by("memoryApplyMode");
   const scopeNames={user:"User",workspace:"Project · current folder",project:"Project · all folders"};
   let conversationKey,settings;
   const lessons=projectLessonControls(by,post,()=>conversationKey);
@@ -240,6 +240,7 @@ function memoryControls(by,post) {
     const value=drafts.get(id) || noteFor(id);
     text.value=value?.text ?? "";
     scope.value=value?.scope || "user";
+    applyMode.value=value?.applyMode ?? "relevant";
     scope.disabled=!!id;
     by("memorySave").disabled=!drafts.has(id) || !text.value.trim();
     by("memoryRemove").disabled=!id || drafts.has(id);
@@ -250,9 +251,12 @@ function memoryControls(by,post) {
   function updateDraft() {
     const id=list.value;
     preferredNote=id;
-    const original=drafts.get(id)?.previousText ?? noteFor(id)?.text ?? "";
-    if (text.value===original) drafts.delete(id);
-    else drafts.set(id,{text:text.value,scope:scope.value,previousText:original});
+    const previousText=drafts.get(id)?.previousText ?? noteFor(id)?.text ?? "";
+    const previousApplyMode=drafts.get(id)?.previousApplyMode ?? noteFor(id)?.applyMode ?? "relevant";
+    const changedMode=id && applyMode.value!==previousApplyMode;
+    if (text.value!==previousText || changedMode)
+      drafts.set(id,{text:text.value,scope:scope.value,applyMode:applyMode.value,previousText,previousApplyMode});
+    else drafts.delete(id);
     list.selectedOptions[0].text=optionLabel(id);
     by("memorySave").disabled=!drafts.has(id) || !text.value.trim();
     by("memoryRemove").disabled=!id || drafts.has(id);
@@ -303,7 +307,7 @@ function memoryControls(by,post) {
     dialog.showModal();
     request("memory","");
   };
-  text.oninput=scope.onchange=updateDraft;
+  text.oninput=scope.onchange=applyMode.onchange=updateDraft;
   list.onchange=()=>{preferredNote=list.value;showSelected();};
   query.oninput=filter.onchange=()=>filterNotes();
   by("memoryEnabled").onchange=()=>request("memorySetting",list.value,{enabled:by("memoryEnabled").checked});
@@ -311,7 +315,7 @@ function memoryControls(by,post) {
   by("memorySave").onclick=()=>save(list.value);
   by("memoryRemove").onclick=()=>{
     const note=noteFor(list.value);
-    request("memoryRemove",note.id,{scope:note.scope,id:note.id,previousText:note.text});
+    request("memoryRemove",note.id,{scope:note.scope,id:note.id,previousText:note.text,previousApplyMode:note.applyMode ?? "relevant"});
   };
   by("closeMemory").onclick=close;
   dialog.oncancel=event=>{event.preventDefault();close();};
@@ -388,9 +392,11 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     const available=!!ghost && !blocked && !prompt.value;
     if (preview) {
       preview.textContent=available ? ghost : "";
-      by("suggestionKeys").textContent=available ? "Press Tab to use this suggestion or Escape to dismiss it." : "";
+      const starter=!sessionId && available ? "Suggested first message. "+ghost+" " : "";
+      by("suggestionKeys").textContent=available ? starter+"Press Tab to use this suggestion or Escape to dismiss it." : "";
     }
-    prompt.placeholder=available ? ghost : defaultHint;
+    // Desktop offers the first suggestion as its own button above the empty draft.
+    prompt.placeholder=available && (!preview || sessionId) ? ghost : defaultHint;
     useFollowup.hidden=!available || (!preview && !modelFollowup);
     regenerate.hidden=blocked || !enabled || !sessionId || !Number.isSafeInteger(eligible) || !!prompt.value;
     regenerate.disabled=!!request;
@@ -405,6 +411,7 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     actionLabel(toggle).textContent=enabled ? "Inline suggestions: on" : "Inline suggestions: off";
     if (ghost) {
       const label=catalog.get(ghostModel) || ghostModel;
+      if (preview) useFollowup.title="Use in draft (Tab)"+(label ? " · Suggested by "+label : "");
       hint.textContent=preview ? label || "" : ["Tab to accept",label].filter(Boolean).join(" · ");
       hint.title=label ? "Suggested by " + ghostModel : generated ? "Model not recorded for this suggestion" : "Built-in suggestion";
       hint.setAttribute("aria-label",hint.textContent+". "+hint.title);

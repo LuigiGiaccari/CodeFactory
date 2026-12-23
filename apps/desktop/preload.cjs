@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld("codefactory", {
   searchConversations: request => ipcRenderer.invoke("codefactory:search-conversations", request),
   projectSessions: id => ipcRenderer.invoke("codefactory:project-sessions", id),
   sidebarConversations: () => ipcRenderer.invoke("codefactory:sidebar-conversations"),
+  listDrafts: keys => ipcRenderer.invoke("codefactory:list-drafts",keys),
+  resumeDraft: key => ipcRenderer.invoke("codefactory:resume-draft",key),
   workspaceSchedules: request => ipcRenderer.invoke("codefactory:workspace-schedules",request),
   workspaceJobs: request => ipcRenderer.invoke("codefactory:workspace-jobs",request),
   focusSidebarConversation: windowId => ipcRenderer.invoke("codefactory:focus-sidebar-conversation", windowId),

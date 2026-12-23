@@ -835,7 +835,8 @@ export function createChatHost(api) {
           if (owner===conversationKey) post("projectLessons",{ticket:message.ticket,selected,entries});
           return;
         }
-        const fields={workspace:folder,scope:message.scope,id:message.id,text:message.text,previousText:message.previousText};
+        const fields={workspace:folder,scope:message.scope,id:message.id,text:message.text,applyMode:message.applyMode,
+          previousText:message.previousText,previousApplyMode:message.previousApplyMode};
         if (!folder && ["memorySave","memoryRemove"].includes(message.type) && fields.scope!=="user")
           throw Error("Choose a workspace for project memory.");
         const saved=message.type==="memorySave" ? await (message.id?instance.updateMemory:instance.addMemory)(fields) : undefined;
@@ -1408,7 +1409,9 @@ export function createChatHost(api) {
     if (message.type === "estimateContext") return runRequested ? Promise.resolve() : estimateDraft(message);
     if (message.type === "findMentions") return runRequested ? Promise.resolve() : context.findMentions(message,workspace);
     if (message.type === "checkAttachmentSources") return context.checkSources(message);
-    if (message.type === "attachmentThumbnail") return dispatch(message);
+    // Reading the source of a Git snapshot can outlive its preview. Keep
+    // subsequent previews and typing responsive, serializing only mutations.
+    if (message.type === "attachmentThumbnail" || message.type === "attachmentPreview") return dispatch(message);
     if (message.type === "subagentConversation" || message.type === "promptHistory") return dispatch(message);
     if (message.type === "testMcpConnection") return testMcpConnection(message);
     if (message.type === "cancelMcpConnectionTest") {

@@ -129,10 +129,7 @@ export function privateActions({home,config,sessionHome=home,projectMemoryHome})
     if ((enabled!==undefined && typeof enabled !== "boolean") ||
         (learnFromProjectErrors!==undefined && typeof learnFromProjectErrors!=="boolean")) throw new Error("Invalid memory setting.");
     return updateFile(file,defaults,data=>{
-      if (enabled!==undefined) {
-        if (data.enabled!==enabled) data.revision=randomUUID();
-        data.enabled=enabled;
-      }
+      if (enabled!==undefined) data.enabled=enabled;
       data.learnFromProjectErrors=learnFromProjectErrors ?? data.learnFromProjectErrors ?? true;
       return data;
     });
@@ -141,19 +138,26 @@ export function privateActions({home,config,sessionHome=home,projectMemoryHome})
     if (scope) return readJson(await memoryFile(home,workspace,scope,config,projectMemoryHome),[]);
     return (await Promise.all(memoryScopes.map(scope=>list({workspace,scope})))).flat();
   };
-  const save = async ({workspace,scope="user",id,text,previousText}) => {
-    const value = checkedText(text);
+  const save = async ({workspace,scope="user",id,text,applyMode,previousText,previousApplyMode}) => {
+    const value = id && text===undefined && applyMode!==undefined ? undefined : checkedText(text);
+    if (applyMode!==undefined && !["always","relevant"].includes(applyMode))
+      throw new Error("Choose always or relevant for the note's apply mode.");
     return updateNotes(await memoryFile(home,workspace,scope,config,projectMemoryHome),entries=>{
       if (id) {
         const existing = entries.find(entry=>entry.id===id);
-        if (!existing || (previousText !== undefined && existing.text !== previousText)) throw new Error("The note has changed. Refresh memory.");
-        existing.text = value;
+        checkNote(existing,previousText,previousApplyMode);
+        if (value!==undefined) existing.text = value;
+        if (applyMode!==undefined) existing.applyMode = applyMode;
         return existing;
       }
       const duplicate = entries.find(entry=>entry.text===value);
-      if (duplicate) return duplicate;
+      if (duplicate) {
+        if (applyMode!==undefined && applyMode!==(duplicate.applyMode ?? "relevant"))
+          throw new Error("This note already exists. Edit it to change when it applies.");
+        return duplicate;
+      }
       if (entries.length >= 1000) throw new Error("Review existing notes before adding more.");
-      const entry = {id:randomUUID(),scope,text:value};
+      const entry = {id:randomUUID(),scope,text:value,applyMode:applyMode ?? "relevant"};
       entries.push(entry);
       return entry;
     });
@@ -166,14 +170,14 @@ export function privateActions({home,config,sessionHome=home,projectMemoryHome})
     recordProjectLesson:args=>recordProjectLesson(lessonScope(args)),
     projectLessonPrompt:args=>projectLessonPrompt(lessonScope(args)),
     memoryFilePath: ({workspace,scope}) => memoryFile(home,workspace,scope,config,projectMemoryHome),
-    memoryScopes,listMemory:list, addMemory:({workspace,scope,text})=>save({workspace,scope,text}), updateMemory:args=>{
+    memoryScopes,listMemory:list, addMemory:({workspace,scope,text,applyMode})=>save({workspace,scope,text,applyMode}), updateMemory:args=>{
       if (!args.id) throw new Error("Select the note to edit.");
       return save(args);
     }, memorySettings:settings,
-    async removeMemory({workspace,scope,id,previousText}) {
+    async removeMemory({workspace,scope,id,previousText,previousApplyMode}) {
       return updateNotes(await memoryFile(home,workspace,scope,config,projectMemoryHome),entries=>{
         const i = entries.findIndex(entry=>entry.id===id);
-        if (i<0 || (previousText!==undefined && entries[i].text!==previousText)) throw new Error("The note has changed. Refresh memory.");
+        checkNote(entries[i],previousText,previousApplyMode);
         entries.splice(i,1); return {removed:true,id};
       });
     },
@@ -187,13 +191,26 @@ export async function memoryEnabled({home,config,workspace}) {
   return (await privateActions({home,config}).memorySettings({workspace})).enabled === true;
 }
 
-function ranked(notes,prompt,matchesOnly) {
-  const words = text => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
-  const terms = new Set(words(String(prompt ?? "")));
-  const score = note => new Set(words(note.text).filter(term=>terms.has(term))).size;
-  return notes.map(note=>({note,score:score(note)}))
-    .filter(item=>!matchesOnly || item.score>0)
-    .sort((a,b)=>b.score-a.score).map(item=>item.note);
+function checkNote(note,previousText,previousApplyMode) {
+  if (!note || (previousText!==undefined && note.text!==previousText) ||
+      (previousApplyMode!==undefined && (note.applyMode ?? "relevant")!==previousApplyMode))
+    throw new Error("The note has changed. Refresh memory.");
+}
+
+const commonWords=new Set("a about an and are as at be before by can could do does for from how i in into is it me my of on or our please should that the their them then these this to use using we what when which with would you your".split(" "));
+function words(text) {
+  return text.toLowerCase().match(/[\p{L}\p{N}]+(?:\+\+|#)?/gu) ?? [];
+}
+
+function ranked(notes,prompt,lookup) {
+  const terms=new Set(words(prompt).filter(word=>lookup || !commonWords.has(word)));
+  const scored=[];
+  for (const note of notes) {
+    const always=!lookup && note.applyMode==="always";
+    const matches=new Set(words(note.text).filter(word=>terms.has(word))).size;
+    if (always || matches) scored.push({note,always,matches});
+  }
+  return scored.sort((a,b)=>Number(b.always)-Number(a.always) || b.matches-a.matches).map(item=>item.note);
 }
 
 function promptBudget(config,model) {
@@ -220,45 +237,16 @@ function fittingNotes(notes,budget) {
   return selected;
 }
 
-export async function memoryPrompt({home,workspace,config,projectMemoryHome,prompt,session,save,model,matchesOnly=false,onNotes,usedBytes=0}) {
+export async function memoryPrompt({home,workspace,config,projectMemoryHome,prompt="",model,lookup=false,onNotes,usedBytes=0}) {
   const api=privateActions({home,config,projectMemoryHome});
   const settings=await api.memorySettings({workspace});
-  const budget=promptBudget(config,model);
-  if (!settings.enabled || budget===0) return "";
-  let notes;
-  const capture=session?.memoryCapture;
-  const revision=settings.revision || "";
-  if (capture?.revision===revision) {
-    if (capture.empty===true) return "";
-    if (/^[\da-f-]{36}$/i.test(capture.id)) {
-      const snapshot=await outsideWorkspace(path.join(home,"memory-context",capture.id+".json"),workspace);
-      // A missing snapshot must not silently inject notes written after this chat began.
-      notes=await readJson(snapshot,[]);
-    }
-  }
-  if (!notes) {
-    const dir=await outsideWorkspace(path.join(home,"memory"),workspace);
-    const available=await fs.stat(dir).catch(error=>{ if (error.code!=="ENOENT") throw error; });
-    const candidates=available ? await api.listMemory({workspace}) :
-      projectMemoryHome ? await api.listMemory({workspace,scope:"project"}) : [];
-    notes=fittingNotes(ranked(candidates.filter(note=>note.text.length<=budget),prompt,matchesOnly),budget);
-    if (session && save) {
-      let file;
-      if (notes.length) {
-        const id=randomUUID();
-        file=await outsideWorkspace(path.join(home,"memory-context",id+".json"),workspace);
-        await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});
-        await fs.writeFile(file,JSON.stringify(notes),{flag:"wx",mode:0o600});
-        session.memoryCapture={id,revision};
-      } else session.memoryCapture={empty:true,revision};
-      try { await save(); } catch (error) {
-        if (capture) session.memoryCapture=capture; else delete session.memoryCapture;
-        if (file) await fs.unlink(file);
-        throw error;
-      }
-    }
-  }
-  notes=fittingNotes(notes,budget-usedBytes);
+  const budget=promptBudget(config,model)-usedBytes;
+  if (!settings.enabled || budget<=0) return "";
+  const dir=await outsideWorkspace(path.join(home,"memory"),workspace);
+  const available=await fs.stat(dir).catch(error=>{ if (error.code!=="ENOENT") throw error; });
+  const candidates=available ? await api.listMemory({workspace}) :
+    projectMemoryHome ? await api.listMemory({workspace,scope:"project"}) : [];
+  const notes=fittingNotes(ranked(candidates.filter(note=>note.text.length<=budget),prompt,lookup),budget);
   if (notes.length) onNotes?.(notes);
   return notes.length ? header+notes.map(noteLine).join("") : "";
 }
@@ -280,7 +268,7 @@ export async function memoryCall({home,config,workspace,projectMemoryHome,call,a
     const scope={home,workspace,config,projectMemoryHome,model,onNotes};
     const query=checkedText(args.query);
     const lessons=await projectLessonPrompt({...scope,query});
-    const notes=await memoryPrompt({...scope,prompt:query,matchesOnly:true,usedBytes:lessons?Buffer.byteLength(JSON.stringify(lessons))+2:0});
+    const notes=await memoryPrompt({...scope,prompt:query,lookup:true,usedBytes:lessons?Buffer.byteLength(JSON.stringify(lessons))+2:0});
     const result=[lessons,notes].filter(Boolean).join("\n\n");
     return {content:result || "No notes found.",persisted:"Private memory lookup completed."};
   }

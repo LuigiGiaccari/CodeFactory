@@ -191,6 +191,9 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     assert.ok(layout.statusBelow,"The current status sits below the title");
     const inactiveTitle = page.locator("#sidePinnedList").getByRole("button",{name:invoiceTitle,exact:true}).locator(".side-title");
     assert.equal(await inactiveTitle.evaluate(el=>getComputedStyle(el).whiteSpace),"nowrap");
+    await inactiveTitle.hover();
+    await page.getByRole("tooltip").filter({hasText:invoiceTitle}).waitFor();
+    await page.keyboard.press("Escape");
     await page.locator("#sideFilterToggle").click();
     await page.locator("#sideSessionFilter").fill("invoice");
     await page.locator(".side-match-heading mark").filter({hasText:"Invoice"}).waitFor();

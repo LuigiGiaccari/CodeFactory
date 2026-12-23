@@ -415,6 +415,8 @@ async function previewFile(workspace, ref, atLine, readTextPage, page) {
 
 async function treeOperation(workspace, request, services) {
   const {command, ref, directory, source, name} = request;
+  if (request.checkOnly && !["newFile","newFolder","rename","move","copy"].includes(command))
+    throw Error("Choose a destination to check.");
   const item = await locate(workspace, ref, directory === true);
   const parent = directory ? item.file : path.dirname(item.file);
   if (command === "reveal") return services.reveal(item.file);
@@ -425,16 +427,20 @@ async function treeOperation(workspace, request, services) {
   if (command === "delete" && ref) return services.trash(item.file);
   if (typeof name !== "string" || !allowedName(name)) throw Error("Enter a valid file or folder name.");
   const destination = path.join(command === "rename" ? path.dirname(item.file) : parent, name);
-  if (command === "newFile") return fs.writeFile(destination, "", {flag:"wx"});
-  if (command === "newFolder") return fs.mkdir(destination);
   if (await fs.lstat(destination).then(()=>true,error=>{if(error.code==="ENOENT") return false; throw error;}))
     throw Error("A file or folder with that name already exists.");
+  // A dialog preview checks the same destination as the eventual operation.
+  // Never rely on a successful preview when committing a later request.
+  if (request.checkOnly && ["newFile","newFolder","rename"].includes(command)) return;
+  if (command === "newFile") return fs.writeFile(destination, "", {flag:"wx"});
+  if (command === "newFolder") return fs.mkdir(destination);
   if (command === "rename" && ref) return fs.rename(item.file,destination);
   if (!["copy","move"].includes(command) || !source?.ref) throw Error("Choose a file or folder to paste.");
   const original = await locate(workspace,source.ref,source.directory === true);
   const relative = path.relative(original.file,destination);
   if (!relative || (!relative.startsWith(".."+path.sep) && relative !== ".." && !path.isAbsolute(relative)))
     throw Error("Choose a destination outside the copied folder.");
+  if (request.checkOnly) return;
   if (command === "move") return fs.rename(original.file,destination);
   await fs.cp(original.file,destination,{recursive:true,force:false,errorOnExist:true,
     filter: async file => {

@@ -162,6 +162,8 @@ module.exports = async function verifyTranscript(app, page, workspace) {
     assert.equal(await app.evaluate(()=>globalThis.transcriptTestClipboard.text),diff);
     const headingSizes=await body.locator("h4,h5").evaluateAll(nodes=>nodes.map(node=>parseFloat(getComputedStyle(node).fontSize)));
     assert.ok(headingSizes[0]>headingSizes[1]);
+    assert.ok(headingSizes[1]>await body.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)));
+    assert.ok(await patch.locator(".code-toolbar").evaluate(bar=>bar.clientHeight<=30));
 
     const lines = Array.from({length:35}, (_, i) => "const line" + (i+1) + " = " + i + ";\r\n");
     const fence = "```js\r\n";

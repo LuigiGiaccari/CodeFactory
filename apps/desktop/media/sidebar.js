@@ -84,6 +84,11 @@
   const search = by("sideSearch");
   const filterToggle = by("sideFilterToggle");
   const draftStorage = api.secondary ? sessionStorage : localStorage;
+  createDraftBrowser(by,api,draftStorage,()=>{
+    if (narrow.matches) collapse();
+    window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
+    by("prompt").focus({preventScroll:true});
+  });
   const textDrafts = new Set();
   let attachmentDrafts = new Set();
   function loadTextDrafts() {
@@ -124,7 +129,7 @@
   const syntaxText = by("sideSyntax");
   const lineNumbers = by("sideLineNumbers");
   const wrapButton = by("sideWrapLines");
-  let preferWrap = draftStorage.getItem("codefactory.dockedWrap") !== "off";
+  const wrapPreference = docked => docked ? "codefactory.dockedWrap" : "codefactory.readerWrap";
   const turnReview = by("sideTurnReview");
   const turnDiff = by("sideTurnDiff");
   const fileHistory = createFileHistory(by("sideFileBack"),by("sideFileForward"),restoreFileLocation);
@@ -649,25 +654,26 @@
   });
   function clearSearchHit() {
     readingSearch = undefined;
+    by("sideSessionList").querySelector('.side-match[aria-current]')?.removeAttribute("aria-current");
     searchNavigation.hidden = true;
     selectedMatch = undefined;
     CSS.highlights.delete("conversation-match");
     CSS.highlights.delete("conversation-results");
     by("chat").querySelector(".search-hit")?.classList.remove("search-hit");
   }
-  function resumeSession(sessionId) {
-    clearSearchHit();
-    api.postMessage({type:"resume",sessionId,workspaceKey});
-    if (narrow.matches) collapse();
+  function resumeSession(sessionId,openInTab) {
+    if (!openInTab) clearSearchHit();
+    api.postMessage({type:"resume",sessionId,workspaceKey,openInTab});
+    if (!openInTab && narrow.matches) collapse();
   }
-  function openSearchHit(group,hit,occurrence=0) {
+  function openSearchHit(group,hit,occurrence=0,openInTab=false) {
     if (chatScope.value === "archived") return openArchive(group,hit);
     const searchContext = hit && {query:filter.value,scope:chatScope.value,group:searchGroupKey(group),occurrence,
       pages:searchResult.pages,expanded:[...expandedSearchGroups],top:searchScrollArea().scrollTop};
     const target = group.currentWorkspace ? {type:"resume",workspaceKey} :
       {type:group.projectId ? "openProject" : "openSidebarConversation",id:group.projectId,folder:group.folder,treeId:group.treeId};
-    api.postMessage({...target,sessionId:group.sessionId,focusIndex:hit?.index,focusText:hit?.snippet.match,searchContext});
-    if (narrow.matches) collapse();
+    api.postMessage({...target,sessionId:group.sessionId,focusIndex:hit?.index,focusText:hit?.snippet.match,searchContext,openInTab});
+    if (!openInTab && narrow.matches) collapse();
   }
   function matchCount(matches) {
     return matches.reduce((total,hit)=>total+(hit.snippet.occurrences || 1),0);
@@ -806,27 +812,100 @@
     const target = archiveTarget(group);
     const reading = {};
     dialog.reading = reading;
+    const previous=by("archivePreviousMatch"), next=by("archiveNextMatch"), restore=by("archiveRestore");
+    const query=filter.value.trim(), pattern=new RegExp(RegExp.escape(query),"giu");
+    const current=()=>dialog.open && dialog.reading===reading;
+    const more=()=>searchResult?.groups.at(-1)===group && searchResult.continuation;
+    let index=group.matches.indexOf(hit), occurrence=0, busy=false;
+    const marks=new Map();
+    function showMatch() {
+      const match=group.matches[index], total=matchCount(group.matches);
+      const position=match ? matchCount(group.matches.slice(0,index))+occurrence+1 : 0;
+      by("archiveMatches").hidden=!total;
+      by("archiveMatchPosition").textContent=position ? "Match "+position+" of "+total+(more()?" loaded":"") : total+" message match"+(total===1?"":"es");
+      previous.disabled=busy || position<=1;
+      next.disabled=busy || (position===total && !more());
+      messages.querySelector("mark[aria-current]")?.removeAttribute("aria-current");
+      const mark=marks.get(match?.index)?.[occurrence];
+      mark?.setAttribute("aria-current","true");
+      mark?.scrollIntoView({block:"center"});
+    }
+    function loading(value) {
+      busy=value;
+      earlier.disabled=newer.disabled=restore.disabled=value;
+      if (value) previous.disabled=next.disabled=true;
+      else showMatch();
+    }
+    async function step(direction) {
+      if (busy) return;
+      const selected=group.matches[index];
+      const nextOffset=occurrence+direction;
+      if (selected && nextOffset>=0 && nextOffset<(selected.snippet.occurrences || 1)) occurrence=nextOffset;
+      else {
+        const cursor=more();
+        if (direction>0 && index===group.matches.length-1 && cursor) {
+          loading(true);
+          await loadSearchPage(searchTicket,query,cursor);
+          if (!current()) return;
+          loading(false);
+          if (cursor===more()) { status.textContent="Could not load more matches. Try again."; return; }
+        }
+        const item=group.matches[index+direction];
+        if (!item) return;
+        index+=direction;
+        occurrence=direction>0 ? 0 : (item.snippet.occurrences || 1)-1;
+      }
+      const entry=group.matches[index].index;
+      if (!marks.has(entry)) return read([undefined,entry+1]);
+      showMatch();
+    }
+    previous.onclick=()=>step(-1);
+    next.onclick=()=>step(1);
+    dialog.onkeydown=event=>{
+      if (event.key!=="F3" || event.ctrlKey || event.altKey || event.metaKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      (event.shiftKey ? previous : next).click();
+    };
+    restore.onclick=async()=>{
+      loading(true);
+      try {
+        await api.organizeConversation({...target,action:"restore"});
+        by("sideOrganizeStatus").textContent="Restored "+(group.title || "conversation")+".";
+        if (current()) { dialog.close(); filter.focus(); }
+        updateSearch();
+      } catch (error) {
+        if (current()) { status.textContent=errorText(error); loading(false); }
+      }
+    };
+    by("archiveMatches").hidden=true;
     by("archiveReaderTitle").textContent = group.title || "Untitled conversation";
     by("archiveReaderLocation").textContent = ["Archived",group.projectName,group.folder,group.treeLabel].filter(Boolean).join(" · ");
     messages.replaceChildren();
     earlier.hidden = newer.hidden = true;
     dialog.showModal();
     async function read(pages) {
-      earlier.disabled = newer.disabled = true;
+      loading(true);
       status.textContent = "Loading messages…";
       try {
         const page = await api.organizeConversation({...target,action:"readArchive",before:pages.at(-1)});
         if (!dialog.open || dialog.reading !== reading) return;
         const fragment = document.createDocumentFragment();
-        let selectedMark;
+        marks.clear();
         for (const entry of page.entries) {
           const article = document.createElement("article"), author = document.createElement("strong"), body = document.createElement("p");
           author.textContent = entry.role === "user" ? "You" : "CodeFactory";
-          const offset = hit?.index === entry.index ? entry.text.indexOf(hit.snippet.match) : -1;
-          if (offset >= 0) {
-            matchText(body,{prefix:entry.text.slice(0,offset),match:hit.snippet.match,suffix:entry.text.slice(offset+hit.snippet.match.length)});
-            selectedMark = body.querySelector("mark");
-          } else body.textContent = entry.text;
+          const found=[];
+          let offset=0;
+          for (const match of entry.text.matchAll(pattern)) {
+            const mark=document.createElement("mark");
+            mark.textContent=match[0];
+            body.append(entry.text.slice(offset,match.index),mark);
+            offset=match.index+match[0].length;
+            found.push(mark);
+          }
+          body.append(entry.text.slice(offset));
+          if (found.length) marks.set(entry.index,found);
           article.append(author,body);
           fragment.append(article);
         }
@@ -835,14 +914,13 @@
         earlier.hidden = page.before == null;
         newer.hidden = pages.length === 1;
         earlier.onclick = () => void read([...pages,page.before]);
-        newer.textContent = hit && pages.length === 2 ? "Latest messages" : "Newer messages";
+        newer.textContent = index>=0 && pages.length === 2 ? "Latest messages" : "Newer messages";
         newer.onclick = () => void read(pages.slice(0,-1));
         messages.scrollTop = 0;
-        selectedMark?.scrollIntoView({block:"center"});
       } catch (error) {
         if (dialog.reading === reading) status.textContent = errorText(error);
       } finally {
-        if (dialog.reading === reading) earlier.disabled = newer.disabled = false;
+        if (current()) loading(false);
       }
     }
     void read(hit ? [undefined,hit.index+1] : [undefined]);
@@ -853,9 +931,10 @@
       const item = document.createElement("li");
       item.className = "side-match-group";
       const name = group.title || "Untitled conversation";
-      item.setAttribute("aria-label",name);
       const key = searchGroupKey(group);
-      const heading = group.titleMatch ? button("",() => openSearchHit(group)) : document.createElement("span");
+      const link = hit => chatScope.value === "archived" ? button("",() => openSearchHit(group,hit)) :
+        bindConversationLink(document.createElement("button"),tab => openSearchHit(group,hit,0,tab));
+      const heading = group.titleMatch ? link() : document.createElement("span");
       heading.className = "side-match-heading";
       heading.title = name;
       showSidebarUnread(heading,group.unread);
@@ -871,7 +950,14 @@
       const groupHeader = document.createElement("div");
       groupHeader.className = "side-session-row";
       const session = group.currentWorkspace && sessionItems.find(item => item.sessionId === group.sessionId);
-      groupHeader.append(heading);
+      const count = matchCount(group.matches) + Number(!!group.titleMatch);
+      const countLabel = count + (count === 1 ? " match" : " matches");
+      const total = document.createElement("small");
+      total.className = "side-match-total";
+      total.title = countLabel;
+      total.textContent = String(count);
+      item.setAttribute("aria-label",name+" · "+countLabel);
+      groupHeader.append(heading,total);
       if (chatScope.value === "archived") {
         const restore = button("Restore",async () => {
           restore.disabled = true;
@@ -891,20 +977,24 @@
       } else groupHeader.append(session ? actionsButton(session) : actionsButton(group,"search"));
       const location = document.createElement("small");
       location.className = "side-match-location";
-      const count = matchCount(group.matches) + Number(!!group.titleMatch);
-      const countLabel = count + (count === 1 ? " match" : " matches");
       location.textContent = [group.projectName || "Standalone chats",group.folderLabel,group.treeLabel].filter(Boolean).join(" · ");
       location.title = group.folder;
       item.append(groupHeader);
       function matchButton(hit) {
-        const row = button("",() => openSearchHit(group,hit));
+        const row = link(hit);
         row.className = "side-match";
         row.dataset.searchKey = key+"."+hit.index;
+        if (readingSearch?.group === key && readingSearch.index === hit.index) row.setAttribute("aria-current","true");
         if (row.dataset.searchKey === oldFocus) refocus = row;
         const role = document.createElement("span");
         role.className = "side-match-role";
         role.textContent = hit.role === "user" ? "You" : "CodeFactory";
-        if (hit.snippet.occurrences) role.textContent+=" · "+hit.snippet.occurrences+" matches";
+        if (group.matches.length>1 && hit.snippet.occurrences) {
+          const occurrences = document.createElement("span");
+          occurrences.className = "side-message-count";
+          occurrences.textContent = " · "+hit.snippet.occurrences+" in message";
+          role.append(occurrences);
+        }
         const snippet = document.createElement("span");
         snippet.className = "side-snippet";
         matchText(snippet,hit.snippet);
@@ -919,12 +1009,13 @@
         summary.dataset.searchKey = key+".more";
         if (summary.dataset.searchKey === oldFocus) refocus = summary;
         const label = document.createElement("span");
-        label.textContent = countLabel;
+        label.textContent = more.open ? "Show less" : "Show more";
         summary.append(label,location);
         summary.setAttribute("aria-label",countLabel+" in "+name);
         more.append(summary);
         function updateDisclosure() {
           if (!more.isConnected) return;
+          label.textContent = more.open ? "Show less" : "Show more";
           if (more.open) expandedSearchGroups.add(key);
           else expandedSearchGroups.delete(key);
           if (more.open && !summary.nextElementSibling) more.append(...group.matches.slice(1).map(matchButton));
@@ -982,8 +1073,10 @@
     if (readingSearch?.returning) returnToSearch();
     if (focusNext) [...searchResults.querySelectorAll("button[data-search-key]")].find(row=>row.dataset.searchKey === focusNext)?.focus({preventScroll:true});
     if (openFirst && openFirst.workspaceKey === workspaceKey && openFirst.query === query && document.activeElement === filter) {
+      const first = searchResults.querySelector("button[data-search-key]:enabled");
+      if (openFirst.openInTab) first?.openInTab?.();
+      else first?.click();
       openFirst = undefined;
-      searchResults.querySelector("button[data-search-key]:enabled")?.click();
     }
   }
   searchMore.onclick = () => {
@@ -1051,9 +1144,9 @@
         const scope = workspaceKey;
         item = document.createElement("li");
         item.className = "side-session-row";
-        const row = button("", () => {
+        const row = bindConversationLink(document.createElement("button"),openInTab => {
           if (scope !== workspaceKey) return;
-          resumeSession(id);
+          resumeSession(id,openInTab);
         });
         row.dataset.sessionId = id;
         const text = document.createElement("span");
@@ -1169,14 +1262,18 @@
   filter.addEventListener("blur",() => { openFirst = undefined; });
   by("sideConversationPane").addEventListener("keydown",event => {
     if (search.hidden || event.isComposing) return;
-    if (!event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey &&
+    const openInTab = (event.ctrlKey || event.metaKey) && event.key === "Enter" &&
+      event.target === filter && chatScope.value !== "archived";
+    if ((openInTab || (!event.ctrlKey && !event.metaKey)) && !event.altKey && !event.shiftKey &&
         (event.target === filter || event.target === searchMore || event.target.matches("[data-search-key]"))) {
       const items = [...searchResults.querySelectorAll("[data-search-key]:not(:disabled)")].filter(row=>
         row.tagName==="SUMMARY" || !row.closest("details:not([open])"));
       if (event.key === "Enter" && event.target === filter) {
         event.preventDefault();
-        if (items.length) items[0].click();
-        else if (filter.value.trim() && !searchResult) openFirst = {workspaceKey,query:filter.value.trim()};
+        if (items.length) {
+          if (openInTab) items[0].openInTab?.();
+          else items[0].click();
+        } else if (filter.value.trim() && !searchResult) openFirst = {workspaceKey,query:filter.value.trim(),openInTab};
         return;
       }
       if (items.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
@@ -1502,20 +1599,28 @@
     filePreview.scrollTop=Math.max(0,top-parseFloat(getComputedStyle(filePreview).lineHeight));
   }
   function applyWrap(docked) {
-    const wrap = docked && preferWrap;
-    wrapButton.hidden = !docked;
+    const preference = draftStorage.getItem(wrapPreference(docked));
+    const wrap = preference === null ? docked : preference === "on";
     wrapButton.setAttribute("aria-pressed",String(wrap));
     if ((filePreview.wrap === "soft") === wrap) return;
+    // Keep the first visible source line in view when preceding lines reflow.
+    let first = 0, end = previewLines?.lineCount || 0;
+    while (first+1 < end) {
+      const mid = Math.floor((first+end)/2);
+      if (linePosition(mid) <= filePreview.scrollTop) first = mid;
+      else end = mid;
+    }
     filePreview.wrap = wrap ? "soft" : "off";
     filePreview.parentElement.toggleAttribute("data-wrapped",wrap);
     renderGutter();
+    filePreview.scrollTop = linePosition(first);
     updateSelection();
     alignPreviewInk();
   }
   wrapButton.onclick = () => {
-    preferWrap = !preferWrap;
-    draftStorage.setItem("codefactory.dockedWrap",preferWrap ? "on" : "off");
-    applyWrap(true);
+    const docked = fileReader.hasAttribute("data-docked");
+    draftStorage.setItem(wrapPreference(docked),filePreview.wrap === "soft" ? "off" : "on");
+    applyWrap(docked);
   };
   function updateFileFocusControls() {
     const sidebarOpen = !focusOrigin && sidebarContentVisible();
@@ -1581,6 +1686,7 @@
     if (open) {
       if (toolOverlays()) setProjectTool(undefined);
       if (narrow.matches) expanded = false;
+      applyWrap(fileReader.hasAttribute("data-docked"));
     } else {
       rememberFileLocation();
       fileHistory.hide();
@@ -1915,31 +2021,65 @@
         conversationKey,...extra});
       if (valid()) await reloadTree(false);
     }
-    async function edit(label,command,value="",source) {
-      const dialog=by("treeEdit"), input=by("treeName");
-      by("treeEditLabel").textContent=label;
-      input.hidden=command==="delete";
-      input.required=!input.hidden;
+    async function edit(command,value="",source) {
+      const dialog=by("treeEdit"), input=by("treeName"), confirm=by("treeConfirm"), notice=by("treeEditNotice");
+      const deleting=command==="delete", origin=by("treeOrigin"), destination=by("treeDestination");
+      const verb={copy:"Copy",move:"Move",rename:"Rename",delete:"Move to Trash",newFile:"Create file",newFolder:"Create folder"}[command];
+      const target=source?.ref || (deleting || command==="rename" ? ref : "");
+      const parent=command==="rename" ? ref.split("/").slice(0,-1).join("/") : folder;
+      by("treeEditLabel").textContent=deleting ? "Move "+(directory ? "folder" : "file")+" to Trash?" : verb;
+      by("treeEditScope").textContent=[by("activeProjectName").textContent,primaryPath].filter(Boolean).join(" · ");
+      origin.hidden=!target;
+      origin.querySelector("small").textContent=deleting ? "Selected path" : "Source";
+      origin.querySelector("bdi").textContent=target;
+      input.hidden=by("treeNameLabel").hidden=destination.hidden=deleting;
+      input.required=!deleting;
       input.value=value;
+      notice.textContent="";
+      confirm.textContent=verb;
+      confirm.disabled=false;
+      confirm.classList.toggle("danger",deleting);
       dialog.returnValue="";
+      let revision=0, timer;
+      function checkName() {
+        const name=input.value, ticket=++revision;
+        clearTimeout(timer);
+        destination.querySelector("bdi").textContent=[parent,name].filter(Boolean).join("/");
+        confirm.disabled=true;
+        notice.textContent="";
+        if (!name) return;
+        timer=setTimeout(async()=>{
+          try {
+            await api.files({action:"treeOperation",command,checkOnly:true,name,source,ref,directory,workspaceKey:scope,repository,sessionId});
+            if (ticket===revision && valid()) confirm.disabled=false;
+          } catch (error) {
+            if (ticket===revision) notice.textContent=errorText(error);
+          }
+        },120);
+      }
+      input.oninput=checkName;
       const closed=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
       dialog.showModal();
-      if (!input.hidden) { input.focus(); input.select(); }
+      if (deleting) by("treeCancel").focus();
+      else { input.focus(); input.select(); checkName(); }
       await closed;
-      if (dialog.returnValue!=="ok") return;
+      clearTimeout(timer);
+      revision++;
+      input.oninput=null;
+      if (dialog.returnValue!=="ok" || confirm.disabled || !valid()) return;
       await perform(command,{name:input.value,source});
       if (command==="move") treeClipboard=undefined;
     }
     if (!repository) {
-      action("New file…",()=>edit("New file name","newFile"));
-      action("New folder…",()=>edit("New folder name","newFolder"));
+      action("New file…",()=>edit("newFile"));
+      action("New folder…",()=>edit("newFolder"));
       if (ref) for (const [label,command] of [["Cut","move"],["Copy","copy"]])
         action(label,()=>{treeClipboard={scope,ref,directory,command};});
       const source=treeClipboard;
-      action("Paste…",()=>edit("Paste as",source.command,source.ref.split("/").pop(),source),source?.scope===scope);
+      action("Paste…",()=>edit(source.command,source.ref.split("/").pop(),source),source?.scope===scope);
       if (ref) {
-        action("Rename…",()=>edit("Rename "+base,"rename",base));
-        action("Delete…",()=>edit("Move "+base+" to trash?","delete"));
+        action("Rename…",()=>edit("rename",base));
+        action("Delete…",()=>edit("delete"));
       }
     }
     action("Reveal in File Explorer",()=>perform("reveal"));

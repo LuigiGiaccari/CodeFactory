@@ -13,6 +13,8 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   const tables = page.getByRole("region",{name:"Table",exact:true});
   const first = tables.first(), trigger = first.getByRole("button",{name:"Copy table",exact:true});
   await tables.nth(1).waitFor();
+  assert.ok(await first.evaluate(el=>el.querySelector(".table-toolbar").getBoundingClientRect().top <
+    el.querySelector("table").getBoundingClientRect().bottom),"Copy shares the table row when space permits");
   await first.hover();
   assert.equal(await trigger.evaluate(node=>getComputedStyle(node).opacity),"1");
   await trigger.click();

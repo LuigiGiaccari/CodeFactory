@@ -37,7 +37,28 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     page.setDefaultTimeout(10000);
     await page.waitForFunction(id=>document.querySelector("#sessions")?.value===id,id);
     await page.locator('#filesPlacement input[value="both"]').evaluate(radio => radio.click());
-  await page.locator("#sideFiles").click();
+    await page.locator("#sideFiles").click();
+    const item=page.locator('#sideTree [data-path="count.txt"]');
+    const edit=page.locator("#treeEdit");
+    const command=async name=>{
+      await item.click({button:"right"});
+      await page.locator("#treeCommands").getByRole("button",{name,exact:true}).click();
+    };
+    await command("Delete…");
+    await edit.getByRole("button",{name:"Move to Trash"}).waitFor();
+    assert.equal(await edit.locator("#treeOrigin bdi").innerText(),"count.txt");
+    assert.ok((await edit.locator("#treeEditScope").innerText()).includes(primary));
+    assert.ok(await edit.locator("#treeCancel").evaluate(button=>button===document.activeElement));
+    await edit.press("Escape");
+    await command("Copy");
+    await command("Paste…");
+    await edit.locator("#treeEditNotice").filter({hasText:"already exists"}).waitFor();
+    assert.ok(await edit.locator("#treeConfirm").isDisabled());
+    await edit.locator("#treeName").fill("count-copy.txt");
+    await page.waitForFunction(()=>!document.getElementById("treeConfirm").disabled);
+    assert.equal(await edit.locator("#treeDestination bdi").innerText(),"count-copy.txt");
+    await edit.locator("#treeCancel").click();
+    await assert.rejects(fs.stat(path.join(primary,"count-copy.txt")),{code:"ENOENT"});
     const tree=page.locator("#sideTreeRepository"), picker=page.locator("#projectDiffPane").getByRole("combobox",{name:"Repository",exact:true});
     const collapsedFiles=page.locator('#projectDiffFileToggle[aria-expanded="false"]');
     await tree.selectOption(secondary);
@@ -117,6 +138,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.locator("#closeProjectTool").click();
     const diffAttachment=page.getByRole("button",{name:/^Preview Diff .*Shore\/old-count\.txt.*staged/});
     await diffAttachment.click();
+    await page.locator("#attachmentText").filter({hasText:"-retired reading"}).waitFor();
     assert.match(await page.locator("#attachmentText").textContent(),/Shore\/old-count\.txt \(staged\)\n@@ -1 \+0,0 @@\n-retired reading$/);
     await page.keyboard.press("Escape");
     assert.equal(await page.locator("#prompt").inputValue(),"Review the retired count.");
@@ -145,6 +167,18 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     const ranges=Array.from(raw.matchAll(/^@@ (-\d+(?:,\d+)? \+\d+(?:,\d+)?) @@/gm),match=>match[1]);
     assert.equal(ranges.length,2);
     assert.notEqual(ranges[0],ranges[1]);
+    const position=page.locator("#diffHunkPosition");
+    await page.locator("#projectDiffPatch").press("Alt+ArrowDown");
+    await position.getByText("Change 2 of 2",{exact:true}).waitFor();
+    await page.locator("#projectDiffRawToggle").click();
+    await page.locator("#projectDiffRaw").waitFor();
+    assert.ok(await page.locator("#projectDiffPatch").evaluate(el=>el.scrollTop>0));
+    await page.locator("#projectDiffRefresh").click();
+    await page.locator("#projectDiffRaw").waitFor();
+    await position.getByText("Change 2 of 2",{exact:true}).waitFor();
+    await page.locator("#projectDiffRawToggle").click();
+    await page.locator("#diffHunkPrevious").click();
+    await position.getByText("Change 1 of 2",{exact:true}).waitFor();
     await add.first().click();
     await added.waitFor();
     const patch=page.locator("#projectDiffPatch");
@@ -162,6 +196,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.getByRole("button",{name:"3 files",exact:true}).click();
     for (const [index,content] of ["High tide at the quay","Low tide at the pier"].entries()) {
       await page.getByRole("button",{name:"Preview Diff · Shore/tide-log.txt · staged · "+ranges[index],exact:true}).click();
+      await page.locator("#attachmentText").filter({hasText:"@@ "+ranges[index]+" @@"}).waitFor();
       const body=await page.locator("#attachmentText").textContent();
       assert.ok(body.includes("@@ "+ranges[index]+" @@"));
       assert.ok(body.includes("+"+content));
@@ -190,7 +225,15 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.equal(await versions.count(),2);
     for (const [index,content] of ["+Low tide at the pier","+Evening low tide at the pier"].entries()) {
       await versions.nth(index).click();
+      await page.locator("#attachmentText").filter({hasText:content}).waitFor();
       assert.ok((await page.locator("#attachmentText").textContent()).includes(content));
+      if (index===0) {
+        await page.locator("#attachmentSourceStatus").filter({hasText:"Git diff changed"}).waitFor();
+        await page.locator("#compareAttachment").click();
+        await page.locator("#attachmentCurrentText").filter({hasText:"+Evening low tide at the pier"}).waitFor();
+        await page.locator("#keepAttachment").click();
+        await page.locator("#attachmentSourceStatus").filter({hasText:"Original kept"}).waitFor();
+      } else await page.locator("#attachmentSourceStatus").filter({hasText:"Matches current Git change"}).waitFor();
       await page.keyboard.press("Escape");
     }
     console.log("Attaching the deep hunk retained its scroll and keyboard focus. Repeated activation added one copy. Removing a hunk and editing a staged hunk made each available again.");

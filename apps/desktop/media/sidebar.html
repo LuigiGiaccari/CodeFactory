@@ -109,7 +109,7 @@
     </div>
     <div id="sideHierarchy">
       <details id="sideAttentionReview" hidden>
-        <summary>Needs attention <span id="sideAttentionCount"></span><span id="sideAttentionBreakdown"></span></summary>
+        <summary><span id="sideAttentionLabel"></span> <span id="sideAttentionCount"></span><span id="sideAttentionBreakdown"></span></summary>
         <div class="attention-controls">
           <select id="sideAttentionFilter" aria-label="Filter conversation activity" aria-controls="sideAttentionRows">
             <option value="all">All activity</option>
@@ -122,7 +122,7 @@
           </select>
           <button type="button" class="side-small" id="sideNextDecision" aria-description="Focus the next chat waiting for an approval or an answer. You decide how to respond.">Next decision</button>
         </div>
-        <ul id="sideAttentionRows" aria-label="Conversations needing attention"></ul>
+        <div id="sideAttentionRows"></div>
         <p id="sideAttentionEmpty" class="side-muted" role="status" hidden></p>
       </details>
       <p id="sideActiveEmpty" class="side-muted" role="status" hidden>No active conversations.</p>
@@ -149,7 +149,8 @@
     <p id="sideOrganizeStatus" class="side-muted" role="alert"></p>
     <button id="sideSearchMore" type="button" class="side-small" aria-controls="sideSessionList" hidden>Load more matches</button>
     <div class="side-footer">
-      <button id="workspaceSchedules" type="button" aria-haspopup="dialog" aria-controls="workspaceSchedulesDialog" title="Manage scheduled follow-ups across conversations">Scheduled follow-ups</button>
+      <button id="draftsToggle" type="button" aria-haspopup="dialog" aria-controls="draftsDialog" title="Find unsent messages and files across projects">Drafts</button>
+      <button id="workspaceSchedules" type="button" aria-haspopup="dialog" aria-controls="workspaceSchedulesDialog" title="Manage scheduled follow-ups across conversations">Schedules</button>
       <button id="importChat" type="button" aria-label="Import conversation" title="Import conversation">Import</button>
     </div>
   </section>
@@ -176,9 +177,18 @@
     <p id="sideTreeNotice" class="side-muted" role="status" hidden></p>
     <dialog id="treeActions" aria-label="File actions"><div id="treeCommands"></div>
       <form method="dialog"><button>Cancel</button></form></dialog>
-    <dialog id="treeEdit"><form method="dialog"><label id="treeEditLabel" for="treeName"></label>
-      <input id="treeName" required><button value="ok">OK</button><button value="cancel" formnovalidate>Cancel</button>
-    </form></dialog>
+    <dialog id="treeEdit" aria-labelledby="treeEditLabel" aria-describedby="treeEditScope treeOrigin treeDestination">
+      <form method="dialog">
+        <h2 id="treeEditLabel"></h2>
+        <p id="treeEditScope"></p>
+        <div id="treeOrigin"><small></small><bdi></bdi></div>
+        <label id="treeNameLabel" for="treeName">Name</label>
+        <input id="treeName" aria-describedby="treeEditNotice" autocomplete="off" required>
+        <div id="treeDestination"><small>Destination</small><bdi></bdi></div>
+        <p id="treeEditNotice" role="status"></p>
+        <footer><button id="treeConfirm" value="ok"></button><button id="treeCancel" value="cancel" formnovalidate>Cancel</button></footer>
+      </form>
+    </dialog>
     <ul id="sideTree" aria-label="Workspace files"></ul>
     <div id="fileTreeDivider" role="separator" aria-label="File tree height" aria-controls="sideTree" aria-orientation="horizontal" tabindex="0" hidden></div>
     <template id="sideTabPin"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></template>
@@ -255,6 +265,11 @@
     </div>
     <p id="projectDiffStatus" class="side-muted" role="status"></p>
     <p id="projectDiffRecall" class="side-muted" hidden>Return to your draft to attach a change.</p>
+    <div id="diffHunks" role="group" aria-label="Changes in selected file" hidden>
+      <span id="diffHunkPosition" role="status"></span>
+      <button id="diffHunkPrevious" type="button" class="side-small" aria-label="Previous change" title="Previous change (Alt+Up)" aria-keyshortcuts="Alt+ArrowUp" aria-controls="projectDiffPatch">↑ Previous</button>
+      <button id="diffHunkNext" type="button" class="side-small" aria-label="Next change" title="Next change (Alt+Down)" aria-keyshortcuts="Alt+ArrowDown" aria-controls="projectDiffPatch">Next ↓</button>
+    </div>
     <div id="projectDiffFind" role="search" aria-label="Find in diff" hidden>
       <input id="projectDiffQuery" type="search" aria-label="Find in diff" placeholder="Find in diff" aria-controls="projectDiffPatch">
       <span id="projectDiffMatchCount" role="status"></span>
@@ -284,11 +299,11 @@
       </div>
       <div id="sidePreviewActions" role="group" aria-label="File preview actions">
         <button id="focusFile" type="button" aria-label="Focus file" aria-pressed="false" title="Focus file" aria-controls="workspaceSidebar projectToolDrawer"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-expand"/></svg></button>
-        <button id="sideWrapLines" type="button" aria-label="Wrap lines" title="Wrap lines" aria-pressed="false" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 4.5h15 M2.5 9h11.3a3 3 0 0 1 0 6H9m2.5-2.5L9 15l2.5 2.5 M2.5 14.5h3"/></svg></button>
         <button id="toggleFileDock" type="button" aria-label="Preview below tree" title="Preview below tree" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M3 9h14"/></svg></button>
         <button id="backToDiff" type="button" aria-label="Back to diff" title="Back to diff" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-diff"/></svg><span>Back to diff</span></button>
         <button id="backToChat" type="button" aria-label="Back to chat" aria-keyshortcuts="Escape" title="Back to chat (Escape)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg><span>Back to chat</span></button>
         <button id="sideSearchCurrentFile" type="button" aria-label="Search this file" aria-haspopup="dialog" aria-keyshortcuts="Control+F" title="Search this file (Ctrl+F)" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
+        <button id="sideWrapLines" type="button" aria-label="Wrap lines" title="Wrap lines" aria-pressed="false" aria-controls="sideFilePreview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 4.5h15 M2.5 9h11.3a3 3 0 0 1 0 6H9m2.5-2.5L9 15l2.5 2.5 M2.5 14.5h3"/></svg></button>
         <button id="sideRevealFile" type="button" aria-label="Reveal in Files" title="Reveal in Files" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file-tree"/></svg></button>
         <button id="sidePinFile" type="button" aria-label="Pin file preview" aria-pressed="false" title="Pin this file preview" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></button>
         <button id="sideCloseFile" type="button" aria-label="Close file preview" title="Close file preview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
@@ -421,6 +436,7 @@
     <button id="sideSectionAction" data-icon="file-tree" aria-haspopup="menu" role="menuitem">Move to section</button>
     <hr>
     <button id="sideForkAction" data-icon="branch" aria-haspopup="menu" role="menuitem">Fork</button>
+    <button id="sideTabAction" data-icon="conversations" aria-keyshortcuts="T" role="menuitem" title="Ctrl+click, middle-click or press Ctrl+Enter on a conversation to open it in a tab.">Open in new tab</button>
     <button id="sideWindowAction" data-icon="expand" aria-keyshortcuts="W" role="menuitem">Open in new window</button>
     <button id="sideExportAction" data-icon="file" role="menuitem">Export as Markdown…</button>
     <button id="sideReportAction" data-icon="bug" role="menuitem">Report a bug…</button>
@@ -443,10 +459,16 @@
     <form method="dialog"><button class="side-small" aria-label="Close archived conversation">Close</button></form>
   </div>
   <p id="archiveReaderLocation" class="side-muted"></p>
+  <div id="archiveMatches" role="group" aria-label="Archived conversation matches" hidden>
+    <span id="archiveMatchPosition" role="status"></span>
+    <button type="button" class="side-small" id="archivePreviousMatch" aria-label="Previous archived match" title="Previous match (Shift+F3)">Previous</button>
+    <button type="button" class="side-small" id="archiveNextMatch" aria-label="Next archived match" title="Next match (F3)">Next</button>
+  </div>
   <div id="archiveReaderMessages" tabindex="0" aria-label="Archived conversation messages"></div>
   <p id="archiveReaderStatus" role="status"></p>
   <button id="archiveReaderEarlier" type="button" hidden>Earlier messages</button>
   <button id="archiveReaderNewer" type="button" hidden>Newer messages</button>
+  <button id="archiveRestore" type="button">Restore conversation</button>
 </dialog>
 <dialog id="sideNameDialog" aria-labelledby="sideNameHeading">
   <h2 id="sideNameHeading">Rename conversation</h2>
@@ -456,6 +478,19 @@
     <p id="sideNameError" class="side-muted" role="alert"></p>
     <div><button id="sideNameCancel" type="button">Cancel</button><button id="sideNameSave" type="submit">Save</button></div>
   </form>
+</dialog>
+<dialog id="draftsDialog" aria-labelledby="draftsHeading">
+  <div class="side-heading"><h2 id="draftsHeading">Drafts</h2>
+    <form method="dialog"><button class="side-small" aria-label="Close drafts" title="Close drafts">×</button></form>
+  </div>
+  <input id="draftsQuery" type="search" autocomplete="off" placeholder="Search unsent text, chat titles or filenames" aria-label="Search drafts" aria-controls="draftsList" autofocus>
+  <div class="draft-filters">
+    <select id="draftsProject" aria-label="Filter drafts by project"></select>
+    <select id="draftsFolder" aria-label="Filter drafts by folder"></select>
+  </div>
+  <p id="draftsStatus" role="status" class="side-muted"></p>
+  <ul id="draftsList" aria-label="Unsent drafts"></ul>
+  <p id="draftsScope" class="side-muted"></p>
 </dialog>
 <dialog id="workspaceSchedulesDialog" aria-labelledby="workspaceSchedulesHeading">
   <div class="side-heading"><h2 id="workspaceSchedulesHeading">Scheduled follow-ups</h2>

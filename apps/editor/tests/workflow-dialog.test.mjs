@@ -532,6 +532,13 @@ for (const client of ["desktop","editor"]) test(client+" shows the conversation 
   ui.receive({type:"cost",cost:{calls:0,budget}});
   assert.equal(button.textContent,"Cost USD 0 / USD 5");
   assert.equal(button.disabled,false);
+  const tiny=summarizeCosts([{cost:{source:"estimated",amount:0.000632,currency:"USD"}}]);
+  ui.receive({type:"cost",cost:{...tiny,budget}});
+  assert.equal(button.textContent,client==="desktop" ? "Est. < USD 0.001 / USD 5" : "Cost ~USD 0.000632 / USD 5");
+  if (client==="desktop") assert.match(button["aria-description"],/USD 0\.000632 estimated/);
+  ui.receive({type:"cost",cost:{...tiny,budget:{currency:"USD",amount:0.0008}}});
+  assert.equal(button.textContent,"Cost ~USD 0.000632 / USD 0.0008");
+  assert.equal(button["aria-description"],undefined);
   const cost=summarizeCosts([
     {cost:{source:"estimated",amount:0.0123,currency:"USD"}},
     {cost:{source:"measured",amount:0.2,currency:"EUR"}},
@@ -1621,8 +1628,9 @@ for (const client of ["editor","desktop"]) {
     assert.equal(input.value,"");
     assert.match(ui.suggestion(),/workspace/);
     if (client==="desktop") {
-      assert.equal(input.placeholder,ui.suggestion());
+      assert.equal(input.placeholder,"Ask a question or describe a change");
       assert.equal(ui.get("useFollowup").hidden,false);
+      assert.ok(ui.get("suggestionKeys").textContent.includes(ui.suggestion()));
     }
     assert.ok(!ui.sent.some(message=>message.type==="suggest"));
     ui.click("improve");
