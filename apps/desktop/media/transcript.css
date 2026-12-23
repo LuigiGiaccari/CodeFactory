@@ -128,11 +128,11 @@
 #chat .turn-body > :is(ul,ol) { padding-left: 1.6em }
 #chat .turn-body li + li { margin-top: .16rem }
 #chat .turn-body :is(h3,h4,h5,h6) { line-height:1.35; font-weight:600 }
-#chat .turn-body h3 { font-size:1.25em }
-#chat .turn-body h4 { font-size:1.125em }
-#chat .turn-body h5 { font-size:1.0625em }
-#chat .turn-body h6 { font-size:1em }
-#chat .turn-body > * + :is(h3,h4,h5,h6) { margin-top:1rem }
+#chat .turn-body h3 { font-size:1.375em }
+#chat .turn-body h4 { font-size:1.25em }
+#chat .turn-body h5 { font-size:1.125em }
+#chat .turn-body h6 { font-size:1.0625em }
+#chat .turn-body > * + :is(h3,h4,h5,h6) { margin-top:1.25rem }
 #chat .turn-body > :is(h3,h4,h5,h6) + * { margin-top:.375rem }
 #chat .turn-body code { font: var(--type-code) var(--mono); tab-size: 4 }
 #chat .reply-file {
@@ -169,12 +169,13 @@
   display: flex;
   align-items: center;
   gap: .6rem;
-  padding: .0625rem .55rem;
+  padding: .125rem .65rem;
   border-bottom: 1px solid var(--side-edge);
+  background: color-mix(in srgb,var(--text) 4%,var(--field));
   color: var(--secondary);
   font: var(--type-meta) var(--ui);
 }
-#chat .code-language { margin-right: auto; overflow-wrap: anywhere }
+#chat .code-language { margin-right: auto; overflow-wrap: anywhere; font-weight:600; color:var(--text) }
 #chat .copy-feedback { flex: none }
 #chat :is(.reply-actions,.prompt-actions) {
   display: flex;
@@ -185,12 +186,12 @@
   color: var(--secondary);
   font: var(--type-meta) var(--ui);
 }
-#chat :is(.reply-actions,.prompt-actions) .transcript-copy {
+#chat :is(.reply-actions,.prompt-actions,.code-toolbar) .transcript-copy {
   display: inline-flex;
   align-items: center;
   gap: .3rem;
 }
-#chat :is(.reply-actions,.prompt-actions) .ui-icon { width: .95rem; height: .95rem }
+#chat :is(.reply-actions,.prompt-actions,.code-toolbar) .ui-icon { width: .95rem; height: .95rem }
 #chat .prompt-actions { margin:0 0 0 auto; gap:.3rem }
 #chat .reply-heading { display:flex; flex-wrap:wrap; align-items:center; gap:0 .6rem; margin-bottom:.1rem }
 #chat .reply-heading :is(.turn-author,.reply-actions) { margin:0 }

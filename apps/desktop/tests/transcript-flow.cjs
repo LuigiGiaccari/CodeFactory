@@ -53,6 +53,8 @@ module.exports = async function verifyTranscript(app, page, workspace) {
   assert.equal(await footerTime.getAttribute("aria-label"), exact);
   assert.equal(await footerTime.innerText(), "Finished " + await formatTime(endedAt, undefined, "short"));
   assert.equal(await copyReply.locator('use[href="#cf-icon-copy"]').count(), 1);
+  assert.equal(await body.locator(".code-language").innerText(),"JavaScript");
+  assert.equal(await body.getByRole("button",{name:"Copy code"}).locator('use[href="#cf-icon-copy"]').count(),1);
   const [copyBox, stampBox] = await Promise.all([copyReply.boundingBox(), footerTime.boundingBox()]);
   assert.ok(copyBox.y < stampBox.y + stampBox.height && stampBox.y < copyBox.y + copyBox.height);
   await copyReply.focus();

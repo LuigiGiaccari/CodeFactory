@@ -38,6 +38,20 @@ function setSidebarTitle(label,title,prefix) {
   label.replaceChildren(start,tail);
 }
 
+function appendSearchHighlights(node,value,needle) {
+  let start = 0;
+  if (needle && needle.length <= value.length) {
+    const pattern = new RegExp(RegExp.escape(needle),"giu");
+    for (const hit of value.matchAll(pattern)) {
+      const mark = document.createElement("mark");
+      mark.textContent = hit[0];
+      node.append(value.slice(start,hit.index),mark);
+      start = hit.index + hit[0].length;
+    }
+  }
+  node.append(value.slice(start));
+}
+
 function sidebarGlyph(symbol) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
   svg.classList.add("ui-icon");
@@ -115,7 +129,7 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
     button.append(status);
   }
   const quiet = ["saved","open","complete"].includes(symbol) && !row.unread;
-  status.hidden = quiet || (symbol === "draft" && !!draftHelp);
+  status.hidden = quiet;
   const existing = status.firstElementChild;
   if (existing?.dataset.status !== symbol) {
     const icon = sidebarGlyph("status-"+symbol);

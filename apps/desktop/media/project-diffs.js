@@ -260,17 +260,31 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     // Whitespace alone is not a useful anchor for unrelated replacements.
     if (![...oldMatches].some(index => old[index].trim())) return;
     for (const [code,tokens,matched] of [[before,old,oldMatches],[after,next,newMatches]]) {
+      // Replacement boundaries can fall inside a string or comment. Slice the
+      // already-colored line so its unchanged portions keep their token colors.
       const content = document.createDocumentFragment();
+      let part = code.firstChild, offset = 0;
       for (let start = 0; start < tokens.length;) {
         const unchanged = matched.has(start);
         let end = start + 1;
         while (end < tokens.length && matched.has(end) === unchanged) end++;
         const text = tokens.slice(start,end).join("");
-        if (unchanged) content.append(text);
-        else {
+        if (!unchanged) {
           const mark = document.createElement("mark");
           mark.textContent = text;
           content.append(mark);
+        }
+        for (let left = text.length; left > 0;) {
+          const value = part.textContent;
+          const take = Math.min(left,value.length-offset);
+          if (unchanged) {
+            const slice = part.cloneNode(false);
+            slice.textContent = value.slice(offset,offset+take);
+            content.append(slice);
+          }
+          left -= take;
+          offset += take;
+          if (offset === value.length) { part = part.nextSibling; offset = 0; }
         }
         start = end;
       }
@@ -280,6 +294,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
 
   function showDiff(diff,workingChanges=[],truncated=false,hunkKeys=[]) {
     const lines = diff.replace(/\r?\n$/,"").split(/\r?\n/);
+    // Apply the preview size bound to the entire patch, not each line.
+    const language = diff.length <= 65536 && /\.([\w+]+)$/.exec(selected?.path || "")?.[1];
     const rows = document.createDocumentFragment();
     hunks=[];
     activeHunk=-1;
@@ -372,7 +388,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
           } else if (line[0] !== "-") current.title="This staged line is unavailable in the working file.";
           const sign = document.createElement("span"), code = document.createElement("code");
           sign.textContent = line[0];
-          code.textContent = line.slice(1);
+          const sourceLine = line.slice(1);
+          if (!language || !desktopSyntax.paint(code,sourceLine,language)) code.textContent = sourceLine;
           if (line[0] === "-") removed.push(code);
           else if (line[0] === "+" && replacement < removed.length) emphasizeReplacement(removed[replacement++],code);
           else if (line[0] === " ") { removed = []; replacement = 0; }

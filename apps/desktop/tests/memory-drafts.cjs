@@ -26,7 +26,9 @@ module.exports = async function memoryDrafts(page,app) {
   await noteButton(id).click();
   const applyMode=dialog.getByRole("combobox",{name:"Apply note"});
   assert.equal(await applyMode.inputValue(),"relevant");
+  assert.equal(await active.locator("small b").innerText(),"When relevant");
   await applyMode.selectOption("always");
+  assert.equal(await active.locator("small b").innerText(),"Always");
   await dialog.locator("#memorySave").click();
   await dialog.locator("#memoryFields:not(:disabled)").waitFor();
   await text.fill(edited);
@@ -40,6 +42,8 @@ module.exports = async function memoryDrafts(page,app) {
   await query.fill("REVIEWED");
   assert.equal(await active.getAttribute("data-note-id"),id);
   assert.match(await active.innerText(),/….*reviewed/);
+  assert.equal(await active.locator("mark").innerText(),"reviewed");
+  assert.equal(await active.locator("small b").innerText(),"Always");
   await filter.selectOption("workspace");
   assert.equal(await dialog.locator("#memoryMatches").innerText(),"No matching notes.");
   await filter.selectOption("user");

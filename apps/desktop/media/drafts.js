@@ -1,6 +1,8 @@
 function createDraftBrowser(by,api,storage,showComposer) {
   const dialog=by("draftsDialog"), query=by("draftsQuery"), status=by("draftsStatus");
   const project=by("draftsProject"), folder=by("draftsFolder"), list=by("draftsList");
+  const filters=by("draftsFilters");
+  filters.onclick=()=>{filters.ariaExpanded=String(filters.ariaExpanded!=="true");};
   const prefix="codefactory.draft.", privateFiles=new Map();
   const date=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
   let rows=[], generation=0, opening=false;
@@ -29,19 +31,21 @@ function createDraftBrowser(by,api,storage,showComposer) {
     }
   });
   const projectKey=row=>row.projectId || "-";
-  const location=row=>[row.projectName || "Without a project",row.folder.split(/[\\/]/).pop(),row.treeLabel].filter(Boolean).join(" · ");
+  const location=row=>[row.projectName || "Standalone chats",row.folder.split(/[\\/]/).pop(),row.treeLabel].filter(Boolean).join(" · ");
   function folders() {
     const paths=new Set(rows.filter(row=>!project.value || project.value===projectKey(row)).map(row=>row.folder));
     folder.replaceChildren(new Option("All folders",""));
     for (const path of paths) folder.add(new Option(path,path));
   }
-  function text(tag,value) {
+  function text(tag,value,needle) {
     const node=document.createElement(tag);
-    node.textContent=value;
+    appendSearchHighlights(node,value,needle);
     return node;
   }
   function render() {
     const needle=query.value.trim().toLowerCase();
+    const active=Number(!!project.value)+Number(!!folder.value);
+    filters.textContent=active ? "Filters ("+active+")" : "Filters";
     list.replaceChildren();
     for (const row of rows) {
       if ((project.value && project.value!==projectKey(row)) || (folder.value && folder.value!==row.folder)) continue;
@@ -57,11 +61,12 @@ function createDraftBrowser(by,api,storage,showComposer) {
         stamp.dateTime=new Date(row.edited).toISOString();
         stamp.title="Last edited "+new Date(row.edited).toLocaleString();
       }
-      button.append(text("strong",title),stamp,text("small",location(row)));
+      button.append(text("strong",title,needle),stamp,text("small",location(row)));
       button.title=row.folder;
       if (row.text) {
-        const start=Math.max(0,index-36);
-        button.append(text("span",(start ? "…" : "")+row.text.slice(start,start+320)));
+        let start=Math.max(0,index-24);
+        while (start && start<index && !/\s/.test(row.text[start-1])) start++;
+        button.append(text("span",(start ? "…" : "")+row.text.slice(start,start+320),needle));
       }
       if (row.files.length) {
         const files=text("small","Files · ");
@@ -70,7 +75,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
           if (i) files.append(", ");
           const hit=needle && matchesFile(file);
           const label=hit && !file.name.toLowerCase().includes(fileNeedle) ? file.path : file.name;
-          const part=text(hit ? "mark" : "bdi",label);
+          const part=text("bdi",label,hit ? fileNeedle : "");
           part.title=file.path || file.name;
           files.append(part);
         }
@@ -96,6 +101,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
   by("draftsToggle").onclick=async()=>{
     const ticket=++generation;
     query.value="";
+    filters.ariaExpanded="false";
+    filters.textContent="Filters";
     status.textContent="Finding drafts…";
     rows=[];
     project.replaceChildren(new Option("All projects",""));
@@ -120,7 +127,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
         files:privateFiles.get(row.key) || row.files || [],
         edited:Math.max(Number(storage.getItem(prefix+row.key+".edited")) || 0,row.edited || 0)
       })).filter(row=>row.text || row.files.length).sort((a,b)=>b.edited-a.edited);
-      const names=new Map(rows.map(row=>[projectKey(row),row.projectName || "Without a project"]));
+      const names=new Map(rows.map(row=>[projectKey(row),row.projectName || "Standalone chats"]));
       for (const [key,label] of names) project.add(new Option(label,key));
       folders();
       render();

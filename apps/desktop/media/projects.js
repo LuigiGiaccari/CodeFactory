@@ -321,6 +321,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
         navigation.clear();
         api.postMessage({type:"openProject",id:item.id});
       },item.id === project?.id);
+      button.prepend(sidebarGlyph("icon-projects"));
       button.dataset.key = item.id;
       button.title = item.name;
       const edit = renameButton({projectId:item.id},item.name);

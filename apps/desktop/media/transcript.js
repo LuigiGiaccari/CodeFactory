@@ -167,6 +167,13 @@ function createDesktopTranscript(chat, openRestart) {
     }
   }
 
+  const languageNames = new Map([
+    ["js","JavaScript"],["javascript","JavaScript"],["ts","TypeScript"],["typescript","TypeScript"],
+    ["jsx","JSX"],["tsx","TSX"],["py","Python"],["python","Python"],["rs","Rust"],["go","Go"],
+    ["cpp","C++"],["cs","C#"],["csharp","C#"],["c","C"],["java","Java"],["sh","Shell"],
+    ["bash","Bash"],["ps1","PowerShell"],["powershell","PowerShell"],["json","JSON"],["sql","SQL"],
+    ["html","HTML"],["css","CSS"],["md","Markdown"],["diff","Diff"],["patch","Patch"]
+  ]);
   let nextCodeId = 0;
   function codeBlock(body, language) {
     const block = element("div", "code-block");
@@ -175,7 +182,9 @@ function createDesktopTranscript(chat, openRestart) {
     const code = element("code");
     code.dataset.language = language;
     const [copy, feedback] = copyControl("Copy", "Copy code", () => code.textContent);
-    bar.append(element("span", "code-language", language || "Code"), feedback);
+    copy.prepend(sidebarGlyph("icon-copy"));
+    const label = languageNames.get(language.toLowerCase()) || language || "Code";
+    bar.append(element("span", "code-language", label), feedback);
     const diff = /^(diff|patch)$/i.test(language);
     if (diff) {
       block.classList.add("reply-diff");

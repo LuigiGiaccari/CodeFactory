@@ -51,11 +51,11 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     return result.message;
   }
   await choose(project);
-  const railFile = path.join(project,"rail notes.txt");
-  await fs.writeFile(railFile,"index version\n");
+  const railFile = path.join(project,"rail notes.ts");
+  await fs.writeFile(railFile,'const label = "index version";\n');
   await fs.writeFile(path.join(project,"rail image.bin"),Buffer.from([0,1,2]));
-  await git("add","rail notes.txt","rail image.bin");
-  await fs.writeFile(railFile,"working version\n");
+  await git("add","rail notes.ts","rail image.bin");
+  await fs.writeFile(railFile,'const label = "working version";\n');
   const longLine = "untracked version " + "x".repeat(240);
   await fs.writeFile(path.join(project,"rail draft.txt"),longLine + "\n");
   await page.locator("#railDiffs").click();
@@ -66,7 +66,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     if (await collapsed.isVisible()) await collapsed.click();
   };
   for (const [file,kind,addition] of [
-    ["rail notes.txt","staged","index version"], ["rail notes.txt","unstaged","working version"],
+    ["rail notes.ts","staged","index version"], ["rail notes.ts","unstaged","working version"],
     ["rail draft.txt","untracked","untracked version"],
   ]) {
     await browseChanges();
@@ -77,10 +77,16 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     const added = page.locator("#projectDiffReview .diff-add");
     assert.equal(await added.locator(".diff-new-line").textContent(),"1");
     assert.equal(await added.locator(".diff-old-line").textContent(),"");
+    if (file.endsWith(".ts")) {
+      assert.equal(await added.locator("code").textContent(),'const label = "'+addition+'";');
+      assert.equal(await added.locator(".syntax-keyword").textContent(),"const");
+      assert.ok((await added.locator(".syntax-string").allTextContents()).join("").includes(' version"'));
+    }
     if (kind === "unstaged") {
       const removed = page.locator("#projectDiffReview .diff-remove");
       assert.equal(await removed.locator(".diff-old-line").textContent(),"1");
       assert.equal(await removed.locator(".diff-new-line").textContent(),"");
+      assert.equal(await removed.locator(".syntax-keyword").textContent(),"const");
       assert.deepEqual(await removed.locator("code mark").allTextContents(),["index"]);
       assert.deepEqual(await added.locator("code mark").allTextContents(),["working"]);
       await require("./find-diff-and-customizations.cjs").findDiff(page);
@@ -89,7 +95,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
       assert.doesNotMatch(await page.locator("#projectDiffReview").textContent(),/diff --git|index [a-f0-9]+\.\./);
       await page.locator("#projectDiffRawToggle").press("Enter");
       await page.locator("#projectDiffRaw").waitFor();
-      const expected = await git("diff","--no-color","--cached","--","rail notes.txt");
+      const expected = await git("diff","--no-color","--cached","--","rail notes.ts");
       assert.equal(await page.locator("#projectDiffRaw").textContent(),expected.stdout);
       const filter = page.getByRole("searchbox",{name:"Filter changes by path"});
       const type = page.getByRole("combobox",{name:"Filter by change type"});
@@ -118,12 +124,12 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.locator("#projectDiffReview .diff-note").filter({hasText:"Binary files"}).waitFor();
   await page.locator("#railFiles").click();
   const drawer = page.locator("#projectToolDrawer");
-  await drawer.locator('#sideTree [data-path="rail notes.txt"]').click();
+  await drawer.locator('#sideTree [data-path="rail notes.ts"]').click();
   await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value.includes("working version"));
   assert.ok(await page.locator("#fileReader #sideFilePreview").isVisible());
   assert.equal(await drawer.locator("#sideFilePreview").count(),0);
-  const changedRow=page.locator('#sideTree [data-path="rail notes.txt"]');
-  await page.waitForFunction(()=>document.querySelector('#sideTree [data-path="rail notes.txt"]')?.dataset.change==="Edited");
+  const changedRow=page.locator('#sideTree [data-path="rail notes.ts"]');
+  await page.waitForFunction(()=>document.querySelector('#sideTree [data-path="rail notes.ts"]')?.dataset.change==="Edited");
   assert.match(await changedRow.getAttribute("aria-description"),/staged, unstaged/);
   assert.equal(await page.locator('#sideTree [data-path="rail draft.txt"]').getAttribute("data-change"),"New");
   await page.locator("#backToChat").click();
@@ -153,6 +159,9 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   try {
     await page.waitForFunction(()=>innerWidth<=760 && document.body.classList.contains("side-collapsed") &&
       !document.querySelector("#fileReader").hidden && document.activeElement.id==="sideFilePreview");
+    assert.ok(await page.locator("#conversationTitle").isHidden());
+    assert.equal(await page.locator("#readerFilename").textContent(),"rail notes.ts");
+    assert.ok((await page.locator("#sideFilePreview").boundingBox()).y<130,"Compact preview leaves room for source");
     await page.keyboard.press("Escape");
     await drawer.waitFor({state:"hidden"});
     assert.ok(await page.locator("#prompt").evaluate(input=>input===document.activeElement));
@@ -163,7 +172,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await drawer.locator("#sideTree").waitFor();
   await page.locator("#railFiles").click();
   await drawer.waitFor({state:"hidden"});
-  await git("rm","-q","--cached","-f","--","rail notes.txt","rail image.bin");
+  await git("rm","-q","--cached","-f","--","rail notes.ts","rail image.bin");
   await fs.unlink(railFile);
   await fs.unlink(path.join(project,"rail image.bin"));
   await fs.unlink(path.join(project,"rail draft.txt"));
