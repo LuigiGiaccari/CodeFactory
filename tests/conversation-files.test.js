@@ -17,6 +17,9 @@ test("classifies absolute links without inspecting files before the user's click
   for (const name of [file,pathToFileURL(file).href,"./test note.md"])
     assert.deepEqual(resolve(name,2),{file,relative:"test note.md",line:2});
   assert.equal(resolve(path.join(tmp,"outside.md")).relative,undefined);
+  const driveRooted = name => "/" + path.relative(path.parse(root).root,name).split(path.sep).join("/");
+  assert.deepEqual(resolve(driveRooted(file),2),resolve(file,2));
+  assert.deepEqual(resolve(driveRooted(path.join(tmp,"outside.md"))),resolve(path.join(tmp,"outside.md")));
   assert.throws(()=>resolve(file,0));
   for (const name of ["https://example.test/a","command:calc","../outside",".git/config","//host/share/file",
     "file://host/share/file","file:///tmp/%2e%2e/example","file:///tmp/example?foo","name.txt:stream"])

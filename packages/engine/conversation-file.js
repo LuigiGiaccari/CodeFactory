@@ -18,7 +18,16 @@ export function conversationFileLocation(workspace, request) {
     name = fileURLToPath(name);
   }
   name = name.replaceAll("\\","/");
-  if (process.platform === "win32") name = name.replace(/^\/([a-z]:\/)/i,"$1");
+  if (process.platform === "win32") {
+    name = name.replace(/^\/([a-z]:\/)/i,"$1");
+    // A drive-root-relative reference inherits the conversation's workspace
+    // drive, even when the application is installed on another drive.
+    if (/^\/(?!\/)/.test(name)) {
+      const drive = /^[a-z]:/i.exec(workspace || process.cwd())?.[0];
+      if (!drive) throw invalid();
+      name = drive+name;
+    }
+  }
   const absolute = path.isAbsolute(name);
   const parts = name.replace(process.platform === "win32" ? /^[a-z]:\//i : /^\//,"").split("/");
   if (name.startsWith("//") || !absolute && !workspace ||

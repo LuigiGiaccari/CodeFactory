@@ -317,6 +317,8 @@ In Desktop, use **+** in the central tab strip to open another conversation. Whi
 
 In VS Code, use **New Conversation Tab** to open another chat in the active editor group. Click a web link in chat to open it in your default browser. Shift+click to choose VS Code’s Simple Browser. In the CLI, start a separate `chat` or `run` process.
 
+In Desktop and VS Code, click a file reference such as `src/main.js:42` to open that line. For paths with spaces, use a Markdown link such as `[Build notes](<docs/Build notes.md>)`. Both clients show the destination for confirmation before opening a file outside the workspace.
+
 Open **Conversation messages** to send a note to another saved conversation in the same workspace. The recipient can inspect its inbox immediately. On its next user-initiated turn, the engine delivers up to eight unread notes as quoted context. Sending a note starts no model request. Use `message send --session <sender> --to <recipient> --text <message>` and `message inbox --session <recipient>` from the CLI.
 
 ### Conversation usage and account budget
