@@ -364,7 +364,7 @@
   <div class="side-heading"><h2 id="quickOpenHeading">Quick Open</h2>
     <form method="dialog"><button class="side-small" aria-label="Close Quick Open" title="Close">×</button></form>
   </div>
-  <input id="quickOpenInput" role="combobox" aria-label="Filename or path with optional line and column" aria-autocomplete="list" aria-expanded="false" aria-controls="quickOpenResults" placeholder="Filename or path:line:column" maxlength="256" autocomplete="off" spellcheck="false">
+  <input id="quickOpenInput" role="combobox" aria-label="Filename or path with optional line and column" aria-autocomplete="list" aria-expanded="false" aria-controls="quickOpenResults" placeholder="Filename or path:line:column" maxlength="32768" autocomplete="off" spellcheck="false">
   <label class="file-repository" hidden>Search in<select id="quickOpenRepository"></select></label>
   <ul id="quickOpenResults" role="listbox" aria-label="Matching files"></ul>
   <p id="quickOpenStatus" class="side-muted" role="status"></p>

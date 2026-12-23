@@ -12,7 +12,7 @@ module.exports = async function verifyQuickOpen(page,workspace) {
   }
   await page.locator("#sideFindFile").click();
   const input = page.locator("#quickOpenInput");
-  await input.fill("examples/"+name+":8000:6");
+  await input.fill('"'+path.join(workspace,"examples",name)+'":8000:6');
   await input.press("Enter");
   await page.waitForFunction(()=>{
     const field = document.getElementById("sideFilePreview");

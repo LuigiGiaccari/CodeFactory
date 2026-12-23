@@ -28,7 +28,8 @@
       time.setAttribute("aria-label",time.textContent+" · "+time.title);
       const open=time.closest("li").querySelector('[data-action="open"]');
       open.dataset.due=String(late>=0);
-      open.textContent=late>=0 ? "Open chat and run follow-up" : "Open chat in new tab";
+      open.textContent=late>=0 ? "Open chat" : "Open chat in new tab";
+      time.closest("li").querySelector('[data-action="run"]').hidden=late<0;
     }
   }
   function node(tag,text) {
@@ -95,12 +96,15 @@
     const open=node("button","");
     open.type="button";
     open.dataset.action="open";
-    open.onclick=async()=>{
+    const run=node("button","Run now");
+    run.type="button";
+    run.dataset.action="run";
+    const navigate=async action=>{
       if (saving) return;
       saving=dialog.inert=true;
       const {id,nextAt,remaining,sessionId,projectId,folder,treeId}=row;
       try {
-        await api.workspaceSchedules({action:"open",sessionId,projectId,folder,treeId,
+        await api.workspaceSchedules({action,sessionId,projectId,folder,treeId,
           expected:{id,nextAt,remaining},due:open.dataset.due==="true"});
         dialog.close();
       } catch (error) {
@@ -108,6 +112,8 @@
         await load(readableError(error),id,"open");
       } finally { saving=dialog.inert=false; }
     };
+    open.onclick=()=>navigate("open");
+    run.onclick=()=>navigate("run");
     const more=node("button","⋯");
     more.type="button";
     more.dataset.action="more";
@@ -123,7 +129,7 @@
     menu.append(cancel);
     const actions=document.createElement("div");
     actions.className="agenda-actions";
-    actions.append(open,editButton,more,menu);
+    actions.append(open,run,editButton,more,menu);
     footer.append(meta,actions);
     li.append(header,prompt,footer);
     return li;

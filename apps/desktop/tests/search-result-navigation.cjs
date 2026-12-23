@@ -22,7 +22,11 @@ module.exports = async function verifySearchNavigation(executablePath) {
       });
     }
     const active=await seed(home,"Local notes",["Tide first","Tide second","Tide third",
-      ...Array.from({length:62},(_,i)=>"Berth reading "+(i+1))]);
+      ...Array.from({length:62},(_,i)=>"Berth reading "+(i+1)),
+      "Set the **harbor** threshold before sailing. Read the [signal book](https://example.test/hidden-destination).\n\n"+
+        "| Gauge | Setting |\n| --- | --- |\n| Dock | **Lower** limit |\n\n"+
+        "```txt\nKeep **literal** symbols.\n```",
+      "Literal **harbor** threshold in a user prompt."]);
     await seed(path.join(desktop,"projects",project.id),"Project notes",["Tide fourth"]);
     await fs.writeFile(path.join(desktop,"settings.json"),JSON.stringify({workspace,projects:[project],selectedSessions:{[workspace]:active}}));
     const profile=path.join(home,"provider.json");
@@ -85,6 +89,29 @@ module.exports = async function verifySearchNavigation(executablePath) {
     await page.waitForFunction(()=>document.querySelectorAll("#sideSessionList .side-match")[60]===document.activeElement);
     await query.press("Escape");
     console.log("Narrow chat search stepped between matching messages, restored the exact result and expanded group across project contexts, and excluded title-only navigation.");
+
+    await page.keyboard.press("Control+Shift+f");
+    await query.fill("harbor threshold");
+    await list.locator(".side-match mark").filter({hasText:/^harbor threshold$/}).waitFor();
+    assert.equal(await list.locator(".side-match").count(),1,"User prompt punctuation stays literal");
+    await list.locator(".side-match").click();
+    await page.waitForFunction(()=>CSS.highlights.get("conversation-match")?.values().next().value?.toString()==="harbor threshold");
+    const phrase=await page.evaluate(()=>{
+      const [range]=CSS.highlights.get("conversation-match");
+      return [range.startContainer.parentElement.tagName,range.endContainer.parentElement.tagName];
+    });
+    assert.deepEqual(phrase,["STRONG","P"]);
+    await controls.getByRole("button",{name:"Back to search"}).click();
+    await query.fill("hidden-destination");
+    await page.getByText("No matching conversations.",{exact:true}).waitFor();
+    for (const phrase of ["signal book","Lower limit","**literal** symbols"]) {
+      await query.fill(phrase);
+      await list.locator(".side-match").filter({hasText:phrase}).click();
+      await page.waitForFunction(phrase=>CSS.highlights.get("conversation-match")?.values().next().value?.toString()===phrase,phrase);
+      await controls.getByRole("button",{name:"Back to search"}).click();
+    }
+    await query.press("Escape");
+    console.log("All chats matched rendered Markdown, highlighted across inline boundaries and table cells, and preserved literal prompts and fenced code.");
 
     await fs.writeFile(path.join(workspace,"a.txt"),"tide ".repeat(55)+"\n");
     await fs.writeFile(path.join(workspace,"b.txt"),"tide at noon\n");

@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
 import { acknowledgeAttention, listSessions, listSessionSchedules, organizeSession, preferenceStem, withSession } from "../packages/engine/sessions.js";
-import { cancelScheduledFollowup } from "../packages/engine/scheduled-followups.js";
+import { cancelScheduledFollowup, holdDueFollowup } from "../packages/engine/scheduled-followups.js";
 import { createChatHost } from "../apps/editor/host.mjs";
 
 async function fixture(t, responder) {
@@ -28,6 +28,34 @@ async function fixture(t, responder) {
   const scope = {workspace,sessionId};
   return {open,engine,scope,calls,home};
 }
+
+test("an overdue inspection survives reopen and rejects outstanding timer claims until it is explicitly released",async t=>{
+  const {engine,open,scope,home,calls}=await fixture(t,async()=>({content:"Ready."}));
+  let now=Date.now();
+  t.mock.method(Date,"now",()=>now);
+  const item=await engine.scheduleFollowup({...scope,prompt:"Update the build",nextAt:now+60000,remaining:2,intervalMinutes:20});
+  await assert.rejects(holdDueFollowup(home,scope,item,true),/changed/);
+  now+=120000;
+  await holdDueFollowup(home,scope,item,true);
+  const reopened=await open();
+  const run=()=>reopened.run({...scope,scheduledId:item.id});
+  assert.equal((await run()).skippedSchedule,true);
+  assert.equal(calls.length,1); // Only the fixture's initial turn.
+  assert.deepEqual(await reopened.scheduledFollowup(scope),{...item,heldForReview:true});
+  await reopened.releaseDueFollowup({...scope,expected:item});
+  await run();
+  assert.equal(calls.length,2);
+  await assert.rejects(holdDueFollowup(home,scope,item,true),/changed/);
+  assert.equal((await run()).skippedSchedule,true);
+  const next=await reopened.scheduledFollowup(scope);
+  assert.equal(next.remaining,1);
+  assert.equal(next.nextAt,now+20*60000);
+  assert.equal(next.heldForReview,undefined);
+  now=next.nextAt;
+  await run();
+  assert.equal(calls.length,3);
+  assert.equal(await reopened.scheduledFollowup(scope),null);
+});
 
 test("overdue schedules survive reopening, claim at most once and keep their interval", async t=>{
   const entered = Promise.withResolvers(), proceed = Promise.withResolvers();

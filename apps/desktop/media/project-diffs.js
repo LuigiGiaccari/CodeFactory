@@ -10,13 +10,17 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const find = createDiffFind(by,pane,patch,review,raw);
   const shortWindow = matchMedia("(max-height:680px)");
   const recall = by("promptRecall"), recallNotice = by("projectDiffRecall");
+  let attached=new Set();
   function updateAttachmentActions() {
     const buttons=review.querySelectorAll(".diff-hunk-actions button");
     recallNotice.hidden=recall.hidden || !buttons.length;
     for (const button of buttons) {
-      button.disabled=!recall.hidden || button.hasAttribute("data-truncated") || button.hasAttribute("data-adding");
+      const added=attached.has(button.dataset.hunkKey);
+      button.textContent=added ? "Added to draft" : "Add change to message";
+      button.setAttribute("aria-disabled",String(added));
+      button.disabled=!recall.hidden || button.hasAttribute("data-truncated");
       button.title=!recall.hidden ? recallNotice.textContent : button.hasAttribute("data-truncated") ?
-        "The preview ends before this change can be attached in full." : "Attach this change with its path and original diff lines";
+        "The preview ends before this change can be attached in full." : added ? "This change is already attached to this draft." : "Attach this change with its path and original diff lines";
     }
   }
   new MutationObserver(updateAttachmentActions).observe(recall,{attributes:true,attributeFilter:["hidden"]});
@@ -129,7 +133,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     }
   }
 
-  function showDiff(diff,workingChanges=[],truncated=false) {
+  function showDiff(diff,workingChanges=[],truncated=false,hunkKeys=[]) {
     const lines = diff.replace(/\n$/,"").split(/\r?\n/);
     const rows = document.createDocumentFragment();
     let inHunk = false, oldLine, newLine;
@@ -146,7 +150,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       }
       return line+shift;
     }
-    let hunk, add;
+    let hunk, add, hunkIndex=0;
     for (const line of lines) {
       const range = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
       if (range) {
@@ -174,13 +178,16 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         hunk = source;
         add = document.createElement("button");
         add.type = "button";
+        add.dataset.hunkKey = hunkKeys[hunkIndex++];
         add.textContent = "Add change to message";
         add.onclick = async event=>{
           const button = event.currentTarget;
-          if (!recall.hidden) return;
+          if (!recall.hidden || attached.has(button.dataset.hunkKey) || button.hasAttribute("data-adding")) return;
           button.setAttribute("data-adding","");
-          button.disabled = true;
-          try { await addChange({...snapshot,hunk:source.join("\n")}); }
+          try {
+            await addChange({...snapshot,hunk:source.join("\n")});
+            if (button.isConnected) report("Change attached to your next message.");
+          }
           catch (error) { if (button.isConnected) report(errorText(error)); }
           finally { button.removeAttribute("data-adding"); updateAttachmentActions(); }
         };
@@ -256,7 +263,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     try {
       const result = await request({action:"projectDiff",workspaceKey,repository,sessionId,path,kind});
       if (current !== generation) return;
-      showDiff(result.diff,result.workingChanges,result.truncated);
+      showDiff(result.diff,result.workingChanges,result.truncated,result.hunkKeys);
       const detail = result.notice || (!result.diff && "No diff available for this change.");
       report([detail,result.truncated && "Diff truncated."].filter(Boolean).join(" "));
     } catch (error) {
@@ -359,6 +366,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   next.onclick = () => { offset += pageSize; showPage(); };
   refresh.onclick = reload;
   return {
+    setAttached(keys) {
+      attached=new Set(keys);
+      updateAttachmentActions();
+    },
     setVisible(value) {
       if (visible === value) return;
       visible = value;
