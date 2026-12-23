@@ -147,9 +147,12 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await resize(500,540);
     assert.ok(await row.isHidden());
     assert.ok((await output.boundingBox()).height>=200,"Narrow windows must leave room to read output");
+    const opener=await row.getByRole("button",{includeHidden:true}).elementHandle();
     await back.press("Enter");
     await row.waitFor();
-    assert.ok(await row.getByRole("button").evaluate(button=>button===document.activeElement));
+    assert.ok(await opener.evaluate(button=>button===document.activeElement && !button.hasAttribute("aria-current")),
+      "Back restores focus to the original button and clears its selection");
+    await opener.dispose();
     await row.getByRole("button").press("Enter");
     await output.waitFor();
     assert.ok(await back.evaluate(button=>button===document.activeElement));

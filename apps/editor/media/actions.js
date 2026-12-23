@@ -743,10 +743,12 @@ function conversationActions(by,post,mailStore) {
     by("workspaceJobStatus").textContent=id ? "Loading output…" : "";
   }
   by("workspaceJobBack").onclick=()=>{
+    // Keep the existing button and scroll position. A fresh list request here
+    // would replace the focused button as the user returns to the list.
     const opener=by("workspaceJobList").querySelector('[aria-current="true"]');
+    opener?.removeAttribute("aria-current");
     inspectWorkspaceJob();
     (opener || by("workspaceJobRefresh")).focus();
-    void loadWorkspaceJobs();
   };
   const jobStartFormat=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit"});
   const jobExactFormat=new Intl.DateTimeFormat(undefined,{year:"numeric",month:"long",day:"numeric",hour:"numeric",
@@ -757,7 +759,7 @@ function conversationActions(by,post,mailStore) {
     return {short:jobStartFormat.format(date),exact:jobExactFormat.format(date),iso:date.toISOString()};
   }
   async function loadWorkspaceJobs(refreshLog=false) {
-    const ticket=++workspaceJobTicket;
+    const ticket=++workspaceJobTicket, requestedJob=inspectedWorkspaceJob;
     const list=by("workspaceJobList"), status=by("workspaceJobStatus"), output=by("workspaceJobOutput");
     const current=()=>ticket===workspaceJobTicket && by("jobsDialog").open && jobScope.value==="workspace";
     clearTimeout(jobTimer);
@@ -790,6 +792,8 @@ function conversationActions(by,post,mailStore) {
           row.append(time);
         }
         button.onclick=()=>{
+          list.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
+          button.setAttribute("aria-current","true");
           inspectWorkspaceJob(job.id);
           by("workspaceJobBack").focus();
           void loadWorkspaceJobs();
@@ -805,10 +809,14 @@ function conversationActions(by,post,mailStore) {
         const details=await workspaceJobs({action:"output",workspaceKey:jobWorkspaceKey,sessionId:selected.sessionId,id:selected.id,
           includeRetainedLog:workspaceSearch.needsLog(refreshLog,["running","starting"].includes(selected.state))});
         if (!current()) return;
-        status.textContent="Output for "+formatJobCommand(selected)+" · "+(selected.title || "Untitled conversation");
-        const text=[details.truncated && "[Earlier output omitted]",details.output,details.error].filter(Boolean).join("\n") || "No output.";
-        if (output.textContent!==text) output.textContent=text;
-        workspaceSearch.show(details);
+        // Back can be pressed while output is loading. Keep polling live jobs
+        // without reopening the log the user just left.
+        if (selected.id===inspectedWorkspaceJob) {
+          status.textContent="Output for "+formatJobCommand(selected)+" · "+(selected.title || "Untitled conversation");
+          const text=[details.truncated && "[Earlier output omitted]",details.output,details.error].filter(Boolean).join("\n") || "No output.";
+          if (output.textContent!==text) output.textContent=text;
+          workspaceSearch.show(details);
+        }
       } else {
         const wasInspecting=!!inspectedWorkspaceJob;
         inspectWorkspaceJob();
@@ -817,7 +825,9 @@ function conversationActions(by,post,mailStore) {
       }
       if (rows.some(job=>["running","starting"].includes(job.state))) jobTimer=setTimeout(loadWorkspaceJobs,2500);
     } catch (error) {
-      if (current()) { output.hidden=true; workspaceSearch.reset(); status.textContent=error.message; }
+      if (current() && requestedJob===inspectedWorkspaceJob) {
+        output.hidden=true; workspaceSearch.reset(); status.textContent=error.message;
+      }
     }
   }
   function showJobScope() {
