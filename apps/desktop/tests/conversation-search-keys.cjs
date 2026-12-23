@@ -28,6 +28,11 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
   await page.locator("#sideSessionEmpty").getByText("4 matches in 1 chat",{exact:true}).waitFor();
   const rows=page.locator("#sideSessionList .side-match:visible");
   assert.equal(await rows.count(),1);
+  assert.equal(await page.locator("#sideSessionList .side-match-total").innerText(),"4");
+  assert.equal(await page.locator("#sideSessionList .side-message-count:visible").count(),0);
+  const mark=rows.first().locator("mark").first();
+  assert.ok(await mark.evaluate(node=>["rgb(217, 180, 105)","rgb(255, 223, 141)"].includes(getComputedStyle(node).backgroundColor)),
+    "Chat matches share Find in files' amber highlight");
   const disclosure=page.locator("#sideSessionList summary[aria-label='4 matches in Materials comparison']");
   await filter.press("ArrowDown");
   await page.keyboard.press("ArrowDown");

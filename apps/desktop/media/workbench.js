@@ -447,6 +447,46 @@ function createAttachmentChips(by, post, review) {
   return {update,checked,thumbnail,syncReview,listReview,focusReview,textPreview,showSourceStatus};
 }
 
+function setupInferenceViewport(by) {
+  const chart=by("inferenceChart"), viewport=by("inferenceViewport");
+  const range=by("visibleInferences"), locate=by("locateInference");
+  chart.before(viewport);
+  const selection=()=>chart.querySelector('[aria-pressed="true"]');
+  function showRange() {
+    if (viewport.hidden || !chart.clientWidth) return;
+    const bounds=chart.getBoundingClientRect();
+    let first,last;
+    for (const bar of chart.children) {
+      const box=bar.getBoundingClientRect();
+      if (box.left>=bounds.right) break;
+      if (box.right<=bounds.left) continue;
+      first??=bar.dataset.index;
+      last=bar.dataset.index;
+    }
+    const label=first===last ? "Call "+first+" in view" : "Calls "+first+"–"+last+" in view";
+    if (range.textContent!==label) range.textContent=label;
+  }
+  // The dialog can receive its history before the disclosure is open. Reveal
+  // the current call on layout or selection, never in response to manual scrolling.
+  function reveal() {
+    const current=selection();
+    viewport.hidden=!current || chart.dataset.layout!=="chart" || !by("singleInference").hidden;
+    if (viewport.hidden || !chart.clientWidth) return;
+    locate.textContent="Selected · #"+current.dataset.index;
+    const bounds=chart.getBoundingClientRect(), bar=current.getBoundingClientRect();
+    if (bar.right>bounds.right-4) chart.scrollLeft+=bar.right-bounds.right+4;
+    else if (bar.left<bounds.left+4) chart.scrollLeft+=bar.left-bounds.left-4;
+    showRange();
+  }
+  locate.onclick=()=>{
+    reveal();
+    selection()?.focus({preventScroll:true});
+  };
+  chart.addEventListener("scroll",showRange);
+  new ResizeObserver(reveal).observe(chart);
+  new MutationObserver(reveal).observe(chart,{childList:true,subtree:true,attributes:true,attributeFilter:["aria-pressed"]});
+}
+
 (() => {
   const by = id => document.getElementById(id);
   const settings = by("settingsDialog");
@@ -526,6 +566,7 @@ function createAttachmentChips(by, post, review) {
   historyStats.append(by("insightStart").closest("dl"),by("inferenceTotals"),by("inferenceMix"));
   by("inferenceHistoryFull").after(historyStats);
   by("inferenceDetails").before(by("selectedInference"));
+  setupInferenceViewport(by);
   usageDetails.remove();
   function resetUsageView() {
     for (const section of usageDialog.querySelectorAll(".usage-section")) section.open=false;
@@ -647,7 +688,11 @@ function createAttachmentChips(by, post, review) {
     if (message.type === "ready") {
       const firstMessage = !message.sessionId;
       by("composer").closest("main").classList.toggle("new-conversation",firstMessage);
-      by("suggestionCaption").textContent = firstMessage ? "Suggested first message" : "Suggested follow-up";
+      const suggestions = by("suggestionRow"), destination = by(firstMessage ? "starter" : "composerInfo");
+      if (suggestions.parentElement !== destination) {
+        if (firstMessage) destination.append(suggestions);
+        else destination.prepend(suggestions);
+      }
       by("useFollowup").setAttribute("aria-label",firstMessage ? "Use suggested first message in draft" : "Use suggested follow-up in draft");
     }
     if (message.type !== "desktopSetup") return;
@@ -657,6 +702,9 @@ function createAttachmentChips(by, post, review) {
     by("activeProjectName").hidden = !project;
     by("activeProjectName").title = project?.name || "";
     const folder = message.recentWorkspaces.find(dir => dir.path === message.activePath);
+    by("starterWorkspace").textContent = message.profileName && message.workspace ?
+      folder?.name || message.activePath?.split(/[\\/]/).pop() || "" : "";
+    by("starterWorkspace").title = message.activePath || "";
     const projectName = project && comparableName(project.name);
     by("location").hidden = !!(projectName && project.folders.length === 1 && folder &&
       project.folders[0] === folder.path && comparableName(folder.name) === projectName);

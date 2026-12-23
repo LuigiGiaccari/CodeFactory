@@ -85,15 +85,24 @@
 #chat .prompt-disclosure { display:block; margin-top:.4rem; border:0; padding:.15rem 0; background:transparent; color:var(--accent); font:600 var(--type-meta) var(--ui); cursor:pointer }
 #chat .prompt-disclosure::after { content:""; display:inline-block; width:.4em; height:.4em; margin:0 .4em .15em; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg) }
 #chat .prompt-disclosure[aria-expanded=true]::after { transform:rotate(225deg); vertical-align:-.15em }
-#chat .reply-table { container-type:inline-size scroll-state }
-#chat .reply-table table { border-collapse:separate; border-spacing:0 }
+#chat .reply-table {
+  container-type:inline-size scroll-state;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:start;
+  column-gap:.5rem;
+  margin-bottom:0;
+}
+#chat .reply-table table { border-collapse:separate; border-spacing:0; font-variant-numeric:tabular-nums }
 #chat .reply-table :is(td,th) { overflow-wrap:normal; border-width:0 1px 1px 0 }
-#chat .reply-table th { border-top-width:1px }
+#chat .reply-table :is(td,th):not(:last-child) { border-inline-end-color:color-mix(in srgb,var(--side-edge) 55%,transparent) }
+#chat .reply-table tbody tr:not(:last-child) td { border-bottom-color:color-mix(in srgb,var(--side-edge) 65%,transparent) }
+#chat .reply-table th { border-top-width:1px; background:color-mix(in srgb,var(--text) 5%,var(--canvas)); font-weight:600 }
 #chat .reply-table :is(td,th):first-child {
   position:sticky; inset-inline-start:0; z-index:1; border-inline-start-width:1px;
-  background:var(--canvas); max-width:min(24ch,36cqi); min-width:min(9ch,25cqi); overflow-wrap:anywhere;
+  max-width:min(24ch,36cqi); min-width:min(9ch,25cqi); overflow-wrap:anywhere;
 }
-#chat .reply-table th:first-child { background:var(--surface) }
+#chat .reply-table td:first-child { background:var(--canvas) }
 #chat .reply-table td[data-numeric] { white-space:nowrap; font-variant-numeric:tabular-nums }
 #chat .reply-table td[data-numeric="auto"] { text-align:end }
 @container scroll-state(scrollable: inline-end) {
@@ -115,12 +124,13 @@
 #chat .turn-body > * + * { margin-top: .65rem }
 #chat .turn-body > :is(ul,ol) { padding-left: 1.6em }
 #chat .turn-body li + li { margin-top: .16rem }
-#chat .turn-body :is(h3,h4,h5,h6) { line-height:1.35; font-weight:650 }
-#chat .turn-body h3 { font-size:1.375em }
-#chat .turn-body h4 { font-size:1.16em }
-#chat .turn-body :is(h5,h6) { font-size:1em; font-weight:600 }
-#chat .turn-body > * + :is(h3,h4) { margin-top:1.1em }
-#chat .turn-body > :is(h5,h6) + * { margin-top:.3em }
+#chat .turn-body :is(h3,h4,h5,h6) { line-height:1.35; font-weight:600 }
+#chat .turn-body h3 { font-size:1.25em }
+#chat .turn-body h4 { font-size:1.125em }
+#chat .turn-body h5 { font-size:1.0625em }
+#chat .turn-body h6 { font-size:1em }
+#chat .turn-body > * + :is(h3,h4,h5,h6) { margin-top:1rem }
+#chat .turn-body > :is(h3,h4,h5,h6) + * { margin-top:.375rem }
 #chat .turn-body code { font: var(--type-code) var(--mono); tab-size: 4 }
 #chat .reply-file {
   display: inline;
@@ -156,7 +166,7 @@
   display: flex;
   align-items: center;
   gap: .6rem;
-  padding: .24rem .55rem;
+  padding: .0625rem .55rem;
   border-bottom: 1px solid var(--side-edge);
   color: var(--secondary);
   font: var(--type-meta) var(--ui);
@@ -207,6 +217,8 @@
   position: sticky;
   left: 0;
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: .45rem;
   color: var(--secondary);

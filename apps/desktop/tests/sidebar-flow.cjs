@@ -184,13 +184,17 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await pinned.locator(".side-open-here").waitFor();
     const layout = await pinned.evaluate(button=>{
       const title=button.querySelector(".side-title"), bounds=title.getBoundingClientRect();
-      return {lines:bounds.height/parseFloat(getComputedStyle(title).lineHeight),
-        statusBelow:button.querySelector(".side-status-icon").getBoundingClientRect().top >= bounds.bottom};
+      const icon=button.querySelector(".side-status-icon").getBoundingClientRect();
+      return {height:button.getBoundingClientRect().height, clipped:title.scrollWidth>title.clientWidth,
+        inline:icon.right<=bounds.left && icon.top<bounds.bottom && icon.bottom>bounds.top};
     });
-    assert.ok(Math.abs(layout.lines-2)<0.1,"Current conversation titles wrap to two lines");
-    assert.ok(layout.statusBelow,"The current status sits below the title");
+    assert.ok(layout.height>=34 && layout.height<=36 && layout.inline && layout.clipped,
+      "A long selected title and its status share one compact row");
     const inactiveTitle = page.locator("#sidePinnedList").getByRole("button",{name:invoiceTitle,exact:true}).locator(".side-title");
     assert.equal(await inactiveTitle.evaluate(el=>getComputedStyle(el).whiteSpace),"nowrap");
+    await inactiveTitle.hover();
+    await page.getByRole("tooltip").filter({hasText:invoiceTitle}).waitFor();
+    await page.keyboard.press("Escape");
     await page.locator("#sideFilterToggle").click();
     await page.locator("#sideSessionFilter").fill("invoice");
     await page.locator(".side-match-heading mark").filter({hasText:"Invoice"}).waitFor();

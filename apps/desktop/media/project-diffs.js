@@ -110,7 +110,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const index = selectedIndex()+step;
     if (!matches[index]) return;
     const pageStart = Math.floor(index/pageSize)*pageSize;
-    if (pageStart === offset) void open(list.children[index-offset].firstElementChild);
+    if (pageStart === offset) void open(list.querySelectorAll("button")[index-offset]);
     else {
       offset = pageStart;
       selected = matches[index];
@@ -478,27 +478,37 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
 
   function showPage(reloadPatch = false,saved) {
     const rows = document.createDocumentFragment();
-    let active;
-    for (const {path,kind} of matches.slice(offset,offset+pageSize)) {
+    let active, group, lastKind;
+    for (const {path,kind,heading} of matches.slice(offset,offset+pageSize)) {
+      // Repeat the heading on a new page, with the full filtered count.
+      if (kind !== lastKind) {
+        const section = document.createElement("li"), title = document.createElement("h3");
+        title.id = "diffGroup-"+kind;
+        title.textContent = heading;
+        group = document.createElement("ul");
+        group.setAttribute("aria-labelledby",title.id);
+        section.append(title,group);
+        rows.append(section);
+        lastKind = kind;
+      }
       const row = document.createElement("li"), button = document.createElement("button");
-      const filename = document.createElement("span"), category = document.createElement("small");
+      const filename = document.createElement("span");
       filename.textContent = pathLabels.get(path);
-      filename.dataset.directory = path.slice(0,Math.max(0,path.lastIndexOf("/")));
-      category.textContent = labels[kind];
+      if (path.includes("/")) filename.dataset.directory = path.slice(0,path.lastIndexOf("/"));
       button.type = "button";
       button.dataset.path = path;
       button.dataset.kind = kind;
       button.setAttribute("aria-controls",patch.id);
       button.title = path;
       button.setAttribute("aria-label",path+" · "+labels[kind]);
-      button.append(filename,category);
+      button.append(filename);
       button.onclick = () => {
         browsing = false;
         if (button.hasAttribute("aria-current") && !patch.hidden) updateFileBar();
         else void open(button);
       };
       row.append(button);
-      rows.append(row);
+      group.append(row);
       if (selected?.path === path && selected.kind === kind) active = button;
     }
     list.replaceChildren(rows);
@@ -532,7 +542,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       total += paths.length;
       option.textContent = labels[kind] + " (" + paths.length + ")";
       if (kindFilter.value === "all" || kindFilter.value === kind) {
-        for (const path of paths) matches.push({path,kind});
+        for (const path of paths) matches.push({path,kind,heading:option.textContent});
       }
     }
     kindFilter.options[0].textContent = "All changes (" + total + ")";

@@ -15,7 +15,9 @@ module.exports = async function verifyWorkbench(app, page) {
   await page.waitForFunction(() => document.querySelectorAll("#chat article").length === 12);
 
   const cost=page.locator("#editConversationBudget");
-  await cost.filter({hasText:/~USD 0[.,]000632 \/ USD 5/}).waitFor();
+  await cost.filter({hasText:/Est\. < USD 0[.,]001 \/ USD 5/}).waitFor();
+  assert.match(await cost.getAttribute("aria-description"),/USD 0[.,]000632 estimated/);
+  assert.match(await cost.getAttribute("title"),/USD 0[.,]000632 estimated/);
   for (const [width, height] of [[1280,800], [1180,720], [760,560], [440,480]]) {
     await app.evaluate(({BrowserWindow}, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width,height]);
     await page.waitForFunction(width => innerWidth === width, width);
@@ -125,6 +127,12 @@ module.exports = async function verifyWorkbench(app, page) {
   const starts=await page.locator("#sideSessionList button[data-session-id] .side-title")
     .evaluateAll(titles=>titles.map(title=>title.getBoundingClientRect().left));
   assert.ok(Math.max(...starts)-Math.min(...starts)<1,"Selected and sibling conversations have aligned titles");
+  const rows=page.locator("#sideSessionList button[data-session-id]");
+  const heights=await rows.evaluateAll(items=>items.map(row=>row.getBoundingClientRect().height));
+  assert.ok(heights.every(height=>height===heights[0] && height>=34 && height<=36),
+    "Selecting a chat must not change its row height");
+  assert.equal(await rows.locator(".side-title-prefix:visible").count(),0,
+    "The compact sidebar keeps the distinctive title visible on every row");
   await page.reload();
   console.log("The transcript scrolls independently, the composer stays visible, and all four menus fit at desktop and narrow window sizes.");
 };

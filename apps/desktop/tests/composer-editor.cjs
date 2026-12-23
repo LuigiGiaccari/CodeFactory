@@ -4,7 +4,7 @@ const path=require("node:path");
 const {longModel}=require("../../../tests/model-picker-fixture.cjs");
 
 module.exports=async function verifyComposer(app,page,workspace,requests) {
-  assert.ok(await page.locator("#sideAttentionReview").isHidden(),"Empty Chats hides Needs attention");
+  assert.ok(await page.locator("#sideAttentionReview").isHidden(),"Empty Chats hides conversation activity");
   const manage=page.getByRole("button",{name:"Manage projects",exact:true});
   assert.ok((await manage.boundingBox()).width<=36,"Projects has a compact action beside the brand");
   const prompt=page.locator("#prompt"),expand=page.locator("#expandPrompt"),model=page.locator("#models");

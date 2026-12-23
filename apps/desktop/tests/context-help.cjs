@@ -11,7 +11,9 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
     const description = await control.getAttribute("aria-description");
     assert.match(description || "", expected);
     await tip.filter({hasText:description}).waitFor();
-    assert.equal(await tip.innerText(), description);
+    const text=await tip.innerText();
+    const title=await control.locator(".side-title").allTextContents();
+    assert.ok(text===description || (title.length===1 && text===title[0]+" · "+description));
     assert.ok(await tip.evaluate(node => {
       const box = node.getBoundingClientRect();
       return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
@@ -30,7 +32,8 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
   const badge = row.getByText("Unsent", {exact:true});
   await badge.waitFor();
   const badgeBox=await badge.boundingBox(), titleBox=await row.locator(".side-title").boundingBox();
-  assert.ok(badgeBox.y >= titleBox.y+titleBox.height,"The selected chat's draft badge sits below its title");
+  assert.ok(badgeBox.x >= titleBox.x+titleBox.width && badgeBox.y < titleBox.y+titleBox.height,
+    "The selected chat keeps the draft badge next to the title");
   // Exercise an unread reply while the selected chat also has an unsent draft.
   const sample = await row.evaluateHandle(button => {
     const list = document.createElement("ul");
