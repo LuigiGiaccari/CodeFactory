@@ -88,7 +88,7 @@ async function prepareEdit({home,root,start,recordChange,clean,session},{file,st
     if (!edit.unavailable && same(edit.before,edit.after)) edit.lineChanges={added:0,removed:0};
     if (recordChange && (edit.unavailable || !same(edit.before,edit.after))) {
       const preview=edit.unavailable ? "Diff unavailable for this file." : diff(bytes,Buffer.from(content),clean,edit);
-      await recordChange(edit.path,preview);
+      await recordChange(edit.path,preview,edit.lineChanges);
     }
   }};
 }

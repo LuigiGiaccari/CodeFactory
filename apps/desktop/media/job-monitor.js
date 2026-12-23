@@ -62,23 +62,6 @@ function jobLogCoverage(log,running) {
   return running ? "Searching a snapshot of the running job." : "Complete saved output.";
 }
 
-// Search retained chunks independently: an omitted middle must never form a synthetic line.
-function jobFailureTarget(parts) {
-  const diagnostic = /^\s*(?:FAIL(?:ED)?(?:[\s:]|$)|not ok\b|[✗✖×]\s|fatal\b|error\b)|\b(?:[a-z]*Error|[a-z]*Exception):|\b(?:fatal )?error\s+[a-z]+\d+\b/i;
-  let possible, last;
-  for (const part of parts) {
-    for (const match of part.matchAll(/[^\r\n]+/g)) {
-      const line=match[0].trim();
-      if (!line) continue;
-      if (diagnostic.test(line)) return {text:line.slice(0,1024),diagnostic:true};
-      if (!possible && /\b(?:failed|fatal|error|exception)\b/i.test(line) && !/\b\d+\s+(?:failed|errors?)\b/i.test(line))
-        possible=line.slice(0,1024);
-      last=line.slice(-1024);
-    }
-  }
-  return {text:possible || last || "",diagnostic:!!possible};
-}
-
 function jobStatusIcon(state) {
   const status=state==="failed" ? "failed" : state==="succeeded" ? "complete" :
     ["running","starting"].includes(state) ? "running" : "stopped";
@@ -159,7 +142,7 @@ function workspaceJobSearchControls(by,refresh) {
   };
 }
 
-if (typeof module !== "undefined") module.exports = {jobLogMatches,jobFailureTarget};
+if (typeof module !== "undefined") module.exports = {jobLogMatches};
 if (typeof document !== "undefined") (() => {
   const api = window.codefactory;
   const by = id => document.getElementById(id);

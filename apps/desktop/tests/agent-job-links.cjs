@@ -68,6 +68,8 @@ exports.verify=async ({app,page,workspace,openReview,send,waitIdle})=>{
     await page.locator('[data-session-id="'+owner+'"]').click();
     await second.getByText("Passed · exit 0",{exact:true}).waitFor();
     const summary=page.locator(".turn-work").last();
+    const folded = summary.locator("xpath=ancestor::details[contains(@class,'activity-timeline') and not(@open)]");
+    if (await folded.count()) await folded.locator(":scope > summary").click();
     await summary.locator("summary").click();
     await summary.getByRole("button",{name:"Open output"}).click();
     await panel.locator("#jobMonitorOutput").filter({hasText:"Finished first"}).waitFor();

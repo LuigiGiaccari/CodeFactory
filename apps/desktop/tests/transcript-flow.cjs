@@ -196,6 +196,28 @@ module.exports = async function verifyTranscript(app, page, workspace) {
     });
   }
   const firstStep = {role:"assistant",index:3,text:"Read the fixture.",thinking:true};
+  const command = {command:"node",args:["--test","retry.test.js"],exitCode:1,
+    stdout:"Running tests\nExpected 2000 ms, received 2 ms",stderr:""};
+  const timelineEvents = [{kind:"read",target:"retry.js"},{kind:"read",target:"retry.test.js"},
+    {kind:"search",target:"setTimeout"},{kind:"command",command:0}];
+  await emit({type:"clear"},{type:"running",conversationKey:"timeline"},
+    ...timelineEvents.map(event=>({type:"workStep",conversationKey:"timeline",event,evidence:event.kind==="command" ? command : undefined})));
+  const timeline = page.locator("#chat .activity-timeline");
+  await timeline.getByText("2 file reads · 1 search",{exact:true}).waitFor();
+  await timeline.getByText("Expected 2000 ms, received 2 ms",{exact:true}).waitFor();
+  const work = {files:[],commands:[command,{...command,args:["--version"],exitCode:0}],elapsedMs:18000,
+    timeline:[...timelineEvents,{kind:"command",command:1}]};
+  await emit({type:"workStep",conversationKey:"timeline",event:work.timeline.at(-1),evidence:work.commands[1]},
+    {type:"delta",text:"The retry test still fails."},{type:"finished",outcome:"complete",work,metrics:{elapsedMs:18000,toolCalls:5}});
+  await timeline.getByText("Worked for 18s · Unresolved failure",{exact:true}).waitFor();
+  assert.equal(await timeline.getAttribute("open"),"","An unrelated success cannot resolve a failed test");
+  work.commands[1]={...command,exitCode:0,stdout:"Passed"};
+  await emit({type:"clear"},{type:"resumed",history:[{role:"assistant",text:"The retry test passes.",work,turnEnd:{outcome:"complete"}}]});
+  await timeline.getByText("Worked for 18s",{exact:true}).waitFor();
+  assert.equal(await timeline.getAttribute("open"),null);
+  await timeline.locator(":scope > summary").press("Enter");
+  await timeline.getByText("Expected 2000 ms, received 2 ms",{exact:true}).waitFor();
+  await page.locator(".reply-markdown").getByText("The retry test passes.",{exact:true}).waitFor();
   const middleStep = {role:"assistant",index:5,text:"Checked the fixture.",thinking:true};
   const lastStep = {role:"assistant",index:7,text:"Verified the fixture.",thinking:true};
   const answer = {role:"assistant",index:9,text:"Ready."};

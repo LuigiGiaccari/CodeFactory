@@ -46,12 +46,22 @@ test("turn review retains applied diffs and observed command results at the same
   });
   const options={profilePath,home};
   const engine=await createEngine(options);
-  const result=await engine.run({workspace,prompt:"Review",approveEdit:change=>change.path==="fixture.txt",
+  const steps=[];
+  const result=await engine.run({workspace,prompt:"Review",onWorkStep:step=>steps.push(step),approveEdit:change=>change.path==="fixture.txt",
     approveCommand:proposal=>proposal.command===process.execPath});
   const session={workspace,sessionId:result.sessionId};
   assert.equal(await fs.readFile(target,"utf8"),"new line\nPrivate fixture instruction.\n");
   await assert.rejects(fs.stat(path.join(workspace,"declined.txt")),{code:"ENOENT"});
   const {files,commands}=result.work;
+  assert.deepEqual(result.work.timeline,steps.filter(step=>step.event).map(step=>step.event));
+  assert.equal(steps.filter(step=>step.pending).length,5);
+  assert.deepEqual(result.work.timeline.filter(step=>step.kind==="approval").map(step=>step.outcome),
+    ["Approved","Approved","Declined","Approved","Declined"]);
+  const receipt = steps.find(step=>step.event?.kind==="command");
+  assert.equal(receipt.event.command,0);
+  assert.equal(receipt.evidence.exitCode,2);
+  assert.equal(receipt.evidence.stderr,"details");
+  assert.doesNotMatch(JSON.stringify(steps),/password=hidden|Private fixture instruction/);
   assert.equal(files.length,1);
   assert.equal(files[0].path,"fixture.txt");
   assert.equal(files[0].diffs.length,1);
