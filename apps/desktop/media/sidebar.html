@@ -159,6 +159,12 @@
     <template id="sideDirectoryGlyph"><svg class="ui-icon tree-disclosure" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg></template>
     <label class="file-repository" id="sideTreeScope" hidden>Browse folder<select id="sideTreeRepository"></select></label>
     <p id="sideTreeNotice" class="side-muted" role="status" hidden></p>
+    <button id="treeRootActions" type="button" class="side-small">Folder actions…</button>
+    <dialog id="treeActions" aria-label="File actions"><div id="treeCommands"></div>
+      <form method="dialog"><button>Cancel</button></form></dialog>
+    <dialog id="treeEdit"><form method="dialog"><label id="treeEditLabel" for="treeName"></label>
+      <input id="treeName" required><button value="ok">OK</button><button value="cancel" formnovalidate>Cancel</button>
+    </form></dialog>
     <ul id="sideTree" aria-label="Workspace files"></ul>
     <div id="fileTreeDivider" role="separator" aria-label="File tree height" aria-controls="sideTree" aria-orientation="horizontal" tabindex="0" hidden></div>
     <template id="sideTabPin"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></template>
