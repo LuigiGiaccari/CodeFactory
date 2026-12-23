@@ -6,7 +6,9 @@ import { promisify } from "node:util";
 import { findExecutable, toolEnvironment } from "./program.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { readJson, updateFile as updatePrivateFile } from "./private-json.js";
+import { correctLesson, forgetLesson, lessonPrompt, listLessons, listOpenOccurrences, observeLesson } from "./project-lessons.js";
 import { modelInputCapacity } from "./router.js";
+import { workspaceStorageIdentity } from "./workspace-storage.js";
 import { exportConversation, importConversation } from "./transcript.js";
 import { withWorktreeRun } from "./worktrees.js";
 
@@ -87,16 +89,52 @@ function checkedText(text) {
 
 const noteScopes = projectMemoryHome => projectMemoryHome ? ["project","workspace","user"] : ["workspace","user"];
 
+async function lessonFile({home,config,projectMemoryHome,workspace},create=false) {
+  const dir=await outsideWorkspace(path.join(projectMemoryHome ?? home,"project-lessons"),workspace);
+  if (!create) {
+    // Draft estimates and ordinary chats should avoid invoking Git until there are lessons to consult.
+    try { await fs.access(dir); } catch (error) { if (error.code==="ENOENT") return null; throw error; }
+  }
+  const root=await fs.realpath(workspace || process.cwd());
+  const key=projectMemoryHome ? digest("folder-id:"+normalize(workspaceStorageIdentity(projectMemoryHome,root))) :
+    await workspaceKey(root,config);
+  return outsideWorkspace(path.join(dir,key+".json"),workspace);
+}
+
+export async function projectLearningEnabled(scope) {
+  if (!promptBudget(scope.config)) return false;
+  const settings=await privateActions(scope).memorySettings({workspace:scope.workspace});
+  return settings.enabled && settings.learnFromProjectErrors;
+}
+
+export async function recordProjectLesson(input) {
+  if (!(await projectLearningEnabled(input))) return null;
+  return observeLesson(await lessonFile(input,input.kind==="failure"),input,input.config);
+}
+
+export async function projectLessonPrompt(input) {
+  if (!input.query || !(await memoryEnabled(input))) return "";
+  const budget=Math.max(0,promptBudget(input.config,input.model)-(input.usedBytes || 0));
+  if (!budget) return "";
+  return lessonPrompt(await listLessons(await lessonFile(input)),{...input,budget});
+}
+
 export function privateActions({home,config,sessionHome=home,projectMemoryHome}) {
+  const lessonScope=args=>({...args,home,config,projectMemoryHome});
   const memoryScopes = noteScopes(projectMemoryHome);
-  const settings = async ({workspace,enabled}={}) => {
+  const settings = async ({workspace,enabled,learnFromProjectErrors}={}) => {
     const file = await outsideWorkspace(path.join(home,"memory","settings.json"),workspace);
-    const defaults = {enabled:config.memory?.enabled !== false};
-    if (enabled === undefined) return readJson(file,defaults);
-    if (typeof enabled !== "boolean") throw new Error("Invalid memory setting.");
+    const defaults = {enabled:config.memory?.enabled !== false,learnFromProjectErrors:true};
+    if (enabled === undefined && learnFromProjectErrors === undefined) return {...defaults,...await readJson(file,defaults)};
+    if ((enabled!==undefined && typeof enabled !== "boolean") ||
+        (learnFromProjectErrors!==undefined && typeof learnFromProjectErrors!=="boolean")) throw new Error("Invalid memory setting.");
     return updateFile(file,defaults,data=>{
-      if (data.enabled!==enabled) data.revision=randomUUID();
-      data.enabled=enabled; return data;
+      if (enabled!==undefined) {
+        if (data.enabled!==enabled) data.revision=randomUUID();
+        data.enabled=enabled;
+      }
+      data.learnFromProjectErrors=learnFromProjectErrors ?? data.learnFromProjectErrors ?? true;
+      return data;
     });
   };
   const list = async ({workspace,scope}) => {
@@ -121,6 +159,12 @@ export function privateActions({home,config,sessionHome=home,projectMemoryHome})
     });
   };
   return {
+    listProjectLessons:async args=>listLessons(await lessonFile(lessonScope(args))),
+    listOpenProjectOccurrences:async args=>listOpenOccurrences(await lessonFile(lessonScope(args)),args.sessionId),
+    correctProjectLesson:async args=>correctLesson(await lessonFile(lessonScope(args),true),args,config),
+    forgetProjectLesson:async args=>forgetLesson(await lessonFile(lessonScope(args),true),args),
+    recordProjectLesson:args=>recordProjectLesson(lessonScope(args)),
+    projectLessonPrompt:args=>projectLessonPrompt(lessonScope(args)),
     memoryFilePath: ({workspace,scope}) => memoryFile(home,workspace,scope,config,projectMemoryHome),
     memoryScopes,listMemory:list, addMemory:({workspace,scope,text})=>save({workspace,scope,text}), updateMemory:args=>{
       if (!args.id) throw new Error("Select the note to edit.");
@@ -176,7 +220,7 @@ function fittingNotes(notes,budget) {
   return selected;
 }
 
-export async function memoryPrompt({home,workspace,config,projectMemoryHome,prompt,session,save,model,matchesOnly=false,onNotes}) {
+export async function memoryPrompt({home,workspace,config,projectMemoryHome,prompt,session,save,model,matchesOnly=false,onNotes,usedBytes=0}) {
   const api=privateActions({home,config,projectMemoryHome});
   const settings=await api.memorySettings({workspace});
   const budget=promptBudget(config,model);
@@ -213,7 +257,8 @@ export async function memoryPrompt({home,workspace,config,projectMemoryHome,prom
         throw error;
       }
     }
-  } else notes=fittingNotes(notes,budget);
+  }
+  notes=fittingNotes(notes,budget-usedBytes);
   if (notes.length) onNotes?.(notes);
   return notes.length ? header+notes.map(noteLine).join("") : "";
 }
@@ -232,7 +277,11 @@ export async function memoryCall({home,config,workspace,projectMemoryHome,call,a
   if (!(await memoryEnabled({home,config,workspace}))) throw new Error("Memory is disabled.");
   const api = privateActions({home,config,projectMemoryHome}), args = JSON.parse(call.arguments);
   if (call.name === "recall_memory") {
-    const result = await memoryPrompt({home,workspace,config,projectMemoryHome,prompt:checkedText(args.query),model,matchesOnly:true,onNotes});
+    const scope={home,workspace,config,projectMemoryHome,model,onNotes};
+    const query=checkedText(args.query);
+    const lessons=await projectLessonPrompt({...scope,query});
+    const notes=await memoryPrompt({...scope,prompt:query,matchesOnly:true,usedBytes:lessons?Buffer.byteLength(JSON.stringify(lessons))+2:0});
+    const result=[lessons,notes].filter(Boolean).join("\n\n");
     return {content:result || "No notes found.",persisted:"Private memory lookup completed."};
   }
   if (call.name !== "save_memory") throw new Error("Unknown memory tool.");

@@ -10,7 +10,7 @@ BRAND = HERE.parents[1] / 'assets' / 'brand'
 LICENSE_PATH = 'extension/LICENSE.txt'
 def engine_files():
     modules = sorted(p for p in ENGINE.glob('*.js') if not p.name.endswith(('.test.js','.spec.js')))
-    return [(f'engine/{p.name}', p.read_bytes()) for p in modules] + [('engine/package.json', b'{"type":"module"}')]
+    return [(f'engine/{p.name}', p.read_bytes()) for p in [*modules, ENGINE/'APP_MEMORY.md']] + [('engine/package.json', b'{"type":"module"}')]
 
 def build():
     meta = json.loads((HERE / 'package.json').read_text())
@@ -27,7 +27,7 @@ def build():
 <Assets><Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/>
 <Asset Type="Microsoft.VisualStudio.Services.Content.License" Path="{LICENSE_PATH}" Addressable="true"/>
 <Asset Type="Microsoft.VisualStudio.Services.Icons.Default" Path="extension/{meta['icon']}" Addressable="true"/></Assets></PackageManifest>'''
-    types = {'json':'application/json','cjs':'application/javascript','js':'application/javascript','mjs':'application/javascript','html':'text/html','css':'text/css','png':'image/png','svg':'image/svg+xml','txt':'text/plain','vsixmanifest':'text/xml'}
+    types = {'json':'application/json','cjs':'application/javascript','js':'application/javascript','mjs':'application/javascript','html':'text/html','css':'text/css','png':'image/png','svg':'image/svg+xml','txt':'text/plain','md':'text/markdown','vsixmanifest':'text/xml'}
     content_types = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' + ''.join(f'<Default Extension="{ext}" ContentType="{mime}"/>' for ext,mime in types.items()) + '</Types>'
     with zipfile.ZipFile(out, 'w', compression=zipfile.ZIP_DEFLATED) as vsix:
         vsix.writestr('extension.vsixmanifest',manifest)

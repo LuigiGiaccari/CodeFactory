@@ -22,7 +22,8 @@ import { budget, compactContext, draftTokenBreakdown, estimateTokens, projected 
 import { listWorkflows, expandWorkflow } from "./workflows.js";
 import { applyWorkerBudget, withinWorkerBudget } from "./worker-budget.js";
 import { suggest, secondaryText } from "./suggestions.js";
-import { memoryCall, memoryEnabled, memoryPrompt, memoryToolsFor, privateActions } from "./private-state.js";
+import { memoryCall, memoryEnabled, memoryPrompt, memoryToolsFor, privateActions, projectLearningEnabled, projectLessonPrompt } from "./private-state.js";
+import { appMemoryGuide } from "./app-memory.js";
 import { withWorktreeRun, worktreeActions } from "./worktrees.js";
 import { jobActions } from "./jobs.js";
 import { projectActions } from "./project-actions.js";
@@ -38,6 +39,7 @@ import { trackTurn } from "./turn-activity.js";
 import { runSideQuestion } from "./side-question.js";
 import { projectContext } from "./project-context.js";
 import { chatEvidence, chatEvidenceTool } from "./chat-evidence.js";
+import { jobLesson, lessonCheck, observeCheck, observeEdit, observeReplacement } from "./lesson-observations.js";
 import { cancelScheduledFollowup, claimScheduledFollowup, editScheduledFollowup, scheduleFollowup, scheduledFollowup, stopScheduleTool } from "./scheduled-followups.js";
 import { modelFavorites } from "./model-favorites.js";
 import { consultModel, consultModelTool, requireModel, turnModel, workerRoute } from "./model-operation.js";
@@ -357,20 +359,28 @@ async function runTurn(config, home, session, root, save, request, input, permis
   }
 
   const scope = {home:input.preferencesHome,projectMemoryHome:input.projectMemoryHome, workspace:root, config};
-  let notes = "";
-  const workerPrivateText = new Set();
-  let redactWorkerNotes = text=>text;
+  let notes = "", lessons = "";
+  const manualPrivateText = new Set();
+  const lessonPrivateText = new Set();
+  let redactManualNotes = text=>text;
+  let redactLessonText = text=>text;
+  const redactWorkerNotes = text=>redactLessonText(redactManualNotes(text));
+  const secondaryFilter = ()=>secondaryText(config,[...privateLines,...manualPrivateText,...lessonPrivateText]);
   function captureWorkerNotes(selected) {
-    const previous = workerPrivateText.size;
-    for (const {text} of selected) {
+    const previousManual = manualPrivateText.size;
+    const previousLessons = lessonPrivateText.size;
+    for (const {text,privateFields} of selected) {
       // Workers can quote an individual line or return it inside a JSON tool result.
-      for (const part of [text,...text.split(/\r?\n/)].map(value=>value.trim()).filter(Boolean)) {
-        workerPrivateText.add(part);
-        workerPrivateText.add(JSON.stringify(part).slice(1,-1));
+      for (const part of [text,...text.split(/\r?\n/),...(privateFields ?? [])].map(value=>value.trim()).filter(Boolean)) {
+        const scopeText = privateFields ? lessonPrivateText : manualPrivateText;
+        scopeText.add(part);
+        scopeText.add(JSON.stringify(part).slice(1,-1));
       }
     }
-    if (workerPrivateText.size !== previous)
-      redactWorkerNotes = privateRuleFilter(workerPrivateText,"[private memory]");
+    if (manualPrivateText.size !== previousManual)
+      redactManualNotes = privateRuleFilter(manualPrivateText,"[private memory]");
+    if (lessonPrivateText.size !== previousLessons)
+      redactLessonText = privateRuleFilter(lessonPrivateText,"[private memory]");
   }
   const memoryAllowed = toolsEnabled && await memoryEnabled(scope);
   const editor = toolsEnabled && input.editorTools;
@@ -451,7 +461,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     // Keep the reusable instructions ahead of turn-specific output requirements.
     // Refresh scoped rules on each round. The final round enforces its limit by omitting tools.
     const continuation = continuingAction && "Your previous reply announced an action. Use the existing results and call a tool for any remaining authorized work. Return the requested result or explain what blocks it.";
-    const instructions = [modeInstruction(session.mode),toolLimitInstruction,changeInstruction,notes,project.prompt,visible.prompt,custom.prompt,continuation,reminder,turnInstructions].filter(Boolean).join("\n\n");
+    const instructions = [appMemoryGuide,modeInstruction(session.mode),toolLimitInstruction,changeInstruction,notes,lessons,project.prompt,visible.prompt,custom.prompt,continuation,reminder,turnInstructions].filter(Boolean).join("\n\n");
     return instructions ? [{role:"system",content:instructions}] : [];
   };
   const providerMessages = (includeImages=false, includeRoundWarning=true) => {
@@ -512,13 +522,36 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const compactableModel = route => route.excluded.context[0] ?? route.excluded.automaticInputLimit?.[0];
   const initialRoute = selectMain(true);
   const memoryModel = initialRoute.model ?? compactableModel(initialRoute);
-  if (memoryModel) {
-    notes = await memoryPrompt({...scope,prompt:request.content,session,save,model:memoryModel,onNotes:save && captureWorkerNotes});
-    if (notes) routing.estimatedTokens = estimateInput();
+  // Only an explicit correction in the user's own message is a learning event.
+  // Attachments, model replies, previews and quoted tool output cannot author one.
+  async function captureProjectCorrection(text, messageIndex) {
+    if (!save || input.sideQuestion) return;
+    const correction = /^Project correction:[ \t]*([^\r\n]+)\r?\nTarget:[ \t]*([^\r\n]+)(?:\r?\nConfirmed fix:[ \t]*([^\r\n]+))?$/i.exec(text?.trim());
+    if (correction && await projectLearningEnabled(scope)) {
+      const [,symptom,target,remedy] = correction;
+      await privateActions(scope).correctProjectLesson({workspace:root,eventId:session.sessionId+":"+messageIndex+":correction",
+        sessionId:session.sessionId,turnId:start,symptom:clean(symptom),target:clean(target),remedy:remedy && clean(remedy),confirmed:Boolean(remedy)});
+    }
   }
+  if (!input.executePlan) await captureProjectCorrection(input.prompt,start);
+  async function refreshProjectLessons(diagnostic, selected = memoryModel) {
+    if (!selected) return;
+    const onNotes = save && captureWorkerNotes;
+    const query = [activeRequest, ...paths, diagnostic].filter(Boolean).join("\n");
+    try {
+      lessons = await projectLessonPrompt({...scope,query,model:selected,platform:process.platform,onNotes});
+    } catch {
+      // Private history may be temporarily unreadable. Keep the primary task usable.
+      lessons = "Saved project lessons could not be read for this turn.";
+    }
+    const usedBytes = lessons ? Buffer.byteLength(JSON.stringify(lessons)) + 4 : 0;
+    notes = await memoryPrompt({...scope,prompt:request.content,session,save,model:selected,usedBytes,onNotes});
+    routing.estimatedTokens = estimateInput();
+  }
+  await refreshProjectLessons();
   // Drafts use a private in-memory snapshot. Stop before classification, compaction, or a provider call.
   if (!save) {
-    const preview = notes ? selectMain(true) : initialRoute;
+    const preview = notes || lessons ? selectMain(true) : initialRoute;
     const model = preview.model ?? compactableModel(preview);
     const entry = config.models.find(item => item.id === model);
     const autoLimit = automaticInputLimit(selection,model);
@@ -527,7 +560,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     const pickerPreset = resolveSelection(config,{profile}).group;
     return {estimatedTokens:routing.estimatedTokens, toolTokens, imageTokens:attachment.tokens,
       breakdown:draftTokenBreakdown(providerMessages(),{draft:providerRequest,changeNotice,sections:attachment.sections,
-        attachments:input.attachments ?? [],images:attachment.images,rules:visible.prompt,customizations:custom.prompt,memory:notes,
+        attachments:input.attachments ?? [],images:attachment.images,rules:visible.prompt,customizations:custom.prompt,appMemory:appMemoryGuide,memory:notes,lessons,
         toolTokens:remainingToolRounds ? toolTokens : 0}),
       pickerContextMultiplier:pickerPreset.contextMultiplier ?? 1,
       ...(directive && {requestedModel:directive.model,modelDirectiveRange:directive.range}),
@@ -541,8 +574,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const recordedFailures = new WeakMap();
   const trackedCall = meteredProvider(config, session, save, {inspector:input.inspector,root,recordedFailures,activeTurn:session.restartTurns.at(-1),approveBudget:input.approveBudget,onUsageChanged:input.onUsageChanged,
     previewFilter:()=>{
-      const redact=secondaryText(config,[...privateLines,...(notes ? [notes] : [])]);
-      return text=>redact(clean(text));
+      const redact=secondaryText(config,[...privateLines,...[notes,lessons].filter(Boolean)]);
+      return text=>redactWorkerNotes(redact(clean(text)));
     }});
   const decisionOptions = {signal,cache:new Map(),complete:options=>trackedCall("routing-decision",options)};
   function choose(request,route,task) {
@@ -577,18 +610,31 @@ async function runTurn(config, home, session, root, save, request, input, permis
       messages.push(stored);
       live.set(stored,current);
       activeRequest = current.content;
+      await captureProjectCorrection(item.text,lastMessageIndex(session));
     }
+    await refreshProjectLessons(undefined,choice.candidates[current]);
     await save();
     fullText = "";
     continuingAction = false;
     input.steering.received(waiting);
     return true;
   }
-  const runJob = turnJobTools({home,root,session,start,signal,approveCommand,onCommand:recordCommand,onJobStarted:input.onJobStarted});
+  const canLearn = memoryAllowed && !input.sideQuestion;
+  const learnText = text => redactManualNotes(secondaryText(config,privateLines)(clean(text)));
+  let observationNumber = 0, learningUnavailable = false;
+  async function captureLesson(action) {
+    try { return await action(); }
+    catch { learningUnavailable = true; } // A memory failure must preserve the command or edit result.
+  }
+  const runJob = turnJobTools({home,root,session,start,signal,approveCommand,onCommand:recordCommand,onJobStarted:input.onJobStarted,
+    prepareLesson:canLearn ? proposal=>captureLesson(()=>jobLesson(scope,proposal,session.sessionId,start,learnText)) : undefined});
   const subagent = trackSubagents({signal,callerModel:()=>choice.candidates[current],
     clean:text=>redactWorkerNotes(secondaryText(config,notes ? [...privateLines,notes] : privateLines)(clean(text))),onUpdate:input.onSubagent,
     store:(agent,messages)=>saveSubagent(home,root,session,input.sideTurnStart ?? start,agent,messages)});
-  const investigate = turnInvestigations({tools,signal,subagent,read:call=>dispatchTool(call,true),
+  const investigate = turnInvestigations({tools,signal,subagent,cleanQuestion:question=>redactLessonText(question),read:async call=>{
+    const result = await dispatchTool(call,true);
+    return {...result,content:redactLessonText(result.content)};
+  },
     select:(question,requested,messages,definitions,previous)=>
       chooseWorker(question,requested,messages,definitions,previous,true),
     rules:async()=>{
@@ -603,15 +649,29 @@ async function runTurn(config, home, session, root, save, request, input, permis
   });
   const changedFiles=new Map();
   let reviewerEdited = false;
-  function recordCommand(proposal,result,cancelled) {
+  async function recordCommand(proposal,result,cancelled,startedAt) {
     const redact=secondaryText(config,privateLines);
     const reviewText=text=>redact(clean(text));
     input.work.commands.push({...result,command:reviewText(proposal.command),args:proposal.args.map(reviewText),
       ...(cancelled && {cancelled:true}),stdout:reviewText(result.stdout),stderr:reviewText(result.stderr)});
+    if (!canLearn || cancelled) return;
+    await captureLesson(async()=>{
+      const check = lessonCheck(scope,proposal,learnText);
+      if (!check) return;
+      // The detached worker records its receipt independently, including after the client exits.
+      const diagnostic = result.jobId ? result.exitCode>0 && check.target :
+        await observeCheck(scope,{check,result,startedAt,sessionId:session.sessionId,turnId:start,
+          eventId:session.sessionId+":"+start+":command:"+input.work.commands.length},learnText);
+      if (diagnostic) await refreshProjectLessons(diagnostic);
+    });
   }
   async function workspaceTool(call) {
     if (project.handles(call.name)) return project.invoke(call,config,signal);
     const editorContext={workspace:root,signal};
+    const trackReplacement=canLearn && session.mode==="act" && call.name==="replace_text";
+    const replacementStart=trackReplacement && new Date().toISOString();
+    const replacementEvent=kind=>observeReplacement(scope,call,{kind,sessionId:session.sessionId,turnId:start,startedAt:replacementStart,
+      eventId:session.sessionId+"-"+start+"-"+(++observationNumber)},learnText);
     if (editorDefinition && call.name==="editor_context") return {content:await editor.invoke(call,editorContext)};
     const target = workspaceToolTarget(call, session.mode);
     let approval = approveEdit, baseline;
@@ -638,7 +698,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     // and record a command only when the runner returns a process result.
     const redact=secondaryText(config,privateLines);
     const reviewText=text=>redact(clean(text));
-    const recordChange=(name,preview)=>{
+    const recordChange=async(name,preview)=>{
       editedSinceRecovery = true;
       if (choice.candidates[current] === reviewer) reviewerEdited = true;
       const key=process.platform==="win32" ? name.toLowerCase() : name;
@@ -649,6 +709,9 @@ async function runTurn(config, home, session, root, save, request, input, permis
         input.work.files.push(file);
       }
       file.diffs.push(preview);
+      if (canLearn) await captureLesson(()=>observeEdit(scope,{file:name,preview,sessionId:session.sessionId,turnId:start,
+        eventId:session.sessionId+"-"+start+"-"+(++observationNumber)},learnText));
+      if (trackReplacement) await captureLesson(()=>replacementEvent("success"));
     };
     if (call.name==="rename_symbol" && renameDefinition) {
       const plan=await editor.prepareRename(JSON.parse(call.arguments),editorContext);
@@ -662,8 +725,17 @@ async function runTurn(config, home, session, root, save, request, input, permis
       return {content:await applySemanticRename({root,plan,approve:input.approveEdit,verifyRules,signal,
         checkpoint:files=>captureEdits({home,root,session,start,save,recordChange,clean:reviewText},files)})};
     }
-    let content = await modeCall(call, {home,root,session,approveEdit:approval,approveCommand,signal,onCommand:recordCommand,
-      checkpoint: edit => captureEdit({home,root,session,start,save,recordChange,clean:reviewText},edit)});
+    let content;
+    try {
+      content = await modeCall(call, {home,root,session,approveEdit:approval,approveCommand,signal,onCommand:recordCommand,
+        checkpoint: edit => captureEdit({home,root,session,start,save,recordChange,clean:reviewText},edit)});
+    } catch (error) {
+      if (trackReplacement && error.replacementAmbiguous) await captureLesson(async()=>{
+        const diagnostic=await replacementEvent("failure");
+        if (diagnostic) await refreshProjectLessons(diagnostic);
+      });
+      throw error;
+    }
     if (baseline!==undefined && target?.edit) {
       try {
         const diagnostics=await editor.afterEdit(target.path,baseline,editorContext);
@@ -679,7 +751,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       routeInputLimit:inputLimitFor(selected),
       allowSummary:(id,messages)=>estimateTokens(messages)<=automaticInputLimit(selection,id) &&
         withinWorkerBudget({...selection,fixed:selection.fixed===id},id,messages),
-      resolve:liveMessage,reservedTokens:extraInputTokens()+estimateTokens(systemMessages()),clean:secondaryText(config,privateLines)});
+      resolve:liveMessage,reservedTokens:extraInputTokens()+estimateTokens(systemMessages()),clean:secondaryFilter()});
   };
   const threshold = config.compaction?.threshold ?? 0.9;
   const isMemory = call => memoryTools.some(tool => tool.function.name === call.name);
@@ -693,7 +765,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     if (input.sideQuestion && (!known || call.name === "save_memory"))
       throw new Error("Side questions allow read-only inspection.");
     if (known && call.name === "consult_model") {
-      const redact = secondaryText(config,privateLines);
+      const redact = secondaryFilter();
       return {content:await consultModel(config,JSON.parse(call.arguments),{
         select:chooseWorker,trackedCall,signal,subagent,clean:text=>redact(clean(text))})};
     }
@@ -1186,7 +1258,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
         continue;
       }
       if (provisionalText) input.onAnswerConfirmed?.();
-      const redact = secondaryText(config,privateLines);
+      const redact = secondaryFilter();
       let diffReview;
       if (!result.receivedRefusal && !input.steering?.pending().length && reviewer && !input.sideQuestion &&
         (input.reviewModel || input.work.files.length || input.work.commands.length)) {
@@ -1255,6 +1327,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
       tool_calls:result.toolCalls.map(c => ({id:c.id,type:"function",function:{name:c.name,arguments:c.arguments}}))};
     const stored = {...assistant,content:clean(assistant.content),tool_calls:assistant.tool_calls.map((c,i) => {
       if (isMemory(result.toolCalls[i])) return {...c,function:{...c.function,arguments:"{}"}};
+      if (lessonPrivateText.size && ["investigate","consult_model"].includes(c.function.name))
+        return {...c,function:{...c.function,arguments:privateToolArguments(c.function.arguments,text=>redactLessonText(clean(text)))}};
       const args = privateLines.size || attachment.sections.length || workspaceImages.length ? privateToolArguments(c.function.arguments,clean) : c.function.arguments;
       return {...c,function:{...c.function,arguments:args}};
     })};
@@ -1276,6 +1350,10 @@ async function runTurn(config, home, session, root, save, request, input, permis
       catch (error) {
         signal?.throwIfAborted();
         content = isMemory(call) ? "Private memory request failed." : "Tool failed: " + (error.code || error.message);
+      }
+      if (learningUnavailable) {
+        content+="\nProject learning could not save or retrieve evidence for this operation.";
+        learningUnavailable=false;
       }
       const record = {role:"tool",tool_call_id:call.id,content:clean(persisted ?? content)};
       if (record.content !== content) live.set(record, {...record,content});
@@ -1322,6 +1400,12 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
   const file = await fs.realpath(profilePath);
   const config = await loadProfile(file);
   const projectMemoryHome = projectMemory ? home : undefined;
+  async function prepareJobLesson(proposal,root,sessionId,turnId) {
+    const scope = {home:preferencesHome,projectMemoryHome,workspace:root,config};
+    if (!lessonCheck(scope,proposal)) return;
+    const {privateLines}=await collectRules({config,root,includeProject:false});
+    return jobLesson(scope,proposal,sessionId,turnId,secondaryText(config,privateLines));
+  }
   async function inheritProjectRoots(session,root,sessionId) {
     if (defaultProjectRoots && (!sessionId || session.promptDraft) && !session.projectRoots)
       session.projectRoots = await defaultProjectRoots(root);
@@ -1335,7 +1419,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     return withRouterPriorities(active,orders);
   }
   return {
-    readSelection, readImage, listWorkflows, expandWorkflow,
+    readSelection, readImage, listWorkflows, expandWorkflow, appMemoryGuide,
     async reviewGit(input) {
       if (input.toolsEnabled===false) throw Error("Workspace tools are disabled for Git review.");
       return withWorktreeRun(home,input.workspace,()=>withActiveSession(home,input.workspace,input.sessionId,async (session,root,save)=>{
@@ -1433,7 +1517,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     ...router.actions,
     ...restartActions(home,preferencesHome),
     ...worktreeActions({home, config}),
-    ...jobActions(home),
+    ...jobActions(home,{prepareLesson:prepareJobLesson}),
     projectActions,
     async startProjectAction(input) {
       const actions=await projectActions(input);
@@ -1445,7 +1529,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
           applyDraftPermissions(session,input);
           session.promptDraft=true;
         }
-        const job=await jobActions(home,{root,session,saveDraft:input.sessionId ? undefined : save}).startJob({
+        const job=await jobActions(home,{root,session,prepareLesson:prepareJobLesson,saveDraft:input.sessionId ? undefined : save}).startJob({
           ...action,workspace:root,sessionId:session.sessionId,approveCommand:input.approveCommand,signal:input.signal});
         return {name:action.name,sessionId:session.sessionId,job};
       },preferencesHome));

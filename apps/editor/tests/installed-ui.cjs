@@ -178,7 +178,8 @@ async function memory(frame) {
   await click(frame,"Conversation actions");
   await click(frame,"Memory");
   const dialog=frame.locator("#memoryDialog[open]");
-  for (const [label,text] of [["Personal",flow.userNote],["Workspace",flow.workspaceNote]]) {
+  await require("./memory-levels.cjs")(frame);
+  for (const [label,text] of [["User",flow.userNote],["Project · current folder",flow.workspaceNote]]) {
     await select(dialog,"Memory scope",label);
     await dialog.getByRole("textbox",{name:"Note",exact:true}).fill(text);
     await click(dialog,"Save note");

@@ -157,6 +157,7 @@ export async function runCommand(input, root, approveCommand, signal, timeoutMs 
   signal?.throwIfAborted();
   const executable = await findExecutable(proposal.command, root);
   signal?.throwIfAborted();
+  const startedAt = new Date().toISOString();
   const child = startProcess(executable, proposal.args, root);
   const stdout = [], stderr = [];
   let total = 0, truncated = false, timedOut = false;
@@ -178,7 +179,7 @@ export async function runCommand(input, root, approveCommand, signal, timeoutMs 
       child.once("close", (exitCode, terminationSignal) => resolve({ exitCode, terminationSignal }));
     });
     const receipt={ ...result, stdout: Buffer.concat(stdout).toString(), stderr: Buffer.concat(stderr).toString(), truncated, timedOut };
-    onResult?.(proposal,receipt,signal?.aborted);
+    await onResult?.(proposal,receipt,signal?.aborted,startedAt);
     signal?.throwIfAborted();
     return JSON.stringify(receipt);
   } finally {

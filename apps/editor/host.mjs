@@ -796,13 +796,35 @@ export function createChatHost(api) {
           if (preview) post(response,{...reply,line:result?.draft.trimStart().split(/\r?\n/,1)[0].slice(0,300)});
           else post(response,{...reply,result});
         } catch (error) { post(response,{...reply,error:error.message}); }
-      } else if (["memory","memorySave","memoryRemove","memorySetting"].includes(message.type)) {
+      } else if (["memory","memorySave","memoryRemove","memorySetting","lessonList","lessonCorrect","lessonForget"].includes(message.type)) {
+        if (message.conversationKey!==conversationKey) throw Error("The conversation changed. Reopen Memory.");
+        const owner=conversationKey, folder=workspace;
         const instance=await getEngine();
-        const fields={workspace,scope:message.scope,id:message.id,text:message.text,previousText:message.previousText};
+        if (owner!==conversationKey || lifetime.signal.aborted) throw Error("The conversation changed. Reopen Memory.");
+        if (!["memory","lessonList"].includes(message.type) && api.canManageProfile && !api.canManageProfile())
+          throw Error("Open a trusted CodeFactory window to change memory.");
+        if (message.type.startsWith("lesson")) {
+          if (!folder) throw Error("Choose a workspace to manage project lessons.");
+          const fields={workspace:folder,id:message.id,previousUpdatedAt:message.previousUpdatedAt};
+          let selected=message.id;
+          if (message.type==="lessonCorrect") {
+            const lesson=await instance.correctProjectLesson({...fields,target:message.target,symptom:message.symptom,remedy:message.remedy,confirmed:true});
+            selected=lesson.id;
+          }
+          if (message.type==="lessonForget") await instance.forgetProjectLesson(fields);
+          const entries=await instance.listProjectLessons({workspace:folder});
+          if (owner===conversationKey) post("projectLessons",{ticket:message.ticket,selected,entries});
+          return;
+        }
+        const fields={workspace:folder,scope:message.scope,id:message.id,text:message.text,previousText:message.previousText};
+        if (!folder && ["memorySave","memoryRemove"].includes(message.type) && fields.scope!=="user")
+          throw Error("Choose a workspace for project memory.");
         const saved=message.type==="memorySave" ? await (message.id?instance.updateMemory:instance.addMemory)(fields) : undefined;
         if (message.type==="memoryRemove") await instance.removeMemory(fields);
-        if (message.type==="memorySetting") await instance.memorySettings({workspace,enabled:message.enabled});
-        post("memories",{ticket:message.ticket,savedId:saved?.id,scopes:instance.memoryScopes,entries:await instance.listMemory({workspace}),settings:await instance.memorySettings({workspace})});
+        if (message.type==="memorySetting") await instance.memorySettings({workspace:folder,enabled:message.enabled,learnFromProjectErrors:message.learnFromProjectErrors});
+        const [entries,settings]=await Promise.all([instance.listMemory({workspace:folder,scope:folder?undefined:"user"}),instance.memorySettings({workspace:folder})]);
+        if (owner===conversationKey) post("memories",{ticket:message.ticket,savedId:saved?.id,scopes:folder?instance.memoryScopes:["user"],
+          guide:instance.appMemoryGuide,folder:folder && basename(folder),entries,settings});
       } else if (message.type === "reloadConversationList" && workspace) {
         const sessions = (await (await getEngine()).sessions(workspace)).filter(item=>!item.promptDraft);
         post("conversationList",{sessions,sessionId,conversationKey});

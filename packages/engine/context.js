@@ -14,7 +14,7 @@ export function estimateTokens(messages) {
 
 // Use the same serialized representation as estimateTokens. Assign message
 // framing to its source and round cumulative bytes so the rows sum to the meter.
-export function draftTokenBreakdown(messages, {draft, changeNotice, sections, attachments, images, rules, customizations, memory, toolTokens}) {
+export function draftTokenBreakdown(messages, {draft, changeNotice, sections, attachments, images, rules, customizations, appMemory, memory, lessons, toolTokens}) {
   const groups = new Map();
   const add = (label, bytes) => groups.set(label, (groups.get(label) ?? 0) + bytes);
   const textBytes = text => Buffer.byteLength(JSON.stringify(text)) - 2;
@@ -39,7 +39,7 @@ export function draftTokenBreakdown(messages, {draft, changeNotice, sections, at
     } else if (message.role === "tool") {
       add("Tool output", bytes);
     } else if (message.role === "system" && message === messages[0]) {
-      for (const [label,text] of [["Instruction files",rules],["Skills & agents",customizations],["Memory",memory]]) {
+      for (const [label,text] of [["Instruction files",rules],["Skills & agents",customizations],["App memory",appMemory],["Memory",memory],["Project lessons",lessons]]) {
         if (!text) continue;
         const size = textBytes(text);
         add(label, size);

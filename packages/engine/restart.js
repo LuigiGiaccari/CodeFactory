@@ -82,11 +82,11 @@ async function prepareEdit({home,root,start,recordChange,clean},{file,stat,conte
     edit.before=bytes && {hash:await storeBlob(home,root,bytes),mode:modeOf(stat.mode)};
     edit.after={hash:await storeBlob(home,root,Buffer.from(content)),mode:modeOf(mode)};
   }
-  return {edit,finish() {
+  return {edit,async finish() {
     delete edit.pending;
     if (recordChange && (edit.unavailable || !same(edit.before,edit.after))) {
       const preview=edit.unavailable ? "Diff unavailable for this file." : diff(bytes,Buffer.from(content),clean);
-      recordChange(edit.path,preview);
+      await recordChange(edit.path,preview);
     }
   }};
 }
@@ -99,7 +99,7 @@ export async function captureEdits(context,files) {
   await context.save();
   return {
     finish:async()=>{
-      for (const item of prepared) item.finish();
+      for (const item of prepared) await item.finish();
       await context.save();
     },
     cancel:async()=>{

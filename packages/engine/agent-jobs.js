@@ -19,16 +19,16 @@ export const jobTools = [
   tool("cancel_job","Request termination of one background job in this conversation.",{id},["id"]),
 ];
 
-export function turnJobTools({home,root,session,start,signal,approveCommand,onCommand,onJobStarted}) {
-  const jobs = jobActions(home,{root,session,start});
+export function turnJobTools({home,root,session,start,signal,approveCommand,onCommand,onJobStarted,prepareLesson}) {
+  const jobs = jobActions(home,{root,session,start,prepareLesson});
   const scope = {workspace:root,sessionId:session.sessionId,signal};
   let started = 0;
   const observed = new Set();
-  function record(result) {
+  async function record(result) {
     if (observed.has(result.id) || !terminal(result.state) ||
       (!Number.isInteger(result.exitCode) && !result.signal)) return;
     observed.add(result.id);
-    onCommand(result,{jobId:result.id,combinedOutput:true,exitCode:result.exitCode ?? null,
+    await onCommand(result,{jobId:result.id,combinedOutput:true,exitCode:result.exitCode ?? null,
       terminationSignal:result.signal ?? null,timedOut:false,truncated:result.truncated,
       stdout:result.output,stderr:""},result.state==="cancelled");
   }
@@ -42,8 +42,8 @@ export function turnJobTools({home,root,session,start,signal,approveCommand,onCo
       const {id,state,exitCode} = job;
       started++;
       onJobStarted?.({sessionId:scope.sessionId,job});
-      if (terminal(state)) record(await jobs.jobOutput({...scope,id}));
-      return {id,state,exitCode};
+      if (terminal(state)) await record(await jobs.jobOutput({...scope,id}));
+      return {id,state,exitCode,...(job.lessonWarning && {lessonWarning:job.lessonWarning})};
     }
     if (call.name === "list_jobs") {
       const records = await jobs.jobs(scope);
@@ -59,7 +59,7 @@ export function turnJobTools({home,root,session,start,signal,approveCommand,onCo
       signal?.throwIfAborted();
       if (approved !== true) throw Error("The user did not approve cancelling this job.");
       const {id,state,exitCode,cancelRequested} = await jobs.cancelJob(selection);
-      if (terminal(state)) record(await jobs.jobOutput(selection));
+      if (terminal(state)) await record(await jobs.jobOutput(selection));
       return {id,state,exitCode,cancelRequested};
     }
     const seconds = args.waitSeconds ?? 0;
@@ -71,7 +71,7 @@ export function turnJobTools({home,root,session,start,signal,approveCommand,onCo
       result = await jobs.jobOutput(selection);
     }
     const {id,state,output,truncated,exitCode,error,signal:exitSignal} = result;
-    record(result);
-    return {id,state,output,truncated,exitCode,error,signal:exitSignal};
+    await record(result);
+    return {id,state,output,truncated,exitCode,error,signal:exitSignal,...(result.lessonWarning && {lessonWarning:result.lessonWarning})};
   };
 }

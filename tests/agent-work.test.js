@@ -357,6 +357,28 @@ test("worker updates and saved exchanges redact each captured and recalled priva
   assert.doesNotMatch(JSON.stringify({agent,events,messages}),/meets on Fridays|striped crate|shipment timing/);
 });
 
+test("investigations receive a scoped question without private project lesson text",async t=>{
+  const remedy="Use the private atlas normalization setting.", prompt="Check the atlas fixtures.";
+  const investigators=[];
+  const {workspace,engine}=await setup(t,request=>{
+    const last=request.messages.at(-1);
+    if (last.content===prompt) {
+      assert.ok(request.messages[0].content.includes(remedy));
+      return tools(["investigate",{questions:["Inspect the atlas tests. "+remedy]}]);
+    }
+    if (last.role==="user") {
+      investigators.push(request);
+      return {content:"Inspected the tests."};
+    }
+    return {content:"Done."};
+  });
+  await engine.correctProjectLesson({workspace,target:"Atlas packaging",symptom:"Wrong atlas size",remedy,confirmed:true});
+  await engine.run({workspace,prompt});
+  assert.equal(investigators.length,1);
+  assert.ok(investigators[0].messages.at(-1).content.includes("Inspect the atlas tests."));
+  assert.ok(!JSON.stringify(investigators[0]).includes(remedy));
+});
+
 test("an agent starts a job once, reads its observed exit, and cannot access it in another chat",async t=>{
   const args=["-e","setTimeout(()=>{console.log('finished-test');process.exitCode=7;},100)"];
   const approvals=[], starts=[];
