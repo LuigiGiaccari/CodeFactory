@@ -324,8 +324,14 @@
     (path,line,column,saved,repository,repositoryLabel) => openWorkspaceFile(path,line,column,{
       saved:saved && {...saved,changed:false},repository,repositoryLabel}),
     fileHistory.recent);
-  by("chat").addEventListener("open-workspace-file", event => {
-    if (workspaceKey) openWorkspaceFile(event.detail.path,event.detail.line);
+  by("chat").addEventListener("open-chat-file",async event => {
+    const key = workspaceKey;
+    try {
+      const result = await api.openConversationFile({...event.detail,workspaceKey:key});
+      if (!result || key !== workspaceKey) return;
+      if (result.relative !== undefined) openWorkspaceFile(result.relative,result.line);
+      else document.dispatchEvent(new CustomEvent("preview-chat-file",{detail:{...result,line:event.detail.line}}));
+    } catch (error) { by("status").textContent = errorText(error); }
   });
   const textSearch = createFileTextSearch(by,
     (query,selectedPath,scope,repo) => api.files({action:"findText",query,workspaceKey,selectedPath,...scope,...searchScope(repo)}),
@@ -1981,14 +1987,11 @@
   };
   async function openConversationLink(event) {
     let url;
-    try { url = await api.chooseConversationBrowser(event.detail); }
+    try { url = await api.openConversationLink(event.detail); }
     catch (error) { by("status").textContent = errorText(error); return; }
     if (!url) return;
     if (by("planDialog").contains(event.target)) by("planDialog").close();
-    if (!isPaneVisible("browser")) {
-      expanded = true;
-      views.browser[0].click();
-    }
+    if (!isPaneVisible("browser")) railButtons.browser.click();
     navigating = true;
     api.browser({action:"navigate", url});
     address.focus();

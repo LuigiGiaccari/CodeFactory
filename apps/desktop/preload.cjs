@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("codefactory", {
   installation: () => ipcRenderer.invoke("codefactory:installation"),
   openTerminal: workspaceKey => ipcRenderer.invoke("codefactory:open-terminal", workspaceKey),
   settingsFile: (kind,openFile) => ipcRenderer.invoke("codefactory:settings-file",kind,openFile),
+  openConversationFile: request => ipcRenderer.invoke("codefactory:conversation-file",request),
   pickJobFolder: () => ipcRenderer.invoke("codefactory:pick-job-folder"),
   deliveryEvidence: () => ipcRenderer.invoke("codefactory:delivery-evidence"),
   setTheme: (theme) => ipcRenderer.invoke("codefactory:theme", theme),
@@ -35,7 +36,7 @@ contextBridge.exposeInMainWorld("codefactory", {
   pasteImages: request => ipcRenderer.invoke("codefactory:paste-images", request),
   dropFiles: (files, key) => ipcRenderer.invoke("codefactory:drop-files", key, files.map(file=>webUtils.getPathForFile(file))),
   browser: request => ipcRenderer.send("codefactory:browser", request),
-  chooseConversationBrowser: url => ipcRenderer.invoke("codefactory:conversation-link", url),
+  openConversationLink: request => ipcRenderer.invoke("codefactory:conversation-link", request),
   annotatePreview: request => ipcRenderer.invoke("codefactory:annotate-preview", request),
   postMessage: (value) => ipcRenderer.send("codefactory:request", value),
   onMessage: (fn) => {

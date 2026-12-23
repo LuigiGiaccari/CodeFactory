@@ -185,12 +185,12 @@ export async function listSessionSchedules(home,workspace) {
       if (schedule == null) continue;
       const {id,prompt,nextAt,remaining,intervalMinutes} = schedule;
       if (typeof id !== "string" || typeof prompt !== "string" || !Number.isSafeInteger(nextAt) ||
-          Math.abs(nextAt)>8640000000000000 || !Number.isInteger(remaining) || remaining < 1)
+          Math.abs(nextAt)>8640000000000000 || (!(schedule.cron && remaining===null) && (!Number.isInteger(remaining) || remaining < 1)))
         throw Error("Invalid schedule.");
       const stem = path.join(dir,sessionId);
       const {title} = await readSessionHeader(stem+".json");
       const displayTitle = entries.has(sessionId+".title") ? await fs.readFile(stem+".title","utf8") : title;
-      rows.push({sessionId,title:displayTitle,id,prompt,nextAt,remaining,intervalMinutes,
+      rows.push({sessionId,title:displayTitle,id,prompt,nextAt,remaining,...(schedule.cron ? {cron:schedule.cron} : {intervalMinutes}),
         ...(schedule.seriesId && {seriesId:schedule.seriesId})});
     } catch (error) {
       if (error.code !== "ENOENT") unavailable.push(sessionId);
