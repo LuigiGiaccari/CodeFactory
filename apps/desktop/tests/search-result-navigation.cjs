@@ -166,15 +166,15 @@ module.exports = async function verifySearchNavigation(executablePath) {
     const results=page.locator("#fileTextResults");
     const first=results.locator("details").filter({has:page.locator('summary[title="a.txt"]')});
     const toggle=first.locator("summary");
-    await toggle.getByText("50 matches",{exact:true}).waitFor();
+    await toggle.getByText("50 hits · 1 line",{exact:true}).waitFor();
     await toggle.press("Enter");
     assert.ok(await first.locator("button").isHidden());
     await page.getByRole("button",{name:"Load more matches"}).click();
-    await toggle.getByText("55 matches",{exact:true}).waitFor();
+    await toggle.getByText("55 hits · 1 line",{exact:true}).waitFor();
     assert.ok(await first.locator("button").isHidden());
     assert.ok(await toggle.evaluate(el=>el===document.activeElement));
     const second=results.locator("details").filter({has:page.locator('summary[title="b.txt"]')});
-    await second.locator("summary").getByText("1 match",{exact:true}).waitFor();
+    await second.locator("summary").getByText("1 hit · 1 line",{exact:true}).waitFor();
     await second.locator("button").press("Enter");
     await page.locator("#matchPosition").getByText("56 of 56",{exact:true}).waitFor();
     await page.locator("#backToMatches").click();

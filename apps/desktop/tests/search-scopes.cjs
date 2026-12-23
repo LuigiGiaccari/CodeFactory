@@ -120,7 +120,7 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
   const primaryResult = groups.locator("summary");
   assert.equal(await primaryResult.getAttribute("title"),file);
   assert.equal(await primaryResult.locator("strong").textContent(),"currency.ts");
-  assert.equal(await primaryResult.locator("small").textContent(),"1 match");
+  assert.equal(await primaryResult.locator("small").textContent(),"1 hit · 1 line");
   await page.locator("#fileTextInput").press("Escape");
   await page.locator("#sideProjects").click();
   await page.locator("#projectChats").getByText("Compare the drawing specification",{exact:true}).click();
