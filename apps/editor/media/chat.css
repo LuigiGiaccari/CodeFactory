@@ -234,6 +234,15 @@ dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflo
 .mail-reply {display:block;margin-top:.4rem}
 #memoryFields,#jobFields {border:0; margin:0; padding:0; min-width:0}
 #memoryFields {margin-bottom:.55rem}
+#memoryLevels {display:grid;gap:.55rem;padding:.65rem 0}
+#memoryLevels>button {justify-self:start}
+#memoryApp summary {cursor:pointer}
+#memoryGuide,#lessonEvidence {white-space:pre-wrap;overflow-wrap:anywhere;max-height:14rem;overflow:auto}
+#lessonInfo {white-space:pre-line;overflow-wrap:anywhere}
+#lessonDialog {width:min(36rem,calc(100vw - 3rem))}
+#lessonFields {border:0;padding:0;min-width:0}
+#lessonFields label {display:grid;gap:.25rem;margin:.5rem 0}
+#lessonFields select,#lessonFields input,#lessonFields textarea {width:100%;box-sizing:border-box}
 .memory-filters {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.5rem .75rem}
 .memory-filters label {display:grid;gap:.25rem;min-width:0}
 .memory-filters input,.memory-filters select {box-sizing:border-box;width:100%;min-width:0}

@@ -4,11 +4,15 @@ import { setTimeout as delay } from "node:timers/promises";
 import { killGroup, startProcess } from "./command.js";
 import { jobDirectory, publish, read, tailBytes } from "./job-store.js";
 import { retainedJobLog } from "./job-log.js";
+import { observeJob } from "./lesson-observations.js";
+import { setWorkspaceStorageAliases } from "./workspace-storage.js";
 import { withWorktreeRun } from "./worktrees.js";
 
 // Each worker owns exactly one approved process tree and one private job directory.
 const [dir,home] = process.argv.slice(2);
 const request = await read(path.join(dir,"request.json"));
+if (request.lesson?.folderIdentity)
+  setWorkspaceStorageAliases(request.lesson.projectMemoryHome,{[request.workspace]:request.lesson.folderIdentity});
 const tails = {stdout:Buffer.alloc(0),stderr:Buffer.alloc(0)};
 const log = retainedJobLog();
 // The extra byte distinguishes a clipped stream from one that just fits.
@@ -40,10 +44,15 @@ function last(bytes,limit) {
   truncated=true;
   return decodeTail(Buffer.from(text),limit);
 }
-const save = (state,detail={}) => publish(dir,{
-  state,...detail,pid:process.pid,updatedAt:new Date().toISOString(),output:output(),
-  truncated:truncated || tails.stdout.length+tails.stderr.length+Number(!!tails.stdout.length && !!tails.stderr.length)>tailBytes,
-});
+async function save(state,detail={}) {
+  const receipt = {state,...detail,pid:process.pid,updatedAt:new Date().toISOString(),output:output(),
+    truncated:truncated || tails.stdout.length+tails.stderr.length+Number(!!tails.stdout.length && !!tails.stderr.length)>tailBytes};
+  if (request.lesson && ["succeeded","failed"].includes(state)) {
+    try { await observeJob(request,receipt); }
+    catch { receipt.lessonPending=true; } // A reader can reconcile this exact result after recovery.
+  }
+  await publish(dir,receipt);
+}
 async function cancellationRequested() {
   try { await fs.access(path.join(dir,"cancel")); return true; }
   catch (error) { if (error.code === "ENOENT") return false; throw error; }

@@ -438,15 +438,35 @@
 <p id="planStatus" role="status"></p><div class="tools"><button id="editPlan">Edit plan</button><button id="savePlan" hidden>Save plan</button><button id="reloadPlan" hidden>Review latest saved plan</button><button id="closePlan" aria-label="Close saved plan">Close</button></div></dialog>
 <dialog id="planLeave" aria-labelledby="planLeaveHeading"><h2 id="planLeaveHeading">Save your changes to this plan?</h2>
 <div class="tools"><button id="planKeep" autofocus>Keep editing</button><button id="planDiscard">Discard changes</button><button id="planSaveClose">Save and close</button></div></dialog>
-<dialog id="memoryDialog" aria-labelledby="memoryHeading"><h2 id="memoryHeading">Private memory</h2>
-<fieldset id="memoryFields"><label><input id="memoryEnabled" type="checkbox"> Use memory in conversations</label>
+<dialog id="memoryDialog" aria-labelledby="memoryHeading"><h2 id="memoryHeading">Memory</h2>
+<fieldset id="memoryFields">
+<div id="memoryLevels">
+  <details id="memoryApp"><summary>App memory · CodeFactory guide</summary><pre id="memoryGuide"></pre></details>
+  <label><input id="memoryEnabled" type="checkbox"> Use project and user memory in conversations</label>
+  <label><input id="memoryLearning" type="checkbox"> Automatically learn from project errors</label>
+  <button type="button" id="memoryLessons">Project lessons</button>
+</div>
 <p class="memory-filters"><label>Search notes <input id="memoryQuery" type="search" placeholder="Search full note text"></label>
-<label>Filter by scope <select id="memoryFilter"><option value="">All scopes</option><option value="user">Personal</option><option value="workspace">Workspace</option></select></label></p>
+<label>Filter by scope <select id="memoryFilter"><option value="">All scopes</option></select></label></p>
 <p id="memoryMatches" role="status" hidden></p><p><label>Saved notes <select id="memoryList"></select></label></p>
-<label>Scope <select id="memoryScope" aria-label="Memory scope"><option value="user">Personal</option><option value="workspace">Workspace</option></select></label>
+<label>Scope <select id="memoryScope" aria-label="Memory scope"></select></label>
 <p><label>Note<textarea id="memoryText" rows="4" maxlength="8000"></textarea></label></p>
 <button id="memorySave">Save note</button> <button id="memoryRemove">Remove note</button>
 </fieldset><button id="closeMemory" aria-label="Close memory">Close</button><p id="memoryStatus" role="status"></p></dialog>
+<dialog id="lessonDialog" aria-labelledby="lessonHeading"><h2 id="lessonHeading">Project lessons</h2>
+  <p id="lessonProject"></p>
+  <fieldset id="lessonFields">
+    <label>Recorded checks <select id="lessonList"></select></label>
+    <p id="lessonInfo"></p><pre id="lessonEvidence"></pre>
+    <div class="tools"><button id="lessonNew">Add correction</button><button id="lessonEdit">Correct remedy</button><button id="lessonForget">Forget lesson</button></div>
+    <form id="lessonForm" hidden>
+      <label>Check or target <input id="lessonTarget" maxlength="200" required></label>
+      <label>Observed error <input id="lessonSymptom" maxlength="320" required></label>
+      <label>Confirmed remedy <input id="lessonRemedy" maxlength="320" required></label>
+      <button type="submit">Save confirmed remedy</button> <button type="button" id="lessonCancel">Cancel edit</button>
+    </form>
+  </fieldset><p role="status" id="lessonStatus"></p><button id="lessonClose">Close lessons</button>
+</dialog>
 <dialog id="memoryLeave" aria-labelledby="memoryLeaveTitle"><h2 id="memoryLeaveTitle">Save unsaved notes?</h2>
 <p id="memoryLeaveSummary"></p><div class="tools"><button id="memoryKeep" autofocus>Keep editing</button><button id="memoryDiscard">Discard</button><button id="memorySaveAll">Save</button></div></dialog>
 <dialog id="treesDialog" aria-labelledby="worktreesHeading">

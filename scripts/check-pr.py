@@ -118,6 +118,8 @@ def inspect_package(package, prefix, license_path, source, marker):
             raise RuntimeError("Package contains duplicate entries")
         if archive.read(license_path) != (source / "LICENSE").read_bytes():
             raise RuntimeError(f"Packaged license differs from the repository LICENSE in {package.name}")
+        if archive.read(prefix + "APP_MEMORY.md") != (source / "packages/engine/APP_MEMORY.md").read_bytes():
+            raise RuntimeError(f"Packaged app memory differs from the repository guide in {package.name}")
         for module in (source / "packages/engine").glob("*.js"):
             if not module.name.endswith(".test.js") and archive.read(prefix + module.name) != module.read_bytes():
                 raise RuntimeError(f"Package differs from source for {module.name}")
@@ -190,7 +192,8 @@ def main():
 
                     if group == "engine":
                         run(sys.executable, "-m", "unittest", "discover", "-s", "scripts/tests")
-                        run("node","scripts/run-tests.js","--suite=engine")
+                        # The engine lane includes real Git worktrees and Windows installers.
+                        run("node","scripts/run-tests.js","--suite=engine",timeout=600)
                     else:
                         if group == "cli":
                             run(sys.executable,"scripts/package-cli.py")

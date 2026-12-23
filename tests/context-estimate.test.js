@@ -37,7 +37,9 @@ test("cold automatic, aliased and pinned routes use their model's input capacity
     const sent=packets.at(-1);
     assert.equal(sent.model,model);
     assert.match(sent.messages[0].content,/Remember row/);
-    assert.ok(estimateTokens(sent.messages[0].content)<=limit);
+    const prefix=engine.appMemoryGuide+"\n\n";
+    assert.ok(sent.messages[0].content.startsWith(prefix));
+    assert.ok(estimateTokens(sent.messages[0].content.slice(prefix.length))<=limit);
     assert.equal(estimateTokens(sent.messages),preview.estimatedTokens);
   }
   await assert.rejects(engine.estimateContext({...draft,model:"unconfigured"}),/Unknown model/);
@@ -68,6 +70,7 @@ test("the read-only draft estimate includes the context used to route and send e
   const preview = await engine.estimateContext(input);
   const rows = new Map(preview.breakdown.map(row => [row.label,row.tokens]));
   assert.ok(rows.get("Instruction files") > 0);
+  assert.ok(rows.get("App memory") > 0);
   assert.ok(rows.get("Memory") > 0);
   assert.equal(rows.get("Tool definitions"),preview.toolTokens);
   assert.ok(rows.get("Attachment 1 · src/sum.js") > 0);
