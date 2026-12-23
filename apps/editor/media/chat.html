@@ -377,12 +377,14 @@
   <button id="workspaceJobRefresh" type="button">Refresh jobs</button>
 </section>
 <button id="closeJobs">Close jobs</button></dialog>
-<dialog id="mailDialog" aria-labelledby="mailHeading"><h2 id="mailHeading">Conversation messages</h2>
+<dialog id="mailDialog" aria-labelledby="mailHeading"><div class="mail-heading"><h2 id="mailHeading">Conversation messages</h2></div>
+  <div class="mail-body"><section id="mailCompose" aria-label="Compose a message">
   <label>Recipient <select id="recipient" required><option value="">Choose a conversation…</option></select></label>
   <label>Message to conversation<textarea id="mailText" rows="3" maxlength="4096"></textarea></label>
-  <button id="sendMail" disabled>Send message</button>
-  <h3>Inbox</h3><div id="inbox"></div><button id="olderMail" hidden>Older messages</button>
-  <p role="status"></p><button id="refreshMail">Refresh inbox</button> <button id="closeMail">Close messages</button>
+  <button id="sendMail" disabled>Send message</button></section>
+  <div class="mail-toolbar"><h3>Inbox</h3><button type="button" id="newMail" aria-controls="mailCompose" aria-expanded="false" hidden>New message</button></div>
+  <div id="inbox"></div><button id="olderMail" hidden>Older messages</button></div>
+  <p role="status"></p><button id="refreshMail">Refresh inbox</button> <button id="closeMail" class="dialog-close" aria-label="Close messages" title="Close messages"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close messages</span></button>
 </dialog>
 <dialog id="retryDialog" aria-labelledby="retryHeading">
   <h2 id="retryHeading">Edit and retry</h2>
@@ -399,18 +401,19 @@
 </form></dialog>
 <dialog id="reportDialog" aria-labelledby="reportHeading"><form id="reportForm">
   <h2 id="reportHeading">Troubleshoot conversation</h2>
-  <p id="diagnosticSummary" role="status"></p><p id="diagnosticGuidance"></p>
+  <div class="report-body"><p id="diagnosticSummary" role="status"></p><p id="diagnosticGuidance"></p>
   <details id="localErrorDetails" hidden><summary>Local error details</summary><pre id="localErrorText"></pre></details>
   <label for="description">Describe the problem</label>
   <textarea id="description" rows="4" required maxlength="8000" placeholder="What happened? What did you expect?"></textarea>
   <div id="savedReportOptions"><p><label><input id="includeTranscript" type="checkbox"> Include conversation text in the report</label></p>
+  <details id="reportFiling" open><summary hidden>Automatic issue filing</summary>
   <label><input id="automaticIssues" type="checkbox" disabled> Automatically file future failures in this chat</label>
   <p id="issueReportingScope" role="status"></p>
   <button id="saveIssueReporting" type="button" disabled>Save reporting preference</button>
-  <button id="lastAutomaticIssue" type="button" hidden>Open last automatic issue</button></div>
+  <button id="lastAutomaticIssue" type="button" hidden>Open last automatic issue</button></details></div>
   <div class="tools"><button id="saveLocalReport" type="submit">Save local report</button><button id="openLocalReport" type="button" hidden>Open JSON file</button><button id="reviewReportIssue" type="submit" hidden>Review GitHub issue…</button></div>
-  <p id="localReportResult" role="status" hidden>Last saved report<br><code id="localReportPath"></code></p><p id="localReportStatus" role="status" hidden></p>
-  <div class="tools">
+  <div class="report-receipt"><p id="localReportResult" role="status" hidden>Last saved report<br><code id="localReportPath"></code></p></div><p id="localReportStatus" role="status" hidden></p></div>
+  <div class="tools report-footer">
     <button id="openDraftIssueForm" type="button" hidden>Open blank GitHub issue</button>
     <button id="draftFix" type="button">Add fix request to draft</button><button id="dismissReport" type="button">Cancel</button></div>
 </form></dialog>

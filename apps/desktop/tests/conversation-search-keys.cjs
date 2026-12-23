@@ -26,28 +26,31 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
   await filter.fill("density");
   await page.locator("#sideSessionEmpty").getByText("4 matches in 1 chat",{exact:true}).waitFor();
   const rows=page.locator("#sideSessionList .side-match:visible");
-  assert.equal(await rows.count(),2);
-  const disclosure=page.getByText("Show 2 more matches",{exact:true});
+  assert.equal(await rows.count(),1);
+  const disclosure=page.locator("#sideSessionList summary[aria-label='4 matches in Materials comparison']");
   await filter.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   assert.ok(await disclosure.evaluate(el=>el===document.activeElement));
   await disclosure.press("Enter");
-  await page.getByText("Show fewer matches",{exact:true}).waitFor();
+  await rows.nth(3).waitFor();
   assert.equal(await rows.count(),4);
   assert.equal(await rows.nth(2).locator(".side-snippet").innerText(),"Density units Use kilograms per cubic metre.");
   await page.keyboard.press("ArrowDown");
-  assert.ok(await rows.nth(2).evaluate(el=>el===document.activeElement));
+  assert.ok(await rows.nth(1).evaluate(el=>el===document.activeElement));
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Space");
   await disclosure.waitFor();
-  assert.equal(await rows.count(),2);
+  assert.equal(await rows.count(),1);
   await filter.fill("CHANGE IN DENSITY");
   await page.getByText("2 matches in 1 chat",{exact:true}).waitFor();
   await filter.press("ArrowDown");
   assert.equal(await page.locator(".side-match:focus .side-match-role").textContent(),"CodeFactory");
   await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await rows.nth(1).waitFor();
+  await page.keyboard.press("ArrowDown");
   assert.equal(await page.locator(".side-match:focus .side-match-role").textContent(),"You");
+  await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowUp");
   const [workspaceKey] = await Promise.all([
     page.evaluate(()=>new Promise(resolve=>window.codefactory.onMessage(message=>{

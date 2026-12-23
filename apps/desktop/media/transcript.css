@@ -95,8 +95,12 @@
 #chat .turn-body > * + * { margin-top: .65rem }
 #chat .turn-body > :is(ul,ol) { padding-left: 1.6em }
 #chat .turn-body li + li { margin-top: .16rem }
-#chat .turn-body :is(h3,h4,h5,h6) { font-size: 1em; line-height: 1.4; font-weight: 650 }
-#chat .turn-body h3 { font:600 var(--type-heading) var(--ui) }
+#chat .turn-body :is(h3,h4,h5,h6) { line-height:1.35; font-weight:650 }
+#chat .turn-body h3 { font-size:1.375em }
+#chat .turn-body h4 { font-size:1.16em }
+#chat .turn-body :is(h5,h6) { font-size:1em; font-weight:600 }
+#chat .turn-body > * + :is(h3,h4) { margin-top:1.1em }
+#chat .turn-body > :is(h5,h6) + * { margin-top:.3em }
 #chat .turn-body code { font: var(--type-code) var(--mono); tab-size: 4 }
 #chat .reply-file {
   display: inline;
@@ -196,6 +200,13 @@
   white-space: pre;
   overflow-wrap: normal;
 }
+#chat .reply-diff pre { padding-inline:0 }
+#chat .reply-diff pre code { display:block; min-width:100%; width:max-content }
+#chat .reply-diff-line { display:block; min-height:1lh; padding-inline:.8rem }
+#chat .reply-diff-line.diff-add { background:var(--patch-added) }
+#chat .reply-diff-line.diff-remove { background:var(--patch-removed) }
+#chat .reply-diff.wrap-lines pre code { width:100%; white-space:pre-wrap; overflow-wrap:anywhere }
+#chat .reply-diff .code-toolbar [aria-pressed=true] { border-color:currentColor; color:var(--accent) }
 /* A command with its intrinsic width fits between the header controls or
    clears them onto its own scrollable line, including after a pane resize. */
 #chat .single-line-code { padding:.28rem .65rem; display:flow-root }
