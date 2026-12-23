@@ -1219,8 +1219,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 }
 #settingsFiles #memoryWorkspace { display:flex }
 #memoryWorkspace span { overflow:hidden; text-overflow:ellipsis }
-#settingsFiles .settings-link:focus-visible small { white-space:normal; overflow-wrap:anywhere }
-#settingsFiles .settings-link:focus-visible #memoryWorkspace { display:block }
+#settingsFiles .settings-link:focus small { white-space:normal; overflow-wrap:anywhere }
+#settingsFiles .settings-link:focus #memoryWorkspace { display:block }
 #settingsFileDialog { width:min(48rem,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto }
 #settingsFilePath, #settingsFileStatus { color:var(--secondary); overflow-wrap:anywhere }
 #settingsFileContents { max-height:55vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text }
