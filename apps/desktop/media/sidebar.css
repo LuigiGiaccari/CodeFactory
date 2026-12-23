@@ -405,7 +405,11 @@ body.side-collapsed #workspaceSidebar { display:none }
   position:absolute; inset-inline-end:2px; top:50%; transform:translateY(-50%);
   border-radius:4px; background:var(--side-bg);
 }
-.side-session-row:has(> [aria-current="true"]) > .side-row-tools { top:auto; bottom:2px; transform:none }
+.side-session-row:has(> button[data-session-id]) > .side-row-tools { top:2px; transform:none }
+.side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) > button[data-session-id] > .side-title { padding-inline-end:50px }
+@media (hover:none) {
+  .side-session-row > button[data-session-id] > .side-title { padding-inline-end:50px }
+}
 @media (hover:hover) {
   #projectChats li { position:relative }
   #projectChats li > .side-row-tools { position:absolute; inset-inline-end:0; border-radius:4px; background:var(--side-bg); pointer-events:none }
@@ -486,10 +490,6 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-session-list time { font:400 var(--type-meta) var(--ui); color:var(--secondary); white-space:nowrap }
 @container conversation-pane (max-width: 17rem) {
   .side-session-list button:not([aria-current]) .side-title-prefix { display:none }
-  #workspaceSidebar .side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) > button[data-session-id]:not([aria-current]) { padding-inline-end:54px }
-  @media (hover:none) {
-    #workspaceSidebar .side-session-row > button[data-session-id]:not([aria-current]) { padding-inline-end:54px }
-  }
 }
 .side-draft-marker { font:500 var(--type-meta) var(--ui); color:var(--accent); white-space:nowrap }
 .side-footer { flex:none; display:flex; flex-wrap:wrap; gap:5px; margin-top:auto; padding-top:8px }
