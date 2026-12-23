@@ -63,6 +63,13 @@ function sidebarGlyph(symbol) {
   return svg;
 }
 
+function sidebarStatusGlyph(symbol) {
+  const icon = sidebarGlyph("status-"+symbol);
+  icon.classList.add("side-status-icon");
+  icon.dataset.status = symbol;
+  return icon;
+}
+
 function startProjectDraft(request,openChat) {
   document.getElementById("new").dispatchEvent(new CustomEvent("projectDraft",{detail:request}));
   openChat();
@@ -132,9 +139,7 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
   status.hidden = quiet;
   const existing = status.firstElementChild;
   if (existing?.dataset.status !== symbol) {
-    const icon = sidebarGlyph("status-"+symbol);
-    icon.classList.add("side-status-icon");
-    icon.dataset.status = symbol;
+    const icon = sidebarStatusGlyph(symbol);
     if (existing) existing.replaceWith(icon);
     else status.append(icon);
   }
@@ -150,7 +155,9 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
   const time = sidebarTime(row.updatedAt);
   const updated = time ? new Date(row.updatedAt).toLocaleString() : "";
   const marker = button.querySelector(".side-draft-marker");
-  const signature = JSON.stringify([symbol,label,!!draftHelp,marker?.textContent,row.replyModel,location,row.lineChanges,time,updated]);
+  const compact = time && quiet && !marker && !location && !row.replyModel && !row.lineChanges;
+  button.classList.toggle("side-chat-compact",!!compact);
+  const signature = JSON.stringify([symbol,label,!!draftHelp,marker?.textContent,row.replyModel,location,row.lineChanges,compact,time,updated]);
   if (meta.dataset.signature !== signature || !meta.contains(status) || (marker && !meta.contains(marker))) {
     const parts = [status];
     if (marker) parts.push(marker);
@@ -176,7 +183,7 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
       const stamp = document.createElement("time");
       stamp.dateTime = row.updatedAt;
       stamp.title = updated;
-      stamp.textContent = time;
+      stamp.textContent = compact && time === "Just now" ? "Now" : time;
       parts.push(stamp);
     }
     meta.replaceChildren(...parts);
@@ -320,11 +327,17 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       name.className = "side-title";
       setSidebarTitle(name,title,prefixes.get(title));
       const status = row.status || labels[row.outcome];
+      const draft = row.firstDraft || row.hasDraft;
       open.type = "button";
       open.className = "attention-open";
       open.setAttribute("aria-label",title);
-      open.setAttribute("aria-description",[status,folder,row.treeLabel].filter(Boolean).join(" · "));
-      open.append(name);
+      open.setAttribute("aria-description",[status,draft && "Unsent draft",folder,row.treeLabel].filter(Boolean).join(" · "));
+      showSidebarUnread(open,row.unread);
+      const heading = document.createElement("span");
+      heading.className = "attention-title";
+      heading.append(name);
+      if (draft) heading.append(sidebarStatusGlyph("draft"));
+      open.append(heading);
       if (kind(row)!=="complete") {
         const detail = document.createElement("small");
         detail.textContent = [status,activityLocation(row)].filter(Boolean).join(" · ");

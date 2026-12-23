@@ -47,8 +47,8 @@ function pasteLabel(id) {
   return "["+id+"]";
 }
 
-// Paint only the backgrounds underneath the native textarea. The same text
-// and line wrapping keep its caret, selection and undo history authoritative.
+// Mirror the textarea without changing the width of any characters. Show
+// native text instead of the number badge when editing inside a reference.
 function pasteReferences(prompt,list,ink,tip) {
   if (!window.ResizeObserver) return ()=>{};
   let active, composing=false;
@@ -68,7 +68,7 @@ function pasteReferences(prompt,list,ink,tip) {
     mark.classList.add("active");
     row.classList.add("active");
     tip.showPopover();
-    tip.textContent=mark.textContent+" "+row.querySelector(".paste-name").textContent;
+    tip.textContent=mark.textContent+" · "+row.dataset.lines+" · "+row.querySelector(".paste-name").textContent;
     const rect=prompt.getBoundingClientRect();
     tip.style.left=Math.max(8,Math.min(mark.getBoundingClientRect().left,innerWidth-tip.offsetWidth-8))+"px";
     tip.style.top=Math.max(8,rect.top-tip.offsetHeight-6)+"px";
@@ -86,19 +86,24 @@ function pasteReferences(prompt,list,ink,tip) {
   prompt.addEventListener("scroll",()=>{clear(); scroll();});
   prompt.addEventListener("pointermove",event=>{
     if (ink.hidden || event.buttons) return;
-    // The textarea stays on top for native click, drag and selection.
+    // The badges ignore pointer events so click, drag and selection stay native.
     preview(document.elementsFromPoint(event.clientX,event.clientY).find(el=>el.parentElement===ink));
   });
-  for (const type of ["pointerleave","pointerdown","blur"]) prompt.addEventListener(type,clear);
-  prompt.addEventListener("compositionstart",()=>{composing=true; clear();});
-  prompt.addEventListener("compositionend",()=>{composing=false;});
+  for (const type of ["pointerleave","pointerdown"]) prompt.addEventListener(type,clear);
+  prompt.addEventListener("blur",()=>{ink.removeAttribute("data-native"); clear();});
+  prompt.addEventListener("compositionstart",()=>{composing=true; ink.toggleAttribute("data-native",true); clear();});
+  prompt.addEventListener("compositionend",()=>{composing=false; updateSelection();});
   prompt.addEventListener("keydown",event=>{if (event.key==="Escape") clear();});
-  prompt.addEventListener("selectionchange",()=>{
+  function updateSelection() {
     if (ink.hidden || document.activeElement!==prompt || composing) return;
     const at=prompt.selectionStart;
-    preview(at===prompt.selectionEnd ? [...ink.children].find(mark=>
-      at>Number(mark.dataset.start) && at<Number(mark.dataset.start)+mark.textContent.length) : undefined);
-  });
+    const caret=at===prompt.selectionEnd;
+    const inside=caret && [...ink.children].find(mark=>
+      at>Number(mark.dataset.start) && at<Number(mark.dataset.start)+mark.textContent.length);
+    ink.toggleAttribute("data-native",!caret || Boolean(inside));
+    preview(inside);
+  }
+  for (const type of ["selectionchange","focus"]) prompt.addEventListener(type,updateSelection);
   for (const type of ["pointerover","focusin"]) list.addEventListener(type,event=>{
     const summary=event.target.closest("summary");
     if (summary) preview(ink.querySelector('[data-reference="'+summary.parentElement.dataset.pasteId+'"]'));
@@ -110,7 +115,7 @@ function pasteReferences(prompt,list,ink,tip) {
     clear();
     ink.hidden=!blocks.length;
     ink.replaceChildren();
-    if (ink.hidden) return;
+    if (ink.hidden) {ink.removeAttribute("data-native"); return;}
     let at=0;
     for (const block of blocks) {
       const mark=document.createElement("span");
@@ -187,6 +192,7 @@ function compactPasteControls(prompt,list,status,by) {
         prompt.focus();
       };
       details.dataset.pasteId=String(block.id);
+      details.dataset.lines=block.lines;
       details.append(summary,preview,edit,remove);
       list.append(details);
     }
@@ -266,7 +272,11 @@ function compactPasteControls(prompt,list,status,by) {
     const words=raw.match(/\S+/gu)?.length || 0;
     const opening=raw.match(/[^\s][^\r\n]*/u)?.[0].trimEnd() || "Blank text";
     const title=opening.length>120 ? opening.slice(0,119)+"…" : opening;
-    return {start,id,text:raw,label:pasteLabel(id),title,count:words+" "+(words===1 ? "word" : "words")};
+    // Clipboard text has no file provenance. Count CRLF once and don't count
+    // an empty line after a final terminator.
+    const lines=(raw.match(/\r\n?|\n/g)?.length || 0)+(/[\r\n]$/.test(raw) ? 0 : 1);
+    return {start,id,text:raw,label:pasteLabel(id),title,lines:lines+(lines===1 ? " line" : " lines"),
+      count:words+" "+(words===1 ? "word" : "words")};
   }
   // Textareas normalize newlines. Keep the saved separators on untouched lines
   // and use the paste's own newline style for additional lines.
