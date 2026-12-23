@@ -68,6 +68,17 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     const sideWidth=(await drawer.boundingBox()).width;
     await page.getByRole("button",{name:"Expand diff",exact:true}).click();
     assert.ok((await drawer.boundingBox()).width > sideWidth+100);
+    const split=page.getByRole("separator",{name:"Changed files width"});
+    await split.waitFor();
+    assert.ok(await page.locator("#projectDiffRepository").isHidden());
+    assert.ok(await page.locator("#projectDiffRoot").isVisible());
+    assert.match(await page.locator("#projectDiffPath").textContent(),/checklist/);
+    const before=await page.locator("#projectDiffPatch").boundingBox();
+    assert.ok(before.height>500);
+    await split.press("ArrowRight");
+    const after=await page.locator("#projectDiffPatch").boundingBox();
+    assert.equal(after.x,before.x+16);
+    assert.equal(after.height,before.height);
     await resize(960,720);
     await page.waitForFunction(()=>document.body.classList.contains("compact-diff"));
     assert.ok((await drawer.boundingBox()).width >= 900);
@@ -75,6 +86,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await resize(960,560);
     const switcher=page.locator("#projectDiffFileToggle"), changes=page.locator("#projectDiffList");
     await switcher.waitFor();
+    assert.ok(await split.isHidden());
     assert.ok(await changes.isHidden());
     const patch=page.locator("#projectDiffPatch");
     assert.ok(await patch.evaluate(el=>{
@@ -107,6 +119,8 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await changes.locator('[data-kind="staged"]').click();
     await resize(1280,800);
     await page.getByRole("button",{name:"Return diff to side pane"}).waitFor();
+    await split.waitFor();
+    assert.equal((await patch.boundingBox()).x,after.x);
     assert.match(await jump.getAttribute("aria-label"),/working line 112$/);
     assert.equal(await page.locator("#projectDiffReview button").filter({hasText:/^22$/}).count(),0);
     await jump.focus();

@@ -42,11 +42,19 @@ module.exports = async function verifyWorkbench(app, page) {
       const label=button.querySelector("#modelLabel");
       return label.clientWidth ? label.clientWidth>=label.scrollWidth : getComputedStyle(button,"::before").content.includes("Auto");
     }),"Automatic routing is readable at "+width);
-    for (const [trigger, menu] of [["#toolsToggle", "#toolsMenu"], ["#attachToggle", "#attachMenu"]]) {
+    for (const [trigger, menu] of [["#toolsToggle", "#toolsMenu"], ["#attachToggle", "#attachMenu"],
+      ["#writingTools", "#writingMenu"], ["#conversationActionsToggle", "#conversationActionsMenu"]]) {
       await page.locator(trigger).focus();
       await page.keyboard.press("Enter");
       const bounds = await page.locator(menu).boundingBox();
       assert.ok(bounds && bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= width && bounds.y + bounds.height <= height);
+      const badRows = await page.locator(menu+" :is(button,label):visible").evaluateAll(rows=>rows.filter(row=>{
+        const svg=row.querySelector(":scope > svg.ui-icon");
+        return !svg || svg.getBoundingClientRect().width!==16 || svg.getAttribute("aria-hidden")!=="true" ||
+          !document.querySelector(svg.querySelector("use").getAttribute("href")) || row.scrollWidth>row.clientWidth;
+      }).map(row=>row.id || row.htmlFor));
+      assert.deepEqual(badRows,[],menu+" should have consistent icons and readable labels at "+width);
+      assert.equal(await page.locator(menu+" #cost").count(),0);
       await page.keyboard.press("Escape");
       assert.equal(await page.locator(menu).isVisible(), false);
     }
@@ -115,5 +123,5 @@ module.exports = async function verifyWorkbench(app, page) {
     .evaluateAll(titles=>titles.map(title=>title.getBoundingClientRect().left));
   assert.ok(Math.max(...starts)-Math.min(...starts)<1,"Selected and sibling conversations have aligned titles");
   await page.reload();
-  console.log("The transcript scrolls independently, the composer stays visible, and both menus fit at desktop and narrow window sizes.");
+  console.log("The transcript scrolls independently, the composer stays visible, and all four menus fit at desktop and narrow window sizes.");
 };

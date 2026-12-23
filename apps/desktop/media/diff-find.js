@@ -15,8 +15,10 @@ function createDiffFind(by,pane,patch,review,raw) {
     current.priority=2;
     CSS.highlights.set("diff-current",current);
     const hit=range.getBoundingClientRect(), view=patch.getBoundingClientRect();
-    if (hit.top<view.top || hit.bottom>view.bottom)
-      patch.scrollTop+=hit.top-view.top-(patch.clientHeight-hit.height)/2;
+    const header = group.block.closest(".diff-section")?.firstElementChild;
+    const inset = pane.hasAttribute("data-split") && header ? header.offsetHeight : 0;
+    if (hit.top<view.top+inset || hit.bottom>view.bottom)
+      patch.scrollTop+=hit.top-view.top-inset-(patch.clientHeight-inset-hit.height)/2;
     if (hit.left<view.left || hit.right>view.right)
       patch.scrollLeft+=hit.left-view.left-(patch.clientWidth-hit.width)/2;
   }

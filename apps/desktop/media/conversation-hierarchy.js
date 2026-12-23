@@ -87,7 +87,7 @@ function showSidebarStatus(button,row,draftHelp="",updated="") {
     failed:["failed","Failed"],cancelled:["stopped","Stopped"]};
   const [symbol,label] = live[row.status] ? [live[row.status],row.status] :
     row.firstDraft ? ["draft","Draft"] : row.outcome === "complete" && row.unread ? outcomes.complete :
-    draftHelp ? ["draft","Unsent"] : outcomes[row.outcome] ||
+    draftHelp || row.hasDraft ? ["draft","Unsent"] : outcomes[row.outcome] ||
     (row.status === "Open" ? ["open","Open"] : ["saved","Saved"]);
   let status = button.querySelector(".side-row-status");
   if (!status) {
@@ -121,7 +121,15 @@ function showSidebarUnread(button,unread) {
 }
 
 function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapshot,closeDrawer) {
-  const groups = by("sideGroups"), local = by("sideLocalHistory"), active = by("sideActiveList");
+  const groups = by("sideGroups"), local = by("sideLocalHistory"), activeFilter = by("sideActiveFilter");
+  let activeOnly = false;
+  const activeLocal = new Set();
+  activeFilter.onclick = () => {
+    activeOnly = !activeOnly;
+    activeFilter.setAttribute("aria-pressed",String(activeOnly));
+    activeFilter.title = activeOnly ? "Show all conversations" : "Show only open conversations";
+    onSnapshot();
+  };
   let workspaceKey, projectId = null, projects = [], snapshot = {active:[],projects:[]};
   let visible = false, loading = false, dirty = true;
   let localStatuses = new Map();
@@ -240,6 +248,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     renderArchive();
     renderAttention(snapshot);
     localStatuses.clear();
+    activeLocal.clear();
     void refresh();
   }
   async function refresh() {
@@ -254,6 +263,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         snapshot = next;
         renderArchive(snapshot.archived);
         renderAttention(snapshot);
+        activeLocal.clear();
+        for (const row of next.active) if (row.currentWorkspace && row.sessionId) activeLocal.add(row.sessionId);
         localStatuses = new Map([...next.unassigned,...next.projects.flatMap(project=>project.sessions)]
           .filter(row=>row.currentWorkspace).map(row=>[row.sessionId,row]));
         by("sideHierarchyStatus").textContent = "";
@@ -310,15 +321,29 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       button.setAttribute("aria-expanded",String(expanded));
       children.hidden = !expanded;
     }
-    button.onclick = () => { setExpanded(children.hidden); updateActiveRows(); };
-    return {group,header,button,add,name,children,list,notice,setExpanded};
+    // Filtering must reveal matching chats without changing how the full list was folded.
+    let historyExpanded = true, activeExpanded = true, wasEmpty;
+    button.onclick = () => {
+      if (activeOnly) activeExpanded = children.hidden;
+      else historyExpanded = children.hidden;
+      setExpanded(children.hidden);
+    };
+    function showRows(empty) {
+      if (!activeOnly && empty !== wasEmpty) {
+        wasEmpty = empty;
+        historyExpanded = !empty;
+      }
+      setExpanded(activeOnly ? activeExpanded : historyExpanded);
+    }
+    return {group,header,button,add,name,children,list,notice,showRows};
   }
-  function updateRows(list,rows,activeList) {
+  function updateRows(list,rows) {
     // Keep controls connected during background refreshes so keyboard focus
     // and a pointer-down on a conversation survive metadata updates.
     const existing = new Map([...list.children].map(item=>[item.dataset.key,item]));
     const prefixes = conversationTitlePrefixes(rows.map(row=>row.title || "New conversation"));
     for (const [index,row] of rows.entries()) {
+      const activeList = activeOnly || !row.sessionId;
       const key = activeList ? String(row.windowId) : JSON.stringify([row.folder,row.treeId,row.sessionId,row.projectId]);
       let item = existing.get(key);
       if (!item) {
@@ -344,8 +369,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       const open = item.firstElementChild, title = row.title || "New conversation";
       const name = open.querySelector(".side-title");
       setSidebarTitle(name,title,prefixes.get(title));
-      open.setAttribute("aria-label",activeList ? "Show active conversation: "+title : title);
-      if (activeList && row.currentWindow) open.setAttribute("aria-current","true");
+      open.setAttribute("aria-label",title);
+      if (row.currentWindow) open.setAttribute("aria-current","true");
       else open.removeAttribute("aria-current");
       showSidebarStatus(open,row);
       showSidebarPin(open,row.pinned);
@@ -369,32 +394,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     }
     for (const item of existing.values()) item.remove();
   }
-  function updateActiveRows() {
-    const saved = local.querySelector('button[data-session-id][aria-current="true"]');
-    const current = saved && snapshot.active.find(row=>row.currentWindow && row.currentWorkspace && row.sessionId === saved.dataset.sessionId);
-    const represented = current && !states.get(projectId)?.children.hidden && groups.contains(local);
-    const rows = represented ? snapshot.active.filter(row=>row !== current) : snapshot.active;
-    for (const mark of local.querySelectorAll(".side-open-here")) {
-      if (!represented || mark.parentElement !== saved) {
-        const row = mark.parentElement;
-        const description = row.getAttribute("aria-description") || "";
-        row.setAttribute("aria-description",description.replace(/^Open here · /,""));
-        mark.classList.remove("side-open-here");
-      }
-    }
-    if (represented) {
-      saved.querySelector(".side-row-status").classList.add("side-open-here");
-      const description = saved.getAttribute("aria-description") || "";
-      if (!description.startsWith("Open here · ")) saved.setAttribute("aria-description","Open here · "+description);
-    }
-    updateRows(active,rows,true);
-    by("sideActiveSection").hidden = !rows.length;
-  }
   function filingProject(row,owner) {
     return row.sidebarProjectId === null || projects.some(project=>project.id === row.sidebarProjectId) ? row.sidebarProjectId : owner;
   }
   function isLocalRow(row) {
-    return !row.section && filingProject(row,projectId) === projectId;
+    return !row.section && filingProject(row,projectId) === projectId && (!activeOnly || activeLocal.has(row.sessionId));
   }
   function savedRows() {
     return [...(snapshot.unassigned || []),...snapshot.projects.flatMap(project=>project.sessions)];
@@ -404,22 +408,30 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   }
   function render(filtered,localCount) {
     by("sideHierarchy").hidden = filtered;
+    activeFilter.hidden = filtered || (!activeOnly && !snapshot.active.length);
     if (filtered) { attachLocal(by("sideFilteredHistory")); return; }
+    by("sideHierarchy").toggleAttribute("data-active-only",activeOnly);
+    by("sideActiveCount").textContent = String(snapshot.active.length);
+    by("sideActiveEmpty").hidden = !activeOnly || !!snapshot.active.length;
     const projectRows = new Map(snapshot.projects.map(project=>[project.id,project]));
     const all = [{id:null,name:"Without a project",sessions:snapshot.unassigned},...projects.map(project=>({
       ...projectRows.get(project.id),id:project.id,name:project.name
     }))];
     const byProject = new Map(), bySection = new Map();
-    for (const row of savedRows()) {
+    // A first turn can request approval before it has a persisted session. Keep
+    // that live row available in the same project until history catches up.
+    const conversations = activeOnly ? snapshot.active : [...savedRows(),...snapshot.active.filter(row=>!row.sessionId)];
+    for (const row of conversations) {
       const groups = row.section ? bySection : byProject;
       const key = row.section || filingProject(row,row.projectId);
       if (!groups.has(key)) groups.set(key,[]);
       groups.get(key).push(row);
     }
-    const sortRows = rows => rows.sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
+    const sortRows = rows => rows.sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned) || (b.updatedAt || "").localeCompare(a.updatedAt || ""));
     for (const [index,section] of [...bySection.keys()].sort((a,b)=>a.localeCompare(b)).entries()) {
       const state = sections.get(section) || createGroup(section,true);
       sections.set(section,state);
+      state.group.hidden = false;
       state.name.textContent = section;
       state.list.setAttribute("aria-label",section+" conversations");
       const next = sectionGroups.children[index] || null;
@@ -427,10 +439,14 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         if (state.group.isConnected) sectionGroups.moveBefore(state.group,next);
         else sectionGroups.insertBefore(state.group,next);
       }
-      updateRows(state.list,sortRows(bySection.get(section)),false);
+      state.showRows(false);
+      updateRows(state.list,sortRows(bySection.get(section)));
     }
-    for (const [name,state] of sections) if (!bySection.has(name)) { state.group.remove(); sections.delete(name); }
-    by("sideSections").hidden = !sections.size;
+    for (const [name,state] of sections) if (!bySection.has(name)) {
+      if (activeOnly) state.group.hidden = true;
+      else { state.group.remove(); sections.delete(name); }
+    }
+    by("sideSections").hidden = !bySection.size;
     for (const [index,project] of all.entries()) {
       const state = states.get(project.id) || createGroup(project.id);
       states.set(project.id,state);
@@ -450,23 +466,23 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       }
       const isCurrent = projectId === project.id;
       const filed = byProject.get(project.id) || [];
-      state.group.hidden = project.id === null && !isCurrent && !filed.length;
+      state.group.hidden = activeOnly ? !filed.length : project.id === null && !isCurrent && !filed.length;
       if (isCurrent) attachLocal(state.children);
-      const rows = sortRows(filed.filter(row=>!isCurrent || !row.currentWorkspace));
-      updateRows(state.list,rows,false);
+      const rows = sortRows(filed.filter(row=>!isCurrent || !row.currentWorkspace ||
+        ((activeOnly || row.status) && !local.querySelector('button[data-session-id="'+CSS.escape(row.sessionId)+'"]'))));
+      updateRows(state.list,rows);
       if (project.sessions) {
         const empty = !rows.length && !(isCurrent && localCount) && !project.missing?.length;
         // Keep the user's choice on refresh. Reconsider the default only when
         // the group gains its first conversation or loses its last one.
-        if (state.empty !== empty) state.setExpanded(!empty);
-        state.empty = empty;
+        state.showRows(empty);
       }
       state.notice.textContent = project.missing?.length ? "Reconnect missing folders in Projects." :
         rows.length || (isCurrent && localCount) ? "" : project.sessions ? "No saved conversations." : "Loading…";
     }
     const ids = new Set(all.map(project=>project.id));
     for (const [id,state] of states) if (!ids.has(id)) { state.group.remove(); states.delete(id); }
-    updateActiveRows();
+    by("sideGroupsHeading").hidden = activeOnly && !byProject.size;
   }
   return {setSetup,setWorkspace,refresh,setVisible,render,status:id=>localStatuses.get(id),destinations,isLocalRow};
 }

@@ -29,7 +29,7 @@ async function checkComposerLayout(app, page) {
       await resize(size);
       if (size[0] === 1180) {
         for (const id of ["filesPlacement","browserPlacement"]) {
-          await page.locator("#"+id).evaluate(select => { select.value = "right"; select.dispatchEvent(new Event("change")); });
+          await page.locator("#"+id+' input[value="right"]').evaluate(radio => radio.click());
         }
         assert.ok(await page.locator("#railFiles").isVisible());
         assert.ok(await page.locator("#railBrowser").isVisible());
@@ -65,7 +65,7 @@ async function checkComposerLayout(app, page) {
       for (const id of ["copyPrompt","renameChat","exportChat","deleteChat","troubleshoot"]) await checkHeaderControl(id);
       const labelStarts = await page.locator("#conversationActionsMenu button:visible").evaluateAll(buttons=>buttons.map(button=>{
         const label=document.createRange();
-        label.selectNodeContents(button.lastChild);
+        label.selectNodeContents(button.querySelector(".ui-icon").nextSibling);
         return label.getBoundingClientRect().left;
       }));
       assert.ok(Math.max(...labelStarts)-Math.min(...labelStarts)<1,"Conversation action labels must align");

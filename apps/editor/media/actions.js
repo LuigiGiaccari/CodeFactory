@@ -1,3 +1,9 @@
+// Desktop menu buttons keep their icon when the label changes. Editor buttons use plain text.
+function actionLabel(button) {
+  const label=button.lastElementChild;
+  return label?.matches(".action-label") ? label : button;
+}
+
 function planControls(by,post,readDraft,saveDraft) {
   const dialog=by("planDialog"), leave=by("planLeave"), status=by("planStatus");
   const edit=by("planEdit"), saved=by("planText"), save=by("savePlan");
@@ -393,10 +399,10 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
       const folded=pastes?.hasPastes();
       withPastes.hidden=!folded;
       withPastes.disabled=improve.disabled;
-      improve.textContent=folded ? "Improve instruction only" : "Improve prompt";
+      actionLabel(improve).textContent=folded ? "Improve instruction only" : "Improve prompt";
     }
     toggle.setAttribute("aria-pressed",String(enabled));
-    toggle.textContent=enabled ? "Inline suggestions: on" : "Inline suggestions: off";
+    actionLabel(toggle).textContent=enabled ? "Inline suggestions: on" : "Inline suggestions: off";
     if (ghost) {
       const label=catalog.get(ghostModel) || ghostModel;
       hint.textContent=preview ? label || "" : ["Tab to accept",label].filter(Boolean).join(" · ");

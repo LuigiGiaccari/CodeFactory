@@ -57,7 +57,7 @@ module.exports = async function verifyQuickOpen(page,workspace) {
   await page.getByRole("button",{name:"Remove src/"+name+" · lines 2–2",exact:true}).click();
   await page.locator("#prompt").fill("");
   console.log("Quick Open distinguished duplicate names and attached the selected source at the requested line.");
-  await page.locator("#filesPlacement").evaluate(select => { select.value = "both"; select.dispatchEvent(new Event("change")); });
+  await page.locator('#filesPlacement input[value="both"]').evaluate(radio => radio.click());
   await page.locator("#sideFiles").click();
   await page.getByRole("button",{name:"Find in files",exact:true}).click();
   const search = page.locator("#fileTextInput"), matches = page.locator("#fileTextResults button");

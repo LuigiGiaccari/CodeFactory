@@ -11,7 +11,7 @@ function customizationControls(by,post,estimateDraft) {
   const tokens=item=>Number.isFinite(item.tokens) ? "~"+item.tokens.toLocaleString()+" tokens" : "Token estimate unavailable";
   function summarize(selection) {
     const count=Number(!!selection?.agent)+(selection?.skills?.length || 0);
-    button.textContent=count ? "Skills & agents ("+count+")" : "Skills & agents";
+    actionLabel(button).textContent=count ? "Skills & agents ("+count+")" : "Skills & agents";
     button.dataset.active=String(count>0);
   }
   function scanning(value) {
@@ -556,7 +556,7 @@ function conversationCitation(label,target) {
     by("scheduledDetails").hidden=!!editingSchedule;
     const recurrence = item?.cron ? " · cron "+item.cron+" (local time)" : item?.remaining>1 ? " · every "+item.intervalMinutes+" min" : "";
     by("scheduledDetails").textContent = item ? item.prompt+" — "+summary+recurrence : "";
-    by("manageSchedule").textContent = summary ? "Scheduled follow-up · "+summary : "Scheduled follow-up";
+    actionLabel(by("manageSchedule")).textContent = summary ? "Scheduled follow-up · "+summary : "Scheduled follow-up";
   }
   by("runDueFollowup").onclick = () => {
     if (!schedule?.heldForReview) return;

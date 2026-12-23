@@ -87,7 +87,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await projectPreview.getByRole("button",{name:"Done"}).click();
   await page.locator("#closeSettings").click();
   await memory.removeMemory({workspace:second,scope:"project",id:projectNote.id});
-  await page.locator("#filesPlacement").evaluate(select => { select.value = "both"; select.dispatchEvent(new Event("change")); });
+  await page.locator('#filesPlacement input[value="both"]').evaluate(radio => radio.click());
   await page.locator("#sideFiles").click();
   await page.locator('#sideTree [data-path="results.txt"]').click();
   await page.waitForFunction(() => document.querySelector("#sideFilePreview").value === "Test fixture measurements");
@@ -399,9 +399,10 @@ module.exports = async function verifyProjects(app,page,home) {
       [...document.querySelectorAll('#chat article[data-role="assistant"] .turn-body')].at(-1)?.textContent === "sample answer",prompt);
     assert.equal(await target.locator("#chat").getByText("pending",{exact:true}).count(),0);
     assert.equal(await page.locator("#chat").getByText(prompt,{exact:true}).count(),0);
-    const live = target.locator("#sideActiveList").getByRole("button",{name:"Show active conversation: Compare the drawing specification",exact:true});
+    await target.locator("#sideActiveFilter").click();
+    const live = target.locator("#sideGroups").getByRole("button",{name:"Compare the drawing specification",exact:true});
     await live.locator('[data-status="running"]').waitFor();
-    assert.equal(await live.getAttribute("aria-description"),"Running");
+    assert.match(await live.getAttribute("aria-description"),/^Running\b/);
     await live.click();
     await page.waitForFunction(()=>document.hasFocus());
     assert.ok(await page.locator("#cancel").isEnabled());

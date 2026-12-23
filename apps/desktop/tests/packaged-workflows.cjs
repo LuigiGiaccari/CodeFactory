@@ -185,10 +185,10 @@ async function main() {
     await conversationDivider.press("Home");
     await conversationDivider.press("ArrowRight");
     const conversationWidth=Number(await conversationDivider.getAttribute("aria-valuenow"));
-    await page.locator("#filesPlacement").evaluate(select => { select.value = "both"; select.dispatchEvent(new Event("change")); });
+    await page.locator('#filesPlacement input[value="both"]').evaluate(radio => radio.click());
   await page.locator("#sideFiles").click();
     await page.getByRole("separator",{name:"Files pane width"}).press("Home");
-    await page.locator("#browserPlacement").evaluate(select => { select.value = "both"; select.dispatchEvent(new Event("change")); });
+    await page.locator('#browserPlacement input[value="both"]').evaluate(radio => radio.click());
   await page.locator("#sideBrowser").click();
     await page.getByRole("separator",{name:"Browser pane width"}).press("Home");
     await page.getByRole("separator",{name:"Browser pane width"}).press("ArrowRight");

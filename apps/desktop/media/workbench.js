@@ -1,6 +1,8 @@
-function showDesktopConfirmation(status, text) {
+function showDesktopConfirmation(status, text, attachment=false) {
   // Expire only this notice. A newer error or confirmation must survive its timer.
-  const notice = document.createTextNode(text);
+  const notice = document.createElement("span");
+  if (attachment) notice.className = "attachment-confirmation";
+  notice.textContent = text;
   status.replaceChildren(notice);
   setTimeout(() => notice.remove(), 3500);
 }
@@ -65,7 +67,7 @@ function createImagePaste(by, updateSend) {
       }));
       if (key !== conversationKey) return;
       await window.codefactory.pasteImages({conversationKey:key, images});
-      if (key === conversationKey) showDesktopConfirmation(status, files.length === 1 ? "Image attached." : files.length + " images attached.");
+      if (key === conversationKey) showDesktopConfirmation(status, files.length === 1 ? "Image attached." : files.length + " images attached.",true);
     } catch (error) {
       if (key === conversationKey) status.textContent = error.message.replace(/^Error invoking remote method 'codefactory:paste-images': Error: /, "");
     } finally {
@@ -182,8 +184,39 @@ function attachmentTextPreview(source,toggle,rendered) {
   };
 }
 
+function draftItemDisclosure(by) {
+  const toggle = by("draftItemsToggle"), panel = by("draftItems");
+  const attachments = by("attachment"), excerpts = by("pastedText");
+  let draft, expanded = false;
+  function render() {
+    const files = attachments.childElementCount, pastes = excerpts.childElementCount;
+    // Keep small drafts directly editable and never conceal a required reattachment.
+    const grouped = files+pastes >= 3 && !attachments.querySelector('[data-kind="missing"]');
+    if (!files && !pastes) expanded = false;
+    if (grouped && panel.contains(document.activeElement)) expanded = true;
+    const label = [
+      files && files+(files===1 ? " file" : " files"),
+      pastes && pastes+(pastes===1 ? " excerpt" : " excerpts")
+    ].filter(Boolean).join(" · ");
+    const count = by("draftItemsCount");
+    if (count.textContent !== label) count.textContent = label;
+    if (!grouped && document.activeElement===toggle) by("prompt").focus();
+    toggle.hidden = !grouped;
+    toggle.setAttribute("aria-expanded",String(expanded));
+    panel.hidden = grouped && !expanded;
+  }
+  toggle.onclick = () => { expanded = !expanded; render(); };
+  // Paste edits, undo and draft restoration rebuild the excerpt rows independently of files.
+  new MutationObserver(render).observe(excerpts,{childList:true});
+  return key => {
+    if (draft!==key) { draft=key; expanded=false; }
+    render();
+  };
+}
+
 function createAttachmentChips(by, post, review) {
   const list = by("attachment");
+  const updateDisclosure = draftItemDisclosure(by);
   const dialog = by("attachmentsDialog");
   dialog.replaceChildren(by("desktopAttachmentLayout").content);
   dialog.setAttribute("aria-labelledby","attachmentReviewHeading");
@@ -329,6 +362,7 @@ function createAttachmentChips(by, post, review) {
       if (pending.has(item.id)) add(item,list.children[index] || null);
     });
     by("attachmentChips").hidden = !items.length;
+    updateDisclosure(draftKey);
     if (focused >= 0 && !previous[focused].isConnected) {
       const next = list.children[Math.min(focused, list.children.length - 1)];
       (next?.querySelector(".attachment-open") || by("prompt")).focus();
@@ -390,7 +424,7 @@ function createAttachmentChips(by, post, review) {
   by("modelFilters").before(filterRow);
   filterRow.append(by("modelFilters"),modelDialog.querySelector(".model-results"));
   filterRow.after(routing);
-  routing.prepend(by("modelAutomatic"));
+  by("closeModels").before(by("modelAutomatic"));
   footer.append(by("modelDraftEstimate"),by("modelKeys"));
   modelDialog.append(footer);
 
@@ -413,8 +447,21 @@ function createAttachmentChips(by, post, review) {
   const estimate = by("insightContext"), nextRequest = by("nextRequestOverview");
   estimate.previousElementSibling.remove();
   nextRequest.append(estimate);
-  by("insightOverviewHeading").before(nextRequest);
-  usageDialog.querySelector(".usage-overview").after(by("providerBudgetInline"));
+  const usageHeading = by("usageConversationHeading");
+  by("insightOverviewHeading").before(nextRequest,usageHeading);
+  usageHeading.prepend(by("insightOverviewHeading"));
+  const usageOverview = usageDialog.querySelector(".usage-overview");
+  usageOverview.id = "conversationOverview";
+  const spending = by("insightCost").parentElement;
+  spending.id = "conversationSpending";
+  spending.querySelector("dt").replaceWith(by("usageSpendingLabel"));
+  spending.append(by("usageSpendingTrack"),by("usageCostDetails"));
+  by("usageEditThreshold").onclick = () => {
+    const section = by("usageBudgetDetails");
+    section.open = true;
+    (by("budgetAmount").disabled ? section.querySelector("summary") : by("budgetAmount")).focus();
+  };
+  usageOverview.after(by("providerBudgetInline"));
   by("usageTokenDetails").querySelector("summary").after(by("usageMix"));
   const historyStats=by("inferenceHistoryStats");
   by("inferenceModel").before(by("inferenceOrder"));

@@ -22,6 +22,7 @@ module.exports.prepare = async function({app,page,home,model,selectPath}) {
     const file=path.join(home,name);
     await fs.writeFile(file,original);
     await selectPath(app,page,"#attach",file);
+    if (name==="check.txt") await page.getByRole("button",{name:"3 files",exact:true}).click();
     await page.getByRole("button",{name:"Preview "+name,exact:true}).waitFor();
   }
   await fs.writeFile(path.join(home,"notes.txt"),"Changed after attachment.");
@@ -39,6 +40,7 @@ module.exports.verify = async function({app,page,home,model,selectPath,pass}) {
   assert.equal(await page.locator("#mode").inputValue(),"ask");
   assert.equal(await page.locator("#models").evaluate(button=>button.value),model);
   await page.getByRole("button",{name:"Preview Run.png"}).click();
+  assert.ok(await page.locator("#draftItemsToggle").isHidden(),"A missing attachment must remain visible for repair");
   await page.waitForFunction(()=>document.querySelector("#attachmentImage").naturalWidth===2);
   await page.locator("#closeAttachments").click();
   await page.getByRole("button",{name:"Preview notes.txt"}).click();

@@ -101,7 +101,7 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
   await fs.writeFile(path.join(workspace,"src","AGENTS.md"),rule);
   const source=removed+"\r\n"+fileMarker+" "+code+" "+fileMarker+"\r\n"+("another line\r\n").repeat(50);
   await fs.writeFile(file,source);
-  await page.locator("#filesPlacement").evaluate(select => { select.value = "both"; select.dispatchEvent(new Event("change")); });
+  await page.locator('#filesPlacement input[value="both"]').evaluate(radio => radio.click());
   await page.locator("#sideFiles").click();
   await page.locator("#sideFilesRefresh").click();
   const src = page.locator('#sideTree [data-path="src"]');
@@ -150,7 +150,7 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
   await once(server,"listening");
   const url="http://127.0.0.1:"+server.address().port+"/read?private=PRIVATE_QUERY";
   try {
-    await page.locator("#browserPlacement").evaluate(select => { select.value = "both"; select.dispatchEvent(new Event("change")); });
+    await page.locator('#browserPlacement input[value="both"]').evaluate(radio => radio.click());
   await page.locator("#sideBrowser").click();
     await page.locator("#sideAddress").fill(url);
     await page.locator("#sideGo").click();

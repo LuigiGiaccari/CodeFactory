@@ -105,6 +105,58 @@ function createPaneResizer(updateBrowserBounds) {
   };
 }
 
+// A short window keeps the compact picker. Use the actual pane width here:
+// sidebar resizing can change it without a window resize.
+function createDiffSplit(pane, divider, shortWindow) {
+  const key = "codefactory.changedFilesWidth";
+  const min = 224;
+  let width = Number(localStorage.getItem(key)) || 276, drag;
+  function resize(value = width) {
+    const split = pane.parentElement.hasAttribute("data-reading") && pane.clientWidth >= 720 && !shortWindow.matches;
+    pane.toggleAttribute("data-split",split);
+    divider.hidden = !split;
+    if (!split) return;
+    const max = pane.clientWidth - 448;
+    const pixels = Math.max(min, Math.min(max,Math.round(value)));
+    pane.style.setProperty("--changes-width",pixels+"px");
+    divider.setAttribute("aria-valuemin",min);
+    divider.setAttribute("aria-valuemax",max);
+    divider.setAttribute("aria-valuenow",pixels);
+    divider.setAttribute("aria-valuetext",pixels+" pixels");
+  }
+  function save() {
+    width = Number(divider.getAttribute("aria-valuenow"));
+    localStorage.setItem(key,width);
+  }
+  divider.onkeydown = event => {
+    const value = Number(divider.getAttribute("aria-valuenow"));
+    const targets = {ArrowLeft:value-16,ArrowRight:value+16,Home:min,End:Number(divider.getAttribute("aria-valuemax"))};
+    if (!Object.hasOwn(targets,event.key)) return;
+    event.preventDefault();
+    resize(targets[event.key]);
+    save();
+  };
+  divider.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    drag = {id:event.pointerId,x:event.clientX,width:Number(divider.getAttribute("aria-valuenow"))};
+    divider.setPointerCapture(event.pointerId);
+    divider.focus();
+    event.preventDefault();
+  };
+  divider.onpointermove = event => {
+    if (drag?.id === event.pointerId) resize(drag.width + event.clientX - drag.x);
+  };
+  divider.onpointerup = event => {
+    if (drag?.id !== event.pointerId) return;
+    resize(drag.width + event.clientX - drag.x);
+    drag = undefined;
+    save();
+  };
+  divider.onlostpointercapture = () => { drag = undefined; resize(); };
+  new ResizeObserver(()=>resize()).observe(pane);
+  shortWindow.addEventListener("change",()=>resize());
+}
+
 function createFileTreeSplit(tree, divider, reader) {
   const pane = tree.parentElement;
   const home = reader.parentElement, next = reader.nextSibling;

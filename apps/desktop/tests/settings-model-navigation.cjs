@@ -82,6 +82,9 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   assert.ok(ids.length >= 2, "Fixture requires at least two models");
   const top = (await search.boundingBox()).y;
   const header = await page.locator("#modelDialog .model-top").boundingBox();
+  const automatic = await page.locator("#modelAutomatic").boundingBox();
+  assert.ok(automatic.y >= header.y && automatic.y+automatic.height <= header.y+header.height,
+    "Automatic model is separated from filters in the title bar.");
   assert.ok(top >= header.y + header.height && top - header.y - header.height < 16,
     "Model search follows the title bar without intervening controls.");
   await search.fill("no-model-matches-this-fixture");

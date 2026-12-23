@@ -35,7 +35,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     const page=await app.firstWindow();
     page.setDefaultTimeout(10000);
     await page.waitForFunction(id=>document.querySelector("#sessions")?.value===id,id);
-    await page.locator("#filesPlacement").evaluate(select => { select.value = "both"; select.dispatchEvent(new Event("change")); });
+    await page.locator('#filesPlacement input[value="both"]').evaluate(radio => radio.click());
   await page.locator("#sideFiles").click();
     const tree=page.locator("#sideTreeRepository"), picker=page.locator("#projectDiffPane").getByRole("combobox",{name:"Repository",exact:true});
     const collapsedFiles=page.locator('#projectDiffFileToggle[aria-expanded="false"]');
@@ -130,6 +130,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await lastAction.press("Enter");
     await page.locator("#closeProjectTool").click();
     assert.equal(await page.locator("#attachment .attachment-chip").count(),3);
+    await page.getByRole("button",{name:"3 files",exact:true}).click();
     for (const [index,content] of ["High tide at the quay","Low tide at the pier"].entries()) {
       await page.getByRole("button",{name:"Preview Diff · Shore/tide-log.txt · staged · "+ranges[index],exact:true}).click();
       const body=await page.locator("#attachmentText").textContent();
