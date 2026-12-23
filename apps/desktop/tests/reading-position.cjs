@@ -91,6 +91,19 @@ module.exports=async function verifyReadingPosition(executablePath) {
     await visit(15);
     await article(15).waitFor();
     assert.ok(Math.abs((await article(15).evaluate(offset))+12)<2,"Restore an older message at its original offset");
+    const back=page.getByRole("button",{name:"Back to reading position",exact:true});
+    await page.locator("#jumpLatest").click();
+    await back.waitFor();
+    await focusTab(app,restored);
+    assert.equal(await restored.locator("#backToReading").isVisible(),false);
+    await focusTab(app,page);
+    await select(other);
+    assert.equal(await back.isVisible(),false);
+    await select(id);
+    await back.click();
+    await article(15).waitFor();
+    assert.ok(Math.abs((await article(15).evaluate(offset))+12)<2,"Jump back across a missing history page");
+    await back.waitFor({state:"hidden"});
     // Move again, then quit directly without navigating to a different chat.
     // The restart must read this updated position from the disposable profile.
     await scrollToReading(17);
@@ -100,12 +113,38 @@ module.exports=async function verifyReadingPosition(executablePath) {
     await article(17).waitFor();
     await page.waitForFunction(()=>Math.abs(document.querySelector('[data-message-index="17"]').getBoundingClientRect().top-
       document.querySelector("#chat").getBoundingClientRect().top+12)<2);
-    const gap=page.getByRole("button",{name:"Load messages between these turns"});
-    while(await gap.count()) {
-      const cursor=await gap.getAttribute("data-before");
-      await gap.click();
-      await page.waitForFunction(cursor=>document.querySelector(".history-gap")?.dataset.before!==cursor,cursor);
+    const loadGaps=async()=>{
+      const gap=page.getByRole("button",{name:"Load messages between these turns"}).first();
+      while(await gap.count()) {
+        const cursor=await gap.getAttribute("data-before");
+        await gap.click();
+        await page.waitForFunction(cursor=>document.querySelector(".history-gap")?.dataset.before!==cursor,cursor);
+      }
+    };
+    await loadGaps();
+    // Refine a query after moving to another match. Returning should keep the
+    // origin of the entire search, even if it is now between two loaded pages.
+    await scrollToReading(77);
+    await page.locator("#prompt").focus();
+    await page.keyboard.press("Control+f");
+    const query=page.locator("#transcriptQuery");
+    for (const index of [122,17]) {
+      await query.fill("Reading "+index+" —");
+      await page.waitForFunction(index=>{
+        const row=document.querySelector('[data-message-index="'+index+'"]').getBoundingClientRect();
+        const view=document.querySelector("#chat").getBoundingClientRect();
+        return row.top>view.top && row.top<view.bottom;
+      },index);
     }
+    await query.press("Escape");
+    await select(other);
+    await select(id);
+    await article(17).waitFor();
+    assert.equal(await article(77).count(),0);
+    await page.locator("#backToReading").click();
+    await article(77).waitFor();
+    assert.ok(Math.abs((await article(77).evaluate(offset))+12)<2,"Return to the position before the first match");
+    await loadGaps();
     const indexes=await page.locator('#chat article[data-message-index]').evaluateAll(rows=>rows.map(e=>Number(e.dataset.messageIndex)));
     assert.deepEqual(indexes,Array.from({length:indexes.length},(_,i)=>indexes[0]+i));
     await page.keyboard.press("Control+Shift+f");
@@ -121,7 +160,9 @@ module.exports=async function verifyReadingPosition(executablePath) {
       const chat=document.querySelector("#chat");
       return chat.scrollHeight-chat.clientHeight-chat.scrollTop<3;
     });
-    console.log("Chats restored independent tab offsets after Ctrl+Shift+T and older history after restart, kept intervening turns accessible, honored a search jump and followed the latest reply.");
+    await page.locator("#dismissReadingReturn").click();
+    assert.equal(await page.locator("#backToReading").isVisible(),false);
+    console.log("Chats restored independent tab offsets and older history after restart. Jump and Find returned to the original passage across tabs and unloaded pages without duplicating turns.");
   } finally {
     if(app) await app.close();
     await fs.rm(root,{recursive:true,force:true,maxRetries:4});

@@ -145,6 +145,12 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
       assert.equal(await readSuggestion(),preview);
       await draft.press("Escape");
       await useFollowup.waitFor({state:"hidden"});
+      if (isDesktop) {
+        await draft.fill("Type after dismissing");
+        await draft.fill("");
+        assert.ok(await useFollowup.isHidden());
+        assert.ok(await frame.locator("#insertFollowup").isHidden());
+      }
       await reopen();
       assert.equal(await useFollowup.isVisible(),false);
       assert.notEqual(await readSuggestion(),preview);
@@ -162,13 +168,25 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
     if (action==="type") {
       await draft.fill("Use my own prompt instead.");
       assert.notEqual(await readSuggestion(),preview);
+      if (isDesktop) {
+        const before=await meteredCalls(), insert=frame.locator("#insertFollowup");
+        await draft.evaluate(el=>el.setSelectionRange(4,4));
+        await insert.click();
+        assert.equal(await draft.inputValue(),"Use "+preview+"my own prompt instead.");
+        assert.ok(await insert.isHidden());
+        await draft.fill("");
+        assert.equal(await readSuggestion(),preview);
+        assert.equal(await meteredCalls(),before);
+      }
     } else {
       if (action==="tab") await draft.press("Tab");
       else await useFollowup.click();
       assert.equal(await draft.inputValue(),preview);
     }
-    await useFollowup.waitFor({state:"hidden"});
-    if (isDesktop) assert.equal(await frame.locator("#suggestionRow").isVisible(),false);
+    if (!isDesktop || action!=="type") {
+      await useFollowup.waitFor({state:"hidden"});
+      if (isDesktop) assert.equal(await frame.locator("#suggestionRow").isVisible(),false);
+    }
     assert.equal(await rows.count(),beforeAction);
   }
   const completed=JSON.parse(await fs.readFile(file,"utf8"));

@@ -511,7 +511,7 @@ function conversationCitation(label,target) {
   let selectedPreset = "", missingPreset = false, savingPreset = false;
   let presetLabels = new Map();
   const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
-  const transcriptFind = editor ? undefined : window.createTranscriptFind?.(chat);
+  const transcriptFind = editor ? undefined : window.createTranscriptFind?.(chat,{pastes,links:context.links,readingAnchor,offerReturn});
   const fileReference = transcript?.fileReference || ((label,destination,implicit) => {
     const target = conversationFileTarget(destination,implicit);
     if (target) return conversationFileControl(label,target);
@@ -807,20 +807,38 @@ function conversationCitation(label,target) {
       writeWaiting();
     }
   }
-  let historyGap;
+  // Returning to a saved passage can split an existing gap into two.
+  const historyGaps=new Map();
   function addHistoryGap(target,index,gapBefore) {
     if (target && gapBefore != null) {
-      historyGap = document.createElement("button");
+      const historyGap = document.createElement("button");
+      historyGaps.set(index,historyGap);
       historyGap.type = "button";
       historyGap.className = "history-gap";
       historyGap.textContent = "Load messages between these turns";
       historyGap.dataset.before = gapBefore;
       historyGap.onclick = () => {
-        if (historyGap.getAttribute("aria-busy") === "true") return;
+        if (historyGap.getAttribute("aria-busy") === "true" || pendingReadingPage?.gapAfter===index) return;
         historyGap.setAttribute("aria-busy","true");
         post("historyPage",{before:Number(historyGap.dataset.before),gapAfter:index,conversationKey:reportingKey});
       };
       target.after(historyGap);
+    }
+  }
+  function fillHistoryGap(gapAfter,entries,cursor) {
+    const gap=historyGaps.get(gapAfter), next=gap.nextSibling;
+    for (const entry of entries) {
+      if (entry.index<=gapAfter) continue;
+      row(entry.role==="user"?"You":"CodeFactory",entry.text,false,entry.index,entry.work,entry);
+      chat.insertBefore(chat.lastElementChild,next);
+    }
+    if (cursor==null || cursor<=gapAfter+1) {
+      if (document.activeElement===gap) gap.previousElementSibling?.focus({preventScroll:true});
+      gap.remove();
+      historyGaps.delete(gapAfter);
+    } else {
+      gap.dataset.before=cursor;
+      gap.removeAttribute("aria-busy");
     }
   }
   function focusHistoryMessage(index,gapBefore,sessionId,sourceTurn) {
@@ -1066,7 +1084,8 @@ function conversationCitation(label,target) {
   const awayFromLatest = () => chat.scrollHeight - chat.clientHeight - chat.scrollTop > 32;
   // An open tab keeps its own place, including the decision to follow the end.
   // On first visit, resume the last position saved for this project and chat.
-  const readingPositions=new Map();
+  const readingPositions=new Map(), readingReturns=new Map();
+  const readingReturn=transcript && by("readingReturn");
   let pendingReadingPage, followOnReady;
   function savedReadingPosition() {
     if (!transcript || !draftKey) return;
@@ -1084,20 +1103,34 @@ function conversationCitation(label,target) {
       saveDraft(draftKey+".reading",anchor ? JSON.stringify(anchor) : "",true);
     } catch { /* Retain the tab's in-memory position if local storage is full. */ }
   }
-  function rememberReadingPosition() {
+  function readingAnchor() {
     if (!transcript || !draftKey || !savedSession || !chat.clientHeight || pendingReadingPage) return;
-    if (!awayFromLatest()) return storeReadingPosition(null);
     const top=chat.getBoundingClientRect().top;
     for (const article of chat.querySelectorAll("article[data-message-index]")) {
       const thinking=article.closest(".turn-thinking");
       const visible=thinking && !thinking.open ? thinking : article;
       const bounds=visible.getBoundingClientRect();
       if (bounds.height && bounds.bottom>top) {
-        storeReadingPosition({index:Number(article.dataset.messageIndex),offset:bounds.top-top,
-          thinkingOpen:!!thinking?.open,promptOpen:!!article.querySelector('.prompt-disclosure[aria-expanded="true"]')});
-        break;
+        return {index:Number(article.dataset.messageIndex),offset:bounds.top-top,
+          thinkingOpen:!!thinking?.open,promptOpen:!!article.querySelector('.prompt-disclosure[aria-expanded="true"]')};
       }
     }
+  }
+  function rememberReadingPosition() {
+    if (!transcript || !draftKey || !savedSession || !chat.clientHeight || pendingReadingPage) return;
+    if (!awayFromLatest()) return storeReadingPosition(null);
+    const anchor=readingAnchor();
+    if (anchor) storeReadingPosition(anchor);
+  }
+  function offerReturn(anchor) {
+    if (!anchor) return;
+    readingReturns.set(draftKey,anchor);
+    readingReturn.hidden=false;
+  }
+  function dismissReturn() {
+    readingReturns.delete(draftKey);
+    readingReturn.hidden=true;
+    chat.focus({preventScroll:true});
   }
   function restoreReadingPosition(anchor) {
     const article=chat.querySelector('article[data-message-index="'+anchor.index+'"]');
@@ -1109,6 +1142,29 @@ function conversationCitation(label,target) {
     chat.scrollTop+=target.getBoundingClientRect().top-chat.getBoundingClientRect().top-anchor.offset;
     return true;
   }
+  function goToReadingPosition(anchor,returning=false) {
+    if (restoreReadingPosition(anchor)) {
+      if (returning) dismissReturn();
+      return;
+    }
+    // Load only one bounded page around the saved message, even if it is
+    // thousands of messages away or inside a previously unloaded gap.
+    const [gapAfter,gap]=[...historyGaps].find(([index,button])=>
+      index<anchor.index && anchor.index<Number(button.dataset.before)) || [];
+    const cursor=gap ? Number(gap.dataset.before) : before;
+    if (cursor==null || anchor.index>=cursor) {
+      if (returning) dismissReturn();
+      return;
+    }
+    if (pendingReadingPage || gap?.getAttribute("aria-busy")==="true") return;
+    if (locked) {
+      if (returning) status.textContent="Return to earlier messages when the turn finishes.";
+      return;
+    }
+    pendingReadingPage={anchor,cursor,gapAfter,returning,top:chat.scrollTop};
+    by("earlier").disabled=true;
+    post("historyPage",{conversationKey:reportingKey,before:Math.min(cursor,anchor.index+24),readingIndex:anchor.index});
+  }
   const showLatest = () => {
     chat.scrollTop = chat.scrollHeight;
     jumpLatest.hidden = true;
@@ -1117,8 +1173,16 @@ function conversationCitation(label,target) {
   if (transcript) {
     chat.addEventListener("scrollend",rememberReadingPosition);
     window.addEventListener("pagehide",rememberReadingPosition);
+    by("dismissReadingReturn").onclick=dismissReturn;
+    by("backToReading").onclick=()=>{
+      const anchor=readingReturns.get(draftKey);
+      if (!anchor) return;
+      transcriptFind?.close(false);
+      goToReadingPosition(anchor,true);
+    };
   }
   jumpLatest.onclick = () => {
+    offerReturn(readingAnchor());
     showLatest();
     chat.focus({preventScroll:true});
   };
@@ -1389,7 +1453,7 @@ function conversationCitation(label,target) {
     if (value) by("turnActivity").dataset.running = "true";
     else delete by("turnActivity").dataset.running;
     customizations.lock(value);
-    if (historyGap) historyGap.disabled = value;
+    for (const gap of historyGaps.values()) gap.disabled = value;
     for (const id of [
       ...savedActions,
       "setup",
@@ -1766,6 +1830,7 @@ function conversationCitation(label,target) {
       if (chat.childElementCount>120) post("historyPage");
     } else if (m.type === "deletedChatDraft") {
       readingPositions.delete(m.draftKey);
+      readingReturns.delete(m.draftKey);
       // The clear event follows deletion and must not resave the old position.
       if (draftKey===m.draftKey) savedSession=false;
       for (const suffix of ["",".failed",".failedSide",".failedIndex",".failedAttachments",".plan",".pastes",".mentions",".model",".pending",".queuePaused",".queueEdit",".scheduleNew",".scheduleEdit",".reading"]) {
@@ -1798,7 +1863,8 @@ function conversationCitation(label,target) {
       retryButton.hidden=true;
       chat.replaceChildren();
       pendingArticle = undefined;
-      historyGap = undefined;
+      historyGaps.clear();
+      if (readingReturn) readingReturn.hidden=true;
       jumpLatest.hidden = true;
       before=null;by("earlier").hidden=true;
       reply = undefined;
@@ -1836,14 +1902,10 @@ function conversationCitation(label,target) {
       if (Number.isSafeInteger(m.focusIndex)) focusHistoryMessage(m.focusIndex,m.gapBefore,m.sessionId,m.sourceTurn);
       else {
         const anchor=savedReadingPosition();
-        if (anchor && !restoreReadingPosition(anchor) && before!=null && anchor.index<before) {
-          // Read one bounded page around the saved message, even if it is
-          // thousands of messages away from the latest page.
-          pendingReadingPage={anchor,before,top:chat.scrollTop};
-          by("earlier").disabled=true;
-          post("historyPage",{conversationKey:reportingKey,before:Math.min(before,anchor.index+24),readingIndex:anchor.index});
-        } else if (transcript && !anchor) followOnReady={key:reportingKey,top:chat.scrollTop};
+        if (anchor) goToReadingPosition(anchor);
+        else if (transcript) followOnReady={key:reportingKey,top:chat.scrollTop};
       }
+      if (readingReturn) readingReturn.hidden=!readingReturns.has(draftKey);
       if (m.returnedToRestart) prompt.focus({preventScroll:true});
       by("sessions").value = m.sessionId;
       by("report").hidden = false;
@@ -1851,7 +1913,7 @@ function conversationCitation(label,target) {
       if (m.conversationKey!==reportingKey) return;
       pendingReadingPage=undefined;
       by("earlier").disabled=locked;
-      historyGap?.removeAttribute("aria-busy");
+      for (const gap of historyGaps.values()) gap.removeAttribute("aria-busy");
       transcriptFind?.failed(m.message);
       status.textContent=m.message;
     } else if (m.type === "historyPage") {
@@ -1860,34 +1922,30 @@ function conversationCitation(label,target) {
         const pending=pendingReadingPage;
         pendingReadingPage=undefined;
         by("earlier").disabled=locked;
-        if (!pending || locked || Math.abs(chat.scrollTop-pending.top)>2 || before!==pending.before ||
-            pending.anchor.index!==m.readingIndex || !m.entries.some(entry=>entry.index===m.readingIndex)) return;
+        if (!pending || locked || Math.abs(chat.scrollTop-pending.top)>2 || pending.anchor.index!==m.readingIndex ||
+            (pending.returning && pending.anchor!==readingReturns.get(draftKey)) ||
+            !m.entries.some(entry=>entry.index===m.readingIndex)) return;
+        const {gapAfter,cursor}=pending;
         const last=m.entries.at(-1).index;
-        for (const entry of [...m.entries].reverse())
-          row(entry.role==="user"?"You":"CodeFactory",entry.text,true,entry.index,entry.work,entry);
-        addHistoryGap(chat.querySelector('article[data-message-index="'+last+'"]'),last,last+1<before ? before : null);
+        if (gapAfter!=null) {
+          if (Number(historyGaps.get(gapAfter)?.dataset.before)!==cursor) return;
+          fillHistoryGap(gapAfter,m.entries,m.before);
+        } else {
+          if (before!==cursor) return;
+          for (const entry of [...m.entries].reverse())
+            row(entry.role==="user"?"You":"CodeFactory",entry.text,true,entry.index,entry.work,entry);
+          before=m.before;by("earlier").hidden=before==null;
+        }
+        addHistoryGap(chat.querySelector('article[data-message-index="'+last+'"]'),last,last+1<cursor ? cursor : null);
         groupThinkingRows();
         placeRetry();
-        before=m.before;by("earlier").hidden=before==null;
         restoreReadingPosition(pending.anchor);
+        if (pending.returning) dismissReturn();
         return;
       }
       if (m.gapAfter != null) {
-        if (!historyGap?.isConnected) return;
-        const next = historyGap.nextSibling;
-        for (const entry of m.entries) {
-          if (entry.index <= m.gapAfter) continue;
-          row(entry.role==="user"?"You":"CodeFactory",entry.text,false,entry.index,entry.work,entry);
-          chat.insertBefore(chat.lastElementChild,next);
-        }
-        if (m.before == null || m.before <= m.gapAfter+1) {
-          if (document.activeElement === historyGap) historyGap.previousElementSibling?.focus({preventScroll:true});
-          historyGap.remove();
-          historyGap = undefined;
-        } else {
-          historyGap.dataset.before = m.before;
-          historyGap.removeAttribute("aria-busy");
-        }
+        if (!historyGaps.has(m.gapAfter)) return;
+        fillHistoryGap(m.gapAfter,m.entries,m.before);
         groupThinkingRows();
         placeRetry();
         return;
@@ -1898,7 +1956,7 @@ function conversationCitation(label,target) {
       const height=chat.scrollHeight;
       const previousTop=chat.scrollTop;
       const retryFocused=document.activeElement===retryButton;
-      if (!m.prepend) chat.replaceChildren();
+      if (!m.prepend) { chat.replaceChildren(); historyGaps.clear(); }
       for (const entry of m.prepend?[...m.entries].reverse():m.entries)
         row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend,entry.index,entry.work,entry);
       groupThinkingRows();
@@ -2007,7 +2065,7 @@ function conversationCitation(label,target) {
       }
     } else if (m.type === "error") {
       if (!m.background) {
-        historyGap?.removeAttribute("aria-busy");
+        for (const gap of historyGaps.values()) gap.removeAttribute("aria-busy");
         finishReply();
         if (turn) {
           turn = undefined;
@@ -2230,7 +2288,7 @@ function conversationCitation(label,target) {
     workflowInput=expandedWorkflow=undefined;
     if (!locked && !event?.submitting) workflowPicker.refresh();
     else workflowPicker.close();
-    suggestions.invalidate();
+    suggestions.invalidate(!event?.submitting && !isRecalling());
     if (isRecalling()) {updateRecallEdit();estimateDraft();return;}
     saveComposer(draftKey);
     if (!event?.submitting) syncFirstDraftVisibility();

@@ -79,6 +79,28 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
     el.scrollTop=180;
     return el.scrollTop>0 && Math.abs(el.querySelector("th").getBoundingClientRect().top-el.getBoundingClientRect().top)<2;
   }));
+  await dialog.locator(".reply-table").evaluate(el=>{el.style.maxWidth="18rem";});
+  await page.keyboard.press("Control+f");
+  const query=dialog.getByRole("searchbox",{name:"Find in table"});
+  const status=dialog.locator(".table-search [role=status]");
+  await query.fill("november");
+  assert.equal(await status.textContent(),"1 of 50");
+  await query.press("Shift+Enter");
+  assert.equal(await status.textContent(),"50 of 50");
+  assert.ok(await dialog.locator(".reply-table").evaluate(el=>{
+    const [range]=CSS.highlights.get("table-current");
+    const match=range.getBoundingClientRect(), box=el.getBoundingClientRect();
+    return el.scrollLeft>0 && match.left>=el.querySelector("th").getBoundingClientRect().right-1 &&
+      match.right<=box.right+1 && match.top>=el.querySelector("th").getBoundingClientRect().bottom-1 &&
+      match.bottom<=box.bottom+1;
+  }));
+  await query.press("Enter");
+  assert.equal(await status.textContent(),"1 of 50");
+  await query.fill("18.20[");
+  assert.equal(await status.textContent(),"No matches");
+  await query.press("Escape");
+  assert.ok(await query.isHidden() && await dialog.isVisible());
+  assert.ok(await page.evaluate(()=>!CSS.highlights.has("table-current") && !CSS.highlights.has("table-results")));
   await page.keyboard.press("Escape");
   await dialog.waitFor({state:"detached"});
   assert.ok(await expand.evaluate(el=>document.activeElement===el));

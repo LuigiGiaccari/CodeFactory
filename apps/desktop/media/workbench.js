@@ -298,6 +298,49 @@ function createAttachmentChips(by, post, review) {
   const picker = by("pendingAttachments");
   const choices = by("attachmentChoices");
   const warnings=by("attachmentWarnings"), reviewChanges=by("reviewAttachmentChanges");
+  const nextFile=by("nextAffectedAttachment");
+  const warningLabels={changed:"Changed",unavailable:"Unavailable"};
+  const chipFor=id=>[...list.children].find(node=>node.dataset.id===id);
+  function nextAffected() {
+    const options=Array.from(picker.options);
+    for (let step=1;step<options.length;step++) {
+      const {value}=options[(picker.selectedIndex+step)%options.length];
+      if (chipFor(value)?.dataset.sourceWarning) return value;
+    }
+  }
+  nextFile.onclick=()=>{
+    const next=nextAffected();
+    if (!next) return;
+    picker.value=next;
+    picker.dispatchEvent(new Event("change"));
+    focusReview();
+  };
+  function reviewWarnings() {
+    let remaining=0;
+    for (const option of picker.options) {
+      const warning=warningLabels[chipFor(option.value)?.dataset.sourceWarning];
+      const row=choices.children[option.index];
+      const radio=row.querySelector("input"), caption=row.querySelector("span");
+      const badge=caption.querySelector(".attachment-badge");
+      if (warning) remaining++;
+      if (badge?.textContent===warning) continue;
+      option.label=option.dataset.name+(warning ? " · "+warning : "");
+      if (warning) {
+        const tag=badge || document.createElement("small");
+        tag.className="attachment-badge";
+        tag.textContent=warning;
+        if (!badge) caption.append(tag);
+        radio.setAttribute("aria-description",warning);
+      } else {
+        badge.remove();
+        radio.removeAttribute("aria-description");
+      }
+    }
+    by("attachmentReviewProgress").hidden=!remaining;
+    const count=by("attachmentRemaining"), message=remaining+" remaining";
+    if (count.textContent!==message) count.textContent=message;
+    nextFile.hidden=!nextAffected();
+  }
   let sourceDraft, sourceRequest=0;
   function checkSources() {
     if (sourceDraft && list.childElementCount)
@@ -320,10 +363,15 @@ function createAttachmentChips(by, post, review) {
     if (!first && document.activeElement===reviewChanges) by("prompt").focus({preventScroll:true});
     warnings.hidden=!first;
     reviewChanges.onclick=first ? ()=>review(first.dataset.id) : null;
+    if (dialog.open) reviewWarnings();
   }
   function checked({draftKey,id,request,status,diff}) {
     if (draftKey!==sourceDraft || request!==sourceRequest) return;
-    const chip=[...list.children].find(node=>node.dataset.id===id);
+    sourceWarning(id,status,diff);
+    updateWarnings();
+  }
+  function sourceWarning(id,status,diff) {
+    const chip=chipFor(id);
     if (!chip) return;
     const open=chip.querySelector(".attachment-open");
     if (status==="changed" || status==="unavailable") {
@@ -335,7 +383,6 @@ function createAttachmentChips(by, post, review) {
       delete chip.dataset.sourceWarning;
       open.removeAttribute("aria-description");
     }
-    updateWarnings();
   }
   const textPreview=attachmentTextPreview(by("attachmentText"),by("attachmentSource"),by("attachmentMarkdown"));
   const compact = matchMedia("(max-width: 700px)");
@@ -369,6 +416,10 @@ function createAttachmentChips(by, post, review) {
   function showSourceStatus(result) {
     const bar=by("attachmentSourceReview");
     const status=result?.status;
+    if (status && status!=="failed") {
+      sourceWarning(result.id,status,result.diff);
+      updateWarnings();
+    }
     if (bar.contains(document.activeElement)) focusReview();
     bar.hidden=!status;
     bar.dataset.status=status || "";
@@ -408,6 +459,7 @@ function createAttachmentChips(by, post, review) {
     const count = picker.options.length, current = picker.selectedOptions[0];
     if (!current) return;
     for (const radio of choices.querySelectorAll("input")) radio.checked=radio.value===current.value;
+    reviewWarnings();
     by("attachmentPosition").textContent = (picker.selectedIndex+1)+" of "+count;
     by("selectedAttachmentName").textContent = current.textContent;
     by("removeAttachment").setAttribute("aria-label","Remove "+current.textContent);
@@ -432,7 +484,7 @@ function createAttachmentChips(by, post, review) {
       radio.type="radio"; radio.name="attachmentChoice"; radio.value=option.value;
       label.title=option.textContent; radio.setAttribute("aria-label",option.textContent);
       // Avoid stripping the filename and leaving only "1) · lines 38–38".
-      option.label=option.textContent.includes(" (attachment ") ? option.textContent : option.textContent.slice(prefix.length);
+      option.dataset.name=option.label=option.textContent.includes(" (attachment ") ? option.textContent : option.textContent.slice(prefix.length);
       text.textContent=option.label;
       radio.checked=option.selected;
       radio.onchange=()=>{picker.value=radio.value;picker.dispatchEvent(new Event("change"));};
@@ -489,7 +541,7 @@ function createAttachmentChips(by, post, review) {
   by("undoAttachmentRemoval").onclick = () => {
     if (removal) post("undoAttachmentRemoval",removal);
   };
-  function update(items,undo,draftKey) {
+  function update(items,undo,draftKey,resolvedId) {
     const undoFocused = document.activeElement===by("undoAttachmentRemoval");
     removal=undo && {id:undo.id,draftKey};
     by("removedAttachmentName").textContent=undo ? "Removed "+undo.label+"." : "";
@@ -508,6 +560,7 @@ function createAttachmentChips(by, post, review) {
     by("attachmentChips").hidden = !items.length;
     updateDisclosure(draftKey);
     sourceDraft=draftKey;
+    if (resolvedId) sourceWarning(resolvedId);
     updateWarnings();
     checkSources();
     if (focused >= 0 && !previous[focused].isConnected) {
@@ -517,7 +570,7 @@ function createAttachmentChips(by, post, review) {
     if (undoFocused && !undo) by("prompt").focus({preventScroll:true});
   }
   async function thumbnail({id,image,width,height}) {
-    const chip = [...list.children].find(node => node.dataset.id === id);
+    const chip = chipFor(id);
     if (!chip) return;
     // Keep only a small bitmap in the composer. The original remains in the draft for preview and Send.
     const source = new Image();
@@ -533,7 +586,7 @@ function createAttachmentChips(by, post, review) {
     canvas.setAttribute("aria-hidden", "true");
     chip.querySelector(".attachment-symbol")?.replaceWith(canvas);
   }
-  return {update,checked,thumbnail,syncReview,listReview,focusReview,textPreview,showSourceStatus};
+  return {update,checked,thumbnail,syncReview,listReview,focusReview,nextAffected,textPreview,showSourceStatus};
 }
 
 function setupInferenceViewport(by) {

@@ -53,12 +53,13 @@ function revealTranscriptMatch(chat,group,range) {
   if (table && cell.cellIndex>0) {
     const box=range.getBoundingClientRect();
     const left=cell.parentElement.cells[0].getBoundingClientRect().right;
-    const right=table.getBoundingClientRect().right;
+    const right=table.getBoundingClientRect().left+table.clientLeft+table.clientWidth;
     if (box.left<left) table.scrollLeft+=box.left-left;
     else if (box.right>right) table.scrollLeft+=Math.min(box.left-left,box.right-right);
   }
   const box=range.getBoundingClientRect();
-  chat.scrollTop += box.top-chat.getBoundingClientRect().top-(chat.clientHeight-box.height)/2;
+  const inset=chat===table && cell.tagName==="TD" ? table.querySelector("thead")?.offsetHeight || 0 : 0;
+  chat.scrollTop += box.top-chat.getBoundingClientRect().top-inset-(chat.clientHeight-inset-box.height)/2;
 }
 
 function transcriptHighlights(groups,length) {

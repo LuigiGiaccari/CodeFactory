@@ -137,7 +137,7 @@ function compactPasteControls(prompt,list,status,by) {
   const limit=prompt.maxLength;
   const removal=by("removedPaste"), removalStatus=by("removedPasteStatus"), undo=by("undoPasteRemoval");
   const editor=by("editPasteDialog"), editText=by("editPasteText"), saveEdit=by("savePasteEdit");
-  let editing;
+  let editing, undoReplacement;
   let display=prompt.value, blocks=[], sequence=0, editRange, removed, undoOnKey=false;
   const end=block=>block.start+block.label.length;
   function slice(from,to) {
@@ -394,6 +394,7 @@ function compactPasteControls(prompt,list,status,by) {
     return JSON.stringify({ranges:kept,removed:{...removed,at:sourceOffset(removed.at)}});
   }
   function restore(full,metadata) {
+    undoReplacement=undefined;
     if (editor.open) editor.close();
     let saved;
     try { saved=JSON.parse(metadata); } catch { saved=[]; }
@@ -452,7 +453,59 @@ function compactPasteControls(prompt,list,status,by) {
     reconcile();
     return slice(0,at).length;
   }
-  return {text,metadata,restore,selectSource,sourceOffset,hasPastes:()=>blocks.length>0,
+  // Match editable spans independently. A literal "[1]" may be editable
+  // even when an identical paste badge in the same draft is protected.
+  function findEditable(pattern) {
+    reconcile();
+    const matches=[];
+    let start=0, delta=0;
+    for (const block of [...blocks,null]) {
+      for (const hit of display.slice(start,block?.start).matchAll(pattern))
+        matches.push({start:start+hit.index,source:start+hit.index+delta});
+      if (!block) break;
+      start=end(block);
+      delta+=block.text.length-block.label.length;
+    }
+    return matches;
+  }
+  // Apply a batch in one pass so unchanged references between edits keep
+  // their IDs, original line endings, and positions in both representations.
+  function replaceMatches(matches,length,value,links) {
+    const full=text(), saved=metadata(), offsets=links?.offsets();
+    const delta=value.length-length;
+    function shift(at,key="start",size=0) {
+      let low=0, high=matches.length;
+      while (low<high) {
+        const mid=(low+high)>>1;
+        if (matches[mid][key]+length<=at) low=mid+1;
+        else high=mid;
+      }
+      if (low<matches.length && matches[low][key]<at+size)
+        return size ? null : matches[low][key]+low*delta+value.length;
+      return at+low*delta;
+    }
+    let from=0, result="";
+    for (const {start} of matches) {
+      result+=display.slice(from,start)+value;
+      from=start+length;
+    }
+    for (const block of blocks) block.start=shift(block.start);
+    if (removed) removed.at=shift(removed.at);
+    undoOnKey=false;
+    editRange=undefined;
+    prompt.value=display=result+display.slice(from);
+    draw();lengthLimit();
+    links?.remapOffsets((at,size)=>shift(at,"source",size));
+    prompt.dispatchEvent(new Event("input",{bubbles:true}));
+    undoReplacement=()=>{
+      restore(full,saved);
+      if (offsets) links.restoreOffsets(offsets);
+      prompt.dispatchEvent(new Event("input",{bubbles:true}));
+    };
+  }
+  prompt.addEventListener("input",()=>{undoReplacement=undefined;});
+  return {text,metadata,restore,selectSource,sourceOffset,selection,findEditable,replaceMatches,
+    canUndoReplacement:()=>!!undoReplacement,undoReplacement:()=>undoReplacement?.(),hasPastes:()=>blocks.length>0,
     protectedRewrite:()=>protectedPasteRewrite(text(),ranges()),limit};
 }
 if (typeof module!=="undefined") module.exports={protectedPasteRewrite};
