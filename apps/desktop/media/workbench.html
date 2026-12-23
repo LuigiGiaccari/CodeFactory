@@ -85,6 +85,7 @@
   <ul id="tabChoices" role="listbox" aria-label="Open tabs"></ul>
   <div id="tabChoicePath" hidden></div>
   <span id="tabEmpty" role="status" hidden>No matching tabs.</span>
+  <button id="reopenConversationTab" type="button" aria-keyshortcuts="Control+Shift+T" hidden>Reopen closed chat <kbd aria-hidden="true">Ctrl+Shift+T</kbd></button>
 </dialog>
 <dialog id="editPasteDialog" aria-labelledby="editPasteHeading">
   <h2 id="editPasteHeading">Edit paste</h2>
@@ -432,13 +433,18 @@
         <button id="updateAttachment" type="button" class="side-small">Update</button>
         <button id="reselectDiff" type="button" class="side-small" hidden>Open File diffs</button>
       </div>
-      <h4 id="attachmentSavedHeading" hidden>Attached</h4>
+      <div id="attachmentChanges" role="group" aria-label="Attachment changes" hidden>
+        <span id="attachmentChangePosition" role="status"></span>
+        <button id="attachmentChangePrevious" type="button" class="side-small" aria-label="Previous attachment change">↑ Previous</button>
+        <button id="attachmentChangeNext" type="button" class="side-small" aria-label="Next attachment change">Next ↓</button>
+      </div>
+      <h4 id="attachmentSavedHeading" hidden>Attached<span id="attachmentOldLines"></span></h4>
       <div class="attachment-preview-content" tabindex="0" role="region" aria-label="Attachment content">
         <p id="attachmentInfo"></p><img id="attachmentImage" alt="Selected image" hidden><pre id="attachmentText"></pre>
         <article id="attachmentMarkdown" class="reply-markdown" hidden></article>
       </div>
       <div id="attachmentOnDisk" hidden>
-        <h4>On disk</h4>
+        <h4><span id="attachmentCurrentHeading">On disk</span><span id="attachmentNewLines"></span></h4>
         <div class="attachment-preview-content" tabindex="0" role="region" aria-label="Current file content">
           <pre id="attachmentCurrentText"></pre><img id="attachmentCurrentImage" alt="Current image on disk" hidden>
         </div>

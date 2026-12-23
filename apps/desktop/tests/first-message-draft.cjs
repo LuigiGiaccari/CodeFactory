@@ -124,6 +124,15 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     const row='#sideSessionList button[data-session-id="'+session.sessionId+'"]';
     await page.locator(row).getByText("Draft",{exact:true}).waitFor();
     assert.equal(await page.locator("#prompt").inputValue(),other);
+    await page.locator("#switchConversationTab").click();
+    const restored=await openTab(app,()=>page.getByRole("button",{name:"Reopen closed chat",exact:true}).click());
+    await restored.getByRole("button",{name:"Preview release.txt"}).waitFor();
+    await restored.locator("#pastedText summary").waitFor();
+    assert.equal(await restored.locator("#prompt").inputValue(),display);
+    assert.equal(await restored.locator("#sessions").inputValue(),session.sessionId);
+    await restored.getByRole("button",{name:"Close conversation tab",exact:true}).click();
+    await Promise.all([restored.waitForEvent("close"),restored.getByRole("button",{name:"Save draft and close"}).click()]);
+    assert.equal(requests.length,0);
     await app.close();
     app=await launch();
     page=await app.firstWindow();
@@ -175,9 +184,16 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     await reopened.getByRole("button",{name:"Close conversation tab",exact:true}).click();
     await Promise.all([reopened.waitForEvent("close"),reopened.getByRole("button",{name:"Discard and close"}).click()]);
     await page.locator(discardRow).waitFor({state:"detached"});
+    await page.waitForFunction(()=>document.querySelector("#reopenConversationTab").hidden);
     const clearRow=await saveAnother("Clear this first draft.",true);
     await page.locator(clearRow).click();
     await page.getByRole("button",{name:"Preview release.txt"}).waitFor();
+    // Opening via Chats consumed the saved composer. Reopen should focus
+    // the same tab, not create a second copy of this draft.
+    await page.keyboard.press("Control+Shift+t");
+    await page.waitForFunction(()=>document.querySelector("#reopenConversationTab").hidden);
+    assert.equal(await page.locator('#openConversationTabs [role="tab"]').count(),1);
+    assert.equal(await page.locator("#prompt").inputValue(),"Clear this first draft.");
     await page.locator("#prompt").fill("");
     await page.locator(clearRow).getByText("Draft",{exact:true}).waitFor();
     const activeTab=page.locator('#openConversationTabs [role="tab"][aria-selected="true"]');

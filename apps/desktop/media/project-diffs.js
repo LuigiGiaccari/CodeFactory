@@ -34,6 +34,87 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   let pathLabels = new Map();
   let returnPoint;
   let browsing = false;
+  const progress=by("diffProgress"), mark=by("diffMarkReviewed"), nextPending=by("diffNextUnreviewed");
+  const reviewed=new Set();
+  const reviewKey=({kind,path})=>kind+":"+path;
+  let revision;
+  function readMarks(key) {
+    try { return new Map(JSON.parse(localStorage.getItem(key) || "[]")); }
+    catch { return new Map(); }
+  }
+  function writeMarks(key,marks) {
+    try {
+      if (marks.size) localStorage.setItem(key,JSON.stringify([...marks]));
+      else localStorage.removeItem(key);
+    } catch { report("Could not save review progress on this device."); }
+  }
+  function updateProgress() {
+    progress.hidden=!groups || !matches.length;
+    if (progress.hidden) return;
+    const done=selected && reviewed.has(reviewKey(selected));
+    const count=matches.reduce((n,item)=>n+Number(reviewed.has(reviewKey(item))),0);
+    by("diffReviewedCount").textContent=count+" of "+matches.length+" reviewed";
+    mark.disabled=!revision;
+    mark.setAttribute("aria-pressed",String(!!done));
+    mark.textContent=done ? "✓ Reviewed" : "Mark reviewed";
+    mark.title=done ? "Mark this patch unreviewed" : revision ? "Remember this exact patch on this device without changing Git" :
+      "Review requires a complete text diff";
+    nextPending.disabled=count+Number(!done)>=matches.length;
+    for (const button of list.querySelectorAll("button")) {
+      const checked=reviewed.has(reviewKey(button.dataset));
+      button.toggleAttribute("data-reviewed",checked);
+      button.setAttribute("aria-label",button.dataset.path+" · "+labels[button.dataset.kind]+(checked ? " · Reviewed" : ""));
+    }
+  }
+  mark.onclick=()=>{
+    if (!revision || !selected || !groups) return;
+    const key=reviewKey(selected), marks=readMarks(groups.storage);
+    if (reviewed.delete(key)) marks.delete(key);
+    else {
+      reviewed.add(key);
+      marks.set(key,revision);
+    }
+    writeMarks(groups.storage,marks);
+    updateProgress();
+  };
+  nextPending.onclick=()=>{
+    const current=selectedIndex();
+    for (let step=1;step<matches.length;step++) {
+      const to=(current+step)%matches.length;
+      if (!reviewed.has(reviewKey(matches[to]))) {
+        stepFile(to-current);
+        break;
+      }
+    }
+  };
+  // Recheck saved patches in the background. Never skip a file based on an
+  // old mark, and don't let a slow verification replace an explicit decision.
+  async function checkMarks(snapshot) {
+    const marks=readMarks(snapshot.storage);
+    if (!marks.size) return;
+    const paths=new Map(Object.keys(labels).map(kind=>[kind,new Set(snapshot[kind])]));
+    for (const [key,expected] of marks) {
+      if (typeof key!=="string" || typeof expected!=="string") continue;
+      const split=key.indexOf(":"), kind=key.slice(0,split), path=key.slice(split+1);
+      let actual;
+      if (paths.get(kind)?.has(path)) {
+        try {
+          const result=await request({action:"projectDiff",workspaceKey,repository,sessionId,
+            subfolder:child.value,kind,path,checkReview:true});
+          actual=result.revision;
+        } catch { if (groups!==snapshot) return; continue; }
+      }
+      if (groups!==snapshot) return;
+      const latest=readMarks(snapshot.storage);
+      if (latest.get(key)!==expected) continue;
+      if (actual===expected) reviewed.add(key);
+      else {
+        latest.delete(key);
+        writeMarks(snapshot.storage,latest);
+      }
+      updateProgress();
+    }
+  }
 
   // Count distinct paths once per listing; staged and unstaged entries can share one path.
   function changedFileLabels(groups) {
@@ -442,6 +523,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     button.setAttribute("aria-current","true");
     const {path,kind} = button.dataset;
     selected = {path,kind};
+    revision=undefined;
+    updateProgress();
     const previous=positions.get(positionKey({subfolder:child.value,path,kind}));
     updateFileBar();
     showDiff("");
@@ -450,6 +533,14 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       const result = await request({action:"projectDiff",workspaceKey,repository,sessionId,subfolder:child.value,path,kind});
       if (current !== generation) return;
       showDiff(result.diff,result.workingChanges,result.truncated,result.hunkKeys);
+      revision=result.revision;
+      const key=reviewKey(selected), marks=readMarks(groups.storage);
+      if (revision && revision===marks.get(key)) reviewed.add(key);
+      else {
+        reviewed.delete(key);
+        if (marks.delete(key)) writeMarks(groups.storage,marks);
+      }
+      updateProgress();
       const detail = result.notice || (!result.diff && "No diff available for this change.");
       // Remove the loading row before positioning. Its height changes the scroll
       // limit and can otherwise move the selection to the last visible change.
@@ -479,6 +570,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     list.replaceChildren();
     showDiff("");
     groups = undefined;
+    reviewed.clear();
+    revision=undefined;
+    updateProgress();
     matches = [];
     updateFileBar();
     pages.hidden = true;
@@ -505,9 +599,11 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         if (current !== generation) return;
       }
       groups = result;
+      groups.storage="codefactory.diffReviewed."+result.reviewScope;
       pathLabels = changedFileLabels(groups);
       filter.disabled = kindFilter.disabled = false;
       filterChanges(true,saved);
+      void checkMarks(groups);
     } catch (error) {
       if (current === generation) report(errorText(error));
     }
@@ -537,7 +633,6 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       button.dataset.kind = kind;
       button.setAttribute("aria-controls",patch.id);
       button.title = path;
-      button.setAttribute("aria-label",path+" · "+labels[kind]);
       button.append(filename);
       button.onclick = () => {
         browsing = false;
@@ -558,11 +653,13 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       generation++;
       selected = undefined;
       updateFileBar();
+      updateProgress();
       showDiff("");
       report(filter.value || kindFilter.value !== "all" ? "No changes match these filters." : "No working tree or staged changes.");
     } else if (active && !reloadPatch) {
       active.setAttribute("aria-current","true");
       updateFileBar();
+      updateProgress();
     } else {
       void open(active || list.querySelector("button"),saved);
     }

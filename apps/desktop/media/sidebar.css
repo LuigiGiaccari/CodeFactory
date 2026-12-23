@@ -79,7 +79,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideAttentionReview[data-waiting] #sideAttentionLabel { color:var(--accent) }
 .attention-controls { display:flex; flex-wrap:wrap; gap:5px; padding:4px 6px }
 .attention-controls select { flex:1 1 8rem; min-width:0; max-width:100%; padding:4px; font:var(--type-meta) var(--ui) }
-#workspaceSidebar #sideNextDecision { color:var(--accent); border:1px solid var(--side-edge) }
+#workspaceSidebar :is(#sideNextDecision,#sideNextUnread) { color:var(--accent); border:1px solid var(--side-edge) }
+#workspaceSidebar #sideNextUnread { margin:2px 6px 6px; padding:4px 8px; background:transparent }
 #sideAttentionRows { max-height:35dvh; overflow:auto }
 #sideAttentionRows h4 { margin:7px 8px 2px; color:var(--secondary); font:600 var(--type-meta) var(--ui) }
 #sideAttentionRows ul { margin:0; padding:0; list-style:none }
@@ -163,7 +164,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 .side-actions { display:flex; align-items:center; gap:3px }
 :is(#workspaceSidebar,#projectToolDrawer) .file-history-button { min-width:28px; min-height:28px; padding:2px 6px; font-size:1rem }
-#quickOpenDialog, #fileTextDialog, #commandPalette, #tabSwitcher, #draftsDialog {
+#quickOpenDialog, #fileTextDialog, #commandPalette, #tabSwitcher, #draftsDialog, #draftPreview {
   width:min(620px,calc(100vw - 32px)); max-width:calc(100vw - 32px); max-height:calc(100dvh - 32px);
   padding:clamp(12px,3vw,20px); border:1px solid var(--side-edge); border-radius:12px; box-shadow:0 12px 36px #0003;
 }
@@ -358,15 +359,20 @@ body.side-collapsed #workspaceSidebar { display:none }
   :is(#fileTextResults,#sideSessionList,#projectChats,#draftsList,#memoryRows) mark { color:MarkText; background:Mark; forced-color-adjust:none }
   #quickOpenResults li[aria-selected="true"], #fileTextResults [aria-current="true"] { outline:2px solid Highlight; outline-offset:-2px }
 }
-#workspaceSidebar :is(#new,#sideFilterToggle,#sideActiveFilter) { padding:3px 6px; min-height:28px; background:transparent; font-size:.79rem; font-weight:600 }
-#workspaceSidebar #sideActiveFilter { color:var(--secondary); white-space:nowrap; font-variant-numeric:tabular-nums }
-#workspaceSidebar #sideActiveFilter[aria-pressed="true"] { color:var(--accent); background:var(--side-selected); box-shadow:inset 0 -2px var(--accent) }
-#sideHierarchy[data-active-only] :is(#sideAttentionReview,#sideArchive) { display:none }
-@container conversation-pane (max-width:210px) { #sideActiveCount { display:none } }
+#workspaceSidebar :is(#new,#sideFilterToggle,#sideActiveFilter,#sideUnreadFilter) { padding:3px 6px; min-height:28px; background:transparent; font-size:.79rem; font-weight:600 }
+#workspaceSidebar :is(#sideActiveFilter,#sideUnreadFilter) { color:var(--secondary); white-space:nowrap; font-variant-numeric:tabular-nums }
+#workspaceSidebar :is(#sideActiveFilter,#sideUnreadFilter)[aria-pressed="true"] { color:var(--accent); background:var(--side-selected); box-shadow:inset 0 -2px var(--accent) }
+#sideHierarchy[data-filtered] :is(#sideAttentionReview,#sideArchive) { display:none }
+#sideUnreadCount { color:var(--accent) }
+.side-history-heading .side-actions { flex-wrap:wrap; justify-content:flex-end }
+@container conversation-pane (max-width:210px) {
+  #sideActiveCount { display:none }
+  #workspaceSidebar :is(#sideActiveFilter,#sideUnreadFilter) { padding-inline:3px }
+}
 #workspaceSidebar #new { width:100%; flex:none; margin-bottom:5px; padding:6px 10px; text-align:left; color:var(--text); background:var(--side-selected); border-color:var(--side-edge) }
 #new::before { content:"+"; font-weight:400; margin-right:8px }
 #workspaceSidebar #sideFilterToggle { display:grid; place-items:center; width:28px; color:var(--secondary) }
-#workspaceSidebar :is(#new,#sideFilterToggle,#sideActiveFilter):not(:disabled):hover,
+#workspaceSidebar :is(#new,#sideFilterToggle,#sideActiveFilter,#sideUnreadFilter):not(:disabled):hover,
 #workspaceSidebar #sideFilterToggle[aria-expanded="true"] { background:var(--hover) }
 .side-search { display:flex; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); padding:0 6px; margin:2px 0 }
 .side-search input { font:inherit; font-size:.79rem; flex:1; min-width:0; border:0; background:transparent; padding:7px 3px }
@@ -524,6 +530,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideProjectsPane #projectChats button[aria-current="true"] .side-title:has(> .side-title-prefix) { display:flex; flex-wrap:wrap }
 .side-title-prefix { overflow:hidden; text-overflow:ellipsis; white-space:pre }
 .side-title-prefix + span { flex:none; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#workspaceSidebar [data-unread] .side-title-prefix + span { max-width:calc(100% - 12px) }
 .side-session-list time { font:400 var(--type-meta) var(--ui); color:var(--secondary); white-space:nowrap }
 @container conversation-pane (max-width: 17rem) {
   .side-session-list .side-title-prefix,#sideAttentionRows .side-title-prefix { display:none }
@@ -772,6 +779,12 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 }
 #projectToolDrawer #projectDiffList button[aria-current="true"] { color:var(--accent); background:var(--side-selected) }
 #projectDiffList button > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#projectToolDrawer #projectDiffList button[data-reviewed] { grid-template-columns:minmax(0,1fr) auto; gap:4px }
+#projectDiffList button[data-reviewed]::after { content:"✓"; color:var(--accent); font-weight:700 }
+#diffProgress:not([hidden]) { display:flex; flex:none; flex-wrap:wrap; align-items:center; gap:3px 6px }
+#diffReviewedCount { margin-right:auto; font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums; color:var(--secondary) }
+#diffProgress button { font:500 var(--type-meta) var(--ui); padding:4px 6px }
+#diffProgress button[aria-pressed=true] { color:var(--accent); background:var(--side-selected) }
 #projectDiffList button:focus-visible > span { white-space:normal }
 #projectDiffList button:focus-visible > span[data-directory]::after { content:attr(data-directory); display:block; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #projectToolDrawer #projectDiffFindToggle { margin-inline-start:auto }
@@ -967,7 +980,7 @@ body.compact-diff #workspaceSidebar { display:none }
 @media (max-width:1099px) {
   .side-brand { min-height:52px }
   .side-pane > .side-heading:has(#sideViewPicker) > h2:not(#sideHistoryHeading) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
-  .side-history-heading { padding-left:0; display:grid; grid-template-columns:minmax(0,1fr) auto }
+  .side-history-heading { padding-left:0; display:grid; grid-template-columns:max-content minmax(0,1fr) }
   .side-history-heading #sideViewPicker { grid-column:1 / -1; justify-self:start; margin-bottom:2px }
   #sideFilePreview { min-height:min(100px,24vh) }
 }
@@ -1023,7 +1036,16 @@ body.compact-diff #workspaceSidebar { display:none }
 #draftsDialog .draft-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:8px }
 #draftsDialog p { margin:10px 0 0 }
 #draftsList { list-style:none; overflow:auto; min-height:0; margin:4px 0 0; padding:0; scroll-padding:6px }
-#draftsList li { border-top:1px solid var(--side-edge) }
+#draftsList li { border-top:1px solid var(--side-edge); display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center }
+#draftsList .draft-preview { color:var(--accent); display:block; font-size:var(--type-meta); border:1px solid var(--side-edge); padding:5px 8px }
+#draftPreview:modal { display:flex; flex-direction:column; gap:10px; max-height:85dvh }
+#draftPreview :is(form,p,h2,ul) { margin:0; overflow-wrap:anywhere }
+#draftPreview h2 { font:600 var(--type-heading) var(--ui) }
+#draftPreview .side-heading { justify-content:space-between; flex-wrap:wrap }
+#draftPreviewContent { overflow-wrap:anywhere; overflow:auto; padding:14px; background:var(--field); border-radius:8px; line-height:1.55; user-select:text }
+#draftPreviewText { white-space:pre-wrap }
+#draftResume { color:var(--canvas); background:var(--accent); font-weight:600 }
+#draftPreviewFiles:not(:empty) { border-top:1px solid var(--side-edge); padding:10px 0 0 18px; margin-top:12px; color:var(--accent); font:var(--type-control) var(--mono) }
 #draftsList button { width:100%; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px 10px; text-align:start; background:transparent; color:var(--text); border:0; padding:9px 8px; font:400 var(--type-control) var(--ui) }
 #draftsList button:is(:hover,:focus-visible) { background:var(--hover); outline-offset:-2px }
 #draftsList button > * { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }

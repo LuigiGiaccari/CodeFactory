@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Factory 0.2.4 · Windows desktop · Before and after</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 "Segoe UI",sans-serif;background:#f4f6f7;color:#152932;--paper:#fff;--line:#c9d6d9;--ink:#08645b;--muted:#425861;--inset:#e9efef;color-scheme:light}
+body.dark{background:#12191e;color:#edf4f6;--paper:#1c262c;--line:#35464e;--ink:#8ae2cd;--muted:#bdcdd5;--inset:#151d22;color-scheme:dark}
+main{width:min(1440px,96%);margin:auto;padding:36px 2%}
+h1,h2{line-height:1.12;letter-spacing:-.03em}h1{font-size:clamp(34px,4.4vw,61px);margin:14px 0}
+h2{font-size:clamp(24px,2.4vw,34px);margin:9px 0 15px}
+p{max-width:92ch;margin:0 0 18px;color:var(--muted)}
+b,small,strong{color:var(--ink)}small,b{font-size:13px;font-weight:650;letter-spacing:.08em;text-transform:uppercase}
+a,button{color:inherit;font:inherit;cursor:pointer}a{text-decoration:none}a:hover{text-decoration:underline}
+button{border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:8px 14px}
+a:focus-visible,button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 20px;margin:26px 0}
+nav a{border-top:1px solid var(--line);padding:10px 0;font-weight:550}
+nav strong{margin-right:12px}
+aside{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 0;position:sticky;top:0;z-index:2;background:var(--paper);border-block:1px solid var(--line);padding-inline:16px}
+aside span{margin-right:auto;font-size:14px;color:var(--muted)}
+aside button[aria-pressed=true]{color:var(--paper);background:var(--ink);border-color:var(--ink)}
+section{padding:42px 0;border-bottom:1px solid var(--line);scroll-margin-top:82px}
+section>a{float:right;font-size:14px;color:var(--muted)}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+figure{margin:0;overflow:hidden;border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--paper);display:flex;flex-direction:column}
+figure button{flex:1;background:var(--inset);padding:6px;cursor:zoom-in;border:none}
+img{display:block;max-width:100%;margin:auto;border-radius:4px}figcaption{padding:8px 0 16px}
+body.dark .light-shot,body:not(.dark) .dark-shot{display:none}
+dialog{background:var(--paper);color:inherit;border:1px solid var(--line);border-radius:12px;width:fit-content;max-width:98vw;max-height:97dvh}
+dialog button{float:right}dialog p{padding:8px 58px 8px 0;margin:0}dialog img{max-height:78dvh;clear:both}
+dialog::backdrop{background:#070e12df}
+footer{padding-top:20px;font-size:14px;color:var(--muted)}
+@media(max-width:850px){.pair,nav{grid-template-columns:1fr}aside span{width:100%}section{scroll-margin-top:130px}nav{gap:0}main{padding-top:20px}}
+@media print{body,body.dark{background:white;color:black;--muted:#333;--ink:#175449;--paper:white;--inset:white}section{break-before:page}aside,section>a{display:none}figure button img{max-height:55vh}}
+</style></head>
+<body><main id="top"><small>Code Factory 0.2.4 · Windows desktop</small>
+<h1>Six changes, side by side</h1>
+<p>Compare the original 0.2.2 installation with 0.2.4. The screenshots use temporary profiles and the same sample projects. Select any picture to enlarge it.</p><nav aria-label="Workflows"><a href="#table"><strong>01</strong>Read wide tables without wrapping</a>
+<a href="#compare"><strong>02</strong>See the exact attachment change</a>
+<a href="#status"><strong>03</strong>Find unread replies across projects</a>
+<a href="#drafts"><strong>04</strong>Preview a draft without leaving the chat</a>
+<a href="#tabs"><strong>05</strong>Reopen a closed conversation</a>
+<a href="#diff"><strong>06</strong>Keep track of reviewed changes</a>
+</nav><aside><span>Screenshot theme</span><button aria-pressed="true">Light</button><button aria-pressed="false">Dark</button></aside>
+<section id="table"><a href="#top">All six ↑</a><small>01 / 06</small><h2>Read wide tables without wrapping</h2><p>Wide tables use the available chat width. Scroll inside a long table to keep the headers and first column visible. Hover or focus the table and choose Expand beside Copy table. Escape returns to your reading position.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.2</b><figcaption>Nine columns share a 785-pixel reading column. Names and timestamps wrap.</figcaption><button aria-label="Enlarge before view of Read wide tables without wrapping"><img alt="Nine columns share a 785-pixel reading column. Names and timestamps wrap." src="images/desktop-review-tools/table-before-light.png"></button></figure>
+<figure><b>After · 0.2.4</b><figcaption>The table uses 1,345 pixels. All twelve rows now fit in the same window.</figcaption><button aria-label="Enlarge after view of Read wide tables without wrapping"><img alt="The table uses 1,345 pixels. All twelve rows now fit in the same window." src="images/desktop-review-tools/table-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.2</b><figcaption>Nine columns share a 785-pixel reading column. Names and timestamps wrap.</figcaption><button aria-label="Enlarge before view of Read wide tables without wrapping"><img alt="Nine columns share a 785-pixel reading column. Names and timestamps wrap." src="images/desktop-review-tools/table-before-dark.png"></button></figure>
+<figure><b>After · 0.2.4</b><figcaption>The table uses 1,345 pixels. All twelve rows now fit in the same window.</figcaption><button aria-label="Enlarge after view of Read wide tables without wrapping"><img alt="The table uses 1,345 pixels. All twelve rows now fit in the same window." src="images/desktop-review-tools/table-after-dark.png"></button></figure>
+</div></section>
+<section id="compare"><a href="#top">All six ↑</a><small>02 / 06</small><h2>See the exact attachment change</h2><p>When an attached text file changes, choose Review and Compare. Use Previous or Next to move between changes, then choose Keep original or Update. If the file changes again, review the refreshed comparison.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.2</b><figcaption>The first seven lines look identical. The only edit is off screen on line 33.</figcaption><button aria-label="Enlarge before view of See the exact attachment change"><img alt="The first seven lines look identical. The only edit is off screen on line 33." src="images/desktop-review-tools/compare-before-light.png"></button></figure>
+<figure><b>After · 0.2.4</b><figcaption>Compare jumps to line 33 in both versions and marks the old and new readings.</figcaption><button aria-label="Enlarge after view of See the exact attachment change"><img alt="Compare jumps to line 33 in both versions and marks the old and new readings." src="images/desktop-review-tools/compare-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.2</b><figcaption>The first seven lines look identical. The only edit is off screen on line 33.</figcaption><button aria-label="Enlarge before view of See the exact attachment change"><img alt="The first seven lines look identical. The only edit is off screen on line 33." src="images/desktop-review-tools/compare-before-dark.png"></button></figure>
+<figure><b>After · 0.2.4</b><figcaption>Compare jumps to line 33 in both versions and marks the old and new readings.</figcaption><button aria-label="Enlarge after view of See the exact attachment change"><img alt="Compare jumps to line 33 in both versions and marks the old and new readings." src="images/desktop-review-tools/compare-after-dark.png"></button></figure>
+</div></section>
+<section id="status"><a href="#top">All six ↑</a><small>03 / 06</small><h2>Find unread replies across projects</h2><p>Select Unread in Chats to show unread replies and chats you marked unread. Next unread takes you to the reply. Opening it leaves Ready for review separate. Use Open for open tabs and Running in Activity for ongoing work.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.2</b><figcaption>Active counts open tabs. The unread dot is easy to miss among completed chats.</figcaption><button aria-label="Enlarge before view of Find unread replies across projects"><img alt="Active counts open tabs. The unread dot is easy to miss among completed chats." src="images/desktop-review-tools/status-before-light.png"></button></figure>
+<figure><b>After · 0.2.4</b><figcaption>Open counts tabs. Unread shows one matching chat, with Next unread above it.</figcaption><button aria-label="Enlarge after view of Find unread replies across projects"><img alt="Open counts tabs. Unread shows one matching chat, with Next unread above it." src="images/desktop-review-tools/status-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.2</b><figcaption>Active counts open tabs. The unread dot is easy to miss among completed chats.</figcaption><button aria-label="Enlarge before view of Find unread replies across projects"><img alt="Active counts open tabs. The unread dot is easy to miss among completed chats." src="images/desktop-review-tools/status-before-dark.png"></button></figure>
+<figure><b>After · 0.2.4</b><figcaption>Open counts tabs. Unread shows one matching chat, with Next unread above it.</figcaption><button aria-label="Enlarge after view of Find unread replies across projects"><img alt="Open counts tabs. Unread shows one matching chat, with Next unread above it." src="images/desktop-review-tools/status-after-dark.png"></button></figure>
+</div></section>
+<section id="drafts"><a href="#top">All six ↑</a><small>04 / 06</small><h2>Preview a draft without leaving the chat</h2><p>Choose Drafts and filter by project, folder or text. Preview shows the full unsent message. Back to drafts keeps your place, and Resume in chat reopens it without sending anything.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.2</b><figcaption>Two drafts begin with the same words. Their endings are clipped.</figcaption><button aria-label="Enlarge before view of Preview a draft without leaving the chat"><img alt="Two drafts begin with the same words. Their endings are clipped." src="images/desktop-review-tools/drafts-before-light.png"></button></figure>
+<figure><b>After · 0.2.4</b><figcaption>Preview shows the full instruction and both attachment paths.</figcaption><button aria-label="Enlarge after view of Preview a draft without leaving the chat"><img alt="Preview shows the full instruction and both attachment paths." src="images/desktop-review-tools/drafts-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.2</b><figcaption>Two drafts begin with the same words. Their endings are clipped.</figcaption><button aria-label="Enlarge before view of Preview a draft without leaving the chat"><img alt="Two drafts begin with the same words. Their endings are clipped." src="images/desktop-review-tools/drafts-before-dark.png"></button></figure>
+<figure><b>After · 0.2.4</b><figcaption>Preview shows the full instruction and both attachment paths.</figcaption><button aria-label="Enlarge after view of Preview a draft without leaving the chat"><img alt="Preview shows the full instruction and both attachment paths." src="images/desktop-review-tools/drafts-after-dark.png"></button></figure>
+</div></section>
+<section id="tabs"><a href="#top">All six ↑</a><small>05 / 06</small><h2>Reopen a closed conversation</h2><p>Press Ctrl+Shift+T in the same window or choose Reopen closed chat in the tab switcher. A saved chat restores its reading position and saved draft. Deliberately discarded text stays discarded.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.2</b><figcaption>The tab switcher lists open chats. Closing one removes it from the list.</figcaption><button aria-label="Enlarge before view of Reopen a closed conversation"><img alt="The tab switcher lists open chats. Closing one removes it from the list." src="images/desktop-review-tools/tabs-before-light.png"></button></figure>
+<figure><b>After · 0.2.4</b><figcaption>Reopen closed chat stays available even when only one tab remains.</figcaption><button aria-label="Enlarge after view of Reopen a closed conversation"><img alt="Reopen closed chat stays available even when only one tab remains." src="images/desktop-review-tools/tabs-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.2</b><figcaption>The tab switcher lists open chats. Closing one removes it from the list.</figcaption><button aria-label="Enlarge before view of Reopen a closed conversation"><img alt="The tab switcher lists open chats. Closing one removes it from the list." src="images/desktop-review-tools/tabs-before-dark.png"></button></figure>
+<figure><b>After · 0.2.4</b><figcaption>Reopen closed chat stays available even when only one tab remains.</figcaption><button aria-label="Enlarge after view of Reopen a closed conversation"><img alt="Reopen closed chat stays available even when only one tab remains." src="images/desktop-review-tools/tabs-after-dark.png"></button></figure>
+</div></section>
+<section id="diff"><a href="#top">All six ↑</a><small>06 / 06</small><h2>Keep track of reviewed changes</h2><p>In File diffs, choose Mark reviewed and Next unreviewed. Progress follows the current filters. Staged and unstaged patches count separately. Refresh rechecks saved marks and clears those whose patch has changed. This leaves Git untouched.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.2</b><figcaption>The two counters show the selected file and change, with no review history.</figcaption><button aria-label="Enlarge before view of Keep track of reviewed changes"><img alt="The two counters show the selected file and change, with no review history." src="images/desktop-review-tools/diff-before-light.png"></button></figure>
+<figure><b>After · 0.2.4</b><figcaption>Two checks distinguish the reviewed entries. Four changes remain.</figcaption><button aria-label="Enlarge after view of Keep track of reviewed changes"><img alt="Two checks distinguish the reviewed entries. Four changes remain." src="images/desktop-review-tools/diff-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.2</b><figcaption>The two counters show the selected file and change, with no review history.</figcaption><button aria-label="Enlarge before view of Keep track of reviewed changes"><img alt="The two counters show the selected file and change, with no review history." src="images/desktop-review-tools/diff-before-dark.png"></button></figure>
+<figure><b>After · 0.2.4</b><figcaption>Two checks distinguish the reviewed entries. Four changes remain.</figcaption><button aria-label="Enlarge after view of Keep track of reviewed changes"><img alt="Two checks distinguish the reviewed entries. Four changes remain." src="images/desktop-review-tools/diff-after-dark.png"></button></figure>
+</div></section>
+<footer>Code Factory · Windows desktop · 24 screenshots · Light and dark themes</footer></main>
+<dialog aria-labelledby="caption"><form method="dialog"><button>Close</button></form><p id="caption"></p><img alt=""></dialog>
+<script>
+const themes=document.querySelectorAll("aside button"),dialog=document.querySelector("dialog");
+themes.forEach((button,index)=>button.onclick=()=>{
+ const page=document.querySelectorAll("section"), visible=[...page].find(el=>el.getBoundingClientRect().bottom>135);
+ const y=visible?.getBoundingClientRect().top;
+ document.body.classList.toggle("dark",index===1);
+ themes.forEach(el=>el.setAttribute("aria-pressed",String(el===button)));
+ if(visible) window.scrollBy(0,visible.getBoundingClientRect().top-y);
+});
+document.querySelectorAll("figure button").forEach(button=>button.onclick=()=>{
+ const photo=button.querySelector("img"),large=dialog.querySelector("img");
+ large.src=photo.src;large.alt=photo.alt;
+ document.querySelector("#caption").textContent=button.parentElement.querySelector("b").innerText+" · "+photo.alt;
+ dialog.showModal();
+});
+dialog.addEventListener("click",event=>{if(event.target===dialog)dialog.close()});
+</script></body></html>

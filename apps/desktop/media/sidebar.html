@@ -109,7 +109,8 @@
     <div class="side-heading side-history-heading">
       <h2 id="sideHistoryHeading">Chats</h2>
       <div class="side-actions">
-        <button id="sideActiveFilter" type="button" aria-pressed="false" aria-controls="sideHierarchy" title="Show only open conversations">Active <span id="sideActiveCount"></span></button>
+        <button id="sideActiveFilter" type="button" aria-pressed="false" aria-controls="sideHierarchy" title="Show only open conversations">Open <span id="sideActiveCount"></span></button>
+        <button id="sideUnreadFilter" type="button" aria-pressed="false" aria-controls="sideHierarchy" title="Show unread replies and chats marked unread across all projects" hidden>Unread <span id="sideUnreadCount"></span></button>
         <button id="sideFilterToggle" type="button" aria-label="Search conversations" title="Search conversations (Ctrl+Shift+F)" aria-keyshortcuts="Control+Shift+F" aria-controls="sideSearch" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
       </div>
     </div>
@@ -136,7 +137,9 @@
         <div id="sideAttentionRows"></div>
         <p id="sideAttentionEmpty" class="side-muted" role="status" hidden></p>
       </details>
-      <p id="sideActiveEmpty" class="side-muted" role="status" hidden>No active conversations.</p>
+      <p id="sideActiveEmpty" class="side-muted" role="status" hidden>No open conversations.</p>
+      <button id="sideNextUnread" type="button" class="side-small" title="Go to the next unread reply or manually marked chat across all projects" hidden>Next unread</button>
+      <p id="sideUnreadEmpty" class="side-muted" role="status" hidden>All caught up. Select Unread again to see all chats.</p>
       <details id="sidePins" open hidden>
         <summary>Pinned</summary>
         <ul id="sidePinnedList" class="side-session-list" aria-label="Pinned conversations"></ul>
@@ -277,6 +280,11 @@
       <button id="projectDiffForward" type="button" class="side-small" aria-label="Next changed file" title="Next changed file"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
     </div>
     <p id="projectDiffStatus" class="side-muted" role="status"></p>
+    <div id="diffProgress" role="group" aria-label="File review progress" hidden>
+      <span id="diffReviewedCount" role="status"></span>
+      <button id="diffMarkReviewed" class="side-small" type="button" aria-pressed="false">Mark reviewed</button>
+      <button id="diffNextUnreviewed" class="side-small" type="button">Next unreviewed</button>
+    </div>
     <p id="projectDiffRecall" class="side-muted" hidden>Return to your draft to attach a change.</p>
     <div id="diffHunks" role="group" aria-label="Changes in selected file" hidden>
       <span id="diffHunkPosition" role="status"></span>
@@ -508,6 +516,19 @@
   <p id="draftsStatus" role="status" class="side-muted"></p>
   <ul id="draftsList" aria-label="Unsent drafts"></ul>
   <p id="draftsScope" class="side-muted"></p>
+</dialog>
+<dialog id="draftPreview" aria-labelledby="draftPreviewTitle">
+  <div class="side-heading">
+    <form method="dialog"><button class="side-small" autofocus>← Back to drafts</button></form>
+    <button id="draftResume" type="button">Resume in chat</button>
+  </div>
+  <h2 id="draftPreviewTitle"></h2>
+  <p id="draftPreviewLocation" class="side-muted"></p>
+  <div id="draftPreviewContent" tabindex="0" role="region" aria-label="Unsent message and attachments">
+    <div id="draftPreviewText"></div>
+    <ul id="draftPreviewFiles" aria-label="Attachments"></ul>
+  </div>
+  <p id="draftPreviewStatus" role="status" class="side-muted"></p>
 </dialog>
 <dialog id="workspaceSchedulesDialog" aria-labelledby="workspaceSchedulesHeading">
   <div class="side-heading"><h2 id="workspaceSchedulesHeading">Scheduled follow-ups</h2>

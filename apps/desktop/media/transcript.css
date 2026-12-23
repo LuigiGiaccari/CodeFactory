@@ -93,19 +93,43 @@
   display:flex;
   flex-wrap:wrap;
   align-items:start;
+  align-content:start;
+  max-height:60dvh;
+  scroll-padding-block-start:4rem;
   column-gap:.5rem;
   margin-bottom:0;
 }
+#chat .table-spacer { margin-top:.65em }
+/* The workbench's main column is the query container. Borrow its gutters
+   only for wider tables, leaving paragraphs at the normal reading width. */
+#chat .turn-body > .reply-table:has(th:nth-child(5)) {
+  margin-inline:min(0px,calc((var(--reading-width) - 100cqi) / 2 + var(--workbench-gutter)));
+  max-width:none;
+}
+#chat .reply-table:has(th:nth-child(5)) table { min-width:100% }
+#chat .reply-table:has(th:nth-child(5)) .table-toolbar, #chat .expanded-table .table-toolbar {
+  order:-1; flex-basis:100%; justify-content:flex-end; padding-bottom:.25rem;
+}
+#chat .expanded-table:modal {
+  width:96vw; max-width:96vw; max-height:94dvh; padding:14px;
+  background:var(--canvas); color:var(--text); border:1px solid var(--side-edge);
+  border-radius:12px; font:var(--type-body) var(--ui);
+}
+#chat .expanded-table .reply-table { max-height:calc(94dvh - 90px); margin:0 }
+#chat .expanded-table .reply-table table { width:max-content; min-width:100% }
+#chat .expanded-table .reply-table :is(td,th) { max-width:60ch; overflow-wrap:anywhere }
+#chat .expanded-table::backdrop { background:#0009 }
 #chat .reply-table table { border-collapse:separate; border-spacing:0; font-variant-numeric:tabular-nums }
 #chat .reply-table :is(td,th) { overflow-wrap:normal; border-width:0 1px 1px 0 }
 #chat .reply-table :is(td,th):not(:last-child) { border-inline-end-color:color-mix(in srgb,var(--side-edge) 55%,transparent) }
 #chat .reply-table tbody tr:not(:last-child) td { border-bottom-color:color-mix(in srgb,var(--side-edge) 65%,transparent) }
-#chat .reply-table th { border-top-width:1px; background:color-mix(in srgb,var(--text) 5%,var(--canvas)); font-weight:600 }
+#chat .reply-table th { position:sticky; top:0; z-index:2; border-top-width:1px; background:color-mix(in srgb,var(--text) 5%,var(--canvas)); font-weight:600 }
 #chat .reply-table :is(td,th):first-child {
   position:sticky; inset-inline-start:0; z-index:1; border-inline-start-width:1px;
   max-width:min(24ch,36cqi); min-width:min(9ch,25cqi); overflow-wrap:anywhere;
 }
 #chat .reply-table td:first-child { background:var(--canvas) }
+#chat .reply-table th:first-child { z-index:3 }
 #chat .reply-table td[data-numeric] { white-space:nowrap; font-variant-numeric:tabular-nums }
 #chat .reply-table td[data-numeric="auto"] { text-align:end }
 @container scroll-state(scrollable: inline-end) {
@@ -228,7 +252,7 @@
   color: var(--secondary);
   font: var(--type-meta) var(--ui);
 }
-#chat .table-toolbar .transcript-copy { display: inline-flex; align-items: center; gap: .45rem }
+#chat .table-toolbar .transcript-copy:not([hidden]) { display: inline-flex; align-items: center; gap: .45rem }
 #chat .table-copy-menu {
   position-area: block-end span-inline-end;
   position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;

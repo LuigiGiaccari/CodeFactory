@@ -143,6 +143,9 @@ async function initialize() {
   const page = path.join(__dirname, "media", "index.html");
   const conversations = new Map();
   const activeByWindow = new Map();
+  // Window-local navigation only. Drafts and reading positions stay in their
+  // existing stores, so reopening cannot replay a turn or revive discarded text.
+  const closedTabs = new WeakMap();
   const tabsIn = win => [...conversations.values()].filter(chat => chat.win === win);
   function sameSavedChat(chat,other) {
     const id = chat.host.activeSession({includeRunning:true});
@@ -190,9 +193,10 @@ async function initialize() {
       const members = tabsIn(win);
       const tabs = all.filter(tab=>tab.windowId===win.id);
       const otherTabs = all.filter(tab=>tab.windowId!==win.id);
+      const canReopen = !!closedTabs.get(win)?.length;
       for (const chat of members) {
         const peerRunning = [...conversations.values()].some(other => other.host.isRunning() && sameSavedChat(chat,other));
-        chat.send({type:"conversationTabs",tabs,otherTabs,current:chat.contents.id,active:active.contents.id,peerRunning});
+        chat.send({type:"conversationTabs",tabs,otherTabs,current:chat.contents.id,active:active.contents.id,peerRunning,canReopen});
       }
     }
   }
@@ -654,7 +658,9 @@ async function initialize() {
       return;
     }
     if (["projectDiffs","projectDiff","treeChanges"].includes(request.action)) {
-      const slot = request.action === "treeChanges" ? "treeChangesRequest" : "projectDiffRequest";
+      const verifying = request.action === "projectDiff" && request.checkReview === true;
+      const slot = request.action === "treeChanges" ? "treeChangesRequest" :
+        verifying ? "reviewCheckRequest" : "projectDiffRequest";
       chat[slot]?.abort();
       const controller = new AbortController();
       chat[slot] = controller;
@@ -671,7 +677,11 @@ async function initialize() {
           }
         } else result = request.action === "treeChanges" ? await listProjectDiffs(root,controller.signal) :
           await readProjectDiff(root,request.kind,request.path,controller.signal);
-        if (request.action === "projectDiff" && result.diff) {
+        if (request.action === "projectDiffs" && !result.repositories)
+          result.reviewScope=createHash("sha256").update(root).digest("hex");
+        if (request.action === "projectDiff" && result.diff && !result.truncated)
+          result.revision=createHash("sha256").update(result.diff).digest("hex");
+        if (request.action === "projectDiff" && result.diff && !verifying) {
           const label=diffLabel(entry,request)+" ("+request.kind+")\n";
           // Use the same normalized snapshot that the review sends, including its repository and line range.
           result.hunkKeys=projectDiffHunks(result).map(hunk=>
@@ -682,7 +692,7 @@ async function initialize() {
         controller.signal.throwIfAborted();
         if (workspace !== publishedWorkspace(chat) || request.workspaceKey !== chat.workspaceKey)
           throw Error("The project changed. Open the diff again.");
-        return result;
+        return verifying ? {revision:result.revision} : result;
       } finally {
         if (chat[slot] === controller) chat[slot] = undefined;
       }
@@ -877,6 +887,13 @@ async function initialize() {
     } else if (msg?.type === "newConversationTab") {
       void trackAction("openConversationTab",openConversation(chat.workspace(),true,chat.projectId(),chatLocation(chat),chat.win)).catch(error =>
         chat.send({type:"error",background:true,message:error.message}));
+    } else if (msg?.type === "reopenConversationTab") {
+      if (chat !== activeByWindow.get(chat.win)) return;
+      const target = closedTabs.get(chat.win)?.pop();
+      if (!target) return;
+      publishTabs();
+      void trackAction("reopenConversationTab",reopenTab(chat,target)).catch(error =>
+        chat.send({type:"error",background:true,message:error.message}));
     } else if (msg?.type === "selectConversationTab") {
       const target = Array.from(conversations.values()).find(item => item.contents.id === msg.id);
       if (target?.win === chat.win) {
@@ -901,13 +918,15 @@ async function initialize() {
             throw Error("Unable to save the follow-up queue.");
           composer={text,pastes,mentions,model,pending,queuePaused,queueEdit};
         }
+        // Discarding a first message removes the row during the awaited save.
+        const discardedFirst = !composer && chat.firstDraft;
         const saved=await chat.host.closeSavedTab(msg.conversationKey,msg.sessionId,composer,msg.discardQueue);
         if (saved) for (const other of conversations.values()) {
           other.send({type:"savedTabDraft",...saved});
           if (!msg.sessionId && other!==chat && other.workspaceKey===chat.workspaceKey) void other.refreshHistory();
         }
         if (saved && !msg.sessionId) announceProjectHistory(chat.projectId(),true);
-        if (conversations.has(chat.contents)) closeTab(chat);
+        if (conversations.has(chat.contents)) closeTab(chat,msg.sessionId || saved?.sessionId,discardedFirst);
       };
       chat.closingSavedTab=true;
       void trackAction("closeSavedConversationTab",finish(),chat.win).catch(error=>
@@ -1240,12 +1259,33 @@ async function initialize() {
     chat.send({type:"showConversationTab"});
     void chat.refreshHistory();
   }
-  function closeTab(chat) {
+  function closeTab(chat,sessionId=chat.tabSessionId,discarded=false) {
+    const location = chatLocation(chat), projectId = chat.projectId();
+    if (location.folder && (sessionId || (!chat.secondary && chat.hasDraft))) {
+      const key = replyKey(projectId,location,sessionId);
+      const history = (closedTabs.get(chat.win) || []).filter(entry=>entry.key!==key);
+      if (!discarded) history.push({key,projectId,folder:location.folder,treeId:location.treeId,sessionId,primary:!chat.secondary});
+      closedTabs.set(chat.win,history.slice(-12));
+    }
     const tabs = tabsIn(chat.win), index = tabs.indexOf(chat);
     focusChat(tabs[index+1] || tabs[index-1]);
     chat.dispose();
     if (chat.view) chat.contents.close();
     else void chat.contents.loadURL("about:blank").catch(() => {});
+  }
+  async function reopenTab(origin,target) {
+    const {projectId,folder,treeId,sessionId} = target;
+    // Only the main tab can restore its own auto-saved, unsent first message.
+    const primary = target.primary && ![...conversations.values()].some(chat=>!chat.secondary);
+    if (!sessionId) {
+      if (!primary) throw Error("Open this draft from Drafts in the main tab.");
+      await sidebarConversationLocation(target);
+      return openConversation(folder,false,projectId,{treeId},origin.win);
+    }
+    const chat = await navigateSavedConversation(origin,{
+      type:projectId ? "openProject" : "openSidebarConversation",id:projectId,folder,treeId,sessionId,openInTab:true
+    },primary);
+    await readOpenedChat(chat,sessionId);
   }
   const openingConversations = new Map();
   function showRowAction(chat,{action,workspace,sessionId}) {
@@ -1258,11 +1298,17 @@ async function initialize() {
       throw Error("Finish or stop the turn before forking this conversation.");
     chat.send({type:"showRowAction",action,sessionId,workspaceKey:chat.workspaceKey});
   }
-  async function navigateSavedConversation(origin,request) {
+  async function navigateSavedConversation(origin,request,restorePrimary=false) {
     if (request.workspaceKey && request.workspaceKey !== origin.workspaceKey) return;
     const local = request.type === "resume";
     const projectId = local ? origin.projectId() : request.type === "openProject" ? request.id : undefined;
     const {folder,treeId} = local ? chatLocation(origin) : request;
+    if (request.focusUnread) {
+      // Resolve the reply at navigation time. Mark as unread can also refer
+      // to a saved conversation with no assistant message.
+      const index = settings.unreadReplies?.[replyKey(projectId,{folder,treeId},request.sessionId)];
+      if (Number.isSafeInteger(index)) request = {...request,focusIndex:index};
+    }
     const {sessionId,focusIndex,focusText} = request;
     if (!folder || typeof folder !== "string") throw Error("Choose a folder shown in the sidebar.");
     const busy = origin.host.isRunning();
@@ -1296,7 +1342,7 @@ async function initialize() {
       const {home,workspace} = await sidebarConversationLocation(target);
       if (!(await listSessions(home,workspace)).some(row => row.sessionId === sessionId))
         throw Error("This conversation is no longer available in the selected folder.");
-      return openConversation(folder,true,projectId,target,origin.win);
+      return openConversation(folder,!restorePrimary,projectId,target,origin.win);
     };
     const pending = open().finally(() => openingConversations.delete(key));
     openingConversations.set(key,pending);
@@ -1445,7 +1491,9 @@ async function initialize() {
       if (msg.type === "ready" || msg.type === "sidebarSessions") {
         if (msg.sessions) msg = {...msg,sessions:msg.sessions.map(row=>withReadState(row,chat.projectId(),chatLocation(chat)))};
         const id = msg.type === "ready" ? msg.sessionId : host.activeSession({includeRunning:true});
-        const title = msg.sessions?.find(row => row.sessionId === id)?.title;
+        const selected = msg.sessions?.find(row => row.sessionId === id);
+        chat.firstDraft = selected?.firstDraft;
+        const title = selected?.title;
         if (title !== chat.title || id !== chat.tabSessionId) {
           chat.title = title;
           chat.tabSessionId = id;
@@ -1628,7 +1676,7 @@ async function initialize() {
         session.mode=mode;
         session.firstDraftTitle=title;
         delete session.promptDraft;
-        return stage(session.sessionId,save);
+        return {...await stage(session.sessionId,save),sessionId:session.sessionId};
       },false,dataHome()));
     }
     async function setFirstDraftVisibility(workspace,id,visible) {
@@ -1684,6 +1732,7 @@ async function initialize() {
       draftAttachments: secondary ? undefined : primaryAttachments,
       savedTabDrafts: secondary ? primaryAttachments : undefined,
       imageDrafts: true,
+      compareAttachment: replacementDiff,
       async readAttachmentSource(workspace,item) {
         if (!workspace || workspace!==publishedWorkspace(chat)) throw Error("The workspace changed.");
         const diff=item.sourceDiff;
@@ -1771,6 +1820,7 @@ async function initialize() {
           chat.searchController?.abort();
           chat.fileSearch?.abort();
           chat.projectDiffRequest?.abort();
+          chat.reviewCheckRequest?.abort();
           chat.treeChangesRequest?.abort();
           chat.workspaceKey = msg.workspaceKey;
           chat.pendingPreview = chat.previewId = chat.preview = undefined;
@@ -1960,6 +2010,7 @@ async function initialize() {
       chat.projectSearch?.abort();
       chat.changeRequest?.abort();
       chat.projectDiffRequest?.abort();
+      chat.reviewCheckRequest?.abort();
       chat.treeChangesRequest?.abort();
       chat.searchController?.abort();
       chat.fileSearch?.abort();
