@@ -178,12 +178,21 @@ test("attachment actions use only the results and file chosen in the active work
 
   delete api.editorContext;
   api.chooseSelectionFile=async()=>path.join(root,"picked.js");
+  api.readAttachmentSource=async()=>({text:"changed"});
   await panel.handle({type:"attachSelection",snapshot:{name:"forged"}},root);
   const lines={type:"addLines",token:posts.at(-1).token,startLine:1,endLine:1,name:"forged"};
   await assert.rejects(panel.handle(lines,other),/Choose the source file again/);
   await panel.handle(lines,root);
   assert.equal(panel.values()[0].name,"picked.js");
+  const range={path:"picked.js",startColumn:0,includeBreak:true};
+  assert.deepEqual(panel.values()[0].sourceRange,range);
   await assert.rejects(panel.handle(lines,root),/Choose the source file again/);
+
+  await panel.add({kind:"missing",originalKind:"selection",name:"old.js",startLine:2,endLine:4});
+  await panel.handle({type:"reattach",id:panel.references()[1].id},root);
+  assert.deepEqual(panel.values()[1].sourceRange,range);
+  await panel.handle({type:"attachmentPreview",id:panel.references()[1].id},root);
+  assert.equal(posts.at(-1).status,"changed");
 });
 
 async function inspectorHost(t,api,run) {

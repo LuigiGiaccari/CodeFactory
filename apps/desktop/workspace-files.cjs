@@ -393,4 +393,43 @@ async function treeOperation(workspace, request, services) {
     }});
 }
 
-module.exports = {treeOperation,listDirectory, previewFile, findFiles, findText, resolveLocations, searchRepositories,findInRepositories};
+// Preview offsets refer to the raw text. Preserve partial lines and whether
+// the selection ended at the last character or included its line break.
+function attachmentRange({path,repository,text},start,end) {
+  const column=offset=>offset===0 ? 0 : offset-1-Math.max(text.lastIndexOf("\n",offset-1),text.lastIndexOf("\r",offset-1));
+  const includeBreak=/[\r\n]/.test(text[end-1]);
+  return {path,repository,startColumn:column(start),includeBreak,
+    endColumn:includeBreak || end===text.length || /[\r\n]/.test(text[end]) ? undefined : column(end)};
+}
+
+async function attachmentSource(workspace,item,readTextPage,readImage) {
+  const range=item.sourceRange;
+  const ref=range?.path || item.sourcePath;
+  if (item.kind==="image") {
+    const {file,stat}=await locate(workspace,ref,false);
+    const image=await readImage(file);
+    if (!sameFile(stat,(await locate(workspace,ref,false)).stat)) throw Error("Image changed while reading.");
+    return image;
+  }
+  const page=range && {startLine:item.startLine,endLine:item.endLine};
+  const preview=await previewFile(workspace,ref,undefined,readTextPage,page);
+  if (!range) {
+    if (preview.size>64000) throw Error("File exceeds the attachment limit.");
+    return {text:preview.text};
+  }
+  const lines=preview.text.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g);
+  const first=item.startLine-(preview.firstLine || 1), last=item.endLine-(preview.firstLine || 1);
+  const selected=lines.slice(first,last+1);
+  if (first<0 || !lines[last] || selected.length!==item.endLine-item.startLine+1)
+    throw Error("Selection no longer exists.");
+  const finalLine=selected.at(-1), content=finalLine.replace(/(?:\r\n|\r|\n)$/,"");
+  if (range.startColumn>selected[0].replace(/[\r\n]+$/,"").length || range.endColumn>content.length)
+    throw Error("Selection no longer fits the source lines.");
+  selected[selected.length-1]=range.includeBreak ? finalLine : content.slice(0,range.endColumn);
+  const text=selected.join("").slice(range.startColumn);
+  if (!text || !text.isWellFormed() || Buffer.byteLength(text)>64*1024) throw Error("Select the text again.");
+  return {text};
+}
+
+module.exports = {treeOperation,listDirectory, previewFile, findFiles, findText, resolveLocations, searchRepositories,findInRepositories,
+  attachmentRange,attachmentSource};

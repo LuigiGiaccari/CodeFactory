@@ -15,31 +15,7 @@ function createTranscriptFind(chat) {
     const current=new Highlight(range);
     current.priority=2;
     CSS.highlights.set("transcript-current",current);
-    if (!reveal) return;
-    range.endContainer.parentElement.closest(".prompt-tail[hidden]")?.dispatchEvent(new Event("reveal-prompt"));
-    for (let el=group.block; el && el!==chat; el=el.parentElement) {
-      if (el.tagName!=="DETAILS" || el.open) continue;
-      el.open=true;
-      if (el.classList.contains("turn-work")) el.dispatchEvent(new Event("reveal-work"));
-    }
-    const pre=group.block.closest("pre");
-    if (pre) {
-      if (pre.hidden) pre.parentElement.querySelector('.code-disclosure[aria-expanded="false"]')?.click();
-      const box=range.getBoundingClientRect(), viewport=pre.getBoundingClientRect();
-      pre.scrollTop += box.top-viewport.top-(pre.clientHeight-box.height)/2;
-      pre.scrollLeft += box.left-viewport.left-(pre.clientWidth-box.width)/2;
-    }
-    const cell=group.block.closest("td,th");
-    const table=cell?.closest(".reply-table");
-    if (table && cell.cellIndex>0) {
-      const box=range.getBoundingClientRect();
-      const left=cell.parentElement.cells[0].getBoundingClientRect().right;
-      const right=table.getBoundingClientRect().right;
-      if (box.left<left) table.scrollLeft+=box.left-left;
-      else if (box.right>right) table.scrollLeft+=Math.min(box.left-left,box.right-right);
-    }
-    const box=range.getBoundingClientRect();
-    chat.scrollTop += box.top-chat.getBoundingClientRect().top-(chat.clientHeight-box.height)/2;
+    if (reveal) revealTranscriptMatch(chat,group,range);
   }
   function pages() {
     return [earlier,chat.querySelector(".history-gap")].filter(button=>button && !button.hidden);
@@ -86,8 +62,7 @@ function createTranscriptFind(chat) {
     if (input.value) {
       const pattern=new RegExp(input.value.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),"giu");
       for (const body of chat.querySelectorAll(bodies)) {
-        if (!cache.has(body)) cache.set(body,renderedTextMatches(body,pattern,
-          "p,li,h1,h2,h3,h4,h5,h6,pre,td,th,summary",".code-toolbar,.code-excerpt,.code-disclosure,.table-toolbar"));
+        if (!cache.has(body)) cache.set(body,transcriptMatches(body,pattern));
         for (const group of cache.get(body)) {
           group.first=total; total+=group.offsets.length;
           groups.push(group);
@@ -95,14 +70,7 @@ function createTranscriptFind(chat) {
       }
     }
     const same=old && groups.find(group=>group.block===old.block && group.offsets.includes(offset));
-    const highlights=new Highlight();
-    for (const group of groups) {
-      // A one-letter query in a pasted log can have hundreds of thousands of hits.
-      // Keep navigation and the total exact while bounding the passive paint work.
-      if (highlights.size>=2000) break;
-      for (const start of group.offsets.slice(0,2000-highlights.size))
-        highlights.add(renderedTextRange(group,start,input.value.length));
-    }
+    const highlights=transcriptHighlights(groups,input.value.length);
     CSS.highlights.set("transcript-results",highlights);
     show(same ? same.first+same.offsets.indexOf(offset) : total ? 0 : -1,!same);
     update();

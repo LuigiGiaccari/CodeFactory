@@ -1458,7 +1458,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       },preferencesHome));
     },
     profileSuggestionModel: () => config.suggestions?.model,
-    async requestInsights({workspace,sessionId,before,failures,model}) {
+    async requestInsights({workspace,sessionId,before,failures,model,order}) {
       if (!sessionId) return {requests:[],budget:{...DEFAULT_CONVERSATION_BUDGET},startedAt:null,inferences:[],before:null,
         cost:conversationCost({ledger:[],spendingBudget:DEFAULT_CONVERSATION_BUDGET},true)};
       const root=await fs.realpath(workspace || process.cwd());
@@ -1467,7 +1467,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       // another provider call completes while the chart is opening.
       const accounting=before===undefined && await expandJournal(home,session,["ledger"],true);
       return {requests:inspector.read(root,sessionId),budget:session.spendingBudget ?? null,
-        startedAt:session.startedAt ?? null,...await inferencePage(home,session,before,failures,model),
+        startedAt:session.startedAt ?? null,...await inferencePage(home,session,before,failures,model,order),
         ...(accounting && {cost:conversationCost(accounting,true)})};
     },
     async conversationUsageSummary({workspace,sessionId}) {

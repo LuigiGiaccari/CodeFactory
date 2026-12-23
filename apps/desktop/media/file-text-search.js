@@ -298,6 +298,14 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   function showDialog(file) {
     selectedPath = file?.path;
     selectedRepository = file?.repository;
+    if (file) {
+      const preview = by("sideFilePreview");
+      // The modal restores focus to its opener, including toolbar searches.
+      preview.focus({preventScroll:true});
+      const selection = preview.value.slice(preview.selectionStart,preview.selectionEnd).replace(/\r?\n$/,"");
+      if (selection.trim() && selection.length <= input.maxLength && !/[\r\n]/.test(selection))
+        input.value = selection;
+    }
     setFiltersOpen(false);
     dialog.showModal();
     input.focus();

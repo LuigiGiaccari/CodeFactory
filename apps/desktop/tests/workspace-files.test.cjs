@@ -3,7 +3,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const {listDirectory, previewFile, findFiles, findText, searchRepositories, findInRepositories} = require("../workspace-files.cjs");
+const {listDirectory, previewFile, findFiles, findText, searchRepositories, findInRepositories,
+  attachmentRange,attachmentSource} = require("../workspace-files.cjs");
 
 async function fixture(t) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-tree-"));
@@ -215,6 +216,20 @@ test("a recorded change opens a bounded range with absolute line numbers for att
   assert.equal(excerpt.text,needle);
   const beyond = await previewFile(workspace,ref,90000,readTextPage);
   assert.ok(beyond.text.startsWith("line 1\r\n"));
+});
+
+test("attachment comparison rereads the selected columns, including a partial CRLF range",async t=>{
+  const {workspace}=await fixture(t);
+  const ref="reading.txt", file=path.join(workspace,ref);
+  const text="Heading\r\nmargin = 0.12\r\nend and more\r\n";
+  await fs.writeFile(file,text.replace("0.12","0.25"));
+  const start=text.indexOf("margin"), end=text.indexOf(" and more");
+  const sourceRange=attachmentRange({path:ref,text},start,end);
+  const item={kind:"selection",startLine:2,endLine:3,sourceRange};
+  assert.equal((await attachmentSource(workspace,item)).text,"margin = 0.25\r\nend");
+  await fs.writeFile(file,"Heading\r\nabbreviated\r\n");
+  await assert.rejects(attachmentSource(workspace,item),/no longer/);
+  await assert.rejects(attachmentSource(workspace,{sourcePath:"../reading.txt"}),/inside/);
 });
 
 test("Quick Open reaches a short line next to a line exceeding the range budget", async t => {

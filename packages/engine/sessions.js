@@ -113,14 +113,22 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     const found=literal.exec(text);
     if (found) return snippetAt(text,found.index,found[0]);
   }
-  function matchReply(text) {
-    const blocks=replyBlocks(text);
-    let offset=0;
+  const occurrences = new RegExp(literal.source,"giu");
+  function matchMessage(role,text) {
+    if (!replyBlocks) return match(text);
+    const blocks = role === "assistant" ? replyBlocks(text) : [text];
+    let offset=0, snippet, count=0;
     for (const block of blocks) {
-      const found=literal.exec(block);
-      if (found) return snippetAt(blocks.join(" "),offset+found.index,found[0]);
+      for (const found of block.matchAll(occurrences)) {
+        if (!snippet) snippet=snippetAt(blocks.join(" "),offset+found.index,found[0]);
+        if (archivedOnly) return snippet;
+        count++;
+      }
       offset+=block.length+1;
     }
+    // Keep result paging bounded by messages, even for a frequent term in a long log.
+    if (count>1) snippet.occurrences=count;
+    return snippet;
   }
   let count = 0;
   // Snapshot the remaining conversation order. Message continuations use stable journal indices.
@@ -154,7 +162,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     }
     for await (const {index,role,text,sideQuestion} of visibleMessages(home,manifest,before,signal)) {
       if (evidenceFor && sideQuestion) continue;
-      const snippet = replyBlocks && role === "assistant" ? matchReply(text) : match(text);
+      const snippet = matchMessage(role,text);
       if (!snippet) continue;
       if (count === limit) return full(index+1);
       count++;

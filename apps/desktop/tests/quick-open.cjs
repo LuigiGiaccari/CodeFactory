@@ -99,6 +99,14 @@ module.exports = async function verifyQuickOpen(page,workspace) {
       throw error;
     }
   }
+  for (const open of [()=>page.keyboard.press("Control+f"),()=>page.locator("#sideSearchCurrentFile").click()]) {
+    await open();
+    await search.waitFor();
+    assert.equal(await search.inputValue(),query);
+    await search.fill("new search");
+    await search.press("Escape");
+    await expectRestored("File Find restored the preview selection and viewport on cancellation");
+  }
   async function chooseFile(ref) {
     await input.fill(ref);
     await input.press("Enter");
