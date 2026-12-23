@@ -1,0 +1,21 @@
+const assert=require("node:assert/strict");
+
+exports.verify=async function verify(page,desktop=false) {
+  await page.locator(desktop ? "#settingsToggle" : "#moreActions").click();
+  await page.locator("#adoSettings").click();
+  const dialog=page.locator("#adoDialog");
+  await dialog.locator("#adoFields:enabled").waitFor();
+  await dialog.getByLabel("Name",{exact:true}).fill("sample");
+  await dialog.getByLabel("Collection URL").fill("https://ado.example.invalid/tfs/Collection");
+  await dialog.getByLabel("Default project").fill("Sample");
+  assert.equal(await dialog.getByLabel("PAT environment variable").inputValue(),"AZURE_DEVOPS_PAT");
+  await dialog.getByRole("button",{name:"Save connection"}).click();
+  await dialog.locator("#adoStatus").filter({hasText:"Saved."}).waitFor();
+  assert.equal(await dialog.getByLabel("Connection",{exact:true}).inputValue(),"sample");
+  await dialog.getByLabel("Sign-in").selectOption("windows");
+  assert.ok(await dialog.getByLabel("PAT environment variable").isDisabled());
+  await dialog.getByRole("button",{name:"Remove connection"}).click();
+  await dialog.locator("#adoSaved option:only-child").waitFor({state:"attached"});
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  if (desktop && await page.locator("#closeSettings").isVisible()) await page.locator("#closeSettings").click();
+};

@@ -311,7 +311,7 @@ async function initialize() {
     changed:()=>{ for (const chat of conversations.values()) chat.send({type:"pullWatchlistChanged"}); },
     notify:(url,alerts)=>{
       if (Notification.isSupported()) {
-        const label = url.slice("https://github.com/".length).replace("/pull/","#");
+        const label = new URL(url).pathname.slice(1).replace(/\/(?:pull|pullrequest)\//i,"#");
         new Notification({title:label,body:alerts.join("\n")}).show();
       }
     },

@@ -21,6 +21,7 @@
   <button id="manageSchedule" type="button" aria-haspopup="dialog" aria-controls="scheduleDialog" aria-description="Schedule a text follow-up for this conversation. Attachments stay in your draft." hidden>Scheduled follow-up</button>
   <button id="jobs" hidden>Background jobs</button><button id="mail" hidden>Conversation messages</button><button id="restart" hidden>Restart or summarize from a message</button>
   <button id="rules">Instructions</button><button id="memory">Memory</button><button id="trees">Worktrees</button>
+  <button id="adoSettings" type="button" aria-haspopup="dialog" aria-controls="adoDialog" disabled>Azure DevOps</button>
   <button id="gitReview" type="button">Review Git changes</button>
   <button id="compact" aria-description="Summarize older messages for the model’s next request. You can still read the full conversation." hidden>Compact context</button><button id="report" hidden>Report conversation</button>
 </div></div>
@@ -205,6 +206,21 @@
   <div id="requestPreviews"></div>
   </details>
   </div>
+</dialog>
+<dialog id="adoDialog" aria-labelledby="adoHeading">
+  <div class="decision-heading"><h2 id="adoHeading">Azure DevOps</h2><button id="adoClose" type="button">Close</button></div>
+  <form id="adoForm" class="decision-body"><fieldset id="adoFields">
+    <div class="ado-field"><label for="adoSaved">Connection</label><select id="adoSaved"></select></div>
+    <label>Name <input id="adoName" required maxlength="64"></label>
+    <label>Collection URL <input id="adoCollection" type="url" required placeholder="https://dev.azure.com/organization"></label>
+    <div class="ado-field"><label for="adoAuth">Sign-in</label><select id="adoAuth"><option value="pat">Personal access token</option><option value="windows">Windows integrated</option></select></div>
+    <label>PAT environment variable <input id="adoPatEnv" value="AZURE_DEVOPS_PAT"></label>
+    <label>Default project <input id="adoProject"></label>
+    <label>Default repository <input id="adoRepository"></label>
+    <label>REST API version <input id="adoVersion" value="7.1" required></label>
+    <div><button type="submit">Save connection</button> <button type="button" id="adoTest">Test saved connection</button>
+    <button type="button" id="adoRemove">Remove connection</button></div>
+  </fieldset><p role="status" id="adoStatus"></p></form>
 </dialog>
 <dialog id="mcpDialog" aria-labelledby="mcpHeading">
   <div class="decision-heading"><h2 id="mcpHeading">MCP servers</h2>

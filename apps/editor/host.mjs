@@ -427,6 +427,16 @@ export function createChatHost(api) {
           preset = await instance.routingPreset({workspace}).catch(()=>preset);
         }
         post("routingPreset",{conversationKey,preset,presets:instance.presets(),error});
+      } else if (["getAdoSettings","saveAdoSettings","removeAdoConnection","testAdoConnection"].includes(message.type)) {
+        if (message.conversationKey !== conversationKey || api.canManageProfile?.() !== true || lifetime.signal.aborted)
+          throw Error("Open Azure DevOps settings in the current trusted conversation.");
+        const instance = await getEngine();
+        const {ticket,entry,name}=message;
+        const saved = message.type === "saveAdoSettings" || message.type === "removeAdoConnection";
+        const rows = saved ? await instance.saveAdoConnection({workspace,entry,remove:message.type==="removeAdoConnection"}) :
+          await instance.adoConnections({workspace});
+        const test = message.type === "testAdoConnection" && await instance.testAdoConnection({workspace,name,signal:lifetime.signal});
+        post("adoSettings",{conversationKey,ticket,rows,test,saved});
       } else if (["getRouterSettings","saveRouterSettings","setSuggestionModel"].includes(message.type)) {
         if (message.conversationKey !== conversationKey) throw Error("Reopen router settings in the current conversation.");
         const instance = await getEngine();
@@ -1197,6 +1207,8 @@ export function createChatHost(api) {
             },
             approveEdit: (change,compare) => approval(() => api.approve({...change,workspace},controller.signal,compare),true),
             approveCommand: command => approval(() => api.approveCommand?.(command,controller.signal)),
+            allowAdo: () => api.canManageProfile?.() === true,
+            approveAdo: proposal => toolApproval("Allow this Azure DevOps operation?",proposal),
             approveRead: proposal => toolApproval("Allow this read?",proposal),
             approveMcp: proposal => toolApproval(proposal.kind === "connect" ? "Start this MCP server?" : "Allow this MCP tool call?",proposal),
             approveWeb: proposal => toolApproval("Send this search to "+proposal.provider+"?",proposal),
