@@ -91,14 +91,22 @@ function sidebarTime(value) {
   return "Just now";
 }
 
+function conversationStatus(row,hasDraft=row.hasDraft) {
+  if (row.status === "Approval needed" || row.status === "Answer needed") return ["waiting",row.status];
+  if (row.status === "Running" || row.running) return ["running","Running"];
+  if (row.firstDraft || hasDraft) return ["draft","Unsent draft"];
+  if (row.outcome === "complete") return ["complete",row.reviewed ? "Reviewed" : row.unread ? "Completed" : "Reply read"];
+  if (row.outcome === "failed") return ["failed","Failed"];
+  if (row.outcome === "cancelled") return ["stopped","Stopped"];
+  return row.open || row.status === "Open" ? ["open","Open"] : ["saved","Saved"];
+}
+
+function unreadDescription(unread) {
+  return unread === "manual" ? "Marked unread" : unread ? "Unread reply" : "";
+}
+
 function showSidebarStatus(button,row,draftHelp="",location="") {
-  const live = {"Running":"running","Approval needed":"waiting","Answer needed":"waiting"};
-  const outcomes = {complete:row.unread ? ["unread",row.unread === "manual" ? "Marked unread" : "Unread reply"] : ["complete",row.reviewed ? "Reviewed" : "Reply read"],
-    failed:["failed","Failed"],cancelled:["stopped","Stopped"]};
-  const [symbol,label] = live[row.status] ? [live[row.status],row.status] :
-    row.firstDraft ? ["draft","Draft"] : row.outcome === "complete" && row.unread ? outcomes.complete :
-    draftHelp || row.hasDraft ? ["draft","Unsent"] : outcomes[row.outcome] ||
-    (row.status === "Open" ? ["open","Open"] : ["saved","Saved"]);
+  const [symbol,label] = conversationStatus(row,draftHelp || row.hasDraft);
   let status = button.querySelector(".side-row-status");
   if (!status) {
     status = document.createElement("span");
@@ -106,7 +114,7 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
     status.setAttribute("aria-hidden","true");
     button.append(status);
   }
-  const quiet = ["saved","open","complete"].includes(symbol);
+  const quiet = ["saved","open","complete"].includes(symbol) && !row.unread;
   status.hidden = quiet || (symbol === "draft" && !!draftHelp);
   const existing = status.firstElementChild;
   if (existing?.dataset.status !== symbol) {
@@ -116,7 +124,9 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
     if (existing) existing.replaceWith(icon);
     else status.append(icon);
   }
-  status.dataset.label = label;
+  // Chats already has a visible marker. Project rows use the status label.
+  if (symbol === "draft" && draftHelp) delete status.dataset.label;
+  else status.dataset.label = label;
   let meta = button.querySelector(".side-chat-meta");
   if (!meta) {
     meta = document.createElement("span");
@@ -158,17 +168,16 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
     meta.replaceChildren(...parts);
     meta.dataset.signature = signature;
   }
-  const description = draftHelp && (live[row.status] || symbol === "unread") ? label+" · "+draftHelp : draftHelp || label;
+  const description = draftHelp && symbol !== "draft" ? label+" · "+draftHelp : draftHelp || label;
   button.setAttribute("aria-description",[description,location,row.replyModel,row.lineChanges && (row.lineChanges.added+" lines added, "+row.lineChanges.removed+" removed across recorded edits"),updated && "Updated "+updated].filter(Boolean).join(" · "));
   if (draftHelp) button.removeAttribute("title");
-  else button.title = [button.getAttribute("aria-label"),label,row.folder,row.treeLabel].filter(Boolean).join(" · ");
+  else button.title = [button.getAttribute("aria-label"),label,unreadDescription(row.unread),row.folder,row.treeLabel].filter(Boolean).join(" · ");
   showSidebarUnread(button,row.unread);
 }
 
 function showSidebarUnread(button,unread) {
   button.toggleAttribute("data-unread",!!unread);
-  if (unread && !button.querySelector('[data-status="unread"]'))
-    button.setAttribute("aria-description",[unread === "manual" ? "Marked unread" : "Unread reply",button.getAttribute("aria-description")].filter(Boolean).join(" · "));
+  if (unread) button.setAttribute("aria-description",[unreadDescription(unread),button.getAttribute("aria-description")].filter(Boolean).join(" · "));
 }
 
 function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapshot,closeDrawer) {
@@ -231,6 +240,9 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       if (!openInTab) closeDrawer();
     } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
   }
+  function activityLocation(row) {
+    return [row.folder?.split(/[\\/]/).filter(Boolean).at(-1),row.treeLabel].filter(Boolean).join(" / ");
+  }
   function renderAttention({active,unassigned,projects:groups}) {
     const live = active.filter(row => row.status && row.status !== "Open");
     const saved = [...(unassigned || []),...groups.flatMap(group => group.sessions)];
@@ -289,18 +301,21 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       const {folder,treeId,sessionId,projectId} = row;
       const item = document.createElement("li"), open = document.createElement("button");
       item.dataset.key = JSON.stringify([projectId,folder,treeId,sessionId,row.windowId]);
-      const name = document.createElement("span"), detail = document.createElement("small");
+      const name = document.createElement("span");
       const title = row.title || "New conversation";
       name.className = "side-title";
       setSidebarTitle(name,title,prefixes.get(title));
-      const location = [folder?.split(/[\\/]/).filter(Boolean).at(-1),row.treeLabel].filter(Boolean).join(" / ");
       const status = row.status || labels[row.outcome];
-      detail.textContent = [kind(row)!=="complete" && status,location].filter(Boolean).join(" · ");
       open.type = "button";
       open.className = "attention-open";
       open.setAttribute("aria-label",title);
       open.setAttribute("aria-description",[status,folder,row.treeLabel].filter(Boolean).join(" · "));
-      open.append(name,detail);
+      open.append(name);
+      if (kind(row)!=="complete") {
+        const detail = document.createElement("small");
+        detail.textContent = [status,activityLocation(row)].filter(Boolean).join(" · ");
+        open.append(detail);
+      }
       bindConversationLink(open,tab=>openActivity(row,tab));
       item.append(open);
       if (sessionId) item.append(actionsButton(row,"attention"));
@@ -332,8 +347,22 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       const list = document.createElement("ul");
       list.setAttribute("aria-label",label);
       const prefixes = conversationTitlePrefixes(rows.map(row=>row.title || "New conversation"));
+      let lastWorkspace;
       for (const row of rows) {
         const item = activityRow(row,prefixes);
+        if (kind(row)==="complete") {
+          const workspace = JSON.stringify([row.projectId,row.folder,row.treeId]);
+          const location = activityLocation(row);
+          if (workspace!==lastWorkspace && location) {
+            const heading = document.createElement("li");
+            heading.className = "attention-workspace";
+            heading.setAttribute("role","presentation");
+            heading.textContent = location;
+            heading.title = row.folder || location;
+            list.append(heading);
+          }
+          lastWorkspace = workspace;
+        }
         entries.push(item);
         list.append(item);
       }

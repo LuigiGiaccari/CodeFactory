@@ -56,9 +56,18 @@ module.exports = async function verifyPasteAndFilters(page) {
   if (await clear.isVisible()) await clear.click();
   const match = page.locator('#modelList [data-model="quick-edit"]');
   const favorite = match.getByRole("button",{name:"Favorite Quick edit",pressed:false});
-  const height = (await match.boundingBox()).height;
-  await favorite.focus();
-  assert.equal((await match.boundingBox()).height,height,"Focus on the star keeps the compact row stable");
+  // The favorites response can replace the rows between Playwright calls.
+  // Measure the same live row on both sides of focus in one renderer task.
+  await favorite.waitFor({state:"visible"});
+  const {before,after,focused} = await page.evaluate(()=>{
+    const row=document.querySelector('#modelList [data-model="quick-edit"]');
+    const star=row.querySelector(".model-star");
+    const before=row.getBoundingClientRect().height;
+    star.focus();
+    return {before,after:row.getBoundingClientRect().height,focused:document.activeElement===star};
+  });
+  assert.ok(focused && before>0,"Favorite receives focus in a visible row");
+  assert.equal(after,before,"Focus on the star keeps the compact row stable");
   await page.locator("#modelSearch").focus();
   await favorite.click();
   await match.getByRole("button",{name:"Favorite Quick edit",pressed:true}).waitFor();

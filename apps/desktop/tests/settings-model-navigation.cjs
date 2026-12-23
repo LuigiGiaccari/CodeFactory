@@ -81,6 +81,9 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   const ids = await rows.evaluateAll(items => items.map(item => item.dataset.model));
   assert.ok(ids.length >= 2, "Fixture requires at least two models");
   const top = (await search.boundingBox()).y;
+  const footer = await page.locator("#modelDialog .model-footer").boundingBox();
+  const last = await rows.last().boundingBox();
+  assert.ok(footer.y - last.y - last.height < 30, "The model picker fits the initial list without a large empty area");
   const header = await page.locator("#modelDialog .model-top").boundingBox();
   const automatic = await page.locator("#modelAutomatic").boundingBox();
   assert.ok(automatic.y >= header.y && automatic.y+automatic.height <= header.y+header.height,
