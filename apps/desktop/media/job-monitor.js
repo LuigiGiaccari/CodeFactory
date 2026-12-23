@@ -225,6 +225,7 @@ if (typeof document !== "undefined") (() => {
         window.getSelection().removeAllRanges();
         clearSelection();
         selectionStatus.textContent = "Output attached to draft.";
+        setExpanded(false);
         const prompt = by("prompt");
         if (!prompt.value) {
           prompt.value = "What does this job output mean?";
@@ -376,8 +377,7 @@ if (typeof document !== "undefined") (() => {
       excerpt.toggleAttribute("data-after",end+600 < part.length);
       const job = items.find(item=>item.id===selectedId);
       void renderOutputLinks(excerpt,part.slice(start,end+600),job?.folder,{start:offset-start,end:end-start});
-      const mark = excerpt.querySelector("mark");
-      excerpt.scrollTop = mark.getBoundingClientRect().top-excerpt.getBoundingClientRect().top-excerpt.clientHeight/2;
+      centerMatch();
     } else matchIndex = 0;
     count.textContent = matchCount ? (matchIndex+1)+" of "+matchCount : "No matches";
     next.disabled = prev.disabled = matchCount < 2;
@@ -404,12 +404,24 @@ if (typeof document !== "undefined") (() => {
     matchIndex = (matchIndex+step+matchCount)%matchCount;
     findMatches();
   }
+  function centerMatch() {
+    const mark=excerpt.querySelector("mark");
+    if (!mark || !excerpt.clientHeight) return;
+    const match=mark.getBoundingClientRect(), viewport=excerpt.getBoundingClientRect();
+    excerpt.scrollTop+=match.top-viewport.top-(excerpt.clientHeight-match.height)/2;
+  }
+  // Wrapping and the available height both change when the log expands.
+  new ResizeObserver(centerMatch).observe(excerpt);
   function setExpanded(expanded) {
     panel.toggleAttribute("data-expanded",expanded);
     expand.setAttribute("aria-pressed",String(expanded));
     expand.title = expanded ? "Restore log size" : "Expand log";
   }
   expand.onclick = () => setExpanded(!panel.hasAttribute("data-expanded"));
+  by("jobReturnToComposer").onclick=()=>{
+    setExpanded(false);
+    by("prompt").focus();
+  };
   jump.onclick = () => { jumpPending=true; find(); };
   by("jobMonitorFind").onclick = find;
   refreshLog.onclick = () => {

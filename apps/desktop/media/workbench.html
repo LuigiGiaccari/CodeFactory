@@ -173,6 +173,17 @@
     <div id="turnActivity" role="status" aria-label="Turn activity"></div>
     <details id="loadedSkills" hidden><summary><span id="loadedSkillsSummary" role="status"></span></summary><ul id="loadedSkillsList"></ul></details>
     <div id="desktopUsageDetails" hidden>
+      <details id="inferenceHistoryStats"><summary>History details</summary></details>
+      <section id="selectedInference" aria-labelledby="selectedInferenceHeading" hidden>
+        <h4 id="selectedInferenceHeading"></h4>
+        <dl class="usage-overview">
+          <div><dt>Model</dt><dd id="selectedInferenceModel"></dd></div>
+          <div><dt>Status</dt><dd id="selectedInferenceStatus"></dd></div>
+          <div><dt>Duration</dt><dd id="selectedInferenceDuration"></dd></div>
+          <div><dt>Tokens</dt><dd id="selectedInferenceTokens"></dd></div>
+          <div><dt>Cost</dt><dd id="selectedInferenceCost"></dd></div>
+        </dl>
+      </section>
       <dl id="nextRequestOverview">
         <dt>Next request</dt>
         <dd id="usageContextShare" hidden></dd>
@@ -283,6 +294,7 @@
           </label>
           <button id="usageFromWritingTools" type="button" aria-haspopup="dialog" aria-controls="insightsDialog">Usage</button>
         </div>
+        <button id="jobReturnToComposer" type="button" aria-controls="prompt">Return to composer</button>
         <button id="cancel" type="button" aria-description="Stop the current conversation turn. Background jobs will keep running. Open a job’s output to cancel it." disabled hidden>Stop turn</button>
         <button id="send" type="submit" title="Send (Ctrl+Enter)" aria-describedby="attachmentMessageHint" aria-keyshortcuts="Control+Enter">Send <kbd aria-hidden="true">Ctrl+Enter</kbd></button>
       </div>
@@ -330,9 +342,10 @@
     <button id="closeAttachments" type="button" class="dialog-close" aria-label="Close attachment preview" title="Close attachment preview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
   <div class="attachment-review-layout">
-    <label class="attachment-picker"><span>Attachments <span id="attachmentPosition"></span></span>
-      <select id="pendingAttachments" aria-label="Attachments for the next message" aria-describedby="attachmentPosition" autofocus></select>
-    </label>
+    <div class="attachment-picker"><span>Attachments <span id="attachmentPosition"></span></span>
+      <select id="pendingAttachments" aria-label="Attachments for the next message" aria-describedby="attachmentPosition"></select>
+      <div id="attachmentChoices" role="radiogroup" aria-label="Attachments for the next message"></div>
+    </div>
     <section class="attachment-review-preview" aria-labelledby="selectedAttachmentName">
       <div class="attachment-preview-header">
         <h3 id="selectedAttachmentName"></h3>

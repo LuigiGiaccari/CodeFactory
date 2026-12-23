@@ -168,18 +168,45 @@ function createAttachmentChips(by, post, review) {
   dialog.replaceChildren(by("desktopAttachmentLayout").content);
   dialog.setAttribute("aria-labelledby","attachmentReviewHeading");
   const picker = by("pendingAttachments");
+  const choices = by("attachmentChoices");
   const textPreview=attachmentTextPreview(by("attachmentText"),by("attachmentSource"),by("attachmentMarkdown"));
   const compact = matchMedia("(max-width: 700px)");
   function syncReview() {
     const count = picker.options.length, current = picker.selectedOptions[0];
-    picker.size = compact.matches ? 1 : Math.max(2,Math.min(count,8));
     if (!current) return;
+    for (const radio of choices.querySelectorAll("input")) radio.checked=radio.value===current.value;
     by("attachmentPosition").textContent = (picker.selectedIndex+1)+" of "+count;
     by("selectedAttachmentName").textContent = current.textContent;
     by("removeAttachment").setAttribute("aria-label","Remove "+current.textContent);
     picker.title = current.textContent;
   }
-  compact.addEventListener("change",syncReview);
+  function focusReview() {
+    (compact.matches ? picker : choices.querySelector(":checked"))?.focus();
+  }
+  function listReview() {
+    const options=Array.from(picker.options);
+    // Drop a shared prefix only through a complete word or path boundary.
+    const first=options[0]?.textContent || "";
+    let prefix="";
+    if (options.length>1) for (const match of first.matchAll(/[-_./\\\s]+/g)) {
+      const next=first.slice(0,match.index+match[0].length);
+      if (!options.every(o=>o.textContent.startsWith(next) && o.textContent.length>next.length)) break;
+      prefix=next;
+    }
+    const focused=choices.contains(document.activeElement);
+    choices.replaceChildren(...options.map(option=>{
+      const label=document.createElement("label"), radio=document.createElement("input"), text=document.createElement("span");
+      radio.type="radio"; radio.name="attachmentChoice"; radio.value=option.value;
+      label.title=option.textContent; radio.setAttribute("aria-label",option.textContent);
+      option.label=option.textContent.slice(prefix.length);
+      text.textContent=option.label;
+      radio.checked=option.selected;
+      radio.onchange=()=>{picker.value=radio.value;picker.dispatchEvent(new Event("change"));};
+      label.append(radio,text);
+      return label;
+    }));
+    if (focused) focusReview();
+  }
   function button(className, action) {
     const node = document.createElement("button");
     node.type = "button";
@@ -268,7 +295,7 @@ function createAttachmentChips(by, post, review) {
     canvas.setAttribute("aria-hidden", "true");
     chip.querySelector(".attachment-symbol")?.replaceWith(canvas);
   }
-  return {update,thumbnail,syncReview,textPreview};
+  return {update,thumbnail,syncReview,listReview,focusReview,textPreview};
 }
 
 (() => {
@@ -302,9 +329,14 @@ function createAttachmentChips(by, post, review) {
   by("insightOverviewHeading").before(nextRequest);
   usageDialog.querySelector(".usage-overview").after(by("providerBudgetInline"));
   by("usageTokenDetails").querySelector("summary").after(by("usageMix"));
+  const historyStats=by("inferenceHistoryStats");
+  historyStats.append(by("insightStart").closest("dl"),by("inferenceTotals"),by("inferenceMix"));
+  by("inferenceHistoryFull").after(historyStats);
+  by("inferenceDetails").before(by("selectedInference"));
   usageDetails.remove();
   function resetUsageView() {
     for (const section of usageDialog.querySelectorAll(".usage-section")) section.open=false;
+    historyStats.open=false;
     usageDialog.querySelector(".insights-body").scrollTop=0;
   }
   resetUsageView();

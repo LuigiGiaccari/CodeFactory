@@ -23,9 +23,30 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const pageSize = 100;
   let workspaceKey, repository, sessionId, selected, visible = false, generation = 0;
   let groups, matches = [], offset = 0;
+  let pathLabels = new Map();
   let returnPoint;
   let browsing = false;
 
+  // Count distinct paths once per listing; staged and unstaged entries can share one path.
+  function changedFileLabels(groups) {
+    const paths = new Set(Object.keys(labels).flatMap(kind=>groups[kind]));
+    const counts = new Map(), names = new Map();
+    for (const path of paths) {
+      const parts = path.split("/");
+      for (let i=0;i<parts.length;i++) {
+        const suffix=parts.slice(i).join("/");
+        counts.set(suffix,(counts.get(suffix) || 0)+1);
+      }
+    }
+    for (const path of paths) {
+      const parts=path.split("/");
+      let from=parts.length-1;
+      while (from>0 && counts.get(parts.slice(from).join("/"))>1) from--;
+      const label=parts.slice(from).join(" / ");
+      names.set(path,counts.get(path)>1 ? "./"+label : label);
+    }
+    return names;
+  }
   function selectedIndex() {
     return matches.findIndex(item => item.path === selected?.path && item.kind === selected.kind);
   }
@@ -40,7 +61,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     }
     const repo = by("projectDiffRepository");
     const name = (repo.options.length > 1 ? repo.selectedOptions[0].text+" · " : "")+selected.path;
-    by("projectDiffCurrentFile").textContent = name;
+    by("projectDiffCurrentFile").textContent = pathLabels.get(selected.path) || selected.path;
     const position = labels[selected.kind]+" · "+(index+1)+" of "+matches.length;
     by("projectDiffFilePosition").textContent = position;
     fileToggle.title = name+" · "+position;
@@ -51,11 +72,27 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (pane.contains(focused) && (!focused.getClientRects().length || focused.disabled))
       fileToggle.focus({preventScroll:true});
   }
-  shortWindow.addEventListener("change",updateFileBar);
+  shortWindow.addEventListener("change",()=>{ browsing=false; updateFileBar(); });
   fileToggle.onclick = () => {
     browsing = !browsing;
     updateFileBar();
+    if (browsing) filter.focus();
   };
+  const switcher=fileBar.parentElement;
+  function dismissPicker() {
+    browsing=false;
+    updateFileBar();
+  }
+  switcher.addEventListener("keydown",event=>{
+    if (event.key!=="Escape" || !browsing || fileBar.hidden) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dismissPicker();
+    fileToggle.focus();
+  });
+  for (const type of ["pointerdown","focusin"]) document.addEventListener(type,event=>{
+    if (browsing && !fileBar.hidden && !switcher.contains(event.target)) dismissPicker();
+  });
   function stepFile(step) {
     const index = selectedIndex()+step;
     if (!matches[index]) return;
@@ -283,6 +320,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       const result = await request({action:"projectDiffs",workspaceKey,repository,sessionId});
       if (current !== generation) return;
       groups = result;
+      pathLabels = changedFileLabels(groups);
       filter.disabled = kindFilter.disabled = false;
       filterChanges(true);
     } catch (error) {
@@ -296,12 +334,15 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     for (const {path,kind} of matches.slice(offset,offset+pageSize)) {
       const row = document.createElement("li"), button = document.createElement("button");
       const filename = document.createElement("span"), category = document.createElement("small");
-      filename.textContent = path;
+      filename.textContent = pathLabels.get(path);
+      filename.dataset.directory = path.slice(0,Math.max(0,path.lastIndexOf("/")));
       category.textContent = labels[kind];
       button.type = "button";
       button.dataset.path = path;
       button.dataset.kind = kind;
       button.setAttribute("aria-controls",patch.id);
+      button.title = path;
+      button.setAttribute("aria-label",path+" · "+labels[kind]);
       button.append(filename,category);
       button.onclick = () => {
         browsing = false;

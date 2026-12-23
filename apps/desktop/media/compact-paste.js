@@ -91,10 +91,13 @@ function compactPasteControls(prompt,list,status,by) {
       edit.onclick=()=>{
         if (prompt.readOnly) return;
         editing=block;
-        by("editPasteHeading").textContent="Edit paste "+block.id;
+        by("editPasteHeading").textContent="Edit paste "+block.id+" · "+block.title;
         editText.value=block.text;
         validateEdit();
         editor.showModal();
+        const {start=0,finish=0,direction="none",top=0}=block.editorPosition || {};
+        editText.setSelectionRange(start,finish,direction);
+        editText.scrollTop=top;
       };
       remove.type="button";
       remove.textContent="Remove paste "+block.id;
@@ -209,12 +212,20 @@ function compactPasteControls(prompt,list,status,by) {
     return replacement;
   }
   editText.oninput=validateEdit;
+  function rememberPosition() {
+    if (editing) editing.editorPosition={start:editText.selectionStart,finish:editText.selectionEnd,
+      direction:editText.selectionDirection,top:editText.scrollTop};
+  }
+  editor.oncancel=rememberPosition;
+  by("cancelPasteEdit").onclick=rememberPosition;
   editor.onclose=()=>{ if (!editor.open) editing=undefined; };
   saveEdit.onclick=()=>{
     if (!editing || !blocks.includes(editing)) return;
     const replacement=validateEdit();
     if (saveEdit.disabled) return;
+    rememberPosition();
     const block=blockFor(replacement,editing.start,editing.id);
+    block.editorPosition=editing.editorPosition;
     editor.close();
     replace(editing.start,end(editing),block.label,block);
     list.querySelector('[data-paste-id="'+block.id+'"] summary')?.focus();

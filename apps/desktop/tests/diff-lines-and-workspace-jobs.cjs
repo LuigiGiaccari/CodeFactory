@@ -81,6 +81,12 @@ module.exports=async function diffLinesAndJobs(executablePath) {
       const bottom=el.getBoundingClientRect().bottom;
       return [...el.querySelectorAll(".diff-code")].filter(row=>row.getBoundingClientRect().bottom<=bottom).length>=8;
     }),"The short-window diff must show at least eight source rows");
+    const readingArea=await patch.boundingBox();
+    await switcher.press("Enter");
+    assert.deepEqual(await patch.boundingBox(),readingArea);
+    assert.ok(await page.locator("#projectDiffFilter").evaluate(el=>el===document.activeElement));
+    await page.keyboard.press("Escape");
+    assert.ok(await changes.isHidden());
     await switcher.press("Enter");
     assert.equal(await page.locator("#projectDiffFilter").inputValue(),"checklist");
     await page.locator("#projectDiffKind").selectOption("all");
