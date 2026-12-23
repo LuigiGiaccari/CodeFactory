@@ -89,7 +89,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
         heading.title = fullPath;
         group.open = true;
         group.className = "file-text-group";
-        heading.append(name,directory,badge);
+        heading.append(name,badge,directory);
         group.append(heading);
         results.append(group);
         groups.set(key,{group,fullPath,badge,occurrences:0,lines:new Map()});

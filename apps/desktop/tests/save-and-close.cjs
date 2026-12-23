@@ -21,11 +21,11 @@ module.exports = async function verify({app,page,home,selectPath,pass,images,bef
   const selectedTab=peer.locator('#openConversationTabs [role="tab"][aria-selected="true"]');
   const savedTitle=await peer.locator("#conversationTitle").textContent();
   await prompt.fill("Compare these release checks.");
-  await selectedTab.locator(".tab-draft-glyph").waitFor();
+  await selectedTab.locator('[data-status="draft"]').waitFor();
   // The reply stays unread until the restored window has focus. Sample both in one frame.
   const tab=await selectedTab.evaluate(button=>({
     label:button.getAttribute("aria-label"),
-    unread:button.querySelector(".tab-chat-glyph use").getAttribute("href")==="#cf-status-unread"
+    unread:button.parentElement.classList.contains("unread")
   }));
   assert.equal(tab.label,savedTitle+" · Unsent draft"+(tab.unread ? " · Unread reply" : ""));
   const raw=Array.from({length:18},(_,i)=>"check "+(i+1)+" passed").join("\r\n");

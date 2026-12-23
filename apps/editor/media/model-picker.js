@@ -196,7 +196,10 @@ function modelPicker(by, post, onSelect, desktop) {
     by("modelStatus").textContent = "";
     search.value = "";
     render();
+    // Measure the initial list on each open, then keep search stationary as filters change.
+    if (desktop) dialog.style.height = "";
     dialog.showModal();
+    if (desktop) dialog.style.height = dialog.offsetHeight + "px";
     post("getModelFavorites");
   }
   trigger.onclick = () => open(false);

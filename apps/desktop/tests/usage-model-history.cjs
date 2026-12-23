@@ -31,12 +31,17 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await latest.getAttribute("aria-label"),await latest.getAttribute("title"));
   assert.equal(await section.locator("#selectedInferenceModel").innerText(),"recent");
   assert.equal(await section.locator("#selectedInferenceDuration").innerText(),seconds);
+  assert.equal(await section.locator("#selectedInferenceCostLabel").innerText(),"Cost · measured");
+  assert.equal(await section.locator("#selectedInferenceCost").innerText(),"USD "+(0.02).toLocaleString());
+  const legend=section.locator("#inferenceChart + .usage-legend li:visible");
+  assert.deepEqual(await legend.allTextContents(),["Output","Unclassified"]);
   const chart=section.locator("#inferenceChart");
   const range=section.locator("#visibleInferences");
   await range.filter({hasText:/–370 in view/}).waitFor();
   assert.equal(await latest.getAttribute("data-failed"),"true");
   await latest.press("Home");
   await range.filter({hasText:/Calls 271–/}).waitFor();
+  assert.deepEqual(await legend.allTextContents(),["Output","Unclassified"]);
   await bars.first().press("End");
   await range.filter({hasText:/–370 in view/}).waitFor();
   await chart.evaluate(node=>{node.scrollLeft=0;});

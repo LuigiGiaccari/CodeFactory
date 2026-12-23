@@ -847,6 +847,8 @@
     for (const group of searchResult?.groups || []) {
       const item = document.createElement("li");
       item.className = "side-match-group";
+      if (group.currentWorkspace && group.sessionId === activeId && chatScope.value !== "archived")
+        item.setAttribute("aria-current","true");
       const name = group.title || "Untitled conversation";
       const key = searchGroupKey(group);
       const heading = group.titleMatch ? button("",() => openSearchHit(group)) : document.createElement("span");

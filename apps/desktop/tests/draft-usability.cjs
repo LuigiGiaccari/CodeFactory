@@ -118,7 +118,7 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   await prompt.fill("");
   const row = await savedDraft.evaluate(button => ({
     description:button.getAttribute("aria-description"),
-    unread:!!button.querySelector('[data-status="unread"]'),
+    unread:button.hasAttribute("data-unread"),
     updated:button.querySelector("time").title
   }));
   assert.equal(row.description,["Open here",...(row.unread ? ["Unread reply"] : []),
