@@ -334,6 +334,7 @@ main().then(async () => {
   await require("./repository-diffs-and-attachment-recovery.cjs")(path.resolve(process.argv[2]));
   await require("./usage-edits-and-project-scope.cjs")(path.resolve(process.argv[2]));
   await require("./search-result-navigation.cjs")(path.resolve(process.argv[2]));
+  await require("./reading-position.cjs")(path.resolve(process.argv[2]));
   if (process.platform === "win32") {
     await require("./packaged-workflows.cjs")();
     await require("./queued-attachments.cjs")(path.resolve(process.argv[2]));

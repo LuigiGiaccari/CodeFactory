@@ -155,12 +155,16 @@ function modelPicker(by, post, onSelect, desktop) {
     const focusedRow = focus?.closest(".model-row");
     const ranks = new Map(favoriteModels.map((id, rank) => [id, rank]));
     const query = search.value.trim().toLowerCase();
+    const terms = query.split(/\s+/);
     const visible = catalog.filter(model => {
       const inFilter = imageChoices ? imageRoutes.models.includes(model.id) :
         (price === "all" || model.priceTier === price) && (!favoritesOnly || ranks.has(model.id)) && (!fitsOnly || fits(model));
-      return inFilter && [model.id, model.displayName].some(name => name?.toLowerCase().includes(query));
+      const description = [model.id,model.displayName,model.description,model.capabilitiesText,...(model.capabilities || [])].join(" ").toLowerCase();
+      return inFilter && terms.every(term=>description.includes(term));
     });
-    visible.sort((a, b) => (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size));
+    const exactName = model => query === model.id.toLowerCase() || query === model.displayName?.toLowerCase();
+    visible.sort((a, b) => Number(exactName(b)) - Number(exactName(a)) ||
+      (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size));
     const rows = visible.map(model => rowFor(model, ranks.has(model.id)));
     list.replaceChildren(...rows);
     const filterCount = imageChoices ? 0 : Number(price !== "all") + Number(favoritesOnly) + Number(fitsOnly);

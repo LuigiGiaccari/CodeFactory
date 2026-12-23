@@ -1,0 +1,106 @@
+const assert=require("node:assert/strict");
+const fs=require("node:fs/promises");
+const os=require("node:os");
+const path=require("node:path");
+const launchCandidate=require("./launch-candidate.cjs");
+const {openTab,focusTab}=require("./conversation-tab.cjs");
+
+module.exports=async function verifyReadingPosition(executablePath) {
+  const {withSession}=await import("../../../packages/engine/sessions.js");
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-reading-position-"));
+  const home=path.join(root,"home"), workspace=path.join(root,"Harbor"), desktop=path.join(home,"desktop");
+  let app;
+  try {
+    await Promise.all([fs.mkdir(workspace),fs.mkdir(desktop,{recursive:true})]);
+    async function seed(title,lines) {
+      return withSession(home,workspace,null,async(session,_dir,save)=>{
+        session.title=title;
+        session.messages=lines.map((content,i)=>({role:i%2 ? "assistant" : "user",content}));
+        await save();
+        return session.sessionId;
+      });
+    }
+    const id=await seed("Harbor inspection",Array.from({length:160},(_,i)=>
+      i%2 ? "Reading "+i+" — The instrument log is consistent with the earlier survey." :
+      "Reading "+i+" — Check the instrument log for this station."));
+    const other=await seed("Equipment checklist",["Review the spares list.","The spare gauge is ready."]);
+    const spare=await seed("Station notes",["Check the calibration.","The calibration is current."]);
+    await fs.writeFile(path.join(desktop,"settings.json"),JSON.stringify({workspace,selectedSessions:{[workspace]:id}}));
+    const profile=path.join(home,"profile.json");
+    await fs.writeFile(profile,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:1/v1",stream:false},
+      models:[{id:"sample",priceTier:"free"}],profiles:[{id:"standard",pool:["sample"],rules:[]}],defaultProfile:"standard"}));
+    const env={...process.env,CODEFACTORY_HOME:home,CODEFACTORY_PROFILE:profile};
+    delete env.ELECTRON_RUN_AS_NODE;
+    app=await launchCandidate({executablePath,env});
+    const page=await app.firstWindow();
+    const select=async (session,tab=page)=>{
+      await tab.locator('#sideSessionList button[data-session-id="'+session+'"]').click();
+      await tab.waitForFunction(id=>document.querySelector("#sessions").value===id,session);
+    };
+    const article=i=>page.locator('#chat article[data-message-index="'+i+'"]');
+    const offset=e=>e.getBoundingClientRect().top-document.querySelector("#chat").getBoundingClientRect().top;
+    const scrollToReading=async (i,tab=page)=>{
+      const target=tab.locator('#chat article[data-message-index="'+i+'"]');
+      await target.evaluate(e=>{
+        const chat=document.querySelector("#chat");
+        chat.scrollTop+=e.getBoundingClientRect().top-chat.getBoundingClientRect().top+12;
+      });
+      assert.ok(Math.abs((await target.evaluate(offset))+12)<2);
+    };
+    const visit=async i=>{
+      await scrollToReading(i);
+      await select(other);
+      await select(id);
+    };
+    await article(159).waitFor();
+    await visit(123);
+    await page.waitForFunction(()=>Math.abs(document.querySelector('[data-message-index="123"]').getBoundingClientRect().top-
+      document.querySelector("#chat").getBoundingClientRect().top+12)<2);
+    // The same saved conversation can be read from two different tabs.
+    // Returning in the first must keep that tab's own place.
+    await select(other);
+    const peer=await openTab(app,()=>page.locator("#newConversationTab").click());
+    await select(id,peer);
+    await scrollToReading(140,peer);
+    await select(spare,peer);
+    await focusTab(app,page);
+    await select(id);
+    assert.ok(Math.abs((await article(123).evaluate(offset))+12)<2,"Reading positions belong to each tab");
+    // Load beyond the most recent page and leave a complete missing page between
+    // this older location and the latest messages.
+    while(!await article(15).count()) {
+      const first=await page.locator('#chat article[data-message-index]').first().getAttribute("data-message-index");
+      await page.locator("#earlier").click();
+      await page.waitForFunction(first=>document.querySelector('#chat article[data-message-index]').dataset.messageIndex!==first,first);
+    }
+    await visit(15);
+    await article(15).waitFor();
+    assert.ok(Math.abs((await article(15).evaluate(offset))+12)<2,"Restore an older message at its original offset");
+    const gap=page.getByRole("button",{name:"Load messages between these turns"});
+    while(await gap.count()) {
+      const cursor=await gap.getAttribute("data-before");
+      await gap.click();
+      await page.waitForFunction(cursor=>document.querySelector(".history-gap")?.dataset.before!==cursor,cursor);
+    }
+    const indexes=await page.locator('#chat article[data-message-index]').evaluateAll(rows=>rows.map(e=>Number(e.dataset.messageIndex)));
+    assert.deepEqual(indexes,Array.from({length:indexes.length},(_,i)=>indexes[0]+i));
+    await page.keyboard.press("Control+Shift+f");
+    await page.locator("#sideSessionFilter").fill("Reading 83");
+    await page.locator(".side-match").filter({hasText:"Reading 83"}).click();
+    await page.locator('#chat article[data-message-index="83"].search-hit:focus').waitFor();
+    await page.keyboard.press("Control+Shift+f");
+    await page.locator("#sideSessionFilter").press("Escape");
+    await page.locator("#jumpLatest").click();
+    await select(other);
+    await select(id);
+    await page.waitForFunction(()=>{
+      const chat=document.querySelector("#chat");
+      return chat.scrollHeight-chat.clientHeight-chat.scrollTop<3;
+    });
+    console.log("Chats restored message offsets in recent and older history, kept intervening turns accessible, honored a search jump and followed the latest reply.");
+  } finally {
+    if(app) await app.close();
+    await fs.rm(root,{recursive:true,force:true,maxRetries:4});
+  }
+};
+if (require.main===module) module.exports(path.resolve(process.argv[2])).catch(e=>{console.error(e);process.exitCode=1;});

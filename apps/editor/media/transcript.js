@@ -21,19 +21,25 @@ function conversationLinkTarget({destination, angle, bare}) {
   return target;
 }
 
-function conversationWebLink(destination) {
+function conversationWebURL(destination) {
   if (!destination || !/^https?:\/\//i.test(destination) || destination.length > 8192 || /[\\\s\p{Cc}]/u.test(destination)) return;
   let url;
   try { url = new URL(destination); } catch { return; }
   if (!url.hostname || url.username || url.password) return;
+  return url.href;
+}
+
+function conversationWebLink(destination) {
+  const href = conversationWebURL(destination);
+  if (!href) return;
   const link = document.createElement("a");
-  link.href = url.href;
-  link.title = url.href;
+  link.href = href;
+  link.title = href;
   link.rel = "noopener noreferrer";
   link.setAttribute("aria-haspopup", "dialog");
   link.onclick = event => {
     event.preventDefault();
-    link.dispatchEvent(new CustomEvent("open-chat-link", {bubbles:true,detail:url.href}));
+    link.dispatchEvent(new CustomEvent("open-chat-link", {bubbles:true,detail:href}));
   };
   link.onauxclick = event => { if (event.button === 1) link.onclick(event); };
   return link;
@@ -70,10 +76,34 @@ function showConversationPrompt(body, text) {
   body.append(text.slice(start));
 }
 
+function conversationFileLocation(target, requireLine) {
+  let ref = target;
+  if (!requireLine) {
+    try { ref = decodeURIComponent(ref); }
+    catch { return; }
+  }
+  const suffix = /(?::|#L)([1-9]\d*)$/.exec(ref);
+  if (requireLine && !suffix) return;
+  const line = suffix ? Number(suffix[1]) : undefined;
+  if (suffix && (!Number.isSafeInteger(line) || line > Number.MAX_SAFE_INTEGER - 128)) return;
+  const path = (suffix ? ref.slice(0,suffix.index) : ref).replaceAll("\\","/").replace(/^\.\//,"");
+  if (requireLine && (!/^[\p{L}\p{N}_.@+~ ()/-]+$/u.test(path) || !/[\p{L}_]/u.test(path))) return;
+  if (!path || path.length > 32768 || /[\\:<>"|?*#\p{Cc}]/u.test(path) ||
+      path.split("/").some(part => !part || part === "." || part === ".." || part.toLowerCase() === ".git"))
+    return;
+  return {path,line};
+}
+
+function conversationCitationLocation(target) {
+  const found = /^codefactory:\/\/chat\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/(0|[1-9]\d*)$/i.exec(target);
+  if (!found || !Number.isSafeInteger(Number(found[2]))) return;
+  return {sessionId:found[1],focusIndex:Number(found[2])};
+}
+
 // Append model output through DOM APIs. The current line is provisional until
 // its newline arrives; completed blocks and their keyboard focus stay intact.
-function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, tableControls, headingOffset = 0, interactiveLinks = true } = {}) {
-  const element = name => document.createElement(name);
+function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, tableControls, headingOffset = 0, interactiveLinks = true,
+    element = name => document.createElement(name), webLink = conversationWebLink, citation = (label,target)=>conversationCitation(label,target) } = {}) {
   const tokens = new RegExp([
     ...conversationLinkPatterns,
     /(?<marks>\*{1,3}|~~|(?<![\p{L}\d_])_{1,3})(?!\s)(?<content>.+?)(?<!\s)\k<marks>(?![\p{L}\d_])/u.source,
@@ -95,15 +125,15 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
         parent.append(code);
       } else if (label !== undefined) {
         const target = conversationLinkTarget(match.groups);
-        const anchor = links && !image && conversationWebLink(target);
+        const anchor = links && !image && webLink(target);
         if (anchor) { inline(anchor, label, depth + 1, false); parent.append(anchor); }
         else if (links && !image) {
-          parent.append(conversationCitation(label, target) || fileReference?.(label, target, false) || raw);
+          parent.append(citation(label, target) || fileReference?.(label, target, false) || raw);
         } else if (!interactiveLinks && !image) inline(parent, label, depth + 1, false);
         else parent.append(raw);
       } else if (angle || bare) {
         const target = conversationLinkTarget(match.groups);
-        const anchor = links && conversationWebLink(target);
+        const anchor = links && webLink(target);
         if (anchor) {
           anchor.textContent = target;
           parent.append(anchor, bare ? bare.slice(target.length) : "");
@@ -227,7 +257,7 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
       if (underline) {
         const level = underline[1][0] === "=" ? 1 : 2;
         const title = element("h" + Math.min(level + headingOffset, 6));
-        while (paragraph.firstChild) title.append(paragraph.firstChild);
+        for (const child of Array.from(paragraph.childNodes)) title.append(child);
         paragraph.replaceWith(title);
         paragraph = undefined;
         return;
@@ -365,3 +395,55 @@ function editorCodeBlock(container, language) {
   };
   return {node:code, appendLine:text => code.append(text)};
 }
+
+// Use the same block and inline grammar in the packaged host without building a browser
+// document. Search only adjacent text within one rendered paragraph, cell, list item or
+// code block; keep other blocks for snippet context.
+function replySearchBlocks(source) {
+  class TextNode {
+    childNodes = [];
+    dataset = {};
+    constructor(tag) { this.tag = tag; }
+    append(...children) {
+      for (const child of children) {
+        if (typeof child !== "string") child.parent = this;
+        this.childNodes.push(child);
+      }
+    }
+    replaceWith(other) {
+      const siblings = this.parent.childNodes;
+      siblings[siblings.indexOf(this)] = other;
+      other.parent = this.parent;
+    }
+    setAttribute() {} // Accessibility metadata is not message content.
+    get textContent() { return this.childNodes.map(child=>typeof child === "string" ? child : child.textContent).join(""); }
+    set textContent(text) { this.childNodes = [text]; }
+  }
+  const element = tag=>new TextNode(tag), root=element("body");
+  markdownReply(root,{element,webLink:target=>conversationWebURL(target) && element("a"),
+    citation:(label,target)=>conversationCitationLocation(target) && label,
+    fileReference:(label,target,line)=>conversationFileLocation(target,line) && label,
+    codeBlock(parent) {
+      const node=element("pre");
+      parent.append(node);
+      return {node,appendLine:text=>node.append(text)};
+    },
+  }).append(source,true);
+  const blocks=[];
+  let previous;
+  function collect(node, block) {
+    if (typeof node === "string") {
+      if (!node) return;
+      if (previous !== block) blocks.push("");
+      blocks[blocks.length-1]+=node;
+      previous=block;
+      return;
+    }
+    if (/^(p|li|h[1-6]|pre|th|td)$/.test(node.tag)) block=node;
+    for (const child of node.childNodes) collect(child,block);
+  }
+  collect(root,root);
+  return blocks;
+}
+
+if (typeof module !== "undefined") module.exports = {replySearchBlocks};

@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 const textLimit=64000;
 class OversizedAttachment extends Error {}
@@ -167,7 +167,10 @@ export function contextPanel(api,getEngine,post) {
   }
   function report(change) {
     const items=references();
+    const diffKeys=Array.from(attachments.values()).filter(item=>item.kind==="text" && item.name.startsWith("Diff · "))
+      .map(item=>createHash("sha256").update(item.text).digest("hex"));
     post("attached",{draftKey,name:items.map(item=>item.label).join(", "),items,...change,
+      ...(diffKeys.length && {diffKeys}),
       ...(removedAttachment && {undoRemoval:{id:removedAttachment.id,label:removedAttachment.label}})});
   }
   async function replace(next,removed,change) {
@@ -222,7 +225,10 @@ export function contextPanel(api,getEngine,post) {
     const status=count+" "+(count===1?"file":"files")+" attached.";
     post("batchAttached",{summary:status+(skipped.length ? " Skipped: "+skipped.join("; ") : ""),previews});
   }
-  function add(item) { if (item) return addAll([item]); }
+  function add(item,unique=false) {
+    if (unique && [...attachments.values()].some(other=>other.kind===item.kind && other.name===item.name && other.text===item.text)) return;
+    if (item) return addAll([item]);
+  }
   async function reset() {
     source=result=undefined;
     if (attachments.size) await replace(new Map());

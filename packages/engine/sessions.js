@@ -97,19 +97,30 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
   return items.filter(Boolean).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false,includeSession}={}) {
+export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false,includeSession,replyBlocks}={}) {
   if (typeof query !== "string" || query.length > 256) throw Error("Enter up to 256 characters to search.");
   const groups = [];
   query = query.trim();
   if (!query) return {groups,truncated:false};
   const literal = new RegExp(query.replace(/[.*+?^\$\{\}()|[\]\\]/g,"\\$&"),"iu");
-  function match(text) {
-    const found = literal.exec(text);
-    if (!found) return;
-    const start = Math.max(0,found.index - 34);
-    const end = found.index + found[0].length;
-    return {prefix:(start ? "…" : "") + text.slice(start,found.index),match:found[0],
+  function snippetAt(text,index,value) {
+    const start = Math.max(0,index - 34);
+    const end = index + value.length;
+    return {prefix:(start ? "…" : "") + text.slice(start,index),match:value,
       suffix:text.slice(end,end+72) + (text.length > end+72 ? "…" : "")};
+  }
+  function match(text) {
+    const found=literal.exec(text);
+    if (found) return snippetAt(text,found.index,found[0]);
+  }
+  function matchReply(text) {
+    const blocks=replyBlocks(text);
+    let offset=0;
+    for (const block of blocks) {
+      const found=literal.exec(block);
+      if (found) return snippetAt(blocks.join(" "),offset+found.index,found[0]);
+      offset+=block.length+1;
+    }
   }
   let count = 0;
   // Snapshot the remaining conversation order. Message continuations use stable journal indices.
@@ -143,7 +154,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     }
     for await (const {index,role,text,sideQuestion} of visibleMessages(home,manifest,before,signal)) {
       if (evidenceFor && sideQuestion) continue;
-      const snippet = match(text);
+      const snippet = replyBlocks && role === "assistant" ? matchReply(text) : match(text);
       if (!snippet) continue;
       if (count === limit) return full(index+1);
       count++;
