@@ -29,7 +29,7 @@ async function setup(t, respond) {
 }
 
 test("the configured title model gets only the scrubbed opening draft and is billed once",async t => {
-  const {engine,home,workspace,requests} = await setup(t,() => '"Printer queue retries"');
+  const {engine,home,workspace,requests} = await setup(t,() => '"sample Following up on: Printer queue retries"');
   const prompt = "Fix printer queue retries using api_key=fixture-credential";
   const activity = [];
   const result = await engine.run({workspace,prompt,onActivity:event=>activity.push(event)});
@@ -40,7 +40,9 @@ test("the configured title model gets only the scrubbed opening draft and is bil
   assert.deepEqual(requests.map(call=>call.model),["sample","namer"]);
   assert.equal(requests[1].tools,undefined);
   assert.deepEqual(JSON.parse(requests[1].messages.at(-1).content),{request:"Fix printer queue retries using api_key=[redacted]"});
-  assert.equal((await engine.sessions(workspace))[0].title,"Printer queue retries");
+  const [sidebar] = await engine.sessions(workspace);
+  assert.equal(sidebar.title,"Printer queue retries");
+  assert.equal(sidebar.replyModel,"sample");
   assert.deepEqual((await readSession(home,workspace,sessionId)).ledger.map(call=>call.kind),["completion","conversation-title"]);
   await engine.run({workspace,sessionId,prompt:"Next question"});
   assert.deepEqual(requests.map(call=>call.model),["sample","namer","sample"]);
@@ -51,13 +53,13 @@ test("a rename during title generation wins and pre-named conversations skip the
   let rename;
   const {engine,home,workspace,requests} = await setup(t,async () => {
     const [{sessionId}] = await engine.sessions(workspace);
-    rename = engine.renameConversation({workspace,sessionId,title:"My chosen title"});
+    rename = engine.renameConversation({workspace,sessionId,title:"Following up on: My chosen title"});
     await rename;
     return "Generated title";
   });
   await engine.run({workspace,prompt:"First question"});
   await rename;
-  assert.equal((await engine.sessions(workspace))[0].title,"My chosen title");
+  assert.equal((await engine.sessions(workspace))[0].title,"Following up on: My chosen title");
   const sessionId = await withSession(home,workspace,undefined,async (session,_root,save) => {
     await save();
     return session.sessionId;

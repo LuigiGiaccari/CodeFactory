@@ -69,7 +69,7 @@ async function fileBytes(file,stat) {
 
 // Persist the intended change before replacing the workspace file. An
 // interrupted edit remains explicitly unverified rather than authorizing a restore.
-async function prepareEdit({home,root,start,recordChange,clean},{file,stat,content,mode}) {
+async function prepareEdit({home,root,start,recordChange,clean,session},{file,stat,content,mode}) {
   const edit={start,path:path.relative(root,file).split(path.sep).join("/"),root:digest(key(root)),pending:true};
   let bytes;
   if (stat && (stat.size>replacementFileLimit || stat.nlink!==1)) {
@@ -84,8 +84,10 @@ async function prepareEdit({home,root,start,recordChange,clean},{file,stat,conte
   }
   return {edit,async finish() {
     delete edit.pending;
+    edit.ownerSessionId = session.sessionId;
+    if (!edit.unavailable && same(edit.before,edit.after)) edit.lineChanges={added:0,removed:0};
     if (recordChange && (edit.unavailable || !same(edit.before,edit.after))) {
-      const preview=edit.unavailable ? "Diff unavailable for this file." : diff(bytes,Buffer.from(content),clean);
+      const preview=edit.unavailable ? "Diff unavailable for this file." : diff(bytes,Buffer.from(content),clean,edit);
       await recordChange(edit.path,preview);
     }
   }};
@@ -182,7 +184,31 @@ function pointAt(session,turn) {
   return point;
 }
 
-function diff(current,desired,clean) {
+// Count complete lines in the exact before/after text, independently of clipped review excerpts.
+function changedLineCounts(before,after) {
+  if (before.length + after.length > 512 * 1024) return;
+  const lines = text => text.match(/[^\n]*\n|[^\n]+$/g) || [];
+  const old = lines(before), next = lines(after);
+  let start = 0, end = old.length, nextEnd = next.length;
+  while (start < end && start < nextEnd && old[start] === next[start]) start++;
+  while (end > start && nextEnd > start && old[end-1] === next[nextEnd-1]) { end--; nextEnd--; }
+  const removed = end-start, added = nextEnd-start;
+  if (!added || !removed) return {added,removed};
+  // Bound the longest-common-subsequence calculation on large replacements.
+  if (added * removed > 250000) return;
+  const matches = new Uint32Array(added+1);
+  for (let i=start;i<end;i++) {
+    let diagonal = 0;
+    for (let j=1;j<=added;j++) {
+      const previous = matches[j];
+      matches[j] = old[i] === next[start+j-1] ? diagonal+1 : Math.max(previous,matches[j-1]);
+      diagonal = previous;
+    }
+  }
+  return {added:added-matches[added],removed:removed-matches[added]};
+}
+
+function diff(current,desired,clean,edit) {
   let before=current?.toString("utf8") ?? "", after=desired?.toString("utf8") ?? "";
   if (!validText(before) || !validText(after) || current && !current.equals(Buffer.from(before)) ||
       desired && !desired.equals(Buffer.from(after))) {
@@ -196,10 +222,12 @@ function diff(current,desired,clean) {
   }
   if (clean) {
     const sameText=before===after;
-    before=clean(before);
-    after=clean(after);
+    const cleanBefore=clean(before), cleanAfter=clean(after);
+    if (edit && before === cleanBefore && after === cleanAfter) edit.lineChanges=changedLineCounts(before,after);
+    before=cleanBefore;
+    after=cleanAfter;
     if (!sameText && before===after) return "The change affects redacted text.";
-  }
+  } else if (edit) edit.lineChanges=changedLineCounts(before,after);
   if (before===after) return "File metadata or existence changes; text is identical.";
   let offset=0;
   while (offset<before.length && offset<after.length && before[offset]===after[offset]) offset++;

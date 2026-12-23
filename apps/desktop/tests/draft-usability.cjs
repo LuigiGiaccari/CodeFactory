@@ -4,7 +4,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const {clickTool} = require("../../editor/tests/conversation-tools.cjs");
 
-module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
+module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) => {
   const project=path.join(home,"draft-scope"), file=path.join(project,"context.txt");
   await fs.mkdir(project);
   await fs.writeFile(file,"Selected context for the first thread.");
@@ -131,7 +131,7 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
     updated:button.querySelector("time").title
   }));
   assert.equal(row.description,["Open here",...(row.unread ? ["Unread reply"] : []),
-    "Unsent attachments. Open to review them.","Updated "+row.updated].join(" · "));
+    "Unsent attachments. Open to review them.",model,"Updated "+row.updated].join(" · "));
   await page.locator("#draftsToggle").click();
   await query.fill("CONTEXT.TXT");
   await result.getByText("Files · context.txt",{exact:true}).waitFor();

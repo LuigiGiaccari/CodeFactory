@@ -32,8 +32,10 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
   const badge = row.getByText("Unsent", {exact:true});
   await badge.waitFor();
   const badgeBox=await badge.boundingBox(), titleBox=await row.locator(".side-title").boundingBox();
-  assert.ok(badgeBox.x >= titleBox.x+titleBox.width && badgeBox.y < titleBox.y+titleBox.height,
-    "The selected chat keeps the draft badge next to the title");
+  const metaBox=await row.locator(".side-chat-meta").boundingBox();
+  assert.ok(badgeBox.y >= titleBox.y+titleBox.height && badgeBox.x >= metaBox.x &&
+    badgeBox.x+badgeBox.width <= metaBox.x+metaBox.width+1,
+    "The selected chat keeps its draft badge visible in the metadata below the title");
   // Exercise an unread reply while the selected chat also has an unsent draft.
   const sample = await row.evaluateHandle(button => {
     const list = document.createElement("ul");

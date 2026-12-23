@@ -28,15 +28,14 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   } finally { await page.mouse.up(); }
   await page.waitForFunction(id=>document.getElementById("sessions").value===id,saved);
   const recent = page.getByRole("heading", { name:"Chats", exact:true });
-  const create = page.getByRole("button", { name:"New conversation without a project", exact:true });
+  const create = page.getByRole("button", { name:"New chat", exact:true });
   const recentBox = await recent.boundingBox(), createBox = await create.boundingBox();
-  assert(recentBox && createBox && recentBox.x < createBox.x &&
-    recentBox.y + recentBox.height >= createBox.y && createBox.y + createBox.height >= recentBox.y);
+  assert(recentBox && createBox && createBox.width > recentBox.width && createBox.y + createBox.height <= recentBox.y);
   assert.equal(await page.locator("#sideSessionFilter").isVisible(),false);
   const unassigned = page.locator('#sideGroups [data-project=""]');
   const activeFilter = page.locator("#sideActiveFilter");
   await activeFilter.filter({hasText:"Active 1"}).waitFor();
-  await unassigned.getByRole("button",{name:"Without a project",exact:true}).click();
+  await unassigned.getByRole("button",{name:"Standalone chats",exact:true}).click();
   await history.waitFor({state:"hidden"});
   await activeFilter.click();
   await history.waitFor();
@@ -44,11 +43,15 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   assert.equal(await activeFilter.getAttribute("aria-pressed"),"true");
   await activeFilter.press("Enter");
   await history.waitFor({state:"hidden"});
-  await unassigned.getByRole("button",{name:"Without a project",exact:true}).press("Enter");
+  await unassigned.getByRole("button",{name:"Standalone chats",exact:true}).press("Enter");
   await history.waitFor();
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].focus());
+  await page.locator('#chat article[data-role="assistant"]').last().scrollIntoViewIfNeeded();
+  await page.waitForFunction(()=>document.hasFocus() && document.querySelector('#sideSessionList [aria-current="true"]:not([data-unread])'));
   assert.equal(await history.locator(".side-status-icon").count(),1);
-  await history.locator(".side-open-here").waitFor();
-  assert.equal(await history.locator("svg:visible").count(),1,"The open chat keeps one status icon");
+  assert.ok(await history.locator(".side-open-here").isHidden());
+  assert.equal(await history.locator("svg:visible").count(),0,"A read conversation has no status glyph");
+  await history.locator(".side-chat-meta time").waitFor();
   assert.equal(await page.locator("#sideHierarchy .side-session-list .side-title").count(),1);
   assert.notEqual(await history.evaluate(el=>getComputedStyle(el).boxShadow),"none");
   const sidebarWidth = () => page.locator("#workspaceSidebar").evaluate(side=>side.clientWidth);
@@ -106,9 +109,9 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await focusTab(app,peer);
     await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].focus());
     await peer.locator("#sideSessionList [data-session-id]").filter({hasText:"A second workspace conversation"})
-      .locator('[data-label="Reply read"]').waitFor();
+      .locator('[data-label="Reply read"]').waitFor({state:"attached"});
     await focusTab(app,page);
-    await savedPeer.locator('[data-status="complete"]').waitFor();
+    await savedPeer.locator('[data-status="complete"]').waitFor({state:"attached"});
     assert.equal(await page.locator("#chat article").first().locator(".turn-body").textContent(),"hello");
     const actions = page.getByRole("button",{name:"Actions for A second workspace conversation",exact:true});
     const peerSession = await actions.getAttribute("data-actions-for");
@@ -201,17 +204,18 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     const pinned = peer.locator("#sidePinnedList").getByRole("button",{name:invoiceTitle,exact:true});
     await pinned.waitFor();
     assert.equal(await pinned.getAttribute("aria-current"),"true");
-    await pinned.locator(".side-open-here").waitFor();
+    await pinned.locator(".side-chat-meta time").waitFor();
     const layout = await pinned.evaluate(button=>{
       const title=button.querySelector(".side-title"), bounds=title.getBoundingClientRect();
-      const icon=button.querySelector(".side-status-icon").getBoundingClientRect();
-      return {height:button.getBoundingClientRect().height, clipped:title.scrollWidth>title.clientWidth,
-        inline:icon.right<=bounds.left && icon.top<bounds.bottom && icon.bottom>bounds.top};
+      return {lines:bounds.height/parseFloat(getComputedStyle(title).lineHeight),
+        statusBelow:button.querySelector(".side-chat-meta").getBoundingClientRect().top >= bounds.bottom};
     });
-    assert.ok(layout.height>=34 && layout.height<=36 && layout.inline && layout.clipped,
-      "A long selected title and its status share one compact row");
+    assert.ok(Math.abs(layout.lines-2)<0.1,"Current conversation titles wrap to two lines");
+    assert.ok(layout.statusBelow,"The current status sits below the title");
     const inactiveTitle = page.locator("#sidePinnedList").getByRole("button",{name:invoiceTitle,exact:true}).locator(".side-title");
     assert.equal(await inactiveTitle.evaluate(el=>getComputedStyle(el).whiteSpace),"nowrap");
+    await focusTab(app,page);
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].focus());
     await inactiveTitle.hover();
     await page.getByRole("tooltip").filter({hasText:invoiceTitle}).waitFor();
     await page.keyboard.press("Escape");
@@ -332,6 +336,9 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await page.keyboard.press("Escape");
     await eventually(async()=>await attached()===1);
     const divider=page.getByRole("separator",{name:"Browser pane width"});
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].focus());
+    await divider.focus();
+    await page.waitForFunction(()=>document.hasFocus() && document.activeElement.id==="sideDivider");
     const sideWidth=()=>page.locator("#workspaceSidebar").evaluate(node=>Math.round(node.getBoundingClientRect().width));
     const originalWidth=await sideWidth();
     const handle=await divider.boundingBox();
@@ -360,7 +367,11 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await conversationDivider.press("End");
     await timestamp.waitFor();
     await conversationDivider.press("Home");
-    await timestamp.waitFor({state:"hidden"});
+    await timestamp.waitFor();
+    assert.ok(await timestamp.evaluate(stamp=>{
+      const time=stamp.getBoundingClientRect(), meta=stamp.parentElement.getBoundingClientRect();
+      return time.left >= meta.left && time.right <= meta.right+1;
+    }),"Relative time fits in the second line at the minimum sidebar width");
     const dateHelp=page.getByRole("tooltip").filter({hasText:"Updated "+await timestamp.getAttribute("title")});
     await datedRow.focus();
     await dateHelp.waitFor();
