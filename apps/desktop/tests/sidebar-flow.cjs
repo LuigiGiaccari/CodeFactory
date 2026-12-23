@@ -387,6 +387,8 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     const viewport = await browserViewport.boundingBox();
     assert.ok(Math.abs(nativeViewport.bounds.x - (viewport.x + 1) * nativeViewport.zoom) <= 2,
       "The native browser surface should align with the drawer viewport");
+    await railBrowser.click();
+    await eventually(async()=>await attached()===0);
     const url = base+"/first";
     await app.evaluate(({dialog,shell},url) => {
       const open = shell.openExternal;
@@ -405,7 +407,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
       createDesktopTranscript(chat,()=>{}).row("You","Open "+url);
     },url);
     const conversationLink = page.locator("#chat").getByRole("link",{name:url,exact:true});
-    await conversationLink.press("Enter");
+    await conversationLink.click();
     await eventually(async()=>await app.evaluate(()=>globalThis.testConversationWebLink)===url);
     await conversationLink.click({modifiers:["Shift"]});
     await eventually(async()=> (await webPage(base+"/first"))?.title==="First");
