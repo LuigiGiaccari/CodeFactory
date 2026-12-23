@@ -13,6 +13,11 @@ module.exports=async function verifyParkedDraft(executablePath) {
   const history="Summarize the north report.",draft="Review the south budget tomorrow.";
   const file="south-budget.txt",bytes="South budget: 240 fixture credits.";
   const paste=Array.from({length:12},(_,i)=>"Budget detail "+(i+1)).join("\r\n");
+  const pasteDetails=field=>field.evaluate((input,text)=>{
+    const data=new DataTransfer();
+    data.setData("text/plain",text);
+    input.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
+  },paste);
   let app,fail=false;
   const calls=[];
   const server=http.createServer(async(req,res)=>{
@@ -53,11 +58,7 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await page.locator("#mentionOptions [role=option]").filter({hasText:file}).first().click();
     const chip=page.getByRole("button",{name:"Preview "+file,exact:true});
     await chip.waitFor();
-    await prompt.evaluate((field,text)=>{
-      const data=new DataTransfer();
-      data.setData("text/plain",text);
-      field.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
-    },paste);
+    await pasteDetails(prompt);
     const folded=page.locator("#pastedText summary");
     await folded.waitFor();
     const parked=await prompt.inputValue();
@@ -125,6 +126,26 @@ module.exports=async function verifyParkedDraft(executablePath) {
     assert.ok(calls.includes("Revised tab question."));
     const sessionId=await peer.locator("#sessions").inputValue();
     await recall(peer,"Revised tab question.");
+    await peerPrompt.press("End");
+    await peer.keyboard.type(" Include details.");
+    await pasteDetails(peerPrompt);
+    const temporary=await peerPrompt.inputValue();
+    const peerFold=peer.locator("#pastedText summary"),revert=peer.locator("#revertRecalledPrompt");
+    await peerFold.waitFor({timeout:5000});
+    await revert.waitFor({timeout:5000});
+    await peerPrompt.press("Control+Home");
+    await peerPrompt.press("ArrowUp");
+    assert.equal(await peerPrompt.inputValue(),"Earlier tab question.");
+    assert.ok(await peerFold.isHidden());
+    assert.ok(await revert.isHidden());
+    await peerPrompt.press("ArrowDown");
+    assert.equal(await peerPrompt.inputValue(),temporary);
+    assert.equal(await peerPrompt.evaluate(el=>el.selectionStart),0);
+    await peerFold.waitFor({timeout:5000});
+    await revert.click();
+    assert.equal(await peerPrompt.inputValue(),"Revised tab question.");
+    assert.ok(await peerFold.isHidden());
+    assert.ok(await peerPrompt.evaluate(el=>el===document.activeElement));
     await peerPrompt.fill("");
     await peer.getByRole("button",{name:"Close conversation tab",exact:true}).click();
     const save=peer.getByRole("button",{name:"Save draft and close"});

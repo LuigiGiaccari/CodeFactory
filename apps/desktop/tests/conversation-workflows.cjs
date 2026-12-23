@@ -130,8 +130,17 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   assert.equal(await drawer.locator("#sideFilePreview").count(),0);
   const changedRow=page.locator('#sideTree [data-path="rail notes.ts"]');
   await page.waitForFunction(()=>document.querySelector('#sideTree [data-path="rail notes.ts"]')?.dataset.change==="Edited");
-  assert.match(await changedRow.getAttribute("aria-description"),/staged, unstaged/);
-  assert.equal(await page.locator('#sideTree [data-path="rail draft.txt"]').getAttribute("data-change"),"New");
+  assert.match(await changedRow.getAttribute("aria-description"),/^Edited · staged, unstaged/);
+  const newRow=page.locator('#sideTree [data-path="rail draft.txt"]');
+  assert.equal(await newRow.getAttribute("data-change"),"New");
+  assert.match(await newRow.getAttribute("aria-description"),/^New · untracked/);
+  for (const [row,symbol] of [[changedRow,"icon-rename"],[newRow,"status-new"]]) {
+    const marker=row.locator(".tree-change");
+    assert.ok(await marker.isVisible());
+    assert.equal(await marker.getAttribute("aria-hidden"),"true");
+    assert.equal(await marker.locator("use").getAttribute("href"),"#cf-"+symbol);
+    assert.ok(await marker.evaluate(icon=>icon.parentElement.lastElementChild===icon));
+  }
   await page.locator("#backToChat").click();
   const originalSize = await app.evaluate(({BrowserWindow})=>{
     const window=BrowserWindow.getAllWindows()[0], previous=window.getContentSize();

@@ -75,7 +75,11 @@
 <div id="routingPresetNotice" role="status" hidden></div>
 <div id="draftModelNotice" role="status" hidden></div>
 <div id="heldFollowup" hidden><details><summary>Scheduled follow-up held for review</summary><p id="heldFollowupPrompt"></p></details><button type="button" id="runDueFollowup">Run now</button></div>
-<div id="promptRecall" hidden><span role="status"><strong>Recalled prompt · Text only</strong> <span id="promptRecallDetail"></span></span> <button type="button" id="restoreRecalledDraft">Return to draft</button></div>
+<div id="promptRecall" hidden>
+  <span role="status"><strong>Recalled prompt · Text only<span id="promptRecallEdited" hidden> · Edited</span></strong> <span id="promptRecallDetail"></span></span>
+  <button type="button" id="revertRecalledPrompt" title="Restore the originally sent text for this prompt" hidden>Revert</button>
+  <button type="button" id="restoreRecalledDraft" title="Leave prompt history and discard temporary edits">Return to draft</button>
+</div>
 <div id="imageCompatibility" hidden><span id="imageCompatibilityHint" role="status"></span> <button id="chooseImageModel" type="button" aria-haspopup="dialog" aria-controls="modelDialog">Choose image-capable model</button></div>
 <div class="tools composer-actions"><button id="attach" type="button">Attach text</button><button type="button" id="attachSelection">Attach selected code</button><button type="button" id="attachImage">Attach image</button><button type="button" id="editorContext" hidden>Diagnostics and symbols</button><button id="cancel" type="button" disabled>Stop</button><button id="send" type="submit">Send</button></div></form></main>
 <dialog id="customizationsDialog" aria-labelledby="customizationsHeading">

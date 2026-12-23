@@ -1,3 +1,24 @@
+// Only live primary-workspace files follow a tree operation. A recorded diff
+// remains a description of the file as it was during that conversation turn.
+function movedFilePath(path,{from,to,directory}) {
+  if (path===from || (directory && path?.startsWith(from+"/"))) return to+path.slice(from.length);
+  return path;
+}
+function relocateFileLocation(location,change) {
+  if (!location || location.file || location.repository) return false;
+  const path=movedFilePath(location.path,change);
+  if (path===location.path) return false;
+  location.path=path;
+  if (change.before && location.revision===change.before) {
+    location.revision=change.after;
+    if (location.page) location.page.revision=change.after;
+    for (const position of location.pagePositions?.values() || []) {
+      if (position.revision===change.before) position.revision=change.after;
+    }
+  }
+  return true;
+}
+
 // Each window keeps its own workspace trails. Recorded diffs belong to a
 // conversation; live file locations stay available across chats in the folder.
 function createFileHistory(back,forward,restore) {
@@ -77,7 +98,13 @@ function createFileHistory(back,forward,restore) {
     return (trail?.recent || []).filter(item =>
       allowed(item) && (scope === "*" || repository(item) === scope)).slice(0,recentLimit);
   }
-  return {scope,visit,hide,recent,
+  function relocate(change) {
+    if (!trail) return;
+    for (const entry of [...trail.entries,...trail.recent]) relocateFileLocation(entry,change);
+    trail.recent=trail.recent.filter((entry,i,list)=>i===list.findIndex(other=>sameFile(entry,other)));
+    update();
+  }
+  return {scope,visit,hide,recent,relocate,
     repositories(values) { roots=new Set(values); update(); }};
 }
 

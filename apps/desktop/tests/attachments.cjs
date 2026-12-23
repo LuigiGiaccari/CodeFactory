@@ -50,10 +50,25 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     await disclosure.waitFor();
     assert.equal(await disclosure.getAttribute("aria-expanded"),"false");
     assert.ok(await page.locator("#draftItems").isHidden());
+    await disclosure.focus();
+    const badges=page.locator("#pasteInk [data-reference]");
+    assert.equal(await badges.count(),2);
+    assert.ok(await badges.evaluateAll(marks=>matchMedia("(forced-colors:active)").matches || marks.every(mark=>{
+      const style=getComputedStyle(mark,"::after");
+      return style.content.includes(mark.dataset.reference) && parseFloat(style.left)>0 &&
+        parseFloat(style.right)>0 && style.pointerEvents==="none";
+    })),"Adjacent paste numbers have separate visible tags without intercepting text selection");
     const foldedHeight=(await page.locator("#composer").boundingBox()).height;
     await disclosure.press("Enter");
     assert.equal(await disclosure.getAttribute("aria-expanded"),"true");
     assert.deepEqual(await page.locator("#pastedText pre").allTextContents(),evidence);
+    const selected=page.getByRole("button",{name:"Preview swatch.js · lines 2–2",exact:true});
+    const sourceHint=()=>selected.evaluate(button=>getComputedStyle(button,"::before").content);
+    await selected.hover();
+    assert.match(await sourceHint(),/swatch\.js · lines 2–2/);
+    await page.mouse.move(2,2);
+    await selected.press("ArrowRight");
+    assert.match(await sourceHint(),/swatch\.js · lines 2–2/);
     assert.ok((await page.locator("#composer").boundingBox()).height>foldedHeight);
     await disclosure.press("Space");
     await page.locator("#draftItems").waitFor({state:"hidden"});

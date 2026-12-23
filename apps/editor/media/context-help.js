@@ -79,8 +79,12 @@
   });
   document.addEventListener("focusin", event => {
     const target = helpTarget(event.target);
-    if (target?.matches(":focus-visible")) show(target);
-    else close();
+    if (!target?.matches(":focus-visible")) return close();
+    // A closing popover restores focus synchronously. Chromium disallows
+    // opening the help popover until that operation has finished.
+    queueMicrotask(() => {
+      if (target.matches(":focus-visible")) show(target);
+    });
   });
   document.addEventListener("focusout", close);
   document.addEventListener("pointerdown", event => { if (event.target !== tip) close(); }, true);

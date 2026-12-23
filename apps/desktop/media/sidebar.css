@@ -86,6 +86,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideAttentionRows li { display:flex; align-items:center; gap:2px }
 #workspaceSidebar .attention-open { flex:1; min-width:0; padding:4px 6px; background:transparent; text-align:start; font:500 var(--type-control) var(--ui) }
 #sideAttentionRows .side-title,#sideAttentionRows small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#sideAttentionRows .attention-title { display:flex; align-items:center; gap:5px }
+#sideAttentionRows .attention-title .side-title { flex:0 1 auto }
+#sideAttentionRows .attention-title .side-status-icon { flex:none }
 #sideAttentionRows small { font:400 var(--type-meta) var(--ui); color:var(--secondary) }
 #sideAttentionRows .attention-workspace { display:block; margin:5px 8px 1px; color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #workspaceSidebar .attention-review { flex:none; display:grid; place-items:center; width:28px; height:28px; padding:0; background:transparent; color:var(--accent) }
@@ -395,6 +398,16 @@ body.side-collapsed #workspaceSidebar { display:none }
   flex:0 0 100%; order:-1; white-space:normal; overflow-wrap:anywhere; overflow:hidden;
 }
 #workspaceSidebar .side-session-list button[aria-current="true"]:has(> .side-chat-meta) > .side-title:not(:has(.side-title-prefix)) { display:-webkit-box }
+/* Date-only rows give the title first claim on the available width. The
+   spacer wraps the whole time out of view when it wouldn't fit beside it. */
+#workspaceSidebar .side-session-list button.side-chat-compact {
+  display:grid; grid-template-columns:minmax(0,max-content) minmax(0,1fr); align-items:center; gap:0;
+}
+#workspaceSidebar .side-session-list button.side-chat-compact > .side-title { white-space:nowrap; -webkit-line-clamp:1 }
+#workspaceSidebar .side-chat-compact .side-chat-meta {
+  justify-content:flex-end; align-content:start; flex-wrap:wrap; height:1lh; font-variant-numeric:tabular-nums;
+}
+.side-chat-compact .side-chat-meta::before { content:""; height:1lh }
 #sideProjectsPane #projectChats button[aria-current="true"],
 #workspaceSidebar .side-session-list button[aria-current="true"] { border-radius:4px; box-shadow:inset 2px 0 var(--accent); background:var(--side-selected); color:var(--text); font-weight:600 }
 #workspaceSidebar .side-session-list button:focus-visible { outline-offset:-2px }
@@ -413,10 +426,12 @@ body.side-collapsed #workspaceSidebar { display:none }
   position:absolute; inset-inline-end:2px; top:50%; transform:translateY(-50%);
   border-radius:4px; background:var(--side-bg);
 }
-.side-session-row:has(> button[data-session-id]) > .side-row-tools { top:2px; transform:none }
+.side-session-row:has(> button[data-session-id]:not(.side-chat-compact)) > .side-row-tools { top:2px; transform:none }
 .side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) > button[data-session-id] > .side-title { padding-inline-end:50px }
+.side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) > .side-chat-compact .side-chat-meta { opacity:0 }
 @media (hover:none) {
   .side-session-row > button[data-session-id] > .side-title { padding-inline-end:50px }
+  .side-session-row > .side-chat-compact .side-chat-meta { display:none }
 }
 @media (hover:hover) {
   #projectChats li { position:relative }
@@ -554,10 +569,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideTree ul { margin-left:9px; padding-left:6px; border-left:1px solid var(--side-edge) }
 :is(#workspaceSidebar,#projectToolDrawer) #sideTree button { width:100%; min-height:29px; display:flex; align-items:center; gap:9px; padding:4px 8px; background:transparent; text-align:left; font:400 var(--type-control) var(--ui); overflow-wrap:anywhere }
 :is(#workspaceSidebar,#projectToolDrawer) #sideTree button[aria-current="true"] { background:var(--side-selected) }
-:is(#workspaceSidebar,#projectToolDrawer) #sideTree button[data-change] { color:var(--accent); font-weight:600 }
-#sideTree button[data-change]::after { content:attr(data-change); margin-inline-start:auto; font:600 var(--type-meta) var(--ui) }
 #sideTree .side-muted { padding:3px 6px }
 #sideTree .ui-icon { width:15px; height:15px; color:var(--secondary) }
+#sideTree .tree-change { flex:none; margin-inline-start:auto; width:14px; height:14px }
+#sideTree button:is(:hover,:focus-visible,[aria-current]) .tree-change { color:var(--accent) }
 #sideTree .tree-disclosure { width:11px; height:11px }
 :is(#workspaceSidebar,#projectToolDrawer) #sideTree button[data-path] { gap:5px }
 #sideTree button[data-path]:not([aria-expanded])::before { content:""; flex:0 0 11px }
@@ -696,7 +711,10 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 
 #projectDiffRoot { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 .project-diff-content { display:contents }
-#projectDiffPathBar { display:none }
+#projectDiffPathBar:not([hidden]) { display:flex; flex:none; align-items:center; gap:4px; min-width:0 }
+#projectDiffPane:not([data-split]) #projectDiffPathBar { padding-inline:8px; gap:8px }
+#projectDiffPane:not([data-split]) #projectDiffPathBar :is(#projectDiffPath,button),
+#projectDiffPane[data-split] #projectDiffName { display:none }
 #projectDiffPane[data-split] {
   display:grid; grid-template-columns:var(--changes-width) 12px minmax(0,1fr);
   grid-template-rows:auto minmax(0,1fr); column-gap:5px;
@@ -707,8 +725,7 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #projectDiffPane[data-split] .project-diff-filters input { flex-basis:100% }
 #projectDiffPane[data-split] .project-diff-filters select { flex:1 }
 #projectDiffPane[data-split] #projectDiffList { flex:1 0 5rem; max-height:none }
-#projectDiffPane[data-split] #projectDiffPathBar:not([hidden]) { display:flex; align-items:center; gap:4px }
-#projectDiffPath { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font:600 var(--type-control) var(--ui) }
+#projectDiffPath, #projectDiffName { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font:600 var(--type-control) var(--ui) }
 #projectDiffPosition { color:var(--secondary); font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums }
 #projectDiffDivider:not([hidden]) {
   cursor:col-resize; touch-action:none; display:grid; place-items:center;
@@ -969,15 +986,30 @@ body.compact-diff #workspaceSidebar { display:none }
 }
 #workspaceSidebar .side-nav button[hidden], #projectToolRail button[hidden] { display:none }
 
-#treeCommands { display: grid; gap: 2px; margin-bottom: 6px; }
-#treeCommands button { text-align: left; }
+#sideTree button.tree-target, #treeRootActions.tree-target { outline:1px solid var(--accent); outline-offset:-1px }
+#treeActions { width:274px; min-width:0; max-width:calc(100vw - 12px); max-height:calc(100dvh - 12px); box-sizing:border-box; overscroll-behavior:contain }
+#treeTarget { display:flex; align-items:center; gap:8px; padding:4px 9px 7px; margin-bottom:4px; border-bottom:1px solid var(--side-edge); font:600 var(--type-control) var(--ui) }
+#treeTarget bdi { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#treeTarget bdi:not(:last-child) { max-width:38%; color:var(--secondary); font-weight:400 }
+#treeTarget bdi:last-child { flex:1 }
+#treeCommands hr { border:0; border-top:1px solid var(--side-edge); margin:4px 6px }
+#treeActions #treeCommands button { min-height:29px; padding:3px 9px; gap:10px; border:0; border-radius:5px }
+#treeActions .ui-icon { flex:none; width:16px; height:16px }
+#treeActions kbd { border:0; padding:0; font:400 var(--type-meta) var(--ui) }
+#treeCommands button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#treeCommands button[data-command="delete"], #treeCommands button[data-command="delete"] .ui-icon { color:light-dark(#a6262b,#ffaaa0) }
+#treeActions #treeCommands:not(:has(button:enabled:hover)) button:focus, #treeActions #treeCommands button:enabled:hover { background:var(--side-selected) }
+#treeCommands button[data-command="attach"] .ui-icon { color:var(--accent) }
+@media (forced-colors:active) {
+  #treeActions #treeCommands button:focus { outline:2px solid Highlight; outline-offset:-2px }
+}
 #treeEdit { width:min(28rem,calc(100vw - 32px)); max-height:90dvh; overflow:auto }
 #treeEdit h2 { font-size:1.15rem; margin:0 }
 #treeEditScope { margin:4px 0 12px; color:var(--secondary); overflow-wrap:anywhere; font-size:.88em }
 #treeEdit bdi { display:block; font-family:monospace; overflow-wrap:anywhere; padding-top:3px }
 #treeOrigin, #treeDestination { padding:9px 12px; margin-block:10px; background:var(--field); border-radius:6px }
 #treeEdit small { color:var(--secondary) }
-#treeName { display:block; width:100%; margin-top:4px }
+#treeName { display:block; width:100%; margin-top:4px; padding:7px 9px; font:400 var(--type-control) var(--ui); border:1px solid var(--side-edge); border-radius:5px; background:var(--field); color:var(--text) }
 #treeName[hidden], #treeEditNotice:empty { display:none }
 #treeEditNotice { margin:8px 0; color:var(--review-error); overflow-wrap:anywhere }
 #treeEdit footer { display:flex; gap:8px; justify-content:flex-end; margin-top:14px }
@@ -1000,6 +1032,8 @@ body.compact-diff #workspaceSidebar { display:none }
 #draftsList small:first-of-type { grid-row:2; grid-column:1 }
 #draftsList :is(small,time) { font:400 var(--type-meta) var(--ui); color:var(--secondary) }
 #draftsList strong { color:var(--accent); font-weight:600 }
+#draftsList .draft-files { white-space:normal; overflow-wrap:anywhere }
+#draftsList .draft-files mark { background:var(--side-selected); color:var(--text); text-decoration:underline; text-underline-offset:2px }
 @media (max-width:520px) {
   #draftsFilters { display:inline-flex }
   #draftsDialog:has(#draftsFilters[aria-expanded="false"]) .draft-filters { display:none }

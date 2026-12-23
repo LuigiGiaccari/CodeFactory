@@ -2,6 +2,47 @@ const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {createFileHistory} = require("../media/file-history.js");
 
+test("folder moves update live visits, but never recorded changes, similar prefixes or other roots",()=>{
+  const back={getAttribute:()=>"Back"},forward={getAttribute:()=>"Forward"}, opened=[];
+  const history=createFileHistory(back,forward,item=>opened.push(item));
+  const file={path:"src/sub/file.js",start:20,end:23,top:25};
+  const diff={path:file.path,file:{diffs:["+old"]},session:"chat"};
+  const secondary={path:file.path,repository:"second"}, other={path:"src-old/sub/file.js"};
+  history.scope("alpha","chat");
+  history.repositories(["second"]);
+  for (const item of [file,diff,secondary,other]) history.visit(item);
+  history.relocate({from:"src",to:"app/src",directory:true});
+  assert.deepEqual(history.recent().map(entry=>entry.path),["src-old/sub/file.js","src/sub/file.js","app/src/sub/file.js"]);
+  back.onclick();
+  back.onclick();
+  assert.equal(opened.at(-1),diff);
+  assert.equal(diff.path,"src/sub/file.js");
+  assert.equal(back.title,"Back · app/src/sub/file.js");
+  back.onclick();
+  assert.deepEqual(opened.at(-1),{path:"app/src/sub/file.js",start:20,end:23,top:25});
+  history.scope("beta","chat");
+  history.visit({path:file.path});
+  history.relocate({from:"app/src",to:"lib",directory:true});
+  assert.equal(file.path,"app/src/sub/file.js");
+});
+
+test("rename carries selection versions forward only for unchanged visits and deduplicates recent paths",()=>{
+  const history=createFileHistory({getAttribute:()=>"Back"},{getAttribute:()=>"Forward"},()=>{});
+  const stale={path:"a.js",revision:"older",atLine:4};
+  const active={path:"a.js",revision:"old",page:{revision:"old"},pagePositions:new Map([[1,{revision:"old"}]])};
+  history.scope("alpha","chat");
+  history.visit({path:"b.js"});
+  history.visit(stale);
+  history.visit(active);
+  history.relocate({from:"a.js",to:"b.js",before:"old",after:"new"});
+  assert.deepEqual(history.recent(),[active]);
+  assert.equal(active.path,"b.js");
+  assert.equal(active.revision,"new");
+  assert.equal(active.page.revision,"new");
+  assert.equal(active.pagePositions.get(1).revision,"new");
+  assert.equal(stale.revision,"older");
+});
+
 test("Files history separates workspaces and only restores a recorded diff to its original conversation",()=>{
   const back = {getAttribute:()=>"Back"}, forward = {getAttribute:()=>"Forward"};
   const opened = [];

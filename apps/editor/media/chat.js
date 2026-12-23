@@ -368,21 +368,27 @@ function conversationCitation(label,target) {
   // parked draft. History is an editable text-only preview.
   let recall, recallTicket=0;
   function isRecalling() { return recall?.index>=0; }
+  function recallState() {
+    return {text:composerText(),pastes:pastes?.metadata(),caret:prompt.selectionStart,sideQuestion:by("sideQuestion").checked};
+  }
+  function updateRecallEdit() {
+    const edited=isRecalling() && composerText()!==recall.prompts[recall.index].original;
+    by("promptRecallEdited").hidden=!edited;
+    by("revertRecalledPrompt").hidden=!edited;
+  }
   function describeRecall() {
     const active=isRecalling();
     by("promptRecall").hidden=!active;
+    updateRecallEdit();
     if (!active) return;
     const files=attachedItems.map(item=>item.label || item.name);
     by("promptRecallDetail").textContent=files.length
       ? "Your draft keeps "+files.join(", ")+"."
       : "Your draft will return after sending.";
   }
-  function restoreParkedDraft() {
-    const preview=recall;
-    recall=undefined;
-    if (!preview || preview.index<0) return false;
-    const {text,pastes:ranges,caret,sideQuestion}=preview.draft;
+  function displayRecall({text,pastes:ranges,caret,sideQuestion=false}) {
     setComposer(text,ranges);
+    caret ??= prompt.value.length;
     prompt.setSelectionRange(caret,caret);
     by("sideQuestion").checked=sideQuestion;
     describeRecall();
@@ -390,22 +396,35 @@ function conversationCitation(label,target) {
     workflowInput=expandedWorkflow=undefined;
     workflowPicker.close();
     estimateDraft();
+  }
+  function restoreParkedDraft() {
+    const preview=recall;
+    recall=undefined;
+    if (!preview || preview.index<0) return false;
+    displayRecall(preview.draft);
     return true;
   }
   by("restoreRecalledDraft").onclick=()=>{restoreParkedDraft();prompt.focus();};
-  function showRecalledPrompt() {
-    if (recall.index===0 && !recall.shown) {
-      recall.shown=true;
-      by("sideQuestion").checked=false;
+  by("revertRecalledPrompt").onclick=()=>{
+    if (!isRecalling()) return;
+    recall.ticket=undefined;
+    const item=recall.prompts[recall.index];
+    item.state=undefined;
+    displayRecall({text:item.original,sideQuestion:by("sideQuestion").checked});
+    prompt.focus();
+  };
+  function showRecalledPrompt(index) {
+    if (isRecalling()) recall.prompts[recall.index].state=recallState();
+    recall.index=index;
+    // ArrowDown can pass the newest entry and return to it with ArrowUp.
+    // Keep edits local to this browse session, separate from the parked draft.
+    if (index<0) {
+      displayRecall(recall.draft);
+      if (!recall.prompts.some(item=>item.state && item.state.text!==item.original)) recall=undefined;
+      return;
     }
-    setComposer(recall.prompts[recall.index]);
-    const caret=prompt.value.length;
-    prompt.setSelectionRange(caret,caret);
-    describeRecall();
-    suggestions.invalidate();
-    workflowInput=expandedWorkflow=undefined;
-    workflowPicker.close();
-    estimateDraft();
+    const {state,original}=recall.prompts[index];
+    displayRecall(state ?? {text:original});
   }
   function requestOlderPrompts() {
     recall.ticket=++recallTicket;
@@ -431,11 +450,12 @@ function conversationCitation(label,target) {
         !["ArrowUp","ArrowDown"].includes(event.key) || prompt.selectionStart!==prompt.selectionEnd ||
         !by("mentionPicker").hidden || !by("workflowPicker").hidden) return;
     const older=event.key==="ArrowUp";
-    if (!recall && !older) return;
+    if (!isRecalling() && !recall?.ticket && !older) return;
     const caret=prompt.selectionStart;
     if (!atPromptEdge(older,caret)) return;
     event.preventDefault();
-    recall ??= {prompts:[],index:-1,draft:{text:composerText(),pastes:pastes?.metadata(),caret,sideQuestion:by("sideQuestion").checked}};
+    recall ??= {prompts:[],index:-1};
+    if (!isRecalling()) recall.draft=recallState();
     if (!older && recall.ticket) {
       // Reversing direction cancels the outstanding step.
       recall.ticket=undefined;
@@ -447,9 +467,7 @@ function conversationCitation(label,target) {
       if (recall.before!==null) requestOlderPrompts();
       return;
     }
-    if (!older && recall.index===0) {restoreParkedDraft();return;}
-    recall.index+=older ? 1 : -1;
-    showRecalledPrompt();
+    showRecalledPrompt(recall.index+(older ? 1 : -1));
   });
   const suggestions = suggestionControls(by,post,composerText,setComposer,pastes,context.links);
   let modelOwner, modelTicket = 0, pendingModel;
@@ -1411,9 +1429,8 @@ function conversationCitation(label,target) {
       if (m.error) {status.textContent=m.error;return;}
       recall.before=m.before;
       if (m.prompts.length) {
-        recall.prompts.push(...m.prompts);
-        recall.index++;
-        showRecalledPrompt();
+        recall.prompts.push(...m.prompts.map(text=>({original:text.replace(/\r\n?/g,"\n")})));
+        showRecalledPrompt(recall.index+1);
       } else if (recall.index<0) recall=undefined;
       return;
     }
@@ -2214,7 +2231,7 @@ function conversationCitation(label,target) {
     if (!locked && !event?.submitting) workflowPicker.refresh();
     else workflowPicker.close();
     suggestions.invalidate();
-    if (isRecalling()) {estimateDraft();return;}
+    if (isRecalling()) {updateRecallEdit();estimateDraft();return;}
     saveComposer(draftKey);
     if (!event?.submitting) syncFirstDraftVisibility();
     if (!editor && draftKey) document.dispatchEvent(new CustomEvent("draft-input",{detail:{draftKey,hasText:!!prompt.value.trim()}}));

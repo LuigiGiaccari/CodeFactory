@@ -31,6 +31,13 @@
   <symbol id="cf-icon-expand" viewBox="0 0 20 20"><path d="M11 3h6v6 M17 3l-5.5 5.5 M9 17H3v-6 M3 17l5.5-5.5"/></symbol>
   <symbol id="cf-icon-sidebar" viewBox="0 0 20 20"><path d="M4 3.5h12a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 15V5A1.5 1.5 0 0 1 4 3.5z M7.5 4v12"/></symbol>
   <symbol id="cf-icon-file" viewBox="0 0 20 20"><path d="M5 2.5h6.5l4 4v10.8H5z M11 3v4h4"/></symbol>
+  <symbol id="cf-icon-new-file" viewBox="0 0 20 20"><path d="M7 17.5H4V2.5h7l4 4V9M11 3v4h4 M10 14h8m-4-4v8"/></symbol>
+  <symbol id="cf-icon-new-folder" viewBox="0 0 20 20"><path d="M7 16H2V4h6l2 2h8v3 M10 14h8m-4-4v8"/></symbol>
+  <symbol id="cf-icon-add-chat" viewBox="0 0 20 20"><path d="M16 9V3H2v11h3v3l4-3h1 M12 14h6m-3-3v6"/></symbol>
+  <symbol id="cf-icon-cut" viewBox="0 0 20 20"><circle cx="5" cy="5" r="2.5"/><circle cx="5" cy="15" r="2.5"/><path d="m7 7 10 10M7 13 17 3"/></symbol>
+  <symbol id="cf-icon-paste" viewBox="0 0 20 20"><path d="M7 4H4v13.5h12V4h-3 M7 2.5h6V6H7z M8 10h4m-4 3h4"/></symbol>
+  <symbol id="cf-icon-link" viewBox="0 0 20 20"><path d="m7 13 6-6 M6 8l-2 2a4 4 0 0 0 6 6l2-2 M14 12l2-2a4 4 0 0 0-6-6L8 6"/></symbol>
+  <symbol id="cf-icon-relative" viewBox="0 0 20 20"><path d="M3 6h.5 M6.5 6H7 M13 3 6.5 17 M13 15h4"/></symbol>
   <symbol id="cf-icon-back" viewBox="0 0 20 20"><path d="m9 4.7-5.3 5.3L9 15.3 M4 10h12"/></symbol>
   <symbol id="cf-icon-forward" viewBox="0 0 20 20"><path d="m11 4.7 5.3 5.3-5.3 5.3 M16 10H4"/></symbol>
   <symbol id="cf-icon-close" viewBox="0 0 20 20"><path d="m5 5 10 10 M15 5 5 15"/></symbol>
@@ -45,6 +52,7 @@
   <symbol id="cf-status-failed" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="m7.6 7.6 4.8 4.8m0-4.8-4.8 4.8"/></symbol>
   <symbol id="cf-status-stopped" viewBox="0 0 20 20"><rect x="4" y="4" width="12" height="12" rx="2"/></symbol>
   <symbol id="cf-status-draft" viewBox="0 0 20 20"><path d="m4 12.5 8.5-8.5 3.5 3.5L7.5 16l-4 1z M11 5.5 14.5 9"/></symbol>
+  <symbol id="cf-status-new" viewBox="0 0 20 20"><path d="M3 10h14M10 3v14"/></symbol>
 </svg>
 <button id="sideToggle" type="button" aria-controls="workspaceSidebar" aria-expanded="true" aria-label="Hide sidebar" title="Hide sidebar"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-sidebar"/></svg></button>
 <button id="sideScrim" type="button" hidden aria-label="Close workspace sidebar" tabindex="-1"></button>
@@ -166,7 +174,7 @@
     <div class="side-actions file-search-tools" role="group" aria-label="File tools">
       <button id="sideFindFile" type="button" class="side-small" aria-haspopup="dialog" aria-keyshortcuts="Control+P" title="Find file (Ctrl+P)" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search-file"/></svg>Find file</button>
       <button id="sideFindText" type="button" class="side-small" aria-haspopup="dialog" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>Find in files</button>
-      <button id="treeRootActions" type="button" class="side-small" aria-label="Folder actions" title="Folder actions" aria-haspopup="dialog" aria-controls="treeActions"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" /></svg></button>
+      <button id="treeRootActions" type="button" class="side-small" aria-label="Folder actions" title="Folder actions" aria-haspopup="menu" aria-expanded="false" popovertarget="treeActions" aria-controls="treeActions"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" /></svg></button>
     </div>
     <div id="sideFileFilter" role="group" aria-label="Files to show">
       <button id="sideAllFilter" type="button" aria-pressed="true" aria-controls="sideTree">All files</button>
@@ -178,8 +186,10 @@
     <template id="sideDirectoryGlyph"><svg class="ui-icon tree-disclosure" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg></template>
     <label class="file-repository" id="sideTreeScope" hidden>Browse folder<select id="sideTreeRepository"></select></label>
     <p id="sideTreeNotice" class="side-muted" role="status" hidden></p>
-    <dialog id="treeActions" aria-label="File actions"><div id="treeCommands"></div>
-      <form method="dialog"><button>Cancel</button></form></dialog>
+    <div id="treeActions" class="workbench-menu" popover="auto" role="menu" aria-labelledby="treeTarget">
+      <div id="treeTarget"></div>
+      <div id="treeCommands" role="none"></div>
+    </div>
     <dialog id="treeEdit" aria-labelledby="treeEditLabel" aria-describedby="treeEditScope treeOrigin treeDestination">
       <form method="dialog">
         <h2 id="treeEditLabel"></h2>
@@ -261,6 +271,7 @@
     <div class="project-diff-content">
     <div id="projectDiffPathBar" hidden>
       <span id="projectDiffPath"></span>
+      <span id="projectDiffName"></span>
       <small id="projectDiffPosition"></small>
       <button id="projectDiffBack" type="button" class="side-small" aria-label="Previous changed file" title="Previous changed file"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
       <button id="projectDiffForward" type="button" class="side-small" aria-label="Next changed file" title="Next changed file"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>

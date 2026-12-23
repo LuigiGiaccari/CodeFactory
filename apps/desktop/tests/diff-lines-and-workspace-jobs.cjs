@@ -27,6 +27,10 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await fs.writeFile(file,text);
     await git(workspace,["add","checklist.md"]);
     await fs.writeFile(file,"Release checklist\n"+text.replace("Item 22\n","Revised\n"));
+    for (const folder of ["east","west"]) {
+      await fs.mkdir(path.join(workspace,folder));
+      await fs.writeFile(path.join(workspace,folder,"guide.md"),folder+" guide\n");
+    }
     const owner=await seed("Harbor smoke tests"), current=await seed("Release draft");
     const id=randomUUID(), startedAt=new Date().toISOString();
     const dir=path.join(home,"jobs",workspaceStorageKey(home,workspace),owner,id);
@@ -60,10 +64,22 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     };
     await resize(1280,800);
     await page.locator("#railDiffs").click();
+    const dockedName=page.locator("#projectDiffName"), pathBar=page.locator("#projectDiffPathBar");
+    await page.locator("#projectDiffFilter").fill("guide");
+    await page.locator('#projectDiffList [data-path="west/guide.md"]').click();
+    await page.locator("#projectDiffReview code").filter({hasText:"west guide"}).waitFor();
+    assert.equal(await dockedName.innerText(),"west / guide.md");
+    assert.match(await page.locator("#projectDiffPosition").innerText(),/^Untracked/);
     await page.locator("#projectDiffFilter").fill("checklist");
     await page.locator("#projectDiffKind").selectOption("staged");
     const jump=page.locator("#projectDiffReview button").filter({hasText:/^111$/});
     await jump.waitFor();
+    assert.ok(await dockedName.isVisible());
+    assert.equal(await dockedName.innerText(),"checklist.md");
+    assert.match(await page.locator("#projectDiffPosition").innerText(),/^Staged/);
+    const dockedBar=await pathBar.boundingBox();
+    await jump.scrollIntoViewIfNeeded();
+    assert.deepEqual(await pathBar.boundingBox(),dockedBar,"The file and stage remain pinned above a scrolling patch");
     const alignedHeadings=()=>page.locator("#projectDiffReview .diff-columns").first().evaluate(header=>{
       const tops=[...header.querySelectorAll("span,h3")].map(node=>node.getBoundingClientRect().top);
       return tops.length===3 && Math.max(...tops)-Math.min(...tops)<2;
@@ -80,6 +96,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.ok((await drawer.boundingBox()).width > sideWidth+100);
     const split=page.getByRole("separator",{name:"Changed files width"});
     await split.waitFor();
+    assert.ok(await dockedName.isHidden());
     assert.ok(await alignedHeadings(),"Expanded diff headings stay aligned");
     assert.ok(await page.locator("#projectDiffRepository").isHidden());
     assert.ok(await page.locator("#projectDiffRoot").isVisible());
@@ -97,6 +114,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await resize(960,560);
     const switcher=page.locator("#projectDiffFileToggle"), changes=page.locator("#projectDiffList");
     await switcher.waitFor();
+    assert.ok(await pathBar.isHidden(),"The short-window switcher already identifies the file and stage");
     assert.ok(await split.isHidden());
     assert.ok(await changes.isHidden());
     const patch=page.locator("#projectDiffPatch");

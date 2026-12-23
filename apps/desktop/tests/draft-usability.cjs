@@ -5,8 +5,8 @@ const path = require("node:path");
 const {clickTool} = require("../../editor/tests/conversation-tools.cjs");
 
 module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) => {
-  const project=path.join(home,"draft-scope"), file=path.join(project,"context.txt");
-  await fs.mkdir(project);
+  const project=path.join(home,"draft-scope"), file=path.join(project,"notes","context.txt");
+  await fs.mkdir(path.dirname(file),{recursive:true});
   await fs.writeFile(file,"Selected context for the first thread.");
   const legacyKey="codefactory.draft."+createHash("sha256").update(project).digest("hex");
   await page.evaluate(key=>localStorage.setItem(key,"Legacy unsent draft"),legacyKey);
@@ -138,6 +138,9 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   await result.getByText("Files · context.txt",{exact:true}).waitFor();
   assert.equal(await result.count(),1);
   assert.equal(await result.locator("small mark").innerText(),"context.txt");
+  assert.equal(await result.locator(".draft-files bdi").getAttribute("title"),"notes/context.txt");
+  await query.fill("NOTES\\context");
+  assert.equal(await result.locator(".draft-files mark").innerText(),"notes/context");
   const before=await page.evaluate(()=>[innerWidth,innerHeight]);
   const resize=async size=>{
     await app.evaluate(({BrowserWindow},s)=>BrowserWindow.getAllWindows()[0].setContentSize(...s),size);
