@@ -45,9 +45,12 @@ test("conversation actions use the selected session and require confirmation bef
   await send("resume",{sessionId:first.sessionId});
   await send("renameChat",{title:"Catalog review"});
   assert.equal(last("ready").sessions.find(item=>item.sessionId===first.sessionId).title,"Catalog review");
+  assert.equal(last("notice").transient,true);
   await send("copyPrompt");
   assert.deepEqual(copied,[prompt]);
+  assert.equal(last("notice").transient,true);
   await send("exportChat",{title:"Catalog review"});
+  assert.ok(!last("notice").transient,"The saved file name should remain available");
   assert.ok(exported[0].startsWith("# Catalog review\n"));
   assert.ok(exported[0].includes(prompt) && exported[0].includes("Reviewed the catalog."));
   await send("deleteChat");
