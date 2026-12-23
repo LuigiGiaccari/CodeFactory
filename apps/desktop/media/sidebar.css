@@ -78,7 +78,6 @@ body.side-collapsed #workspaceSidebar { display:none }
 .attention-controls { display:flex; flex-wrap:wrap; gap:5px; padding:4px 6px }
 .attention-controls select { flex:1 1 8rem; min-width:0; max-width:100%; padding:4px; font:var(--type-meta) var(--ui) }
 #workspaceSidebar #sideNextDecision { color:var(--accent); border:1px solid var(--side-edge) }
-#sideHierarchy:not([data-active-only]) #sideAttentionReview[open] ~ :is(section,#sideGroups,#sidePins) { display:none }
 #sideAttentionRows { max-height:35dvh; overflow:auto }
 #sideAttentionRows h4 { margin:7px 8px 2px; color:var(--secondary); font:600 var(--type-meta) var(--ui) }
 #sideAttentionRows ul { margin:0; padding:0; list-style:none }
@@ -370,7 +369,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-session-row { position:relative }
 #workspaceSidebar .side-session-list button { display:flex; align-items:baseline; gap:6px; width:100%; padding:6px 8px 6px 12px; text-align:left; background:transparent; color:var(--secondary); font:400 var(--type-control) var(--ui) }
 #workspaceSidebar .side-session-list button:has(> .side-chat-meta) {
-  display:block; min-width:0; position:relative; padding:5px 8px; color:var(--text);
+  display:block; min-width:0; min-height:35px; position:relative; padding:5px 8px; color:var(--text);
 }
 #workspaceSidebar .side-chat-meta { display:flex; align-items:center; gap:0 6px; min-width:0; color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow:hidden; white-space:nowrap }
 .side-chat-meta > :not([hidden]) ~ :not([hidden])::before { content:"·"; margin-inline-end:6px; color:var(--secondary) }
@@ -496,7 +495,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-title-prefix + span { flex:none; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .side-session-list time { font:400 var(--type-meta) var(--ui); color:var(--secondary); white-space:nowrap }
 @container conversation-pane (max-width: 17rem) {
-  .side-session-list button:not([aria-current]) .side-title-prefix,#sideAttentionRows .side-title-prefix { display:none }
+  .side-session-list .side-title-prefix,#sideAttentionRows .side-title-prefix { display:none }
 }
 .side-draft-marker { font:500 var(--type-meta) var(--ui); color:var(--accent); white-space:nowrap }
 .side-footer { flex:none; display:flex; flex-wrap:wrap; gap:5px; margin-top:auto; padding-top:8px }
