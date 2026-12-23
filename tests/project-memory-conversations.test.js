@@ -4,7 +4,62 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createEngine } from "../packages/engine/index.js";
+import { withSession } from "../packages/engine/sessions.js";
 import fixture from "./conversation-fixture.cjs";
+
+test("open and resumed chats send only currently applicable manual notes after edits and deletion",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-live-memory-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:5}));
+  const workspace=path.join(tmp,"repo"),home=path.join(tmp,"private"),profilePath=path.join(tmp,"profile.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(profilePath,JSON.stringify(fixture.profile(9999)));
+  const settings={profilePath,home};
+  const writer=await createEngine(settings), reader=await createEngine(settings);
+  let instructions;
+  t.mock.method(globalThis,"fetch",async(_url,{body})=>{
+    instructions=JSON.parse(body).messages[0].content;
+    return Response.json({choices:[{message:{role:"assistant",content:"Done."}}]});
+  });
+  const run=(client,prompt,sessionId)=>client.run({workspace,prompt,sessionId,toolsEnabled:false});
+  const unrelated="Rename the sidebar icons.", related="Inspect the spectrometers.";
+  const a=(await run(writer,unrelated)).sessionId;
+  const note=await writer.addMemory({workspace,scope:"workspace",text:"Calibrate the spectrometers weekly."});
+  const b=(await run(reader,related)).sessionId;
+  assert.ok(instructions.includes(note.text));
+  await run(writer,unrelated,a);
+  assert.ok(!instructions.includes(note.text));
+
+  // Sessions saved by older clients can point to an empty capture or a private copy of deleted text.
+  const captureId="12345678-1234-1234-1234-123456789abc";
+  const dir=path.join(home,"memory-context");
+  await fs.mkdir(dir,{recursive:true});
+  await fs.writeFile(path.join(dir,captureId+".json"),JSON.stringify([note]));
+  for (const [id,capture] of [[a,{empty:true}],[b,{id:captureId}]]) {
+    await withSession(home,workspace,id,async(session,_root,save)=>{
+      session.memoryCapture={...capture,revision:""};
+      await save();
+    });
+  }
+  const updated=await writer.updateMemory({...note,workspace,text:"Inspect the spectrometers monthly."});
+  const chats=[[writer,a],[await createEngine(settings),b]];
+  for (const [client,id] of chats) {
+    await run(client,related,id);
+    assert.ok(instructions.includes(updated.text));
+    assert.ok(!instructions.includes(note.text));
+    await run(client,unrelated,id);
+    assert.ok(!instructions.includes(updated.text));
+  }
+  await writer.updateMemory({workspace,scope:note.scope,id:note.id,applyMode:"always"});
+  for (const [client,id] of chats) {
+    await run(client,unrelated,id);
+    assert.ok(instructions.includes(updated.text));
+  }
+  await writer.removeMemory({workspace,...updated});
+  for (const [client,id] of chats) {
+    await run(client,related,id);
+    assert.ok(!instructions.includes(updated.text) && !instructions.includes(note.text));
+  }
+});
 
 test("an already-open chat reads another chat's verified remedy before running the failing check",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-project-learning-"));

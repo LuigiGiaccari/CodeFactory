@@ -38,7 +38,7 @@ test("a reopened investigation retains compacted evidence for rewrites and limit
     return Response.json({choices:[{message}],usage:{prompt_tokens:100,completion_tokens:10}});
   });
   const engine=await createEngine({profilePath,home});
-  const note=await engine.addMemory({workspace,scope:"workspace",text:firstNote});
+  const note=await engine.addMemory({workspace,scope:"workspace",text:firstNote,applyMode:"always"});
   const {sessionId}=await engine.run({workspace,prompt:task,model:"agent",approveCommand:()=>true});
   const scope={workspace,sessionId};
   assert.ok(packets.some(packet=>packet.messages.some(m=>m.role==="tool" && JSON.parse(m.content).exitCode===19)));
@@ -64,8 +64,8 @@ test("a reopened investigation retains compacted evidence for rewrites and limit
   assert.ok(result.compactionCount>manual.compactionCount);
   assert.equal(result.text,pending);
   const resumedPacket=packets.at(-1);
-  assert.match(resumedPacket.messages[0].content,/amber workspace/);
-  assert.doesNotMatch(JSON.stringify(resumedPacket),/indigo workspace/);
+  assert.match(resumedPacket.messages[0].content,/indigo workspace/);
+  assert.doesNotMatch(JSON.stringify(resumedPacket),/amber workspace/);
   assert.match(JSON.stringify(resumedPacket),/exit code 19/i);
 
   const before=await readSession(home,workspace,sessionId);
@@ -101,7 +101,6 @@ test("a reopened investigation retains compacted evidence for rewrites and limit
   }
   const after=await readSession(home,workspace,sessionId);
   assert.deepEqual(after.messages,before.messages);
-  assert.deepEqual(after.memoryCapture,before.memoryCapture);
   assert.deepEqual(after.compaction,before.compaction);
   assert.deepEqual(after.ledger.slice(0,-2),before.ledger);
   assert.deepEqual(after.ledger.slice(-2).map(entry=>entry.kind),["suggestion","suggestion"]);
