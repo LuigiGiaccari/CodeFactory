@@ -129,14 +129,95 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     return child.value ? child.value+"/"+selected.path : selected.path;
   }
 
+  const hunkBar=by("diffHunks"), prevHunk=by("diffHunkPrevious"), nextHunk=by("diffHunkNext");
+  let hunks=[], activeHunk=-1, trackedTop=0;
+  function hunkTop(index) {
+    const item=hunks[index];
+    if (!item) return patch.scrollHeight;
+    const target=raw.hidden ? item.section : item.range;
+    return target.getBoundingClientRect().top-patch.getBoundingClientRect().top+patch.scrollTop-patch.clientTop;
+  }
+  function selectHunk(index) {
+    hunks[activeHunk]?.section.removeAttribute("data-current");
+    CSS.highlights.delete("diff-heading");
+    activeHunk=index;
+    hunkBar.hidden=hunks.length<2;
+    if (hunkBar.hidden) return;
+    if (raw.hidden) hunks[index].section.setAttribute("data-current","");
+    else CSS.highlights.set("diff-heading",new Highlight(hunks[index].range));
+    by("diffHunkPosition").textContent="Change "+(index+1)+" of "+hunks.length;
+    prevHunk.disabled=index===0;
+    nextHunk.disabled=index===hunks.length-1;
+  }
+  function trackScroll() {
+    if (!hunks.length || trackedTop===patch.scrollTop) return;
+    trackedTop=patch.scrollTop;
+    // Search by section positions so a large patch doesn't require a layout read per change.
+    let low=0, high=hunks.length;
+    while (low+1<high) {
+      const mid=(low+high)>>1;
+      if (hunkTop(mid)<=trackedTop+4) low=mid;
+      else high=mid;
+    }
+    const last=trackedTop>0 && trackedTop+patch.clientHeight>=patch.scrollHeight-1;
+    const index=last ? hunks.length-1 : low;
+    if (activeHunk!==index) selectHunk(index);
+  }
+  patch.addEventListener("scroll",trackScroll);
+  function seek(index,fraction=0) {
+    if (!hunks[index]) return;
+    selectHunk(index);
+    const top=hunkTop(index);
+    patch.scrollTop=top+fraction*(hunkTop(index+1)-top);
+    trackedTop=patch.scrollTop;
+  }
+  function rememberHunk() {
+    trackScroll();
+    const item=hunks[activeHunk];
+    if (!item) return;
+    const top=hunkTop(activeHunk), height=hunkTop(activeHunk+1)-top;
+    const fraction=height>0 ? Math.max(0,Math.min(1,(patch.scrollTop-top)/height)) : 0;
+    return {...selected,subfolder:child.value,index:activeHunk,first:item.first,body:item.source.slice(1).join("\n"),
+      fraction,raw:!raw.hidden,atStart:!patch.scrollTop && activeHunk===0};
+  }
+  function restoreHunk(saved) {
+    if (!saved) return;
+    if (!hunks.length || selected.path!==saved.path || selected.kind!==saved.kind || child.value!==saved.subfolder)
+      return "The selected change is no longer in this list.";
+    let best=0, exact=false;
+    for (const [i,hunk] of hunks.entries()) {
+      const same=hunk.source.slice(1).join("\n")===saved.body;
+      if (same && !exact || same===exact && Math.abs(hunk.first-saved.first)<Math.abs(hunks[best].first-saved.first)) {
+        best=i; exact=same;
+      }
+    }
+    if (saved.raw) setRaw(true);
+    if (!saved.atStart || best) seek(best,exact ? saved.fraction : 0);
+    if (!exact) return "Change updated or removed. Showing the nearest change.";
+  }
+  prevHunk.onclick=()=>seek(activeHunk-1);
+  nextHunk.onclick=()=>seek(activeHunk+1);
+  pane.addEventListener("keydown",event=>{
+    if (hunkBar.hidden || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        event.target.closest("input,select") || !["ArrowUp","ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    seek(activeHunk+(event.key==="ArrowUp" ? -1 : 1));
+  });
   function setRaw(expanded) {
     rawToggle.setAttribute("aria-expanded",String(expanded));
     raw.hidden = !expanded;
     review.hidden = expanded;
     patch.scrollTo(0,0);
+    trackedTop=0;
     find.refresh();
   }
-  rawToggle.onclick = () => setRaw(raw.hidden);
+  rawToggle.onclick = () => {
+    const saved=rememberHunk();
+    setRaw(raw.hidden);
+    if (saved && !saved.atStart) seek(saved.index,saved.fraction);
+    else selectHunk(activeHunk);
+  };
 
   // Align words and punctuation on paired replacement lines. Bound the work on
   // minified sources; those lines still have their full +/- row treatment.
@@ -185,8 +266,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   }
 
   function showDiff(diff,workingChanges=[],truncated=false,hunkKeys=[]) {
-    const lines = diff.replace(/\n$/,"").split(/\r?\n/);
+    const lines = diff.replace(/\r?\n$/,"").split(/\r?\n/);
     const rows = document.createDocumentFragment();
+    hunks=[];
+    activeHunk=-1;
     let inHunk = false, oldLine, newLine;
     let removed = [], replacement = 0;
     let changeIndex=0, shift=0;
@@ -246,6 +329,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         header.append(old,current,actions);
         section = document.createElement("div");
         section.className = "diff-section";
+        hunks.push({section,first,source});
         section.append(header);
         rows.append(section);
       } else if (line.startsWith("diff --git ")) {
@@ -297,15 +381,26 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       rows.append(note);
     }
     raw.textContent = diff;
+    // Keep the original raw text in a single node for copying and Find in diff.
+    let start=0;
+    for (const hunk of hunks) {
+      start=diff.indexOf(hunk.source[0],start);
+      const range=document.createRange();
+      range.setStart(raw.firstChild,start);
+      start+=hunk.source[0].length;
+      range.setEnd(raw.firstChild,start);
+      hunk.range=range;
+    }
     review.replaceChildren(rows);
     updateAttachmentActions();
     patch.hidden = !diff;
     rawToggle.hidden = !diff;
     by("projectDiffFindToggle").hidden = !diff;
     setRaw(false);
+    selectHunk(hunks.length ? 0 : -1);
   }
 
-  async function open(button) {
+  async function open(button,saved) {
     const current = ++generation;
     list.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
     button.setAttribute("aria-current","true");
@@ -319,7 +414,12 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       if (current !== generation) return;
       showDiff(result.diff,result.workingChanges,result.truncated,result.hunkKeys);
       const detail = result.notice || (!result.diff && "No diff available for this change.");
-      report([detail,result.truncated && "Diff truncated."].filter(Boolean).join(" "));
+      // Remove the loading row before positioning. Its height changes the scroll
+      // limit and can otherwise move the selection to the last visible change.
+      const notice=[detail,result.truncated && "Diff truncated."].filter(Boolean).join(" ");
+      report(notice);
+      const change=restoreHunk(saved);
+      if (change) report([notice,change].filter(Boolean).join(" "));
     } catch (error) {
       if (current === generation) report(errorText(error));
     }
@@ -337,7 +437,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     child.value=repositories.includes(saved) ? saved : "";
   }
 
-  async function reload(discover=true) {
+  async function reload(discover=true,saved) {
     const current = ++generation;
     list.replaceChildren();
     showDiff("");
@@ -370,13 +470,13 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       groups = result;
       pathLabels = changedFileLabels(groups);
       filter.disabled = kindFilter.disabled = false;
-      filterChanges(true);
+      filterChanges(true,saved);
     } catch (error) {
       if (current === generation) report(errorText(error));
     }
   }
 
-  function showPage(reloadPatch = false) {
+  function showPage(reloadPatch = false,saved) {
     const rows = document.createDocumentFragment();
     let active, group, lastKind;
     for (const {path,kind,heading} of matches.slice(offset,offset+pageSize)) {
@@ -426,11 +526,11 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       active.setAttribute("aria-current","true");
       updateFileBar();
     } else {
-      void open(active || list.querySelector("button"));
+      void open(active || list.querySelector("button"),saved);
     }
   }
 
-  function filterChanges(reloadPatch = false) {
+  function filterChanges(reloadPatch = false,saved) {
     if (!groups) return;
     const query = filter.value.toLowerCase();
     let total = 0;
@@ -448,7 +548,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     kindFilter.options[0].textContent = "All changes (" + total + ")";
     const index = selected ? matches.findIndex(item => item.path === selected.path && item.kind === selected.kind) : -1;
     offset = Math.floor(Math.max(0,index)/pageSize)*pageSize;
-    showPage(reloadPatch);
+    showPage(reloadPatch,saved);
   }
   filter.oninput = kindFilter.onchange = () => {
     browsing = shortWindow.matches;
@@ -456,7 +556,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   };
   previous.onclick = () => { offset -= pageSize; showPage(); };
   next.onclick = () => { offset += pageSize; showPage(); };
-  refresh.onclick = () => reload();
+  refresh.onclick = () => reload(true,rememberHunk());
   child.onchange = () => {
     find.close();
     selected = undefined;
