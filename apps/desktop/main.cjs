@@ -101,7 +101,8 @@ async function initialize() {
   const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
     workspaceIdentity, projectLocations, projectSessions, conversationSearchPage, searchProjectSessions, filedProjectHistory, publicLocations, sameFolder, unavailableFolders, reconnectProjectFolder,
     removeProjectFolder, undoProjectFolderRemoval} = require("./projects.cjs");
-  const {listDirectory, previewFile, findFiles, findText, resolveLocations,searchRepositories,findInRepositories} = require("./workspace-files.cjs");
+  const {listDirectory, previewFile, findFiles, findText, resolveLocations,searchRepositories,findInRepositories,
+    attachmentRange,attachmentSource} = require("./workspace-files.cjs");
   await fs.mkdir(data, { recursive: true });
   const settingsFile = path.join(data, "settings.json");
   const {publishFile} = await import(pathToFileURL(path.join(__dirname,"engine/private-json.js")).href);
@@ -732,6 +733,7 @@ async function initialize() {
     const {path:name,text,firstLine,repository,repositoryLabel,sessionId}=chat.preview;
     if (repository && sessionId !== chat.host.activeSession()) throw Error("Select the file in the active conversation.");
     const excerpt=selectionFromPreview(repositoryLabel ? repositoryLabel+"/"+name : name,text,request.start,request.end,firstLine);
+    excerpt.sourceRange=attachmentRange(chat.preview,request.start,request.end);
     await trackAction("attachSelectedLines", chat.host.attachSelection(excerpt,root,request.conversationKey));
   });
   ipcMain.handle("codefactory:add-job-selection", async (event, request) => {
@@ -1555,6 +1557,16 @@ async function initialize() {
       draftAttachments: secondary ? undefined : primaryAttachments,
       savedTabDrafts: secondary ? primaryAttachments : undefined,
       imageDrafts: true,
+      async readAttachmentSource(workspace,item) {
+        if (!workspace || workspace!==publishedWorkspace(chat)) throw Error("The workspace changed.");
+        const request={repository:item.sourceRange?.repository,sessionId:host.activeSession()};
+        const entry=request.repository && await readRepository(chat,workspace,request);
+        const current=await attachmentSource(entry?.root || workspace,item,readTextPage,readImage);
+        if (entry) await readRepository(chat,workspace,request);
+        if (workspace!==publishedWorkspace(chat) || host.activeSession()!==request.sessionId)
+          throw Error("The conversation changed.");
+        return current;
+      },
       getEngineScope: sessionHome,
       getWorkspaceIdentity: locationIdentity,
       createEngine: async ({profilePath,scope}) => {

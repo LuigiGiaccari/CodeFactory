@@ -97,7 +97,14 @@ export function draftAttachmentStore(home) {
       }
       if (typeof entry.sourcePath==="string" && !/[:\\\p{Cc}]/u.test(entry.sourcePath) &&
           entry.sourcePath.split("/").every(part=>part && part!=="." && part!=="..") &&
-          entry.sourcePath.split("/").at(-1)===name) item.sourcePath=entry.sourcePath;
+          (entry.sourcePath.split("/").at(-1)===name || entry.sourcePath===name)) item.sourcePath=entry.sourcePath;
+      const range=entry.sourceRange;
+      if (kind==="selection" && typeof range?.path==="string" && (range.path===name || name.endsWith("/"+range.path)) &&
+          (range.repository===undefined || typeof range.repository==="string") &&
+          Number.isSafeInteger(range.startColumn) && range.startColumn>=0 &&
+          (range.endColumn===undefined || Number.isSafeInteger(range.endColumn) && range.endColumn>=0))
+        item.sourceRange=range;
+      if (typeof entry.keptRevision==="string") item.keptRevision=entry.keptRevision;
       items.set(id,item);
     }
     await prune(dir,items).catch(()=>{});
@@ -122,7 +129,8 @@ export function draftAttachmentStore(home) {
       for (const [id,item] of items) {
         const {name,startLine,endLine} = item;
         const kind = item.originalKind || item.kind || "text";
-        const entry = {id,kind,name,startLine,endLine,digest:item.digest,sourcePath:item.sourcePath};
+        const entry = {id,kind,name,startLine,endLine,digest:item.digest,sourcePath:item.sourcePath,
+          sourceRange:item.sourceRange,keptRevision:item.keptRevision};
         if (kind === "image" && item.caption) entry.caption = item.caption;
         if (item.kind !== "missing") {
           const bytes = kind === "image" ? item.bytes : Buffer.from(item.text);

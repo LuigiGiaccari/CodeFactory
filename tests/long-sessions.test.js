@@ -115,6 +115,33 @@ test("usage insights page archived calls and export full accounting without tran
   assert.equal((await engine.requestInsights(scope)).startedAt,null);
 });
 
+test("ranked history scans archived calls, separates currencies and pages tied scores through an append",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-ranked-history-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"workspace"),home=path.join(tmp,"data");
+  await fs.mkdir(workspace);
+  const ledger=Array.from({length:265},(_,i)=>({
+    model:i%2 ? "other" : "sample",status:i%3 ? "success" : "failed",
+    durationMs:i===0 ? 9000 : 20,usage:{inputTokens:i===2 ? 80 : 6,outputTokens:3},
+    cost:{currency:i===1 ? "EUR" : "USD",amount:i===1 ? 50 : i===3 ? 20 : 2,source:"estimated"}
+  }));
+  ledger.push({kind:"import-total",durationMs:99999},{model:"sample",status:"failed"});
+  const manifest=await packJournal(home,workspace,{ledger});
+  const byDuration=before=>inferencePage(home,manifest,before,true,"sample","duration");
+  const first=await byDuration();
+  assert.equal(first.rankedCount,45);
+  assert.equal(first.inferences[0].index,1);
+  manifest.ledger.push({model:"sample",status:"failed",durationMs:19});
+  const next=await byDuration(first.before);
+  assert.equal(next.rankedCount,45);
+  assert.equal(next.rankStart,11);
+  assert.deepEqual(next.inferences.map(call=>call.index),Array.from({length:10},(_,i)=>211-i*6));
+  for (const [order,index] of [["cost:USD",4],["cost:EUR",2],["tokens",3]]) {
+    const ranked=await inferencePage(home,manifest,undefined,false,undefined,order);
+    assert.equal(ranked.inferences[0].index,index);
+  }
+});
+
 test("filtering archived and unattributed models skips irrelevant segments and reads older indexes without model hints",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-model-history-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));

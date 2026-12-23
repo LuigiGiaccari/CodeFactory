@@ -9,8 +9,9 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
     session.ledger=Array.from({length:370},(_,i)=>({
       model:i<210 && i%2===0 ? "early" : "recent",
       status:i===200 || i===369 ? "failed" : "success",
-      ...(i===369 ? {durationMs:12850} : i===200 ? {durationMs:425} : {}),
-      kind:"completion",usage:{inputTokens:16,outputTokens:4},
+      ...(i===369 ? {durationMs:12850} : i===200 ? {durationMs:425} : i===8 ? {durationMs:48000} : {}),
+      kind:"completion",usage:{inputTokens:i===5 ? 500 : 16,outputTokens:4},
+      cost:{amount:i===3 ? 5 : 0.02,currency:"USD",source:"measured"},
     }));
     await save();
     return session.sessionId;
@@ -36,12 +37,30 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.ok(await section.locator("#insightStart").isHidden());
   assert.equal(await section.locator('#inferenceChart [aria-label*=" · early · "]').count(),0);
   const model=section.locator("#inferenceModel"), earlier=section.locator("#olderInferences"), newer=section.locator("#newerInferences");
+  const order=section.locator("#inferenceOrder");
+  const waitSelected=index=>section.locator('#inferenceChart [data-index="'+index+'"][aria-pressed="true"]').waitFor();
+  await order.selectOption({label:"Slowest"});
+  await waitSelected(9);
+  assert.equal(await bars.count(),3);
+  await bars.nth(1).click();
+  assert.equal(JSON.parse(await section.locator("#inferenceJson").textContent()).index,370);
+  await order.selectOption({label:"Most expensive"});
+  await waitSelected(4);
+  await order.selectOption({label:"Most tokens"});
+  await waitSelected(6);
+  assert.ok(await chart.evaluate(node=>node.scrollHeight>node.clientHeight && getComputedStyle(node).overflowY==="auto"),
+    "Ranked rows scroll within the chart, keeping details below them visible");
+  await earlier.click();
+  await waitSelected(361);
+  await newer.click();
+  await waitSelected(6);
+  await order.selectOption({label:"Chronological"});
+  await waitSelected(370);
   const budget=page.locator("#usageBudgetDetails");
   if (await budget.getAttribute("open")===null) await budget.locator(":scope > summary").click();
   await budget.locator("#budgetCurrency").fill("EUR");
   await budget.locator("#budgetAmount").fill("123.45");
   await model.selectOption({label:"early"});
-  const waitSelected=index=>section.locator('#inferenceChart [data-index="'+index+'"][aria-pressed="true"]').waitFor();
   await waitSelected(209);
   assert.equal(await section.locator("#selectedInferenceDuration").textContent(),"Not recorded");
   assert.equal(await bars.count(),100);
