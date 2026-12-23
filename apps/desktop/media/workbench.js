@@ -131,8 +131,12 @@ function createDesktopMemoryBrowser(by, describeNote) {
   });
   function updateRow(button, id) {
     const note = describeNote(id);
-    button.firstElementChild.textContent = note.preview;
-    button.lastElementChild.textContent = note.scope + (note.dirty ? " · Unsaved" : "");
+    const preview = button.firstElementChild;
+    preview.replaceChildren();
+    appendSearchHighlights(preview,note.preview,by("memoryQuery").value.trim());
+    const mode = document.createElement("b");
+    mode.textContent = note.applyMode === "always" ? "Always" : "When relevant";
+    button.lastElementChild.replaceChildren(note.scope+" · ",mode,note.dirty ? " · Unsaved" : "");
   }
   function render() {
     rows.replaceChildren();
@@ -688,11 +692,6 @@ function setupInferenceViewport(by) {
     if (message.type === "ready") {
       const firstMessage = !message.sessionId;
       by("composer").closest("main").classList.toggle("new-conversation",firstMessage);
-      const suggestions = by("suggestionRow"), destination = by(firstMessage ? "starter" : "composerInfo");
-      if (suggestions.parentElement !== destination) {
-        if (firstMessage) destination.append(suggestions);
-        else destination.prepend(suggestions);
-      }
       by("useFollowup").setAttribute("aria-label",firstMessage ? "Use suggested first message in draft" : "Use suggested follow-up in draft");
     }
     if (message.type !== "desktopSetup") return;
@@ -831,8 +830,11 @@ function setupInferenceViewport(by) {
   const prompt = document.getElementById("prompt"), tip = document.getElementById("conversationTabTip");
   const switcher = document.getElementById("tabSwitcher"), showTabs = document.getElementById("switchConversationTab");
   const query = document.getElementById("tabQuery"), choices = document.getElementById("tabChoices");
+  const path = document.getElementById("tabChoicePath");
   function highlight(choice) {
     choices.querySelector('[aria-selected="true"]')?.setAttribute("aria-selected","false");
+    path.textContent = choice?.dataset.folder || "";
+    path.hidden = !path.textContent;
     if (!choice) return query.removeAttribute("aria-activedescendant");
     choice.setAttribute("aria-selected","true");
     query.setAttribute("aria-activedescendant",choice.id);
@@ -850,11 +852,16 @@ function setupInferenceViewport(by) {
     const previous = query.getAttribute("aria-activedescendant");
     const terms = query.value.toLowerCase().trim().split(/\s+/);
     choices.replaceChildren();
-    for (const tab of [...localTabs,...otherTabs]) {
+    const all = [...localTabs,...otherTabs];
+    const prefixes = conversationTitlePrefixes(all.map(tab=>tab.title));
+    let lastContext;
+    for (const tab of all) {
       const current = String(tab.id) === bar.dataset.current;
       const remote = tab.windowId !== localTabs[0]?.windowId;
-      const status = [current && "Current",tabStatus(tab).description].filter(Boolean).join(" · ");
-      const context = [remote && "Window "+tab.windowId,tab.project || "Without a project",tab.tree,tab.folder].filter(Boolean).join(" · ");
+      const {symbol,description} = tabStatus(tab);
+      const status = [current && "Current",description].filter(Boolean).join(" · ");
+      const scope = [remote && "Window "+tab.windowId,tab.project || "Without a project",tab.tree];
+      const context = [...scope,tab.folder].filter(Boolean).join(" · ");
       const searchable = (tab.title+" "+context+" "+status).toLowerCase();
       if (!terms.every(term=>searchable.includes(term))) continue;
       const item = document.createElement("li"), detail = document.createElement("small");
@@ -862,12 +869,29 @@ function setupInferenceViewport(by) {
       item.setAttribute("role","option");
       item.setAttribute("aria-current",String(current));
       item.setAttribute("aria-selected","false");
+      item.dataset.folder = tab.folder || "";
+      item.title = context;
+      item.setAttribute("aria-label",[tab.title,status,context].filter(Boolean).join(" · "));
+      if (context !== lastContext) {
+        const location = document.createElement("span");
+        location.className = "tab-location";
+        const folder = tab.folder?.split(/[\\/]/).filter(Boolean).at(-1) || tab.folder;
+        location.textContent = [...scope,folder].filter(Boolean).join(" · ");
+        item.append(location);
+        lastContext = context;
+      }
+      const row = document.createElement("span"), label = document.createElement("span");
+      row.className = "tab-choice-row";
+      const icon = sidebarGlyph("status-"+symbol);
+      icon.classList.add("side-status-icon");
+      icon.dataset.status = symbol;
+      const prefix = prefixes.get(tab.title);
+      const tail = document.createElement("strong");
+      tail.textContent = tab.title.slice(prefix.length);
+      label.append(prefix,tail);
       detail.textContent = status;
-      const label = document.createElement("span"), location = document.createElement("span");
-      location.className = "tab-location";
-      location.textContent = context;
-      label.append(tab.title,location);
-      item.append(label,detail);
+      row.append(icon,label,detail);
+      item.append(row);
       item.onclick = async () => {
         switcher.close();
         if (!remote) return api.postMessage({type:"selectConversationTab",id:tab.id});

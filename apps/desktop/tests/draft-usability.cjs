@@ -116,6 +116,7 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   await query.fill("unfinished next message");
   const result=drafts.locator("li button");
   await result.getByText(newer,{exact:true}).waitFor();
+  assert.equal(await result.locator("span mark").innerText(),"unfinished next message");
   assert.equal(await result.count(),1);
   assert.ok(await result.locator("time[datetime]").isVisible());
   await query.press("Enter");
@@ -136,6 +137,23 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   await query.fill("CONTEXT.TXT");
   await result.getByText("Files · context.txt",{exact:true}).waitFor();
   assert.equal(await result.count(),1);
+  assert.equal(await result.locator("small mark").innerText(),"context.txt");
+  const before=await page.evaluate(()=>[innerWidth,innerHeight]);
+  const resize=async size=>{
+    await app.evaluate(({BrowserWindow},s)=>BrowserWindow.getAllWindows()[0].setContentSize(...s),size);
+    await page.waitForFunction(([w,h])=>innerWidth===w && innerHeight===h,size);
+  };
+  await resize([500,540]);
+  const filters=page.locator("#draftsFilters"), scope=page.locator("#draftsFolder");
+  assert.ok(await scope.isHidden());
+  await filters.click();
+  await scope.selectOption(project);
+  assert.equal(await filters.innerText(),"Filters (1)");
+  await filters.click();
+  assert.ok(await scope.isHidden());
+  assert.equal(await result.count(),1);
+  await resize(before);
+  assert.ok(await scope.isVisible());
   await drafts.getByRole("button",{name:"Close drafts"}).click();
   await page.getByRole("button",{name:"Remove context.txt",exact:true}).click();
   await savedDraft.locator(".side-draft-marker").waitFor({state:"detached"});

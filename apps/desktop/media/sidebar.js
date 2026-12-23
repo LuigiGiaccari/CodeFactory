@@ -944,7 +944,7 @@
       } else titleText.textContent = name;
       heading.append(titleText);
       const groupHeader = document.createElement("div");
-      groupHeader.className = "side-session-row";
+      groupHeader.className = "side-match-header";
       const session = group.currentWorkspace && sessionItems.find(item => item.sessionId === group.sessionId);
       const count = matchCount(group.matches) + Number(!!group.titleMatch);
       const countLabel = count + (count === 1 ? " match" : " matches");
@@ -954,6 +954,8 @@
       total.textContent = String(count);
       item.setAttribute("aria-label",name+" · "+countLabel);
       groupHeader.append(heading,total);
+      const metadata = document.createElement("div");
+      metadata.className = "side-match-meta";
       if (chatScope.value === "archived") {
         const restore = button("Restore",async () => {
           restore.disabled = true;
@@ -970,7 +972,7 @@
         restore.setAttribute("aria-label","Restore "+name);
         groupHeader.classList.add("side-archive-heading");
         groupHeader.append(restore);
-      } else groupHeader.append(session ? actionsButton(session) : actionsButton(group,"search"));
+      } else metadata.append(session ? actionsButton(session) : actionsButton(group,"search"));
       const location = document.createElement("small");
       location.className = "side-match-location";
       location.textContent = [group.projectName || "Without a project",group.folderLabel,group.treeLabel].filter(Boolean).join(" · ");
@@ -1018,8 +1020,9 @@
         }
         more.ontoggle = updateDisclosure;
         if (more.open) more.append(...group.matches.slice(1).map(matchButton));
-        item.append(more);
-      } else item.append(location);
+        metadata.append(more);
+      } else metadata.append(location);
+      item.append(metadata);
       fragment.append(item);
     }
     return refocus;
@@ -1169,6 +1172,7 @@
         text.after(oldMarker);
       } else if (!draft) oldMarker?.remove();
       if (draft && oldMarker.textContent!==markerLabel) oldMarker.textContent=markerLabel;
+      if (draft) oldMarker.classList.toggle("side-unsent",!session.firstDraft);
       const date = new Date(session.updatedAt);
       const oldTime = row.querySelector("time");
       let updated = "";
@@ -1202,7 +1206,18 @@
   function renderSessions(searchResultChanged=false) {
     updateSearchNavigation();
     const title = sessionItems.find(item => item.sessionId === activeId)?.title;
-    heading.textContent = title || (activeId ? "Conversation" : "New conversation");
+    const name = title || (activeId ? "Conversation" : "New conversation");
+    if (heading.textContent !== name) {
+      // Only the leading part shrinks in compact windows. Keep the complete
+      // title in the DOM for renaming, reports and assistive technology.
+      if (name.length > 22) {
+        const words = name.match(/\s\S{1,12}(?:\s\S{1,7})?$/u)?.[0];
+        const end = words && words.length <= 15 ? words : Array.from(name).slice(-10).join("");
+        const start = document.createElement("span");
+        start.textContent = name.slice(0,-end.length);
+        heading.replaceChildren(start,end);
+      } else heading.textContent = name;
+    }
     heading.title = activeId ? "Rename conversation: " + heading.textContent : heading.textContent;
     const list = by("sideSessionList"), pinnedList = by("sidePinnedList");
     const oldAction = document.activeElement?.dataset.actionKey;

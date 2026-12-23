@@ -64,6 +64,12 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   assert.notEqual(await currentMatch.evaluate(item=>getComputedStyle(item).boxShadow),"none");
   await page.locator("#sideSessionFilter").press("ArrowDown");
   assert.ok(await currentMatch.locator(".side-match-heading:focus-visible").evaluate(node=>getComputedStyle(node).outlineStyle!=="none"));
+  assert.ok(await currentMatch.evaluate(item=>{
+    const count=item.querySelector(".side-match-total").getBoundingClientRect();
+    const tools=item.querySelector(".side-row-tools");
+    return item.getBoundingClientRect().right-count.right<10 &&
+      tools.getBoundingClientRect().top>=count.bottom && getComputedStyle(tools).opacity==="1";
+  }),"Counts align with the edge and keyboard focus reveals actions below the title");
   await page.locator("#sideSessionFilter").fill("sample answer");
   await page.locator(".side-match").click();
   assert.equal(await page.locator("#chat article.search-hit:focus .turn-body").textContent(),"sample answer");

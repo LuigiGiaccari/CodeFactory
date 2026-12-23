@@ -33,7 +33,7 @@ module.exports=async function verifyQueuedTab({app,page,root,receipt,choose,fini
   const dialog=peer.locator("#closeConversationTabDialog[open]");
   await Promise.all([peer.waitForEvent("close"),dialog.getByRole("button",{name:"Save draft and close"}).click()]);
   const saved=page.locator('[data-session-id="'+session+'"]').first();
-  await saved.locator(".side-draft-marker").waitFor();
+  await saved.locator('.side-status-icon[data-status="draft"]').waitFor();
   await saved.click();
   await page.locator("#pendingTurns .queue-summary").filter({hasText:"Review the saved follow-up."}).click();
   assert.equal(await page.locator("#followupQueueState").textContent(),"Paused");

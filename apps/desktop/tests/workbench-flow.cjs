@@ -50,6 +50,9 @@ module.exports = async function verifyWorkbench(app, page) {
       await page.keyboard.press("Enter");
       const bounds = await page.locator(menu).boundingBox();
       assert.ok(bounds && bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= width && bounds.y + bounds.height <= height);
+      if (menu==="#attachMenu" || menu==="#writingMenu") {
+        assert.ok(bounds.y+bounds.height<before.y,menu+" leaves the message visible at "+width);
+      }
       const badRows = await page.locator(menu+" :is(button,label):visible").evaluateAll(rows=>rows.filter(row=>{
         const svg=row.querySelector(":scope > svg.ui-icon");
         return !svg || svg.getBoundingClientRect().width!==16 || svg.getAttribute("aria-hidden")!=="true" ||

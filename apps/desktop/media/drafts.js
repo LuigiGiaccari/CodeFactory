@@ -1,6 +1,8 @@
 function createDraftBrowser(by,api,storage,showComposer) {
   const dialog=by("draftsDialog"), query=by("draftsQuery"), status=by("draftsStatus");
   const project=by("draftsProject"), folder=by("draftsFolder"), list=by("draftsList");
+  const filters=by("draftsFilters");
+  filters.onclick=()=>{filters.ariaExpanded=String(filters.ariaExpanded!=="true");};
   const prefix="codefactory.draft.", privateFiles=new Map();
   const date=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
   let rows=[], generation=0, opening=false;
@@ -35,13 +37,15 @@ function createDraftBrowser(by,api,storage,showComposer) {
     folder.replaceChildren(new Option("All folders",""));
     for (const path of paths) folder.add(new Option(path,path));
   }
-  function text(tag,value) {
+  function text(tag,value,needle) {
     const node=document.createElement(tag);
-    node.textContent=value;
+    appendSearchHighlights(node,value,needle);
     return node;
   }
   function render() {
     const needle=query.value.trim().toLowerCase();
+    const active=Number(!!project.value)+Number(!!folder.value);
+    filters.textContent=active ? "Filters ("+active+")" : "Filters";
     list.replaceChildren();
     for (const row of rows) {
       if ((project.value && project.value!==projectKey(row)) || (folder.value && folder.value!==row.folder)) continue;
@@ -55,13 +59,19 @@ function createDraftBrowser(by,api,storage,showComposer) {
         stamp.dateTime=new Date(row.edited).toISOString();
         stamp.title="Last edited "+new Date(row.edited).toLocaleString();
       }
-      button.append(text("strong",title),stamp,text("small",location(row)));
+      button.append(text("strong",title,needle),stamp,text("small",location(row)));
       button.title=row.folder;
       if (row.text) {
-        const start=Math.max(0,index-36);
-        button.append(text("span",(start ? "…" : "")+row.text.slice(start,start+320)));
+        let start=Math.max(0,index-24);
+        while (start && start<index && !/\s/.test(row.text[start-1])) start++;
+        button.append(text("span",(start ? "…" : "")+row.text.slice(start,start+320),needle));
       }
-      if (row.filenames.length) button.append(text("small","Files · "+row.filenames.join(", ")));
+      if (row.filenames.length) {
+        const files=text("small","Files · ");
+        const first=row.filenames.findIndex(name=>name.toLowerCase().includes(needle));
+        appendSearchHighlights(files,(first>0 ? "…" : "")+row.filenames.slice(Math.max(first,0)).join(", "),needle);
+        button.append(files);
+      }
       button.onclick=async()=>{
         if (opening) return;
         opening=true;
@@ -82,6 +92,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
   by("draftsToggle").onclick=async()=>{
     const ticket=++generation;
     query.value="";
+    filters.ariaExpanded="false";
+    filters.textContent="Filters";
     status.textContent="Finding drafts…";
     rows=[];
     project.replaceChildren(new Option("All projects",""));

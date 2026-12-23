@@ -72,7 +72,7 @@ module.exports = async function verify({app,page,home,selectPath,pass,images,bef
   await dialog.getByText("Test draft storage unavailable").waitFor();
   assert.equal(await prompt.inputValue(),display);
   await Promise.all([peer.waitForEvent("close"),dialog.getByRole("button",{name:"Save draft and close"}).click()]);
-  await page.locator(row).first().locator(".side-draft-marker").waitFor();
+  await page.locator(row).first().locator('.side-status-icon[data-status="draft"]').waitFor();
   // Reopen in another secondary tab, then in the main tab.
   const reopened=await openTab(app,()=>page.locator("#newConversationTab").click());
   await reopened.locator(row).first().click();
