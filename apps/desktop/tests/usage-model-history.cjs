@@ -38,9 +38,17 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   const chart=section.locator("#inferenceChart");
   const range=section.locator("#visibleInferences");
   await range.filter({hasText:/–370 in view/}).waitFor();
+  const labels=section.locator("#inferenceLabels");
+  await labels.getByText("#370 failed",{exact:true}).waitFor();
+  await section.locator('#inferenceChart [data-index="369"]').hover();
+  await labels.getByText("#369",{exact:true}).waitFor();
+  await section.locator("#inferenceHeading").hover();
+  assert.equal(await section.locator(".call-details #inferenceDetails").count(),1);
   assert.equal(await latest.getAttribute("data-failed"),"true");
   await latest.press("Home");
   await range.filter({hasText:/Calls 271–/}).waitFor();
+  await labels.getByText("#271",{exact:true}).waitFor();
+  assert.doesNotMatch(await labels.innerText(),/#370/);
   assert.deepEqual(await legend.allTextContents(),["Output","Unclassified"]);
   await bars.first().press("End");
   await range.filter({hasText:/–370 in view/}).waitFor();

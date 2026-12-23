@@ -111,6 +111,13 @@ function createDesktopMemoryBrowser(by, describeNote) {
   const levels = by("memoryLevels");
   dialog.replaceChildren(by("desktopMemoryLayout").content);
   by("desktopMemoryLevels").replaceWith(levels);
+  const settings = by("memorySettings"), short = matchMedia("(max-height: 650px)");
+  function fitSettings() {
+    settings.open = !short.matches || levels.contains(document.activeElement);
+  }
+  fitSettings();
+  dialog.addEventListener("beforetoggle", event => { if (event.newState === "open") fitSettings(); });
+  short.addEventListener("change", fitSettings);
   const picker = by("memoryList"), rows = by("memoryRows"), newNote = by("memoryNew");
   const buttons = new Map(), compact = matchMedia("(max-width: 700px)");
   function choose(id) {
@@ -139,6 +146,9 @@ function createDesktopMemoryBrowser(by, describeNote) {
     button.lastElementChild.replaceChildren(note.scope+" · ",mode,note.dirty ? " · Unsaved" : "");
   }
   function render() {
+    const enabled = by("memoryEnabled").checked, learning = by("memoryLearning");
+    by("memorySettingsState").textContent = !enabled ? "Memory off" : learning.disabled ? "Memory on" :
+      "Memory on · Learning " + (learning.checked ? "on" : "off");
     rows.replaceChildren();
     buttons.clear();
     for (const option of picker.options) {
@@ -454,21 +464,52 @@ function createAttachmentChips(by, post, review) {
 function setupInferenceViewport(by) {
   const chart=by("inferenceChart"), viewport=by("inferenceViewport");
   const range=by("visibleInferences"), locate=by("locateInference");
+  const labels=by("inferenceLabels");
   chart.before(viewport);
   const selection=()=>chart.querySelector('[aria-pressed="true"]');
   function showRange() {
     if (viewport.hidden || !chart.clientWidth) return;
     const bounds=chart.getBoundingClientRect();
-    let first,last;
+    const visible=[];
     for (const bar of chart.children) {
       const box=bar.getBoundingClientRect();
       if (box.left>=bounds.right) break;
       if (box.right<=bounds.left) continue;
-      first??=bar.dataset.index;
-      last=bar.dataset.index;
+      visible.push({bar, center:box.left-bounds.left+box.width/2});
     }
+    if (!visible.length) return;
+    const first=visible[0].bar.dataset.index, last=visible.at(-1).bar.dataset.index;
     const label=first===last ? "Call "+first+" in view" : "Calls "+first+"–"+last+" in view";
     if (range.textContent!==label) range.textContent=label;
+    // Keep labels outside the scrolling chart so they never change its scroll width.
+    // When calls are adjacent, prioritize inspection, selection and failures, in that order.
+    for (const item of visible) {
+      const {bar}=item;
+      item.priority=bar.matches(":hover") ? 4 : bar.matches('[aria-pressed="true"]') ? 3 :
+        bar.hasAttribute("data-failed") ? 2 : bar.dataset.index===first ? 1 : 0;
+    }
+    const candidates=visible.filter(item=>item.priority).sort((a,b)=>b.priority-a.priority);
+    const markers=candidates.map(({bar})=>{
+      const marker=document.createElement("span");
+      marker.textContent="#"+bar.dataset.index;
+      if (bar.hasAttribute("data-failed")) {
+        marker.textContent+=" failed";
+        marker.className="failed";
+      } else if (bar.matches('[aria-pressed="true"]')) marker.className="selected";
+      return marker;
+    });
+    labels.replaceChildren(...markers);
+    const widths=markers.map(marker=>marker.offsetWidth);
+    const occupied=[];
+    markers.forEach((marker,i)=>{
+      const left=Math.max(0,Math.min(bounds.width-widths[i],candidates[i].center-widths[i]/2));
+      const right=left+widths[i];
+      if (occupied.some(span=>left<span.right+6 && right>span.left-6)) marker.remove();
+      else {
+        marker.style.left=left+"px";
+        occupied.push({left,right});
+      }
+    });
   }
   // The dialog can receive its history before the disclosure is open. Reveal
   // the current call on layout or selection, never in response to manual scrolling.
@@ -487,13 +528,50 @@ function setupInferenceViewport(by) {
     selection()?.focus({preventScroll:true});
   };
   chart.addEventListener("scroll",showRange);
+  chart.addEventListener("pointerover",showRange);
+  chart.addEventListener("pointerleave",showRange);
   new ResizeObserver(reveal).observe(chart);
   new MutationObserver(reveal).observe(chart,{childList:true,subtree:true,attributes:true,attributeFilter:["aria-pressed"]});
+}
+
+// Reuse the shared controller's form, including its inert state while submitting.
+function setupScheduleLayout(by) {
+  const dialog = by("scheduleDialog"), form = by("scheduleForm");
+  const layout = by("desktopScheduleLayout").content;
+  const heading = layout.querySelector(".decision-heading"), body = layout.querySelector(".decision-body");
+  const actions = layout.querySelector(".tools"), existing = layout.querySelector(".schedule-existing");
+  heading.prepend(by("scheduleHeading"));
+  const message = body.querySelector(".schedule-message");
+  message.append(by("scheduleLength"));
+  body.prepend(by("scheduleDraftStatus"));
+  by("schedulePrompt").autofocus = true;
+  message.after(by("schedulePrompt"));
+  body.querySelector(".schedule-time").append(by("scheduleAt").closest("label"),by("scheduleFrequency").closest("label"));
+  const guidance = dialog.querySelector(":scope > p");
+  body.append(by("scheduleRecurrence"),by("schedulePreview"),guidance,by("scheduleAttachmentNote"));
+  actions.prepend(by("discardScheduleDraft"),by("cancelScheduleEdit"));
+  actions.append(by("saveSchedule"));
+  existing.append(guidance.cloneNode(true),by("cancelSchedule"),by("editSchedule"));
+  form.replaceChildren(body,actions);
+  dialog.replaceChildren(heading,form,by("scheduledDetails"),by("scheduleStatus"),existing);
+  by("dismissSchedule").onclick = () => by("closeSchedule").click();
+}
+
+function setupPermissionLayout(by) {
+  const dialog = by("actPermissionsDialog"), layout = by("desktopPermissionLayout").content;
+  dialog.querySelector(".decision-heading").append(layout.querySelector("button"));
+  by("dismissPermissions").onclick = () => by("cancelPermissions").click();
+  const summary = by("permissionSummary");
+  summary.setAttribute("role","status");
+  dialog.querySelector(".decision-body").prepend(summary);
+  dialog.querySelector(".permission-master").append(layout.querySelector("small"));
 }
 
 (() => {
   const by = id => document.getElementById(id);
   const settings = by("settingsDialog");
+  setupScheduleLayout(by);
+  setupPermissionLayout(by);
   const titleButton = by("conversationTitle"), rename = by("renameChat");
   titleButton.onclick = () => rename.click();
   const syncTitle = () => { titleButton.disabled = rename.hidden || rename.disabled; };
@@ -569,7 +647,10 @@ function setupInferenceViewport(by) {
   by("inferenceModel").before(by("inferenceOrder"));
   historyStats.append(by("insightStart").closest("dl"),by("inferenceTotals"),by("inferenceMix"));
   by("inferenceHistoryFull").after(historyStats);
-  by("inferenceDetails").before(by("selectedInference"));
+  const callDetails=document.createElement("div");
+  callDetails.className="call-details";
+  by("inferenceDetails").before(callDetails);
+  callDetails.append(by("selectedInference"),by("inferenceDetails"),by("inferenceMissing"));
   setupInferenceViewport(by);
   usageDetails.remove();
   function resetUsageView() {
@@ -709,14 +790,21 @@ function setupInferenceViewport(by) {
       project.folders[0] === folder.path && comparableName(folder.name) === projectName);
     workspaceMenu.setAttribute("aria-description",[project?.name,message.activePath].filter(Boolean).join(" · "));
     by("activeProfile").textContent = message.profileName || "None selected";
+    by("settingsProfile").textContent = message.profileName || "No profile selected";
+    by("settingsProfile").title = message.profileName || "";
     const workspaceMemory = settings.querySelector('[data-settings-file="workspace"]');
     workspaceMemory.disabled = !message.activePath || !message.profileName;
-    by("memoryWorkspace").textContent = message.activePath || "Choose a workspace";
+    const path = message.activePath || "Choose a workspace";
+    const split = Math.max(0,path.lastIndexOf("/"),path.lastIndexOf("\\"));
+    const parent = document.createElement("span");
+    parent.textContent = path.slice(0,split);
+    by("memoryWorkspace").replaceChildren(parent,path.slice(split));
     workspaceMemory.title = !message.profileName ? "Choose a provider profile" : message.activePath || "Choose a workspace";
     const projectMemory = settings.querySelector('[data-settings-file="project"]');
     projectMemory.hidden = !project;
     projectMemory.disabled = workspaceMemory.disabled || !message.projectMemoryAvailable;
     by("memoryProject").textContent = project?.name || "";
+    by("memoryProject").title = project?.name || "";
     by("welcomeProfile").hidden = !!message.profileName;
     by("welcomeWorkspace").hidden = !!message.workspace;
     by("setupActions").hidden = !!(message.profileName && message.workspace);
@@ -853,43 +941,60 @@ function setupInferenceViewport(by) {
     const previous = query.getAttribute("aria-activedescendant");
     const terms = query.value.toLowerCase().trim().split(/\s+/);
     choices.replaceChildren();
-    const all = [...localTabs,...otherTabs];
-    const prefixes = conversationTitlePrefixes(all.map(tab=>tab.title));
-    let lastContext;
-    for (const tab of all) {
+    const matches = [];
+    for (const tab of [...localTabs,...otherTabs]) {
       const current = String(tab.id) === bar.dataset.current;
       const remote = tab.windowId !== localTabs[0]?.windowId;
-      const {symbol,description} = tabStatus(tab);
-      const status = [current && "Current",description].filter(Boolean).join(" · ");
+      const state = tabStatus(tab);
+      const status = [current && "Current",state.description].filter(Boolean).join(" · ");
       const scope = [remote && "Window "+tab.windowId,tab.project || "Standalone chats",tab.tree];
       const context = [...scope,tab.folder].filter(Boolean).join(" · ");
       const searchable = (tab.title+" "+context+" "+status).toLowerCase();
       if (!terms.every(term=>searchable.includes(term))) continue;
+      matches.push({tab,current,remote,state,status,scope,context});
+    }
+    // Keep keyboard order identical to the tab strip. Only shorten a run of
+    // neighboring results in the same folder and window, after filtering.
+    const prefixes = conversationTitlePrefixes(matches.map(({tab})=>tab.title));
+    let lastContext, lastPrefix;
+    for (const [index,{tab,current,remote,state,status,scope,context}] of matches.entries()) {
+      const shared = prefixes.get(tab.title);
+      const next = matches[index+1];
+      const continuesGroup = context === lastContext && lastPrefix === shared;
+      const startsGroup = context === next?.context && prefixes.get(next.tab.title) === shared;
+      const prefix = continuesGroup || startsGroup ? shared : "";
       const item = document.createElement("li"), detail = document.createElement("small");
       item.id = "tabChoice-"+tab.id;
       item.setAttribute("role","option");
       item.setAttribute("aria-current",String(current));
       item.setAttribute("aria-selected","false");
       item.dataset.folder = tab.folder || "";
-      item.title = context;
-      item.setAttribute("aria-label",[tab.title,status,context].filter(Boolean).join(" · "));
-      if (context !== lastContext) {
+      item.title = [tab.title,status,context].filter(Boolean).join(" · ");
+      item.setAttribute("aria-label",item.title);
+      if (context !== lastContext || (lastPrefix && !prefix)) {
         const location = document.createElement("span");
         location.className = "tab-location";
         const folder = tab.folder?.split(/[\\/]/).filter(Boolean).at(-1) || tab.folder;
         location.textContent = [...scope,folder].filter(Boolean).join(" · ");
         item.append(location);
-        lastContext = context;
       }
-      const row = document.createElement("span"), label = document.createElement("span");
+      if (prefix && !continuesGroup) {
+        const heading = document.createElement("span");
+        heading.className = "tab-group-title";
+        heading.textContent = prefix.replace(/[\s/\\:._–—-]+$/u,"") || prefix;
+        item.append(heading);
+      }
+      lastContext = context;
+      lastPrefix = prefix;
+      const row = document.createElement("span"), label = document.createElement("strong");
       row.className = "tab-choice-row";
-      const icon = sidebarStatusGlyph(symbol);
-      const prefix = prefixes.get(tab.title);
-      const tail = document.createElement("strong");
-      tail.textContent = tab.title.slice(prefix.length);
-      label.append(prefix,tail);
-      detail.textContent = status;
-      row.append(icon,label,detail);
+      label.textContent = tab.title.slice(prefix.length);
+      const read = state.symbol === "complete" && !tab.reviewed && !state.unread;
+      if (!read) row.append(sidebarStatusGlyph(state.symbol));
+      row.append(label);
+      if (state.alsoDraft) row.append(sidebarStatusGlyph("draft"));
+      detail.textContent = read ? [current && "Current",state.alsoDraft && "Unsent draft"].filter(Boolean).join(" · ") : status;
+      if (detail.textContent) row.append(detail);
       item.append(row);
       item.onclick = async () => {
         switcher.close();
@@ -947,7 +1052,7 @@ function setupInferenceViewport(by) {
   }
   document.addEventListener("draft-input",reportDraftTitle);
   function showTabTip(tab) {
-    if (!tab?.matches('[role="tab"]:focus-visible') || !tab.closest(".draft-tab")) {
+    if (!tab?.matches('[role="tab"]:focus-visible') || !(files.contains(tab) || tab.closest(".draft-tab"))) {
       tip.hidePopover();
       return;
     }
@@ -957,9 +1062,9 @@ function setupInferenceViewport(by) {
     tip.showPopover();
     tip.style.left = Math.max(4,Math.min(bounds.left,innerWidth-tip.offsetWidth-4))+"px";
   }
-  bar.addEventListener("focusin",event=>showTabTip(event.target));
-  bar.addEventListener("focusout",()=>tip.hidePopover());
-  bar.addEventListener("keydown",event=>{ if (event.key === "Escape") tip.hidePopover(); });
+  strip.addEventListener("focusin",event=>showTabTip(event.target));
+  strip.addEventListener("focusout",()=>tip.hidePopover());
+  strip.addEventListener("keydown",event=>{ if (event.key === "Escape") tip.hidePopover(); });
   let unreadTab, readFrame;
   function checkVisibleReply() {
     if (!unreadTab || readFrame) return;

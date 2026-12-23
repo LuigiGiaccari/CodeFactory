@@ -330,6 +330,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       const draft = row.firstDraft || row.hasDraft;
       open.type = "button";
       open.className = "attention-open";
+      if (row.currentWindow) open.setAttribute("aria-current","true");
       open.setAttribute("aria-label",title);
       open.setAttribute("aria-description",[status,draft && "Unsent draft",folder,row.treeLabel].filter(Boolean).join(" · "));
       showSidebarUnread(open,row.unread);
@@ -350,9 +351,9 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         const review = document.createElement("button");
         review.type = "button";
         review.className = "attention-review";
-        review.append(sidebarGlyph("status-complete"));
-        review.title = "Mark reviewed";
-        review.setAttribute("aria-label","Mark reviewed: " + title);
+        review.append(sidebarGlyph("icon-reviewed"));
+        review.dataset.hint = "Mark reviewed";
+        review.setAttribute("aria-label",review.dataset.hint + ": " + title);
         review.onclick = async () => {
           try {
             await api.organizeConversation({action:"reviewed",projectId,folder,treeId,sessionId,updatedAt:row.updatedAt});

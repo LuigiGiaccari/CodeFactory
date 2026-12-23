@@ -113,7 +113,9 @@ function modelPicker(by, post, onSelect, desktop) {
     const limit = inputLimit(model);
     const capacity = span("model-capacity", "");
     capacity.dataset.unknown = String(limit === null);
-    capacity.append(span("model-limit", limit === null ? "Limit unknown" : limit.toLocaleString() + " tokens"));
+    const amount = span("model-limit", limit === null ? "Limit unknown" : limit.toLocaleString());
+    if (limit !== null) amount.append(span("model-unit", " tokens"));
+    capacity.append(amount);
     capacity.title = limit === null ? "Usable input capacity unknown" : limit.toLocaleString() + " usable input tokens";
     if (draft) {
       let fit = "";
@@ -123,7 +125,9 @@ function modelPicker(by, post, onSelect, desktop) {
         capacity.append(span("model-fit", fit));
       }
     }
-    choice.append(identity, span("model-price", labels[model.priceTier] || labels.unknown), capacity);
+    const price = span("model-price", labels[model.priceTier] || labels.unknown);
+    price.dataset.tier = model.priceTier || "unknown";
+    choice.append(identity, price, capacity);
   }
 
   function rowFor(model, favorite) {

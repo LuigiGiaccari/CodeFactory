@@ -196,6 +196,7 @@
       <div id="inferenceViewport" hidden>
         <span id="visibleInferences"></span>
         <button id="locateInference" type="button" aria-controls="inferenceChart" title="Show the selected call in the chart"></button>
+        <div id="inferenceLabels" aria-hidden="true"></div>
       </div>
       <section id="selectedInference" aria-labelledby="selectedInferenceHeading" hidden>
         <h4 id="selectedInferenceHeading"></h4>
@@ -381,13 +382,33 @@
   <form method="dialog"><button id="copyBuildInfo" type="button">Copy build info</button><button type="submit" autofocus>Done</button></form>
   <p id="buildCopyStatus" role="status"></p>
 </dialog>
+<template id="desktopScheduleLayout">
+  <div class="decision-heading">
+    <button id="closeSchedule" type="button" class="dialog-close" aria-label="Close scheduled follow-up" title="Close scheduled follow-up"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+  </div>
+  <div class="decision-body">
+    <div class="schedule-message"><label for="schedulePrompt">Message</label></div>
+    <div class="schedule-time"></div>
+  </div>
+  <div class="tools">
+    <button type="button" id="dismissSchedule">Close</button>
+  </div>
+  <div class="tools schedule-existing"></div>
+</template>
+<template id="desktopPermissionLayout">
+  <button type="button" id="dismissPermissions" class="dialog-close" aria-label="Close Act permissions" title="Close Act permissions"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+  <small>Allow all five</small>
+</template>
 <template id="desktopMemoryLayout">
   <div class="memory-heading">
     <h2 id="memoryHeading">Memory</h2>
     <button id="closeMemory" type="button" class="dialog-close" aria-label="Close memory" title="Close memory"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
   <fieldset id="memoryFields" aria-label="Memory">
-    <div id="desktopMemoryLevels"></div>
+    <details id="memorySettings">
+      <summary>Memory settings <span id="memorySettingsState"></span></summary>
+      <div id="desktopMemoryLevels"></div>
+    </details>
     <div class="memory-layout">
       <section id="memoryBrowser" aria-labelledby="memoryListHeading">
         <div class="memory-list-heading"><h3 id="memoryListHeading">Saved notes</h3><button type="button" id="memoryNew">New note</button></div>
@@ -398,11 +419,13 @@
         <ul id="memoryRows" aria-labelledby="memoryListHeading"></ul>
       </section>
       <section id="memoryEditor" aria-labelledby="memoryEditorHeading">
-        <button type="button" id="memoryBack">‹ Back to notes</button>
-        <h3 id="memoryEditorHeading">New note</h3>
-        <label id="memoryScopeField">Scope <select id="memoryScope" aria-label="Memory scope"></select></label>
-        <label>Apply note <select id="memoryApplyMode" aria-label="Apply note"><option value="relevant">When relevant</option><option value="always">Always apply</option></select></label>
-        <textarea id="memoryText" aria-label="Note" rows="7" maxlength="8000"></textarea>
+        <div class="memory-editor-body">
+          <button type="button" id="memoryBack">‹ Back to notes</button>
+          <h3 id="memoryEditorHeading">New note</h3>
+          <label id="memoryScopeField">Scope <select id="memoryScope" aria-label="Memory scope"></select></label>
+          <label>Apply note <select id="memoryApplyMode" aria-label="Apply note"><option value="relevant">When relevant</option><option value="always">Always apply</option></select></label>
+          <textarea id="memoryText" aria-label="Note" rows="7" maxlength="8000"></textarea>
+        </div>
         <div class="memory-actions"><button type="button" id="memorySave">Save note</button><button type="button" id="memoryRemove">Remove note</button></div>
       </section>
     </div>
@@ -480,8 +503,8 @@
   </section>
   <section id="settingsFiles" class="settings-group" aria-labelledby="settingsFilesHeading" hidden>
     <h3 id="settingsFilesHeading">Files</h3>
-    <button class="settings-row settings-link" data-settings-file="profile" type="button" aria-haspopup="dialog">Provider profile file<span class="disclosure-arrow" aria-hidden="true"></span></button>
-    <button class="settings-row settings-link" data-settings-file="user" type="button" aria-haspopup="dialog">User memory file<span class="disclosure-arrow" aria-hidden="true"></span></button>
+    <button class="settings-row settings-link" data-settings-file="profile" type="button" aria-haspopup="dialog"><span>Provider profile file<small id="settingsProfile">Current provider profile</small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
+    <button class="settings-row settings-link" data-settings-file="user" type="button" aria-haspopup="dialog"><span>User memory file<small>Personal notes across projects</small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
     <button class="settings-row settings-link" data-settings-file="project" type="button" aria-haspopup="dialog" hidden><span>Project notes · all folders<small id="memoryProject"></small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
     <button class="settings-row settings-link" data-settings-file="workspace" type="button" aria-haspopup="dialog" disabled><span>Project notes · current repository<small id="memoryWorkspace">Choose a workspace</small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
   </section>

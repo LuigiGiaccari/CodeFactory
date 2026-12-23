@@ -77,7 +77,11 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#location").filter({hasText:"measurements"}).waitFor();
   await page.locator("#settingsToggle").click();
   await page.locator('#settingsCategories [value="settingsFiles"]').click();
-  assert.equal(await page.locator("#memoryWorkspace").innerText(),second);
+  const memoryPath=page.locator("#memoryWorkspace");
+  assert.equal(await memoryPath.textContent(),second);
+  assert.equal(await memoryPath.evaluate(node=>node.lastChild.textContent),path.sep+path.basename(second));
+  await page.locator('[data-settings-file="workspace"]').focus();
+  assert.equal(await memoryPath.innerText(),second);
   assert.equal(await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].getTitle()),
     ["CodeFactory " + require("../package.json").version,design,path.basename(second)].join(" — "));
   assert.equal(await page.locator("#memoryProject").innerText(),design);

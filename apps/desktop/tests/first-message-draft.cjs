@@ -11,7 +11,7 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
   const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-first-draft-"));
   const workspace=path.join(root,"Harbor"), home=path.join(root,"home");
   const desktop=path.join(home,"desktop"), profile=path.join(home,"provider.json");
-  const title="Review these release checks.", other="My separate main draft";
+  const title="Review these release checks.", other="Review these separate changes.";
   const raw=Array.from({length:18},(_,i)=>"release check "+(i+1)).join("\r\n");
   const file=path.join(workspace,"release.txt"), attachmentText="Candidate build verified.";
   const reply="I reviewed the release checks.", requests=[];
@@ -67,16 +67,19 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     await prompt.press("Control+Shift+a");
     const choices=peer.locator("#tabChoices");
     assert.equal(await choices.locator(".tab-location").count(),1);
+    assert.deepEqual(await choices.locator(".tab-group-title").allTextContents(),["Review these"]);
+    assert.deepEqual(await choices.locator(".tab-choice-row strong").allTextContents(),["separate changes.","release checks."]);
     assert.equal(await choices.locator(".side-status-icon[data-status=draft]").count(),2);
     assert.equal(await peer.locator("#tabChoicePath").textContent(),workspace);
-    await peer.locator("#tabQuery").fill("separate draft");
+    await peer.locator("#tabQuery").fill("these separate draft");
     assert.equal(await peer.locator("#tabChoices li").count(),1);
+    assert.equal(await choices.locator(".tab-choice-row strong").textContent(),other);
     assert.equal(await choices.locator(".tab-location").count(),1);
     await peer.locator("#tabQuery").press("Enter");
     await active(page);
     assert.equal(await page.locator("#prompt").inputValue(),other);
     await page.locator("#switchConversationTab").click();
-    await page.locator("#tabChoices li").filter({hasText:title}).click();
+    await page.locator("#tabChoices").getByRole("option",{name:title+" · Unsent draft"}).click();
     await active(peer);
     assert.equal(await prompt.inputValue(),title+"\n");
     await prompt.evaluate((element,text)=>{

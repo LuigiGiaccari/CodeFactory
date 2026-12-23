@@ -108,6 +108,21 @@ test("pins with the same relative path respect each chat's repository selection"
   assert.equal(strip.hidden,true);
 });
 
+test("file tabs keep compound extensions separate from the shrinking stem",()=>{
+  const {tabs,strip}=openWindow(new Map());
+  tabs.scope("workspace");
+  for (const ending of [".ts",".test.ts",".spec.js",".d.ts",".tar.gz"]) {
+    const path="src/reconcile-invoices"+ending;
+    tabs.show({path});
+    const tab=strip.children[0];
+    assert.deepEqual(tab.children.at(-1).children.map(node=>node.textContent),["reconcile-invoices",ending]);
+    assert.equal(tab["aria-label"],"Preview · "+path);
+    assert.equal(tab.title,path+" (preview)");
+  }
+  tabs.show({path:".env"});
+  assert.equal(strip.children[0].textContent,".env");
+});
+
 test("duplicate file tabs start with their shortest distinguishing parent suffix",()=>{
   const {tabs,strip,pin}=openWindow(new Map());
   tabs.scope("workspace");

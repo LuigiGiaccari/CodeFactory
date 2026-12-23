@@ -123,7 +123,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
         heading.title = fullPath;
         group.open = true;
         group.className = "file-text-group";
-        heading.append(name,badge,directory);
+        heading.append(name,directory,badge);
         group.append(heading);
         results.append(group);
         groups.set(key,{group,fullPath,badge,occurrences:0,lines:new Map()});
@@ -168,8 +168,9 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
       Object.assign(line,{left,text:match.text,end:start+query.length,trailing});
       row.setAttribute("aria-label",fullPath + ", line " + match.line + ", " + snippet.textContent);
     }
-    for (const {badge,occurrences} of groups.values())
-      badge.textContent = occurrences + (occurrences === 1 ? " match" : " matches");
+    for (const {badge,occurrences,lines} of groups.values())
+      badge.textContent = occurrences + (occurrences === 1 ? " hit" : " hits") +
+        " · " + lines.size + (lines.size === 1 ? " line" : " lines");
     const count = matches.length, fileCount = groups.size;
     continuation = found.continuation;
     more.hidden = !continuation;

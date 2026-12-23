@@ -18,6 +18,7 @@ module.exports = async function memoryDrafts(page,app) {
   const fresh="Run the workspace checks.";
 
   await open();
+  if (await dialog.locator("#memoryLevels").isHidden()) await dialog.locator("#memorySettings > summary").click();
   await require("../../editor/tests/memory-levels.cjs")(page);
   await newNote.click();
   await text.fill(original);
@@ -71,6 +72,7 @@ module.exports = async function memoryDrafts(page,app) {
   await leave.getByRole("button",{name:"Discard"}).click();
   await dialog.waitFor({state:"hidden"});
   await open();
+  await dialog.locator("#memoryFields:not(:disabled)").waitFor();
   const size=await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getContentSize());
   const resize=async dimensions=>{
     await app.evaluate(({BrowserWindow},next)=>BrowserWindow.getAllWindows()[0].setContentSize(...next), dimensions);
@@ -78,10 +80,24 @@ module.exports = async function memoryDrafts(page,app) {
   };
   await resize([640,640]);
   try {
+    const settings=dialog.locator("#memorySettings");
+    await dialog.locator("#memoryLevels").waitFor({state:"hidden"});
+    assert.match(await settings.locator("summary").innerText(),/Memory (on|off)/);
+    await settings.locator("summary").press("Enter");
+    assert.ok(await dialog.locator("#memoryLevels").isVisible());
+    await settings.locator("summary").press("Enter");
     await noteButton(id).focus();
     await noteButton(id).press("Enter");
     assert.ok(await rows.isHidden());
     assert.ok(await text.evaluate(el=>document.activeElement===el));
+    await resize([640,420]);
+    assert.ok(await dialog.evaluate(element=>{
+      const body=element.querySelector(".memory-editor-body"), footer=element.querySelector(".memory-actions");
+      const before=footer.getBoundingClientRect();
+      body.scrollTop=body.scrollHeight;
+      return body.scrollTop>0 && before.top===footer.getBoundingClientRect().top &&
+        before.bottom<=element.getBoundingClientRect().bottom && before.top>=0;
+    }),"Scrolling a short note editor keeps both actions in view");
     await dialog.locator("#memoryBack").press("Enter");
     assert.ok(await noteButton(id).evaluate(el=>document.activeElement===el));
     assert.ok(await text.isHidden());

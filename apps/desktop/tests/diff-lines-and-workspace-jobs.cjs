@@ -65,11 +65,16 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await resize(1280,800);
     await page.locator("#railDiffs").click();
     const dockedName=page.locator("#projectDiffName"), pathBar=page.locator("#projectDiffPathBar");
+    const listed=page.locator('#projectDiffList [data-path="checklist.md"]');
+    await listed.nth(1).waitFor();
+    assert.deepEqual(await listed.locator(".diff-counts span").allTextContents(),["+135","+2","−1"]);
+    assert.equal(await listed.nth(1).getAttribute("aria-description"),"2 added, 1 removed");
     await page.locator("#projectDiffFilter").fill("guide");
     await page.locator('#projectDiffList [data-path="west/guide.md"]').click();
     await page.locator("#projectDiffReview code").filter({hasText:"west guide"}).waitFor();
     assert.equal(await dockedName.innerText(),"west / guide.md");
     assert.match(await page.locator("#projectDiffPosition").innerText(),/^Untracked/);
+    assert.equal(await page.locator("#projectDiffList .diff-counts").count(),0);
     await page.locator("#projectDiffFilter").fill("checklist");
     await page.locator("#projectDiffKind").selectOption("staged");
     const jump=page.locator("#projectDiffReview button").filter({hasText:/^111$/});
@@ -132,7 +137,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await page.locator("#projectDiffFilter").inputValue(),"checklist");
     await page.locator("#projectDiffKind").selectOption("all");
     assert.deepEqual(await changes.locator("h3").allTextContents(),["Staged (1)","Unstaged (1)"]);
-    assert.deepEqual(await changes.locator("button").allTextContents(),["checklist.md","checklist.md"]);
+    assert.deepEqual(await changes.locator("button > span").allTextContents(),["checklist.md","checklist.md"]);
     await changes.locator('[data-kind="staged"]').press("Enter");
     assert.ok(await changes.isHidden());
     assert.ok(await switcher.evaluate(el=>el===document.activeElement));

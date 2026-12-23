@@ -63,7 +63,7 @@ async function filePatch(run,root,set,path,signal,options) {
   return run([...set.args,...flags,...filter,"--patch","--unified=3","--",path],256*1024);
 }
 
-export async function listProjectDiffGroups(root,signal) {
+export async function listProjectDiffGroups(root,signal,{lineCounts=false}={}) {
   const run=diffRunner(root,signal);
   let inside;
   try {
@@ -73,7 +73,30 @@ export async function listProjectDiffGroups(root,signal) {
   }
   if (!inside) throw Object.assign(Error("Open a Git working tree to view file diffs."),{code:"NOT_A_WORK_TREE"});
   const sets=await scopes(run,"uncommitted");
-  return Object.fromEntries(await Promise.all(sets.map(async set=>[set.name,await listPaths(run,set)])));
+  // Only the diff drawer needs line counts. Keep tree badges cheap and never open untracked files here.
+  const counts={};
+  const groups=await Promise.all(sets.map(async set=>{
+    if (lineCounts && set.args) {
+      try {
+        // --no-renames gives one NUL-terminated record per path, including names with tabs or newlines.
+        const stats=await run([...set.args,...flags,"--numstat","-z","--","."]);
+        const paths=[], entries=[];
+        for (const record of splitNames(stats)) {
+          const [,added,removed,path]=/^(\d+|-)\t(\d+|-)\t([\s\S]+)$/.exec(record);
+          paths.push(path);
+          if (added!=="-" && removed!=="-" && (Number(added) || Number(removed)))
+            entries.push([path,{added:Number(added),removed:Number(removed)}]);
+        }
+        counts[set.name]=Object.fromEntries(entries);
+        return [set.name,paths];
+      } catch {
+        // Keep the list available if statistics exceed the output limit or Git cannot read a patch.
+        signal?.throwIfAborted();
+      }
+    }
+    return [set.name,await listPaths(run,set)];
+  }));
+  return {...Object.fromEntries(groups),...(lineCounts ? {lineCounts:counts} : {})};
 }
 
 export async function listProjectDiffs(root,signal) {

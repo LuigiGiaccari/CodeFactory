@@ -65,7 +65,9 @@ body > header {
 .model-row[data-expected=true] .model-expected { display:block }
 .model-choice:focus .model-id { display:block }
 .model-choice > .model-price, .model-capacity { text-align:end }
-.model-choice > .model-price { font-size:.85em }
+.model-choice > .model-price { font-size:.9em; color:var(--secondary) }
+.model-choice > .model-price[data-tier=free] { color:var(--model-accent); font-weight:600 }
+.model-limit .model-unit { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
 .model-limit { font-size:.88em; font-variant-numeric:tabular-nums }
 .model-capacity[data-unknown=true] .model-limit { font-weight:600 }
 .model-capacity .model-fit { font-weight:600; font-size:.78em; color:var(--review-error) }
@@ -81,6 +83,7 @@ body > header {
 @media (max-width:480px) {
   #modelDialog[open] { max-height:calc(100dvh - 24px); gap:6px; padding-bottom:8px }
   #modelDialog #modelColumns { display:none }
+  .model-limit .model-unit { position:static; clip-path:none; width:auto; height:auto }
   #modelDialog .model-row { padding-block:1px }
   #modelDialog .model-choice { grid-template-columns:auto minmax(0,1fr); gap:1px 8px; padding:4px 8px }
   .model-identity { grid-column:1 / -1; display:flex; flex-wrap:wrap; align-items:baseline; gap:0 6px }
@@ -97,7 +100,7 @@ body > header {
   --restore-added:#91dfae; --restore-removed:#ffaba9;
   width:min(680px,calc(100vw - 32px)); max-width:calc(100vw - 32px);
 }
-:is(#routerDialog,#restartDialog,#mcpDialog,#planDialog)[open] {
+:is(#routerDialog,#restartDialog,#mcpDialog,#planDialog,#scheduleDialog,#actPermissionsDialog)[open] {
   display:flex; flex-direction:column; max-height:calc(100dvh - 24px);
   overflow:hidden; padding:0; border:1px solid var(--side-edge); border-radius:12px; background:var(--surface);
 }
@@ -106,6 +109,37 @@ body > header {
 .decision-body { min-height:0; padding:12px 16px; overflow:auto; overscroll-behavior:contain }
 .decision-body > :first-child { margin-block-start:0 }
 .decision-body > :last-child { margin-block-end:0 }
+:is(#scheduleDialog,#actPermissionsDialog) { width:min(30rem,calc(100vw - 24px)); max-width:calc(100vw - 24px); font:400 var(--type-control) var(--ui) }
+:is(#scheduleDialog,#actPermissionsDialog) .decision-heading { padding:8px 14px }
+:is(#scheduleDialog,#actPermissionsDialog) .dialog-close { display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; background:transparent; color:var(--secondary) }
+:is(#scheduleDialog,#actPermissionsDialog) .dialog-close:hover { background:var(--hover); color:var(--text) }
+#scheduleForm { min-height:0; display:flex; flex-direction:column; margin:0 }
+#scheduleDialog .tools:not(#scheduleRecurrence) { flex:none; margin:0; padding:10px 16px; gap:8px; justify-content:flex-end; border-top:1px solid var(--side-edge) }
+#scheduleDialog .decision-body { display:grid; gap:10px; grid-template-columns:minmax(0,1fr) }
+#scheduleDialog p { margin:0; color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
+#scheduleDialog p:empty, #scheduleDialog .schedule-existing:has(#editSchedule[hidden]), #scheduleForm:has(#cancelScheduleEdit:not([hidden])) #dismissSchedule { display:none }
+.schedule-message { display:flex; flex-wrap:wrap; gap:4px 8px; justify-content:space-between; align-items:baseline }
+#scheduleForm label { min-width:0; font-weight:500 }
+#scheduleDialog #schedulePrompt { margin:0; padding:8px; width:100%; min-height:5rem; resize:vertical }
+#scheduleForm:has(#schedulePrompt[aria-invalid=true]) #scheduleLength { color:var(--text); font-weight:600 }
+.schedule-time,#scheduleRecurrence { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:10px; margin:0 }
+#scheduleRecurrence { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:end }
+#scheduleForm :is(select,input) { display:block; min-width:0; width:100%; height:36px; margin-top:4px; padding:5px 8px; border:1px solid var(--border); border-radius:5px }
+#scheduleDialog #schedulePreview { color:var(--accent); font-weight:500 }
+#scheduleDialog #scheduledDetails { white-space:pre-wrap; overflow:auto; padding:14px 16px; font:400 var(--type-control) var(--ui); color:var(--text) }
+#scheduleDialog #scheduleStatus { padding:6px 16px; overflow:auto; max-height:18vh; color:var(--text) }
+#scheduleDialog .schedule-existing p { flex-basis:100% }
+#discardScheduleDraft { margin-inline-end:auto }
+@media (max-width:460px) {
+  .schedule-time,#scheduleRecurrence { grid-template-columns:minmax(0,1fr) }
+}
+#actPermissionsDialog #permissionSummary { display:block; margin:0 0 8px; font:600 var(--type-body) var(--ui); color:var(--accent) }
+#actPermissionsDialog:has(#cancelPermissions:disabled) #dismissPermissions { display:none }
+#permissionScope { margin:4px 0 6px }
+#permissionScopeHint { margin:0 0 14px; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+#permissionFields .permission-master { padding:8px 10px; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); font-weight:500 }
+#permissionFields .permission-master small { margin-inline-start:auto; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+:is(#savePermissions,#saveSchedule,#editSchedule):enabled { color:var(--on-accent); border-color:var(--accent); background:var(--accent) }
 :is(#routerDialog,#restartDialog,#mcpDialog,#planDialog) > .tools { flex:none; flex-wrap:wrap; margin:0; padding:8px 14px; gap:6px; border-top:1px solid var(--side-edge) }
 :is(#mcpDialog,#planDialog) > .tools { justify-content:flex-end }
 #mcpDialog .mcp-env-row label { color:var(--secondary); font:500 var(--type-meta) var(--ui) }
@@ -582,10 +616,16 @@ body > main {
   width:min(820px,calc(100vw - 32px)); max-width:calc(100vw - 32px); max-height:calc(100dvh - 32px);
   overflow:auto; padding:0; border:1px solid var(--side-edge); border-radius:12px; font:400 var(--type-control) var(--ui);
 }
-#memoryDialog #memoryFields { margin:0 }
-#memoryDialog #memoryLevels { padding:10px 16px; border-bottom:1px solid var(--side-edge) }
-.memory-layout { display:grid; grid-template-columns:minmax(0,37%) minmax(0,1fr) }
-#memoryBrowser,#memoryEditor { min-width:0; padding:14px 16px }
+#memoryDialog[open] { display:flex; flex-direction:column; height:min(41rem,calc(100dvh - 32px)); overflow:hidden }
+#memoryDialog #memoryFields { flex:1; display:flex; flex-direction:column; min-height:0; margin:0 }
+#memorySettings { flex:none; border-bottom:1px solid var(--side-edge) }
+#memorySettings > summary { cursor:pointer; padding:9px 16px; font-weight:500 }
+#memorySettingsState { margin-inline-start:8px; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+#memorySettings[open] #memorySettingsState { display:none }
+#memoryDialog #memoryLevels { padding:4px 16px 10px; max-height:min(32dvh,18rem); overflow:auto }
+.memory-layout { display:grid; flex:1; grid-template-columns:minmax(0,37%) minmax(0,1fr); grid-template-rows:minmax(0,1fr); min-height:0 }
+#memoryBrowser,#memoryEditor { min-width:0; min-height:0 }
+#memoryBrowser,.memory-editor-body { padding:14px 16px; overflow:auto; overscroll-behavior:contain }
 #memoryBrowser { background:var(--side-bg); border-inline-end:1px solid var(--side-edge) }
 .memory-list-heading,.memory-actions { display:flex; align-items:center; justify-content:space-between; gap:8px }
 #memoryDialog h3 { margin:0; font:600 var(--type-control) var(--ui) }
@@ -600,16 +640,17 @@ body > main {
 #memoryRows span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; font-weight:500 }
 #memoryRows small,#memoryMatches,#memoryStatus { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #memoryRows small b { font-weight:600; white-space:nowrap; color:var(--text) }
-#memoryEditor { display:flex; flex-direction:column; gap:10px }
+#memoryEditor,.memory-editor-body { display:flex; flex-direction:column }
+.memory-editor-body { flex:1 1 auto; gap:10px }
 #memoryEditor #memoryText { flex:1; min-height:9rem; width:100%; margin:0; resize:vertical; font:400 var(--type-body) var(--ui); padding:10px }
 #memoryScopeField select { margin-inline-start:6px }
-.memory-actions { justify-content:flex-start }
+.memory-actions { flex:none; padding:10px 16px; border-top:1px solid var(--side-edge); flex-wrap:wrap }
 #memorySave:enabled { color:var(--on-accent); border-color:var(--accent); background:var(--accent) }
 #memoryRemove { margin-inline-start:auto; color:var(--secondary) }
-#memoryStatus { margin:0; padding:8px 16px; border-top:1px solid var(--side-edge) }
+#memoryStatus { flex:none; max-height:16dvh; overflow:auto; margin:0; padding:8px 16px; border-top:1px solid var(--side-edge) }
 #memoryStatus:empty,#memoryBack { display:none }
 @media (max-width:700px) {
-  .memory-layout { display:block }
+  .memory-layout { grid-template-columns:minmax(0,1fr) }
   #memoryBrowser { border-inline-end:0 }
   #memoryDialog[data-memory-view=list] #memoryEditor,#memoryDialog[data-memory-view=edit] #memoryBrowser { display:none }
   #memoryBack { display:block; align-self:flex-start }
@@ -713,7 +754,11 @@ body > main {
 }
 #locateInference { min-height:24px; padding:2px 6px; border:0; color:var(--accent); background:transparent; font:inherit }
 #locateInference:hover { background:var(--hover) }
-#inferenceChart[data-layout="chart"]:not(:empty) { padding:5px 4px; gap:4px; scroll-padding-inline:4px }
+#inferenceLabels { flex-basis:100%; position:relative; pointer-events:none; z-index:1 }
+#inferenceLabels span { position:absolute; white-space:nowrap; line-height:20px }
+#inferenceLabels .failed { color:var(--review-error); font-weight:600 }
+#inferenceLabels .selected { color:var(--accent); font-weight:600 }
+#inferenceChart[data-layout="chart"]:not(:empty) { padding:24px 4px 5px; gap:4px; scroll-padding-inline:4px }
 #inferenceChart[data-layout="chart"] button { position:relative; border-radius:2px; height:3.25rem }
 #inferenceChart[data-layout="chart"] button:hover { background:var(--hover) }
 #inferenceChart[data-layout="chart"] button[aria-pressed="true"] {
@@ -733,7 +778,12 @@ body > main {
   #inferenceChart[data-layout="chart"] button[aria-pressed="true"] { outline-color:Highlight }
   #inferenceChart[data-layout="chart"] button[data-failed]::before { color:Canvas; background:CanvasText }
 }
-#selectedInference { margin-top:10px; padding:8px 12px; background:var(--field); border-radius:6px }
+.call-details:has(#selectedInference:not([hidden])) {
+  margin:10px 0; padding:10px 12px; border:1px solid var(--side-edge); border-radius:6px;
+  background:color-mix(in srgb,var(--accent) 4%,var(--field));
+}
+#selectedInference:not([hidden]) ~ #inferenceDetails { margin:8px 0 0 }
+#selectedInference:not([hidden]) ~ #inferenceMissing { margin-bottom:0 }
 #selectedInference h4 { margin:0; font:600 var(--type-control) var(--ui) }
 #insightsDialog #selectedInference dl { grid-template-columns:2fr repeat(4,minmax(0,1fr)); margin:6px 0 0; gap:6px 12px }
 #inferenceHistoryStats { margin:8px 0 12px; color:var(--secondary) }
@@ -911,10 +961,12 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #suggestionRow:has(#suggestionText:not(:empty)) #regenerateFollowup span { display:none }
 #suggestionRow button:hover:not(:disabled) { color:var(--text); background:var(--hover) }
 @container (max-width:580px) {
-  #starter #useFollowup { grid-template-columns:minmax(0,1fr); gap:3px; padding-inline-end:0 }
-  .suggestion-key { grid-column:1; grid-row:auto; justify-self:end }
-  #suggestionRow:has(#suggestionText:not(:empty)) #regenerateFollowup { align-self:end; margin-bottom:4px }
-  #suggestionRow:has(#suggestionText:not(:empty)) #promptHint { align-self:end; margin-bottom:8px; max-width:9ch }
+  #starter #useFollowup { gap:3px 6px; padding-inline-end:0 }
+  #suggestionCaption { overflow-wrap:anywhere }
+  .suggestion-key { grid-row:1 }
+  #suggestionText { grid-column:1 / -1 }
+  #suggestionRow:has(#suggestionText:not(:empty)) #regenerateFollowup { align-self:start; margin-top:4px }
+  #suggestionRow:has(#suggestionText:not(:empty)) #promptHint { align-self:start; margin-top:8px; max-width:9ch }
 }
 #composer .side-question-indicator { display:none; color:var(--accent); font-size:.78rem }
 #composer:has(#sideQuestion:checked) .side-question-indicator { display:inline }
@@ -1159,7 +1211,16 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #settingsDialog .settings-link { width:100%; text-align:start; border:0; border-radius:4px; background:transparent }
 #settingsDialog .settings-link:hover:enabled { background:var(--hover) }
 .settings-link .disclosure-arrow { margin-right:6px; transform:rotate(-45deg); color:var(--secondary) }
-#memoryWorkspace, #memoryProject { display:block; font:400 var(--type-meta) var(--ui); color:var(--secondary); overflow-wrap:anywhere }
+#settingsFiles .settings-link { padding-block:7px }
+#settingsFiles .settings-link > span:first-child { min-width:0 }
+#settingsFiles small {
+  display:block; margin-top:2px; font:400 var(--type-meta) var(--ui); color:var(--secondary);
+  overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+}
+#settingsFiles #memoryWorkspace { display:flex }
+#memoryWorkspace span { overflow:hidden; text-overflow:ellipsis }
+#settingsFiles .settings-link:focus-visible small { white-space:normal; overflow-wrap:anywhere }
+#settingsFiles .settings-link:focus-visible #memoryWorkspace { display:block }
 #settingsFileDialog { width:min(48rem,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto }
 #settingsFilePath, #settingsFileStatus { color:var(--secondary); overflow-wrap:anywhere }
 #settingsFileContents { max-height:55vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text }

@@ -83,7 +83,16 @@ function createFileTabs(by,storage,open) {
     const nodes=list.map(location=>{
       const key=keyOf(location), isPin=pins.has(key), node=document.createElement("button");
       const label=document.createElement("span");
-      label.textContent=tabLabel(location,list);
+      // Ellipsize only the stem. Keep suffixes that distinguish a test or declaration from its source.
+      const text=tabLabel(location,list), name=basename(location.path);
+      const extension=/(?:\.(?:test|spec|d|tar))?\.[\p{L}\p{N}]{1,10}$/iu.exec(name);
+      if (extension?.index) {
+        const stem=document.createElement("span"), suffix=document.createElement("span");
+        stem.textContent=text.slice(0,-extension[0].length);
+        suffix.textContent=extension[0];
+        label.append(stem);
+        label.append(suffix);
+      } else label.textContent=text;
       node.append(by("sideFileGlyph").content.cloneNode(true));
       if (isPin) node.append(pinGlyph.content.cloneNode(true));
       node.append(label);

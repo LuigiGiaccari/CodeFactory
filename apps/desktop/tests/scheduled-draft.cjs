@@ -36,6 +36,11 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   const initialTime=await time.inputValue();
   const frequency=page.getByRole("combobox",{name:"Frequency"}), preview=page.locator("#schedulePreview");
   assert.equal(await frequency.inputValue(),"once");
+  assert.ok(await page.locator("#scheduleDialog .decision-heading #closeSchedule").isVisible());
+  const [dateBox,frequencyBox]=await Promise.all([time.boundingBox(),frequency.boundingBox()]);
+  assert.equal(dateBox.height,frequencyBox.height);
+  assert.ok(Math.abs(dateBox.y-frequencyBox.y)<1);
+  assert.ok(await page.locator("#scheduleDialog .schedule-message #scheduleLength").isVisible());
   assert.ok(await interval.isHidden());
   assert.ok(await interval.isDisabled());
   await frequency.selectOption("repeat");
@@ -104,7 +109,7 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   await page.locator("#discardScheduleDraft").click();
   assert.equal(await message.inputValue(),raw);
   assert.ok(await page.locator("#scheduleDraftStatus").isHidden());
-  await page.locator("#closeSchedule").click();
+  await page.locator("#dismissSchedule").click();
   await page.getByRole("button",{name:"Remove input.txt",exact:true}).click();
   await chip.waitFor({state:"detached"});
   assert.equal(await note.evaluate(element=>element.hidden),true);

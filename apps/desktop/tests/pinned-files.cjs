@@ -155,6 +155,9 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   await tab(receipt).focus();
   await tab(receipt).press("ArrowLeft");
   assert.ok(await tab(ledger).evaluate(node=>node===document.activeElement));
+  const tabTip=page.locator("#conversationTabTip");
+  assert.ok(await tabTip.isVisible());
+  assert.ok((await tabTip.textContent()).includes(ledger));
   await tab(ledger).press("Enter");
   await page.waitForFunction(expected=>{
     const node=document.getElementById("sideFilePreview");
