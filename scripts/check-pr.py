@@ -190,7 +190,8 @@ def main():
 
                     if group == "engine":
                         run(sys.executable, "-m", "unittest", "discover", "-s", "scripts/tests")
-                        run("node","scripts/run-tests.js","--suite=engine")
+                        # The engine lane includes real Git worktrees and Windows installers.
+                        run("node","scripts/run-tests.js","--suite=engine",timeout=600)
                     else:
                         if group == "cli":
                             run(sys.executable,"scripts/package-cli.py")
