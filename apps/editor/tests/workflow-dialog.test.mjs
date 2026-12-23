@@ -54,6 +54,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
   if (withQueue) window.createDesktopFollowupQueue=vm.runInNewContext(queueScript+"\ncreateDesktopFollowupQueue",{document});
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
   vm.runInNewContext(client==="desktop" ? desktopPaste+"\n"+script : script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage:storage(saved),sessionStorage:storage(new Map()),CustomEvent,crypto:{randomUUID},
+    requestAnimationFrame:callback=>setImmediate(()=>callback(performance.now())),
     markdownReply:()=>({append(){}}),showConversationPrompt:(node,text)=>{node.textContent=text;},
     ...(client==="editor" && {acquireVsCodeApi:()=>transport})});
   if (client==="desktop") receive({type:"desktopSetup",workspace:"example",profileName:"test.json"});

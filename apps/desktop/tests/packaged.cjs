@@ -321,7 +321,8 @@ async function main() {
     await fs.rm(home, { recursive: true, force: true, maxRetries: 4 });
   }
 }
-main().then(async () => {
+async function runUi() {
+  await main();
   await require("./conversation-filing.cjs")(path.resolve(process.argv[2]));
   await require("./first-message-draft.cjs")(path.resolve(process.argv[2]));
   await require("./retry-attachments.cjs")(path.resolve(process.argv[2]));
@@ -334,11 +335,22 @@ main().then(async () => {
   await require("./repository-diffs-and-attachment-recovery.cjs")(path.resolve(process.argv[2]));
   await require("./usage-edits-and-project-scope.cjs")(path.resolve(process.argv[2]));
   await require("./search-result-navigation.cjs")(path.resolve(process.argv[2]));
-  if (process.platform === "win32") {
+  await require("./reading-position.cjs")(path.resolve(process.argv[2]));
+}
+
+async function runGroups(args) {
+  const group = args[1];
+  if (args.length && (args.length !== 2 || args[0] !== "--group" || !["ui","workflows"].includes(group)))
+    throw Error("Use --group ui or --group workflows.");
+  if (group === "workflows" && process.platform !== "win32") throw Error("Desktop workflows require Windows.");
+  if (!group || group === "ui") await runUi();
+  if ((!group || group === "workflows") && process.platform === "win32") {
     await require("./packaged-workflows.cjs")();
     await require("./queued-attachments.cjs")(path.resolve(process.argv[2]));
   }
-}).catch((e) => {
+}
+
+runGroups(process.argv.slice(3)).catch((e) => {
   console.error(e.stack || e.message);
   process.exitCode = 1;
 });

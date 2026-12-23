@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
 import { acknowledgeAttention, listSessions, listSessionSchedules, organizeSession, preferenceStem, withSession } from "../packages/engine/sessions.js";
-import { cancelScheduledFollowup } from "../packages/engine/scheduled-followups.js";
+import { cancelScheduledFollowup, holdDueFollowup } from "../packages/engine/scheduled-followups.js";
 import { nextCronTime } from "../packages/engine/cron.js";
 import { createChatHost } from "../apps/editor/host.mjs";
 
@@ -95,6 +95,7 @@ test("open-ended cron remains in Plan mode, excludes side questions and can stop
       return call("cron_job",{action:"schedule",prompt:"Inspect build at http://localhost",cron:"0 9 * * 1-5"});
     }
     if (text==="Explain the schedule") assert.ok(!toolNames.includes("cron_job"));
+    if (text==="Release this job and run it now") return call("cron_job",{action:"run_now"});
     if (text==="Inspect build at [redacted]") {
       assert.ok(!toolNames.includes("start_job"));
       assert.ok(!toolNames.includes("cron_job"));
@@ -112,6 +113,10 @@ test("open-ended cron remains in Plan mode, excludes side questions and can stop
   await engine.run({...scope,sideQuestion:true,prompt:"Explain the schedule"});
   now=saved.nextAt;
   const turn={...scope,scheduledId:saved.id};
+  await holdDueFollowup(home,scope,saved,true);
+  assert.equal((await engine.run(turn)).skippedSchedule,true);
+  await engine.run({...scope,prompt:"Release this job and run it now"});
+  assert.ok(!(await engine.scheduledFollowup(scope)).heldForReview);
   await assert.rejects(engine.run({...turn,executePlan:true}),/current mode/);
   const result=await engine.run({...turn,mode:"act"});
   assert.equal(result.mode,"plan");
@@ -150,6 +155,34 @@ test("the chat host picks up a conversational schedule and runs it once on reque
   assert.equal(events.filter(m=>m.type==="running" && m.scheduledPrompt==="Check now").length,1);
   assert.equal(events.findLast(m=>m.type==="scheduleState").item,null);
   assert.deepEqual(events.filter(m=>m.type==="error"),[]);
+});
+
+test("an overdue inspection survives reopen and rejects outstanding timer claims until it is explicitly released",async t=>{
+  const {engine,open,scope,home,calls}=await fixture(t,async()=>({content:"Ready."}));
+  let now=Date.now();
+  t.mock.method(Date,"now",()=>now);
+  const item=await engine.scheduleFollowup({...scope,prompt:"Update the build",nextAt:now+60000,remaining:2,intervalMinutes:20});
+  await assert.rejects(holdDueFollowup(home,scope,item,true),/changed/);
+  now+=120000;
+  await holdDueFollowup(home,scope,item,true);
+  const reopened=await open();
+  const run=()=>reopened.run({...scope,scheduledId:item.id});
+  assert.equal((await run()).skippedSchedule,true);
+  assert.equal(calls.length,1); // Only the fixture's initial turn.
+  assert.deepEqual(await reopened.scheduledFollowup(scope),{...item,heldForReview:true});
+  await reopened.releaseDueFollowup({...scope,expected:item});
+  await run();
+  assert.equal(calls.length,2);
+  await assert.rejects(holdDueFollowup(home,scope,item,true),/changed/);
+  assert.equal((await run()).skippedSchedule,true);
+  const next=await reopened.scheduledFollowup(scope);
+  assert.equal(next.remaining,1);
+  assert.equal(next.nextAt,now+20*60000);
+  assert.equal(next.heldForReview,undefined);
+  now=next.nextAt;
+  await run();
+  assert.equal(calls.length,3);
+  assert.equal(await reopened.scheduledFollowup(scope),null);
 });
 
 test("overdue schedules survive reopening, claim at most once and keep their interval", async t=>{

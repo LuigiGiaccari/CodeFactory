@@ -234,15 +234,15 @@ function customizationControls(by,post,estimateDraft) {
 // A citation opens only a saved message in the current workspace. The host
 // validates the session and journal index when it receives the resume request.
 function conversationCitation(label,target) {
-  const found = /^codefactory:\/\/chat\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/(0|[1-9]\d*)$/i.exec(target);
-  if (!found || !Number.isSafeInteger(Number(found[2]))) return;
+  const location = conversationCitationLocation(target);
+  if (!location) return;
   const link = document.createElement("button");
   link.type = "button";
   link.className = "chat-citation";
   link.textContent = label;
   link.title = "Open cited conversation message";
   link.onclick = () => link.dispatchEvent(new CustomEvent("open-chat-citation",{bubbles:true,
-    detail:{sessionId:found[1],focusIndex:Number(found[2])}}));
+    detail:location}));
   return link;
 }
 
@@ -537,6 +537,9 @@ function conversationCitation(label,target) {
   function drawSchedule(item) {
     if (schedule && !item && !editingSchedule) fillScheduleForm(null,savedScheduleForm(draftKey,".scheduleNew"));
     schedule = item;
+    by("heldFollowup").hidden=!schedule?.heldForReview;
+    by("heldFollowupPrompt").textContent=schedule?.heldForReview ? schedule.prompt : "";
+    by("runDueFollowup").disabled=false;
     by("scheduleForm").hidden = !!item && !editingSchedule;
     by("cancelSchedule").hidden = !item || !!editingSchedule;
     by("editSchedule").hidden = !item || !!editingSchedule;
@@ -555,6 +558,13 @@ function conversationCitation(label,target) {
     by("scheduledDetails").textContent = item ? item.prompt+" — "+summary+recurrence : "";
     by("manageSchedule").textContent = summary ? "Scheduled follow-up · "+summary : "Scheduled follow-up";
   }
+  by("runDueFollowup").onclick = () => {
+    if (!schedule?.heldForReview) return;
+    by("runDueFollowup").disabled=true;
+    const {id,nextAt,remaining}=schedule;
+    post("runDueFollowup",{conversationKey:reportingKey,expected:{id,nextAt,remaining}});
+    prompt.focus();
+  };
   by("manageSchedule").onclick = () => {
     by("scheduleStatus").textContent = "";
     const edit=savedScheduleForm(draftKey,".scheduleEdit");
@@ -724,10 +734,8 @@ function conversationCitation(label,target) {
     }
   }
   let historyGap;
-  function focusHistoryMessage(index,gapBefore,sessionId,sourceTurn) {
-    const target = chat.querySelector('article[data-message-index="'+index+'"]');
-    if (!target) return;
-    if (gapBefore != null) {
+  function addHistoryGap(target,index,gapBefore) {
+    if (target && gapBefore != null) {
       historyGap = document.createElement("button");
       historyGap.type = "button";
       historyGap.className = "history-gap";
@@ -740,6 +748,11 @@ function conversationCitation(label,target) {
       };
       target.after(historyGap);
     }
+  }
+  function focusHistoryMessage(index,gapBefore,sessionId,sourceTurn) {
+    const target = chat.querySelector('article[data-message-index="'+index+'"]');
+    if (!target) return;
+    addHistoryGap(target,index,gapBefore);
     groupThinkingRows();
     const thinking = target.closest(".turn-thinking");
     if (thinking) thinking.open = true;
@@ -977,6 +990,35 @@ function conversationCitation(label,target) {
   }
   const jumpLatest = by("jumpLatest");
   const awayFromLatest = () => chat.scrollHeight - chat.clientHeight - chat.scrollTop > 32;
+  // Each desktop tab owns its reading positions. Draft keys distinguish
+  // the same session ID imported into different projects or worktrees.
+  const readingPositions=new Map();
+  let pendingReadingPage, followOnReady;
+  function rememberReadingPosition() {
+    if (!transcript || !draftKey || !savedSession || !chat.clientHeight || pendingReadingPage) return;
+    if (!awayFromLatest()) {readingPositions.delete(draftKey);return;}
+    const top=chat.getBoundingClientRect().top;
+    for (const article of chat.querySelectorAll("article[data-message-index]")) {
+      const thinking=article.closest(".turn-thinking");
+      const visible=thinking && !thinking.open ? thinking : article;
+      const bounds=visible.getBoundingClientRect();
+      if (bounds.height && bounds.bottom>top) {
+        readingPositions.set(draftKey,{index:Number(article.dataset.messageIndex),offset:bounds.top-top,
+          thinkingOpen:!!thinking?.open,promptOpen:!!article.querySelector('.prompt-disclosure[aria-expanded="true"]')});
+        break;
+      }
+    }
+  }
+  function restoreReadingPosition(anchor) {
+    const article=chat.querySelector('article[data-message-index="'+anchor.index+'"]');
+    if (!article) return false;
+    const thinking=article.closest(".turn-thinking");
+    if (thinking && anchor.thinkingOpen) thinking.open=true;
+    if (anchor.promptOpen) article.querySelector('.prompt-disclosure[aria-expanded="false"]')?.click();
+    const target=thinking && !thinking.open ? thinking : article;
+    chat.scrollTop+=target.getBoundingClientRect().top-chat.getBoundingClientRect().top-anchor.offset;
+    return true;
+  }
   const showLatest = () => {
     chat.scrollTop = chat.scrollHeight;
     jumpLatest.hidden = true;
@@ -1244,6 +1286,7 @@ function conversationCitation(label,target) {
   }
   const receive = (m) => {
     if (!m || typeof m !== "object") return;
+    if (m.type==="clear") {rememberReadingPosition();pendingReadingPage=followOnReady=undefined;}
     if (!editor && m.type === "conversationTabs" && peerConversationRunning !== m.peerRunning) {
       peerConversationRunning = m.peerRunning === true;
       by("peerConversationStatus").hidden = !peerConversationRunning;
@@ -1430,6 +1473,15 @@ function conversationCitation(label,target) {
       by("conversationRef").title = m.sessionId || "";
       by("compact").hidden = !m.sessionId;
       estimateDraft();
+      if (followOnReady) {
+        const {key,top}=followOnReady;
+        followOnReady=undefined;
+        // The saved chat controls change the transcript height on ready.
+        // Keep the latest message in view unless the reader has moved.
+        requestAnimationFrame(()=>{
+          if (reportingKey===key && Math.abs(chat.scrollTop-top)<2) showLatest();
+        });
+      }
     } else if (m.type === "routingPreset" && m.conversationKey === reportingKey) {
       showPresets(m.presets,m.preset);
       if (m.error) status.textContent = m.error;
@@ -1567,6 +1619,7 @@ function conversationCitation(label,target) {
       estimateDraft();
       if (chat.childElementCount>120) post("historyPage");
     } else if (m.type === "deletedChatDraft") {
+      readingPositions.delete(m.draftKey);
       for (const suffix of ["",".failed",".failedSide",".failedIndex",".failedAttachments",".plan",".pastes",".mentions",".model",".pending",".queuePaused",".queueEdit",".scheduleNew",".scheduleEdit"]) {
         saveDraft(m.draftKey+suffix,"");
         if (!editor && transport.secondary) localStorage.removeItem("codefactory.draft."+m.draftKey+suffix);
@@ -1631,17 +1684,44 @@ function conversationCitation(label,target) {
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
       status.textContent = "Conversation selected. The next message will continue it.";
       if (Number.isSafeInteger(m.focusIndex)) focusHistoryMessage(m.focusIndex,m.gapBefore,m.sessionId,m.sourceTurn);
+      else {
+        const anchor=readingPositions.get(draftKey);
+        if (anchor && !restoreReadingPosition(anchor) && before!=null && anchor.index<before) {
+          // Read one bounded page around the saved message, even if it is
+          // thousands of messages away from the latest page.
+          pendingReadingPage={anchor,before,top:chat.scrollTop};
+          by("earlier").disabled=true;
+          post("historyPage",{conversationKey:reportingKey,before:Math.min(before,anchor.index+24),readingIndex:anchor.index});
+        } else if (transcript && !anchor) followOnReady={key:reportingKey,top:chat.scrollTop};
+      }
       if (m.returnedToRestart) prompt.focus({preventScroll:true});
       by("sessions").value = m.sessionId;
       by("report").hidden = false;
     } else if (m.type === "historyPageError") {
       if (m.conversationKey!==reportingKey) return;
+      pendingReadingPage=undefined;
       by("earlier").disabled=locked;
       historyGap?.removeAttribute("aria-busy");
       transcriptFind?.failed(m.message);
       status.textContent=m.message;
     } else if (m.type === "historyPage") {
       if (m.conversationKey!==undefined && m.conversationKey!==reportingKey) return;
+      if (Number.isSafeInteger(m.readingIndex)) {
+        const pending=pendingReadingPage;
+        pendingReadingPage=undefined;
+        by("earlier").disabled=locked;
+        if (!pending || locked || Math.abs(chat.scrollTop-pending.top)>2 || before!==pending.before ||
+            pending.anchor.index!==m.readingIndex || !m.entries.some(entry=>entry.index===m.readingIndex)) return;
+        const last=m.entries.at(-1).index;
+        for (const entry of [...m.entries].reverse())
+          row(entry.role==="user"?"You":"CodeFactory",entry.text,true,entry.index,entry.work,entry);
+        addHistoryGap(chat.querySelector('article[data-message-index="'+last+'"]'),last,last+1<before ? before : null);
+        groupThinkingRows();
+        placeRetry();
+        before=m.before;by("earlier").hidden=before==null;
+        restoreReadingPosition(pending.anchor);
+        return;
+      }
       if (m.gapAfter != null) {
         if (!historyGap?.isConnected) return;
         const next = historyGap.nextSibling;

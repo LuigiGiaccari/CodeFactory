@@ -74,12 +74,25 @@ export async function cancelScheduledFollowup(home, scope, id, expected) {
   },"Scheduled follow-up",1000));
 }
 
+// Inspection belongs to the displayed occurrence, including across windows and restarts.
+// Serialize it with claims so a timer already offered by another host also sees the hold.
+export async function holdDueFollowup(home, scope, expected, hold) {
+  return withSessionMetadata(home,scope.workspace,scope.sessionId,stem=>updateFile(stem+".schedule",{},data=>{
+    const item=data.schedule;
+    if (!item || item.id!==expected?.id || item.nextAt!==expected.nextAt ||
+        item.remaining!==expected.remaining || item.nextAt>Date.now())
+      throw Error("This follow-up changed. Review its updated time before running it.");
+    if (hold) item.heldForReview=true;
+    else delete item.heldForReview;
+  },"Scheduled follow-up",1000));
+}
+
 // Called only after obtaining the conversation writer lock. Commit the occurrence
 // before dispatch so reopening the same chat cannot repeat an external action.
 export async function claimScheduledFollowup(home, scope, id) {
   return updateFile(await fileFor(home,scope),{},data=>{
     const now = Date.now(), current = data.schedule;
-    if (!current || current.id !== id || current.nextAt > now) return null;
+    if (!current || current.id !== id || current.nextAt > now || current.heldForReview) return null;
     if (current.remaining === 1) delete data.schedule;
     else data.schedule = {...current,remaining:current.remaining===null ? null : current.remaining-1,
       nextAt:current.cron ? nextCronTime(current.cron,now) : now + current.intervalMinutes*60000};
@@ -112,8 +125,10 @@ export async function manageCronJob(home, scope, args) {
   if (args?.action !== "run_now") throw Error("Choose schedule, run_now, status or cancel.");
   return withSessionMetadata(home,scope.workspace,scope.sessionId,stem=>updateFile(stem+".schedule",{},data=>{
     const current=data.schedule;
-    if (current?.id!==item.id || current.nextAt!==item.nextAt || current.remaining!==item.remaining)
+    if (current?.id!==item.id || current.nextAt!==item.nextAt || current.remaining!==item.remaining ||
+        current.heldForReview!==item.heldForReview)
       throw Error("The schedule changed. Review it again.");
+    delete current.heldForReview;
     current.nextAt=Math.min(current.nextAt,Date.now());
     return {status:"queued for dispatch when the chat is open and idle",item:current};
   },"Scheduled follow-up",1000));

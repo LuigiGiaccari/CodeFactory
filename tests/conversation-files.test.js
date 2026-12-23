@@ -64,3 +64,11 @@ test("conversation parsing preserves prompt text and identifies complete web and
   assert.deepEqual(refs,[["D:/General/notes.txt",9],["README.md",undefined],["/tmp/map file.txt",2],["file:///D:/data/with%20spaces.txt",undefined]]);
   assert.deepEqual(nodes.map(n=>n.href).filter(Boolean),["https://www.example.test/help"]);
 });
+
+test("saved-reply search uses the visible link labels and the cells of a flattened table",async()=>{
+  const {replySearchBlocks} = await import("../apps/editor/media/transcript.js");
+  assert.deepEqual(replySearchBlocks("Review [the guide](<D:/Project Docs/guide.md>) at www.example.test.\n"+
+    "Counts: | File | Count | |---|---| | <file:///D:/notes.txt> | 2 |"),[
+    "Review the guide at www.example.test. Counts:", "File","Count","file:///D:/notes.txt","2",
+  ]);
+});

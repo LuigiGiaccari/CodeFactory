@@ -31,7 +31,7 @@ export function createChatHost(api) {
   let restartReview, restartOrigin, restartTrail = [];
   const lifetime=new AbortController();
   const usageReads=new Set(["copyUsageSummary","saveUsageSummary","getRequestInsights"]);
-  const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule","editSchedule"]);
+  const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule","editSchedule","runDueFollowup"]);
   const post = (type, data = {}) => api.post({ type, ...data });
   const openQueueFiles=queuedAttachmentPanels(api,getEngine);
   const pendingQueueFiles=new Map();
@@ -54,7 +54,7 @@ export function createChatHost(api) {
   function armSchedule(item, retryDelay=0) {
     clearTimeout(scheduleTimer);
     offeredSchedule = undefined;
-    if (!item || lifetime.signal.aborted) return;
+    if (!item || item.heldForReview || lifetime.signal.aborted) return;
     const key = conversationKey;
     const tick = () => {
       if (key !== conversationKey || lifetime.signal.aborted) return;
@@ -515,8 +515,15 @@ export function createChatHost(api) {
         const key=conversationKey, scope={workspace,sessionId,before:message.before};
         if (message.conversationKey!==undefined && message.conversationKey!==key) return;
         try {
-          const page=await (await getEngine()).conversationPage(scope);
-          if (key===conversationKey) post("historyPage",{...page,conversationKey:key,prepend:message.before!=null,gapAfter:message.gapAfter});
+          const instance=await getEngine();
+          let page=await instance.conversationPage(scope);
+          // A single large message can hit the byte limit before the reading
+          // position. End the bounded page at that message in this case.
+          const index=message.readingIndex;
+          if (Number.isSafeInteger(index) && index>=0 && page.before!=null && page.before>index)
+            page=await instance.conversationPage({...scope,before:index+1});
+          if (key===conversationKey) post("historyPage",{...page,conversationKey:key,prepend:message.before!=null,gapAfter:message.gapAfter,
+            ...(Number.isSafeInteger(index) && {readingIndex:index})});
         } catch (error) {
           if (key===conversationKey) post("historyPageError",{conversationKey:key,message:"Could not load earlier messages. "+error.message});
         }
@@ -575,7 +582,7 @@ export function createChatHost(api) {
         const result=await instance.restart({workspace,sessionId,turn:review.turn,restore:message.restore===true,revision:review.revision,selectedPaths});
         await resume(instance,result.sessionId);
         post("restartDraft",{prompt:result.prompt});
-      } else if (["getSchedule","createSchedule","editSchedule","cancelSchedule"].includes(message.type)) {
+      } else if (["getSchedule","createSchedule","editSchedule","cancelSchedule","runDueFollowup"].includes(message.type)) {
         const key = conversationKey;
         if (!sessionId || message.conversationKey !== key) return;
         const scope = {workspace,sessionId};
@@ -593,6 +600,8 @@ export function createChatHost(api) {
             if (key===conversationKey) post("scheduleEdited",{conversationKey:key,expected,item});
           } else if (message.type === "cancelSchedule") {
             await instance.cancelScheduledFollowup({...scope,id:message.id});
+          } else if (message.type === "runDueFollowup") {
+            await instance.releaseDueFollowup({...scope,expected:message.expected});
           }
           if (message.type!=="getSchedule") api.scheduleChanged?.(home,scope.workspace,scope.sessionId);
           if (message.type==="createSchedule" || message.type==="editSchedule")
@@ -1440,12 +1449,12 @@ export function createChatHost(api) {
   function selectionTarget() {
     return workspace && !lifetime.signal.aborted && !runRequested ? conversationKey : undefined;
   }
-  function attachSelection(snapshot,expectedWorkspace,expectedKey=conversationKey) {
+  function attachSelection(snapshot,expectedWorkspace,expectedKey=conversationKey,unique=false) {
     if (runRequested) throw Error("Wait for the current response to finish before attaching a selection.");
     return enqueue(()=>{
       if (lifetime.signal.aborted || !workspace || !expectedWorkspace || relative(workspace,expectedWorkspace)!=="" || conversationKey!==expectedKey)
         throw Error("The conversation changed. Select the text again.");
-      return context.add(snapshot);
+      return context.add(snapshot,unique);
     });
   }
   function attachPastedImages(items,expectedKey) {
