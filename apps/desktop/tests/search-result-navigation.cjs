@@ -4,6 +4,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const launchCandidate = require("./launch-candidate.cjs");
+const {openTab,focusTab,closeTab} = require("./conversation-tab.cjs");
 
 module.exports = async function verifySearchNavigation(executablePath) {
   const {withSession} = await import("../../../packages/engine/sessions.js");
@@ -27,7 +28,8 @@ module.exports = async function verifySearchNavigation(executablePath) {
         "| Gauge | Setting |\n| --- | --- |\n| Dock | **Lower** limit |\n\n"+
         "```txt\nKeep **literal** symbols.\n```",
       "Literal **harbor** threshold in a user prompt."]);
-    await seed(path.join(desktop,"projects",project.id),"Project notes",["Tide fourth"]);
+    const projectChat = await seed(path.join(desktop,"projects",project.id),"Project notes",["Tide fourth"]);
+    const spare = await seed(home,"Chart notes",["Read the chart."]);
     await fs.writeFile(path.join(desktop,"settings.json"),JSON.stringify({workspace,projects:[project],selectedSessions:{[workspace]:active}}));
     const profile=path.join(home,"provider.json");
     await fs.writeFile(profile,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:1/v1"},
@@ -128,6 +130,35 @@ module.exports = async function verifySearchNavigation(executablePath) {
     await fs.writeFile(path.join(workspace,"b.txt"),"tide at noon\n");
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1200,760));
     await page.waitForFunction(()=>innerWidth===1200);
+    await page.locator("#sideConversations").click();
+    const saved=list.locator('button[data-session-id="'+spare+'"]');
+    const draft="Keep my notes while comparing the two readings.";
+    await page.locator("#prompt").fill(draft);
+    const peer=await openTab(app,()=>saved.click({button:"middle"}));
+    await peer.waitForFunction(id=>document.getElementById("sessions").value===id,spare);
+    await focusTab(app,page);
+    await saved.click({button:"right"});
+    await page.getByRole("menuitem",{name:"Open in new tab",exact:true}).click();
+    await peer.waitForFunction(()=>{
+      const {active,current}=document.getElementById("openConversationTabs").dataset;
+      return active===current;
+    });
+    assert.equal(await peer.locator("#openConversationTabs [role=tab]").count(),2);
+    await closeTab(peer);
+    await page.keyboard.press("Control+Shift+f");
+    await query.fill("Tide fourth");
+    const hit=list.locator(".side-match").filter({hasText:"Tide fourth"});
+    const matchTab=await openTab(app,()=>hit.press("Control+Enter"));
+    await matchTab.waitForFunction(id=>document.getElementById("sessions").value===id,projectChat);
+    await matchTab.locator("#chat article.search-hit:focus .turn-body").filter({hasText:"Tide fourth"}).waitFor();
+    await matchTab.waitForFunction(()=>CSS.highlights.get("conversation-match")?.values().next().value?.toString()==="Tide fourth");
+    await closeTab(matchTab);
+    await hit.waitFor();
+    assert.equal(await query.inputValue(),"Tide fourth");
+    assert.equal(await page.locator("#prompt").inputValue(),draft);
+    assert.equal(await page.locator("#sessions").inputValue(),active);
+    await query.press("Escape");
+    console.log("Saved chat tab gestures preserved the original draft and search, reused an open tab and focused the exact message in a different project.");
     await page.locator('#filesPlacement input[value="both"]').evaluate(radio => radio.click());
   await page.locator("#sideFiles").click();
     await page.locator("#sideFindText").click();

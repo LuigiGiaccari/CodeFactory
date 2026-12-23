@@ -110,7 +110,16 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   assert.equal(await page.locator('[data-session-id="new"]').count(),0,"Unsent text never creates a chat row");
   const savedDraft=page.locator('[data-session-id="'+first+'"]');
   const callsBefore=calls.length;
-  await savedDraft.click();
+  const drafts=page.locator("#draftsDialog"), query=page.locator("#draftsQuery");
+  await page.locator("#draftsToggle").click();
+  await drafts.getByText(unsent,{exact:true}).waitFor();
+  await query.fill("unfinished next message");
+  const result=drafts.locator("li button");
+  await result.getByText(newer,{exact:true}).waitFor();
+  assert.equal(await result.count(),1);
+  assert.ok(await result.locator("time[datetime]").isVisible());
+  await query.press("Enter");
+  await drafts.waitFor({state:"hidden"});
   await waitDraft(newer);
   await contextChip.click();
   await page.locator("#attachmentsDialog").getByText("Selected context for the first thread.",{exact:true}).waitFor();
@@ -123,6 +132,11 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   }));
   assert.equal(row.description,["Open here",...(row.unread ? ["Unread reply"] : []),
     "Unsent attachments. Open to review them.","Updated "+row.updated].join(" · "));
+  await page.locator("#draftsToggle").click();
+  await query.fill("CONTEXT.TXT");
+  await result.getByText("Files · context.txt",{exact:true}).waitFor();
+  assert.equal(await result.count(),1);
+  await drafts.getByRole("button",{name:"Close drafts"}).click();
   await page.getByRole("button",{name:"Remove context.txt",exact:true}).click();
   await savedDraft.locator(".side-draft-marker").waitFor({state:"detached"});
   await prompt.fill(newer);

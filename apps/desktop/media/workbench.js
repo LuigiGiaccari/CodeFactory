@@ -229,6 +229,7 @@ function createAttachmentChips(by, post, review) {
       post("checkAttachmentSources",{draftKey:sourceDraft,request:++sourceRequest});
   }
   window.addEventListener("focus",checkSources);
+  by("projectDiffRefresh").addEventListener("click",checkSources);
   document.addEventListener("visibilitychange",()=>{ if (!document.hidden) checkSources(); });
   dialog.addEventListener("close",checkSources);
   function updateWarnings() {
@@ -245,14 +246,15 @@ function createAttachmentChips(by, post, review) {
     warnings.hidden=!first;
     reviewChanges.onclick=first ? ()=>review(first.dataset.id) : null;
   }
-  function checked({draftKey,id,request,status}) {
+  function checked({draftKey,id,request,status,diff}) {
     if (draftKey!==sourceDraft || request!==sourceRequest) return;
     const chip=[...list.children].find(node=>node.dataset.id===id);
     if (!chip) return;
     const open=chip.querySelector(".attachment-open");
     if (status==="changed" || status==="unavailable") {
       chip.dataset.sourceWarning=status;
-      open.setAttribute("aria-description",status==="changed" ? "File changed on disk. Review the attached copy." :
+      open.setAttribute("aria-description",status==="changed" ? (diff ? "Git diff changed. Review the attached snapshot." :
+        "File changed on disk. Review the attached copy.") :
         "Source unavailable. The attached copy is preserved.");
     } else {
       delete chip.dataset.sourceWarning;
@@ -271,6 +273,13 @@ function createAttachmentChips(by, post, review) {
     if (open && !by("attachmentSource").hidden && by("attachmentText").hidden) by("attachmentSource").click();
   }
   compare.onclick=()=>showComparison(by("attachmentOnDisk").hidden);
+  const reselect=by("reselectDiff");
+  reselect.onclick=()=>{
+    dialog.close();
+    const diffs=by("railDiffs");
+    if (diffs.getAttribute("aria-expanded")==="true") by("projectDiffRefresh").click();
+    else diffs.click();
+  };
   function showSourceStatus(result) {
     const bar=by("attachmentSourceReview");
     const status=result?.status;
@@ -279,7 +288,15 @@ function createAttachmentChips(by, post, review) {
     bar.dataset.status=status || "";
     const descriptions={current:"Matches file on disk",changed:"File changed on disk",kept:"Original kept",
       unavailable:"Source unavailable. The attached copy is preserved.",failed:"Could not save this update. Reopen the preview to retry."};
-    by("attachmentSourceStatus").textContent=result?.changedAgain ? "File changed again. Review the latest copy." : descriptions[status] || "";
+    const diff=result?.diff;
+    if (diff) Object.assign(descriptions,{current:"Matches current Git change",changed:"Git diff changed",
+      unavailable:"Git change unavailable. Your snapshot is preserved. Choose the change again in File diffs."});
+    reselect.hidden=!diff || status!=="unavailable";
+    keep.textContent=diff ? "Keep snapshot" : "Keep original";
+    updateSource.textContent=diff ? "Replace" : "Update";
+    by("attachmentOnDisk").querySelector("h4").textContent=diff ? "Current Git change" : "On disk";
+    by("attachmentSourceStatus").textContent=result?.changedAgain ?
+      (diff ? "The diff changed again. Review the latest version." : "File changed again. Review the latest copy.") : descriptions[status] || "";
     const changed=status==="changed" || status==="kept";
     keep.hidden=status!=="changed";
     compare.hidden=updateSource.hidden=!changed;

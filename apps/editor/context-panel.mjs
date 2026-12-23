@@ -185,9 +185,14 @@ export function contextPanel(api,getEngine,post) {
     if (api.readAttachmentSource) item.sourceRange={path:item.name,startColumn:0,includeBreak:true};
     return item;
   }
-  const canCheck=item=>api.readAttachmentSource && item && item.kind!=="missing" && (item.sourceRange || item.sourcePath);
+  const isDiff=item=>!!item.sourceDiff || (item.kind==="text" && !item.sourcePath &&
+    item.name.startsWith("Diff · ") && /\n@@ -\d/.test(item.text));
+  const canCheck=item=>api.readAttachmentSource && item && item.kind!=="missing" && (item.sourceRange || item.sourcePath || isDiff(item));
   const fingerprint=value=>createHash("sha256").update(value.bytes || value.text).digest("hex");
   async function compareSource(item) {
+    // Older Git snapshots contain only a display label. Never guess the
+    // original repository or read a path parsed from that label.
+    if (isDiff(item) && !item.sourceDiff) return {status:"unavailable"};
     let current;
     try { current=await api.readAttachmentSource(draftWorkspace,item); }
     catch { return {status:"unavailable"}; }
@@ -202,14 +207,16 @@ export function contextPanel(api,getEngine,post) {
     await Promise.all(Array.from(snapshot,async ([id,item])=>{
       if (!canCheck(item)) return;
       const {status}=await compareSource(item);
-      if (snapshot===attachments && key===draftKey) post("attachmentChecked",{draftKey:key,id,request,status});
+      if (snapshot===attachments && key===draftKey) post("attachmentChecked",{draftKey:key,id,request,status,
+        ...(isDiff(item) && {diff:true})});
     }));
   }
   async function reviewSource(message,item) {
     if (!canCheck(item)) return;
-    const {id,request}=message;
-    const send=data=>post("attachmentSource",{id,request,...data});
+    const {id,request}=message, key=draftKey;
+    const send=data=>post("attachmentSource",{id,request,...(isDiff(item) && {diff:true}),...data});
     const {status,current,revision}=await compareSource(item);
+    if (key!==draftKey || attachments.get(id)!==item) return;
     if (!current) { send({status});return; }
     // Re-read the same source when acting. A second edit requires a fresh
     // review. The renderer never supplies replacement content or a path.

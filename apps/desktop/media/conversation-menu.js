@@ -1,3 +1,24 @@
+// Use the original row's navigation request for every gesture. In particular,
+// a match within a conversation carries a message index and search context.
+function bindConversationLink(button,open) {
+  button.type = "button";
+  button.setAttribute("aria-keyshortcuts","Control+Enter");
+  button.openInTab = () => open(true);
+  button.onclick = event => open(event.ctrlKey || event.metaKey);
+  button.onmousedown = event => {
+    if (event.button === 1) event.preventDefault(); // Avoid middle-button autoscroll.
+  };
+  button.onauxclick = event => {
+    if (event.button === 1) button.openInTab();
+  };
+  button.onkeydown = event => {
+    if (event.key !== "Enter" || event.isComposing || !(event.ctrlKey || event.metaKey)) return;
+    event.preventDefault();
+    if (!event.repeat) button.openInTab();
+  };
+  return button;
+}
+
 function createConversationMenu({by,api,workspace,hierarchy,openName,errorText}) {
   const sidebar = by("workspaceSidebar"), menu = by("sideRowMenu");
   const root = by("sideMenuRoot"), choices = by("sideMenuChoices"), share = by("sideShareDialog");
@@ -105,9 +126,13 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     parentItem?.setAttribute("aria-expanded","false");
     menu.scrollTop = 0;
   }
-  function open(trigger,point) {
+  function open(trigger,point,source) {
     if (menu.matches(":popover-open")) menu.hidePopover();
-    current = {...trigger.chatAction,point};
+    const row = trigger.closest(".side-match-group") || trigger.closest("li");
+    const openInTab = source?.closest("button")?.openInTab ||
+      row?.querySelector('button[aria-keyshortcuts="Control+Enter"]')?.openInTab;
+    current = {...trigger.chatAction,point,openInTab};
+    by("sideTabAction").hidden = !openInTab;
     current.status.textContent = "";
     showRoot();
     updateMenu();
@@ -127,14 +152,14 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     const trigger = rowTrigger(event.target);
     if (!trigger) return;
     event.preventDefault();
-    open(trigger,{x:event.clientX,y:event.clientY});
+    open(trigger,{x:event.clientX,y:event.clientY},event.target);
   });
   sidebar.addEventListener("keydown",event => {
     if (!(event.key === "ContextMenu" || event.shiftKey && event.key === "F10")) return;
     const trigger = rowTrigger(event.target);
     if (!trigger) return;
     event.preventDefault();
-    open(trigger);
+    open(trigger,undefined,event.target);
   });
   window.addEventListener("resize",position);
   menu.addEventListener("beforetoggle", event => {
@@ -180,6 +205,10 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
   }
   by("sidePinAction").onclick = () => run(pinAction(current.session));
   by("sideNameAction").onclick = () => editName(false);
+  by("sideTabAction").onclick = () => {
+    close();
+    current.openInTab();
+  };
   by("sideReadAction").onclick = () => run(current.session.unread ? "markRead" : "markUnread");
   by("sideReviewAction").onclick = () => run("reviewed",{updatedAt:current.reviewRevision});
   by("sideShareAction").onclick = () => {

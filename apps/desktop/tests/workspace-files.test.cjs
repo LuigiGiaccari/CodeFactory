@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const {listDirectory, previewFile, findFiles, findText, searchRepositories, findInRepositories,
+const {treeOperation, listDirectory, previewFile, findFiles, findText, searchRepositories, findInRepositories,
   attachmentRange,attachmentSource,discoverDiffRepositories,diffRepositoryRoot} = require("../workspace-files.cjs");
 
 async function fixture(t) {
@@ -14,6 +14,26 @@ async function fixture(t) {
   await fs.mkdir(other);
   return {workspace,other};
 }
+
+test("checking file destinations is non-mutating and committing checks for conflicts again", async t => {
+  const {workspace}=await fixture(t);
+  await fs.mkdir(path.join(workspace,"west"));
+  await fs.writeFile(path.join(workspace,"config.json"),"original");
+  const source={ref:"config.json",directory:false};
+  const move={command:"move",ref:"west",directory:true,name:"config.json",source};
+  const dest=path.join(workspace,"west","config.json");
+  const check=request=>treeOperation(workspace,{...request,checkOnly:true},{});
+  for (const command of ["move","copy","newFile","newFolder"]) await check({...move,command});
+  await check({...source,command:"rename",name:"other.json"});
+  await assert.rejects(fs.stat(dest),{code:"ENOENT"});
+  await assert.rejects(check({...move,name:"../outside"}),/valid file/);
+  await assert.rejects(check({...source,command:"delete"}),/destination/);
+  await fs.writeFile(dest,"other");
+  await assert.rejects(check(move),/already exists/);
+  await assert.rejects(treeOperation(workspace,move,{}),/already exists/);
+  assert.equal(await fs.readFile(dest,"utf8"),"other");
+  assert.equal(await fs.readFile(path.join(workspace,"config.json"),"utf8"),"original");
+});
 
 test("diff discovery finds checkouts two levels deep and rejects linked, missing and out-of-scope roots", async t => {
   const {workspace,other} = await fixture(t);

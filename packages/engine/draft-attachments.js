@@ -104,6 +104,12 @@ export function draftAttachmentStore(home) {
           Number.isSafeInteger(range.startColumn) && range.startColumn>=0 &&
           (range.endColumn===undefined || Number.isSafeInteger(range.endColumn) && range.endColumn>=0))
         item.sourceRange=range;
+      const diff=entry.sourceDiff;
+      if (kind==="text" && name.startsWith("Diff · ") && typeof diff?.path==="string" &&
+          ["staged","unstaged","untracked"].includes(diff.kind) &&
+          (diff.repository===undefined || typeof diff.repository==="string") &&
+          (diff.subfolder===undefined || typeof diff.subfolder==="string"))
+        item.sourceDiff=diff;
       if (typeof entry.keptRevision==="string") item.keptRevision=entry.keptRevision;
       items.set(id,item);
     }
@@ -130,7 +136,7 @@ export function draftAttachmentStore(home) {
         const {name,startLine,endLine} = item;
         const kind = item.originalKind || item.kind || "text";
         const entry = {id,kind,name,startLine,endLine,digest:item.digest,sourcePath:item.sourcePath,
-          sourceRange:item.sourceRange,keptRevision:item.keptRevision};
+          sourceRange:item.sourceRange,sourceDiff:item.sourceDiff,keptRevision:item.keptRevision};
         if (kind === "image" && item.caption) entry.caption = item.caption;
         if (item.kind !== "missing") {
           const bytes = kind === "image" ? item.bytes : Buffer.from(item.text);
@@ -169,6 +175,34 @@ export function draftAttachmentStore(home) {
       await fs.rmdir(group);
     } catch (error) {if (error.code!=="ENOENT") throw error;}
   }
+  // List composer metadata without opening, pruning or adopting the snapshots.
+  // Only check keys derived by the host from accessible, non-archived journals.
+  async function summaries(candidates,tabSavesOnly) {
+    const result = new Map(), root = path.join(home,"draft-attachments");
+    let names;
+    try {
+      if (!(await fs.lstat(root)).isDirectory()) return result;
+      names = new Set((await fs.readdir(root,{withFileTypes:true})).filter(entry=>entry.isDirectory()).map(entry=>entry.name));
+    } catch (error) {
+      if (error.code === "ENOENT") return result;
+      throw error;
+    }
+    for (const [key,{workspace}] of candidates) {
+      if (!names.has(digest(key))) continue;
+      const dir = await directory(key,workspace,true);
+      if (!dir) continue;
+      const file = path.join(dir,"items.json");
+      const stat = await fs.lstat(file).catch(()=>undefined);
+      if (!stat?.isFile()) continue;
+      const manifest = await readManifest(dir).catch(()=>undefined);
+      const items = manifest?.version===1 ? manifest.items : manifest;
+      if (!Array.isArray(items) || items.length>8 || (tabSavesOnly && !manifest.composer)) continue;
+      const filenames = items.map(item=>item?.name).filter(name=>typeof name==="string");
+      const text = typeof manifest.composer?.text==="string" ? manifest.composer.text : "";
+      if (filenames.length || text.trim()) result.set(key,{filenames,text,edited:stat.mtimeMs});
+    }
+    return result;
+  }
   async function withAttachments(prefix,ids,workspace,markText,tabSavesOnly) {
     const root = path.join(home,"draft-attachments");
     let names;
@@ -201,6 +235,7 @@ export function draftAttachmentStore(home) {
     });
   }
   return {
+    summaries:(...args)=>serialize(()=>summaries(...args)),
     load:(...args)=>serialize(()=>load(...args)),
     save:(key,workspace,items,previous)=>serialize(async()=>{
       // An existing primary view cannot replace a newer tab handoff until it
