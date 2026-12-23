@@ -28,7 +28,12 @@ async function checkComposerLayout(app, page) {
     for (const size of [[1180,720], [1024,768], [900,650], [720,640], [460,440]]) {
       await resize(size);
       if (size[0] === 1180) {
-        const labels = await page.locator(".side-nav-label").evaluateAll(nodes => nodes.map(label => {
+        for (const id of ["filesPlacement","browserPlacement"]) {
+          await page.locator("#"+id).evaluate(select => { select.value = "right"; select.dispatchEvent(new Event("change")); });
+        }
+        assert.ok(await page.locator("#railFiles").isVisible());
+        assert.ok(await page.locator("#railBrowser").isVisible());
+        const labels = await page.locator(".side-nav-label:visible").evaluateAll(nodes => nodes.map(label => {
           const button = label.closest("button").getBoundingClientRect();
           const range = document.createRange();
           range.selectNodeContents(label);
@@ -36,7 +41,7 @@ async function checkComposerLayout(app, page) {
           return {label:label.textContent, fits:getComputedStyle(label).clipPath === "none" &&
             text.width > 0 && text.left >= button.left && text.right <= button.right && text.bottom <= button.bottom};
         }));
-        assert.deepEqual(labels.map(item => item.label), ["Projects","Chats","Files","Browser","Settings"]);
+        assert.deepEqual(labels.map(item => item.label), ["Chats","Settings"]);
         assert.ok(labels.every(item => item.fits), "Rail labels must be readable inside their buttons");
       } else if (size[0] === 1024) {
         assert.ok(await page.locator("#sideViewPicker").isVisible());
