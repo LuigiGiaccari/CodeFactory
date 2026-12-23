@@ -270,10 +270,13 @@ function catalogDescription(model) {
 export function modelCatalog(profile) {
   return profile.models.map(model => {
     const capacity = modelInputCapacity(model);
+    const capabilities = [...new Set([...(Array.isArray(model.capabilities) ? model.capabilities : []),
+      ...(model.images ? ["images"] : []), ...(model.reasoning ? ["reasoning"] : [])])];
     return {
       id: model.id,
       displayName: (typeof model.displayName === "string" && model.displayName.trim()) || model.id,
       ...catalogDescription(model),
+      ...(capabilities.length && {capabilities}),
       priceTier: priceTier(model),
       ...(Number.isFinite(capacity) && {inputCapacity:capacity})
     };

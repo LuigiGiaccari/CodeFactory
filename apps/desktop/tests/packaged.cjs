@@ -50,7 +50,7 @@ async function checkComposerLayout(app, page) {
             visible:box.width > 0 && box.height > 0 && box.x >= 0 && box.right <= innerWidth &&
               box.y >= 0 && box.bottom <= innerHeight && element.contains(target)};
         });
-        assert.ok(hit.visible, "Header control unavailable at " + size.join("Ã—") + ": " + JSON.stringify(hit));
+        assert.ok(hit.visible, "Header control unavailable at " + size.join("×") + ": " + JSON.stringify(hit));
       };
       for (const id of ["conversationTitle","conversationActionsToggle","toolsToggle"]) await checkHeaderControl(id);
       const actions = page.locator("#conversationActionsToggle");
@@ -75,7 +75,7 @@ async function checkComposerLayout(app, page) {
           const rect=control.getBoundingClientRect();
           return rect.y+rect.height/2;
         }));
-      assert.ok(Math.max(...centers)-Math.min(...centers)<1, "Primary composer row wrapped at "+size.join("Ã—"));
+      assert.ok(Math.max(...centers)-Math.min(...centers)<1, "Primary composer row wrapped at "+size.join("×"));
       if (size[0]===460 || size[0]===1180) {
         const options=page.locator("#writingTools");
         await options.focus();
@@ -90,7 +90,7 @@ async function checkComposerLayout(app, page) {
       const clipped = await page.locator(".composer-options button:visible").evaluateAll(buttons =>
         buttons.filter(button => button.scrollWidth > button.clientWidth || button.scrollHeight > button.clientHeight)
           .map(button => button.textContent));
-      assert.deepEqual(clipped, [], "Clipped composer labels at " + size.join("Ã—"));
+      assert.deepEqual(clipped, [], "Clipped composer labels at " + size.join("×"));
       const bounds = await page.evaluate(() => {
         const chat = document.querySelector("#chat");
         const send = document.querySelector("#send");
@@ -335,6 +335,7 @@ async function core() {
   await require("./repository-diffs-and-attachment-recovery.cjs")(path.resolve(process.argv[2]));
   await require("./usage-edits-and-project-scope.cjs")(path.resolve(process.argv[2]));
   await require("./search-result-navigation.cjs")(path.resolve(process.argv[2]));
+  await require("./reading-position.cjs")(path.resolve(process.argv[2]));
 }
 
 async function workflows() {

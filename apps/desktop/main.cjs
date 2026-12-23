@@ -3,7 +3,7 @@ const path = require("node:path");
 const fs = require("node:fs/promises");
 const { pathToFileURL } = require("node:url");
 const { homedir } = require("node:os");
-const {randomUUID} = require("node:crypto");
+const {createHash,randomUUID} = require("node:crypto");
 const {createCrashStore} = require("./crash-records.cjs");
 const {monitorChatWindow, reviewPendingCrashes} = require("./crash-monitor.cjs");
 const {openProjectTerminal} = require("./terminal.cjs");
@@ -332,7 +332,7 @@ async function initialize() {
     return result;
   });
   const {listSessionSchedules} = await import(pathToFileURL(path.join(__dirname,"engine/sessions.js")).href);
-  const {scheduledFollowup,editScheduledFollowup,cancelScheduledFollowup} =
+  const {scheduledFollowup,editScheduledFollowup,cancelScheduledFollowup,holdDueFollowup} =
     await import(pathToFileURL(path.join(__dirname,"engine/scheduled-followups.js")).href);
   async function workspaceScheduleList() {
     const rows = [], unavailable = [];
@@ -380,19 +380,26 @@ async function initialize() {
     const chat=fromChat(event);
     if (!chat) throw Error("Open a Desktop window to manage scheduled follow-ups.");
     if (request?.action === "list") return workspaceScheduleList();
-    if (!["open","edit","reschedule","cancel"].includes(request?.action) || !request.expected?.id)
+    if (!["open","run","edit","reschedule","cancel"].includes(request?.action) || !request.expected?.id)
       throw Error("Choose a scheduled follow-up.");
     const {home,workspace} = await sidebarConversationLocation(request);
     const scope = {workspace,sessionId:request.sessionId}, expected=request.expected;
-    if (request.action==="open") {
+    if (request.action==="open" || request.action==="run") {
       const current=await scheduledFollowup(home,scope);
       if (!current || current.id!==expected.id || current.nextAt!==expected.nextAt ||
-          current.remaining!==expected.remaining || (current.nextAt<=Date.now())!==request.due)
+          current.remaining!==expected.remaining || (current.nextAt<=Date.now())!==request.due ||
+          (request.action==="run" && !request.due))
         throw Error("This follow-up changed. Review its updated time before opening the chat.");
       const {projectId,folder,treeId,sessionId}=request;
+      const hold=async value=>{
+        await withWorktreeRun(home,workspace,()=>holdDueFollowup(home,scope,expected,value));
+        notifyScheduleChange(home,workspace,sessionId);
+      };
+      if (request.due) await hold(true);
       await trackAction("openScheduledConversation",navigateSavedConversation(chat,{
         type:projectId ? "openProject" : "openSidebarConversation",id:projectId,folder,treeId,sessionId,openInTab:true
       }));
+      if (request.action==="run") await hold(false);
       return;
     }
     try { await trackAction("manageSchedule",withWorktreeRun(home,workspace,async () => {
@@ -496,7 +503,7 @@ async function initialize() {
     }
     if (request.action === "readArchive") {
       const page = await readHistoryPage(home,{workspace,sessionId:request.sessionId,before:request.before});
-      return {before:page.before,entries:page.entries.map(({index,role,text})=>({index,role,text}))};
+      return {before:page.before,entries:page.entries.map(({index,role,text})=>({index,role,text:role === "assistant" ? replySearchBlocks(text).join("\n\n") : text}))};
     }
     if (request.action === "copyTitle" || request.action === "copyId") {
       const {sessionId} = request;
@@ -597,7 +604,7 @@ async function initialize() {
       const label = (entry ? entry.repositoryLabel+"/" : "")+name;
       const text = label+" ("+kind+")\n"+hunk;
       if (Buffer.byteLength(text) > 64*1024) throw Error("This change exceeds the 64 KiB text attachment limit.");
-      await chat.host.attachSelection({kind:"text",name:"Diff · "+label+" · "+kind+" · "+range[1],text},workspace,request.conversationKey);
+      await chat.host.attachSelection({kind:"text",name:"Diff · "+label+" · "+kind+" · "+range[1],text},workspace,request.conversationKey,true);
       return;
     }
     if (["projectDiffs","projectDiff","treeChanges"].includes(request.action)) {
@@ -611,6 +618,13 @@ async function initialize() {
         const result = request.action === "treeChanges" ? await listProjectDiffs(root,controller.signal) :
           request.action === "projectDiffs" ? await listProjectDiffGroups(root,controller.signal) :
           await readProjectDiff(root,request.kind,request.path,controller.signal);
+        if (request.action === "projectDiff" && result.diff) {
+          const label=(entry ? entry.repositoryLabel+"/" : "")+request.path+" ("+request.kind+")\n";
+          // Use the same normalized snapshot that the review sends, including its repository and line range.
+          const hunks=result.diff.replace(/\n$/,"").split(/\r?\n/).join("\n").split(/\n(?=@@ -\d)/);
+          result.hunkKeys=hunks.filter(hunk=>hunk.startsWith("@@ -")).map(hunk=>
+            createHash("sha256").update(label+hunk).digest("hex"));
+        }
         if (entry) await readRepository(chat,workspace,request);
         controller.signal.throwIfAborted();
         if (workspace !== publishedWorkspace(chat) || request.workspaceKey !== chat.workspaceKey)
@@ -864,7 +878,10 @@ async function initialize() {
   const {selectionFromPreview,reviewImage,readImage} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
   const {readTextPage} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
   const {searchWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/search.js")).href);
-  const {dataHome,listSessions,searchSessions,organizeSession,withSessionMetadata,readManifest,readHistoryPage,renamedConversationTitle,acknowledgeAttention,withSession} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
+  const {replySearchBlocks} = require("./media/markdown.js");
+  const {dataHome,listSessions,searchSessions:searchStoredSessions,organizeSession,withSessionMetadata,readManifest,readHistoryPage,renamedConversationTitle,acknowledgeAttention,withSession} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
+  const searchSessions=(home,workspace,query,signal,options)=>
+    searchStoredSessions(home,workspace,query,signal,{...options,replyBlocks:replySearchBlocks});
   const {exportConversation} = await import(pathToFileURL(path.join(__dirname,"engine/transcript.js")).href);
   const {createProjectConversation,selectedProjectRoots} = await import(pathToFileURL(path.join(__dirname,"engine/project-context.js")).href);
   const {setWorkspaceStorageAliases,projectRootPaths} = await import(pathToFileURL(path.join(__dirname,"engine/workspace-storage.js")).href);
