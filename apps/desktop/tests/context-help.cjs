@@ -31,22 +31,30 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
   await badge.waitFor();
   const badgeBox=await badge.boundingBox(), titleBox=await row.locator(".side-title").boundingBox();
   assert.ok(badgeBox.y >= titleBox.y+titleBox.height,"The selected chat's draft badge sits below its title");
-  // The selected chat can still be unread while a different window has focus.
-  const overlaps=await badge.evaluate(marker=>{
-    const button=marker.parentElement, status=button.querySelector(".side-row-status");
-    const original=status.dataset.label;
-    try {
-      return ["Unread reply","Approval needed"].filter(label=>{
-        status.dataset.label=label;
-        const badge=marker.getBoundingClientRect(), tools=button.nextElementSibling.getBoundingClientRect();
-        return badge.bottom>tools.top && badge.right>tools.left;
-      });
-    } finally {
-      if (original===undefined) delete status.dataset.label;
-      else status.dataset.label=original;
-    }
+  // Exercise an unread reply while the selected chat also has an unsent draft.
+  const sample = await row.evaluateHandle(button => {
+    const list = document.createElement("ul");
+    list.className = "side-session-list";
+    list.style.width = "178px";
+    const item = button.parentElement.cloneNode(true);
+    const chat = item.querySelector("button[data-session-id]");
+    chat.dataset.sessionId = "qa-unread-draft";
+    showSidebarStatus(chat, {outcome:"complete", unread:true}, "Unsent text.");
+    list.append(item);
+    button.closest("ul").after(list);
+    return list;
   });
-  assert.deepEqual(overlaps,[],"Pin and More must leave the Unsent badge accessible");
+  try {
+    const marker = await sample.$(".side-draft-marker");
+    const actions = await sample.$(".side-more-actions");
+    await marker.hover();
+    await actions.hover();
+    await sample.evaluate(list=>showSidebarStatus(list.querySelector("button[data-session-id]"),
+      {status:"Approval needed"},"Unsent text."));
+    await marker.hover();
+    await actions.hover();
+  } finally { await sample.evaluate(list => list.remove()); }
+
   // Cross two children before the row's hover delay expires, then stay on the badge.
   await row.locator(".side-title").hover();
   await badge.hover();

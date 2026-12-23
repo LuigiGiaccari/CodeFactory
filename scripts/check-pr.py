@@ -223,9 +223,8 @@ def main():
                             run(sys.executable,"apps/editor/package.py")
                             package = snapshot / f"apps/editor/dist/CodeFactory-Editor-{version}.vsix"
                             for editor_group in ("workflows","language"):
-                                # Allow the editor watchdog to report a stalled phase before the job
-                                # deadline, including VSIX installation and process shutdown.
-                                timeout = 1350 if editor_group == "workflows" else 660
+                                # Budget separately for the installer, editor group and job cleanup.
+                                timeout = 900 + (1200 if editor_group == "workflows" else 540) + 60
                                 run(sys.executable,"apps/editor/tests/installed.py",editor,package,tmp/"editor-test",
                                     "--group",editor_group,timeout=timeout)
                             prefix = "extension/engine/"

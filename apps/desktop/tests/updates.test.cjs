@@ -337,9 +337,18 @@ for (const mode of ["exit","restart","background job"]) test("Windows update han
   await fs.mkdir(path.join(contents, "application/resources/app"), { recursive: true });
   await fs.writeFile(path.join(contents, "application/resources/app/package.json"), JSON.stringify({ name: "codefactory-desktop", version: "1.0.1" }));
   const updatedExe = path.join(contents,"application/CodeFactory.exe");
-  // A tiny GUI executable records its launch from the updated installation without opening a window.
+  // Publish the launch receipt only after closing the file. The reader polls for its existence.
   execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-    "Add-Type -OutputType WindowsApplication -OutputAssembly $env:CF_TEST_EXE -TypeDefinition 'using System; using System.IO; public class UpdatedDesktop { public static void Main() { File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,\"reopened.txt\"), Environment.CurrentDirectory); } }'"],
+    `Add-Type -OutputType WindowsApplication -OutputAssembly $env:CF_TEST_EXE -TypeDefinition '
+      using System;
+      using System.IO;
+      public class UpdatedDesktop {
+        public static void Main() {
+          var receipt = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "reopened.txt");
+          File.WriteAllText(receipt + ".tmp", Environment.CurrentDirectory);
+          File.Move(receipt + ".tmp", receipt);
+        }
+      }'`],
     { windowsHide:true, env:{...process.env, CF_TEST_EXE:updatedExe} });
   await fs.writeFile(path.join(contents, "install.ps1"), "throw 'The updater must use the installed helper.'");
   execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",

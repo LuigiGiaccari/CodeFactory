@@ -351,8 +351,6 @@ body.side-collapsed #workspaceSidebar { display:none }
   border-radius:4px; background:var(--side-bg);
 }
 .side-session-row:has(> [aria-current="true"]) > .side-row-tools { top:auto; bottom:2px; transform:none }
-/* Allow the draft marker to wrap before it would sit beneath Pin and More. */
-#workspaceSidebar .side-session-list button[aria-current="true"] .side-draft-marker { margin-inline-end:48px }
 @media (hover:hover) {
   #projectChats li { position:relative }
   #projectChats li > .side-row-tools { position:absolute; inset-inline-end:0; border-radius:4px; background:var(--side-bg); pointer-events:none }
@@ -439,6 +437,8 @@ body.side-collapsed #workspaceSidebar { display:none }
   .side-session-list button:not([aria-current]) .side-title-prefix { display:none }
   /* The row's hover and keyboard-focus help includes its full update time. */
   .side-session-list time { display:none }
+  /* Keep the selected draft's badge clear of the two overlaid row actions. */
+  .side-session-row > button[aria-current="true"] .side-draft-marker { margin-inline-end:48px }
   #workspaceSidebar .side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) > button[data-session-id]:not([aria-current]) { padding-inline-end:54px }
   @media (hover:none) {
     #workspaceSidebar .side-session-row > button[data-session-id]:not([aria-current]) { padding-inline-end:54px }
