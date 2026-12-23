@@ -367,7 +367,7 @@ function createAttachmentChips(by, post, review) {
     const missing = item.kind==="missing";
     const labelButton = (selector,label)=>{
       const button=chip.querySelector(selector);
-      button.title=label;
+      if (item.kind!=="selection" || selector!==".attachment-open") button.title=label;
       button.setAttribute("aria-label",label);
     };
     labelButton(".attachment-open",missing ? "Reattach "+item.name : "Preview "+item.label);
@@ -843,10 +843,11 @@ function setupInferenceViewport(by) {
   let localTabs = [], otherTabs = [];
   function tabStatus(tab) {
     const unread = tab.markedUnread ? "manual" : Number.isSafeInteger(tab.unreadIndex);
-    const [symbol,label] = conversationStatus({...tab,unread,open:!!tab.sessionId},tab.draft);
-    const description = [symbol !== "saved" && label,tab.draft && symbol !== "draft" && "Unsent draft",
+    const [symbol,label] = conversationStatus({...tab,unread,open:!!tab.sessionId},tab.draft && !tab.outcome);
+    const alsoDraft = tab.draft && symbol !== "draft";
+    const description = [symbol !== "saved" && label,alsoDraft && "Unsent draft",
       unreadDescription(unread)].filter(Boolean).join(" · ");
-    return {symbol,description,unread};
+    return {symbol,description,unread,alsoDraft};
   }
   function renderChoices() {
     const previous = query.getAttribute("aria-activedescendant");
@@ -882,9 +883,7 @@ function setupInferenceViewport(by) {
       }
       const row = document.createElement("span"), label = document.createElement("span");
       row.className = "tab-choice-row";
-      const icon = sidebarGlyph("status-"+symbol);
-      icon.classList.add("side-status-icon");
-      icon.dataset.status = symbol;
+      const icon = sidebarStatusGlyph(symbol);
       const prefix = prefixes.get(tab.title);
       const tail = document.createElement("strong");
       tail.textContent = tab.title.slice(prefix.length);
@@ -1059,9 +1058,7 @@ function setupInferenceViewport(by) {
         const prefix = document.createElement("span"), tail = document.createElement("span");
         prefix.className = "tab-shared-prefix";
         label.append(prefix,tail);
-        const icon = sidebarGlyph("status-saved");
-        icon.classList.add("side-status-icon");
-        select.append(icon,label);
+        select.append(sidebarStatusGlyph("saved"),label);
         select.onclick = () => api.postMessage({type:"selectConversationTab",id:tab.id});
         dismiss.className = "close-conversation-tab";
         dismiss.textContent = "×";
@@ -1094,10 +1091,13 @@ function setupInferenceViewport(by) {
         tail.textContent = "Approval needed · "+tab.title;
       }
 
-      const {symbol,description,unread} = tabStatus(tab);
+      const {symbol,description,unread,alsoDraft} = tabStatus(tab);
       const icon = select.firstElementChild;
       icon.dataset.status = symbol;
       icon.querySelector("use").setAttribute("href","#cf-status-"+symbol);
+      const pencil = select.querySelector(".side-status-icon + .side-status-icon");
+      if (alsoDraft && !pencil) icon.after(sidebarStatusGlyph("draft"));
+      if (!alsoDraft) pencil?.remove();
       group.classList.toggle("unread",!!unread);
       group.classList.toggle("draft-tab",!!tab.draft);
       select.title = [tab.title,description].filter(Boolean).join(" · ");

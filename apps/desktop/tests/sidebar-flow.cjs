@@ -111,6 +111,17 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     assert.equal(await review.locator(".attention-open small").count(),0);
     assert.equal(await review.locator('.attention-open[aria-keyshortcuts="Control+Enter"]').count(),2,
       "Each grouped reply keeps its own open-in-tab shortcut");
+    const unreadReview=review.locator(".attention-open[data-unread]");
+    await unreadReview.waitFor();
+    assert.match(await unreadReview.getAttribute("aria-description"),/Unread reply · Ready for review/);
+    await page.locator("#prompt").fill("Check this response before sending.");
+    const reviewDraft=review.locator('.attention-open:has([data-status="draft"])');
+    await reviewDraft.locator('[data-status="draft"]').waitFor();
+    assert.match(await reviewDraft.getAttribute("aria-description"),/Ready for review · Unsent draft/);
+    assert.ok(await reviewDraft.evaluate(row=>row.parentElement.querySelector(".attention-review") &&
+      !row.hasAttribute("data-unread")),"A read reply can have both a draft and a review action");
+    await page.locator("#prompt").fill("");
+    await reviewDraft.waitFor({state:"detached"});
     await activity.locator("summary").press("Enter");
     await focusTab(app,peer);
     await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].focus());

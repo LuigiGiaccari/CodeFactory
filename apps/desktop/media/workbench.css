@@ -831,20 +831,42 @@ main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
   position:absolute; inset:0 auto auto 0; overflow:hidden; pointer-events:none; user-select:none;
   color:transparent; forced-color-adjust:none;
 }
-#pasteInk span, #pastedText .paste-number {
+#pasteInk span { position:relative; pointer-events:auto }
+#pasteInk[data-native] span, #pastedText .paste-number {
   background:color-mix(in srgb,var(--accent) 21%,transparent); border-radius:5px;
 }
-#pasteInk span { pointer-events:auto; clip-path:inset(0 1px round 4px) }
-#pasteInk span.active { background:color-mix(in srgb,var(--accent) 38%,transparent) }
+/* Paint above the native brackets, leaving the textarea in charge of all
+   pointer events and caret positions. Adjacent badges share a 4px gutter. */
+@media (forced-colors:none) {
+  /* Cover bracket strokes under the rounded corners, leaving caret edges clear. */
+  #pasteInk:not([data-native]) span::before {
+    content:""; position:absolute; inset:0 1px -1px; z-index:1; pointer-events:none; background:var(--surface);
+  }
+  #pasteInk:not([data-native]) span::after {
+    content:attr(data-reference); position:absolute; inset:0 1px; z-index:1; pointer-events:none;
+    display:grid; place-items:center; overflow:hidden; border-radius:5px;
+    background:color-mix(in srgb,var(--accent) 18%,var(--surface)); color:var(--accent);
+    border-inline:1px solid var(--surface); font:650 .81rem/1 var(--ui); font-variant-numeric:tabular-nums;
+  }
+  #pasteInk:not([data-native]) span.active::after { background:var(--accent); color:var(--on-accent) }
+}
+#pasteInk[data-native] span.active { background:color-mix(in srgb,var(--accent) 38%,transparent) }
 #pastedText details.active > summary,
 #composer:has(#pasteInk .active) #draftItemsToggle[aria-expanded="false"] {
   background:color-mix(in srgb,var(--accent) 13%,transparent); border-radius:5px;
 }
-#pasteReferencePreview {
-  position:fixed; inset:auto; margin:0; pointer-events:none; padding:6px 9px;
-  max-width:min(36rem,calc(100vw - 16px)); overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+#pasteReferencePreview, .attachment-chip[data-kind="selection"] .attachment-open::before {
+  position:fixed; margin:0; pointer-events:none; padding:6px 9px;
+  max-width:min(36rem,calc(100vw - 16px)); overflow-wrap:anywhere; white-space:normal;
   background:var(--surface); color:var(--text); border:1px solid var(--side-edge);
   border-radius:6px; box-shadow:0 3px 12px rgb(0 0 0 / 16%); font:500 var(--type-control) var(--ui);
+}
+#pasteReferencePreview { inset:auto; width:max-content }
+.attachment-chip[data-kind="selection"] { anchor-scope:--source-chip }
+.attachment-chip[data-kind="selection"] .attachment-open { anchor-name:--source-chip }
+.attachment-chip[data-kind="selection"] .attachment-open:is(:hover,:focus-visible)::before {
+  content:attr(aria-label); position-anchor:--source-chip; z-index:12; width:max-content;
+  bottom:calc(anchor(top) + 6px); left:clamp(8px,anchor(left),100vw - 36rem - 8px);
 }
 #prompt::placeholder { opacity:1; color:var(--secondary) }
 #prompt:placeholder-shown { min-height:1.75em; max-height:min(64vh,28rem) }

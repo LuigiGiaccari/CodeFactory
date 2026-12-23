@@ -61,14 +61,17 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   function updateFileBar() {
     const index = selectedIndex();
     const focused = document.activeElement;
-    pathBar.hidden = index < 0;
+    // Short windows already identify the patch in the collapsed file picker.
+    pathBar.hidden = index < 0 || shortWindow.matches;
     if (index >= 0) {
       const name = (repo.options.length > 1 ? repo.selectedOptions[0].text+" · " : "")+sourcePath();
       const position = labels[selected.kind]+" · "+(index+1)+" of "+matches.length;
+      const shortName = pathLabels.get(selected.path) || selected.path;
       pathLabel.textContent = sourcePath();
-      pathLabel.title = name;
+      pathBar.title = name;
+      by("projectDiffName").textContent = shortName;
       by("projectDiffPosition").textContent = position;
-      by("projectDiffCurrentFile").textContent = pathLabels.get(selected.path) || selected.path;
+      by("projectDiffCurrentFile").textContent = shortName;
       by("projectDiffFilePosition").textContent = position;
       fileToggle.title = name+" · "+position;
       fileToggle.setAttribute("aria-label","Choose changed file: "+fileToggle.title);

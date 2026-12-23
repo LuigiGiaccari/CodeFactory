@@ -76,12 +76,14 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   const box=await marks.nth(1).boundingBox();
   await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
   await preview.waitFor();
-  assert.match(await preview.textContent(),/Second excerpt/);
+  assert.match(await preview.textContent(),/20 lines · Second excerpt/);
   assert.match(await list.locator("details.active summary").textContent(),/Second excerpt/);
   await input.focus();
   await input.evaluate(node=>node.setSelectionRange(6,6));
   await input.press("ArrowRight");
   await page.waitForFunction(()=>document.querySelector("#pasteReferencePreview:popover-open")?.textContent.includes("## Assistant"));
+  assert.match(await preview.textContent(),/19 lines · ## Assistant/);
+  assert.ok(await page.locator("#pasteInk").evaluate(ink=>ink.hasAttribute("data-native")),"Show native text at the caret");
   assert.equal(await marks.first().getAttribute("class"),"active");
   assert.equal(await copyDraft(),"Why? ["+raw+extra+" end here");
   await preview.waitFor({state:"hidden"});

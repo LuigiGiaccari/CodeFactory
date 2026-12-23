@@ -1986,6 +1986,7 @@
     const kinds = !treeRepository && gitEdits.get(path) || [];
     const inChat = !treeRepository && chatEdits.has(path);
     if (!kinds.length && !inChat) {
+      if (row.dataset.change) row.querySelector(".tree-change")?.remove();
       delete row.dataset.change;
       row.title = path;
       row.removeAttribute("aria-description");
@@ -1993,9 +1994,16 @@
     }
     const change = kinds.includes("untracked") ? "New" : "Edited";
     const details = [...kinds, ...(inChat ? ["changed in this chat"] : [])].join(", ");
-    row.dataset.change = change;
-    row.title = path + " (" + details + ")";
-    row.setAttribute("aria-description",details);
+    if (row.dataset.change !== change) {
+      row.querySelector(".tree-change")?.remove();
+      const marker = sidebarGlyph(change === "New" ? "status-new" : "icon-rename");
+      marker.classList.add("tree-change");
+      row.append(marker);
+      row.dataset.change = change;
+    }
+    // The shared help popover reads the same description on hover and keyboard focus.
+    row.removeAttribute("title");
+    row.setAttribute("aria-description",change+" · "+details+" · "+path);
   }
   function markEditedRows() {
     for (const row of fileTree.querySelectorAll("button[data-path]:not([aria-expanded])")) markEdited(row);
@@ -2015,22 +2023,44 @@
     }
     markEditedRows();
   }
+  const treeMenu = createTreeMenu(by);
   let treeClipboard;
-  function showTreeActions(ref = "", directory = true, shortcut) {
-    const menu = by("treeActions"), commands = by("treeCommands");
+  function showTreeActions(trigger, ref = "", directory = true, {point,shortcut} = {}) {
     const scope = workspaceKey, repository = treeRepository, sessionId = fileSessionId;
     const valid = () => scope === workspaceKey && repository === treeRepository && sessionId === fileSessionId;
     const base = ref.split("/").pop();
     const folder = directory ? ref : ref.split("/").slice(0,-1).join("/");
-    commands.replaceChildren();
-    function action(label,run,enabled=true) {
-      const control = button(label,async () => {
-        menu.close();
-        try { if (valid()) await run(); }
-        catch (error) { treeNotice.hidden=false; treeNotice.textContent=errorText(error); }
-      });
-      control.disabled=!enabled;
-      commands.append(control);
+    const source = treeClipboard;
+    const canPaste = !!source && source.scope === scope;
+    async function run(command) {
+      if (!valid()) return;
+      try {
+        switch (command) {
+          case "cut":
+          case "copy":
+            treeClipboard = {scope,ref,directory,command:command === "cut" ? "move" : "copy"};
+            return;
+          case "paste":
+            if (canPaste) await edit(source.command,source.ref.split("/").pop(),source);
+            return;
+          case "newFile":
+          case "newFolder":
+          case "delete":
+          case "rename":
+            await edit(command,command === "rename" ? base : "");
+            return;
+          case "find":
+            by("sideFindText").click();
+            by("fileTextRepository").value=repository;
+            by("fileTextFolder").value=folder;
+            by("fileTextFolder").dispatchEvent(new Event("input"));
+            return;
+          default:
+            await perform(command);
+        }
+      } catch (error) {
+        if (valid()) { treeNotice.hidden=false; treeNotice.textContent=errorText(error); }
+      }
     }
     async function perform(command,extra={}) {
       if (!valid()) return;
@@ -2042,10 +2072,12 @@
       const dialog=by("treeEdit"), input=by("treeName"), confirm=by("treeConfirm"), notice=by("treeEditNotice");
       const deleting=command==="delete", origin=by("treeOrigin"), destination=by("treeDestination");
       const verb={copy:"Copy",move:"Move",rename:"Rename",delete:"Move to Trash",newFile:"Create file",newFolder:"Create folder"}[command];
-      const target=source?.ref || (deleting || command==="rename" ? ref : "");
-      const parent=command==="rename" ? ref.split("/").slice(0,-1).join("/") : folder;
+      const renaming=command==="rename";
+      const target=source?.ref || (deleting ? ref : "");
+      const parent=renaming ? ref.split("/").slice(0,-1).join("/") : folder;
       by("treeEditLabel").textContent=deleting ? "Move "+(directory ? "folder" : "file")+" to Trash?" : verb;
-      by("treeEditScope").textContent=[by("activeProjectName").textContent,primaryPath].filter(Boolean).join(" · ");
+      by("treeEditScope").textContent=renaming ? [treeWorkspace.textContent,parent].filter(Boolean).join(" / ") :
+        [by("activeProjectName").textContent,primaryPath].filter(Boolean).join(" · ");
       origin.hidden=!target;
       origin.querySelector("small").textContent=deleting ? "Selected path" : "Source";
       origin.querySelector("bdi").textContent=target;
@@ -2061,10 +2093,11 @@
       function checkName() {
         const name=input.value, ticket=++revision;
         clearTimeout(timer);
-        destination.querySelector("bdi").textContent=[parent,name].filter(Boolean).join("/");
+        destination.hidden = renaming && (!name || name === base);
+        destination.querySelector("bdi").textContent=destination.hidden ? "" : [parent,name].filter(Boolean).join("/");
         confirm.disabled=true;
         notice.textContent="";
-        if (!name) return;
+        if (!name || destination.hidden) return;
         timer=setTimeout(async()=>{
           try {
             await api.files({action:"treeOperation",command,checkOnly:true,name,source,ref,directory,workspaceKey:scope,repository,sessionId});
@@ -2078,7 +2111,12 @@
       const closed=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
       dialog.showModal();
       if (deleting) by("treeCancel").focus();
-      else { input.focus(); input.select(); checkName(); }
+      else {
+        input.focus();
+        const dot = renaming && !directory ? base.lastIndexOf(".") : -1;
+        input.setSelectionRange(0,dot > 0 ? dot : value.length);
+        checkName();
+      }
       await closed;
       clearTimeout(timer);
       revision++;
@@ -2087,35 +2125,35 @@
       await perform(command,{name:input.value,source});
       if (command==="move") treeClipboard=undefined;
     }
-    if (!repository) {
-      action("New file…",()=>edit("newFile"));
-      action("New folder…",()=>edit("newFolder"));
-      if (ref) for (const [label,command] of [["Cut","move"],["Copy","copy"]])
-        action(label,()=>{treeClipboard={scope,ref,directory,command};});
-      const source=treeClipboard;
-      action("Paste…",()=>edit(source.command,source.ref.split("/").pop(),source),source?.scope===scope);
-      if (ref) {
-        action("Rename…",()=>edit("rename",base));
-        action("Delete…",()=>edit("delete"));
-      }
-    }
-    action("Reveal in File Explorer",()=>perform("reveal"));
-    action("Open in terminal",()=>perform("terminal"));
-    action("Find in folder…",()=>{
-      by("sideFindText").click();
-      by("fileTextRepository").value=repository;
-      by("fileTextFolder").value=folder;
-      by("fileTextFolder").dispatchEvent(new Event("input"));
-    });
-    action("Add to chat",()=>perform("attach"));
-    action("Copy path",()=>perform("path"));
-    action("Copy relative path",()=>perform("relative"));
+    // Secondary repositories are read-only. Keep keyboard dispatch independent
+    // of translated captions and shortcut hints.
     if (shortcut) {
-      const match = Array.from(commands.children).find(control=>control.textContent===shortcut);
-      if (match && !match.disabled) match.click();
-    } else menu.showModal();
+      if (!repository && ref) void run(shortcut);
+      return;
+    }
+    const parentName = folder.split("/").pop() || treeWorkspace.textContent;
+    const suffix = directory ? "…" : " in "+parentName+"…";
+    const create = [["newFile","New file"+suffix,"new-file"],["newFolder","New folder"+suffix,"new-folder"]];
+    const paste = ["paste","Paste…","paste","Control+V",!canPaste];
+    const explore = [
+      ["attach",directory ? "Add folder path to chat" : "Add to chat","add-chat"],
+      ["reveal","Reveal in File Explorer","folder"],
+      ["terminal","Open in terminal","terminal"],
+      ["find","Find in folder…","search"]
+    ];
+    const paths = [["relative","Copy relative path","relative"],["path","Copy full path","link"]];
+    const editItems = [["cut","Cut","cut","Control+X"],["copy","Copy","copy","Control+C"],paste,["rename","Rename…","rename","F2"]];
+    const remove = [["delete","Move to Trash…","delete","Delete"]];
+    const groups = repository ? [explore,paths] :
+      !ref ? [[...create,paste],explore,paths] :
+      directory ? [create,explore,paths,editItems,remove] : [explore,paths,editItems,create,remove];
+    treeMenu.open(trigger,point,ref || treeWorkspace.textContent,directory,groups,run);
   }
-  by("treeRootActions").onclick=()=>showTreeActions();
+  by("treeRootActions").onclick=event=>{
+    event.preventDefault();
+    if (by("treeActions").matches(":popover-open")) treeMenu.close(true);
+    else showTreeActions(event.currentTarget);
+  };
   function fileEntry(entry) {
     const item = document.createElement("li");
     const directory = entry.kind === "directory";
@@ -2137,23 +2175,31 @@
     });
     row.dataset.path = entry.path;
     row.title = entry.path;
+    row.setAttribute("aria-haspopup","menu");
     row.addEventListener("keydown",event=>{
+      if (event.altKey || event.isComposing) return;
       const key=event.key.toLowerCase();
-      const shortcut=(event.ctrlKey || event.metaKey) ? ({x:"Cut",c:"Copy",v:"Paste…"})[key] :
-        ({f2:"Rename…",delete:"Delete…"})[key];
-      if (!shortcut || event.altKey || event.shiftKey) return;
+      const modified=event.ctrlKey || event.metaKey;
+      if (!modified && (key === "contextmenu" || (key === "f10" && event.shiftKey))) {
+        event.preventDefault();
+        showTreeActions(row,entry.path,directory);
+        return;
+      }
+      const shortcut=modified ? ({x:"cut",c:"copy",v:"paste"})[key] :
+        ({f2:"rename",delete:"delete"})[key];
+      if (!shortcut || event.shiftKey) return;
       event.preventDefault();
-      showTreeActions(entry.path,directory,shortcut);
+      showTreeActions(row,entry.path,directory,{shortcut});
     });
     row.addEventListener("contextmenu",event=>{
       event.preventDefault();
-      showTreeActions(entry.path,directory);
+      showTreeActions(row,entry.path,directory,{point:{x:event.clientX,y:event.clientY}});
     });
-    if (!directory) markEdited(row);
     if (directory) row.setAttribute("aria-expanded", "false");
     if (!directory && repository === selectedRepository && entry.path === selectedFile) row.setAttribute("aria-current", "true");
     const glyph = by(directory ? "sideDirectoryGlyph" : "sideFileGlyph").content.cloneNode(true);
     row.append(glyph, document.createTextNode(entry.name));
+    if (!directory) markEdited(row);
     item.append(row);
     return item;
   }
@@ -2216,6 +2262,7 @@
     treeWorkspace.title = secondary ? treeRepository : primaryPath || treeWorkspace.textContent;
   }
   function changeTreeRepository(repository) {
+    treeMenu.close();
     treeRepository = treePicker.value = diffPicker.value = repository;
     projectDiffs.setScope(workspaceKey,treeRepository,fileSessionId);
     updateTreeWorkspace();
@@ -2410,6 +2457,7 @@
       changedFiles.setScope(workspaceKey,activeId);
       refreshSessions(m.sessions);
     } else if (m.type === "workflowState" && conversationKey && conversationKey === m.conversationKey) {
+      if (fileSessionId !== m.sessionId) treeMenu.close();
       fileSessionId = m.sessionId;
       const changedSearchScope = setSearchRepositories(m.fileRepositories);
       projectDiffs.setScope(workspaceKey,treeRepository,fileSessionId);
@@ -2444,6 +2492,7 @@
       textSearch.changeWorkspace(!!workspaceKey);
       by("sideFindFile").disabled = !workspaceKey;
       conversationMenu.reset();
+      treeMenu.close();
       if (renameDialog.open) closeRename();
       by("sideOrganizeStatus").textContent = "";
       updateTreeWorkspace();
