@@ -624,6 +624,8 @@ function setupInferenceViewport(by) {
     }
     if (!visible.length) return;
     const first=visible[0].bar.dataset.index, last=visible.at(-1).bar.dataset.index;
+    // The chart already labels the selected bar. Offer a shortcut when it scrolls out of view.
+    locate.hidden=visible.some(({bar})=>bar.getAttribute("aria-pressed")==="true");
     const label=first===last ? "Call "+first+" in view" : "Calls "+first+"–"+last+" in view";
     if (range.textContent!==label) range.textContent=label;
     // Keep labels outside the scrolling chart so they never change its scroll width.
@@ -834,7 +836,20 @@ function setupPermissionLayout(by) {
   by("newMail").hidden=false;
   by("mailCompose").hidden=true;
 
+  // Keep the shared editor forms expanded in VS Code. Desktop has a fixed action footer.
+  by("adoDefaults").open=false;
+  by("adoDefaults").addEventListener("invalid",()=>{by("adoDefaults").open=true;},true);
+  by("adoDialog").addEventListener("close",()=>{by("adoDefaults").open=false;});
+  const timeout=by("mcpTimeout").parentElement;
+  by("mcpCommand").parentElement.after(timeout,by("mcpEnabled").parentElement);
+  by("mcpArgs").before(by("mcpAddArg"));
+  by("mcpEnv").before(by("mcpAddEnv"));
+
   const reportForm=by("reportForm"), reportFiling=by("reportFiling");
+  by("closeReport").hidden=false;
+  by("closeReport").onclick=()=>by("reportDialog").close();
+  reportForm.querySelector('label[for="description"]').textContent="What happened, and what did you expect?";
+  by("description").removeAttribute("placeholder");
   reportFiling.querySelector("summary").hidden=false;
   by("reportDialog").addEventListener("beforetoggle",event=>{
     if (event.newState==="open") reportFiling.open=false;

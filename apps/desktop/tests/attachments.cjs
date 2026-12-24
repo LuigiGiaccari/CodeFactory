@@ -59,6 +59,13 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
         parseFloat(style.right)>0 && style.pointerEvents==="none";
     })),"Adjacent paste numbers have separate visible tags without intercepting text selection");
     const foldedHeight=(await page.locator("#composer").boundingBox()).height;
+    const badge=await badges.first().boundingBox();
+    await page.mouse.move(badge.x+badge.width/2,badge.y+badge.height/2);
+    const summary=disclosure.locator("#pasteReferencePreview");
+    await summary.waitFor();
+    assert.match(await summary.textContent(),/10 lines · 20 words · Expected totals/);
+    assert.equal((await page.locator("#composer").boundingBox()).height,foldedHeight);
+    await page.mouse.move(2,2);
     await disclosure.press("Enter");
     assert.equal(await disclosure.getAttribute("aria-expanded"),"true");
     assert.deepEqual(await page.locator("#pastedText pre").allTextContents(),evidence);

@@ -28,21 +28,25 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
   await page.locator("#sideSessionEmpty").getByText("4 matches in 1 chat",{exact:true}).waitFor();
   const rows=page.locator("#sideSessionList .side-match:visible");
   assert.equal(await rows.count(),1);
-  assert.equal(await page.locator("#sideSessionList .side-match-total").innerText(),"4");
+  assert.equal(await page.locator("#sideSessionList .side-match-total").innerText(),"4 matches");
   assert.equal(await page.locator("#sideSessionList .side-message-count:visible").count(),0);
   const mark=rows.first().locator("mark").first();
   assert.ok(await mark.evaluate(node=>["rgb(217, 180, 105)","rgb(255, 223, 141)"].includes(getComputedStyle(node).backgroundColor)),
     "Chat matches share Find in files' amber highlight");
-  const disclosure=page.locator("#sideSessionList summary[aria-label='4 matches in Materials comparison']");
+  const disclosure=page.locator("#sideSessionList button[aria-label='4 matches in Materials comparison']");
+  assert.equal(await disclosure.getAttribute("aria-expanded"),"false");
   await filter.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   assert.ok(await disclosure.evaluate(el=>el===document.activeElement));
   await disclosure.press("Enter");
   await rows.nth(3).waitFor();
+  assert.equal(await disclosure.getAttribute("aria-expanded"),"true");
   assert.equal(await rows.count(),4);
   assert.equal(await rows.nth(2).locator(".side-snippet").innerText(),"Density units Use kilograms per cubic metre.");
   await page.keyboard.press("ArrowDown");
   assert.ok(await rows.nth(1).evaluate(el=>el===document.activeElement));
+  assert.equal(await mark.evaluate(node=>getComputedStyle(node).textDecorationLine),"underline");
+  assert.ok(await rows.nth(1).locator("mark").first().evaluate(node=>["rgb(217, 180, 105)","rgb(255, 223, 141)"].includes(getComputedStyle(node).backgroundColor)));
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Space");
   await disclosure.waitFor();

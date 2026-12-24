@@ -15,6 +15,11 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   await page.locator("#mcpAdd:enabled").click();
   const name = page.locator("#mcpName"), badge = page.locator("#mcpUnsaved");
   assert.ok(await badge.isHidden());
+  assert.ok(await page.locator("#mcpAddArg").evaluate(button=>{
+    const heading=button.previousElementSibling;
+    const title=heading.getBoundingClientRect(), action=button.getBoundingClientRect();
+    return heading.matches("h3") && title.top<action.bottom && action.top<title.bottom;
+  }));
   await page.locator("#mcpAddArg").click();
   assert.ok(await badge.isVisible());
   await page.getByRole("button", {name:"Remove argument"}).click();

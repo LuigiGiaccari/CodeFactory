@@ -139,8 +139,9 @@ function createDesktopTranscript(chat, openRestart) {
     panel.append(query,count,previous,next,button("×","Close table search",hide));
     panel.hidden=true;
     toolbar.append(close,toggle,panel);
-    let groups=[], total=0, index=0;
+    let groups=[], total=0, index=0, activeRow;
     function move(step) {
+      activeRow?.removeAttribute("data-table-match");
       CSS.highlights.delete("table-current");
       previous.disabled=next.disabled=total<2;
       if (!total) {
@@ -150,6 +151,8 @@ function createDesktopTranscript(chat, openRestart) {
       index=(index+step+total)%total;
       count.textContent=(index+1)+" of "+total;
       const group=groups.find(g=>index<g.first+g.offsets.length);
+      activeRow=group.block.closest("tr");
+      activeRow?.setAttribute("data-table-match","");
       const range=renderedTextRange(group,group.offsets[index-group.first],query.value.length);
       const current=new Highlight(range);
       current.priority=4;
@@ -180,6 +183,7 @@ function createDesktopTranscript(chat, openRestart) {
     }
     function clear() {
       observer.disconnect();
+      activeRow?.removeAttribute("data-table-match");
       CSS.highlights.delete("table-current");
       CSS.highlights.delete("table-results");
     }

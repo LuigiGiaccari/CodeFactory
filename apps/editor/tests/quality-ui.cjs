@@ -170,6 +170,15 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
       assert.notEqual(await readSuggestion(),preview);
       if (isDesktop) {
         const before=await meteredCalls(), insert=frame.locator("#insertFollowup");
+        assert.ok(await frame.locator("#suggestionRow").isHidden());
+        assert.ok(await insert.evaluate(node=>node.nextElementSibling.id==="expandPrompt"));
+        assert.ok((await insert.getAttribute("aria-description")).includes(preview));
+        await insert.hover();
+        const tip=frame.locator(".context-help.suggestion-preview");
+        await tip.waitFor();
+        assert.ok((await tip.textContent()).includes(preview));
+        const box=await tip.boundingBox(), editor=await draft.boundingBox();
+        assert.ok(box.y+box.height<=editor.y || box.y>=editor.y+editor.height);
         await draft.evaluate(el=>el.setSelectionRange(4,4));
         await insert.click();
         assert.equal(await draft.inputValue(),"Use "+preview+"my own prompt instead.");

@@ -1,3 +1,43 @@
+// Share the match boundaries between Quick Open and the composer's @ picker,
+// including queries that span a folder boundary.
+function appendPickerMatch(element,path,start,end,hits) {
+  let position = start;
+  for (const hit of hits) {
+    const from = Math.max(start,hit.index), to = Math.min(end,hit.index+hit[0].length);
+    if (from >= to) continue;
+    const mark = document.createElement("mark");
+    mark.textContent = path.slice(from,to);
+    element.append(path.slice(position,from),mark);
+    position = to;
+  }
+  element.append(path.slice(position,end));
+}
+
+function renderDesktopMention(row,item,query) {
+  const term=query.replaceAll("\\","/").replace(/^(?:\.\/)+/,"");
+  const pattern=term && new RegExp(RegExp.escape(term),"giu");
+  const name=document.createElement("strong"), parent=document.createElement("span");
+  const path=item.path.replaceAll("\\","/"), hits=pattern ? [...path.matchAll(pattern)] : [];
+  if (item.kind==="file") {
+    const start=path.lastIndexOf("/")+1;
+    appendPickerMatch(name,path,start,path.length,hits);
+    if (start) appendPickerMatch(parent,path,0,start,hits);
+    else parent.textContent="./";
+    row.append(fileGlyph(path),name,parent);
+  } else {
+    const symbol=document.createElement("span");
+    symbol.className="mention-symbol";
+    symbol.setAttribute("aria-hidden","true");
+    symbol.textContent="ƒ";
+    appendPickerMatch(name,item.label,0,item.label.length,pattern ? [...item.label.matchAll(pattern)] : []);
+    const source=document.createElement("span");
+    appendPickerMatch(source,path,0,path.length,hits);
+    parent.append(source,":"+item.line);
+    row.append(symbol,name,parent);
+  }
+  row.title=[row.getAttribute("aria-label"),item.detail].filter(Boolean).join("\n");
+}
+
 function createQuickOpen(by, search, openFile, recentFiles) {
   const dialog = by("quickOpenDialog");
   const input = by("quickOpenInput");
@@ -39,18 +79,6 @@ function createQuickOpen(by, search, openFile, recentFiles) {
       void search("").catch(() => {});
     }
   }
-  function appendPart(element,path,start,end,hits) {
-    let position = start;
-    for (const hit of hits) {
-      const from = Math.max(start,hit.index), to = Math.min(end,hit.index+hit[0].length);
-      if (from >= to) continue;
-      const mark = document.createElement("mark");
-      mark.textContent = path.slice(from,to);
-      element.append(path.slice(position,from),mark);
-      position = to;
-    }
-    element.append(path.slice(position,end));
-  }
   function render(files,query = "") {
     const term = query.split(":")[0].replaceAll("\\","/").replace(/^(?:\.\/)+/,"");
     const pattern = term && new RegExp(RegExp.escape(term),"giu");
@@ -65,7 +93,7 @@ function createQuickOpen(by, search, openFile, recentFiles) {
       option.setAttribute("aria-selected","false");
       const name = document.createElement("strong"), parent = document.createElement("span");
       const hits = pattern ? [...path.matchAll(pattern)] : [];
-      appendPart(name,path,split+1,path.length,hits);
+      appendPickerMatch(name,path,split+1,path.length,hits);
       if (repositoryLabel) parent.append(repositoryLabel+" · ");
       let start = 0;
       if (split > 0) {
@@ -82,7 +110,7 @@ function createQuickOpen(by, search, openFile, recentFiles) {
       }
       if (start) parent.append("…/");
       if (split < 0) parent.append("./");
-      else appendPart(parent,path,start,split+1,hits);
+      else appendPickerMatch(parent,path,start,split+1,hits);
       option.setAttribute("aria-label",option.title);
       option.append(fileGlyph(path),name,parent);
       option.onclick = () => choose(i);

@@ -16,7 +16,12 @@ module.exports=async function verify({app,page,home,calls,selectPath,waitIdle,pa
   }
   async function pick(prefix) {
     await prompt.fill(prefix+"@mention-exam");
-    await page.locator("#mentionOptions [role=option]").filter({hasText:name}).first().click();
+    const option=page.locator("#mentionOptions [role=option]").filter({hasText:name}).first();
+    await option.waitFor();
+    assert.equal(await option.locator("[data-file-icon]").count(),1);
+    assert.equal(await option.locator("strong mark").textContent(),"mention-exam");
+    assert.equal(await option.getAttribute("aria-label"),"File · "+name);
+    await option.click();
     await page.waitForFunction(text=>document.querySelector("#prompt").value===text,prefix+token+" ");
   }
   async function deliver(expectedPrompt,filename,snapshot) {

@@ -7,6 +7,11 @@ exports.verify=async function verify(page,desktop=false) {
   await dialog.locator("#adoFields:enabled").waitFor();
   await dialog.getByLabel("Name",{exact:true}).fill("sample");
   await dialog.getByLabel("Collection URL").fill("https://ado.example.invalid/tfs/Collection");
+  if (desktop) {
+    assert.ok(await dialog.locator("#adoProject").isHidden());
+    assert.ok(await dialog.locator("#adoTest").isHidden());
+    await dialog.locator("#adoDefaults summary").click();
+  }
   await dialog.getByLabel("Default project").fill("Sample");
   assert.equal(await dialog.getByLabel("PAT environment variable").inputValue(),"AZURE_DEVOPS_PAT");
   await dialog.getByRole("button",{name:"Save connection"}).click();

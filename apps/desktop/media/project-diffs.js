@@ -40,6 +40,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const progress=by("diffProgress"), mark=by("diffMarkReviewed"), nextPending=by("diffNextUnreviewed");
   const loadRemaining=by("diffLoadRemaining"), nextIncomplete=by("diffNextIncomplete");
   const reviewed=new Set(), incomplete=new Map(), expandedRevisions=new Map();
+  const meter=by("diffReviewMeter");
   const reviewKey=({kind,path})=>kind+":"+path;
   let revision, continuation;
   function readMarks(key) {
@@ -70,9 +71,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       (blocked ? " · Needs full review: "+blocked : "");
     loadRemaining.hidden=!continuation;
     nextIncomplete.hidden=!nextReviewStep(true);
+    meter.max=matches.length;
+    meter.value=count;
     mark.disabled=!revision;
     mark.setAttribute("aria-pressed",String(!!done));
-    mark.textContent=done ? "✓ Reviewed" : "Mark reviewed";
     mark.title=done ? "Mark this patch unreviewed" : revision ? "Remember this exact patch on this device without changing Git" :
       "Review requires a complete text diff";
     nextPending.disabled=!nextReviewStep(false);
@@ -151,6 +153,27 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   function selectedIndex() {
     return matches.findIndex(item => item.path === selected?.path && item.kind === selected.kind);
   }
+  // The stacked layout only needs its pinned title when the selection has
+  // scrolled away, moved off-page or been folded into a closed group.
+  const rowPosition=document.createElement("small");
+  rowPosition.className="diff-row-position";
+  rowPosition.setAttribute("aria-hidden","true");
+  let watchSelection;
+  function watchSelectedRow(active) {
+    watchSelection?.disconnect();
+    pane.removeAttribute("data-selection-visible");
+    rowPosition.remove();
+    if (!active || shortWindow.matches) return;
+    active.append(rowPosition);
+    // Exclude the sticky group title, which covers rows as they scroll past.
+    const headerHeight=list.querySelector("h3").offsetHeight;
+    watchSelection=new IntersectionObserver(entries=>{
+      const entry=entries.at(-1);
+      if (entry.target===rowPosition.parentElement)
+        pane.toggleAttribute("data-selection-visible",entry.intersectionRatio>=.95);
+    },{root:list,rootMargin:"-"+headerHeight+"px 0px 0px",threshold:.95});
+    watchSelection.observe(active);
+  }
   function updateFileBar() {
     const index = selectedIndex();
     const focused = document.activeElement;
@@ -158,7 +181,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     pathBar.hidden = index < 0 || shortWindow.matches;
     if (index >= 0) {
       const name = (repo.options.length > 1 ? repo.selectedOptions[0].text+" · " : "")+sourcePath();
-      const position = labels[selected.kind]+" · "+(index+1)+" of "+matches.length;
+      rowPosition.textContent = "File "+(index+1)+" of "+matches.length;
+      const position = labels[selected.kind]+" · "+rowPosition.textContent;
+      progress.setAttribute("aria-label","File review progress · "+position);
       const shortName = pathLabels.get(selected.path) || selected.path;
       pathLabel.textContent = sourcePath();
       pathBar.title = name;
@@ -173,6 +198,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     }
     fileBar.hidden = !shortWindow.matches || index < 0;
     pane.toggleAttribute("data-file-collapsed",!fileBar.hidden && !browsing);
+    watchSelectedRow(list.querySelector('[aria-current="true"]'));
     if (fileBar.hidden) {
       if (fileBar.contains(focused) && visible) (list.querySelector('[aria-current]') || filter).focus();
       return;

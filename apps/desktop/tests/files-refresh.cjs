@@ -33,6 +33,8 @@ module.exports = async function verifyFileRefresh(page, workspace) {
   // Revealing the preview must expand the closed ancestors and page forward to the file.
   await page.locator('#sideTree [data-path="src"]').click();
   await row.waitFor({state:"detached"});
+  const view=page.locator("#sideViewToggle");
+  if (await view.isVisible()) await view.click();
   await page.locator("#sideRevealFile").click();
   await page.waitForFunction(path=>document.activeElement?.dataset.path===path,name);
   assert.equal(await row.getAttribute("aria-current"),"true");

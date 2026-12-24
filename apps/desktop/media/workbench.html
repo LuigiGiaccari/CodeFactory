@@ -251,7 +251,6 @@
           <span id="suggestionText"></span>
           <span class="suggestion-key">Use <kbd>Tab</kbd></span>
         </button>
-        <button id="insertFollowup" type="button" hidden>Insert last suggestion</button>
         <button id="regenerateFollowup" type="button" aria-label="Regenerate follow-up" title="Ask the model for another follow-up" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg><span>Regenerate</span></button>
       </div>
     </div>
@@ -275,13 +274,16 @@
       <div class="prompt-editor">
         <div id="promptFindHighlight" aria-hidden="true" hidden></div>
         <div id="pasteInk" aria-hidden="true" hidden></div>
-        <div id="pasteReferencePreview" role="status" popover="manual"></div>
         <textarea id="prompt" aria-label="Message" aria-describedby="suggestionKeys promptHint" aria-autocomplete="list" aria-controls="mentionOptions" rows="3" maxlength="200000" placeholder="Message or @mention a file or symbol"></textarea>
-        <button id="expandPrompt" type="button" aria-label="Expand editor" aria-controls="prompt" aria-expanded="false" aria-keyshortcuts="Control+Shift+Enter" title="Expand editor (Ctrl+Shift+Enter)">Expand</button>
+        <div class="prompt-tools">
+          <button id="insertFollowup" type="button" aria-label="Insert last suggestion" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-restart"/></svg></button>
+          <button id="expandPrompt" type="button" aria-label="Expand editor" aria-controls="prompt" aria-expanded="false" aria-keyshortcuts="Control+Shift+Enter" title="Expand editor (Ctrl+Shift+Enter)">Expand</button>
+        </div>
       </div>
-      <button id="draftItemsToggle" type="button" aria-controls="draftItems" aria-expanded="false" hidden>
+      <button id="draftItemsToggle" type="button" aria-labelledby="draftItemsCount" aria-controls="draftItems" aria-expanded="false" hidden>
         <span class="attachment-icon" aria-hidden="true"></span>
         <span id="draftItemsCount" aria-live="polite"></span>
+        <span id="pasteReferencePreview" role="status"></span>
         <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg>
       </button>
       <div id="draftItems">

@@ -1731,7 +1731,9 @@ for (const client of ["editor","desktop"]) {
     const edit=text=>{input.value=text;input.oninput();};
     edit("My notes");
     assert.equal(ui.get("insertFollowup").hidden,false);
+    assert.match(ui.get("insertFollowup")["aria-description"],/Verify the build\./);
     edit("");
+    assert.equal(ui.get("insertFollowup")["aria-description"],undefined);
     assert.equal(ui.suggestion(),"Verify the build.");
     input.onkeydown({key:"Escape",preventDefault(){}});
     edit("More notes");
