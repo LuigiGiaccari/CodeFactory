@@ -45,6 +45,11 @@ function serializeManifest({sessionId,title,updatedAt,outcome,promptDraft,firstD
   return header.slice(0,-1) + ",\n" + JSON.stringify(body).slice(1);
 }
 
+// Flush the staged contents before publishing the name a future launch will read.
+function writeManifest(file,manifest) {
+  return fs.writeFile(file,serializeManifest(manifest),{mode:0o600,flag:"wx",flush:true});
+}
+
 async function readSessionHeader(file, needOutcome) {
   const handle = await fs.open(file,"r");
   try {
@@ -77,7 +82,7 @@ async function sidebarFields({dir,entries},stem,title) {
     ...(sidebarProjectId !== undefined && {sidebarProjectId})};
 }
 
-export async function listSessions(home, workspace, signal, needOutcome=false, includeDraftId, {includeArchived=false,includeDrafts=false}={}) {
+export async function listSessions(home, workspace, signal, needOutcome=false, includeDraftId, {includeArchived=false,includeDrafts=false,onInvalidSession}={}) {
   const snapshot = await sessionDirectorySnapshot(home,workspace);
   const {dir,entries} = snapshot;
   const items = [];
@@ -86,6 +91,10 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
     const archived = entries.has(stem+".archived");
     if (archived && !includeArchived) return null;
     const header = await readSessionHeader(path.join(dir,name),needOutcome);
+    if (header?.sessionId !== stem || typeof header?.title !== "string" || typeof header?.updatedAt !== "string" ||
+        (header.attentionAt != null && typeof header.attentionAt !== "string")) {
+      throw new SyntaxError("Invalid saved conversation header.");
+    }
     const { sessionId, title, outcome, promptDraft } = header;
     const updatedAt = needOutcome ? header.attentionAt ?? header.updatedAt : header.updatedAt;
     if ((promptDraft || header.firstDraftEmpty) && sessionId!==includeDraftId && !includeDrafts) return null;
@@ -101,6 +110,10 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
     signal?.throwIfAborted();
     items.push(...await Promise.all(journals.slice(i,i+4).map(name=>readItem(name).catch(error=>{
       if (error.code === "ENOENT") return null; // Deleted since readdir.
+      if (error instanceof SyntaxError) {
+        onInvalidSession?.(name.slice(0,-5));
+        return null;
+      }
       throw error;
     }))));
   }
@@ -498,7 +511,7 @@ async function recoverFailedSave(home, root, file, manifest) {
     // has been published, even if this recovery process itself is interrupted.
     const tmp = file + "." + randomUUID() + ".tmp";
     try {
-      await fs.writeFile(tmp,serializeManifest(recovered),{mode:0o600,flag:"wx"});
+      await writeManifest(tmp,recovered);
       await publishJournal(tmp,file);
     } finally { await fs.rm(tmp,{force:true}); }
   }
@@ -566,7 +579,7 @@ export async function insertImportedSession(home, workspace, key, record, prefer
   try {
     const actPermissions = await readActDefaults(preferencesHome,workspace);
     const manifest = await packJournal(home,workspace,{...record,sessionId:id,actPermissions,updatedAt:new Date().toISOString()});
-    await fs.writeFile(tmp,serializeManifest(manifest),{mode:0o600,flag:"wx"});
+    await writeManifest(tmp,manifest);
     // Worktree handoff uses the same lock while publishing this ID's sidecars and journal.
     return await withFileLock(file,"Conversation",async()=>{
       try { await fs.link(tmp,file); }
@@ -638,7 +651,7 @@ export async function withSession(home, workspace, requested, callback, active=f
         if (failedSave) next.failedSaveParent = manifest.journalGeneration;
         else delete next.failedSaveParent;
         if (session.outcome) next.attentionAt = attentionAt;
-        await fs.writeFile(tmp, serializeManifest(next), { mode: 0o600, flag: "wx" });
+        await writeManifest(tmp,next);
         await publishJournal(tmp,file);
         manifest = next;
         lastIndex = index;

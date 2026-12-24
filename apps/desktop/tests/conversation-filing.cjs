@@ -6,7 +6,7 @@ const {createProject,projectHome} = require("../projects.cjs");
 const launchCandidate = require("./launch-candidate.cjs");
 
 module.exports = async function verifyConversationFiling(executablePath) {
-  const {insertImportedSession} = await import("../../../packages/engine/sessions.js");
+  const {insertImportedSession,preferenceStem} = await import("../../../packages/engine/sessions.js");
   const root = await fs.mkdtemp(path.join(os.tmpdir(),"cf-project-filing-"));
   const home = path.join(root,"home"), desktop = path.join(home,"desktop");
   const folder = path.join(root,"calibration"), other = path.join(root,"delivery");
@@ -31,7 +31,12 @@ module.exports = async function verifyConversationFiling(executablePath) {
       models:[{id:"fixture"}],profiles:[{id:"default",pool:["fixture"],rules:[]}],defaultProfile:"default"}));
     const {sessionId} = await insertImportedSession(projectHome(home,owner),folder,"calibration",
       {title,messages:[{role:"user",content:title}],ledger:[]});
+    const stem = await preferenceStem(projectHome(home,owner),folder,sessionId);
+    const damaged = path.join(path.dirname(stem),"abcdef01-0000-4000-8000-000000000001.json");
+    const zeros = Buffer.alloc(171999);
+    await fs.writeFile(damaged,zeros);
     await exerciseFiling(await launch(),{title,sessionId,owner,destination,relaunch:launch});
+    assert.deepEqual(await fs.readFile(damaged),zeros);
   } finally {
     await app?.close();
     await fs.rm(root,{recursive:true,force:true,maxRetries:4});
@@ -54,6 +59,7 @@ async function exerciseFiling(page,{title,sessionId,owner,destination,relaunch})
     await projectRow(project).waitFor();
   }
   await page.locator("#sideConversations").click();
+  await page.getByText("One saved conversation could not be read.",{exact:true}).waitFor();
   await move(projectRow(owner),destination);
   assert.equal(await projectRow(owner).count(),0);
   await action(projectRow(destination),"Move to section");

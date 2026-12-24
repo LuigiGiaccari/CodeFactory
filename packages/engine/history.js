@@ -20,7 +20,7 @@ async function storePart(home,workspace,records) {
   await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});
   const tmp = file + "." + randomUUID() + ".tmp";
   try {
-    await fs.writeFile(tmp,data,{mode:0o600,flag:"wx"});
+    await fs.writeFile(tmp,data,{mode:0o600,flag:"wx",flush:true});
     try { await fs.link(tmp,file); }
     catch (error) {
       if (error.code !== "EEXIST") throw error;

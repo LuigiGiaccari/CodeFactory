@@ -356,7 +356,11 @@ export function worktreeActions({home, config={}, now=Date.now}) {
             if (retained(tree)) return false;
             const marker = (await git(tree.root,["config","--local","--get","branch."+tree.branch+".codefactoryWorktree"])).trim();
             if (marker !== tree.id || contains(tree.path,tree.root)) return false;
-            const sessions = await listSessions(home,tree.workspace,undefined,false,undefined,{includeArchived:true});
+            let incomplete = false;
+            const sessions = await listSessions(home,tree.workspace,undefined,false,undefined,{
+              includeArchived:true,onInvalidSession:() => { incomplete = true; }
+            });
+            if (incomplete) return false;
             const last = Math.max(tree.createdAt,...sessions.map(s=>Date.parse(s.updatedAt)));
             if (!Number.isFinite(last) || last > cutoff) return false;
             await remove(tree,{onlyMerged:true});
