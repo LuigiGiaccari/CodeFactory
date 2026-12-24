@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {normalizeProfile} from "../packages/engine/profile.js";
-import {selectRoute} from "../packages/engine/router.js";
+import {selectRoute,withRouterPriorities} from "../packages/engine/router.js";
+import {workerRoute} from "../packages/engine/model-operation.js";
 import {decideRoute} from "../packages/engine/decision-router.js";
 
 function fixture() {
@@ -28,6 +29,37 @@ test("one private role map installs selectable presets in a fresh profile", () =
   }
   assert.equal(pick("frontier",{model:roles.smallWorker,estimatedTokens:100001}),roles.smallWorker);
   assert.deepEqual(normalizeProfile(config),config);
+});
+
+test("worker operations rank the requested work and honor the profile's long-context rule", () => {
+  const raw = fixture(), roles = raw.routerModels;
+  const frontier = normalizeProfile(raw).profiles.find(group=>group.id==="frontier");
+  // An existing private Frontier profile can declare its roles on the decision preset.
+  delete raw.routerModels;
+  raw.profiles = [{...frontier,contextMultiplier:1.2}];
+  raw.frontierDecision = {model:"selector",roles};
+  raw.models.find(m=>m.id===roles.largeWorker).maxInputTokens = 192000;
+  raw.models.find(m=>m.id===roles.longContext).maxInputTokens = 450000;
+  const config = normalizeProfile(raw);
+  for (const profile of ["frontier","frontier-decision"]) {
+    const request = {profile,mode:"act",isSubAgent:true,callerModel:roles.coder,estimatedTokens:2000};
+    const pick = extra => selectRoute(config,{...request,...extra}).model;
+    const task = "Compare the two proposals and explain the trade-offs.";
+    assert.equal(workerRoute(config,{profile,mode:"act"},{draft:"Ask for a second opinion.",task,tokens:2000,
+      callerModel:roles.coder}).route.model,roles.largeWorker);
+    assert.equal(pick({prompt:"List the flags.\n\nInvestigate the cause of the crash."}),roles.smallWorker);
+    assert.equal(pick({prompt:'Return this title: "Review the new pipeline".'}),roles.smallWorker);
+    assert.equal(pick({prompt:task,failedModels:[roles.largeWorker]}),roles.smallWorker);
+    assert.equal(pick({prompt:task,callerModel:roles.largeWorker}),roles.smallWorker);
+    assert.equal(pick({prompt:task,model:roles.smallWorker}),roles.smallWorker);
+    const saved = withRouterPriorities(config,{[profile]:{priority:[],subagentPriority:[roles.smallWorker]}});
+    assert.equal(selectRoute(saved,{...request,prompt:task}).model,roles.smallWorker);
+    assert.equal(pick({estimatedTokens:160000}),roles.largeWorker);
+    assert.equal(pick({estimatedTokens:160001}),roles.longContext);
+    assert.equal(pick({estimatedTokens:231000,prompt:task}),roles.longContext);
+    for (const extra of [{disabledModels:[roles.longContext]}, {callerModel:roles.longContext}, {estimatedTokens:400000}])
+      assert.equal(pick({estimatedTokens:231000,diagnostic:true,...extra}),null);
+  }
 });
 
 test("existing custom presets, ordinary defaults and virtual IDs retain their meaning", () => {

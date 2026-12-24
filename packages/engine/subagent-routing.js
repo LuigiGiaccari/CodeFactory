@@ -1,4 +1,5 @@
 import { priceTier } from "./profile.js";
+import { clearDecisionRole } from "./decision-intent.js";
 
 function modelClass(model) {
   const name = [model.displayName, model.id.split("/").at(-1)].filter(Boolean).join(" ").toLowerCase();
@@ -17,13 +18,31 @@ export function subagentFamilies(group) {
   if (ids.some(id => /^auto-(?:fast|smart)$/.test(id)) && /free/i.test(group.displayName ?? "")) return ["qwen"];
 }
 
-// Catalog IDs stay provider-owned. Standard presets recognize public model
-// names, while role assignments also work for privately named endpoints.
-export function subagentPolicy(config,group,callerId) {
+const analyticalAction = /^(?:analy[sz]e|assess|audit|compare|debug|design|diagnose|evaluate|implement|investigate|isolate|prove|reconcile|reconstruct|refactor|review|synthesi[sz]e|trace|verify)\b/i;
+const technicalDeliverable = /^(?:check (?:the )?(?:compatibility|correctness|consistency)|(?:produce|write|build) (?:a |an |the )?(?:patch|implementation|replacement|migration plan))\b/i;
+
+function needsLargeWorker(prompt) {
+  if (typeof prompt !== "string") return false;
+  // A consultation often appends the source material below the instruction.
+  const task = prompt.trimStart().slice(0,800).split(/\r?\n\s*\r?\n|^\s*(?:```|>)/m,1)[0]
+    .replace(/"[^"\n]*"|“[^”\n]*”|`[^`\n]*`/g," ");
+  const role = clearDecisionRole(task);
+  if (role) return role !== "smallWorker";
+  const clauses = task.split(/[.!?;:,]\s+|\n|\s+(?:and(?: then)?|then)\s+/i);
+  return clauses.some(clause => {
+    const action = clause.trim().replace(/^(?:please\s+)?(?:(?:can|could|would) you\s+)?/i,"");
+    return analyticalAction.test(action) || technicalDeliverable.test(action);
+  });
+}
+
+// Catalog IDs stay provider-owned. Standard presets also recognize public
+// model names when there is no explicit role assignment.
+export function subagentPolicy(config,group,callerId,{prompt,rule} = {}) {
   const families = subagentFamilies(group);
   if (!families) return;
-  const roles = group.decisionRouter?.roles ?? config.routerModels ?? {};
-  const declared = [roles.smallWorker,roles.largeWorker].filter(id => group.pool.includes(id));
+  const frontierRoles = group.id === "frontier" ? config.frontierDecision?.roles : undefined;
+  const roles = group.decisionRouter?.roles ?? frontierRoles ?? config.routerModels ?? {};
+  const declared = [roles.smallWorker,roles.largeWorker,roles.longContext].filter(id => group.pool.includes(id));
   const lead = new Set(group.rules.filter(rule => rule.match?.worker !== true).flatMap(rule => rule.prefer));
   for (const rule of group.rules.filter(rule => rule.match?.worker === true)) {
     for (const id of rule.prefer) if (group.pool.includes(id) && !lead.has(id) && !declared.includes(id)) declared.push(id);
@@ -41,7 +60,11 @@ export function subagentPolicy(config,group,callerId) {
   const compact = entry => entry.size && entry.size <= compactSize;
   const workers = pool.filter(entry => declared.includes(entry.id) || compact(entry) || entry.size < largestCaller ||
     (families.includes(entry.family) && (entry.family !== "qwen" || !entry.size)));
+  const longTask = roles.longContext && rule?.match?.minTokens !== undefined && rule.prefer[0] === roles.longContext;
+  const largeTask = families.includes("kimi") && needsLargeWorker(prompt);
   function order(entry) {
+    if (longTask && entry.id === roles.longContext) return -2;
+    if (largeTask && (roles.largeWorker ? entry.id === roles.largeWorker : entry.family === "kimi")) return -1;
     const family = families.indexOf(entry.family);
     if (family >= 0) return family;
     const role = declared.indexOf(entry.id);
