@@ -17,54 +17,82 @@ RECEIPT_GRACE_SECONDS = 15
 INSTALL_PREPARE_SECONDS = 300
 INSTALL_IDLE_SECONDS = 180
 INSTALL_WALL_SECONDS = 900
+EXTENSION_ID = 'codefactory-tools.codefactory-editor'
 
 
-def staged_member_names(archive):
-    names = archive.namelist()
-    expected = {name.removeprefix('extension/') for name in names
-                if name.startswith('extension/') and not name.endswith('/')}
+def staged_member_sizes(archive):
+    expected = {item.filename.removeprefix('extension/'): item.file_size for item in archive.infolist()
+                if item.filename.startswith('extension/') and not item.is_dir()}
     # VS Code writes this manifest under a different name before the payload files.
-    if 'extension.vsixmanifest' in names:
-        expected.add('.vsixmanifest')
+    if 'extension.vsixmanifest' in archive.namelist():
+        expected['.vsixmanifest'] = archive.getinfo('extension.vsixmanifest').file_size
     return expected
+
+
+def extension_registered(index):
+    try:
+        # Avoid holding the empty [] index open during replacement on Windows.
+        if index.stat().st_size <= 2:
+            return False
+        entries = json.loads(index.read_bytes())
+    except (OSError, ValueError):
+        # A concurrent profile update can leave the index temporarily unavailable.
+        return False
+    return isinstance(entries, list) and any(
+        isinstance(entry, dict) and isinstance(entry.get('identifier'), dict)
+        and entry['identifier'].get('id') == EXTENSION_ID for entry in entries
+    )
 
 
 def install_progress(extensions, expected):
     # VS Code extracts into a staging directory and renames it when complete.
-    # Count package members within one directory so a rename cannot look like progress.
-    counts = {}
+    # Keep candidates separate so a rename cannot look like a second copy.
+    counts, sizes = {}, {}
     has_index = False
     for folder, _, files in os.walk(extensions):
         relative = Path(folder).relative_to(extensions).parts
         if relative:
             candidate, *subdirs = relative
-            counts[candidate] = counts.get(candidate, 0) + sum(
-                '/'.join([*subdirs, name]) in expected for name in files
-            )
+            for name in files:
+                limit = expected.get('/'.join([*subdirs, name]))
+                if limit is None:
+                    continue
+                counts[candidate] = counts.get(candidate, 0) + 1
+                try:
+                    size = (Path(folder) / name).stat().st_size
+                except OSError:
+                    continue  # The staging directory can move during the scan.
+                # Count streamed bytes, excluding metadata VS Code adds to package.json.
+                sizes[candidate] = sizes.get(candidate, 0) + min(size, limit)
         else:
             has_index = 'extensions.json' in files
-    return has_index, max(counts.values(), default=0)
+    return has_index, max(counts.values(), default=0), max(sizes.values(), default=0)
 
 
 def install_vsix(command, env, extensions, expected):
     started = last_progress = time.monotonic()
-    profile_initialized = False
-    most_files = 0
+    profile_initialized = registered = False
+    most_files = most_bytes = 0
     print('Starting VSIX installation in the isolated editor profile.', flush=True)
     with subprocess.Popen(command, env=env) as process:
         try:
             while process.poll() is None:
+                has_index, count, size = install_progress(extensions, expected)
                 now = time.monotonic()
-                has_index, count = install_progress(extensions, expected)
                 if has_index and not profile_initialized:
                     # The CLI creates an empty index before extracting the VSIX.
                     profile_initialized = True
                     last_progress = now
                     print(f'Observed the extension profile index after {now - started:.1f}s.', flush=True)
-                if count > most_files:
-                    if not most_files:
+                if count > most_files or size > most_bytes:
+                    if not most_files and count:
                         print(f'Observed VSIX extraction after {now - started:.1f}s.', flush=True)
-                    most_files, last_progress = count, now
+                    most_files, most_bytes = max(count, most_files), max(size, most_bytes)
+                    last_progress = now
+                if has_index and not registered and extension_registered(extensions / 'extensions.json'):
+                    registered = True
+                    last_progress = now
+                    print(f'Observed extension registration after {now - started:.1f}s.', flush=True)
                 # Cold CLI startup and profile scans can be silent before the first
                 # package member appears. After extraction starts, each new high
                 # water mark shows the installer has advanced.
@@ -80,7 +108,8 @@ def install_vsix(command, env, extensions, expected):
                     continue
                 if process.poll() is None:
                     raise TimeoutError(f'{extensions}: VSIX installer {reason} '
-                                       f'({most_files}/{len(expected)} package files observed)')
+                                       f'({most_files}/{len(expected)} package files observed, '
+                                       f'{most_bytes}/{sum(expected.values())} bytes, registered={registered})')
             if process.returncode:
                 raise subprocess.CalledProcessError(process.returncode, command)
         finally:
@@ -193,10 +222,10 @@ def run_group(exe, package, scratch, group, environment):
     if not cli.is_file():
         cli=max(exe.parent.glob('*/resources/app/out/cli.js'),key=lambda f:f.stat().st_mtime)
     with zipfile.ZipFile(package) as archive:
-        expected = staged_member_names(archive)
+        expected = staged_member_sizes(archive)
         install_vsix([str(exe),str(cli),*args[1:],'--install-extension',str(package),'--force'],
                      {**env,'ELECTRON_RUN_AS_NODE':'1'}, extensions, expected)
-        installed=next(extensions.glob('codefactory-tools.codefactory-editor-*'))
+        installed=next(extensions.glob(EXTENSION_ID+'-*'))
         for member in archive.namelist():
             if member.startswith('extension/') and not member.endswith('/'):
                 actual=(installed/member[len('extension/'):]).read_bytes()

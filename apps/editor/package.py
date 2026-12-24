@@ -12,9 +12,9 @@ def engine_files():
     modules = sorted(p for p in ENGINE.glob('*.js') if not p.name.endswith(('.test.js','.spec.js')))
     return [(f'engine/{p.name}', p.read_bytes()) for p in [*modules, ENGINE/'APP_MEMORY.md', ENGINE/'ado-windows.ps1']] + [('engine/package.json', b'{"type":"module"}')]
 
-def build():
+def build(output_dir=HERE / 'dist'):
     meta = json.loads((HERE / 'package.json').read_text())
-    out = HERE / 'dist' / ('CodeFactory-Editor-' + meta['version'] + '.vsix')
+    out = output_dir / ('CodeFactory-Editor-' + meta['version'] + '.vsix')
     out.parent.mkdir(exist_ok=True)
     identity = f'<Identity Language="en-US" Id="{meta["name"]}" Version="{meta["version"]}" Publisher="{meta["publisher"]}"/>'
     manifest = f'''<?xml version="1.0" encoding="utf-8"?>
@@ -27,7 +27,7 @@ def build():
 <Assets><Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/>
 <Asset Type="Microsoft.VisualStudio.Services.Content.License" Path="{LICENSE_PATH}" Addressable="true"/>
 <Asset Type="Microsoft.VisualStudio.Services.Icons.Default" Path="extension/{meta['icon']}" Addressable="true"/></Assets></PackageManifest>'''
-    types = {'json':'application/json','cjs':'application/javascript','js':'application/javascript','mjs':'application/javascript','html':'text/html','css':'text/css','png':'image/png','svg':'image/svg+xml','txt':'text/plain','md':'text/markdown','vsixmanifest':'text/xml'}
+    types = {'json':'application/json','cjs':'application/javascript','js':'application/javascript','mjs':'application/javascript','html':'text/html','css':'text/css','png':'image/png','svg':'image/svg+xml','txt':'text/plain','md':'text/markdown','ps1':'application/octet-stream','vsixmanifest':'text/xml'}
     content_types = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' + ''.join(f'<Default Extension="{ext}" ContentType="{mime}"/>' for ext,mime in types.items()) + '</Types>'
     with zipfile.ZipFile(out, 'w', compression=zipfile.ZIP_DEFLATED) as vsix:
         vsix.writestr('extension.vsixmanifest',manifest)
@@ -45,4 +45,5 @@ def build():
         vsix.writestr('extension/media/factory-c-light.svg', ET.tostring(light, encoding='utf-8'))
         for name,content in engine_files(): vsix.writestr('extension/'+name, content)
     print(out)
+    return out
 if __name__ == '__main__': build()
