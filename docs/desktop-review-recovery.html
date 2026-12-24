@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Factory 0.2.8 · Windows desktop · Before and after</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 "Segoe UI",sans-serif;background:#f4f6f7;color:#152932;--paper:#fff;--line:#c9d6d9;--ink:#08645b;--muted:#425861;--inset:#e9efef;color-scheme:light}
+body.dark{background:#12191e;color:#edf4f6;--paper:#1c262c;--line:#35464e;--ink:#8ae2cd;--muted:#bdcdd5;--inset:#151d22;color-scheme:dark}
+main{width:min(1440px,96%);margin:auto;padding:36px 2%}
+h1,h2{line-height:1.12;letter-spacing:-.03em}h1{font-size:clamp(34px,4.4vw,61px);margin:14px 0}
+h2{font-size:clamp(24px,2.4vw,34px);margin:9px 0 15px}
+p{max-width:92ch;margin:0 0 18px;color:var(--muted)}
+b,small,strong{color:var(--ink)}small,b{font-size:13px;font-weight:650;letter-spacing:.08em;text-transform:uppercase}
+a,button{color:inherit;font:inherit;cursor:pointer}a{text-decoration:none}a:hover{text-decoration:underline}
+button{border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:8px 14px}
+a:focus-visible,button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 20px;margin:26px 0}
+nav a{border-top:1px solid var(--line);padding:10px 0;font-weight:550}
+nav strong{margin-right:12px}
+aside{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 0;position:sticky;top:0;z-index:2;background:var(--paper);border-block:1px solid var(--line);padding-inline:16px}
+aside span{margin-right:auto;font-size:14px;color:var(--muted)}
+aside button[aria-pressed=true]{color:var(--paper);background:var(--ink);border-color:var(--ink)}
+section{padding:42px 0;border-bottom:1px solid var(--line);scroll-margin-top:82px}
+section>a{float:right;font-size:14px;color:var(--muted)}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+figure{margin:0;overflow:hidden;border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--paper);display:flex;flex-direction:column}
+figure button{flex:1;background:var(--inset);padding:6px;cursor:zoom-in;border:none}
+img{display:block;max-width:100%;margin:auto;border-radius:4px}figcaption{padding:8px 0 16px}
+body.dark .light-shot,body:not(.dark) .dark-shot{display:none}
+dialog{background:var(--paper);color:inherit;border:1px solid var(--line);border-radius:12px;width:fit-content;max-width:98vw;max-height:97dvh}
+dialog button{float:right}dialog p{padding:8px 58px 8px 0;margin:0}dialog img{max-height:78dvh;clear:both}
+dialog::backdrop{background:#070e12df}
+footer{padding-top:20px;font-size:14px;color:var(--muted)}
+@media(max-width:850px){.pair,nav{grid-template-columns:1fr}aside span{width:100%}section{scroll-margin-top:130px}nav{gap:0}main{padding-top:20px}}
+@media print{body,body.dark{background:white;color:black;--muted:#333;--ink:#175449;--paper:white;--inset:white}section{break-before:page}aside,section>a{display:none}figure button img{max-height:55vh}}
+</style></head>
+<body><main id="top"><small>Code Factory 0.2.8 · Windows desktop</small>
+<h1>Six changes, side by side</h1>
+<p>Compare the original 0.2.6 installation with 0.2.8. The screenshots use temporary profiles and the same sample projects. Select any picture to enlarge it.</p><nav aria-label="Workflows"><a href="#patch"><strong>01</strong>Search and finish a large diff</a>
+<a href="#activity"><strong>02</strong>Undo a review</a>
+<a href="#gutter"><strong>03</strong>Select lines by number</a>
+<a href="#drafts"><strong>04</strong>Find a passage in a draft</a>
+<a href="#closed"><strong>05</strong>Reopen a specific chat tab</a>
+<a href="#due"><strong>06</strong>Snooze an overdue follow-up</a>
+</nav><aside><span>Screenshot theme</span><button aria-pressed="true">Light</button><button aria-pressed="false">Dark</button></aside>
+<section id="patch"><a href="#top">All six ↑</a><small>01 / 06</small><h2>Search and finish a large diff</h2><p>Choose Load remaining lines in File diffs. The same search runs again across the full patch. Next unreviewed skips known incomplete files. Use Next incomplete to revisit them. Patches over 6,000 lines open as searchable raw text. The existing 64 KiB limit for untracked files and 256 KiB Git limit still apply.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.6</b><figcaption>Find reports no matches for Row 2100 because the preview stops at 2,000 patch lines.</figcaption><button aria-label="Enlarge before view of Search and finish a large diff"><img alt="Find reports no matches for Row 2100 because the preview stops at 2,000 patch lines." src="images/desktop-review-recovery/patch-before-light.png"></button></figure>
+<figure><b>After · 0.2.8</b><figcaption>Row 2100 is visible and highlighted. Mark reviewed is available for this complete patch.</figcaption><button aria-label="Enlarge after view of Search and finish a large diff"><img alt="Row 2100 is visible and highlighted. Mark reviewed is available for this complete patch." src="images/desktop-review-recovery/patch-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.6</b><figcaption>Find reports no matches for Row 2100 because the preview stops at 2,000 patch lines.</figcaption><button aria-label="Enlarge before view of Search and finish a large diff"><img alt="Find reports no matches for Row 2100 because the preview stops at 2,000 patch lines." src="images/desktop-review-recovery/patch-before-dark.png"></button></figure>
+<figure><b>After · 0.2.8</b><figcaption>Row 2100 is visible and highlighted. Mark reviewed is available for this complete patch.</figcaption><button aria-label="Enlarge after view of Search and finish a large diff"><img alt="Row 2100 is visible and highlighted. Mark reviewed is available for this complete patch." src="images/desktop-review-recovery/patch-after-dark.png"></button></figure>
+</div></section>
+<section id="activity"><a href="#top">All six ↑</a><small>02 / 06</small><h2>Undo a review</h2><p>Choose Undo within 12 seconds of marking a reply reviewed. Later, right-click the chat and choose Return to review. This applies to the same reply and leaves unread status alone.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.6</b><figcaption>Mark reviewed removes the chat from Ready for review.</figcaption><button aria-label="Enlarge before view of Undo a review"><img alt="Mark reviewed removes the chat from Ready for review." src="images/desktop-review-recovery/activity-before-light.png"></button></figure>
+<figure><b>After · 0.2.8</b><figcaption>Undo brings the chat back to the seven-item queue.</figcaption><button aria-label="Enlarge after view of Undo a review"><img alt="Undo brings the chat back to the seven-item queue." src="images/desktop-review-recovery/activity-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.6</b><figcaption>Mark reviewed removes the chat from Ready for review.</figcaption><button aria-label="Enlarge before view of Undo a review"><img alt="Mark reviewed removes the chat from Ready for review." src="images/desktop-review-recovery/activity-before-dark.png"></button></figure>
+<figure><b>After · 0.2.8</b><figcaption>Undo brings the chat back to the seven-item queue.</figcaption><button aria-label="Enlarge after view of Undo a review"><img alt="Undo brings the chat back to the seven-item queue." src="images/desktop-review-recovery/activity-after-dark.png"></button></figure>
+</div></section>
+<section id="gutter"><a href="#top">All six ↑</a><small>03 / 06</small><h2>Select lines by number</h2><p>Click a line number in Files. Hold Shift and click another number to select the entire range. You can also enter just the First line to select one line. Add and Ask accept up to 256 lines.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.6</b><figcaption>Entering 27 alone leaves the highlight button disabled.</figcaption><button aria-label="Enlarge before view of Select lines by number"><img alt="Entering 27 alone leaves the highlight button disabled." src="images/desktop-review-recovery/gutter-before-light.png"></button></figure>
+<figure><b>After · 0.2.8</b><figcaption>Lines 27 through 31 are selected and ready to add to a message.</figcaption><button aria-label="Enlarge after view of Select lines by number"><img alt="Lines 27 through 31 are selected and ready to add to a message." src="images/desktop-review-recovery/gutter-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.6</b><figcaption>Entering 27 alone leaves the highlight button disabled.</figcaption><button aria-label="Enlarge before view of Select lines by number"><img alt="Entering 27 alone leaves the highlight button disabled." src="images/desktop-review-recovery/gutter-before-dark.png"></button></figure>
+<figure><b>After · 0.2.8</b><figcaption>Lines 27 through 31 are selected and ready to add to a message.</figcaption><button aria-label="Enlarge after view of Select lines by number"><img alt="Lines 27 through 31 are selected and ready to add to a message." src="images/desktop-review-recovery/gutter-after-dark.png"></button></figure>
+</div></section>
+<section id="drafts"><a href="#top">All six ↑</a><small>04 / 06</small><h2>Find a passage in a draft</h2><p>Search Drafts and open a preview. The search carries over. Use Enter or Shift+Enter to move between matches, or Ctrl+F to refine the search in the preview. Escape returns to the original results with your draft intact.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.6</b><figcaption>The preview starts at the top even though the phrase is near the end.</figcaption><button aria-label="Enlarge before view of Find a passage in a draft"><img alt="The preview starts at the top even though the phrase is near the end." src="images/desktop-review-recovery/drafts-before-light.png"></button></figure>
+<figure><b>After · 0.2.8</b><figcaption>The preview opens at the first of two matches for Seal crack.</figcaption><button aria-label="Enlarge after view of Find a passage in a draft"><img alt="The preview opens at the first of two matches for Seal crack." src="images/desktop-review-recovery/drafts-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.6</b><figcaption>The preview starts at the top even though the phrase is near the end.</figcaption><button aria-label="Enlarge before view of Find a passage in a draft"><img alt="The preview starts at the top even though the phrase is near the end." src="images/desktop-review-recovery/drafts-before-dark.png"></button></figure>
+<figure><b>After · 0.2.8</b><figcaption>The preview opens at the first of two matches for Seal crack.</figcaption><button aria-label="Enlarge after view of Find a passage in a draft"><img alt="The preview opens at the first of two matches for Seal crack." src="images/desktop-review-recovery/drafts-after-dark.png"></button></figure>
+</div></section>
+<section id="closed"><a href="#top">All six ↑</a><small>05 / 06</small><h2>Reopen a specific chat tab</h2><p>Press Ctrl+Shift+A and search for a title or folder. Choose the closed chat you want and press Enter. Ctrl+Shift+T still reopens the most recently closed tab.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.6</b><figcaption>Reopen closed chat restores only the most recent tab.</figcaption><button aria-label="Enlarge before view of Reopen a specific chat tab"><img alt="Reopen closed chat restores only the most recent tab." src="images/desktop-review-recovery/closed-before-light.png"></button></figure>
+<figure><b>After · 0.2.8</b><figcaption>Recently closed lists three chats with their titles and locations.</figcaption><button aria-label="Enlarge after view of Reopen a specific chat tab"><img alt="Recently closed lists three chats with their titles and locations." src="images/desktop-review-recovery/closed-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.6</b><figcaption>Reopen closed chat restores only the most recent tab.</figcaption><button aria-label="Enlarge before view of Reopen a specific chat tab"><img alt="Reopen closed chat restores only the most recent tab." src="images/desktop-review-recovery/closed-before-dark.png"></button></figure>
+<figure><b>After · 0.2.8</b><figcaption>Recently closed lists three chats with their titles and locations.</figcaption><button aria-label="Enlarge after view of Reopen a specific chat tab"><img alt="Recently closed lists three chats with their titles and locations." src="images/desktop-review-recovery/closed-after-dark.png"></button></figure>
+</div></section>
+<section id="due"><a href="#top">All six ↑</a><small>06 / 06</small><h2>Snooze an overdue follow-up</h2><p>Open Scheduled follow-ups and choose Snooze on an overdue item. Pick 15 minutes, 1 hour or tomorrow at 9 AM local time. Only the next run moves. The message, repeat interval and remaining run count stay the same.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.6</b><figcaption>Changing the next run requires editing the schedule.</figcaption><button aria-label="Enlarge before view of Snooze an overdue follow-up"><img alt="Changing the next run requires editing the schedule." src="images/desktop-review-recovery/due-before-light.png"></button></figure>
+<figure><b>After · 0.2.8</b><figcaption>Snooze shows the local time for each of three options.</figcaption><button aria-label="Enlarge after view of Snooze an overdue follow-up"><img alt="Snooze shows the local time for each of three options." src="images/desktop-review-recovery/due-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.6</b><figcaption>Changing the next run requires editing the schedule.</figcaption><button aria-label="Enlarge before view of Snooze an overdue follow-up"><img alt="Changing the next run requires editing the schedule." src="images/desktop-review-recovery/due-before-dark.png"></button></figure>
+<figure><b>After · 0.2.8</b><figcaption>Snooze shows the local time for each of three options.</figcaption><button aria-label="Enlarge after view of Snooze an overdue follow-up"><img alt="Snooze shows the local time for each of three options." src="images/desktop-review-recovery/due-after-dark.png"></button></figure>
+</div></section>
+<footer>Code Factory · Windows desktop · 24 screenshots · Light and dark themes</footer></main>
+<dialog aria-labelledby="caption"><form method="dialog"><button>Close</button></form><p id="caption"></p><img alt=""></dialog>
+<script>
+const themes=document.querySelectorAll("aside button"),dialog=document.querySelector("dialog");
+themes.forEach((button,index)=>button.onclick=()=>{
+ const page=document.querySelectorAll("section"), visible=[...page].find(el=>el.getBoundingClientRect().bottom>135);
+ const y=visible?.getBoundingClientRect().top;
+ document.body.classList.toggle("dark",index===1);
+ themes.forEach(el=>el.setAttribute("aria-pressed",String(el===button)));
+ if(visible) window.scrollBy(0,visible.getBoundingClientRect().top-y);
+});
+document.querySelectorAll("figure button").forEach(button=>button.onclick=()=>{
+ const photo=button.querySelector("img"),large=dialog.querySelector("img");
+ large.src=photo.src;large.alt=photo.alt;
+ document.querySelector("#caption").textContent=button.parentElement.querySelector("b").innerText+" · "+photo.alt;
+ dialog.showModal();
+});
+dialog.addEventListener("click",event=>{if(event.target===dialog)dialog.close()});
+</script></body></html>

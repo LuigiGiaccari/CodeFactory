@@ -162,6 +162,23 @@ module.exports=async function verifyReadingPosition(executablePath) {
     });
     await page.locator("#dismissReadingReturn").click();
     assert.equal(await page.locator("#backToReading").isVisible(),false);
+    for (const session of [other,spare]) {
+      const recent=await openTab(app,()=>page.locator('#sideSessionList button[data-session-id="'+session+'"]').click({button:"middle"}));
+      await recent.waitForFunction(id=>document.querySelector("#sessions").value===id,session);
+      await Promise.all([recent.waitForEvent("close"),closeTab(recent)]);
+    }
+    await page.locator("#switchConversationTab").click();
+    const closed=page.locator("#tabChoices [data-closed]");
+    await closed.nth(1).waitFor();
+    assert.deepEqual(await closed.locator("strong").allTextContents(),["Station notes","Equipment checklist"]);
+    await page.locator("#tabQuery").fill("Harbor checklist");
+    assert.equal(await closed.count(),1);
+    const reopened=await openTab(app,()=>page.locator("#tabQuery").press("Enter"));
+    await reopened.waitForFunction(id=>document.querySelector("#sessions").value===id,other);
+    const latest=await openTab(app,()=>reopened.keyboard.press("Control+Shift+t"));
+    await latest.waitForFunction(id=>document.querySelector("#sessions").value===id,spare);
+    await latest.locator("#reopenConversationTab").waitFor({state:"hidden"});
+    console.log("The tab switcher reopened an older chat by folder and title, leaving the most recent tab for Ctrl+Shift+T.");
     console.log("Chats restored independent tab offsets and older history after restart. Jump and Find returned to the original passage across tabs and unloaded pages without duplicating turns.");
   } finally {
     if(app) await app.close();

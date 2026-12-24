@@ -104,9 +104,11 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
   function updateMenu() {
     const {session,target} = current;
     const result = target.workspaceKey ? hierarchy().status(session.sessionId) : session;
-    current.reviewRevision = result && !result.reviewed && (!result.status || result.status === "Open") &&
+    current.reviewed = !!result?.reviewed;
+    current.reviewRevision = result && (!result.status || result.status === "Open") &&
       ["complete","cancelled","failed"].includes(result.outcome) ? result.updatedAt : undefined;
     by("sideReviewAction").hidden = !current.reviewRevision;
+    by("sideReviewAction").querySelector("span").textContent = current.reviewed ? "Return to review" : "Mark reviewed";
     by("sidePinAction").querySelector("span").textContent = session.pinned ? "Unpin" : "Pin";
     by("sideReadAction").querySelector("span").textContent = session.unread ? "Mark as read" : "Mark as unread";
   }
@@ -210,7 +212,12 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     current.openInTab();
   };
   by("sideReadAction").onclick = () => run(current.session.unread ? "markRead" : "markUnread");
-  by("sideReviewAction").onclick = () => run("reviewed",{updatedAt:current.reviewRevision});
+  by("sideReviewAction").onclick = async () => {
+    const {target,status,session,reviewRevision,reviewed}=current;
+    close();
+    try { await hierarchy().setReviewed({...target,updatedAt:reviewRevision},session.title,!reviewed); }
+    catch (error) { status.textContent=errorText(error); }
+  };
   by("sideShareAction").onclick = () => {
     close();
     shareTarget = current;

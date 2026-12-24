@@ -1365,11 +1365,12 @@
     addSelection.disabled = fileReader.hidden || attachHighlighted.disabled;
     askSelection.disabled = addSelection.disabled;
   }
+  const lastRequestedLine=()=>rangeEnd.value || rangeEnd.validity.badInput ? rangeEnd.valueAsNumber : rangeStart.valueAsNumber;
   function validateRange() {
-    const start=rangeStart.valueAsNumber, end=rangeEnd.valueAsNumber;
+    const start=rangeStart.valueAsNumber, end=lastRequestedLine();
     let error="";
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start<1 || end<start)
-      error="Enter a first and last line in ascending order, starting at 1.";
+      error="Start at line 1 or later. Leave Last line blank or enter a line at or after First line.";
     else if (end-start+1>256) error="Choose at most 256 lines.";
     else if (previewLines?.eof && end>previewLines.last)
       error=previewLines.last ? "This file ends at line "+previewLines.last+"." : "This file is empty.";
@@ -1377,20 +1378,48 @@
     by("sideRangeHelp").textContent=rangeStart.value || rangeEnd.value ? error : "";
     return !error && !!previewId;
   }
-  function highlightLines(start,end) {
+  function highlightLines(start,end,direction) {
     if (!previewLines || start<previewLines.first || end>previewLines.last) return false;
     const {first,offsets}=previewLines;
-    filePreview.focus();
-    filePreview.setSelectionRange(offsets[start-first],offsets[end-first+1] ?? filePreview.value.length);
-    scrollToSourceLine(start-first);
+    const top=filePreview.scrollTop, left=filePreview.scrollLeft;
+    filePreview.focus({preventScroll:true});
+    filePreview.setSelectionRange(offsets[start-first],offsets[end-first+1] ?? filePreview.value.length,direction);
+    if (direction) filePreview.scrollTo(left,top);
+    else scrollToSourceLine(start-first);
     selectionChanged();
     return true;
   }
+  lineNumbers.onclick=event=>{
+    if (!previewId || !previewLines) return;
+    const y=event.clientY-lineNumbers.getBoundingClientRect().top+lineNumbers.scrollTop-
+      parseFloat(getComputedStyle(lineNumbers).paddingTop);
+    if (y<0 || y>=linePosition(previewLines.last-previewLines.first+1)) return;
+    // Wrapped continuation rows share one source number, including after resizing.
+    let low=0, high=previewLines.last-previewLines.first+1;
+    while (low+1<high) {
+      const mid=Math.floor((low+high)/2);
+      if (linePosition(mid)<=y) low=mid;
+      else high=mid;
+    }
+    const line=previewLines.first+low;
+    // The native selection anchors both a manual selection and repeated Shift-clicks.
+    // Its upper offset is exclusive, including when a whole line ends with CRLF.
+    let anchor=line;
+    if (event.shiftKey && highlighted && filePreview.selectionStart<filePreview.selectionEnd) {
+      const offset=filePreview.selectionDirection==="backward" ? filePreview.selectionEnd-1 : filePreview.selectionStart;
+      anchor=previewLines.first+previewLines.offsets.findLastIndex(start=>start<=offset);
+    }
+    const start=Math.min(anchor,line), end=Math.max(anchor,line);
+    rangeStart.value=start;
+    rangeEnd.value=start===end ? "" : end;
+    validateRange();
+    highlightLines(start,end,line<anchor ? "backward" : "forward");
+  };
   rangeForm.oninput=()=>{ clearHighlight(); validateRange(); };
   rangeForm.onsubmit=event=>{
     event.preventDefault();
     if (!validateRange()) return;
-    const start=rangeStart.valueAsNumber, end=rangeEnd.valueAsNumber;
+    const start=rangeStart.valueAsNumber, end=lastRequestedLine();
     if (!highlightLines(start,end)) void preview(selectedFile,{page:{startLine:start,endLine:end},highlightRange:true,
       repository:selectedRepository,repositoryLabel:selectedRepositoryLabel});
   };
@@ -1428,6 +1457,7 @@
   for (const event of ["pointerdown","focusin"]) {
     document.addEventListener(event, e => {
       if (e.target === filePreview) selectionCleared = false;
+      else if (lineNumbers.contains(e.target)) return;
       else if (!fileReader.hidden && e.target !== addSelection && e.target !== askSelection && !by("sidePinFile").contains(e.target) &&
           !backToChat.contains(e.target) && !focusFile.contains(e.target) && !wrapButton.contains(e.target) && !by("toggleFileDock").contains(e.target) &&
           e.target !== by("fileTreeDivider") &&
