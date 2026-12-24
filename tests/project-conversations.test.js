@@ -54,6 +54,10 @@ test("selected repositories survive resume with scoped guidance, read approvals 
   assert.equal(first.reviewed,false);
   await acknowledgeAttention(home,workspace,first);
   assert.equal((await entries())[0].reviewed,true);
+  const undoFirst = () => acknowledgeAttention(home,workspace,{...first,action:"returnToReview"});
+  await undoFirst();
+  assert.equal((await entries())[0].reviewed,false);
+  await acknowledgeAttention(home,workspace,first);
   await resumed.suggestPrompt({...choice,draft:"Check the library"});
   const [afterSuggestion] = await entries();
   assert.equal(afterSuggestion.reviewed,true,"A metered suggestion reopened a reviewed result");
@@ -64,6 +68,9 @@ test("selected repositories survive resume with scoped guidance, read approvals 
   const [newer] = await entries();
   assert.equal(newer.reviewed,false);
   await assert.rejects(acknowledgeAttention(home,workspace,first),/changed/);
+  await acknowledgeAttention(home,workspace,newer);
+  await assert.rejects(undoFirst(),/changed/);
+  assert.equal((await entries())[0].reviewed,true,"A stale Undo must not change the new result");
   await resumed.run({workspace,prompt:"Independent session"});
   assert(!requests.at(-1).tools.some(tool => tool.function.name.startsWith("project_")));
   const point = (await resumed.restartPoints({...choice,includeIndices:true})).find(item=>item.turn===2);

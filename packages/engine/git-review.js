@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { git } from "./worktrees.js";
 import { readText, validText } from "./text-file.js";
 import { targetFile } from "./workspace.js";
@@ -111,7 +112,7 @@ export async function listProjectDiffs(root,signal) {
   return {files,truncated:false};
 }
 
-export async function readProjectDiff(root,kind,path,signal) {
+export async function readProjectDiff(root,kind,path,signal,{complete=false,expandedRevision}={}) {
   if (typeof path!=="string" || !path || path.length>32767 || path.includes("\0") ||
       (process.platform==="win32" && /[:\\]/u.test(path)) ||
       path.split("/").some(part=>!part || part==="." || part===".." || part.toLowerCase()===".git"))
@@ -132,8 +133,18 @@ export async function readProjectDiff(root,kind,path,signal) {
   }
   if (!diff) return {diff:"",notice:kind==="untracked" ? "Empty file." : "This change no longer has a diff. Refresh the file list."};
   if (!validText(diff)) return {diff:"",notice:"A text diff is unavailable for this file."};
-  const rows=diff.split("\n",2001);
-  const result=rows.length>2000 ? {diff:rows.slice(0,2000).join("\n"),truncated:true} : {diff};
+  // The byte limits above still apply when expanding a patch. Bind the preview
+  // to the entire diff, including the lines the reader has not seen yet.
+  const revision=createHash("sha256").update(diff).digest("hex");
+  const rows=diff.replace(/\n$/,"").split("\n");
+  const result={diff,lineCount:rows.length};
+  if (/^(?:Binary files .* differ|GIT binary patch)$/m.test(diff)) {
+    result.notice="Binary change. A complete text review is unavailable.";
+  } else if (rows.length>2000 && !complete && expandedRevision!==revision) {
+    result.diff=rows.slice(0,2000).join("\n");
+    result.truncated=true;
+    result.continuation=revision;
+  } else result.revision=revision;
   if (kind==="staged") {
     // The New column refers to the index. Only link rows still present in the working file.
     result.workingChanges=null;

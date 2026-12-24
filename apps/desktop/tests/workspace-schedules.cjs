@@ -104,6 +104,25 @@ module.exports = async function workspaceSchedules(executablePath) {
     await page.locator("#prompt").fill(draft);
     await launch.click();
     await first.filter({hasText:"Weekly release"}).waitFor();
+    const snooze=first.getByRole("button",{name:"Snooze",exact:true});
+    assert.ok(await rows.last().getByRole("button",{name:"Snooze",exact:true}).isHidden());
+    await snooze.press("Enter");
+    const choicesForTime=first.getByRole("group",{name:"Snooze until"});
+    assert.equal(await choicesForTime.getByRole("button").count(),3);
+    await choicesForTime.getByRole("button",{name:/^Tomorrow morning/}).waitFor();
+    await page.keyboard.press("Escape");
+    assert.deepEqual(await scheduledFollowup(projectHome,remote.owner),overdue);
+    const started=Date.now();
+    await snooze.click();
+    await choicesForTime.getByRole("button",{name:/^1 hour/}).click();
+    await manager.getByText(/^Snoozed until/).waitFor();
+    const deferred=await scheduledFollowup(projectHome,remote.owner);
+    assert.ok(deferred.nextAt>=started+3600000 && deferred.nextAt<=Date.now()+3600000);
+    assert.notEqual(deferred.id,overdue.id);
+    assert.deepEqual(deferred,{...overdue,id:deferred.id,seriesId:overdue.id,nextAt:deferred.nextAt});
+    assert.equal(await page.locator("#prompt").inputValue(),draft);
+    assert.deepEqual(calls,[],"Snoozing must not send a prompt or consume an occurrence.");
+    console.log("The agenda snoozed an overdue run without changing the saved message, model, remaining runs or interval.");
     // Another process can renew a pending follow-up without sending an IPC event.
     // Keep the keyboard on its exact time when the due-time rescan updates the row.
     const nearDue={...overdue,nextAt:Date.now()+2500}, renewed={...overdue,nextAt:Date.now()+60000};
@@ -245,6 +264,12 @@ module.exports = async function workspaceSchedules(executablePath) {
     await owner.getByRole("button",{name:"Open chat in new tab"}).click();
     await manager.getByText(/This follow-up changed/).waitFor();
     assert.deepEqual(calls,[]);
+    await owner.getByRole("button",{name:"Snooze",exact:true}).click();
+    const changed={...due,nextAt:due.nextAt-60000};
+    await fs.writeFile(followup.stem+".schedule",JSON.stringify({schedule:changed}));
+    await owner.getByRole("button",{name:/^15 minutes/}).click();
+    await manager.getByText(/schedule changed while you were editing/).waitFor();
+    assert.deepEqual(await scheduledFollowup(projectHome,followup.owner),changed);
     const peer=await openTab(app,()=>owner.getByRole("button",{name:"Open chat",exact:true}).click());
     await peer.waitForFunction(id=>document.querySelector("#sessions").value===id,followup.owner.sessionId);
     const held=peer.locator("#heldFollowup");
@@ -252,7 +277,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     await held.getByText(due.prompt,{exact:true}).waitFor();
     const {heldForReview,...inspected}=await scheduledFollowup(projectHome,followup.owner);
     assert.equal(heldForReview,true);
-    assert.deepEqual(inspected,due,"Inspecting must preserve the occurrence's message, time and run count");
+    assert.deepEqual(inspected,changed,"Inspecting must preserve the occurrence's message, time and run count");
     assert.deepEqual(calls,[]);
     await peer.locator("#prompt").fill("My unsent review notes.");
     await held.getByRole("button",{name:"Run now",exact:true}).press("Enter");

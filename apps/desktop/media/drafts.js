@@ -3,8 +3,66 @@ function createDraftBrowser(by,api,storage,showComposer) {
   const project=by("draftsProject"), folder=by("draftsFolder"), list=by("draftsList");
   const filters=by("draftsFilters");
   const preview=by("draftPreview"), resume=by("draftResume");
+  const content=by("draftPreviewContent"), matches=by("draftPreviewMatches"), find=by("draftPreviewNeedle");
+  const previous=by("draftPreviewPrevious"), next=by("draftPreviewNext"), count=by("draftPreviewMatchCount");
+  let groups=[], total=0, current=0;
+  function move(step) {
+    CSS.highlights.delete("draft-current");
+    previous.disabled=next.disabled=total<2;
+    if (!total) {
+      count.textContent=find.value ? "No matches" : "";
+      return;
+    }
+    current=(current+step+total)%total;
+    count.textContent=(current+1)+" of "+total;
+    const group=groups.find(g=>current<g.first+g.offsets.length);
+    const range=renderedTextRange(group,group.offsets[current-group.first],find.value.length);
+    const highlight=new Highlight(range);
+    highlight.priority=2;
+    CSS.highlights.set("draft-current",highlight);
+    if (content.contains(group.block)) revealTranscriptMatch(content,group,range);
+  }
+  function findMatches() {
+    const needle=find.value;
+    const search=(root,value)=>renderedTextMatches(root,new RegExp(RegExp.escape(value),"giu"),"li");
+    // Keep the draft text intact even when a short query has thousands of hits.
+    groups=needle ? [
+      ...search(by("draftPreviewText"),needle),
+      ...search(by("draftPreviewFiles"),needle.replaceAll("\\","/")),
+      ...search(by("draftPreviewTitle"),needle)
+    ] : [];
+    current=total=0;
+    for (const group of groups) {
+      group.first=total;
+      total+=group.offsets.length;
+    }
+    CSS.highlights.set("draft-results",transcriptHighlights(groups,needle.length));
+    move(0);
+  }
+  find.oninput=findMatches;
+  new ResizeObserver(()=>{ if (preview.open && total) move(0); }).observe(content);
+  previous.onclick=()=>move(-1);
+  next.onclick=()=>move(1);
+  preview.onkeydown=event=>{
+    if (event.isComposing || event.defaultPrevented) return;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase()==="f") {
+      matches.hidden=false;
+      find.focus();
+      find.select();
+    } else if (event.target===find && event.key==="Escape") preview.close();
+    else if (event.key==="F3" || (event.target===find && event.key==="Enter")) move(event.shiftKey ? -1 : 1);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
   let saved;
   preview.onclose=()=>{
+    if (preview.open) return;
+    CSS.highlights.delete("draft-results");
+    CSS.highlights.delete("draft-current");
+    groups=[];
+    total=0;
+    find.value=count.textContent="";
     resume.onclick=null;
     for (const id of ["draftPreviewText","draftPreviewFiles","draftPreviewTitle","draftPreviewLocation","draftPreviewStatus"])
       by(id).replaceChildren();
@@ -124,8 +182,11 @@ function createDraftBrowser(by,api,storage,showComposer) {
         by("draftPreviewFiles").replaceChildren(...row.files.map(file=>text("li",file.path || file.name)));
         by("draftPreviewStatus").textContent="Preview only. Resuming opens the draft without sending it.";
         resume.onclick=open;
+        find.value=query.value.trim();
+        matches.hidden=!find.value;
         preview.showModal();
-        by("draftPreviewContent").scrollTop=0;
+        content.scrollTop=0;
+        findMatches();
       };
       li.append(button,inspect);
       list.append(li);

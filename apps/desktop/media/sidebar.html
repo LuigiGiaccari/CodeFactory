@@ -70,6 +70,10 @@
     <button id="sideFiles" type="button" aria-controls="sideFilesPane" title="Files"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file-tree"/></svg><span class="side-nav-label">Files</span></button>
     <button id="sideBrowser" type="button" aria-controls="sideBrowserPane" title="Browser"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-globe"/></svg><span class="side-nav-label">Browser</span></button>
   </nav>
+  <div id="reviewNotice" hidden>
+    <span id="reviewNoticeText" role="status"></span>
+    <button id="undoReview" type="button" class="side-small" aria-label="Undo Mark reviewed">Undo</button>
+  </div>
   <section id="sideProjectsPane" class="side-pane" aria-labelledby="sideProjectsHeading" hidden>
     <div class="side-heading"><h2 id="sideProjectsHeading">Projects</h2>
       <button id="newProject" class="project-action" type="button" aria-haspopup="dialog" aria-label="New project">+ New project</button>
@@ -295,6 +299,8 @@
         <span id="diffReviewedCount" role="status"></span>
         <progress id="diffReviewMeter" aria-label="Files reviewed" value="0"></progress>
       </div>
+      <button id="diffLoadRemaining" type="button" class="side-small" aria-controls="projectDiffPatch" hidden>Load remaining lines</button>
+      <button id="diffNextIncomplete" type="button" class="side-small" title="Go to the next incomplete or unavailable diff" hidden>Next incomplete</button>
       <div class="diff-review-actions">
         <button id="diffMarkReviewed" class="side-small" type="button" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reviewed"/></svg>Reviewed</button>
         <button id="diffNextUnreviewed" class="side-small" type="button">Next unreviewed<svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
@@ -370,14 +376,14 @@
         <button id="sideNextLines" type="button" class="side-small">Next lines</button>
       </div>
       <div class="side-code-preview">
-        <pre id="sideLineNumbers" aria-hidden="true"></pre>
+        <pre id="sideLineNumbers" aria-hidden="true" title="Click a line number to select it. Shift+click another to select a range."></pre>
         <div id="sidePreviewInk" aria-hidden="true"><pre id="sideSyntax"></pre></div>
         <textarea id="sideFilePreview" rows="2" readonly wrap="off" spellcheck="false" aria-label="File contents" aria-describedby="sideSelectionCount"></textarea>
       </div>
       <details id="sideRange"><summary>Select by line number</summary>
         <form id="sideRangeForm">
           <label>First line <input id="sideRangeStart" type="number" min="1" required></label>
-          <label>Last line <input id="sideRangeEnd" type="number" min="1" required></label>
+          <label>Last line <input id="sideRangeEnd" type="number" min="1" placeholder="Optional" title="Leave blank to select just the first line"></label>
           <button type="submit" class="side-small" disabled>Highlight lines</button>
         </form>
         <p id="sideRangeHelp" class="side-muted" role="status"></p>
@@ -548,6 +554,12 @@
   </div>
   <h2 id="draftPreviewTitle"></h2>
   <p id="draftPreviewLocation" class="side-muted"></p>
+  <div id="draftPreviewMatches" role="group" aria-label="Draft search matches" hidden>
+    <input id="draftPreviewNeedle" type="search" aria-label="Find in draft preview" placeholder="Find in preview" aria-controls="draftPreviewContent" autocomplete="off">
+    <span id="draftPreviewMatchCount" role="status"></span>
+    <button id="draftPreviewPrevious" type="button" class="side-small" aria-label="Previous draft preview match" title="Previous match (Shift+F3)">↑</button>
+    <button id="draftPreviewNext" type="button" class="side-small" aria-label="Next draft preview match" title="Next match (F3)">↓</button>
+  </div>
   <div id="draftPreviewContent" tabindex="0" role="region" aria-label="Unsent message and attachments">
     <div id="draftPreviewText"></div>
     <ul id="draftPreviewFiles" aria-label="Attachments"></ul>

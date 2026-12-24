@@ -1154,7 +1154,7 @@ function setupPermissionLayout(by) {
   reopen.onclick = () => {
     if (reopen.hidden) return;
     switcher.close();
-    api.postMessage({type:"reopenConversationTab"});
+    api.postMessage({type:"reopenConversationTab",id:recentTabs[0].id});
   };
   const query = document.getElementById("tabQuery"), choices = document.getElementById("tabChoices");
   const path = document.getElementById("tabChoicePath");
@@ -1167,7 +1167,7 @@ function setupPermissionLayout(by) {
     query.setAttribute("aria-activedescendant",choice.id);
     choice.scrollIntoView({block:"nearest"});
   }
-  let localTabs = [], otherTabs = [];
+  let localTabs = [], otherTabs = [], recentTabs = [];
   function tabStatus(tab) {
     const unread = tab.markedUnread ? "manual" : Number.isSafeInteger(tab.unreadIndex);
     const [symbol,label] = conversationStatus({...tab,unread,open:!!tab.sessionId},tab.draft && !tab.outcome);
@@ -1240,6 +1240,38 @@ function setupPermissionLayout(by) {
         if (!remote) return api.postMessage({type:"selectConversationTab",id:tab.id});
         try { await api.focusSidebarConversation(tab.id); }
         catch (error) { document.getElementById("status").textContent=error.message; }
+      };
+      choices.append(item);
+    }
+    let firstClosed = true;
+    for (const tab of recentTabs) {
+      const location = [tab.project || "Standalone chats",tab.folder?.split(/[\\/]/).filter(Boolean).at(-1),tab.tree].filter(Boolean).join(" · ");
+      const text = ["Recently closed",tab.title,location,tab.folder].join(" ").toLowerCase();
+      if (!terms.every(term=>text.includes(term))) continue;
+      const item = document.createElement("li"), row = document.createElement("span");
+      item.dataset.closed = "";
+      item.id = "tabChoice-"+tab.id;
+      item.setAttribute("role","option");
+      item.setAttribute("aria-selected","false");
+      item.setAttribute("aria-label","Reopen "+tab.title+" · "+location);
+      item.dataset.folder = tab.folder || "";
+      item.title = [tab.title,location,tab.folder].filter(Boolean).join(" · ");
+      if (firstClosed) {
+        const heading = document.createElement("span");
+        heading.className = "tab-group-title";
+        heading.textContent = "Recently closed";
+        item.append(heading);
+        firstClosed = false;
+      }
+      const label = document.createElement("strong"), context = document.createElement("small");
+      label.textContent = tab.title;
+      context.textContent = location;
+      row.className = "tab-choice-row";
+      row.append(sidebarGlyph("icon-restart"),label,context);
+      item.append(row);
+      item.onclick = () => {
+        switcher.close();
+        api.postMessage({type:"reopenConversationTab",id:tab.id});
       };
       choices.append(item);
     }
@@ -1388,6 +1420,7 @@ function setupPermissionLayout(by) {
     const {tabs,current} = message;
     localTabs = tabs;
     otherTabs = message.otherTabs || [];
+    recentTabs = message.recent || [];
     unreadTab = current === message.active && tabs.find(tab => tab.id === current && Number.isSafeInteger(tab.unreadIndex));
     checkVisibleReply();
     const prefixes = conversationTitlePrefixes(tabs.map(tab => tab.title));
@@ -1460,9 +1493,10 @@ function setupPermissionLayout(by) {
       dismiss.title = tab.running ? "Stop the turn before closing this tab" : "Close conversation tab";
     }
     for (const group of previous.values()) group.remove();
-    reopen.hidden = !message.canReopen;
+    reopen.hidden = !recentTabs.length;
+    reopen.title = recentTabs.length ? "Reopen "+recentTabs[0].title : "";
     showTabs.hidden = tabs.length + otherTabs.length < 2 && reopen.hidden;
-    showTabs.title = "Search open tabs (Ctrl+Shift+A) · " + (reopen.hidden ?
+    showTabs.title = "Search open and recently closed tabs (Ctrl+Shift+A) · " + (reopen.hidden ?
       "Switch with Ctrl+Tab or Ctrl+Shift+Tab" : "Reopen closed chat (Ctrl+Shift+T)");
     if (switcher.open) renderChoices();
     updateTabStrip();

@@ -7,7 +7,8 @@ function createDiffFind(by,pane,patch,review,raw,getHunks) {
   function select(index) {
     selected=index;
     CSS.highlights.delete("diff-current");
-    count.textContent=!query.value ? "" : total ? (index+1)+" of "+total : "No matches";
+    count.textContent=!query.value ? "" : (total ? (index+1)+" of "+total : "No matches")+
+      (patch.hasAttribute("data-incomplete") ? " in preview" : "");
     previous.disabled=next.disabled=total<2;
     if (index<0) return;
     const group=groups.find(group=>index<group.first+group.offsets.length);

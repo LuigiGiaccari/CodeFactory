@@ -38,10 +38,11 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   let returnPoint;
   let browsing = false;
   const progress=by("diffProgress"), mark=by("diffMarkReviewed"), nextPending=by("diffNextUnreviewed");
+  const loadRemaining=by("diffLoadRemaining"), nextIncomplete=by("diffNextIncomplete");
+  const reviewed=new Set(), incomplete=new Map(), expandedRevisions=new Map();
   const meter=by("diffReviewMeter");
-  const reviewed=new Set();
   const reviewKey=({kind,path})=>kind+":"+path;
-  let revision;
+  let revision, continuation;
   function readMarks(key) {
     try { return new Map(JSON.parse(localStorage.getItem(key) || "[]")); }
     catch { return new Map(); }
@@ -52,23 +53,38 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       else localStorage.removeItem(key);
     } catch { report("Could not save review progress on this device."); }
   }
+  function nextReviewStep(needsFull) {
+    const current=selectedIndex();
+    for (let step=1;step<matches.length;step++) {
+      const to=(current+step)%matches.length, key=reviewKey(matches[to]);
+      if (!reviewed.has(key) && incomplete.has(key)===needsFull) return to-current;
+    }
+    return 0;
+  }
   function updateProgress() {
     progress.hidden=!groups || !matches.length;
     if (progress.hidden) return;
     const done=selected && reviewed.has(reviewKey(selected));
     const count=matches.reduce((n,item)=>n+Number(reviewed.has(reviewKey(item))),0);
-    by("diffReviewedCount").textContent=count+" of "+matches.length+" reviewed";
+    const blocked=matches.reduce((n,item)=>n+Number(incomplete.has(reviewKey(item))),0);
+    by("diffReviewedCount").textContent=count+" of "+matches.length+" reviewed"+
+      (blocked ? " · Needs full review: "+blocked : "");
+    loadRemaining.hidden=!continuation;
+    nextIncomplete.hidden=!nextReviewStep(true);
     meter.max=matches.length;
     meter.value=count;
     mark.disabled=!revision;
     mark.setAttribute("aria-pressed",String(!!done));
     mark.title=done ? "Mark this patch unreviewed" : revision ? "Remember this exact patch on this device without changing Git" :
       "Review requires a complete text diff";
-    nextPending.disabled=count+Number(!done)>=matches.length;
+    nextPending.disabled=!nextReviewStep(false);
     for (const button of list.querySelectorAll("button")) {
-      const checked=reviewed.has(reviewKey(button.dataset));
+      const key=reviewKey(button.dataset), checked=reviewed.has(key), reason=incomplete.get(key);
       button.toggleAttribute("data-reviewed",checked);
-      button.setAttribute("aria-label",button.dataset.path+" · "+labels[button.dataset.kind]+(checked ? " · Reviewed" : ""));
+      button.toggleAttribute("data-incomplete",!!reason);
+      button.title=button.dataset.path+(reason ? "\n"+reason : "");
+      button.setAttribute("aria-label",button.dataset.path+" · "+labels[button.dataset.kind]+
+        (checked ? " · Reviewed" : reason ? " · Needs full review" : ""));
     }
   }
   mark.onclick=()=>{
@@ -82,16 +98,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     writeMarks(groups.storage,marks);
     updateProgress();
   };
-  nextPending.onclick=()=>{
-    const current=selectedIndex();
-    for (let step=1;step<matches.length;step++) {
-      const to=(current+step)%matches.length;
-      if (!reviewed.has(reviewKey(matches[to]))) {
-        stepFile(to-current);
-        break;
-      }
-    }
-  };
+  nextPending.onclick=()=>stepFile(nextReviewStep(false));
+  nextIncomplete.onclick=()=>stepFile(nextReviewStep(true));
+  loadRemaining.onclick=()=>open(selected,list.querySelector('[aria-current="true"]'),undefined,continuation);
   // Recheck saved patches in the background. Never skip a file based on an
   // old mark, and don't let a slow verification replace an explicit decision.
   async function checkMarks(snapshot) {
@@ -260,7 +269,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     return target.getBoundingClientRect().top-patch.getBoundingClientRect().top+patch.scrollTop-patch.clientTop;
   }
   function selectHunk(index) {
-    hunks[activeHunk]?.section.removeAttribute("data-current");
+    hunks[activeHunk]?.section?.removeAttribute("data-current");
     CSS.highlights.delete("diff-heading");
     activeHunk=index;
     hunkBar.hidden=hunks.length<2;
@@ -404,6 +413,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
 
   function showDiff(diff,workingChanges=[],truncated=false,hunkKeys=[]) {
     const lines = diff.replace(/\r?\n$/,"").split(/\r?\n/);
+    // Keep the DOM bounded for patches with tens of thousands of short lines.
+    // Raw mode still provides scoped search and hunk navigation.
+    const rawOnly=lines.length>6000;
+    patch.toggleAttribute("data-incomplete",truncated);
     // Apply the preview size bound to the entire patch, not each line.
     const language = diff.length <= 65536 && /\.([\w+]+)$/.exec(selected?.path || "")?.[1];
     const rows = document.createDocumentFragment();
@@ -434,6 +447,11 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         replacement = 0;
         const deletion = range[4] === "0";
         const first = Number(range[deletion ? 1 : 3]), count = Number(range[deletion ? 2 : 4] ?? 1);
+        if (rawOnly) {
+          hunk=[line];
+          hunks.push({first,source:hunk,subfolder:child.value});
+          continue;
+        }
         const heading = document.createElement("h3");
         heading.className = "diff-hunk";
         const label = count === 1 ? "Line" : "Lines";
@@ -475,6 +493,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         inHunk = false;
       } else if (inHunk) {
         hunk.push(line);
+        if (rawOnly) continue;
         const row = document.createElement("div");
         if (/^[ +\-]/.test(line)) {
           row.className = "diff-code";
@@ -512,7 +531,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       }
     }
     if (truncated && add) add.setAttribute("data-truncated","");
-    if (diff && !rows.childElementCount) {
+    if (diff && !rawOnly && !rows.childElementCount) {
       // Binary changes, mode changes and combined diffs may have no unified text hunk.
       const metadata = diff.startsWith("diff --git ")
         ? lines.filter(line => !/^(?:diff --git |index |--- |\+\+\+ )/.test(line)) : lines;
@@ -536,30 +555,42 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     review.replaceChildren(rows);
     updateAttachmentActions();
     patch.hidden = !diff;
-    rawToggle.hidden = !diff;
+    rawToggle.hidden = !diff || rawOnly;
     by("projectDiffFindToggle").hidden = !diff;
-    setRaw(false);
+    setRaw(rawOnly);
     selectHunk(hunks.length ? 0 : -1);
   }
 
-  async function open({path,kind},button,saved) {
+  async function open({path,kind},button,saved,expand) {
     savePosition();
+    const wasRaw=!raw.hidden, top=patch.scrollTop, left=patch.scrollLeft;
     const current = ++generation;
     list.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
     button?.setAttribute("aria-current","true");
     selected = {path,kind};
-    revision=undefined;
+    continuation=revision=undefined;
     updateProgress();
     const previous=positions.get(positionKey({subfolder:child.value,path,kind}));
     updateFileBar();
     showDiff("");
     report("Loading diff…");
     try {
-      const result = await request({action:"projectDiff",workspaceKey,repository,sessionId,subfolder:child.value,path,kind});
+      const key=reviewKey(selected);
+      const expandedRevision=expand || expandedRevisions.get(key) || readMarks(groups.storage).get(key);
+      const result = await request({action:"projectDiff",workspaceKey,repository,sessionId,subfolder:child.value,path,kind,expandedRevision});
       if (current !== generation) return;
       showDiff(result.diff,result.workingChanges,result.truncated,result.hunkKeys);
       revision=result.revision;
-      const key=reviewKey(selected), marks=readMarks(groups.storage);
+      continuation=result.continuation;
+      const marks=readMarks(groups.storage);
+      const changed=expandedRevision && expandedRevision!==revision;
+      if (revision) {
+        incomplete.delete(key);
+        if (revision===expandedRevision) expandedRevisions.set(key,revision);
+      } else {
+        incomplete.set(key,result.notice || "Load the remaining patch lines to finish reviewing.");
+      }
+      if (changed) expandedRevisions.delete(key);
       if (revision && revision===marks.get(key)) reviewed.add(key);
       else {
         reviewed.delete(key);
@@ -569,12 +600,27 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       const detail = result.notice || (!result.diff && "No diff available for this change.");
       // Remove the loading row before positioning. Its height changes the scroll
       // limit and can otherwise move the selection to the last visible change.
-      const notice=[detail,result.truncated && "Diff truncated."].filter(Boolean).join(" ");
+      const scope=continuation ? "Showing 2000 of "+result.lineCount+" patch lines. Find searches the preview." :
+        result.lineCount>6000 ? "Full patch in raw view · "+result.lineCount+" lines." :
+        expand && revision ? "Full patch · "+result.lineCount+" lines." : "";
+      const notice=[changed && "Patch changed. Review the latest version.",detail,scope].filter(Boolean).join(" ");
       report(notice);
+      if (expand) {
+        if (wasRaw && raw.hidden && result.diff) setRaw(true);
+        if (!changed && (by("projectDiffFind").hidden || !by("projectDiffQuery").value)) patch.scrollTo(left,top);
+        (continuation ? loadRemaining : result.diff ? patch : refresh).focus({preventScroll:true});
+        return;
+      }
       const change=restoreHunk(saved || previous);
       if (change) report([notice,change].filter(Boolean).join(" "));
     } catch (error) {
-      if (current === generation) report(errorText(error));
+      if (current === generation) {
+        const key=reviewKey(selected);
+        incomplete.set(key,errorText(error));
+        reviewed.delete(key);
+        updateProgress();
+        report(errorText(error));
+      }
     }
   }
 
@@ -597,7 +643,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     showDiff("");
     groups = undefined;
     reviewed.clear();
-    revision=undefined;
+    incomplete.clear();
+    expandedRevisions.clear();
+    continuation=revision=undefined;
     updateProgress();
     matches = listed = [];
     updateFileBar();

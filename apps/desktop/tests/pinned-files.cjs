@@ -51,6 +51,13 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
     const field=document.querySelector("#sideFilePreview"), row=document.querySelector(".wrapped-line");
     return row?.offsetHeight > parseFloat(getComputedStyle(field).lineHeight) && field.scrollWidth<=field.clientWidth+1;
   });
+  const gutter=page.locator("#sideLineNumbers"), selectedText=()=>preview.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd));
+  const positions=await gutter.evaluate(el=>Array.from(el.children).slice(0,3).map(row=>
+    ({x:10,y:row.getBoundingClientRect().top-el.getBoundingClientRect().top+5})));
+  await gutter.click({position:positions[1]});
+  assert.equal(await selectedText(),source.split("\n")[1]+"\n");
+  await gutter.click({position:positions[2],modifiers:["Shift"]});
+  assert.equal(await selectedText(),source.split("\n").slice(1,3).join("\n")+"\n");
   await option(reader.getByRole("button",{name:"Preview below tree",exact:true}));
   const treeDivider = page.getByRole("separator",{name:"File tree height"});
   await treeDivider.waitFor();

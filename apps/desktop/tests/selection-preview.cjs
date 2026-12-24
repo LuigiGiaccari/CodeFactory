@@ -55,14 +55,28 @@ module.exports=async function verifySelectionPreview(page,selected,origin) {
   await page.locator("#sideRange summary").click();
   await page.locator("#sideRangeStart").fill("2");
   const end=page.locator("#sideRangeEnd"), show=page.getByRole("button",{name:"Highlight lines"});
+  assert.equal(await end.inputValue(),"");
+  await show.click();
+  await count.filter({hasText:"Line 2 selected"}).waitFor();
+  const gutter=page.locator("#sideLineNumbers");
+  const lineHeight=await gutter.evaluate(el=>parseFloat(getComputedStyle(el).lineHeight));
+  const clickLine=(line,extend=false)=>gutter.click({
+    position:{x:8,y:8+(line-.5)*lineHeight},modifiers:extend ? ["Shift"] : []
+  });
+  await clickLine(1,true);
+  assert.match(await count.innerText(),/Lines 1–2/);
+  await clickLine(3,true);
+  assert.match(await count.innerText(),/Lines 2–3/);
+  await clickLine(2);
+  assert.equal(await count.innerText(),"Line 2 selected");
+  assert.ok(await page.locator("#sideAskSelection").isEnabled());
   await end.fill("4");
   await page.locator("#sideRangeHelp").filter({hasText:"This file ends at line 3."}).waitFor();
   assert.equal(await show.isEnabled(),false);
   assert.equal(await add.isEnabled(),false);
   await end.fill("258");
   await page.locator("#sideRangeHelp").filter({hasText:"Choose at most 256 lines."}).waitFor();
-  await end.fill("2");
-  await show.click();
+  await clickLine(2);
   await count.filter({hasText:"Line 2 selected"}).waitFor();
   await add.click();
   await page.waitForFunction(({view,expanded})=>document.body.dataset.sideView===view &&

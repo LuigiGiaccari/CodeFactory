@@ -75,6 +75,12 @@ async function sessionDirectorySnapshot(home,workspace) {
   catch (error) { if (error.code === "ENOENT") return {dir,entries:new Set()}; throw error; }
 }
 
+async function reviewMatches(marker,updatedAt) {
+  try { return await fs.readFile(marker,"utf8") === updatedAt; }
+  // Undo can remove the marker after a listing took its directory snapshot.
+  catch (error) { if (error.code === "ENOENT") return false; throw error; }
+}
+
 async function sidebarFields({dir,entries},stem,title) {
   if (entries.has(stem+".title")) title = await fs.readFile(path.join(dir,stem+".title"),"utf8");
   const {section,sidebarProjectId} = entries.has(stem+".sidebar") ? await readJson(path.join(dir,stem+".sidebar"),{}) : {};
@@ -100,7 +106,7 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
     if ((promptDraft || header.firstDraftEmpty) && sessionId!==includeDraftId && !includeDrafts) return null;
     const display = await sidebarFields(snapshot,stem,header.firstDraftTitle || title);
     const reviewed = needOutcome && entries.has(stem+".reviewed") &&
-      await fs.readFile(path.join(dir,stem+".reviewed"),"utf8") === updatedAt;
+      await reviewMatches(path.join(dir,stem+".reviewed"),updatedAt);
     return { sessionId, ...display, updatedAt, ...(header.replyModel && {replyModel:header.replyModel}), ...(header.lineChanges && {lineChanges:header.lineChanges}), ...(header.firstDraftTitle && {firstDraft:true}), ...(header.firstDraftEmpty && {firstDraftEmpty:true}),
       ...(promptDraft && {promptDraft:true}), ...(archived && {archived:true}),
       ...(needOutcome && {outcome,reviewed}) };
@@ -378,13 +384,19 @@ export async function hasConversationRename(home, workspace, sessionId) {
 
 export { publishJournal };
 
-export async function acknowledgeAttention(home,workspace,{sessionId,updatedAt}) {
+export async function acknowledgeAttention(home,workspace,{sessionId,updatedAt,action}) {
   const stem = await preferenceStem(home,workspace,sessionId);
   const marker = stem+".reviewed";
   await withFileLock(marker,"Conversation review",()=>withSessionMetadata(home,workspace,sessionId,async () => {
     const current = await readSessionHeader(stem+".json",true);
     if (!["complete","failed","cancelled"].includes(current.outcome) || (current.attentionAt ?? current.updatedAt) !== updatedAt)
       throw Error("This conversation changed. Review the latest result.");
+    if (action === "returnToReview") {
+      // Another window may already have restored this result. Never remove a
+      // review marker for a different revision or touch the unread preference.
+      if (await reviewMatches(marker,updatedAt)) await fs.rm(marker,{force:true});
+      return;
+    }
     const tmp = marker + "." + randomUUID() + ".tmp";
     try {
       await fs.writeFile(tmp,updatedAt,{flag:"wx",mode:0o600});

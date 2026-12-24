@@ -175,10 +175,12 @@ async function initialize() {
     });
   }
   function publishTabs() {
+    const openKeys = new Set();
     const all = [...conversations.values()].filter(chat=>activeByWindow.has(chat.win) && !chat.contents.isDestroyed()).map(chat=>{
       const sessionId = chat.host.activeSession({includeRunning:true});
       const location = chatLocation(chat), projectId = chat.projectId();
       const key = replyKey(projectId,location,sessionId);
+      if (sessionId) openKeys.add(key);
       const state = settings.unreadReplies?.[key];
       const result = chat.tabResult?.key === key ? chat.tabResult : undefined;
       const savedTitle = chat.title || chat.attention?.title;
@@ -193,10 +195,14 @@ async function initialize() {
       const members = tabsIn(win);
       const tabs = all.filter(tab=>tab.windowId===win.id);
       const otherTabs = all.filter(tab=>tab.windowId!==win.id);
-      const canReopen = !!closedTabs.get(win)?.length;
+      // Only a window-local token is accepted back from the renderer. The
+      // saved location, including the project and worktree IDs, stays here.
+      const recent = (closedTabs.get(win) || []).filter(item=>!openKeys.has(item.key)).reverse()
+        .map(({id,title,folder,tree,projectId})=>({id,title,folder,tree,
+          project:settings.projects?.find(item=>item.id===projectId)?.name}));
       for (const chat of members) {
         const peerRunning = [...conversations.values()].some(other => other.host.isRunning() && sameSavedChat(chat,other));
-        chat.send({type:"conversationTabs",tabs,otherTabs,current:chat.contents.id,active:active.contents.id,peerRunning,canReopen});
+        chat.send({type:"conversationTabs",tabs,otherTabs,current:chat.contents.id,active:active.contents.id,peerRunning,recent});
       }
     }
   }
@@ -568,7 +574,7 @@ async function initialize() {
         request.action === "markUnread" ? "manual" : undefined,expected));
       return;
     }
-    await withWorktreeRun(home,workspace,() => request.action === "reviewed"
+    await withWorktreeRun(home,workspace,() => ["reviewed","returnToReview"].includes(request.action)
       ? acknowledgeAttention(home,workspace,request) : organizeSession(home,workspace,request));
     announceProjectHistory(projectId,true);
     attentionChanged();
@@ -676,11 +682,10 @@ async function initialize() {
             result = await discoverDiffRepositories(folder,controller.signal);
           }
         } else result = request.action === "treeChanges" ? await listProjectDiffs(root,controller.signal) :
-          await readProjectDiff(root,request.kind,request.path,controller.signal);
+          await readProjectDiff(root,request.kind,request.path,controller.signal,
+            {complete:verifying,expandedRevision:request.expandedRevision});
         if (request.action === "projectDiffs" && !result.repositories)
           result.reviewScope=createHash("sha256").update(root).digest("hex");
-        if (request.action === "projectDiff" && result.diff && !result.truncated)
-          result.revision=createHash("sha256").update(result.diff).digest("hex");
         if (request.action === "projectDiff" && result.diff && !verifying) {
           const label=diffLabel(entry,request)+" ("+request.kind+")\n";
           // Use the same normalized snapshot that the review sends, including its repository and line range.
@@ -889,8 +894,10 @@ async function initialize() {
         chat.send({type:"error",background:true,message:error.message}));
     } else if (msg?.type === "reopenConversationTab") {
       if (chat !== activeByWindow.get(chat.win)) return;
-      const target = closedTabs.get(chat.win)?.pop();
-      if (!target) return;
+      const recent = closedTabs.get(chat.win);
+      const index = recent?.findIndex(item=>item.id===msg.id) ?? -1;
+      if (index<0) return;
+      const [target] = recent.splice(index,1);
       publishTabs();
       void trackAction("reopenConversationTab",reopenTab(chat,target)).catch(error =>
         chat.send({type:"error",background:true,message:error.message}));
@@ -1268,7 +1275,8 @@ async function initialize() {
     if (location.folder && (sessionId || (!chat.secondary && chat.hasDraft))) {
       const key = replyKey(projectId,location,sessionId);
       const history = (closedTabs.get(chat.win) || []).filter(entry=>entry.key!==key);
-      if (!discarded) history.push({key,projectId,folder:location.folder,treeId:location.treeId,sessionId,primary:!chat.secondary});
+      if (!discarded) history.push({key,projectId,folder:location.folder,treeId:location.treeId,sessionId,primary:!chat.secondary,
+        id:randomUUID(),tree:location.treeLabel,title:chat.title || chat.draftTitle || (sessionId ? "Untitled conversation" : "Unsent draft")});
       closedTabs.set(chat.win,history.slice(-12));
     }
     const tabs = tabsIn(chat.win), index = tabs.indexOf(chat);
@@ -1746,7 +1754,7 @@ async function initialize() {
         let current;
         if (diff) {
           const root=diff.subfolder ? await diffRepositoryRoot(folder,diff.subfolder) : folder;
-          const result=await readProjectDiff(root,diff.kind,diff.path);
+          const result=await readProjectDiff(root,diff.kind,diff.path,undefined,{complete:true});
           if (diff.subfolder) await diffRepositoryRoot(folder,diff.subfolder);
           const hunk=matchProjectHunk(result,item.text.slice(item.text.indexOf("\n")+1));
           current=diffSnapshot(entry,diff,hunk);
@@ -1884,7 +1892,12 @@ async function initialize() {
       copyPrompt: text => clipboard.writeText(text),
       conversationListChanged: () => announceProjectHistory(currentProjectId,true),
       deleteConversationDraft: async (draftKey,workspace,sessionId) => {
-        if (settings.unreadReplies?.[replyKey(chat.projectId(),chatLocation(chat),sessionId)] !== undefined)
+        const key = replyKey(chat.projectId(),chatLocation(chat),sessionId);
+        for (const win of activeByWindow.keys()) {
+          const recent = closedTabs.get(win);
+          if (recent) closedTabs.set(win,recent.filter(entry=>entry.key!==key));
+        }
+        if (settings.unreadReplies?.[key] !== undefined)
           await storeReadState(chat.projectId(),chatLocation(chat),sessionId,undefined);
         for (const other of conversations.values()) {
           if (other === chat) continue;

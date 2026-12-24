@@ -242,6 +242,36 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   const attentionList = by("sideAttentionRows");
   const activityFilter = by("sideAttentionFilter"), nextDecision = by("sideNextDecision");
   const activityLabels = Array.from(activityFilter.options,option=>option.textContent);
+  const notice=by("reviewNotice"), undo=by("undoReview");
+  let reviewTimer, lastReview;
+  function dismissReview() {
+    clearTimeout(reviewTimer);
+    undo.onblur=null;
+    notice.hidden=true;
+    lastReview=undefined;
+  }
+  async function setReviewed(target,title,reviewed) {
+    await api.organizeConversation({...target,action:reviewed ? "reviewed" : "returnToReview"});
+    dismissReview();
+    if (reviewed) {
+      lastReview=target;
+      const label=by("reviewNoticeText");
+      label.textContent=label.title="Reviewed · "+(title || "Untitled conversation");
+      notice.hidden=false;
+      reviewTimer=setTimeout(()=>{
+        if (document.activeElement===undo) undo.onblur=dismissReview;
+        else dismissReview();
+      },12000);
+    }
+    await refresh();
+  }
+  undo.onclick=async()=>{
+    const target=lastReview;
+    if (!target) return;
+    dismissReview();
+    try { await setReviewed(target,undefined,false); }
+    catch (error) { by("sideOrganizeStatus").textContent=error.message; }
+  };
   activityFilter.onchange = () => {
     renderAttention(snapshot);
     hierarchy.scrollTop = 0;
@@ -380,8 +410,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         review.setAttribute("aria-label",review.dataset.hint + ": " + title);
         review.onclick = async () => {
           try {
-            await api.organizeConversation({action:"reviewed",projectId,folder,treeId,sessionId,updatedAt:row.updatedAt});
-            await refresh();
+            await setReviewed({projectId,folder,treeId,sessionId,updatedAt:row.updatedAt},row.title,true);
           } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
         };
         item.append(review);
@@ -685,6 +714,6 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     updateRows(by("sideScopedPins"),sortRows(pins));
     by("sidePins").hidden = !pins.length && !by("sidePinnedList").childElementCount;
   }
-  return {setSetup,setWorkspace,refresh,setVisible,render,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,
+  return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,
     get unreadOnly() { return filter === "unread"; }};
 }

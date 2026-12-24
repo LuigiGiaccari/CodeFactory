@@ -30,7 +30,8 @@
       const row=time.closest("li"), open=row.querySelector('[data-action="open"]');
       open.setAttribute("aria-label",late>=0 ? "Open chat" : "Open chat in new tab");
       open.title=late>=0 ? "Open chat without running this follow-up" : "Open chat in new tab";
-      row.querySelector('[data-action="run"]').hidden=late<0;
+      for (const action of row.querySelectorAll('[data-action="run"],[data-action="snooze"]'))
+        action.hidden=late<0;
     }
   }
   function node(tag,text) {
@@ -105,6 +106,51 @@
     (editing ? prompt : by("workspaceScheduleBack")).focus();
     ++revision;
     clearTimeout(timer);
+  }
+  function snoozeControls(row) {
+    const button=node("button","Snooze");
+    button.type="button";
+    button.dataset.action="snooze";
+    button.title="Postpone the next run without sending the message";
+    const menu=document.createElement("div");
+    menu.popover="auto";
+    menu.className="agenda-snooze";
+    menu.setAttribute("role","group");
+    menu.setAttribute("aria-label","Snooze until");
+    button.popoverTargetElement=menu;
+    menu.onbeforetoggle=event=>{
+      if (event.newState!=="open") return;
+      // Calculate calendar time locally, including across daylight-saving changes.
+      const now=Date.now(), tomorrow=new Date(now);
+      tomorrow.setDate(tomorrow.getDate()+1);
+      tomorrow.setHours(9,0,0,0);
+      menu.replaceChildren(node("strong","Snooze until"));
+      for (const [label,at] of [["15 minutes",now+15*60000],["1 hour",now+3600000],["Tomorrow morning",+tomorrow]]) {
+        const option=node("button",label);
+        option.type="button";
+        option.autofocus=menu.childElementCount===1;
+        const preview=node("small",localFormat.format(at));
+        option.append(preview);
+        option.onclick=async()=>{
+          if (saving) return;
+          menu.hidePopover();
+          saving=dialog.inert=true;
+          const {id,nextAt,remaining,sessionId,projectId,folder,treeId}=row;
+          let message;
+          try {
+            await api.workspaceSchedules({action:"reschedule",sessionId,projectId,folder,treeId,
+              expected:{id,nextAt,remaining},nextAt:at});
+            message="Snoozed until "+localFormat.format(at)+".";
+          } catch (error) {
+            message=readableError(error);
+          } finally { saving=dialog.inert=false; }
+          refresh.focus();
+          await load(message);
+        };
+        menu.append(option);
+      }
+    };
+    return [button,menu];
   }
   function makeRow(row,previous) {
     const li=document.createElement("li"), details=document.createElement("div");
@@ -181,7 +227,7 @@
     menu.append(cancel);
     const actions=document.createElement("div");
     actions.className="agenda-actions";
-    actions.append(open,run,editButton,more,menu);
+    actions.append(open,run,...snoozeControls(row),editButton,more,menu);
     li.append(next,details,actions);
     return li;
   }

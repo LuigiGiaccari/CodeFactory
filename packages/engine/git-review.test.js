@@ -71,6 +71,23 @@ test("project diffs distinguish index, working tree and untracked changes within
   const large=await readProjectDiff(project,"untracked","new file.txt");
   assert.equal(large.truncated,true);
   assert.equal(large.diff.split("\n").length,2000);
+  assert.equal(large.lineCount,3001);
+  assert.equal(large.revision,undefined);
+  const expand=()=>readProjectDiff(project,"untracked","new file.txt",undefined,{expandedRevision:large.continuation});
+  const full=await expand();
+  assert.equal(full.diff.split("\n").length,3001);
+  assert.equal(full.revision,large.continuation);
+  await fs.writeFile(path.join(project,"new file.txt"),"line\n".repeat(2999)+"edit\n");
+  const stale=await expand();
+  assert.equal(stale.diff,large.diff);
+  assert.notEqual(stale.continuation,large.continuation);
+  assert.equal(stale.revision,undefined);
+  const checked=await readProjectDiff(project,"untracked","new file.txt",undefined,{complete:true});
+  assert.equal(checked.revision,stale.continuation);
+  assert.ok(checked.diff.endsWith("+edit"));
+  await fs.writeFile(path.join(project,"new file.txt"),"line\n".repeat(14000));
+  assert.match((await expand()).notice,/64 KiB/);
+  assert.equal((await readProjectDiff(project,"staged",binary)).revision,undefined);
   if (process.platform!=="win32") {
     const other="draft:\\\\name";
     await fs.writeFile(path.join(project,other),"literal file name");
