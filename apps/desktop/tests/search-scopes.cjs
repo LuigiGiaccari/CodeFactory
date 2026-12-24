@@ -25,6 +25,30 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
   await quick.press("Enter");
   await page.waitForFunction(name=>document.getElementById("sideFilePreview").value.startsWith("// "+name),secondaryName);
   assert.equal(await preview.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),"export const "+word+" = 'EUR';");
+  // Capture the real clipboard IPC without replacing the user's clipboard.
+  await app.evaluate(({clipboard})=>{
+    globalThis.referenceClipboard={original:clipboard.writeText};
+    clipboard.writeText=text=>{globalThis.referenceClipboard.text=text;};
+  });
+  try {
+    const copy=page.locator("#sideCopyReference");
+    await copy.click();
+    await page.locator("#sideSelectionStatus").filter({hasText:"Copied "+secondaryName+"::"+file+":2"}).waitFor();
+    await preview.evaluate(field=>{field.focus();field.select();});
+    await page.locator("#sideSelectionCount").filter({hasText:"Lines 1–2"}).waitFor();
+    await copy.click();
+    await page.locator("#sideSelectionStatus").filter({hasText:"Copied "+secondaryName+"::"+file+":1-2"}).waitFor();
+    const reference=await app.evaluate(()=>globalThis.referenceClipboard.text);
+    assert.equal(reference,secondaryName+"::"+file+":1-2");
+    await page.keyboard.press("Control+p");
+    await quick.fill(reference);
+    await quick.press("Enter");
+    await page.locator("#sidePreviewStatus").filter({hasText:"Lines 1–2"}).waitFor();
+    assert.equal(await preview.evaluate(field=>field.value.slice(field.selectionStart,field.selectionEnd)),
+      "// "+secondaryName+"\nexport const "+word+" = 'EUR';\n");
+  } finally {
+    await app.evaluate(({clipboard})=>{clipboard.writeText=globalThis.referenceClipboard.original; delete globalThis.referenceClipboard;});
+  }
   await page.locator("#sidePinFile").click();
   const reveal=async()=>{
     const view=page.locator("#sideViewToggle");

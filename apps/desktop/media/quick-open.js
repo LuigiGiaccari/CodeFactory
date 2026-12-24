@@ -44,7 +44,7 @@ function createQuickOpen(by, search, openFile, recentFiles) {
   const results = by("quickOpenResults");
   const status = by("quickOpenStatus");
   const repository = by("quickOpenRepository");
-  let generation = 0, timer, pending, selected = -1, line, column, acceptFirst = false;
+  let generation = 0, timer, pending, selected = -1, line, column, endLine, acceptFirst = false;
   let recent = [];
   let awaitingWorkspace = false;
 
@@ -62,14 +62,14 @@ function createQuickOpen(by, search, openFile, recentFiles) {
     if (!path) return;
     const saved = recent[index];
     dialog.close();
-    openFile(path,line,column,saved,option.dataset.repository,option.dataset.repositoryLabel);
+    openFile(path,line,column,saved,option.dataset.repository,option.dataset.repositoryLabel,endLine);
   }
   function reset() {
     generation++;
     clearTimeout(timer);
     results.replaceChildren();
     recent = [];
-    line = column = undefined;
+    line = column = endLine = undefined;
     select(-1);
     acceptFirst = false;
     input.setAttribute("aria-expanded","false");
@@ -144,10 +144,11 @@ function createQuickOpen(by, search, openFile, recentFiles) {
         if (generation !== ticket || !dialog.open) return;
         line = found.line;
         column = found.column;
+        endLine = found.endLine;
         const files = found.files || found.paths.map(path=>({path}));
         render(files,found.matchPath || query);
         status.textContent = found.truncated ? "Search limit reached. Try a more specific path." :
-          files.length ? "" : "No matching files.";
+          !files.length ? "No matching files." : endLine ? "Select lines "+line+"–"+endLine : "";
         if (found.unavailable?.length) status.textContent += " Unavailable: "+found.unavailable.join(", ")+".";
         if (acceptFirst && selected >= 0) choose(selected);
       } catch (error) {

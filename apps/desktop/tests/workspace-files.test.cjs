@@ -117,6 +117,10 @@ test("Quick Open ranks filenames, accepts scoped paths and line numbers, and ski
   }
   assert.deepEqual((await find("src/")).paths,["src/total.js"]);
   assert.deepEqual(await find("src/total.js:2:3"),{paths:["src/total.js"],line:2,column:3,truncated:false});
+  assert.deepEqual(await find("src/total.js:13-14"),{paths:["src/total.js"],line:13,endLine:14,truncated:false});
+  assert.equal((await find("src/total.js:100-355")).endLine,355);
+  for (const range of ["1-","0-3","5-4","1-257","2-4:3","3--4","3-3.5","3-9007199254740992"])
+    await assert.rejects(find("src/total.js:"+range));
   const absolute=path.join(workspace,"src","total.js");
   assert.deepEqual(await find(absolute+":42:3"),{paths:["src/total.js"],matchPath:"src/total.js",line:42,column:3,truncated:false});
   assert.deepEqual(await find('"'+absolute+'"'),await find(absolute));
@@ -171,6 +175,11 @@ test("chat repository search distinguishes identical paths, respects authorized 
   assert.deepEqual(quick.files,folders.slice(0,2).map(({repository,repositoryLabel}) => ({path:"src/example.ts",repository,repositoryLabel})));
   assert.equal(quick.line,1);
   assert.deepEqual(quick.unavailable,["disconnected"]);
+  const ref = await run({action:"find",query:"other/shared::src/example.ts:13-14"});
+  assert.deepEqual(ref.files,[{path:"src/example.ts",repository:roots[1],repositoryLabel:"other/shared"}]);
+  assert.deepEqual([ref.line,ref.endLine],[13,14]);
+  await assert.rejects(run({action:"find",query:"unknown::src/example.ts:13-14"}),/available chat folder/);
+  await assert.rejects(run({action:"find",query:"other/shared::../src/example.ts:13-14"}),/inside/);
   const request = {action:"findText",query:"marker",folder:"src",fileGlob:"*.ts"};
   const combined = await run({...request,allRepositories:true});
   assert.deepEqual(combined.matches.map(({path,line,repository}) => [repository,path,line]),

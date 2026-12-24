@@ -210,9 +210,25 @@ function filterConversationRows(saved,active,filter) {
   return {rows,unreadCount:unread.length,next};
 }
 
-if (typeof module !== "undefined") module.exports = {filterConversationRows};
+const reviewLabels = {failed:"Failed",cancelled:"Stopped",complete:"Ready for review"};
+function reviewRows(saved,active) {
+  const live = active.filter(row=>row.status && row.status !== "Open");
+  return [...live,...saved.filter(row=>!row.status && !row.reviewed && reviewLabels[row.outcome])];
+}
+function reviewKind(row) {
+  return ({"Approval needed":"approval","Answer needed":"answer",Running:"running"})[row.status] || row.outcome;
+}
+function conversationSearchTargets(saved,active,filter,selection) {
+  const rows = filter === "review" ? reviewRows(saved,active).filter(row=>selection==="all" || reviewKind(row)===selection) :
+    filterConversationRows(saved,active,filter).rows;
+  // Unsaved tabs have no searchable history. Keep project and worktree identities
+  // even when a chat has been filed under a different sidebar project.
+  return rows.filter(row=>row.sessionId).map(({projectId,folder,treeId,sessionId})=>({projectId,folder,treeId,sessionId}));
+}
 
-function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapshot,closeDrawer) {
+if (typeof module !== "undefined") module.exports = {filterConversationRows,conversationSearchTargets};
+
+function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapshot,closeDrawer,openArchive) {
   const groups = by("sideGroups"), local = by("sideLocalHistory"), activeFilter = by("sideActiveFilter");
   const unreadFilter = by("sideUnreadFilter"), nextUnread = by("sideNextUnread");
   const hierarchy = by("sideHierarchy"), reviewFilter = by("sideReviewFilter");
@@ -274,8 +290,15 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   };
   activityFilter.onchange = () => {
     renderAttention(snapshot);
+    onSnapshot();
     hierarchy.scrollTop = 0;
   };
+  function searchQueue() {
+    if (!filter) return;
+    const label = filter === "open" ? "Open" : filter === "unread" ? "Unread" :
+      activityFilter.value === "all" ? "Review" : "Review · "+activityLabels[activityFilter.selectedIndex];
+    return {label,targets:conversationSearchTargets(savedRows(),snapshot.active,filter,activityFilter.value)};
+  }
   let attentionSignature;
   const archive = by("sideArchive"), archiveRows = by("sideArchiveRows");
   let archiveSignature;
@@ -287,9 +310,14 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     archiveRows.replaceChildren(...rows.map(row => {
       const {projectId,folder,treeId,sessionId} = row;
       const title = row.title || "Untitled conversation";
-      const item = document.createElement("li"), name = document.createElement("span");
+      const item = document.createElement("li"), name = document.createElement("button");
       const location = document.createElement("small"), restore = document.createElement("button");
+      name.type = "button";
+      name.className = "side-archive-preview";
       name.textContent = title;
+      name.title = "Preview this archived chat without restoring it";
+      name.setAttribute("aria-label","Preview archived chat "+title);
+      name.onclick = () => openArchive({...row,matches:[]});
       location.textContent = [row.projectName,folder,row.treeLabel].filter(Boolean).join(" · ");
       restore.type = "button";
       restore.textContent = "Restore";
@@ -320,13 +348,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   function activityLocation(row) {
     return [row.folder?.split(/[\\/]/).filter(Boolean).at(-1),row.treeLabel].filter(Boolean).join(" / ");
   }
-  function renderAttention({active,unassigned,projects:groups}) {
-    const live = active.filter(row => row.status && row.status !== "Open");
-    const saved = [...(unassigned || []),...groups.flatMap(group => group.sessions)];
-    const labels = {failed:"Failed",cancelled:"Stopped",complete:"Ready for review"};
-    const all = [...live,...saved.filter(row => !row.status && !row.reviewed && labels[row.outcome])];
-    const kinds = {"Approval needed":"approval","Answer needed":"answer",Running:"running"};
-    const kind = row => kinds[row.status] || row.outcome;
+  function renderAttention({active}) {
+    const all = reviewRows(savedRows(),active), kind = reviewKind;
     // Keep requests for a decision separate from unread and unreviewed replies.
     const categories = [
       {label:"Waiting for you",kinds:["approval","answer"]},
@@ -380,7 +403,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       const title = row.title || "New conversation";
       name.className = "side-title";
       setSidebarTitle(name,title,prefixes.get(title));
-      const status = row.status || labels[row.outcome];
+      const status = row.status || reviewLabels[row.outcome];
       const draft = row.firstDraft || row.hasDraft;
       open.type = "button";
       open.className = "attention-open";
@@ -714,6 +737,6 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     updateRows(by("sideScopedPins"),sortRows(pins));
     by("sidePins").hidden = !pins.length && !by("sidePinnedList").childElementCount;
   }
-  return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,
+  return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,
     get unreadOnly() { return filter === "unread"; }};
 }

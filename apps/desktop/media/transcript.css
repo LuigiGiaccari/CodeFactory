@@ -366,7 +366,22 @@
 #chat .turn-work summary::marker { color: var(--secondary) }
 #chat .turn-work summary:hover { background: var(--hover) }
 #chat .turn-work summary:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
-#chat .work-count { margin-inline-start: .65rem; color: var(--secondary) }
+#chat .work-heading {
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: .3rem .65rem;
+  width: calc(100% - 1.5em); vertical-align: middle;
+}
+#chat .work-count { color: var(--secondary) }
+#chat .work-failures {
+  margin-inline-start: auto; max-width: 100%; padding: 3px 8px; border: 1px solid currentColor;
+  border-radius: 6px; color: var(--review-error); background: color-mix(in srgb, currentColor 8%, var(--field));
+  font: 600 var(--type-meta) var(--ui); cursor: pointer; white-space: normal;
+}
+#chat .work-failures:hover { background: color-mix(in srgb, currentColor 16%, var(--field)) }
+#chat .work-failures:focus-visible, #chat .work-command[data-failed]:focus-visible {
+  outline: 2px solid var(--focus); outline-offset: 2px;
+}
+#chat .work-command[data-failed] { scroll-margin-block-start: 1rem }
+#chat .work-command[data-failed] .work-exit { color: var(--review-error); font-weight: 600 }
 #chat .sent-attachment { margin-top: .4rem; overflow-wrap: anywhere }
 #chat .sent-attachment summary { cursor: pointer; font: var(--type-control) var(--ui) }
 #chat .sent-attachment summary:focus-visible { outline: 2px solid var(--focus) }

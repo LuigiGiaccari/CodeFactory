@@ -3,6 +3,7 @@
   const dialog=by("workspaceSchedulesDialog"), list=by("workspaceScheduleList"), status=by("workspaceScheduleStatus");
   const form=by("workspaceScheduleForm"), time=by("workspaceScheduleAt"), save=by("workspaceScheduleSave");
   const refresh=by("workspaceScheduleRefresh");
+  const launch=by("workspaceSchedules"), badge=by("workspaceOverdue"), filter=by("workspaceScheduleFilter");
   const agenda=by("workspaceScheduleAgenda"), cron=by("workspaceScheduleCron");
   const prompt=by("workspaceSchedulePrompt"), runs=by("workspaceScheduleRuns"), interval=by("workspaceScheduleInterval");
   const fields=by("workspaceScheduleFields"), conflicts=by("workspaceScheduleConflicts");
@@ -10,6 +11,25 @@
   let displayedTime;
   runs.oninput=()=>{interval.disabled=runs.valueAsNumber<=1 || !!selected?.cron;};
   let revision=0, selected, action, timer, clock, saving=false;
+  let visible=false;
+  // Only scan for the active sidebar, on changes or when the next follow-up falls due.
+  function showCounts(times,partial,now) {
+    const count=times.filter(at=>at<=now).length;
+    badge.hidden=!count;
+    badge.textContent=String(count);
+    badge.title="Show "+count+" overdue follow-up"+(count===1 ? "" : "s")+(partial ? " (some locations unavailable)" : "");
+    badge.setAttribute("aria-label",badge.title);
+    filter.options[0].textContent="All ("+times.length+")";
+    filter.options[1].textContent="Overdue ("+count+")";
+    const future=times.find(at=>at>now);
+    if (future) timer=setTimeout(()=>void load(),Math.min(2147483647,Math.max(1,future-Date.now())));
+  }
+  function refreshBadge() {
+    if (dialog.open) return;
+    ++revision;
+    clearTimeout(timer);
+    if (visible && !document.hidden) timer=setTimeout(()=>void load(),150);
+  }
   const localFormat = new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"numeric",
     minute:"2-digit",second:"2-digit",timeZoneName:"short"});
   const dayFormat=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",year:"numeric"});
@@ -94,6 +114,7 @@
     form.hidden=false;
     agenda.hidden=true;
     refresh.hidden=true;
+    filter.hidden=true;
     status.textContent="";
     const editing=kind==="edit";
     by("workspaceScheduleSelection").textContent=(editing ? "Edit follow-up for " : "Cancel follow-up for ")+(row.title || "Untitled conversation");
@@ -232,17 +253,25 @@
     return li;
   }
   async function load(message="",focusId,focusAction) {
-    if (!dialog.open || selected) return;
+    if (selected) return;
     const ticket=++revision;
     clearTimeout(timer);
     try {
+      if (!dialog.open) {
+        const {times,partial}=await api.workspaceSchedules({action:"summary"});
+        if (ticket===revision) showCounts(times,partial,Date.now());
+        return;
+      }
       const {rows,unavailable}=await api.workspaceSchedules({action:"list"});
       if (ticket!==revision || !dialog.open) return;
+      const now=Date.now(), overdue=filter.value==="overdue";
+      showCounts(rows.map(row=>row.nextAt),unavailable.length>0,now);
+      const shown=overdue ? rows.filter(row=>row.nextAt<=now) : rows;
       const focused=document.activeElement;
       const id=focusId ?? focused.closest("li")?.dataset.scheduleId;
       const kind=focusAction ?? (focused.closest(".agenda-menu") ? "more" : focused.dataset.action);
       const previous=new Map(Array.from(list.children,li=>[li.dataset.scheduleId,li]));
-      list.replaceChildren(...rows.map(row=>makeRow(row,previous.get(row.id))));
+      list.replaceChildren(...shown.map(row=>makeRow(row,previous.get(row.id))));
       updateTimes();
       updatePreviews();
       if (id) {
@@ -252,18 +281,20 @@
       const partial=by("workspaceScheduleUnavailable");
       partial.hidden=!unavailable.length;
       partial.querySelector("ul").replaceChildren(...unavailable.map(label=>node("li",label)));
-      const empty=unavailable.length ? "No follow-ups found in available conversations." : "No scheduled follow-ups.";
-      status.textContent=[message,!rows.length && empty].filter(Boolean).join(" ");
-      const future=rows.find(row=>row.nextAt>Date.now());
-      if (future) timer=setTimeout(()=>void load(),Math.min(2147483647,Math.max(1,future.nextAt-Date.now())));
+      const empty=overdue ? "No overdue follow-ups" : unavailable.length ? "No follow-ups" : "No scheduled follow-ups";
+      const suffix=unavailable.length ? " found in available conversations." : ".";
+      status.textContent=[message,!shown.length && empty+suffix].filter(Boolean).join(" ");
     } catch (error) {
-      if (ticket===revision && dialog.open) status.textContent=readableError(error);
+      if (ticket!==revision) return;
+      if (dialog.open) status.textContent=readableError(error);
+      else badge.hidden=true;
     }
   }
   function showList() {
     form.hidden=true;
     agenda.hidden=false;
     refresh.hidden=false;
+    filter.hidden=false;
     selected=undefined;
   }
   function reconcile(latest,draft) {
@@ -311,7 +342,8 @@
     return false;
   }
   const readableError=error=>error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/,"");
-  by("workspaceSchedules").onclick=()=>{
+  function openAgenda(scope) {
+    filter.value=scope;
     showList();
     list.replaceChildren();
     by("workspaceScheduleUnavailable").hidden=true;
@@ -320,7 +352,10 @@
     clearInterval(clock);
     clock=setInterval(updateTimes,1000*30);
     void load();
-  };
+  }
+  launch.onclick=()=>openAgenda("all");
+  badge.onclick=()=>openAgenda("overdue");
+  filter.onchange=()=>void load();
   by("workspaceScheduleBack").onclick=()=>{
     const id=selected?.id;
     showList();
@@ -363,12 +398,23 @@
       clearTimeout(timer);
       clearInterval(clock);
       selected=undefined;
+      queueMicrotask(refreshBadge);
     }
   });
+  dialog.addEventListener("close",()=>{
+    if (!dialog.open && filter.value==="overdue" && badge.hidden && document.activeElement===document.body) launch.focus();
+  });
+  new IntersectionObserver(([entry])=>{
+    visible=entry.isIntersecting;
+    refreshBadge();
+  }).observe(launch);
+  document.addEventListener("visibilitychange",refreshBadge);
+  window.addEventListener("focus",refreshBadge);
   api.onMessage(message=>{
-    if (message.type==="workspaceSchedulesChanged" && dialog.open && !selected) {
+    if (message.type==="workspaceSchedulesChanged" && !selected) {
+      if (!dialog.open) return refreshBadge();
       clearTimeout(timer);
       timer=setTimeout(()=>void load(),100);
-    }
+    } else if (message.type==="location") refreshBadge();
   });
 })();

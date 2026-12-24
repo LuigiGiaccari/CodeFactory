@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Factory 0.2.10 · Windows desktop · Before and after</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 "Segoe UI",sans-serif;background:#f4f6f7;color:#152932;--paper:#fff;--line:#c9d6d9;--ink:#08645b;--muted:#425861;--inset:#e9efef;color-scheme:light}
+body.dark{background:#12191e;color:#edf4f6;--paper:#1c262c;--line:#35464e;--ink:#8ae2cd;--muted:#bdcdd5;--inset:#151d22;color-scheme:dark}
+main{width:min(1440px,96%);margin:auto;padding:36px 2%}
+h1,h2{line-height:1.12;letter-spacing:-.03em}h1{font-size:clamp(34px,4.4vw,61px);margin:14px 0}
+h2{font-size:clamp(24px,2.4vw,34px);margin:9px 0 15px}
+p{max-width:92ch;margin:0 0 18px;color:var(--muted)}
+b,small,strong{color:var(--ink)}small,b{font-size:13px;font-weight:650;letter-spacing:.08em;text-transform:uppercase}
+a,button{color:inherit;font:inherit;cursor:pointer}a{text-decoration:none}a:hover{text-decoration:underline}
+button{border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:8px 14px}
+a:focus-visible,button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 20px;margin:26px 0}
+nav a{border-top:1px solid var(--line);padding:10px 0;font-weight:550}
+nav strong{margin-right:12px}
+aside{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 0;position:sticky;top:0;z-index:2;background:var(--paper);border-block:1px solid var(--line);padding-inline:16px}
+aside span{margin-right:auto;font-size:14px;color:var(--muted)}
+aside button[aria-pressed=true]{color:var(--paper);background:var(--ink);border-color:var(--ink)}
+section{padding:42px 0;border-bottom:1px solid var(--line);scroll-margin-top:82px}
+section>a{float:right;font-size:14px;color:var(--muted)}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+figure{margin:0;overflow:hidden;border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--paper);display:flex;flex-direction:column}
+figure button{flex:1;background:var(--inset);padding:6px;cursor:zoom-in;border:none}
+img{display:block;max-width:100%;margin:auto;border-radius:4px}figcaption{padding:8px 0 16px}
+body.dark .light-shot,body:not(.dark) .dark-shot{display:none}
+dialog{background:var(--paper);color:inherit;border:1px solid var(--line);border-radius:12px;width:fit-content;max-width:98vw;max-height:97dvh}
+dialog button{float:right}dialog p{padding:8px 58px 8px 0;margin:0}dialog img{max-height:78dvh;clear:both}
+dialog::backdrop{background:#070e12df}
+footer{padding-top:20px;font-size:14px;color:var(--muted)}
+@media(max-width:850px){.pair,nav{grid-template-columns:1fr}aside span{width:100%}section{scroll-margin-top:130px}nav{gap:0}main{padding-top:20px}}
+@media print{body,body.dark{background:white;color:black;--muted:#333;--ink:#175449;--paper:white;--inset:white}section{break-before:page}aside,section>a{display:none}figure button img{max-height:55vh}}
+</style></head>
+<body><main id="top"><small>Code Factory 0.2.10 · Windows desktop</small>
+<h1>Six changes, side by side</h1>
+<p>Compare the original 0.2.9 installation with 0.2.10. The screenshots use temporary profiles and the same sample projects. Select any picture to enlarge it.</p><nav aria-label="Workflows"><a href="#failure"><strong>01</strong>Jump to a failed command</a>
+<a href="#overdue"><strong>02</strong>Find late follow-ups</a>
+<a href="#diffs"><strong>03</strong>Review only the patches left</a>
+<a href="#search"><strong>04</strong>Keep chat search in your queue</a>
+<a href="#references"><strong>05</strong>Copy and reopen a line range</a>
+<a href="#archive"><strong>06</strong>Read an archived chat in place</a>
+</nav><aside><span>Screenshot theme</span><button aria-pressed="true">Light</button><button aria-pressed="false">Dark</button></aside>
+<section id="failure"><a href="#top">All six ↑</a><small>01 / 06</small><h2>Jump to a failed command</h2><p>Select the failed command count in Work summary to open the first failure and read its diagnostic. You can also focus the count and press Enter. This leaves the conversation’s outcome unchanged and never runs the command again.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.9</b><figcaption>The folded Work summary counts one command. You have to expand it and scroll to see what happened.</figcaption><button aria-label="Enlarge before view of Jump to a failed command"><img alt="The folded Work summary counts one command. You have to expand it and scroll to see what happened." src="images/review-queues-and-source-links/failure-before-light.png"></button></figure>
+<figure><b>After · 0.2.10</b><figcaption>The red “1 failed command” button takes you straight to the saved error.</figcaption><button aria-label="Enlarge after view of Jump to a failed command"><img alt="The red “1 failed command” button takes you straight to the saved error." src="images/review-queues-and-source-links/failure-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.9</b><figcaption>The folded Work summary counts one command. You have to expand it and scroll to see what happened.</figcaption><button aria-label="Enlarge before view of Jump to a failed command"><img alt="The folded Work summary counts one command. You have to expand it and scroll to see what happened." src="images/review-queues-and-source-links/failure-before-dark.png"></button></figure>
+<figure><b>After · 0.2.10</b><figcaption>The red “1 failed command” button takes you straight to the saved error.</figcaption><button aria-label="Enlarge after view of Jump to a failed command"><img alt="The red “1 failed command” button takes you straight to the saved error." src="images/review-queues-and-source-links/failure-after-dark.png"></button></figure>
+</div></section>
+<section id="overdue"><a href="#top">All six ↑</a><small>02 / 06</small><h2>Find late follow-ups</h2><p>Select the number beside Schedules to see overdue follow-ups. Choose Snooze to postpone one without sending it. The badge disappears when nothing is overdue. Select Schedules itself to see the full list.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.9</b><figcaption>One late follow-up appears among eight scheduled items. The sidebar gives no indication that anything is overdue.</figcaption><button aria-label="Enlarge before view of Find late follow-ups"><img alt="One late follow-up appears among eight scheduled items. The sidebar gives no indication that anything is overdue." src="images/review-queues-and-source-links/overdue-before-light.png"></button></figure>
+<figure><b>After · 0.2.10</b><figcaption>The count beside Schedules opens just the overdue item, with Run now and Snooze at hand.</figcaption><button aria-label="Enlarge after view of Find late follow-ups"><img alt="The count beside Schedules opens just the overdue item, with Run now and Snooze at hand." src="images/review-queues-and-source-links/overdue-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.9</b><figcaption>One late follow-up appears among eight scheduled items. The sidebar gives no indication that anything is overdue.</figcaption><button aria-label="Enlarge before view of Find late follow-ups"><img alt="One late follow-up appears among eight scheduled items. The sidebar gives no indication that anything is overdue." src="images/review-queues-and-source-links/overdue-before-dark.png"></button></figure>
+<figure><b>After · 0.2.10</b><figcaption>The count beside Schedules opens just the overdue item, with Run now and Snooze at hand.</figcaption><button aria-label="Enlarge after view of Find late follow-ups"><img alt="The count beside Schedules opens just the overdue item, with Run now and Snooze at hand." src="images/review-queues-and-source-links/overdue-after-dark.png"></button></figure>
+</div></section>
+<section id="diffs"><a href="#top">All six ↑</a><small>03 / 06</small><h2>Review only the patches left</h2><p>In File diffs, choose Remaining to advance as you mark each patch. Choose Needs full review to revisit incomplete previews you’ve opened, or Reviewed to recheck finished patches. All three work with the path and Git filters.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.9</b><figcaption>After you mark one patch reviewed, all 29 still appear in the list.</figcaption><button aria-label="Enlarge before view of Review only the patches left"><img alt="After you mark one patch reviewed, all 29 still appear in the list." src="images/review-queues-and-source-links/diffs-before-light.png"></button></figure>
+<figure><b>After · 0.2.10</b><figcaption>Remaining lists 28 patches and the progress meter still shows 1 of 29 reviewed.</figcaption><button aria-label="Enlarge after view of Review only the patches left"><img alt="Remaining lists 28 patches and the progress meter still shows 1 of 29 reviewed." src="images/review-queues-and-source-links/diffs-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.9</b><figcaption>After you mark one patch reviewed, all 29 still appear in the list.</figcaption><button aria-label="Enlarge before view of Review only the patches left"><img alt="After you mark one patch reviewed, all 29 still appear in the list." src="images/review-queues-and-source-links/diffs-before-dark.png"></button></figure>
+<figure><b>After · 0.2.10</b><figcaption>Remaining lists 28 patches and the progress meter still shows 1 of 29 reviewed.</figcaption><button aria-label="Enlarge after view of Review only the patches left"><img alt="Remaining lists 28 patches and the progress meter still shows 1 of 29 reviewed." src="images/review-queues-and-source-links/diffs-after-dark.png"></button></figure>
+</div></section>
+<section id="search"><a href="#top">All six ↑</a><small>04 / 06</small><h2>Keep chat search in your queue</h2><p>Start a search from Open, Unread or a Review category. The active queue appears beneath the search field. Select its × to broaden the search without retyping the query.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.9</b><figcaption>Searching from Ready for review includes a stopped chat outside that queue.</figcaption><button aria-label="Enlarge before view of Keep chat search in your queue"><img alt="Searching from Ready for review includes a stopped chat outside that queue." src="images/review-queues-and-source-links/search-before-light.png"></button></figure>
+<figure><b>After · 0.2.10</b><figcaption>The filter shows why the stopped chat is absent. Removing it brings back the result.</figcaption><button aria-label="Enlarge after view of Keep chat search in your queue"><img alt="The filter shows why the stopped chat is absent. Removing it brings back the result." src="images/review-queues-and-source-links/search-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.9</b><figcaption>Searching from Ready for review includes a stopped chat outside that queue.</figcaption><button aria-label="Enlarge before view of Keep chat search in your queue"><img alt="Searching from Ready for review includes a stopped chat outside that queue." src="images/review-queues-and-source-links/search-before-dark.png"></button></figure>
+<figure><b>After · 0.2.10</b><figcaption>The filter shows why the stopped chat is absent. Removing it brings back the result.</figcaption><button aria-label="Enlarge after view of Keep chat search in your queue"><img alt="The filter shows why the stopped chat is absent. Removing it brings back the result." src="images/review-queues-and-source-links/search-after-dark.png"></button></figure>
+</div></section>
+<section id="references"><a href="#top">All six ↑</a><small>05 / 06</small><h2>Copy and reopen a line range</h2><p>Select up to 256 lines in Files and choose Copy reference. Press Ctrl+P, paste the reference and press Enter. A chat with multiple folders includes the folder label so identical paths open in the correct folder.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.9</b><figcaption>Quick Open rejects forecast.js:13-14 as an invalid line number.</figcaption><button aria-label="Enlarge before view of Copy and reopen a line range"><img alt="Quick Open rejects forecast.js:13-14 as an invalid line number." src="images/review-queues-and-source-links/references-before-light.png"></button></figure>
+<figure><b>After · 0.2.10</b><figcaption>Quick Open has returned to forecast.js with both lines highlighted. Copy reference is available beside Ask.</figcaption><button aria-label="Enlarge after view of Copy and reopen a line range"><img alt="Quick Open has returned to forecast.js with both lines highlighted. Copy reference is available beside Ask." src="images/review-queues-and-source-links/references-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.9</b><figcaption>Quick Open rejects forecast.js:13-14 as an invalid line number.</figcaption><button aria-label="Enlarge before view of Copy and reopen a line range"><img alt="Quick Open rejects forecast.js:13-14 as an invalid line number." src="images/review-queues-and-source-links/references-before-dark.png"></button></figure>
+<figure><b>After · 0.2.10</b><figcaption>Quick Open has returned to forecast.js with both lines highlighted. Copy reference is available beside Ask.</figcaption><button aria-label="Enlarge after view of Copy and reopen a line range"><img alt="Quick Open has returned to forecast.js with both lines highlighted. Copy reference is available beside Ask." src="images/review-queues-and-source-links/references-after-dark.png"></button></figure>
+</div></section>
+<section id="archive"><a href="#top">All six ↑</a><small>06 / 06</small><h2>Read an archived chat in place</h2><p>Expand Archived chats, then click a title or press Enter on it. Press Escape to return to the conversation and draft you left. The preview keeps the original chat archived.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.9</b><figcaption>The Archived chats list offers Restore beside the title.</figcaption><button aria-label="Enlarge before view of Read an archived chat in place"><img alt="The Archived chats list offers Restore beside the title." src="images/review-queues-and-source-links/archive-before-light.png"></button></figure>
+<figure><b>After · 0.2.10</b><figcaption>The title opens a read-only preview. Restore conversation stays separate, and the unsent draft remains behind the preview.</figcaption><button aria-label="Enlarge after view of Read an archived chat in place"><img alt="The title opens a read-only preview. Restore conversation stays separate, and the unsent draft remains behind the preview." src="images/review-queues-and-source-links/archive-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.9</b><figcaption>The Archived chats list offers Restore beside the title.</figcaption><button aria-label="Enlarge before view of Read an archived chat in place"><img alt="The Archived chats list offers Restore beside the title." src="images/review-queues-and-source-links/archive-before-dark.png"></button></figure>
+<figure><b>After · 0.2.10</b><figcaption>The title opens a read-only preview. Restore conversation stays separate, and the unsent draft remains behind the preview.</figcaption><button aria-label="Enlarge after view of Read an archived chat in place"><img alt="The title opens a read-only preview. Restore conversation stays separate, and the unsent draft remains behind the preview." src="images/review-queues-and-source-links/archive-after-dark.png"></button></figure>
+</div></section>
+<footer>Code Factory · Windows desktop · 24 screenshots · Light and dark themes</footer></main>
+<dialog aria-labelledby="caption"><form method="dialog"><button>Close</button></form><p id="caption"></p><img alt=""></dialog>
+<script>
+const themes=document.querySelectorAll("aside button"),dialog=document.querySelector("dialog");
+themes.forEach((button,index)=>button.onclick=()=>{
+ const page=document.querySelectorAll("section"), visible=[...page].find(el=>el.getBoundingClientRect().bottom>135);
+ const y=visible?.getBoundingClientRect().top;
+ document.body.classList.toggle("dark",index===1);
+ themes.forEach(el=>el.setAttribute("aria-pressed",String(el===button)));
+ if(visible) window.scrollBy(0,visible.getBoundingClientRect().top-y);
+});
+document.querySelectorAll("figure button").forEach(button=>button.onclick=()=>{
+ const photo=button.querySelector("img"),large=dialog.querySelector("img");
+ large.src=photo.src;large.alt=photo.alt;
+ document.querySelector("#caption").textContent=button.parentElement.querySelector("b").innerText+" · "+photo.alt;
+ dialog.showModal();
+});
+dialog.addEventListener("click",event=>{if(event.target===dialog)dialog.close()});
+</script></body></html>

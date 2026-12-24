@@ -1,6 +1,22 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {filterConversationRows} = require("../media/conversation-hierarchy.js");
+const {filterConversationRows,conversationSearchTargets} = require("../media/conversation-hierarchy.js");
+
+test("search follows the selected queue and review subfilter, preserving original locations",()=>{
+  const north={projectId:"north",folder:"repo",treeId:"a",sessionId:"same"};
+  const south={...north,projectId:"south"}, retry={...north,treeId:"b"};
+  const saved=[{...north,outcome:"complete",sidebarProjectId:"south"},{...south,outcome:"failed",unread:"manual"},
+    {...retry,status:"Approval needed",outcome:"complete"},{...north,sessionId:"seen",outcome:"complete",reviewed:true}];
+  const active=[{...north,status:"Open"},{status:"Running"},saved[2]];
+  const targets=(filter,selection)=>conversationSearchTargets(saved,active,filter,selection);
+  assert.deepEqual(targets("open"),[north,retry]);
+  assert.deepEqual(targets("unread"),[south]);
+  assert.deepEqual(targets("review","all"),[retry,north,south]);
+  assert.deepEqual(targets("review","approval"),[retry]);
+  assert.deepEqual(targets("review","complete"),[north]);
+  assert.deepEqual(targets("review","failed"),[south]);
+  assert.deepEqual(targets("review","running"),[]);
+});
 
 test("Unread includes manually marked and reviewed chats without double-counting open conversations",()=>{
   const manual = {projectId:"north",sessionId:"same",unread:"manual",pinned:true};

@@ -409,6 +409,10 @@ async function initialize() {
     const chat=fromChat(event);
     if (!chat) throw Error("Open a Desktop window to manage scheduled follow-ups.");
     if (request?.action === "list") return workspaceScheduleList();
+    if (request?.action === "summary") {
+      const {rows,unavailable}=await workspaceScheduleList();
+      return {times:rows.map(row=>row.nextAt),partial:unavailable.length>0};
+    }
     if (!["open","run","edit","reschedule","cancel"].includes(request?.action) || !request.expected?.id)
       throw Error("Choose a scheduled follow-up.");
     const {home,workspace} = await sidebarConversationLocation(request);
@@ -469,7 +473,8 @@ async function initialize() {
       if (!["all","project","folder","archived"].includes(scope) || (scope === "project" && !currentProject))
         throw Error("Choose an available conversation search scope.");
       const locationsToSearch = [];
-      const key = JSON.stringify([request.workspaceKey,chat.projectId(),scope,request.query]);
+      const queue = scope !== "archived" && request.queue?.map(row=>replyKey(row.projectId,row,row.sessionId));
+      const key = JSON.stringify([request.workspaceKey,chat.projectId(),scope,request.query,queue]);
       const cursor = searchContinuation(chat,"chatSearchPage",key,request.continuation);
       const projects = scope === "all" || scope === "archived" ? [null,...(settings.projects || [])] : [currentProject];
       const current = await physicalWorkspace(workspace);
@@ -493,6 +498,16 @@ async function initialize() {
           locationsToSearch.push({home,workspace:location.workspace,projectId:project?.id ?? null,projectName:project?.name,
             folder:location.folder,folderLabel:labels.get(location.folder) || location.folder,treeId:location.treeId,treeLabel:location.treeLabel,
             currentWorkspace:current === location.physical && (project?.id ?? null) === (chat.projectId() ?? null)});
+        }
+      }
+      if (queue) {
+        // Intersect the queue with the location's filing rules before applying
+        // the page limit, including when the selected queue is empty.
+        const members = new Set(queue);
+        for (const location of locationsToSearch) {
+          const {includeSession} = location;
+          location.includeSession = row => members.has(replyKey(location.projectId,location,row.sessionId)) &&
+            (!includeSession || includeSession(row));
         }
       }
       const result = await conversationSearchPage(locationsToSearch,request.query,controller.signal,searchSessions,cursor,scope === "archived");

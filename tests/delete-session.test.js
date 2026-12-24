@@ -61,6 +61,20 @@ for (const archivedOnly of [false,true]) test(`subsequent search pages refresh a
   assert.equal(group.matches.length,59);
 });
 
+test("queue searches apply session membership before the page limit and across continuations",async t=>{
+  const {home,workspace,sessionId,add}=await fixture(t);
+  await add(workspace,"other chat");
+  const pages=cursor=>searchSessions(home,workspace,"Message",undefined,{paged:true,cursor,includeSession:row=>row.sessionId===sessionId});
+  const indices=[];
+  let page;
+  do {
+    page=await pages(page?.nextCursor);
+    assert.deepEqual(page.groups.map(row=>row.sessionId),[sessionId]);
+    indices.push(...page.groups[0].matches.map(hit=>hit.index));
+  } while (page.nextCursor);
+  assert.deepEqual(indices,Array.from({length:260},(_,i)=>259-i));
+});
+
 test("filing survives a journal save and remains scoped to the original conversation",async t=>{
   const {home,workspace,other,add,sessionId}=await fixture(t);
   await add(other);

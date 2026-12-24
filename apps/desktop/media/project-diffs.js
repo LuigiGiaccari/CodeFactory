@@ -5,6 +5,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const review = by("projectDiffReview"), raw = by("projectDiffRaw"), rawToggle = by("projectDiffRawToggle");
   const labels = {staged:"Staged", unstaged:"Unstaged", untracked:"Untracked"};
   const filter = by("projectDiffFilter"), kindFilter = by("projectDiffKind");
+  const reviewFilter=by("projectDiffReviewFilter");
+  const reviewLabels=new Map([...reviewFilter.options].map(option=>[option.value,option.textContent]));
   const groupBar = by("projectDiffGroups"), collapsed = new Set();
   const pages = by("projectDiffPages"), previous = by("projectDiffPrevious"), next = by("projectDiffNext");
   const pane = by("projectDiffPane"), fileBar = by("projectDiffFileBar"), fileToggle = by("projectDiffFileToggle");
@@ -33,7 +35,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   let workspaceKey, repository, sessionId, selected, visible = false, generation = 0;
   // Only pagination follows the folded list. Review progress and navigation
   // always use every matching change, even if its group is closed.
-  let groups, matches = [], listed = [], offset = 0;
+  let groups, reviewScope = [], matches = [], listed = [], offset = 0;
   let pathLabels = new Map();
   let returnPoint;
   let browsing = false;
@@ -42,6 +44,15 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const reviewed=new Set(), incomplete=new Map(), expandedRevisions=new Map();
   const meter=by("diffReviewMeter");
   const reviewKey=({kind,path})=>kind+":"+path;
+  function inReviewFilter(item) {
+    const key=reviewKey(item);
+    switch (reviewFilter.value) {
+      case "remaining": return !reviewed.has(key);
+      case "incomplete": return incomplete.has(key);
+      case "reviewed": return reviewed.has(key);
+      default: return true;
+    }
+  }
   let revision, continuation;
   function readMarks(key) {
     try { return new Map(JSON.parse(localStorage.getItem(key) || "[]")); }
@@ -62,16 +73,19 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     return 0;
   }
   function updateProgress() {
-    progress.hidden=!groups || !matches.length;
+    const count=reviewScope.reduce((n,item)=>n+Number(reviewed.has(reviewKey(item))),0);
+    const blocked=reviewScope.reduce((n,item)=>n+Number(incomplete.has(reviewKey(item))),0);
+    const counts={all:reviewScope.length,remaining:reviewScope.length-count,incomplete:blocked,reviewed:count};
+    for (const option of reviewFilter.options)
+      option.textContent=reviewLabels.get(option.value)+" ("+counts[option.value]+")";
+    progress.hidden=!groups || !reviewScope.length;
     if (progress.hidden) return;
     const done=selected && reviewed.has(reviewKey(selected));
-    const count=matches.reduce((n,item)=>n+Number(reviewed.has(reviewKey(item))),0);
-    const blocked=matches.reduce((n,item)=>n+Number(incomplete.has(reviewKey(item))),0);
-    by("diffReviewedCount").textContent=count+" of "+matches.length+" reviewed"+
+    by("diffReviewedCount").textContent=count+" of "+reviewScope.length+" reviewed"+
       (blocked ? " · Needs full review: "+blocked : "");
     loadRemaining.hidden=!continuation;
     nextIncomplete.hidden=!nextReviewStep(true);
-    meter.max=matches.length;
+    meter.max=reviewScope.length;
     meter.value=count;
     mark.disabled=!revision;
     mark.setAttribute("aria-pressed",String(!!done));
@@ -96,7 +110,11 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       marks.set(key,revision);
     }
     writeMarks(groups.storage,marks);
-    updateProgress();
+    if (inReviewFilter(selected)) updateProgress();
+    else {
+      filterChanges(false,undefined,true);
+      if (!matches.length) reviewFilter.focus({preventScroll:true});
+    }
   };
   nextPending.onclick=()=>stepFile(nextReviewStep(false));
   nextIncomplete.onclick=()=>stepFile(nextReviewStep(true));
@@ -126,7 +144,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         latest.delete(key);
         writeMarks(snapshot.storage,latest);
       }
-      updateProgress();
+      if (reviewFilter.value==="remaining" || reviewFilter.value==="reviewed") filterChanges(false,undefined,true);
+      else updateProgress();
     }
   }
 
@@ -179,6 +198,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const focused = document.activeElement;
     // Short windows already identify the patch in the collapsed file picker.
     pathBar.hidden = index < 0 || shortWindow.matches;
+    if (index < 0) progress.setAttribute("aria-label","File review progress");
     if (index >= 0) {
       const name = (repo.options.length > 1 ? repo.selectedOptions[0].text+" · " : "")+sourcePath();
       rowPosition.textContent = "File "+(index+1)+" of "+matches.length;
@@ -596,7 +616,12 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         reviewed.delete(key);
         if (marks.delete(key)) writeMarks(groups.storage,marks);
       }
-      updateProgress();
+      if (!inReviewFilter(selected)) {
+        if (reviewed.has(key)) return filterChanges(false,undefined,true);
+        // Keep a newly expanded or invalidated patch open for the reviewer.
+        reviewFilter.value="remaining";
+        filterChanges();
+      } else updateProgress();
       const detail = result.notice || (!result.diff && "No diff available for this change.");
       // Remove the loading row before positioning. Its height changes the scroll
       // limit and can otherwise move the selection to the last visible change.
@@ -618,7 +643,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         const key=reviewKey(selected);
         incomplete.set(key,errorText(error));
         reviewed.delete(key);
-        updateProgress();
+        if (!inReviewFilter(selected)) {
+          reviewFilter.value="remaining";
+          filterChanges();
+        } else updateProgress();
         report(errorText(error));
       }
     }
@@ -644,13 +672,15 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     groups = undefined;
     reviewed.clear();
     incomplete.clear();
+    // Incomplete previews are discovered on open, not persisted across refreshes.
+    if (reviewFilter.value==="incomplete") reviewFilter.value="remaining";
     expandedRevisions.clear();
     continuation=revision=undefined;
+    reviewScope = matches = listed = [];
     updateProgress();
-    matches = listed = [];
     updateFileBar();
     pages.hidden = true;
-    filter.disabled = kindFilter.disabled = true;
+    filter.disabled = kindFilter.disabled = reviewFilter.disabled = true;
     refresh.disabled = !workspaceKey;
     if (!visible || !workspaceKey) {
       report(visible ? "Open a project to view file diffs." : "");
@@ -675,7 +705,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       groups = result;
       groups.storage="codefactory.diffReviewed."+result.reviewScope;
       pathLabels = changedFileLabels(groups);
-      filter.disabled = kindFilter.disabled = false;
+      filter.disabled = kindFilter.disabled = reviewFilter.disabled = false;
       filterChanges(true,saved);
       void checkMarks(groups);
     } catch (error) {
@@ -767,10 +797,14 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       savePosition();
       generation++;
       selected = undefined;
+      continuation=revision=undefined;
       updateFileBar();
       updateProgress();
       showDiff("");
-      report(filter.value || kindFilter.value !== "all" ? "No changes match these filters." : "No working tree or staged changes.");
+      const empty={remaining:"All matching changes reviewed.",reviewed:"No matching changes reviewed yet.",
+        incomplete:"No matching previews need full review. Open changes in Remaining to check them."};
+      report(reviewScope.length ? empty[reviewFilter.value] :
+        filter.value || kindFilter.value !== "all" ? "No changes match these filters." : "No working tree or staged changes.");
     } else if (target && !reloadPatch) {
       active?.setAttribute("aria-current","true");
       updateFileBar();
@@ -780,10 +814,12 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     }
   }
 
-  function filterChanges(reloadPatch = false,saved) {
+  function filterChanges(reloadPatch = false,saved,advance=false) {
     if (!groups) return;
     const query = filter.value.toLowerCase();
+    const oldIndex=selectedIndex();
     let total = 0;
+    reviewScope = [];
     matches = [];
     groupBar.replaceChildren();
     for (const option of kindFilter.options) {
@@ -793,17 +829,28 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       total += paths.length;
       option.textContent = labels[kind] + " (" + paths.length + ")";
       if (paths.length && (kindFilter.value === "all" || kindFilter.value === kind)) {
-        groupToggle(kind,option.textContent);
-        for (const path of paths) matches.push({path,kind});
+        const start=matches.length;
+        for (const path of paths) {
+          const item={path,kind};
+          reviewScope.push(item);
+          if (inReviewFilter(item)) matches.push(item);
+        }
+        if (matches.length>start) groupToggle(kind,labels[kind]+" ("+(matches.length-start)+")");
       }
     }
     kindFilter.options[0].textContent = "All changes (" + total + ")";
+    let current=matches[selectedIndex()];
+    const moved=advance && !current && matches.length;
+    if (moved) {
+      current=matches[oldIndex] || matches[0];
+      collapsed.delete(current.kind);
+    }
     updateListed();
-    const current=matches[selectedIndex()];
     offset=pageStart(listed.indexOf(current));
-    showPage(reloadPatch,saved,current);
+    showPage(reloadPatch || moved,saved,current);
+    if (moved) list.querySelector('[aria-current]')?.scrollIntoView({block:"nearest"});
   }
-  filter.oninput = kindFilter.onchange = () => {
+  filter.oninput = kindFilter.onchange = reviewFilter.onchange = () => {
     browsing = shortWindow.matches;
     collapsed.clear();
     filterChanges();
@@ -817,7 +864,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     find.close();
     selected = undefined;
     filter.value = "";
-    kindFilter.value = "all";
+    kindFilter.value = reviewFilter.value = "all";
     browsing = false;
     void reload(false);
   };
@@ -856,7 +903,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       selected = undefined;
       browsing = false;
       filter.value = "";
-      kindFilter.value = "all";
+      kindFilter.value = reviewFilter.value = "all";
       void reload();
     },
   };
