@@ -11,6 +11,7 @@ import { issueReporting } from "./issues.js";
 import { mailActions } from "./mail.js";
 import { jobActions } from "./jobs.js";
 import { setTimeout as delay } from "node:timers/promises";
+import { workspaceStorageKey } from "./workspace-storage.js";
 
 const exec = promisify(execFile);
 const git = async (dir, ...args) => (await exec("git",["-C",dir,...args],{windowsHide:true})).stdout.trim();
@@ -339,6 +340,13 @@ test("daily cleanup honors retention, open workspaces, branch ownership and igno
   assert.equal((await gc.cleanupWorktrees()).skipped,1);
   time+=day;
   await git(root,"config","branch."+tree.branch+".codefactoryWorktree",tree.id);
+  const dir = path.join(home,"sessions",workspaceStorageKey(home,await fs.realpath(tree.workspace)));
+  await fs.mkdir(dir,{recursive:true});
+  const damaged = path.join(dir,"12345678-0000-4000-8000-000000000001.json");
+  await fs.writeFile(damaged,Buffer.alloc(128));
+  assert.equal((await gc.cleanupWorktrees()).skipped,1);
+  await fs.unlink(damaged);
+  time+=day;
   assert.deepEqual((await gc.cleanupWorktrees()).removed,[tree.id]);
   assert.deepEqual(await api.worktrees({workspace:sub}),[]);
   assert.ok((await fs.stat(manual)).isDirectory());
