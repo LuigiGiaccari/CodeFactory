@@ -12,7 +12,9 @@ exports.reply=({messages})=>{
   if (messages.findLast(message=>message.role==="user")?.content!==prompt) return;
   const last=messages.at(-1);
   let message;
-  if (last.role==="user") message=tools(["first","second"].map(label=>[label,"start_job",{command:"node",args:["job-links.cjs",label]}]));
+  if (last.role==="user") message=tools(["first","second"].map(label=>[label,"start_job",{
+    command:"node",args:["job-links.cjs",label,"long-argument-".repeat(18)]
+  }]));
   else if (last.tool_call_id==="second")
     message=tools([["wait","job_output",{id:JSON.parse(messages.find(item=>item.tool_call_id==="first").content).id,waitSeconds:60}]]);
   else message={role:"assistant",content:done};
@@ -38,6 +40,19 @@ exports.verify=async ({app,page,workspace,openReview,send,waitIdle})=>{
     await second.getByText("Running",{exact:true}).waitFor();
     await page.locator("#turnActivity[data-elapsed]").filter({hasText:"Checking background job output"}).waitFor();
     await page.locator("#turnJobsHint").filter({hasText:"2 jobs running"}).waitFor();
+    const disclosure=first.getByRole("button",{name:"Background job command"});
+    const command=first.locator("code");
+    const compact=await first.boundingBox();
+    assert.equal(await disclosure.getAttribute("aria-expanded"),"false");
+    assert.ok(await command.evaluate(el=>el.scrollWidth>el.clientWidth && getComputedStyle(el).whiteSpace==="nowrap"));
+    assert.ok(compact.height<50);
+    await disclosure.press("Enter");
+    assert.equal(await disclosure.getAttribute("aria-expanded"),"true");
+    assert.equal(await second.locator(".turn-job-toggle").getAttribute("aria-expanded"),"false");
+    assert.ok((await first.boundingBox()).height>compact.height);
+    assert.ok(await command.evaluate(el=>el.scrollWidth<=el.clientWidth && getComputedStyle(el).userSelect==="text"));
+    await disclosure.press("Space");
+    assert.equal((await first.boundingBox()).height,compact.height);
     const stopTurn=page.getByRole("button",{name:"Stop turn",exact:true});
     const stopHelp=page.getByRole("tooltip").filter({hasText:"Background jobs will keep running."});
     await stopTurn.hover();

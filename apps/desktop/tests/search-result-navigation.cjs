@@ -82,7 +82,17 @@ module.exports = async function verifySearchNavigation(executablePath) {
     assert.ok(await controls.isHidden());
     await page.keyboard.press("Control+Shift+f");
     await query.fill("Berth reading");
-    await list.locator("button.side-match-total").click();
+    const more=list.locator("button.side-match-total");
+    await more.waitFor();
+    assert.equal(await more.getAttribute("aria-expanded"),"false");
+    await list.locator(".side-match").first().press("Enter");
+    await controls.getByText("Match 1 of 60 loaded",{exact:true}).waitFor();
+    await move(1).press("Enter");
+    await controls.getByText("Match 2 of 60 loaded",{exact:true}).waitFor();
+    await controls.getByRole("button",{name:"Back to search"}).click();
+    await list.locator(".side-match:focus").waitFor();
+    assert.equal(await more.getAttribute("aria-expanded"),"true");
+    assert.ok(await list.locator(".side-match").nth(1).evaluate(node=>node===document.activeElement));
     await list.locator(".side-match").nth(59).press("Enter");
     await controls.getByText("Match 60 of 60 loaded",{exact:true}).waitFor();
     await move(1).click();

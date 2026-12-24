@@ -700,6 +700,9 @@
   }
   function openSearchHit(group,hit,occurrence=0,openInTab=false) {
     if (chatScope.value === "archived") return openArchive(group,hit);
+    // Next/Previous can enter an unrendered message in a collapsed result.
+    // Carry its disclosure into the resumed view without changing other tabs.
+    if (hit && !openInTab && hit.index!==group.matches[0]?.index) expandedSearchGroups.add(searchGroupKey(group));
     const searchContext = hit && {query:filter.value,scope:chatScope.value,group:searchGroupKey(group),occurrence,
       pages:searchResult.pages,expanded:[...expandedSearchGroups],top:searchScrollArea().scrollTop};
     const target = group.currentWorkspace ? {type:"resume",workspaceKey} :
@@ -964,7 +967,7 @@
     searchResults.querySelector("mark[data-current]")?.removeAttribute("data-current");
     const active = searchResults.querySelector(".side-match[aria-current]");
     const mark = active && !active.closest("[hidden]") ?
-      active.querySelectorAll("mark")[readingSearch?.occurrence || 0] : searchResults.querySelector("mark");
+      active.querySelectorAll("mark")[readingSearch?.occurrence || 0] : readingSearch ? null : searchResults.querySelector("mark");
     mark?.setAttribute("data-current","");
   }
   function renderSearch(fragment,oldFocus) {

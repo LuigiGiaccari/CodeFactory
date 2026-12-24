@@ -182,8 +182,14 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
     await page.locator("#sideSearchMore").waitFor();
     await page.locator("#sideSearchMore").press("Enter");
     await page.locator("#sideSessionEmpty").filter({hasText:"73 matches"}).waitFor();
-    const matches = page.locator("#sideSessionList button[data-search-key]");
+    // The disclosure is keyboard navigable too, but only title and message
+    // links represent search hits. The 70-message chat spans both pages.
+    const matches = page.locator("#sideSessionList button:is(.side-match-heading,.side-match)");
+    const disclosure = page.locator("#sideSessionList button.side-match-total");
+    assert.equal(await disclosure.getAttribute("aria-expanded"),"true");
+    assert.equal(await disclosure.innerText(),"71 matches");
     assert.equal(await matches.count(),73);
+    assert.equal(new Set(await matches.evaluateAll(rows=>rows.map(row=>row.dataset.searchKey))).size,73);
     assert.ok(await matches.nth(60).evaluate(button=>button===document.activeElement));
     assert.equal(await page.locator("#sideSearchMore").isVisible(),false);
     assert.equal(await globalInput.inputValue(),"pressure-boundary");
