@@ -57,7 +57,6 @@
   <symbol id="cf-status-failed" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="m7.6 7.6 4.8 4.8m0-4.8-4.8 4.8"/></symbol>
   <symbol id="cf-status-stopped" viewBox="0 0 20 20"><rect x="4" y="4" width="12" height="12" rx="2"/></symbol>
   <symbol id="cf-status-draft" viewBox="0 0 20 20"><path d="m4 12.5 8.5-8.5 3.5 3.5L7.5 16l-4 1z M11 5.5 14.5 9"/></symbol>
-  <symbol id="cf-status-new" viewBox="0 0 20 20"><path d="M3 10h14M10 3v14"/></symbol>
 </svg>
 <button id="sideToggle" type="button" aria-controls="workspaceSidebar" aria-expanded="true" aria-label="Hide sidebar" title="Hide sidebar"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-sidebar"/></svg></button>
 <button id="sideScrim" type="button" hidden aria-label="Close workspace sidebar" tabindex="-1"></button>
@@ -114,7 +113,6 @@
     <div class="side-heading side-history-heading">
       <h2 id="sideHistoryHeading">Chats</h2>
       <div class="side-actions">
-        <button id="sideActiveFilter" type="button" aria-pressed="false" aria-controls="sideHierarchy" title="Show only open conversations">Open <span id="sideActiveCount"></span></button>
         <button id="sideUnreadFilter" type="button" aria-pressed="false" aria-controls="sideHierarchy" title="Show unread replies and chats marked unread across all projects" hidden>Unread <span id="sideUnreadCount"></span></button>
         <button id="sideFilterToggle" type="button" aria-label="Search conversations" title="Search conversations (Ctrl+Shift+F)" aria-keyshortcuts="Control+Shift+F" aria-controls="sideSearch" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
       </div>
@@ -124,9 +122,14 @@
       <label class="side-search-scope">Search in <select id="sideChatScope" aria-label="Search in chats"><option value="all">All chats</option><option value="project" disabled>This project</option><option value="folder">Current folder</option><option value="archived">Archived chats</option></select></label>
       <p id="sideSessionEmpty" class="side-muted" role="status" hidden></p>
     </div>
+    <div id="sideChatViews" role="group" aria-label="Conversation views">
+      <button id="sideAllChatsFilter" type="button" aria-pressed="true" aria-controls="sideHierarchy" title="Show all conversations">All chats</button>
+      <button id="sideActiveFilter" type="button" aria-pressed="false" aria-controls="sideHierarchy" title="Show only open conversations">Open <span id="sideActiveCount">0</span></button>
+      <button id="sideReviewFilter" type="button" aria-pressed="false" aria-controls="sideAttentionReview" title="Review conversation activity">Review <span id="sideReviewCount">0</span></button>
+    </div>
     <div id="sideHierarchy">
-      <details id="sideAttentionReview" hidden>
-        <summary><span id="sideAttentionLabel"></span> <span id="sideAttentionCount"></span><span id="sideAttentionBreakdown"></span></summary>
+      <div id="sideAttentionReview" hidden>
+        <div id="sideWaiting" hidden><span id="sideAttentionLabel">Waiting for you</span> <span id="sideAttentionCount"></span></div>
         <div class="attention-controls">
           <select id="sideAttentionFilter" aria-label="Filter conversation activity" aria-controls="sideAttentionRows">
             <option value="all">All activity</option>
@@ -141,7 +144,8 @@
         </div>
         <div id="sideAttentionRows"></div>
         <p id="sideAttentionEmpty" class="side-muted" role="status" hidden></p>
-      </details>
+      </div>
+      <div id="sideSavedViews">
       <p id="sideActiveEmpty" class="side-muted" role="status" hidden>No open conversations.</p>
       <button id="sideNextUnread" type="button" class="side-small" title="Go to the next unread reply or manually marked chat across all projects" hidden>Next unread</button>
       <p id="sideUnreadEmpty" class="side-muted" role="status" hidden>All caught up. Select Unread again to see all chats.</p>
@@ -159,6 +163,7 @@
         <summary>Archived chats</summary>
         <ul id="sideArchiveRows" aria-label="Archived conversations"></ul>
       </details>
+      </div>
       <p id="sideHierarchyStatus" class="side-muted" role="status"></p>
     </div>
     <div id="sideFilteredHistory"></div>
@@ -178,11 +183,11 @@
       <button id="sideFileBack" type="button" class="side-small file-history-button" aria-label="Back in Files" title="Back in Files" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
       <button id="sideFileForward" type="button" class="side-small file-history-button" aria-label="Forward in Files" title="Forward in Files" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
       <button id="sideFilesRefresh" type="button" class="side-small file-history-button" aria-label="Refresh files" title="Refresh files"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg></button>
+      <button id="treeRootActions" type="button" class="side-small file-history-button" aria-label="Folder actions" title="Folder actions" aria-haspopup="menu" aria-expanded="false" popovertarget="treeActions" aria-controls="treeActions"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h.2M10 10h.2M17 10h.2" stroke-width="3" stroke-linecap="round"/></svg></button>
     </div></div>
     <div class="side-actions file-search-tools" role="group" aria-label="File tools">
       <button id="sideFindFile" type="button" class="side-small" aria-haspopup="dialog" aria-keyshortcuts="Control+P" title="Find file (Ctrl+P)" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search-file"/></svg>Find file</button>
       <button id="sideFindText" type="button" class="side-small" aria-haspopup="dialog" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>Find in files</button>
-      <button id="treeRootActions" type="button" class="side-small" aria-label="Folder actions" title="Folder actions" aria-haspopup="menu" aria-expanded="false" popovertarget="treeActions" aria-controls="treeActions"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" /></svg></button>
     </div>
     <div id="sideFileFilter" role="group" aria-label="Files to show">
       <button id="sideAllFilter" type="button" aria-pressed="true" aria-controls="sideTree">All files</button>
@@ -286,9 +291,14 @@
     </div>
     <p id="projectDiffStatus" class="side-muted" role="status"></p>
     <div id="diffProgress" role="group" aria-label="File review progress" hidden>
-      <span id="diffReviewedCount" role="status"></span>
-      <button id="diffMarkReviewed" class="side-small" type="button" aria-pressed="false">Mark reviewed</button>
-      <button id="diffNextUnreviewed" class="side-small" type="button">Next unreviewed</button>
+      <div class="diff-completion">
+        <span id="diffReviewedCount" role="status"></span>
+        <progress id="diffReviewMeter" aria-label="Files reviewed" value="0"></progress>
+      </div>
+      <div class="diff-review-actions">
+        <button id="diffMarkReviewed" class="side-small" type="button" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reviewed"/></svg>Reviewed</button>
+        <button id="diffNextUnreviewed" class="side-small" type="button">Next unreviewed<svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
+      </div>
     </div>
     <p id="projectDiffRecall" class="side-muted" hidden>Return to your draft to attach a change.</p>
     <div id="diffHunks" role="group" aria-label="Changes in selected file" hidden>
@@ -334,10 +344,13 @@
         <button id="backToDiff" type="button" aria-label="Back to diff" title="Back to diff" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-diff"/></svg><span>Back to diff</span></button>
         <button id="backToChat" type="button" aria-label="Back to chat" aria-keyshortcuts="Escape" title="Back to chat (Escape)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg><span>Back to chat</span></button>
         <button id="sideSearchCurrentFile" type="button" aria-label="Search this file" aria-haspopup="dialog" aria-keyshortcuts="Control+F" title="Search this file (Ctrl+F)" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
+        <button id="sideViewToggle" type="button" aria-controls="sideViewActions" popovertarget="sideViewActions" hidden>View<svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
+        <div id="sideViewActions" role="group" aria-label="View options">
         <button id="focusFile" type="button" aria-label="Focus file" aria-pressed="false" title="Focus file" aria-controls="workspaceSidebar projectToolDrawer"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-expand"/></svg></button>
         <button id="toggleFileDock" type="button" aria-label="Preview below tree" title="Preview below tree" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M3 9h14"/></svg></button>
         <button id="sideWrapLines" type="button" aria-label="Wrap lines" title="Wrap lines" aria-pressed="false" aria-controls="sideFilePreview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 4.5h15 M2.5 9h11.3a3 3 0 0 1 0 6H9m2.5-2.5L9 15l2.5 2.5 M2.5 14.5h3"/></svg></button>
         <button id="sideRevealFile" type="button" aria-label="Reveal in Files" title="Reveal in Files" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file-tree"/></svg></button>
+        </div>
         <button id="sidePinFile" type="button" aria-label="Pin file preview" aria-pressed="false" title="Pin this file preview" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></button>
         <button id="sideCloseFile" type="button" aria-label="Close file preview" title="Close file preview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
       </div>

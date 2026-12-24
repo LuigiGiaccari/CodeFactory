@@ -2208,7 +2208,7 @@ function conversationCitation(label,target) {
       code >= 500 ? "The provider returned a server error. Retry the request or select another configured model." :
       outcome === "cancelled" ? "Review any completed tool actions before sending the next message." :
       outcome === "in_progress" ? "Check for an active turn in another window before retrying." :
-      "Describe what you expected and what happened. Conversation text is optional.";
+      editor ? "Describe what you expected and what happened. Conversation text is optional." : "";
     if (outcome === "failed" && !by("description").value.trim())
       by("description").value = (failure?.type === "provider" ? "Provider request failed" : "Conversation turn failed")+(code ? " (HTTP "+code+")" : "")+".";
     post("issueReporting",{conversationKey:reportingKey});

@@ -285,15 +285,31 @@ if (typeof document !== "undefined") (() => {
       if (!card) {
         card=document.createElement("section");
         card.className="turn-job"; card.dataset.job=job.id;
-        const label=document.createElement("strong"), badge=document.createElement("span");
-        label.textContent="Background job"; badge.className="turn-job-state";
+        const badge=document.createElement("span");
+        badge.className="turn-job-state";
         const command=document.createElement("code");
+        command.id="turn-job-command-"+job.id;
         command.textContent=formatJobCommand(job);
+        const disclosure=document.createElement("button");
+        disclosure.type="button"; disclosure.className="turn-job-toggle";
+        disclosure.setAttribute("aria-label","Background job command");
+        disclosure.setAttribute("aria-describedby",command.id);
+        disclosure.setAttribute("aria-expanded","false");
+        disclosure.append(command);
+        disclosure.addEventListener("click",()=>{
+          const expand=disclosure.getAttribute("aria-expanded")==="false";
+          disclosure.setAttribute("aria-expanded",String(expand));
+          // Keep a single searchable command. Outside the button it can be selected and copied.
+          if (expand) {
+            card.append(command);
+            disclosure.textContent="Background job";
+          } else disclosure.replaceChildren(command);
+        });
         const open=document.createElement("button");
         open.type="button"; open.className="work-path";
         open.dataset.openJob=job.id; open.setAttribute("aria-controls","jobMonitorPanel");
         open.textContent="Open output";
-        card.append(label,badge,command,open);
+        card.append(disclosure,badge,open);
       }
       if (card.parentNode!==owner)
         owner.insertBefore(card,owner.dataset.role==="assistant" ? owner.querySelector(":scope > .turn-body") : null);

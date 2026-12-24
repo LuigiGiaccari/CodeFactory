@@ -76,7 +76,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     // Keep an archived hit from page two available through that refresh.
     await query.fill("Archived entry");
     await page.locator("#sideSearchMore").waitFor();
-    await results.locator(".side-more-matches summary").click();
+    await results.locator("button.side-match-total").click();
     await results.locator(".side-match").nth(59).click();
     const position=reader.locator("#archiveMatchPosition");
     await position.getByText("Match 60 of 60 loaded",{exact:true}).waitFor();

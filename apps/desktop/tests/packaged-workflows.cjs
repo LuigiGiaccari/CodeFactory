@@ -366,7 +366,7 @@ async function main() {
     if (await peer.locator("#sideToggle").getAttribute("aria-expanded")==="false") await peer.locator("#sideToggle").click();
     await peer.locator("#sideConversations").click();
     const attention = peer.locator("#sideAttentionReview");
-    await attention.locator("summary").click();
+    await peer.locator("#sideReviewFilter[data-waiting]").click();
     await attention.locator("#sideAttentionLabel").getByText("Waiting for you",{exact:true}).waitFor();
     assert.equal(await attention.locator("#sideAttentionCount").textContent(),"1");
     await attention.locator("select").selectOption("approval");
@@ -379,7 +379,7 @@ async function main() {
     assert.ok(await nativeReview.evaluate(win => win.isVisible()));
     await refused.getByRole("button",{name:"Review later"}).click();
     await page.locator("#openConversationTabs [role=tab]:not([aria-selected=true])").click();
-    await attention.locator("summary").click();
+    await peer.locator("#sideAllChatsFilter").click();
     assert.equal(await nativeReview.evaluate(win => win.isVisible()),false);
     const peerReview = await openReview(app,() => send(peer,"propose concurrent-review.txt"));
     await peerReview.getByText("Create file",{exact:true}).waitFor();

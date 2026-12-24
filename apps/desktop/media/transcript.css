@@ -143,15 +143,16 @@
 #chat .expanded-table .reply-table :is(td,th) { max-width:60ch; overflow-wrap:anywhere }
 #chat .expanded-table::backdrop { background:#0009 }
 #chat .reply-table table { border-collapse:separate; border-spacing:0; font-variant-numeric:tabular-nums }
-#chat .reply-table :is(td,th) { overflow-wrap:normal; border-width:0 1px 1px 0 }
-#chat .reply-table :is(td,th):not(:last-child) { border-inline-end-color:color-mix(in srgb,var(--side-edge) 55%,transparent) }
+#chat .reply-table :is(td,th) { overflow-wrap:normal; border-width:0 0 1px }
 #chat .reply-table tbody tr:not(:last-child) td { border-bottom-color:color-mix(in srgb,var(--side-edge) 65%,transparent) }
-#chat .reply-table th { position:sticky; top:0; z-index:2; border-top-width:1px; background:color-mix(in srgb,var(--text) 5%,var(--canvas)); font-weight:600 }
+#chat .reply-table th { position:sticky; top:0; z-index:2; background:color-mix(in srgb,var(--text) 5%,var(--canvas)); font-weight:600 }
 #chat .reply-table :is(td,th):first-child {
-  position:sticky; inset-inline-start:0; z-index:1; border-inline-start-width:1px;
+  position:sticky; inset-inline-start:0; z-index:1;
   max-width:min(24ch,36cqi); min-width:min(9ch,25cqi); overflow-wrap:anywhere;
 }
 #chat .reply-table td:first-child { background:var(--canvas) }
+#chat .reply-table tbody tr:is(:hover,:focus-within,[data-table-match]) td { background:color-mix(in srgb,var(--accent) 12%,var(--canvas)) }
+#chat .reply-table tbody tr:is(:hover,:focus-within,[data-table-match]) td:first-child { box-shadow:inset 3px 0 var(--accent) }
 #chat .reply-table th:first-child { z-index:3 }
 #chat .reply-table td[data-numeric] { white-space:nowrap; font-variant-numeric:tabular-nums }
 #chat .reply-table td[data-numeric="auto"] { text-align:end }
@@ -397,15 +398,30 @@
 }
 #chat .work-command { display: flex; align-items: baseline; flex-wrap: wrap; gap: .4rem .8rem }
 #chat .turn-job {
-  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.3rem .8rem; align-items:center;
-  margin:.45rem 0 .75rem; padding:.6rem .8rem; border:1px solid var(--side-edge);
-  border-radius:8px; background:var(--field); font:var(--type-control) var(--ui);
+  display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:.3rem .75rem;
+  margin:.35rem 0; padding:3px .65rem 3px .3rem; border:1px solid var(--side-edge);
+  border-radius:7px; background:var(--field); font:var(--type-control) var(--ui);
 }
-#chat .turn-job strong { font-weight:600 }
-#chat .turn-job-state { justify-self:end; color:var(--secondary) }
+#chat .turn-job-toggle {
+  display:flex; align-items:center; gap:.65rem; min-width:0; min-height:28px; padding:3px .45rem;
+  border:0; background:transparent; color:var(--text); font:600 var(--type-control) var(--ui);
+  white-space:nowrap; overflow:hidden; cursor:pointer;
+}
+#chat .turn-job-toggle::before {
+  content:""; flex:none; width:6px; height:6px; border:solid var(--secondary);
+  border-width:0 1.5px 1.5px 0; transform:rotate(-45deg);
+}
+#chat .turn-job-toggle[aria-expanded="true"]::before { transform:rotate(45deg) translateY(-2px) }
+#chat .turn-job-toggle:is(:hover,:focus-visible)::before { border-color:var(--accent) }
+#chat .turn-job code { font:var(--type-code) var(--mono) }
+#chat .turn-job-toggle code { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#chat .turn-job > code {
+  grid-column:1 / -1; padding:0 .45rem .45rem; overflow-wrap:anywhere; white-space:pre-wrap; user-select:text;
+}
+#chat .turn-job-state { color:var(--secondary); white-space:nowrap }
 #chat .turn-job:is([data-state="starting"],[data-state="running"]) .turn-job-state { color:var(--accent) }
-#chat .turn-job code { overflow-wrap:anywhere; white-space:pre-wrap; font:var(--type-code) var(--mono) }
-#chat .turn-job button { justify-self:end }
+#chat .turn-job[data-state="failed"] .turn-job-state { color:var(--review-error) }
+#chat .turn-job .work-path { margin-top:0; white-space:nowrap }
 #chat .work-exit, #chat .work-stream { font: var(--type-meta) var(--ui); color: var(--secondary) }
 #chat .work-exit { font-weight: normal }
 #chat .work-stream { margin-top: .35rem }

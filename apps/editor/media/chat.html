@@ -212,18 +212,26 @@
   </div>
 </dialog>
 <dialog id="adoDialog" aria-labelledby="adoHeading">
-  <div class="decision-heading"><h2 id="adoHeading">Azure DevOps</h2><button id="adoClose" type="button">Close</button></div>
+  <div class="decision-heading"><h2 id="adoHeading">Azure DevOps</h2>
+    <button id="adoClose" class="dialog-close" type="button" aria-label="Close" title="Close Azure DevOps"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close</span></button>
+  </div>
   <form id="adoForm" class="decision-body"><fieldset id="adoFields">
-    <div class="ado-field"><label for="adoSaved">Connection</label><select id="adoSaved"></select></div>
-    <label>Name <input id="adoName" required maxlength="64"></label>
-    <label>Collection URL <input id="adoCollection" type="url" required placeholder="https://dev.azure.com/organization"></label>
-    <div class="ado-field"><label for="adoAuth">Sign-in</label><select id="adoAuth"><option value="pat">Personal access token</option><option value="windows">Windows integrated</option></select></div>
-    <label>PAT environment variable <input id="adoPatEnv" value="AZURE_DEVOPS_PAT"></label>
-    <label>Default project <input id="adoProject"></label>
-    <label>Default repository <input id="adoRepository"></label>
-    <label>REST API version <input id="adoVersion" value="7.1" required></label>
-    <div><button type="submit">Save connection</button> <button type="button" id="adoTest">Test saved connection</button>
-    <button type="button" id="adoRemove">Remove connection</button></div>
+    <div class="ado-body">
+      <div class="ado-field"><label for="adoSaved">Connection</label><select id="adoSaved"></select></div>
+      <label>Name <input id="adoName" required maxlength="64"></label>
+      <label class="ado-collection">Collection URL <input id="adoCollection" type="url" required placeholder="https://dev.azure.com/organization"></label>
+      <div class="ado-field"><label for="adoAuth">Sign-in</label><select id="adoAuth"><option value="pat">Personal access token</option><option value="windows">Windows integrated</option></select></div>
+      <label>PAT environment variable <input id="adoPatEnv" value="AZURE_DEVOPS_PAT"></label>
+      <details id="adoDefaults" open><summary>Defaults</summary>
+        <label>Default project <input id="adoProject"></label>
+        <label>Default repository <input id="adoRepository"></label>
+        <label>REST API version <input id="adoVersion" value="7.1" required></label>
+      </details>
+    </div>
+    <div class="ado-actions"><button type="button" id="adoRemove">Remove connection</button>
+      <button type="button" id="adoTest">Test saved connection</button>
+      <button type="submit">Save connection</button>
+    </div>
   </fieldset><p role="status" id="adoStatus"></p></form>
 </dialog>
 <dialog id="mcpDialog" aria-labelledby="mcpHeading">
@@ -429,7 +437,9 @@
   <div class="tools"><button id="saveChatTitle" type="submit">Save title</button><button id="cancelChatRename" type="button">Cancel</button></div>
 </form></dialog>
 <dialog id="reportDialog" aria-labelledby="reportHeading"><form id="reportForm">
-  <h2 id="reportHeading">Troubleshoot conversation</h2>
+  <div class="decision-heading"><h2 id="reportHeading">Troubleshoot conversation</h2>
+    <button id="closeReport" class="dialog-close" type="button" aria-label="Close troubleshooting" title="Close troubleshooting" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close</span></button>
+  </div>
   <div class="report-body"><p id="diagnosticSummary" role="status"></p><p id="diagnosticGuidance"></p>
   <details id="localErrorDetails" hidden><summary>Local error details</summary><pre id="localErrorText"></pre></details>
   <label for="description">Describe the problem</label>

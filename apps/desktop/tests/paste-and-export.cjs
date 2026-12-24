@@ -30,7 +30,7 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
     node.dispatchEvent(new ClipboardEvent("copy",{bubbles:true,cancelable:true,clipboardData:data}));
     return data.getData("text/plain");
   });
-  const marks=page.locator("#pasteInk span"), preview=page.locator("#pasteReferencePreview");
+  const marks=page.locator("#pasteInk span"), preview=list.locator("details.active summary");
   const prefix="literal [1]\n".repeat(26);
   await input.fill(prefix);
   await paste(raw,prefix.length);
@@ -76,13 +76,15 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   const box=await marks.nth(1).boundingBox();
   await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
   await preview.waitFor();
-  assert.match(await preview.textContent(),/20 lines · Second excerpt/);
-  assert.match(await list.locator("details.active summary").textContent(),/Second excerpt/);
+  assert.equal(await preview.locator(".paste-name").textContent(),"Second excerpt");
+  assert.match(await preview.locator(".paste-count").textContent(),/20 lines · \d+ words/);
+  const draftBox=await input.boundingBox();
+  assert.ok((await preview.boundingBox()).y>=draftBox.y+draftBox.height-1);
   await input.focus();
   await input.evaluate(node=>node.setSelectionRange(6,6));
   await input.press("ArrowRight");
-  await page.waitForFunction(()=>document.querySelector("#pasteReferencePreview:popover-open")?.textContent.includes("## Assistant"));
-  assert.match(await preview.textContent(),/19 lines · ## Assistant/);
+  await page.waitForFunction(()=>document.querySelector("#pastedText details.active summary")?.textContent.includes("## Assistant"));
+  assert.match(await preview.locator(".paste-count").textContent(),/19 lines · \d+ words/);
   assert.ok(await page.locator("#pasteInk").evaluate(ink=>ink.hasAttribute("data-native")),"Show native text at the caret");
   assert.equal(await marks.first().getAttribute("class"),"active");
   assert.equal(await copyDraft(),"Why? ["+raw+extra+" end here");

@@ -169,6 +169,7 @@ function mentionAttachmentLinks(by,post,draft) {
 
 function composerMentions(by,post,links,draft) {
   const field=by("prompt"), panel=by("mentionPicker"), list=by("mentionOptions"), status=by("mentionStatus");
+  const desktop=typeof renderDesktopMention==="function";
   let draftKey, request=0, timer, token, items=[], index=0, active, attaching;
   function close() {
     clearTimeout(timer);
@@ -191,7 +192,7 @@ function composerMentions(by,post,links,draft) {
     active=current();
     if (!active || !draftKey || attaching) return;
     panel.hidden=false;
-    status.textContent=active.query ? "Searching…" : "Type a filename or symbol after @.";
+    status.textContent=active.query ? (desktop ? "Searching for @"+active.query+"…" : "Searching…") : "Type a filename or symbol after @.";
     const query=active.query;
     if (query) timer=setTimeout(()=>post("findMentions",{query,request,draftKey}),150);
   }
@@ -252,13 +253,20 @@ function composerMentions(by,post,links,draft) {
       const row=document.createElement("li");
       row.id="mention-option-"+i;
       row.setAttribute("role","option");
-      row.textContent=item.kind==="file" ? "File · "+item.path : item.label+" · "+item.path+":"+item.line;
-      if (item.detail) row.title=item.detail;
+      const label=item.kind==="file" ? "File · "+item.path : item.label+" · "+item.path+":"+item.line;
+      if (desktop) {
+        row.setAttribute("aria-label",label);
+        renderDesktopMention(row,item,active.query);
+      } else {
+        row.textContent=label;
+        if (item.detail) row.title=item.detail;
+      }
       row.onmousedown=e=>e.preventDefault();
       row.onclick=()=>attach(i);
       return row;
     }));
-    status.textContent=m.error || (items.length ? "Choose a file or symbol to attach" : "No matching files or symbols.");
+    const directions=desktop ? "↑ ↓ Navigate  ·  Enter Attach  ·  Esc Close" : "Choose a file or symbol to attach";
+    status.textContent=m.error || (items.length ? directions : "No matching files or symbols.");
     highlight(0);
   };
 }

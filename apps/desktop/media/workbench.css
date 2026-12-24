@@ -100,7 +100,7 @@ body > header {
   --restore-added:#91dfae; --restore-removed:#ffaba9;
   width:min(680px,calc(100vw - 32px)); max-width:calc(100vw - 32px);
 }
-:is(#routerDialog,#restartDialog,#mcpDialog,#planDialog,#scheduleDialog,#actPermissionsDialog)[open] {
+:is(#routerDialog,#restartDialog,#mcpDialog,#adoDialog,#planDialog,#scheduleDialog,#actPermissionsDialog)[open] {
   display:flex; flex-direction:column; max-height:calc(100dvh - 24px);
   overflow:hidden; padding:0; border:1px solid var(--side-edge); border-radius:12px; background:var(--surface);
 }
@@ -144,7 +144,48 @@ body > header {
 :is(#mcpDialog,#planDialog) > .tools { justify-content:flex-end }
 #mcpDialog .mcp-env-row label { color:var(--secondary); font:500 var(--type-meta) var(--ui) }
 #mcpDialog :is(input:not([type=checkbox]),select) { font:400 var(--type-control) var(--ui); color:var(--text); background:var(--surface); border:1px solid var(--side-edge); border-radius:5px; padding:6px 8px; min-height:32px }
-#mcpFields > label, #mcpForm .mcp-group { margin-top:.65rem }
+#mcpFields { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px 14px; align-items:center }
+#mcpForm #mcpFields > * { margin:0; min-width:0 }
+#mcpFields > * { grid-column:1 / -1 }
+#mcpFields > label:has(#mcpTimeout) { grid-column:1; display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px }
+#mcpFields > label > #mcpTimeout { margin:0; width:5rem }
+#mcpFields > .mcp-enabled { grid-column:2; white-space:nowrap }
+#mcpFields .mcp-group { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 6px }
+#mcpFields .mcp-group > button { border:0; padding:4px 8px; background:transparent; color:var(--accent); font-weight:500 }
+#mcpFields .mcp-group > button:hover { background:var(--hover) }
+#mcpArgs,#mcpEnv { grid-column:1 / -1; min-width:0 }
+#mcpArgs { counter-reset:argument }
+.mcp-arg-row::before { counter-increment:argument; content:counter(argument,decimal-leading-zero); font-variant-numeric:tabular-nums; color:var(--secondary) }
+#mcpDialog .mcp-env-row { padding:8px; margin:4px 0; background:var(--field); border:1px solid var(--side-edge); border-radius:6px }
+#mcpDialog #mcpStatus:empty { display:none }
+
+#adoDialog { width:min(580px,calc(100vw - 24px)); font:400 var(--type-control) var(--ui) }
+#adoForm,#adoFields { min-height:0; min-width:0; margin:0; padding:0; overflow:hidden }
+#adoForm { display:flex; flex-direction:column }
+#adoStatus { flex:none }
+#adoFields { max-height:calc(100dvh - 112px); gap:0; grid-template-rows:minmax(0,1fr) auto }
+.ado-body { grid-template-columns:repeat(2,minmax(0,1fr)); padding:14px 16px; overflow:auto; overscroll-behavior:contain }
+#adoFields :is(.ado-field,label) { min-width:0 }
+#adoFields :is(input,select) { font:400 var(--type-control) var(--ui); color:var(--text); background:var(--field); border:1px solid var(--border); border-radius:5px; padding:6px 8px; min-height:34px }
+#adoFields input:disabled { opacity:.65 }
+.ado-collection,#adoDefaults { grid-column:1 / -1 }
+#adoDefaults { border-top:1px solid var(--side-edge); padding-top:10px }
+#adoDefaults summary { cursor:pointer; font-weight:600 }
+#adoDefaults:not([open]) summary::after { content:"Project, repository and REST API version"; display:block; font:400 var(--type-meta) var(--ui); color:var(--secondary); margin-top:3px }
+.ado-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:6px; border-top:1px solid var(--side-edge); padding:10px 14px }
+#adoRemove { margin-right:auto; color:var(--review-error) }
+#adoStatus:empty,#adoFields :is(#adoTest,#adoRemove)[disabled] { display:none }
+#adoStatus { max-height:44px; margin:0; padding:0 16px 8px; overflow:auto; overflow-wrap:anywhere; color:var(--secondary) }
+#adoFields button[type=submit]:enabled,#runGitReview:enabled { color:var(--on-accent); border-color:var(--accent); background:var(--accent) }
+@media (max-width:520px) { .ado-body { grid-template-columns:minmax(0,1fr) } }
+
+#gitReviewDialog { border-radius:10px; border:1px solid var(--side-edge) }
+#gitReviewDialog:has(#gitReviewResults:empty) { width:min(28rem,94vw) }
+#gitReviewDialog .checkout-heading h2 { font:600 var(--type-heading) var(--ui) }
+#gitReviewDialog .git-review-controls { gap:8px; padding:14px 16px }
+#gitReviewDialog .git-review-controls label { flex:1 1 11rem; min-width:0 }
+#gitReviewDialog :is(input,select) { width:100%; min-width:0; height:36px; border:1px solid var(--border); border-radius:5px; background:var(--field); color:var(--text); padding:5px 8px }
+#runGitReview { margin-inline-start:auto; min-height:36px }
 #routerDialog #routerOrder { max-height:clamp(7rem,calc(100dvh - 322px),23rem); scrollbar-gutter:stable }
 #customizationsDialog { padding:0 16px 12px; border-radius:12px }
 #customizationsDialog .decision-heading { margin-inline:-16px }
@@ -632,13 +673,13 @@ body > main {
 }
 .settings-header form { margin:0 }
 :is(.insights-titlebar, .model-top, .settings-header, .attachment-review-header) h2 { margin:0; font:600 var(--type-heading) var(--ui) }
-:is(#insightsDialog, #modelDialog, #settingsDialog, #attachmentsDialog, #routerDialog, #restartDialog, #mcpDialog, #gitReviewDialog, #treesDialog, #planDialog) .dialog-close {
+:is(#insightsDialog, #modelDialog, #settingsDialog, #attachmentsDialog, #routerDialog, #restartDialog, #mcpDialog,#adoDialog, #gitReviewDialog, #treesDialog, #planDialog,#reportDialog) .dialog-close {
   display:grid; flex:none; place-items:center; width:32px; height:32px; padding:0;
   border:1px solid transparent; border-radius:5px; background:transparent; color:var(--secondary);
 }
 .dialog-close svg { display:block }
 .dialog-close span { display:none }
-:is(#insightsDialog, #modelDialog, #settingsDialog, #attachmentsDialog, #routerDialog, #restartDialog, #mcpDialog, #gitReviewDialog, #treesDialog, #planDialog) .dialog-close:hover { background:var(--hover); color:var(--text) }
+:is(#insightsDialog, #modelDialog, #settingsDialog, #attachmentsDialog, #routerDialog, #restartDialog, #mcpDialog,#adoDialog, #gitReviewDialog, #treesDialog, #planDialog,#reportDialog) .dialog-close:hover { background:var(--hover); color:var(--text) }
 .dialog-close:focus-visible { outline:2px solid var(--focus); outline-offset:1px }
 .memory-heading { display:flex; align-items:center; justify-content:space-between; padding:10px 14px; border-bottom:1px solid var(--side-edge) }
 .memory-heading h2 { margin:0; font:600 var(--type-heading) var(--ui) }
@@ -674,7 +715,7 @@ body > main {
   width:min(600px,calc(100vw - 24px)); max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px);
   border:1px solid var(--side-edge); border-radius:12px; background:var(--surface);
 }
-#mailDialog .mail-heading,#reportHeading {
+#mailDialog .mail-heading {
   flex:none; margin:0; padding:10px 16px; border-bottom:1px solid var(--side-edge);
   font:600 var(--type-heading) var(--ui);
 }
@@ -710,7 +751,13 @@ body > main {
 #mailDialog > [role=status] { flex:none; padding:6px 16px; margin:0; color:var(--secondary) }
 #mailDialog > [role=status]:empty,#reportForm .tools:empty { display:none }
 #reportForm { display:flex; flex-direction:column; min-height:0; margin:0 }
-.report-body { padding-block:12px }
+.report-body { padding-block:12px; font:400 var(--type-control) var(--ui) }
+#diagnosticGuidance:empty { display:none }
+#reportForm .report-body label[for="description"] { display:block; margin-bottom:5px; font-weight:600 }
+#reportForm #description { width:100%; min-height:5rem; resize:vertical; font:400 var(--type-body) var(--ui) }
+#reportForm #reportFiling { padding-top:10px; border-top:1px solid var(--side-edge) }
+#reportForm #draftFix { background:transparent; border-color:transparent; color:var(--accent) }
+#reportForm #draftFix:hover { background:var(--hover) }
 .report-body > :first-child { margin-top:0 }
 .report-body > :last-child { margin-bottom:0 }
 #diagnosticSummary { font:600 var(--type-control) var(--ui) }
@@ -878,6 +925,13 @@ body > main {
 #insightsDialog .inference-section .summary-header { justify-content:flex-start; gap:6px 8px; margin:4px 0 }
 #inferenceHeading { margin:0 auto 0 0; font:600 var(--type-control) var(--ui) }
 #inferenceOrder { max-width:100% }
+@container (max-width:610px) {
+  #inferenceHeading { flex-basis:100% }
+  #insightsDialog .inference-section .summary-header :is(select,button) {
+    min-height:30px; height:30px; min-width:0; padding:3px 6px; font:400 var(--type-meta) var(--ui);
+  }
+  #inferenceModel { flex:1 1 6rem }
+}
 #inferenceViewport:not([hidden]) {
   display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
   color:var(--secondary); font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums;
@@ -974,6 +1028,7 @@ body > main {
 }
 #composer:has(#prompt:focus-visible) { border-color: var(--focus) }
 .prompt-editor { position:relative; display:flex; align-items:flex-start; gap:6px; min-height:0 }
+.prompt-tools { display:flex; align-items:center; gap:5px }
 .starter-heading { display:none }
 main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
   .composer-dock:has(#prompt:placeholder-shown):has(#expandPrompt[aria-expanded="false"]) .starter-heading:has(#starterWorkspace:not(:empty)) {
@@ -982,13 +1037,18 @@ main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
 }
 .starter-heading .ui-icon { flex:none; width:21px; height:21px; color:var(--accent) }
 #starterWorkspace { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-#expandPrompt {
+#expandPrompt, #insertFollowup {
   display:inline-flex; align-items:center; gap:5px; background:transparent; color:var(--secondary);
   border:0; border-radius:4px; padding:3px 4px; font-size:.75rem;
 }
+#insertFollowup { min-width:26px; min-height:24px; justify-content:center; color:var(--accent) }
+.context-help[popover].suggestion-preview {
+  max-width:min(54ch,calc(100vw - 12px)); white-space:pre-wrap;
+  font:400 var(--type-control)/1.45 var(--ui);
+}
 #expandPrompt::before { content:"⤢"; font:1rem/1 system-ui }
 #expandPrompt[aria-expanded="true"]::before { content:"⤡" }
-#expandPrompt:hover,#writingTools:hover { color:var(--text); background:var(--hover) }
+#expandPrompt:hover,#writingTools:hover,#insertFollowup:hover:enabled { color:var(--text); background:var(--hover) }
 #prompt, #pasteInk, #promptFindHighlight {
   padding:2px 1px;
   white-space:pre-wrap;
@@ -1040,19 +1100,49 @@ main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
 #composer:has(#pasteInk .active) #draftItemsToggle[aria-expanded="false"] {
   background:color-mix(in srgb,var(--accent) 13%,transparent); border-radius:5px;
 }
-#pasteReferencePreview, .attachment-open::before {
+.attachment-open::before {
   position:fixed; margin:0; pointer-events:none; padding:6px 9px;
   max-width:min(36rem,calc(100vw - 16px)); overflow-wrap:anywhere; white-space:normal;
   background:var(--surface); color:var(--text); border:1px solid var(--side-edge);
   border-radius:6px; box-shadow:0 3px 12px rgb(0 0 0 / 16%); font:500 var(--type-control) var(--ui);
 }
-#pasteReferencePreview { inset:auto; width:max-content }
 #draftItems { anchor-name:--draft-items }
 .attachment-open:is([data-clipped],[data-path]):is(:hover,:focus-visible)::before {
   content:attr(data-hint) / ""; position-anchor:--draft-items; z-index:12; width:max-content;
   bottom:calc(anchor(top) + 6px); left:clamp(8px,anchor(left),100vw - 36rem - 8px);
 }
 #prompt::placeholder { opacity:1; color:var(--secondary) }
+#composer #mentionPicker {
+  --mention-height:max(32px,1.9rem);
+  display:flex; flex-direction:column; max-height:none; overflow:hidden;
+  padding:0; border:1px solid var(--side-edge); border-radius:7px; background:var(--field);
+}
+#mentionStatus { order:1; padding:5px 10px; font:400 var(--type-meta) var(--ui); color:var(--secondary); overflow-wrap:anywhere }
+#composer #mentionOptions {
+  max-height:calc(4 * var(--mention-height)); margin:0; overflow:auto;
+  overscroll-behavior:contain; scroll-snap-type:y mandatory;
+}
+#mentionPicker:has(#mentionOptions:not(:empty)) #mentionStatus { border-top:1px solid var(--side-edge) }
+#composer #mentionOptions li {
+  display:grid; align-items:center; grid-template-columns:16px minmax(0,1.3fr) minmax(0,1fr);
+  gap:9px; height:var(--mention-height); padding:0 10px; border-inline-start:2px solid transparent;
+  scroll-snap-align:start; font:400 var(--type-control) var(--ui);
+}
+#mentionOptions li > :is(strong,span) { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#mentionOptions li > span:last-child { color:var(--secondary); text-align:end }
+#mentionOptions li > span:has(> span) { display:flex; justify-content:flex-end; font-variant-numeric:tabular-nums }
+#mentionOptions li > span > span { overflow:hidden; text-overflow:ellipsis }
+#mentionOptions .mention-symbol { color:var(--accent); text-align:center; font-weight:600 }
+#mentionOptions strong { font-weight:600 }
+#mentionOptions mark { background:transparent; color:var(--accent); text-decoration:underline; text-underline-offset:2px }
+#composer #mentionOptions li:hover { background:var(--hover) }
+#composer #mentionOptions li[aria-selected=true] { border-color:var(--accent); color:var(--text); background:var(--side-selected) }
+@media (max-height:640px) {
+  #composer #mentionOptions { max-height:calc(2 * var(--mention-height)) }
+}
+@media (forced-colors:active) {
+  #composer #mentionOptions li[aria-selected=true] { outline:2px solid Highlight; outline-offset:-2px }
+}
 #prompt:placeholder-shown { min-height:1.75em; max-height:min(64vh,28rem) }
 #prompt:focus-visible { outline: none }
 main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:none }
@@ -1105,11 +1195,14 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   padding: 5px 0; font-size: .8rem;
 }
 #draftItemsToggle {
-  display:inline-flex; align-items:center; gap:9px; padding:4px 7px 4px 10px; min-height:28px;
+  display:inline-flex; align-items:center; gap:9px; padding:4px 7px 4px 10px; min-height:28px; max-width:100%;
   background:var(--side-selected); color:var(--text); border:0; border-radius:6px;
   font:500 var(--type-control) var(--ui); font-variant-numeric:tabular-nums;
 }
 #draftItemsToggle:hover { background:var(--hover) }
+#draftItemsCount, #draftItemsToggle .ui-icon { flex:none }
+#pasteReferencePreview { color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#pasteReferencePreview:empty, #draftItemsToggle[aria-expanded=true] #pasteReferencePreview { display:none }
 #composer:has(#promptRecall:not([hidden])) #draftItemsToggle { display:none }
 #draftItemsToggle .attachment-icon { color:var(--accent) }
 #draftItemsToggle[aria-expanded="true"] .ui-icon { transform:rotate(180deg) }
@@ -1372,8 +1465,6 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   #jobMonitorToggle { flex:none }
   #conversationTitle { font-size: 1.12rem }
   #composer { padding-inline: 9px }
-  #expandPrompt { font-size:0; gap:0; padding:4px 5px }
-  #expandPrompt::before { font-size:1.2rem }
 }
 @media (max-width:520px) and (max-height:540px) {
   .composer-dock:has(#expandPrompt[aria-expanded="true"]) { padding-block:4px }
@@ -1388,6 +1479,9 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 @container (max-width:580px) {
   .composer-dock { width:calc(100% - 20px) }
   .composer-actions { gap:3px }
+  .prompt-tools { flex-direction:column; gap:2px }
+  #expandPrompt { font-size:0; gap:0; padding:4px 5px }
+  #expandPrompt::before { font-size:1.2rem }
 }
 @container composer-toolbar (max-width:39rem) {
   .composer-settings { display:contents }

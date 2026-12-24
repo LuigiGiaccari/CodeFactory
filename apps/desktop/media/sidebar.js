@@ -129,6 +129,35 @@
   const syntaxText = by("sideSyntax");
   const lineNumbers = by("sideLineNumbers");
   const wrapButton = by("sideWrapLines");
+  const viewToggle = by("sideViewToggle"), viewActions = by("sideViewActions");
+  // Keep a single set of controls and pressed states as the reader moves
+  // between the center, focus mode and the dock below the file tree.
+  new ResizeObserver(([{contentRect:{width}}])=>{
+    const compact=width<=610;
+    if (!width || compact===viewActions.hasAttribute("popover")) return;
+    const focused=document.activeElement;
+    if (viewActions.matches(":popover-open")) viewActions.hidePopover();
+    viewToggle.hidden=!compact;
+    viewActions.popover=compact ? "auto" : null;
+    viewActions.classList.toggle("workbench-menu",compact);
+    if (compact && viewActions.contains(focused)) viewToggle.focus({preventScroll:true});
+    if (!compact && focused===viewToggle) wrapButton.focus({preventScroll:true});
+  }).observe(fileReader);
+  const viewButtons=()=>[...viewActions.querySelectorAll("button:enabled")].filter(button=>button.getClientRects().length);
+  viewActions.addEventListener("toggle",()=>{
+    if (viewActions.matches(":popover-open")) viewButtons()[0]?.focus({preventScroll:true});
+  });
+  viewActions.addEventListener("keydown",event=>{
+    if (!viewActions.matches(":popover-open") || !["ArrowDown","ArrowUp","Home","End"].includes(event.key)) return;
+    const buttons=viewButtons(), index=buttons.indexOf(event.target);
+    const next=event.key==="Home" ? 0 : event.key==="End" ? buttons.length-1 :
+      (index+(event.key==="ArrowDown" ? 1 : -1)+buttons.length)%buttons.length;
+    event.preventDefault();
+    buttons[next]?.focus();
+  });
+  viewActions.addEventListener("click",event=>{
+    if (viewActions.matches(":popover-open") && event.target.closest("button")) viewActions.hidePopover();
+  },true);
   const wrapPreference = docked => docked ? "codefactory.dockedWrap" : "codefactory.readerWrap";
   const turnReview = by("sideTurnReview");
   const turnDiff = by("sideTurnDiff");
@@ -657,6 +686,7 @@
   function clearSearchHit() {
     readingSearch = undefined;
     by("sideSessionList").querySelector('.side-match[aria-current]')?.removeAttribute("aria-current");
+    updateSidebarMatch();
     searchNavigation.hidden = true;
     selectedMatch = undefined;
     CSS.highlights.delete("conversation-match");
@@ -670,6 +700,9 @@
   }
   function openSearchHit(group,hit,occurrence=0,openInTab=false) {
     if (chatScope.value === "archived") return openArchive(group,hit);
+    // Next/Previous can enter an unrendered message in a collapsed result.
+    // Carry its disclosure into the resumed view without changing other tabs.
+    if (hit && !openInTab && hit.index!==group.matches[0]?.index) expandedSearchGroups.add(searchGroupKey(group));
     const searchContext = hit && {query:filter.value,scope:chatScope.value,group:searchGroupKey(group),occurrence,
       pages:searchResult.pages,expanded:[...expandedSearchGroups],top:searchScrollArea().scrollTop};
     const target = group.currentWorkspace ? {type:"resume",workspaceKey} :
@@ -729,6 +762,7 @@
     const next=reading.occurrence+step;
     if (next>=0 && next<(messages[index].hit.snippet.occurrences || 1)) {
       reading.occurrence=next;
+      updateSidebarMatch();
       showSearchOccurrence(next);
       updateSearchNavigation();
       return;
@@ -927,9 +961,29 @@
     }
     void read(hit ? [undefined,hit.index+1] : [undefined]);
   }
+  // Snippets can contain several occurrences. Pick one while navigating and
+  // keep every other mark as an underline, even when the group is expanded.
+  function updateSidebarMatch() {
+    searchResults.querySelector("mark[data-current]")?.removeAttribute("data-current");
+    const active = searchResults.querySelector(".side-match[aria-current]");
+    const mark = active && !active.closest("[hidden]") ?
+      active.querySelectorAll("mark")[readingSearch?.occurrence || 0] : readingSearch ? null : searchResults.querySelector("mark");
+    mark?.setAttribute("data-current","");
+  }
   function renderSearch(fragment,oldFocus) {
-    let refocus;
+    let refocus, lastWorkspace;
     for (const group of searchResult?.groups || []) {
+      const workspace = JSON.stringify([group.projectId,group.folder,group.treeId]);
+      if (workspace !== lastWorkspace) {
+        const divider = document.createElement("li"), location = document.createElement("h3");
+        divider.setAttribute("role","presentation");
+        location.className = "side-match-location";
+        location.textContent = [group.projectName || "Standalone chats",group.folderLabel,group.treeLabel].filter(Boolean).join(" · ");
+        location.title = group.folder;
+        divider.append(location);
+        fragment.append(divider);
+        lastWorkspace = workspace;
+      }
       const item = document.createElement("li");
       item.className = "side-match-group";
       if (group.currentWorkspace && group.sessionId === activeId && chatScope.value !== "archived")
@@ -951,17 +1005,10 @@
         if (key === oldFocus) refocus = heading;
       } else titleText.textContent = name;
       heading.append(titleText);
-      const groupHeader = document.createElement("div");
-      groupHeader.className = "side-match-header";
       const session = group.currentWorkspace && sessionItems.find(item => item.sessionId === group.sessionId);
       const count = matchCount(group.matches) + Number(!!group.titleMatch);
       const countLabel = count + (count === 1 ? " match" : " matches");
-      const total = document.createElement("small");
-      total.className = "side-match-total";
-      total.title = countLabel;
-      total.textContent = String(count);
       item.setAttribute("aria-label",name+" · "+countLabel);
-      groupHeader.append(heading,total);
       const metadata = document.createElement("div");
       metadata.className = "side-match-meta";
       if (chatScope.value === "archived") {
@@ -978,14 +1025,9 @@
           }
         });
         restore.setAttribute("aria-label","Restore "+name);
-        groupHeader.classList.add("side-archive-heading");
-        groupHeader.append(restore);
+        metadata.append(restore);
       } else metadata.append(session ? actionsButton(session) : actionsButton(group,"search"));
-      const location = document.createElement("small");
-      location.className = "side-match-location";
-      location.textContent = [group.projectName || "Standalone chats",group.folderLabel,group.treeLabel].filter(Boolean).join(" · ");
-      location.title = group.folder;
-      item.append(groupHeader);
+      item.append(heading,metadata);
       function matchButton(hit) {
         const row = link(hit);
         row.className = "side-match";
@@ -1007,30 +1049,36 @@
         row.append(role,snippet);
         return row;
       }
-      if (group.matches.length) item.append(matchButton(group.matches[0]));
+      if (group.matches.length) metadata.prepend(matchButton(group.matches[0]));
+      const total = document.createElement(group.matches.length > 1 ? "button" : "small");
+      total.className = "side-match-total";
+      total.textContent = countLabel;
+      item.append(total);
       if (group.matches.length > 1) {
-        const more = document.createElement("details"), summary = document.createElement("summary");
+        const more = document.createElement("div");
         more.className = "side-more-matches";
-        more.open = expandedSearchGroups.has(key);
-        summary.dataset.searchKey = key+".more";
-        if (summary.dataset.searchKey === oldFocus) refocus = summary;
-        const label = document.createElement("span");
-        label.textContent = more.open ? "Show less" : "Show more";
-        summary.append(label,location);
-        summary.setAttribute("aria-label",countLabel+" in "+name);
-        more.append(summary);
+        more.id = "sideMoreMatches-"+fragment.childElementCount;
+        total.type = "button";
+        total.append(sidebarGlyph("icon-chevron-down"));
+        total.dataset.searchKey = key+".more";
+        if (total.dataset.searchKey === oldFocus) refocus = total;
+        total.setAttribute("aria-controls",more.id);
+        total.setAttribute("aria-label",countLabel+" in "+name);
         function updateDisclosure() {
-          if (!more.isConnected) return;
-          label.textContent = more.open ? "Show less" : "Show more";
-          if (more.open) expandedSearchGroups.add(key);
-          else expandedSearchGroups.delete(key);
-          if (more.open && !summary.nextElementSibling) more.append(...group.matches.slice(1).map(matchButton));
+          const expanded = expandedSearchGroups.has(key);
+          total.setAttribute("aria-expanded",String(expanded));
+          more.hidden = !expanded;
+          if (expanded && !more.childElementCount) more.append(...group.matches.slice(1).map(matchButton));
         }
-        more.ontoggle = updateDisclosure;
-        if (more.open) more.append(...group.matches.slice(1).map(matchButton));
-        metadata.append(more);
-      } else metadata.append(location);
-      item.append(metadata);
+        total.onclick = () => {
+          if (more.hidden) expandedSearchGroups.add(key);
+          else expandedSearchGroups.delete(key);
+          updateDisclosure();
+          updateSidebarMatch();
+        };
+        updateDisclosure();
+        item.append(more);
+      }
       fragment.append(item);
     }
     return refocus;
@@ -1231,6 +1279,7 @@
       const fragment = document.createDocumentFragment();
       refocus = renderSearch(fragment,document.activeElement?.dataset.searchKey);
       list.replaceChildren(fragment);
+      updateSidebarMatch();
       pinnedList.replaceChildren();
     }
     const hasPins = !!pinnedList.childElementCount;
@@ -1286,7 +1335,7 @@
     if ((openInTab || (!event.ctrlKey && !event.metaKey)) && !event.altKey && !event.shiftKey &&
         (event.target === filter || event.target === searchMore || event.target.matches("[data-search-key]"))) {
       const items = [...searchResults.querySelectorAll("[data-search-key]:not(:disabled)")].filter(row=>
-        row.tagName==="SUMMARY" || !row.closest("details:not([open])"));
+        !row.closest("[hidden]"));
       if (event.key === "Enter" && event.target === filter) {
         event.preventDefault();
         if (items.length) {
@@ -1429,7 +1478,7 @@
     document.addEventListener(event, e => {
       if (e.target === filePreview) selectionCleared = false;
       else if (!fileReader.hidden && e.target !== addSelection && e.target !== askSelection && !by("sidePinFile").contains(e.target) &&
-          !backToChat.contains(e.target) && !focusFile.contains(e.target) && !wrapButton.contains(e.target) && !by("toggleFileDock").contains(e.target) &&
+          !backToChat.contains(e.target) && !viewToggle.contains(e.target) && !viewActions.contains(e.target) &&
           e.target !== by("fileTreeDivider") &&
           !by("centralTabs").contains(e.target) &&
           !inFilePicker(e.target) && !by("sideFindFile").contains(e.target) &&
@@ -1697,6 +1746,7 @@
     updateLayout();
   };
   function setReader(open, focus = false) {
+    if (!open && viewActions.matches(":popover-open")) viewActions.hidePopover();
     if (!open) setFileFocus(false);
     if (!open && !backToDiff.hidden) {
       backToDiff.hidden=true;
@@ -1994,11 +2044,15 @@
       row.removeAttribute("aria-description");
       return;
     }
-    const change = kinds.includes("untracked") ? "New" : "Edited";
+    const staged=kinds.includes("staged"), unstaged=kinds.includes("unstaged");
+    const change=kinds.includes("untracked") ? "New" : staged && unstaged ? "Both" :
+      staged ? "Staged" : unstaged ? "Unstaged" : "Chat";
     const details = [...kinds, ...(inChat ? ["changed in this chat"] : [])].join(", ");
     if (row.dataset.change !== change) {
       row.querySelector(".tree-change")?.remove();
-      const marker = sidebarGlyph(change === "New" ? "status-new" : "icon-rename");
+      const marker = document.createElement("span");
+      marker.textContent = change;
+      marker.setAttribute("aria-hidden","true");
       marker.classList.add("tree-change");
       row.append(marker);
       row.dataset.change = change;

@@ -29,6 +29,16 @@
       message = title.textContent+" · "+message;
     if (tip.textContent !== message) tip.textContent = message;
     const gap = 5, edge = 6;
+    // Keep the entire suggestion readable outside the draft, even when
+    // the expanded editor leaves more room below the text than above it.
+    if (owner.id==="insertFollowup") {
+      const editor=owner.closest(".prompt-editor").getBoundingClientRect();
+      const above=editor.top-gap-edge, below=innerHeight-editor.bottom-gap-edge;
+      tip.style.maxHeight=Math.max(above,below,48)+"px";
+      tip.style.left=Math.max(edge,Math.min(innerWidth-edge,editor.right)-tip.offsetWidth)+"px";
+      tip.style.top=Math.max(edge,above>=below ? editor.top-gap-tip.offsetHeight : editor.bottom+gap)+"px";
+      return;
+    }
     // Keep neighboring chat rows clickable while a status tooltip is open.
     if (owner.matches(".side-session-list button[data-session-id]") &&
         box.right + gap + tip.offsetWidth <= innerWidth - edge) {
@@ -51,6 +61,8 @@
     if (target === owner) return;
     close();
     owner = target;
+    tip.classList.toggle("suggestion-preview",owner.id==="insertFollowup");
+    tip.style.maxHeight="";
     // Keep the tooltip in the same modal or menu as its control.
     (target.closest("dialog[open], :popover-open") || document.body).append(tip);
     tip.textContent = target.getAttribute("aria-description");

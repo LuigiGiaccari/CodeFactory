@@ -5,10 +5,11 @@ const assert=require("node:assert/strict");
 module.exports=async function verifyMention(page,{query,option,reference,expected,desktop}) {
   const prompt=page.locator("#prompt"), initial=await prompt.inputValue();
   const rows=page.locator("#mentionOptions [role=option]");
+  const result=desktop ? page.getByRole("option",{name:option,exact:true}).first() : rows.filter({hasText:option}).first();
   const draft="Inspect @"+query;
   if (!desktop) await prompt.click();
   await prompt.fill(draft);
-  try { await rows.filter({hasText:option}).first().waitFor(); }
+  try { await result.waitFor(); }
   catch (error) {
     const state=await page.evaluate(()=>({
       prompt:document.querySelector("#prompt").value,
@@ -23,7 +24,11 @@ module.exports=async function verifyMention(page,{query,option,reference,expecte
   assert.equal(await prompt.inputValue(),draft);
   await prompt.fill("");
   await prompt.fill(draft);
-  const result=rows.filter({hasText:option}).first();
+  if (desktop) {
+    await result.waitFor();
+    assert.ok(await result.locator("strong mark").count());
+    assert.equal(await result.locator(".mention-symbol").count(),Number(reference.includes("#L")));
+  }
   await result.click();
   await page.waitForFunction(text=>document.getElementById("prompt").value===text,"Inspect "+reference+" ");
   await page.locator(desktop ? "#attachment .attachment-open" : "#reviewAttachments").last().click();
