@@ -9,6 +9,31 @@ import test from "node:test";
 import { listSessions, organizeSession, readSession, searchSessions, withSession } from "../packages/engine/sessions.js";
 import { createEngine } from "../packages/engine/index.js";
 
+test("a damaged journal cannot block healthy conversations in the same workspace", async t => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-damaged-journal-"));
+  t.after(() => fs.rm(tmp,{recursive:true,force:true}));
+  const home = path.join(tmp,"state"), workspace = path.join(tmp,"workspace");
+  await fs.mkdir(workspace);
+  const healthy = await withSession(home,workspace,undefined,async (session,_root,save) => {
+    session.title = "Visible after restart";
+    await save();
+    return session.sessionId;
+  });
+  const [scope] = await fs.readdir(path.join(home,"sessions"));
+  const dir = path.join(home,"sessions",scope);
+  const damaged = "12345678-0000-4000-8000-000000000001";
+  for (const contents of [Buffer.alloc(171999), '{"sessionId":', "null", "{}"]) {
+    await fs.writeFile(path.join(dir,damaged+".json"),contents);
+    const invalid = [];
+    const rows = await listSessions(home,workspace,undefined,true,undefined,{
+      includeArchived:true,onInvalidSession:id => invalid.push(id)
+    });
+    assert.deepEqual(invalid,[damaged]);
+    assert.deepEqual(rows.map(row => row.sessionId),[healthy]);
+  }
+  assert.equal((await searchSessions(home,workspace,"Visible")).groups[0].sessionId,healthy);
+});
+
 test("resuming an interrupted tool batch pairs reused call IDs with the correct assistant message",async t => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-interrupted-tools-"));
   t.after(() => fs.rm(tmp,{recursive:true,force:true}));

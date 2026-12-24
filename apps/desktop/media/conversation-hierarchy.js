@@ -488,7 +488,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         for (const row of next.active) if (row.currentWorkspace && row.sessionId) activeLocal.add(row.sessionId);
         localStatuses = new Map([...next.unassigned,...next.projects.flatMap(project=>project.sessions)]
           .filter(row=>row.currentWorkspace).map(row=>[row.sessionId,row]));
-        by("sideHierarchyStatus").textContent = "";
+        by("sideHierarchyStatus").textContent = next.unreadable === 1 ? "One saved conversation could not be read." :
+          next.unreadable ? next.unreadable + " saved conversations could not be read." : "";
         onSnapshot();
       } while (dirty && visible);
     } catch (error) {

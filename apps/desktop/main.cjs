@@ -1083,8 +1083,11 @@ async function initialize() {
   async function sidebarGroup(project) {
     const home = projectHome(dataHome(),project);
     const {locations,missing} = await sidebarLocations(project);
-    const sessions = await projectSessions(project,home,(h,w) => listSessions(h,w,undefined,true,undefined,{includeArchived:true}),undefined,locations);
-    return {id:project?.id ?? null,name:project?.name,missing,sessions,locations,home};
+    let unreadable = 0;
+    const sessions = await projectSessions(project,home,(h,w) => listSessions(h,w,undefined,true,undefined,{
+      includeArchived:true,onInvalidSession:() => { unreadable++; }
+    }),undefined,locations);
+    return {id:project?.id ?? null,name:project?.name,missing,sessions,locations,home,unreadable};
   }
   function chatLocation(chat) {
     const tree = chat.host.activeTree();
@@ -1185,7 +1188,8 @@ async function initialize() {
         title:row?.title || chat.attention?.title || "New conversation",status:chat.attention?.status || "Open"});
     }
     if (tabsChanged) publishTabs();
-    return {workspaceKey,unassigned:standalone.sessions,projects,active:[...active.values()],archived};
+    const unreadable = groups.reduce((count,group) => count + group.unreadable,0);
+    return {workspaceKey,unassigned:standalone.sessions,projects,active:[...active.values()],archived,unreadable};
   });
   // Build an on-demand catalogue. Ordinary composer text stays in the renderer,
   // and a private tab can see only its own drafts and explicit Save & close handoffs.
