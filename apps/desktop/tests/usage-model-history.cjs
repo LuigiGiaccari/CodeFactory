@@ -40,6 +40,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await range.filter({hasText:/–370 in view/}).waitFor();
   const labels=section.locator("#inferenceLabels");
   await labels.getByText("#370 failed",{exact:true}).waitFor();
+  assert.ok(await section.locator("#locateInference").isHidden());
   await section.locator('#inferenceChart [data-index="369"]').hover();
   await labels.getByText("#369",{exact:true}).waitFor();
   await section.locator("#inferenceHeading").hover();

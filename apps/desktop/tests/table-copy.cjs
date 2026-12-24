@@ -13,6 +13,14 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   const tables = page.getByRole("region",{name:"Table",exact:true});
   const first = tables.first(), trigger = first.getByRole("button",{name:"Copy table",exact:true});
   await tables.nth(1).waitFor();
+  const row=first.locator("tbody tr").last();
+  await row.hover();
+  assert.ok(await row.evaluate(node=>{
+    const [label,value]=node.cells;
+    return getComputedStyle(label).borderRightWidth==="0px" &&
+      getComputedStyle(label).backgroundColor===getComputedStyle(value).backgroundColor &&
+      getComputedStyle(value).backgroundColor!==getComputedStyle(node.previousElementSibling.cells[1]).backgroundColor;
+  }),"Hover tracks the whole row across the pinned label and values");
   assert.ok(await first.evaluate(el=>el.querySelector(".table-toolbar").getBoundingClientRect().top <
     el.querySelector("table").getBoundingClientRect().bottom),"Copy shares the table row when space permits");
   await first.hover();
@@ -87,6 +95,7 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   assert.equal(await status.textContent(),"1 of 50");
   await query.press("Shift+Enter");
   assert.equal(await status.textContent(),"50 of 50");
+  assert.equal(await dialog.locator("tbody tr[data-table-match]").evaluate(row=>row.sectionRowIndex),49);
   assert.ok(await dialog.locator(".reply-table").evaluate(el=>{
     const [range]=CSS.highlights.get("table-current");
     const match=range.getBoundingClientRect(), box=el.getBoundingClientRect();

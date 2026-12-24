@@ -49,7 +49,7 @@ function pasteLabel(id) {
 
 // Mirror the textarea without changing the width of any characters. Show
 // native text instead of the number badge when editing inside a reference.
-function pasteReferences(prompt,list,ink,tip) {
+function pasteReferences(prompt,list,ink,summary) {
   if (!window.ResizeObserver) return ()=>{};
   let active, composing=false;
   function clear() {
@@ -57,7 +57,7 @@ function pasteReferences(prompt,list,ink,tip) {
     active.mark.classList.remove("active");
     active.row.classList.remove("active");
     active=undefined;
-    tip.hidePopover();
+    summary.textContent="";
   }
   function preview(mark) {
     if (mark===active?.mark) return;
@@ -67,11 +67,7 @@ function pasteReferences(prompt,list,ink,tip) {
     active={mark,row};
     mark.classList.add("active");
     row.classList.add("active");
-    tip.showPopover();
-    tip.textContent=mark.textContent+" · "+row.dataset.lines+" · "+row.querySelector(".paste-name").textContent;
-    const rect=prompt.getBoundingClientRect();
-    tip.style.left=Math.max(8,Math.min(mark.getBoundingClientRect().left,innerWidth-tip.offsetWidth-8))+"px";
-    tip.style.top=Math.max(8,rect.top-tip.offsetHeight-6)+"px";
+    summary.textContent=mark.textContent+" · "+row.querySelector(".paste-count").textContent+" · "+row.querySelector(".paste-name").textContent;
   }
   function scroll() {
     if (ink.hidden) return;
@@ -161,10 +157,10 @@ function compactPasteControls(prompt,list,status,by) {
       number.className="paste-number";
       number.textContent=block.label;
       name.className="paste-name";
-      name.textContent=name.title=block.title;
+      name.textContent=block.title;
       count.className="paste-count";
-      count.textContent=block.count;
-      summary.setAttribute("aria-label","Paste "+block.id+", "+block.title+", "+block.count);
+      count.textContent=block.lines+" · "+block.count;
+      summary.setAttribute("aria-label","Paste "+block.id+", "+block.title+", "+block.lines+", "+block.count);
       row.append(number,name,count);
       summary.append(row);
       preview.textContent=block.text;
@@ -192,7 +188,6 @@ function compactPasteControls(prompt,list,status,by) {
         prompt.focus();
       };
       details.dataset.pasteId=String(block.id);
-      details.dataset.lines=block.lines;
       details.append(summary,preview,edit,remove);
       list.append(details);
     }

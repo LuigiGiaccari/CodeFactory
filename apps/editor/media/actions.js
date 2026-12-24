@@ -402,8 +402,9 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
       by("suggestionKeys").textContent=available ? caption+". "+ghost+" Press Tab to use this suggestion or Escape to dismiss it." : "";
       insert.hidden=!sessionId || !ghost || !prompt.value || blocked || !enabled || dismissed || prompt.value.includes(ghost);
       insert.disabled=prompt.value.length+ghost.length>prompt.maxLength;
-      insert.title=insert.hidden ? "" : insert.disabled ? "Shorten the draft to make room for this suggestion." :
-        "Insert at the cursor without sending\n"+ghost;
+      if (insert.hidden) insert.removeAttribute("aria-description");
+      else insert.setAttribute("aria-description",(insert.disabled ? "Shorten the draft to make room for this suggestion." :
+        "Insert at the cursor without sending.")+"\n"+ghost);
     }
     // Desktop keeps suggestions in a separate control above the editable draft.
     prompt.placeholder=available && !preview ? ghost : defaultHint;

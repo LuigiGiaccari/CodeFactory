@@ -47,7 +47,7 @@ module.exports = async function verifySearchNavigation(executablePath) {
     await query.fill("Tide");
     await page.getByText("4 matches in 2 chats",{exact:true}).waitFor();
     const list=page.locator("#sideSessionList");
-    await list.locator("summary").click();
+    await list.locator("button.side-match-total").click();
     await list.locator(".side-match").nth(3).waitFor();
     const order=await list.locator(".side-match .side-snippet").allTextContents();
     const start=order.indexOf("Tide first");
@@ -68,7 +68,7 @@ module.exports = async function verifySearchNavigation(executablePath) {
     await controls.getByRole("button",{name:"Back to search"}).click();
     await list.locator(".side-match:focus .side-snippet").filter({hasText:"Tide first"}).waitFor();
     assert.equal(await query.inputValue(),"Tide");
-    assert.equal(await list.locator("details").getAttribute("open"),"");
+    assert.equal(await list.locator("button.side-match-total").getAttribute("aria-expanded"),"true");
     await list.locator(".side-match").filter({hasText:"Tide fourth"}).click();
     await expectHit("Tide fourth");
     assert.ok(await move(order.indexOf("Tide fourth")===0 ? -1 : 1).isDisabled());
@@ -82,7 +82,7 @@ module.exports = async function verifySearchNavigation(executablePath) {
     assert.ok(await controls.isHidden());
     await page.keyboard.press("Control+Shift+f");
     await query.fill("Berth reading");
-    await list.locator("summary").click();
+    await list.locator("button.side-match-total").click();
     await list.locator(".side-match").nth(59).press("Enter");
     await controls.getByText("Match 60 of 60 loaded",{exact:true}).waitFor();
     await move(1).click();

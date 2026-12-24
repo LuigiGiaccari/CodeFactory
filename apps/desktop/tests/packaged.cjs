@@ -277,7 +277,8 @@ async function main() {
         delete globalThis.openedReportFile;
       });
     }
-    await form.locator("#dismissReport").click();
+    await form.getByRole("button",{name:"Close troubleshooting"}).click();
+    assert.ok(await form.isHidden());
     await page.locator("#prompt").fill("Keep this draft.");
     await clickTool(page,"#report");
     await page.locator("#description").fill("The reply stopped midway.");

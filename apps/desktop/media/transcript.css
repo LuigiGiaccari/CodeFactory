@@ -143,15 +143,16 @@
 #chat .expanded-table .reply-table :is(td,th) { max-width:60ch; overflow-wrap:anywhere }
 #chat .expanded-table::backdrop { background:#0009 }
 #chat .reply-table table { border-collapse:separate; border-spacing:0; font-variant-numeric:tabular-nums }
-#chat .reply-table :is(td,th) { overflow-wrap:normal; border-width:0 1px 1px 0 }
-#chat .reply-table :is(td,th):not(:last-child) { border-inline-end-color:color-mix(in srgb,var(--side-edge) 55%,transparent) }
+#chat .reply-table :is(td,th) { overflow-wrap:normal; border-width:0 0 1px }
 #chat .reply-table tbody tr:not(:last-child) td { border-bottom-color:color-mix(in srgb,var(--side-edge) 65%,transparent) }
-#chat .reply-table th { position:sticky; top:0; z-index:2; border-top-width:1px; background:color-mix(in srgb,var(--text) 5%,var(--canvas)); font-weight:600 }
+#chat .reply-table th { position:sticky; top:0; z-index:2; background:color-mix(in srgb,var(--text) 5%,var(--canvas)); font-weight:600 }
 #chat .reply-table :is(td,th):first-child {
-  position:sticky; inset-inline-start:0; z-index:1; border-inline-start-width:1px;
+  position:sticky; inset-inline-start:0; z-index:1;
   max-width:min(24ch,36cqi); min-width:min(9ch,25cqi); overflow-wrap:anywhere;
 }
 #chat .reply-table td:first-child { background:var(--canvas) }
+#chat .reply-table tbody tr:is(:hover,:focus-within,[data-table-match]) td { background:color-mix(in srgb,var(--accent) 12%,var(--canvas)) }
+#chat .reply-table tbody tr:is(:hover,:focus-within,[data-table-match]) td:first-child { box-shadow:inset 3px 0 var(--accent) }
 #chat .reply-table th:first-child { z-index:3 }
 #chat .reply-table td[data-numeric] { white-space:nowrap; font-variant-numeric:tabular-nums }
 #chat .reply-table td[data-numeric="auto"] { text-align:end }

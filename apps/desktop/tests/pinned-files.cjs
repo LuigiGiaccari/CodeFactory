@@ -35,22 +35,34 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   assert.ok(await page.locator("#centralTabs").isVisible());
   assert.equal(await page.locator('#centralTabs [aria-selected="true"]').count(),1);
   assert.equal(await tab(ledger).getAttribute("aria-selected"),"true");
-  const wrap=page.getByRole("button",{name:"Wrap lines",exact:true});
+  const view=reader.locator("#sideViewToggle");
+  const option=async button=>{
+    if (await view.isVisible()) await view.click();
+    await button.click();
+    assert.ok(!await page.locator("#sideViewActions:popover-open").count());
+  };
+  const wrap=reader.locator("#sideWrapLines");
   assert.equal(await wrap.getAttribute("aria-pressed"),"false");
   const source=await preview.inputValue();
-  await wrap.click();
+  await option(wrap);
   assert.equal(await preview.getAttribute("wrap"),"soft");
   assert.equal(await preview.inputValue(),source);
   await page.waitForFunction(()=>{
     const field=document.querySelector("#sideFilePreview"), row=document.querySelector(".wrapped-line");
     return row?.offsetHeight > parseFloat(getComputedStyle(field).lineHeight) && field.scrollWidth<=field.clientWidth+1;
   });
-  await page.getByRole("button",{name:"Preview below tree",exact:true}).click();
+  await option(reader.getByRole("button",{name:"Preview below tree",exact:true}));
   const treeDivider = page.getByRole("separator",{name:"File tree height"});
   await treeDivider.waitFor();
   assert.ok(await page.locator("#sideFilesPane #fileReader").isVisible());
   assert.ok(await page.locator("#conversationTitle").isVisible(),"Docking restores the conversation heading");
   assert.equal(await wrap.getAttribute("aria-pressed"),"true");
+  await view.press("Enter");
+  await reader.locator("#toggleFileDock:focus").waitFor();
+  await page.keyboard.press("ArrowDown");
+  assert.ok(await wrap.evaluate(el=>document.activeElement===el));
+  await page.keyboard.press("Escape");
+  await reader.locator("#sideViewToggle:focus").waitFor();
   await page.waitForFunction(()=>{
     const field=document.querySelector("#sideFilePreview"), rows=document.querySelector("#sideLineNumbers").children;
     return rows[1]?.dataset.number==="2" && rows[0].offsetHeight > parseFloat(getComputedStyle(field).lineHeight)*2 &&
@@ -71,7 +83,7 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
     return document.caretPositionFromPoint(x,y)?.offset;
   });
   assert.equal(caret,second,"The second source number aligns with the native caret at the start of line 2.");
-  await wrap.click();
+  await option(wrap);
   assert.equal(await preview.getAttribute("wrap"),"off");
   assert.equal(await preview.evaluate(field=>field.value.slice(field.selectionStart,field.selectionEnd)),"const total2");
   assert.ok(await page.locator("#prompt").isVisible());
@@ -86,15 +98,15 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   assert.ok(Number(await treeDivider.getAttribute("aria-valuenow")) < height);
   const bounds = await row(ledger).boundingBox(), tree = await page.locator("#sideTree").boundingBox();
   assert.ok(bounds.y >= tree.y-1 && bounds.y+bounds.height <= tree.y+tree.height+1);
-  await page.getByRole("button",{name:"Return preview to center",exact:true}).click();
+  await option(reader.getByRole("button",{name:"Return preview to center",exact:true}));
   assert.equal(await preview.getAttribute("wrap"),"soft","The docked preference must not change the main reader");
   assert.equal(await preview.evaluate(field=>field.value.slice(field.selectionStart,field.selectionEnd)),"const total2");
-  await wrap.click();
+  await option(wrap);
   assert.equal(await preview.getAttribute("wrap"),"off");
-  await page.getByRole("button",{name:"Preview below tree",exact:true}).click();
+  await option(reader.getByRole("button",{name:"Preview below tree",exact:true}));
   assert.equal(await wrap.getAttribute("aria-pressed"),"false","The dock retains its previous wrap choice");
-  await wrap.click();
-  await page.getByRole("button",{name:"Return preview to center",exact:true}).click();
+  await option(wrap);
+  await option(reader.getByRole("button",{name:"Return preview to center",exact:true}));
   assert.equal(await preview.getAttribute("wrap"),"off");
   assert.equal(await tab(ledger).getAttribute("aria-selected"),"true");
   await tab(ledger).press("Control+f");
@@ -117,7 +129,7 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   assert.ok(location.top>0);
   const {width,height:previewHeight}=await preview.boundingBox();
   const focus=reader.getByRole("button",{name:"Focus file",exact:true});
-  await focus.click();
+  await option(focus);
   assert.ok(await page.locator("#workspaceSidebar").isHidden());
   assert.ok((await preview.boundingBox()).width>width);
   assert.ok((await preview.boundingBox()).height>=previewHeight,"Focus preserves the compact header");

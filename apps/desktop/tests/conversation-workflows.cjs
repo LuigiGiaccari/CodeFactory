@@ -130,18 +130,22 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   assert.equal(await drawer.locator("#sideFilePreview").count(),0);
   const changedRow=page.locator('#sideTree [data-path="rail notes.ts"]');
   assert.equal(await changedRow.locator('svg[data-file-icon="code"][aria-hidden="true"]').count(),1);
-  await page.waitForFunction(()=>document.querySelector('#sideTree [data-path="rail notes.ts"]')?.dataset.change==="Edited");
-  assert.match(await changedRow.getAttribute("aria-description"),/^Edited · staged, unstaged/);
+  await page.waitForFunction(()=>document.querySelector('#sideTree [data-path="rail notes.ts"]')?.dataset.change==="Both");
+  assert.match(await changedRow.getAttribute("aria-description"),/^Both · staged, unstaged/);
   const newRow=page.locator('#sideTree [data-path="rail draft.txt"]');
   assert.equal(await newRow.getAttribute("data-change"),"New");
   assert.match(await newRow.getAttribute("aria-description"),/^New · untracked/);
-  for (const [row,symbol] of [[changedRow,"icon-rename"],[newRow,"status-new"]]) {
+  for (const [row,status] of [[changedRow,"Both"],[newRow,"New"]]) {
     const marker=row.locator(".tree-change");
     assert.ok(await marker.isVisible());
     assert.equal(await marker.getAttribute("aria-hidden"),"true");
-    assert.equal(await marker.locator("use").getAttribute("href"),"#cf-"+symbol);
+    assert.equal(await marker.innerText(),status);
     assert.ok(await marker.evaluate(icon=>icon.parentElement.lastElementChild===icon));
   }
+  assert.ok(await page.locator("#sideFilesPane .side-heading #treeRootActions").isVisible());
+  const searchWidths=await page.locator(".file-search-tools button").evaluateAll(buttons=>buttons.map(button=>button.offsetWidth));
+  assert.equal(searchWidths.length,2);
+  assert.ok(Math.abs(searchWidths[0]-searchWidths[1])<=1);
   await page.locator("#backToChat").click();
   const originalSize = await app.evaluate(({BrowserWindow})=>{
     const window=BrowserWindow.getAllWindows()[0], previous=window.getContentSize();

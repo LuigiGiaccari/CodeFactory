@@ -104,7 +104,10 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     });
     assert.deepEqual(await status(unreadTab),await status(savedPeer));
     const activity=page.locator("#sideAttentionReview");
-    await activity.locator("summary").press("Enter");
+    const reviewFilter=page.locator("#sideReviewFilter");
+    await reviewFilter.press("Enter");
+    assert.equal(await reviewFilter.getAttribute("aria-pressed"),"true");
+    assert.ok(await page.locator("#sideGroups").isHidden(),"Review replaces the normal chat list");
     const review=activity.getByRole("list",{name:"Ready for review"});
     await review.locator(".attention-review").nth(1).waitFor();
     assert.deepEqual(await review.locator(".attention-workspace").allTextContents(),[path.basename(workspace)]);
@@ -142,9 +145,17 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await focusTab(app,page);
     await page.locator("#sideUnreadEmpty").waitFor();
     await unreadFilter.click();
+    await reviewFilter.click();
     await review.locator(".attention-review").nth(1).waitFor();
     assert.equal(await unreadReview.count(),0,"Reading an answer does not mark it reviewed");
-    await activity.locator("summary").press("Enter");
+    await page.locator("#sideAllFilter").press("Enter");
+    assert.ok(await activity.isHidden());
+    await page.locator("#sideFilterToggle").click();
+    await page.locator("#sideSessionFilter").fill("sample");
+    await page.locator("#sideSessionList .side-match-group").nth(1).waitFor();
+    assert.equal(await page.locator("#sideSessionList .side-match-location").count(),1,
+      "Consecutive chats from this workspace share one location");
+    await page.locator("#sideSessionFilter").press("Escape");
     await savedPeer.locator('[data-status="complete"]').waitFor({state:"attached"});
     assert.equal(await page.locator("#chat article").first().locator(".turn-body").textContent(),"hello");
     const actions = page.getByRole("button",{name:"Actions for A second workspace conversation",exact:true});

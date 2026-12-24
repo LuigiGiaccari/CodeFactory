@@ -215,17 +215,23 @@ if (typeof module !== "undefined") module.exports = {filterConversationRows};
 function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapshot,closeDrawer) {
   const groups = by("sideGroups"), local = by("sideLocalHistory"), activeFilter = by("sideActiveFilter");
   const unreadFilter = by("sideUnreadFilter"), nextUnread = by("sideNextUnread");
+  const hierarchy = by("sideHierarchy"), reviewFilter = by("sideReviewFilter");
   let filter;
   const activeLocal = new Set();
-  const filters = [["open",activeFilter,activeFilter.title],["unread",unreadFilter,unreadFilter.title]];
+  const scrollPositions = new Map();
+  const filters = [[undefined,by("sideAllFilter")],["open",activeFilter],["review",reviewFilter],["unread",unreadFilter]]
+    .map(([key,button])=>[key,button,button.title]);
   for (const [mode,button] of filters) {
     button.onclick = () => {
+      scrollPositions.set(filter,hierarchy.scrollTop);
       filter = filter === mode ? undefined : mode;
       for (const [key,control,title] of filters) {
         control.setAttribute("aria-pressed",String(key === filter));
         control.title = key === filter ? "Show all conversations" : title;
       }
+      renderAttention(snapshot);
       onSnapshot();
+      hierarchy.scrollTop = scrollPositions.get(filter) || 0;
     };
   }
   let workspaceKey, projectId = null, projects = [], snapshot = {active:[],projects:[]};
@@ -233,12 +239,14 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   let localStatuses = new Map();
   const states = new Map(), sections = new Map();
   const sectionGroups = by("sideSectionGroups");
-  const attentionList = by("sideAttentionRows"), attentionToggle = by("sideAttentionReview");
+  const attentionList = by("sideAttentionRows");
   const activityFilter = by("sideAttentionFilter"), nextDecision = by("sideNextDecision");
   const activityLabels = Array.from(activityFilter.options,option=>option.textContent);
-  activityFilter.onchange = () => renderAttention(snapshot);
+  activityFilter.onchange = () => {
+    renderAttention(snapshot);
+    hierarchy.scrollTop = 0;
+  };
   let attentionSignature;
-  attentionToggle.ontoggle = () => renderAttention(snapshot);
   const archive = by("sideArchive"), archiveRows = by("sideArchiveRows");
   let archiveSignature;
   function renderArchive(rows = []) {
@@ -299,21 +307,19 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     for (const group of categories) group.rows = all.filter(row=>group.kinds.includes(kind(row)));
     const [waiting] = categories, decisions = waiting.rows;
     const present = categories.filter(group=>group.rows.length);
-    const lead = decisions.length || present.length===1 ? present[0] : null;
-    by("sideAttentionLabel").textContent = lead?.label || "Activity";
-    by("sideAttentionCount").textContent = String(lead ? lead.rows.length : all.length);
-    attentionToggle.toggleAttribute("data-waiting",!!decisions.length);
-    by("sideAttentionBreakdown").textContent = present.length > 1 ? present.filter(group=>group!==lead)
-      .map(group=>group.rows.length+" "+group.label.toLowerCase()).join(" · ") : "";
-    if (!all.length) {
-      if (attentionToggle.contains(document.activeElement)) by("sideFilterToggle").focus({preventScroll:true});
-      attentionToggle.open = false;
-      activityFilter.value = "all";
-      attentionList.replaceChildren();
-      attentionSignature = undefined;
+    by("sideReviewCount").textContent = String(all.length);
+    reviewFilter.toggleAttribute("data-waiting",!!decisions.length);
+    const breakdown = present.map(group=>group.rows.length+" "+group.label.toLowerCase()).join(" · ");
+    reviewFilter.setAttribute("aria-description",breakdown || "No conversations to review");
+    if (filter !== "review") {
+      if (attentionSignature !== undefined) {
+        attentionList.replaceChildren();
+        attentionSignature = undefined;
+      }
+      return;
     }
-    attentionToggle.hidden = !all.length;
-    if (!attentionToggle.open) return;
+    by("sideWaiting").hidden = !decisions.length;
+    by("sideAttentionCount").textContent = String(decisions.length);
     nextDecision.hidden = !decisions.length;
     nextDecision.onclick = () => {
       const current = decisions.findIndex(row=>row.currentWindow);
@@ -323,14 +329,14 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       const count = i ? all.filter(row=>kind(row)===option.value).length : all.length;
       option.textContent = activityLabels[i]+" ("+count+")";
     }
-    const filter = activityFilter.value;
-    const visible = present.filter(group=>filter==="all" || group.kinds.includes(filter));
+    const selection = activityFilter.value;
+    const visible = present.filter(group=>selection==="all" || group.kinds.includes(selection));
     for (const group of visible) {
-      if (filter!=="all") group.rows = group.rows.filter(row=>kind(row)===filter);
+      if (selection!=="all") group.rows = group.rows.filter(row=>kind(row)===selection);
       group.rows.sort((a,b)=>(b.updatedAt || "").localeCompare(a.updatedAt || ""));
     }
     by("sideAttentionEmpty").hidden = visible.some(group=>group.rows.length);
-    by("sideAttentionEmpty").textContent = "No conversations match this filter.";
+    by("sideAttentionEmpty").textContent = all.length ? "No conversations match this filter." : "No conversations to review.";
     const signature = JSON.stringify(visible);
     if (signature === attentionSignature) return;
     attentionSignature = signature;
@@ -417,7 +423,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     attentionList.replaceChildren(fragment);
     if (focusKey) {
       const restored = entries.find(item => item.dataset.key === focusKey)?.querySelector("." + focused.className);
-      (restored || attentionToggle.querySelector("summary")).focus({preventScroll:true});
+      (restored || reviewFilter).focus({preventScroll:true});
     }
   }
 
@@ -425,6 +431,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     projects = setup.projects || [];
   }
   function setWorkspace(key,id) {
+    if (workspaceKey !== key) scrollPositions.clear();
     workspaceKey = key;
     projectId = id;
     // The snapshot's currentWorkspace flags describe the previous folder.
@@ -590,12 +597,13 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     return {projectId,projects,sections:[...new Set(savedRows().map(row=>row.section).filter(Boolean))].sort((a,b)=>a.localeCompare(b))};
   }
   function render(filtered,localCount) {
-    by("sideHierarchy").hidden = filtered;
+    hierarchy.hidden = by("sideChatViews").hidden = filtered;
     const {rows:conversations,unreadCount,next} = filterConversationRows(savedRows(),snapshot.active,filter);
-    activeFilter.hidden = filtered || (filter !== "open" && !snapshot.active.length);
     unreadFilter.hidden = filtered || (filter !== "unread" && !unreadCount);
     if (filtered) { attachLocal(by("sideFilteredHistory")); return; }
-    by("sideHierarchy").toggleAttribute("data-filtered",!!filter);
+    hierarchy.toggleAttribute("data-filtered",!!filter);
+    by("sideAttentionReview").hidden = filter !== "review";
+    by("sideSavedViews").hidden = filter === "review";
     by("sideActiveCount").textContent = String(snapshot.active.length);
     by("sideActiveEmpty").hidden = filter !== "open" || !!snapshot.active.length;
     by("sideUnreadCount").textContent = String(unreadCount);

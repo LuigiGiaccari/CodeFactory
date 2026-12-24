@@ -26,7 +26,12 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
   await page.waitForFunction(name=>document.getElementById("sideFilePreview").value.startsWith("// "+name),secondaryName);
   assert.equal(await preview.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),"export const "+word+" = 'EUR';");
   await page.locator("#sidePinFile").click();
-  await page.getByRole("button",{name:"Reveal in Files",exact:true}).click();
+  const reveal=async()=>{
+    const view=page.locator("#sideViewToggle");
+    if (await view.isVisible()) await view.click();
+    await page.getByRole("button",{name:"Reveal in Files",exact:true}).click();
+  };
+  await reveal();
   await page.waitForFunction(file=>document.activeElement?.dataset.path === file &&
     document.activeElement.getAttribute("aria-current") === "true",file);
   assert.equal(await page.locator("#sideTreeRepository").inputValue(),secondary);
@@ -40,7 +45,7 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
   assert.equal(await treeWorkspace.getAttribute("title"),primary);
   assert.equal(await page.locator("#readerFullPath").textContent(),secondaryName+" / "+file);
   assert.equal(await page.locator('#sideTree [aria-current="true"]').count(),0);
-  await page.getByRole("button",{name:"Reveal in Files",exact:true}).click();
+  await reveal();
   await page.waitForFunction(file=>document.activeElement?.dataset.path === file,file);
 
   await preview.press("Control+f");
