@@ -39,7 +39,9 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     page.setDefaultTimeout(10000);
     await page.waitForFunction(id=>document.querySelector("#sessions")?.value===id,id);
     await page.locator('#filesPlacement input[value="both"]').evaluate(radio => radio.click());
-    await page.locator("#sideFiles").click();
+    const viewPicker=page.locator("#sideViewPicker");
+    if (await viewPicker.isVisible()) await viewPicker.selectOption("files");
+    else await page.locator("#sideFiles").click();
     const item=page.locator('#sideTree [data-path="count.txt"]');
     const edit=page.locator("#treeEdit");
     const menu=page.locator("#treeActions");
