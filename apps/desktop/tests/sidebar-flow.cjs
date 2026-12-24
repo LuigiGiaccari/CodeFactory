@@ -101,6 +101,8 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
       await queueChip.filter({hasText:label}).waitFor();
       await queryField.fill("sample");
     };
+    await activeFilter.click();
+    assert.equal(await activeFilter.getAttribute("aria-pressed"),"true");
     await searchQueue("Open");
     await page.locator("#sideSessionList .side-match-group").nth(1).waitFor();
     await queryField.press("Escape");

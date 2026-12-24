@@ -89,6 +89,8 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.ok(await reader.locator("#archiveMatches").isHidden());
     assert.equal(await reader.locator("mark").count(),0);
     await reader.getByRole("button",{name:"Earlier messages"}).click();
+    await reader.getByText("Archived entry 12",{exact:true}).waitFor();
+    await reader.getByRole("button",{name:"Earlier messages"}).click();
     await reader.getByText("Archived entry 0",{exact:true}).waitFor();
     await reader.press("Escape");
     assert.ok(await preview.evaluate(button=>document.activeElement===button));
