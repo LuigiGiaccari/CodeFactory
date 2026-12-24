@@ -379,7 +379,7 @@ async function main() {
     assert.ok(await nativeReview.evaluate(win => win.isVisible()));
     await refused.getByRole("button",{name:"Review later"}).click();
     await page.locator("#openConversationTabs [role=tab]:not([aria-selected=true])").click();
-    await peer.locator("#sideAllFilter").click();
+    await peer.locator("#sideAllChatsFilter").click();
     assert.equal(await nativeReview.evaluate(win => win.isVisible()),false);
     const peerReview = await openReview(app,() => send(peer,"propose concurrent-review.txt"));
     await peerReview.getByText("Create file",{exact:true}).waitFor();

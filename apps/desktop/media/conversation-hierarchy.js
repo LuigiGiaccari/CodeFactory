@@ -219,7 +219,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   let filter;
   const activeLocal = new Set();
   const scrollPositions = new Map();
-  const filters = [[undefined,by("sideAllFilter")],["open",activeFilter],["review",reviewFilter],["unread",unreadFilter]]
+  const filters = [[undefined,by("sideAllChatsFilter")],["open",activeFilter],["review",reviewFilter],["unread",unreadFilter]]
     .map(([key,button])=>[key,button,button.title]);
   for (const [mode,button] of filters) {
     button.onclick = () => {

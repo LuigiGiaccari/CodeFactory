@@ -358,7 +358,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await mark.press("Enter");
   await mark.waitFor({state:"detached"});
   await page.locator("#sideAttentionFilter").selectOption("all");
-  await page.locator("#sideAllFilter").press("Enter");
+  await page.locator("#sideAllChatsFilter").press("Enter");
   await drawing.locator('[data-label="Reviewed"]').waitFor({state:"attached"});
   await page.locator("#prompt").fill("wait");
   await page.locator("#send").click();

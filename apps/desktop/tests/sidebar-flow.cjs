@@ -148,7 +148,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await reviewFilter.click();
     await review.locator(".attention-review").nth(1).waitFor();
     assert.equal(await unreadReview.count(),0,"Reading an answer does not mark it reviewed");
-    await page.locator("#sideAllFilter").press("Enter");
+    await page.locator("#sideAllChatsFilter").press("Enter");
     assert.ok(await activity.isHidden());
     await page.locator("#sideFilterToggle").click();
     await page.locator("#sideSessionFilter").fill("sample");
