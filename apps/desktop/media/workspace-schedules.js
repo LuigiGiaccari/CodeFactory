@@ -475,7 +475,7 @@
   let openChats="";
   api.onMessage(message=>{
     if (message.type==="conversationTabs") {
-      const next=JSON.stringify([...message.tabs,...message.otherTabs].map(tab=>[tab.id,tab.sessionId,tab.running]));
+      const next=JSON.stringify([...message.tabs,...(message.otherTabs || [])].map(tab=>[tab.id,tab.sessionId,tab.running]));
       if (next===openChats) return;
       openChats=next;
       if (!dialog.open) return;

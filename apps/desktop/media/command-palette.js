@@ -22,6 +22,7 @@
     Conversation: [
       ["new","New conversation","chat draft"],
       ["draftsToggle","Find drafts","unsent messages attachments filenames search"],
+      ["browsePrompts","Prompt history","sent prompts search recall reuse",conversation],
       ["sideFilterToggle","Search conversations","find chat titles messages",undefined,"Control+Shift+F"],
       ["findInConversation","Find in this conversation","search transcript current chat messages"],
       ["expandPrompt","","expand collapse prompt composer editor"],
@@ -71,7 +72,7 @@
     new:"conversations", draftsToggle:"rename", sideFilterToggle:"search", findInConversation:"search", expandPrompt:"expand",
     attach:"file", attachImage:"image", attachSelection:"search-file", attachHighlighted:"copy",
     manageSchedule:"clock", newConversationTab:"conversations", switchConversationTab:"search", reopenConversationTab:"restart", importChat:"share",
-    models:"settings", writingTools:"rename", customizations:"settings", improve:"rename",
+    models:"settings", writingTools:"rename", customizations:"settings", improve:"rename", browsePrompts:"clock",
     improveWithPastes:"rename", responseDetail:"settings", openInsights:"usage", memory:"bookmark",
     showPlan:"file", executePlan:"play", jobs:"terminal", mail:"conversations", restart:"restart",
     compact:"compact", report:"bug", exportChat:"export", showReport:"file", openIssue:"bug",
