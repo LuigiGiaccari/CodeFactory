@@ -73,6 +73,11 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     const totals=page.locator("#projectDiffGroups button");
     const staged=page.locator("#diffGroup-staged"), unstaged=page.locator("#diffGroup-unstaged");
     await staged.waitFor();
+    assert.ok(await page.locator(".project-diff-filters").evaluate(filters=>{
+      const controls=[...filters.children];
+      return filters.scrollWidth<=filters.clientWidth+1 &&
+        controls.every(control=>control.offsetTop===controls[0].offsetTop && control.clientWidth>60);
+    }),"The docked path and change filters fit one row at 1280px");
     assert.deepEqual(await totals.allTextContents(),["Staged (101)","Unstaged (1)","Untracked (2)"]);
     assert.equal(await page.locator("#projectDiffPage").textContent(),"1–100 of 104");
     assert.equal(await page.locator('#projectDiffList [data-kind="unstaged"]').count(),0);

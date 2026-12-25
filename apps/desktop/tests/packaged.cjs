@@ -48,6 +48,13 @@ async function checkComposerLayout(app, page) {
         assert.ok(await page.locator("#sideViewPicker").isVisible());
         assert.ok(await page.locator(".side-nav").isHidden());
       }
+      if (size[0]>=900) {
+        assert.ok(await page.locator(".side-brand-name").evaluate(name=>name.scrollWidth<=name.clientWidth+1),
+          "The sidebar brand fits at "+size[0]);
+        assert.equal(await page.locator("#sideHistoryHeading").textContent(),"All chats");
+        assert.ok(await page.locator(".side-history-heading").evaluate(row=>row.scrollWidth<=row.clientWidth+1),
+          "The chat heading and actions fit at "+size[0]);
+      }
       const checkHeaderControl = async id => {
         const control = page.locator("#"+id);
         const hit = await control.evaluate(element => {

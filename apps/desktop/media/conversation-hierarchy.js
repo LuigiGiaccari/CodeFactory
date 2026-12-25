@@ -155,7 +155,7 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
   const updated = time ? new Date(row.updatedAt).toLocaleString() : "";
   const marker = button.querySelector(".side-draft-marker");
   // Model and precise time remain available on focus and hover via aria-description.
-  const compact = time && (quiet || symbol === "draft") && !location && !row.lineChanges;
+  const compact = time && (quiet || (symbol === "draft" && !button.hasAttribute("aria-current"))) && !location && !row.lineChanges;
   if (compact && symbol === "draft" && !marker) status.dataset.label = "Draft";
   button.classList.toggle("side-chat-compact",!!compact);
   const needsReview = !row.status && !row.reviewed && !!reviewLabels[row.outcome];
@@ -194,6 +194,7 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
       stamp.dateTime = row.updatedAt;
       stamp.title = updated;
       stamp.textContent = compact && time === "Just now" ? "Now" : time;
+      stamp.toggleAttribute("data-now",time==="Just now");
       parts.push(stamp);
     }
     meta.replaceChildren(...parts);

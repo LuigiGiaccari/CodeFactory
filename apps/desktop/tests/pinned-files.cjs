@@ -46,9 +46,13 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
     const target=reader.locator(below?"#previewBelow":"#previewCenter");
     await option(await view.isVisible()?target:reader.locator("#toggleFileDock"));
     assert.equal(await target.getAttribute("aria-pressed"),"true");
-    assert.ok(await page.locator((below?"#sidePreviewActions":"#centralTabs")+" #sideCloseFile").isVisible());
+    const tools=page.locator(below?"#sidePreviewActions":'#sideFileTabs > span:has([aria-selected="true"])');
+    assert.ok(await tools.locator("#sideCloseFile").isVisible());
+    assert.ok(await tools.locator("#sidePinFile").isVisible());
   };
-  assert.ok(await page.locator("#centralTabs #sideCloseFile").isVisible());
+  const activeFile=page.locator('#sideFileTabs > span:has([aria-selected="true"])');
+  assert.ok(await activeFile.locator("#sideCloseFile").isVisible());
+  assert.ok(await activeFile.locator("#sidePinFile").isVisible());
   assert.equal(await wrap.getAttribute("aria-pressed"),"false");
   const source=await preview.inputValue();
   await option(wrap);
@@ -168,7 +172,8 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   assert.equal(await tab(ledger).getAttribute("aria-selected"),"true");
   assert.deepEqual(await preview.evaluate(node=>[node.selectionStart,node.selectionEnd,node.selectionDirection,node.scrollTop]),
     [location.start,location.start+14,"backward",location.top]);
-  await pin.click();
+  await pin.press("Enter");
+  assert.ok(await pin.evaluate(button=>document.activeElement===button),"Pinning keeps the keyboard on the file tab action");
   await row(example).click();
   await page.waitForFunction(()=>document.getElementById("sideFilePreview").value.includes("sidebarFixture"));
   await row(receipt).click();

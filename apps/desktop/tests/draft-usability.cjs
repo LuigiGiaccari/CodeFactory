@@ -49,6 +49,23 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   await page.locator("#jobCommand").fill("node");
   await page.locator("#addJobArg").click();
   await page.locator("#jobArgs input").first().fill("--version");
+  const preview=page.locator("#jobPreview");
+  const folder=preview.locator("summary"), pathDisplay=preview.locator("#jobDirectory");
+  assert.ok(await pathDisplay.isHidden());
+  assert.match(await preview.locator("#jobCommandPreview").innerText(),/node --version/);
+  assert.ok((await preview.locator("#jobCommandPreview").boundingBox()).y < (await folder.boundingBox()).y);
+  await folder.press("Enter");
+  assert.ok(await pathDisplay.isVisible());
+  await folder.press("Space");
+  const argument=page.locator("#jobArgs input").first();
+  const command=preview.locator("#jobCommandPreview");
+  const singleLine=(await command.boundingBox()).height;
+  await argument.fill("long argument ".repeat(20));
+  await preview.getByRole("button",{name:"Show full command"}).click();
+  assert.ok((await command.boundingBox()).height>singleLine);
+  await preview.getByRole("button",{name:"Collapse command"}).press("Enter");
+  await argument.fill("--version");
+  await preview.getByRole("button",{name:"Show full command"}).waitFor({state:"hidden"});
   const jobSize=await page.evaluate(()=>[innerWidth,innerHeight]);
   await resize([760,560]);
   assert.ok(await page.locator("#jobStart").evaluate(button=>{

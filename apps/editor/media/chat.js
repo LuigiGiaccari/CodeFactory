@@ -208,8 +208,9 @@ function customizationControls(by,post,estimateDraft,desktop) {
     toggle.checked=available(item);
     toggle.disabled=Boolean(item.disabled);
     toggle.onchange=()=>setAvailability(toggle.checked,item.id);
-    row.append(details,pick,toggle);
-    if (desktop) row.append(size);
+    // On desktop, keep the tab order aligned with Workspace then This chat.
+    if (desktop) row.append(details,size,toggle,pick);
+    else row.append(details,pick,toggle);
     rows.append(row);
     if (restoreFocus===item.id) toggle.focus();
   }
@@ -992,7 +993,6 @@ function conversationCitation(label,target) {
     const requested = needsEstimate && imageEstimate?.requestedModel;
     const blocked = draftBlocked(requested);
     by("executePlan").disabled = locked || peerConversationRunning || missingPreset || savingPreset;
-    suggestions.updateButtons(blocked);
     const checking = needsEstimate && !imageEstimate;
     const unknown = needsEstimate && imageEstimate?.unavailable;
     const model = requested || by("models").value;
@@ -1019,6 +1019,7 @@ function conversationCitation(label,target) {
       hint.hidden = !needsAttachmentMessage || locked;
       hint.textContent = hint.hidden ? "" : "Add a message to send the attached text.";
     }
+    suggestions.updateButtons(blocked);
     by("send").disabled = blocked || needsAttachmentMessage || draftFiles && (context.links?.blocked() || hasMissingAttachments) ||
       !!imagePastePending?.() || incompatible || !!checking || !!unknown || (hasImages && !imageRoutes);
     if (retry) {

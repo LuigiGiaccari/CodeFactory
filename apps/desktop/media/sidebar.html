@@ -565,13 +565,17 @@
     <button id="archiveFindToggle" type="button" class="side-small" aria-label="Find in archived conversation" title="Find in this conversation (Ctrl+F)" aria-keyshortcuts="Control+F" aria-expanded="false" aria-controls="archiveQuery">Find</button>
     <form method="dialog"><button class="side-small" aria-label="Close archived conversation">Close</button></form>
   </div>
-  <p id="archiveReaderLocation" class="side-muted"></p>
+  <details id="archivePath"><summary id="archiveReaderLocation"></summary><code></code></details>
   <div id="archiveMatches" role="group" aria-label="Archived conversation matches" hidden>
-    <input id="archiveQuery" type="search" aria-label="Find in archived conversation" aria-controls="archiveReaderMessages" placeholder="Find in this conversation" maxlength="512" autocomplete="off" hidden>
+    <div class="reader-query">
+      <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>
+      <input id="archiveQuery" type="search" aria-label="Find in archived conversation" aria-controls="archiveReaderMessages" placeholder="Find in archive" maxlength="512" autocomplete="off" hidden>
+      <button id="archiveClear" type="button" aria-label="Clear archive search" title="Clear search" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+    </div>
     <span id="archiveMatchPosition" role="status"></span>
-    <button type="button" class="side-small" id="archivePreviousMatch" aria-label="Previous archived match" title="Previous match (Shift+F3)">Previous</button>
-    <button type="button" class="side-small" id="archiveNextMatch" aria-label="Next archived match" title="Next match (F3)">Next</button>
-    <button type="button" class="side-small" id="archiveFindClose" aria-label="Close archive search" title="Close search and return to reading position (Esc)" hidden>×</button>
+    <button type="button" class="side-small" id="archivePreviousMatch" aria-label="Previous archived match" title="Previous match (Shift+F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
+    <button type="button" class="side-small" id="archiveNextMatch" aria-label="Next archived match" title="Next match (F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
+    <button type="button" class="side-small" id="archiveFindClose" aria-label="Close archive search" title="Return to reading position (Esc)" hidden>Done</button>
   </div>
   <div id="archiveReaderMessages" tabindex="0" aria-label="Archived conversation messages"></div>
   <p id="archiveReaderStatus" role="status"></p>
