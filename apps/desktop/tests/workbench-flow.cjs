@@ -44,18 +44,24 @@ module.exports = async function verifyWorkbench(app, page) {
       const label=button.querySelector("#modelLabel");
       return label.clientWidth ? label.clientWidth>=label.scrollWidth : getComputedStyle(button,"::before").content.includes("Auto");
     }),"Automatic routing is readable at "+width);
-    if (width===1280) {
+    if (width===1280 || width===760) {
+      // The sidebar retains its resized width, so the same window may have
+      // room for the shortcut in one session and a compact Send in another.
+      const shortcut=await page.locator(".composer-actions").evaluate(toolbar=>({
+        available:toolbar.getBoundingClientRect().width/parseFloat(getComputedStyle(document.documentElement).fontSize),
+        visible:toolbar.querySelector("#send kbd").offsetWidth>0
+      }));
+      assert.equal(shortcut.visible,shortcut.available>54,"Send shortcut at "+shortcut.available+"rem");
       const displayed=await page.locator("#modelLabel").evaluate(label=>{
         const saved=label.textContent, budget=document.querySelector("#editConversationBudget");
         try {
-          label.textContent="Auto · workspace-model-for-settlement-reviews";
+          label.textContent="Auto · workspace-model-for-settlement-reviews-and-cross-currency-invoice-reconciliation";
           const cost=budget.getBoundingClientRect(), send=document.querySelector("#send").getBoundingClientRect();
           return label.clientWidth>0 && label.clientWidth<label.scrollWidth && getComputedStyle(label).textOverflow==="ellipsis" &&
-            label.getBoundingClientRect().right<=cost.left && Math.abs(cost.y+cost.height/2-send.y-send.height/2)<2 &&
-            document.querySelector("#send kbd").offsetWidth===0;
+            label.getBoundingClientRect().right<=cost.left && Math.abs(cost.y+cost.height/2-send.y-send.height/2)<2;
         } finally { label.textContent=saved; }
       });
-      assert.ok(displayed,"A long model label yields space to the budget and Send on one line");
+      assert.ok(displayed,"A long model label yields space to the budget and Send on one line at "+width);
     }
     for (const [trigger, menu] of [["#toolsToggle", "#toolsMenu"], ["#attachToggle", "#attachMenu"],
       ["#writingTools", "#writingMenu"], ["#conversationActionsToggle", "#conversationActionsMenu"]]) {
