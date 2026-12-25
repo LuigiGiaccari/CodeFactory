@@ -154,16 +154,18 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
   const time = sidebarTime(row.updatedAt);
   const updated = time ? new Date(row.updatedAt).toLocaleString() : "";
   const marker = button.querySelector(".side-draft-marker");
-  const compact = time && quiet && !marker && !location && !row.replyModel && !row.lineChanges;
+  // Model and precise time remain available on focus and hover via aria-description.
+  const compact = time && (quiet || symbol === "draft") && !location && !row.lineChanges;
+  if (compact && symbol === "draft" && !marker) status.dataset.label = "Draft";
   button.classList.toggle("side-chat-compact",!!compact);
   const signature = JSON.stringify([symbol,label,!!draftHelp,marker?.textContent,row.replyModel,location,row.lineChanges,compact,time,updated]);
   if (meta.dataset.signature !== signature || !meta.contains(status) || (marker && !meta.contains(marker))) {
     const parts = [status];
     if (marker) parts.push(marker);
-    for (const value of [location,row.replyModel].filter(Boolean)) {
+    if (location) {
       const field = document.createElement("span");
       field.className = "side-chat-context";
-      field.textContent = value;
+      field.textContent = location;
       parts.push(field);
     }
     if (row.lineChanges) {

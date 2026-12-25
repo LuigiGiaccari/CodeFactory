@@ -759,7 +759,30 @@ function setupPermissionLayout(by) {
   const summary = by("permissionSummary");
   summary.setAttribute("role","status");
   dialog.querySelector(".decision-body").prepend(summary);
-  dialog.querySelector(".permission-master").append(layout.querySelector("small"));
+  const fields = by("permissionFields"), master = fields.querySelector(".permission-master");
+  fields.querySelector("legend").textContent = "Approval by action";
+  // Keep the original inputs as the Auto values consumed by the shared permission controller.
+  for (const label of fields.querySelectorAll("label:not(.permission-master)")) {
+    const auto = label.querySelector("input"), ask = document.createElement("input");
+    const row = document.createElement("div"), name = document.createElement("span");
+    name.id = auto.id+"Label";
+    name.textContent = label.textContent.trim();
+    row.className = "permission-row";
+    row.setAttribute("role","radiogroup");
+    row.setAttribute("aria-labelledby",name.id);
+    row.append(name);
+    ask.id = auto.id+"Ask";
+    for (const [input,value] of [[ask,"Ask"],[auto,"Auto"]]) {
+      input.type = "radio";
+      input.name = auto.id;
+      const option = document.createElement("label");
+      option.append(input,value);
+      row.append(option);
+    }
+    label.replaceWith(row);
+  }
+  master.append(layout.querySelector("small"));
+  fields.append(master);
 }
 
 (() => {
@@ -860,15 +883,10 @@ function setupPermissionLayout(by) {
   const estimate = by("insightContext"), nextRequest = by("nextRequestOverview");
   estimate.previousElementSibling.remove();
   nextRequest.append(estimate);
-  const usageHeading = by("usageConversationHeading");
-  by("insightOverviewHeading").before(nextRequest,usageHeading);
-  usageHeading.prepend(by("insightOverviewHeading"));
-  const usageOverview = usageDialog.querySelector(".usage-overview");
-  usageOverview.id = "conversationOverview";
-  const spending = by("insightCost").parentElement;
-  spending.id = "conversationSpending";
-  spending.querySelector("dt").replaceWith(by("usageSpendingLabel"));
-  spending.append(by("usageSpendingTrack"),by("usageCostDetails"));
+  by("usageCostDetails").before(by("insightCost"));
+  const usageOverview = by("desktopUsageTotals").content.querySelector("#conversationOverview");
+  usageDialog.querySelector(".usage-overview").replaceWith(by("usageMeters"),usageOverview);
+  usageOverview.prepend(by("insightOverviewHeading"));
   by("usageEditThreshold").onclick = () => {
     const section = by("usageBudgetDetails");
     section.open = true;
@@ -1374,7 +1392,7 @@ function setupPermissionLayout(by) {
     if (!show && strip.contains(document.activeElement)) add.focus({preventScroll:true});
     strip.hidden = !show;
   }
-  new MutationObserver(updateTabStrip).observe(files,{childList:true});
+  new MutationObserver(()=>{ updateTabStrip(); markSelected(); }).observe(files,{childList:true});
   function revealCurrentTab() {
     if (!bar.clientWidth || bar.scrollWidth <= bar.clientWidth) return;
     const current = bar.querySelector('[aria-selected="true"]')?.parentElement;
@@ -1385,6 +1403,11 @@ function setupPermissionLayout(by) {
   }
   new ResizeObserver(revealCurrentTab).observe(bar);
   function markSelected() {
+    // Keep one close control with the active file, including after docking.
+    const closeFile = document.getElementById("sideCloseFile");
+    const destination = reader.hidden || reader.hasAttribute("data-docked") || !files.childElementCount
+      ? document.getElementById("sidePreviewActions") : strip;
+    if (closeFile.parentElement !== destination) destination.moveBefore(closeFile,null);
     for (const group of bar.children) {
       const current = group.dataset.id === bar.dataset.current;
       group.firstElementChild.setAttribute("aria-selected",String(current && (reader.hidden || reader.hasAttribute("data-docked"))));

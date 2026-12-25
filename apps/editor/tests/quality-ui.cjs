@@ -131,7 +131,13 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
     assert.equal(preview,quality.followup);
     if (isDesktop && action==="type") {
       assert.equal(await draft.getAttribute("placeholder"),"Ask a question or describe a change");
-      assert.equal(await frame.locator("#suggestionCaption").innerText(),"Suggested follow-up");
+      assert.ok(await frame.locator("#suggestionCaption").isHidden());
+      assert.equal(await useFollowup.getAttribute("aria-label"),"Use suggested follow-up in draft");
+      assert.ok(await useFollowup.evaluate(button=>{
+        const text=button.querySelector("#suggestionText").getBoundingClientRect();
+        const key=button.querySelector("kbd").getBoundingClientRect();
+        return key.width>0 && key.left>=text.right && key.top<text.bottom && key.bottom>text.top;
+      }),"The Tab hint sits beside the full follow-up");
       assert.ok(await desktopPreview.isVisible());
       assert.ok((await desktopPreview.boundingBox()).y<(await draft.boundingBox()).y);
       assert.ok(await useFollowup.evaluate(node=>node.scrollHeight<=node.clientHeight+1),"The follow-up should fit in the suggestion button.");

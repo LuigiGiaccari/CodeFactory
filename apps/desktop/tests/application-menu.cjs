@@ -42,13 +42,17 @@ module.exports = async function checkApplicationMenu(app, page) {
     for (const tool of ["Files","Browser"]) {
       const group = placement.getByRole("radiogroup",{name:tool,exact:true});
       const originalSide = await group.getByRole("radio",{checked:true}).inputValue();
+      const preview = side => placement.locator(".placement-"+side+" .preview-"+tool.toLowerCase()).isVisible();
       await group.getByText("Left",{exact:true}).click();
       assert.equal(await group.getByRole("radio",{checked:true}).inputValue(),"left");
+      assert.deepEqual([await preview("left"),await preview("right")],[true,false]);
       assert.equal(await page.locator("#rail"+tool).evaluate(button=>button.hidden),true);
       await group.getByRole("radio",{checked:true}).press("ArrowRight");
       assert.equal(await group.getByRole("radio",{checked:true}).inputValue(),"right");
+      assert.deepEqual([await preview("left"),await preview("right")],[false,true]);
       await group.getByRole("radio",{checked:true}).press("ArrowRight");
       assert.equal(await group.getByRole("radio",{checked:true}).inputValue(),"both");
+      assert.deepEqual([await preview("left"),await preview("right")],[true,true]);
       assert.equal(await page.locator("#rail"+tool).evaluate(button=>button.hidden),false);
       assert.equal(await page.locator("#side"+tool).evaluate(button=>button.hidden),false);
       await group.locator('input[value="'+originalSide+'"]').press("Space");

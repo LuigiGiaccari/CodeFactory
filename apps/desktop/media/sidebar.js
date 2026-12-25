@@ -333,7 +333,8 @@
   setInterval(() => {
     if (document.hidden || !isPaneVisible("conversations")) return;
     for (const stamp of by("sideConversationPane").querySelectorAll(".side-chat-meta time")) {
-      const label = sidebarTime(stamp.dateTime);
+      const time = sidebarTime(stamp.dateTime);
+      const label = time === "Just now" && stamp.closest(".side-chat-compact") ? "Now" : time;
       if (label && stamp.textContent !== label) stamp.textContent = label;
     }
   },60000);
@@ -1808,11 +1809,16 @@
     applyWrap(docked);
     const button = by("toggleFileDock");
     button.setAttribute("aria-pressed",String(docked));
+    by("previewCenter").setAttribute("aria-pressed",String(!docked));
+    by("previewBelow").setAttribute("aria-pressed",String(docked));
     label(button,docked ? "Return preview to center" : "Preview below tree");
     fileTabs.setVisible(!fileReader.hidden && !docked);
   }
-  by("toggleFileDock").onclick = () => {
-    const dock = !fileReader.hasAttribute("data-docked");
+  by("toggleFileDock").onclick = () => placePreview(!fileReader.hasAttribute("data-docked"));
+  by("previewCenter").onclick = () => placePreview(false);
+  by("previewBelow").onclick = () => placePreview(true);
+  function placePreview(dock) {
+    if (dock === fileReader.hasAttribute("data-docked")) return;
     if (dock) {
       showWorkspaceFiles();
       if (changedFiles.active()) {
@@ -1825,7 +1831,7 @@
     }
     setDocked(dock);
     updateLayout();
-  };
+  }
   function setReader(open, focus = false) {
     if (!open && viewActions.matches(":popover-open")) viewActions.hidePopover();
     if (!open) setFileFocus(false);

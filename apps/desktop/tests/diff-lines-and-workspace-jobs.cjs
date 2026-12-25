@@ -151,6 +151,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await page.locator("#projectDiffKind").selectOption("staged");
     const jump=page.locator("#projectDiffReview button").filter({hasText:/^111$/});
     await jump.waitFor();
+    assert.equal(await page.locator("#projectDiffReview").evaluate(el=>el.style.getPropertyValue("--number-width")),"3ch");
     await pathBar.waitFor({state:"hidden"});
     assert.equal(await listed.locator(":scope > span").innerText(),"checklist.md");
     assert.equal(await rowPosition.innerText(),"File 1 of 1");

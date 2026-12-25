@@ -53,6 +53,8 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     await disclosure.focus();
     const badges=page.locator("#pasteInk [data-reference]");
     assert.equal(await badges.count(),2);
+    assert.deepEqual(await badges.evaluateAll(marks=>marks.map(mark=>mark.dataset.title)),
+      ["Expected totals","Actual totals"]);
     assert.ok(await badges.evaluateAll(marks=>matchMedia("(forced-colors:active)").matches || marks.every(mark=>{
       const style=getComputedStyle(mark,"::after");
       return style.content.includes(mark.dataset.reference) && parseFloat(style.left)>0 &&
@@ -65,6 +67,10 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     await summary.waitFor();
     assert.match(await summary.textContent(),/10 lines · 20 words · Expected totals/);
     assert.equal((await page.locator("#composer").boundingBox()).height,foldedHeight);
+    const second=await badges.nth(1).boundingBox();
+    assert.ok(second.x>=badge.x+badge.width-1);
+    await page.mouse.move(second.x+second.width/2,second.y+second.height/2);
+    await page.waitForFunction(()=>document.querySelector("#pasteReferencePreview").textContent.includes("Actual totals"));
     await page.mouse.move(2,2);
     await disclosure.press("Enter");
     assert.equal(await disclosure.getAttribute("aria-expanded"),"true");

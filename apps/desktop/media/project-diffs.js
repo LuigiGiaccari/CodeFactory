@@ -538,6 +538,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
           const sign = document.createElement("span"), code = document.createElement("code");
           sign.textContent = line[0];
           const sourceLine = line.slice(1);
+          const indent = sourceLine.match(/^\s*/)[0].replaceAll("\t","    ").length;
+          code.style.setProperty("--continuation",Math.min(8,indent+2)+"ch");
           if (!language || !desktopSyntax.paint(code,sourceLine,language)) code.textContent = sourceLine;
           if (line[0] === "-") removed.push(code);
           else if (line[0] === "+" && replacement < removed.length) emphasizeReplacement(removed[replacement++],code);
@@ -561,7 +563,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       rows.append(note);
     }
     raw.textContent = diff;
-    review.style.setProperty("--number-width",Math.max(4,String(maxLine).length)+"ch");
+    review.style.setProperty("--number-width",Math.max(2,String(maxLine).length)+"ch");
     // Keep the original raw text in a single node for copying and Find in diff.
     let start=0;
     for (const hunk of hunks) {
