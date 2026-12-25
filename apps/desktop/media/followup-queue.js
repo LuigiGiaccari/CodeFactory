@@ -254,7 +254,9 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
   function removeItem(item) {
     const items=getItems(), index=items.findIndex(other=>other.id===item.id);
     finishRemoval();
-    removal={item,index};
+    // Earlier turns may dispatch while Undo is available. Anchor the gap to
+    // its next row, or to the remaining predecessors if it was the last row.
+    removal={item,nextId:items[index+1]?.id,before:items.slice(0,index).map(other=>other.id)};
     expanded=expandedFiles=undefined;
     if (attachmentNotice?.id===item.id && by("status").textContent===attachmentNotice.text)
       by("status").textContent="";
@@ -274,7 +276,9 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
   }
   undo.onclick=()=>{
     if (!removal || undo.disabled) return;
-    const {item,index}=removal, items=getItems().slice();
+    const {item,nextId,before}=removal, items=getItems().slice();
+    const next=items.findIndex(other=>other.id===nextId);
+    const index=next<0 ? items.findLastIndex(other=>before.includes(other.id))+1 : next;
     // Undo must never dispatch a message, even if the running turn has ended.
     setPaused(true);
     finishRemoval(true);

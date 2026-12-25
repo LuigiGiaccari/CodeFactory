@@ -112,8 +112,13 @@
     return {prompt:prompt.value,nextAt:time.value===time.defaultValue ? displayedTime : new Date(time.value).getTime(),
       remaining:selected?.cron && !runs.value ? null : runs.valueAsNumber,intervalMinutes:selected?.cron ? undefined : interval.valueAsNumber};
   }
-  function edit(row,kind) {
+  function loadSaved(row) {
     selected=row;
+    writeDraft(row);
+    // Compare the values as displayed, including local time and textarea normalization.
+    originalValues=editValues();
+  }
+  function edit(row,kind) {
     action=kind;
     form.hidden=false;
     agenda.hidden=true;
@@ -127,8 +132,7 @@
     conflicts.replaceChildren();
     save.disabled=false;
     save.textContent=editing ? "Save changes" : "Cancel follow-up";
-    writeDraft(row);
-    originalValues=editValues();
+    loadSaved(row);
     lastField=prompt;
     (editing ? prompt : by("workspaceScheduleBack")).focus();
     ++revision;
@@ -339,7 +343,9 @@
         conflicts.append(group);
       }
     }
-    selected={...selected,...latest};
+    // Only the other writer's saved values are clean. The merged draft can
+    // still include local edits, even if they match the original schedule.
+    loadSaved({...selected,...latest});
     writeDraft(merged);
     if (!conflicts.childElementCount) return true;
     conflicts.hidden=false;

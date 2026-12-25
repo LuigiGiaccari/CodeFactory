@@ -2,17 +2,20 @@
 function jobFailureTarget(parts) {
   const diagnostic = /^\s*(?:FAIL(?:ED)?(?:[\s:]|$)|not ok\b|[✗✖×]\s|fatal\b|error\b|expected\b|assertion failed\b)|\b(?:[a-z]*Error|[a-z]*Exception):|\b(?:fatal )?error\s+[a-z]+\d+\b/i;
   let possible, last;
-  for (const part of parts) {
+  for (const [partIndex,part] of parts.entries()) {
     for (const match of part.matchAll(/[^\r\n]+/g)) {
       const line=match[0].trim();
       if (!line) continue;
-      if (diagnostic.test(line)) return {text:line.slice(0,1024),diagnostic:true};
+      // The same text can occur in an earlier progress message. Keep the
+      // exact location of the chosen line, including any leading indentation.
+      const offset=match.index+match[0].indexOf(line);
+      if (diagnostic.test(line)) return {text:line.slice(0,1024),diagnostic:true,partIndex,offset};
       if (!possible && /\b(?:failed|fatal|error|exception)\b/i.test(line) && !/\b\d+\s+(?:failed|errors?)\b/i.test(line))
-        possible=line.slice(0,1024);
-      last=line.slice(-1024);
+        possible={text:line.slice(0,1024),diagnostic:true,partIndex,offset};
+      if (!possible) last={text:line.slice(-1024),diagnostic:false,partIndex,offset:offset+Math.max(0,line.length-1024)};
     }
   }
-  return {text:possible || last || "",diagnostic:!!possible};
+  return possible || last || {text:"",diagnostic:false};
 }
 
 if (typeof module !== "undefined") module.exports = {jobFailureTarget};

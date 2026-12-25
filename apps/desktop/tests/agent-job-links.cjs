@@ -24,8 +24,15 @@ exports.verify=async ({app,page,workspace,openReview,send,waitIdle})=>{
   const file=path.join(workspace,"job-links.cjs"), release=path.join(workspace,"finish-job-links");
   await fs.writeFile(file,[
     "const fs=require('node:fs'), name=process.argv[2];",
-    "console.log('Checking invoice group '+name);",
-    "const timer=setInterval(()=>{if(fs.existsSync('finish-job-links')){clearInterval(timer);console.log('Finished '+name);process.exitCode=name==='first'?3:0;}},100);",
+    // Both checks print the same report. The second continues past the
+    // diagnostic so switching jobs must discard the first job's highlight.
+    "console.log('Checking invoice group first');",
+    "const timer=setInterval(()=>{if(fs.existsSync('finish-job-links')){",
+    "  clearInterval(timer);",
+    "  console.log('Checking expected subtotal\\nexpected subtotal\\nFinished first');",
+    "  if(name==='first') process.exitCode=3;",
+    "  else console.log('Checking invoice group second\\nFinished second');",
+    "}},100);",
     "setTimeout(()=>process.exit(2),65000).unref();",
   ].join("\n"));
   try {
@@ -105,6 +112,13 @@ exports.verify=async ({app,page,workspace,openReview,send,waitIdle})=>{
       assert.ok(await panel.locator("#jobMonitorCommand").isHidden());
       const bounds=await panel.boundingBox(), out=await panel.locator("#jobMonitorOutput").boundingBox();
       assert.ok(out.y+35<=bounds.y+bounds.height,"At least two output lines fit on open");
+      const output=panel.locator("#jobMonitorOutput");
+      const diagnostic=output.locator("mark");
+      assert.equal(await diagnostic.textContent(),"expected subtotal");
+      assert.ok(await diagnostic.evaluate(mark=>mark.previousSibling.textContent.endsWith("Checking expected subtotal\n")));
+      await panel.locator("#jobMonitorSelect").selectOption(await second.getAttribute("data-job"));
+      await output.filter({hasText:"Finished second"}).waitFor();
+      assert.equal(await diagnostic.count(),0);
       await page.locator("#jobMonitorClose").press("Enter");
     } finally {
       await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),size);

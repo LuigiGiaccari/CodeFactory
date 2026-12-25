@@ -14,12 +14,26 @@ import { retainedJobLog,readJobLog } from "../packages/engine/job-log.js";
 
 test("jump to error prefers an explicit diagnostic to progress and failure summaries across retained chunks",()=>{
   assert.deepEqual(jobFailureTarget(["5 passed, 1 failed\nCheck failed\n","FAIL partial refund\nat invoice.ts:5\n"]),
-    {text:"FAIL partial refund",diagnostic:true});
+    {text:"FAIL partial refund",diagnostic:true,partIndex:1,offset:0});
   assert.equal(jobFailureTarget(["compile started\nsrc/f.ts:7: error TS2304: Unknown name\n2 errors"]).text,
     "src/f.ts:7: error TS2304: Unknown name");
-  assert.deepEqual(jobFailureTarget(["Background check failed\ncleanup done\n"]),{text:"Background check failed",diagnostic:true});
-  assert.deepEqual(jobFailureTarget(["no diagnostic\n","5 passed, 1 failed\n"]),{text:"5 passed, 1 failed",diagnostic:false});
+  assert.deepEqual(jobFailureTarget(["Background check failed\ncleanup done\n"]),
+    {text:"Background check failed",diagnostic:true,partIndex:0,offset:0});
+  assert.deepEqual(jobFailureTarget(["no diagnostic\n","5 passed, 1 failed\n"]),
+    {text:"5 passed, 1 failed",diagnostic:false,partIndex:1,offset:0});
   assert.deepEqual(jobFailureTarget([" \r\n"]),{text:"",diagnostic:false});
+});
+
+test("live and retained job output target the diagnostic rather than an earlier mention",()=>{
+  const prefix="checking expected result\r\n🚀 step 1\r\n  ";
+  const line="expected result";
+  const tail=prefix+line+"  \r\n";
+  assert.deepEqual(jobFailureTarget([tail]),{text:line,diagnostic:true,partIndex:0,offset:prefix.length});
+  const parts=["Checking EXPECTED RESULT\n",tail];
+  const target=jobFailureTarget(parts);
+  const {count,selected}=monitor.jobLogMatches({parts},target.text,0,target);
+  assert.equal(count,3);
+  assert.deepEqual(selected,{part:tail,partIndex:1,offset:prefix.length,index:2});
 });
 
 test("the background worker keeps complete Unicode characters at the start of its output tail",async t=>{
