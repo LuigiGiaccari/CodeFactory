@@ -387,9 +387,11 @@ function createAttachmentChips(by, post, review) {
   const textPreview=attachmentTextPreview(by("attachmentText"),by("attachmentSource"),by("attachmentMarkdown"));
   const compact = matchMedia("(max-width: 700px)");
   const compare=by("compareAttachment"), keep=by("keepAttachment"), updateSource=by("updateAttachment");
+  const search=createAttachmentFind(by,dialog);
   const displayChanges=attachmentComparison(by), source=by("attachmentSource");
   let comparison, restoreMarkdown=false;
   function showComparison(open) {
+    if (open || !by("attachmentOnDisk").hidden) search.close();
     by("attachmentCurrentText").classList.toggle("attachment-prose",by("attachmentText").classList.contains("attachment-prose"));
     by("attachmentSavedHeading").hidden=by("attachmentOnDisk").hidden=!open;
     compare.setAttribute("aria-expanded",String(open));
@@ -404,6 +406,7 @@ function createAttachmentChips(by, post, review) {
       restoreMarkdown=false;
     }
     displayChanges(open ? comparison : undefined);
+    search.update();
   }
   compare.onclick=()=>showComparison(by("attachmentOnDisk").hidden);
   const reselect=by("reselectDiff");
@@ -616,7 +619,12 @@ function createAttachmentChips(by, post, review) {
     canvas.setAttribute("aria-hidden", "true");
     chip.querySelector(".attachment-symbol")?.replaceWith(canvas);
   }
-  return {update,checked,thumbnail,syncReview,listReview,focusReview,nextAffected,textPreview,showSourceStatus};
+  return {update,checked,thumbnail,syncReview,listReview,focusReview,nextAffected,showSourceStatus,
+    textPreview(format) {
+      search.close();
+      textPreview(format);
+      search.update();
+    }};
 }
 
 function setupInferenceViewport(by) {

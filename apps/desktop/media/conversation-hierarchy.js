@@ -259,6 +259,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   const sectionGroups = by("sideSectionGroups");
   const attentionList = by("sideAttentionRows");
   const activityFilter = by("sideAttentionFilter"), nextDecision = by("sideNextDecision");
+  const reviewNext = by("sideReviewNext");
   const activityLabels = Array.from(activityFilter.options,option=>option.textContent);
   const notice=by("reviewNotice"), undo=by("undoReview");
   let reviewTimer, lastReview;
@@ -268,20 +269,28 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     notice.hidden=true;
     lastReview=undefined;
   }
+  function showUndo(target,title) {
+    dismissReview();
+    lastReview=target;
+    const label=by("reviewNoticeText");
+    label.textContent=label.title="Reviewed · "+(title || "Untitled conversation");
+    notice.hidden=false;
+    reviewTimer=setTimeout(()=>{
+      if (document.activeElement===undo) undo.onblur=dismissReview;
+      else dismissReview();
+    },12000);
+  }
   async function setReviewed(target,title,reviewed) {
     await api.organizeConversation({...target,action:reviewed ? "reviewed" : "returnToReview"});
-    dismissReview();
-    if (reviewed) {
-      lastReview=target;
-      const label=by("reviewNoticeText");
-      label.textContent=label.title="Reviewed · "+(title || "Untitled conversation");
-      notice.hidden=false;
-      reviewTimer=setTimeout(()=>{
-        if (document.activeElement===undo) undo.onblur=dismissReview;
-        else dismissReview();
-      },12000);
-    }
+    if (reviewed) showUndo(target,title);
+    else dismissReview();
     await refresh();
+  }
+  function resumeReview({selection,target,title}) {
+    activityFilter.value=selection;
+    if (filter!=="review") reviewFilter.click();
+    else activityFilter.onchange();
+    showUndo(target,title);
   }
   undo.onclick=async()=>{
     const target=lastReview;
@@ -339,16 +348,46 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       return item;
     }));
   }
-  async function openActivity({windowId,projectId,folder,treeId,sessionId},openInTab=false) {
+  async function openActivity({windowId,projectId,folder,treeId,sessionId},openInTab=false,reviewAdvance) {
     try {
       if (windowId) await api.focusSidebarConversation(windowId);
       else api.postMessage({type:projectId ? "openProject" : "openSidebarConversation",id:projectId,folder,treeId,sessionId,
-        openInTab,focusUnread:filter === "unread"});
+        openInTab,focusUnread:filter === "unread",reviewAdvance});
       if (!openInTab) closeDrawer();
     } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
   }
   function activityLocation(row) {
     return [row.folder?.split(/[\\/]/).filter(Boolean).at(-1),row.treeLabel].filter(Boolean).join(" / ");
+  }
+  function activityKey({projectId,folder,treeId,sessionId,windowId}) {
+    return JSON.stringify([projectId,folder,treeId,sessionId,windowId]);
+  }
+  function reviewTarget({projectId,folder,treeId,sessionId,updatedAt}) {
+    return {projectId,folder,treeId,sessionId,updatedAt};
+  }
+  function setReviewNext(rows,selection) {
+    // Review only saved outcomes, in the same order as the filtered list.
+    // Running chats, approvals and questions have their own navigation.
+    const current=rows.findIndex(row=>row.currentWindow);
+    reviewNext.hidden=current<0 || rows.length<2;
+    reviewNext.onclick=null;
+    if (reviewNext.hidden) return;
+    const row=rows[current], next=rows[(current+1)%rows.length], target=reviewTarget(row);
+    reviewNext.title="Mark “"+row.title+"” reviewed and open “"+next.title+"”. Skips running chats and requests for a decision.";
+    reviewNext.onclick=async()=>{
+      if (reviewNext.disabled) return;
+      reviewNext.disabled=true;
+      try {
+        await setReviewed(target,row.title,true);
+        if (lastReview!==target || !visible || filter!=="review" || selection!==activityFilter.value || hierarchy.hidden) return;
+        const saved=savedRows();
+        if (!saved.some(item=>item.currentWindow && activityKey(item)===activityKey(row))) return;
+        if (!saved.some(item=>activityKey(item)===activityKey(next) && !item.status && !item.reviewed && item.updatedAt===next.updatedAt)) return;
+        await openActivity(next,false,{selection,target,title:row.title});
+      } catch (error) {
+        by("sideHierarchyStatus").textContent=error.message;
+      } finally { reviewNext.disabled=false; }
+    };
   }
   function renderAttention({active}) {
     const all = reviewRows(savedRows(),active), kind = reviewKind;
@@ -392,15 +431,19 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     }
     by("sideAttentionEmpty").hidden = visible.some(group=>group.rows.length);
     by("sideAttentionEmpty").textContent = all.length ? "No conversations match this filter." : "No conversations to review.";
-    const signature = JSON.stringify(visible);
+    const signature = JSON.stringify([selection,visible]);
     if (signature === attentionSignature) return;
     attentionSignature = signature;
     const focused = document.activeElement;
     const focusKey = attentionList.contains(focused) && focused.closest("li")?.dataset.key;
+    const reviewable=visible.flatMap(group=>group.rows).filter(row=>!row.windowId);
+    const oldIndex=focused?.classList.contains("attention-review") ?
+      [...attentionList.querySelectorAll(".attention-review")].indexOf(focused) : -1;
+    setReviewNext(reviewable,selection);
     function activityRow(row,prefixes) {
-      const {folder,treeId,sessionId,projectId} = row;
+      const {folder,sessionId} = row;
       const item = document.createElement("li"), open = document.createElement("button");
-      item.dataset.key = JSON.stringify([projectId,folder,treeId,sessionId,row.windowId]);
+      item.dataset.key = activityKey(row);
       const name = document.createElement("span");
       const title = row.title || "New conversation";
       name.className = "side-title";
@@ -435,7 +478,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         review.setAttribute("aria-label",review.dataset.hint + ": " + title);
         review.onclick = async () => {
           try {
-            await setReviewed({projectId,folder,treeId,sessionId,updatedAt:row.updatedAt},row.title,true);
+            await setReviewed(reviewTarget(row),row.title,true);
           } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
         };
         item.append(review);
@@ -477,7 +520,10 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     attentionList.replaceChildren(fragment);
     if (focusKey) {
       const restored = entries.find(item => item.dataset.key === focusKey)?.querySelector("." + focused.className);
-      (restored || reviewFilter).focus({preventScroll:true});
+      const next=oldIndex>=0 && (reviewable[oldIndex] || reviewable[0]);
+      if (restored) restored.focus({preventScroll:true});
+      else if (next) entries.find(item=>item.dataset.key===activityKey(next)).querySelector(".attention-open").focus();
+      else activityFilter.focus();
     }
   }
 
@@ -739,6 +785,6 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     updateRows(by("sideScopedPins"),sortRows(pins));
     by("sidePins").hidden = !pins.length && !by("sidePinnedList").childElementCount;
   }
-  return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,
+  return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,resumeReview,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,
     get unreadOnly() { return filter === "unread"; }};
 }

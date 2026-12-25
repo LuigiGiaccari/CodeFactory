@@ -8,7 +8,7 @@ function createPromptFind(by,pastes,links) {
   const highlight=by("promptFindHighlight"), edit=by("promptEditMatch");
   const toggle=by("promptReplaceToggle"), row=by("promptReplaceRow"), replacement=by("promptReplacement");
   const replace=by("promptReplace"), all=by("promptReplaceAll"), undo=by("promptUndoReplace");
-  let matches=[], current=0, original, applying=false, beforeEdit;
+  let matches=[], current=0, original, applying=false;
   // A textarea loses its native selection highlight when focus moves to
   // Find. Paint only the current hit over the same wrapped, scrollable text.
   function align() {
@@ -55,9 +55,8 @@ function createPromptFind(by,pastes,links) {
   function apply(batch) {
     if ((batch ? all : replace).disabled || prompt.readOnly) return;
     const hit=matches[current], caret=hit.start+replacement.value.length;
-    beforeEdit=original;
     applying=true;
-    try { pastes.replaceMatches(batch ? matches : [hit],input.value.length,replacement.value,links); }
+    try { pastes.replaceMatches(batch ? matches : [hit],input.value.length,replacement.value,links,original); }
     finally { applying=false; }
     const end=batch ? matches[0].start+replacement.value.length : caret;
     original={start:end,end,scroll:prompt.scrollTop};
@@ -67,12 +66,16 @@ function createPromptFind(by,pastes,links) {
   function undoEdit() {
     if (!pastes.canUndoReplacement() || prompt.readOnly) return;
     applying=true;
-    try { pastes.undoReplacement(); } finally { applying=false; }
+    let beforeEdit;
+    try { beforeEdit=pastes.undoReplacement(); } finally { applying=false; }
     if (!panel.hidden) {
       original=beforeEdit;
       search();
       replacement.focus();
-    } else prompt.setSelectionRange(beforeEdit.start,beforeEdit.end,beforeEdit.direction);
+    } else {
+      prompt.setSelectionRange(beforeEdit.start,beforeEdit.end,beforeEdit.direction);
+      prompt.scrollTop=beforeEdit.scroll;
+    }
   }
   function replaceMode(enabled) {
     row.hidden=!enabled;
@@ -120,6 +123,7 @@ function createPromptFind(by,pastes,links) {
   replace.onclick=()=>apply(false);
   all.onclick=()=>apply(true);
   undo.onclick=undoEdit;
+  by("undoRecallInsert").onclick=()=>{prompt.focus();undoEdit();};
   previous.onclick=()=>move(-1);
   next.onclick=()=>move(1);
   edit.onclick=()=>close(true,true);

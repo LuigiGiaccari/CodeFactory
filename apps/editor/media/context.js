@@ -146,6 +146,10 @@ function mentionAttachmentLinks(by,post,draft) {
   return {sync,load,remember,add,attached,sendAction,blocked:()=>!!pendingId || !!unresolved(),
     attachmentIds:()=>records.map(record=>record.id),
     offsets:()=>new Map(records.map(item=>[item.id,item.at])),
+    afterMention(offset) {
+      const owner=records.find(item=>item.at!==null && item.at<offset && offset<item.at+item.token.length);
+      return owner ? owner.at+owner.token.length : offset;
+    },
     remapOffsets(map) {
       if (draft.recalling?.() || !records.length) return;
       const next=draft.text();

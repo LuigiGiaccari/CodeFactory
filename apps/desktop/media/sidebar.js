@@ -81,6 +81,7 @@
   let nativeBounds = "", navigating = false, currentURL = "";
   const filter = by("sideSessionFilter");
   const chatScope = by("sideChatScope");
+  const chatMatch = by("sideChatMatch");
   const queueFilter = by("sideQueueFilter");
   let searchQueue, removedQueue;
   const search = by("sideSearch");
@@ -325,6 +326,10 @@
       updateSearch();
     if (message.type === "showAttentionConversation") {
       views.conversations[0].click();
+      if (message.reviewAdvance) {
+        closeFilter();
+        hierarchy.resumeReview(message.reviewAdvance);
+      }
       if (narrow.matches) collapse();
       by("prompt").focus();
     }
@@ -408,7 +413,19 @@
     (query,selectedPath,scope,repo) => api.files({action:"findText",query,workspaceKey,selectedPath,...scope,...searchScope(repo)}),
     (match,query) => preview(match.path,{line:match.line,column:match.column,repository:match.repository,
       repositoryLabel:match.repositoryLabel,match:{...match,query},focus:true}),
-    () => previewId && {path:selectedFile,repository:selectedRepository,repositoryLabel:selectedRepositoryLabel,largeFile});
+    () => previewId && {path:selectedFile,repository:selectedRepository,repositoryLabel:selectedRepositoryLabel,largeFile},
+    async (ranges,attach) => {
+      if (!by("promptRecall").hidden) throw Error("Return to your draft to attach files.");
+      if (locked || !conversationKey) throw Error("Wait for the current turn to finish.");
+      return api.files({action:"searchExcerpts",workspaceKey,conversationKey,sessionId:fileSessionId,
+        qualifyRepository:by("fileTextRepository").options.length>1,ranges,attach});
+    },
+    count => {
+      if (!fileReader.hidden) setReader(false);
+      if (narrow.matches) returnToChat();
+      by("status").textContent=count===1 ? "One excerpt attached." : count+" excerpts attached.";
+      by("prompt").focus({preventScroll:true});
+    });
   document.addEventListener("open-source-location",event => {
     const ref = event.detail;
     if (ref.workspaceKey !== workspaceKey) return;
@@ -736,7 +753,7 @@
     // Next/Previous can enter an unrendered message in a collapsed result.
     // Carry its disclosure into the resumed view without changing other tabs.
     if (hit && !openInTab && hit.index!==group.matches[0]?.index) expandedSearchGroups.add(searchGroupKey(group));
-    const searchContext = hit && {query:filter.value,scope:chatScope.value,queue:searchQueue,group:searchGroupKey(group),occurrence,
+    const searchContext = hit && {query:filter.value,scope:chatScope.value,matchIn:chatMatch.value,queue:searchQueue,group:searchGroupKey(group),occurrence,
       pages:searchResult.pages,expanded:[...expandedSearchGroups],top:searchScrollArea().scrollTop};
     const target = group.currentWorkspace ? {type:"resume",workspaceKey} :
       {type:group.projectId ? "openProject" : "openSidebarConversation",id:group.projectId,folder:group.folder,treeId:group.treeId};
@@ -885,6 +902,7 @@
     const find=by("archiveFindToggle"), input=by("archiveQuery"), closeFind=by("archiveFindClose");
     const positionLabel=by("archiveMatchPosition"), panel=by("archiveMatches");
     const query=filter.value.trim(), globalPattern=query && new RegExp(RegExp.escape(query),"giu");
+    const matchIn=chatMatch.value;
     const current=()=>dialog.open && dialog.reading===reading;
     const fetchPage=before=>api.organizeConversation({...target,action:"readArchive",before});
     const more=()=>!saved && searchResult?.groups.at(-1)===group && searchResult.continuation;
@@ -1089,7 +1107,9 @@
         author.textContent = entry.role === "user" ? "You" : "CodeFactory";
         const found=[];
         let offset=0;
-        for (const match of pattern ? entry.text.matchAll(pattern) : []) {
+        // A local Find scans the entire archive. Sidebar matches honor its speaker filter.
+        const eligible=saved || matchIn==="all" || matchIn===entry.role;
+        for (const match of pattern && eligible ? entry.text.matchAll(pattern) : []) {
           const mark=document.createElement("mark");
           mark.textContent=match[0];
           body.append(entry.text.slice(offset,match.index),mark);
@@ -1239,7 +1259,7 @@
     return JSON.stringify([group.projectId,group.folder,group.treeId,group.sessionId]);
   }
   async function loadSearchPage(ticket,query,continuation) {
-    const request = {workspaceKey,query,scope:chatScope.value,queue:searchQueue?.targets,continuation};
+    const request = {workspaceKey,query,scope:chatScope.value,matchIn:chatMatch.value,queue:searchQueue?.targets,continuation};
     pendingSearch = request;
     searchMore.setAttribute("aria-disabled","true");
     let focusNext;
@@ -1464,7 +1484,7 @@
     searchQueue = removedQueue || chatScope.value === "archived" ? undefined : queue;
   }
   filter.oninput = () => { openFirst = undefined; expandedSearchGroups.clear(); clearSearchHit(); syncSearchQueue(); updateSearch(); };
-  chatScope.onchange = filter.oninput;
+  chatScope.onchange = chatMatch.onchange = filter.oninput;
   queueFilter.onclick = () => {
     removedQueue = searchQueue.label;
     chatScope.value = "all";
@@ -1478,6 +1498,7 @@
     search.hidden = true;
     filterToggle.setAttribute("aria-expanded", "false");
     filter.value = "";
+    chatMatch.value = "all";
     expandedSearchGroups.clear();
     updateSearch();
   }
@@ -2889,11 +2910,13 @@
         projectPane.resume(readingSearch);
       } else if (m.searchContext) {
         const context=m.searchContext;
-        const refresh=filter.value!==context.query || chatScope.value!==context.scope || searchQueue?.label!==context.queue?.label || !searchResult;
+        const refresh=filter.value!==context.query || chatScope.value!==context.scope || chatMatch.value!==context.matchIn ||
+          searchQueue?.label!==context.queue?.label || !searchResult;
         readingSearch={...context,index:m.focusIndex};
         searchQueue=context.queue;
         filter.value=context.query;
         chatScope.value=context.scope;
+        chatMatch.value=context.matchIn || "all";
         // A newly opened workspace keeps its normal sidebar until Back to search.
         expandedSearchGroups.clear();
         for (const key of context.expanded) expandedSearchGroups.add(key);

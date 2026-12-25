@@ -1,4 +1,4 @@
-function createFileTextSearch(by, search, openMatch, currentFile) {
+function createFileTextSearch(by, search, openMatch, currentFile, excerpts, attached) {
   const dialog = by("fileTextDialog"), input = by("fileTextInput");
   const results = by("fileTextResults"), status = by("fileTextStatus");
   const folder = by("fileTextFolder"), pattern = by("fileTextPattern");
@@ -13,6 +13,102 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   let continuation, lineCount = 0, skippedCount = 0;
   let matches = [], selected = -1, scrollTop = 0;
   let selectedPath, selectedRepository;
+  const batch=by("fileTextBatch"), context=by("fileTextContext"), add=by("fileTextAdd");
+  const preview=by("fileTextPreview"), contents=by("fileTextExcerpts"), body=dialog.querySelector(".file-text-body");
+  const notice=by("fileTextBatchNotice"), retry=by("fileTextRetry"), clear=by("fileTextClearSelection");
+  let ranges=[], selectionVersion=0, reading=false;
+
+  function showExcerpts(show) {
+    body.hidden=show;
+    contents.hidden=!show;
+    preview.setAttribute("aria-expanded",String(show));
+    preview.textContent=show ? "Back to results" : "Preview";
+    preview.title=show ? "Return to the matching lines" : "Read the full excerpts before attaching them";
+    if (!show) contents.replaceChildren();
+  }
+  function updateBatch() {
+    ++selectionVersion;
+    showExcerpts(false);
+    retry.hidden=true;
+    notice.textContent="";
+    ranges=[];
+    let count=0;
+    const padding=Number(context.value);
+    // Visit lines in result order even when the user checks them out of order.
+    for (const {lines} of groups.values()) {
+      let previous;
+      for (const {check,match} of lines.values()) {
+        if (!check.checked) continue;
+        count++;
+        const {path,repository,line,revision}=match;
+        const startLine=Math.max(1,line-padding), endLine=line+padding;
+        if (previous && previous.revision===revision && startLine<=previous.endLine+1)
+          previous.endLine=endLine;
+        else {
+          previous={path,repository,revision,startLine,endLine};
+          ranges.push(previous);
+        }
+      }
+    }
+    batch.hidden=!count;
+    by("fileTextSelection").textContent=count+" selected · "+ranges.length+(ranges.length===1 ? " excerpt" : " excerpts");
+    const available=8-by("attachment").childElementCount;
+    const tooMany=ranges.length>available;
+    if (tooMany) notice.textContent="A message holds up to eight attachments. "+available+" remaining.";
+    else if (ranges.some(range=>range.endLine-range.startLine>=256))
+      notice.textContent="Each excerpt can contain up to 256 lines. Reduce the selection or context.";
+    preview.disabled=reading || ranges.length>8;
+    add.disabled=reading || !count || !!notice.textContent;
+  }
+  function clearSelection() {
+    for (const check of results.querySelectorAll("input:checked")) check.checked=false;
+    updateBatch();
+  }
+  clear.onclick=()=>{clearSelection();input.focus();};
+  context.onchange=updateBatch;
+  retry.onclick=()=>{refresh();input.focus();};
+  async function collect(attach) {
+    if (reading || !ranges.length || (attach ? add : preview).disabled) return;
+    if (!attach && !contents.hidden) {showExcerpts(false);return;}
+    const version=selectionVersion;
+    reading=preview.disabled=add.disabled=true;
+    retry.hidden=true;
+    notice.textContent="Checking selected files…";
+    try {
+      const selections=await excerpts(ranges,attach);
+      if (version!==selectionVersion || !dialog.open) return;
+      if (attach) {
+        const count=ranges.length;
+        clearSelection();
+        dialog.close();
+        attached(count);
+      } else {
+        showExcerpts(true);
+        for (const item of selections) {
+          const label=document.createElement("strong"), code=document.createElement("pre");
+          label.textContent=item.name+" · "+(item.startLine===item.endLine ? "line "+item.startLine : "lines "+item.startLine+"–"+item.endLine);
+          code.textContent=item.text;
+          contents.append(label,code);
+        }
+        notice.textContent="";
+        contents.focus();
+      }
+    } catch (error) {
+      if (version!==selectionVersion || !dialog.open) return;
+      showExcerpts(false);
+      notice.textContent=error.message.replace(/^Error invoking remote method 'codefactory:files': (?:Error: )?/,"");
+      retry.hidden=false;
+    } finally {
+      reading=false;
+      if (version!==selectionVersion) updateBatch();
+      else {
+        preview.disabled=false;
+        add.disabled=ranges.length>8-by("attachment").childElementCount || ranges.some(range=>range.endLine-range.startLine>=256);
+      }
+    }
+  }
+  preview.onclick=()=>collect(false);
+  add.onclick=()=>collect(true);
   // Only keep the current workspace result set while looking inside a file.
   // Replay the loaded pages on Back, without running a different disk search.
   let pages = [], workspaceResults;
@@ -20,6 +116,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     if (selectedPath || !pages.length) return;
     workspaceResults = {pages,selected,query:input.value,matchCase:matchCase.checked,wholeWord:wholeWord.checked,
       filters:!scope.hidden,scroll:dialog.open ? results.scrollTop : scrollTop,skippedFile:files.value,
+      checked:[...results.querySelectorAll('input[type="checkbox"]')].map(check=>check.checked),
       collapsed:[...groups].filter(([,item])=>!item.group.open).map(([key])=>key)};
   }
   function restoreWorkspace() {
@@ -31,6 +128,8 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     wholeWord.checked=saved.wholeWord;
     setFiltersOpen(saved.filters);
     for (const found of saved.pages) render(found,saved.query);
+    results.querySelectorAll('input[type="checkbox"]').forEach((check,i)=>{check.checked=saved.checked[i];});
+    updateBatch();
     for (const key of saved.collapsed) groups.get(key).group.open=false;
     if (saved.skippedFile) files.value=saved.skippedFile;
     selected=saved.selected;
@@ -88,6 +187,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     }
     results.replaceChildren();
     groups.clear();
+    updateBatch();
     skippedFiles.clear();
     unavailable.clear();
     lineCount = skippedCount = 0;
@@ -144,8 +244,15 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
           const occurrence = event.target.closest("mark")?.dataset.occurrence;
           choose(occurrence !== undefined ? Number(occurrence) : matches[selected]?.row === row ? selected : first);
         };
-        group.append(row);
-        lines.set(match.line,{row,snippet});
+        const wrap=document.createElement("div"),check=document.createElement("input");
+        wrap.className="file-text-match";
+        check.type="checkbox";
+        check.setAttribute("aria-label","Select "+fullPath+", line "+match.line);
+        check.title="Select this line for the draft. Use Space to toggle and Ctrl+Enter to add selected excerpts.";
+        check.onchange=updateBatch;
+        wrap.append(check,row);
+        group.append(wrap);
+        lines.set(match.line,{row,snippet,check,match});
         lineCount++;
       }
       const line = lines.get(match.line), {row,snippet} = line;
@@ -327,14 +434,23 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
+      if (!contents.hidden) {showExcerpts(false);preview.focus();return;}
       dialog.close();
       return;
     }
-    const rows = Array.from(results.querySelectorAll("details[open] > button"));
+    if ((event.ctrlKey || event.metaKey) && event.key==="Enter" && !batch.hidden) {
+      event.preventDefault();
+      event.stopPropagation();
+      add.click();
+      return;
+    }
+    if (!contents.hidden) return;
+    const rows = Array.from(results.querySelectorAll("details[open] button"));
     const index = rows.indexOf(event.target);
     const inField = [input,folder,pattern].includes(event.target);
     if (!inField && index < 0) return;
-    if (event.key === "Enter" && inField) {
+    if (event.key===" " && index>=0) rows[index].previousElementSibling.click();
+    else if (event.key === "Enter" && inField) {
       if (rows.length) rows[0].click();
       else if (!matches.length) acceptFirst = true;
     } else if (event.key === "ArrowDown" && rows.length) rows[Math.min(index+1,rows.length-1)].focus();

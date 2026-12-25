@@ -118,7 +118,32 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await find.inputValue(),"west");
     assert.equal(await findScope.inputValue(),"added");
     assert.equal(await hits.innerText(),"No matches");
+    const range=page.locator("#projectDiffFindRange"), results=page.locator("#projectDiffFindFiles");
+    const expectCount=text=>hits.getByText(text,{exact:true}).waitFor();
+    const currentText=()=>find.evaluate(()=>[...CSS.highlights.get("diff-current")][0].toString());
+    await range.selectOption("all");
+    await expectCount("No matches");
+    await find.fill("east");
+    await expectCount("1 of 1 · 1 file");
+    assert.equal(await currentText(),"east");
+    await find.fill("guide");
+    await expectCount("1 of 2 · 2 files");
+    assert.deepEqual(await results.locator("option:enabled").allTextContents(),[
+      "Untracked · east/guide.md · 1 match","Untracked · west/guide.md · 1 match"
+    ]);
+    await find.press("Shift+Enter");
+    await expectCount("2 of 2 · 2 files");
+    assert.equal(await currentText(),"guide");
+    assert.equal(await page.locator("#projectDiffList [aria-current]").getAttribute("data-path"),"west/guide.md");
+    await find.press("Enter");
+    await expectCount("1 of 2 · 2 files");
+    await results.selectOption("1");
+    await expectCount("2 of 2 · 2 files");
+    await findScope.selectOption("removed");
+    await expectCount("No matches");
+    assert.ok(await results.isHidden());
     await find.press("Escape");
+    assert.equal(await range.inputValue(),"current");
     const reviewButton=page.locator("#diffMarkReviewed"), progress=page.locator("#diffReviewedCount");
     const queue=page.locator("#projectDiffReviewFilter"), gitFilter=page.locator("#projectDiffKind");
     await gitFilter.selectOption("untracked");
@@ -140,6 +165,21 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await gitFilter.selectOption("all");
     await page.locator("#projectDiffFilter").fill("checklist");
     await listed.locator(".diff-row-position").filter({hasText:"File 1 of 2"}).waitFor();
+    await page.locator("#projectDiffFindToggle").click();
+    await range.selectOption("all");
+    await find.fill("Item 22");
+    await expectCount("1 of 2 · 2 patches");
+    assert.deepEqual(await results.locator("option:enabled").allTextContents(),[
+      "Staged · checklist.md · 1 match","Unstaged · checklist.md · 1 match"
+    ]);
+    await find.press("Enter");
+    await expectCount("2 of 2 · 2 patches");
+    assert.equal(await currentText(),"Item 22");
+    await gitFilter.selectOption("staged");
+    await expectCount("1 of 1 · 1 file");
+    assert.equal(await page.locator("#projectDiffList [aria-current]").getAttribute("data-kind"),"staged");
+    await find.press("Escape");
+    await gitFilter.selectOption("all");
     await reviewButton.click();
     assert.equal(await progress.innerText(),"1 of 2 reviewed");
     assert.equal(await reviewButton.getAttribute("aria-pressed"),"true");
@@ -320,6 +360,20 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await load.waitFor();
     assert.equal(await progress.textContent(),"1 of 2 reviewed · Needs full review: 1");
     assert.ok(await reviewButton.isDisabled());
+    await find.fill("Row 2100");
+    await expectCount("No matches in preview");
+    await range.selectOption("all");
+    await expectCount("1 of 1 · 1 file");
+    assert.equal(await currentText(),"Row 2100","Search includes text below the initial preview");
+    await find.fill("last entry");
+    await expectCount("1 of 1 · 1 file");
+    assert.equal(await currentText(),"last entry","Search navigates into a complete raw-only patch");
+    await fs.writeFile(path.join(workspace,"long-unavailable.bin"),Buffer.from([1,0,2]));
+    await page.locator("#projectDiffRefresh").click();
+    await page.locator("#projectDiffSkipped").filter({hasText:"1 skipped"}).waitFor();
+    await expectCount("1 of 1 · 1 file");
+    await find.press("Escape");
+    console.log("Diff search crossed filtered files and stages, opened complete patches and wrapped in both directions.");
     console.log("Large patch review covered partial search, stale tails, full raw text and saved review invalidation.");
     await page.locator("#closeProjectTool").click();
     await clickTool(page,"#jobs");

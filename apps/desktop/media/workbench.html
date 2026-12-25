@@ -317,6 +317,7 @@
       </div>
       <div id="removedPaste" hidden><span id="removedPasteStatus" role="status"></span> <button type="button" id="undoPasteRemoval">Undo</button></div>
       <button id="undoPromptRewrite" type="button" aria-keyshortcuts="Control+Z Meta+Z" hidden>Undo prompt rewrite</button>
+      <button id="undoRecallInsert" type="button" class="side-small" aria-keyshortcuts="Control+Z Meta+Z" title="Restore the draft from before the insertion (Ctrl+Z)" hidden>Undo insertion</button>
       <div id="mentionPicker" hidden><span id="mentionStatus" role="status"></span><ul id="mentionOptions" role="listbox" aria-label="Files and symbols"></ul></div>
       <div id="workflowPicker" role="group" aria-label="Project workflows" hidden>
         <div id="workflowPickerStatus" role="status"></div>
@@ -345,6 +346,7 @@
       <div id="promptRecall" hidden>
         <span role="status"><strong>Recalled prompt · Text only<span id="promptRecallEdited" hidden> · Edited</span></strong> <span id="promptRecallDetail"></span></span>
         <button type="button" id="revertRecalledPrompt" title="Restore the originally sent text for this prompt" hidden>Revert</button>
+        <button type="button" id="insertRecalledPrompt" title="Insert this text at your saved cursor position and keep your draft attachments">Insert into draft</button>
         <button type="button" id="restoreRecalledDraft" title="Leave prompt history and discard temporary edits">Return to draft</button>
       </div>
       <div id="routingPresetNotice" role="status" hidden></div>
@@ -509,6 +511,7 @@
     <section class="attachment-review-preview" aria-labelledby="selectedAttachmentName">
       <div class="attachment-preview-header">
         <h3 id="selectedAttachmentName"></h3>
+        <button id="attachmentFindToggle" type="button" class="side-small" aria-expanded="false" aria-controls="attachmentFind" aria-keyshortcuts="Control+F" title="Find in attachment text (Ctrl+F)" hidden>Find</button>
         <button id="attachmentSource" class="side-small" type="button" aria-pressed="false" aria-label="Show Markdown source" hidden>Source</button>
         <button id="removeAttachment" type="button" class="side-small">Remove</button>
       </div>
@@ -518,6 +521,14 @@
         <button id="keepAttachment" type="button" class="side-small">Keep original</button>
         <button id="updateAttachment" type="button" class="side-small">Update</button>
         <button id="reselectDiff" type="button" class="side-small" hidden>Open File diffs</button>
+      </div>
+      <div id="attachmentFind" role="search" aria-label="Find in attachment" hidden>
+        <input id="attachmentQuery" type="search" maxlength="512" placeholder="Find in attachment" aria-label="Find in attachment text" spellcheck="false" autocomplete="off">
+        <select id="attachmentFindScope" aria-label="Search attachment version" title="Choose which version to search" hidden><option value="attached">Attached</option><option value="current">On disk</option></select>
+        <span id="attachmentMatchCount" role="status"></span>
+        <button id="attachmentFindPrevious" type="button" class="side-small" aria-label="Previous attachment match" title="Previous match (Shift+Enter)">↑</button>
+        <button id="attachmentFindNext" type="button" class="side-small" aria-label="Next attachment match" title="Next match (Enter)">↓</button>
+        <button id="attachmentFindClose" type="button" class="side-small" aria-label="Close attachment search" title="Close search (Esc)">×</button>
       </div>
       <div id="attachmentChanges" role="group" aria-label="Attachment changes" hidden>
         <span id="attachmentChangePosition" role="status"></span>

@@ -164,7 +164,8 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
       if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(".." + path.sep) ||
           path.relative(file, await fs.realpath(file)) !== "") continue;
       const stat = await fs.lstat(file);
-      const revision = [stat.dev,stat.ino,stat.size,stat.ctimeMs,stat.mtimeMs].join(":");
+      // Match the desktop preview's fileRevision so excerpts can be checked against the search.
+      const revision = [stat.dev,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs].join(":");
       if (resuming && revision !== cursor.revision) throw changed();
       if (!stat.isFile() || (previewLocations && stat.nlink !== 1)) continue;
       if (mode === "path") {
@@ -234,7 +235,7 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
             }
             const snippetStart = Math.max(at - 80, 0);
             const match = { path: name, line: number, text: line.slice(snippetStart, at + query.length + 80) };
-            if (previewLocations) Object.assign(match,{column:at+1,snippetOffset:at-snippetStart});
+            if (previewLocations) Object.assign(match,{column:at+1,snippetOffset:at-snippetStart,revision});
             add(!previewLocations && exactSymbol && !whole ? 1 : 0, match);
             if (!previewLocations || full()) break;
             occurrence = matcher.exec(line);

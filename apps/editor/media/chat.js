@@ -395,6 +395,7 @@ function conversationCitation(label,target) {
     const edited=isRecalling() && composerText()!==recall.prompts[recall.index].original;
     by("promptRecallEdited").hidden=!edited;
     by("revertRecalledPrompt").hidden=!edited;
+    if (pastes) by("insertRecalledPrompt").disabled=!isRecalling() || !prompt.value.trim();
   }
   function describeRecall() {
     const active=isRecalling();
@@ -425,6 +426,28 @@ function conversationCitation(label,target) {
     return true;
   }
   by("restoreRecalledDraft").onclick=()=>{restoreParkedDraft();prompt.focus();};
+  if (pastes) by("insertRecalledPrompt").onclick=()=>{
+    if (!isRecalling() || prompt.readOnly || prompt.disabled) return;
+    const text=composerText().replace(/\r\n?/g,"\n"), draft=recall.draft;
+    // Work out the insertion before leaving history. An over-limit edit
+    // must keep both versions available so the user can shorten it.
+    const at=draft.sourceCaret;
+    const prefix=at && draft.text[at-1]!=="\n" && !text.startsWith("\n") ? "\n" : "";
+    const suffix=at<draft.text.length && draft.text[at]!=="\n" && !text.endsWith("\n") ? "\n" : "";
+    const value=prefix+text+suffix;
+    if (draft.text.length+value.length>pastes.limit) {
+      status.textContent="Shorten the recalled text to fit the 200,000 character draft limit.";
+      prompt.focus();
+      return;
+    }
+    restoreParkedDraft();
+    selectDraftRange(at,at);
+    const start=prompt.selectionStart;
+    pastes.replaceMatches([{start,source:at}],0,value,context.links,{start:draft.caret,end:draft.caret,scroll:draft.scroll});
+    const end=start+prefix.length+text.length;
+    prompt.focus();
+    prompt.setSelectionRange(end,end);
+  };
   by("revertRecalledPrompt").onclick=()=>{
     if (!isRecalling()) return;
     recall.ticket=undefined;
@@ -475,7 +498,15 @@ function conversationCitation(label,target) {
     if (!atPromptEdge(older,caret)) return;
     event.preventDefault();
     recall ??= {prompts:[],index:-1};
-    if (!isRecalling()) recall.draft=recallState();
+    if (!isRecalling()) {
+      recall.draft=recallState();
+      if (pastes) {
+        // Never split a folded label or unlink a file mention at the caret.
+        const offset=pastes.sourceOffset(pastes.selection()[0]);
+        recall.draft.sourceCaret=context.links.afterMention(offset);
+        recall.draft.scroll=prompt.scrollTop;
+      }
+    }
     if (!older && recall.ticket) {
       // Reversing direction cancels the outstanding step.
       recall.ticket=undefined;

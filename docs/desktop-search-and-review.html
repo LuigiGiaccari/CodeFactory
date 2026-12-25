@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Factory 0.2.15 · Windows desktop · Before and after</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 "Segoe UI",sans-serif;background:#f4f6f7;color:#152932;--paper:#fff;--line:#c9d6d9;--ink:#08645b;--muted:#425861;--inset:#e9efef;color-scheme:light}
+body.dark{background:#12191e;color:#edf4f6;--paper:#1c262c;--line:#35464e;--ink:#8ae2cd;--muted:#bdcdd5;--inset:#151d22;color-scheme:dark}
+main{width:min(1440px,96%);margin:auto;padding:36px 2%}
+h1,h2{line-height:1.12;letter-spacing:-.03em}h1{font-size:clamp(34px,4.4vw,61px);margin:14px 0}
+h2{font-size:clamp(24px,2.4vw,34px);margin:9px 0 15px}
+p{max-width:92ch;margin:0 0 18px;color:var(--muted)}
+b,small,strong{color:var(--ink)}small,b{font-size:13px;font-weight:650;letter-spacing:.08em;text-transform:uppercase}
+a,button{color:inherit;font:inherit;cursor:pointer}a{text-decoration:none}a:hover{text-decoration:underline}
+button{border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:8px 14px}
+a:focus-visible,button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 20px;margin:26px 0}
+nav a{border-top:1px solid var(--line);padding:10px 0;font-weight:550}
+nav strong{margin-right:12px}
+aside{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 0;position:sticky;top:0;z-index:2;background:var(--paper);border-block:1px solid var(--line);padding-inline:16px}
+aside span{margin-right:auto;font-size:14px;color:var(--muted)}
+aside button[aria-pressed=true]{color:var(--paper);background:var(--ink);border-color:var(--ink)}
+section{padding:42px 0;border-bottom:1px solid var(--line);scroll-margin-top:82px}
+section>a{float:right;font-size:14px;color:var(--muted)}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+figure{margin:0;overflow:hidden;border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--paper);display:flex;flex-direction:column}
+figure button{flex:1;background:var(--inset);padding:6px;cursor:zoom-in;border:none}
+img{display:block;max-width:100%;margin:auto;border-radius:4px}figcaption{padding:8px 0 16px}
+body.dark .light-shot,body:not(.dark) .dark-shot{display:none}
+dialog{background:var(--paper);color:inherit;border:1px solid var(--line);border-radius:12px;width:fit-content;max-width:98vw;max-height:97dvh}
+dialog button{float:right}dialog p{padding:8px 58px 8px 0;margin:0}dialog img{max-height:78dvh;clear:both}
+dialog::backdrop{background:#070e12df}
+footer{padding-top:20px;font-size:14px;color:var(--muted)}
+@media(max-width:850px){.pair,nav{grid-template-columns:1fr}aside span{width:100%}section{scroll-margin-top:130px}nav{gap:0}main{padding-top:20px}}
+@media print{body,body.dark{background:white;color:black;--muted:#333;--ink:#175449;--paper:white;--inset:white}section{break-before:page}aside,section>a{display:none}figure button img{max-height:55vh}}
+</style></head>
+<body><main id="top"><small>Code Factory 0.2.15 · Windows desktop</small>
+<h1>Six changes, side by side</h1>
+<p>Compare the 0.2.14 release with 0.2.15. The screenshots use temporary profiles and the same sample projects. Select any picture to enlarge it.</p><nav aria-label="Workflows"><a href="#changes"><strong>01</strong>Search across file diffs</a>
+<a href="#insert"><strong>02</strong>Insert a recalled prompt into a draft</a>
+<a href="#excerpts"><strong>03</strong>Attach several search results at once</a>
+<a href="#snapshot"><strong>04</strong>Find a line in an attachment</a>
+<a href="#advance"><strong>05</strong>Review the next conversation</a>
+<a href="#author"><strong>06</strong>Filter chat results by speaker</a>
+</nav><aside><span>Screenshot theme</span><button aria-pressed="true">Light</button><button aria-pressed="false">Dark</button></aside>
+<section id="changes"><a href="#top">All six ↑</a><small>01 / 06</small><h2>Search across file diffs</h2><p>Open File diffs, press Ctrl+F and switch from Current file to All changes. Choose Added to search only added lines. Enter and Shift+Enter move through matches across the filtered files. The results list distinguishes staged and unstaged changes.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.14</b><figcaption>The open patch for forecast.js reports no matches for “Checking”. Other files have the same term.</figcaption><button aria-label="Enlarge before view of Search across file diffs"><img alt="The open patch for forecast.js reports no matches for “Checking”. Other files have the same term." src="images/desktop-search-and-review/changes-before-light.png"></button></figure>
+<figure><b>After · 0.2.15</b><figcaption>All changes finds 12 matching files. The second match is in the unstaged patch for gauge-02.txt.</figcaption><button aria-label="Enlarge after view of Search across file diffs"><img alt="All changes finds 12 matching files. The second match is in the unstaged patch for gauge-02.txt." src="images/desktop-search-and-review/changes-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.14</b><figcaption>The open patch for forecast.js reports no matches for “Checking”. Other files have the same term.</figcaption><button aria-label="Enlarge before view of Search across file diffs"><img alt="The open patch for forecast.js reports no matches for “Checking”. Other files have the same term." src="images/desktop-search-and-review/changes-before-dark.png"></button></figure>
+<figure><b>After · 0.2.15</b><figcaption>All changes finds 12 matching files. The second match is in the unstaged patch for gauge-02.txt.</figcaption><button aria-label="Enlarge after view of Search across file diffs"><img alt="All changes finds 12 matching files. The second match is in the unstaged patch for gauge-02.txt." src="images/desktop-search-and-review/changes-after-dark.png"></button></figure>
+</div></section>
+<section id="insert"><a href="#top">All six ↑</a><small>02 / 06</small><h2>Insert a recalled prompt into a draft</h2><p>Press ↑ on the first line of your draft to recall an earlier prompt. Edit it and choose Insert into draft to combine the two without sending. Use Undo insertion or Ctrl+Z to restore the original draft.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.14</b><figcaption>The edited prompt and the draft with two files can only be used separately.</figcaption><button aria-label="Enlarge before view of Insert a recalled prompt into a draft"><img alt="The edited prompt and the draft with two files can only be used separately." src="images/desktop-search-and-review/insert-before-light.png"></button></figure>
+<figure><b>After · 0.2.15</b><figcaption>Insert into draft adds the edited text at the saved cursor. Both files stay with the draft.</figcaption><button aria-label="Enlarge after view of Insert a recalled prompt into a draft"><img alt="Insert into draft adds the edited text at the saved cursor. Both files stay with the draft." src="images/desktop-search-and-review/insert-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.14</b><figcaption>The edited prompt and the draft with two files can only be used separately.</figcaption><button aria-label="Enlarge before view of Insert a recalled prompt into a draft"><img alt="The edited prompt and the draft with two files can only be used separately." src="images/desktop-search-and-review/insert-before-dark.png"></button></figure>
+<figure><b>After · 0.2.15</b><figcaption>Insert into draft adds the edited text at the saved cursor. Both files stay with the draft.</figcaption><button aria-label="Enlarge after view of Insert a recalled prompt into a draft"><img alt="Insert into draft adds the edited text at the saved cursor. Both files stay with the draft." src="images/desktop-search-and-review/insert-after-dark.png"></button></figure>
+</div></section>
+<section id="excerpts"><a href="#top">All six ↑</a><small>03 / 06</small><h2>Attach several search results at once</h2><p>In Files, choose Find in files. Check the lines you need and choose how many surrounding lines to include. Preview the excerpts, then choose Add selected excerpts. Overlapping ranges in a file are combined.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.14</b><figcaption>Find in files lists 12 matches. Each excerpt requires a separate trip to the file preview.</figcaption><button aria-label="Enlarge before view of Attach several search results at once"><img alt="Find in files lists 12 matches. Each excerpt requires a separate trip to the file preview." src="images/desktop-search-and-review/excerpts-before-light.png"></button></figure>
+<figure><b>After · 0.2.15</b><figcaption>Three lines are selected with one surrounding line of context. Preview shows exactly what will be added.</figcaption><button aria-label="Enlarge after view of Attach several search results at once"><img alt="Three lines are selected with one surrounding line of context. Preview shows exactly what will be added." src="images/desktop-search-and-review/excerpts-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.14</b><figcaption>Find in files lists 12 matches. Each excerpt requires a separate trip to the file preview.</figcaption><button aria-label="Enlarge before view of Attach several search results at once"><img alt="Find in files lists 12 matches. Each excerpt requires a separate trip to the file preview." src="images/desktop-search-and-review/excerpts-before-dark.png"></button></figure>
+<figure><b>After · 0.2.15</b><figcaption>Three lines are selected with one surrounding line of context. Preview shows exactly what will be added.</figcaption><button aria-label="Enlarge after view of Attach several search results at once"><img alt="Three lines are selected with one surrounding line of context. Preview shows exactly what will be added." src="images/desktop-search-and-review/excerpts-after-dark.png"></button></figure>
+</div></section>
+<section id="snapshot"><a href="#top">All six ↑</a><small>04 / 06</small><h2>Find a line in an attachment</h2><p>Open a text attachment and press Ctrl+F. Enter and Shift+Enter move through the numbered lines. During a comparison you can search the attached copy or the current version separately. Escape closes Find and keeps the preview open.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.14</b><figcaption>The attached copy of forecast.js opens at the top. Verifying a value requires scrolling.</figcaption><button aria-label="Enlarge before view of Find a line in an attachment"><img alt="The attached copy of forecast.js opens at the top. Verifying a value requires scrolling." src="images/desktop-search-and-review/snapshot-before-light.png"></button></figure>
+<figure><b>After · 0.2.15</b><figcaption>Find selects the third occurrence of 3.14 on line 55 and shows all five matches in the count.</figcaption><button aria-label="Enlarge after view of Find a line in an attachment"><img alt="Find selects the third occurrence of 3.14 on line 55 and shows all five matches in the count." src="images/desktop-search-and-review/snapshot-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.14</b><figcaption>The attached copy of forecast.js opens at the top. Verifying a value requires scrolling.</figcaption><button aria-label="Enlarge before view of Find a line in an attachment"><img alt="The attached copy of forecast.js opens at the top. Verifying a value requires scrolling." src="images/desktop-search-and-review/snapshot-before-dark.png"></button></figure>
+<figure><b>After · 0.2.15</b><figcaption>Find selects the third occurrence of 3.14 on line 55 and shows all five matches in the count.</figcaption><button aria-label="Enlarge after view of Find a line in an attachment"><img alt="Find selects the third occurrence of 3.14 on line 55 and shows all five matches in the count." src="images/desktop-search-and-review/snapshot-after-dark.png"></button></figure>
+</div></section>
+<section id="advance"><a href="#top">All six ↑</a><small>05 / 06</small><h2>Review the next conversation</h2><p>In Chats, select Review and open a conversation that is ready to review. Choose Mark reviewed &amp; next to advance within that filter. Use the existing checkmark to stay in the current chat, or Undo to restore its review status.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.14</b><figcaption>Seven chats are ready for review. Marking one reviewed leaves it open until you choose another.</figcaption><button aria-label="Enlarge before view of Review the next conversation"><img alt="Seven chats are ready for review. Marking one reviewed leaves it open until you choose another." src="images/desktop-search-and-review/advance-before-light.png"></button></figure>
+<figure><b>After · 0.2.15</b><figcaption>Mark reviewed &amp; next opens the next eligible conversation in the selected queue.</figcaption><button aria-label="Enlarge after view of Review the next conversation"><img alt="Mark reviewed &amp; next opens the next eligible conversation in the selected queue." src="images/desktop-search-and-review/advance-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.14</b><figcaption>Seven chats are ready for review. Marking one reviewed leaves it open until you choose another.</figcaption><button aria-label="Enlarge before view of Review the next conversation"><img alt="Seven chats are ready for review. Marking one reviewed leaves it open until you choose another." src="images/desktop-search-and-review/advance-before-dark.png"></button></figure>
+<figure><b>After · 0.2.15</b><figcaption>Mark reviewed &amp; next opens the next eligible conversation in the selected queue.</figcaption><button aria-label="Enlarge after view of Review the next conversation"><img alt="Mark reviewed &amp; next opens the next eligible conversation in the selected queue." src="images/desktop-search-and-review/advance-after-dark.png"></button></figure>
+</div></section>
+<section id="author"><a href="#top">All six ↑</a><small>06 / 06</small><h2>Filter chat results by speaker</h2><p>Press Ctrl+Shift+F and enter a search term. Choose Titles, My messages or CodeFactory replies under Match in. Search in still controls which chats are included. Choose Everything to clear the speaker filter.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.14</b><figcaption>The same word occurs in chat titles, questions and replies. The location filter alone leaves 105 matches.</figcaption><button aria-label="Enlarge before view of Filter chat results by speaker"><img alt="The same word occurs in chat titles, questions and replies. The location filter alone leaves 105 matches." src="images/desktop-search-and-review/author-before-light.png"></button></figure>
+<figure><b>After · 0.2.15</b><figcaption>My messages narrows the sample search to 28 matches from the user across seven chats.</figcaption><button aria-label="Enlarge after view of Filter chat results by speaker"><img alt="My messages narrows the sample search to 28 matches from the user across seven chats." src="images/desktop-search-and-review/author-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.14</b><figcaption>The same word occurs in chat titles, questions and replies. The location filter alone leaves 105 matches.</figcaption><button aria-label="Enlarge before view of Filter chat results by speaker"><img alt="The same word occurs in chat titles, questions and replies. The location filter alone leaves 105 matches." src="images/desktop-search-and-review/author-before-dark.png"></button></figure>
+<figure><b>After · 0.2.15</b><figcaption>My messages narrows the sample search to 28 matches from the user across seven chats.</figcaption><button aria-label="Enlarge after view of Filter chat results by speaker"><img alt="My messages narrows the sample search to 28 matches from the user across seven chats." src="images/desktop-search-and-review/author-after-dark.png"></button></figure>
+</div></section>
+<footer>Code Factory · Windows desktop · 24 screenshots · Light and dark themes</footer></main>
+<dialog aria-labelledby="caption"><form method="dialog"><button>Close</button></form><p id="caption"></p><img alt=""></dialog>
+<script>
+const themes=document.querySelectorAll("aside button"),dialog=document.querySelector("dialog");
+themes.forEach((button,index)=>button.onclick=()=>{
+ const page=document.querySelectorAll("section"), visible=[...page].find(el=>el.getBoundingClientRect().bottom>135);
+ const y=visible?.getBoundingClientRect().top;
+ document.body.classList.toggle("dark",index===1);
+ themes.forEach(el=>el.setAttribute("aria-pressed",String(el===button)));
+ if(visible) window.scrollBy(0,visible.getBoundingClientRect().top-y);
+});
+document.querySelectorAll("figure button").forEach(button=>button.onclick=()=>{
+ const photo=button.querySelector("img"),large=dialog.querySelector("img");
+ large.src=photo.src;large.alt=photo.alt;
+ document.querySelector("#caption").textContent=button.parentElement.querySelector("b").innerText+" · "+photo.alt;
+ dialog.showModal();
+});
+dialog.addEventListener("click",event=>{if(event.target===dialog)dialog.close()});
+</script></body></html>

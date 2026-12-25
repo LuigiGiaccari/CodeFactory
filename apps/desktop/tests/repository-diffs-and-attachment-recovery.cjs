@@ -415,6 +415,28 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     }
     assert.equal(await attached.textContent(),counts.join("\n"));
     assert.equal(await disk.textContent(),updated.join("\n"));
+    await page.keyboard.press("Control+f");
+    const attachmentQuery=page.locator("#attachmentQuery"), searchScope=page.locator("#attachmentFindScope");
+    const match=page.locator("#attachmentMatchCount");
+    await attachmentQuery.fill("offline");
+    assert.equal(await match.textContent(),"No matches");
+    await searchScope.selectOption("current");
+    assert.equal(await match.textContent(),"1 of 1 · Line 33");
+    assert.equal(await disk.evaluate(pre=>{
+      const [hit]=CSS.highlights.get("attachment-current");
+      return pre.contains(hit.startContainer) && hit.toString();
+    }),"offline");
+    await attachmentQuery.fill("Sensor");
+    await attachmentQuery.press("Enter");
+    assert.match(await match.textContent(),/^2 of \d+ · Line 2$/);
+    await attachmentQuery.press("Shift+Enter");
+    assert.match(await match.textContent(),/^1 of \d+ · Line 1$/);
+    await attachmentQuery.press("Escape");
+    assert.ok(await page.locator("#attachmentsDialog").isVisible());
+    assert.equal(await page.evaluate(()=>CSS.highlights.has("attachment-current")),false);
+    assert.equal(await attached.textContent(),counts.join("\n"));
+    assert.equal(await disk.textContent(),updated.join("\n"));
+    assert.ok(await disk.locator("ins[aria-current]").isVisible());
     await page.locator("#attachmentChangeNext").press("Enter");
     assert.equal(await disk.locator("ins[aria-current]").textContent(),"New sensor\n");
     assert.equal(await attached.locator("del[aria-current]").textContent(),"");

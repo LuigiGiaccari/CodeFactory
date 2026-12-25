@@ -279,6 +279,13 @@ test("workspace search returns literal title and visible message matches at thei
   assert.deepEqual(hits.map(hit=>[hit.index,hit.role]),[[130,"user"],[3,"assistant"]]);
   assert.equal(hits[1].snippet.match,"[A].");
   assert.ok(hits[1].snippet.prefix.startsWith("…") && hits[1].snippet.suffix.endsWith("…"));
+  const source=async (matchIn,options={})=>(await searchSessions(home,one,"[a].",undefined,{matchIn,...options})).groups
+    .map(group=>[group.sessionId,!!group.titleMatch,group.matches.map(hit=>hit.index)]);
+  assert.deepEqual(await source("title"),[[legacy,true,[]]]);
+  assert.deepEqual(await source("assistant"),[[archived,false,[3]]]);
+  assert.deepEqual(await source("user"),[[archived,false,[130]]]);
+  assert.deepEqual(await source("title",{includeSession:row=>row.sessionId===archived}),[]);
+  assert.deepEqual(await source("user",{includeSession:row=>row.sessionId===legacy}),[]);
   const common=await searchSessions(home,one,"Continue");
   assert.equal(common.truncated,true);
   assert.equal(common.groups[0].matches.length,60);
@@ -297,6 +304,7 @@ test("workspace search returns literal title and visible message matches at thei
   }
   assert.deepEqual(indices,expected);
   await organizeSession(home,one,{sessionId:archived,action:"archive"});
+  assert.deepEqual(await source("assistant",{archivedOnly:true}),[[archived,false,[3]]]);
   const archivedHits=query=>searchSessions(home,one,query,undefined,{archivedOnly:true});
   assert.deepEqual((await searchSessions(home,one,"[a].")).groups.map(g=>g.sessionId),[legacy]);
   assert.deepEqual((await archivedHits("[a].")).groups.map(g=>[g.sessionId,g.matches.length]),[[archived,2]]);
