@@ -148,6 +148,13 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   for (const [kind,text] of [["staged","index version"],["unstaged","working version"]]) {
     await changedRow.click({button:"right"});
     await page.getByRole("menuitem",{name:"View "+kind+" changes",exact:true}).click();
+    if (kind==="staged") {
+      // Reopening this patch from Files restores the raw view chosen above.
+      const raw=page.locator("#projectDiffRaw");
+      await raw.waitFor();
+      assert.equal(await raw.textContent(),(await git("diff","--no-color","--cached","--","rail notes.ts")).stdout);
+      await page.locator("#projectDiffRawToggle").click();
+    }
     await page.locator("#projectDiffPatch .diff-add").filter({hasText:text}).waitFor();
     assert.equal(await diffList.locator('[aria-current=true]').getAttribute("data-path"),"rail notes.ts");
     assert.equal(await diffList.locator('[aria-current=true]').getAttribute("data-kind"),kind);
