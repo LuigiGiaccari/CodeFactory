@@ -119,7 +119,11 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await findScope.inputValue(),"added");
     assert.equal(await hits.innerText(),"No matches");
     const range=page.locator("#projectDiffFindRange"), results=page.locator("#projectDiffFindFiles");
-    const expectCount=text=>hits.getByText(text,{exact:true}).waitFor();
+    const expectCount=async text=>{
+      const [position,files]=text.split(" · ");
+      await hits.getByText(position,{exact:true}).waitFor();
+      if (files) await page.locator("#projectDiffFileCount").getByText(files,{exact:true}).waitFor();
+    };
     const currentText=()=>find.evaluate(()=>[...CSS.highlights.get("diff-current")][0].toString());
     await range.selectOption("all");
     await expectCount("No matches");
@@ -128,6 +132,13 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await currentText(),"east");
     await find.fill("guide");
     await expectCount("1 of 2 · 2 files");
+    assert.ok(await find.evaluate(input=>{
+      const rect=id=>document.getElementById(id).getBoundingClientRect();
+      const bounds=input.getBoundingClientRect();
+      return ["projectDiffMatchCount","projectDiffFindPrevious","projectDiffFindNext","projectDiffFindClose"]
+        .every(id=>rect(id).top<bounds.bottom && rect(id).bottom>bounds.top) &&
+        ["projectDiffFindRange","projectDiffFindScope","projectDiffFindFiles"].every(id=>rect(id).top>=bounds.bottom);
+    }),"Diff match navigation stays beside the query, with scope and file controls below");
     assert.deepEqual(await results.locator("option:enabled").allTextContents(),[
       "Untracked · east/guide.md · 1 match","Untracked · west/guide.md · 1 match"
     ]);

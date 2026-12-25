@@ -93,6 +93,7 @@ module.exports=async function verifyParkedDraft(executablePath) {
     const edited=history+" Include only the estimates.";
     await recall(page,history);
     await prompt.fill(edited);
+    await page.locator(".recall-heading #promptRecallEdited").waitFor();
     await page.locator("#openPromptHistory").click();
     const historyQuery=page.locator("#historyQuery");
     await historyQuery.fill("only the estimates");
@@ -114,10 +115,14 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await insert.focus();
     await insert.press("Enter");
     assert.equal(await prompt.inputValue(),edited+"\n"+parked);
+    const confirmation=page.locator(".recall-confirmation");
+    await confirmation.getByText("Inserted into draft.",{exact:true}).waitFor();
+    assert.ok(await confirmation.getByRole("button",{name:"Undo insertion"}).isVisible());
     assert.ok(await page.locator("#mentionAttachmentChoice").isHidden());
     await folded.waitFor();
     await chip.waitFor();
     await prompt.press("Control+z");
+    assert.ok(await confirmation.isHidden());
     assert.equal(await prompt.inputValue(),parked);
     assert.equal(await prompt.evaluate(el=>el.selectionStart),0);
     // Keep an @mention intact even when the saved cursor fell inside it.

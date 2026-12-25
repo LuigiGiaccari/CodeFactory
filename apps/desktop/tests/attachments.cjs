@@ -46,7 +46,7 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
       data.setData("text/plain",value);
       node.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
     },text);
-    const disclosure=page.getByRole("button",{name:"2 files · 2 excerpts",exact:true});
+    const disclosure=page.getByRole("button",{name:"1 file · 1 excerpt · 2 pastes",exact:true});
     await disclosure.waitFor();
     assert.equal(await disclosure.getAttribute("aria-expanded"),"false");
     assert.ok(await page.locator("#draftItems").isHidden());
@@ -146,6 +146,16 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     assert.equal(await review.locator("#attachmentMatchCount").textContent(),"1 of 1 · Line 8");
     assert.equal(await review.locator("#attachmentText").textContent(),body);
     assert.ok(await sourceToggle.isDisabled());
+    assert.ok(await content.evaluate(el=>{
+      const pre=el.querySelector("pre"), gutter=el.querySelector(".attachment-line-numbers");
+      const source=getComputedStyle(pre), numbers=getComputedStyle(gutter);
+      return source.lineHeight===numbers.lineHeight && source.backgroundPositionY===numbers.backgroundPositionY &&
+        parseFloat(numbers.backgroundPositionY)===7*parseFloat(numbers.lineHeight);
+    }),"The line 8 highlight aligns with the active line in the gutter");
+    await review.getByRole("button",{name:"Clear attachment search"}).click();
+    assert.ok(await query.evaluate(el=>!el.value && document.activeElement===el));
+    assert.equal(await review.locator("#attachmentMatchCount").textContent(),"");
+    assert.ok(await page.evaluate(()=>!CSS.highlights.has("attachment-current")));
     await query.press("Escape");
     await rendered.waitFor();
     assert.ok(await sourceToggle.isEnabled());

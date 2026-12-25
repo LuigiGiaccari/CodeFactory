@@ -8,6 +8,7 @@
   <symbol id="cf-icon-files-right" viewBox="0 0 20 20"><path d="M13.5 2.5H18v15h-4.5 M2 4v10h4 M2 6h4"/><rect x="6" y="4" width="5" height="4" rx=".7"/><rect x="6" y="12" width="5" height="4" rx=".7"/></symbol>
   <symbol id="cf-icon-browser-right" viewBox="0 0 20 20"><path d="M13.5 2.5H18v15h-4.5 M1.5 10h10 M6.5 5c-2.6 2.5-2.6 7.5 0 10 2.6-2.5 2.6-7.5 0-10Z"/><circle cx="6.5" cy="10" r="5.2"/></symbol>
   <symbol id="cf-icon-diff" viewBox="0 0 20 20"><path d="M4 2.5h8l4 4v11H4z M12 2.5v4h4 M7 9h5 M9.5 6.5v5 M7 14h5"/></symbol>
+  <symbol id="cf-icon-staged" viewBox="0 0 20 20"><path d="M4 2.5h8l4 4v11H4z M12 2.5v4h4 M7 11.5l2 2 4-4"/></symbol>
   <symbol id="cf-icon-terminal" viewBox="0 0 20 20"><rect x="2" y="3.5" width="16" height="13" rx="2"/><path d="m5.5 7 3 3-3 3 M11 13h3"/></symbol>
   <symbol id="cf-icon-conversations" viewBox="0 0 20 20"><path d="M3 3.5h12.5v8H8l-3.5 3v-3H3z M9 14h3l3.5 2.5V14h2V7"/></symbol>
   <symbol id="cf-icon-new-chat" viewBox="0 0 20 20"><path d="M3 3.5h14v10H8L3 17z M10 6v5 M7.5 8.5h5"/></symbol>
@@ -154,7 +155,7 @@
             <option value="running">Running</option>
           </select>
           <button type="button" class="side-small" id="sideNextDecision" aria-description="Focus the next chat waiting for an approval or an answer. You decide how to respond.">Next decision</button>
-          <button type="button" class="side-small" id="sideReviewNext" hidden>Mark reviewed &amp; next<svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
+          <button type="button" class="side-small" id="sideReviewNext" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reviewed"/></svg>Mark reviewed &amp; next<svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
         </div>
         <div id="sideAttentionRows"></div>
         <p id="sideAttentionEmpty" class="side-muted" role="status" hidden></p>
@@ -331,21 +332,26 @@
     </div>
     <div id="projectDiffFind" role="search" aria-label="Find in diff" hidden>
       <input id="projectDiffQuery" type="search" aria-label="Find in diff" placeholder="Find in diff" aria-controls="projectDiffPatch">
-      <select id="projectDiffFindRange" aria-label="Files to search" title="Search the current patch or the code in all filtered changes, including folded groups">
-        <option value="current">Current file</option>
-        <option value="all">All changes</option>
-      </select>
-      <select id="projectDiffFindScope" aria-label="Lines to search" title="Limit matches without hiding surrounding code">
-        <option value="all">All lines</option>
-        <option value="changes">Changes only</option>
-        <option value="added">Added</option>
-        <option value="removed">Removed</option>
-      </select>
       <span id="projectDiffMatchCount" role="status"></span>
       <button id="projectDiffFindPrevious" type="button" class="side-small" aria-label="Previous diff match" title="Previous match (Shift+Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
       <button id="projectDiffFindNext" type="button" class="side-small" aria-label="Next diff match" title="Next match (Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
       <button id="projectDiffFindClose" type="button" class="side-small" aria-label="Close diff search" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
-      <select id="projectDiffFindFiles" aria-label="Matching changes" title="Jump to the first match in a patch. Staged and unstaged edits are counted separately." hidden></select>
+      <div class="diff-find-filters">
+        <select id="projectDiffFindRange" aria-label="Files to search" title="Search the current patch or the code in all filtered changes, including folded groups">
+          <option value="current">Current file</option>
+          <option value="all">All changes</option>
+        </select>
+        <select id="projectDiffFindScope" aria-label="Lines to search" title="Limit matches without hiding surrounding code">
+          <option value="all">All lines</option>
+          <option value="changes">Changes only</option>
+          <option value="added">Added</option>
+          <option value="removed">Removed</option>
+        </select>
+        <div class="diff-find-picker">
+          <span id="projectDiffFileCount"></span>
+          <select id="projectDiffFindFiles" aria-label="Matching changes" aria-describedby="projectDiffFileCount" title="Jump to the first match in a patch. Staged and unstaged edits are counted separately." hidden></select>
+        </div>
+      </div>
       <span class="side-muted" id="projectDiffSkipped" role="status" hidden></span>
     </div>
     <div id="projectDiffPatch" role="region" aria-label="Selected file diff" tabindex="0" hidden>
@@ -493,7 +499,7 @@
       </select>
     </label>
     <button id="fileTextPreview" type="button" aria-controls="fileTextExcerpts" aria-expanded="false" title="Read the full excerpts before attaching them">Preview</button>
-    <button id="fileTextAdd" type="button" title="Attach these lines to the current draft without sending (Ctrl+Enter)">Add selected excerpts</button>
+    <button id="fileTextAdd" type="button" title="Attach these lines to the current draft without sending (Ctrl+Enter)">Add excerpts</button>
     <p id="fileTextBatchNotice" role="alert"></p>
     <button id="fileTextRetry" type="button" title="Repeat the search and clear old selections" hidden>Refresh results</button>
   </div>

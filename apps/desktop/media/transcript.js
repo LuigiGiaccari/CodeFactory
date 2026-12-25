@@ -236,6 +236,18 @@ function createDesktopTranscript(chat, openRestart) {
 
   function tableControls(grid, markdown) {
     const bar = element("div","table-toolbar");
+    for (const [direction,arrow,sign] of [["left","←",-1],["right","→",1]]) {
+      const step = element("button","table-step",arrow);
+      step.type = "button";
+      step.title = "Scroll table " + direction;
+      step.setAttribute("aria-label",step.title);
+      step.onclick = () => {
+        const wrapper = grid.parentElement;
+        const pinned = grid.rows[0].cells[0].offsetWidth;
+        wrapper.scrollBy(sign * Math.max(1,wrapper.clientWidth - pinned - 24),0);
+      };
+      bar.append(step);
+    }
     const expand = element("button","transcript-copy","Expand");
     expand.type = "button";
     expand.setAttribute("aria-label","Expand table");
@@ -457,17 +469,21 @@ function createDesktopTranscript(chat, openRestart) {
       // Commands are launched without a shell. Quote empty or ambiguous
       // arguments individually so their original boundaries remain visible.
       const argv=[command.command,...command.args].map(arg=>/^[\w./:@=+-]+$/.test(arg) ? arg : JSON.stringify(arg));
-      const heading=element("h4","work-command");
+      const invocation=element("code","",argv.join(" "));
       const failed=!command.cancelled && (command.timedOut || command.terminationSignal ||
         (Number.isInteger(command.exitCode) && command.exitCode!==0));
+      const heading=element(failed ? "section" : "h4","work-command");
       if (failed) {
         heading.dataset.failed="";
+        heading.setAttribute("aria-label","Failed command");
         failures.push(heading);
       }
       const status=command.terminationSignal ? "Signal " + command.terminationSignal :
         Number.isInteger(command.exitCode) ? "Exit " + command.exitCode : "Exit code unavailable";
       const outcome=[command.cancelled && "Cancelled",command.timedOut && "Timed out",status].filter(Boolean).join(" · ");
-      heading.append(element("code","",argv.join(" ")),element("span","work-exit",outcome));
+      const exit=element("span","work-exit",outcome);
+      if (failed) heading.append(exit);
+      else heading.append(invocation,exit);
       if (command.jobId) {
         const open=element("button","work-path","Open output");
         open.type="button";
@@ -475,17 +491,31 @@ function createDesktopTranscript(chat, openRestart) {
         open.setAttribute("aria-controls","jobMonitorPanel");
         heading.append(open);
       }
-      body.append(heading);
-      // Keep the diagnostic next to its failed command, even after long stdout.
-      for (const stream of failed ? ["stderr","stdout"] : ["stdout","stderr"]) {
-        if (!command[stream]) continue;
-        // Keep the saved output searchable with the summary folded. Link
-        // resolution and delivery controls still wait for the first reveal.
-        const output = element("pre","work-output",command[stream]);
-        body.append(element("div","work-stream",command.combinedOutput ? "Combined output" : stream),output);
-        outputs.push([output,command[stream]]);
+      // Promote the first failure without duplicating any searchable text.
+      if (heading===failures[0]) body.prepend(heading);
+      else body.append(heading);
+      const container=failed ? heading : body;
+      const streams=(failed ? ["stderr","stdout"] : ["stdout","stderr"]).filter(key=>command[key]);
+      // Keep each stream intact for copying and search. Lead with the stream
+      // containing the diagnostic, falling back to stderr for unclassified output.
+      const target=failed ? jobFailureTarget(streams.map(key=>command[key])) : null;
+      if (target?.diagnostic && target.partIndex===1) streams.reverse();
+      for (const [index,stream] of streams.entries()) {
+        const output=element("pre","work-output",command[stream]);
+        container.append(element("div","work-stream",command.combinedOutput ? "Combined output" : stream),output);
+        outputs.push([output,command[stream],index===0 && target?.diagnostic ? target.offset : 0]);
       }
-      if (command.truncated) body.append(element("div","work-stream","Output truncated"));
+      if (failed) {
+        const toggle=element("button","work-invocation");
+        toggle.type="button";
+        toggle.setAttribute("aria-expanded","false");
+        toggle.append(invocation);
+        toggle.onclick=()=>toggle.setAttribute("aria-expanded",String(toggle.getAttribute("aria-expanded")!=="true"));
+        const first=heading.querySelector(".work-output");
+        if (first) first.after(toggle);
+        else heading.append(toggle);
+      }
+      if (command.truncated) container.append(element("div","work-stream","Output truncated"));
     }
     if (failures.length) {
       const target=failures[0];
@@ -510,8 +540,20 @@ function createDesktopTranscript(chat, openRestart) {
       if (!panel.open) return;
       panel.removeEventListener("toggle",populateOutputs);
       panel.removeEventListener("reveal-work",populateOutputs);
-      body.prepend(deliverySection(commands));
-      for (const [output,text] of outputs) void renderOutputLinks(output,text);
+      const delivery=deliverySection(commands);
+      if (failures.length) failures[0].after(delivery);
+      else body.prepend(delivery);
+      for (const [output,text,offset] of outputs) {
+        // The text is still a single node here. Scroll just the log, before
+        // source links are resolved or Find positions its own selection.
+        if (offset && output.scrollHeight>output.clientHeight) {
+          const line=new Range();
+          line.setStart(output.firstChild,offset);
+          line.setEnd(output.firstChild,offset+1);
+          output.scrollTop=line.getBoundingClientRect().top-output.getBoundingClientRect().top;
+        }
+        void renderOutputLinks(output,text);
+      }
     }
     panel.addEventListener("toggle",populateOutputs);
     // Find measures the match immediately, before the queued toggle event.

@@ -156,7 +156,7 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   const toggle=by("transcriptShowMatches"), drawer=by("transcriptMatchPanel"), role=by("transcriptRole");
   const list=by("transcriptResults"), loadPage=by("transcriptLoadPage"), pageInfo=by("transcriptResultPage");
   const pageBack=by("transcriptPageBack"), pageNext=by("transcriptPageNext");
-  const bodies=".turn-body,.sent-attachment summary,.sent-attachment pre,.work-body > .work-path,.work-command > code,.work-command > .work-exit,.work-body > .work-output";
+  const bodies=".turn-body,.sent-attachment summary,.sent-attachment pre,.work-body > .work-path,.work-command code,.work-command > .work-exit,.work-body .work-output";
   const draft=createPromptFind(by,pastes,links), expand=by("expandPrompt");
   const expanded=()=>expand.getAttribute("aria-expanded")==="true";
   new MutationObserver(()=>{
