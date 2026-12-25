@@ -153,7 +153,7 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   const by = id=>document.getElementById(id);
   const panel=by("transcriptFind"), input=by("transcriptQuery"), status=by("transcriptMatchCount");
   const previous=by("transcriptPrevious"), next=by("transcriptNext"), earlier=by("earlier");
-  const bodies=".turn-body,.sent-attachment summary,.sent-attachment pre,.work-body > .work-path,.work-command > code,.work-command > .work-exit,.work-body > .work-output";
+  const bodies=".turn-body,.sent-attachment summary,.sent-attachment pre,.work-body > .work-path,.work-command code,.work-command > .work-exit,.work-body .work-output";
   const draft=createPromptFind(by,pastes,links), expand=by("expandPrompt");
   const expanded=()=>expand.getAttribute("aria-expanded")==="true";
   new MutationObserver(()=>{

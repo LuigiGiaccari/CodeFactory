@@ -14,8 +14,8 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
       if (search.ready) {
         files.value=row?.count ? String(current) : "";
         const n=search.total;
-        count.textContent=n ? (row?.count && index>=0 ? (row.first+index+1)+" of "+n : n+" "+(n===1?"match":"matches"))+
-          " · "+search.summary : "No matches";
+        count.textContent=!n ? "No matches" : row?.count && index>=0 ?
+          (row.first+index+1)+" of "+n : n+" "+(n===1?"match":"matches");
       }
       previous.disabled=next.disabled=!search.ready || !search.total || (search.total===1 && index>=0);
     } else {
@@ -114,7 +114,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
         (row.count===1 ? " match" : " matches"),String(i)));
     }
     search.total=n;
-    search.summary=options.length!==paths.size ? options.length+" patches" :
+    by("projectDiffFileCount").textContent=options.length!==paths.size ? options.length+" patches" :
       paths.size+" "+(paths.size===1 ? "file" : "files");
     search.ready=true;
     const placeholder=new Option("Choose a matching change…","");

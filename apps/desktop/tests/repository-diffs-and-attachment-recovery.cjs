@@ -87,8 +87,8 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await item.press("Shift+F10");
     await menu.waitFor();
     assert.equal(await menu.locator("#treeTarget").textContent(),"count.txt");
-    assert.equal(await menu.getByRole("menuitem").count(),14);
-    assert.ok(await action("View new file diff").isVisible());
+    assert.equal(await menu.getByRole("menuitem").count(),12);
+    assert.equal(await menu.getByRole("menuitem").nth(1).textContent(),"View new file diff");
     assert.ok(await item.evaluate(row=>row.classList.contains("tree-target")));
     assert.ok(await action("Add to chat").evaluate(row=>row===document.activeElement));
     assert.ok(await action("Paste…").isDisabled());
@@ -99,6 +99,19 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.ok(await action("Rename…").evaluate(row=>row===document.activeElement));
     await page.keyboard.press("ArrowUp");
     assert.ok(await action("Copy").evaluate(row=>row===document.activeElement));
+    const paths=action("Copy path"), create=action("New");
+    await paths.press("ArrowRight");
+    assert.equal(await paths.getAttribute("aria-expanded"),"true");
+    assert.ok(await action("Copy relative path").evaluate(row=>row===document.activeElement));
+    await page.keyboard.press("ArrowUp");
+    assert.ok(await action("Copy full path").evaluate(row=>row===document.activeElement));
+    await page.keyboard.press("ArrowLeft");
+    assert.equal(await paths.getAttribute("aria-expanded"),"false");
+    assert.ok(await paths.evaluate(row=>row===document.activeElement));
+    await create.press("Enter");
+    assert.ok(await action("New file in "+path.basename(primary)+"…").evaluate(row=>row===document.activeElement));
+    await page.keyboard.press("Escape");
+    assert.ok(await create.evaluate(row=>row===document.activeElement));
     await page.keyboard.press("Escape");
     assert.ok(await item.evaluate(row=>row===document.activeElement && !row.classList.contains("tree-target")));
     await item.press("F2");
@@ -141,8 +154,10 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.locator('#sideTree [data-path="count.txt"][data-change="New"]').waitFor();
     await item.click({button:"right"});
     await action("Add to chat").waitFor();
-    assert.equal(await menu.getByRole("menuitem").count(),7);
+    assert.equal(await menu.getByRole("menuitem").count(),6);
+    await paths.click();
     assert.ok(await action("Copy full path").isVisible());
+    await page.keyboard.press("Escape");
     await action("View new file diff").press("Enter");
     assert.deepEqual(menuErrors,[]);
     await page.locator("#projectDiffReview").getByText("Shore count",{exact:true}).waitFor();
@@ -459,7 +474,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.reload();
     await warnings.getByText("2 attachments changed",{exact:true}).waitFor();
     // The three earlier diff snapshots and both files are still in this draft.
-    await page.getByRole("button",{name:"5 files",exact:true}).waitFor();
+    await page.getByRole("button",{name:"4 files · 1 excerpt",exact:true}).waitFor();
     assert.ok(await page.locator("#draftItems").isHidden());
     await fs.unlink(small);
     await check();

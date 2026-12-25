@@ -89,22 +89,33 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSidebar :is(#sideNextDecision,#sideNextUnread,#sideReviewNext) { color:var(--accent); border:1px solid var(--side-edge) }
 #workspaceSidebar #sideReviewNext:not([hidden]) { flex:1 0 100%; display:flex; align-items:center; justify-content:center; gap:5px; padding:5px 6px; background:var(--side-selected) }
 #workspaceSidebar #sideReviewNext:hover { background:var(--hover) }
-#sideReviewNext .ui-icon { width:14px; height:14px }
+#sideReviewNext .ui-icon { width:15px; height:15px; stroke-width:2 }
 #workspaceSidebar #sideNextUnread { margin:2px 6px 6px; padding:4px 8px; background:transparent }
 #sideAttentionRows h4 { margin:7px 8px 2px; color:var(--secondary); font:600 var(--type-meta) var(--ui) }
 #sideAttentionRows ul { margin:0; padding:0; list-style:none }
 #sideAttentionRows li { display:flex; align-items:center; gap:2px; anchor-scope:--review-action }
 #sideAttentionRows li:has(> .attention-open[aria-current]) { border-radius:4px; background:var(--side-selected); box-shadow:inset 2px 0 var(--accent) }
-#workspaceSidebar .attention-open { flex:1; min-width:0; padding:4px 6px; background:transparent; text-align:start; font:500 var(--type-control) var(--ui) }
-#sideAttentionRows .side-title,#sideAttentionRows small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#workspaceSidebar .attention-open { flex:1; min-width:0; min-height:calc(2lh + 6px); padding:3px 6px; background:transparent; text-align:start; font:500 var(--type-control) var(--ui); line-height:1.28 }
+#sideAttentionRows small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #sideAttentionRows .attention-title { display:flex; align-items:center; gap:5px }
-#sideAttentionRows .attention-title .side-title { flex:0 1 auto }
+#sideAttentionRows .attention-title .side-title {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+  flex:0 1 auto; white-space:normal; overflow-wrap:anywhere; text-wrap:pretty;
+}
 #sideAttentionRows .attention-title .side-status-icon { flex:none }
 #sideAttentionRows small { font:400 var(--type-meta) var(--ui); color:var(--secondary) }
 #sideAttentionRows .attention-workspace { display:block; margin:5px 8px 1px; color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #workspaceSidebar .attention-review {
   anchor-name:--review-action; flex:none; display:grid; place-items:center; width:28px; height:26px;
-  padding:0; margin-inline-end:3px; background:var(--surface); color:var(--accent); border:1px solid var(--side-edge);
+  padding:0; margin-inline-end:3px; background:transparent; color:var(--secondary); border:1px solid transparent;
+}
+@media (hover:hover) {
+  /* Lend the whole row to the title until a pointer or keyboard reaches it. */
+  #sideAttentionRows li { position:relative }
+  #sideAttentionRows li:not(:hover,:focus-within,:has([aria-expanded="true"])) {
+    & > :is(.side-row-tools,.attention-review) { position:absolute; inset-inline-end:0; opacity:0 }
+    &:has(.attention-review) > .side-row-tools { inset-inline-end:33px }
+  }
 }
 #workspaceSidebar .attention-review .ui-icon { width:16px; height:16px; stroke-width:2 }
 #workspaceSidebar .attention-review:is(:hover,:focus-visible) { border-color:currentColor; background:var(--side-selected) }
@@ -398,7 +409,21 @@ body.side-collapsed #workspaceSidebar { display:none }
 .file-text-group small { flex:none; min-width:3ch; text-align:right; color:var(--secondary); font-variant-numeric:tabular-nums }
 .file-text-group code { white-space:pre-wrap; overflow-wrap:anywhere; font:.8rem/1.45 Consolas, monospace }
 #fileTextResults .file-text-group { padding:6px 0 }
-#fileTextDialog .file-text-body[hidden] { display:none }
+#fileTextDialog :is(.file-text-body,.file-text-query)[hidden] { display:none }
+.file-text-path,.file-text-group[data-single] summary { display:none }
+#fileTextResults .file-text-group[data-single] { padding:1px 0 }
+.file-text-group[data-single] .file-text-match { align-items:center }
+.file-text-group[data-single] .file-text-path {
+  display:block; flex:0 1 36%; min-width:0; font:500 var(--type-control) var(--ui);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:rtl; text-align:left;
+}
+.file-text-group[data-single] code {
+  flex:1; min-width:0; white-space:pre; overflow:hidden; text-overflow:ellipsis;
+}
+/* Leave room for the first highlight even with a long source prefix. */
+.file-text-group[data-single] code span {
+  display:inline-block; max-width:42%; vertical-align:bottom; overflow:hidden; text-overflow:ellipsis;
+}
 .file-text-match { display:flex; align-items:flex-start }
 #fileTextDialog .file-text-match input { flex:none; margin:6px 4px; min-height:0; padding:0; cursor:pointer; accent-color:var(--accent) }
 .file-text-match:has(:checked) { background:var(--side-selected); border-radius:4px }
@@ -408,6 +433,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #fileTextBatch label { margin-inline-start:auto; display:flex; gap:6px; align-items:center }
 #fileTextDialog #fileTextBatch :is(button,select) { font:inherit; min-height:30px; padding:4px 8px }
 #fileTextBatch button:not(#fileTextAdd) { background:var(--field); color:var(--text) }
+#fileTextDialog #fileTextBatch #fileTextAdd:enabled { color:var(--on-accent); background:var(--accent); border-color:transparent; font-weight:600 }
 #fileTextSelectedLines { display:flex; flex-wrap:wrap; flex-basis:100%; gap:4px; min-width:0; max-height:min(72px,12vh); overflow:auto }
 #fileTextDialog #fileTextBatch #fileTextSelectedLines button {
   display:flex; align-items:center; gap:7px; padding:3px 8px; min-height:24px;
@@ -418,9 +444,19 @@ body.side-collapsed #workspaceSidebar { display:none }
 #fileTextSelectedLines button:focus-visible { outline-offset:-2px }
 #fileTextBatchNotice { flex-basis:100%; margin:0; overflow-wrap:anywhere; color:var(--text) }
 #fileTextBatchNotice:empty { display:none }
-#fileTextExcerpts { min-height:0; flex:1; overflow:auto; overflow-wrap:anywhere; padding:8px 4px }
-#fileTextExcerpts strong { font:600 var(--type-control) var(--ui) }
-#fileTextExcerpts pre { white-space:pre-wrap; font:400 var(--type-code) var(--mono); background:var(--field); padding:8px 10px; border-radius:5px }
+#fileTextExcerpts { min-height:0; flex:1; overflow:auto; overflow-wrap:anywhere; padding:4px }
+#fileTextExcerpts section { margin-bottom:14px; border:1px solid var(--side-edge); border-radius:7px; overflow:hidden }
+#fileTextExcerpts strong { display:block; padding:7px 10px; font:600 var(--type-control) var(--ui) }
+#fileTextExcerpts pre {
+  margin:0; padding-block:7px; border-top:1px solid var(--side-edge);
+  white-space:pre-wrap; font:400 var(--type-code) var(--mono);
+  background:color-mix(in srgb,var(--accent) 7%,var(--field));
+}
+#fileTextExcerpts pre span { display:block; position:relative; padding:0 10px 0 9ch; min-height:1lh }
+#fileTextExcerpts pre span::before {
+  content:attr(data-line) / ""; position:absolute; inset:0 auto 0 0; width:7ch; padding-right:1ch;
+  color:var(--secondary); border-right:1px solid var(--side-edge); text-align:right; user-select:none;
+}
 #fileTextResults button { min-height:28px; gap:10px; padding:4px 6px; border:0; border-radius:4px }
 #fileTextResults button[aria-current="true"] { background:var(--side-selected) }
 #fileTextResults button:focus-visible { background:var(--hover); outline:2px solid var(--focus); outline-offset:-2px }
@@ -627,6 +663,17 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-match-role { font:500 var(--type-meta) var(--ui); color:var(--secondary) }
 .side-match-role::after { content:" · " }
 .side-snippet { display:inline; color:var(--text) }
+#workspaceSidebar #sideSessionList .side-match-jump .side-snippet { color:var(--accent) }
+#workspaceSidebar #sideSessionList .side-match.side-match-heading {
+  display:flex; align-items:baseline; gap:4px; padding:4px 8px; font:500 var(--type-control) var(--ui);
+}
+.side-match.side-match-heading .side-match-role { flex:none }
+.side-match.side-match-heading .side-snippet { display:-webkit-box; white-space:normal; text-align:start }
+.side-match-group:has(> .side-match) {
+  grid-template-columns:minmax(0,1fr) auto auto;
+  & .side-match-meta { grid-area:1 / 2 }
+  #workspaceSidebar #sideSessionList & .side-match-total { grid-column:3 }
+}
 @media (forced-colors:none) {
   #sideSessionList .side-match-group mark {
     background:color-mix(in srgb,var(--match-bg) 24%,transparent); color:inherit; font-weight:500;
@@ -657,7 +704,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSidebar [data-unread] .side-title-prefix + span { max-width:calc(100% - 12px) }
 .side-session-list time { font:400 var(--type-meta) var(--ui); color:var(--secondary); white-space:nowrap }
 @container conversation-pane (max-width: 17rem) {
-  .side-session-list .side-title-prefix,#sideAttentionRows .side-title-prefix { display:none }
+  .side-session-list .side-title-prefix { display:none }
   /* At minimum width keep the pencil and accessible label. */
   .side-chat-meta:has(.side-chat-context,.side-chat-changes) > .side-row-status:has([data-status="draft"]) + .side-unsent { display:none }
 }
@@ -1008,12 +1055,31 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #projectDiffList button:focus-visible > span { white-space:normal }
 #projectDiffList button:focus-visible > span[data-directory]::after { content:attr(data-directory); display:block; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #projectToolDrawer #projectDiffFindToggle { margin-inline-start:auto }
-#projectDiffFind:not([hidden]) { display:flex; flex:none; flex-wrap:wrap; align-items:center; gap:4px }
-#projectDiffFind input { flex:1 1 11ch; min-width:8ch }
-#projectDiffFind select { max-width:100%; min-width:0 }
-#projectDiffFindFiles { flex:1 1 100%; text-overflow:ellipsis }
-#projectDiffSkipped { flex-basis:100% }
-#projectDiffMatchCount { color:var(--secondary); font-size:var(--type-meta); font-variant-numeric:tabular-nums }
+#projectDiffFind:not([hidden]) {
+  display:grid; flex:none; align-items:center; gap:4px;
+  grid-template-columns:minmax(6ch,1fr) minmax(0,max-content) repeat(3,auto);
+}
+#projectDiffFind input { min-width:0; width:100% }
+#projectDiffMatchCount { color:var(--secondary); font:500 var(--type-control) var(--ui); font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+#projectDiffMatchCount:not(:empty) { margin-inline-start:6px }
+:is(#projectDiffFindPrevious,#projectDiffFindNext) svg { transform:rotate(90deg) }
+.diff-find-filters,#projectDiffSkipped { grid-column:1/-1 }
+.diff-find-filters { display:flex; gap:4px }
+#projectDiffFind select { flex:auto; min-width:0; max-width:100% }
+.diff-find-picker:has([hidden]) { display:none }
+.diff-find-picker { display:grid; grid-template-columns:minmax(0,1fr); flex:1 0 12ch; min-width:0 }
+.diff-find-picker > * { grid-area:1/1 }
+#projectDiffFileCount {
+  align-self:center; padding:0 21px 0 12px; z-index:1; pointer-events:none; font:400 var(--type-control) var(--ui);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+/* Keep the active patch and keyboard behavior of the native select. */
+#projectDiffFindFiles { width:100%; -webkit-text-fill-color:transparent }
+#projectDiffFindFiles option { -webkit-text-fill-color:currentColor }
+@media (forced-colors:active) {
+  #projectDiffFileCount { display:none }
+  #projectDiffFindFiles { -webkit-text-fill-color:currentColor }
+}
 #projectDiffPatch ::highlight(diff-results) { color:var(--text); background:color-mix(in srgb,var(--accent) 32%,var(--canvas)) }
 #projectDiffPatch ::highlight(diff-current) { color:HighlightText; background:Highlight }
 #projectToolDrawer #projectDiffExpand { display:inline-flex; align-items:center; gap:4px; padding:3px 5px; height:28px; white-space:nowrap }
@@ -1228,19 +1294,23 @@ body.compact-diff #workspaceSidebar { display:none }
 #workspaceSidebar .side-nav button[hidden], #projectToolRail button[hidden] { display:none }
 
 #sideTree button.tree-target, #treeRootActions.tree-target { outline:1px solid var(--accent); outline-offset:-1px }
-#treeActions { width:274px; min-width:0; max-width:calc(100vw - 12px); max-height:calc(100dvh - 12px); box-sizing:border-box; overscroll-behavior:contain }
+#treeActions, #treeCommands [role="menu"] { width:258px; min-width:0; max-width:calc(100vw - 12px); max-height:calc(100dvh - 12px); box-sizing:border-box; overscroll-behavior:contain }
+#treeCommands [role="menu"] { width:max-content; max-width:min(242px,calc(100vw - 12px)); min-width:min(196px,calc(100vw - 12px)) }
 #treeTarget { display:flex; align-items:center; gap:8px; padding:4px 9px 7px; margin-bottom:4px; border-bottom:1px solid var(--side-edge); font:600 var(--type-control) var(--ui) }
 #treeTarget bdi { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 #treeTarget bdi:not(:last-child) { max-width:38%; color:var(--secondary); font-weight:400 }
 #treeTarget bdi:last-child { flex:1 }
 #treeCommands hr { border:0; border-top:1px solid var(--side-edge); margin:4px 6px }
-#treeActions #treeCommands button { min-height:29px; padding:3px 9px; gap:10px; border:0; border-radius:5px }
+#treeActions #treeCommands button { min-height:28px; padding:3px 9px; gap:10px; border:0; border-radius:5px }
 #treeActions .ui-icon { flex:none; width:16px; height:16px }
 #treeActions kbd { border:0; padding:0; font:400 var(--type-meta) var(--ui) }
 #treeCommands button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#treeCommands [aria-haspopup] .ui-icon:last-child { margin-inline-start:auto; width:14px; transform:rotate(-90deg) }
+#treeCommands button[aria-expanded="true"] { background:var(--side-selected) }
 #treeCommands button[data-command="delete"], #treeCommands button[data-command="delete"] .ui-icon { color:light-dark(#a6262b,#ffaaa0) }
 #treeActions #treeCommands:not(:has(button:enabled:hover)) button:focus, #treeActions #treeCommands button:enabled:hover { background:var(--side-selected) }
-#treeCommands button[data-command="attach"] .ui-icon { color:var(--accent) }
+#treeCommands button:is([data-command="attach"],[data-command="stageDiff"]) .ui-icon { color:var(--accent) }
+#treeCommands button[data-command="workDiff"] .ui-icon { color:light-dark(#88530a,#f0c67b) }
 @media (forced-colors:active) {
   #treeActions #treeCommands button:focus { outline:2px solid Highlight; outline-offset:-2px }
 }

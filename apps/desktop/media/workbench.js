@@ -201,20 +201,25 @@ function attachmentTextPreview(source,toggle,rendered) {
 function draftItemDisclosure(by) {
   const toggle = by("draftItemsToggle"), panel = by("draftItems");
   const attachments = by("attachment"), excerpts = by("pastedText");
-  let draft, expanded = false;
+  let draft, expanded = false, items = [];
   function render() {
-    const total = attachments.childElementCount, pastes = excerpts.childElementCount;
-    const selections = [...attachments.querySelectorAll("[data-excerpt]")];
-    const paths = new Set(selections.map(chip=>chip.dataset.excerpt));
-    const files = total-selections.length+paths.size;
+    const total = items.length, pastes = excerpts.childElementCount;
+    const selections = items.filter(item=>item.kind==="selection");
+    const files = total-selections.length;
+    let summary = selections.length && selections.length+(selections.length===1 ? " excerpt" : " excerpts");
+    // Search batches retain source paths. Manual selections may only have display names.
+    if (selections.length && selections.every(item=>item.excerpt)) {
+      const paths = new Set(selections.map(({excerpt})=>JSON.stringify([excerpt.repository,excerpt.path])));
+      summary = paths.size===1 ? selections[0].excerpt.name+" · "+summary : summary+" from "+paths.size+" files";
+    }
     // Keep small drafts directly editable and never conceal a required reattachment.
     const grouped = total+pastes >= 3 && !attachments.querySelector('[data-kind="missing"]');
-    if (!files && !pastes) expanded = false;
+    if (!total && !pastes) expanded = false;
     if (grouped && panel.contains(document.activeElement)) expanded = true;
     const label = [
-      files===1 && selections.length ? selections[0].dataset.excerpt : files && files+(files===1 ? " file" : " files"),
-      selections.length && selections.length+(selections.length===1 ? " excerpt" : " excerpts"),
-      pastes && pastes+(selections.length ? (pastes===1 ? " paste" : " pastes") : (pastes===1 ? " excerpt" : " excerpts"))
+      files && files+(files===1 ? " file" : " files"),
+      summary,
+      pastes && pastes+(pastes===1 ? " paste" : " pastes")
     ].filter(Boolean).join(" · ");
     const count = by("draftItemsCount");
     if (count.textContent !== label) count.textContent = label;
@@ -227,8 +232,9 @@ function draftItemDisclosure(by) {
   toggle.onclick = () => { expanded = !expanded; render(); };
   // Paste edits, undo and draft restoration rebuild the excerpt rows independently of files.
   new MutationObserver(render).observe(excerpts,{childList:true});
-  return key => {
+  return (key,next) => {
     if (draft!==key) { draft=key; expanded=false; }
+    items=next;
     render();
   };
 }
@@ -300,6 +306,8 @@ function createAttachmentChips(by, post, review) {
   const dialog = by("attachmentsDialog");
   dialog.replaceChildren(by("desktopAttachmentLayout").content);
   dialog.setAttribute("aria-labelledby","attachmentReviewHeading");
+  const heading=by("attachmentReviewHeading"), defaultHeading=heading.textContent;
+  const actions=dialog.querySelector(".attachment-preview-header"), sourceBar=by("attachmentSourceReview");
   const picker = by("pendingAttachments");
   const choices = by("attachmentChoices");
   const warnings=by("attachmentWarnings"), reviewChanges=by("reviewAttachmentChanges");
@@ -469,12 +477,17 @@ function createAttachmentChips(by, post, review) {
     for (const radio of choices.querySelectorAll("input")) radio.checked=radio.value===current.value;
     reviewWarnings();
     by("attachmentPosition").textContent = (picker.selectedIndex+1)+" of "+count;
+    dialog.toggleAttribute("data-single",count===1);
+    heading.textContent = count===1 ? current.textContent : defaultHeading;
     by("selectedAttachmentName").textContent = current.textContent;
+    if (count===1 && !actions.contains(sourceBar)) actions.prepend(sourceBar);
+    else if (count>1 && actions.contains(sourceBar)) actions.after(sourceBar);
     by("removeAttachment").setAttribute("aria-label","Remove "+current.textContent);
     picker.title = current.textContent;
   }
   function focusReview() {
-    (compact.matches ? picker : choices.querySelector(":checked"))?.focus();
+    if (picker.options.length===1) by("closeAttachments").focus();
+    else (compact.matches ? picker : choices.querySelector(":checked"))?.focus();
   }
   function listReview() {
     const options=Array.from(picker.options);
@@ -519,8 +532,6 @@ function createAttachmentChips(by, post, review) {
     for (const {target} of entries) fitChip(target);
   });
   function labelChip(chip,item) {
-    if (item.excerpt) chip.dataset.excerpt=item.excerpt.name;
-    else delete chip.dataset.excerpt;
     const missing = item.kind==="missing";
     const open=chip.querySelector(".attachment-open"), remove=chip.querySelector(".attachment-remove");
     open.setAttribute("aria-label",missing ? "Reattach "+item.name : "Preview "+item.label);
@@ -595,7 +606,7 @@ function createAttachmentChips(by, post, review) {
       if (pending.has(item.id)) add(item,list.children[index] || null);
     });
     by("attachmentChips").hidden = !items.length;
-    updateDisclosure(draftKey);
+    updateDisclosure(draftKey,items);
     for (const name of list.querySelectorAll(".attachment-name")) {
       chipSizes.observe(name);
       fitChip(name);
@@ -1121,9 +1132,17 @@ function setupPermissionLayout(by) {
     if (message.type !== "desktopSetup") return;
     by("checkBranchPR").disabled = !message.workspace;
     const project = message.projects?.find(item => item.id === message.projectId);
-    by("activeProjectName").textContent = project?.name || "";
-    by("activeProjectName").hidden = !project;
-    by("activeProjectName").title = project?.name || "";
+    const projectLabel = by("activeProjectName");
+    projectLabel.hidden = !project;
+    projectLabel.title = project?.name || "";
+    // Let CSS trim the middle only when the header runs out of room. Keep
+    // joined characters intact at the split, including emoji and accents.
+    const letters = [...new Intl.Segmenter().segment(projectLabel.title)].map(part=>part.segment);
+    const tail = document.createElement("span");
+    tail.textContent = letters.splice(Math.ceil(letters.length * .65)).join("");
+    const start = document.createElement("span");
+    start.textContent = letters.join("");
+    projectLabel.replaceChildren(start,tail);
     const folder = message.recentWorkspaces.find(dir => dir.path === message.activePath);
     by("starterWorkspace").textContent = message.profileName && message.workspace ?
       folder?.name || message.activePath?.split(/[\\/]/).pop() || "" : "";

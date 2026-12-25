@@ -29,7 +29,8 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
           {command:"inspect",args:[]},
           {command:"check-release",args:["--target","harbor-nightly"],exitCode:1,
             stdout:"Checking manifests\n"+"Scanning\n".repeat(80),stderr:"Build incomplete"},
-          {command:"publish-preview",args:[],timedOut:true}
+          {command:"publish-preview",args:[],timedOut:true,stderr:"Waiting for a connection",
+            stdout:"Retrying\n".repeat(50)+"Error: unreachable host\n"+"Closing\n".repeat(50)}
         ]});
       await save();
       return session.sessionId;
@@ -61,6 +62,15 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.equal(await work.locator(".work-command[data-failed]:focus code").textContent(),"check-release --target harbor-nightly");
     assert.deepEqual(await work.locator(".work-command[data-failed] code").allTextContents(),["check-release --target harbor-nightly","publish-preview"]);
     assert.equal(await work.locator(".work-output").first().innerText(),"Build incomplete");
+    const command=work.locator(".work-body > .work-command:first-child .work-invocation");
+    assert.equal(await command.getAttribute("aria-expanded"),"false");
+    assert.ok(await command.evaluate(button=>button.previousElementSibling.matches("pre.work-output")));
+    await command.press("Enter");
+    assert.equal(await command.getAttribute("aria-expanded"),"true");
+    await command.press("Space");
+    const logs=work.locator(".work-command[data-failed]").last().locator(".work-output");
+    assert.ok(await logs.first().evaluate(output=>output.scrollTop>0 && output.innerText.includes("Error: unreachable host")));
+    assert.equal(await logs.last().innerText(),"Waiting for a connection");
     assert.ok(await work.getByText("Build incomplete",{exact:true}).evaluate(output=>{
       const bounds=output.getBoundingClientRect(),chat=output.closest("#chat").getBoundingClientRect();
       return bounds.height>0 && bounds.top>=chat.top && bounds.bottom<=chat.bottom;
@@ -76,6 +86,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
       },term);
       assert.equal(await page.locator("#transcriptMatchCount").textContent(),"1 of 1");
       assert.equal(await work.evaluate(details=>details.open),true);
+      if (term==="harbor-nightly") assert.equal(await command.getAttribute("aria-expanded"),"true");
       await work.locator("summary").click();
     }
     await page.locator("#transcriptQuery").press("Escape");

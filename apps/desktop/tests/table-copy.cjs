@@ -65,6 +65,13 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   assert.equal(metrics.wrapping,"nowrap");
   assert.equal(metrics.alignment,"end");
   await region.evaluate(wrapper=>{wrapper.scrollLeft=0;});
+  const right=region.getByRole("button",{name:"Scroll table right"});
+  await right.waitFor();
+  assert.equal(await region.getByRole("button",{name:"Expand table"}).evaluate(el=>getComputedStyle(el).opacity),"1");
+  await right.press("Enter");
+  assert.ok(await region.evaluate(wrapper=>wrapper.scrollLeft>0));
+  await region.getByRole("button",{name:"Scroll table left"}).click();
+  assert.equal(await region.evaluate(wrapper=>wrapper.scrollLeft),0);
   await region.press("Control+f");
   await page.locator("#transcriptQuery").fill("settlement-2026-09-18-EU");
   await page.locator("#transcriptMatchCount").getByText("1 of 1",{exact:true}).waitFor();

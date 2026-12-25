@@ -19,6 +19,14 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   const disclosure = results.locator('summary[title="src/reconcile.js"]');
   assert.equal(await disclosure.locator("small").textContent(),"2 hits · 1 line");
   assert.equal(await results.locator('summary[title="examples/diagnostics.txt"] small').textContent(),"1 hit · 1 line");
+  const single=results.locator('button[data-path="examples/diagnostics.txt"]');
+  assert.equal(await single.locator(".file-text-path").innerText(),"examples/diagnostics.txt");
+  assert.ok(await single.evaluate(button=>{
+    const row=button.closest("details").getBoundingClientRect();
+    const path=button.querySelector(".file-text-path").getBoundingClientRect();
+    const mark=button.querySelector("mark").getBoundingClientRect();
+    return row.height<=34 && path.width>0 && path.right<mark.left && path.top<mark.bottom;
+  }),"A single hit fits the path and highlighted snippet in one compact row");
   assert.ok(await disclosure.evaluate(header=>{
     const name=header.querySelector("strong").getBoundingClientRect();
     const directory=header.querySelector("span").getBoundingClientRect();
@@ -116,10 +124,20 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
     await page.locator("#fileTextSelection").filter({hasText:"3 selected · 2 excerpts"}).waitFor();
   };
   await selectRows();
+  assert.equal(await page.locator("#fileTextAdd").innerText(),"Add 2 excerpts");
   await page.locator("#fileTextPreview").click();
   const excerpts=page.locator("#fileTextExcerpts");
   await excerpts.waitFor();
   assert.deepEqual((await excerpts.locator("pre").allTextContents()).sort(),[sample,batchQuery].sort());
+  assert.equal(await page.locator("#fileTextHeading").innerText(),"Preview · 2 excerpts");
+  assert.ok(await input.isHidden());
+  assert.equal(await excerpts.locator("pre [data-line='4']").textContent(),"validateExtract 2\r\n");
+  await page.getByRole("button",{name:"Back to results",exact:true}).click();
+  assert.ok(await input.isVisible());
+  assert.equal(await input.inputValue(),batchQuery);
+  assert.equal(await results.locator("input:checked").count(),3);
+  await page.locator("#fileTextPreview").click();
+  await excerpts.waitFor();
   await fs.writeFile(second,batchQuery+" updated");
   await page.locator("#fileTextAdd").click();
   await page.locator("#fileTextBatchNotice").filter({hasText:"changed since the search"}).waitFor();
@@ -133,6 +151,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   assert.equal(await prompt.inputValue(),initial);
   assert.ok(await prompt.evaluate(node=>document.activeElement===node));
   assert.equal(await chips.count(),2);
+  await page.locator("#draftItemsCount").filter({hasText:"2 excerpts from 2 files"}).waitFor({state:"attached"});
   for (const [fileName,range,source] of [["batch-a.txt","1–5",sample],["batch-b.txt","1–1",batchQuery+" updated"]]) {
     await page.getByRole("button",{name:"Preview "+fileName+" · lines "+range,exact:true}).click();
     assert.equal(await page.locator("#attachmentText").textContent(),source);

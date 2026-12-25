@@ -4,6 +4,7 @@ function createAttachmentFind(by,dialog) {
   const panel=by("attachmentFind"), toggle=by("attachmentFindToggle");
   const input=by("attachmentQuery"), scope=by("attachmentFindScope"), status=by("attachmentMatchCount");
   const previous=by("attachmentFindPrevious"), next=by("attachmentFindNext"), source=by("attachmentSource");
+  const clearQuery=by("attachmentFindClear");
   const attached=by("attachmentText"), current=by("attachmentCurrentText");
   const gutter=document.createElement("span");
   gutter.className="attachment-line-numbers";
@@ -46,6 +47,7 @@ function createAttachmentFind(by,dialog) {
     }
   };
   function clear() {
+    pre?.parentElement.style.removeProperty("--attachment-active-line");
     CSS.highlights.delete("attachment-results");
     CSS.highlights.delete("attachment-current");
     group=undefined;
@@ -63,7 +65,9 @@ function createAttachmentFind(by,dialog) {
     const highlight=new Highlight(range);
     highlight.priority=2;
     CSS.highlights.set("attachment-current",highlight);
-    const line=(location?.startLine ?? 1)+(pre.textContent.slice(0,offset).match(/\r\n?|\n/g)?.length || 0);
+    const row=pre.textContent.slice(0,offset).match(/\r\n?|\n/g)?.length || 0;
+    pre.parentElement.style.setProperty("--attachment-active-line",row);
+    const line=(location?.startLine ?? 1)+row;
     pointTo(line);
     status.textContent=(index+1)+" of "+total+" · Line "+line;
     const box=pre.parentElement, rect=box.getBoundingClientRect(), hit=range.getBoundingClientRect();
@@ -74,6 +78,7 @@ function createAttachmentFind(by,dialog) {
     box.scrollIntoView({block:"nearest"});
   }
   function search() {
+    clearQuery.hidden=!input.value;
     clear();
     if (input.value) {
       [group]=renderedTextMatches(pre,literalFindPattern(input.value),"pre");
@@ -87,8 +92,8 @@ function createAttachmentFind(by,dialog) {
     gutter.remove();
     box.classList.remove("numbered");
     box.scrollTo(position.left,position.top);
-    pre=undefined;
     clear();
+    pre=undefined;
   }
   function choose() {
     restore();
@@ -137,6 +142,11 @@ function createAttachmentFind(by,dialog) {
   }
   toggle.onclick=()=>panel.hidden ? open() : close(true);
   input.oninput=search;
+  clearQuery.onclick=()=>{
+    input.value="";
+    search();
+    input.focus();
+  };
   scope.onchange=choose;
   previous.onclick=()=>select(index-1);
   next.onclick=()=>select(index+1);
