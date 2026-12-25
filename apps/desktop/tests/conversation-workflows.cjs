@@ -131,7 +131,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   const changedRow=page.locator('#sideTree [data-path="rail notes.ts"]');
   assert.equal(await changedRow.locator('svg[data-file-icon="code"][aria-hidden="true"]').count(),1);
   await page.waitForFunction(()=>document.querySelector('#sideTree [data-path="rail notes.ts"]')?.dataset.change==="Both");
-  assert.match(await changedRow.getAttribute("aria-description"),/^Both · staged, unstaged/);
+  assert.match(await changedRow.getAttribute("aria-description"),/staged changes and additional unstaged edits/);
   const newRow=page.locator('#sideTree [data-path="rail draft.txt"]');
   assert.equal(await newRow.getAttribute("data-change"),"New");
   assert.match(await newRow.getAttribute("aria-description"),/^New · untracked/);
@@ -141,6 +141,20 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     assert.equal(await marker.getAttribute("aria-hidden"),"true");
     assert.equal(await marker.innerText(),status);
     assert.ok(await marker.evaluate(icon=>icon.parentElement.lastElementChild===icon));
+  }
+  const treePreview=page.locator("#sideFilePreview");
+  await treePreview.evaluate(el=>{el.focus();el.setSelectionRange(6,11);});
+  await page.locator("#sideSelectionCount").filter({hasText:"Line 1 selected"}).waitFor();
+  for (const [kind,text] of [["staged","index version"],["unstaged","working version"]]) {
+    await changedRow.click({button:"right"});
+    await page.getByRole("menuitem",{name:"View "+kind+" changes",exact:true}).click();
+    await page.locator("#projectDiffPatch .diff-add").filter({hasText:text}).waitFor();
+    assert.equal(await diffList.locator('[aria-current=true]').getAttribute("data-path"),"rail notes.ts");
+    assert.equal(await diffList.locator('[aria-current=true]').getAttribute("data-kind"),kind);
+    await page.locator("#closeProjectTool").click();
+    await changedRow.waitFor();
+    assert.ok(await changedRow.evaluate(row=>row===document.activeElement));
+    assert.equal(await treePreview.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),"label");
   }
   assert.ok(await page.locator("#sideFilesPane .side-heading #treeRootActions").isVisible());
   const searchWidths=await page.locator(".file-search-tools button").evaluateAll(buttons=>buttons.map(button=>button.offsetWidth));

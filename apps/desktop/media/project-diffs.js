@@ -37,7 +37,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   // always use every matching change, even if its group is closed.
   let groups, reviewScope = [], matches = [], listed = [], offset = 0;
   let pathLabels = new Map();
-  let returnPoint;
+  let returnPoint, workingMap;
   let browsing = false;
   const progress=by("diffProgress"), mark=by("diffMarkReviewed"), nextPending=by("diffNextUnreviewed");
   const loadRemaining=by("diffLoadRemaining"), nextIncomplete=by("diffNextIncomplete");
@@ -432,6 +432,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   }
 
   function showDiff(diff,workingChanges=[],truncated=false,hunkKeys=[]) {
+    workingMap=workingChanges;
     const lines = diff.replace(/\r?\n$/,"").split(/\r?\n/);
     // Keep the DOM bounded for patches with tens of thousands of short lines.
     // Raw mode still provides scoped search and hunk navigation.
@@ -583,7 +584,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     selectHunk(hunks.length ? 0 : -1);
   }
 
-  async function open({path,kind},button,saved,expand) {
+  async function open({path,kind},button,saved,expand,loaded) {
     savePosition();
     const wasRaw=!raw.hidden, top=patch.scrollTop, left=patch.scrollLeft;
     const current = ++generation;
@@ -599,7 +600,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     try {
       const key=reviewKey(selected);
       const expandedRevision=expand || expandedRevisions.get(key) || readMarks(groups.storage).get(key);
-      const result = await request({action:"projectDiff",workspaceKey,repository,sessionId,subfolder:child.value,path,kind,expandedRevision});
+      const result = loaded || await request({action:"projectDiff",workspaceKey,repository,sessionId,subfolder:child.value,path,kind,expandedRevision});
       if (current !== generation) return;
       showDiff(result.diff,result.workingChanges,result.truncated,result.hunkKeys);
       revision=result.revision;
@@ -640,6 +641,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       }
       const change=restoreHunk(saved || previous);
       if (change) report([notice,change].filter(Boolean).join(" "));
+      if (loaded) find.refresh();
     } catch (error) {
       if (current === generation) {
         const key=reviewKey(selected);
@@ -654,6 +656,27 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     }
   }
 
+  // Keep the live Find ranges when returning from source. Rebuild them only
+  // if the patch or the mapping from staged to working lines actually changed.
+  async function recheckSearch() {
+    if (by("projectDiffFind").hidden || !selected) return;
+    const ticket=generation;
+    let result;
+    try {
+      result=await request({action:"projectDiff",workspaceKey,repository,sessionId,
+        subfolder:child.value,...selected,expandedRevision:revision});
+    } catch {
+      // Reopen through the regular error path if the file disappeared.
+    }
+    if (!visible || ticket!==generation) return;
+    if (result && (result.revision || result.continuation)===(revision || continuation) &&
+      JSON.stringify(result.workingChanges===undefined ? [] : result.workingChanges)===JSON.stringify(workingMap)) return;
+    const refocus=review.contains(document.activeElement);
+    await open(selected,list.querySelector('[aria-current]'),savePosition(),undefined,result);
+    if (refocus && visible && document.activeElement===document.body)
+      (by("projectDiffFind").hidden ? refresh : by("projectDiffQuery")).focus({preventScroll:true});
+  }
+
   function showRepositories(repositories=[]) {
     const saved=child.value;
     child.parentElement.hidden=!repositories.length;
@@ -666,7 +689,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     child.value=repositories.includes(saved) ? saved : "";
   }
 
-  async function reload(discover=true,saved) {
+  async function reload(discover=true,saved,target) {
     const current = ++generation;
     list.replaceChildren();
     groupBar.replaceChildren();
@@ -694,6 +717,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       let result = await request({...scope,subfolder:discover ? "" : child.value});
       if (current !== generation) return;
       if (discover) showRepositories(result.repositories);
+      if (target && !result[target.kind]?.includes(target.path)) {
+        report("The "+target.kind+" change for "+target.path+" is no longer available. Refresh Files to see current changes.");
+        return;
+      }
       if (result.repositories) {
         if (!child.value) {
           const hint=result.repositories.length ? "Choose a repository to review changes." :
@@ -708,7 +735,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       groups.storage="codefactory.diffReviewed."+result.reviewScope;
       pathLabels = changedFileLabels(groups);
       filter.disabled = kindFilter.disabled = reviewFilter.disabled = false;
+      if (target) selected=target;
       filterChanges(true,saved);
+      if (target) list.querySelector('[aria-current]')?.scrollIntoView({block:"nearest"});
       void checkMarks(groups);
     } catch (error) {
       if (current === generation) report(errorText(error));
@@ -875,23 +904,38 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       attached=new Set(keys);
       updateAttachmentActions();
     },
-    setVisible(value) {
-      if (visible === value) return;
+    setVisible(value,target) {
+      if (visible === value && !target) return;
       if (!value) savePosition();
       visible = value;
-      if (!visible) find.close();
+      if (target) {
+        returnPoint=undefined;
+        selected=undefined;
+        collapsed.clear();
+        find.close();
+        filter.value="";
+        kindFilter.value=reviewFilter.value="all";
+        browsing=false;
+        showRepositories();
+        return void reload(true,undefined,target);
+      }
       if (returnPoint) {
         if (visible) {
           patch.scrollTo(returnPoint.left,returnPoint.top);
           list.scrollTop=returnPoint.listTop;
           returnPoint.button.focus({preventScroll:true});
           returnPoint=undefined;
+          void recheckSearch();
         }
         return;
       }
+      if (!visible) find.close();
       void reload();
     },
-    discardReturn() { returnPoint=undefined; },
+    discardReturn() {
+      if (returnPoint) find.close();
+      returnPoint=undefined;
+    },
     setScope(key,folder,session) {
       if (workspaceKey === key && repository === folder && sessionId === session) return;
       positions.clear();

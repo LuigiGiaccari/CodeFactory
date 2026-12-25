@@ -1191,6 +1191,12 @@ function conversationCitation(label,target) {
   };
   chat.onscroll = () => { jumpLatest.hidden = !awayFromLatest(); };
   if (transcript) {
+    pastes?.enableQuotes(chat,index=>{
+      transcriptFind?.close(false);
+      offerReturn(readingAnchor());
+      goToReadingPosition({index,offset:12,thinkingOpen:true});
+      chat.focus({preventScroll:true});
+    });
     chat.addEventListener("scrollend",rememberReadingPosition);
     window.addEventListener("pagehide",rememberReadingPosition);
     by("dismissReadingReturn").onclick=dismissReturn;

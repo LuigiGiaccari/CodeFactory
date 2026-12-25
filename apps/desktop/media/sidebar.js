@@ -55,7 +55,7 @@
     setProjectTool("diffs");
     updateLayout();
   };
-  let projectTool;
+  let projectTool, diffOrigin;
   let priorSideView;
   let expanded = !narrow.matches;
   let workspaceKey, activeId, fileSessionId, sessionItems = [], locked = false;
@@ -454,7 +454,10 @@
   };
   function setProjectTool(name) {
     // Measure the outgoing patch before the hidden drawer loses its layout.
-    if (projectTool==="diffs" && name!=="diffs") projectDiffs.setVisible(false);
+    if (projectTool==="diffs" && name!=="diffs") {
+      projectDiffs.setVisible(false);
+      diffOrigin=undefined;
+    }
     setFileFocus(false);
     // Files and Browser share their live controls with the workspace sidebar.
     if (projectTool && projectTool !== "diffs") {
@@ -481,6 +484,29 @@
     }
   }
   function closeProjectTool(restoreFocus = false) {
+    const origin=diffOrigin;
+    if (restoreFocus && origin?.trigger.isConnected && origin.valid()) {
+      setProjectTool(origin.right ? "files" : undefined);
+      if (!origin.right) view="files";
+      expanded=origin.right && narrow.matches ? false : origin.expanded;
+      updateLayout();
+      origin.trigger.focus({preventScroll:true});
+      if (origin.location && origin.previewId===previewId && (origin.docked || !fileReader.hidden)) {
+        const {start,end,direction,top,left}=origin.location;
+        if (origin.docked && !narrow.matches) {
+          setDocked(true);
+          fileReader.hidden=false;
+          fileHistory.visit(shownLocation);
+          updateLayout();
+        }
+        selectionCleared=false;
+        highlighted=start<end;
+        filePreview.setSelectionRange(start,end,direction);
+        filePreview.scrollTo(left,top);
+        updateSelection();
+      }
+      return;
+    }
     const trigger = railButtons[projectTool];
     setProjectTool(undefined);
     updateLayout();
@@ -593,7 +619,10 @@
   });
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open], :popover-open")) return;
-    if (!fileReader.hidden && !fileReader.inert) {
+    if (diffOrigin && drawer.contains(event.target)) {
+      event.preventDefault();
+      closeProjectTool(true);
+    } else if (!fileReader.hidden && !fileReader.inert) {
       event.preventDefault();
       if (focusOrigin) { setFileFocus(false); focusFile.focus(); }
       else if (!backToDiff.hidden) backToDiff.click();
@@ -853,18 +882,24 @@
     const reading = {};
     dialog.reading = reading;
     const previous=by("archivePreviousMatch"), next=by("archiveNextMatch"), restore=by("archiveRestore");
-    const query=filter.value.trim(), pattern=query && new RegExp(RegExp.escape(query),"giu");
+    const find=by("archiveFindToggle"), input=by("archiveQuery"), closeFind=by("archiveFindClose");
+    const positionLabel=by("archiveMatchPosition"), panel=by("archiveMatches");
+    const query=filter.value.trim(), globalPattern=query && new RegExp(RegExp.escape(query),"giu");
     const current=()=>dialog.open && dialog.reading===reading;
-    const more=()=>searchResult?.groups.at(-1)===group && searchResult.continuation;
+    const fetchPage=before=>api.organizeConversation({...target,action:"readArchive",before});
+    const more=()=>!saved && searchResult?.groups.at(-1)===group && searchResult.continuation;
+    let pattern=globalPattern, matches=group.matches, saved, displayed, timer, generation=0;
     let index=group.matches.indexOf(hit), occurrence=0, busy=false;
     const marks=new Map();
     function showMatch() {
-      const match=group.matches[index], total=matchCount(group.matches);
-      const position=match ? matchCount(group.matches.slice(0,index))+occurrence+1 : 0;
-      by("archiveMatches").hidden=!total;
-      by("archiveMatchPosition").textContent=position ? "Match "+position+" of "+total+(more()?" loaded":"") : total+" message match"+(total===1?"":"es");
-      previous.disabled=busy || position<=1;
-      next.disabled=busy || (position===total && !more());
+      const match=matches[index], total=matchCount(matches);
+      const position=match ? matchCount(matches.slice(0,index))+occurrence+1 : 0;
+      panel.hidden=!total && !saved;
+      if (position) positionLabel.textContent="Match "+position+" of "+total+(more()?" loaded":"");
+      else if (saved) positionLabel.textContent=pattern ? "No matches" : "";
+      else positionLabel.textContent=total+" message match"+(total===1?"":"es");
+      previous.disabled=busy || (saved ? total<2 : position<=1);
+      next.disabled=busy || (saved ? total<2 : position===total && !more());
       messages.querySelector("mark[aria-current]")?.removeAttribute("aria-current");
       const mark=marks.get(match?.index)?.[occurrence];
       mark?.setAttribute("aria-current","true");
@@ -872,37 +907,131 @@
     }
     function loading(value) {
       busy=value;
+      find.disabled=value && !saved;
       earlier.disabled=newer.disabled=restore.disabled=value;
       if (value) previous.disabled=next.disabled=true;
       else showMatch();
     }
     async function step(direction) {
       if (busy) return;
-      const selected=group.matches[index];
+      const selected=matches[index];
       const nextOffset=occurrence+direction;
       if (selected && nextOffset>=0 && nextOffset<(selected.snippet.occurrences || 1)) occurrence=nextOffset;
       else {
         const cursor=more();
-        if (direction>0 && index===group.matches.length-1 && cursor) {
+        if (direction>0 && index===matches.length-1 && cursor) {
           loading(true);
           await loadSearchPage(searchTicket,query,cursor);
           if (!current()) return;
           loading(false);
           if (cursor===more()) { status.textContent="Could not load more matches. Try again."; return; }
         }
-        const item=group.matches[index+direction];
+        const destination=saved ? (index+direction+matches.length)%matches.length : index+direction;
+        const item=matches[destination];
         if (!item) return;
-        index+=direction;
+        index=destination;
         occurrence=direction>0 ? 0 : (item.snippet.occurrences || 1)-1;
       }
-      const entry=group.matches[index].index;
-      if (!marks.has(entry)) return read([undefined,entry+1]);
+      const entry=matches[index];
+      if (!marks.has(entry.index)) return read(saved ? [entry.before] : [undefined,entry.index+1]);
       showMatch();
     }
+    // Keep the sidebar query, its continuation and the reader's original page intact.
+    // The local scan retains only hit counts and page cursors beyond the displayed page.
+    async function scan(ticket) {
+      if (!current() || ticket!==generation) return;
+      const hits=[];
+      let before;
+      try {
+        do {
+          const page=before===saved.displayed.pages.at(-1) ? saved.displayed.page : await fetchPage(before);
+          if (!current() || ticket!==generation) return;
+          for (const entry of page.entries.toReversed()) {
+            let occurrences=0;
+            for (const _ of entry.text.matchAll(pattern)) occurrences++;
+            if (occurrences) hits.push({index:entry.index,before,snippet:{occurrences}});
+          }
+          before=page.before;
+        } while (before!=null);
+        matches=hits.reverse();
+        if (matches.length) {
+          index=0;
+          await read([matches[0].before]);
+        } else loading(false);
+      } catch (error) {
+        if (!current() || ticket!==generation) return;
+        loading(false);
+        positionLabel.textContent="Search incomplete";
+        status.textContent=errorText(error);
+      }
+    }
+    input.oninput=()=>{
+      const ticket=++generation;
+      clearTimeout(timer);
+      matches=[];
+      index=-1;
+      occurrence=0;
+      pattern=null;
+      if (displayed.page!==saved.displayed.page || marks.size) {
+        render(saved.displayed.page,saved.displayed.pages);
+      }
+      messages.scrollTop=saved.top;
+      status.textContent="";
+      const term=input.value.trim();
+      if (!term) return loading(false);
+      pattern=new RegExp(RegExp.escape(term),"giu");
+      loading(true);
+      positionLabel.textContent="Searching…";
+      timer=setTimeout(()=>void scan(ticket),140);
+    };
+    function openFind() {
+      if (!saved) {
+        if (busy || !displayed) return;
+        saved={displayed,index,occurrence,top:messages.scrollTop,outer:dialog.scrollTop,focus:document.activeElement};
+        earlier.hidden=newer.hidden=true;
+        panel.hidden=input.hidden=closeFind.hidden=false;
+        find.setAttribute("aria-expanded","true");
+        input.value="";
+        input.oninput();
+      }
+      input.focus();
+      input.select();
+    }
+    function endFind() {
+      ++generation;
+      clearTimeout(timer);
+      const {displayed:original,top,outer,focus}=saved;
+      index=saved.index;
+      occurrence=saved.occurrence;
+      saved=undefined;
+      pattern=globalPattern;
+      matches=group.matches;
+      input.hidden=closeFind.hidden=true;
+      find.setAttribute("aria-expanded","false");
+      render(original.page,original.pages);
+      loading(false);
+      messages.scrollTop=top;
+      dialog.scrollTop=outer;
+      focus.focus({preventScroll:true});
+    }
+    find.onclick=()=>saved ? endFind() : openFind();
+    closeFind.onclick=endFind;
     previous.onclick=()=>step(-1);
     next.onclick=()=>step(1);
     dialog.onkeydown=event=>{
-      if (event.key!=="F3" || event.ctrlKey || event.altKey || event.metaKey) return;
+      if (event.isComposing || event.altKey) return;
+      if (event.ctrlKey || event.metaKey) {
+        if (event.shiftKey || event.key.toLowerCase()!=="f") return;
+        event.preventDefault();
+        event.stopPropagation();
+        return openFind();
+      }
+      if (saved && event.key==="Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        return endFind();
+      }
+      if (event.key!=="F3" && !(event.key==="Enter" && event.target===input)) return;
       event.preventDefault();
       event.stopPropagation();
       (event.shiftKey ? previous : next).click();
@@ -922,50 +1051,64 @@
         if (current()) { status.textContent=errorText(error); loading(false); }
       }
     };
-    by("archiveMatches").hidden=true;
+    panel.hidden=input.hidden=closeFind.hidden=find.disabled=true;
+    find.setAttribute("aria-expanded","false");
+    dialog.onclose=()=>{
+      if (current()) return;
+      clearTimeout(timer);
+      saved=displayed=undefined;
+      matches=[];
+      marks.clear();
+      input.value="";
+      messages.replaceChildren();
+    };
     by("archiveReaderTitle").textContent = group.title || "Untitled conversation";
     by("archiveReaderLocation").textContent = ["Archived",group.projectName,group.folder,group.treeLabel].filter(Boolean).join(" · ");
     messages.replaceChildren();
     earlier.hidden = newer.hidden = true;
     dialog.showModal();
     async function read(pages) {
+      const ticket=++generation;
       loading(true);
       status.textContent = "Loading messages…";
       try {
-        const page = await api.organizeConversation({...target,action:"readArchive",before:pages.at(-1)});
-        if (!dialog.open || dialog.reading !== reading) return;
-        const fragment = document.createDocumentFragment();
-        marks.clear();
-        for (const entry of page.entries) {
-          const article = document.createElement("article"), author = document.createElement("strong"), body = document.createElement("p");
-          author.textContent = entry.role === "user" ? "You" : "CodeFactory";
-          const found=[];
-          let offset=0;
-          for (const match of pattern ? entry.text.matchAll(pattern) : []) {
-            const mark=document.createElement("mark");
-            mark.textContent=match[0];
-            body.append(entry.text.slice(offset,match.index),mark);
-            offset=match.index+match[0].length;
-            found.push(mark);
-          }
-          body.append(entry.text.slice(offset));
-          if (found.length) marks.set(entry.index,found);
-          article.append(author,body);
-          fragment.append(article);
-        }
-        messages.replaceChildren(fragment);
-        status.textContent = page.entries.length ? "" : "No messages in this conversation.";
-        earlier.hidden = page.before == null;
-        newer.hidden = pages.length === 1;
-        earlier.onclick = () => void read([...pages,page.before]);
-        newer.textContent = index>=0 && pages.length === 2 ? "Latest messages" : "Newer messages";
-        newer.onclick = () => void read(pages.slice(0,-1));
-        messages.scrollTop = 0;
+        const page = await fetchPage(pages.at(-1));
+        if (current() && ticket===generation) render(page,pages);
       } catch (error) {
-        if (dialog.reading === reading) status.textContent = errorText(error);
+        if (current() && ticket===generation) status.textContent = errorText(error);
       } finally {
-        if (current()) loading(false);
+        if (current() && ticket===generation) loading(false);
       }
+    }
+    function render(page,pages) {
+      displayed={page,pages};
+      const fragment = document.createDocumentFragment();
+      marks.clear();
+      for (const entry of page.entries) {
+        const article = document.createElement("article"), author = document.createElement("strong"), body = document.createElement("p");
+        author.textContent = entry.role === "user" ? "You" : "CodeFactory";
+        const found=[];
+        let offset=0;
+        for (const match of pattern ? entry.text.matchAll(pattern) : []) {
+          const mark=document.createElement("mark");
+          mark.textContent=match[0];
+          body.append(entry.text.slice(offset,match.index),mark);
+          offset=match.index+match[0].length;
+          found.push(mark);
+        }
+        body.append(entry.text.slice(offset));
+        if (found.length) marks.set(entry.index,found);
+        article.append(author,body);
+        fragment.append(article);
+      }
+      messages.replaceChildren(fragment);
+      status.textContent = page.entries.length ? "" : "No messages in this conversation.";
+      earlier.hidden = !!saved || page.before == null;
+      newer.hidden = !!saved || pages.length === 1;
+      earlier.onclick = () => void read([...pages,page.before]);
+      newer.textContent = index>=0 && pages.length === 2 ? "Latest messages" : "Newer messages";
+      newer.onclick = () => void read(pages.slice(0,-1));
+      messages.scrollTop = 0;
     }
     void read(hit ? [undefined,hit.index+1] : [undefined]);
   }
@@ -2129,7 +2272,7 @@
   };
   function markEdited(row) {
     const path = row.dataset.path;
-    const kinds = !treeRepository && gitEdits.get(path) || [];
+    const kinds = gitEdits.get(path) || [];
     const inChat = !treeRepository && chatEdits.has(path);
     if (!kinds.length && !inChat) {
       if (row.dataset.change) row.querySelector(".tree-change")?.remove();
@@ -2141,7 +2284,8 @@
     const staged=kinds.includes("staged"), unstaged=kinds.includes("unstaged");
     const change=kinds.includes("untracked") ? "New" : staged && unstaged ? "Both" :
       staged ? "Staged" : unstaged ? "Unstaged" : "Chat";
-    const details = [...kinds, ...(inChat ? ["changed in this chat"] : [])].join(", ");
+    const details = change==="Both" ? "This file has staged changes and additional unstaged edits. Right-click to view either diff." :
+      kinds.join(", ");
     if (row.dataset.change !== change) {
       row.querySelector(".tree-change")?.remove();
       const marker = document.createElement("span");
@@ -2153,19 +2297,19 @@
     }
     // The shared help popover reads the same description on hover and keyboard focus.
     row.removeAttribute("title");
-    row.setAttribute("aria-description",change+" · "+details+" · "+path);
+    row.setAttribute("aria-description",[change,details,inChat && "changed in this chat",path].filter(Boolean).join(" · "));
   }
   function markEditedRows() {
     for (const row of fileTree.querySelectorAll("button[data-path]:not([aria-expanded])")) markEdited(row);
   }
   async function refreshFileChanges() {
     void changedFiles.refresh();
-    const generation = ++changeGeneration, scope = workspaceKey;
+    const generation = ++changeGeneration, scope = workspaceKey, repository=treeRepository;
     let changes;
     try {
-      changes = await api.files({action:"treeChanges",workspaceKey:scope});
+      changes = await api.files({action:"treeChanges",workspaceKey:scope,repository,sessionId:fileSessionId});
     } catch { /* Non-Git folders still show edits recorded in the chat. */ }
-    if (generation !== changeGeneration || scope !== workspaceKey) return;
+    if (generation !== changeGeneration || scope !== workspaceKey || treeRepository!==repository) return;
     gitEdits = new Map();
     for (const {path,kind} of changes?.files || []) {
       if (!gitEdits.has(path)) gitEdits.set(path,[]);
@@ -2205,6 +2349,22 @@
       if (!valid()) return;
       try {
         switch (command) {
+          case "stageDiff":
+          case "workDiff":
+          case "newDiff": {
+            const kind={stageDiff:"staged",workDiff:"unstaged",newDiff:"untracked"}[command];
+            // Save the Files pane, not a path lookup: equal paths can belong to
+            // different repositories, and a menu need not target the preview.
+            diffOrigin={trigger,valid,right:projectTool==="files",expanded,previewId,
+              docked:fileReader.hasAttribute("data-docked"),
+              location:!fileReader.hidden && previewId && shownLocation && {...shownLocation}};
+            backToDiff.hidden=true;
+            setProjectTool("diffs");
+            projectDiffs.setVisible(true,{path:ref,kind});
+            updateLayout();
+            by("closeProjectTool").focus();
+            return;
+          }
           case "cut":
           case "copy":
             treeClipboard = {scope,ref,directory,command:command === "cut" ? "move" : "copy"};
@@ -2312,6 +2472,12 @@
       ["find","Find in folder…","search"]
     ];
     const paths = [["relative","Copy relative path","relative"],["path","Copy full path","link"]];
+    const changes=!directory && gitEdits.get(ref);
+    if (changes) {
+      if (changes.includes("staged")) explore.push(["stageDiff","View staged changes","diff"]);
+      if (changes.includes("unstaged")) explore.push(["workDiff","View unstaged changes","diff"]);
+      if (changes.includes("untracked")) explore.push(["newDiff","View new file diff","diff"]);
+    }
     const editItems = [["cut","Cut","cut","Control+X"],["copy","Copy","copy","Control+C"],paste,["rename","Rename…","rename","F2"]];
     const remove = [["delete","Move to Trash…","delete","Delete"]];
     const groups = repository ? [explore,paths] :
@@ -2440,6 +2606,8 @@
   }
   function changeTreeRepository(repository) {
     treeMenu.close();
+    ++changeGeneration;
+    gitEdits.clear();
     treeRepository = treePicker.value = diffPicker.value = repository;
     projectDiffs.setScope(workspaceKey,treeRepository,fileSessionId);
     updateTreeWorkspace();
@@ -2449,7 +2617,10 @@
     delete fileTree.dataset.pages;
     delete fileTree.dataset.cursor;
     treeNotice.hidden = true;
-    if (workspaceKey && isPaneVisible("files")) void reloadTree(false);
+    if (workspaceKey && isPaneVisible("files")) {
+      void reloadTree(false);
+      void refreshFileChanges();
+    }
   }
   treePicker.onchange = () => changeTreeRepository(treePicker.value);
   by("sideRevealFile").onclick = async () => {

@@ -21,13 +21,19 @@ function editedQueueText(raw,display,selection,pasted) {
 
 function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,resume,sendNext,currentText,fileScope,queueWithFiles,continueQueue}) {
   const list = by("pendingTurns"), header = by("followupQueueHeader"), toggle = by("pauseFollowups");
+  const removed=by("removedFollowup"), undo=by("undoFollowupRemoval");
+  let removal, removalTimer, attachmentNotice;
   let key, paused = false, expanded, expandedFiles, edit, state, lastRender, working=false, scopeGeneration=0;
   const controls = new Map();
   function store(suffix,value) {
     if (key) saveDraft(key+suffix,value);
   }
   function selectScope(next,adoptFrom) {
-    if (key!==next && key!==adoptFrom) scopeGeneration++;
+    if (key!==next && key!==adoptFrom) {
+      finishRemoval();
+      scopeGeneration++;
+      attachmentNotice=undefined;
+    }
     if (key && key === adoptFrom) {
       for (const suffix of [".queuePaused",".queueEdit"]) {
         saveDraft(next+suffix,readDraft(key+suffix));
@@ -194,15 +200,18 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
       if (result.lines) result=await pickLines(item,result.lines,creating);
       if (!result) return;
       if (result.preview) { if (generation===scopeGeneration) await inspect(result.preview); return; }
-      if (result.summary && generation===scopeGeneration) by("status").textContent=result.summary;
+      if (result.summary && generation===scopeGeneration) {
+        by("status").textContent=result.summary;
+        attachmentNotice={id:item.id,text:result.summary};
+      }
       if (creating && !result.items.length) return;
       if (generation!==scopeGeneration || (!creating && !getItems().some(other=>other.id===item.id))) {
         if (creating) await files(item,"abandon");
+        else if (action==="holdRemoval") await files(item,"commit");
         return;
       }
-      if (action==="discard") {
-        expanded=undefined;
-        setItems(getItems().filter(other=>other.id!==item.id));
+      if (action==="holdRemoval") {
+        removeItem(item);
       } else {
         // An unreadable manifest can leave several references unavailable.
         // Removing or replacing one must never silently omit the others.
@@ -229,6 +238,51 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
     }
   }
   for (const [id,type] of pickers) by(id).onclick=()=>manageFiles(type);
+  function finishRemoval(restore=false) {
+    if (!removal) return;
+    clearTimeout(removalTimer);
+    undo.onblur=null;
+    const {item}=removal, generation=scopeGeneration;
+    removal=undefined;
+    removed.hidden=true;
+    if (item.attachments?.length) {
+      void files(item,restore ? "commit" : "abandon").catch(error=>{
+        if (generation===scopeGeneration) by("status").textContent=error.message;
+      });
+    }
+  }
+  function removeItem(item) {
+    const items=getItems(), index=items.findIndex(other=>other.id===item.id);
+    finishRemoval();
+    removal={item,index};
+    expanded=expandedFiles=undefined;
+    if (attachmentNotice?.id===item.id && by("status").textContent===attachmentNotice.text)
+      by("status").textContent="";
+    const count=item.attachments?.length;
+    by("removedFollowupStatus").textContent=count ?
+      "Follow-up removed with "+count+(count===1 ? " file." : " files.") : "Follow-up removed.";
+    removed.hidden=false;
+    setItems(items.filter(other=>other.id!==item.id));
+    removalTimer=setTimeout(()=>{
+      if (document.activeElement===undo) undo.onblur=()=>finishRemoval();
+      else finishRemoval();
+    },12000);
+    const next=items[index+1] || items[index-1];
+    // Let manageFiles re-enable the adjacent row before returning focus.
+    if (next) queueMicrotask(()=>focus(next.id,"summary"));
+    else by("prompt").focus();
+  }
+  undo.onclick=()=>{
+    if (!removal || undo.disabled) return;
+    const {item,index}=removal, items=getItems().slice();
+    // Undo must never dispatch a message, even if the running turn has ended.
+    setPaused(true);
+    finishRemoval(true);
+    items.splice(index,0,item);
+    expanded=item.id;
+    setItems(items);
+    focus(item.id,"summary");
+  };
   function setPaused(next) {
     paused = next;
     store(".queuePaused",paused ? "1" : "");
@@ -295,6 +349,8 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
       by(ordinary).hidden=!!runningKey;
     }
     const items = getItems();
+    undo.disabled=!!edit || working || items.length>=20;
+    undo.title=items.length>=20 ? "The queue is full" : "Restore the follow-up and pause automatic sending";
     const oldFocus = document.activeElement;
     const cursor = oldFocus?.dataset?.queueAction === "input" ? [oldFocus.selectionStart,oldFocus.selectionEnd] : undefined;
     controls.clear();
@@ -419,12 +475,8 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
         actions.append(attach,menu);
         if (index === 0 && !busy && canSend) actions.append(action(item.id,"send","Send next",sendNext));
         const remove=action(item.id,"remove","×",() => {
-          if (item.attachments?.length) return manageFiles("discard",item);
-          const next = items[index+1] || items[index-1];
-          expanded = undefined;
-          setItems(items.filter(other => other.id !== item.id));
-          if (next) focus(next.id,"summary");
-          else by("prompt").focus();
+          if (item.attachments?.length) return manageFiles("holdRemoval",item);
+          removeItem(item);
         });
         remove.setAttribute("aria-label",remove.title="Remove follow-up");
         actions.append(remove);
