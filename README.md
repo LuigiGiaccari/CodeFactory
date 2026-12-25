@@ -66,7 +66,7 @@ To change which model a router tries first, open **Settings → Router settings*
 
 To set the models for delegated work, select **Subagents** under **Choose models for**. Select the preferred worker and choose **Move to first**, then arrange its backups. **Save order** applies the changes to that routing preset.
 
-Frontier prefers Haiku 5.5, Balanced prefers Kimi K2.6, and Auto Free prefers a compact Qwen. These presets check worker eligibility against the model that delegated the task. They compare parameter counts when both are available and otherwise use model families and configured worker roles. Auto Free uses only models identified as free in the catalog. If the preferred worker is unavailable, the router tries the next eligible backup.
+For routine delegated lookups, Frontier prefers Haiku 5.5, Balanced prefers Kimi K2.6, and Auto Free prefers a compact Qwen. For implementation, diagnosis and evidence comparison, Frontier and Balanced prefer the configured large worker, or Kimi when the profile uses model families. A configured long-context worker can take over when shorter workers cannot fit the input. Worker selection is local and a saved worker order takes precedence. Eligibility still depends on the delegating model, input capacity, and allowed price tier. Auto Free uses only models identified as free in the catalog.
 
 The **Routing profile** selector in Desktop and VS Code remembers your choice for each provider configuration file across chats and app restarts. If the provider removes that preset, select an available preset or **Default routing profile** to send again.
 
@@ -96,7 +96,7 @@ Add `routerModels` to your private profile and map each role to a distinct ID in
 }
 ```
 
-Select **frontier** in the routing profile picker or pass `--profile frontier` in the CLI. Frontier prefers the planner for design and review, and the coder for implementation. Balanced prefers the coder for both. Both presets favor the small worker for delegated tasks through 100,000 estimated input tokens, the large worker above that, and the long-context model from 180,000 tokens. Configure `promptCache` on individual model entries according to their gateway's protocol.
+Select **frontier** in the routing profile picker or pass `--profile frontier` in the CLI. Frontier prefers the planner for design and review, and the coder for implementation. Balanced prefers the coder for both. In the generated presets the small worker has a 100,000-token automatic limit, and the long-context rule leads from 180,000 tokens when the designated model is eligible. Configure `promptCache` on individual model entries according to their gateway's protocol.
 
 Existing named presets take precedence. To upgrade the coder in an existing `balance` preset, add `"previousBalancedCoders": ["lab/old-coder"]` inside `routerModels`. CodeFactory replaces those references in that preset when loading the profile. A fresh profile can omit `profiles` and choose `"defaultProfile": "balance"` or `"defaultProfile": "frontier"`.
 

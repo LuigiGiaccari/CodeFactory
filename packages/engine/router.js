@@ -108,7 +108,7 @@ export function selectRoute(profile, request = {}) {
   if (request.estimatedTokens !== undefined && (!Number.isFinite(request.estimatedTokens) || request.estimatedTokens < 0))
     throw new Error("Invalid input token estimate");
   const rule = pickRule(group,request);
-  const workers = !fixed && request.isSubAgent ? subagentPolicy(profile,group,request.callerModel) : undefined;
+  const workers = !fixed && request.isSubAgent ? subagentPolicy(profile,group,request.callerModel,{prompt:request.prompt,rule}) : undefined;
   const pool = new Set(workers ?? group.pool);
   const sticky = group.sticky && !request.isSubAgent ? canonicalId(profile,request.stickyModelId) : undefined;
   const orders = profile[routerPriorities] ?? {};
