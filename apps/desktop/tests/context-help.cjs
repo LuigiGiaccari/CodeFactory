@@ -34,9 +34,9 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
   assert.match(await row.getAttribute("aria-label"),/ · Unsent$/);
   const badgeBox=await pencil.boundingBox(), titleBox=await row.locator(".side-title").boundingBox();
   const metaBox=await row.locator(".side-chat-meta").boundingBox();
-  assert.ok(badgeBox.y >= titleBox.y+titleBox.height && badgeBox.x >= metaBox.x &&
-    badgeBox.x+badgeBox.width <= metaBox.x+metaBox.width+1,
-    "The selected chat keeps the draft pencil visible below the title");
+  assert.ok((badgeBox.y >= titleBox.y+titleBox.height-1 || badgeBox.x >= titleBox.x+titleBox.width-1) &&
+    badgeBox.x >= metaBox.x && badgeBox.x+badgeBox.width <= metaBox.x+metaBox.width+1,
+    "The draft pencil stays visible without covering the title");
   // Exercise an unread reply while the selected chat also has an unsent draft.
   const sample = await row.evaluateHandle(button => {
     const list = document.createElement("ul");
@@ -54,7 +54,10 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
   try {
     const marker = await sample.$(".side-draft-marker");
     const actions = await sample.$(".side-more-actions");
-    assert.ok(await marker.isHidden(),"A compact row with a pencil gives the model the label space");
+    assert.ok(await marker.isHidden(),"The pencil stands in for the label at minimum width");
+    const chat=await sample.$("button[data-session-id]");
+    assert.doesNotMatch(await chat.textContent(),/workspace-model/);
+    assert.match(await chat.getAttribute("aria-description"),/workspace-model/);
     await (await sample.$(".side-row-status")).hover();
     await actions.hover();
     await sample.evaluate(list=>showSidebarStatus(list.querySelector("button[data-session-id]"),

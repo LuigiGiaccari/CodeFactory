@@ -271,11 +271,12 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await pinned.locator(".side-chat-meta time").waitFor();
     const layout = await pinned.evaluate(button=>{
       const title=button.querySelector(".side-title"), bounds=title.getBoundingClientRect();
+      const meta=button.querySelector(".side-chat-meta").getBoundingClientRect();
       return {lines:bounds.height/parseFloat(getComputedStyle(title).lineHeight),
-        statusBelow:button.querySelector(".side-chat-meta").getBoundingClientRect().top >= bounds.bottom};
+        statusPlaced:button.classList.contains("side-chat-compact") ? meta.left >= bounds.right-1 : meta.top >= bounds.bottom-1};
     });
     assert.ok(Math.abs(layout.lines-2)<0.1,"Current conversation titles wrap to two lines");
-    assert.ok(layout.statusBelow,"The current status sits below the title");
+    assert.ok(layout.statusPlaced,"Metadata stays beside or below the selected title without overlapping");
     const inactiveTitle = page.locator("#sidePinnedList").getByRole("button",{name:invoiceTitle,exact:true}).locator(".side-title");
     assert.equal(await inactiveTitle.evaluate(el=>getComputedStyle(el).whiteSpace),"nowrap");
     await focusTab(app,page);
@@ -435,14 +436,10 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     assert.ok(await timestamp.evaluate(stamp=>{
       const time=stamp.getBoundingClientRect(), meta=stamp.parentElement.getBoundingClientRect();
       const compact=stamp.closest(".side-chat-compact");
-      if (compact && time.width+6 > meta.width) {
-        // A long title gets the entire row. The time must wrap completely
-        // outside the clipped line, never leave half a timestamp visible.
-        return time.top >= meta.bottom-1 && getComputedStyle(stamp.parentElement).overflow==="hidden" &&
-          compact.getAttribute("aria-description").includes(stamp.title);
-      }
+      if (compact && (compact.querySelector(".side-title").getBoundingClientRect().right > time.left+1 ||
+        !compact.getAttribute("aria-description").includes(stamp.title))) return false;
       return time.left >= meta.left-1 && time.right <= meta.right+1 && time.bottom <= meta.bottom+1;
-    }),"The time fits or yields completely to a long title at minimum sidebar width");
+    }),"The timestamp fits beside the title at minimum sidebar width");
     const dateHelp=page.getByRole("tooltip").filter({hasText:"Updated "+await timestamp.getAttribute("title")});
     await datedRow.focus();
     await dateHelp.waitFor();

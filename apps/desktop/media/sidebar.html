@@ -227,15 +227,16 @@
     <template id="sideTabPin"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></template>
   </section>
   <section id="sideBrowserPane" class="side-pane" aria-labelledby="sideBrowserHeading" hidden>
-    <div class="side-heading"><h2 id="sideBrowserHeading">Browser</h2></div>
-    <form id="sideAddressForm"><input id="sideAddress" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-label="Web address" placeholder="Enter a web address"><button id="sideGo" type="submit">Go</button></form>
-    <div class="side-browser-tools">
-      <button id="sideBack" type="button" aria-label="Back" title="Back" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
-      <button id="sideForward" type="button" aria-label="Forward" title="Forward" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
-      <button id="sideReload" type="button" aria-label="Reload" title="Reload" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg></button>
-      <button id="annotatePreview" type="button" title="Comment on an area of the local preview" disabled>Annotate</button>
-      <span id="sidePageTitle"></span>
+    <div class="side-heading"><h2 id="sideBrowserHeading">Browser</h2>
+      <div class="side-browser-tools">
+        <button id="sideBack" type="button" aria-label="Back" title="Back" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
+        <button id="sideForward" type="button" aria-label="Forward" title="Forward" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
+        <button id="sideReload" type="button" aria-label="Reload" title="Reload" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg></button>
+        <button id="annotatePreview" type="button" title="Comment on an area of the local preview" disabled>Annotate</button>
+      </div>
     </div>
+    <form id="sideAddressForm"><input id="sideAddress" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-label="Web address" placeholder="Enter a web address"><button id="sideGo" type="submit">Go</button></form>
+    <span id="sidePageTitle"></span>
     <p id="sideBrowserStatus" class="side-muted" role="status"></p>
     <p id="sideBrowserSelectionHint" class="side-muted" hidden>Right-click highlighted page text to add it to the conversation.</p>
     <div id="sideViewport" aria-label="Web page"><span id="sideBrowserHint">Enter an address to open a page.</span></div>
@@ -258,7 +259,7 @@
       <span class="side-path" id="projectDiffRoot" hidden></span>
       <button id="projectDiffFindToggle" type="button" class="side-small" aria-label="Find in diff" title="Find in diff (Ctrl+F)" aria-keyshortcuts="Control+F" aria-controls="projectDiffFind" aria-expanded="false" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
       <button id="projectDiffRawToggle" type="button" class="side-small" aria-expanded="false" aria-controls="projectDiffRaw" hidden>Raw patch</button>
-      <button id="projectDiffExpand" type="button" class="side-small" aria-label="Expand diff" title="Expand diff" aria-controls="projectDiffPane" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-expand"/></svg></button>
+      <button id="projectDiffExpand" type="button" class="side-small" aria-label="Expand diff" title="Expand diff" aria-controls="projectDiffPane" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-expand"/></svg><span aria-hidden="true">Wide view</span></button>
       <button id="projectDiffRefresh" type="button" class="side-small" aria-label="Refresh file diffs" title="Refresh file diffs"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg></button>
     </div>
     <div class="project-diff-switcher">
@@ -361,6 +362,11 @@
         <div id="sideViewActions" role="group" aria-label="View options">
         <button id="focusFile" type="button" aria-label="Focus file" aria-pressed="false" title="Focus file" aria-controls="workspaceSidebar projectToolDrawer"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-expand"/></svg></button>
         <button id="toggleFileDock" type="button" aria-label="Preview below tree" title="Preview below tree" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M3 9h14"/></svg></button>
+        <div class="preview-location" role="group" aria-labelledby="previewLocationHeading">
+          <div id="previewLocationHeading">Preview location</div>
+          <button type="button" id="previewCenter" aria-pressed="true">Center</button>
+          <button type="button" id="previewBelow" aria-pressed="false">Below tree</button>
+        </div>
         <button id="sideWrapLines" type="button" aria-label="Wrap lines" title="Wrap lines" aria-pressed="false" aria-controls="sideFilePreview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 4.5h15 M2.5 9h11.3a3 3 0 0 1 0 6H9m2.5-2.5L9 15l2.5 2.5 M2.5 14.5h3"/></svg></button>
         <button id="sideRevealFile" type="button" aria-label="Reveal in Files" title="Reveal in Files" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file-tree"/></svg></button>
         </div>

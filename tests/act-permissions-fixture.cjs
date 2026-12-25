@@ -4,8 +4,8 @@ async function verify(frame, resume) {
   const dialog = frame.locator("#actPermissionsDialog");
   const scope = dialog.getByLabel("Apply to");
   const full = dialog.getByLabel("Full Automatic");
-  const read = dialog.getByLabel("Read files and search");
-  const web = dialog.getByLabel("Search the web");
+  const read = dialog.locator("#permissionRead");
+  const web = dialog.locator("#permissionWeb");
   const trigger = state => frame.getByRole("button", {name:"Permissions · " + state, exact:true});
   const open = async (state,expectedScope="conversation") => {
     await trigger(state).click();
@@ -34,11 +34,17 @@ async function verify(frame, resume) {
   await open("Auto-allow reads");
   assert.equal(await web.isChecked(), false);
   await web.check();
-  assert.equal(await dialog.locator("#permissionSummary").textContent(),"Custom · 2 of 5 allowed");
+  const segmented = await read.getAttribute("type") === "radio";
+  if (segmented) {
+    assert.equal(await dialog.getByRole("radiogroup").count(),5);
+    assert.ok(await dialog.getByRole("radiogroup",{name:"Search the web"}).getByRole("radio",{name:"Auto"}).isChecked());
+    assert.equal(await full.evaluate(input=>input.indeterminate),false);
+  }
+  assert.equal(await dialog.locator("#permissionSummary").textContent(),segmented ? "2 of 5 automatic" : "Custom · 2 of 5 allowed");
   await apply();
   assert.match(await trigger("Auto-allow reads, web searches").getAttribute("aria-description"),/read and search files and search the web without asking/);
   await open("Auto-allow reads, web searches");
-  assert.equal(await dialog.getByLabel("Use MCP tools").isChecked(), false);
+  assert.equal(await dialog.locator("#permissionMcp").isChecked(), false);
   await full.check();
   await dialog.getByRole("button", {name:"Cancel"}).click();
   await open("Auto-allow reads, web searches");
@@ -51,7 +57,10 @@ async function verify(frame, resume) {
   await scope.selectOption("defaults");
   assert.equal(await full.isChecked(), false);
   assert.equal(await web.isChecked(), false);
-  await read.uncheck();
+  if (segmented) {
+    await read.press("ArrowLeft");
+    assert.ok(await dialog.locator("#permissionReadAsk").isChecked());
+  } else await read.uncheck();
   await apply();
 
   await trigger("Full Automatic").waitFor();

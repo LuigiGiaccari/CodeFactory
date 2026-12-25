@@ -429,7 +429,15 @@
 #chat .turn-job-toggle[aria-expanded="true"]::before { transform:rotate(45deg) translateY(-2px) }
 #chat .turn-job-toggle:is(:hover,:focus-visible)::before { border-color:var(--accent) }
 #chat .turn-job code { font:var(--type-code) var(--mono) }
-#chat .turn-job-toggle code { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#chat .turn-job-toggle { container:job-command / inline-size }
+#chat .turn-job-toggle code, #chat .turn-job-preview { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#chat .turn-job-preview { font:600 var(--type-code) var(--mono) }
+#chat .turn-job-preview span { color:var(--secondary); font-weight:400; margin-right:.75em }
+#chat .turn-job-preview:empty, #chat .turn-job-toggle[aria-expanded="true"] .turn-job-preview { display:none }
+#chat .turn-job-toggle[aria-expanded="true"]::after { content:"Background job" }
+@container job-command (max-width:17rem) {
+  #chat .turn-job-preview span { display:none }
+}
 #chat .turn-job > code {
   grid-column:1 / -1; padding:0 .45rem .45rem; overflow-wrap:anywhere; white-space:pre-wrap; user-select:text;
 }

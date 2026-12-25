@@ -47,11 +47,24 @@ function pasteLabel(id) {
   return "["+id+"]";
 }
 
-// Mirror the textarea without changing the width of any characters. Show
-// native text instead of the number badge when editing inside a reference.
+// Only extend badges into free space at the end of a line. Keep the native
+// textarea's token positions for editing, selection, and copying.
 function pasteReferences(prompt,list,ink,summary) {
   if (!window.ResizeObserver) return ()=>{};
-  let active, composing=false;
+  let active, composing=false, tails=[];
+  function fitTitles() {
+    // Measure with the original [n] widths so shrinking the window cannot
+    // wrap titles onto another line or move the next instruction.
+    for (const run of tails) for (const {mark} of run) mark.removeAttribute("data-title");
+    const widths=tails.map(run=>Math.floor((ink.clientWidth-run[0].mark.offsetLeft-4)/run.length));
+    tails.forEach((run,i)=>{
+      if (widths[i]<90) return;
+      for (const {mark,title} of run) {
+        mark.dataset.title=title;
+        mark.style.setProperty("--paste-width",widths[i]+"px");
+      }
+    });
+  }
   function clear() {
     if (!active) return;
     active.mark.classList.remove("active");
@@ -77,6 +90,7 @@ function pasteReferences(prompt,list,ink,summary) {
   new ResizeObserver(()=>{
     ink.style.width=prompt.clientWidth+"px";
     ink.style.height=prompt.clientHeight+"px";
+    fitTitles();
     scroll();
   }).observe(prompt);
   prompt.addEventListener("scroll",()=>{clear(); scroll();});
@@ -94,8 +108,12 @@ function pasteReferences(prompt,list,ink,summary) {
     if (ink.hidden || document.activeElement!==prompt || composing) return;
     const at=prompt.selectionStart;
     const caret=at===prompt.selectionEnd;
-    const inside=caret && [...ink.children].find(mark=>
-      at>Number(mark.dataset.start) && at<Number(mark.dataset.start)+mark.textContent.length);
+    let inside;
+    for (const mark of ink.children) {
+      const start=Number(mark.dataset.start), end=start+mark.textContent.length;
+      mark.toggleAttribute("data-caret",caret && at===end);
+      if (caret && at>start && at<end) inside=mark;
+    }
     ink.toggleAttribute("data-native",!caret || Boolean(inside));
     preview(inside);
   }
@@ -111,17 +129,25 @@ function pasteReferences(prompt,list,ink,summary) {
     clear();
     ink.hidden=!blocks.length;
     ink.replaceChildren();
+    tails=[];
     if (ink.hidden) {ink.removeAttribute("data-native"); return;}
-    let at=0;
-    for (const block of blocks) {
+    let at=0, run=[];
+    for (const [i,block] of blocks.entries()) {
       const mark=document.createElement("span");
       mark.dataset.reference=block.id;
       mark.dataset.start=block.start;
       mark.textContent=block.label;
       ink.append(display.slice(at,block.start),mark);
       at=block.start+block.label.length;
+      mark.toggleAttribute("data-caret",at===prompt.selectionStart);
+      run.push({mark,title:block.title});
+      if (blocks[i+1]?.start!==at) {
+        if (at===display.length || display[at]==="\n") tails.push(run);
+        run=[];
+      }
     }
     ink.append(display.slice(at),display.endsWith("\n") ? "\u200b" : "");
+    fitTitles();
     scroll();
   };
 }

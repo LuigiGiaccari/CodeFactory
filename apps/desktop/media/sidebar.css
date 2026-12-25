@@ -454,16 +454,15 @@ body.side-collapsed #workspaceSidebar { display:none }
   flex:0 0 100%; order:-1; white-space:normal; overflow-wrap:anywhere; overflow:hidden;
 }
 #workspaceSidebar .side-session-list button[aria-current="true"]:has(> .side-chat-meta) > .side-title:not(:has(.side-title-prefix)) { display:-webkit-box }
-/* Date-only rows give the title first claim on the available width. The
-   spacer wraps the whole time out of view when it wouldn't fit beside it. */
+/* Keep routine metadata in the row's focus/hover description. Allow
+   the current title to use a second line without moving other labels. */
 #workspaceSidebar .side-session-list button.side-chat-compact {
-  display:grid; grid-template-columns:minmax(0,max-content) minmax(0,1fr); align-items:center; gap:0;
+  display:grid; grid-template-columns:minmax(0,1fr) max-content; align-items:center; gap:6px;
 }
-#workspaceSidebar .side-session-list button.side-chat-compact > .side-title { white-space:nowrap; -webkit-line-clamp:1 }
-#workspaceSidebar .side-chat-compact .side-chat-meta {
-  justify-content:flex-end; align-content:start; flex-wrap:wrap; height:1lh; font-variant-numeric:tabular-nums;
-}
-.side-chat-compact .side-chat-meta::before { content:""; height:1lh }
+#workspaceSidebar .side-chat-compact .side-chat-meta { font-variant-numeric:tabular-nums }
+.side-chat-compact .side-chat-meta time::before { content:none }
+.side-chat-compact .side-chat-meta :is(.side-draft-marker,.side-row-status:has([data-status="draft"])) { color:var(--accent) }
+.side-chat-compact .side-chat-meta .side-row-status + .side-unsent { margin-inline-start:-3px }
 #sideProjectsPane #projectChats button[aria-current="true"],
 #workspaceSidebar .side-session-list button[aria-current="true"] { border-radius:4px; box-shadow:inset 2px 0 var(--accent); background:var(--side-selected); color:var(--text); font-weight:600 }
 #workspaceSidebar .side-session-list button:focus-visible { outline-offset:-2px }
@@ -484,10 +483,15 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 .side-session-row:has(> button[data-session-id]:not(.side-chat-compact)) > .side-row-tools { top:2px; transform:none }
 .side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) > button[data-session-id] > .side-title { padding-inline-end:50px }
-.side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) > .side-chat-compact .side-chat-meta { opacity:0 }
+.side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) > .side-chat-compact {
+  & .side-title { padding-inline-end:0 }
+  & time { min-width:46px; opacity:0 }
+}
 @media (hover:none) {
   .side-session-row > button[data-session-id] > .side-title { padding-inline-end:50px }
-  .side-session-row > .side-chat-compact .side-chat-meta { display:none }
+  #workspaceSidebar .side-session-row > .side-chat-compact { padding-inline-end:54px }
+  .side-session-row > .side-chat-compact .side-title { padding-inline-end:0 }
+  .side-session-row > .side-chat-compact time { display:none }
 }
 @media (hover:hover) {
   #projectChats li { position:relative }
@@ -510,7 +514,6 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideRowMenu .ui-icon { flex:none; width:15px; height:15px; color:var(--secondary) }
 #sideRowMenu button > span { flex:1 }
 #sideRowMenu kbd { color:var(--secondary); font:inherit; font-size:var(--type-meta) }
-#sideRowMenu #sideDeleteAction, #sideDeleteAction .ui-icon { color:light-dark(#a6262b,#ff999c) }
 #sideMenuChoices button:first-child { margin-bottom:4px; border-bottom:1px solid var(--side-edge); border-radius:0 }
 #sideMenuChoices [aria-checked="true"]::after { content:"✓"; margin-inline-start:auto; color:var(--accent) }
 #sideShareDialog { max-width:min(24rem,calc(100vw - 24px)) }
@@ -598,9 +601,12 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-session-list time { font:400 var(--type-meta) var(--ui); color:var(--secondary); white-space:nowrap }
 @container conversation-pane (max-width: 17rem) {
   .side-session-list .side-title-prefix,#sideAttentionRows .side-title-prefix { display:none }
-  /* Keep the pencil and accessible name when space is needed for model,
-     location or edit counts. Waiting and running chats still show Unsent. */
+  /* At minimum width keep the pencil and accessible label. */
   .side-chat-meta:has(.side-chat-context,.side-chat-changes) > .side-row-status:has([data-status="draft"]) + .side-unsent { display:none }
+}
+@container conversation-pane (max-width:205px) {
+  .side-chat-meta > .side-row-status:has([data-status="draft"]) + .side-unsent { display:none }
+  .side-chat-compact .side-row-status:has([data-status="draft"])::after { display:none }
 }
 .side-draft-marker { font:500 var(--type-meta) var(--ui); color:var(--accent); white-space:nowrap }
 .side-footer { flex:none; display:flex; flex-wrap:wrap; gap:5px; margin-top:auto; padding-top:8px }
@@ -665,7 +671,13 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 #fileReader:has(#sideTurnReview:not([hidden])) #sidePreviewHeader { display:none }
 #sideFileTabs { display:flex; flex:0 1 auto; min-width:min(8rem,35%); align-self:stretch; overflow-x:auto; scrollbar-width:thin }
 #centralTabs:has(#sideFileTabs [aria-selected="true"]) #conversationTabBar { min-width:min(8rem,44%) }
-#sideFileTabs:has([aria-selected="true"]) { flex-shrink:.5 }
+#sideFileTabs:has([aria-selected="true"]) { flex-shrink:.25; min-width:min(12rem,58%) }
+#centralTabs > #sideCloseFile {
+  align-self:center; display:grid; place-items:center; flex:none; width:26px; height:28px;
+  padding:0; color:var(--secondary); background:transparent; border:0; border-radius:4px;
+}
+#centralTabs > #sideCloseFile:hover { color:var(--text); background:var(--hover) }
+#centralTabs > #sideCloseFile svg { width:16px; height:16px }
 #sidePreviewActions { display:flex; flex:none; gap:2px }
 :is(#workspaceSidebar,#projectToolDrawer,#fileReader) #sidePreviewActions button { display:grid; place-items:center; width:28px; height:28px; padding:0; border:1px solid transparent; border-radius:6px; background:transparent; color:var(--secondary) }
 :is(#workspaceSidebar,#projectToolDrawer,#fileReader) #sidePreviewActions button:hover:not(:disabled) { background:var(--hover); color:var(--text) }
@@ -723,6 +735,10 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
   & :is(.conversation-heading,.conversation-title-row) { display:contents }
   & :is(.conversation-title-row h1,#workspaceMenuToggle span,#restartLinks) { display:none }
   & #workspaceMenuToggle { width:28px; height:28px; margin:0; justify-content:center }
+  /* The reader shares the top grid track with the menus and chat tabs. */
+  & :is(#conversationActionsToggle,#toolsToggle) { width:32px; padding:0 }
+  & :is(#conversationActionsToggle,#toolsToggle) > span { display:none }
+  & :is(#conversationActionsToggle,#toolsToggle) > .ui-icon { display:block; width:18px; height:18px }
   & #fileReader { padding-block:8px; gap:2px }
   & #sidePreviewHeader { border:0; padding:0 }
 }
@@ -761,9 +777,11 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 }
 #sideViewActions[popover] button::before { content:attr(aria-label); order:1 }
 #sideViewActions[popover] button::after { order:2; margin-inline-start:auto; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
-#sideViewActions[popover] :is(#sideWrapLines,#focusFile)[aria-pressed=true]::after { content:"✓"; color:var(--accent) }
-#sideViewActions[popover] #toggleFileDock::after { content:"Center" }
-#sideViewActions[popover] #toggleFileDock[aria-pressed=true]::after { content:"Below tree" }
+#sideViewActions[popover] [aria-pressed=true]::after { content:"✓"; color:var(--accent) }
+#sideViewActions:not([popover]) .preview-location,
+#fileReader #sidePreviewActions #sideViewActions[popover] #toggleFileDock { display:none }
+.preview-location { border-block:1px solid var(--side-edge); padding:4px 0; margin:4px 0 }
+#previewLocationHeading { padding:2px 9px; color:var(--secondary); font:600 var(--type-meta) var(--ui) }
 #fileReader[data-docked] #sidePreviewActions #sideViewActions #focusFile { display:none }
 #fileReader #sidePreviewActions :is(#backToChat,#backToDiff) { display:inline-flex; width:auto; padding-inline:7px; align-items:center; gap:5px; font:500 var(--type-control) var(--ui) }
 @container (max-width:32rem) {
@@ -807,7 +825,16 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #sideAddressForm { margin:0; display:flex; gap:5px }
 #sideAddress { min-width:0; flex:1; font:inherit; font-size:.83rem; border:1px solid var(--side-edge); border-radius:5px; padding:6px 8px }
 :is(#workspaceSidebar,#projectToolDrawer) #sideGo { font-size:.8rem; padding:5px 10px; font-weight:600; color:var(--accent); background:var(--side-selected) }
-.side-browser-tools { display:flex; align-items:center; gap:3px }
+#sideBrowserPane { container:browser-pane / inline-size }
+#sideBrowserPane > .side-heading { flex-wrap:nowrap }
+#projectToolDrawer #sideBrowserPane > .side-heading { padding-inline-end:34px }
+#sidePageTitle:empty { display:none }
+.side-browser-tools { display:flex; align-items:center; gap:3px; margin-inline-start:auto }
+#sideBrowserPane #annotatePreview { font:500 var(--type-control) var(--ui); white-space:nowrap }
+@container browser-pane (max-width:292px) {
+  #sideBrowserPane > .side-heading { flex-wrap:wrap }
+  .side-browser-tools { gap:0 }
+}
 .side-browser-tools button { background:transparent; min-width:29px; padding:2px 5px }
 #sidePageTitle { min-width:0; margin-left:4px; color:var(--secondary); font-size:.77rem; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 #sideViewport { flex:1; min-height:55px; border:1px solid var(--side-edge); background:var(--field); display:grid; place-items:center; text-align:center; font-size:.8rem; color:var(--secondary) }
@@ -923,7 +950,8 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #projectDiffMatchCount { color:var(--secondary); font-size:var(--type-meta); font-variant-numeric:tabular-nums }
 #projectDiffPatch ::highlight(diff-results) { color:var(--text); background:color-mix(in srgb,var(--accent) 32%,var(--canvas)) }
 #projectDiffPatch ::highlight(diff-current) { color:HighlightText; background:Highlight }
-#projectToolDrawer #projectDiffExpand { display:grid; place-items:center; padding:3px; width:28px; height:28px }
+#projectToolDrawer #projectDiffExpand { display:inline-flex; align-items:center; gap:4px; padding:3px 5px; height:28px; white-space:nowrap }
+#projectToolDrawer #projectDiffExpand[aria-pressed=true] span { display:none }
 #projectToolDrawer #projectDiffExpand[hidden] { display:none }
 #projectToolDrawer #projectDiffExpand[aria-pressed="true"] { color:var(--accent); background:var(--side-selected) }
 #projectToolDrawer #projectDiffRawToggle[aria-expanded="true"] { color:var(--accent); background:var(--side-selected) }
@@ -937,9 +965,10 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 }
 #projectDiffRaw { margin:0; padding:8px; white-space:pre; font:inherit }
 #projectDiffReview:not([hidden]) {
-  display:grid; align-content:start; column-gap:.85ch;
+  display:grid; align-content:start; column-gap:.55ch;
   /* The first subgrid track includes the row's left padding. */
-  grid-template-columns:calc(6px + var(--number-width)) var(--number-width) 1ch minmax(0,1fr);
+  --line-track:max(3.25ch,var(--number-width));
+  grid-template-columns:calc(6px + var(--line-track)) var(--line-track) 1ch minmax(0,1fr);
 }
 #projectDiffPatch :is(.diff-code,.diff-columns) { display:grid; grid-template-columns:subgrid; grid-column:1/-1; padding-inline:6px }
 #projectDiffPatch .diff-columns {
@@ -951,7 +980,7 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #projectDiffPane[data-split] #projectDiffPatch { scroll-padding-top:3rem }
 #projectDiffPane[data-split] .diff-columns { position:sticky; top:0; z-index:1 }
 #projectDiffPatch .diff-columns span { text-align:end }
-#projectDiffPatch .diff-hunk-actions { grid-column:3/-1; display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 8px }
+#projectDiffPatch .diff-hunk-actions { grid-column:3/-1; padding-inline-start:6px; display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 8px }
 #projectDiffPatch .diff-hunk { margin:0; font:inherit; font-weight:600 }
 #projectDiffPatch .diff-code { min-height:1lh }
 #projectDiffPatch :is(.diff-old-line,.diff-new-line) { align-self:start; color:var(--secondary); text-align:end; font-variant-numeric:tabular-nums; user-select:none }
@@ -959,13 +988,15 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #projectDiffPatch button.diff-new-line:is(:hover,:focus-visible) { text-decoration:underline; text-underline-offset:2px }
 #projectDiffPatch .diff-new-line + span { position:relative }
 #projectDiffPatch .diff-new-line + span::before { content:""; position:absolute; inset-block:0; left:-.45ch; border-inline-start:1px solid color-mix(in srgb,var(--secondary) 30%,transparent) }
-#projectDiffPatch .diff-code code { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit }
+#projectDiffPatch .diff-code code {
+  white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; padding-inline-start:var(--continuation); text-indent:calc(-1 * var(--continuation));
+}
 #projectDiffPatch .diff-note { grid-column:1/-1; padding:4px 8px; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--secondary) }
 :is(#projectDiffList,#projectDiffPatch) .diff-add { --diff-tint:#48a868; --diff-sign:light-dark(#175938,#acf0be) }
 :is(#projectDiffList,#projectDiffPatch) .diff-remove { --diff-tint:#cd6365; --diff-sign:light-dark(#8a222c,#ffbbb9) }
 #projectDiffList .diff-counts > span { color:var(--diff-sign) }
 #projectDiffPatch :is(.diff-add,.diff-remove) {
-  --gutter:calc(6px + 2 * var(--number-width) + 3.125ch);
+  --gutter:calc(6px + 2 * var(--line-track) + 2.375ch);
   background:linear-gradient(to right,color-mix(in srgb,var(--diff-tint) 20%,transparent) var(--gutter),
     color-mix(in srgb,var(--diff-tint) 8%,transparent) var(--gutter));
 }
@@ -1028,7 +1059,7 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
   body.side-rail-only .side-nav-label { font:500 .625rem/.875rem var(--ui) }
 }
 @media (max-width:760px) {
-  #toggleFileDock, #focusFile { display:none !important }
+  #toggleFileDock, #focusFile, .preview-location { display:none !important }
   #sideViewActions:not([popover]) #sideWrapLines { margin-inline-start:6px }
   #projectToolDrawer:not([hidden]) {
     grid-area:chat; justify-self:end; z-index:2; width:min(440px,100%); box-shadow:-8px 0 24px #0002;

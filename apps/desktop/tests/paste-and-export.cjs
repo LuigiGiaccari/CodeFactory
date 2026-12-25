@@ -56,6 +56,7 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   const marker=await list.locator(".paste-number").textContent();
   assert.equal(await list.locator(".paste-name").textContent(),"## Assistant");
   assert.equal(await input.inputValue(),"Why? "+marker+" end");
+  assert.equal(await marks.first().getAttribute("data-title"),null,"Inline labels must never cover the following draft");
   await input.press("Control+Shift+Enter");
   assert.equal(await page.locator("#expandPrompt").getAttribute("aria-expanded"),"true");
   await list.locator("summary").click();
@@ -106,7 +107,7 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   await page.locator("#actPermissions").click();
   await page.locator("#permissionScope").selectOption("conversation");
   const read=page.locator("#permissionRead");
-  await read.setChecked(!await read.isChecked());
+  await (await read.isChecked() ? page.locator("#permissionReadAsk") : read).check();
   await page.locator("#savePermissions").click();
   await page.locator("#actPermissionsDialog").waitFor({state:"hidden"});
   await page.locator('[data-session-id="'+saved+'"]').click();
@@ -130,6 +131,14 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   const menu=page.getByRole("group",{name:"Conversation actions",exact:true});
   const chooseAction=async name=>{
     await actions.click();
+    if (name==="Copy original prompt") {
+      assert.equal(await menu.locator(".menu-section:has(#copyPrompt) #exportChat").count(),1);
+      assert.ok(await menu.locator("#deleteChat").evaluate(button=>{
+        const color=getComputedStyle(button).color;
+        return matchMedia("(forced-colors:active)").matches || (color===getComputedStyle(button.querySelector("svg")).color &&
+          color!==getComputedStyle(document.getElementById("copyPrompt")).color);
+      }),"Delete uses a separate warning color for both its label and icon");
+    }
     await menu.getByRole("button",{name,exact:true}).click();
   };
   await chooseAction("Copy original prompt");
@@ -143,7 +152,7 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   await page.locator("#saveChatTitle").click();
   await page.getByRole("heading",{name:"Export fixture",exact:true}).waitFor();
   assert.equal(await app.evaluate(({clipboard})=>clipboard.readText()),expected);
-  await chooseAction("Report a bug");
+  await chooseAction("Report a bug…");
   await page.locator("#reportDialog").waitFor();
   await page.locator("#dismissReport").click();
   const file=path.join(home,"conversation-export.md");
@@ -154,28 +163,28 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
       return {canceled:false,filePath:target};
     };
   },file);
-  await chooseAction("Export conversation as Markdown");
+  await chooseAction("Export as Markdown…");
   await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("Saved conversation as conversation-export.md"));
   const markdown=await fs.readFile(file,"utf8");
   assert.ok(markdown.includes(expected));
   assert.match(markdown,/## Assistant\n\nReply delivered/);
   await setPreset(originalPreset);
   const removal=page.getByRole("dialog",{name:"Archive or delete this conversation?"});
-  await chooseAction("Delete conversation");
+  await chooseAction("Delete conversation…");
   await removal.waitFor();
   assert.equal(await removal.locator("#chatRemovalTitle").innerText(),"Export fixture");
   assert.ok(await removal.getByRole("button",{name:"Cancel"}).evaluate(node=>document.activeElement===node));
   assert.ok(await removal.evaluate(node=>getComputedStyle(node).backgroundColor===getComputedStyle(document.querySelector("#settingsDialog")).backgroundColor));
   await page.keyboard.press("Escape");
   await removal.waitFor({state:"hidden"});
-  await chooseAction("Rename conversation");
+  await chooseAction("Rename…");
   await page.locator("#renameChatTitle").fill("Kept after cancel");
   await page.locator("#saveChatTitle").click();
   await page.getByRole("heading",{name:"Kept after cancel",exact:true}).waitFor();
   assert.equal(await page.locator("#sessions").inputValue(),activeId);
   const draft="Keep my unsent archive draft";
   await input.fill(draft);
-  await chooseAction("Delete conversation");
+  await chooseAction("Delete conversation…");
   await removal.getByRole("button",{name:"Archive",exact:true}).click();
   await page.waitForFunction(()=>!document.querySelector("#sessions").value);
   const row=page.locator('[data-session-id="'+activeId+'"]');
@@ -184,10 +193,10 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   await page.getByRole("button",{name:"Restore Kept after cancel"}).click();
   await row.click();
   await page.waitForFunction(text=>document.querySelector("#prompt").value===text,draft);
-  await chooseAction("Delete conversation");
+  await chooseAction("Delete conversation…");
   await removal.getByRole("button",{name:"Cancel"}).click();
   assert.equal(await page.locator("#sessions").inputValue(),activeId);
-  await chooseAction("Delete conversation");
+  await chooseAction("Delete conversation…");
   await removal.getByRole("button",{name:"Delete permanently"}).click();
   await page.waitForFunction(()=>!document.querySelector("#sessions").value);
   await page.locator('[data-session-id="'+activeId+'"]').waitFor({state:"detached"});

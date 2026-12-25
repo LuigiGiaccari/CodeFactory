@@ -31,6 +31,10 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
     });
     return elements.get(id);
   };
+  if (client==="desktop") {
+    for (const id of ["permissionRead","permissionEdit","permissionCommands","permissionMcp","permissionWeb"])
+      Object.assign(get(id),{id,type:"radio"});
+  }
   get("prompt").form=get("form");
   get("prompt").maxLength=200000;
   const storage = data=>({get length(){return data.size;},key:i=>[...data.keys()][i],
@@ -1108,6 +1112,19 @@ test("desktop keeps ordinary model choices compact without suppressing special c
   assert.deepEqual(rows().map(row=>row.dataset.model),["large"]);
 });
 
+test("desktop shows configured model rates with currency and distinguishes free from missing prices",()=>{
+  const ui=view("desktop"), modelCatalog=[
+    {id:"priced",priceTier:"paid",pricing:{currency:"EUR",inputPerMillion:0.0015,outputPerMillion:2}},
+    {id:"included",priceTier:"free"}, {id:"legacy",priceTier:"paid"}, {id:"unknown"},
+  ];
+  ui.receive({type:"ready",sessions:[],modelCatalog,presets:[],favoriteModels:[]});
+  const [priced,free,legacy,unknown]=ui.get("modelList").children.map(row=>row.children[0].children[1]);
+  assert.equal(priced.title,"EUR "+(0.0015).toLocaleString(undefined,{maximumSignificantDigits:15})+" / 2 input / output per million tokens");
+  assert.equal(free.textContent,"Free");
+  assert.equal(legacy.textContent,"Paid · rates unknown");
+  assert.equal(unknown.textContent,"Price unknown");
+});
+
 test("desktop separates the next-request share from exact input and conversation spending",t=>{
   t.mock.timers.enable({apis:["setTimeout"]});
   const ui=view("desktop"), button=ui.get("openInsights"), summary=ui.get("usageContextLabel");
@@ -1954,11 +1971,17 @@ for (const client of ["editor","desktop"]) {
     reply();
     assert.equal(ui.get("permissionEdit").checked,true);
     assert.equal(ui.get("permissionRead").checked,false);
-    assert.equal(ui.get("permissionFull").indeterminate,true);
-    assert.equal(ui.get("permissionSummary").textContent,"Custom · 1 of 5 allowed");
+    const desktop=client==="desktop";
+    assert.equal(ui.get("permissionFull").indeterminate,!desktop);
+    assert.equal(ui.get("permissionSummary").textContent,desktop ? "1 of 5 automatic" : "Custom · 1 of 5 allowed");
+    if (desktop) {
+      assert.equal(ui.get("permissionEditAsk").checked,false);
+      assert.equal(ui.get("permissionReadAsk").checked,true);
+    }
     assert.equal(ui.get("savePermissions").textContent,"Apply to this chat");
     toggle("permissionEdit",false);
-    assert.equal(ui.get("permissionSummary").textContent,"Ask every time");
+    assert.equal(ui.get("permissionSummary").textContent,desktop ? "0 of 5 automatic" : "Ask every time");
+    if (desktop) assert.equal(ui.get("permissionEditAsk").checked,true);
     ui.click("cancelPermissions");
     ui.click("actPermissions");
     reply();
@@ -1969,6 +1992,10 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("permissionEdit").checked,false);
     toggle("permissionFull",true);
     assert.equal(ui.get("permissionWeb").checked,true);
+    if (desktop) {
+      assert.equal(ui.get("permissionWebAsk").checked,false);
+      assert.equal(ui.get("permissionSummary").textContent,"5 of 5 automatic");
+    }
     ui.click("savePermissions");
     const sent=ui.sent.at(-1);
     assert.equal(sent.type,"setActPermissions");
