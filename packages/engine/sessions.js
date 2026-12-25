@@ -126,7 +126,7 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
   return items.filter(Boolean).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false,includeSession,replyBlocks}={}) {
+export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false,includeSession,replyBlocks,matchIn="all"}={}) {
   if (typeof query !== "string" || query.length > 256) throw Error("Enter up to 256 characters to search.");
   const groups = [];
   query = query.trim();
@@ -180,7 +180,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     }) : session;
     if (!display || (current && includeSession && !includeSession({sessionId,...display}))) continue;
     const {title,pinned,section,sidebarProjectId} = display;
-    const titleMatch = before === undefined && !evidenceFor && match(title || "");
+    const titleMatch = before === undefined && !evidenceFor && (matchIn==="all" || matchIn==="title") && match(title || "");
     const group = {sessionId,title,...(pinned && {pinned}),...(section && {section}),
       ...(sidebarProjectId !== undefined && {sidebarProjectId}),titleMatch,matches:[]};
     if (titleMatch) {
@@ -188,7 +188,10 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
       count++;
       groups.push(group);
     }
+    // Apply the source filter before counting hits, including on continuation pages.
+    if (matchIn==="title") continue;
     for await (const {index,role,text,sideQuestion} of visibleMessages(home,manifest,before,signal)) {
+      if (matchIn!=="all" && matchIn!==role) continue;
       if (evidenceFor && sideQuestion) continue;
       const snippet = matchMessage(role,text);
       if (!snippet) continue;

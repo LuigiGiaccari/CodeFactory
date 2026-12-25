@@ -428,6 +428,24 @@ async function previewFile(workspace, ref, atLine, readTextPage, page) {
   } catch (error) { throw readableError(error, "This file no longer exists in the workspace."); }
 }
 
+// Re-read full lines through the same bounded, alias-safe preview used by Files.
+// Never use a search snippet or renderer-provided text as attachment content.
+async function searchExcerpt(root,range,readTextPage,selectionFromPreview,repositoryLabel) {
+  const {path:ref,repository,revision,startLine,endLine}=range;
+  const preview=await previewFile(root,ref,undefined,readTextPage,{startLine,endLine});
+  if (!revision || preview.revision!==revision)
+    throw Error(ref+" changed since the search. Search again to review the latest text.");
+  const lines=preview.text.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g);
+  const first=startLine-(preview.firstLine || 1);
+  if (!lines[first] || (preview.hasNext && preview.lastLine<endLine))
+    throw Error("Choose fewer lines in "+ref+".");
+  const text=lines.slice(first,first+endLine-startLine+1).join("");
+  const name=repositoryLabel ? repositoryLabel+"/"+ref : ref;
+  const excerpt=selectionFromPreview(name,text,0,text.length,startLine);
+  excerpt.sourceRange=attachmentRange({path:ref,repository,text},0,text.length);
+  return excerpt;
+}
+
 async function treeOperation(workspace, request, services) {
   const {command, ref, directory, source, name} = request;
   if (request.checkOnly && !["newFile","newFolder","rename","move","copy"].includes(command))
@@ -518,5 +536,5 @@ async function attachmentSource(workspace,item,readTextPage,readImage) {
   return {text};
 }
 
-module.exports = {treeOperation,listDirectory, previewFile, findFiles, findText, resolveLocations, searchRepositories,findInRepositories,
+module.exports = {treeOperation,listDirectory, previewFile, findFiles, findText, resolveLocations, searchRepositories,findInRepositories,searchExcerpt,
   attachmentRange,attachmentSource,discoverDiffRepositories,diffRepositoryRoot};

@@ -4,7 +4,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const {treeOperation, listDirectory, previewFile, findFiles, findText, searchRepositories, findInRepositories,
-  attachmentRange,attachmentSource,discoverDiffRepositories,diffRepositoryRoot} = require("../workspace-files.cjs");
+  attachmentRange,attachmentSource,discoverDiffRepositories,diffRepositoryRoot,searchExcerpt} = require("../workspace-files.cjs");
 
 async function fixture(t) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-tree-"));
@@ -153,7 +153,8 @@ test("content results return previewable lines in the active workspace and skip 
   await fs.writeFile(path.join(other,"tasks.js"),"runTask(other);\n");
   await fs.link(path.join(other,"tasks.js"),path.join(workspace,"alias.js"));
   const found = await findText(workspace,"runTask",searchWorkspace);
-  assert.deepEqual(found,{matches:[{path:"tasks.js",line:2,column:1,snippetOffset:0,text:"runTask(first);"}],truncated:false});
+  const {revision}=await previewFile(workspace,"tasks.js");
+  assert.deepEqual(found,{matches:[{path:"tasks.js",line:2,column:1,snippetOffset:0,text:"runTask(first);",revision}],truncated:false});
   await assert.rejects(findText(workspace,"runTask",searchWorkspace,AbortSignal.abort()),/abort/i);
 });
 
@@ -263,9 +264,40 @@ test("Find in files returns previewable literal matches with exact source and sn
   const {matches,truncated} = await findText(workspace,"book",searchWorkspace);
   assert.equal(truncated,false);
   assert.deepEqual(matches.map(match=>match.column),[prefix.indexOf("book")+1,prefix.length+1]);
-  assert.deepEqual(matches[1],{path:"report.txt",line:2,column:prefix.length+1,
+  assert.deepEqual(matches[1],{path:"report.txt",line:2,column:prefix.length+1,revision:(await previewFile(workspace,"report.txt")).revision,
     text:prefix.slice(-80) + "book confirmed",snippetOffset:80});
   await assert.rejects(findText(workspace,"x\ny",searchWorkspace),/single-line literal/);
+});
+
+test("search excerpts preserve full lines, source ranges and original file versions",async t=>{
+  const {workspace}=await fixture(t);
+  const {searchWorkspace}=await import("../../../packages/engine/search.js");
+  const {selectionFromPreview}=await import("../../../packages/engine/attachments.js");
+  const {readTextPage}=await import("../../../packages/engine/text-file.js");
+  const name="sample.js", file=path.join(workspace,name), hit="marker"+"x".repeat(220);
+  await fs.writeFile(file,"heading\r\n"+hit+"\r\nlast");
+  const [match]=(await findText(workspace,"marker",searchWorkspace)).matches;
+  assert.ok(match.text.length<hit.length);
+  const excerpt=range=>searchExcerpt(workspace,{...match,startLine:2,endLine:6,...range},readTextPage,selectionFromPreview,"Project");
+  const item=await excerpt();
+  assert.equal(item.name,"Project/"+name);
+  assert.deepEqual([item.startLine,item.endLine,item.text],[2,3,hit+"\r\nlast"]);
+  assert.deepEqual(await attachmentSource(workspace,item,readTextPage),{text:item.text});
+  const single=await excerpt({endLine:2});
+  assert.equal(single.text,hit+"\r\n");
+  assert.deepEqual(await attachmentSource(workspace,single,readTextPage),{text:single.text});
+  await assert.rejects(excerpt({path:"../sample.js"}),/inside the current workspace/);
+  await assert.rejects(excerpt({endLine:258}),/256 lines/);
+  await fs.writeFile(file,"changed\r\n"+hit+"\r\nlast");
+  await assert.rejects(excerpt(),/changed since the search/);
+  await fs.writeFile(file,"a".repeat(65536)+"marker");
+  const [long]=(await findText(workspace,"marker",searchWorkspace)).matches;
+  await assert.rejects(excerpt({...long,startLine:1,endLine:1}),/64 KiB/);
+  await fs.writeFile(file,"a\n".repeat(270000)+hit+"\n");
+  const [late]=(await findText(workspace,"marker",searchWorkspace,undefined,name)).matches;
+  const bounded=await excerpt({...late,startLine:late.line-1,endLine:late.line+2});
+  assert.equal(bounded.text,"a\n"+hit+"\n");
+  assert.deepEqual([bounded.startLine,bounded.endLine],[270000,270001]);
 });
 
 test("a recorded change opens a bounded range with absolute line numbers for attachments",async t => {

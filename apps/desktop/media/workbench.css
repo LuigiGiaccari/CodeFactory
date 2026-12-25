@@ -736,7 +736,7 @@ body > main {
   font: 400 var(--type-meta) var(--ui);
 }
 #status:empty, .attachment-summary:not(:has(> :not([hidden]))) { display: none }
-.composer-dock:has(#draftItemsToggle:not([hidden])) #status:has(> .attachment-confirmation:only-child) { display:none }
+.composer-dock:has(#draftItemsToggle:not([hidden]),#promptRecall:not([hidden])) #status:has(> .attachment-confirmation:only-child) { display:none }
 #turnActivity {
   color: var(--secondary);
   font: 400 var(--type-meta) var(--ui);
@@ -924,11 +924,23 @@ body > main {
 #attachmentChoices :focus-visible + span { outline:2px solid var(--focus); outline-offset:-2px }
 @media (forced-colors:active) { #attachmentChoices :checked + span { border-inline-start-color:Highlight } }
 .attachment-review-preview { min-width:0; padding:12px 16px }
-.attachment-preview-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px }
+.attachment-preview-header { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px }
 .attachment-preview-header h3 { margin:0; font:600 var(--type-control) var(--ui); overflow-wrap:anywhere }
 .attachment-preview-header button { flex:none }
 .attachment-preview-header h3 { margin-inline-end:auto }
 #attachmentSource[aria-pressed=true] { background:var(--side-selected); color:var(--text); border-color:var(--accent) }
+#attachmentFindToggle[aria-expanded=true] { background:var(--side-selected); color:var(--accent) }
+#attachmentFind:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin:0 0 8px }
+#attachmentFind :is(input,select) { width:auto; min-width:0; max-width:100%; margin:0; padding:6px; font-size:var(--type-control) }
+#attachmentFind input { flex:1 1 10rem }
+#attachmentMatchCount { font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums; margin-inline:4px auto; color:var(--secondary) }
+#attachmentFind button { padding:5px 8px }
+#attachmentsDialog .attachment-preview-content.numbered { display:flex; align-items:flex-start; gap:12px; padding-left:0 }
+#attachmentsDialog .attachment-preview-content.numbered > pre { flex:none; white-space:pre; font:400 var(--type-code)/1.5 var(--mono) }
+.attachment-line-numbers { flex:none; position:sticky; left:0; padding:0 10px 0 12px; border-right:1px solid var(--side-edge);
+  color:var(--secondary); background:var(--field); white-space:pre; font:400 var(--type-code)/1.5 var(--mono); text-align:right; user-select:none }
+#attachmentsDialog ::highlight(attachment-results) { color:var(--text); background:color-mix(in srgb,var(--accent) 32%,var(--field)) }
+#attachmentsDialog ::highlight(attachment-current) { color:HighlightText; background:Highlight }
 .attachment-preview-content { max-height:50vh; overflow:auto; padding:12px; border:1px solid var(--side-edge); border-radius:6px; background:var(--field) }
 :is(#attachmentsDialog,#queuePreviewDialog) .attachment-preview-content > pre { margin:0; padding:0; max-height:none; overflow:visible; font:400 var(--type-code) var(--mono); white-space:pre }
 :is(#attachmentsDialog,#queuePreviewDialog) .attachment-preview-content > pre.attachment-prose { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit }
@@ -1669,6 +1681,9 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 }
 #pastedText { max-height: 9rem; overflow: auto; }
 #removedPaste, #attachmentMessageHint { margin:.25rem 0; font-size:.9em; }
+#insertRecalledPrompt, #undoRecallInsert { color:var(--accent); border-color:var(--accent) }
+#undoRecallInsert { margin:.25rem 0 }
+#promptRecall [role=status] { flex:1 0 100%; line-height:1.45 }
 #pastedText summary { cursor:pointer; font-size:.9em; }
 #pastedText .paste-description { display:inline-flex; align-items:baseline; gap:8px; width:calc(100% - 1.6em); vertical-align:bottom }
 #pastedText .paste-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:550 }

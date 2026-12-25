@@ -19,6 +19,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await Promise.all([fs.mkdir(workspace),fs.mkdir(desktop,{recursive:true})]);
     const active=await withSession(home,workspace,undefined,async(session,dir,save)=>{
       session.title="Harbor smoke tests";
+      session.outcome="complete";
       session.messages=[{role:"user",content:"Check the build."},{role:"assistant",content:"The check failed."}];
       session.restartTurns=[{start:0,endIndex:1}];
       await saveTurnWork(home,dir,session,{files:[{path:"docs/shiplist.md"}],
@@ -35,6 +36,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     });
     const archived=await withSession(projectHome,workspace,undefined,async(session,_dir,save)=>{
       session.title=archiveTitle;
+      session.outcome="complete";
       session.messages=Array.from({length:112},(_,i)=>({role:i%2 ? "assistant" : "user",
         content:i===55 ? "Measure the barometer before boarding. Check the BAROMETER again." : "Archived entry "+i}));
       await save();
@@ -155,7 +157,10 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await page.locator("#sideArchiveRows").getByRole("button",{name:"Restore "+archiveTitle}).waitFor();
     await page.keyboard.press("Control+Shift+f");
     const query=page.locator("#sideSessionFilter"),scope=page.locator("#sideChatScope"),results=page.locator("#sideSessionList");
+    const source=page.getByRole("combobox",{name:"Match in",exact:true});
+    const summary=page.locator("#sideSessionEmpty");
     await scope.selectOption("all");
+    await source.selectOption("title");
     await query.fill(archiveTitle);
     await page.locator("#sideSessionEmpty").getByText("No matching conversations.",{exact:true}).waitFor();
     await scope.selectOption("archived");
@@ -163,9 +168,22 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await reader.getByText("Archived entry 111",{exact:true}).waitFor();
     assert.match(await reader.locator("#archiveReaderLocation").textContent(),/Delivery/);
     await reader.press("Escape");
+    await source.selectOption("user");
+    await query.fill("Archived entry");
+    await summary.getByText("56 matches in 1 chat",{exact:true}).waitFor();
+    assert.ok(await page.locator("#sideSearchMore").isHidden());
+    await results.locator(".side-match").click();
+    await position.getByText("Match 1 of 56",{exact:true}).waitFor();
+    assert.equal(await selected.locator("..").textContent(),"Archived entry 110");
+    assert.ok(await reader.locator("article:has(mark) strong").evaluateAll(nodes=>nodes.length>0 && nodes.every(n=>n.textContent==="You")));
+    await reader.press("Escape");
+    assert.equal(await source.inputValue(),"user");
+    await source.selectOption("assistant");
+    await summary.getByText("55 matches in 1 chat",{exact:true}).waitFor();
+    assert.equal(await results.locator(".side-match-role").textContent(),"CodeFactory");
+    await source.selectOption("all");
     // The main window refreshes live session metadata whenever it regains focus.
     // Keep an archived hit from page two available through that refresh.
-    await query.fill("Archived entry");
     await page.locator("#sideSearchMore").waitFor();
     await results.locator("button.side-match-total").click();
     await results.locator(".side-match").nth(59).click();
@@ -222,6 +240,34 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.equal(await page.locator("#sessions").inputValue(),active);
     assert.equal(await page.locator("#prompt").inputValue(),"Keep my unsent draft");
     console.log("Desktop Find expanded and highlighted recorded paths, commands, arguments and exit codes. Archived title and message hits opened read-only across project homes, paged around the match, and restored without disturbing the current draft.");
+    await query.press("Escape");
+    await page.locator("#sideReviewFilter").press("Enter");
+    const activity=page.locator("#sideAttentionFilter"), advance=page.locator("#sideReviewNext");
+    const current=page.locator("#sideAttentionRows .attention-open[aria-current]");
+    await activity.selectOption("complete");
+    await advance.waitFor();
+    assert.match(await advance.getAttribute("title"),/Updated harbor smoke tests.*Old harbor checklist/);
+    await activity.selectOption("failed");
+    assert.ok(await advance.isHidden());
+    await activity.selectOption("complete");
+    const mark=page.getByRole("button",{name:"Mark reviewed: Updated harbor smoke tests",exact:true});
+    await mark.press("Enter");
+    await page.locator("#sideAttentionRows .attention-open:focus").filter({hasText:archiveTitle}).waitFor();
+    assert.equal(await page.locator("#sessions").inputValue(),active);
+    await page.locator("#undoReview").click();
+    await advance.waitFor();
+    await advance.press("Enter");
+    await current.filter({hasText:archiveTitle}).waitFor({timeout:8000}).catch(async error=>{
+      throw Error("Review state: "+await page.evaluate(()=>JSON.stringify([document.querySelector("#sideConversationPane").innerText,
+        document.querySelector("#conversationTitle").textContent,document.querySelector("#status").textContent])),{cause:error});
+    });
+    assert.equal(await activity.inputValue(),"complete");
+    assert.equal(await page.locator("#sessions").inputValue(),archived);
+    assert.ok(await advance.isHidden());
+    await page.locator("#undoReview").click();
+    await mark.waitFor();
+    assert.equal(await page.locator("#sideAttentionRows .attention-review").count(),2);
+    console.log("Search filtered titles, prompts and replies. Review advanced across projects, kept its filter and supported Undo without marking the destination.");
   } finally {
     if (app) await app.close();
     await fs.rm(root,{recursive:true,force:true,maxRetries:4});

@@ -474,6 +474,7 @@ function compactPasteControls(prompt,list,status,by) {
   }
   function restore(full,metadata) {
     undoReplacement=undefined;
+    by("undoRecallInsert").hidden=true;
     if (editor.open) editor.close();
     let saved;
     try { saved=JSON.parse(metadata); } catch { saved=[]; }
@@ -550,7 +551,7 @@ function compactPasteControls(prompt,list,status,by) {
   }
   // Apply a batch in one pass so unchanged references between edits keep
   // their IDs, original line endings, and positions in both representations.
-  function replaceMatches(matches,length,value,links) {
+  function replaceMatches(matches,length,value,links,beforeEdit) {
     const full=text(), saved=metadata(), offsets=links?.offsets();
     const delta=value.length-length;
     function shift(at,key="start",size=0) {
@@ -577,13 +578,18 @@ function compactPasteControls(prompt,list,status,by) {
     draw();lengthLimit();
     links?.remapOffsets((at,size)=>shift(at,"source",size));
     prompt.dispatchEvent(new Event("input",{bubbles:true}));
+    by("undoRecallInsert").hidden=length!==0;
     undoReplacement=()=>{
       restore(full,saved);
       if (offsets) links.restoreOffsets(offsets);
       prompt.dispatchEvent(new Event("input",{bubbles:true}));
+      return beforeEdit;
     };
   }
-  prompt.addEventListener("input",()=>{undoReplacement=undefined;});
+  prompt.addEventListener("input",()=>{
+    undoReplacement=undefined;
+    by("undoRecallInsert").hidden=true;
+  });
   return {text,metadata,restore,selectSource,sourceOffset,selection,findEditable,replaceMatches,enableQuotes,
     canUndoReplacement:()=>!!undoReplacement,undoReplacement:()=>undoReplacement?.(),hasPastes:()=>blocks.length>0,
     protectedRewrite:()=>protectedPasteRewrite(text(),ranges()),limit};

@@ -86,7 +86,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSidebar #reviewNotice #undoReview { flex:none; margin-left:auto; font-weight:600; color:var(--accent) }
 .attention-controls { display:flex; flex-wrap:wrap; gap:5px; padding:4px 6px }
 .attention-controls select { flex:1 1 8rem; min-width:0; max-width:100%; padding:4px; font:var(--type-meta) var(--ui) }
-#workspaceSidebar :is(#sideNextDecision,#sideNextUnread) { color:var(--accent); border:1px solid var(--side-edge) }
+#workspaceSidebar :is(#sideNextDecision,#sideNextUnread,#sideReviewNext) { color:var(--accent); border:1px solid var(--side-edge) }
+#workspaceSidebar #sideReviewNext:not([hidden]) { flex:1 0 100%; display:flex; align-items:center; justify-content:center; gap:5px; padding:5px 6px; background:var(--side-selected) }
+#workspaceSidebar #sideReviewNext:hover { background:var(--hover) }
+#sideReviewNext .ui-icon { width:14px; height:14px }
 #workspaceSidebar #sideNextUnread { margin:2px 6px 6px; padding:4px 8px; background:transparent }
 #sideAttentionRows h4 { margin:7px 8px 2px; color:var(--secondary); font:600 var(--type-meta) var(--ui) }
 #sideAttentionRows ul { margin:0; padding:0; list-style:none }
@@ -388,6 +391,21 @@ body.side-collapsed #workspaceSidebar { display:none }
 .file-text-group small { flex:none; min-width:3ch; text-align:right; color:var(--secondary); font-variant-numeric:tabular-nums }
 .file-text-group code { white-space:pre-wrap; overflow-wrap:anywhere; font:.8rem/1.45 Consolas, monospace }
 #fileTextResults .file-text-group { padding:6px 0 }
+#fileTextDialog .file-text-body[hidden] { display:none }
+.file-text-match { display:flex; align-items:flex-start }
+#fileTextDialog .file-text-match input { flex:none; margin:6px 4px; min-height:0; padding:0; cursor:pointer; accent-color:var(--accent) }
+.file-text-match:has(:checked) { background:var(--side-selected); border-radius:4px }
+.file-text-match button { min-width:0 }
+#fileTextBatch:not([hidden]) { display:flex; gap:6px 10px; align-items:center; flex-wrap:wrap; padding-top:10px; margin-top:6px; border-top:1px solid var(--side-edge); font:500 var(--type-control) var(--ui) }
+#fileTextSelection { color:var(--accent); font-variant-numeric:tabular-nums }
+#fileTextBatch label { margin-inline-start:auto; display:flex; gap:6px; align-items:center }
+#fileTextDialog #fileTextBatch :is(button,select) { font:inherit; min-height:30px; padding:4px 8px }
+#fileTextBatch button:not(#fileTextAdd) { background:var(--field); color:var(--text) }
+#fileTextBatchNotice { flex-basis:100%; margin:0; overflow-wrap:anywhere; color:var(--text) }
+#fileTextBatchNotice:empty { display:none }
+#fileTextExcerpts { min-height:0; flex:1; overflow:auto; overflow-wrap:anywhere; padding:8px 4px }
+#fileTextExcerpts strong { font:600 var(--type-control) var(--ui) }
+#fileTextExcerpts pre { white-space:pre-wrap; font:400 var(--type-code) var(--mono); background:var(--field); padding:8px 10px; border-radius:5px }
 #fileTextResults button { min-height:28px; gap:10px; padding:4px 6px; border:0; border-radius:4px }
 #fileTextResults button[aria-current="true"] { background:var(--side-selected) }
 #fileTextResults button:focus-visible { background:var(--hover); outline:2px solid var(--focus); outline-offset:-2px }
@@ -429,8 +447,13 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSidebar #sideFilterToggle[aria-expanded="true"] { background:var(--hover) }
 .side-search { display:flex; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); padding:0 6px; margin:2px 0 }
 .side-search input { font:inherit; font-size:.79rem; flex:1; min-width:0; border:0; background:transparent; padding:7px 3px }
-.side-search-scope { display:flex; align-items:center; gap:6px; margin:4px 0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
-.side-search-scope select { min-width:0; flex:1 }
+.side-search-filters { display:grid; gap:5px 8px; margin:5px 0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+.side-search-filters label { display:grid; grid-template-columns:4.5em minmax(0,1fr); align-items:center; gap:4px }
+.side-search-filters select { min-width:0; font:500 var(--type-control) var(--ui) }
+@container conversation-pane (min-width:340px) {
+  .side-search-filters { grid-template-columns:0.9fr 1.1fr }
+  .side-search-filters label { grid-template-columns:minmax(0,1fr) }
+}
 #workspaceSidebar #sideQueueFilter { max-width:100%; margin:0 0 4px; padding:3px 8px; border-radius:12px; color:var(--accent); background:var(--side-selected); font:600 var(--type-meta) var(--ui); white-space:normal }
 #workspaceSidebar #sideQueueFilter:hover { background:var(--hover) }
 .side-match-location { margin:8px 0 0; padding:3px 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--secondary); font:600 var(--type-meta) var(--ui) }
@@ -972,6 +995,9 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #projectToolDrawer #projectDiffFindToggle { margin-inline-start:auto }
 #projectDiffFind:not([hidden]) { display:flex; flex:none; flex-wrap:wrap; align-items:center; gap:4px }
 #projectDiffFind input { flex:1 1 11ch; min-width:8ch }
+#projectDiffFind select { max-width:100%; min-width:0 }
+#projectDiffFindFiles { flex:1 1 100%; text-overflow:ellipsis }
+#projectDiffSkipped { flex-basis:100% }
 #projectDiffMatchCount { color:var(--secondary); font-size:var(--type-meta); font-variant-numeric:tabular-nums }
 #projectDiffPatch ::highlight(diff-results) { color:var(--text); background:color-mix(in srgb,var(--accent) 32%,var(--canvas)) }
 #projectDiffPatch ::highlight(diff-current) { color:HighlightText; background:Highlight }

@@ -11,7 +11,14 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const pages = by("projectDiffPages"), previous = by("projectDiffPrevious"), next = by("projectDiffNext");
   const pane = by("projectDiffPane"), fileBar = by("projectDiffFileBar"), fileToggle = by("projectDiffFileToggle");
   const previousFile = by("projectDiffFilePrevious"), nextFile = by("projectDiffFileNext");
-  const find = createDiffFind(by,pane,patch,review,raw,()=>hunks);
+  const find = createDiffFind(by,pane,patch,review,raw,()=>hunks,{
+    rows:()=>matches,
+    current:selectedIndex,
+    revision:()=>revision,
+    labels,
+    read:items=>request({action:"projectDiffSearch",workspaceKey,repository,sessionId,subfolder:child.value,items}),
+    jump:index=>stepFile(index-selectedIndex())
+  });
   const shortWindow = matchMedia("(max-height:680px)");
   createDiffSplit(pane,by("projectDiffDivider"),shortWindow);
   const pathBar = by("projectDiffPathBar"), pathLabel = by("projectDiffPath");
@@ -362,13 +369,13 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     review.hidden = expanded;
     patch.scrollTo(0,0);
     trackedTop=0;
-    find.refresh();
   }
   rawToggle.onclick = () => {
     const saved=rememberHunk();
     setRaw(raw.hidden);
     if (saved && !saved.atStart) seek(saved.index,saved.fraction);
     else selectHunk(activeHunk);
+    find.refresh();
   };
 
   // Align words and punctuation on paired replacement lines. Bound the work on
@@ -581,6 +588,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     rawToggle.hidden = !diff || rawOnly;
     by("projectDiffFindToggle").hidden = !diff;
     setRaw(rawOnly);
+    if (!diff) find.refresh();
     selectHunk(hunks.length ? 0 : -1);
   }
 
@@ -599,7 +607,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     report("Loading diff…");
     try {
       const key=reviewKey(selected);
-      const expandedRevision=expand || expandedRevisions.get(key) || readMarks(groups.storage).get(key);
+      const expandedRevision=expand || find.expandedRevision() || expandedRevisions.get(key) || readMarks(groups.storage).get(key);
       const result = loaded || await request({action:"projectDiff",workspaceKey,repository,sessionId,subfolder:child.value,path,kind,expandedRevision});
       if (current !== generation) return;
       showDiff(result.diff,result.workingChanges,result.truncated,result.hunkKeys);
@@ -635,13 +643,14 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       report(notice);
       if (expand) {
         if (wasRaw && raw.hidden && result.diff) setRaw(true);
+        find.loaded();
         if (!changed && (by("projectDiffFind").hidden || !by("projectDiffQuery").value)) patch.scrollTo(left,top);
         (continuation ? loadRemaining : result.diff ? patch : refresh).focus({preventScroll:true});
         return;
       }
       const change=restoreHunk(saved || previous);
       if (change) report([notice,change].filter(Boolean).join(" "));
-      if (loaded) find.refresh();
+      find.loaded();
     } catch (error) {
       if (current === generation) {
         const key=reviewKey(selected);
@@ -652,6 +661,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
           filterChanges();
         } else updateProgress();
         report(errorText(error));
+        find.loaded();
       }
     }
   }
@@ -691,6 +701,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
 
   async function reload(discover=true,saved,target) {
     const current = ++generation;
+    find.cancelSearch();
     list.replaceChildren();
     groupBar.replaceChildren();
     showDiff("");
@@ -878,6 +889,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     }
     updateListed();
     offset=pageStart(listed.indexOf(current));
+    find.refilter();
     showPage(reloadPatch || moved,saved,current);
     if (moved) list.querySelector('[aria-current]')?.scrollIntoView({block:"nearest"});
   }
@@ -925,6 +937,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
           list.scrollTop=returnPoint.listTop;
           returnPoint.button.focus({preventScroll:true});
           returnPoint=undefined;
+          find.resume();
           void recheckSearch();
         }
         return;

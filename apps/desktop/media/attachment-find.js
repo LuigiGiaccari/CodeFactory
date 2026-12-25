@@ -1,0 +1,114 @@
+// Search the literal attachment snapshot. Preserve the comparison's <ins> and
+// <del> elements, and keep line numbers out of copied text.
+function createAttachmentFind(by,dialog) {
+  const panel=by("attachmentFind"), toggle=by("attachmentFindToggle");
+  const input=by("attachmentQuery"), scope=by("attachmentFindScope"), status=by("attachmentMatchCount");
+  const previous=by("attachmentFindPrevious"), next=by("attachmentFindNext"), source=by("attachmentSource");
+  const attached=by("attachmentText"), current=by("attachmentCurrentText");
+  const gutter=document.createElement("span");
+  gutter.className="attachment-line-numbers";
+  gutter.setAttribute("aria-hidden","true");
+  let markdown, sourceDisabled, group, index, pre, position;
+  function clear() {
+    CSS.highlights.delete("attachment-results");
+    CSS.highlights.delete("attachment-current");
+    group=undefined;
+  }
+  function select(at) {
+    const total=group?.offsets.length || 0;
+    previous.disabled=next.disabled=total<2;
+    if (!total) {
+      status.textContent=input.value ? "No matches" : "";
+      return;
+    }
+    index=(at+total)%total;
+    const offset=group.offsets[index], range=renderedTextRange(group,offset,input.value.length);
+    const highlight=new Highlight(range);
+    highlight.priority=2;
+    CSS.highlights.set("attachment-current",highlight);
+    const line=1+(pre.textContent.slice(0,offset).match(/\r\n?|\n/g)?.length || 0);
+    status.textContent=(index+1)+" of "+total+" · Line "+line;
+    const box=pre.parentElement, rect=box.getBoundingClientRect(), hit=range.getBoundingClientRect();
+    box.scrollTop+=hit.top-rect.top-(box.clientHeight-hit.height)/2;
+    const left=rect.left+gutter.offsetWidth+10;
+    if (hit.left<left || hit.right>rect.left+box.clientWidth)
+      box.scrollLeft+=hit.left-left-20;
+    box.scrollIntoView({block:"nearest"});
+  }
+  function search() {
+    clear();
+    if (input.value) {
+      [group]=renderedTextMatches(pre,literalFindPattern(input.value),"pre");
+      if (group) CSS.highlights.set("attachment-results",transcriptHighlights([group],input.value.length));
+    }
+    select(0);
+  }
+  function restore() {
+    if (!pre) return;
+    const box=pre.parentElement;
+    gutter.remove();
+    box.classList.remove("numbered");
+    box.scrollTo(position.left,position.top);
+    pre=undefined;
+    clear();
+  }
+  function choose() {
+    restore();
+    pre=scope.value==="current" ? current : attached;
+    const box=pre.parentElement;
+    position={top:box.scrollTop,left:box.scrollLeft};
+    const lines=1+(pre.textContent.match(/\r\n?|\n/g)?.length || 0);
+    gutter.textContent=Array.from({length:lines},(_,i)=>i+1).join("\n");
+    box.classList.add("numbered");
+    pre.before(gutter);
+    search();
+  }
+  function close(focus=false) {
+    if (panel.hidden) return;
+    panel.hidden=true;
+    toggle.setAttribute("aria-expanded","false");
+    input.value="";
+    restore();
+    source.disabled=sourceDisabled;
+    if (markdown) {
+      source.click();
+      attached.parentElement.scrollTo(markdown.left,markdown.top);
+    }
+    if (focus) toggle.focus();
+  }
+  function open() {
+    if (toggle.hidden) return;
+    if (panel.hidden) {
+      sourceDisabled=source.disabled;
+      markdown=!source.hidden && attached.hidden &&
+        {top:attached.parentElement.scrollTop,left:attached.parentElement.scrollLeft};
+      if (markdown) source.click();
+      source.disabled=true;
+      scope.hidden=by("attachmentOnDisk").hidden || current.hidden;
+      scope.options[1].textContent=by("attachmentCurrentHeading").textContent;
+      scope.value="attached";
+      panel.hidden=false;
+      toggle.setAttribute("aria-expanded","true");
+      choose();
+    }
+    input.focus();
+    input.select();
+  }
+  toggle.onclick=()=>panel.hidden ? open() : close(true);
+  input.oninput=search;
+  scope.onchange=choose;
+  previous.onclick=()=>select(index-1);
+  next.onclick=()=>select(index+1);
+  by("attachmentFindClose").onclick=()=>close(true);
+  dialog.addEventListener("keydown",event=>{
+    if (event.defaultPrevented || event.isComposing) return;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase()==="f") open();
+    else if (panel.hidden) return;
+    else if (event.key==="Escape") close(true);
+    else if (event.key==="F3" || event.key==="Enter" && event.target===input) select(index+(event.shiftKey ? -1 : 1));
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  return {close,update() {toggle.hidden=!attached.textContent || !by("attachmentImage").hidden;}};
+}

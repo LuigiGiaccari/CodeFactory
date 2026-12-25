@@ -140,6 +140,15 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     const content=review.getByRole("region",{name:"Attachment content"});
     assert.ok(await content.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     const sourceToggle=review.getByRole("button",{name:"Show Markdown source"});
+    await page.keyboard.press("Control+f");
+    const query=review.locator("#attachmentQuery");
+    await query.fill("const cents");
+    assert.equal(await review.locator("#attachmentMatchCount").textContent(),"1 of 1 · Line 8");
+    assert.equal(await review.locator("#attachmentText").textContent(),body);
+    assert.ok(await sourceToggle.isDisabled());
+    await query.press("Escape");
+    await rendered.waitFor();
+    assert.ok(await sourceToggle.isEnabled());
     await sourceToggle.press("Enter");
     assert.equal(await review.locator("#attachmentText").textContent(),body);
     assert.equal(await rendered.isVisible(),false);
