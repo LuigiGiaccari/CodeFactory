@@ -122,7 +122,7 @@ async function projectSessions(project, home, listSessions, worktrees, locations
   return rows.flat().sort((a,b) => Number(!!b.pinned)-Number(!!a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
 }
 
-async function conversationSearchPage(locations,query,signal,searchSessions,cursor,archivedOnly=false) {
+async function conversationSearchPage(locations,query,signal,searchSessions,cursor,archivedOnly=false,matchIn="all") {
   const groups = [];
   let remaining = 60;
   const start = cursor ? locations.findIndex(location => location.home === cursor.home && location.workspace === cursor.workspace) : 0;
@@ -132,7 +132,7 @@ async function conversationSearchPage(locations,query,signal,searchSessions,curs
     const {home,workspace,includeSession,...location} = locations[index];
     let found;
     try {
-      found = await searchSessions(home,workspace,query,signal,{limit:remaining,paged:true,archivedOnly,includeSession,
+      found = await searchSessions(home,workspace,query,signal,{limit:remaining,paged:true,archivedOnly,includeSession,matchIn,
         cursor:index === start ? cursor?.within : undefined});
     } catch (error) { if (disconnected(error)) continue; throw error; }
     for (const group of found.groups) {

@@ -1494,7 +1494,7 @@ export function createChatHost(api) {
     return enqueue(()=>{
       if (lifetime.signal.aborted || !workspace || !expectedWorkspace || relative(workspace,expectedWorkspace)!=="" || conversationKey!==expectedKey)
         throw Error("The conversation changed. Select the text again.");
-      return context.add(snapshot,unique);
+      return Array.isArray(snapshot) ? context.addAll(snapshot) : context.add(snapshot,unique);
     });
   }
   function attachPastedImages(items,expectedKey) {

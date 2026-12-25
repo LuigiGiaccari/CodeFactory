@@ -112,7 +112,7 @@ export async function listProjectDiffs(root,signal) {
   return {files,truncated:false};
 }
 
-export async function readProjectDiff(root,kind,path,signal,{complete=false,expandedRevision}={}) {
+export async function readProjectDiff(root,kind,path,signal,{complete=false,expandedRevision,workingLines=true}={}) {
   if (typeof path!=="string" || !path || path.length>32767 || path.includes("\0") ||
       (process.platform==="win32" && /[:\\]/u.test(path)) ||
       path.split("/").some(part=>!part || part==="." || part===".." || part.toLowerCase()===".git"))
@@ -145,7 +145,7 @@ export async function readProjectDiff(root,kind,path,signal,{complete=false,expa
     result.truncated=true;
     result.continuation=revision;
   } else result.revision=revision;
-  if (kind==="staged") {
+  if (kind==="staged" && workingLines) {
     // The New column refers to the index. Only link rows still present in the working file.
     result.workingChanges=null;
     try {

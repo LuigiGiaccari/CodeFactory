@@ -112,7 +112,7 @@ async function initialize() {
     workspaceIdentity, projectLocations, projectSessions, conversationSearchPage, searchProjectSessions, filedProjectHistory, publicLocations, sameFolder, unavailableFolders, reconnectProjectFolder,
     removeProjectFolder, undoProjectFolderRemoval} = require("./projects.cjs");
   const {listDirectory, previewFile, findFiles, findText, resolveLocations,searchRepositories,findInRepositories,
-    attachmentRange,attachmentSource,discoverDiffRepositories,diffRepositoryRoot} = require("./workspace-files.cjs");
+    attachmentRange,attachmentSource,discoverDiffRepositories,diffRepositoryRoot,searchExcerpt} = require("./workspace-files.cjs");
   await fs.mkdir(data, { recursive: true });
   const settingsFile = path.join(data, "settings.json");
   const {publishFile} = await import(pathToFileURL(path.join(__dirname,"engine/private-json.js")).href);
@@ -470,11 +470,13 @@ async function initialize() {
     try {
       const currentProject = settings.projects?.find(item => item.id === chat.projectId());
       const scope = request.scope ?? "folder";
+      const matchIn = request.matchIn ?? "all";
+      if (!["all","title","user","assistant"].includes(matchIn)) throw Error("Choose where to match the search text.");
       if (!["all","project","folder","archived"].includes(scope) || (scope === "project" && !currentProject))
         throw Error("Choose an available conversation search scope.");
       const locationsToSearch = [];
       const queue = scope !== "archived" && request.queue?.map(row=>replyKey(row.projectId,row,row.sessionId));
-      const key = JSON.stringify([request.workspaceKey,chat.projectId(),scope,request.query,queue]);
+      const key = JSON.stringify([request.workspaceKey,chat.projectId(),scope,matchIn,request.query,queue]);
       const cursor = searchContinuation(chat,"chatSearchPage",key,request.continuation);
       const projects = scope === "all" || scope === "archived" ? [null,...(settings.projects || [])] : [currentProject];
       const current = await physicalWorkspace(workspace);
@@ -510,7 +512,7 @@ async function initialize() {
             (!includeSession || includeSession(row));
         }
       }
-      const result = await conversationSearchPage(locationsToSearch,request.query,controller.signal,searchSessions,cursor,scope === "archived");
+      const result = await conversationSearchPage(locationsToSearch,request.query,controller.signal,searchSessions,cursor,scope === "archived",matchIn);
       controller.signal.throwIfAborted();
       result.groups = result.groups.map(row=>withReadState(row));
       return finishSearchPage(chat,"chatSearchPage",key,result);
@@ -678,9 +680,10 @@ async function initialize() {
       await chat.host.attachSelection(diffSnapshot(entry,request,request.hunk),workspace,request.conversationKey,true);
       return;
     }
-    if (["projectDiffs","projectDiff","treeChanges"].includes(request.action)) {
+    if (["projectDiffs","projectDiff","projectDiffSearch","treeChanges"].includes(request.action)) {
       const verifying = request.action === "projectDiff" && request.checkReview === true;
-      const slot = request.action === "treeChanges" ? "treeChangesRequest" :
+      const searching = request.action === "projectDiffSearch";
+      const slot = searching ? "diffSearchRequest" : request.action === "treeChanges" ? "treeChangesRequest" :
         verifying ? "reviewCheckRequest" : "projectDiffRequest";
       chat[slot]?.abort();
       const controller = new AbortController();
@@ -690,7 +693,20 @@ async function initialize() {
         const folder = entry?.root || workspace;
         const root = request.subfolder ? await diffRepositoryRoot(folder,request.subfolder) : folder;
         let result;
-        if (request.action === "projectDiffs") {
+        if (searching) {
+          // Use the reader's existing path and byte limits. Four complete
+          // patches bound the IPC payload and the number of concurrent Git reads.
+          if (!Array.isArray(request.items) || request.items.length>4) throw Error("Invalid patch search batch.");
+          result=await Promise.all(request.items.map(async ({kind,path})=>{
+            try {
+              const {diff,revision}=await readProjectDiff(root,kind,path,controller.signal,{complete:true,workingLines:false});
+              return revision ? {diff,revision} : null;
+            } catch {
+              controller.signal.throwIfAborted();
+              return null; // Missing or unreadable changes count as skipped.
+            }
+          }));
+        } else if (request.action === "projectDiffs") {
           try { result = await listProjectDiffGroups(root,controller.signal,{lineCounts:true}); }
           catch (error) {
             if (request.subfolder || error.code !== "NOT_A_WORK_TREE") throw error;
@@ -738,6 +754,27 @@ async function initialize() {
     if (request.action === "resolveLocations") {
       const pairs = await resolveLocations(workspace,request.paths);
       return workspace === chat.host.activeWorkspace() && request.workspaceKey === chat.workspaceKey ? pairs : [];
+    }
+    if (request.action === "searchExcerpts") {
+      const {ranges,conversationKey,sessionId}=request;
+      const valid=()=>conversationKey && conversationKey===chat.host.selectionTarget() &&
+        sessionId===chat.host.activeSession() && workspace===publishedWorkspace(chat) && request.workspaceKey===chat.workspaceKey;
+      if (!valid()) throw Error("Return to the active draft after the current turn finishes.");
+      if (!Array.isArray(ranges) || !ranges.length || ranges.length>8)
+        throw Error("Choose up to eight excerpts.");
+      const excerpts=[];
+      for (const range of ranges) {
+        const scope={sessionId,repository:range.repository};
+        const entry=(range.repository || request.qualifyRepository) && await readRepository(chat,workspace,scope);
+        const excerpt=await searchExcerpt(entry?.root || workspace,range,readTextPage,selectionFromPreview,entry?.repositoryLabel);
+        if (entry) await readRepository(chat,workspace,scope);
+        excerpts.push(excerpt);
+      }
+      if (!valid()) throw Error("The conversation changed. Search again.");
+      if (!request.attach) return excerpts;
+      // One host operation validates the entire batch before replacing the draft.
+      await trackAction("attachSelectedLines",chat.host.attachSelection(excerpts,workspace,conversationKey));
+      return;
     }
     if (request.action === "find" || request.action === "findText") {
       chat.fileSearch?.abort();
@@ -1347,8 +1384,10 @@ async function initialize() {
       (chat.host.activeSession({includeRunning:true}) ?? chat.initialSession?.sessionId) === sessionId);
     const peer = matches.find(chat => chat.host.isRunning()) || matches.find(chat => chat === origin) ||
       matches.find(chat => chat.win === origin.win) || matches[0];
+    if (request.reviewAdvance && (busy || peer?.host.isRunning()))
+      throw Error("Chat activity changed. Choose the next result in Review.");
     if (peer && (peer !== origin || busy || request.openInTab)) {
-      peer.send({type:"showAttentionConversation"});
+      peer.send({type:"showAttentionConversation",reviewAdvance:request.reviewAdvance});
       focusChat(peer);
       if (Number.isSafeInteger(focusIndex) && !peer.host.isRunning()) {
         peer.sidebarSearchRequest=request;
@@ -1847,6 +1886,7 @@ async function initialize() {
           chat.searchController?.abort();
           chat.fileSearch?.abort();
           chat.projectDiffRequest?.abort();
+          chat.diffSearchRequest?.abort();
           chat.reviewCheckRequest?.abort();
           chat.treeChangesRequest?.abort();
           chat.workspaceKey = msg.workspaceKey;
@@ -2042,6 +2082,7 @@ async function initialize() {
       chat.projectSearch?.abort();
       chat.changeRequest?.abort();
       chat.projectDiffRequest?.abort();
+      chat.diffSearchRequest?.abort();
       chat.reviewCheckRequest?.abort();
       chat.treeChangesRequest?.abort();
       chat.searchController?.abort();

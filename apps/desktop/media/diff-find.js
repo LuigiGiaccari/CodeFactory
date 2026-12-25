@@ -1,15 +1,28 @@
-function createDiffFind(by,pane,patch,review,raw,getHunks) {
+function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
   const panel=by("projectDiffFind"), toggle=by("projectDiffFindToggle"), query=by("projectDiffQuery");
   const scope=by("projectDiffFindScope");
+  const searchRange=by("projectDiffFindRange"), files=by("projectDiffFindFiles"), skipped=by("projectDiffSkipped");
   const count=by("projectDiffMatchCount"), previous=by("projectDiffFindPrevious"), next=by("projectDiffFindNext");
   let groups=[], total=0, selected=-1, opener;
+  let search, delay;
 
   function select(index) {
     selected=index;
     CSS.highlights.delete("diff-current");
-    count.textContent=!query.value ? "" : (total ? (index+1)+" of "+total : "No matches")+
-      (patch.hasAttribute("data-incomplete") ? " in preview" : "");
-    previous.disabled=next.disabled=total<2;
+    if (search) {
+      const current=changes.current(), row=search.rows[current];
+      if (search.ready) {
+        files.value=row?.count ? String(current) : "";
+        const n=search.total;
+        count.textContent=n ? (row?.count && index>=0 ? (row.first+index+1)+" of "+n : n+" "+(n===1?"match":"matches"))+
+          " · "+search.summary : "No matches";
+      }
+      previous.disabled=next.disabled=!search.ready || !search.total || (search.total===1 && index>=0);
+    } else {
+      count.textContent=!query.value ? "" : (total ? (index+1)+" of "+total : "No matches")+
+        (patch.hasAttribute("data-incomplete") ? " in preview" : "");
+      previous.disabled=next.disabled=total<2;
+    }
     if (index<0) return;
     const group=groups.find(group=>index<group.first+group.offsets.length);
     const range=renderedTextRange(group,group.offsets[index-group.first],query.value.length);
@@ -24,12 +37,33 @@ function createDiffFind(by,pane,patch,review,raw,getHunks) {
     if (hit.left<view.left || hit.right>view.right)
       patch.scrollLeft+=hit.left-view.left-(patch.clientWidth-hit.width)/2;
   }
+  // Match source text, including context when requested. Ignore Git metadata,
+  // hunk headers and the +/- prefix in both the scan and the raw patch view.
+  function codeOffsets(text,pattern) {
+    let inHunk=false, start=0;
+    const offsets=[];
+    for (const line of text.split("\n")) {
+      if (line.startsWith("diff --git ")) inHunk=false;
+      if (/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/.test(line)) inHunk=true;
+      if (inHunk && ((line[0]===" " && scope.value==="all") ||
+          (line[0]==="+" && scope.value!=="removed") || (line[0]==="-" && scope.value!=="added"))) {
+        for (const hit of line.slice(1).matchAll(pattern)) offsets.push(start+1+hit.index);
+      }
+      start+=line.length+1;
+    }
+    return offsets;
+  }
   function matches(pattern) {
     const all=scope.value==="all", added=scope.value!=="removed", removed=scope.value!=="added";
     if (raw.hidden) {
       const rows=renderedTextMatches(review,pattern,"code,.diff-note",".diff-columns,.diff-code > :not(code)");
-      return all ? rows : rows.filter(({block})=>
+      if (all) return search ? rows.filter(({block})=>block.closest(".diff-code")) : rows;
+      return rows.filter(({block})=>
         (added && block.closest(".diff-add")) || (removed && block.closest(".diff-remove")));
+    }
+    if (search) {
+      const text=raw.textContent, offsets=codeOffsets(text,pattern);
+      return offsets.length ? [{block:raw,nodes:[raw.firstChild],ends:[text.length],offsets}] : [];
     }
     if (all) return renderedTextMatches(raw,pattern,"pre");
     // Use the parsed hunks so +++ and --- file headers never count as edits.
@@ -45,7 +79,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks) {
     }
     return offsets.length ? [{block:raw,nodes:[raw.firstChild],ends:[text.length],offsets}] : [];
   }
-  function refresh() {
+  function refresh(at=0) {
     if (panel.hidden) return;
     groups=[];
     total=0;
@@ -58,13 +92,111 @@ function createDiffFind(by,pane,patch,review,raw,getHunks) {
       }
     }
     CSS.highlights.set("diff-results",transcriptHighlights(groups,query.value.length));
-    select(total ? 0 : -1);
+    select(total ? Math.min(at,total-1) : -1);
+  }
+
+  function cancelSearch() {
+    clearTimeout(delay);
+    search=undefined;
+    files.hidden=skipped.hidden=true;
+    files.replaceChildren();
+  }
+  function publish() {
+    let n=0, unavailable=0;
+    const options=[], paths=new Set();
+    for (const [i,row] of search.rows.entries()) {
+      if (!row.revision) unavailable++;
+      row.first=n;
+      if (!row.count) continue;
+      paths.add(row.path);
+      n+=row.count;
+      options.push(new Option(changes.labels[row.kind]+" · "+row.path+" · "+row.count+
+        (row.count===1 ? " match" : " matches"),String(i)));
+    }
+    search.total=n;
+    search.summary=options.length!==paths.size ? options.length+" patches" :
+      paths.size+" "+(paths.size===1 ? "file" : "files");
+    search.ready=true;
+    const placeholder=new Option("Choose a matching change…","");
+    placeholder.disabled=true;
+    files.replaceChildren(placeholder,...options);
+    files.hidden=!n;
+    skipped.hidden=!unavailable;
+    skipped.textContent=unavailable+" skipped · Binary, too large or unavailable";
+  }
+  function visit(index,at=0) {
+    const row=search.rows[index];
+    if (index===changes.current() && changes.revision()===row.revision && total===row.count) {
+      select(at);
+      return;
+    }
+    search.target={index,at};
+    changes.jump(index);
+  }
+  async function scan(run) {
+    const pattern=new RegExp(RegExp.escape(query.value),"giu");
+    try {
+      for (let i=0;i<run.rows.length;i+=4) {
+        count.textContent="Searching "+i+" of "+run.rows.length+"…";
+        const batch=await changes.read(run.rows.slice(i,i+4));
+        if (run!==search) return;
+        for (const [j,patch] of batch.entries()) {
+          if (!patch) continue;
+          const row=run.rows[i+j];
+          row.revision=patch.revision;
+          row.count=codeOffsets(patch.diff,pattern).length;
+        }
+      }
+    } catch {
+      if (search===run) count.textContent="Search interrupted. Refresh changes.";
+      return;
+    }
+    publish();
+    const current=changes.current();
+    // Keep an explicit file choice if it has hits. Otherwise reveal the
+    // first matching patch without moving focus out of the search field.
+    if (pane.hidden) {
+      run.deferred=true;
+      return;
+    }
+    if (run.total) visit(run.rows[current]?.count ? current : run.rows.findIndex(row=>row.count));
+    else if (total && run.rows[current]) changes.jump(current);
+    else select(-1);
+  }
+  function start() {
+    cancelSearch();
+    if (!panel.hidden && searchRange.value==="all" && query.value) {
+      const run=search={rows:changes.rows().map(({path,kind})=>({path,kind,count:0}))};
+      count.textContent="Searching…";
+      delay=setTimeout(()=>scan(run),180);
+    }
+    refresh();
+  }
+  function loaded() {
+    // Find must remain available when the first filtered entry is unreadable.
+    if (patch.hidden && changes.rows().length) toggle.hidden=false;
+    if (!search?.ready) return refresh();
+    const current=changes.current(), row=search.rows[current];
+    if (!row) return refresh();
+    const at=search.target?.index===current ? search.target.at : 0;
+    search.target=undefined;
+    refresh(at);
+    // A user may edit the file between the scan and the next match. Trust
+    // only the freshly rendered text, and never navigate to a stale range.
+    if (row.count!==total || row.revision!==changes.revision()) {
+      if (patch.hasAttribute("data-incomplete")) return start();
+      row.count=total;
+      row.revision=changes.revision();
+      publish();
+      select(selected);
+    }
   }
   function open(origin) {
     if (toggle.hidden) return;
     if (panel.hidden) {
       opener=origin;
       panel.hidden=false;
+      if (patch.hidden) searchRange.value="all";
       toggle.setAttribute("aria-expanded","true");
       refresh();
     }
@@ -79,12 +211,26 @@ function createDiffFind(by,pane,patch,review,raw,getHunks) {
     CSS.highlights.delete("diff-current");
     query.value="";
     scope.value="all";
+    searchRange.value="current";
+    cancelSearch();
     groups=[];
     if (restoreFocus) (opener?.isConnected && opener.getClientRects().length ? opener : patch).focus({preventScroll:true});
   }
-  function step(direction) { if (total) select((selected+direction+total)%total); }
-  query.oninput=refresh;
-  scope.onchange=refresh;
+  function step(direction) {
+    if (!search) {
+      if (total) select((selected+direction+total)%total);
+      return;
+    }
+    if (!search.ready || !search.total || search.target) return;
+    if (selected>=0 && selected+direction>=0 && selected+direction<total) return select(selected+direction);
+    const {rows}=search;
+    for (let i=1;i<=rows.length;i++) {
+      const index=(changes.current()+direction*i+rows.length)%rows.length;
+      if (rows[index].count) return visit(index,direction>0 ? 0 : rows[index].count-1);
+    }
+  }
+  query.oninput=scope.onchange=searchRange.onchange=start;
+  files.onchange=()=>visit(Number(files.value));
   previous.onclick=()=>step(-1);
   next.onclick=()=>step(1);
   toggle.onclick=()=>panel.hidden ? open(toggle) : close(true);
@@ -103,5 +249,9 @@ function createDiffFind(by,pane,patch,review,raw,getHunks) {
       step(event.shiftKey ? -1 : 1);
     }
   });
-  return {refresh,close};
+  return {refresh,loaded,close,cancelSearch,
+    refilter() { if (searchRange.value==="all") start(); },
+    resume() { if (search?.deferred) start(); },
+    expandedRevision() { return search?.ready ? search.rows[changes.current()]?.revision : undefined; }
+  };
 }

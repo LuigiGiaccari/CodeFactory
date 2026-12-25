@@ -94,6 +94,49 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await input.press("Escape");
   console.log("Find in files grouped matches by path, selected a late match for attachment and detected stale results.");
 
+  const batchQuery="validateExtract", sample="heading\r\nvalidateExtract 1\r\nbody\r\nvalidateExtract 2\r\nend";
+  await fs.writeFile(path.join(workspace,"batch-a.txt"),sample);
+  const second=path.join(workspace,"batch-b.txt");
+  await fs.writeFile(second,batchQuery);
+  const prompt=page.locator("#prompt"), initial=await prompt.inputValue();
+  await page.locator("#sideFindText").click();
+  await input.fill(batchQuery);
+  const selectRows=async()=>{
+    await results.locator("button").first().press("Space");
+    await results.locator("input").nth(1).check();
+    await results.locator("input").nth(2).check();
+    await page.locator("#fileTextContext").selectOption("1");
+    await page.locator("#fileTextSelection").filter({hasText:"3 selected · 2 excerpts"}).waitFor();
+  };
+  await selectRows();
+  await page.locator("#fileTextPreview").click();
+  const excerpts=page.locator("#fileTextExcerpts");
+  await excerpts.waitFor();
+  assert.deepEqual((await excerpts.locator("pre").allTextContents()).sort(),[sample,batchQuery].sort());
+  await fs.writeFile(second,batchQuery+" updated");
+  await page.locator("#fileTextAdd").click();
+  await page.locator("#fileTextBatchNotice").filter({hasText:"changed since the search"}).waitFor();
+  assert.equal(await page.locator("#attachment li").count(),0);
+  await page.locator("#fileTextRetry").click();
+  await selectRows();
+  await input.press("Control+Enter");
+  await page.locator("#fileTextDialog").waitFor({state:"hidden"});
+  const chips=page.locator("#attachment li");
+  await chips.nth(1).waitFor();
+  assert.equal(await prompt.inputValue(),initial);
+  assert.ok(await prompt.evaluate(node=>document.activeElement===node));
+  assert.equal(await chips.count(),2);
+  for (const [fileName,range,source] of [["batch-a.txt","1–5",sample],["batch-b.txt","1–1",batchQuery+" updated"]]) {
+    await page.getByRole("button",{name:"Preview "+fileName+" · lines "+range,exact:true}).click();
+    assert.equal(await page.locator("#attachmentText").textContent(),source);
+    await page.keyboard.press("Escape");
+  }
+  for (const remaining of [1,0]) {
+    await chips.first().locator(".attachment-remove").click();
+    await page.waitForFunction(count=>document.querySelector("#attachment").childElementCount===count,remaining);
+  }
+  console.log("Find in files merged overlapping context, rejected a stale batch and added two reviewed excerpts to the original draft.");
+
   const pagedFile = "examples/many-matches.txt", needle = "calcheck";
   const upper = needle.toUpperCase();
   await fs.writeFile(path.join(workspace,pagedFile),(upper+" ").repeat(105)+"\r\nlast "+needle+" "+needle+"Pool");
