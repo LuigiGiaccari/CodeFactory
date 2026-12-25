@@ -52,6 +52,9 @@ module.exports = async function verifyRepositoryReview(executablePath) {
         win.show();
       });
       const toggle=page.locator("#sideToggle");
+      // Showing the window can deliver a deferred resize. Wait for the
+      // always-present toggle to settle before choosing a responsive control.
+      await toggle.click({trial:true});
       if (await toggle.getAttribute("aria-expanded")==="false") await toggle.click();
       if (await viewPicker.isVisible()) await viewPicker.selectOption("files");
       else await files.click();
