@@ -38,7 +38,8 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     const menuErrors=[];
     page.on("pageerror",error=>menuErrors.push(error.message));
     page.setDefaultTimeout(10000);
-    await page.waitForFunction(id=>document.querySelector("#sessions")?.value===id,id);
+    // Session restoration can finish before a background window gets a frame.
+    await page.waitForFunction(id=>document.querySelector("#sessions")?.value===id,id,{polling:100});
     await page.locator('#filesPlacement input[value="both"]').evaluate(radio => radio.click());
     const files=page.locator("#sideFiles");
     const viewPicker=page.locator("#sideViewPicker");
@@ -56,13 +57,12 @@ module.exports = async function verifyRepositoryReview(executablePath) {
       else await files.click();
       await item.waitFor();
     };
-    // Reproduce a backgrounded window independently of the other test clients.
-    await native.evaluate(win=>win.setContentSize(1180,720));
-    await files.waitFor();
+    // Exercise the actual startup layout. Hidden windows can defer resize events.
     await native.evaluate(win=>win.hide());
     await openFiles();
     assert.ok(await native.evaluate(win=>win.isVisible()),"Files restored the native window");
     // At drawer widths both Files controls are hidden until the sidebar opens.
+    await native.evaluate(win=>win.setContentSize(1180,720));
     await page.locator("#sideConversations").click();
     await native.evaluate(win=>win.setContentSize(720,650));
     await page.locator('#sideToggle[aria-expanded="false"]').waitFor();
