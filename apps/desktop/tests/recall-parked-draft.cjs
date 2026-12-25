@@ -63,6 +63,9 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await folded.waitFor();
     const parked=await prompt.inputValue();
     await recall(page,history);
+    const sendFill=()=>page.locator("#send").evaluate(button=>getComputedStyle(button).backgroundColor);
+    const insertFill=()=>page.locator("#insertRecalledPrompt").evaluate(button=>getComputedStyle(button).backgroundColor);
+    assert.notEqual(await sendFill(),await insertFill(),"Insert and Send must have different emphasis during recall");
     const evidence=process.env.CODEFACTORY_QA_SCREENSHOT_DIR;
     if (evidence) {
       await fs.mkdir(evidence,{recursive:true});
@@ -85,7 +88,9 @@ module.exports=async function verifyParkedDraft(executablePath) {
       field.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
     });
     await page.locator("#status").filter({hasText:"Return to your draft to attach images."}).waitFor();
+    const primary=await insertFill();
     await page.getByRole("button",{name:"Return to draft"}).click();
+    assert.equal(await sendFill(),primary,"Returning to the draft restores Send as the primary action");
     assert.equal(await prompt.inputValue(),parked);
     await folded.waitFor();
     await chip.waitFor();

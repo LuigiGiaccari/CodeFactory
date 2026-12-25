@@ -133,6 +133,11 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.equal(await reader.locator("mark").count(),0);
     const local=reader.locator("#archiveQuery"), position=reader.locator("#archiveMatchPosition");
     const messages=reader.locator("#archiveReaderMessages"), selected=reader.locator("mark[aria-current]");
+    const pathLabel=reader.locator("#archiveReaderLocation");
+    assert.ok(!(await pathLabel.textContent()).includes(workspace));
+    await pathLabel.click();
+    assert.equal(await reader.locator("#archivePath code").innerText(),workspace);
+    await pathLabel.press("Enter");
     await messages.focus();
     const top=await messages.evaluate(el=>{el.scrollTop=328;return el.scrollTop;});
     assert.ok(top>0);
@@ -148,6 +153,10 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await position.getByText("Match 1 of 111",{exact:true}).waitFor();
     await local.fill("Not in this archive");
     await position.getByText("No matches",{exact:true}).waitFor();
+    await reader.getByRole("button",{name:"Clear archive search"}).click();
+    assert.equal(await local.inputValue(),"");
+    assert.ok(await local.evaluate(el=>document.activeElement===el));
+    assert.ok(await reader.locator("#archiveFindToggle").isHidden());
     await local.fill(messageMatch);
     await position.getByText("Match 1 of 2",{exact:true}).waitFor();
     await local.press("Enter");

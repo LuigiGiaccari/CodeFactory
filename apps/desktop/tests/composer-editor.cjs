@@ -110,6 +110,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await page.locator("#usageContextMeter").evaluate(el=>el.value),1);
     assert.ok(await page.locator("#conversationSpending #usageEditThreshold").isVisible());
     assert.match(await page.locator("#conversationOverview").innerText(),/tokens across 0 calls/);
+    assert.ok(await page.locator("#conversationOverview #copySummary").isVisible());
     const meterTops = () => page.locator("#usageMeters dl").evaluateAll(items=>items.map(item=>item.getBoundingClientRect().top));
     const wide = await meterTops();
     assert.equal(wide[0],wide[1]);
@@ -145,14 +146,23 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await priced.locator(".model-price").getAttribute("title"),"USD 1 / 2 input / output per million tokens");
     for (const size of [[460,480],[1180,720]]) {
       await resize(size);
+      assert.ok(await page.locator("#modelDialog").evaluate(dialog=>
+        dialog.scrollHeight===dialog.clientHeight && dialog.querySelector(".model-footer").getBoundingClientRect().bottom<=dialog.getBoundingClientRect().bottom),
+      "Only the model list scrolls, keeping the footer visible");
       if (size[0] < 520) {
-        assert.ok(await page.locator("#modelColumns").isHidden());
-        assert.ok((await page.locator('[data-model="quick-edit"] .model-unit').boundingBox()).width>1);
+        assert.deepEqual(await page.locator("#modelColumns span:visible").allTextContents(),["Input / output per 1M","Context (tokens)"]);
+        const capacityEdge=await page.locator("#modelColumns span").last().evaluate(node=>node.getBoundingClientRect().right);
+        const priceEdge=await page.locator("#modelColumns span").nth(1).evaluate(node=>node.getBoundingClientRect().left);
+        const aligned=await choices.evaluateAll(rows=>rows.map(row=>[
+          row.querySelector(".model-price").getBoundingClientRect().left,
+          row.querySelector(".model-limit").getBoundingClientRect().right,
+        ]));
+        assert.ok(aligned.every(([left,right])=>Math.abs(left-priceEdge)<=1 && Math.abs(right-capacityEdge)<=1),
+          "Compact rates and limits align with their headings for paid, free and unknown rows");
         const first=choices.first();
         await page.locator("#modelSearch").focus();
         assert.ok(await first.locator(".model-description").isHidden());
         assert.ok((await priced.locator(".model-rate").boundingBox()).width>40,"Rates are legible before focusing a model");
-        assert.match(await page.locator("#modelList").evaluate(list=>getComputedStyle(list,"::before").content),/per 1M tokens/);
         await priced.focus();
         assert.ok((await priced.locator(".model-rate-units").boundingBox()).width>1);
         assert.ok(await page.locator('[data-model="sample"] .model-star').isVisible());

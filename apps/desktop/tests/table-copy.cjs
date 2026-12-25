@@ -109,6 +109,8 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await emit({type:"clear"},{type:"running"},{type:"delta",text:
     ["| Ledger | From | To | Amount | Date |","| --- | --- | --- | ---: | --- |",...many].join("\n")},{type:"finished"});
   await region.locator("tbody tr").nth(49).waitFor();
+  assert.ok(await region.evaluate(el=>el.scrollHeight<=el.clientHeight+1),
+    "The transcript owns vertical scrolling until Expand is used");
   const expand=region.getByRole("button",{name:"Expand table"});
   await expand.click();
   const dialog=page.getByRole("dialog",{name:"Expanded table"});

@@ -340,7 +340,10 @@
     for (const stamp of by("sideConversationPane").querySelectorAll(".side-chat-meta time")) {
       const time = sidebarTime(stamp.dateTime);
       const label = time === "Just now" && stamp.closest(".side-chat-compact") ? "Now" : time;
-      if (label && stamp.textContent !== label) stamp.textContent = label;
+      if (label && stamp.textContent !== label) {
+        stamp.textContent = label;
+        stamp.toggleAttribute("data-now",time==="Just now");
+      }
     }
   },60000);
   function showWorkspaceFiles() {
@@ -425,7 +428,8 @@
     count => {
       if (!fileReader.hidden) setReader(false);
       if (narrow.matches) returnToChat();
-      by("status").textContent=count===0 ? "Excerpt batch removed." : count===1 ? "One excerpt attached." : count+" excerpts attached.";
+      if (!count) by("status").textContent="Excerpt batch removed.";
+      else showDesktopConfirmation(by("status"),count===1 ? "One excerpt attached." : count+" excerpts attached.",true);
       by("prompt").focus({preventScroll:true});
     });
   document.addEventListener("open-source-location",event => {
@@ -997,7 +1001,14 @@
         status.textContent=errorText(error);
       }
     }
+    const clear=by("archiveClear");
+    clear.onclick=()=>{
+      input.value="";
+      input.oninput();
+      input.focus();
+    };
     input.oninput=()=>{
+      clear.hidden=!input.value;
       const ticket=++generation;
       clearTimeout(timer);
       matches=[];
@@ -1095,7 +1106,11 @@
       messages.replaceChildren();
     };
     by("archiveReaderTitle").textContent = group.title || "Untitled conversation";
-    by("archiveReaderLocation").textContent = ["Archived",group.projectName,group.folder,group.treeLabel].filter(Boolean).join(" · ");
+    const path=by("archivePath"), location=by("archiveReaderLocation");
+    path.open=false;
+    const folder=group.folderLabel || group.folder?.split(/[\\/]/).filter(Boolean).at(-1) || group.folder;
+    location.textContent=["Archived",group.projectName,folder,group.treeLabel].filter(Boolean).join(" · ");
+    location.title=path.querySelector("code").textContent=group.folder || "";
     messages.replaceChildren();
     earlier.hidden = newer.hidden = true;
     dialog.showModal();

@@ -142,7 +142,8 @@
   flex-wrap:wrap;
   align-items:start;
   align-content:start;
-  max-height:60dvh;
+  /* In the inline view the chat owns vertical scrolling. Only the expanded
+     dialog needs its own height limit. */
   scroll-padding-block-start:4rem;
   column-gap:.5rem;
   margin-bottom:0;
