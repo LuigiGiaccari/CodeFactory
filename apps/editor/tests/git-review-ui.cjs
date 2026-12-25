@@ -26,8 +26,14 @@ exports.verify=async (frame,expected)=>{
   await frame.locator("#gitReviewClear").click();
   await frame.locator("#gitReviewSummary").filter({hasText:"0 selected"}).waitFor();
   assert.equal(await frame.locator("#runGitReview").isEnabled(),false);
+  await frame.locator("#gitReviewRefresh").click();
+  await frame.locator("#gitReviewUpdates").filter({hasText:"Selection kept"}).waitFor();
+  assert.equal(await file.isChecked(),false);
   await file.check();
   await frame.locator("#gitReviewSummary").filter({hasText:/1 selected.*input tokens/}).waitFor();
+  await frame.locator("#gitReviewRefresh").click();
+  await frame.locator("#gitReviewUpdates").filter({hasText:"Selection kept"}).waitFor();
+  assert.equal(await frame.locator("#gitReviewFiles input:checked").count(),1);
   await frame.locator("#runGitReview").click();
   const result=frame.locator("#gitReviewResults");
   const disclosure=result.getByRole("button",{name:"Show diff"});

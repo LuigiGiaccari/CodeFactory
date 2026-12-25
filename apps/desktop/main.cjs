@@ -839,7 +839,9 @@ async function initialize() {
         if (chat.fileSearch === controller) chat.fileSearch = undefined;
       }
     }
-    if (!["list","preview"].includes(request.action) || typeof request.path !== "string") throw Error("Invalid file request.");
+    if (!["list","preview","peek"].includes(request.action) || typeof request.path !== "string") throw Error("Invalid file request.");
+    // Quick Open reads the same bounded page without replacing the editor's
+    // attachment target, even when the editor has a pending read.
     const previewId = request.action === "preview" ? randomUUID() : undefined;
     if (previewId) {
       chat.pendingPreview = previewId;
@@ -850,7 +852,7 @@ async function initialize() {
     if (request.repository || request.qualifyRepository) {
       entry = await readRepository(chat,workspace,request);
     }
-    const result = previewId ? await previewFile(entry?.root || workspace,request.path,request.atLine,readTextPage,request.page) :
+    const result = request.action !== "list" ? await previewFile(entry?.root || workspace,request.path,request.atLine,readTextPage,request.page) :
       await listDirectory(entry?.root || workspace,request.path,request.cursor);
     if (entry) {
       await readRepository(chat,workspace,request);

@@ -50,7 +50,7 @@ import { adoTools, adoToolText } from "./ado.js";
 import { listConnections, saveConnection, testConnection } from "./ado-connections.js";
 import { mcpProfileSettings } from "./mcp-settings.js";
 import { webSearchTool, webSearchProposal, searchWeb } from "./web-search.js";
-import { expandJournal, inferencePage, lastMessageIndex, openingPrompt, promptHistory, saveSubagent, saveTurnWork, subagentConversation } from "./history.js";
+import { expandJournal, inferencePage, lastMessageIndex, openingPrompt, promptExchange, promptHistory, saveSubagent, saveTurnWork, subagentConversation } from "./history.js";
 import { trackSubagents } from "./subagents.js";
 export { readSelection, readImage };
 
@@ -1766,6 +1766,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     sessions: (workspace,includeDraftId) => listSessions(home,workspace,undefined,false,includeDraftId),
     originalPrompt: async ({workspace,sessionId}) => openingPrompt(home,await readManifest(home,workspace,sessionId)),
     promptHistory: async ({workspace,sessionId,before}) => promptHistory(home,await readManifest(home,workspace,sessionId),before),
+    promptExchange: async ({workspace,sessionId,index}) => promptExchange(home,await readManifest(home,workspace,sessionId),index),
     subagentConversation: async ({workspace,sessionId,start,id}) =>
       subagentConversation(home,await readManifest(home,workspace,sessionId),start,id),
     renameConversation: ({workspace,sessionId,title}) => withWorktreeRun(home,workspace,

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { git } from "./worktrees.js";
 import { readText, validText } from "./text-file.js";
 import { targetFile } from "./workspace.js";
@@ -200,6 +200,8 @@ function sourceAt(hunk,line) {
 const fingerprint=value=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const staleReview=()=>Error("Git changes or review settings changed. Refresh the preview before running a review.");
 const checklistLimit=2000;
+// Let the view compare two local previews without exposing raw patch hashes.
+const patchSalt=randomUUID();
 
 // Use the very same excerpts and token accounting for the local preview and
 // the paid review. Never trust paths or diff contents from a view.
@@ -225,7 +227,7 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
       if (total>checklistLimit) continue;
       const blocked=/[\p{Cc}\p{Cf}]/u.test(path) || path.split("/").some(part=>part===".." || part.toLowerCase()===".git") ||
           /(?:^|\/)(?:\.env(?:$|\.)|id_(?:rsa|ed25519)$)|\.(?:p12|pfx|key|pem)$/i.test(path);
-      const id=fingerprint([set.name,path]);
+      const id=fingerprint([root,target,ref,set.name,path]);
       const file={id,scope:set.name,path:clean(path),blocked,selected:!blocked && (!pending || pending.delete(id)),hunks:0};
       files.push(file);
       if (blocked) file.reason="private or unsupported path";
@@ -235,7 +237,9 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
       }
     }
   }
-  if (pending?.size) throw staleReview();
+  // Only a preview may drop choices that vanished during refresh.
+  // A paid review must still match its exact accepted preview.
+  if (!preview && pending?.size) throw staleReview();
   async function load({set,path,file}) {
     try {
       return await filePatch(run,root,set,path,signal);
@@ -255,7 +259,11 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
     for (const [index,{file}] of batch.entries()) {
       const diff=patches[index];
       if (diff===undefined) continue;
-      if (preview || pending) inputs.push([file.id,fingerprint(diff)]);
+      if (preview || pending) {
+        const digest=fingerprint(diff);
+        inputs.push([file.id,digest]);
+        if (preview) file.stamp=fingerprint([patchSalt,file.id,digest]);
+      }
       const pieces=validText(diff) ? diff.match(/^@@ .*?(?=^@@ |(?![\s\S]))/gms) ?? [] : [];
       for (const piece of pieces) {
         if (hunks.length>=32) break;

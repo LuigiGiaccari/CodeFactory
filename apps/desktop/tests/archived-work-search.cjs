@@ -77,6 +77,8 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     }));
     await work.locator("summary").click({position:{x:12,y:12}});
     await chat.press("Control+f");
+    await page.locator("#transcriptShowMatches").click();
+    await page.locator("#transcriptRole").selectOption("work");
     for (const term of ["Build incomplete","Checking manifests","harbor-nightly","docs/shiplist.md","Exit 1","check-release"]) {
       assert.equal(await work.evaluate(details=>details.open),false);
       await page.locator("#transcriptQuery").fill(term);
@@ -85,6 +87,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
         return range?.toString()===term && range.getBoundingClientRect().height>0;
       },term);
       assert.equal(await page.locator("#transcriptMatchCount").textContent(),"1 of 1");
+      assert.equal(await page.locator("#transcriptResults mark").textContent(),term);
       assert.equal(await work.evaluate(details=>details.open),true);
       if (term==="harbor-nightly") assert.equal(await command.getAttribute("aria-expanded"),"true");
       await work.locator("summary").click();

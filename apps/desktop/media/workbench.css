@@ -1730,6 +1730,29 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 }
 #pastedText { max-height: 9rem; overflow: auto; }
 #removedPaste, #attachmentMessageHint { margin:.25rem 0; font-size:.9em; }
+#bookmarkCount { margin-inline-start:auto; color:var(--secondary) }
+#bookmarksDialog[open] {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:10px; width:min(580px,calc(100vw - 24px));
+  max-width:calc(100vw - 24px); max-height:90dvh; overflow:auto;
+}
+#bookmarksDialog .checkout-heading, #bookmarkForm > div { display:flex; align-items:center; justify-content:space-between; gap:8px }
+#bookmarksDialog :is(h2,p) { margin:0 }
+#bookmarksDialog p { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+#bookmarksDialog p:empty, #bookmarkList:empty { display:none }
+#bookmarkForm { display:grid; gap:8px; grid-template-columns:minmax(0,1fr) }
+#bookmarkForm > div { justify-content:flex-end }
+#bookmarkPreview { margin:4px 0; padding:8px 12px; border-left:3px solid var(--accent); background:var(--field); white-space:pre-wrap; overflow-wrap:anywhere; max-height:24dvh; overflow:auto }
+#bookmarkLabel { width:100%; min-height:36px; border:1px solid var(--border); border-radius:6px; background:var(--field); color:var(--text); padding:6px 10px }
+#saveBookmark { background:var(--accent); color:var(--on-accent,#122328) }
+#bookmarkList { margin:0; padding:0; list-style:none; overflow:auto; max-height:56dvh }
+#bookmarkList li { display:flex; flex-wrap:wrap; gap:6px; border-top:1px solid var(--side-edge); padding:8px 0; align-items:center }
+#bookmarkList button { background:transparent; border:0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+#bookmarkList .bookmark-jump { flex:1 1 14rem; text-align:left; min-width:0; white-space:normal; overflow-wrap:anywhere; padding:8px; font-size:var(--type-control) }
+#bookmarkList .bookmark-jump strong { display:block; color:var(--text); margin-bottom:4px }
+#bookmarkList .bookmark-jump span { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
+#bookmarkList button:hover { color:var(--text); background:var(--hover) }
+#bookmarkList button:focus-visible { outline-offset:-2px }
+::highlight(bookmark-passage) { background:light-dark(#ffe085,#8ce5cd); color:#172f39 }
 .recall-heading, .recall-confirmation { display:none; align-items:center; gap:8px; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
 #composer:has(#promptRecall:not([hidden])) .recall-heading {
   display:flex; padding-bottom:6px; border-bottom:1px solid var(--side-edge); margin-bottom:5px;
@@ -1760,6 +1783,14 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #historyPreview { border-top:1px solid var(--border); padding:10px 4px; white-space:pre-wrap; overflow:auto; min-height:3rem; max-height:18vh; overflow-wrap:anywhere; user-select:text }
 .history-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
 .history-actions span { flex:1 1 11rem }
+#promptHistoryDialog:has(#historyExchange:not([hidden])) > :not(.checkout-heading,#historyExchange) { display:none }
+#historyExchange:not([hidden]) { display:flex; flex-direction:column; gap:8px; min-height:0 }
+#backToHistory { align-self:flex-start }
+#exchangeContent { overflow:auto; overflow-wrap:anywhere; user-select:text; padding:0 6px 6px; max-height:65vh; line-height:1.55 }
+#exchangeContent h3 { font:600 var(--type-meta) var(--ui); color:var(--secondary); margin:14px 0 6px }
+#exchangePrompt { padding:10px 12px; background:var(--field); border-radius:8px; white-space:pre-wrap }
+#exchangeReply pre { white-space:pre-wrap }
+#exchangeNotice { color:var(--secondary) }
 #historyInsert { background:var(--accent); color:var(--on-accent,#122328) }
 #attachmentCopyStatus { color:var(--accent); overflow-wrap:anywhere }
 #attachmentCopyStatus:empty { display:none }

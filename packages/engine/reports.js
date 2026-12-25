@@ -6,7 +6,7 @@ import { maxReportedFinishReasons, safeFinishReason, safeProviderDetails, safeTr
 import { visibleReplyText } from "./visible-reply.js";
 import { lastProviderReportId, reportedEmptyOutputLimits, reportedOperationFailures, reportedProviderFailures, safeCallFailure, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
 
-export const productVersion = "0.2.17";
+export const productVersion = "0.2.18";
 
 // Environment values can reach free text through tools, user messages, or a
 // provider response. Keep profile-supplied credentials out of secondary uses.

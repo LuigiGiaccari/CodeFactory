@@ -326,6 +326,36 @@ body.side-collapsed #workspaceSidebar { display:none }
   #quickOpenResults span { grid-column:2 }
 }
 #quickOpenStatus:not(:empty) { margin-top:10px }
+#quickOpenDialog #quickOpenPreviewToggle {
+  margin-left:auto; display:flex; gap:7px; align-items:center;
+  font:500 var(--type-control) var(--ui); border:1px solid var(--side-edge);
+}
+#quickOpenPreviewToggle kbd { font:var(--type-meta) var(--ui); color:var(--secondary) }
+#quickOpenDialog #quickOpenPreviewToggle:is(:hover,[aria-expanded="true"]) { color:var(--accent); background:var(--side-selected) }
+#quickOpenDialog:has(#quickOpenPreview:not([hidden])) #quickOpenResults { max-height:clamp(72px,24dvh,230px) }
+#quickOpenPreview:not([hidden]) {
+  margin-top:10px; padding-top:10px; border-top:1px solid var(--side-edge);
+  display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline;
+}
+#quickOpenPreviewPath { flex:1 1 11rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:600 var(--type-control) var(--ui) }
+#quickOpenPreviewStatus { color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
+#quickOpenPreviewText {
+  position:relative; margin:4px 0 0; width:100%; overflow:auto; height:clamp(85px,28dvh,260px);
+  background:var(--canvas); border:1px solid var(--side-edge); border-radius:6px; white-space:pre;
+  padding:4px 0; font:var(--type-code)/1.5 var(--mono); tab-size:4; user-select:text;
+}
+#quickOpenPreviewText > span { display:block; min-width:100%; width:max-content }
+#quickOpenPreview:has(#quickOpenPreviewPath:empty) { display:none }
+#quickOpenPreviewText > span::before {
+  content:attr(data-line); display:inline-block; min-width:4ch; padding:0 12px 0 8px; text-align:end; color:var(--secondary);
+}
+#quickOpenPreviewText > .quick-line-target { background:var(--side-selected); box-shadow:inset 3px 0 var(--accent) }
+#quickOpenPreviewText mark { color:HighlightText; background:Highlight }
+@media (max-width:440px) { #quickOpenPreviewToggle kbd { display:none } }
+@media (max-height:560px) {
+  #quickOpenDialog:has(#quickOpenPreview:not([hidden])) #quickOpenResults { max-height:82px }
+  #quickOpenPreviewText { height:90px }
+}
 #commandList { max-height:48vh; overflow:auto; margin:10px 0 0 }
 #commandList [role="group"] + [role="group"] { margin-top:10px; padding-top:6px; border-top:1px solid var(--side-edge) }
 #commandList h3 { margin:0; padding:6px 10px; color:var(--secondary); font:600 var(--type-meta) var(--ui) }

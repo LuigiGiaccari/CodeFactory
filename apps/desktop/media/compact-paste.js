@@ -370,7 +370,7 @@ function compactPasteControls(prompt,list,status,by) {
     draw(); lengthLimit();
     prompt.dispatchEvent(new Event("input",{bubbles:true}));
   }
-  function enableQuotes(chat,goTo) {
+  function enableQuotes(chat,goTo,bookmarks) {
     showSource=goTo;
     const menu=by("replySelectionMenu"), quote=by("quoteInDraft"), copy=by("copyReplySelection");
     chat.addEventListener("contextmenu",event=>{
@@ -383,6 +383,7 @@ function compactPasteControls(prompt,list,status,by) {
       if (!excerpt.trim()) return;
       event.preventDefault();
       const index=Number(article.dataset.messageIndex);
+      bookmarks?.prepare(body,index,selection.getRangeAt(0));
       quote.disabled=prompt.readOnly || prompt.disabled;
       quote.onclick=()=>{
         menu.hidePopover();

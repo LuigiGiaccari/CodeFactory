@@ -25,6 +25,7 @@
   <div id="conversationActionsMenu" class="workbench-menu" popover="auto" role="group" aria-label="Conversation actions">
     <div class="conversation-reference"><span>Conversation ID</span><code id="conversationRef" hidden></code></div>
     <button id="findInConversation" type="button" aria-controls="transcriptFind" aria-keyshortcuts="Control+F"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>Find in conversation<kbd aria-hidden="true">Ctrl+F</kbd></button>
+    <button id="showBookmarks" type="button" aria-haspopup="dialog" aria-controls="bookmarksDialog" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-bookmark"/></svg>Bookmarks<span id="bookmarkCount"></span></button>
     <button id="checkBranchPR" type="button" aria-haspopup="dialog" aria-controls="branchChecksDialog" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-branch"/></svg>Check PR status</button>
     <button id="renameChat" type="button" aria-haspopup="dialog" aria-controls="renameChatDialog" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-rename"/></svg>Rename…</button>
     <div class="menu-section">
@@ -135,15 +136,32 @@
         <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>
         <input id="transcriptQuery" type="text" placeholder="Find in this conversation" aria-label="Find in this conversation" autocomplete="off" maxlength="512">
         <span id="transcriptMatchCount" role="status"></span>
+        <button id="transcriptShowMatches" type="button" aria-controls="transcriptMatchPanel" aria-expanded="false">Show matches</button>
         <button id="transcriptPrevious" type="button" aria-label="Previous conversation match" title="Previous match (Shift+Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <button id="transcriptNext" type="button" aria-label="Next conversation match" title="Next match (Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <button id="transcriptFindClose" type="button" aria-label="Close conversation search" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
       </div>
+      <section id="transcriptMatchPanel" aria-label="Conversation matches" hidden>
+        <div class="transcript-match-tools">
+          <select id="transcriptRole" aria-label="Filter matching text">
+            <option value="all">All text</option>
+            <option value="user">My prompts</option>
+            <option value="assistant">Replies</option>
+            <option value="work">Commands and files</option>
+          </select>
+          <button type="button" id="transcriptLoadPage" hidden>Search earlier</button>
+          <span id="transcriptResultPage"></span>
+          <button type="button" id="transcriptPageBack" aria-label="Previous results page" hidden>←</button>
+          <button type="button" id="transcriptPageNext" aria-label="Next results page" hidden>→</button>
+        </div>
+        <div id="transcriptResults"></div>
+      </section>
       <button id="earlier" type="button" hidden>Load earlier messages</button>
       <section id="chat" aria-label="Conversation" role="log" tabindex="0"></section>
       <div id="replySelectionMenu" class="workbench-menu" popover role="group" aria-label="Selected reply text">
         <button id="quoteInDraft" type="button">Quote in draft</button>
         <button id="copyReplySelection" type="button">Copy</button>
+        <button id="bookmarkPassage" type="button" aria-haspopup="dialog" aria-controls="bookmarksDialog" title="Save this passage locally in this conversation">Bookmark passage</button>
       </div>
       <div class="reading-actions">
         <button id="jumpLatest" type="button" aria-label="Jump to latest" aria-controls="chat" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg><span>Jump to latest</span></button>
@@ -501,6 +519,20 @@
   </fieldset>
   <p id="memoryStatus" role="status"></p>
 </template>
+<dialog id="bookmarksDialog" aria-labelledby="bookmarksHeading">
+  <div class="checkout-heading"><h2 id="bookmarksHeading">Bookmarks</h2>
+    <button id="closeBookmarks" type="button" class="dialog-close" aria-label="Close bookmarks" title="Close (Esc)">×</button>
+  </div>
+  <p>Saved on this device for this conversation only.</p>
+  <form id="bookmarkForm" hidden>
+    <blockquote id="bookmarkPreview"></blockquote>
+    <label for="bookmarkLabel">Label (optional)</label>
+    <input id="bookmarkLabel" maxlength="120" autocomplete="off" placeholder="What should you remember?">
+    <div><button id="cancelBookmark" type="button">Cancel</button><button id="saveBookmark" type="submit">Save bookmark</button></div>
+  </form>
+  <p id="bookmarkNotice" role="status"></p>
+  <ul id="bookmarkList" aria-label="Saved passages"></ul>
+</dialog>
 <dialog id="promptHistoryDialog" aria-labelledby="historyHeading">
   <div class="checkout-heading"><h2 id="historyHeading">Prompt history</h2>
     <button id="closePromptHistory" type="button" class="dialog-close" aria-label="Close prompt history" title="Close (Esc)">×</button>
@@ -510,8 +542,19 @@
   <div id="historyMatches" role="listbox" aria-label="Sent prompts, newest first" tabindex="0"></div>
   <button type="button" id="historyMore" hidden>Load older prompts</button>
   <div id="historyPreview" tabindex="0" aria-label="Prompt preview"></div>
+  <div id="historyExchange" hidden>
+    <button id="backToHistory" type="button" title="Return to your search (Esc)">← Back to history</button>
+    <div id="exchangeContent" tabindex="0" role="region" aria-label="Original exchange">
+      <h3>Sent prompt</h3>
+      <div id="exchangePrompt"></div>
+      <h3>CodeFactory</h3>
+      <div id="exchangeReply" class="reply-markdown"></div>
+      <div id="exchangeNotice" role="status"></div>
+    </div>
+  </div>
   <div class="history-actions">
     <span>Text only. Your draft stays here.</span>
+    <button id="showExchange" type="button" disabled title="Read the original sent prompt and reply without editing your draft">Show exchange</button>
     <button id="historyEdit" type="button" title="Recall the selected prompt for editing">Edit prompt</button>
     <button id="historyInsert" type="button" title="Insert at your saved cursor without sending">Insert into draft</button>
   </div>

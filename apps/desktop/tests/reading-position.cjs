@@ -104,6 +104,27 @@ module.exports=async function verifyReadingPosition(executablePath) {
     await article(15).waitFor();
     assert.ok(Math.abs((await article(15).evaluate(offset))+12)<2,"Jump back across a missing history page");
     await back.waitFor({state:"hidden"});
+    // The same phrase occurs in 80 replies. Anchor the selected text to the
+    // original reply, rather than finding the first occurrence after a restart.
+    const passage="instrument log";
+    const point=await article(15).locator(".reply-markdown p").evaluate((body,text)=>{
+      body.scrollIntoView({block:"center"});
+      const node=body.firstChild, start=node.data.indexOf(text);
+      const range=new Range();
+      range.setStart(node,start);
+      range.setEnd(node,start+text.length);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      const box=range.getClientRects()[0];
+      return [box.x+2,box.y+box.height/2];
+    },passage);
+    await page.mouse.click(...point,{button:"right"});
+    await page.locator("#bookmarkPassage").click();
+    assert.equal(await page.locator("#bookmarkPreview").textContent(),passage);
+    await page.locator("#bookmarkLabel").fill("Cross-check the log");
+    await page.locator("#saveBookmark").click();
+    await page.locator("#bookmarkList .bookmark-jump").waitFor();
+    await page.locator("#closeBookmarks").click();
     // Move again, then quit directly without navigating to a different chat.
     // The restart must read this updated position from the disposable profile.
     await scrollToReading(17);
@@ -155,6 +176,13 @@ module.exports=async function verifyReadingPosition(executablePath) {
     await page.locator("#sideSessionFilter").press("Escape");
     await page.locator("#jumpLatest").click();
     await select(other);
+    const openBookmarks=async()=>{
+      await page.locator("#conversationActionsToggle").click();
+      await page.locator("#showBookmarks").click();
+    };
+    await openBookmarks();
+    assert.equal(await page.locator("#bookmarkList li").count(),0);
+    await page.locator("#closeBookmarks").click();
     await select(id);
     await page.waitForFunction(()=>{
       const chat=document.querySelector("#chat");
@@ -162,6 +190,22 @@ module.exports=async function verifyReadingPosition(executablePath) {
     });
     await page.locator("#dismissReadingReturn").click();
     assert.equal(await page.locator("#backToReading").isVisible(),false);
+    assert.equal(await article(15).count(),0);
+    await page.locator("#prompt").fill("Preserve my draft.");
+    await openBookmarks();
+    await page.locator("#bookmarkList .bookmark-jump").filter({hasText:"Cross-check the log"}).click();
+    await page.waitForFunction(text=>{
+      const range=Array.from(CSS.highlights.get("bookmark-passage") || [])[0];
+      return range?.toString()===text && range.startContainer.parentElement.closest("article").dataset.messageIndex==="15";
+    },passage);
+    await page.locator("#backToReading").click();
+    await openBookmarks();
+    await page.locator("#bookmarkList .bookmark-remove").click();
+    assert.equal(await page.locator("#bookmarkList li").count(),0);
+    await page.locator("#closeBookmarks").click();
+    assert.equal(await page.locator("#prompt").inputValue(),"Preserve my draft.");
+    await page.locator("#prompt").fill("");
+    console.log("A labeled passage survived restart, stayed in its own chat and reopened the original text on an unloaded page.");
     for (const session of [other,spare]) {
       const recent=await openTab(app,()=>page.locator('#sideSessionList button[data-session-id="'+session+'"]').click({button:"middle"}));
       await recent.waitForFunction(id=>document.querySelector("#sessions").value===id,session);
