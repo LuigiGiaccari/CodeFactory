@@ -71,6 +71,19 @@ module.exports = async function workspaceSchedules(executablePath) {
     await badge.press("Enter");
     const rows=manager.locator("#workspaceScheduleList li"), first=rows.first();
     await first.filter({hasText:"Weekly release"}).waitFor();
+    const original=await page.evaluate(()=>[innerWidth,innerHeight]);
+    const resize=async size=>{
+      await app.evaluate(({BrowserWindow},values)=>BrowserWindow.getAllWindows()[0].setContentSize(...values),size);
+      await page.waitForFunction(([w,h])=>innerWidth===w && innerHeight===h,size);
+    };
+    await resize([520,590]);
+    assert.ok(await manager.evaluate(dialog=>{
+      const title=dialog.querySelector("h2").getBoundingClientRect();
+      const close=dialog.querySelector("form[method=dialog] button").getBoundingClientRect();
+      return close.right>dialog.getBoundingClientRect().right-40 && close.top<=title.bottom &&
+        close.bottom>=title.top && dialog.scrollWidth<=dialog.clientWidth;
+    }),"The close button stays beside the title on a narrow schedule");
+    await resize(original);
     assert.equal(await filter.inputValue(),"overdue");
     assert.equal(await rows.count(),1);
     await first.getByRole("button",{name:"Snooze"}).waitFor();

@@ -48,6 +48,14 @@ async function checkComposerLayout(app, page) {
         assert.ok(await page.locator("#sideViewPicker").isVisible());
         assert.ok(await page.locator(".side-nav").isHidden());
       }
+      if (size[0]>=900) {
+        assert.ok(await page.locator(".side-brand-name").evaluate(name=>name.scrollWidth<=name.clientWidth+1),
+          "The sidebar brand fits at "+size[0]);
+        assert.ok(await page.locator("#sideChatViews").evaluate(views=>{
+          const top=views.firstElementChild.offsetTop;
+          return Array.from(views.children).every(button=>button.offsetTop===top) && views.scrollWidth<=views.clientWidth+1;
+        }),"All three conversation tabs share one row at "+size[0]);
+      }
       const checkHeaderControl = async id => {
         const control = page.locator("#"+id);
         const hit = await control.evaluate(element => {

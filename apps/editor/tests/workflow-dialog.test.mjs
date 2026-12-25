@@ -209,7 +209,12 @@ test("editor scopes context queries and pending results to the displayed convers
 
 for (const client of ["desktop","editor"]) test(client+" manages workspace availability and chooses instructions for this chat",()=>{
   const ui=view(client), key="chat", rows=ui.get("resourceRows"), bulk=ui.get("toggleResourceGroup");
-  const controls=name=>rows.children.find(row=>row.children.some(node=>node["aria-label"]==="Use "+name+" in this chat")).children;
+  const controls=name=>{
+    const role="Use "+name+" in this chat";
+    const cells=rows.children.find(row=>row.children.some(node=>node["aria-label"]===role)).children;
+    return [cells[0],cells.find(node=>node["aria-label"]===role),cells.find(node=>node.role==="switch"),
+      cells.find(node=>node.className?.includes("resource-tokens"))];
+  };
   const change=(input,checked)=>{assert.ok(!input.disabled);input.checked=checked;input.onchange();};
   ui.receive({type:"location",workspaceKey:"project",draftKey:"project.chat",conversationKey:key});
   ui.receive({type:"ready",sessions:[],conversationKey:key,modelCatalog:[],presets:[],favoriteModels:[],canChooseCustomizations:true});
@@ -1262,7 +1267,10 @@ test("desktop meters recorded spending only in the threshold currency and keeps 
   const eur={cost:{source:"estimated",amount:12,currency:"EUR"}};
   const unknown={cost:{source:"unknown"}};
   update([usd]);
-  assert.equal(ui.get("insightCost").textContent,"USD 0.805 of USD 5 · 16.1%");
+  assert.equal(ui.get("insightCost").textContent,"USD 0.805 of USD 5");
+  assert.equal(ui.get("usageSpendingShare").textContent,"16.1%");
+  assert.equal(ui.get("usageSpendingShare").hidden,false);
+  assert.equal(meter["aria-valuetext"],"USD 0.805 of USD 5 · 16.1%");
   assert.equal(meter.value,.161);
   assert.equal(meter.dataset.reached,"false");
   assert.equal(ui.get("usageCostDetails").hidden,true);
@@ -1273,13 +1281,16 @@ test("desktop meters recorded spending only in the threshold currency and keeps 
   update([eur],{currency:"EUR",amount:10});
   assert.equal(meter.value,1);
   assert.equal(meter.dataset.reached,"true");
+  assert.equal(ui.get("usageSpendingShare").textContent,"120%");
   assert.match(meter["aria-valuetext"],/~EUR 12 of EUR 10 · 120%/);
   update([unknown]);
   assert.equal(ui.get("usageSpendingTrack").hidden,true);
   assert.match(ui.get("insightCost").textContent,/Unknown of USD 5/);
+  assert.equal(ui.get("usageSpendingShare").hidden,true);
   update([usd],null);
   assert.equal(ui.get("usageSpendingTrack").hidden,true);
   assert.equal(ui.get("insightCost").textContent,"USD 0.805 reported · Unlimited");
+  assert.equal(ui.get("usageSpendingShare").hidden,true);
 });
 
 test("desktop keeps ordinary model choices compact without suppressing special capabilities or search terms",()=>{

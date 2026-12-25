@@ -231,11 +231,12 @@
       </select>
       <details id="inferenceHistoryStats"><summary>History details</summary></details>
       <div id="inferenceViewport" hidden>
+        <button id="earlierFailure" type="button" aria-controls="inferenceChart" hidden></button>
         <span id="visibleInferences"></span>
         <button id="fitInferences" type="button" aria-pressed="false" aria-controls="inferenceChart" title="Fit all calls on this page into the chart" hidden>Fit all</button>
-        <button id="earlierFailure" type="button" aria-controls="inferenceChart" hidden></button>
-        <button id="laterFailure" type="button" aria-controls="inferenceChart" hidden></button>
         <button id="locateInference" type="button" aria-controls="inferenceChart" title="Show the selected call in the chart"></button>
+        <button id="laterFailure" type="button" aria-controls="inferenceChart" hidden></button>
+        <div id="inferenceScale" aria-hidden="true" hidden><span id="inferencePeak"></span><span id="inferenceMidpoint"></span><span>0</span></div>
         <div id="inferenceLabels" aria-hidden="true"></div>
       </div>
       <section id="selectedInference" aria-labelledby="selectedInferenceHeading" hidden>
@@ -255,7 +256,8 @@
           <dd id="usageContextTrack" hidden><meter id="usageContextMeter" min="0" max="1" value="0" aria-label="Estimated share of usable input capacity"></meter></dd>
         </dl>
         <dl id="conversationSpending">
-          <dt>Chat budget <button id="usageEditThreshold" type="button" aria-controls="usageBudgetDetails">Edit threshold</button></dt>
+          <dt>Chat budget <button id="usageEditThreshold" type="button" aria-label="Edit threshold" title="Edit threshold" aria-controls="usageBudgetDetails"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-rename"/></svg></button></dt>
+          <dd id="usageSpendingShare" hidden></dd>
           <dd id="usageSpendingTrack" hidden><meter id="usageSpendingMeter" min="0" max="1" value="0" aria-label="Share of spending threshold"></meter></dd>
           <dd id="usageCostDetails" hidden></dd>
         </dl>
@@ -324,17 +326,19 @@
           <button id="expandPrompt" type="button" aria-label="Expand editor" aria-controls="prompt" aria-expanded="false" aria-keyshortcuts="Control+Shift+Enter" title="Expand editor (Ctrl+Shift+Enter)">Expand</button>
         </div>
       </div>
-      <button id="draftItemsToggle" type="button" aria-labelledby="draftItemsCount" aria-controls="draftItems" aria-expanded="false" hidden>
-        <span class="attachment-icon" aria-hidden="true"></span>
-        <span id="draftItemsCount" aria-live="polite"></span>
-        <span id="pasteReferencePreview" role="status"></span>
-        <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg>
-      </button>
+      <div class="draft-items-header">
+        <button id="draftItemsToggle" type="button" aria-labelledby="draftItemsCount" aria-controls="draftItems" aria-expanded="false" hidden>
+          <span class="attachment-icon" aria-hidden="true"></span>
+          <span id="draftItemsCount" aria-live="polite"></span>
+          <span id="pasteReferencePreview" role="status"></span>
+          <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg>
+        </button>
+        <div id="excerptBatches"></div>
+      </div>
       <div id="draftItems">
         <div id="pastedText" role="group" aria-label="Pasted text" hidden></div>
         <fieldset id="attachmentChips" aria-label="Pending attachments" hidden><ul id="attachment"></ul></fieldset>
       </div>
-      <div id="excerptBatches"></div>
       <div id="removedPaste" hidden><span id="removedPasteStatus" role="status"></span> <button type="button" id="undoPasteRemoval">Undo</button></div>
       <button id="undoPromptRewrite" type="button" aria-keyshortcuts="Control+Z Meta+Z" hidden>Undo prompt rewrite</button>
       <div class="recall-confirmation">
@@ -455,6 +459,18 @@
 </dialog>
 <template id="desktopJobLayout">
   <div class="job-location"><div class="job-folder"></div></div>
+  <div class="job-preview">
+    <div class="job-command-line">
+      <span>Command preview</span>
+      <button type="button" class="side-small" aria-expanded="false" aria-controls="jobCommandPreview" aria-label="Show full command" hidden>
+        <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg>
+      </button>
+    </div>
+    <details class="job-directory">
+      <summary>Working directory · <span id="jobDirectoryLabel"></span></summary>
+      <code></code>
+    </details>
+  </div>
   <div class="job-footer">
     <button id="dismissJob" type="button">Cancel</button>
   </div>
@@ -592,7 +608,7 @@
         <button id="reselectDiff" type="button" class="side-small" hidden>Open File diffs</button>
       </div>
       <div id="attachmentFind" role="search" aria-label="Find in attachment" hidden>
-        <div class="attachment-query">
+        <div class="reader-query">
           <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>
           <input id="attachmentQuery" type="search" maxlength="512" placeholder="Find in attachment" aria-label="Find in attachment text" spellcheck="false" autocomplete="off">
           <button id="attachmentFindClear" type="button" aria-label="Clear attachment search" title="Clear search" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>

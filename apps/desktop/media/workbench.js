@@ -654,11 +654,13 @@ function setupInferenceViewport(by) {
   const labels=by("inferenceLabels");
   chart.before(viewport);
   const selection=()=>chart.querySelector('[aria-pressed="true"]');
-  function failureLink(button,bar) {
+  function failureLink(button,bar,count) {
     button.hidden=!bar;
     if (!bar) return;
-    const text="#"+bar.dataset.index+" failed";
+    const text="#"+bar.dataset.index+" failed"+(count>1 ? " +"+(count-1) : "");
     button.textContent=button===earlier ? "← "+text : text+" →";
+    button.title=(count===1 ? "Show the failed call" : "Show the nearest of "+count+" failed calls")+
+      (button===earlier ? " to the left" : " to the right");
     button.onclick=()=>{
       // Use ordinary selection so the user's filters and surrounding calls stay in place.
       bar.click();
@@ -669,20 +671,21 @@ function setupInferenceViewport(by) {
     if (viewport.hidden || !chart.clientWidth) return;
     const bounds=chart.getBoundingClientRect();
     const visible=[];
-    let before, after;
+    let before, after, beforeCount=0, afterCount=0;
+    const current=selection();
     for (const bar of chart.children) {
       const box=bar.getBoundingClientRect();
       if (box.right<=bounds.left) {
-        if (bar.hasAttribute("data-failed")) before=bar;
+        if (bar!==current && bar.hasAttribute("data-failed")) { before=bar; beforeCount++; }
       } else if (box.left>=bounds.right) {
-        if (bar.hasAttribute("data-failed")) { after=bar; break; }
+        if (bar!==current && bar.hasAttribute("data-failed")) { after??=bar; afterCount++; }
       } else visible.push({bar, center:box.left-bounds.left+box.width/2});
     }
     if (!visible.length) return;
     // A selected failure already has its own “Selected” shortcut.
-    const current=selection();
-    failureLink(earlier,before!==current && before);
-    failureLink(later,after!==current && after);
+    failureLink(earlier,before,beforeCount);
+    failureLink(later,after,afterCount);
+    locate.toggleAttribute("data-failed",current?.hasAttribute("data-failed"));
     const fitted=chart.hasAttribute("data-fit");
     fit.hidden=!fitted && chart.scrollWidth<=chart.clientWidth;
     fit.setAttribute("aria-pressed",String(fitted));
@@ -707,7 +710,8 @@ function setupInferenceViewport(by) {
       if (bar.hasAttribute("data-failed")) {
         marker.textContent+=" failed";
         marker.className="failed";
-      } else if (bar.matches('[aria-pressed="true"]')) marker.className="selected";
+      }
+      if (bar===current) marker.classList.add("selected");
       return marker;
     });
     labels.replaceChildren(...markers);
@@ -798,6 +802,27 @@ function setupWorkflowDialogs(by) {
   location.prepend(by("jobCommand").closest("label"));
   folder.append(by("jobFolder").closest("label"),by("jobBrowseFolder"));
   by("jobFields").prepend(location);
+  const preview=jobs.querySelector(".job-preview");
+  const command=by("jobCommandPreview"), toggle=preview.querySelector(".job-command-line button");
+  toggle.before(command);
+  function fitCommand() {
+    toggle.hidden=toggle.getAttribute("aria-expanded")==="false" && command.scrollWidth<=command.clientWidth;
+  }
+  function expandCommand(open) {
+    toggle.setAttribute("aria-expanded",String(open));
+    toggle.setAttribute("aria-label",open ? "Collapse command" : "Show full command");
+    fitCommand();
+  }
+  toggle.onclick=()=>expandCommand(toggle.getAttribute("aria-expanded")==="false");
+  by("jobsDialog").addEventListener("close",()=>{
+    expandCommand(false);
+    preview.querySelector(".job-directory").open=false;
+  });
+  new ResizeObserver(fitCommand).observe(command);
+  new MutationObserver(fitCommand).observe(command,{childList:true});
+  by("jobPreview").replaceWith(preview);
+  preview.id="jobPreview";
+  preview.querySelector(".job-directory code").id="jobDirectory";
   const footer=jobs.querySelector(".job-footer");
   footer.append(by("jobStart"));
   by("chatJobContent").after(footer);
@@ -901,7 +926,9 @@ function setupPermissionLayout(by) {
   resourceClose.title = "Close skills and agents";
   resourceClose.replaceChildren(resourceHeader.querySelector("svg"));
   resourceHeader.append(resourceTitle,resourceClose);
-  by("resourceFields").querySelector(".resource-columns").append(resourceLayout.querySelector(".resource-tokens"));
+  const columns = by("resourceFields").querySelector(".resource-columns");
+  const [name,inChat,enabled] = columns.children;
+  columns.replaceChildren(name,resourceLayout.querySelector(".resource-tokens"),enabled,inChat);
   const totals = resourceLayout.querySelector(".resource-totals"), bulk = by("resourceFields").querySelector(".resource-bulk");
   bulk.before(totals);
   totals.prepend(bulk);
@@ -983,6 +1010,7 @@ function setupPermissionLayout(by) {
   const usageOverview = by("desktopUsageTotals").content.querySelector("#conversationOverview");
   usageDialog.querySelector(".usage-overview").replaceWith(by("usageMeters"),usageOverview);
   usageOverview.prepend(by("insightOverviewHeading"));
+  usageOverview.append(usageDialog.querySelector(".usage-exports"));
   by("usageEditThreshold").onclick = () => {
     const section = by("usageBudgetDetails");
     section.open = true;
@@ -1514,11 +1542,6 @@ function setupPermissionLayout(by) {
   }
   new ResizeObserver(revealCurrentTab).observe(bar);
   function markSelected() {
-    // Keep one close control with the active file, including after docking.
-    const closeFile = document.getElementById("sideCloseFile");
-    const destination = reader.hidden || reader.hasAttribute("data-docked") || !files.childElementCount
-      ? document.getElementById("sidePreviewActions") : strip;
-    if (closeFile.parentElement !== destination) destination.moveBefore(closeFile,null);
     for (const group of bar.children) {
       const current = group.dataset.id === bar.dataset.current;
       group.firstElementChild.setAttribute("aria-selected",String(current && (reader.hidden || reader.hasAttribute("data-docked"))));

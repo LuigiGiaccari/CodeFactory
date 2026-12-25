@@ -108,7 +108,8 @@ function conversationInsights(by,post,estimateDraft,desktop) {
     const breakdown = costText(cost,true);
     label.textContent = breakdown;
     label.title = breakdown;
-    details.hidden = by("usageSpendingTrack").hidden = true;
+    const shareLabel = by("usageSpendingShare");
+    shareLabel.hidden = details.hidden = by("usageSpendingTrack").hidden = true;
     if (!summary) return;
     const {spent,limit,partial,other,counted} = summary;
     if (!cost.budget) {
@@ -125,10 +126,11 @@ function conversationInsights(by,post,estimateDraft,desktop) {
     if (!counted && partial) return;
     const ratio = (counted?.total ?? 0) / cost.budget.amount;
     const share = ratio > 0 && ratio < .001 ? "<"+percent(.001) : percent(ratio);
-    label.textContent += " · "+share;
+    shareLabel.textContent = share;
+    shareLabel.hidden = false;
     meter.value = Math.min(1,ratio);
     meter.dataset.reached = String(ratio >= 1);
-    meter.setAttribute("aria-valuetext",label.textContent);
+    meter.setAttribute("aria-valuetext",label.textContent+" · "+share);
     by("usageSpendingTrack").hidden = false;
   }
   function modelRows() {
@@ -644,7 +646,16 @@ function inferenceHistory(by,desktop) {
     by("inferenceRowHead").hidden=!short;
     by("inferenceHeading").textContent=ranked ? "Ranked calls" : short ? "Recorded calls" : "Tokens per inference";
     const total=call=>groups.reduce((sum,[key])=>sum+(call.tokenMix?.[key] || 0),0);
-    const peak=Math.max(1,...page.map(total));
+    const peak=Math.max(0,...page.map(total));
+    if (desktop) {
+      // The scale follows the complete page, not just the visible scroll range.
+      by("inferenceScale").hidden=short || !peak;
+      if (peak && !short) {
+        const tick=new Intl.NumberFormat(undefined,{notation:"compact",maximumFractionDigits:1});
+        by("inferencePeak").textContent=tick.format(peak);
+        by("inferenceMidpoint").textContent=tick.format(peak/2);
+      }
+    }
     chart.replaceChildren();
     for (const call of page) {
       const button=document.createElement("button");

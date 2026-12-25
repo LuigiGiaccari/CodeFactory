@@ -38,8 +38,12 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   const chart=section.locator("#inferenceChart");
   const range=section.locator("#visibleInferences");
   await range.filter({hasText:/–370 in view/}).waitFor();
+  assert.ok(await section.locator("#inferenceScale").isVisible());
+  assert.equal(await section.locator("#inferencePeak").textContent(),"20");
+  assert.equal(await section.locator("#inferenceMidpoint").textContent(),"10");
   const labels=section.locator("#inferenceLabels");
   await labels.getByText("#370 failed",{exact:true}).waitFor();
+  assert.equal(await labels.locator(".selected.failed").textContent(),"#370 failed");
   assert.ok(await section.locator("#locateInference").isHidden());
   await section.locator('#inferenceChart [data-index="369"]').hover();
   await labels.getByText("#369",{exact:true}).waitFor();
@@ -52,6 +56,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.doesNotMatch(await labels.innerText(),/#370/);
   assert.deepEqual(await legend.allTextContents(),["Output","Unclassified"]);
   const fit=section.locator("#fitInferences");
+  assert.ok(await section.locator("#laterFailure").isVisible());
   await section.locator("#laterFailure").filter({hasText:"#370 failed"}).click();
   await range.filter({hasText:/–370 in view/}).waitFor();
   assert.equal(await latest.getAttribute("aria-pressed"),"true");
@@ -82,6 +87,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await order.selectOption({label:"Slowest"});
   await waitSelected(9);
   assert.ok(await section.locator("#inferenceViewport").isHidden());
+  assert.ok(await section.locator("#inferenceScale").isHidden());
   assert.equal(await bars.count(),3);
   await bars.nth(1).click();
   assert.equal(JSON.parse(await section.locator("#inferenceJson").textContent()).index,370);
