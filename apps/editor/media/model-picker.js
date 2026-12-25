@@ -127,6 +127,21 @@ function modelPicker(by, post, onSelect, desktop) {
     }
     const price = span("model-price", labels[model.priceTier] || labels.unknown);
     price.dataset.tier = model.priceTier || "unknown";
+    if (model.priceTier === "paid") {
+      const {currency, inputPerMillion, outputPerMillion} = model.pricing || {};
+      if (currency && Number.isFinite(inputPerMillion) && Number.isFinite(outputPerMillion)) {
+        const rate = value => value.toLocaleString(undefined, {maximumSignificantDigits:15});
+        const rates = currency + " " + rate(inputPerMillion) + " / " + rate(outputPerMillion);
+        // A cache-only charge still makes this a paid model.
+        const tier = span("model-rate-tier", "Paid");
+        if (inputPerMillion || outputPerMillion) tier.className += " compact-only";
+        const detail = span("model-rate", rates);
+        detail.append(span("model-rate-units", " input / output per 1M tokens"));
+        price.title = rates + " input / output per million tokens";
+        price.textContent = "";
+        price.append(tier, detail);
+      } else price.textContent = "Paid · rates unknown";
+    }
     choice.append(identity, price, capacity);
   }
 

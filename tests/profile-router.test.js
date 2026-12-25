@@ -73,18 +73,19 @@ test("builds picker metadata for priced, unpriced and legacy models from the ext
   const raw = example();
   const zeroRates = {currency:"USD", inputPerMillion:0, outputPerMillion:0};
   Object.assign(raw.models[0], {
-    displayName:"Writer", description:"Drafts and edits text.", pricing:zeroRates, internal:"private"
+    displayName:"Writer", description:"Drafts and edits text.", pricing:{...zeroRates,internal:"private"}, internal:"private"
   });
   Object.assign(raw.models[1], {capabilities:["tools", "reasoning"]});
   raw.models.push({id:"cache-fee", pricing:{...zeroRates, cacheReadPerMillion:1}},
     {id:"included", priceTier:"free"}, {id:"metered", priceTier:"paid"});
   const catalog = modelCatalog(normalizeProfile(raw));
-  assert.deepEqual(catalog[0], {id:"sample-text", displayName:"Writer", description:"Drafts and edits text.", priceTier:"free",inputCapacity:900});
+  assert.deepEqual(catalog[0], {id:"sample-text", displayName:"Writer", description:"Drafts and edits text.", priceTier:"free",pricing:zeroRates,inputCapacity:900});
   assert.deepEqual(catalog[1], {id:"sample-image", displayName:"sample-image", priceTier:"unknown",
     description:"Text and image input · tool use · reasoning · 1,600-token context",
     capabilitiesText:"Text and image input · tool use · reasoning",capabilities:["tools","reasoning","images"],inputCapacity:1400});
   assert.deepEqual(catalog.slice(2).map(model => model.priceTier), ["paid", "free", "paid"]);
   assert.equal(catalog[2].description, "Text input");
+  assert.deepEqual(catalog[2].pricing,zeroRates);
 });
 
 test("uses rule order and configured classification fallbacks, with explicit model or profile overrides",() => {

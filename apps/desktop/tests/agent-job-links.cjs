@@ -44,12 +44,17 @@ exports.verify=async ({app,page,workspace,openReview,send,waitIdle})=>{
     const command=first.locator("code");
     const compact=await first.boundingBox();
     assert.equal(await disclosure.getAttribute("aria-expanded"),"false");
-    assert.ok(await command.evaluate(el=>el.scrollWidth>el.clientWidth && getComputedStyle(el).whiteSpace==="nowrap"));
+    const toggle=page.locator("#jobMonitorToggle");
+    assert.equal(await toggle.getAttribute("aria-label"),"Background jobs · 2 running");
+    assert.ok((await first.locator(".turn-job-preview").innerText()).endsWith("…first …"));
+    assert.ok((await second.locator(".turn-job-preview").innerText()).includes("second"));
+    assert.ok(await command.isHidden());
     assert.ok(compact.height<50);
     await disclosure.press("Enter");
     assert.equal(await disclosure.getAttribute("aria-expanded"),"true");
     assert.equal(await second.locator(".turn-job-toggle").getAttribute("aria-expanded"),"false");
     assert.ok((await first.boundingBox()).height>compact.height);
+    assert.equal(await command.innerText(),"node job-links.cjs first "+"long-argument-".repeat(18));
     assert.ok(await command.evaluate(el=>el.scrollWidth<=el.clientWidth && getComputedStyle(el).userSelect==="text"));
     await disclosure.press("Space");
     assert.equal((await first.boundingBox()).height,compact.height);
@@ -82,6 +87,24 @@ exports.verify=async ({app,page,workspace,openReview,send,waitIdle})=>{
     assert.equal(await page.locator(".turn-job").count(),0);
     await page.locator('[data-session-id="'+owner+'"]').click();
     await second.getByText("Passed · exit 0",{exact:true}).waitFor();
+    assert.equal(await toggle.getAttribute("data-state"),"failed");
+    assert.equal(await toggle.getAttribute("aria-label"),"Background jobs · 1 failed · 1 passed");
+    const size=await app.evaluate(({BrowserWindow})=>{
+      const win=BrowserWindow.getAllWindows()[0], before=win.getContentSize();
+      win.setContentSize(500,540);
+      return before;
+    });
+    try {
+      await page.waitForFunction(()=>innerWidth===500 && innerHeight===540);
+      assert.equal(await toggle.innerText(),"2 jobs · 1 failed");
+      assert.ok((await page.locator("body > header").boundingBox()).height<80);
+      await toggle.press("Enter");
+      await panel.locator("#jobMonitorOutput").filter({hasText:"Finished first"}).waitFor();
+      assert.equal(await panel.locator("#jobMonitorSelect").inputValue(),firstId);
+      await page.locator("#jobMonitorClose").press("Enter");
+    } finally {
+      await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),size);
+    }
     const summary=page.locator(".turn-work").last();
     const folded = summary.locator("xpath=ancestor::details[contains(@class,'activity-timeline') and not(@open)]");
     if (await folded.count()) await folded.locator(":scope > summary").click();

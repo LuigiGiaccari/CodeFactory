@@ -142,7 +142,81 @@ function workspaceJobSearchControls(by,refresh) {
   };
 }
 
-if (typeof module !== "undefined") module.exports = {jobLogMatches};
+// Compare literal arguments for display only. Do not interpret shell syntax
+// or pass this shortened text to approval, rerun or copy operations.
+function jobCommandPreviews(jobs) {
+  const groups=new Map(), previews=new Map();
+  for (const job of jobs) {
+    if (!Number.isSafeInteger(job.turnStart)) continue;
+    const exe=job.command.split(/[\\/]/).at(-1);
+    let operation=exe;
+    if (/^(powershell|pwsh|cmd|bash|sh)(\.exe)?$/i.test(exe)) {
+      const flag=job.args.findIndex(arg=>/^(-command|-c|\/c)$/i.test(arg));
+      if (flag>=0) operation=job.args[flag+1]?.trim().match(/^[\w.-]+(?=\s|$)/)?.[0] || exe;
+    }
+    const key=JSON.stringify([job.turnStart,job.command]);
+    if (!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push({job,operation,text:job.args.join(" ")});
+  }
+  for (const group of groups.values()) {
+    if (group.length<2) continue;
+    const first=group[0].text;
+    let start=first.length, tail=first.length;
+    for (const {text} of group) {
+      let i=0;
+      while (i<start && first[i]===text[i]) i++;
+      start=i;
+      i=0;
+      while (i<tail && first.at(-1-i)===text.at(-1-i)) i++;
+      tail=i;
+    }
+    if (group.every(({text})=>text===first)) continue;
+    // Keep the entire differing word or path segment, including a drive
+    // letter when only the root differs. Ignore overlapping prefix/suffix.
+    const boundary=/[\s/\\'"=]/;
+    while (start && !boundary.test(first[start-1])) start--;
+    tail=Math.min(tail,...group.map(({text})=>text.length-start));
+    while (tail && !boundary.test(first.at(-tail))) tail--;
+    if (!start && !tail) continue;
+    const sameOperation=group.every(({operation})=>operation===group[0].operation);
+    for (const {job,operation,text} of group) {
+      const part=text.slice(start,text.length-tail).trim();
+      if (!part) continue;
+      const prefix=start ? "…"+(/[\\/]/.test(text[start-1]) ? text[start-1] : "") : "";
+      previews.set(job.id,{operation:sameOperation ? operation : "",detail:prefix+part+(tail ? " …" : "")});
+    }
+  }
+  return previews;
+}
+
+const isActiveJob=item=>item.state==="starting" || item.state==="running";
+
+// Jobs arrive newest start first. Manual runs have no turnStart and must
+// never be grouped with the entire history of other manual runs.
+function jobSummary(items) {
+  if (!items.length) return {};
+  const latest=items[0], turns=new Set([latest.turnStart]);
+  if (!Number.isSafeInteger(latest.turnStart) && !items.some(isActiveJob))
+    return {item:items.reduce((a,b)=>a.updatedAt>b.updatedAt?a:b)};
+  for (const job of items) if (isActiveJob(job)) turns.add(job.turnStart);
+  const batch=items.filter(job=>job===latest || isActiveJob(job) ||
+    (Number.isSafeInteger(job.turnStart) && turns.has(job.turnStart)));
+  if (batch.length===1) return {item:batch[0]};
+  const counts=new Map();
+  for (const job of batch) {
+    const state=isActiveJob(job) ? "running" : job.state;
+    counts.set(state,(counts.get(state)||0)+1);
+  }
+  const item=batch.find(job=>job.state==="failed") || batch.find(job=>job.state==="interrupted") ||
+    batch.find(isActiveJob) || batch.find(job=>job.state==="cancelled") || batch[0];
+  const parts=["failed","running","interrupted","cancelled","succeeded"].filter(key=>counts.has(key))
+    .map(key=>counts.get(key)+" "+(key==="succeeded"?"passed":key));
+  const compact=counts.has("failed") && counts.has("running") ?
+    parts.slice(0,2).join(" · ") : batch.length+" jobs · "+parts[0];
+  return {item,label:parts.join(" · "),compact};
+}
+
+if (typeof module !== "undefined") module.exports = {jobLogMatches,jobCommandPreviews,jobSummary};
 if (typeof document !== "undefined") (() => {
   const api = window.codefactory;
   const by = id => document.getElementById(id);
@@ -159,7 +233,7 @@ if (typeof document !== "undefined") (() => {
   let savedLog, matchIndex = 0, matchCount = 0;
   let jumpPending = false;
   let matchAnchor, refreshRequested = false, snapshotWasRunning = false;
-  const active = item => item && (item.state === "running" || item.state === "starting");
+  const active = isActiveJob;
   const labels = {starting:"Starting",running:"Running",succeeded:"Passed",failed:"Failed",
     cancelled:"Cancelled",interrupted:"Interrupted"};
   let items = [], selectedId, workspaceKey, sessionId, timer, ticket = 0, cancelling;
@@ -248,7 +322,7 @@ if (typeof document !== "undefined") (() => {
     return duration(job)+" elapsed · "+outputAge;
   }
   const hint = by("turnJobsHint"), activity = by("turnActivity");
-  hint.onclick = () => openPanel(latestJob()?.id);
+  hint.onclick = () => openPanel(items.find(active)?.id);
   function updateHint() {
     const count = items.filter(active).length;
     hint.hidden = !busy || !count;
@@ -273,6 +347,7 @@ if (typeof document !== "undefined") (() => {
     return text;
   }
   function showTurnJobs() {
+    const previews=jobCommandPreviews(items);
     for (const job of [...items].reverse()) {
       if (!Number.isSafeInteger(job.turnStart)) continue;
       const prompt=chat.querySelector('article[data-role="user"][data-message-index="'+job.turnStart+'"]');
@@ -295,21 +370,39 @@ if (typeof document !== "undefined") (() => {
         disclosure.setAttribute("aria-label","Background job command");
         disclosure.setAttribute("aria-describedby",command.id);
         disclosure.setAttribute("aria-expanded","false");
-        disclosure.append(command);
+        disclosure.setAttribute("aria-controls",command.id);
+        const preview=document.createElement("span");
+        preview.className="turn-job-preview";
+        preview.setAttribute("aria-hidden","true");
+        disclosure.append(preview,command);
         disclosure.addEventListener("click",()=>{
           const expand=disclosure.getAttribute("aria-expanded")==="false";
           disclosure.setAttribute("aria-expanded",String(expand));
-          // Keep a single searchable command. Outside the button it can be selected and copied.
+          // Keep the original argument list independently selectable and copyable.
+          command.hidden=!expand && !!preview.textContent;
           if (expand) {
             card.append(command);
-            disclosure.textContent="Background job";
-          } else disclosure.replaceChildren(command);
+            card.scrollIntoView({block:"nearest"});
+          } else disclosure.append(command);
         });
         const open=document.createElement("button");
         open.type="button"; open.className="work-path";
         open.dataset.openJob=job.id; open.setAttribute("aria-controls","jobMonitorPanel");
         open.textContent="Open output";
         card.append(disclosure,badge,open);
+      }
+      // A sibling may have arrived after the first command was painted.
+      const preview=card.querySelector(".turn-job-preview"), parts=previews.get(job.id);
+      if (preview.textContent!==(parts ? parts.operation+parts.detail : "")) {
+        preview.replaceChildren();
+        if (parts?.operation) {
+          const operation=document.createElement("span");
+          operation.textContent=parts.operation;
+          preview.append(operation);
+        }
+        if (parts) preview.append(parts.detail);
+        const collapsed=card.querySelector(".turn-job-toggle code");
+        if (collapsed) collapsed.hidden=!!parts;
       }
       if (card.parentNode!==owner)
         owner.insertBefore(card,owner.dataset.role==="assistant" ? owner.querySelector(":scope > .turn-body") : null);
@@ -328,22 +421,19 @@ if (typeof document !== "undefined") (() => {
     if (!link || !sessionId) return;
     openPanel(link.dataset.openJob,false,link);
   });
-  function latestJob() {
-    // A long-running build may finish after a job that started more recently.
-    return items.find(active) || items.reduce((last,item)=>!last || item.updatedAt>last.updatedAt ? item : last,undefined);
-  }
   function updateToggle() {
     updateHint();
-    const running = items.filter(active);
-    const item = latestJob();
+    const {item,label,compact}=jobSummary(items);
     toggle.hidden = !item;
     if (!item) return;
-    const label = running.length > 1 ? running.length + " background jobs running" :
-      status(item,"Background job");
-    toggle.textContent = label + (active(item) ? " · " + duration(item) : "");
-    toggle.dataset.state = item.state;
-    toggle.title = "Background jobs · " + formatJobCommand(item);
-    toggle.setAttribute("aria-label",label);
+    const text=label || status(item,"Background job");
+    const full=document.createElement("span"), short=document.createElement("span");
+    full.textContent=text+(!label && active(item) ? " · "+duration(item) : "");
+    short.textContent=compact || status(item);
+    toggle.replaceChildren(full,short);
+    toggle.dataset.state=item.state;
+    toggle.title=text+" · "+formatJobCommand(item);
+    toggle.setAttribute("aria-label",label ? "Background jobs · "+label : text);
   }
   function closePanel() {
     jobLink=undefined;
@@ -562,7 +652,7 @@ if (typeof document !== "undefined") (() => {
   }
   toggle.onclick = () => {
     if (!panel.hidden) return close();
-    openPanel(latestJob()?.id);
+    openPanel(jobSummary(items).item?.id);
   };
   by("jobFindInOutput").onclick = () => {
     const id = by("jobList").value;

@@ -585,7 +585,7 @@ async function main() {
     await page.locator("#actPermissionsDialog").waitFor({state:"hidden"});
     await page.locator("#actPermissions").click();
     await page.locator("#permissionScope:enabled").waitFor();
-    await page.getByLabel("Use MCP tools").check();
+    await page.getByRole("radiogroup",{name:"Use MCP tools"}).getByRole("radio",{name:"Auto"}).check();
     await require("./compact-decision-dialog.cjs")(page,"#actPermissionsDialog");
     await page.locator("#savePermissions").click();
     await page.locator("#actPermissionsDialog").waitFor({state:"hidden"});

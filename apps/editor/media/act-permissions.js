@@ -7,6 +7,7 @@ function actPermissionControls(by, post) {
   const trigger = by("actPermissions"), dialog = by("actPermissionsDialog");
   const scope = by("permissionScope"), fields = by("permissionFields"), full = by("permissionFull");
   const apply = by("savePermissions"), cancel = by("cancelPermissions"), status = by("permissionStatus");
+  const segmented = categories[0][1].type === "radio";
   let conversationKey, settings, previous, pending, sequence = 0;
 
   function updateTrigger() {
@@ -32,9 +33,13 @@ function actPermissionControls(by, post) {
   function updateChecks() {
     const count = categories.filter(([, input]) => input.checked).length;
     full.checked = count === categories.length;
-    full.indeterminate = count > 0 && !full.checked;
+    full.indeterminate = !segmented && count > 0 && !full.checked;
+    if (segmented) {
+      for (const [, input] of categories) by(input.id+"Ask").checked = !input.checked;
+    }
     apply.disabled = !previous || !categories.some(([key, input]) => input.checked !== previous[key]);
-    by("permissionSummary").textContent = count === 0 ? "Ask every time" : full.checked ? "All allowed" :
+    by("permissionSummary").textContent = segmented ? count+" of "+categories.length+" automatic" :
+      count === 0 ? "Ask every time" : full.checked ? "All allowed" :
       "Custom · " + count + " of " + categories.length + " allowed";
     status.textContent = "";
   }
@@ -67,7 +72,10 @@ function actPermissionControls(by, post) {
     post("getActPermissions", {conversationKey, ticket});
   };
   scope.onchange = showScope;
-  for (const [, input] of categories) input.onchange = updateChecks;
+  for (const [, input] of categories) {
+    input.onchange = updateChecks;
+    if (segmented) by(input.id+"Ask").onchange = updateChecks;
+  }
   full.onchange = () => {
     for (const [, input] of categories) input.checked = full.checked;
     updateChecks();

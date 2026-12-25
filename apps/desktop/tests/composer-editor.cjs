@@ -96,6 +96,15 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await page.locator("#insightsDialog[open] #insightContext").filter({hasText:/estimated input tokens of .+ usable/}).waitFor();
     assert.match(await page.locator("#usageContextShare").innerText(),/of context · Over context limit/);
     assert.equal(await page.locator("#usageContextMeter").evaluate(el=>el.value),1);
+    assert.ok(await page.locator("#conversationSpending #usageEditThreshold").isVisible());
+    assert.match(await page.locator("#conversationOverview").innerText(),/tokens across 0 calls/);
+    const meterTops = () => page.locator("#usageMeters dl").evaluateAll(items=>items.map(item=>item.getBoundingClientRect().top));
+    const wide = await meterTops();
+    assert.equal(wide[0],wide[1]);
+    await resize([460,480]);
+    const narrow = await meterTops();
+    assert.ok(narrow[0]<narrow[1]);
+    await resize([1180,720]);
     await page.locator("#closeInsights").click();
     assert.ok(await usage.evaluate(button=>button===document.activeElement));
     await model.click();
@@ -108,7 +117,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await choices.locator(".model-limit").textContent(),capacity+" tokens");
     assert.equal((await choices.locator(".model-unit").boundingBox()).width,1);
     assert.equal(await choices.locator(".model-fit").count(),0);
-    assert.deepEqual(await page.locator("#modelColumns span").allTextContents(),["Model","Tier","Context (tokens)"]);
+    assert.deepEqual(await page.locator("#modelColumns span").allTextContents(),["Model","Input / output per 1M","Context (tokens)"]);
     const choice = choices.locator(".model-choice");
     assert.equal(await choice.getAttribute("aria-description"),"quick-edit");
     assert.equal(await choice.getAttribute("title"),"quick-edit");
@@ -120,6 +129,8 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await page.getByRole("button",{name:"Clear filters",exact:true}).click();
     await page.locator('[data-model="sample"] .model-limit').filter({hasText:"Limit unknown"}).waitFor();
     await page.locator('[data-model="unpriced"] .model-fit').filter({hasText:"Draft too large"}).waitFor();
+    const priced = page.locator('[data-model="sample"] .model-choice');
+    assert.equal(await priced.locator(".model-price").getAttribute("title"),"USD 1 / 2 input / output per million tokens");
     for (const size of [[460,480],[1180,720]]) {
       await resize(size);
       if (size[0] < 520) {
@@ -128,6 +139,9 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
         const first=choices.first();
         await page.locator("#modelSearch").focus();
         assert.ok(await first.locator(".model-description").isHidden());
+        await priced.focus();
+        assert.ok((await priced.locator(".model-rate-units").boundingBox()).width>1);
+        assert.ok(await page.locator('[data-model="sample"] .model-star').isVisible());
         await first.locator(".model-choice").focus();
         assert.ok(await first.locator(".model-description").isVisible());
         assert.ok(await choices.first().evaluate(row=>row.querySelector(".model-price").getBoundingClientRect().top >=
