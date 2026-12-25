@@ -141,6 +141,10 @@
       </div>
       <button id="earlier" type="button" hidden>Load earlier messages</button>
       <section id="chat" aria-label="Conversation" role="log" tabindex="0"></section>
+      <div id="replySelectionMenu" class="workbench-menu" popover role="group" aria-label="Selected reply text">
+        <button id="quoteInDraft" type="button">Quote in draft</button>
+        <button id="copyReplySelection" type="button">Copy</button>
+      </div>
       <div class="reading-actions">
         <button id="jumpLatest" type="button" aria-label="Jump to latest" aria-controls="chat" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg><span>Jump to latest</span></button>
         <div id="readingReturn" hidden>
@@ -330,6 +334,10 @@
           <button type="button" id="pauseFollowups" aria-controls="pendingTurns">Pause queue</button>
         </div>
         <ul id="pendingTurns" aria-label="Pending messages" hidden></ul>
+        <div id="removedFollowup" hidden>
+          <span role="status" id="removedFollowupStatus"></span>
+          <button type="button" id="undoFollowupRemoval" aria-label="Undo follow-up removal">Undo</button>
+        </div>
       </div>
       <span class="side-question-indicator">Side question</span>
       <div id="draftModelNotice" role="status" hidden></div>

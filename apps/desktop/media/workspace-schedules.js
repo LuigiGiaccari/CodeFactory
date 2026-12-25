@@ -7,6 +7,10 @@
   const agenda=by("workspaceScheduleAgenda"), cron=by("workspaceScheduleCron");
   const prompt=by("workspaceSchedulePrompt"), runs=by("workspaceScheduleRuns"), interval=by("workspaceScheduleInterval");
   const fields=by("workspaceScheduleFields"), conflicts=by("workspaceScheduleConflicts");
+  const unsaved=by("scheduleUnsaved"), apply=by("scheduleApply");
+  const editValues=()=>[prompt.value,time.value,runs.value,interval.value];
+  let originalValues, closeAfterSave=false, lastField;
+  fields.addEventListener("focusin",event=>{ lastField=event.target; });
   const labels={prompt:"Message",nextAt:"Next run",remaining:"Runs remaining",intervalMinutes:"Interval (minutes)"};
   let displayedTime;
   runs.oninput=()=>{interval.disabled=runs.valueAsNumber<=1 || !!selected?.cron;};
@@ -124,6 +128,8 @@
     save.disabled=false;
     save.textContent=editing ? "Save changes" : "Cancel follow-up";
     writeDraft(row);
+    originalValues=editValues();
+    lastField=prompt;
     (editing ? prompt : by("workspaceScheduleBack")).focus();
     ++revision;
     clearTimeout(timer);
@@ -356,14 +362,40 @@
   launch.onclick=()=>openAgenda("all");
   badge.onclick=()=>openAgenda("overdue");
   filter.onchange=()=>void load();
-  by("workspaceScheduleBack").onclick=()=>{
+  function leaveEditor(close) {
+    if (close) return dialog.close();
     const id=selected?.id;
     showList();
     void load("",id,action==="cancel" ? "more" : action);
+  }
+  function requestLeave(close) {
+    if (saving || unsaved.open) return;
+    if (!selected || action!=="edit" || (conflicts.hidden && editValues().every((value,i)=>value===originalValues[i])))
+      return leaveEditor(close);
+    by("scheduleUnsavedDetail").textContent=save.disabled ?
+      "Keep editing to resolve the schedule changes, or discard your edits." :
+      "Your changes to “"+(selected.title || "Untitled conversation")+"” haven’t been saved.";
+    apply.disabled=save.disabled;
+    by("scheduleDiscard").onclick=()=>{ unsaved.close(); leaveEditor(close); };
+    apply.onclick=()=>{
+      unsaved.close();
+      // Use the ordinary form validation and conflict checks before closing.
+      closeAfterSave=close;
+      form.requestSubmit(save);
+      closeAfterSave=false;
+    };
+    unsaved.showModal();
+  }
+  by("scheduleKeep").onclick=()=>{ unsaved.close(); lastField.focus(); };
+  by("workspaceScheduleBack").onclick=()=>requestLeave(false);
+  dialog.querySelector('form[method="dialog"]').onsubmit=event=>{
+    event.preventDefault();
+    requestLeave(true);
   };
   form.onsubmit=async event=>{
     event.preventDefault();
     if (!selected || saving || save.disabled) return;
+    const closeOnSuccess=closeAfterSave;
     saving=form.inert=true;
     const closeButton=dialog.querySelector('form[method="dialog"] button');
     closeButton.disabled=true;
@@ -377,6 +409,7 @@
         }
         const message=action==="cancel" ? "Follow-up canceled." :
           attempt ? "Follow-up updated with your edits and the latest schedule changes." : "Follow-up updated.";
+        if (closeOnSuccess) return dialog.close();
         showList();
         refresh.focus();
         await load(message);
@@ -391,7 +424,10 @@
     }
   };
   refresh.onclick=()=>void load();
-  dialog.addEventListener("cancel",event=>{ if (saving) event.preventDefault(); });
+  dialog.addEventListener("cancel",event=>{
+    event.preventDefault();
+    requestLeave(true);
+  });
   dialog.addEventListener("beforetoggle",event=>{
     if (event.newState === "closed") {
       ++revision;

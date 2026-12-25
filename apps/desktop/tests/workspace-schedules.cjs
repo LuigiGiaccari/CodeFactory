@@ -157,6 +157,23 @@ module.exports = async function workspaceSchedules(executablePath) {
     const message=manager.getByLabel("Message",{exact:true}), runs=manager.getByLabel("Runs remaining");
     const interval=manager.getByLabel("Interval (minutes)");
     assert.equal(await message.inputValue(),renewed.prompt);
+    const unsaved=page.locator("#scheduleUnsaved");
+    await message.fill("Keep this edit.");
+    await manager.locator("#workspaceScheduleBack").click();
+    await unsaved.getByRole("button",{name:"Keep editing"}).click();
+    assert.equal(await message.inputValue(),"Keep this edit.");
+    await message.press("Escape");
+    await unsaved.getByRole("button",{name:"Discard"}).click();
+    await manager.waitFor({state:"hidden"});
+    assert.deepEqual(await scheduledFollowup(projectHome,remote.owner),renewed);
+    await launch.click();
+    await first.getByRole("button",{name:"Edit follow-up"}).click();
+    assert.equal(await message.inputValue(),renewed.prompt);
+    await runs.fill("0");
+    await manager.getByRole("button",{name:"Close scheduled follow-ups"}).click();
+    await unsaved.getByRole("button",{name:"Save changes"}).click();
+    assert.ok(await runs.evaluate(field=>!field.validity.valid));
+    assert.equal(await runs.inputValue(),"0");
     await message.fill("Review the weekly release report.");
     await runs.fill("1");
     assert.ok(await interval.isDisabled());
@@ -168,7 +185,8 @@ module.exports = async function workspaceSchedules(executablePath) {
       return new Date(+date-date.getTimezoneOffset()*60000).toISOString().slice(0,19);
     });
     await manager.getByLabel("Next run (local time)").fill(next);
-    await manager.getByRole("button",{name:"Save changes"}).click();
+    await manager.locator("#workspaceScheduleBack").click();
+    await unsaved.getByRole("button",{name:"Save changes"}).click();
     const row=rows.filter({hasText:"Weekly release"});
     await row.locator("time:not(.overdue)").waitFor();
     const edited=await scheduledFollowup(projectHome,remote.owner);
@@ -218,6 +236,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.equal(await message.inputValue(),"Keep these unsaved notes.");
     assert.ok(await save.isDisabled());
     await manager.getByRole("button",{name:"Back",exact:true}).click();
+    assert.ok(await unsaved.locator("#scheduleApply").isDisabled());
+    await unsaved.getByRole("button",{name:"Discard"}).click();
     await row.getByText("Start a new review.").waitFor();
     // Protect the displayed snapshot and offer recovery if another writer holds the sidecar.
     await fs.writeFile(remote.stem+".schedule.lock","");

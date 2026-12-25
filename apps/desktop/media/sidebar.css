@@ -281,7 +281,12 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceScheduleConflicts fieldset { margin:0 0 10px; padding:8px; border:1px solid var(--side-edge); min-width:0 }
 #workspaceScheduleConflicts legend { font-weight:600 }
 #workspaceScheduleConflicts label { display:flex; align-items:baseline; gap:6px; padding:4px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:8em; overflow:auto }
-#workspaceScheduleSave { color:var(--on-accent); background:var(--accent); border:1px solid transparent }
+#workspaceScheduleSave, #scheduleApply { color:var(--on-accent); background:var(--accent); border:1px solid transparent }
+#scheduleUnsaved { box-sizing:border-box; width:27rem; max-width:calc(100vw - 32px); padding:18px; border:1px solid var(--side-edge); border-radius:10px }
+#scheduleUnsaved h2 { margin:0; font:600 var(--type-heading) var(--ui) }
+#scheduleUnsaved p { margin:10px 0 20px; color:var(--secondary); overflow-wrap:anywhere }
+#scheduleUnsaved div { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end }
+#scheduleUnsaved #scheduleDiscard { margin-right:auto; color:var(--review-error); background:transparent }
 #workspaceScheduleStatus:empty { display:none }
 #quickOpenResults { padding:0; margin:8px 0 0; list-style:none; max-height:45vh; overflow:auto }
 #quickOpenResults:empty { display:none }
@@ -545,6 +550,12 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-match-group[aria-current] { border-radius:4px; background:var(--side-selected); box-shadow:inset 2px 0 var(--accent) }
 .side-match-group + .side-match-group { border-block-start:1px solid var(--side-edge); padding-top:5px }
 #archiveReader { width:min(48rem,calc(100vw - 32px)); max-height:85dvh; overflow:auto }
+#archiveReaderTitle { margin-inline-end:auto; min-width:0; overflow-wrap:anywhere }
+#archiveReader .side-heading form { margin:0 }
+#archiveFindToggle[aria-expanded=true] { color:var(--accent); background:var(--side-selected) }
+#archiveQuery { flex:1 1 11rem; min-width:0 }
+#archiveMatches button { padding:5px 8px }
+#archiveFindClose { min-width:30px }
 #archiveReaderMessages { max-height:52dvh; overflow:auto }
 #archiveReaderMessages article { padding:8px; border-bottom:1px solid var(--side-edge) }
 #archiveReaderMessages p { white-space:pre-wrap; overflow-wrap:anywhere; margin:4px 0 }

@@ -1544,6 +1544,14 @@ export function createChatHost(api) {
         return;
       }
       const panel=await queuePanel(request.queueId,request.scope);
+      if (request.action==="holdRemoval") {
+        // Keep the existing snapshots provisional until Undo commits them or
+        // the undo window expires. Tab teardown abandons provisional files too.
+        if (lifetime.signal.aborted || request.scope!==locationKey()+"."+(sessionId || activeUsageSession))
+          throw Error("The conversation changed. Reopen its follow-up queue.");
+        pendingQueueFiles.set(request.queueId,panel);
+        return {};
+      }
       if (request.action==="check") {
         const items=panel.values(request.items);
         if (items.some(item=>item.kind==="image")) {

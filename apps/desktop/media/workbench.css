@@ -350,6 +350,9 @@ body > header {
 #followupQueueHeader { display:flex; align-items:center; gap:7px; margin-top:.4rem; border-block-start:1px solid var(--side-edge); padding-top:5px }
 #followupQueueCount { color:var(--secondary); font-variant-numeric:tabular-nums }
 #followupQueueState { margin-inline-start:auto; color:var(--secondary); font-size:.75rem }
+#removedFollowup { display:flex; align-items:center; gap:8px; margin:.25rem 0; color:var(--secondary) }
+#undoFollowupRemoval { padding:3px 8px; font-size:var(--type-meta); color:var(--accent); background:var(--side-selected) }
+#undoFollowupRemoval:hover { background:var(--hover) }
 #pauseFollowups,#pendingTurns .queue-row-actions button { padding:2px 6px; font-size:.76rem; background:var(--field); color:var(--text); border:1px solid var(--side-edge) }
 #pendingTurns { max-height:clamp(7rem,22vh,14rem); margin:.18rem 0; overscroll-behavior:contain }
 #pendingTurns li { display:block; padding:2px 0 }
@@ -1673,6 +1676,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #pastedText .paste-number { padding:1px 5px; font-weight:600; color:var(--text) }
 #pastedText .paste-count { margin-inline-start:auto }
 #pastedText pre { white-space: pre-wrap; overflow-wrap:anywhere; }
+#pastedText .reply-quote pre { margin:5px 0 7px; padding:3px 8px; border-left:2px solid var(--accent); font:inherit }
+#pastedText .reply-quote button { margin-right:6px; padding:4px 8px; font:500 var(--type-control) var(--ui) }
 #editPasteDialog { width:min(38rem,90vw); box-sizing:border-box }
 #editPasteHeading { overflow-wrap:anywhere }
 #editPasteDialog .tools { justify-content:flex-end }

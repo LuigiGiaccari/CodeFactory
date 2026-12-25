@@ -522,13 +522,16 @@
 <template id="sideRenameGlyph"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m3.5 12.5 8.8-8.8a1.8 1.8 0 0 1 2.5 0l1.5 1.5a1.8 1.8 0 0 1 0 2.5l-8.8 8.8-5.1 1.1z M11 5l4 4"/></svg></template>
 <dialog id="archiveReader" aria-labelledby="archiveReaderTitle">
   <div class="side-heading"><h2 id="archiveReaderTitle"></h2>
+    <button id="archiveFindToggle" type="button" class="side-small" aria-label="Find in archived conversation" title="Find in this conversation (Ctrl+F)" aria-keyshortcuts="Control+F" aria-expanded="false" aria-controls="archiveQuery">Find</button>
     <form method="dialog"><button class="side-small" aria-label="Close archived conversation">Close</button></form>
   </div>
   <p id="archiveReaderLocation" class="side-muted"></p>
   <div id="archiveMatches" role="group" aria-label="Archived conversation matches" hidden>
+    <input id="archiveQuery" type="search" aria-label="Find in archived conversation" aria-controls="archiveReaderMessages" placeholder="Find in this conversation" maxlength="512" autocomplete="off" hidden>
     <span id="archiveMatchPosition" role="status"></span>
     <button type="button" class="side-small" id="archivePreviousMatch" aria-label="Previous archived match" title="Previous match (Shift+F3)">Previous</button>
     <button type="button" class="side-small" id="archiveNextMatch" aria-label="Next archived match" title="Next match (F3)">Next</button>
+    <button type="button" class="side-small" id="archiveFindClose" aria-label="Close archive search" title="Close search and return to reading position (Esc)" hidden>×</button>
   </div>
   <div id="archiveReaderMessages" tabindex="0" aria-label="Archived conversation messages"></div>
   <p id="archiveReaderStatus" role="status"></p>
@@ -609,5 +612,14 @@
     <button type="button" id="workspaceScheduleBack">Back</button>
   </form>
   <p role="status" id="workspaceScheduleStatus"></p>
+</dialog>
+<dialog id="scheduleUnsaved" aria-labelledby="scheduleUnsavedTitle" aria-describedby="scheduleUnsavedDetail">
+  <h2 id="scheduleUnsavedTitle">Save changes to this follow-up?</h2>
+  <p id="scheduleUnsavedDetail"></p>
+  <div>
+    <button id="scheduleDiscard" type="button">Discard</button>
+    <button id="scheduleKeep" type="button" autofocus>Keep editing</button>
+    <button id="scheduleApply" type="button">Save changes</button>
+  </div>
 </dialog>
 <div id="sideDivider" role="separator" aria-orientation="vertical" tabindex="0" hidden></div>

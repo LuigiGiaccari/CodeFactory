@@ -4,10 +4,10 @@ function protectedPasteRewrite(full,ranges) {
   const parts=[];
   let at=0, prefix="[[paste:";
   while (full.includes(prefix)) prefix="["+prefix;
-  for (const [start,length,id] of ranges) {
+  for (const [start,length,id,sourceIndex] of ranges) {
     parts.push({text:full.slice(at,start)});
     const text=full.slice(start,start+length);
-    parts.push({text,id,marker:prefix+id+"]]",label:pasteLabel(id)});
+    parts.push({text,id,sourceIndex,marker:prefix+id+"]]",label:pasteLabel(id)});
     at=start+length;
   }
   parts.push({text:full.slice(at)});
@@ -36,7 +36,7 @@ function protectedPasteRewrite(full,ranges) {
     let text="", display="";
     const kept=[];
     for (const part of result) {
-      if (part.marker) kept.push([text.length,part.text.length,part.id]);
+      if (part.marker) kept.push(pasteRange(text.length,part));
       text+=part.text;
       display+=part.label || part.text;
     }
@@ -45,6 +45,12 @@ function protectedPasteRewrite(full,ranges) {
 }
 function pasteLabel(id) {
   return "["+id+"]";
+}
+// The optional message index belongs to the local draft, never to the prompt sent to a provider.
+function pasteRange(start,block) {
+  const range=[start,block.text.length,block.id];
+  if (block.sourceIndex!==undefined) range.push(block.sourceIndex);
+  return range;
 }
 
 // Only extend badges into free space at the end of a line. Keep the native
@@ -160,6 +166,7 @@ function compactPasteControls(prompt,list,status,by) {
   const removal=by("removedPaste"), removalStatus=by("removedPasteStatus"), undo=by("undoPasteRemoval");
   const editor=by("editPasteDialog"), editText=by("editPasteText"), saveEdit=by("savePasteEdit");
   let editing, undoReplacement;
+  let showSource;
   let display=prompt.value, blocks=[], sequence=0, editRange, removed, undoOnKey=false;
   const end=block=>block.start+block.label.length;
   function slice(from,to) {
@@ -186,10 +193,11 @@ function compactPasteControls(prompt,list,status,by) {
       name.textContent=block.title;
       count.className="paste-count";
       count.textContent=block.lines+" · "+block.count;
-      summary.setAttribute("aria-label","Paste "+block.id+", "+block.title+", "+block.lines+", "+block.count);
+      const quote=block.sourceIndex!==undefined;
+      summary.setAttribute("aria-label",(quote ? "Quote " : "Paste ")+block.id+", "+block.title+", "+block.lines+", "+block.count);
       row.append(number,name,count);
       summary.append(row);
-      preview.textContent=block.text;
+      preview.textContent=quote ? block.text.trimEnd().replace(/^\n\n/,"") : block.text;
       const edit=document.createElement("button");
       edit.type="button";
       edit.textContent="Edit paste "+block.id;
@@ -205,10 +213,16 @@ function compactPasteControls(prompt,list,status,by) {
         editText.setSelectionRange(start,finish,direction);
         editText.scrollTop=top;
       };
+      if (quote) {
+        details.className="reply-quote";
+        edit.textContent="Go to reply";
+        edit.removeAttribute("aria-haspopup");
+        edit.onclick=()=>showSource(block.sourceIndex);
+      }
       remove.type="button";
-      remove.textContent="Remove paste "+block.id;
+      remove.textContent=(quote ? "Remove quote " : "Remove paste ")+block.id;
       remove.onclick=()=>{
-        removed={id:block.id,text:block.text,at:block.start};
+        removed={id:block.id,text:block.text,at:block.start,sourceIndex:block.sourceIndex};
         replace(block.start,end(block),"");
         undoOnKey=true;
         prompt.focus();
@@ -225,10 +239,11 @@ function compactPasteControls(prompt,list,status,by) {
     removal.hidden=!removed;
     if (!removed) return;
     const excess=display.length+folded+removed.text.length-limit;
-    const message=excess>0 ? "Shorten the message by "+excess.toLocaleString()+" characters to restore Paste "+removed.id+"."
-      : "Removed Paste "+removed.id+".";
+    const label=(removed.sourceIndex!==undefined ? "Quote " : "Paste ")+removed.id;
+    const message=excess>0 ? "Shorten the message by "+excess.toLocaleString()+" characters to restore "+label+"."
+      : "Removed "+label+".";
     if (removalStatus.textContent!==message) removalStatus.textContent=message;
-    undo.setAttribute("aria-label","Undo removal of Paste "+removed.id);
+    undo.setAttribute("aria-label","Undo removal of "+label);
     undo.disabled=excess>0;
   }
   function moveRemoval(from,to,newLength) {
@@ -241,9 +256,9 @@ function compactPasteControls(prompt,list,status,by) {
   }
   function undoRemoval() {
     if (!removed || undo.disabled) return;
-    const {at,text,id}=removed;
+    const {at,text,id,sourceIndex}=removed;
     removed=undefined;
-    const block=blockFor(text,at,id);
+    const block=blockFor(text,at,id,sourceIndex);
     replace(at,at,block.label,block);
     prompt.focus();
   }
@@ -289,14 +304,17 @@ function compactPasteControls(prompt,list,status,by) {
     }
     return [from,to];
   }
-  function blockFor(raw,start,id=++sequence) {
-    const words=raw.match(/\S+/gu)?.length || 0;
-    const opening=raw.match(/[^\s][^\r\n]*/u)?.[0].trimEnd() || "Blank text";
-    const title=opening.length>120 ? opening.slice(0,119)+"…" : opening;
+  function blockFor(raw,start,id=++sequence,sourceIndex) {
+    if (!Number.isSafeInteger(sourceIndex) || sourceIndex<0) sourceIndex=undefined;
+    const content=sourceIndex===undefined ? raw : raw.replace(/^\n\n/,"").replace(/^> /gm,"");
+    const words=content.match(/\S+/gu)?.length || 0;
+    const opening=content.match(/[^\s][^\r\n]*/u)?.[0].trimEnd() || "Blank text";
+    const name=sourceIndex===undefined ? opening : "Quote · "+opening;
+    const title=name.length>120 ? name.slice(0,119)+"…" : name;
     // Clipboard text has no file provenance. Count CRLF once and don't count
     // an empty line after a final terminator.
-    const lines=(raw.match(/\r\n?|\n/g)?.length || 0)+(/[\r\n]$/.test(raw) ? 0 : 1);
-    return {start,id,text:raw,label:pasteLabel(id),title,lines:lines+(lines===1 ? " line" : " lines"),
+    const lines=(content.match(/\r\n?|\n/g)?.length || 0)+(/[\r\n]$/.test(content) ? 0 : 1);
+    return {start,id,sourceIndex,text:raw,label:pasteLabel(id),title,lines:lines+(lines===1 ? " line" : " lines"),
       count:words+" "+(words===1 ? "word" : "words")};
   }
   // Textareas normalize newlines. Keep the saved separators on untouched lines
@@ -351,6 +369,46 @@ function compactPasteControls(prompt,list,status,by) {
     prompt.setSelectionRange(from+value.length,from+value.length);
     draw(); lengthLimit();
     prompt.dispatchEvent(new Event("input",{bubbles:true}));
+  }
+  function enableQuotes(chat,goTo) {
+    showSource=goTo;
+    const menu=by("replySelectionMenu"), quote=by("quoteInDraft"), copy=by("copyReplySelection");
+    chat.addEventListener("contextmenu",event=>{
+      const selection=getSelection();
+      const body=event.target.closest(".turn-body.reply-markdown");
+      const article=body?.closest("article[data-message-index]");
+      if (!article || !selection.rangeCount || selection.isCollapsed ||
+          !body.contains(selection.anchorNode) || !body.contains(selection.focusNode)) return;
+      const excerpt=selection.toString();
+      if (!excerpt.trim()) return;
+      event.preventDefault();
+      const index=Number(article.dataset.messageIndex);
+      quote.disabled=prompt.readOnly || prompt.disabled;
+      quote.onclick=()=>{
+        menu.hidePopover();
+        if (prompt.readOnly || prompt.disabled || !chat.contains(article)) return;
+        // Keep separators inside the removable block. Removing it restores the exact original draft.
+        const draft=text();
+        const raw=(draft ? "\n\n" : "")+excerpt.replace(/^/gm,"> ")+"\n";
+        if (draft.length+raw.length>limit) {
+          status.textContent="Select less text to keep the draft within "+limit.toLocaleString()+" characters.";
+          return;
+        }
+        const block=blockFor(raw,display.length,undefined,index);
+        replace(display.length,display.length,block.label,block);
+        prompt.focus();
+      };
+      copy.onclick=async()=>{
+        menu.hidePopover();
+        try { await window.codefactory.copyText(excerpt); }
+        catch { status.textContent="Could not copy the selected text."; }
+      };
+      const rect=selection.getRangeAt(0).getBoundingClientRect();
+      menu.showPopover();
+      menu.style.left=Math.max(6,Math.min(event.clientX || rect.left,innerWidth-menu.offsetWidth-6))+"px";
+      menu.style.top=Math.max(6,Math.min(event.clientY || rect.bottom,innerHeight-menu.offsetHeight-6))+"px";
+      (quote.disabled ? copy : quote).focus({preventScroll:true});
+    });
   }
   prompt.addEventListener("paste",event=>{
     const raw=event.clipboardData?.getData("text/plain");
@@ -407,7 +465,7 @@ function compactPasteControls(prompt,list,status,by) {
     return blocks.map(block=>{
       const start=block.start+offset;
       offset+=block.text.length-block.label.length;
-      return [start,block.text.length,block.id];
+      return pasteRange(start,block);
     });
   }
   function metadata(kept=ranges()) {
@@ -433,7 +491,7 @@ function compactPasteControls(prompt,list,status,by) {
       const [start,length]=range;
       if (!Number.isSafeInteger(start) || !Number.isSafeInteger(length) || start<last || length<1 || start+length>full.length) break;
       display+=full.slice(last,start).replace(/\r\n?/g,"\n");
-      const block=blockFor(full.slice(start,start+length),display.length,validId(range[2]) ? range[2] : undefined);
+      const block=blockFor(full.slice(start,start+length),display.length,validId(range[2]) ? range[2] : undefined,range[3]);
       blocks.push(block); display+=block.label; last=start+length;
     }
     prompt.value=display+=full.slice(last).replace(/\r\n?/g,"\n");
@@ -444,15 +502,16 @@ function compactPasteControls(prompt,list,status,by) {
         if (at<=block.start) break;
         at=Math.max(block.start,at-block.text.length+block.label.length);
       }
-      removed={id:recovery.id,text:recovery.text,at};
+      removed={id:recovery.id,text:recovery.text,at,sourceIndex:recovery.sourceIndex};
     }
     draw(); lengthLimit();
   }
   function selectSource(start,finish) {
     const full=text(), saved=ranges(), kept=[];
     let unfolded=false;
-    for (const [at,length,id] of saved) {
-      if (at+length<=start || at>=finish) { kept.push([at,length,id]); continue; }
+    for (const range of saved) {
+      const [at,length]=range;
+      if (at+length<=start || at>=finish) { kept.push(range); continue; }
       // Expose the selected source text for editing; leave the rest of the log
       // folded so the textarea cannot normalize its original line endings.
       unfolded=true;
@@ -525,7 +584,7 @@ function compactPasteControls(prompt,list,status,by) {
     };
   }
   prompt.addEventListener("input",()=>{undoReplacement=undefined;});
-  return {text,metadata,restore,selectSource,sourceOffset,selection,findEditable,replaceMatches,
+  return {text,metadata,restore,selectSource,sourceOffset,selection,findEditable,replaceMatches,enableQuotes,
     canUndoReplacement:()=>!!undoReplacement,undoReplacement:()=>undoReplacement?.(),hasPastes:()=>blocks.length>0,
     protectedRewrite:()=>protectedPasteRewrite(text(),ranges()),limit};
 }
