@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const captureCopy = require("./capture-copy.cjs");
 
 module.exports = async function verifyProjects(app,page,home) {
   const first = path.join(home,"calibration"), second = path.join(home,"measurements"), extra = path.join(home,"drawings");
@@ -181,9 +182,10 @@ module.exports = async function verifyProjects(app,page,home) {
   await chats.locator("li:first-child [data-chat]").filter({hasText:"Review the calibration"}).waitFor();
   await measurements.press("Enter");
   await page.getByRole("menuitem",{name:"Copy",exact:true}).press("Enter");
-  await page.getByRole("menuitem",{name:"Conversation as Markdown",exact:true}).press("Enter");
-  await page.locator("#projectChatActionStatus").getByText("Copied conversation as Markdown.").waitFor();
-  const copied = await app.evaluate(({clipboard})=>clipboard.readText());
+  const copied = await captureCopy(app,async()=>{
+    await page.getByRole("menuitem",{name:"Conversation as Markdown",exact:true}).press("Enter");
+    await page.locator("#projectChatActionStatus").getByText("Copied conversation as Markdown.").waitFor();
+  });
   assert.match(copied,/## User\n\nReview the measurements/);
   assert.match(copied,/## Assistant\n\n/);
   assert.ok(!copied.includes("Review the calibration"));

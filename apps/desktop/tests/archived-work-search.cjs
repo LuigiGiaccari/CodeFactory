@@ -146,6 +146,19 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.equal(await reader.locator("mark").count(),0);
     await reader.getByRole("button",{name:"Earlier messages"}).click();
     await reader.getByText("Archived entry 12",{exact:true}).waitFor();
+    // Send shortcuts to the actual focused element after each page change.
+    await page.keyboard.press("Control+f");
+    assert.ok(await local.evaluate(el=>document.activeElement===el));
+    await local.fill("Archived entry");
+    await position.getByText("Match 1 of 111",{exact:true}).waitFor();
+    await reader.getByRole("button",{name:"Previous archived match"}).click();
+    await position.getByText("Match 111 of 111",{exact:true}).waitFor();
+    await page.keyboard.press("F3");
+    await position.getByText("Match 1 of 111",{exact:true}).waitFor();
+    await page.keyboard.press("Escape");
+    assert.ok(await local.isHidden());
+    assert.ok(await messages.evaluate(el=>document.activeElement===el));
+    await reader.getByText("Archived entry 12",{exact:true}).waitFor();
     await reader.getByRole("button",{name:"Earlier messages"}).click();
     await reader.getByText("Archived entry 0",{exact:true}).waitFor();
     await reader.press("Escape");
@@ -199,7 +212,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     console.log("Archived Find searched all 112 messages in three pages, wrapped both ways and restored the reading position and sidebar search.");
     await reader.getByRole("button",{name:"Next archived match"}).click();
     await position.getByText("Match 61 of 111",{exact:true}).waitFor();
-    await reader.press("Shift+F3");
+    await page.keyboard.press("Shift+F3");
     await position.getByText("Match 60 of 111",{exact:true}).waitFor();
     await reader.press("Escape");
     const oldest=results.locator(".side-match").filter({hasText:/Archived entry 0$/});

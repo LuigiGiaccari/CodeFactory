@@ -13,7 +13,7 @@ const queueScript = await fs.readFile(new URL("../../desktop/media/followup-queu
 // Drive the packaged chat script through the two real message interfaces.
 // Hosting only the DOM operations used here lets a test deliver replies in an
 // exact order, including after a user has closed one modal and opened another.
-function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary=false}={}) {
+function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary=false,queueFiles}={}) {
   const elements = new Map(), sent = [];
   let active, receive;
   const get = id => {
@@ -39,7 +39,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
   get("prompt").maxLength=200000;
   const storage = data=>({get length(){return data.size;},key:i=>[...data.keys()][i],
     getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)});
-  const transport = {secondary,postMessage:message=>sent.push(message),onMessage:fn=>{receive=fn;},
+  const transport = {secondary,queueFiles,postMessage:message=>sent.push(message),onMessage:fn=>{receive=fn;},
     getState:()=>saved.get("state"),setState:state=>saved.set("state",state)};
   const window = {codefactory:transport,addEventListener:(_event,fn)=>{receive=data=>fn({data});}};
   const document = {getElementById:get,querySelector:get,dispatchEvent(){},createElement:()=>({
@@ -1070,6 +1070,112 @@ test("Desktop sends a resumed queue once after a scheduled reservation is releas
   assert.deepEqual(runs().map(message=>[message.prompt,message.queued]),[["Check the totals.",true]]);
 });
 
+function queuedImage() {
+  const item={id:"first",kind:"queue",text:"Inspect this image",fileScope:"repo.saved",
+    attachments:[{id:"file",kind:"image",label:"test.png"}]};
+  const saved=new Map([["codefactory.draft.repo.saved.pending",JSON.stringify([item])]]);
+  const checks=[];
+  const ui=view("desktop",{saved,withQueue:true,queueFiles:request=>new Promise((resolve,reject)=>{
+    checks.push({request,resolve,reject});
+  })});
+  const open=id=>{
+    ui.receive({type:"location",workspaceKey:"repo",draftKey:"repo."+id,conversationKey:id});
+    ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:["new"],sessionId:id,conversationKey:id});
+  };
+  open("saved");
+  return {...ui,checks,open,runs:()=>ui.sent.filter(m=>m.type==="run")};
+}
+
+test("Desktop rechecks queued images on the latest route after a stale success or rejection",async()=>{
+  for (const change of ["preset","model"]) {
+    const ui=queuedImage();
+    ui.click("pauseFollowups"); // Resume the restored queue.
+    assert.equal(ui.checks.length,1);
+    if (change==="preset") {
+      ui.get("presets").value="new";
+      ui.get("presets").onchange();
+      ui.receive({type:"routingPreset",presets:["new"],preset:"new",conversationKey:"saved"});
+      ui.checks[0].resolve();
+    } else {
+      ui.get("models").value="camera";
+      ui.checks[0].reject(new Error("Old model cannot accept images"));
+    }
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(ui.runs().length,0);
+    assert.equal(ui.checks.length,2);
+    const key=change==="preset" ? "profile" : "model", expected=change==="preset" ? "new" : "camera";
+    assert.equal(ui.checks[1].request[key],expected);
+    assert.doesNotMatch(ui.get("status").textContent || "",/Old model/);
+    ui.checks[1].resolve();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(ui.runs().map(m=>[m.prompt,m[key]]),[["Inspect this image",expected]]);
+  }
+});
+
+test("Desktop waits for a preset save before retrying an automatic attachment check",async()=>{
+  for (const action of ["save","pause","navigate","fail first","fail last"]) {
+    const ui=queuedImage();
+    ui.click("pauseFollowups");
+    ui.get("presets").value="new";
+    ui.get("presets").onchange();
+    const fail=action.startsWith("fail");
+    const finishSave=()=>ui.receive({type:"routingPreset",presets:["new"],conversationKey:"saved",
+      preset:fail ? "" : "new",error:fail ? "Profile could not be saved" : undefined});
+    if (action==="fail first") finishSave();
+    ui.checks[0].resolve();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(ui.runs().length,0,action);
+    assert.equal(ui.checks.length,1,action);
+    if (action==="pause") ui.click("pauseFollowups");
+    if (action==="navigate") ui.open("different");
+    if (action!=="fail first") finishSave();
+    if (action==="save") {
+      assert.equal(ui.checks.length,2);
+      assert.equal(ui.checks[1].request.profile,"new");
+      ui.checks[1].resolve();
+      await new Promise(resolve=>setImmediate(resolve));
+      assert.deepEqual(ui.runs().map(m=>m.profile),["new"]);
+    } else {
+      assert.equal(ui.checks.length,1,action);
+      assert.equal(ui.runs().length,0,action);
+      if (fail) assert.equal(ui.get("followupQueueState").textContent,"Held");
+    }
+  }
+});
+
+test("Desktop never starts a stale attachment check's send after pause, stop, navigation or a manual request",async()=>{
+  for (const action of ["pause","stop","navigate","manual"]) {
+    const ui=queuedImage();
+    const rows=()=>ui.get("pendingTurns").children;
+    const sendNext=()=>rows()[0].children.at(-1).children.find(button=>button.textContent==="Send next").onclick();
+    if (action==="manual") {
+      rows()[0].children[0].onclick();
+      sendNext();
+    } else ui.click("pauseFollowups");
+    ui.get("models").value="camera";
+    if (action==="pause") ui.click("pauseFollowups");
+    if (action==="stop") {
+      ui.receive({type:"running",conversationKey:"other"});
+      ui.receive({type:"finished",outcome:"cancelled",conversationKey:"other"});
+      ui.receive({type:"runSettled",outcome:"cancelled",conversationKey:"other"});
+    }
+    if (action==="navigate") ui.open("different");
+    ui.checks[0].resolve();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(ui.checks.length,1,action);
+    assert.equal(ui.runs().length,0,action);
+    if (action==="manual") {
+      assert.equal(ui.get("followupQueueState").textContent,"Held");
+      assert.match(ui.get("status").textContent,/Send next again/);
+      sendNext();
+      assert.equal(ui.checks[1].request.model,"camera");
+      ui.checks[1].resolve();
+      await new Promise(resolve=>setImmediate(resolve));
+      assert.equal(ui.runs().length,1);
+    }
+  }
+});
+
 test("Desktop retries a failed queued follow-up without consuming an attachment-only composer draft",()=>{
   const ui=view("desktop",{withQueue:true});
   const ready={type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],sessionId:"saved",conversationKey:"saved"};
@@ -1143,6 +1249,41 @@ test("desktop keeps ordinary model choices compact without suppressing special c
   ui.get("modelSearch").value="text 64,000";
   ui.get("modelSearch").oninput();
   assert.deepEqual(rows().map(row=>row.dataset.model),["large"]);
+});
+
+test("VS Code filters models using only the current draft estimate",t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const ui=view("editor"), conversationKey="scope";
+  const modelCatalog=[{id:"small",inputCapacity:12000},{id:"large",inputCapacity:64000}];
+  ui.receive({type:"location",workspaceKey:"repo",draftKey:"repo.saved",conversationKey});
+  ui.receive({type:"ready",sessions:[],modelCatalog,presets:[],favoriteModels:[],conversationKey,sessionId:"saved"});
+  const draft=text=>{
+    ui.get("prompt").value=text;
+    ui.get("prompt").oninput();
+    t.mock.timers.tick(300);
+    return ui.sent.findLast(m=>m.type==="estimateContext").ticket;
+  };
+  const fit=ui.get("modelFitFilter"), filters=ui.get("modelFilters");
+  fit.dataset.filter="fit";
+  filters.querySelectorAll=()=>[fit];
+  const stale=draft("Earlier prompt"), ticket=draft("Review this change.");
+  ui.receive({type:"contextEstimate",ticket:stale,estimatedTokens:100});
+  assert.equal(fit.hidden,true);
+  ui.receive({type:"contextEstimate",ticket,estimatedTokens:8000,pickerContextMultiplier:2});
+  ui.click("models");
+  assert.equal(fit.hidden,false);
+  assert.equal(ui.get("modelDraftEstimate").hidden,false);
+  filters.onclick({target:{closest:()=>fit}});
+  const rows=()=>ui.get("modelList").children.map(row=>row.dataset.model);
+  assert.deepEqual(rows(),["large"]);
+  ui.click("closeModels");
+  ui.receive({type:"contextEstimate",ticket:draft(""),estimatedTokens:500});
+  assert.equal(fit.hidden,true);
+  ui.receive({type:"contextEstimate",ticket:draft("Another prompt"),unavailable:true});
+  ui.click("models");
+  assert.equal(fit.hidden,true);
+  assert.equal(ui.get("modelDraftEstimate").hidden,true);
+  assert.deepEqual(rows(),["small","large"]);
 });
 
 test("desktop shows configured model rates with currency and distinguishes free from missing prices",()=>{

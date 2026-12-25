@@ -666,11 +666,12 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     }
   }
 
-  // Keep the live Find ranges when returning from source. Rebuild them only
-  // if the patch or the mapping from staged to working lines actually changed.
-  async function recheckSearch() {
-    if (by("projectDiffFind").hidden || !selected) return;
-    const ticket=generation;
+  // The working file may have changed while reading source, even with Find
+  // closed. Keep the existing selection and ranges only for the same patch
+  // and staged-to-working line mapping.
+  async function recheckPatch() {
+    if (!selected) return;
+    const ticket=++generation;
     let result;
     try {
       result=await request({action:"projectDiff",workspaceKey,repository,sessionId,
@@ -938,7 +939,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
           returnPoint.button.focus({preventScroll:true});
           returnPoint=undefined;
           find.resume();
-          void recheckSearch();
+          void recheckPatch();
         }
         return;
       }

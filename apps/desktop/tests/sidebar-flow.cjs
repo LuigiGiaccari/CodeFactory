@@ -1,4 +1,5 @@
 const {openTab,focusTab,closeTab} = require("./conversation-tab.cjs");
+const captureCopy = require("./capture-copy.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const http = require("node:http");
@@ -201,18 +202,22 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     assert.equal(await page.evaluate(()=>document.activeElement.id),"sidePinAction");
     assert.equal(await page.locator("#sessions").inputValue(),saved);
     await page.getByRole("menuitem",{name:"Copy",exact:true}).press("ArrowRight");
-    await page.getByRole("menuitem",{name:"Conversation ID",exact:true}).click();
-    await page.getByText("Copied conversation ID.",{exact:true}).waitFor();
-    assert.equal(await app.evaluate(({clipboard})=>clipboard.readText()),peerSession);
+    const copiedId = await captureCopy(app,async()=>{
+      await page.getByRole("menuitem",{name:"Conversation ID",exact:true}).click();
+      await page.getByText("Copied conversation ID.",{exact:true}).waitFor();
+    });
+    assert.equal(copiedId,peerSession);
     assert.equal(await actions.evaluate(node=>node===document.activeElement),true);
 
     await peerRow.press("Shift+F10");
     await page.getByRole("menuitem",{name:"Share…",exact:true}).click();
     const share = page.getByRole("dialog",{name:"Share conversation",exact:true});
     await share.getByText("A second workspace conversation",{exact:true}).waitFor();
-    await share.getByRole("button",{name:"Copy Markdown transcript"}).click();
-    await page.getByText("Copied conversation as Markdown.",{exact:true}).waitFor();
-    assert.match(await app.evaluate(({clipboard})=>clipboard.readText()),/## User\n\nA second workspace conversation/);
+    const copiedTranscript = await captureCopy(app,async()=>{
+      await share.getByRole("button",{name:"Copy Markdown transcript"}).click();
+      await page.getByText("Copied conversation as Markdown.",{exact:true}).waitFor();
+    });
+    assert.match(copiedTranscript,/## User\n\nA second workspace conversation/);
     const exportPath = path.join(workspace,"sidebar-export.md");
     await app.evaluate(({dialog},filePath)=>{
       const original=dialog.showSaveDialog;
