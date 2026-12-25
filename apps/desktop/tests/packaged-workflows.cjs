@@ -630,6 +630,7 @@ async function main() {
     await sender.locator("#modelList [data-model]").first().waitFor({state:"attached"});
     await sender.locator("#mode").selectOption("act");
     const peerRead = await openReview(app,()=>send(sender,"read peer fixture "+recipientId));
+    await peerRead.getByRole("button",{name:"Allow once"}).waitFor();
     assert.equal(JSON.parse(await peerRead.locator("#tool-details").textContent()).sessionId,recipientId);
     await peerRead.getByRole("button",{name:"Allow once"}).click();
     await waitIdle(sender);
@@ -641,6 +642,7 @@ async function main() {
     await waitIdle(sender);
     assert.equal(await recipient.locator("#chat").getByText("Verify the installer fixture.",{exact:true}).count(),0);
     const forward = await openReview(app,()=>send(sender,"send peer fixture "+recipientId));
+    await forward.getByRole("button",{name:"Allow once"}).waitFor();
     assert.equal(JSON.parse(await forward.locator("#tool-details").textContent()).prompt,"Verify the installer fixture.");
     await forward.getByRole("button",{name:"Allow once"}).click();
     await recipient.locator('#chat article[data-role="user"]').getByText("Verify the installer fixture.",{exact:true}).waitFor();

@@ -162,6 +162,7 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
   const signature = JSON.stringify([symbol,label,needsReview,!!draftHelp,marker?.textContent,row.replyModel,location,row.lineChanges,compact,time,updated]);
   if (meta.dataset.signature !== signature || !meta.contains(status) || (marker && !meta.contains(marker))) {
     const parts = [status];
+    if (marker) parts.push(marker);
     if (needsReview) {
       const badge = document.createElement("span");
       badge.className = "side-review-marker";
@@ -170,7 +171,6 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
       badge.append(sidebarGlyph("icon-review"));
       parts.push(badge);
     }
-    if (marker) parts.push(marker);
     if (location) {
       const field = document.createElement("span");
       field.className = "side-chat-context";
