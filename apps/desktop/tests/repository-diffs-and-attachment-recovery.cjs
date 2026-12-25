@@ -34,15 +34,48 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     delete env.ELECTRON_RUN_AS_NODE;
     app=await launchCandidate({executablePath,env});
     const page=await app.firstWindow();
+    const native=await app.browserWindow(page);
     const menuErrors=[];
     page.on("pageerror",error=>menuErrors.push(error.message));
     page.setDefaultTimeout(10000);
-    await page.waitForFunction(id=>document.querySelector("#sessions")?.value===id,id);
+    // Session restoration can finish before a background window gets a frame.
+    await page.waitForFunction(id=>document.querySelector("#sessions")?.value===id,id,{polling:100});
     await page.locator('#filesPlacement input[value="both"]').evaluate(radio => radio.click());
+    const files=page.locator("#sideFiles");
     const viewPicker=page.locator("#sideViewPicker");
-    if (await viewPicker.isVisible()) await viewPicker.selectOption("files");
-    else await page.locator("#sideFiles").click();
     const item=page.locator('#sideTree [data-path="count.txt"]');
+    const openFiles=async()=>{
+      // DOM visibility can outlive native visibility. Playwright's pointer
+      // stability check needs animation frames from the Electron window.
+      await native.evaluate(win=>{
+        if (win.isMinimized()) win.restore();
+        win.show();
+      });
+      const toggle=page.locator("#sideToggle");
+      // Showing the window can deliver a deferred resize. Wait for the
+      // always-present toggle to settle before choosing a responsive control.
+      await toggle.click({trial:true});
+      if (await toggle.getAttribute("aria-expanded")==="false") await toggle.click();
+      if (await viewPicker.isVisible()) await viewPicker.selectOption("files");
+      else await files.click();
+      await item.waitFor();
+    };
+    // Exercise the actual startup layout. Hidden windows can defer resize events.
+    await native.evaluate(win=>win.hide());
+    await openFiles();
+    assert.ok(await native.evaluate(win=>win.isVisible()),"Files restored the native window");
+    // At drawer widths both Files controls are hidden until the sidebar opens.
+    await native.evaluate(win=>win.setContentSize(1180,720));
+    await page.locator("#sideConversations").click();
+    await native.evaluate(win=>win.setContentSize(720,650));
+    await page.locator('#sideToggle[aria-expanded="false"]').waitFor();
+    await openFiles();
+    await viewPicker.selectOption("conversations");
+    // Return to the wide layout for side-by-side repository and diff checks.
+    await native.evaluate(win=>win.setContentSize(1180,720));
+    await files.waitFor();
+    await openFiles();
+    console.log("Files opened after window restoration, from the collapsed drawer and from the wide sidebar.");
     const edit=page.locator("#treeEdit");
     const menu=page.locator("#treeActions");
     const action=name=>menu.getByRole("menuitem",{name,exact:true});
