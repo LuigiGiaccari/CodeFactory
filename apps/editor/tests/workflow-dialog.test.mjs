@@ -55,7 +55,8 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
   if (transcriptSource) window.createDesktopTranscript=vm.runInNewContext(transcriptSource+"\ncreateDesktopTranscript",{
     document,sidebarGlyph:()=>document.createElement("svg"),createTranscriptFind:()=>({close(){}})
   });
-  if (withQueue) window.createDesktopFollowupQueue=vm.runInNewContext(queueScript+"\ncreateDesktopFollowupQueue",{document});
+  if (withQueue) window.createDesktopFollowupQueue=vm.runInNewContext(queueScript+"\ncreateDesktopFollowupQueue",
+    {document,setTimeout,clearTimeout,queueMicrotask});
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
   vm.runInNewContext(client==="desktop" ? desktopPaste+"\n"+script : script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage:storage(saved),sessionStorage:storage(new Map()),CustomEvent,crypto:{randomUUID},
     requestAnimationFrame:callback=>setImmediate(()=>callback(performance.now())),
@@ -1006,6 +1007,38 @@ for (const client of ["desktop","editor"]) test(client+" restores the saved chat
   select("one","");
   assert.equal(ui.get("models").value,"");
   assert.equal(ui.get("draftModelNotice").hidden,true);
+});
+
+test("Desktop undo keeps follow-ups in order as earlier items dispatch and new items arrive",()=>{
+  for (const [original,removed,expected] of [
+    [["A","B","C"],"B",["B","C","D"]],
+    [["A","B","C"],"C",["B","C","D"]],
+    [["A","B"],"B",["B","D"]],
+  ]) {
+    const saved=new Map(), ui=view("desktop",{saved,withQueue:true});
+    ui.receive({type:"location",workspaceKey:"repo",draftKey:"repo.saved",conversationKey:"saved"});
+    ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],sessionId:"saved",conversationKey:"saved"});
+    const rows=()=>ui.get("pendingTurns").children;
+    const queue=text=>{ui.get("prompt").value=text;ui.click("queueTurn");};
+    const settle=conversationKey=>{
+      ui.receive({type:"finished",outcome:"complete",conversationKey});
+      ui.receive({type:"runSettled",outcome:"complete",conversationKey});
+    };
+    ui.receive({type:"running",conversationKey:"initial"});
+    original.forEach(queue);
+    const index=original.indexOf(removed);
+    rows()[index].children[0].onclick();
+    rows()[index].children.at(-1).children.find(button=>button["aria-label"]==="Remove follow-up").onclick();
+    settle("initial");
+    ui.receive({type:"running",conversationKey:"first"});
+    queue("D");
+    ui.click("undoFollowupRemoval");
+    settle("first");
+    assert.equal(ui.get("followupQueueState").textContent,"Paused");
+    assert.deepEqual(ui.sent.filter(m=>m.type==="run").map(m=>m.prompt),["A"]);
+    assert.deepEqual(rows().map(row=>row.children[0].children[1].textContent),expected);
+    assert.deepEqual(JSON.parse(saved.get("codefactory.draft.repo.saved.pending")).map(item=>item.text),expected);
+  }
 });
 
 test("Desktop sends a resumed queue once after a scheduled reservation is released",()=>{

@@ -18,7 +18,8 @@ function jobLogMatches(log,word,matchIndex,previous) {
     for (const match of part.matchAll(pattern)) {
       const index = count++, offset = match.index;
       if (index <= matchIndex) selected = {part,partIndex,offset,index};
-      if (expectedEnd === offset+word.length) retained = {part,partIndex,offset,index};
+      if (expectedEnd === offset+word.length || (previous?.partIndex===partIndex && previous.offset===offset))
+        retained = {part,partIndex,offset,index};
       else if (previous?.before !== undefined &&
           part.slice(Math.max(0,offset-previous.before.length),offset) === previous.before &&
           part.startsWith(previous.after,offset+word.length) &&
@@ -634,6 +635,7 @@ if (typeof document !== "undefined") (() => {
       if (jumpPending) {
         jumpPending=false;
         const target=jobFailureTarget(savedLog.parts);
+        matchAnchor=target;
         query.value=target.text;
         excerpt.toggleAttribute("data-failure",target.diagnostic);
         if (!target.diagnostic) by("jobLogCoverage").textContent += target.text ? " Showing the final output line." : " No output.";
@@ -650,8 +652,11 @@ if (typeof document !== "undefined") (() => {
       captureSelection();
       const follow = changed || output.scrollHeight-output.scrollTop-output.clientHeight < 12;
       const target=job.state==="failed" && jobFailureTarget([text]);
-      const start=target.diagnostic ? text.indexOf(target.text) : -1;
-      void renderOutputLinks(output,text,job.folder,start<0 ? undefined : {start,end:start+target.text.length});
+      // A new job can repeat the entire previous output as a prefix. Never
+      // append to another job's diagnostic marks or source links.
+      if (changed) output.replaceChildren();
+      void renderOutputLinks(output,text,job.folder,target.diagnostic ?
+        {start:target.offset,end:target.offset+target.text.length} : undefined);
       output.dataset.job = job.id;
       output.dataset.state = job.state;
       if (follow) {

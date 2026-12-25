@@ -218,6 +218,10 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.ok(await save.isDisabled());
     await choices.getByRole("group",{name:"Runs remaining changed in both places"}).getByRole("radio",{name:/Use updated.*2/}).click();
     assert.equal(await interval.inputValue(),"90");
+    const back=manager.locator("#workspaceScheduleBack");
+    await back.click();
+    await unsaved.getByRole("button",{name:"Keep editing"}).click();
+    assert.equal(await message.inputValue(),"Check the deployment guide.");
     const movedAgain=await changeElsewhere(overlap,{nextAt:overlap.nextAt+3600002});
     await save.click();
     await row.getByText("Check the deployment guide.").waitFor();
@@ -226,11 +230,28 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.equal(resolved.remaining,2);
     assert.equal(resolved.nextAt,movedAgain.nextAt);
     assert.equal(resolved.intervalMinutes,90);
+    // After accepting a concurrent edit, typing the previous value is a new edit.
+    await row.getByRole("button",{name:"Edit follow-up"}).click();
+    await message.fill("Review the build scripts.");
+    const updated=await changeElsewhere(resolved,{prompt:"Review the deployment scripts."});
+    await save.click();
+    await messageChoice.getByRole("radio",{name:/Use updated.*Review the deployment scripts/}).click();
+    assert.equal(await message.inputValue(),updated.prompt);
+    await message.fill(resolved.prompt);
+    await back.click();
+    assert.ok(await unsaved.isVisible(),"Reverting to the older message must offer to save it.");
+    await unsaved.getByRole("button",{name:"Keep editing"}).click();
+    assert.equal(await message.inputValue(),resolved.prompt);
+    await message.fill(updated.prompt);
+    await back.click();
+    assert.ok(await unsaved.isHidden(),"Matching the latest saved message needs no confirmation.");
+    await row.getByText(updated.prompt).waitFor();
+    assert.deepEqual(await scheduledFollowup(projectHome,remote.owner),updated);
     // Cancel and create a separate follow-up while a draft for the old one is open.
     await row.getByRole("button",{name:"Edit follow-up"}).click();
     await message.fill("Keep these unsaved notes.");
-    await cancelScheduledFollowup(projectHome,remote.owner,resolved.id,resolved);
-    const replacement=await scheduleFollowup(projectHome,{...remote.owner,...resolved,prompt:"Start a new review."});
+    await cancelScheduledFollowup(projectHome,remote.owner,updated.id,updated);
+    const replacement=await scheduleFollowup(projectHome,{...remote.owner,...updated,prompt:"Start a new review."});
     await save.click();
     await manager.getByText(/original follow-up ended or was canceled/).waitFor();
     assert.equal(await message.inputValue(),"Keep these unsaved notes.");
