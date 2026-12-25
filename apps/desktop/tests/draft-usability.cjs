@@ -190,7 +190,7 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
     updated:button.querySelector("time").title
   }));
   assert.equal(row.description,["Open here",...(row.unread ? ["Unread reply"] : []),
-    "Unsent attachments. Open to review them.",model,"Updated "+row.updated].join(" · "));
+    "Unsent attachments. Open to review them.","Ready for review",model,"Updated "+row.updated].join(" · "));
   await page.locator("#draftsToggle").click();
   assert.equal(await query.inputValue(),"unfinished next message");
   await query.fill("CONTEXT.TXT");
