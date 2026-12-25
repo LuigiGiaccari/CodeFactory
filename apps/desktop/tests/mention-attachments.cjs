@@ -38,6 +38,33 @@ module.exports=async function verify({app,page,home,calls,selectPath,waitIdle,pa
   }
   await open(project);
   await fs.writeFile(file,picked);
+  await Promise.all(Array.from({length:6},(_,index)=>
+    fs.writeFile(path.join(project,"ledger-history-over-several-accounting-years-"+index+".ts"),"")));
+  const size=await app.evaluate(({BrowserWindow})=>{
+    const window=BrowserWindow.getAllWindows()[0], previous=window.getContentSize();
+    window.setContentSize(540,570);
+    return previous;
+  });
+  try {
+    await page.waitForFunction(()=>window.innerWidth===540);
+    await prompt.fill("Compare @ledger");
+    await page.locator("#mentionOptions li").nth(4).waitFor();
+    assert.ok(await page.locator("#mentionPicker").evaluate(menu=>{
+      const list=menu.querySelector("ul"), label=list.querySelector("strong");
+      const box=menu.getBoundingClientRect(), composer=document.querySelector("#composer").getBoundingClientRect();
+      return box.top>=0 && box.bottom<=composer.top && Math.abs(box.left-composer.left)<1 &&
+        Math.abs(box.right-composer.right)<1 && list.clientHeight>=4*list.firstElementChild.offsetHeight &&
+        label.lastElementChild.textContent===".ts" && label.lastElementChild.getBoundingClientRect().right<=label.getBoundingClientRect().right+1;
+    }),"The flyout fits above the draft with four or more files and visible extensions");
+    await prompt.press("ArrowDown");
+    await prompt.press("Escape");
+    assert.ok(await page.locator("#mentionPicker").isHidden());
+    assert.equal(await prompt.inputValue(),"Compare @ledger");
+    assert.equal(await prompt.evaluate(node=>node.selectionStart),"Compare @ledger".length);
+    await prompt.fill("");
+  } finally {
+    await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),size);
+  }
   const prefix="Keep literal "+token+" and inspect ";
   await pick(prefix);
   await open(away);

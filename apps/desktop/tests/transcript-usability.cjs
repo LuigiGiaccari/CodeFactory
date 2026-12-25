@@ -55,8 +55,9 @@ exports.verify = async function verify({ app, page, workspace, sourceSession }) 
     const height = await chat.evaluate(element => { element.scrollTop = 0; return element.clientHeight; });
     await jump.waitFor();
     const jumpBox = await jump.boundingBox(), chatBox = await chat.boundingBox();
-    assert.equal(await chat.evaluate(element => element.clientHeight), height, "Jump must not resize the transcript");
-    assert.ok(jumpBox.width <= 36 && jumpBox.y + jumpBox.height <= chatBox.y + chatBox.height);
+    const stripHeight = height - await chat.evaluate(element => element.clientHeight);
+    assert.ok(stripHeight > 0 && stripHeight <= 40, "Jump reserves one compact row");
+    assert.ok(jumpBox.y >= chatBox.y + chatBox.height - 1, "Jump must not cover transcript actions");
     assert.equal(await jump.getAttribute("aria-label"),"Jump to latest");
     sendMore();
     await last.locator("ol > li").last().waitFor({state: "attached"});

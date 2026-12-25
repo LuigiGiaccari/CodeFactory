@@ -30,6 +30,8 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
   assert.equal(await rows.count(),1);
   assert.equal(await page.locator("#sideSessionList .side-match-total").innerText(),"4 matches");
   assert.equal(await page.locator("#sideSessionList .side-message-count:visible").count(),0);
+  assert.ok(await rows.first().evaluate(row=>row.clientHeight<=parseFloat(getComputedStyle(row).lineHeight)+1),
+    "Collapsed chat results use one line of context");
   const mark=rows.first().locator("mark").first();
   assert.ok(await mark.evaluate(node=>["rgb(217, 180, 105)","rgb(255, 223, 141)"].includes(getComputedStyle(node).backgroundColor)),
     "Chat matches share Find in files' amber highlight");
@@ -45,7 +47,10 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
   assert.equal(await rows.nth(2).locator(".side-snippet").innerText(),"Density units Use kilograms per cubic metre.");
   await page.keyboard.press("ArrowDown");
   assert.ok(await rows.nth(1).evaluate(el=>el===document.activeElement));
-  assert.equal(await mark.evaluate(node=>getComputedStyle(node).textDecorationLine),"underline");
+  assert.ok(await rows.first().evaluate(row=>getComputedStyle(row).whiteSpace==="normal" && row.scrollHeight<=row.clientHeight+1),
+    "Expanded matches show the full snippet");
+  assert.ok(await mark.evaluate(node=>getComputedStyle(node).backgroundColor!=="rgba(0, 0, 0, 0)" &&
+    getComputedStyle(node).textDecorationLine==="none"),"Other matches keep a soft highlight");
   assert.ok(await rows.nth(1).locator("mark").first().evaluate(node=>["rgb(217, 180, 105)","rgb(255, 223, 141)"].includes(getComputedStyle(node).backgroundColor)));
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Space");

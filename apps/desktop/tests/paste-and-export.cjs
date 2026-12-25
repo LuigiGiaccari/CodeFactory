@@ -145,6 +145,12 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   const titleButton=page.locator("#conversationTitle");
   await titleButton.focus();
   await titleButton.press("Enter");
+  const originalTitle=await page.locator("#renameChatTitle").inputValue();
+  await page.locator("#renameChatTitle").fill("Unsaved title");
+  await page.locator("#closeChatRename").click();
+  assert.ok(await titleButton.evaluate(node=>document.activeElement===node));
+  await titleButton.press("Enter");
+  assert.equal(await page.locator("#renameChatTitle").inputValue(),originalTitle);
   await page.locator("#cancelChatRename").click();
   assert.ok(await titleButton.evaluate(node=>document.activeElement===node));
   await titleButton.press("Space");

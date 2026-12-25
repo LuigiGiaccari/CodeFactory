@@ -61,6 +61,11 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   await clickTool(frame,"#restart");
   await frame.locator("#restartTurn option[value='"+throughTurn+"']").waitFor({state:"attached"});
   await frame.locator("#restartTurn").selectOption(String(throughTurn));
+  if (inlineRestart) {
+    await frame.getByRole("radio",{name:"Summarize in this chat",exact:true}).check();
+    assert.ok(await frame.locator("#forkKeep").isHidden());
+    assert.ok(await frame.locator("#restoreSelection").isHidden());
+  }
   await frame.locator("#summarizeThrough").click();
   await frame.waitForFunction(turn=>document.querySelector("#status").textContent==="Summarized through turn "+turn+".",throughTurn);
   const after = JSON.parse(await fs.readFile(file,"utf8"));

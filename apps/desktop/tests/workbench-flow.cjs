@@ -44,16 +44,24 @@ module.exports = async function verifyWorkbench(app, page) {
       const label=button.querySelector("#modelLabel");
       return label.clientWidth ? label.clientWidth>=label.scrollWidth : getComputedStyle(button,"::before").content.includes("Auto");
     }),"Automatic routing is readable at "+width);
-    if (width===1280) {
+    if (width===1280 || width===760) {
+      // The sidebar retains its resized width, so the same window may have
+      // room for the shortcut in one session and a compact Send in another.
+      const shortcut=await page.locator(".composer-actions").evaluate(toolbar=>({
+        available:toolbar.getBoundingClientRect().width/parseFloat(getComputedStyle(document.documentElement).fontSize),
+        visible:toolbar.querySelector("#send kbd").offsetWidth>0
+      }));
+      assert.equal(shortcut.visible,shortcut.available>54,"Send shortcut at "+shortcut.available+"rem");
       const displayed=await page.locator("#modelLabel").evaluate(label=>{
         const saved=label.textContent, budget=document.querySelector("#editConversationBudget");
         try {
-          label.textContent="Auto · workspace-model-for-settlement-reviews";
-          return label.clientWidth>=label.scrollWidth && label.clientWidth>0 &&
-            budget.getBoundingClientRect().top>=document.querySelector("#send").getBoundingClientRect().bottom;
+          label.textContent="Auto · workspace-model-for-settlement-reviews-and-cross-currency-invoice-reconciliation";
+          const cost=budget.getBoundingClientRect(), send=document.querySelector("#send").getBoundingClientRect();
+          return label.clientWidth>0 && label.clientWidth<label.scrollWidth && getComputedStyle(label).textOverflow==="ellipsis" &&
+            label.getBoundingClientRect().right<=cost.left && Math.abs(cost.y+cost.height/2-send.y-send.height/2)<2;
         } finally { label.textContent=saved; }
       });
-      assert.ok(displayed,"Spending yields its row before the longer route gets truncated");
+      assert.ok(displayed,"A long model label yields space to the budget and Send on one line at "+width);
     }
     for (const [trigger, menu] of [["#toolsToggle", "#toolsMenu"], ["#attachToggle", "#attachMenu"],
       ["#writingTools", "#writingMenu"], ["#conversationActionsToggle", "#conversationActionsMenu"]]) {
@@ -99,19 +107,19 @@ module.exports = async function verifyWorkbench(app, page) {
   await showTabs([{draft:true},{outcome:"complete",markedUnread:true},{running:true},{draft:true,unreadIndex:0}]);
   await page.locator('#openConversationTabs > .unread.draft-tab[data-id="4"]').waitFor();
   assert.equal(await statusTabs.count(),4);
-  const symbols=()=>tabs.locator(".side-status-icon").evaluateAll(icons=>icons.map(icon=>icon.dataset.status));
-  assert.deepEqual(await symbols(),["draft","complete","running","draft"]);
+  const visibleSymbols=()=>tabs.locator(".side-status-icon:visible").evaluateAll(icons=>icons.map(icon=>icon.dataset.status));
+  assert.deepEqual(await visibleSymbols(),["draft","running","draft"]);
   assert.match(await tabs.nth(1).getAttribute("aria-label"),/Completed · Marked unread$/);
   assert.match(await tabs.nth(3).getAttribute("aria-label"),/Unsent draft · Unread reply$/);
   assert.deepEqual(await tabs.locator(".tab-title").evaluateAll(labels=>labels.map(label=>
     getComputedStyle(label,"::before").width==="6px")),[false,true,false,true]);
   await showTabs([{running:true,draft:true},{},{},{outcome:"complete",draft:true,unreadIndex:0}]);
   await tabs.nth(3).locator('[data-status="complete"] + [data-status="draft"]').waitFor();
-  assert.deepEqual(await symbols(),["running","draft","saved","saved","complete","draft"]);
+  assert.deepEqual(await visibleSymbols(),["running","draft","draft"]);
   assert.match(await tabs.nth(3).getAttribute("aria-label"),/Completed · Unsent draft · Unread reply$/);
   await showTabs([{status:"Approval needed",running:true},{outcome:"failed"},{outcome:"cancelled"},{outcome:"complete",reviewed:true}]);
   await tabs.nth(0).locator('[data-status="waiting"]').waitFor();
-  assert.deepEqual(await symbols(),["waiting","failed","stopped","complete"]);
+  assert.deepEqual(await visibleSymbols(),["waiting","failed","stopped"]);
   assert.match(await tabs.nth(3).getAttribute("aria-label"),/Reviewed$/);
   await showTabs();
   await statusTabs.first().waitFor({state:"detached"});

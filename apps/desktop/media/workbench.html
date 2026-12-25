@@ -141,10 +141,12 @@
       </div>
       <button id="earlier" type="button" hidden>Load earlier messages</button>
       <section id="chat" aria-label="Conversation" role="log" tabindex="0"></section>
-      <button id="jumpLatest" type="button" aria-label="Jump to latest" title="Jump to latest" aria-controls="chat" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
-      <div id="readingReturn" hidden>
-        <button id="backToReading" type="button" aria-controls="chat" title="Return to the passage you were reading"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg>Back to reading position</button>
-        <button id="dismissReadingReturn" type="button" aria-label="Dismiss reading position" title="Dismiss reading position"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+      <div class="reading-actions">
+        <button id="jumpLatest" type="button" aria-label="Jump to latest" aria-controls="chat" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg><span>Jump to latest</span></button>
+        <div id="readingReturn" hidden>
+          <button id="backToReading" type="button" aria-controls="chat" title="Return to the passage you were reading"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg>Back to reading position</button>
+          <button id="dismissReadingReturn" type="button" aria-label="Dismiss reading position" title="Dismiss reading position"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+        </div>
       </div>
     </div>
     <aside id="jobMonitorPanel" aria-labelledby="jobMonitorHeading" hidden>
@@ -153,16 +155,11 @@
         <button id="jobMonitorExpand" type="button" aria-pressed="false" aria-label="Expand log" title="Expand log" aria-controls="jobMonitorPanel"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-expand"/></svg></button>
         <button id="jobMonitorClose" type="button" aria-label="Close job output" title="Close job output">×</button>
       </div>
-      <select id="jobMonitorSelect" aria-label="Job to inspect" hidden></select>
-      <code id="jobMonitorCommand"></code>
-      <small id="jobMonitorFolder"></small>
-      <div class="monitor-controls">
+      <div class="monitor-summary">
+        <select id="jobMonitorSelect" aria-label="Job to inspect" hidden></select>
+        <span id="jobMonitorLabel"></span>
         <span id="jobMonitorState" role="status"></span>
         <span id="jobMonitorTiming"></span>
-        <button id="jobMonitorFailure" type="button" aria-controls="jobLogExcerpt" hidden>Jump to error</button>
-        <button id="jobMonitorFind" type="button" aria-label="Find in output" title="Find in output (Ctrl+F)" aria-controls="jobLogSearch"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
-        <button id="jobMonitorReuse" type="button" hidden>Edit and rerun</button>
-        <button id="jobMonitorCancel" type="button" aria-description="Cancel only this command. Other background jobs and the conversation turn can continue." hidden>Cancel job</button>
       </div>
       <div id="jobLogSearch" hidden>
         <div class="monitor-search-controls">
@@ -177,6 +174,17 @@
       </div>
       <pre id="jobLogExcerpt" role="region" aria-label="Matching job output" tabindex="0" hidden></pre>
       <pre id="jobMonitorOutput" role="region" aria-label="Job output" tabindex="0"></pre>
+      <div class="monitor-controls">
+        <button id="jobMonitorShowCommand" type="button" aria-expanded="false" aria-controls="jobMonitorDetails"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg>Command</button>
+        <button id="jobMonitorFind" type="button" aria-label="Find in output" title="Find in output (Ctrl+F)" aria-controls="jobLogSearch"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
+        <button id="jobMonitorFailure" type="button" aria-controls="jobLogExcerpt" hidden>Jump to error</button>
+        <button id="jobMonitorReuse" type="button" hidden>Edit and rerun</button>
+        <button id="jobMonitorCancel" type="button" aria-description="Cancel only this command. Other background jobs and the conversation turn can continue." hidden>Cancel job</button>
+      </div>
+      <div id="jobMonitorDetails" hidden>
+        <code id="jobMonitorCommand"></code>
+        <small id="jobMonitorFolder"></small>
+      </div>
       <div class="job-selection-actions">
         <button id="jobAskOutput" type="button" title="Select lines in the output to attach them to your draft" disabled>Ask about this output</button>
         <span id="jobSelectionStatus" role="status"></span>
@@ -202,6 +210,9 @@
       <details id="inferenceHistoryStats"><summary>History details</summary></details>
       <div id="inferenceViewport" hidden>
         <span id="visibleInferences"></span>
+        <button id="fitInferences" type="button" aria-pressed="false" aria-controls="inferenceChart" title="Fit all calls on this page into the chart" hidden>Fit all</button>
+        <button id="earlierFailure" type="button" aria-controls="inferenceChart" hidden></button>
+        <button id="laterFailure" type="button" aria-controls="inferenceChart" hidden></button>
         <button id="locateInference" type="button" aria-controls="inferenceChart" title="Show the selected call in the chart"></button>
         <div id="inferenceLabels" aria-hidden="true"></div>
       </div>
@@ -246,6 +257,12 @@
       <div class="starter-heading">
         <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg>
         <span id="starterWorkspace"></span>
+        <strong>What would you like to work on?</strong>
+        <div id="starterActions" role="group" aria-label="Start a draft">
+          <button type="button" data-starter="Explain how this project is organized and where I should start reading.">Explain project</button>
+          <button type="button" data-starter="Review the current changes for bugs and missing tests. Summarize your findings without editing files.">Review changes</button>
+          <button type="button" data-starter="Find the tests for this project and explain how to run them.">Find tests</button>
+        </div>
       </div>
       <div id="suggestionRow" role="group" aria-label="Prompt suggestions">
         <span id="promptHint" role="status"></span>
@@ -514,14 +531,31 @@
     </section>
   </div>
 </template>
+<template id="desktopRenameLayout">
+  <div class="decision-heading">
+    <button id="closeChatRename" class="dialog-close" type="button" aria-label="Close rename dialog" title="Close rename dialog"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+  </div>
+</template>
+<template id="desktopRestartLayout">
+  <fieldset id="restartDestination" aria-label="Destination">
+    <label><input id="restartNew" name="restartDestination" type="radio" checked>New conversation</label>
+    <label><input id="restartSummary" name="restartDestination" type="radio">Summarize in this chat</label>
+  </fieldset>
+  <p class="restart-new-hint">Start with the selected message as a draft. Your current conversation stays intact.</p>
+  <p class="restart-summary-hint">Summarize through the selected turn. Later messages stay in context. Workspace files stay unchanged.</p>
+  <button type="button" id="cancelRestart">Cancel</button>
+</template>
 <template id="desktopResourceLayout">
   <div class="decision-heading"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></div>
   <span class="resource-tokens">Tokens</span>
-  <span class="resource-summary" role="status"><span id="resourceChatTokens"></span></span>
+  <div class="resource-totals">
+    <span class="resource-summary" role="status"><strong>This chat</strong><span id="resourceChatTokens"></span></span>
+  </div>
 </template>
 <template id="desktopRouterLayout">
   <div class="router-selectors"></div>
-  <strong id="routerSelectedName"></strong>
+  <div class="router-columns" aria-hidden="true"><span>Model</span><span>Input / output per 1M</span><span>Context</span></div>
+  <div class="router-selected"><strong id="routerSelectedName"></strong><small id="routerSelectedDetails"></small></div>
   <details id="routerDetails"><summary>How routing works</summary></details>
   <details id="routerSuggestions"><summary>Suggestion model</summary></details>
 </template>
