@@ -533,7 +533,7 @@ function createAttachmentChips(by, post, review) {
       tail.textContent=suffix;
       name.replaceChildren(stem,tail);
     } else name.textContent=label;
-    if (item.kind==="selection") chip.querySelector(".attachment-range").textContent=item.label.slice(item.name.length).replace(/^ · /,"");
+    if (item.kind==="selection") chip.querySelector(".attachment-range").textContent=item.label.slice(item.name.length);
   }
   function add(item,before) {
     const chip = document.createElement("li");
