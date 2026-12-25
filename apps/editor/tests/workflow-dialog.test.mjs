@@ -1390,7 +1390,8 @@ for (const client of ["editor","desktop"]) {
   });
   test(client+" edits one router's preferred models and preserves drafts on a concurrent change",()=>{
     const ui=view(client), conversationKey="scope";
-    const catalog=[{id:"a",displayName:"Alpha",priceTier:"paid"},{id:"b",displayName:"Beta"}];
+    const catalog=[{id:"a",displayName:"Alpha",priceTier:"paid",inputCapacity:64000,
+      pricing:{currency:"EUR",inputPerMillion:2,outputPerMillion:8}},{id:"b",displayName:"Beta"}];
     ui.receive({type:"ready",sessions:[],modelCatalog:catalog,presets:["fast","smart"],presetLabels:{smart:"Project review"},favoriteModels:[],conversationKey});
     assert.deepEqual(Array.from(ui.get("presets").children,option=>[option.text,option.value]),
       [["Default routing profile",""],["fast","fast"],["Project review","smart"]]);
@@ -1414,7 +1415,14 @@ for (const client of ["editor","desktop"]) {
     const pick=i=>ui.get("routerOrder").children[i].children[0].children[0].onchange();
     assert.deepEqual(rows(),["a","b"]);
     assert.equal(ui.get("routerOrderMode").value,"automatic");
+    if (client==="desktop") {
+      const row=ui.get("routerOrder").children[0].children[0];
+      assert.equal(row.querySelector(".router-tier").textContent,"EUR 2 / 8");
+      assert.equal(row.querySelector(".router-capacity").textContent,(64000).toLocaleString());
+      assert.match(ui.get("routerSelectedDetails").textContent,/EUR 2 \/ 8/);
+    }
     pick(1);
+    if (client==="desktop") assert.equal(ui.get("routerSelectedDetails").textContent,"Price unknown · Context unknown");
     assert.equal(ui.get("routerUp")["aria-label"],"Move Beta up");
     assert.equal(ui.get("routerSave").disabled,true);
     ui.click("routerUp");

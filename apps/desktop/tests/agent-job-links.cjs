@@ -101,6 +101,10 @@ exports.verify=async ({app,page,workspace,openReview,send,waitIdle})=>{
       await toggle.press("Enter");
       await panel.locator("#jobMonitorOutput").filter({hasText:"Finished first"}).waitFor();
       assert.equal(await panel.locator("#jobMonitorSelect").inputValue(),firstId);
+      assert.match(await panel.locator("#jobMonitorSelect option:checked").textContent(),/…first …/);
+      assert.ok(await panel.locator("#jobMonitorCommand").isHidden());
+      const bounds=await panel.boundingBox(), out=await panel.locator("#jobMonitorOutput").boundingBox();
+      assert.ok(out.y+35<=bounds.y+bounds.height,"At least two output lines fit on open");
       await page.locator("#jobMonitorClose").press("Enter");
     } finally {
       await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),size);

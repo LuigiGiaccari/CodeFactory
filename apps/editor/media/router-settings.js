@@ -10,6 +10,16 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
   let savedSuggestionModel = "";
 
   const displayName = id => catalog.get(id)?.displayName || id;
+  function modelDetails(id) {
+    const model = catalog.get(id), pricing = desktopModelRates(model);
+    const rates = pricing ? (pricing.cacheOnly ? "Paid · " : "") + pricing.rates :
+      model?.priceTier === "free" ? "Free" : model?.priceTier === "paid" ? "Paid · rates unknown" : "Price unknown";
+    // Routing order is profile-wide, independent of the current draft.
+    const capacity = Number.isFinite(model?.inputCapacity) ? model.inputCapacity.toLocaleString() : "";
+    const description = rates + (pricing ? " input / output per 1M" : "") + " · " +
+      (capacity ? capacity + " input tokens" : "Context unknown");
+    return {rates,capacity,description};
+  }
   const editingSubagents = () => target.value === "subagents";
   const modelGroup = () => editingSubagents() ? selected.subagents : selected;
   const visibleOrder = () => orders[target.value].length ? orders[target.value] : modelGroup().defaultOrder;
@@ -39,6 +49,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
       const label = by("routerSelectedName");
       label.textContent = name;
       label.title = id && id !== name ? name + " · " + id : name;
+      by("routerSelectedDetails").textContent = id ? modelDetails(id).description : "";
     }
     first.disabled = up.disabled = index < 1;
     down.disabled = index < 0 || index === order.length - 1;
@@ -89,8 +100,19 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
       }
       const tier = document.createElement("small"), price = catalog.get(id)?.priceTier;
       tier.className = "router-tier";
-      tier.textContent = price === "paid" ? "Paid" : price === "free" ? "Free" : "";
       row.append(pick,rank,info,tier);
+      if (desktop) {
+        const {rates,capacity,description} = modelDetails(id);
+        const limit = document.createElement("small");
+        limit.className = "router-capacity";
+        limit.textContent = capacity || "Unknown";
+        tier.textContent = rates;
+        tier.dataset.tier = price || "unknown";
+        row.append(limit);
+        row.title = description;
+        pick.setAttribute("aria-description",description);
+        for (const cell of [tier,limit]) cell.setAttribute("aria-hidden","true");
+      } else tier.textContent = price === "paid" ? "Paid" : price === "free" ? "Free" : "";
       item.append(row);
       list.append(item);
     });

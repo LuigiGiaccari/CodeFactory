@@ -566,7 +566,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #archiveReaderMessages mark { background:var(--side-selected); color:var(--text); text-decoration:underline; text-underline-offset:2px }
 #archiveReaderMessages mark[aria-current] { background:var(--accent); color:var(--canvas); text-decoration:none }
 #archiveRestore { margin-block-start:12px; float:right }
-#workspaceSidebar #sideSessionList .side-match-heading { flex:1; min-width:0; display:block; padding:4px 8px; color:var(--text); font:600 var(--type-control) var(--ui) }
+#workspaceSidebar #sideSessionList .side-match-heading { flex:1; min-width:0; display:block; padding:4px 8px; color:var(--text); font:500 var(--type-control) var(--ui) }
 .side-match-title,.side-snippet { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere }
 .side-match-meta,.side-more-matches { grid-column:1 / -1 }
 .side-match-meta { display:flex; align-items:center; justify-content:flex-end; padding-inline-end:4px }
@@ -575,16 +575,24 @@ body.side-collapsed #workspaceSidebar { display:none }
   grid-area:1 / 2; display:flex; align-items:center; gap:3px; padding:2px 6px; min-height:26px;
   color:var(--secondary); font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums; white-space:nowrap;
 }
-#workspaceSidebar #sideSessionList button.side-match-total { color:var(--accent) }
+#workspaceSidebar #sideSessionList button.side-match-total:is(:hover,:focus-visible,[aria-expanded=true]) { color:var(--accent) }
 .side-match-total .ui-icon { width:13px; height:13px }
 .side-match-total[aria-expanded="true"] .ui-icon { transform:rotate(180deg) }
 .side-match-group:not(:has(.side-match-total[aria-expanded="true"])) .side-message-count { display:none }
-#workspaceSidebar #sideSessionList .side-match { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; padding:0 8px; margin:2px 0; line-height:1.4; font-weight:400 }
-.side-match-role { font:600 var(--type-meta) var(--ui); color:var(--secondary) }
+#workspaceSidebar #sideSessionList .side-match {
+  display:block; overflow:hidden; padding:0 8px; margin:2px 0; font:400 var(--type-meta) var(--ui); line-height:1.5;
+  white-space:normal; overflow-wrap:anywhere;
+}
+#workspaceSidebar #sideSessionList .side-match-group:not(:has(.side-match-total[aria-expanded=true])) .side-match:not(:focus-visible) {
+  white-space:nowrap; text-overflow:ellipsis;
+}
+.side-match-role { font:500 var(--type-meta) var(--ui); color:var(--secondary) }
 .side-match-role::after { content:" · " }
 .side-snippet { display:inline; color:var(--text) }
 @media (forced-colors:none) {
-  #sideSessionList .side-match-group mark { background:transparent; color:inherit; font-weight:inherit; text-decoration:underline var(--accent); text-underline-offset:2px }
+  #sideSessionList .side-match-group mark {
+    background:color-mix(in srgb,var(--match-bg) 24%,transparent); color:inherit; font-weight:500;
+  }
   #sideSessionList:not(:has(button:focus mark)) .side-match-group mark[data-current],
   #sideSessionList .side-match-group button:focus mark:first-of-type { background:var(--match-bg); color:var(--match-ink); text-decoration:none }
 }
@@ -667,7 +675,13 @@ body.side-collapsed #workspaceSidebar { display:none }
 .ui-icon[data-file-icon="code"] { color:light-dark(#185b99,#9dcdff) }
 .ui-icon[data-file-icon="test"] { color:light-dark(#64479e,#c3b5ff) }
 .ui-icon[data-file-icon="config"] { color:light-dark(#854b0a,#f6cb86) }
+#sideTree { container:file-tree / inline-size }
 #sideTree .tree-change { flex:none; margin-inline-start:auto; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
+#sideTree .tree-change .short-change { display:none }
+@container file-tree (max-width:21rem) {
+  #sideTree .tree-change .full-change { display:none }
+  #sideTree .tree-change .short-change { display:inline; letter-spacing:2px }
+}
 #sideTree [data-change="New"] .tree-change { color:var(--accent) }
 #sideTree :is([data-change="Both"],[data-change="Unstaged"]) .tree-change { color:light-dark(#854b0a,#f6cb86) }
 #sideTree .tree-disclosure { width:11px; height:11px }

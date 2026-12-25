@@ -51,6 +51,15 @@ exports.verify=async function verify(page,workspace,engineHome) {
   await page.getByRole("button",{name:"Clear selection"}).click();
   await restore.check();
   assert.equal(await page.locator("#forkRestore").textContent(),"Restart and restore 1 file");
+  assert.ok(await page.locator("#forkKeep").isHidden());
+  await page.locator("#restartNew").press("ArrowRight");
+  assert.ok(await page.locator("#restartSummary").isChecked());
+  assert.ok(await page.locator("#summarizeThrough").isVisible());
+  assert.ok(await page.locator("#restoreDiff").isHidden());
+  assert.ok(await page.locator("#forkRestore").isHidden());
+  await page.locator("#restartSummary").press("ArrowLeft");
+  assert.ok(await page.locator("#forkRestore").isVisible());
+  assert.ok(await restore.isChecked());
   await require("./compact-decision-dialog.cjs")(page,"#restartDialog");
   assert.match(await page.locator("#restoreDiff .restore-addition").first().innerText(),/^\+/);
   const updated='{"rounding":"manual"}\n';

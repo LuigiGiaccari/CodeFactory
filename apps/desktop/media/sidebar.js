@@ -2284,12 +2284,19 @@
     const staged=kinds.includes("staged"), unstaged=kinds.includes("unstaged");
     const change=kinds.includes("untracked") ? "New" : staged && unstaged ? "Both" :
       staged ? "Staged" : unstaged ? "Unstaged" : "Chat";
-    const details = change==="Both" ? "This file has staged changes and additional unstaged edits. Right-click to view either diff." :
+    const details = change==="Both" ? "Right-click to view the staged changes or the remaining unstaged edits." :
       kinds.join(", ");
     if (row.dataset.change !== change) {
       row.querySelector(".tree-change")?.remove();
       const marker = document.createElement("span");
-      marker.textContent = change;
+      if (change === "Both") {
+        const full = document.createElement("span"), short = document.createElement("span");
+        full.className = "full-change";
+        full.textContent = "Staged + unstaged";
+        short.className = "short-change";
+        short.textContent = "✓✎";
+        marker.append(full,short);
+      } else marker.textContent = change;
       marker.setAttribute("aria-hidden","true");
       marker.classList.add("tree-change");
       row.append(marker);
@@ -2297,7 +2304,7 @@
     }
     // The shared help popover reads the same description on hover and keyboard focus.
     row.removeAttribute("title");
-    row.setAttribute("aria-description",[change,details,inChat && "changed in this chat",path].filter(Boolean).join(" · "));
+    row.setAttribute("aria-description",[change==="Both" ? "Staged and unstaged" : change,details,inChat && "changed in this chat",path].filter(Boolean).join(" · "));
   }
   function markEditedRows() {
     for (const row of fileTree.querySelectorAll("button[data-path]:not([aria-expanded])")) markEdited(row);

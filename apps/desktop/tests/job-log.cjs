@@ -49,7 +49,7 @@ exports.afterRestart = async function afterRestart(page) {
   await page.locator("#sideConversations").click();
   await panel.getByLabel("Find in saved output").fill("error CF123");
   await panel.getByText("1 of 2",{exact:true}).waitFor();
-  assert.equal(await panel.locator("mark").textContent(),"ERROR CF123");
+  assert.equal(await panel.locator("#jobLogExcerpt mark").textContent(),"ERROR CF123");
   assert.ok((await panel.locator("#jobLogExcerpt").textContent()).includes("first occurrence"));
   const text="compiler ERROR CF123 first occurrence";
   const originalDraft=await page.locator("#prompt").inputValue();

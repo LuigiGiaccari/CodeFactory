@@ -149,7 +149,13 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed,work
         return !button.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
       }).map(button=>button.id));
     assert.deepEqual(obstructed,[],"Conversation buttons and Send must remain clickable with the monitor open");
-    assert.ok((await panel.locator("#jobMonitorCommand").boundingBox())?.height>0,"The job command must remain readable");
+    const disclosure=panel.locator("#jobMonitorShowCommand");
+    assert.equal(await disclosure.getAttribute("aria-expanded"),"false");
+    await disclosure.press("Enter");
+    assert.equal(await disclosure.getAttribute("aria-expanded"),"true");
+    assert.equal(await panel.locator("#jobMonitorCommand").innerText(),command);
+    await disclosure.press("Space");
+    assert.ok(await panel.locator("#jobMonitorCommand").isHidden());
     const cancelJob=panel.locator("#jobMonitorCancel");
     await cancelJob.scrollIntoViewIfNeeded();
     const region=await cancelJob.evaluate(button=>{

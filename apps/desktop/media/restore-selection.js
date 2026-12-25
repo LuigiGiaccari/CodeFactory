@@ -1,6 +1,7 @@
 function createRestoreSelection(by) {
   const fieldset=by("restoreSelection"), list=by("restoreFiles"), diff=by("restoreDiff");
   const toggle=by("toggleRestoreFiles"), confirm=by("forkRestore");
+  const destination=by("restartDestination");
   let boxes=[], inspected;
   const selectedPaths=()=>boxes.filter(box=>box.checked).map(box=>box.value);
   function update() {
@@ -26,6 +27,7 @@ function createRestoreSelection(by) {
   };
   function reset() {
     boxes=[]; inspected=undefined;
+    destination.disabled=false;
     fieldset.hidden=true;
     list.replaceChildren();
     diff.hidden=true;
@@ -90,12 +92,12 @@ function createRestoreSelection(by) {
     const listed=new Set(review.files.map(file=>file.path));
     const unavailable=review.unavailable.filter(item=>!listed.has(item));
     const note=by("restoreUnavailable");
-    note.textContent=unavailable.length ? "Unavailable: "+unavailable.join(", ") : "";
+    note.textContent=unavailable.length ? (rows.length ? "Unavailable: " : "")+unavailable.join(", ") : "";
     note.hidden=!note.textContent;
     list.replaceChildren(...rows);
     fieldset.hidden=!rows.length && !unavailable.length;
     fieldset.disabled=false;
     update();
   }
-  return {reset,render,selectedPaths,lock:()=>{fieldset.disabled=true;}};
+  return {reset,render,selectedPaths,lock:()=>{fieldset.disabled=destination.disabled=true;}};
 }

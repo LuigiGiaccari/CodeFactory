@@ -156,6 +156,11 @@
 #chat .reply-table th:first-child { z-index:3 }
 #chat .reply-table td[data-numeric] { white-space:nowrap; font-variant-numeric:tabular-nums }
 #chat .reply-table td[data-numeric="auto"] { text-align:end }
+#chat .reply-table td[data-verdict] { color:var(--verdict); font-weight:500; white-space:nowrap }
+#chat .reply-table td[data-verdict]::before { content:var(--symbol) / ""; margin-inline-end:.34em; font-weight:600 }
+#chat .reply-table td[data-verdict="pass"] { --symbol:"✓"; --verdict:light-dark(#146748,#92debf) }
+#chat .reply-table td[data-verdict="review"] { --symbol:"◇"; --verdict:light-dark(#854b0a,#f6cb86) }
+#chat .reply-table td[data-verdict="fail"] { --symbol:"×"; --verdict:light-dark(#a1322c,#ffa69f) }
 @container scroll-state(scrollable: inline-end) {
   #chat .table-toolbar::before { content:"More columns →"; color:var(--secondary) }
 }

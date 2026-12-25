@@ -222,6 +222,8 @@ if (typeof document !== "undefined") (() => {
   const by = id => document.getElementById(id);
   const toggle = by("jobMonitorToggle"), panel = by("jobMonitorPanel");
   const select = by("jobMonitorSelect"), output = by("jobMonitorOutput"), cancel = by("jobMonitorCancel");
+  const command = by("jobMonitorCommand"), details = by("jobMonitorDetails"), showCommand = by("jobMonitorShowCommand");
+  const label = by("jobMonitorLabel");
   const reuse = by("jobMonitorReuse");
   const search = by("jobLogSearch"), query = by("jobLogQuery"), excerpt = by("jobLogExcerpt");
   const refreshLog = by("jobLogRefresh");
@@ -237,6 +239,13 @@ if (typeof document !== "undefined") (() => {
   const labels = {starting:"Starting",running:"Running",succeeded:"Passed",failed:"Failed",
     cancelled:"Cancelled",interrupted:"Interrupted"};
   let items = [], selectedId, workspaceKey, sessionId, timer, ticket = 0, cancelling;
+
+  function setCommandOpen(open) {
+    showCommand.setAttribute("aria-expanded",String(open));
+    details.hidden=!open;
+    if (open) details.scrollIntoView({block:"nearest"});
+  }
+  showCommand.onclick=()=>setCommandOpen(details.hidden);
 
   function clearSelection() {
     selection = undefined;
@@ -382,7 +391,13 @@ if (typeof document !== "undefined") (() => {
           command.hidden=!expand && !!preview.textContent;
           if (expand) {
             card.append(command);
+            const height=chat.clientHeight;
             card.scrollIntoView({block:"nearest"});
+            // The first scroll can reveal Jump to latest, reducing the reading area.
+            requestAnimationFrame(()=>{
+              if (chat.clientHeight<height && card.isConnected && command.parentNode===card)
+                card.scrollIntoView({block:"nearest"});
+            });
           } else disclosure.append(command);
         });
         const open=document.createElement("button");
@@ -444,7 +459,8 @@ if (typeof document !== "undefined") (() => {
     toggle.setAttribute("aria-expanded","false");
     selectedId = undefined;
     reuse.hidden = true;
-    by("jobMonitorCommand").textContent = "";
+    setCommandOpen(false);
+    label.textContent=command.textContent="";
     select.hidden = true;
     output.textContent = "";
     output.removeAttribute("data-job");
@@ -573,19 +589,32 @@ if (typeof document !== "undefined") (() => {
     const job = message.output;
     if (!job) return;
     if (selectedId && job.id !== selectedId) clearSearch();
+    const changed=output.dataset.job!==job.id;
+    if (changed) {
+      setCommandOpen(false);
+      panel.scrollTop=0;
+    }
     selectedId = job.id;
     select.hidden = items.length < 2;
+    const previews=jobCommandPreviews(items);
     // Keep an open native selection menu stable while the output updates.
     for (const [index,item] of items.entries()) {
       const option = select.options[index] || select.appendChild(document.createElement("option"));
-      const label = formatJobCommand(item) + " · " + (labels[item.state] || item.state);
+      const preview=previews.get(item.id);
+      // Lead with the distinguishing argument even in a narrow native selector.
+      const name=preview ? [preview.detail,preview.operation].filter(Boolean).join(" · ") : formatJobCommand(item);
+      const text=name+" · "+(labels[item.state] || item.state);
       if (option.value !== item.id) option.value = item.id;
-      if (option.text !== label) option.text = label;
+      if (option.text !== text) option.text = text;
     }
     select.options.length = items.length;
     select.value = job.id;
-    by("jobMonitorCommand").textContent = formatJobCommand(job);
-    by("jobMonitorFolder").textContent = job.folder ? "Working folder: " + job.folder : "";
+    if (changed) {
+      command.textContent=formatJobCommand(job);
+      label.textContent=command.textContent;
+      by("jobMonitorFolder").textContent=job.folder ? "Working folder: "+job.folder : "";
+    }
+    label.hidden=!select.hidden;
     by("jobMonitorTiming").textContent=timing(job);
     const state = status(job);
     by("jobMonitorState").dataset.state=job.state;
@@ -617,12 +646,19 @@ if (typeof document !== "undefined") (() => {
     const text = [job.output,job.error].filter(Boolean).join("\n");
     output.dataset.placeholder = active(job) ? "Waiting for output…" : "No output.";
     output.toggleAttribute("data-before",!!job.truncated);
-    if (output.textContent !== text || output.dataset.job !== job.id) {
+    if (output.textContent !== text || changed || output.dataset.state!==job.state) {
       captureSelection();
-      const follow = output.dataset.job !== job.id || output.scrollHeight-output.scrollTop-output.clientHeight < 12;
-      void renderOutputLinks(output,text,job.folder);
+      const follow = changed || output.scrollHeight-output.scrollTop-output.clientHeight < 12;
+      const target=job.state==="failed" && jobFailureTarget([text]);
+      const start=target.diagnostic ? text.indexOf(target.text) : -1;
+      void renderOutputLinks(output,text,job.folder,start<0 ? undefined : {start,end:start+target.text.length});
       output.dataset.job = job.id;
-      if (follow) output.scrollTop = output.scrollHeight;
+      output.dataset.state = job.state;
+      if (follow) {
+        const mark=output.querySelector("mark");
+        if (mark) output.scrollTop+=mark.getBoundingClientRect().top-output.getBoundingClientRect().top-6;
+        else output.scrollTop=output.scrollHeight;
+      }
     }
   }
   function close() {
@@ -635,7 +671,7 @@ if (typeof document !== "undefined") (() => {
     clearSearch();
     jobLink=link;
     if (output.dataset.job!==id) {
-      output.textContent=by("jobMonitorCommand").textContent="";
+      output.textContent=command.textContent=label.textContent="";
       delete output.dataset.job;
       reuse.hidden=true;
     }

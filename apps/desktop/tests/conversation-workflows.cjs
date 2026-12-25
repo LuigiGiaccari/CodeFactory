@@ -131,15 +131,18 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   const changedRow=page.locator('#sideTree [data-path="rail notes.ts"]');
   assert.equal(await changedRow.locator('svg[data-file-icon="code"][aria-hidden="true"]').count(),1);
   await page.waitForFunction(()=>document.querySelector('#sideTree [data-path="rail notes.ts"]')?.dataset.change==="Both");
-  assert.match(await changedRow.getAttribute("aria-description"),/staged changes and additional unstaged edits/);
+  assert.match(await changedRow.getAttribute("aria-description"),/^Staged and unstaged.*Right-click to view the staged changes or the remaining unstaged edits/);
   const newRow=page.locator('#sideTree [data-path="rail draft.txt"]');
   assert.equal(await newRow.getAttribute("data-change"),"New");
   assert.match(await newRow.getAttribute("aria-description"),/^New · untracked/);
-  for (const [row,status] of [[changedRow,"Both"],[newRow,"New"]]) {
+  for (const [row,status] of [[changedRow,"Staged + unstaged"],[newRow,"New"]]) {
     const marker=row.locator(".tree-change");
     assert.ok(await marker.isVisible());
     assert.equal(await marker.getAttribute("aria-hidden"),"true");
-    assert.equal(await marker.innerText(),status);
+    if (row===changedRow) {
+      const narrow=await row.evaluate(el=>el.closest("#sideTree").clientWidth<=21*parseFloat(getComputedStyle(document.documentElement).fontSize));
+      assert.equal(await marker.innerText(),narrow ? "✓✎" : status);
+    } else assert.equal(await marker.innerText(),status);
     assert.ok(await marker.evaluate(icon=>icon.parentElement.lastElementChild===icon));
   }
   const treePreview=page.locator("#sideFilePreview");
