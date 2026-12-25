@@ -504,7 +504,8 @@ function createAttachmentChips(by, post, review) {
   // visible file name fits. Only surface a hint when it adds information.
   function fitChip(name) {
     const open=name.parentElement;
-    open.toggleAttribute("data-clipped",name.scrollWidth>name.clientWidth);
+    open.toggleAttribute("data-clipped",name.scrollWidth>name.clientWidth ||
+      Array.from(name.children).some(part=>part.scrollWidth>part.clientWidth));
   }
   const chipSizes=new ResizeObserver(entries=>{
     for (const {target} of entries) fitChip(target);
@@ -519,8 +520,20 @@ function createAttachmentChips(by, post, review) {
     else delete open.dataset.path;
     if (!chip.dataset.sourceWarning) open.ariaDescription=path || null;
     open.dataset.hint=path ? path+item.label.slice(item.name.length) : item.label;
-    chip.querySelector(".attachment-name").textContent=missing ? item.name+" · Missing · Reattach" : item.name;
-    if (item.kind==="selection") chip.querySelector(".attachment-range").textContent=item.label.slice(item.name.length);
+    const name=chip.querySelector(".attachment-name");
+    const symbol=chip.querySelector(".attachment-symbol");
+    const extension=/\.([a-z0-9]{1,5})$/i.exec(item.name)?.[1];
+    if (symbol) symbol.dataset.type=missing ? "!" : extension?.toUpperCase() || "FILE";
+    // Let CSS shorten just the first part, keeping a distinctive suffix and the full accessible name.
+    const suffix=missing ? " · Missing · Reattach" : item.name.match(/[^.\s/\\_-]{1,8}(?:\.[\p{L}\p{N}]{1,10})?$/u)?.[0];
+    const label=missing ? item.name+suffix : item.name;
+    if (suffix && suffix.length<label.length) {
+      const stem=document.createElement("span"), tail=document.createElement("span");
+      stem.textContent=label.slice(0,-suffix.length);
+      tail.textContent=suffix;
+      name.replaceChildren(stem,tail);
+    } else name.textContent=label;
+    if (item.kind==="selection") chip.querySelector(".attachment-range").textContent=item.label.slice(item.name.length).replace(/^ · /,"");
   }
   function add(item,before) {
     const chip = document.createElement("li");
@@ -609,20 +622,44 @@ function createAttachmentChips(by, post, review) {
 function setupInferenceViewport(by) {
   const chart=by("inferenceChart"), viewport=by("inferenceViewport");
   const range=by("visibleInferences"), locate=by("locateInference");
+  const fit=by("fitInferences"), earlier=by("earlierFailure"), later=by("laterFailure");
   const labels=by("inferenceLabels");
   chart.before(viewport);
   const selection=()=>chart.querySelector('[aria-pressed="true"]');
+  function failureLink(button,bar) {
+    button.hidden=!bar;
+    if (!bar) return;
+    const text="#"+bar.dataset.index+" failed";
+    button.textContent=button===earlier ? "← "+text : text+" →";
+    button.onclick=()=>{
+      // Use ordinary selection so the user's filters and surrounding calls stay in place.
+      bar.click();
+      bar.focus({preventScroll:true});
+    };
+  }
   function showRange() {
     if (viewport.hidden || !chart.clientWidth) return;
     const bounds=chart.getBoundingClientRect();
     const visible=[];
+    let before, after;
     for (const bar of chart.children) {
       const box=bar.getBoundingClientRect();
-      if (box.left>=bounds.right) break;
-      if (box.right<=bounds.left) continue;
-      visible.push({bar, center:box.left-bounds.left+box.width/2});
+      if (box.right<=bounds.left) {
+        if (bar.hasAttribute("data-failed")) before=bar;
+      } else if (box.left>=bounds.right) {
+        if (bar.hasAttribute("data-failed")) { after=bar; break; }
+      } else visible.push({bar, center:box.left-bounds.left+box.width/2});
     }
     if (!visible.length) return;
+    // A selected failure already has its own “Selected” shortcut.
+    const current=selection();
+    failureLink(earlier,before!==current && before);
+    failureLink(later,after!==current && after);
+    const fitted=chart.hasAttribute("data-fit");
+    fit.hidden=!fitted && chart.scrollWidth<=chart.clientWidth;
+    fit.setAttribute("aria-pressed",String(fitted));
+    fit.textContent=fitted ? "Restore zoom" : "Fit all "+chart.childElementCount;
+    fit.title=fitted ? "Restore full-size bars" : "Fit all calls on this page into the chart";
     const first=visible[0].bar.dataset.index, last=visible.at(-1).bar.dataset.index;
     // The chart already labels the selected bar. Offer a shortcut when it scrolls out of view.
     locate.hidden=visible.some(({bar})=>bar.getAttribute("aria-pressed")==="true");
@@ -663,7 +700,11 @@ function setupInferenceViewport(by) {
   function reveal() {
     const current=selection();
     viewport.hidden=!current || chart.dataset.layout!=="chart" || !by("singleInference").hidden;
-    if (viewport.hidden || !chart.clientWidth) return;
+    if (viewport.hidden) {
+      chart.removeAttribute("data-fit");
+      return;
+    }
+    if (!chart.clientWidth) return;
     locate.textContent="Selected · #"+current.dataset.index;
     const bounds=chart.getBoundingClientRect(), bar=current.getBoundingClientRect();
     if (bar.right>bounds.right-4) chart.scrollLeft+=bar.right-bounds.right+4;
@@ -673,6 +714,10 @@ function setupInferenceViewport(by) {
   locate.onclick=()=>{
     reveal();
     selection()?.focus({preventScroll:true});
+  };
+  fit.onclick=()=>{
+    chart.toggleAttribute("data-fit");
+    reveal();
   };
   chart.addEventListener("scroll",showRange);
   chart.addEventListener("pointerover",showRange);
@@ -752,6 +797,23 @@ function alignComposerUsage(by) {
   observer.observe(settings);
 }
 
+function setupConversationDialogs(by) {
+  const heading = by("desktopRenameLayout").content.querySelector(".decision-heading");
+  by("renameChatForm").prepend(heading);
+  heading.prepend(by("renameChatHeading"));
+  by("closeChatRename").onclick = () => by("renameChatDialog").close();
+  by("saveChatTitle").before(by("cancelChatRename"));
+
+  const dialog = by("restartDialog"), layout = by("desktopRestartLayout").content;
+  const message = by("restartTurn").closest("label");
+  by("restartHeading").textContent = "Restart or summarize";
+  dialog.querySelector(".decision-body > p").remove();
+  by("forkKeep").before(layout.querySelector("#cancelRestart"));
+  by("cancelRestart").onclick = () => dialog.close();
+  message.after(layout);
+  dialog.addEventListener("close", () => { by("restartNew").checked = true; });
+}
+
 function setupPermissionLayout(by) {
   const dialog = by("actPermissionsDialog"), layout = by("desktopPermissionLayout").content;
   dialog.querySelector(".decision-heading").append(layout.querySelector("button"));
@@ -791,6 +853,7 @@ function setupPermissionLayout(by) {
   setupScheduleLayout(by);
   setupWorkflowDialogs(by);
   setupPermissionLayout(by);
+  setupConversationDialogs(by);
   alignComposerUsage(by);
   const titleButton = by("conversationTitle"), rename = by("renameChat");
   titleButton.onclick = () => rename.click();
@@ -811,10 +874,14 @@ function setupPermissionLayout(by) {
   resourceClose.replaceChildren(resourceHeader.querySelector("svg"));
   resourceHeader.append(resourceTitle,resourceClose);
   by("resourceFields").querySelector(".resource-columns").append(resourceLayout.querySelector(".resource-tokens"));
-  const summary = resourceLayout.querySelector(".resource-summary");
+  const totals = resourceLayout.querySelector(".resource-totals"), bulk = by("resourceFields").querySelector(".resource-bulk");
+  bulk.before(totals);
+  totals.prepend(bulk);
+  const workspace = document.createElement("span");
+  bulk.prepend(workspace);
+  workspace.append("Workspace · ",by("resourceBulkName"));
   by("resourceSelected").removeAttribute("role");
-  by("resourceSelected").before(summary);
-  summary.prepend(by("resourceSelected"));
+  by("resourceChatTokens").before(by("resourceSelected"));
   const router = by("routerDialog"), routerEditor = by("routerEditor");
   const routerLayout = by("desktopRouterLayout").content;
   const selectors = routerLayout.querySelector(".router-selectors");
@@ -826,7 +893,8 @@ function setupPermissionLayout(by) {
   selectors.append(by("routerOrderMode").closest("label"));
   routerEditor.prepend(selectors);
   const moves = by("routerMoves");
-  moves.prepend(routerLayout.querySelector("#routerSelectedName"));
+  by("routerOrder").before(routerLayout.querySelector(".router-columns"));
+  moves.prepend(routerLayout.querySelector(".router-selected"));
   by("routerOrder").after(moves);
   for (const [id,label] of [["routerFirst","⇈ First"],["routerUp","↑ Up"],["routerDown","↓ Down"]]) {
     const control = by(id);
@@ -1001,6 +1069,13 @@ function setupPermissionLayout(by) {
   function comparableName(name) {
     return name.normalize("NFC").toLowerCase().replace(/[\p{P}\s]+/gu,"");
   }
+  by("starterActions").onclick = event => {
+    const text=event.target.closest("[data-starter]")?.dataset.starter, draft=by("prompt");
+    if (!text || draft.value || draft.readOnly || draft.disabled) return;
+    draft.setRangeText(text,0,0,"end");
+    draft.dispatchEvent(new Event("input",{bubbles:true}));
+    draft.focus();
+  };
   by("welcomeWorkspace").onclick = () => api.postMessage({type:"chooseWorkspace"});
   by("welcomeProfile").onclick = () => api.postMessage({type:"setup"});
   api.onMessage(message => {

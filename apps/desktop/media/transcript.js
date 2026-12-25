@@ -208,6 +208,15 @@ function createDesktopTranscript(chat, openRestart) {
     return toolbar;
   }
 
+  // Decorate only literal verdicts. Leave links, code, prose and the text
+  // used by search and both clipboard formats untouched.
+  function decorateCell(cell, heading) {
+    if (cell.childElementCount || !/^(?:result|status)$/i.test(heading.textContent.trim())) return;
+    const value = cell.textContent.trim().toLowerCase();
+    if (["pass","passed","review","fail","failed"].includes(value))
+      cell.dataset.verdict = value === "review" ? value : value.startsWith("p") ? "pass" : "fail";
+  }
+
   function tableControls(grid, markdown) {
     const bar = element("div","table-toolbar");
     const expand = element("button","transcript-copy","Expand");
@@ -578,7 +587,7 @@ function createDesktopTranscript(chat, openRestart) {
     } else {
       body.classList.add("reply-markdown");
       const markdown = markdownReply(body, {
-        fileReference, codeBlock, tableControls, headingOffset:2,
+        fileReference, codeBlock, tableControls, decorateCell, headingOffset:2,
       });
       // The rendered DOM drops Markdown delimiters and contains UI labels.
       // Preserve the original stream, including its line endings, for copying.

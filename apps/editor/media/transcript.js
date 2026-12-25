@@ -159,7 +159,7 @@ function conversationCitationLocation(target) {
 
 // Append model output through DOM APIs. The current line is provisional until
 // its newline arrives; completed blocks and their keyboard focus stay intact.
-function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, tableControls, headingOffset = 0, interactiveLinks = true,
+function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, tableControls, decorateCell, headingOffset = 0, interactiveLinks = true,
     element = name => document.createElement(name), webLink = conversationWebLink, citation = (label,target)=>conversationCitation(label,target) } = {}) {
   const tokens = new RegExp([
     ...conversationLinkPatterns,
@@ -266,6 +266,7 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
       if (tag === "th") cell.scope = "col";
       if (alignment && alignment!=="left") cell.className = "align-" + alignment;
       inline(cell, values[index] || "");
+      if (tag === "td" && decorateCell) decorateCell(cell,container.parentElement.tHead.rows[0].cells[index]);
       if (tag==="td" && /^[(+−-]?[\p{Sc}]?\s*\d[\d,.'\u202f]*(?:%|\))?$/u.test(cell.textContent))
         cell.dataset.numeric=alignment || "auto";
       row.append(cell);

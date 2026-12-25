@@ -27,6 +27,11 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     await require("./find-diff-and-customizations.cjs").filterSkills(dialog);
     await check("fixture-keep").check();
     assert.match(await dialog.locator("#resourceChatTokens").textContent(),/~[\d,]+ tokens in chat/);
+    const workspaceSummary=await dialog.locator(".resource-bulk").boundingBox();
+    const chatSummary=await dialog.locator(".resource-summary").boundingBox();
+    assert.ok(chatSummary.x>=workspaceSummary.x+workspaceSummary.width && chatSummary.y===workspaceSummary.y);
+    assert.ok(await check("fixture-keep").evaluate(input=>
+      getComputedStyle(input.closest(".resource-row")).boxShadow!=="none"));
     const column = await dialog.locator(".resource-columns .resource-tokens").boundingBox();
     const sizes = await dialog.locator("#resourceRows .resource-tokens").evaluateAll(nodes =>
       nodes.map(node=>node.getBoundingClientRect().right));

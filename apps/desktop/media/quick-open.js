@@ -20,7 +20,13 @@ function renderDesktopMention(row,item,query) {
   const path=item.path.replaceAll("\\","/"), hits=pattern ? [...path.matchAll(pattern)] : [];
   if (item.kind==="file") {
     const start=path.lastIndexOf("/")+1;
-    appendPickerMatch(name,path,start,path.length,hits);
+    const dot=path.lastIndexOf(".");
+    if (dot>start && path.length-dot<=11) {
+      const stem=document.createElement("span"), extension=document.createElement("span");
+      appendPickerMatch(stem,path,start,dot,hits);
+      appendPickerMatch(extension,path,dot,path.length,hits);
+      name.append(stem,extension);
+    } else appendPickerMatch(name,path,start,path.length,hits);
     if (start) appendPickerMatch(parent,path,0,start,hits);
     else parent.textContent="./";
     row.append(fileGlyph(path),name,parent);

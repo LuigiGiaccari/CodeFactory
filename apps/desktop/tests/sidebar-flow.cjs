@@ -107,7 +107,8 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await page.locator("#sideSessionList .side-match-group").nth(1).waitFor();
     await queryField.press("Escape");
     const unreadTab = page.getByRole("tab",{name:"A second workspace conversation · Completed · Unread reply",exact:true});
-    await unreadTab.locator('[data-status="complete"]').waitFor();
+    await unreadTab.locator('[data-status="complete"]').waitFor({state:"attached"});
+    assert.ok(await unreadTab.locator('[data-status="complete"]').isHidden(),"The unread dot replaces the routine check");
     const status = control => control.evaluate(button=>{
       const icon=button.querySelector(".side-status-icon");
       return [icon.querySelector("use").getAttribute("href"),getComputedStyle(icon).color,

@@ -114,5 +114,14 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await dialog.waitFor({state:"detached"});
   assert.ok(await expand.evaluate(el=>document.activeElement===el));
   assert.equal(await region.locator("tbody tr").count(),50);
+  const results="| Notes | Result | Status |\n| --- | --- | --- |\n| Pass | Pass | Review |\n| Review | Failed | Needs review |\n| Fail | `Pass` | 0.01 |";
+  await emit({type:"clear"},{type:"running"},{type:"delta",text:results},{type:"finished"});
+  await region.locator("tbody tr").nth(2).waitFor();
+  assert.deepEqual(await region.locator("td[data-verdict]").evaluateAll(cells=>cells.map(cell=>[cell.dataset.verdict,cell.textContent])),
+    [["pass","Pass"],["review","Review"],["fail","Failed"]],"Only explicit verdicts in result columns get an icon");
+  await region.getByRole("button",{name:"Copy table",exact:true}).press("Space");
+  await region.getByRole("button",{name:"Copy for spreadsheet",exact:true}).click();
+  await region.getByText("Copied",{exact:true}).waitFor();
+  assert.equal(await readClipboard(),"Notes\tResult\tStatus\r\nPass\tPass\tReview\r\nReview\tFailed\tNeeds review\r\nFail\tPass\t0.01");
   console.log("Table copy preserved spreadsheet cells and original Markdown for each table by mouse and keyboard.");
 };

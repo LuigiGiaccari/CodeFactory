@@ -8,6 +8,18 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
   const manage=page.getByRole("button",{name:"Manage projects",exact:true});
   assert.ok((await manage.boundingBox()).width<=36,"Projects has a compact action beside the brand");
   const prompt=page.locator("#prompt"),expand=page.locator("#expandPrompt"),model=page.locator("#models");
+  const starters=page.locator("#starterActions");
+  const countBefore=requests.length;
+  for (const title of ["Explain project","Review changes","Find tests"]) {
+    const button=starters.getByRole("button",{name:title,exact:true});
+    const message=await button.getAttribute("data-starter");
+    await button.click();
+    assert.equal(await prompt.inputValue(),message);
+    assert.ok(await prompt.evaluate(node=>document.activeElement===node && node.selectionStart===node.value.length));
+    assert.ok(await starters.isHidden());
+    await prompt.fill("");
+  }
+  assert.equal(requests.length,countBefore,"Starter buttons fill a draft without sending");
   await require("./folded-paste-and-model-filters.cjs")(page);
   const original=await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getContentSize());
   const resize=async size=>{

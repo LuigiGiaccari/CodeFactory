@@ -75,7 +75,13 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     await disclosure.press("Enter");
     assert.equal(await disclosure.getAttribute("aria-expanded"),"true");
     assert.deepEqual(await page.locator("#pastedText pre").allTextContents(),evidence);
+    const rows=page.locator("#attachment .attachment-chip");
+    assert.ok(await rows.evaluateAll(items=>[".attachment-name",".attachment-remove"].every(selector=>{
+      const lefts=items.map(item=>item.querySelector(selector).getBoundingClientRect().left);
+      return lefts.length===2 && Math.abs(lefts[0]-lefts[1])<1;
+    })),"Names and Remove controls stay aligned across attachment types");
     const selected=page.getByRole("button",{name:"Preview swatch.js · lines 2–2",exact:true});
+    assert.equal(await selected.locator(".attachment-symbol").getAttribute("data-type"),"JS");
     const sourceHint=()=>selected.evaluate(button=>getComputedStyle(button,"::before").content);
     await selected.hover();
     assert.equal(await sourceHint(),"none","A fully visible file and range need no duplicate hint");
