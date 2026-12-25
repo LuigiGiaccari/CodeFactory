@@ -9,7 +9,6 @@ test("search follows the selected queue and review subfilter, preserving origina
     {...retry,status:"Approval needed",outcome:"complete"},{...north,sessionId:"seen",outcome:"complete",reviewed:true}];
   const active=[{...north,status:"Open"},{status:"Running"},saved[2]];
   const targets=(filter,selection)=>conversationSearchTargets(saved,active,filter,selection);
-  assert.deepEqual(targets("open"),[north,retry]);
   assert.deepEqual(targets("unread"),[south]);
   assert.deepEqual(targets("review","all"),[retry,north,south]);
   assert.deepEqual(targets("review","approval"),[retry]);
@@ -24,7 +23,6 @@ test("Unread includes manually marked and reviewed chats without double-counting
   const saved = [manual,reply,{sessionId:"read",outcome:"complete"}];
   const active = [{...reply,windowId:3},{status:"Approval needed",windowId:4}];
   assert.deepEqual(filterConversationRows(saved,active,"unread"),{rows:[manual,reply],unreadCount:2,next:manual});
-  assert.deepEqual(filterConversationRows(saved,active,"open").rows,active);
   assert.deepEqual(filterConversationRows(saved,active).rows,[...saved,active[1]]);
 });
 

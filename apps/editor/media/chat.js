@@ -893,7 +893,7 @@ function conversationCitation(label,target) {
     sendItem(item);
   }
   function sendItem(item,queueFiles) {
-    if (submit(item.text,false,{queued:true,queueFiles})) {
+    if (submit(item.text,false,{queued:true,queueFiles,forwardedPrompt:item.forwardedPrompt})) {
       activeFollowup = item;
       waiting.shift();
       held = false;
@@ -1648,6 +1648,24 @@ function conversationCitation(label,target) {
       const firstLocation = !reportingKey && m.type === "location";
       reportingKey = m.conversationKey;
       if (firstLocation && by("reportDialog").open) loadDiagnostics();
+    }
+    if (!editor && m.type === "peerPrompt") {
+      const accept = (m.draftKey === draftKey && savedSession || runningKey && m.draftKey === runFileScope) &&
+        Date.now() < m.expires && waiting.length < 20 && !exceedsMessageLimit(m.prompt);
+      if (!accept) { post("peerPromptResult",{id:m.id,queued:false}); return; }
+      const previousHeld = held;
+      waiting.push({id:m.id,kind:"queue",text:m.prompt,forwardedPrompt:true});
+      if (waiting.length === 1) held = false;
+      try { writeWaiting(); }
+      catch {
+        waiting.pop();
+        held = previousHeld;
+        post("peerPromptResult",{id:m.id,queued:false});
+        return;
+      }
+      post("peerPromptResult",{id:m.id,queued:true});
+      startNext(false);
+      return;
     }
     if (m.type === "scheduleDue" && m.conversationKey === reportingKey && savedSession && !runningKey && !composerUnavailable() && !by("renameChatDialog").open &&
         !by("rewriteDialog").open && !by("reportDialog").open && !by("issueDialog").open) {
@@ -2423,7 +2441,7 @@ function conversationCitation(label,target) {
     if (!editor && draftKey) document.dispatchEvent(new CustomEvent("draft-input",{detail:{draftKey,hasText:!!prompt.value.trim()}}));
     estimateDraft();
   };
-  function submit(text,clearComposer,{queued=false,queueFiles,resumeFailedTurn,retryAttachments}={}) {
+  function submit(text,clearComposer,{queued=false,queueFiles,forwardedPrompt,resumeFailedTurn,retryAttachments}={}) {
     const retry=retryAttachments!==undefined;
     const useDraft = !queued && resumeFailedTurn === undefined && !retry;
     const recalled=useDraft && isRecalling();
@@ -2457,7 +2475,7 @@ function conversationCitation(label,target) {
       submittedDraft=draft;
     }
     lock(true);
-    post("run", { prompt: text, conversationKey:reportingKey, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}),
+    post("run", { prompt: text, conversationKey:reportingKey, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}),...(forwardedPrompt && {forwardedPrompt:true}),
       ...(recalled && {recalled}),...(queueFiles && {queueFiles}),...(retry && {retryAttachments,keepDraftAttachmentIds:context.links?.attachmentIds() || []}),...(resumeFailedTurn !== undefined && {resumeFailedTurn}) });
     return true;
   }

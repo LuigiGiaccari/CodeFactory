@@ -1075,7 +1075,7 @@
         by("sideOrganizeStatus").textContent="Restored "+(group.title || "conversation")+".";
         if (current()) {
           dialog.close();
-          (query ? filter : by("sideAllChatsFilter")).focus({preventScroll:true});
+          (query ? filter : by("sideFilterToggle")).focus({preventScroll:true});
         }
         if (query) updateSearch();
         else await hierarchy.refresh();
@@ -1497,7 +1497,7 @@
     }
     const hasPins = !!pinnedList.childElementCount;
     pinnedList.hidden = !hasPins;
-    by("sideHistoryHeading").textContent = query ? "Search results" : "Chats";
+    if (query) by("sideHistoryHeading").textContent = "Search results";
     list.setAttribute("aria-label",query ? "Matching conversations" : "Saved conversations");
     hierarchy.render(!!query,list.childElementCount);
     conversationMenu.reconcile();

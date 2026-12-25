@@ -1224,6 +1224,8 @@ export function createChatHost(api) {
             },
             approveEdit: (change,compare) => approval(() => api.approve({...change,workspace},controller.signal,compare),true),
             approveCommand: command => approval(() => api.approveCommand?.(command,controller.signal)),
+            peerConversation:api.peerConversation && !message.forwardedPrompt && ((request,signal) =>
+              api.peerConversation(request,signal,toolApproval)),
             allowAdo: () => api.canManageProfile?.() === true,
             approveAdo: proposal => toolApproval("Allow this Azure DevOps operation?",proposal),
             approveRead: proposal => toolApproval("Allow this read?",proposal),

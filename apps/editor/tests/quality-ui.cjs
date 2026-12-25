@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const quality = require("../../../tests/quality-fixture.cjs");
-const { clickTool, openWritingTools } = require("./conversation-tools.cjs");
+const { clickTool } = require("./conversation-tools.cjs");
 
 exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HOME,inlineRestart=false,attachForReview,followupCount,restartDesktop,checkpoint,selectSession=id=>frame.locator("#sessions").selectOption(id)}) {
   const {id,file} = await quality.seed(home,workspace);
@@ -79,7 +79,6 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   if (attachForReview) await attachForReview();
   await draft.fill(quality.draft);
   await draft.evaluate(el=>el.setSelectionRange(2,7,"backward"));
-  await openWritingTools(frame);
   await frame.locator("#composer #improve").click();
   const review=frame.locator("#rewriteDialog[open]");
   await review.locator("#rewriteDiff ins").first().waitFor();
@@ -90,7 +89,6 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   await review.locator("#keepOriginal").click();
   assert.deepEqual(await draft.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection,el===document.activeElement]),
     [quality.draft,2,7,"backward",true]);
-  await openWritingTools(frame);
   await frame.locator("#composer #improve").click();
   await review.locator("#useRewrite").click();
   assert.equal(await draft.inputValue(),quality.suggestion);

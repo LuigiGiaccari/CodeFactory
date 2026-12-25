@@ -46,6 +46,7 @@
       ["showPlan","View plan","saved plan","Save a plan in this conversation."],
       ["executePlan","Execute plan","run saved plan","Save a plan in this conversation."],
       ["jobs","Background jobs","command monitor workspace output",workspace],
+      ["reviewActivity","Review activity","waiting approval running completed conversations"],
       ["mail","Conversation messages","inbox mail",conversation],
       ["restart","Restart or summarize from a message","fork undo turn summarize through",conversation],
       ["compact","Compact context","summarize",conversation],
@@ -72,7 +73,7 @@
     new:"conversations", draftsToggle:"rename", sideFilterToggle:"search", findInConversation:"search", expandPrompt:"expand",
     attach:"file", attachImage:"image", attachSelection:"search-file", attachHighlighted:"copy",
     manageSchedule:"clock", newConversationTab:"conversations", switchConversationTab:"search", reopenConversationTab:"restart", importChat:"share",
-    models:"settings", writingTools:"rename", customizations:"settings", improve:"rename", browsePrompts:"clock",
+    models:"settings", writingTools:"rename", customizations:"settings", improve:"wand", browsePrompts:"clock",
     improveWithPastes:"rename", responseDetail:"settings", openInsights:"usage", memory:"bookmark",
     showPlan:"file", executePlan:"play", jobs:"terminal", mail:"conversations", restart:"restart",
     compact:"compact", report:"bug", exportChat:"export", showReport:"file", openIssue:"bug",
@@ -80,7 +81,7 @@
     actPermissions:"reviewed", "desktop-update":"reload",
     openCommandPalette:"search", gitReview:"diff", queueWithFiles:"file", queueWithImage:"image",
     queueWithLines:"search-file", editorContext:"terminal", usageFromWritingTools:"usage",
-    sideLabel:"conversations",
+    reviewActivity:"reviewed", sideLabel:"conversations",
   };
   // Use the same symbols for commands in the palette and their menu entries.
   for (const row of document.querySelectorAll(":is(#toolsMenu, #attachMenu, #writingMenu) :is(button, label)")) {

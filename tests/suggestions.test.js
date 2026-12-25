@@ -14,7 +14,7 @@ const config = {
   profiles:[{id:"main",pool:["first","second"],rules:[]}],defaultProfile:"main",
 };
 
-test("suggestions fit each fallback model with escaped Unicode, tool floods and absolute message references",async()=>{
+test("copyediting sends only the draft to each fallback model",async()=>{
   const commandOutput = ("\u0001界😀\n\"").repeat(3000);
   const session = {mode:"plan",messageOffset:9000,compaction:{summary:"Keep the fixture format."},
     messages:[{role:"user",content:"Use the current fixture."},
@@ -27,12 +27,7 @@ test("suggestions fit each fallback model with escaped Unicode, tool floods and 
     const data=JSON.parse(options.messages[1].content);
     inspected.push(options.model);
     assert.ok(estimateTokens(options.messages)<=config.models.find(model=>model.id===options.model).maxInputTokens);
-    assert.equal(data.mode,"plan");
-    assert.equal(data.draft,draft);
-    assert.equal(data.history[0].message,9001);
-    assert.equal(data.history[0].text,session.messages[0].content);
-    assert.equal(data.history.at(-1).message,9074);
-    assert.ok(data.history.some(entry=>entry.role==="tool"));
+    assert.deepEqual(data,{draft});
     if (options.model==="first") throw Object.assign(Error("busy"),{retryable:true});
     return {text:"Check the fixture and document the result."};
   }});
@@ -140,6 +135,11 @@ test("manual rewrites retain the provider's complete multiline draft",async()=>{
   assert.equal(result.suggestion,rewrite);
 });
 
+test("copyediting rejects a rewrite that expands a short request into a plan",async()=>{
+  await assert.rejects(suggest({config,session:{messages:[]},input:{draft:"fix teh typos"},clean:t=>t,
+    trackedCall:async()=>({text:"Perform a detailed analysis. ".repeat(20)})}),/expanded the draft/);
+});
+
 test("an oversized draft is kept intact or rejected before a suggestion provider call",async()=>{
   const draft="\u0003".repeat(780);
   const profile={...config,profiles:[{...config.profiles[0],classifier:{enabled:true,model:"first",timeoutMs:1000}}]};
@@ -229,6 +229,10 @@ test("suggestions select recent evidence from an uncompacted archive and preserv
     assert.equal(calls[0].reads,calls[1].reads,"fallback reread the archive");
     if (!legacy) assert.ok(reads<=2,"suggestion read "+reads+" immutable parts");
     const history=calls[1].history;
+    if (!followup) {
+      assert.equal(history,undefined);
+      return result.cost.calls;
+    }
     assert.ok(history.some(m=>m.message===8191 && m.text===messages[8190].content));
     assert.ok(history.some(m=>m.message===8192 && m.text===messages[8191].content));
     if (followup) assert.ok(history.some(m=>m.message===1 && m.text===messages[0].content));

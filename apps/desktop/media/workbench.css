@@ -1492,6 +1492,9 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 }
 #mode { flex-shrink: 0 }
 #attachToggle { anchor-name: --attach-trigger; min-height:30px; padding:4px 5px }
+#improve { display:grid; place-items:center; width:30px; height:30px; padding:4px; background:transparent; color:var(--secondary) }
+#improve:hover:enabled { color:var(--text); background:var(--hover) }
+#improve .action-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
 #writingTools { display:inline-flex; gap:7px; align-items:center; anchor-name:--writing-trigger;
   min-height:30px; font:500 var(--type-control) var(--ui); padding:4px; color:var(--secondary); border:0; background:transparent }
 #writingMenu { position-anchor:--writing-trigger; right:anchor(right) }

@@ -176,6 +176,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideHierarchy .side-session-list { overflow:visible }
 #workspaceSidebar #sideHierarchy button.side-rename-button { width:26px; padding:3px; display:grid; place-items:center }
 .side-row-status { display:inline-flex; align-items:center; gap:6px; min-width:0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+.side-review-marker { display:inline-flex; align-items:center; color:var(--accent); flex:none }
+.side-review-marker .ui-icon { width:15px; height:15px }
 .side-status-icon { width:15px; height:15px; color:var(--secondary) }
 .side-chat-pin { width:14px; height:14px; flex:none; color:var(--accent) }
 .side-status-icon:is([data-status="running"],[data-status="open"]) { color:var(--accent) }
@@ -506,25 +508,16 @@ body.side-collapsed #workspaceSidebar { display:none }
   :is(#fileTextResults,#sideSessionList,#projectChats,#draftsList,#memoryRows) mark { color:MarkText; background:Mark; forced-color-adjust:none }
   #quickOpenResults li[aria-selected="true"], #fileTextResults [aria-current="true"] { outline:2px solid Highlight; outline-offset:-2px }
 }
-#workspaceSidebar :is(#new,#sideFilterToggle,#sideUnreadFilter),#sideChatViews button { padding:3px 6px; min-height:28px; background:transparent; font-size:.79rem; font-weight:600 }
-#sideChatViews { display:flex; flex:none; flex-wrap:wrap; gap:0 6px; border-bottom:1px solid var(--side-edge) }
-#workspaceSidebar #sideChatViews button,#workspaceSidebar #sideUnreadFilter { color:var(--secondary); white-space:nowrap; font-variant-numeric:tabular-nums }
-#workspaceSidebar #sideChatViews button { border-radius:3px 3px 0 0; min-height:31px; font:500 var(--type-control) var(--ui); padding:3px 6px; background:transparent }
-#workspaceSidebar #sideChatViews [aria-pressed="true"],#workspaceSidebar #sideUnreadFilter[aria-pressed="true"] { color:var(--accent); font-weight:600; box-shadow:inset 0 -2px var(--accent) }
-#sideReviewFilter[data-waiting] #sideReviewCount { color:light-dark(#865600,#f0c67b) }
-#sideReviewFilter[data-waiting] #sideReviewCount::before { content:"! "; font-weight:700 }
+#workspaceSidebar :is(#new,#sideFilterToggle,#sideUnreadFilter) { padding:3px 6px; min-height:28px; background:transparent; font-size:.79rem; font-weight:600 }
+#workspaceSidebar #sideUnreadFilter { color:var(--secondary); white-space:nowrap; font-variant-numeric:tabular-nums }
+#workspaceSidebar #sideUnreadFilter[aria-pressed="true"] { color:var(--accent); font-weight:600; box-shadow:inset 0 -2px var(--accent) }
 #sideHierarchy[data-filtered] #sideArchive { display:none }
 #sideUnreadCount { color:var(--accent) }
 .side-history-heading .side-actions { flex-wrap:wrap; justify-content:flex-end }
-@container conversation-pane (max-width:236px) {
-  #sideChatViews { gap:0 3px }
-  #workspaceSidebar #sideChatViews button { padding-inline:3px; font-size:var(--type-meta) }
-}
 #workspaceSidebar #new { width:100%; flex:none; margin-bottom:5px; padding:6px 10px; text-align:left; color:var(--text); background:var(--side-selected); border-color:var(--side-edge) }
 #new::before { content:"+"; font-weight:400; margin-right:8px }
 #workspaceSidebar #sideFilterToggle { display:grid; place-items:center; width:28px; color:var(--secondary) }
 #workspaceSidebar :is(#new,#sideFilterToggle,#sideUnreadFilter):not(:disabled):hover,
-#workspaceSidebar #sideChatViews button:hover,
 #workspaceSidebar #sideFilterToggle[aria-expanded="true"] { background:var(--hover) }
 .side-search { display:flex; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); padding:0 6px; margin:2px 0 }
 .side-search input { font:inherit; font-size:.79rem; flex:1; min-width:0; border:0; background:transparent; padding:7px 3px }
@@ -712,10 +705,6 @@ body.side-collapsed #workspaceSidebar { display:none }
   #sideSessionList .side-match-group button:focus mark:first-of-type { background:var(--match-bg); color:var(--match-ink); text-decoration:none }
 }
 #workspaceSidebar #sideSessionList .side-match-meta .side-match { min-width:0 }
-#workspaceSidebar #sideChatViews button:focus-visible { outline-offset:-2px }
-@media (forced-colors:active) {
-  #sideChatViews [aria-pressed="true"] { text-decoration:underline; text-underline-offset:4px }
-}
 #workspaceSidebar #sideSessionList .side-match:is([aria-current],:focus-visible) { outline:2px solid var(--focus); outline-offset:-2px }
 #chat article.search-hit { position:relative; outline:0 }
 #chat ::highlight(conversation-results) { color:var(--match-ink); background:var(--match-bg) }

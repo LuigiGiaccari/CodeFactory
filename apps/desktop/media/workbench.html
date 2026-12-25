@@ -57,6 +57,7 @@
       <button id="restart" type="button" aria-description="Choose a message to restart or summarize from" hidden>Restart or summarize…</button>
       <button id="jobs" type="button" hidden>Background jobs</button>
       <button id="manageSchedule" type="button" aria-haspopup="dialog" aria-controls="scheduleDialog" aria-description="Schedule a text follow-up for this conversation. Attachments stay in your draft." hidden><span class="action-label">Scheduled follow-up</span></button>
+      <button id="reviewActivity" type="button" aria-controls="sideAttentionReview">Review activity</button>
       <button id="mail" type="button" hidden>Conversation messages</button>
     </div>
     <div class="menu-section" role="group" aria-labelledby="reportToolsHeading">
@@ -424,10 +425,12 @@
             </div>
           </div>
         </div>
+        <button id="improve" type="button" aria-haspopup="dialog" aria-controls="rewriteDialog" title="Improve spelling, grammar and Markdown" disabled>
+          <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-wand"/></svg><span class="action-label">Improve prompt</span>
+        </button>
         <button id="writingTools" type="button" popovertarget="writingMenu" aria-label="Options" title="Options"><span class="toolbar-label">Options</span><span class="disclosure-arrow" aria-hidden="true"></span></button>
         <div id="writingMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="writingTools">
           <button type="button" id="customizations" aria-haspopup="dialog" aria-controls="customizationsDialog" disabled><span class="action-label">Skills &amp; agents</span></button>
-          <button id="improve" type="button" title="Improve this prompt using the suggestion model in Router settings" disabled><span class="action-label">Improve prompt</span></button>
           <button id="improveWithPastes" type="button" title="Send the instruction and pasted text to the suggestion model for rewriting" hidden>Improve including pasted text</button>
           <button type="button" id="browsePrompts" hidden aria-haspopup="dialog" title="Find a sent prompt and edit or insert it without sending"><span class="action-label">Prompt history…</span></button>
           <label hidden id="sideLabel" title="Ask a read-only question using this conversation. Future turns omit the exchange.">
