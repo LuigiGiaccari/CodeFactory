@@ -53,6 +53,38 @@ test("duplicate attachment labels retain only the distinguishing workspace suffi
   assert.equal(items()[0].label,"config.json");
 });
 
+test("saved excerpt batches replace atomically and undo only their own snapshots",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-search-batch-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true}));
+  const root=path.join(tmp,"workspace"), data=path.join(tmp,"data"), posts=[];
+  await fs.mkdir(root);
+  const make=()=>contextPanel({draftAttachments:draftAttachmentStore(data)},async()=>{},(type,message)=>posts.push({type,...message}));
+  const key="ws.new";
+  const item=(line,batch)=>({kind:"selection",name:"result.js",text:"call "+line,startLine:line,endLine:line,
+    sourceRange:{path:"result.js",startColumn:0,includeBreak:false,excerpt:{batch,lines:[line],padding:0,revision:"current"}}});
+  let panel=make();
+  await panel.selectDraft(key,undefined,false,root);
+  await panel.add({kind:"text",name:"before",text:"before"});
+  await panel.replaceExcerpts([item(8,"a"),item(21,"a")]);
+  await panel.replaceExcerpts([item(1,"b")]);
+  await panel.add({kind:"text",name:"after",text:"after"});
+  const original=panel.references();
+  assert.equal(original.some(ref=>ref.excerpt),false);
+  const replacing={batch:"a",ids:original.slice(1,3).map(ref=>ref.id)};
+  panel=make();
+  await panel.selectDraft(key,undefined,false,root);
+  panel.report();
+  assert.deepEqual(posts.at(-1).items[1].excerpt.lines,[8]);
+  await assert.rejects(panel.replaceExcerpts([],{...replacing,ids:[original[0].id]}),/excerpts changed/);
+  await assert.rejects(panel.replaceExcerpts(Array(6).fill(item(8,"next")),replacing),/maximum eight/);
+  assert.deepEqual(panel.references(),original);
+  await panel.replaceExcerpts([item(10,"next")],replacing);
+  assert.deepEqual(panel.values().map(item=>item.text),["before","call 10","call 1","after"]);
+  await assert.rejects(panel.replaceExcerpts([],replacing),/excerpts changed/);
+  await panel.replaceExcerpts([],{batch:"next",ids:[panel.references()[1].id]});
+  assert.deepEqual(panel.references().map(ref=>ref.id),[original[0].id,original[3].id,original[4].id]);
+});
+
 test("background attachment checks report only source status and respect the exact revision kept",async()=>{
   const posts=[], draftKey="ws.saved";
   let text="second";

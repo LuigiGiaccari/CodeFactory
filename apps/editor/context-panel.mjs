@@ -168,6 +168,15 @@ export function contextPanel(api,getEngine,post) {
   }
   function report(change) {
     const items=references();
+    // Keep search metadata local to the composer, out of receipts and retries.
+    for (const ref of items) {
+      const item=attachments.get(ref.id), range=item.sourceRange;
+      const excerpt=range?.excerpt;
+      if (item.kind==="selection" && typeof excerpt?.batch==="string" && Array.isArray(excerpt.lines) &&
+          excerpt.lines.length>0 && excerpt.lines.length<=256 && excerpt.lines.every(Number.isSafeInteger) &&
+          [0,1,2,3,5].includes(excerpt.padding) && typeof excerpt.revision==="string")
+        ref.excerpt={...excerpt,name:item.name,path:range.path,repository:range.repository};
+    }
     const paths=Array.from(attachments.values(),item=>item.sourcePath);
     const diffKeys=Array.from(attachments.values()).filter(item=>item.kind==="text" && item.name.startsWith("Diff · "))
       .map(item=>createHash("sha256").update(item.text).digest("hex"));
@@ -232,7 +241,12 @@ export function contextPanel(api,getEngine,post) {
           // Snapshot IDs are immutable, including IDs held by a failed send.
           const replacementId=randomUUID(), next=new Map();
           for (const [key,value] of attachments) {
-            if (key===id) next.set(replacementId,{...item,...current,keptRevision:undefined});
+            if (key===id) {
+              const replacement={...item,...current,keptRevision:undefined};
+              // An updated snapshot no longer represents the original search result.
+              if (item.sourceRange?.excerpt) replacement.sourceRange={...item.sourceRange,excerpt:undefined};
+              next.set(replacementId,replacement);
+            }
             else next.set(key,value);
           }
           const bytes=Array.from(next.values()).reduce((sum,value)=>sum+(value.bytes?.length || 0),0);
@@ -273,6 +287,24 @@ export function contextPanel(api,getEngine,post) {
     }
     await replace(next,undefined,change);
   }
+  async function replaceExcerpts(items,replacing) {
+    if (!replacing) return addAll(items);
+    // Compare the entire original batch before touching the draft. Replacing
+    // it in place preserves unrelated files added before or after the search.
+    const ids=[];
+    for (const [id,item] of attachments) {
+      if (item.kind==="selection" && item.sourceRange?.excerpt?.batch===replacing.batch) ids.push(id);
+    }
+    if (!replacing.batch || !ids.length || !Array.isArray(replacing.ids) || ids.length!==replacing.ids.length ||
+        ids.some((id,i)=>id!==replacing.ids[i])) throw Error("These excerpts changed. Reopen the selection in your draft.");
+    if (attachments.size-ids.length+items.length>8) throw Error("Remove an attachment before adding another (maximum eight).");
+    const next=new Map();
+    for (const [id,item] of attachments) {
+      if (id===ids[0]) for (const excerpt of items) append(next,excerpt);
+      if (!ids.includes(id)) next.set(id,item);
+    }
+    await replace(next);
+  }
   async function addFiles(files,imagesOnly=false) {
     if (!files.length) return;
     const next=new Map(attachments), skipped=[], previews=[];
@@ -306,7 +338,7 @@ export function contextPanel(api,getEngine,post) {
     restoredTabs.delete(draftKey);
   }
   return {
-    add,addAll,addFiles,findMentions,clearMentions,
+    add,addAll,replaceExcerpts,addFiles,findMentions,clearMentions,
     discardParked(key) {parkedAttachments.delete(key);restoredTabs.delete(key);},
     async saveTab(source,composer,target=source,publish) {
       if (!savedTabs || source!==draftKey) throw Error("The conversation changed. Keep editing and try again.");
@@ -516,7 +548,11 @@ export function contextPanel(api,getEngine,post) {
             const extension=path.extname(item.name).toLowerCase();
             const markdown=item.kind!=="missing" && [".md",".markdown",".mdown",".mkd"].includes(extension);
             const prose=item.kind==="missing" || [".txt",".text"].includes(extension) || /^readme$/i.test(item.name);
+            const sourceLocation=api.readAttachmentSource && !isDiff(item) && item.kind!=="missing"
+              ? {path:item.sourceRange?.path ?? item.sourcePath,repository:item.sourceRange?.repository,
+                  startLine:item.startLine ?? 1,endLine:item.endLine} : undefined;
             post("attachmentPreview",{id:message.id,name,format:markdown ? "markdown" : prose ? "prose" : "source",
+              ...(sourceLocation && {sourceLocation}),
               text:item.kind==="missing" ? "This saved attachment is unavailable. Reattach it from the composer or remove it." : item.text});
           }
           if (message.type==="attachmentPreview") await reviewSource(message,item);

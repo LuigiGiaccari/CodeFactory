@@ -69,6 +69,13 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.locator("#sideAddSelection").click();
   await page.getByRole("button",{name:"Preview "+file+" · lines 6301–6301",exact:true}).click();
   assert.equal(await page.locator("#attachmentText").textContent(),query);
+  await page.locator("#attachmentFindToggle").click();
+  await page.locator("#attachmentQuery").fill(query);
+  assert.equal(await page.locator("#attachmentMatchCount").textContent(),"1 of 1 · Line 6301");
+  assert.equal(await page.locator(".attachment-line-numbers").textContent(),"6301");
+  await page.locator("#attachmentSourceStatus").filter({hasText:"Matches file on disk"}).waitFor();
+  assert.equal(await page.locator("#attachmentCopyReference").getAttribute("title"),"Copy "+file+":6301 for Quick Open (Ctrl+P)");
+  await page.locator("#attachmentFindClose").click();
   await page.locator("#removeAttachment").click();
   await page.locator("#sideFindText").click();
   assert.equal(await input.inputValue(),query);
@@ -136,6 +143,50 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
     await page.waitForFunction(count=>document.querySelector("#attachment").childElementCount===count,remaining);
   }
   console.log("Find in files merged overlapping context, rejected a stale batch and added two reviewed excerpts to the original draft.");
+
+  // Collect three non-adjacent lines from separate searches. Changing scope
+  // or match options must not discard a check outside the current results.
+  await page.locator("#sideFindText").click();
+  await page.locator("#fileTextFilters").click();
+  await page.locator("#fileTextPattern").fill("batch-a.txt");
+  const pick=async (term,line)=>{
+    await input.fill(term);
+    await results.locator('.file-text-match:has(button[data-path="batch-a.txt"][data-line="'+line+'"]) input').check();
+  };
+  await pick("end",5);
+  await page.locator("#fileTextContext").selectOption("0");
+  await page.locator("#fileTextWholeWord").check();
+  await pick("heading",1);
+  await page.locator("#fileTextPattern").fill("");
+  await pick("body",3);
+  const choices=page.locator("#fileTextSelectedLines button");
+  assert.deepEqual(await choices.allTextContents(),["batch-a.txt:1","batch-a.txt:3","batch-a.txt:5"]);
+  await input.press("Control+Enter");
+  const actions=page.locator("#excerptBatches");
+  await actions.getByText("Edit selection").waitFor();
+  await page.locator("#draftItemsCount").filter({hasText:"batch-a.txt · 3 excerpts"}).waitFor();
+  const ids=()=>chips.evaluateAll(nodes=>nodes.map(node=>node.dataset.id));
+  const original=await ids();
+  await actions.getByText("Edit selection").click();
+  assert.equal(await input.inputValue(),"body");
+  await results.locator('button[data-path="batch-a.txt"]').waitFor();
+  assert.equal(await results.locator("input:checked").count(),1);
+  await page.getByRole("button",{name:"Unselect batch-a.txt:1",exact:true}).click();
+  await page.locator("#fileTextWholeWord").uncheck();
+  await page.getByRole("button",{name:"Update excerpts",exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector("#attachment").childElementCount===2);
+  assert.ok((await ids()).every(id=>!original.includes(id)));
+  const revised=await ids();
+  await actions.getByText("Edit selection").click();
+  await fs.appendFile(path.join(workspace,"batch-a.txt")," changed");
+  await page.locator("#fileTextAdd").click();
+  await page.locator("#fileTextBatchNotice").filter({hasText:"changed since the search"}).waitFor();
+  await input.press("Escape");
+  assert.deepEqual(await ids(),revised);
+  await actions.getByText("Undo batch").click();
+  await page.waitForFunction(()=>document.querySelector("#attachment").childElementCount===0);
+  assert.equal(await prompt.inputValue(),initial);
+  console.log("Three searches on one file stayed grouped. Editing, stale rejection and batch undo preserved the draft.");
 
   const pagedFile = "examples/many-matches.txt", needle = "calcheck";
   const upper = needle.toUpperCase();

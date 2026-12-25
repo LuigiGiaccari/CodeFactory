@@ -282,23 +282,106 @@ function conversationInsights(by,post,estimateDraft,desktop) {
 function gitReviewControls(by,post) {
   const dialog=by("gitReviewDialog"),scope=by("gitReviewScope"),ref=by("gitReviewRef"),run=by("runGitReview");
   const results=by("gitReviewResults"),status=by("gitReviewStatus");
-  let ticket=0,conversationKey;
-  by("gitReview").onclick=()=>{
-    ticket++;
+  const panel=by("gitReviewCoverage"),files=by("gitReviewFiles"),summary=by("gitReviewSummary");
+  const all=by("gitReviewSelectAll"),clear=by("gitReviewClear"),refresh=by("gitReviewRefresh");
+  let ticket=0,conversationKey,timer,rows=[],editing=false;
+  const request=()=>({ticket,conversationKey,target:scope.value,ref:scope.value==="uncommitted"?undefined:ref.value.trim(),
+    model:by("models").value,profile:by("presets").value});
+  function preview(selection,delay=0) {
+    const current=++ticket;
+    clearTimeout(timer);
+    run.disabled=true;
+    editing=false;
+    run.textContent="Run review";
     status.textContent="";
     results.replaceChildren();
-    scope.disabled=ref.disabled=run.disabled=false;
-    dialog.showModal();
+    if (!selection) {
+      panel.hidden=true;
+      files.replaceChildren();
+      rows=[];
+    }
+    if (scope.value!=="uncommitted" && !ref.value.trim()) {
+      status.textContent="Enter a Git revision to preview changes.";
+      return;
+    }
+    if (panel.hidden) status.textContent="Checking local changes…";
+    else summary.textContent="Updating coverage…";
+    const send=()=>{
+      if (dialog.open && current===ticket) post("gitReviewPreview",{...request(),selection});
+    };
+    if (delay) timer=setTimeout(send,delay);
+    else send();
+  }
+  function selected() {
+    return rows.filter(row=>row.input.checked).map(row=>row.id);
+  }
+  function showPreview(m) {
+    const existing=new Map(rows.map(row=>[row.id,row]));
+    const same=rows.length===m.files.length && m.files.every((item,i)=>item.id===rows[i].id);
+    if (!same) files.replaceChildren();
+    rows=m.files.map(item=>{
+      let row=existing.get(item.id);
+      if (!row) {
+        const label=document.createElement("label"),input=document.createElement("input");
+        const kind=document.createElement("span"),path=document.createElement("span"),state=document.createElement("span");
+        label.className="git-change";
+        input.type="checkbox";
+        input.onchange=()=>preview(selected(),150);
+        kind.textContent=item.scope[0].toUpperCase()+item.scope.slice(1);
+        path.textContent=item.path;
+        label.append(input,kind,path,state);
+        row={id:item.id,input,label,state};
+      }
+      if (!same) files.append(row.label);
+      row.input.checked=item.selected;
+      row.input.disabled=item.blocked;
+      const count=item.hunks+(item.hunks===1 ? " hunk" : " hunks");
+      row.state.textContent=item.reason ? (item.hunks ? count+" · partial" : item.reason) : item.selected ? count : "Not selected";
+      row.state.className=item.reason ? "git-exclusion" : "";
+      row.state.title=item.reason || "";
+      return row;
+    });
+    const c=m.coverage,extra=c.changes-rows.length;
+    summary.textContent=m.selected+" selected · "+c.hunks+(c.hunks===1 ? " hunk" : " hunks")+" · ~"+m.tokens.toLocaleString()+" input tokens";
+    summary.title="Estimated input for the initial review. Verifying potential findings can use another call.";
+    by("gitReviewLimits").textContent=c.reviewed+" of "+c.changes+(c.changes===1 ? " change" : " changes")+" included · "+
+      c.partial+" partial · "+c.skipped+" excluded"+(extra ? " · Showing the first "+rows.length+" changes" : "")+
+      " · Up to 40 changes and 32 hunks";
+    all.disabled=!rows.some(row=>!row.input.disabled && !row.input.checked);
+    clear.disabled=!m.selected;
+    panel.hidden=false;
+    status.textContent=!c.changes ? "No changes in this scope." : rows.every(row=>row.input.disabled) ?
+      "All changes are private or unsupported." : !m.selected ? "Select changes to include in the review." :
+      !c.hunks ? "No selected text changes fit this review." : "";
+    run.disabled=!c.hunks;
+  }
+  for (const button of [all,clear]) button.onclick=()=>{
+    for (const row of rows) if (!row.input.disabled) row.input.checked=button===all;
+    preview(selected());
   };
-  scope.onchange=()=>{by("gitReviewRefLabel").hidden=scope.value==="uncommitted";};
+  by("gitReview").onclick=()=>{
+    scope.disabled=ref.disabled=refresh.disabled=false;
+    dialog.showModal();
+    preview();
+  };
+  scope.onchange=()=>{
+    by("gitReviewRefLabel").hidden=scope.value==="uncommitted";
+    preview();
+  };
+  ref.oninput=()=>preview(undefined,400);
+  ref.onkeydown=event=>{if (event.key==="Enter") {event.preventDefault();preview();}};
+  refresh.onclick=()=>preview();
   by("closeGitReview").onclick=()=>dialog.close();
   run.onclick=()=>{
-    if (scope.value!=="uncommitted" && !ref.value.trim()) {ref.focus();return;}
-    scope.disabled=ref.disabled=run.disabled=true;
+    if (run.disabled) return;
+    if (editing) return preview(selected());
+    scope.disabled=ref.disabled=refresh.disabled=run.disabled=true;
+    panel.hidden=true;
     results.replaceChildren();
     status.textContent="Reviewing Git changes…";
-    post("gitReview",{ticket:++ticket,conversationKey,target:scope.value,ref:scope.value==="uncommitted"?undefined:ref.value.trim(),
-      model:by("models").value,profile:by("presets").value});
+    const previewTicket=ticket;
+    ticket++;
+    post("gitReview",{...request(),previewTicket});
   };
   return m=>{
     if (["location","ready","running"].includes(m.type)) {
@@ -306,6 +389,11 @@ function gitReviewControls(by,post) {
       by("gitReview").disabled=m.type==="running" || !conversationKey;
     }
     if (m.type==="runSettled") by("gitReview").disabled=!conversationKey;
+    if (m.type==="gitReviewPreviewResult" && dialog.open && m.ticket===ticket) {
+      if (m.error) {panel.hidden=true;status.textContent=m.error;}
+      else showPreview(m);
+      return;
+    }
     if (m.type==="gitReviewLocation" && dialog.open && m.ticket===ticket) {
       if (m.error) {
         status.textContent=m.error;
@@ -318,7 +406,9 @@ function gitReviewControls(by,post) {
       return;
     }
     if (m.type!=="gitReviewResult" || !dialog.open || m.ticket!==ticket) return;
-    scope.disabled=ref.disabled=run.disabled=false;
+    scope.disabled=ref.disabled=refresh.disabled=run.disabled=false;
+    editing=true;
+    run.textContent="Edit selection";
     if (m.error) {status.textContent=m.error;return;}
     const c=m.coverage;
     status.textContent=c.reviewed+" of "+c.changes+" file changes reviewed · "+c.hunks+" hunks · "+c.partial+" partial · "+m.model;

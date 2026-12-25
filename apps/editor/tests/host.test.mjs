@@ -440,7 +440,15 @@ test("the first Git review exports each paid inference while verification is pen
   t.after(()=>host.cancel());
   await host.handle({type:"ready"});
   const key=events.findLast(event=>event.type==="ready").conversationKey;
-  const review=host.handle({type:"gitReview",conversationKey:key,target:"uncommitted",ticket:1});
+  const target={conversationKey:key,target:"uncommitted"};
+  await host.handle({type:"gitReview",...target,ticket:1});
+  assert.match(events.at(-1).error,/Refresh the Git preview/);
+  await host.handle({type:"gitReviewPreview",...target,ticket:2});
+  const preview=events.findLast(event=>event.type==="gitReviewPreviewResult");
+  assert.equal(preview.coverage.hunks,1);
+  assert.equal(selected,undefined);
+  assert.doesNotMatch(JSON.stringify(preview),/Test fixture|revision/);
+  const review=host.handle({type:"gitReview",...target,previewTicket:2,ticket:3});
   try {
     await Promise.race([started.promise,review.then(()=>{throw Error("Review ended before verification: "+JSON.stringify(events.at(-1)));})]);
     assert.equal(events.findLast(event=>event.type==="usageChanged")?.conversationKey,key);

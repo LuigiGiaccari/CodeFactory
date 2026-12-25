@@ -315,6 +315,7 @@
         <div id="pastedText" role="group" aria-label="Pasted text" hidden></div>
         <fieldset id="attachmentChips" aria-label="Pending attachments" hidden><ul id="attachment"></ul></fieldset>
       </div>
+      <div id="excerptBatches"></div>
       <div id="removedPaste" hidden><span id="removedPasteStatus" role="status"></span> <button type="button" id="undoPasteRemoval">Undo</button></div>
       <button id="undoPromptRewrite" type="button" aria-keyshortcuts="Control+Z Meta+Z" hidden>Undo prompt rewrite</button>
       <button id="undoRecallInsert" type="button" class="side-small" aria-keyshortcuts="Control+Z Meta+Z" title="Restore the draft from before the insertion (Ctrl+Z)" hidden>Undo insertion</button>
@@ -346,6 +347,7 @@
       <div id="promptRecall" hidden>
         <span role="status"><strong>Recalled prompt · Text only<span id="promptRecallEdited" hidden> · Edited</span></strong> <span id="promptRecallDetail"></span></span>
         <button type="button" id="revertRecalledPrompt" title="Restore the originally sent text for this prompt" hidden>Revert</button>
+        <button type="button" id="openPromptHistory" aria-haspopup="dialog" title="Search previous prompts in this conversation">History <span id="historyPosition"></span></button>
         <button type="button" id="insertRecalledPrompt" title="Insert this text at your saved cursor position and keep your draft attachments">Insert into draft</button>
         <button type="button" id="restoreRecalledDraft" title="Leave prompt history and discard temporary edits">Return to draft</button>
       </div>
@@ -402,6 +404,7 @@
         </div>
         <button id="writingTools" type="button" popovertarget="writingMenu" aria-label="Options" title="Options"><span class="toolbar-label">Options</span><span class="disclosure-arrow" aria-hidden="true"></span></button>
         <div id="writingMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="writingTools">
+          <button type="button" id="browsePrompts" hidden aria-haspopup="dialog" title="Find a sent prompt and edit or insert it without sending"><span class="action-label">Prompt history…</span></button>
           <button type="button" id="customizations" aria-haspopup="dialog" aria-controls="customizationsDialog" disabled><span class="action-label">Skills &amp; agents</span></button>
           <button id="improve" type="button" title="Improve this prompt using the suggestion model in Router settings" disabled><span class="action-label">Improve prompt</span></button>
           <button id="improveWithPastes" type="button" title="Send the instruction and pasted text to the suggestion model for rewriting" hidden>Improve including pasted text</button>
@@ -494,6 +497,21 @@
   </fieldset>
   <p id="memoryStatus" role="status"></p>
 </template>
+<dialog id="promptHistoryDialog" aria-labelledby="historyHeading">
+  <div class="checkout-heading"><h2 id="historyHeading">Prompt history</h2>
+    <button id="closePromptHistory" type="button" class="dialog-close" aria-label="Close prompt history" title="Close (Esc)">×</button>
+  </div>
+  <input id="historyQuery" type="search" autocomplete="off" placeholder="Search your prompts in this chat" aria-label="Search prompts in this chat" maxlength="512">
+  <div id="historyCount" role="status"></div>
+  <div id="historyMatches" role="listbox" aria-label="Sent prompts, newest first" tabindex="0"></div>
+  <button type="button" id="historyMore" hidden>Load older prompts</button>
+  <div id="historyPreview" tabindex="0" aria-label="Prompt preview"></div>
+  <div class="history-actions">
+    <span>Text only. Your draft stays here.</span>
+    <button id="historyEdit" type="button" title="Recall the selected prompt for editing">Edit prompt</button>
+    <button id="historyInsert" type="button" title="Insert at your saved cursor without sending">Insert into draft</button>
+  </div>
+</dialog>
 <template id="desktopAttachmentLayout">
   <div class="attachment-review-header">
     <h2 id="attachmentReviewHeading">Attachments for the next message</h2>
@@ -517,6 +535,9 @@
       </div>
       <div id="attachmentSourceReview" hidden>
         <span id="attachmentSourceStatus" role="status"></span>
+        <button id="attachmentOpenSource" class="side-small" type="button" hidden>Open source</button>
+        <button id="attachmentCopyReference" class="side-small" type="button" hidden>Copy line reference</button>
+        <span id="attachmentCopyStatus" role="status"></span>
         <button id="compareAttachment" type="button" class="side-small" aria-expanded="false" aria-controls="attachmentOnDisk">Compare</button>
         <button id="keepAttachment" type="button" class="side-small">Keep original</button>
         <button id="updateAttachment" type="button" class="side-small">Update</button>

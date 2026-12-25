@@ -1,7 +1,7 @@
 function createDraftBrowser(by,api,storage,showComposer) {
   const dialog=by("draftsDialog"), query=by("draftsQuery"), status=by("draftsStatus");
   const project=by("draftsProject"), folder=by("draftsFolder"), list=by("draftsList");
-  const filters=by("draftsFilters");
+  const filters=by("draftsFilters"), tabs=by("draftsTabs");
   const preview=by("draftPreview"), resume=by("draftResume");
   const content=by("draftPreviewContent"), matches=by("draftPreviewMatches"), find=by("draftPreviewNeedle");
   const previous=by("draftPreviewPrevious"), next=by("draftPreviewNext"), count=by("draftPreviewMatchCount");
@@ -72,8 +72,19 @@ function createDraftBrowser(by,api,storage,showComposer) {
   const date=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
   const time=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit"});
   let rows=[], generation=0, opening=false;
-  // Keep the text in the same store as its composer. The host resolves the
-  // opaque keys to current project locations and checks saved file manifests.
+  function localKeys() {
+    const keys=new Set(privateFiles.keys());
+    for (let i=0;i<storage.length;i++) {
+      const key=storage.key(i);
+      if (key?.startsWith(prefix) && /^[a-f0-9]{64}\.[^.]+$/.test(key.slice(prefix.length)) && storage.getItem(key)?.trim())
+        keys.add(key.slice(prefix.length));
+    }
+    return [...keys];
+  }
+  function localDraft(key) {
+    return {text:storage.getItem(prefix+key) || "", files:privateFiles.get(key),
+      edited:Number(storage.getItem(prefix+key+".edited")) || 0};
+  }
   function remember(key,hasDraft) {
     try {
       if (hasDraft) storage.setItem(prefix+key+".edited",String(Date.now()));
@@ -82,6 +93,19 @@ function createDraftBrowser(by,api,storage,showComposer) {
   }
   document.addEventListener("draft-input",({detail})=>remember(detail.draftKey,detail.hasText || privateFiles.has(detail.draftKey)));
   api.onMessage(message=>{
+    if (message.type==="requestTabDrafts") {
+      // Only unsent text and attachment labels leave this renderer. Pasted
+      // content, attachment bytes and editing state remain in their own tab.
+      try { api.replyDrafts(message.ticket,localKeys().map(key=>[key,localDraft(key)])); }
+      catch { api.replyDrafts(message.ticket,null); }
+      return;
+    }
+    if (message.type==="focusDraft") {
+      if (preview.open) preview.close();
+      if (dialog.open) dialog.close();
+      showComposer();
+      return;
+    }
     const key=message.draftKey;
     if (!key) return;
     if (message.type==="deletedChatDraft") {
@@ -128,7 +152,9 @@ function createDraftBrowser(by,api,storage,showComposer) {
       if (!previous || projectKey(row)!==projectKey(previous) || row.folder!==previous.folder || row.treeLabel!==previous.treeLabel)
         li.dataset.location=location(row);
       previous=row;
-      button.setAttribute("aria-description",location(row)+" · "+row.folder);
+      const tab=row.tab ? "Tab "+row.tab+(row.remote ? "" : " (this tab)") : "";
+      const description=[tab,location(row),row.folder].filter(Boolean).join(" · ");
+      button.setAttribute("aria-description",description);
       const stamp=document.createElement("time");
       if (row.edited) {
         const edited=new Date(row.edited);
@@ -137,7 +163,13 @@ function createDraftBrowser(by,api,storage,showComposer) {
         stamp.setAttribute("aria-label",stamp.title);
         stamp.append(text("bdi",(edited.toDateString()===today ? time : date).format(edited)),text("bdi",edited.toLocaleString()));
       } else stamp.textContent="Earlier draft";
-      button.append(text("strong",title,needle),stamp);
+      const heading=text("strong",title,needle);
+      if (tab) {
+        const owner=text("bdi",tab);
+        owner.className="draft-tab";
+        heading.prepend(owner);
+      }
+      button.append(heading,stamp);
       button.title=row.folder;
       if (row.text) {
         let start=Math.max(0,index-24);
@@ -162,10 +194,10 @@ function createDraftBrowser(by,api,storage,showComposer) {
         if (opening) return;
         opening=true;
         try {
-          await api.resumeDraft(row.key);
+          await api.resumeDraft(row.targetId);
           if (preview.open) preview.close();
           dialog.close();
-          showComposer();
+          if (!row.remote) showComposer();
         } catch (error) {(preview.open ? by("draftPreviewStatus") : status).textContent=error.message;}
         finally {opening=false;}
       };
@@ -173,14 +205,15 @@ function createDraftBrowser(by,api,storage,showComposer) {
       const inspect=text("button","Preview");
       inspect.type="button";
       inspect.className="draft-preview";
-      inspect.setAttribute("aria-label","Preview draft: "+title);
+      inspect.setAttribute("aria-label","Preview draft: "+title+(tab ? " · "+tab : ""));
       inspect.setAttribute("aria-haspopup","dialog");
       inspect.onclick=()=>{
         by("draftPreviewTitle").textContent=title;
-        by("draftPreviewLocation").textContent=location(row)+" · "+row.folder;
+        by("draftPreviewLocation").textContent=description;
         by("draftPreviewText").textContent=row.text || "Attachments only";
         by("draftPreviewFiles").replaceChildren(...row.files.map(file=>text("li",file.path || file.name)));
         by("draftPreviewStatus").textContent="Preview only. Resuming opens the draft without sending it.";
+        resume.textContent=row.remote ? "Switch to tab "+row.tab : "Resume in chat";
         resume.onclick=open;
         find.value=query.value.trim();
         matches.hidden=!find.value;
@@ -195,45 +228,46 @@ function createDraftBrowser(by,api,storage,showComposer) {
     status.textContent=count ? count+" draft"+(count===1?"":"s")+" · Most recent first"
       : rows.length ? "No matching drafts. Try a different search or filter." : "No unsent drafts here.";
   }
-  by("draftsToggle").onclick=async()=>{
+  async function load(view) {
     const ticket=++generation;
-    query.value=saved?.query || "";
-    filters.ariaExpanded=saved?.expanded || "false";
-    filters.textContent="Filters";
+    const all=tabs.value==="all";
     status.textContent="Finding drafts…";
     rows=[];
     project.replaceChildren(new Option("All projects",""));
     folders();
     list.replaceChildren();
-    by("draftsScope").textContent=api.secondary ? "This tab’s private drafts and saved drafts. Opening a draft sends nothing."
+    by("draftsScope").textContent=all ? "Drafts in this window. Each opens in its own tab without sending."
+      : api.secondary ? "This tab’s private drafts and saved drafts. Opening a draft sends nothing."
       : "Main tab and saved drafts only. Opening a draft sends nothing.";
-    dialog.showModal();
-    query.focus();
     try {
-      const keys=new Set(privateFiles.keys());
-      for (let i=0;i<storage.length;i++) {
-        const key=storage.key(i);
-        if (key?.startsWith(prefix) && /^[a-f0-9]{64}\.[^.]+$/.test(key.slice(prefix.length)) && storage.getItem(key)?.trim())
-          keys.add(key.slice(prefix.length));
-      }
-      const drafts=await api.listDrafts([...keys]);
+      const drafts=await api.listDrafts(localKeys(),all);
       if (ticket!==generation) return;
-      rows=drafts.map(row=>({
-        ...row,
-        text:storage.getItem(prefix+row.key) || row.text || "",
-        files:privateFiles.get(row.key) || row.files || [],
-        edited:Math.max(Number(storage.getItem(prefix+row.key+".edited")) || 0,row.edited || 0)
-      })).filter(row=>row.text.trim() || row.files.length).sort((a,b)=>b.edited-a.edited);
+      rows=drafts.map(row=>{
+        // Two tabs may have the exact same key, especially for a first draft.
+        if (row.remote) return row;
+        const local=localDraft(row.key);
+        return {...row,text:local.text || row.text,files:local.files || row.files,edited:Math.max(local.edited,row.edited)};
+      }).filter(row=>row.text.trim() || row.files.length).sort((a,b)=>b.edited-a.edited);
       const names=new Map(rows.map(row=>[projectKey(row),row.projectName || "Standalone chats"]));
       for (const [key,label] of names) project.add(new Option(label,key));
-      if (names.has(saved?.project)) project.value=saved.project;
+      if (names.has(view?.project)) project.value=view.project;
       folders();
-      if ([...folder.options].some(option=>option.value===saved?.folder)) folder.value=saved.folder;
+      if ([...folder.options].some(option=>option.value===view?.folder)) folder.value=view.folder;
       render();
-      list.scrollTop=saved?.top || 0;
-      query.select();
+      list.scrollTop=view?.top || 0;
+      if (document.activeElement===query) query.select();
     } catch (error) {if (ticket===generation) status.textContent=error.message;}
+  }
+  by("draftsToggle").onclick=()=>{
+    tabs.value="current";
+    query.value=saved?.query || "";
+    filters.ariaExpanded=saved?.expanded || "false";
+    filters.textContent="Filters";
+    dialog.showModal();
+    query.focus();
+    void load(saved);
   };
+  tabs.onchange=()=>void load({project:project.value,folder:folder.value});
   query.oninput=folder.onchange=render;
   project.onchange=()=>{folders();render();};
   query.onkeydown=event=>{
@@ -251,7 +285,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
     else (item.previousElementSibling?.firstChild || query).focus();
   };
   dialog.onclose=()=>{
-    saved={query:query.value,project:project.value,folder:folder.value,expanded:filters.ariaExpanded,top:list.scrollTop};
+    if (tabs.value==="current")
+      saved={query:query.value,project:project.value,folder:folder.value,expanded:filters.ariaExpanded,top:list.scrollTop};
     ++generation;
     rows=[];
     list.replaceChildren();

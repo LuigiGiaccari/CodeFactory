@@ -10,7 +10,7 @@ const {clickTool} = require("../../editor/tests/conversation-tools.cjs");
 const {openTab,focusTab}=require("./conversation-tab.cjs");
 
 module.exports = async function workspaceSchedules(executablePath) {
-  const {withSession,preferenceStem}=await import("../../../packages/engine/sessions.js");
+  const {withSession,preferenceStem,followupPreference}=await import("../../../packages/engine/sessions.js");
   const {scheduleFollowup,scheduledFollowup,editScheduledFollowup,cancelScheduledFollowup}=await import("../../../packages/engine/scheduled-followups.js");
   const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-workspace-schedules-"));
   const home=path.join(root,"profile"), desktop=path.join(home,"desktop");
@@ -18,10 +18,12 @@ module.exports = async function workspaceSchedules(executablePath) {
   const project={id:randomUUID(),name:"Delivery",folders:[projectFolder,path.join(root,"Disconnected")]};
   const projectHome=path.join(desktop,"projects",project.id);
   const calls=[];
+  let holdReply,releaseReply;
   const server=http.createServer(async (request,response)=>{
     const body=[];
     for await (const chunk of request) body.push(chunk);
     calls.push(JSON.parse(Buffer.concat(body).toString()));
+    if (holdReply) await holdReply;
     response.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify({
       choices:[{message:{role:"assistant",content:"Scheduled review complete."},finish_reason:"stop"}]
     }));
@@ -35,6 +37,9 @@ module.exports = async function workspaceSchedules(executablePath) {
       return session.sessionId;
     });
     const owner={workspace:folder,sessionId};
+    // A completed turn with an empty composer otherwise starts a delayed
+    // inline suggestion request, unrelated to scheduled dispatch.
+    await followupPreference(scopeHome,{...owner,enabled:false});
     const schedule=await scheduleFollowup(scopeHome,{...owner,prompt,remaining,cron,intervalMinutes:cron ? undefined : 45,
       nextAt:Date.now()+86400000,model:"fixture"});
     return {owner,schedule,stem:await preferenceStem(scopeHome,folder,sessionId)};
@@ -71,6 +76,14 @@ module.exports = async function workspaceSchedules(executablePath) {
     await first.getByRole("button",{name:"Snooze"}).waitFor();
     await first.getByRole("button",{name:"Run now"}).waitFor();
     assert.deepEqual(calls,[]);
+    await filter.selectOption("all");
+    await rows.nth(1).waitFor();
+    assert.equal(await first.locator(".agenda-readiness").innerText(),"Overdue");
+    assert.equal(await rows.last().locator(".agenda-readiness").innerText(),"Ready");
+    await filter.selectOption("attention");
+    await rows.nth(1).waitFor({state:"detached"});
+    assert.equal(await rows.count(),1);
+    assert.match(await first.innerText(),/Weekly release/);
     await filter.selectOption("all");
     await rows.nth(1).waitFor();
     // Hold one list read while a close event from the previous opening is queued.
@@ -291,6 +304,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     await launch.click();
     const future=rows.filter({hasText:"Tomorrow's review"});
     const preview=future.locator(".schedule-prompt");
+    await future.locator(".agenda-readiness").filter({hasText:"Chat closed"}).waitFor();
     await future.getByRole("button",{name:"Show full message"}).waitFor();
     assert.ok(await preview.evaluate(el=>el.clientHeight<el.scrollHeight && getComputedStyle(el).overflowY==="clip"));
     await future.getByRole("button",{name:"Show full message"}).press("Enter");
@@ -315,6 +329,16 @@ module.exports = async function workspaceSchedules(executablePath) {
     const followup=await seed(projectHome,projectFolder,"Final review","Check the final release",2);
     await launch.click();
     const owner=rows.filter({hasText:"Final review"});
+    await future.locator(".agenda-readiness").filter({hasText:"Ready"}).waitFor();
+    const tabCount=app.context().pages().length;
+    await future.getByRole("button",{name:"Open chat in existing tab"}).click();
+    await futureTab.waitForFunction(()=>{
+      const {active,current}=document.getElementById("openConversationTabs").dataset;
+      return active===current;
+    });
+    assert.equal(app.context().pages().length,tabCount);
+    await focusTab(app,page);
+    await launch.click();
     await owner.getByRole("button",{name:"Open chat in new tab"}).waitFor();
     const due={...followup.schedule,nextAt:Date.now()-60000};
     await fs.writeFile(followup.stem+".schedule",JSON.stringify({schedule:due}));
@@ -353,9 +377,30 @@ module.exports = async function workspaceSchedules(executablePath) {
     await directTab.locator("#chat").getByText("Scheduled review complete.",{exact:true}).waitFor();
     assert.equal(calls.length,2);
     assert.equal(await scheduledFollowup(projectHome,direct.owner),null);
+    // An inactive tab can still be running a turn. Its follow-up becomes ready
+    // again when the turn ends, without refreshing or starting the follow-up.
+    await focusTab(app,futureTab);
+    holdReply=new Promise(resolve=>{releaseReply=resolve;});
+    await futureTab.locator("#prompt").fill("Check this separately from the scheduled follow-up.");
+    await futureTab.locator("#send").click();
+    await futureTab.waitForFunction(()=>!document.getElementById("cancel").disabled);
+    await focusTab(app,page);
+    await launch.click();
+    await filter.selectOption("attention");
+    await future.locator(".agenda-readiness").filter({hasText:"Busy"}).waitFor();
+    releaseReply();
+    await future.waitFor({state:"detached"});
+    await filter.selectOption("all");
+    await future.locator(".agenda-readiness").filter({hasText:"Ready"}).waitFor();
+    assert.equal(calls.length,3,"Only the two explicit runs and the separate busy turn may reach the provider");
+    assert.match(JSON.stringify(calls[2].messages),/Check this separately from the scheduled follow-up/);
+    assert.deepEqual(await scheduledFollowup(projectHome,later.owner),later.schedule);
+    await manager.press("Escape");
+    console.log("Schedule readiness followed open, closed, busy and overdue chats without dispatching from the list.");
     console.log("Inspecting an overdue chat kept the occurrence and draft intact; Run now in either the chat or the agenda dispatched it once.");
     console.log("Workspace schedules lists closed and overdue chats, edits all four fields in another project's follow-up, and preserves the current draft and schedule model.");
   } finally {
+    releaseReply?.();
     if (app) await app.close();
     server.closeAllConnections();
     server.close();

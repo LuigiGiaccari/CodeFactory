@@ -402,6 +402,7 @@ function conversationCitation(label,target) {
     by("promptRecall").hidden=!active;
     updateRecallEdit();
     if (!active) return;
+    if (historyPicker) by("historyPosition").textContent=historyPicker.position(recall);
     const files=attachedItems.map(item=>item.label || item.name);
     by("promptRecallDetail").textContent=files.length
       ? "Your draft keeps "+files.join(", ")+"."
@@ -419,6 +420,7 @@ function conversationCitation(label,target) {
     estimateDraft();
   }
   function restoreParkedDraft() {
+    historyPicker?.dismiss();
     const preview=recall;
     recall=undefined;
     if (!preview || preview.index<0) return false;
@@ -473,6 +475,36 @@ function conversationCitation(label,target) {
     recall.ticket=++recallTicket;
     post("promptHistory",{conversationKey:reportingKey,ticket:recall.ticket,before:recall.before});
   }
+  function parkForRecall() {
+    recall ??= {prompts:[],index:-1};
+    if (isRecalling()) return;
+    recall.draft=recallState();
+    if (pastes) {
+      // Never split a folded label or unlink a file mention at the caret.
+      const offset=pastes.sourceOffset(pastes.selection()[0]);
+      recall.draft.sourceCaret=context.links.afterMention(offset);
+      recall.draft.scroll=prompt.scrollTop;
+    }
+  }
+  const historyPicker=!pastes || typeof createPromptHistory!=="function" ? undefined : createPromptHistory(by,{
+    start() {
+      if (!savedSession || prompt.readOnly || prompt.disabled || recall?.ticket) return false;
+      parkForRecall();
+      if (isRecalling()) recall.prompts[recall.index].state=recallState();
+      return true;
+    },
+    read:()=>recall, load:requestOlderPrompts,
+    finish(index,insert) {
+      if (!recall) return;
+      recall.ticket=undefined;
+      if (index!==undefined && !prompt.readOnly && !prompt.disabled) {
+        showRecalledPrompt(index);
+        if (insert) by("insertRecalledPrompt").click();
+      } else if (isRecalling()) describeRecall();
+      else if (!recall.prompts.some(item=>item.state && item.state.text!==item.original)) recall=undefined;
+      prompt.focus();
+    }
+  });
   function atPromptEdge(older,caret) {
     const edge=older ? 0 : prompt.value.length;
     if (caret===edge || recall?.index>=0 && caret===prompt.value.length) return true;
@@ -497,16 +529,7 @@ function conversationCitation(label,target) {
     const caret=prompt.selectionStart;
     if (!atPromptEdge(older,caret)) return;
     event.preventDefault();
-    recall ??= {prompts:[],index:-1};
-    if (!isRecalling()) {
-      recall.draft=recallState();
-      if (pastes) {
-        // Never split a folded label or unlink a file mention at the caret.
-        const offset=pastes.sourceOffset(pastes.selection()[0]);
-        recall.draft.sourceCaret=context.links.afterMention(offset);
-        recall.draft.scroll=prompt.scrollTop;
-      }
-    }
+    parkForRecall();
     if (!older && recall.ticket) {
       // Reversing direction cancels the outstanding step.
       recall.ticket=undefined;
@@ -783,6 +806,7 @@ function conversationCitation(label,target) {
   }
   function drawWaiting() {
     by("sideLabel").hidden = !savedSession || locked;
+    if (historyPicker) by("browsePrompts").hidden=!savedSession || locked;
     by("steerTurn").hidden = !runningKey || activeSide;
     by("queueTurn").hidden = !runningKey;
     by("queueTurn").disabled = by("steerTurn").disabled = !prompt.value.trim() || waiting.length >= 20;
@@ -1564,12 +1588,16 @@ function conversationCitation(label,target) {
     if (m.type==="promptHistory") {
       if (!recall?.ticket || m.ticket!==recall.ticket || m.conversationKey!==reportingKey) return;
       recall.ticket=undefined;
-      if (m.error) {status.textContent=m.error;return;}
+      if (m.error) {
+        if (historyPicker?.isOpen()) historyPicker.refresh(m.error);
+        else status.textContent=m.error;
+        return;
+      }
       recall.before=m.before;
-      if (m.prompts.length) {
-        recall.prompts.push(...m.prompts.map(text=>({original:text.replace(/\r\n?/g,"\n")})));
-        showRecalledPrompt(recall.index+1);
-      } else if (recall.index<0) recall=undefined;
+      recall.prompts.push(...m.prompts.map(text=>({original:text.replace(/\r\n?/g,"\n")})));
+      if (historyPicker?.isOpen()) historyPicker.refresh();
+      else if (m.prompts.length) showRecalledPrompt(recall.index+1);
+      else if (recall.index<0) recall=undefined;
       return;
     }
     if (["clear","running","mentionAttached"].includes(m.type) ||

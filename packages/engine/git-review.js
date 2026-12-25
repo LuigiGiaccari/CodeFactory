@@ -197,48 +197,91 @@ function sourceAt(hunk,line) {
   throw Error("Git review selected a line outside the recorded hunk.");
 }
 
-export async function reviewChanges({root,target,ref,config,model,clean,trackedCall,signal}) {
+const fingerprint=value=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const staleReview=()=>Error("Git changes or review settings changed. Refresh the preview before running a review.");
+const checklistLimit=2000;
+
+// Use the very same excerpts and token accounting for the local preview and
+// the paid review. Never trust paths or diff contents from a view.
+export async function reviewChanges({root,target,ref,config,model,clean,trackedCall,signal,preview=false,selection,revision}) {
   checkedTarget(target,ref);
+  if (selection!==undefined && (!Array.isArray(selection) || selection.length>checklistLimit ||
+      selection.some(id=>typeof id!=="string" || !/^[a-f0-9]{64}$/.test(id)) ||
+      new Set(selection).size!==selection.length || (!preview && (!revision || !selection.length)))) throw staleReview();
+  if (revision!==undefined && !selection) throw staleReview();
+  const pending=selection && new Set(selection);
   // Line anchors depend on the context marker even on empty source lines.
   const run=diffRunner(root,signal);
   const sets=await scopes(run,target,ref);
-  const hunks=[],skips=[],limit=Math.min(8192,budget(config,model));
+  const hunks=[],limit=Math.min(8192,budget(config,model));
+  const files=[],selected=[],inputs=[];
   let total=0,reviewed=0,partial=0;
-  for (const set of sets) {
-    const paths=await listPaths(run,set);
+  const groups=await Promise.all(sets.map(set=>listPaths(run,set)));
+  for (const [i,paths] of groups.entries()) {
+    const set=sets[i];
     for (const path of paths) {
       signal?.throwIfAborted();
       total++;
-      const displayed=clean(path);
-      function skip(reason) { if (skips.length<32) skips.push({path:displayed,scope:set.name,reason}); }
-      if (total>40 || hunks.length>=32) {skip("review limit");continue;}
-      if (/[\p{Cc}\p{Cf}]/u.test(path) || path.split("/").some(part=>part===".." || part.toLowerCase()===".git") ||
-          /(?:^|\/)(?:\.env(?:$|\.)|id_(?:rsa|ed25519)$)|\.(?:p12|pfx|key|pem)$/i.test(path)) {skip("private or unsupported path");continue;}
-      let diff;
-      try {
-        diff=await filePatch(run,root,set,path,signal);
-      } catch (error) {
-        signal?.throwIfAborted();
-        skip(error.code==="ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? "file diff exceeds the limit" : "file unavailable for text review");continue;
+      if (total>checklistLimit) continue;
+      const blocked=/[\p{Cc}\p{Cf}]/u.test(path) || path.split("/").some(part=>part===".." || part.toLowerCase()===".git") ||
+          /(?:^|\/)(?:\.env(?:$|\.)|id_(?:rsa|ed25519)$)|\.(?:p12|pfx|key|pem)$/i.test(path);
+      const id=fingerprint([set.name,path]);
+      const file={id,scope:set.name,path:clean(path),blocked,selected:!blocked && (!pending || pending.delete(id)),hunks:0};
+      files.push(file);
+      if (blocked) file.reason="private or unsupported path";
+      if (file.selected) {
+        if (!preview && !pending && total>40) file.reason="review limit";
+        else selected.push({file,path,set});
       }
+    }
+  }
+  if (pending?.size) throw staleReview();
+  async function load({set,path,file}) {
+    try {
+      return await filePatch(run,root,set,path,signal);
+    } catch (error) {
+      signal?.throwIfAborted();
+      file.reason=error.code==="ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? "file diff exceeds the limit" : "file unavailable for text review";
+    }
+  }
+  // Git startup can dominate a large review on Windows. Read a few patches
+  // together, preserving the allocation order and the original review bounds.
+  let cursor=0;
+  while (cursor<selected.length && cursor<40 && hunks.length<32) {
+    const size=Math.min(4,40-cursor,32-hunks.length);
+    const batch=selected.slice(cursor,cursor+size);
+    const patches=await Promise.all(batch.map(load));
+    cursor+=batch.length;
+    for (const [index,{file}] of batch.entries()) {
+      const diff=patches[index];
+      if (diff===undefined) continue;
+      if (preview || pending) inputs.push([file.id,fingerprint(diff)]);
       const pieces=validText(diff) ? diff.match(/^@@ .*?(?=^@@ |(?![\s\S]))/gms) ?? [] : [];
-      let used=0;
       for (const piece of pieces) {
+        if (hunks.length>=32) break;
         const range=/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(piece);
         if (!range) continue;
         const deleted=range[4]==="0";
         const first=Number(range[deleted ? 1 : 3]),count=Number(range[deleted ? 2 : 4] ?? 1);
-        const hunk={id:hunks.length,scope:set.name,path:displayed,side:deleted?"before":"after",first,last:first+count-1,diff:clean(piece)};
-        if (hunks.length>=32 || estimateTokens(messages(instructions,[...hunks,hunk]))>limit-256) continue;
-        hunks.push(hunk);used++;
+        const hunk={id:hunks.length,scope:file.scope,path:file.path,side:deleted?"before":"after",first,last:first+count-1,diff:clean(piece)};
+        if (estimateTokens(messages(instructions,[...hunks,hunk]))>limit-256) continue;
+        hunks.push(hunk);file.hunks++;
       }
-      if (used) reviewed++;
-      if (used && used<pieces.length) partial++;
-      if (!used || used<pieces.length) skip(pieces.length ? "context or hunk limit" : "no reviewable text hunk");
+      if (file.hunks) reviewed++;
+      if (file.hunks && file.hunks<pieces.length) partial++;
+      if (!file.hunks || file.hunks<pieces.length) file.reason=pieces.length ? "context or hunk limit" : "no reviewable text hunk";
     }
   }
-  const coverage={changes:total,reviewed,partial,hunks:hunks.length,skipped:total-reviewed,details:skips};
+  for (const {file} of selected.slice(cursor)) file.reason="review limit";
+  const details=files.filter(file=>file.reason).slice(0,32).map(({path,scope,reason})=>({path,scope,reason}));
+  const coverage={changes:total,reviewed,partial,hunks:hunks.length,skipped:total-reviewed,details};
   const summary={target,ref,base:sets[0].base,head:sets[0].head,model,coverage};
+  if (preview || pending) {
+    const snapshot=fingerprint([root,summary,limit,selected.map(({file})=>file.id),inputs,hunks]);
+    if (preview) return {...summary,files,revision:snapshot,selected:selected.length,
+      tokens:hunks.length ? estimateTokens(messages(instructions,hunks)) : 0};
+    if (snapshot!==revision) throw staleReview();
+  }
   if (!hunks.length) return {...summary,findings:[]};
   async function ask(system,data,field) {
     const prompt=messages(system,data);

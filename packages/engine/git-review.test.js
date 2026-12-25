@@ -4,7 +4,77 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {git} from "./worktrees.js";
-import {listProjectDiffGroups,listProjectDiffs,readProjectDiff,matchProjectHunk,projectDiffHunks} from "./git-review.js";
+import {listProjectDiffGroups,listProjectDiffs,readProjectDiff,matchProjectHunk,projectDiffHunks,reviewChanges} from "./git-review.js";
+import {estimateTokens} from "./context.js";
+
+test("Git coverage distinguishes stages and only reviews selected, current changes",async t=>{
+  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"cf-review-selection-")));
+  t.after(()=>fs.rm(root,{recursive:true,force:true,maxRetries:4}));
+  const write=(name,body)=>fs.writeFile(path.join(root,name),body);
+  await git(root,["init","-q"]);
+  await write("both.txt","staged evidence\n");
+  await git(root,["add","both.txt"]);
+  await write("both.txt","unstaged evidence\n");
+  await write(".env","do not send\n");
+  await write("fresh.txt","sensitive text\n");
+  const requests=[];
+  const input={root,target:"uncommitted",model:"fixture",config:{models:[{id:"fixture"}]},
+    clean:value=>value.replaceAll("sensitive text","[redacted]"),trackedCall:async (_type,request)=>{
+      requests.push(request);
+      return {text:'{"findings":[]}'};
+    }};
+  const preview=await reviewChanges({...input,preview:true});
+  assert.deepEqual(preview.files.map(file=>file.scope),["staged","unstaged","untracked","untracked"]);
+  assert.equal(preview.files[2].blocked,true);
+  assert.equal(preview.files[2].selected,false);
+  assert.match(preview.files[2].reason,/private/);
+  assert.doesNotMatch(JSON.stringify(preview),/sensitive text|do not send|evidence/);
+  const selection=[preview.files[0].id,preview.files[3].id];
+  const chosen=await reviewChanges({...input,preview:true,selection});
+  assert.equal(chosen.selected,2);
+  assert.equal(chosen.coverage.reviewed,2);
+  assert.ok(chosen.tokens<preview.tokens);
+  assert.equal(requests.length,0);
+  const run={...input,selection,revision:chosen.revision};
+  const result=await reviewChanges(run);
+  assert.deepEqual(result.coverage,chosen.coverage);
+  assert.equal(requests.length,1);
+  assert.equal(estimateTokens(requests[0].messages),chosen.tokens);
+  assert.match(requests[0].messages[1].content,/staged evidence/);
+  assert.match(requests[0].messages[1].content,/redacted/);
+  assert.doesNotMatch(requests[0].messages[1].content,/unstaged|sensitive text|do not send/);
+  for (const invalid of [[],[selection[0],selection[0]],["../outside"],[preview.files[2].id],[preview.files[1].id]])
+    await assert.rejects(reviewChanges({...run,selection:invalid}),/Refresh/);
+  await write("fresh.txt","changed after preview\n");
+  await assert.rejects(reviewChanges(run),/Refresh/);
+  assert.equal(requests.length,1);
+});
+
+test("branch preview shows partial coverage, oversized hunks and resolved revisions",async t=>{
+  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"cf-review-branch-")));
+  t.after(()=>fs.rm(root,{recursive:true,force:true,maxRetries:4}));
+  await git(root,["init","-q"]);
+  const commit=async text=>{
+    await fs.writeFile(path.join(root,"two.txt"),text);
+    await git(root,["add","two.txt"]);
+    await git(root,["-c","user.name=Tester","-c","user.email=tester@example.invalid","commit","-qm","fixture"]);
+  };
+  await commit("start\n"+"context\n".repeat(12)+"end\n");
+  const base=(await git(root,["rev-parse","HEAD"])).trim();
+  await commit("started\n"+"context\n".repeat(12)+"x".repeat(35000)+"\n");
+  const head=(await git(root,["rev-parse","HEAD"])).trim();
+  const input={root,model:"fixture",config:{models:[{id:"fixture"}]},clean:value=>value,preview:true};
+  const preview=await reviewChanges({...input,target:"base",ref:base});
+  assert.equal(preview.base,base);
+  assert.equal(preview.head,head);
+  assert.equal(preview.coverage.partial,1);
+  assert.equal(preview.files[0].hunks,1);
+  assert.match(preview.files[0].reason,/context/);
+  const none=await reviewChanges({...input,target:"commit",ref:"HEAD",selection:[]});
+  assert.equal(none.files[0].scope,"commit");
+  assert.equal(none.tokens,0);
+  assert.equal(none.coverage.hunks,0);
+});
 
 test("Git attachment refresh keeps the original range and context, refusing ambiguous or incomplete changes",()=>{
   const saved="@@ -9,2 +9,2 @@\n context\n-old\n+first";

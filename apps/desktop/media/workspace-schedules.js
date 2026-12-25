@@ -38,22 +38,37 @@
     minute:"2-digit",second:"2-digit",timeZoneName:"short"});
   const dayFormat=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",year:"numeric"});
   const timeFormat=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit"});
+  const readinessLabels={ready:"Ready",closed:"Chat closed",busy:"Busy"};
+  const readinessHelp={
+    ready:"This chat is open and idle. Keep it open until the scheduled time.",
+    closed:"Open the chat before the scheduled time to let the follow-up run.",
+    busy:"This chat has an active turn. Its follow-up waits for the turn to finish."
+  };
   function updateTimes() {
     const now=new Date();
     for (const time of list.querySelectorAll("time")) {
       const due=new Date(time.dateTime), late=now-due;
       time.classList.toggle("overdue",late>=0);
+      let label;
       if (late>=0) {
         const minutes=Math.floor(late/60000);
-        time.textContent=minutes<1 ? "Due now" : "Overdue by "+(minutes<60 ? minutes+"m" : minutes<1440 ? Math.floor(minutes/60)+"h" : Math.floor(minutes/1440)+"d");
+        const delay=minutes<60 ? minutes+"m" : minutes<1440 ? Math.floor(minutes/60)+"h" : Math.floor(minutes/1440)+"d";
+        time.textContent=minutes<1 ? "Due now" : delay+" late";
+        label=minutes<1 ? "Due now" : "Overdue by "+delay;
       } else {
         const day=due.toDateString()===now.toDateString() ? "Today" : dayFormat.format(due);
         time.textContent=day+"\n"+timeFormat.format(due);
       }
-      time.setAttribute("aria-label",time.textContent.replace("\n"," ")+" · "+time.title);
+      time.setAttribute("aria-label",(label || time.textContent.replace("\n"," "))+" · "+time.title);
       const row=time.closest("li"), open=row.querySelector('[data-action="open"]');
-      open.setAttribute("aria-label",late>=0 ? "Open chat" : "Open chat in new tab");
-      open.title=late>=0 ? "Open chat without running this follow-up" : "Open chat in new tab";
+      const state=row.dataset.readiness, badge=row.querySelector(".agenda-readiness");
+      badge.dataset.state=badge.textContent=late>=0 ? "Overdue" : readinessLabels[state];
+      badge.title=late>=0 ? readinessLabels[state]+". The scheduled time has passed. Open the chat to inspect it without sending."
+        : readinessHelp[state];
+      badge.setAttribute("aria-label",badge.textContent+". "+badge.title);
+      const action=state==="closed" ? "Open chat in new tab" : "Open chat in existing tab";
+      open.setAttribute("aria-label",late>=0 ? "Open chat" : action);
+      open.title=late>=0 ? action+" without running this follow-up" : action;
       for (const action of row.querySelectorAll('[data-action="run"],[data-action="snooze"]'))
         action.hidden=late<0;
     }
@@ -187,6 +202,7 @@
     const li=document.createElement("li"), details=document.createElement("div");
     details.className="agenda-details";
     li.dataset.scheduleId=row.id;
+    li.dataset.readiness=row.readiness;
     const location=node("small",row.label);
     location.title=row.location;
     const title=node("strong",row.title || "Untitled conversation");
@@ -209,7 +225,9 @@
     next.dataset.action="time";
     const repeat=!row.cron && row.remaining>1 ? " · every "+row.intervalMinutes+" min" : "";
     const count=row.remaining===null ? "Until cancelled" : row.remaining+" run"+(row.remaining===1 ? "" : "s")+" remaining";
-    details.append(title,prompt,toggle,location,node("small",count+repeat));
+    const readiness=node("span","");
+    readiness.className="agenda-readiness";
+    details.append(readiness,title,prompt,toggle,location,node("small",count+repeat));
     if (row.cron) {
       const timing=recurrence(row.cron);
       timing.open=!!previous?.querySelector(".agenda-cron[open]");
@@ -274,9 +292,11 @@
       }
       const {rows,unavailable}=await api.workspaceSchedules({action:"list"});
       if (ticket!==revision || !dialog.open) return;
-      const now=Date.now(), overdue=filter.value==="overdue";
+      const now=Date.now(), overdue=filter.value==="overdue", attention=filter.value==="attention";
       showCounts(rows.map(row=>row.nextAt),unavailable.length>0,now);
-      const shown=overdue ? rows.filter(row=>row.nextAt<=now) : rows;
+      const blocked=rows.filter(row=>row.nextAt<=now || row.readiness!=="ready");
+      filter.options[2].textContent="Needs attention ("+blocked.length+")";
+      const shown=attention ? blocked : overdue ? rows.filter(row=>row.nextAt<=now) : rows;
       const focused=document.activeElement;
       const id=focusId ?? focused.closest("li")?.dataset.scheduleId;
       const kind=focusAction ?? (focused.closest(".agenda-menu") ? "more" : focused.dataset.action);
@@ -291,7 +311,7 @@
       const partial=by("workspaceScheduleUnavailable");
       partial.hidden=!unavailable.length;
       partial.querySelector("ul").replaceChildren(...unavailable.map(label=>node("li",label)));
-      const empty=overdue ? "No overdue follow-ups" : unavailable.length ? "No follow-ups" : "No scheduled follow-ups";
+      const empty=attention ? "No follow-ups need attention" : overdue ? "No overdue follow-ups" : unavailable.length ? "No follow-ups" : "No scheduled follow-ups";
       const suffix=unavailable.length ? " found in available conversations." : ".";
       status.textContent=[message,!shown.length && empty+suffix].filter(Boolean).join(" ");
     } catch (error) {
@@ -452,8 +472,15 @@
   }).observe(launch);
   document.addEventListener("visibilitychange",refreshBadge);
   window.addEventListener("focus",refreshBadge);
+  let openChats="";
   api.onMessage(message=>{
-    if (message.type==="workspaceSchedulesChanged" && !selected) {
+    if (message.type==="conversationTabs") {
+      const next=JSON.stringify([...message.tabs,...message.otherTabs].map(tab=>[tab.id,tab.sessionId,tab.running]));
+      if (next===openChats) return;
+      openChats=next;
+      if (!dialog.open) return;
+    }
+    if ((message.type==="workspaceSchedulesChanged" || message.type==="conversationTabs") && !selected && !saving) {
       if (!dialog.open) return refreshBadge();
       clearTimeout(timer);
       timer=setTimeout(()=>void load(),100);

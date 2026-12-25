@@ -101,6 +101,16 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
     const chip=page.getByRole("button",{name:"Preview "+name+"/"+file+" · lines 2–2",exact:true});
     await chip.click();
     assert.equal(await page.locator("#attachmentText").innerText(),word);
+    await page.locator("#attachmentFindToggle").click();
+    await page.locator("#attachmentQuery").fill(word);
+    await page.locator("#attachmentMatchCount").filter({hasText:"1 of 1 · Line 2"}).waitFor();
+    assert.equal(await page.locator("#attachmentCopyReference").getAttribute("title"),
+      "Copy "+name+"::"+file+":2 for Quick Open (Ctrl+P)");
+    await page.locator("#attachmentOpenSource").click();
+    await page.waitForFunction(name=>document.getElementById("sideFilePreview").value.startsWith("// "+name),name);
+    assert.equal((await preview.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd))).trim(),"export const "+word+" = 'EUR';");
+    if (await page.locator("#backToChat").isVisible()) await page.locator("#backToChat").click();
+    await chip.click();
     await page.locator("#removeAttachment").click();
     await chip.waitFor({state:"detached"});
     if (name===primaryName) await page.locator("#closeAttachments").click();

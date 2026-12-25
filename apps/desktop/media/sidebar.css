@@ -220,7 +220,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 #workspaceSidebar .side-footer #workspaceOverdue:hover { background:color-mix(in srgb,var(--review-error) 20%,transparent) }
 #workspaceSchedulesDialog .side-heading { flex:none; flex-wrap:wrap }
-#workspaceScheduleFilter { width:auto; font:500 var(--type-control) var(--ui) }
+#workspaceScheduleFilter, #draftsTabs { width:auto; max-width:100%; font:500 var(--type-control) var(--ui) }
 #workspaceSchedulesDialog .side-muted { margin:2px 0 8px }
 #workspaceScheduleAgenda, #workspaceScheduleForm { overflow:auto; min-height:0; scroll-padding:6px }
 #workspaceScheduleForm { margin-inline:-5px; padding-inline:5px }
@@ -240,6 +240,13 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceScheduleList time:focus-visible::after { content:attr(title); position:absolute; z-index:1; top:100%; left:0; width:max-content; max-width:80vw; padding:4px 8px; border:1px solid var(--border); border-radius:4px; background:var(--surface); color:var(--text) }
 .agenda-details { min-width:0; padding-inline-end:4px }
 .agenda-details strong { font:600 var(--type-control) var(--ui) }
+.agenda-readiness {
+  display:inline-block; margin:0 6px 3px 0; padding:2px 6px; border-radius:4px;
+  color:var(--secondary); background:color-mix(in srgb,currentColor 10%,var(--surface)); font:600 var(--type-meta) var(--ui)
+}
+.agenda-readiness[data-state="Ready"] { color:var(--accent) }
+.agenda-readiness[data-state="Busy"] { color:var(--text) }
+.agenda-readiness[data-state="Overdue"] { color:var(--review-error) }
 .agenda-details small { display:block; font:400 var(--type-meta) var(--ui) }
 .agenda-cron { margin-top:4px; font:500 var(--type-meta) var(--ui) }
 .agenda-cron summary { cursor:pointer; color:var(--accent); width:fit-content }
@@ -401,6 +408,14 @@ body.side-collapsed #workspaceSidebar { display:none }
 #fileTextBatch label { margin-inline-start:auto; display:flex; gap:6px; align-items:center }
 #fileTextDialog #fileTextBatch :is(button,select) { font:inherit; min-height:30px; padding:4px 8px }
 #fileTextBatch button:not(#fileTextAdd) { background:var(--field); color:var(--text) }
+#fileTextSelectedLines { display:flex; flex-wrap:wrap; flex-basis:100%; gap:4px; min-width:0; max-height:min(72px,12vh); overflow:auto }
+#fileTextDialog #fileTextBatch #fileTextSelectedLines button {
+  display:flex; align-items:center; gap:7px; padding:3px 8px; min-height:24px;
+  background:var(--side-selected); border-radius:12px; max-width:100%; font:500 var(--type-meta) var(--ui);
+}
+#fileTextSelectedLines button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:rtl; unicode-bidi:plaintext }
+#fileTextSelectedLines button::after { content:"×" / ""; color:var(--secondary) }
+#fileTextSelectedLines button:focus-visible { outline-offset:-2px }
 #fileTextBatchNotice { flex-basis:100%; margin:0; overflow-wrap:anywhere; color:var(--text) }
 #fileTextBatchNotice:empty { display:none }
 #fileTextExcerpts { min-height:0; flex:1; overflow:auto; overflow-wrap:anywhere; padding:8px 4px }
@@ -1245,6 +1260,7 @@ body.compact-diff #workspaceSidebar { display:none }
 
 #draftsDialog:modal { display:flex; flex-direction:column; max-height:85dvh }
 #draftsDialog .side-heading h2 { margin:0 auto 0 0 }
+#draftsDialog .side-heading { flex-wrap:wrap }
 #draftsDialog form { margin:0 }
 #draftsDialog .draft-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:8px }
 #draftsDialog p { margin:10px 0 0 }
@@ -1280,6 +1296,7 @@ body.compact-diff #workspaceSidebar { display:none }
 #draftsList button:not(:focus-visible) time bdi:last-child, #draftsList button:focus-visible time bdi:first-child { display:none }
 #draftsList :is(small,time) { font:400 var(--type-meta) var(--ui); color:var(--secondary) }
 #draftsList strong { font-weight:600 }
+#draftsList .draft-tab { color:var(--accent); margin-right:6px; font:600 var(--type-meta) var(--ui) }
 #draftsList .draft-files { grid-column:1/-1; white-space:normal; overflow-wrap:anywhere }
 #draftsList .draft-files mark { background:var(--side-selected); color:var(--text); text-decoration:underline; text-underline-offset:2px }
 @media (max-width:520px) {

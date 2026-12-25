@@ -415,7 +415,7 @@ function attachmentControls(by,post,draft) {
         by("attachmentText").textContent=m.caption || "";
       } else {
         by("attachmentText").textContent=m.text;
-        chips?.textPreview(m.format);
+        chips?.textPreview(m.format,m.sourceLocation);
       }
     } else if (m.type==="contextResults" && pendingQuery && m.request===pendingQuery && by("editorContextDialog").open) {
       pendingQuery=undefined;

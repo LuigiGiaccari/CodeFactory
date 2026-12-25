@@ -100,6 +100,36 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     await peer.locator("#attach").click();
     await peer.getByRole("button",{name:"Preview release.txt"}).waitFor();
     const display=await prompt.inputValue();
+    // Both composers have the same workspace + ".new" key but different stores.
+    const browse=async target=>{
+      await target.locator("#draftsToggle").click();
+      const rows=target.locator("#draftsList > li");
+      await rows.first().waitFor();
+      assert.equal(await target.locator("#draftsTabs").inputValue(),"current");
+      assert.equal(await rows.count(),1,"Other tabs are private until explicitly included");
+      await target.locator("#draftsTabs").selectOption("all");
+      await rows.nth(1).waitFor();
+      assert.equal(await rows.count(),2);
+      return rows;
+    };
+    const privateRows=await browse(peer);
+    await privateRows.filter({hasText:other}).locator("button").first().click();
+    await active(page);
+    assert.equal(await page.locator("#prompt").inputValue(),other);
+    assert.equal(await page.locator("#attachment").textContent(),"");
+    const mainRows=await browse(page);
+    await page.locator("#draftsQuery").fill("release.txt");
+    assert.equal(await mainRows.count(),1);
+    await mainRows.locator(".draft-preview").click();
+    assert.ok((await page.locator("#draftPreviewText").innerText()).includes(title));
+    assert.match(await page.locator("#draftPreviewFiles").innerText(),/release\.txt/);
+    await page.locator("#draftResume").click();
+    await active(peer);
+    assert.equal(await prompt.inputValue(),display);
+    await peer.locator("#pastedText summary").waitFor();
+    await peer.getByRole("button",{name:"Preview release.txt"}).waitFor();
+    assert.equal(requests.length,0);
+    console.log("All open tabs kept same-key drafts separate and resumed the right composer with its paste and file.");
     const dismiss=peer.getByRole("button",{name:"Close conversation tab",exact:true});
     await dismiss.click();
     await dialog.getByRole("button",{name:"Keep editing"}).click();
