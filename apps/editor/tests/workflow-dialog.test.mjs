@@ -1112,6 +1112,37 @@ test("Desktop rechecks queued images on the latest route after a stale success o
   }
 });
 
+test("Desktop waits for a preset save before retrying an automatic attachment check",async()=>{
+  for (const action of ["save","pause","navigate","fail first","fail last"]) {
+    const ui=queuedImage();
+    ui.click("pauseFollowups");
+    ui.get("presets").value="new";
+    ui.get("presets").onchange();
+    const fail=action.startsWith("fail");
+    const finishSave=()=>ui.receive({type:"routingPreset",presets:["new"],conversationKey:"saved",
+      preset:fail ? "" : "new",error:fail ? "Profile could not be saved" : undefined});
+    if (action==="fail first") finishSave();
+    ui.checks[0].resolve();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(ui.runs().length,0,action);
+    assert.equal(ui.checks.length,1,action);
+    if (action==="pause") ui.click("pauseFollowups");
+    if (action==="navigate") ui.open("different");
+    if (action!=="fail first") finishSave();
+    if (action==="save") {
+      assert.equal(ui.checks.length,2);
+      assert.equal(ui.checks[1].request.profile,"new");
+      ui.checks[1].resolve();
+      await new Promise(resolve=>setImmediate(resolve));
+      assert.deepEqual(ui.runs().map(m=>m.profile),["new"]);
+    } else {
+      assert.equal(ui.checks.length,1,action);
+      assert.equal(ui.runs().length,0,action);
+      if (fail) assert.equal(ui.get("followupQueueState").textContent,"Held");
+    }
+  }
+});
+
 test("Desktop never starts a stale attachment check's send after pause, stop, navigation or a manual request",async()=>{
   for (const action of ["pause","stop","navigate","manual"]) {
     const ui=queuedImage();

@@ -728,7 +728,7 @@ function conversationCitation(label,target) {
     if (!locked && workspaceKey) post("resume",{...event.detail,workspaceKey});
   });
   let runningKey, activeSide = false, savedSession = false, held = true, waiting = [], replyHasText = false;
-  let queueRevision = 0, activeFollowup, runFileScope, checkingQueue=false;
+  let queueRevision = 0, activeFollowup, runFileScope, checkingRevision, retryAfterPreset;
   const desktopQueue = editor ? undefined : window.createDesktopFollowupQueue?.(by,{
     readDraft,saveDraft,getItems:() => waiting,setItems:items => { waiting = items; writeWaiting(); },
     resume:() => { held = false; writeWaiting(); startNext(false); },sendNext:() => startNext(true),
@@ -791,7 +791,12 @@ function conversationCitation(label,target) {
   by("steerTurn").onclick = () => enqueueInput("steer");
   by("queueTurn").onclick = () => enqueueInput("queue");
   function startNext(explicit) {
-    if (locked || runningKey || !waiting.length || checkingQueue || desktopQueue?.editing || !explicit && (held || desktopQueue?.paused)) return;
+    if (locked || runningKey || !waiting.length || checkingRevision!==undefined || desktopQueue?.editing || !explicit && (held || desktopQueue?.paused)) return;
+    if (desktopQueue && !explicit && savingPreset) {
+      // Attachment validation can finish before the new profile is saved.
+      retryAfterPreset=queueRevision;
+      return;
+    }
     if (desktopQueue && draftBlocked()) {
       held = true;
       drawWaiting();
@@ -804,7 +809,7 @@ function conversationCitation(label,target) {
       const model=by("models").value, profile=by("presets").value, revision=queueRevision;
       const queueChanged=()=>item!==waiting[0] || revision!==queueRevision;
       const routeChanged=()=>model!==by("models").value || profile!==by("presets").value;
-      checkingQueue=true;
+      checkingRevision=revision;
       transport.queueFiles({action:"check",queueId:item.id,scope:item.fileScope,items:item.attachments,prompt:item.text,model,profile})
         .then(()=>{
           if (!queueChanged() && !routeChanged() && !locked && !runningKey && !desktopQueue?.editing &&
@@ -817,7 +822,7 @@ function conversationCitation(label,target) {
           by("status").textContent=item.problem;
           writeWaiting();
         }).finally(()=>{
-          checkingQueue=false;
+          checkingRevision=undefined;
           // Neither a success nor an error validates a different route. Only
           // automatic queues may retry without another explicit Send next.
           if (queueChanged() || !explicit && routeChanged()) startNext(false);
@@ -1711,9 +1716,20 @@ function conversationCitation(label,target) {
         });
       }
     } else if (m.type === "routingPreset" && m.conversationKey === reportingKey) {
+      const retry=retryAfterPreset===queueRevision;
+      retryAfterPreset=undefined;
       showPresets(m.presets,m.preset);
-      if (m.error) status.textContent = m.error;
+      if (m.error) {
+        status.textContent = m.error;
+        if (retry || checkingRevision===queueRevision) {
+          // A failed save can restore the old profile while its check is
+          // still pending. Invalidate that check before it can send.
+          held=true;
+          writeWaiting();
+        }
+      }
       estimateDraft();
+      if (retry && !m.error) startNext(false);
     } else if (m.type === "location") {
       transcript?.setWorkspace(m.workspaceKey);
       by("location").textContent = m.workspace;

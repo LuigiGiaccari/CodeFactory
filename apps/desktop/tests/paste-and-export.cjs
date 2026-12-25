@@ -1,6 +1,7 @@
 const assert=require("node:assert/strict");
 const fs=require("node:fs/promises");
 const path=require("node:path");
+const captureCopy=require("./capture-copy.cjs");
 
 module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   const input=page.locator("#prompt"), list=page.locator("#pastedText");
@@ -141,7 +142,11 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
     }
     await menu.getByRole("button",{name,exact:true}).click();
   };
-  await chooseAction("Copy original prompt");
+  const copiedPrompt=await captureCopy(app,async()=>{
+    await chooseAction("Copy original prompt");
+    await page.locator("#status").getByText("Copied the original prompt.",{exact:true}).waitFor();
+  });
+  assert.equal(copiedPrompt,expected);
   const titleButton=page.locator("#conversationTitle");
   await titleButton.focus();
   await titleButton.press("Enter");
@@ -157,7 +162,6 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   await page.locator("#renameChatTitle").fill("Export fixture");
   await page.locator("#saveChatTitle").click();
   await page.getByRole("heading",{name:"Export fixture",exact:true}).waitFor();
-  assert.equal(await app.evaluate(({clipboard})=>clipboard.readText()),expected);
   await chooseAction("Report a bug…");
   await page.locator("#reportDialog").waitFor();
   await page.locator("#dismissReport").click();
