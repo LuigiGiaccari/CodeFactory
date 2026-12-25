@@ -151,6 +151,8 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
         const first=choices.first();
         await page.locator("#modelSearch").focus();
         assert.ok(await first.locator(".model-description").isHidden());
+        assert.ok((await priced.locator(".model-rate").boundingBox()).width>40,"Rates are legible before focusing a model");
+        assert.match(await page.locator("#modelList").evaluate(list=>getComputedStyle(list,"::before").content),/per 1M tokens/);
         await priced.focus();
         assert.ok((await priced.locator(".model-rate-units").boundingBox()).width>1);
         assert.ok(await page.locator('[data-model="sample"] .model-star').isVisible());

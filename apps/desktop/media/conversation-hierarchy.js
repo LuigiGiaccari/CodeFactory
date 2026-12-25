@@ -440,18 +440,19 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const oldIndex=focused?.classList.contains("attention-review") ?
       [...attentionList.querySelectorAll(".attention-review")].indexOf(focused) : -1;
     setReviewNext(reviewable,selection);
-    function activityRow(row,prefixes) {
+    function activityRow(row) {
       const {folder,sessionId} = row;
       const item = document.createElement("li"), open = document.createElement("button");
       item.dataset.key = activityKey(row);
       const name = document.createElement("span");
       const title = row.title || "New conversation";
       name.className = "side-title";
-      setSidebarTitle(name,title,prefixes.get(title));
+      name.textContent = title;
       const status = row.status || reviewLabels[row.outcome];
       const draft = row.firstDraft || row.hasDraft;
       open.type = "button";
       open.className = "attention-open";
+      open.title = title;
       if (row.currentWindow) open.setAttribute("aria-current","true");
       open.setAttribute("aria-label",title);
       open.setAttribute("aria-description",[status,draft && "Unsent draft",folder,row.treeLabel].filter(Boolean).join(" · "));
@@ -495,10 +496,9 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       }
       const list = document.createElement("ul");
       list.setAttribute("aria-label",label);
-      const prefixes = conversationTitlePrefixes(rows.map(row=>row.title || "New conversation"));
       let lastWorkspace;
       for (const row of rows) {
-        const item = activityRow(row,prefixes);
+        const item = activityRow(row);
         if (kind(row)==="complete") {
           const workspace = JSON.stringify([row.projectId,row.folder,row.treeId]);
           const location = activityLocation(row);

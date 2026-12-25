@@ -84,6 +84,9 @@ module.exports=async function verifySelectionPreview(page,selected,origin) {
     document.activeElement===document.querySelector("#prompt"),origin);
   await page.getByRole("button",{name:"Preview swatch.js · lines 2–2",exact:true}).click();
   assert.equal(await page.locator("#attachmentText").textContent(),selected+"\r\n");
+  assert.equal(await page.locator("#attachmentReviewHeading").innerText(),"swatch.js · lines 2–2");
+  assert.ok(await page.locator("#attachmentsDialog .attachment-picker").isHidden());
+  assert.ok(await page.locator("#closeAttachments").evaluate(button=>button===document.activeElement));
   await page.locator("#closeAttachments").click();
   console.log("The "+drag.width+"px preview (horizontal scroll "+drag.scrollLeft+"px) found copper, extended it with Shift+Right, selected exactly 'swatch' by mouse drag and attached the validated CRLF line range.");
 };

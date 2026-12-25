@@ -296,6 +296,7 @@
       </div>
     </div>
     <form id="composer" aria-label="Compose a message">
+      <div class="recall-heading" role="status"><strong>Recalled prompt</strong> Text only <span id="promptRecallEdited" hidden>Edited</span></div>
       <div class="prompt-editor">
         <div id="promptFindHighlight" aria-hidden="true" hidden></div>
         <div id="pasteInk" aria-hidden="true" hidden></div>
@@ -318,7 +319,10 @@
       <div id="excerptBatches"></div>
       <div id="removedPaste" hidden><span id="removedPasteStatus" role="status"></span> <button type="button" id="undoPasteRemoval">Undo</button></div>
       <button id="undoPromptRewrite" type="button" aria-keyshortcuts="Control+Z Meta+Z" hidden>Undo prompt rewrite</button>
-      <button id="undoRecallInsert" type="button" class="side-small" aria-keyshortcuts="Control+Z Meta+Z" title="Restore the draft from before the insertion (Ctrl+Z)" hidden>Undo insertion</button>
+      <div class="recall-confirmation">
+        <span role="status">Inserted into draft.</span>
+        <button id="undoRecallInsert" type="button" class="side-small" aria-label="Undo insertion" aria-keyshortcuts="Control+Z Meta+Z" title="Restore the draft from before the insertion (Ctrl+Z)" hidden>Undo</button>
+      </div>
       <div id="mentionPicker" hidden><span id="mentionStatus" role="status"></span><ul id="mentionOptions" role="listbox" aria-label="Files and symbols"></ul></div>
       <div id="workflowPicker" role="group" aria-label="Project workflows" hidden>
         <div id="workflowPickerStatus" role="status"></div>
@@ -345,11 +349,11 @@
       <div id="draftModelNotice" role="status" hidden></div>
       <div id="heldFollowup" hidden><details><summary>Scheduled follow-up held for review</summary><p id="heldFollowupPrompt"></p></details><button type="button" id="runDueFollowup">Run now</button></div>
       <div id="promptRecall" hidden>
-        <span role="status"><strong>Recalled prompt · Text only<span id="promptRecallEdited" hidden> · Edited</span></strong> <span id="promptRecallDetail"></span></span>
+        <span id="promptRecallDetail" role="status"></span>
         <button type="button" id="revertRecalledPrompt" title="Restore the originally sent text for this prompt" hidden>Revert</button>
         <button type="button" id="openPromptHistory" aria-haspopup="dialog" title="Search previous prompts in this conversation">History <span id="historyPosition"></span></button>
-        <button type="button" id="insertRecalledPrompt" title="Insert this text at your saved cursor position and keep your draft attachments">Insert into draft</button>
         <button type="button" id="restoreRecalledDraft" title="Leave prompt history and discard temporary edits">Return to draft</button>
+        <button type="button" id="insertRecalledPrompt" title="Insert this text at your saved cursor position and keep your draft attachments">Insert into draft</button>
       </div>
       <div id="routingPresetNotice" role="status" hidden></div>
       <div class="attachment-summary">
@@ -514,6 +518,7 @@
 </dialog>
 <template id="desktopAttachmentLayout">
   <div class="attachment-review-header">
+    <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file"/></svg>
     <h2 id="attachmentReviewHeading">Attachments for the next message</h2>
     <button id="closeAttachments" type="button" class="dialog-close" aria-label="Close attachment preview" title="Close attachment preview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
@@ -544,12 +549,16 @@
         <button id="reselectDiff" type="button" class="side-small" hidden>Open File diffs</button>
       </div>
       <div id="attachmentFind" role="search" aria-label="Find in attachment" hidden>
-        <input id="attachmentQuery" type="search" maxlength="512" placeholder="Find in attachment" aria-label="Find in attachment text" spellcheck="false" autocomplete="off">
+        <div class="attachment-query">
+          <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>
+          <input id="attachmentQuery" type="search" maxlength="512" placeholder="Find in attachment" aria-label="Find in attachment text" spellcheck="false" autocomplete="off">
+          <button id="attachmentFindClear" type="button" aria-label="Clear attachment search" title="Clear search" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+        </div>
         <select id="attachmentFindScope" aria-label="Search attachment version" title="Choose which version to search" hidden><option value="attached">Attached</option><option value="current">On disk</option></select>
         <span id="attachmentMatchCount" role="status"></span>
-        <button id="attachmentFindPrevious" type="button" class="side-small" aria-label="Previous attachment match" title="Previous match (Shift+Enter)">↑</button>
-        <button id="attachmentFindNext" type="button" class="side-small" aria-label="Next attachment match" title="Next match (Enter)">↓</button>
-        <button id="attachmentFindClose" type="button" class="side-small" aria-label="Close attachment search" title="Close search (Esc)">×</button>
+        <button id="attachmentFindPrevious" type="button" class="side-small" aria-label="Previous attachment match" title="Previous match (Shift+Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
+        <button id="attachmentFindNext" type="button" class="side-small" aria-label="Next attachment match" title="Next match (Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
+        <button id="attachmentFindClose" type="button" class="side-small" aria-label="Close attachment search" title="Close search (Esc)">Close</button>
       </div>
       <div id="attachmentChanges" role="group" aria-label="Attachment changes" hidden>
         <span id="attachmentChangePosition" role="status"></span>

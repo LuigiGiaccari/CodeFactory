@@ -4,6 +4,8 @@ function createTreeMenu(by) {
   const menu = by("treeActions"), title = by("treeTarget"), commands = by("treeCommands");
   const root = by("treeRootActions");
   let trigger, point, prefix = "", typedAt = 0;
+  const gap = 6;
+  const clamp = (v,limit) => Math.max(gap,Math.min(v,limit-gap));
 
   function close(restore = false) {
     const source = trigger;
@@ -22,8 +24,7 @@ function createTreeMenu(by) {
     if (!trigger) return;
     if (!trigger.getClientRects().length) return close();
     const rect = trigger.getBoundingClientRect();
-    const w = menu.offsetWidth, h = menu.offsetHeight, gap = 6;
-    const clamp = (v,limit) => Math.max(gap,Math.min(v,limit-gap));
+    const w = menu.offsetWidth, h = menu.offsetHeight;
     // Keep the entire row visible when the tree is docked on either side.
     // In a full-width tree, open beside the pointer, flipping near an edge.
     let x = point?.x ?? rect.left;
@@ -40,8 +41,22 @@ function createTreeMenu(by) {
     }
     menu.style.left = clamp(x,innerWidth-w)+"px";
     menu.style.top = clamp(y,innerHeight-h)+"px";
+    positionSubmenu();
+  }
+  function positionSubmenu() {
+    const submenu = commands.querySelector(":popover-open");
+    if (!submenu) return;
+    const rect = submenu.previousElementSibling.getBoundingClientRect();
+    const w = submenu.offsetWidth, h = submenu.offsetHeight;
+    const x = rect.right + w + gap <= innerWidth ? rect.right : rect.left - w;
+    // At very narrow widths overlap the menu, keeping the parent item visible.
+    let y = rect.top - gap;
+    if (x < gap) y = rect.bottom + h + gap <= innerHeight ? rect.bottom : rect.top - h;
+    submenu.style.left = clamp(x,innerWidth-w)+"px";
+    submenu.style.top = clamp(y,innerHeight-h)+"px";
   }
   window.addEventListener("resize",position);
+  menu.addEventListener("scroll",positionSubmenu);
   by("sideTree").addEventListener("scroll",() => { if (trigger && trigger !== root) close(); });
 
   function open(source,location,path,directory,groups,run) {
@@ -60,9 +75,8 @@ function createTreeMenu(by) {
     }
     title.append(name);
     commands.replaceChildren();
-    for (const group of groups) {
-      if (commands.childElementCount) commands.append(document.createElement("hr"));
-      for (const [command,label,icon,shortcut,disabled] of group) {
+    function appendItems(container,items) {
+      for (const [command,label,icon,{shortcut,disabled,children} = {}] of items) {
         const button = document.createElement("button");
         button.type = "button";
         button.tabIndex = -1;
@@ -79,9 +93,40 @@ function createTreeMenu(by) {
           button.setAttribute("aria-keyshortcuts",shortcut);
           button.append(key);
         }
-        button.onclick = () => { close(true); run(command); };
-        commands.append(button);
+        container.append(button);
+        if (!children) {
+          button.onclick = () => { close(true); run(command); };
+          continue;
+        }
+        const submenu = document.createElement("div");
+        submenu.id = "treeMenu-"+command;
+        submenu.className = "workbench-menu";
+        submenu.popover = "auto";
+        submenu.setAttribute("role","menu");
+        submenu.setAttribute("aria-label",label);
+        container.append(submenu);
+        appendItems(submenu,children);
+        button.append(sidebarGlyph("icon-chevron-down"));
+        button.setAttribute("aria-haspopup","menu");
+        button.setAttribute("aria-expanded","false");
+        button.setAttribute("aria-controls",submenu.id);
+        button.popoverTargetElement = submenu;
+        submenu.addEventListener("beforetoggle",event=>{
+          prefix = "";
+          button.setAttribute("aria-expanded",String(event.newState==="open"));
+        });
+        button.onclick = event => {
+          event.preventDefault();
+          if (submenu.matches(":popover-open")) return submenu.hidePopover();
+          submenu.showPopover({source:button});
+          positionSubmenu();
+          submenu.querySelector("button:enabled").focus({preventScroll:true});
+        };
       }
+    }
+    for (const group of groups) {
+      if (commands.childElementCount) commands.append(document.createElement("hr"));
+      appendItems(commands,group);
     }
     trigger.classList.add("tree-target");
     if (trigger === root) root.setAttribute("aria-expanded","true");
@@ -94,11 +139,17 @@ function createTreeMenu(by) {
 
   menu.addEventListener("keydown",event => {
     if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
-    const items = [...commands.querySelectorAll("button:enabled")];
+    const level = document.activeElement.closest('[role="menu"]');
+    const container = level === menu ? commands : level;
+    const items = [...container.querySelectorAll(":scope > button:enabled")];
     const index = items.indexOf(document.activeElement);
     const key = event.key;
     if (key === "Tab") return close(true);
-    if (key === "Escape") close(true);
+    if (level !== menu && (key === "Escape" || key === "ArrowLeft")) {
+      level.hidePopover();
+      level.previousElementSibling.focus();
+    } else if (key === "ArrowRight" && items[index]?.hasAttribute("aria-haspopup")) items[index].click();
+    else if (key === "Escape") close(true);
     else if (key === "Home") items[0].focus();
     else if (key === "End") items.at(-1).focus();
     else if (key === "ArrowDown" || key === "ArrowUp") {

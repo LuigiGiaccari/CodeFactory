@@ -95,7 +95,7 @@ module.exports=async function verifyRetryAttachments(executablePath) {
     assert.equal(repeated.find(part=>part.type==="image_url").image_url.url,"data:image/png;base64,"+png.toString("base64"));
     assert.doesNotMatch(JSON.stringify(repeated),/Only for the newer draft|Changed on disk/);
     assert.equal(await page.locator("#prompt").inputValue(),display);
-    await page.getByRole("button",{name:"3 files · 1 excerpt",exact:true}).click();
+    await page.getByRole("button",{name:"3 files · 1 paste",exact:true}).click();
     await page.getByRole("button",{name:"Remove photo.png",exact:true}).click();
     await retry.click();
     await page.getByText("photo.png · unavailable",{exact:true}).waitFor();

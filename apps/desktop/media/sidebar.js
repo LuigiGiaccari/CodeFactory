@@ -1149,8 +1149,9 @@
   function updateSidebarMatch() {
     searchResults.querySelector("mark[data-current]")?.removeAttribute("data-current");
     const active = searchResults.querySelector(".side-match[aria-current]");
-    const mark = active && !active.closest("[hidden]") ?
-      active.querySelectorAll("mark")[readingSearch?.occurrence || 0] : readingSearch ? null : searchResults.querySelector("mark");
+    const source = active?.classList.contains("side-match-jump") ? active.closest("li").querySelector(".side-match-heading") : active;
+    const mark = source && !source.closest("[hidden]") ?
+      source.querySelectorAll("mark")[readingSearch?.occurrence || 0] : readingSearch ? null : searchResults.querySelector("mark");
     mark?.setAttribute("data-current","");
   }
   function renderSearch(fragment,oldFocus) {
@@ -1232,7 +1233,26 @@
         row.append(role,snippet);
         return row;
       }
-      if (group.matches.length) metadata.prepend(matchButton(group.matches[0]));
+      if (group.matches.length) {
+        const row = matchButton(group.matches[0]), snippet = row.querySelector(".side-snippet");
+        if (group.matches.length !== 1 || snippet.textContent !== group.title) metadata.prepend(row);
+        else if (group.titleMatch) {
+          // All-text searches have two destinations. Keep both keyboard stops
+          // and highlight the matching text once, including repeated hits.
+          titleText.replaceChildren(...snippet.childNodes);
+          snippet.textContent = "Jump to message";
+          row.classList.add("side-match-jump");
+          metadata.prepend(row);
+        } else {
+          // With a speaker filter the title is just a label. Make the
+          // highlighted message the heading and retain its navigation key.
+          row.classList.add("side-match-heading");
+          row.title = name;
+          showSidebarUnread(row,group.unread);
+          snippet.classList.add("side-match-title");
+          heading.replaceWith(row);
+        }
+      }
       const total = document.createElement(group.matches.length > 1 ? "button" : "small");
       total.className = "side-match-total";
       total.textContent = countLabel;
@@ -2504,25 +2524,31 @@
     const parentName = folder.split("/").pop() || treeWorkspace.textContent;
     const suffix = directory ? "…" : " in "+parentName+"…";
     const create = [["newFile","New file"+suffix,"new-file"],["newFolder","New folder"+suffix,"new-folder"]];
-    const paste = ["paste","Paste…","paste","Control+V",!canPaste];
+    const paste = ["paste","Paste…","paste",{shortcut:"Control+V",disabled:!canPaste}];
+    const attach = ["attach",directory ? "Add folder path to chat" : "Add to chat","add-chat"];
     const explore = [
-      ["attach",directory ? "Add folder path to chat" : "Add to chat","add-chat"],
       ["reveal","Reveal in File Explorer","folder"],
       ["terminal","Open in terminal","terminal"],
       ["find","Find in folder…","search"]
     ];
     const paths = [["relative","Copy relative path","relative"],["path","Copy full path","link"]];
-    const changes=!directory && gitEdits.get(ref);
-    if (changes) {
-      if (changes.includes("staged")) explore.push(["stageDiff","View staged changes","diff"]);
-      if (changes.includes("unstaged")) explore.push(["workDiff","View unstaged changes","diff"]);
-      if (changes.includes("untracked")) explore.push(["newDiff","View new file diff","diff"]);
+    const editItems = [["cut","Cut","cut",{shortcut:"Control+X"}],["copy","Copy","copy",{shortcut:"Control+C"}],paste,["rename","Rename…","rename",{shortcut:"F2"}]];
+    const remove = [["delete","Move to Trash…","delete",{shortcut:"Delete"}]];
+    let groups;
+    if (directory) {
+      groups = [[attach,...explore],paths];
+      if (!repository) {
+        groups.unshift(ref ? create : [...create,paste]);
+        if (ref) groups.push(editItems,remove);
+      }
+    } else {
+      const changes = gitEdits.get(ref), primary = [attach];
+      if (changes?.includes("staged")) primary.push(["stageDiff","View staged changes","staged"]);
+      if (changes?.includes("unstaged")) primary.push(["workDiff","View unstaged changes","diff"]);
+      if (changes?.includes("untracked")) primary.push(["newDiff","View new file diff","new-file"]);
+      groups = [primary,[...explore,["paths","Copy path","link",{children:paths}]]];
+      if (!repository) groups.push([...editItems,["create","New","new-folder",{children:create}]],remove);
     }
-    const editItems = [["cut","Cut","cut","Control+X"],["copy","Copy","copy","Control+C"],paste,["rename","Rename…","rename","F2"]];
-    const remove = [["delete","Move to Trash…","delete","Delete"]];
-    const groups = repository ? [explore,paths] :
-      !ref ? [[...create,paste],explore,paths] :
-      directory ? [create,explore,paths,editItems,remove] : [explore,paths,editItems,create,remove];
     treeMenu.open(trigger,point,ref || treeWorkspace.textContent,directory,groups,run);
   }
   by("treeRootActions").onclick=event=>{
