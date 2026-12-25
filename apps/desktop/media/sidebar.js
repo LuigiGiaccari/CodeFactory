@@ -891,6 +891,13 @@
     let pattern=globalPattern, matches=group.matches, saved, displayed, timer, generation=0;
     let index=group.matches.indexOf(hit), occurrence=0, busy=false;
     const marks=new Map();
+    function setDisabled(control,disabled) {
+      // Disabling a focused button drops focus outside the modal. Keep F3,
+      // Ctrl+F and Escape routed to this reader while changing pages.
+      if (disabled && document.activeElement===control)
+        (saved ? input : messages).focus({preventScroll:true});
+      control.disabled=disabled;
+    }
     function showMatch() {
       const match=matches[index], total=matchCount(matches);
       const position=match ? matchCount(matches.slice(0,index))+occurrence+1 : 0;
@@ -898,8 +905,8 @@
       if (position) positionLabel.textContent="Match "+position+" of "+total+(more()?" loaded":"");
       else if (saved) positionLabel.textContent=pattern ? "No matches" : "";
       else positionLabel.textContent=total+" message match"+(total===1?"":"es");
-      previous.disabled=busy || (saved ? total<2 : position<=1);
-      next.disabled=busy || (saved ? total<2 : position===total && !more());
+      setDisabled(previous,busy || (saved ? total<2 : position<=1));
+      setDisabled(next,busy || (saved ? total<2 : position===total && !more()));
       messages.querySelector("mark[aria-current]")?.removeAttribute("aria-current");
       const mark=marks.get(match?.index)?.[occurrence];
       mark?.setAttribute("aria-current","true");
@@ -907,9 +914,9 @@
     }
     function loading(value) {
       busy=value;
-      find.disabled=value && !saved;
-      earlier.disabled=newer.disabled=restore.disabled=value;
-      if (value) previous.disabled=next.disabled=true;
+      setDisabled(find,value && !saved);
+      for (const control of [earlier,newer,restore]) setDisabled(control,value);
+      if (value) for (const control of [previous,next]) setDisabled(control,true);
       else showMatch();
     }
     async function step(direction) {

@@ -802,19 +802,31 @@ function conversationCitation(label,target) {
     const queueFiles=item.attachments?.length ? {id:item.id,scope:item.fileScope,items:item.attachments} : undefined;
     if (queueFiles) {
       const model=by("models").value, profile=by("presets").value, revision=queueRevision;
+      const queueChanged=()=>item!==waiting[0] || revision!==queueRevision;
+      const routeChanged=()=>model!==by("models").value || profile!==by("presets").value;
       checkingQueue=true;
       transport.queueFiles({action:"check",queueId:item.id,scope:item.fileScope,items:item.attachments,prompt:item.text,model,profile})
         .then(()=>{
-          if (item===waiting[0] && revision===queueRevision && !locked && !runningKey && !desktopQueue?.editing &&
-              (explicit || !held && !desktopQueue?.paused) && model===by("models").value && profile===by("presets").value)
+          if (!queueChanged() && !routeChanged() && !locked && !runningKey && !desktopQueue?.editing &&
+              (explicit || !held && !desktopQueue?.paused))
             sendItem(item,queueFiles);
         }).catch(error=>{
-          if (item!==waiting[0]) return;
+          if (queueChanged() || routeChanged()) return;
           held=true;
           item.problem=error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/,"");
           by("status").textContent=item.problem;
           writeWaiting();
-        }).finally(()=>{checkingQueue=false;if (waiting[0]!==item || revision!==queueRevision) startNext(false);});
+        }).finally(()=>{
+          checkingQueue=false;
+          // Neither a success nor an error validates a different route. Only
+          // automatic queues may retry without another explicit Send next.
+          if (queueChanged() || !explicit && routeChanged()) startNext(false);
+          else if (routeChanged()) {
+            held=true;
+            by("status").textContent="The model or profile changed. Choose Send next again to check the attachments.";
+            drawWaiting();
+          }
+        });
       return;
     }
     sendItem(item);
@@ -1646,9 +1658,9 @@ function conversationCitation(label,target) {
       updateSend();
       insights.estimate(m);
       estimateControl.setAttribute("aria-busy","false");
-      if (!editor && !by("expectedModel").hidden) {
+      if (editor ? estimateText.textContent : !by("expectedModel").hidden) {
         models.setDraft(m,!isRecalling() && imageNames.length > 0);
-        models.setRoute(m,true);
+        if (!editor) models.setRoute(m,true);
       }
       if (estimateText?.textContent) {
         estimateText.textContent=m.unavailable ? "Context estimate unavailable" : m.estimatedTokens.toLocaleString()+" estimated input tokens"+
