@@ -383,7 +383,11 @@ Target: Installed CLI template test
 Confirmed fix: Add the template to the packaging manifest.
 ```
 
-**User memory** holds personal notes across projects that use the same CodeFactory data directory. Model-proposed saves require your approval.
+After a completed interactive turn with tools enabled, CodeFactory automatically saves explicit project decisions and working preferences in your own words. It also learns supported foreground build, test, packaging and generation commands that actually passed. A named project shares decisions across its folders and recalls workflows in the folder where they ran. Standalone chats use workspace memory. Collection runs as part of the existing turn.
+
+Desktop and VS Code show the saved text beside the composer. **View** opens the note with a link to its source turn. **Undo** removes it from future recall and keeps the same observation from being collected again. Open **Memory** to review earlier notes or clear **Learn project decisions, preferences, and successful workflows**. The CLI reports saved notes and their management commands after a turn.
+
+**User memory** holds personal notes across projects that use the same CodeFactory data directory. A working preference observed in two distinct projects becomes a global suggestion. Choose **Use globally** beside the suggestion or in **Memory** to approve it. The resulting global note also offers **View** and **Undo**. The CLI equivalents are `codefactory memory suggestions` and `codefactory memory approve --id <note-id>`.
 
 In Desktop, open **Settings → Files** to read the active provider profile, global memory, or the displayed workspace’s memory. A named project also has its own memory file shared across its folders. The viewer shows the file path. Choose **Open in default app** to edit an existing JSON file in its associated application.
 

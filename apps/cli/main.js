@@ -43,8 +43,10 @@ const help = `CodeFactory CLI ${version}
   codefactory skills|agents on|off (--id <id> | --all) [--workspace <dir>] [--json]
   codefactory rules [--workspace <dir>] [--path <relative-file-or-directory>] [--json]
   codefactory memory app
-  codefactory memory list|add|edit|remove|on|off|settings [--scope user|project|workspace] [--text <note>] [--id <id>] [--apply relevant|always]
+  codefactory memory list|view|add|edit|remove|on|off|settings [--scope user|project|workspace] [--text <note>] [--id <id>] [--apply relevant|always]
   codefactory memory lessons|learn-on|learn-off [--workspace <dir>]
+  codefactory memory suggestions|collect-on|collect-off [--workspace <dir>]
+  codefactory memory approve --id <suggested-note-id> [--workspace <dir>]
   codefactory memory correct (--id <id> | --target <check> --symptom <error>) --remedy <confirmed fix>
   codefactory memory forget --id <lesson-id> [--workspace <dir>]
   codefactory worktree create|list|inspect|apply|remove|preview|publish [--id <id>] [--base <ref>] [--title <title>] [--confirm <id>]
@@ -448,6 +450,13 @@ async function main() {
         throw error;
       });
     sessionId = result.sessionId;
+    if (result.memoryWarning) process.stderr.write(result.memoryWarning+"\n");
+    if (!values.json && !streaming && !artifactOutput) for (const note of result.memoryUpdates ?? []) {
+      process.stderr.write("Memory in "+terminalValue(path.resolve(values.workspace || "."))+"\n");
+      if (!note.suggestionOnly) process.stderr.write("Saved to project memory: "+terminalValue(note.text)+"\n"+
+        "View: codefactory memory view --id "+note.id+"  |  Undo: codefactory memory remove --scope "+note.scope+" --id "+note.id+"\n");
+      if (note.suggestGlobal) process.stderr.write("Recurring preference: "+terminalValue(note.text)+"\nApprove: codefactory memory approve --id "+note.id+"\n");
+    }
     if (result.providerReportUnavailable) process.stderr.write("Could not save the local provider failure report.\n");
     else if (result.lastProviderReportId && !values.json && !streaming)
       process.stderr.write("Local diagnostic: codefactory report --session " + sessionId + " --last-failure\n");

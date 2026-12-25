@@ -31,7 +31,8 @@ export function createChatHost(api) {
   let restartReview, restartOrigin, restartTrail = [];
   const lifetime=new AbortController();
   const usageReads=new Set(["copyUsageSummary","saveUsageSummary","getRequestInsights"]);
-  const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule","editSchedule","runDueFollowup"]);
+  const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule","editSchedule","runDueFollowup",
+    "memory","memoryRemove","memorySave","memorySetting","memoryApprovePreference","lessonList","lessonCorrect","lessonForget"]);
   const post = (type, data = {}) => api.post({ type, ...data });
   const openQueueFiles=queuedAttachmentPanels(api,getEngine);
   const pendingQueueFiles=new Map();
@@ -830,7 +831,7 @@ export function createChatHost(api) {
           if (preview) post(response,{...reply,line:result?.draft.trimStart().split(/\r?\n/,1)[0].slice(0,300)});
           else post(response,{...reply,result});
         } catch (error) { post(response,{...reply,error:error.message}); }
-      } else if (["memory","memorySave","memoryRemove","memorySetting","lessonList","lessonCorrect","lessonForget"].includes(message.type)) {
+      } else if (["memory","memorySave","memoryRemove","memoryApprovePreference","memorySetting","lessonList","lessonCorrect","lessonForget"].includes(message.type)) {
         if (message.conversationKey!==conversationKey) throw Error("The conversation changed. Reopen Memory.");
         const owner=conversationKey, folder=workspace;
         const instance=await getEngine();
@@ -854,12 +855,16 @@ export function createChatHost(api) {
           previousText:message.previousText,previousApplyMode:message.previousApplyMode};
         if (!folder && ["memorySave","memoryRemove"].includes(message.type) && fields.scope!=="user")
           throw Error("Choose a workspace for project memory.");
-        const saved=message.type==="memorySave" ? await (message.id?instance.updateMemory:instance.addMemory)(fields) : undefined;
+        const saved=message.type==="memoryApprovePreference" ? await instance.approvePreference(fields) :
+          message.type==="memorySave" ? await (message.id?instance.updateMemory:instance.addMemory)(fields) : undefined;
         if (message.type==="memoryRemove") await instance.removeMemory(fields);
-        if (message.type==="memorySetting") await instance.memorySettings({workspace:folder,enabled:message.enabled,learnFromProjectErrors:message.learnFromProjectErrors});
-        const [entries,settings]=await Promise.all([instance.listMemory({workspace:folder,scope:folder?undefined:"user"}),instance.memorySettings({workspace:folder})]);
+        if (message.type==="memorySetting") await instance.memorySettings({workspace:folder,enabled:message.enabled,
+          learnFromProjectErrors:message.learnFromProjectErrors,learnFromTurns:message.learnFromTurns});
+        const [entries,settings,suggestions]=await Promise.all([instance.listMemory({workspace:folder,scope:folder?undefined:"user"}),
+          instance.memorySettings({workspace:folder}),folder ? instance.memorySuggestions({workspace:folder}) : []]);
         if (owner===conversationKey) post("memories",{ticket:message.ticket,savedId:saved?.id,scopes:folder?instance.memoryScopes:["user"],
-          guide:instance.appMemoryGuide,folder:folder && basename(folder),entries,settings});
+          guide:instance.appMemoryGuide,folder:folder && basename(folder),entries,settings,suggestions:suggestions.map(note=>note.id),
+          location:folder && instance.memoryLocation(folder)});
       } else if (message.type === "reloadConversationList" && workspace) {
         const sessions = (await (await getEngine()).sessions(workspace)).filter(item=>!item.promptDraft);
         post("conversationList",{sessions,sessionId,conversationKey});
@@ -1173,6 +1178,7 @@ export function createChatHost(api) {
             includeModels:true,
             workspace,
             sessionId,
+            allowTurnMemory:api.canManageProfile?.()!==false,
             prompt: message.prompt,
             resumeFailedTurn: message.resumeFailedTurn,
             customizations:draftCustomizations,
@@ -1248,6 +1254,8 @@ export function createChatHost(api) {
           else if (usesAttachments) await context.sentRetry(retryAttachments,message.keepDraftAttachmentIds);
           if (queuedFiles) await queuedFiles.reset();
           await refreshSession(result.sessionId);
+          if (result.memoryUpdates?.length) post("memoryCollected",{conversationKey,notes:result.memoryUpdates});
+          if (result.memoryWarning) post("notice",{text:result.memoryWarning});
         } catch (error) {
           if (error.providerReportUnavailable) post("notice",{text:"Could not save the local provider failure report."});
           if (scheduledId && !started) {

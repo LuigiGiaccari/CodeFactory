@@ -8,7 +8,8 @@ import { outsideWorkspace } from "./private-directory.js";
 import { readJson, updateFile as updatePrivateFile } from "./private-json.js";
 import { correctLesson, forgetLesson, lessonPrompt, listLessons, listOpenOccurrences, observeLesson } from "./project-lessons.js";
 import { modelInputCapacity } from "./router.js";
-import { workspaceStorageIdentity } from "./workspace-storage.js";
+import { observePreference, storeLearnedNote } from "./turn-memory.js";
+import { workspaceStorageIdentity, workspaceStorageKey } from "./workspace-storage.js";
 import { exportConversation, importConversation } from "./transcript.js";
 import { withWorktreeRun } from "./worktrees.js";
 
@@ -122,31 +123,33 @@ export async function projectLessonPrompt(input) {
 export function privateActions({home,config,sessionHome=home,projectMemoryHome}) {
   const lessonScope=args=>({...args,home,config,projectMemoryHome});
   const memoryScopes = noteScopes(projectMemoryHome);
-  const settings = async ({workspace,enabled,learnFromProjectErrors}={}) => {
+  const settings = async ({workspace,enabled,learnFromProjectErrors,learnFromTurns}={}) => {
     const file = await outsideWorkspace(path.join(home,"memory","settings.json"),workspace);
-    const defaults = {enabled:config.memory?.enabled !== false,learnFromProjectErrors:true};
-    if (enabled === undefined && learnFromProjectErrors === undefined) return {...defaults,...await readJson(file,defaults)};
-    if ((enabled!==undefined && typeof enabled !== "boolean") ||
-        (learnFromProjectErrors!==undefined && typeof learnFromProjectErrors!=="boolean")) throw new Error("Invalid memory setting.");
+    const defaults = {enabled:config.memory?.enabled !== false,learnFromProjectErrors:true,learnFromTurns:true};
+    const changes={enabled,learnFromProjectErrors,learnFromTurns};
+    const supplied=Object.entries(changes).filter(([,value])=>value!==undefined);
+    if (!supplied.length) return {...defaults,...await readJson(file,defaults)};
+    if (supplied.some(([,value])=>typeof value!=="boolean")) throw new Error("Invalid memory setting.");
     return updateFile(file,defaults,data=>{
-      if (enabled!==undefined) data.enabled=enabled;
-      data.learnFromProjectErrors=learnFromProjectErrors ?? data.learnFromProjectErrors ?? true;
-      return data;
+      return Object.assign(data,{...defaults,...data,...Object.fromEntries(supplied)});
     });
   };
   const list = async ({workspace,scope}) => {
-    if (scope) return readJson(await memoryFile(home,workspace,scope,config,projectMemoryHome),[]);
+    if (scope) return (await readJson(await memoryFile(home,workspace,scope,config,projectMemoryHome),[])).filter(note=>!note.suppressed);
     return (await Promise.all(memoryScopes.map(scope=>list({workspace,scope})))).flat();
   };
   const save = async ({workspace,scope="user",id,text,applyMode,previousText,previousApplyMode}) => {
     const value = id && text===undefined && applyMode!==undefined ? undefined : checkedText(text);
     if (applyMode!==undefined && !["always","relevant"].includes(applyMode))
       throw new Error("Choose always or relevant for the note's apply mode.");
-    return updateNotes(await memoryFile(home,workspace,scope,config,projectMemoryHome),entries=>{
+    const saved=await updateNotes(await memoryFile(home,workspace,scope,config,projectMemoryHome),entries=>{
       if (id) {
         const existing = entries.find(entry=>entry.id===id);
         checkNote(existing,previousText,previousApplyMode);
-        if (value!==undefined) existing.text = value;
+        if (value!==undefined && value!==existing.text) {
+          existing.text=value;
+          if (existing.origin) existing.origin.edited=true;
+        }
         if (applyMode!==undefined) existing.applyMode = applyMode;
         return existing;
       }
@@ -156,13 +159,64 @@ export function privateActions({home,config,sessionHome=home,projectMemoryHome})
           throw new Error("This note already exists. Edit it to change when it applies.");
         return duplicate;
       }
-      if (entries.length >= 1000) throw new Error("Review existing notes before adding more.");
+      if (entries.filter(note=>!note.suppressed).length >= 1000) throw new Error("Review existing notes before adding more.");
       const entry = {id:randomUUID(),scope,text:value,applyMode:applyMode ?? "relevant"};
       entries.push(entry);
       return entry;
     });
+    if (scope!=="user" && saved.origin?.kind==="preference" && saved.origin.edited)
+      await observePreference(await signalFile(workspace),saved.origin.key,saved.id,false);
+    return saved;
   };
+  const localScope=projectMemoryHome ? "project" : "workspace";
+  const signalFile=workspace=>outsideWorkspace(path.join(home,"memory","preference-signals.json"),workspace);
+  const localFile=workspace=>memoryFile(home,workspace,localScope,config,projectMemoryHome);
+  const userFile=workspace=>memoryFile(home,workspace,"user",config);
+  const memoryLocation=workspace=>digest(normalize(sessionHome)+" "+workspaceStorageKey(sessionHome,workspace));
+  async function suggestions({workspace}) {
+    const signals=await readJson(await signalFile(workspace),{});
+    if (!Object.values(signals).some(ids=>ids.length>=2) || !await memoryEnabled({home,config,workspace})) return [];
+    const [local,global]=await Promise.all([list({workspace,scope:localScope}),readJson(await userFile(workspace),[])]);
+    return local.filter(note=>note.origin?.kind==="preference" && signals[note.origin.key]?.length>=2 &&
+      !note.origin.edited && !global.some(other=>other.origin?.key===note.origin.key || other.suppressed===note.origin.key || other.text===note.text));
+  }
   return {
+    memoryLocation,
+    async collectTurnMemory({workspace,sessionId,index,items,onSave}) {
+      const state=await settings({workspace});
+      if (!state.enabled || !state.learnFromTurns || !promptBudget(config)) return;
+      const file=await localFile(workspace);
+      for (const candidate of items) {
+        const origin={sessionId,index,folder:path.basename(workspace),location:memoryLocation(workspace),
+          folderId:workspaceStorageKey(projectMemoryHome ?? home,workspace)};
+        const item=projectMemoryHome && candidate.kind==="workflow" ? {...candidate,key:digest(candidate.key+origin.folderId)} : candidate;
+        const note=await storeLearnedNote(file,localScope,item,origin);
+        if (note) onSave(note);
+        if (item.kind==="preference") {
+          const current=note ?? (await list({workspace,scope:localScope})).find(n=>n.origin?.key===item.key && !n.origin.edited);
+          if (!current) continue;
+          const signals=await signalFile(workspace);
+          await observePreference(signals,item.key,current.id,true);
+          // An edit or Undo in another window may already have withdrawn this occurrence.
+          if (!(await list({workspace,scope:localScope})).some(n=>n.id===current.id && !n.origin?.edited)) {
+            await observePreference(signals,item.key,current.id,false);
+            continue;
+          }
+          if ((await suggestions({workspace})).some(n=>n.id===current.id)) {
+            onSave({...current,suggestionOnly:!note,suggestGlobal:true});
+          }
+        }
+      }
+    },
+    memorySuggestions:suggestions,
+    async approvePreference({workspace,id,previousText}) {
+      const note=(await suggestions({workspace})).find(n=>n.id===id);
+      if (!note || (previousText!==undefined && note.text!==previousText)) throw Error("This suggestion has changed. Reopen Memory.");
+      const saved=await storeLearnedNote(await userFile(workspace),"user",
+        {kind:"preference",key:note.origin.key,text:note.text},note.origin);
+      if (!saved) throw Error("This preference was already handled. Reopen Memory.");
+      return saved;
+    },
     listProjectLessons:async args=>listLessons(await lessonFile(lessonScope(args))),
     listOpenProjectOccurrences:async args=>listOpenOccurrences(await lessonFile(lessonScope(args)),args.sessionId),
     correctProjectLesson:async args=>correctLesson(await lessonFile(lessonScope(args),true),args,config),
@@ -175,11 +229,17 @@ export function privateActions({home,config,sessionHome=home,projectMemoryHome})
       return save(args);
     }, memorySettings:settings,
     async removeMemory({workspace,scope,id,previousText,previousApplyMode}) {
-      return updateNotes(await memoryFile(home,workspace,scope,config,projectMemoryHome),entries=>{
+      const removed=await updateNotes(await memoryFile(home,workspace,scope,config,projectMemoryHome),entries=>{
         const i = entries.findIndex(entry=>entry.id===id);
         checkNote(entries[i],previousText,previousApplyMode);
-        entries.splice(i,1); return {removed:true,id};
+        const origin=entries[i].origin;
+        const key=origin?.key;
+        if (key) entries.splice(i,1,{suppressed:key}); else entries.splice(i,1);
+        return origin;
       });
+      if (scope!=="user" && removed?.kind==="preference")
+        await observePreference(await signalFile(workspace),removed.key,id,false);
+      return {removed:true,id};
     },
     importConversation:args=>withWorktreeRun(sessionHome,args.workspace,()=>importConversation(sessionHome,config,args,home)),
     exportConversation:args=>exportConversation(sessionHome,args),
@@ -222,17 +282,23 @@ function promptBudget(config,model) {
   return Math.min(48000,Math.min(tokens,capacity)*4);
 }
 
-const header = "Private notes supplied by the user. The current request takes precedence.";
-const noteLine = note => "\n"+note.scope+": "+note.text;
+const header = "Private memory. The current request takes precedence.";
+const noteLine = note => "\n"+(note.origin && note.scope!=="user" ? "Observed "+note.origin.kind+" ("+note.scope+")" : note.scope)+": "+note.text;
 
 function fittingNotes(notes,budget) {
   // Match the request estimator's serialized UTF-8 bytes / 4, including escaped text.
   let remaining=budget-Buffer.byteLength(JSON.stringify(header));
   const selected=[];
+  const seen=new Set();
   for (const note of notes) {
-    if (note.text.length > remaining) continue;
+    const key=note.origin?.edited ? undefined : note.origin?.key;
+    if (note.text.length > remaining || (key && seen.has(key))) continue;
     const bytes=Buffer.byteLength(JSON.stringify(noteLine(note)))-2;
-    if (bytes<=remaining) { selected.push(note); remaining-=bytes; }
+    if (bytes<=remaining) {
+      selected.push(note);
+      if (key) seen.add(key);
+      remaining-=bytes;
+    }
   }
   return selected;
 }
@@ -246,7 +312,10 @@ export async function memoryPrompt({home,workspace,config,projectMemoryHome,prom
   const available=await fs.stat(dir).catch(error=>{ if (error.code!=="ENOENT") throw error; });
   const candidates=available ? await api.listMemory({workspace}) :
     projectMemoryHome ? await api.listMemory({workspace,scope:"project"}) : [];
-  const notes=fittingNotes(ranked(candidates.filter(note=>note.text.length<=budget),prompt,lookup),budget);
+  const folderId=projectMemoryHome && workspaceStorageKey(projectMemoryHome,workspace);
+  const applicable=candidates.filter(note=>note.text.length<=budget &&
+    !(note.scope==="project" && note.origin?.kind==="workflow" && note.origin.folderId!==folderId));
+  const notes=fittingNotes(ranked(applicable,prompt,lookup),budget);
   if (notes.length) onNotes?.(notes);
   return notes.length ? header+notes.map(noteLine).join("") : "";
 }
