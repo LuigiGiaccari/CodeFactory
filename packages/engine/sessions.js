@@ -178,7 +178,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     const display = current ? await sidebarFields(current,sessionId,manifest.firstDraftTitle || manifest.title).catch(error=>{
       if (error.code !== "ENOENT") throw error; // Deleted since the directory snapshot.
     }) : session;
-    if (!display || (current && includeSession && !includeSession(display))) continue;
+    if (!display || (current && includeSession && !includeSession({sessionId,...display}))) continue;
     const {title,pinned,section,sidebarProjectId} = display;
     const titleMatch = before === undefined && !evidenceFor && match(title || "");
     const group = {sessionId,title,...(pinned && {pinned}),...(section && {section}),

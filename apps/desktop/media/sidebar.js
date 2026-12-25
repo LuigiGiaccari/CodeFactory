@@ -81,6 +81,8 @@
   let nativeBounds = "", navigating = false, currentURL = "";
   const filter = by("sideSessionFilter");
   const chatScope = by("sideChatScope");
+  const queueFilter = by("sideQueueFilter");
+  let searchQueue, removedQueue;
   const search = by("sideSearch");
   const filterToggle = by("sideFilterToggle");
   const draftStorage = api.secondary ? sessionStorage : localStorage;
@@ -187,6 +189,7 @@
   filePreview.addEventListener("scroll", () => { alignPreviewInk(); rememberFileLocation(); });
   window.addEventListener("pagehide",()=>{ rememberFileLocation(); fileTabs.flush(); });
   const addSelection = by("sideAddSelection");
+  const copyReference = by("sideCopyReference");
   const attachHighlighted = by("attachHighlighted");
   const askSelection = by("sideAskSelection");
   const selectionStatus = by("sideSelectionStatus");
@@ -211,7 +214,7 @@
     if (!filter.value.trim()) renderSessions();
   },() => {
     if (narrow.matches) collapse();
-  });
+  },openArchive);
   let watchRequest = 0;
   async function displayWatches() {
     const ticket = ++watchRequest;
@@ -388,8 +391,8 @@
   }
   const quickOpen = createQuickOpen(by,
     (query,repo) => api.files({action:"find",query,workspaceKey,...searchScope(repo)}),
-    (path,line,column,saved,repository,repositoryLabel) => openWorkspaceFile(path,line,column,{
-      saved:saved && {...saved,changed:false},repository,repositoryLabel}),
+    (path,line,column,saved,repository,repositoryLabel,endLine) => openWorkspaceFile(path,line,column,{
+      saved:saved && {...saved,changed:false},repository,repositoryLabel,endLine}),
     fileHistory.recent);
   by("chat").addEventListener("open-chat-file",async event => {
     const key = workspaceKey;
@@ -703,7 +706,7 @@
     // Next/Previous can enter an unrendered message in a collapsed result.
     // Carry its disclosure into the resumed view without changing other tabs.
     if (hit && !openInTab && hit.index!==group.matches[0]?.index) expandedSearchGroups.add(searchGroupKey(group));
-    const searchContext = hit && {query:filter.value,scope:chatScope.value,group:searchGroupKey(group),occurrence,
+    const searchContext = hit && {query:filter.value,scope:chatScope.value,queue:searchQueue,group:searchGroupKey(group),occurrence,
       pages:searchResult.pages,expanded:[...expandedSearchGroups],top:searchScrollArea().scrollTop};
     const target = group.currentWorkspace ? {type:"resume",workspaceKey} :
       {type:group.projectId ? "openProject" : "openSidebarConversation",id:group.projectId,folder:group.folder,treeId:group.treeId};
@@ -849,7 +852,7 @@
     const reading = {};
     dialog.reading = reading;
     const previous=by("archivePreviousMatch"), next=by("archiveNextMatch"), restore=by("archiveRestore");
-    const query=filter.value.trim(), pattern=new RegExp(RegExp.escape(query),"giu");
+    const query=filter.value.trim(), pattern=query && new RegExp(RegExp.escape(query),"giu");
     const current=()=>dialog.open && dialog.reading===reading;
     const more=()=>searchResult?.groups.at(-1)===group && searchResult.continuation;
     let index=group.matches.indexOf(hit), occurrence=0, busy=false;
@@ -908,8 +911,12 @@
       try {
         await api.organizeConversation({...target,action:"restore"});
         by("sideOrganizeStatus").textContent="Restored "+(group.title || "conversation")+".";
-        if (current()) { dialog.close(); filter.focus(); }
-        updateSearch();
+        if (current()) {
+          dialog.close();
+          (query ? filter : by("sideAllChatsFilter")).focus({preventScroll:true});
+        }
+        if (query) updateSearch();
+        else await hierarchy.refresh();
       } catch (error) {
         if (current()) { status.textContent=errorText(error); loading(false); }
       }
@@ -933,7 +940,7 @@
           author.textContent = entry.role === "user" ? "You" : "CodeFactory";
           const found=[];
           let offset=0;
-          for (const match of entry.text.matchAll(pattern)) {
+          for (const match of pattern ? entry.text.matchAll(pattern) : []) {
             const mark=document.createElement("mark");
             mark.textContent=match[0];
             body.append(entry.text.slice(offset,match.index),mark);
@@ -1088,7 +1095,7 @@
     return JSON.stringify([group.projectId,group.folder,group.treeId,group.sessionId]);
   }
   async function loadSearchPage(ticket,query,continuation) {
-    const request = {workspaceKey,query,scope:chatScope.value,continuation};
+    const request = {workspaceKey,query,scope:chatScope.value,queue:searchQueue?.targets,continuation};
     pendingSearch = request;
     searchMore.setAttribute("aria-disabled","true");
     let focusNext;
@@ -1110,7 +1117,8 @@
       const count = searchResult.groups.reduce((sum,group) => sum + Number(!!group.titleMatch) + matchCount(group.matches),0);
       const chats = searchResult.groups.length;
       searchNotice = count ? count + (count===1 ? " match in " : " matches in ") + chats +
-        (chats===1 ? " chat" : " chats") + (results.truncated ? " loaded" : "") : "No matching conversations.";
+        (chats===1 ? " chat" : " chats") + (results.truncated ? " loaded" : "") :
+        searchQueue ? "No matches in "+searchQueue.label+". Remove the filter to search all chats." : "No matching conversations.";
     } catch {
       if (ticket !== searchTicket) return;
       searchNotice = continuation ? "Could not load more matches. Try again." : "Could not search saved conversations.";
@@ -1265,6 +1273,13 @@
     const list = by("sideSessionList"), pinnedList = by("sidePinnedList");
     const oldAction = document.activeElement?.dataset.actionKey;
     const query = search.hidden ? "" : filter.value.trim();
+    if (!search.hidden && !query) syncSearchQueue();
+    queueFilter.hidden = !searchQueue;
+    if (searchQueue) {
+      queueFilter.textContent = searchQueue.label+" ×";
+      queueFilter.title = "Remove "+searchQueue.label+" filter and search all chats";
+      queueFilter.setAttribute("aria-label",queueFilter.title);
+    }
     const pane = by("sideConversationPane"), wide = !search.hidden && chatScope.value === "all";
     if (pane.hasAttribute("data-all-search") !== wide) {
       pane.toggleAttribute("data-all-search",wide);
@@ -1297,10 +1312,24 @@
   function searchScrollArea() {
     return by("sideConversationPane").hasAttribute("data-search-results") ? by("sideFilteredHistory") : by("sideConversationPane");
   }
-  filter.oninput = () => { openFirst = undefined; expandedSearchGroups.clear(); clearSearchHit(); updateSearch(); };
+  // Keep the same set of chats while paging or following a hit (opening an
+  // unread chat can mark it read). A new query picks up the latest queue.
+  function syncSearchQueue() {
+    const queue = hierarchy.searchQueue();
+    if (removedQueue !== queue?.label) removedQueue = undefined;
+    searchQueue = removedQueue || chatScope.value === "archived" ? undefined : queue;
+  }
+  filter.oninput = () => { openFirst = undefined; expandedSearchGroups.clear(); clearSearchHit(); syncSearchQueue(); updateSearch(); };
   chatScope.onchange = filter.oninput;
+  queueFilter.onclick = () => {
+    removedQueue = searchQueue.label;
+    chatScope.value = "all";
+    filter.oninput();
+    filter.focus();
+  };
   function closeFilter() {
     openFirst = undefined;
+    searchQueue = removedQueue = undefined;
     clearSearchHit();
     search.hidden = true;
     filterToggle.setAttribute("aria-expanded", "false");
@@ -1313,6 +1342,7 @@
     view = "conversations";
     expanded = true;
     updateLayout();
+    if (search.hidden && !filter.value.trim() && hierarchy.searchQueue()) chatScope.value = "all";
     search.hidden = false;
     filterToggle.setAttribute("aria-expanded", "true");
     renderSessions();
@@ -1374,7 +1404,7 @@
   function updateSelection() {
     const start=filePreview.selectionStart, end=filePreview.selectionEnd;
     let message=previewId ? "Highlight text to attach · 0 of 256 lines" : "";
-    let valid=false, selectedRows=0, label="";
+    let valid=false, selectedRows=0, label="", reference="";
     if (previewId && highlighted && start < end && previewLines) {
       const {first,offsets}=previewLines;
       const firstIndex=offsets.findLastIndex(offset=>offset<=start), lastIndex=offsets.findLastIndex(offset=>offset<end);
@@ -1390,6 +1420,10 @@
       label=(selectedRepositoryLabel && selectedRepository ? selectedRepositoryLabel+" / " : "")+
         selectedFile+" · lines "+(first+firstIndex)+"–"+(first+lastIndex);
       valid=count<=256;
+      if (valid && first+lastIndex<=previewLines.last) {
+        const folder=treePicker.options.length>1 ? [...treePicker.options].find(option=>option.value===selectedRepository)?.text : "";
+        reference=(folder ? folder+"::" : "")+selectedFile+":"+(first+firstIndex)+(count>1 ? "-"+(first+lastIndex) : "");
+      }
       if (!valid) message+=" · Shorten the selection.";
       else {
         const source=filePreview.textContent;
@@ -1413,7 +1447,24 @@
     by("attachHighlightDetail").textContent = reason || label;
     addSelection.disabled = fileReader.hidden || attachHighlighted.disabled;
     askSelection.disabled = addSelection.disabled;
+    if (copyReference.dataset.reference!==reference) {
+      selectionStatus.textContent="";
+      copyReference.dataset.reference=reference;
+    }
+    copyReference.disabled=!reference || fileReader.hidden;
+    copyReference.title=reference ? "Copy "+reference+" to reopen in Quick Open (Ctrl+P)" : "Select up to 256 complete lines";
   }
+  copyReference.onclick=async()=>{
+    const {reference}=copyReference.dataset;
+    if (!reference) return;
+    const id=previewId;
+    let message;
+    try {
+      await api.copyText(reference);
+      message="Copied "+reference+" · Paste in Quick Open (Ctrl+P)";
+    } catch (error) { message=errorText(error); }
+    if (id===previewId && reference===copyReference.dataset.reference) selectionStatus.textContent=message;
+  };
   const lastRequestedLine=()=>rangeEnd.value || rangeEnd.validity.badInput ? rangeEnd.valueAsNumber : rangeStart.valueAsNumber;
   function validateRange() {
     const start=rangeStart.valueAsNumber, end=lastRequestedLine();
@@ -1507,7 +1558,7 @@
     document.addEventListener(event, e => {
       if (e.target === filePreview) selectionCleared = false;
       else if (lineNumbers.contains(e.target)) return;
-      else if (!fileReader.hidden && e.target !== addSelection && e.target !== askSelection && !by("sidePinFile").contains(e.target) &&
+      else if (!fileReader.hidden && e.target !== addSelection && e.target !== askSelection && e.target !== copyReference && !by("sidePinFile").contains(e.target) &&
           !backToChat.contains(e.target) && !viewToggle.contains(e.target) && !viewActions.contains(e.target) &&
           e.target !== by("fileTreeDivider") &&
           !by("centralTabs").contains(e.target) &&
@@ -1840,7 +1891,7 @@
     const first = filePage.endLine+1, prior = pagePositions.get(first);
     changePage(first,prior?.revision === filePage.revision ? prior.lastLine : first+127);
   };
-  async function preview(path, {diff, line, column, match, focus = false, refresh = false, page, saved,fromTab=false,highlightRange=false,
+  async function preview(path, {diff, line, column, endLine, match, focus = false, refresh = false, page, saved,fromTab=false,highlightRange=false,
     fromHistory=false,diffSource,repository=saved?.repository || "",repositoryLabel=saved?.repositoryLabel || ""} = {}) {
     if (!backToDiff.hidden && diffSource===undefined && !refresh && !page) {
       backToDiff.hidden=true;
@@ -1866,6 +1917,8 @@
     const historical = diff !== undefined;
     const anchor = historical && recordedChangeAnchor(diff);
     const atLine = saved ? saved.atLine : refresh ? previewAtLine : line ?? anchor?.line;
+    // Quick Open starts a fresh visit, even when the selection requires a bounded page.
+    if (endLine!==undefined) page={startLine:line,endLine};
     if (saved) page = saved.page;
     if (refresh && filePage) page = {startLine:filePage.startLine,endLine:filePage.endLine,refresh:true};
     if (!paging && !refresh) pagePositions = saved?.pagePositions ?? new Map();
@@ -1948,6 +2001,11 @@
           status.textContent = result.truncated ? "Current file · Partial preview" : "Current file";
           range = anchor && locateRecordedChange(filePreview.value,anchor,firstLine);
           if (anchor && !range) status.textContent += " · The recorded lines could not be located in this preview.";
+        } else if (endLine!==undefined) {
+          if (line>=firstLine && endLine<=lastComplete) {
+            range={start:offsets[line-firstLine],end:offsets[endLine-firstLine+1] ?? filePreview.value.length,line:line-firstLine+1};
+            status.textContent=filePage ? "Partial preview" : "Lines "+line+"–"+endLine;
+          } else status.textContent="Lines "+line+"–"+endLine+" are outside this "+(previewLines.eof ? "file." : "preview.");
         } else if (line !== undefined) {
           const index = line - firstLine;
           if (index >= 0 && index < lineCount && !(result.truncated && !result.firstLine && index === lineCount-1)) {
@@ -2647,8 +2705,9 @@
         projectPane.resume(readingSearch);
       } else if (m.searchContext) {
         const context=m.searchContext;
-        const refresh=filter.value!==context.query || chatScope.value!==context.scope || !searchResult;
+        const refresh=filter.value!==context.query || chatScope.value!==context.scope || searchQueue?.label!==context.queue?.label || !searchResult;
         readingSearch={...context,index:m.focusIndex};
+        searchQueue=context.queue;
         filter.value=context.query;
         chatScope.value=context.scope;
         // A newly opened workspace keeps its normal sidebar until Back to search.

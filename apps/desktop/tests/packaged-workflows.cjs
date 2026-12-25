@@ -460,7 +460,11 @@ async function main() {
     await failed.getByText("node --test total.test.cjs",{exact:true}).waitFor();
     assert.equal(await timeline.locator(".activity-command .activity-error").count(),1);
     await work.locator("summary").getByText("1 file changed · 2 commands",{exact:true}).waitFor();
-    await work.locator("summary").click();
+    const jumpFailure=work.getByRole("button",{name:"1 failed command",exact:true});
+    await jumpFailure.press("Enter");
+    assert.equal(await work.evaluate(details=>details.open),true);
+    assert.equal(await work.locator(".work-command[data-failed]:focus .work-exit").textContent(),"Exit 1");
+    assert.equal(await work.locator(".work-command[data-failed]").count(),1);
     await work.getByText(repair.source,{exact:true}).waitFor();
     assert.deepEqual(await work.locator(".work-command code").allTextContents(),["node --test total.test.cjs","node --test total.test.cjs"]);
     assert.equal(await work.locator(".delivery-tests").textContent(),"Test command results in order: exit 1, exit 0");

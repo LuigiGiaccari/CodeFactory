@@ -124,6 +124,7 @@
     <div id="sideSearch" hidden>
       <label class="side-search"><input id="sideSessionFilter" aria-label="Search titles and messages" type="search" placeholder="Search titles and messages" maxlength="256"></label>
       <label class="side-search-scope">Search in <select id="sideChatScope" aria-label="Search in chats"><option value="all">All chats</option><option value="project" disabled>This project</option><option value="folder">Current folder</option><option value="archived">Archived chats</option></select></label>
+      <button id="sideQueueFilter" type="button" aria-controls="sideSessionList" hidden></button>
       <p id="sideSessionEmpty" class="side-muted" role="status" hidden></p>
     </div>
     <div id="sideChatViews" role="group" aria-label="Conversation views">
@@ -178,7 +179,10 @@
     <button id="sideSearchMore" type="button" class="side-small" aria-controls="sideSessionList" hidden>Load more matches</button>
     <div class="side-footer">
       <button id="draftsToggle" type="button" aria-haspopup="dialog" aria-controls="draftsDialog" title="Find unsent messages and files across projects">Drafts</button>
-      <button id="workspaceSchedules" type="button" aria-haspopup="dialog" aria-controls="workspaceSchedulesDialog" title="Manage scheduled follow-ups across conversations">Schedules</button>
+      <span class="schedule-links">
+        <button id="workspaceSchedules" type="button" aria-haspopup="dialog" aria-controls="workspaceSchedulesDialog" title="Manage scheduled follow-ups across conversations">Schedules</button>
+        <button id="workspaceOverdue" type="button" aria-haspopup="dialog" aria-controls="workspaceSchedulesDialog" hidden></button>
+      </span>
       <button id="importChat" type="button" aria-label="Import conversation" title="Import conversation">Import</button>
     </div>
   </section>
@@ -273,6 +277,9 @@
           <input id="projectDiffFilter" type="search" aria-label="Filter changes by path" placeholder="Filter by path" aria-controls="projectDiffList">
           <select id="projectDiffKind" aria-label="Filter by change type" aria-controls="projectDiffList">
             <option value="all">All changes</option><option value="staged">Staged</option><option value="unstaged">Unstaged</option><option value="untracked">Untracked</option>
+          </select>
+          <select id="projectDiffReviewFilter" aria-label="Filter by review status" aria-controls="projectDiffList" title="Remaining includes changes that need a full review. Mark a change reviewed to advance.">
+            <option value="all">All reviews</option><option value="remaining">Remaining</option><option value="incomplete">Needs full review</option><option value="reviewed">Reviewed</option>
           </select>
         </div>
         <div id="projectDiffGroups" role="group" aria-label="Show changed files by type"></div>
@@ -390,6 +397,7 @@
       </details>
       <div class="side-selection-actions">
         <span id="sideSelectionCount" class="side-muted" role="status"></span>
+        <button id="sideCopyReference" class="side-small" type="button" disabled>Copy reference</button>
         <button id="sideAskSelection" class="side-small" type="button" aria-label="Ask about these lines" disabled>Ask</button>
         <button id="sideAddSelection" class="side-small" type="button" aria-label="Add selected lines to message" disabled>Add to message</button>
       </div>
@@ -470,7 +478,7 @@
   <div class="side-heading"><h2 id="quickOpenHeading">Quick Open</h2>
     <form method="dialog"><button class="side-small" aria-label="Close Quick Open" title="Close">×</button></form>
   </div>
-  <input id="quickOpenInput" role="combobox" aria-label="Filename or path with optional line and column" aria-autocomplete="list" aria-expanded="false" aria-controls="quickOpenResults" placeholder="Filename or path:line:column" maxlength="32768" autocomplete="off" spellcheck="false">
+  <input id="quickOpenInput" role="combobox" aria-label="Filename or path with optional line, column or line range" aria-autocomplete="list" aria-expanded="false" aria-controls="quickOpenResults" placeholder="Filename, path:line:column or path:13-14" maxlength="32768" autocomplete="off" spellcheck="false">
   <label class="file-repository" hidden>Search in<select id="quickOpenRepository"></select></label>
   <ul id="quickOpenResults" role="listbox" aria-label="Matching files"></ul>
   <p id="quickOpenStatus" class="side-muted" role="status"></p>
@@ -568,6 +576,9 @@
 </dialog>
 <dialog id="workspaceSchedulesDialog" aria-labelledby="workspaceSchedulesHeading">
   <div class="side-heading"><h2 id="workspaceSchedulesHeading">Scheduled follow-ups</h2>
+    <select id="workspaceScheduleFilter" aria-label="Show scheduled follow-ups" aria-controls="workspaceScheduleList">
+      <option value="all">All</option><option value="overdue">Overdue</option>
+    </select>
     <button type="button" id="workspaceScheduleRefresh" aria-label="Refresh schedules">Refresh</button>
     <form method="dialog"><button class="side-small" title="Close scheduled follow-ups" aria-label="Close scheduled follow-ups">×</button></form>
   </div>

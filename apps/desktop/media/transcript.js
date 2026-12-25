@@ -388,6 +388,7 @@ function createDesktopTranscript(chat, openRestart) {
     return group;
   }
 
+  let nextFailureId=0;
   function workSummary(article, work) {
     const {files,commands}=work;
     const parts=[];
@@ -395,10 +396,12 @@ function createDesktopTranscript(chat, openRestart) {
     if (commands.length) parts.push(commands.length + (commands.length === 1 ? " command" : " commands"));
     const panel=element("details","turn-work");
     const summary=element("summary");
-    summary.append(element("strong","","Work summary"), element("span","work-count",parts.join(" · ")));
+    const label=element("span","work-heading");
+    label.append(element("strong","","Work summary"), element("span","work-count",parts.join(" · ")));
+    summary.append(label);
     panel.append(summary);
     const body=element("div","work-body");
-    const outputs=[];
+    const outputs=[],failures=[];
     for (const file of files) {
       const path = element("button","work-path",file.path);
       path.type = "button";
@@ -412,6 +415,12 @@ function createDesktopTranscript(chat, openRestart) {
       // arguments individually so their original boundaries remain visible.
       const argv=[command.command,...command.args].map(arg=>/^[\w./:@=+-]+$/.test(arg) ? arg : JSON.stringify(arg));
       const heading=element("h4","work-command");
+      const failed=!command.cancelled && (command.timedOut || command.terminationSignal ||
+        (Number.isInteger(command.exitCode) && command.exitCode!==0));
+      if (failed) {
+        heading.dataset.failed="";
+        failures.push(heading);
+      }
       const status=command.terminationSignal ? "Signal " + command.terminationSignal :
         Number.isInteger(command.exitCode) ? "Exit " + command.exitCode : "Exit code unavailable";
       const outcome=[command.cancelled && "Cancelled",command.timedOut && "Timed out",status].filter(Boolean).join(" · ");
@@ -424,7 +433,8 @@ function createDesktopTranscript(chat, openRestart) {
         heading.append(open);
       }
       body.append(heading);
-      for (const stream of ["stdout","stderr"]) {
+      // Keep the diagnostic next to its failed command, even after long stdout.
+      for (const stream of failed ? ["stderr","stdout"] : ["stdout","stderr"]) {
         if (!command[stream]) continue;
         // Keep the saved output searchable with the summary folded. Link
         // resolution and delivery controls still wait for the first reveal.
@@ -433,6 +443,24 @@ function createDesktopTranscript(chat, openRestart) {
         outputs.push([output,command[stream]]);
       }
       if (command.truncated) body.append(element("div","work-stream","Output truncated"));
+    }
+    if (failures.length) {
+      const target=failures[0];
+      target.id="work-failure-"+ ++nextFailureId;
+      target.tabIndex=-1;
+      const jump=element("button","work-failures",failures.length+(failures.length===1 ? " failed command" : " failed commands"));
+      jump.type="button";
+      jump.title="Jump to the first failed command and its recorded output";
+      jump.setAttribute("aria-controls",target.id);
+      jump.onclick=event=>{
+        event.preventDefault();
+        event.stopPropagation();
+        panel.open=true;
+        panel.dispatchEvent(new Event("reveal-work"));
+        target.focus({preventScroll:true});
+        target.scrollIntoView({block:"start",inline:"nearest"});
+      };
+      label.append(jump);
     }
     panel.append(body);
     function populateOutputs() {

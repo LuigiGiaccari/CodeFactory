@@ -170,17 +170,20 @@ function quickFileQuery(input) {
   if (quoted && path.isAbsolute(quoted[1])) query = quoted[1] + (quoted[2] || "");
   if (!query) return {name:""};
   // The drive colon belongs to the path. Only trailing fields describe a location.
-  const [,name,number,column] = /^([a-z]:\/[^:]*|[^:]*)(?::([^:]*))?(?::(.*))?$/is.exec(query);
+  const [,name,number,end,column] = /^([a-z]:\/[^:]*|[^:]*)(?::([^:-]*)(?:-([^:]*))?)?(?::(.*))?$/is.exec(query);
   const positive = value => /^[0-9]+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0;
   if (number !== undefined && (!positive(number) || Number(number) > Number.MAX_SAFE_INTEGER-128))
     throw Error("Enter a positive line number after the colon.");
+  if (end !== undefined && (!positive(end) || Number(end)<Number(number) || Number(end)-Number(number)>=256 || column!==undefined))
+    throw Error("Use path:13-14 for a range of up to 256 lines, with the last line at or after the first.");
   if (column !== undefined && !positive(column))
     throw Error("Enter a positive column number after the second colon.");
   if (name.split("/").includes("..") || /^\/\/[?.]\//.test(name)) throw Error("Choose a file inside the current workspace or a chat folder.");
   const absolute = path.isAbsolute(name);
-  if (!absolute && (query.length>256 || !name || !name.replace(/\/$/,"").split("/").every(allowedName)))
+  if (!absolute && (name.length>256 || !name || !name.replace(/\/$/,"").split("/").every(allowedName)))
     throw Error("Enter a workspace-relative filename or path of up to 256 characters.");
-  const location = {line:number === undefined ? undefined : Number(number), ...(column !== undefined && {column:Number(column)})};
+  const location = {line:number === undefined ? undefined : Number(number), ...(column !== undefined && {column:Number(column)}),
+    ...(end !== undefined && {endLine:Number(end)})};
   return {name,absolute,location};
 }
 
@@ -268,7 +271,15 @@ async function findInRepositories(request,folders,searchWorkspace,signal,checkRo
   let selected = all ? folders : folders.filter(item => item.repository === (request.repository || ""));
   if (!selected.length || (all && (request.repository || request.selectedPath)))
     throw Error("Choose a search folder from this conversation.");
-  const query=text ? undefined : quickFileQuery(request.query);
+  // A copied reference identifies its chat folder by display label, never by
+  // a machine-specific absolute path. Resolve it only against permitted roots.
+  const qualified = !text && typeof request.query==="string" && /^([^:]+)::(.+)$/.exec(request.query);
+  const input = qualified ? qualified[2] : request.query;
+  const query=text ? undefined : quickFileQuery(input);
+  if (qualified) {
+    selected=folders.filter(item=>item.repositoryLabel===qualified[1]);
+    if (!selected.length || query.absolute) throw Error("Choose a relative path in an available chat folder.");
+  }
   if (query?.absolute) {
     // An absolute path names its own repository. Prefer the innermost allowed root.
     const owner=folders.filter(item=>relativeToFolder(item.root,query.name)).sort((a,b)=>b.root.length-a.root.length)[0];
@@ -292,7 +303,7 @@ async function findInRepositories(request,folders,searchWorkspace,signal,checkRo
     try {
       found = text ? await findText(root,request.query,searchWorkspace,signal,request.selectedPath,request,
         repository === cursor?.repository ? cursor.position : undefined,50-combined.matches.length) :
-        await findFiles(root,request.query,searchWorkspace,signal);
+        await findFiles(root,input,searchWorkspace,signal);
     } catch (error) {
       if (all && (error.code === "ENOENT" || error.message === "Search folder not found in this workspace.")) continue;
       throw error;
@@ -307,6 +318,8 @@ async function findInRepositories(request,folders,searchWorkspace,signal,checkRo
     } else {
       combined.files.push(...found.paths.map(path => ({path,...tag})));
       combined.line = found.line;
+      if (found.endLine !== undefined) combined.endLine=found.endLine;
+      if (qualified) combined.matchPath=query.name;
       if (found.matchPath) combined.matchPath=found.matchPath;
       if (found.column !== undefined) combined.column = found.column;
     }

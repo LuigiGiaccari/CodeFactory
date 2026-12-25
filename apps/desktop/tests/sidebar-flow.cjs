@@ -95,6 +95,17 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await savedPeer.and(page.locator("[data-unread]")).locator('[data-status="complete"]').waitFor();
     await activeFilter.filter({hasText:"Open 2"}).waitFor();
     assert.equal(await page.locator("#sideHierarchy .side-session-list .side-title").count(),2);
+    const queueChip=page.locator("#sideQueueFilter"), queryField=page.locator("#sideSessionFilter");
+    const searchQueue=async label=>{
+      await page.locator("#sideFilterToggle").click();
+      await queueChip.filter({hasText:label}).waitFor();
+      await queryField.fill("sample");
+    };
+    await activeFilter.click();
+    assert.equal(await activeFilter.getAttribute("aria-pressed"),"true");
+    await searchQueue("Open");
+    await page.locator("#sideSessionList .side-match-group").nth(1).waitFor();
+    await queryField.press("Escape");
     const unreadTab = page.getByRole("tab",{name:"A second workspace conversation · Completed · Unread reply",exact:true});
     await unreadTab.locator('[data-status="complete"]').waitFor();
     const status = control => control.evaluate(button=>{
@@ -135,6 +146,14 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await unreadFilter.filter({hasText:"Unread 1"}).click();
     assert.ok(await activity.isHidden());
     assert.equal(await page.locator("#sideHierarchy .side-session-list .side-title").count(),1);
+    await searchQueue("Unread");
+    await page.locator("#sideSessionList .side-match-group").filter({hasText:"A second workspace conversation"}).waitFor();
+    assert.equal(await page.locator("#sideSessionList .side-match-group").count(),1);
+    await queueChip.click();
+    await page.locator("#sideSessionList .side-match-group").nth(1).waitFor();
+    assert.equal(await queryField.inputValue(),"sample");
+    assert.ok(await queueChip.isHidden());
+    await queryField.press("Escape");
     await savedPeer.waitFor();
     await page.locator("#sideNextUnread").press("Enter");
     await peer.waitForFunction(()=>document.querySelector("#openConversationTabs").dataset.active ===

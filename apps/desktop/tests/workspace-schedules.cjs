@@ -60,9 +60,19 @@ module.exports = async function workspaceSchedules(executablePath) {
     const page=await app.firstWindow();
     await page.waitForFunction(id=>document.querySelector("#sessions")?.value===id,local.owner.sessionId);
     const launch=page.locator("#workspaceSchedules"), manager=page.locator("#workspaceSchedulesDialog");
-    await launch.click();
+    const badge=page.locator("#workspaceOverdue"), filter=manager.locator("#workspaceScheduleFilter");
+    await badge.filter({hasText:/^1$/}).waitFor();
+    assert.match(await badge.getAttribute("aria-label"),/1 overdue follow-up .*unavailable/);
+    await badge.press("Enter");
     const rows=manager.locator("#workspaceScheduleList li"), first=rows.first();
     await first.filter({hasText:"Weekly release"}).waitFor();
+    assert.equal(await filter.inputValue(),"overdue");
+    assert.equal(await rows.count(),1);
+    await first.getByRole("button",{name:"Snooze"}).waitFor();
+    await first.getByRole("button",{name:"Run now"}).waitFor();
+    assert.deepEqual(calls,[]);
+    await filter.selectOption("all");
+    await rows.nth(1).waitFor();
     // Hold one list read while a close event from the previous opening is queued.
     await app.evaluate((_,filename)=>{
       const files=process.getBuiltinModule("node:fs/promises"), read=files.readFile;
@@ -116,6 +126,12 @@ module.exports = async function workspaceSchedules(executablePath) {
     await snooze.click();
     await choicesForTime.getByRole("button",{name:/^1 hour/}).click();
     await manager.getByText(/^Snoozed until/).waitFor();
+    assert.ok(await badge.isHidden());
+    await filter.selectOption("overdue");
+    await manager.getByText(/^No overdue follow-ups/).waitFor();
+    assert.equal(await rows.count(),0);
+    await filter.selectOption("all");
+    await rows.nth(1).waitFor();
     const deferred=await scheduledFollowup(projectHome,remote.owner);
     assert.ok(deferred.nextAt>=started+3600000 && deferred.nextAt<=Date.now()+3600000);
     assert.notEqual(deferred.id,overdue.id);

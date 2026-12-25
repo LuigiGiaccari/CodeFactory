@@ -22,8 +22,14 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
       session.messages=[{role:"user",content:"Check the build."},{role:"assistant",content:"The check failed."}];
       session.restartTurns=[{start:0,endIndex:1}];
       await saveTurnWork(home,dir,session,{files:[{path:"docs/shiplist.md"}],
-        commands:[{command:"check-release",args:["--target","harbor-nightly"],exitCode:1,
-          stdout:"Checking manifests",stderr:"Build incomplete"}]});
+        commands:[
+          {command:"prepare",args:[],exitCode:0},
+          {command:"watch",args:[],cancelled:true,exitCode:9,terminationSignal:"SIGTERM"},
+          {command:"inspect",args:[]},
+          {command:"check-release",args:["--target","harbor-nightly"],exitCode:1,
+            stdout:"Checking manifests\n"+"Scanning\n".repeat(80),stderr:"Build incomplete"},
+          {command:"publish-preview",args:[],timedOut:true}
+        ]});
       await save();
       return session.sessionId;
     });
@@ -47,6 +53,17 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await work.locator("summary").waitFor({timeout:15000}).catch(async error=>{
       throw Error("Could not resume smoke tests: "+(await page.locator("body").innerText()).slice(0,3200),{cause:error});
     });
+    const jump=work.getByRole("button",{name:"2 failed commands",exact:true});
+    assert.equal(await work.evaluate(details=>details.open),false);
+    await jump.click();
+    assert.equal(await work.locator(".work-command[data-failed]:focus code").textContent(),"check-release --target harbor-nightly");
+    assert.deepEqual(await work.locator(".work-command[data-failed] code").allTextContents(),["check-release --target harbor-nightly","publish-preview"]);
+    assert.equal(await work.locator(".work-output").first().innerText(),"Build incomplete");
+    assert.ok(await work.getByText("Build incomplete",{exact:true}).evaluate(output=>{
+      const bounds=output.getBoundingClientRect(),chat=output.closest("#chat").getBoundingClientRect();
+      return bounds.height>0 && bounds.top>=chat.top && bounds.bottom<=chat.bottom;
+    }));
+    await work.locator("summary").click({position:{x:12,y:12}});
     await chat.press("Control+f");
     for (const term of ["Build incomplete","Checking manifests","harbor-nightly","docs/shiplist.md","Exit 1","check-release"]) {
       assert.equal(await work.evaluate(details=>details.open),false);
@@ -61,6 +78,27 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     }
     await page.locator("#transcriptQuery").press("Escape");
     await page.locator("#prompt").fill("Keep my unsent draft");
+    const reader=page.locator("#archiveReader");
+    if (await page.locator("#sideFilterToggle").isHidden()) await page.locator("#sideToggle").click();
+    await page.locator("#sideArchive > summary").click();
+    const preview=page.locator("#sideArchiveRows .side-archive-preview").filter({hasText:archiveTitle});
+    await preview.focus();
+    const positionBefore=await chat.evaluate(el=>el.scrollTop);
+    await preview.press("Enter");
+    await reader.getByText("Archived entry 111",{exact:true}).waitFor();
+    assert.ok(await reader.locator("#archiveMatches").isHidden());
+    assert.equal(await reader.locator("mark").count(),0);
+    await reader.getByRole("button",{name:"Earlier messages"}).click();
+    await reader.getByText("Archived entry 12",{exact:true}).waitFor();
+    await reader.getByRole("button",{name:"Earlier messages"}).click();
+    await reader.getByText("Archived entry 0",{exact:true}).waitFor();
+    await reader.press("Escape");
+    assert.ok(await preview.evaluate(button=>document.activeElement===button));
+    assert.equal(await chat.evaluate(el=>el.scrollTop),positionBefore);
+    assert.equal(await page.locator("#sessions").inputValue(),active);
+    assert.equal(await page.locator("#prompt").inputValue(),"Keep my unsent draft");
+    assert.deepEqual(await listSessions(projectHome,workspace),[]);
+    await page.locator("#sideArchiveRows").getByRole("button",{name:"Restore "+archiveTitle}).waitFor();
     await page.keyboard.press("Control+Shift+f");
     const query=page.locator("#sideSessionFilter"),scope=page.locator("#sideChatScope"),results=page.locator("#sideSessionList");
     await scope.selectOption("all");
@@ -68,7 +106,6 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await page.locator("#sideSessionEmpty").getByText("No matching conversations.",{exact:true}).waitFor();
     await scope.selectOption("archived");
     await results.getByRole("button",{name:archiveTitle,exact:true}).click();
-    const reader=page.locator("#archiveReader");
     await reader.getByText("Archived entry 111",{exact:true}).waitFor();
     assert.match(await reader.locator("#archiveReaderLocation").textContent(),/Delivery/);
     await reader.press("Escape");
