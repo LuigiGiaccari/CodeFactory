@@ -414,22 +414,27 @@
     (match,query) => preview(match.path,{line:match.line,column:match.column,repository:match.repository,
       repositoryLabel:match.repositoryLabel,match:{...match,query},focus:true}),
     () => previewId && {path:selectedFile,repository:selectedRepository,repositoryLabel:selectedRepositoryLabel,largeFile},
-    async (ranges,attach) => {
+    async (ranges,attach,replacing,undo) => {
       if (!by("promptRecall").hidden) throw Error("Return to your draft to attach files.");
       if (locked || !conversationKey) throw Error("Wait for the current turn to finish.");
       return api.files({action:"searchExcerpts",workspaceKey,conversationKey,sessionId:fileSessionId,
-        qualifyRepository:by("fileTextRepository").options.length>1,ranges,attach});
+        qualifyRepository:by("fileTextRepository").options.length>1,ranges,attach,replacing,undo});
     },
     count => {
       if (!fileReader.hidden) setReader(false);
       if (narrow.matches) returnToChat();
-      by("status").textContent=count===1 ? "One excerpt attached." : count+" excerpts attached.";
+      by("status").textContent=count===0 ? "Excerpt batch removed." : count===1 ? "One excerpt attached." : count+" excerpts attached.";
       by("prompt").focus({preventScroll:true});
     });
   document.addEventListener("open-source-location",event => {
     const ref = event.detail;
     if (ref.workspaceKey !== workspaceKey) return;
     openWorkspaceFile(ref.path,ref.line,ref.column);
+  });
+  document.addEventListener("open-attachment-source",event=>{
+    const {path,line,endLine,repository,repositoryLabel}=event.detail;
+    if (!workspaceKey || repository && !previewRoots.has(repository)) return;
+    openWorkspaceFile(path,line,1,{repository,repositoryLabel,endLine});
   });
   function button(text, onClick) {
     const element = document.createElement("button");
@@ -2858,6 +2863,7 @@
       refreshSessions(m.sessions);
     } else if (m.type === "attached") {
       projectDiffs.setAttached(m.diffKeys);
+      textSearch.attachmentBatches(m.items || []);
       updateDraft(attachmentDrafts,m.draftKey,!!m.items?.length);
     } else if (m.type === "deletedChatDraft") {
       updateDraft(textDrafts,m.draftKey,false);
@@ -2902,6 +2908,7 @@
       treeRequested = false;
       if (isPaneVisible("files") && workspaceKey) { refreshFileChanges(); reloadTree(); }
     } else if (m.type === "resumed" || m.type === "clear") {
+      if (m.type==="clear") textSearch.attachmentBatches([]);
       pickerOrigin=undefined;
       fileSessionId = undefined;
       quickOpen.changeScope(true);

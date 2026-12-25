@@ -16,7 +16,87 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   const batch=by("fileTextBatch"), context=by("fileTextContext"), add=by("fileTextAdd");
   const preview=by("fileTextPreview"), contents=by("fileTextExcerpts"), body=dialog.querySelector(".file-text-body");
   const notice=by("fileTextBatchNotice"), retry=by("fileTextRetry"), clear=by("fileTextClearSelection");
-  let ranges=[], selectionVersion=0, reading=false;
+  const picked=new Map(), tray=by("fileTextSelectedLines"), batches=by("excerptBatches");
+  const fileKey=item=>JSON.stringify([item.repository || "",item.path]);
+  const lineKey=item=>JSON.stringify([item.repository || "",item.path,item.line]);
+  // Query text and path filters stay in this tab. The draft stores only the
+  // selected line numbers, source revision and surrounding context.
+  const searches=new Map();
+  let ranges=[], selectionVersion=0, reading=false, editing;
+
+  function editBatch(replacing,items) {
+    const saved=searches.get(replacing.batch);
+    workspaceResults=undefined;
+    selectedPath=saved?.selectedPath;
+    selectedRepository=saved?.selectedRepository;
+    repository.value=saved?.repository || "";
+    folder.value=saved?.folder || "";
+    pattern.value=saved?.pattern || "";
+    matchCase.checked=saved?.matchCase ?? true;
+    wholeWord.checked=saved?.wholeWord ?? false;
+    input.value=saved?.query || "";
+    context.value=String(items[0].padding);
+    editing=replacing;
+    picked.clear();
+    for (const {path,repository,revision,name,lines} of items) {
+      for (const line of lines) {
+        const item={path,repository,revision,line,name};
+        picked.set(lineKey(item),item);
+      }
+    }
+    updateChips();
+    setFiltersOpen(false);
+    dialog.showModal();
+    refresh();
+    input.focus();
+    input.select();
+  }
+  function attachmentBatches(items) {
+    const groups=new Map();
+    for (const {id,excerpt} of items) {
+      if (!excerpt) continue;
+      const {batch}=excerpt;
+      if (!groups.has(batch)) groups.set(batch,{ids:[],entries:[]});
+      const group=groups.get(batch);
+      group.ids.push(id);
+      group.entries.push(excerpt);
+    }
+    batches.replaceChildren();
+    for (const [batch,{ids,entries}] of groups) {
+      const row=document.createElement("div"), caption=document.createElement("span");
+      const edit=document.createElement("button"), undo=document.createElement("button");
+      const sources=new Map();
+      for (const {name,lines} of entries) {
+        if (!sources.has(name)) sources.set(name,[]);
+        sources.get(name).push(...lines);
+      }
+      caption.textContent=[...sources].map(([name,lines])=>name+" · "+(lines.length===1 ? "line " : "lines ")+lines.join(", ")).join(" · ");
+      caption.title=caption.textContent;
+      row.setAttribute("role","group");
+      row.setAttribute("aria-label",caption.textContent);
+      edit.type=undo.type="button";
+      edit.textContent="Edit selection";
+      edit.title="Change these lines or their surrounding context in Find in files";
+      undo.textContent="Undo batch";
+      undo.title="Remove only these search excerpts from the draft";
+      const replacing={batch,ids};
+      edit.onclick=()=>editBatch(replacing,entries);
+      undo.onclick=async()=>{
+        undo.disabled=edit.disabled=true;
+        try {
+          await excerpts([],true,replacing,true);
+          attached(0);
+        } catch (error) {
+          by("status").textContent=message(error);
+          undo.disabled=edit.disabled=false;
+        }
+      };
+      row.append(caption,edit,undo);
+      batches.append(row);
+    }
+  }
+  const message=error=>error.message.replace(/^Error invoking remote method 'codefactory:files': (?:Error: )?/,"");
+  const remaining=()=>8-by("attachment").childElementCount+(editing?.ids.length || 0);
 
   function showExcerpts(show) {
     body.hidden=show;
@@ -32,53 +112,84 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     retry.hidden=true;
     notice.textContent="";
     ranges=[];
-    let count=0;
+    const count=picked.size;
     const padding=Number(context.value);
-    // Visit lines in result order even when the user checks them out of order.
-    for (const {lines} of groups.values()) {
+    const files=new Map();
+    for (const item of picked.values()) {
+      const key=fileKey(item);
+      if (!files.has(key)) files.set(key,[]);
+      files.get(key).push(item);
+    }
+    tray.replaceChildren();
+    // Merge in source order even across several different queries.
+    for (const lines of files.values()) {
       let previous;
-      for (const {check,match} of lines.values()) {
-        if (!check.checked) continue;
-        count++;
-        const {path,repository,line,revision}=match;
+      for (const item of lines.sort((a,b)=>a.line-b.line)) {
+        const {path,repository,line,revision,name}=item;
+        const remove=document.createElement("button"), label=document.createElement("span");
+        remove.type="button";
+        label.textContent=name+":"+line;
+        remove.append(label);
+        remove.title="Unselect "+label.textContent;
+        remove.setAttribute("aria-label",remove.title);
+        remove.onclick=()=>{
+          const index=[...tray.children].indexOf(remove);
+          picked.delete(lineKey(item));
+          const row=groups.get(fileKey(item))?.lines.get(line);
+          if (row) row.check.checked=false;
+          updateBatch();
+          (tray.children[index] || tray.lastElementChild || input).focus();
+        };
+        tray.append(remove);
         const startLine=Math.max(1,line-padding), endLine=line+padding;
-        if (previous && previous.revision===revision && startLine<=previous.endLine+1)
+        if (previous && previous.revision===revision && startLine<=previous.endLine+1) {
           previous.endLine=endLine;
-        else {
-          previous={path,repository,revision,startLine,endLine};
+          previous.lines.push(line);
+        } else {
+          previous={path,repository,revision,startLine,endLine,padding,lines:[line]};
           ranges.push(previous);
         }
       }
     }
-    batch.hidden=!count;
+    batch.hidden=!count && !editing;
+    add.textContent=editing ? "Update excerpts" : "Add selected excerpts";
+    add.title=editing ? "Replace only the original batch in this draft (Ctrl+Enter)" : "Attach these lines to the current draft without sending (Ctrl+Enter)";
     by("fileTextSelection").textContent=count+" selected · "+ranges.length+(ranges.length===1 ? " excerpt" : " excerpts");
-    const available=8-by("attachment").childElementCount;
+    const available=remaining();
     const tooMany=ranges.length>available;
     if (tooMany) notice.textContent="A message holds up to eight attachments. "+available+" remaining.";
     else if (ranges.some(range=>range.endLine-range.startLine>=256))
       notice.textContent="Each excerpt can contain up to 256 lines. Reduce the selection or context.";
-    preview.disabled=reading || ranges.length>8;
+    preview.disabled=reading || !count || ranges.length>8;
     add.disabled=reading || !count || !!notice.textContent;
   }
   function clearSelection() {
+    picked.clear();
     for (const check of results.querySelectorAll("input:checked")) check.checked=false;
     updateBatch();
   }
   clear.onclick=()=>{clearSelection();input.focus();};
   context.onchange=updateBatch;
-  retry.onclick=()=>{refresh();input.focus();};
+  retry.onclick=()=>{clearSelection();refresh();input.focus();};
   async function collect(attach) {
     if (reading || !ranges.length || (attach ? add : preview).disabled) return;
     if (!attach && !contents.hidden) {showExcerpts(false);return;}
     const version=selectionVersion;
+    // The attach call both validates and publishes snapshots. Keep the
+    // visible selection stable until the host commits or rejects the batch.
+    if (attach) dialog.inert=true;
     reading=preview.disabled=add.disabled=true;
     retry.hidden=true;
     notice.textContent="Checking selected files…";
     try {
-      const selections=await excerpts(ranges,attach);
+      const selections=await excerpts(ranges,attach,editing);
       if (version!==selectionVersion || !dialog.open) return;
       if (attach) {
         const count=ranges.length;
+        searches.set(selections,{query:input.value,matchCase:matchCase.checked,wholeWord:wholeWord.checked,
+          repository:repository.value,folder:folder.value,pattern:pattern.value,selectedPath,selectedRepository});
+        if (searches.size>8) searches.delete(searches.keys().next().value);
+        editing=undefined;
         clearSelection();
         dialog.close();
         attached(count);
@@ -96,14 +207,15 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     } catch (error) {
       if (version!==selectionVersion || !dialog.open) return;
       showExcerpts(false);
-      notice.textContent=error.message.replace(/^Error invoking remote method 'codefactory:files': (?:Error: )?/,"");
+      notice.textContent=message(error);
       retry.hidden=false;
     } finally {
+      dialog.inert=false;
       reading=false;
       if (version!==selectionVersion) updateBatch();
       else {
         preview.disabled=false;
-        add.disabled=ranges.length>8-by("attachment").childElementCount || ranges.some(range=>range.endLine-range.startLine>=256);
+        add.disabled=ranges.length>remaining() || ranges.some(range=>range.endLine-range.startLine>=256);
       }
     }
   }
@@ -116,7 +228,6 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     if (selectedPath || !pages.length) return;
     workspaceResults = {pages,selected,query:input.value,matchCase:matchCase.checked,wholeWord:wholeWord.checked,
       filters:!scope.hidden,scroll:dialog.open ? results.scrollTop : scrollTop,skippedFile:files.value,
-      checked:[...results.querySelectorAll('input[type="checkbox"]')].map(check=>check.checked),
       collapsed:[...groups].filter(([,item])=>!item.group.open).map(([key])=>key)};
   }
   function restoreWorkspace() {
@@ -128,7 +239,6 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     wholeWord.checked=saved.wholeWord;
     setFiltersOpen(saved.filters);
     for (const found of saved.pages) render(found,saved.query);
-    results.querySelectorAll('input[type="checkbox"]').forEach((check,i)=>{check.checked=saved.checked[i];});
     updateBatch();
     for (const key of saved.collapsed) groups.get(key).group.open=false;
     if (saved.skippedFile) files.value=saved.skippedFile;
@@ -206,12 +316,13 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     filters.hidden = by("fileTextWorkspaceScope").hidden = Boolean(selectedPath);
     by("fileTextHeading").textContent = selectedPath ? "Find in " +
       (selectedRepository ? [...repository.options].find(option=>option.value===selectedRepository)?.text + " · " : "") + selectedPath : "Find in files";
+    if (editing) by("fileTextHeading").textContent="Edit selection · "+by("fileTextHeading").textContent;
     acceptFirst = false;
   }
   function render(found, query) {
     if (!selectedPath) pages.push(found);
     for (const match of found.matches) {
-      const key = JSON.stringify([match.repository,match.path]);
+      const key = fileKey(match);
       if (!groups.has(key)) {
         const group = document.createElement("details"), heading = document.createElement("summary");
         const name = document.createElement("strong"), directory = document.createElement("span");
@@ -249,7 +360,15 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         check.type="checkbox";
         check.setAttribute("aria-label","Select "+fullPath+", line "+match.line);
         check.title="Select this line for the draft. Use Space to toggle and Ctrl+Enter to add selected excerpts.";
-        check.onchange=updateBatch;
+        const key=lineKey(match);
+        check.checked=picked.has(key) && picked.get(key).revision===match.revision;
+        check.onchange=()=>{
+          if (check.checked) {
+            const {path,repository,revision,line}=match;
+            picked.set(key,{path,repository,revision,line,name:fullPath});
+          } else picked.delete(key);
+          updateBatch();
+        };
         wrap.append(check,row);
         group.append(wrap);
         lines.set(match.line,{row,snippet,check,match});
@@ -429,6 +548,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     refresh();
     input.focus();
   };
+  dialog.addEventListener("cancel",event=>{ if (dialog.inert) event.preventDefault(); });
   dialog.addEventListener("keydown",event => {
     if (event.isComposing) return;
     if (event.key === "Escape") {
@@ -465,6 +585,10 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       restoreWorkspace();
       return;
     }
+    if (!workspaceResults) {
+      editing=undefined;
+      picked.clear();
+    }
     selectedPath = file?.path;
     selectedRepository = file?.repository;
     if (file) {
@@ -495,10 +619,16 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   dialog.addEventListener("close",() => {
     if (dialog.open || selected >= 0) return;
     if (workspaceResults) restoreWorkspace();
-    else invalidate();
+    else {
+      editing=undefined;
+      picked.clear();
+      invalidate();
+    }
   });
   function changeWorkspace(available) {
     if (dialog.open) dialog.close();
+    editing=undefined;
+    picked.clear();
     workspaceResults = undefined;
     selectedPath = undefined;
     folder.value = pattern.value = "";
@@ -518,5 +648,5 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     if (dialog.open) refresh();
     else invalidate();
   }
-  return {changeWorkspace,relocate,leavePreview() { navigation.hidden = true; }};
+  return {changeWorkspace,relocate,attachmentBatches,leavePreview() { navigation.hidden = true; }};
 }

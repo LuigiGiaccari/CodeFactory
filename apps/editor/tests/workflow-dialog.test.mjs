@@ -69,12 +69,24 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
 
 for (const client of ["editor","desktop"]) test(client+" keeps reopened Git reviews independent of the previous dialog",()=>{
   const ui=view(client), dialog=ui.get("gitReviewDialog"), run=ui.get("runGitReview"), status=ui.get("gitReviewStatus");
+  function showPreview() {
+    const request=ui.sent.at(-1);
+    assert.equal(request.type,"gitReviewPreview");
+    assert.equal(run.disabled,true);
+    ui.receive({type:"gitReviewPreviewResult",ticket:request.ticket,selected:1,tokens:450,
+      files:[{id:"change",scope:"unstaged",path:"test.txt",selected:true,hunks:1}],
+      coverage:{reviewed:1,changes:1,hunks:1,partial:0,skipped:0}});
+    assert.equal(run.disabled,false);
+    assert.match(ui.get("gitReviewSummary").textContent,/1 selected.*450 input tokens/);
+  }
   ui.get("gitReviewScope").value="uncommitted";
   ui.click("gitReview");
+  showPreview();
   ui.click("runGitReview");
   const old=ui.sent.at(-1).ticket;
   ui.click("closeGitReview");
   ui.click("gitReview");
+  showPreview();
   ui.receive({type:"gitReviewResult",ticket:old,error:"Previous review failed"});
   assert.equal(status.textContent,"");
   ui.click("runGitReview");

@@ -483,6 +483,7 @@
   </div>
   <div id="fileTextExcerpts" role="region" aria-label="Selected excerpts" tabindex="0" hidden></div>
   <div id="fileTextBatch" hidden>
+    <div id="fileTextSelectedLines" role="group" aria-label="Selected lines from all searches"></div>
     <span id="fileTextSelection" role="status"></span>
     <button id="fileTextClearSelection" type="button" title="Uncheck all selected lines">Clear</button>
     <label title="Include this many lines before and after each match. Overlapping ranges are combined.">Context
@@ -580,6 +581,9 @@
 </dialog>
 <dialog id="draftsDialog" aria-labelledby="draftsHeading">
   <div class="side-heading"><h2 id="draftsHeading">Drafts</h2>
+    <select id="draftsTabs" aria-label="Drafts from tabs" aria-controls="draftsList" title="Include unsent drafts from other tabs in this window">
+      <option value="current">This tab</option><option value="all">All open tabs</option>
+    </select>
     <form method="dialog"><button class="side-small" aria-label="Close drafts" title="Close drafts">×</button></form>
   </div>
   <div class="draft-query">
@@ -616,12 +620,12 @@
 <dialog id="workspaceSchedulesDialog" aria-labelledby="workspaceSchedulesHeading">
   <div class="side-heading"><h2 id="workspaceSchedulesHeading">Scheduled follow-ups</h2>
     <select id="workspaceScheduleFilter" aria-label="Show scheduled follow-ups" aria-controls="workspaceScheduleList">
-      <option value="all">All</option><option value="overdue">Overdue</option>
+      <option value="all">All</option><option value="overdue">Overdue</option><option value="attention">Needs attention</option>
     </select>
     <button type="button" id="workspaceScheduleRefresh" aria-label="Refresh schedules">Refresh</button>
     <form method="dialog"><button class="side-small" title="Close scheduled follow-ups" aria-label="Close scheduled follow-ups">×</button></form>
   </div>
-  <p class="side-muted">Follow-ups run when their conversation is open. Times are local.</p>
+  <p class="side-muted">Keep a chat open to run its follow-up. Busy chats wait for the current turn. Times are local.</p>
   <div id="workspaceScheduleAgenda">
     <ul id="workspaceScheduleList" aria-label="Scheduled follow-ups by next run"></ul>
     <details id="workspaceScheduleUnavailable" hidden><summary>Some schedules could not be checked</summary><ul></ul></details>

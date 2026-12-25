@@ -1,0 +1,130 @@
+// Share the recall session and its bounded history pages with arrow navigation.
+// Browsing changes only the preview until a prompt is selected.
+function createPromptHistory(by,{start,read,load,finish}) {
+  const dialog=by("promptHistoryDialog"), query=by("historyQuery"), list=by("historyMatches");
+  const more=by("historyMore"), count=by("historyCount"), preview=by("historyPreview");
+  const edit=by("historyEdit"), insert=by("historyInsert");
+  let selected, limit, remainingPages;
+  const textOf=item=>item.state?.text ?? item.original;
+  const total=session=>session.prompts.length+(session.before===null ? "" : "+");
+  const position=session=>(session.index+1)+" of "+total(session);
+  function select(index,scroll) {
+    selected=index;
+    const active=list.querySelector('[aria-selected="true"]');
+    if (active) active.setAttribute("aria-selected","false");
+    const row=by("historyOption-"+index);
+    const text=row ? textOf(read().prompts[index]) : "";
+    edit.disabled=!row;
+    insert.disabled=!text.trim();
+    preview.textContent=text;
+    preview.scrollTop=0;
+    if (!row) {
+      list.removeAttribute("aria-activedescendant");
+      return;
+    }
+    row.setAttribute("aria-selected","true");
+    list.setAttribute("aria-activedescendant",row.id);
+    if (scroll) row.scrollIntoView({block:"nearest"});
+  }
+  function close(index,insertText=false) {
+    dialog.close();
+    finish(index,insertText);
+  }
+  function refresh(error) {
+    const session=read();
+    if (!dialog.open || !session) return;
+    const pattern=query.value.trim(), term=pattern.toLowerCase();
+    const rows=[];
+    let matches=0;
+    session.prompts.forEach((item,index)=>{
+      const text=textOf(item);
+      const at=term ? text.toLowerCase().indexOf(term) : 0;
+      if (at<0 || ++matches>limit) return;
+      const row=document.createElement("div"), number=document.createElement("small"), snippet=document.createElement("span");
+      row.id="historyOption-"+index;
+      row.dataset.index=index;
+      row.setAttribute("role","option");
+      row.setAttribute("aria-selected","false");
+      number.textContent=String(index+1);
+      const begin=Math.max(0,at-32);
+      if (text!==item.original) snippet.append("Edited · ");
+      if (begin) snippet.append("…");
+      snippet.append(text.slice(begin,at));
+      if (term) {
+        const mark=document.createElement("mark");
+        mark.textContent=text.slice(at,at+term.length);
+        snippet.append(mark);
+      }
+      snippet.append(text.slice(at+term.length,at+term.length+160));
+      row.append(number,snippet);
+      row.onclick=()=>{select(index,false);list.focus({preventScroll:true});};
+      row.ondblclick=()=>close(index);
+      rows.push(row);
+    });
+    const top=list.scrollTop;
+    list.replaceChildren(...rows);
+    list.scrollTop=top;
+    select(rows.some(r=>+r.dataset.index===selected) ? selected : rows.length ? +rows[0].dataset.index : undefined,true);
+    // Keep requests serial and stop after ten pages even for a sparse query.
+    const older=session.before!==null;
+    if (!error && older && !session.ticket && remainingPages>0 && matches<limit) {
+      remainingPages--;
+      load();
+    }
+    more.hidden=!older && matches<=limit;
+    more.disabled=!!session.ticket;
+    more.textContent=session.ticket ? "Loading…" : error ? "Try again" : "Load older prompts";
+    count.textContent=error || (matches ? rows.length+" of "+total(session)+" prompts · Newest first" :
+      session.ticket ? "Searching…" : older ? "No matches in the prompts loaded so far." : "No matching prompts.");
+  }
+  function reset() {
+    selected=undefined;
+    remainingPages=10;
+    limit=40;
+    list.scrollTop=0;
+    refresh();
+  }
+  function open() {
+    if (!start()) return;
+    dialog.showModal();
+    query.value="";
+    query.focus();
+    selected=read().index;
+    limit=Math.max(40,selected+1);
+    remainingPages=2;
+    refresh();
+  }
+  function dismiss() {
+    if (dialog.open) dialog.close();
+    list.replaceChildren();
+    query.value=preview.textContent=count.textContent="";
+  }
+  by("openPromptHistory").onclick=by("browsePrompts").onclick=open;
+  by("closePromptHistory").onclick=()=>close();
+  dialog.oncancel=event=>{event.preventDefault();close();};
+  dialog.onclose=()=>{if (!dialog.open) dismiss();};
+  query.oninput=reset;
+  more.onclick=()=>{limit+=40;remainingPages=10;refresh();};
+  edit.onclick=()=>close(selected);
+  insert.onclick=()=>close(selected,true);
+  dialog.addEventListener("keydown",event=>{
+    if (event.isComposing || event.defaultPrevented || ![query,list].includes(event.target)) return;
+    if (event.key==="Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      return;
+    }
+    if (event.key==="Enter") {
+      event.preventDefault();
+      (event.ctrlKey || event.metaKey ? insert : edit).click();
+      return;
+    }
+    if (!["ArrowDown","ArrowUp"].includes(event.key)) return;
+    event.preventDefault();
+    const row=list.querySelector('[aria-selected="true"]');
+    const next=event.key==="ArrowDown" ? row?.nextElementSibling : row?.previousElementSibling;
+    if (next) select(+next.dataset.index,true);
+  });
+  return {isOpen:()=>dialog.open,refresh,position,dismiss};
+}

@@ -363,8 +363,24 @@ async function initialize() {
   const {listSessionSchedules} = await import(pathToFileURL(path.join(__dirname,"engine/sessions.js")).href);
   const {scheduledFollowup,editScheduledFollowup,cancelScheduledFollowup,holdDueFollowup} =
     await import(pathToFileURL(path.join(__dirname,"engine/scheduled-followups.js")).href);
-  async function workspaceScheduleList() {
+  // Match by physical worktree, project and journal id. Older settings can
+  // reach a running chat via a different alias than its schedule's folder.
+  async function openScheduleTabs() {
+    const open = new Map();
+    await Promise.all([...conversations.values()].map(async chat => {
+      const workspace = publishedWorkspace(chat);
+      if (!workspace) return;
+      const physical = await physicalWorkspace(workspace);
+      const id = chat.host.activeSession({includeRunning:true});
+      if (!physical || !id || chat.win.isDestroyed() || publishedWorkspace(chat)!==workspace) return;
+      const key = rowKey(chat.projectId() ?? null,physical,id);
+      if (!open.has(key) || chat.host.isRunning()) open.set(key,chat);
+    }));
+    return open;
+  }
+  async function workspaceScheduleList(includeReadiness=false) {
     const rows = [], unavailable = [];
+    const open=includeReadiness ? await openScheduleTabs() : new Map();
     for (const project of [null,...(settings.projects || [])]) {
       const home = projectHome(dataHome(),project);
       const group = project?.name || "Standalone chats";
@@ -374,12 +390,17 @@ async function initialize() {
         const folders=project?.folders || standaloneFolders();
         const labels=new Map(folders.length ? searchRepositories(folders[0],folders.slice(1))
           .map((item,index)=>[folders[index],item.repositoryLabel]) : []);
-        for (const {folder,treeId,treeLabel,workspace} of locations) {
+        for (const {folder,treeId,treeLabel,workspace,physical} of locations) {
           const location = [group,folder,treeLabel].filter(Boolean).join(" · ");
           try {
             const result = await listSessionSchedules(home,workspace);
             const label=[group,labels.get(folder) || folder,treeLabel].filter(Boolean).join(" · ");
-            rows.push(...result.rows.map(row => ({...row,projectId:project?.id ?? null,folder,treeId,location,label})));
+            const projectId=project?.id ?? null;
+            for (const row of result.rows) {
+              const owner=open.get(rowKey(projectId,physical,row.sessionId));
+              const readiness=!owner ? "closed" : owner.host.isRunning() ? "busy" : "ready";
+              rows.push({...row,projectId,folder,treeId,location,label,readiness});
+            }
             if (result.unavailable.length) unavailable.push(location+" ("+result.unavailable.length+" unreadable)");
           } catch { unavailable.push(location); }
         }
@@ -408,7 +429,7 @@ async function initialize() {
   ipcMain.handle("codefactory:workspace-schedules", async (event,request) => {
     const chat=fromChat(event);
     if (!chat) throw Error("Open a Desktop window to manage scheduled follow-ups.");
-    if (request?.action === "list") return workspaceScheduleList();
+    if (request?.action === "list") return workspaceScheduleList(true);
     if (request?.action === "summary") {
       const {rows,unavailable}=await workspaceScheduleList();
       return {times:rows.map(row=>row.nextAt),partial:unavailable.length>0};
@@ -418,12 +439,14 @@ async function initialize() {
     const {home,workspace} = await sidebarConversationLocation(request);
     const scope = {workspace,sessionId:request.sessionId}, expected=request.expected;
     if (request.action==="open" || request.action==="run") {
-      const current=await scheduledFollowup(home,scope);
+      const [open,physical,current]=await Promise.all([openScheduleTabs(),physicalWorkspace(workspace),scheduledFollowup(home,scope)]);
       if (!current || current.id!==expected.id || current.nextAt!==expected.nextAt ||
           current.remaining!==expected.remaining || (current.nextAt<=Date.now())!==request.due ||
           (request.action==="run" && !request.due))
         throw Error("This follow-up changed. Review its updated time before opening the chat.");
-      const {projectId,folder,treeId,sessionId}=request;
+      const {projectId,sessionId}=request;
+      const owner=open.get(rowKey(projectId,physical,sessionId));
+      const {folder,treeId}=owner ? chatLocation(owner) : request;
       const hold=async value=>{
         await withWorktreeRun(home,workspace,()=>holdDueFollowup(home,scope,expected,value));
         notifyScheduleChange(home,workspace,sessionId);
@@ -756,25 +779,32 @@ async function initialize() {
       return workspace === chat.host.activeWorkspace() && request.workspaceKey === chat.workspaceKey ? pairs : [];
     }
     if (request.action === "searchExcerpts") {
-      const {ranges,conversationKey,sessionId}=request;
+      const {ranges,conversationKey,sessionId,replacing}=request;
       const valid=()=>conversationKey && conversationKey===chat.host.selectionTarget() &&
         sessionId===chat.host.activeSession() && workspace===publishedWorkspace(chat) && request.workspaceKey===chat.workspaceKey;
       if (!valid()) throw Error("Return to the active draft after the current turn finishes.");
-      if (!Array.isArray(ranges) || !ranges.length || ranges.length>8)
+      if (!Array.isArray(ranges) || ranges.length>8 || (!ranges.length && !(request.undo && request.attach && replacing)))
         throw Error("Choose up to eight excerpts.");
-      const excerpts=[];
+      const excerpts=[], batch=randomUUID();
       for (const range of ranges) {
         const scope={sessionId,repository:range.repository};
         const entry=(range.repository || request.qualifyRepository) && await readRepository(chat,workspace,scope);
         const excerpt=await searchExcerpt(entry?.root || workspace,range,readTextPage,selectionFromPreview,entry?.repositoryLabel);
         if (entry) await readRepository(chat,workspace,scope);
+        if (request.attach) {
+          const {lines,padding,revision}=range;
+          if (![0,1,2,3,5].includes(padding) || !Array.isArray(lines) || !lines.length || lines.length>256 ||
+              !lines.every(line=>Number.isSafeInteger(line) && line>=excerpt.startLine && line<=excerpt.endLine))
+            throw Error("Review your selected lines again.");
+          excerpt.sourceRange.excerpt={batch,lines,padding,revision};
+        }
         excerpts.push(excerpt);
       }
       if (!valid()) throw Error("The conversation changed. Search again.");
       if (!request.attach) return excerpts;
       // One host operation validates the entire batch before replacing the draft.
-      await trackAction("attachSelectedLines",chat.host.attachSelection(excerpts,workspace,conversationKey));
-      return;
+      await trackAction("attachSelectedLines",chat.host.attachSelection(excerpts,workspace,conversationKey,false,replacing));
+      return batch;
     }
     if (request.action === "find" || request.action === "findText") {
       chat.fileSearch?.abort();
@@ -1243,14 +1273,30 @@ async function initialize() {
     const unreadable = groups.reduce((count,group) => count + group.unreadable,0);
     return {workspaceKey,unassigned:standalone.sessions,projects,active:[...active.values()],archived,unreadable};
   });
-  // Build an on-demand catalogue. Ordinary composer text stays in the renderer,
-  // and a private tab can see only its own drafts and explicit Save & close handoffs.
-  ipcMain.handle("codefactory:list-drafts",async (event,keys) => {
-    const chat = fromChat(event);
-    if (!chat || !Array.isArray(keys)) throw Error("Open a Desktop tab to find drafts.");
-    const local = new Set(keys);
+  // Read other composers only on an explicit All open tabs request. Responses
+  // are scoped to one window and ticket, never copied into another draft store.
+  const pendingDrafts=new Map();
+  ipcMain.on("codefactory:tab-drafts",(event,ticket,rows)=>{
+    const request=pendingDrafts.get(ticket);
+    if (request && request.owner===fromChat(event)) request.finish(rows);
+  });
+  function readTabDrafts(owner) {
+    return new Promise((resolve,reject)=>{
+      const ticket=randomUUID();
+      const timeout=setTimeout(()=>finish(),4000);
+      function finish(rows) {
+        clearTimeout(timeout);
+        pendingDrafts.delete(ticket);
+        if (Array.isArray(rows)) resolve(rows);
+        else reject(Error("A tab could not share its drafts. Try All open tabs again."));
+      }
+      pendingDrafts.set(ticket,{owner,finish});
+      owner.send({type:"requestTabDrafts",ticket});
+    });
+  }
+  function draftCandidates(chat,groups) {
     const candidates = new Map();
-    for (const group of await sidebarGroups()) {
+    for (const group of groups) {
       const project = group.id && projectById(settings,group.id);
       const roots = new Map();
       for (const {workspace,physical,folder,treeId,treeLabel} of group.locations) {
@@ -1266,29 +1312,54 @@ async function initialize() {
         candidates.set(hash+"."+row.sessionId,{...info,title:row.title,sessionId:row.sessionId,first:!!row.firstDraft});
       }
     }
-    const saved = await primaryAttachments.summaries(candidates,chat.secondary);
-    const drafts = [];
-    chat.draftTargets = new Map();
-    for (const [key,{workspace,...entry}] of candidates) {
-      if (!local.has(key) && !saved.has(key)) continue;
-      chat.draftTargets.set(key,entry);
-      const {files=[],...summary}=saved.get(key) || {};
-      const names=attachmentNames(files);
-      drafts.push({...entry,key,...summary,files:files.map((file,i)=>({name:names[i],path:file.sourcePath}))});
-    }
-    return drafts;
+    return candidates;
+  }
+  ipcMain.handle("codefactory:list-drafts",async (event,keys,allTabs) => {
+    const chat=fromChat(event);
+    if (!chat || !Array.isArray(keys)) throw Error("Open a Desktop tab to find drafts.");
+    const all=allTabs===true;
+    const tabs=all ? tabsIn(chat.win) : [chat];
+    const primary=tabs.find(tab=>!tab.secondary) || chat;
+    const targets=chat.draftTargets=new Map();
+    const groups=await sidebarGroups();
+    const drafts=await Promise.all(tabs.map(async (owner,index)=>{
+      const remote=chat!==owner;
+      const local=new Map(remote ? await readTabDrafts(owner) : keys.map(key=>[key,{}]));
+      const candidates=draftCandidates(owner,groups);
+      // Include saved handoffs once, even when multiple tabs see them.
+      const saved=owner===primary ? await primaryAttachments.summaries(candidates,owner.secondary) : new Map();
+      const rows=[];
+      for (const [key,{workspace,...entry}] of candidates) {
+        if (!local.has(key) && !saved.has(key)) continue;
+        const targetId=all ? randomUUID() : key;
+        targets.set(targetId,{...entry,key,owner:owner.contents.id});
+        const {files=[],text="",edited=0}=saved.get(key) || {};
+        const names=attachmentNames(files), snapshot=local.get(key);
+        rows.push({...entry,key,targetId,remote,tab:all ? index+1 : undefined,
+          text:snapshot?.text || text,edited:Math.max(snapshot?.edited || 0,edited),
+          files:snapshot?.files || files.map((file,i)=>({name:names[i],path:file.sourcePath}))});
+      }
+      return rows;
+    }));
+    return drafts.flat();
   });
-  ipcMain.handle("codefactory:resume-draft",async (event,key) => {
-    const chat = fromChat(event), target = chat?.draftTargets?.get(key);
-    if (!target) throw Error("The draft list changed. Reopen Drafts.");
-    if (chat.draftKey===key) return;
-    if (chat.host.isRunning()) throw Error("Wait for this turn to finish before switching drafts in this tab.");
+  ipcMain.handle("codefactory:resume-draft",async (event,targetId) => {
+    const origin=fromChat(event), target=origin?.draftTargets?.get(targetId);
+    const chat=target && tabsIn(origin.win).find(tab=>tab.contents.id===target.owner);
+    if (!chat) throw Error("This tab or draft is no longer available. Reopen Drafts.");
+    const {folder,treeId,projectId,sessionId,key}=target;
     // The composer belongs to this tab. The normal conversation switcher
     // may redirect to a different open tab with its own private composer.
-    const {folder,treeId,projectId,sessionId} = target;
-    await trackAction("resumeDraft",chat.host.handle({type:projectId ? "openProject" : "openSidebarConversation",
-      id:projectId,folder,treeId,sessionId,newChat:!sessionId,workspaceKey:chat.workspaceKey}));
-    if (chat.draftKey!==key) throw Error("This draft is unavailable. Reopen Drafts to refresh the list.");
+    if (chat.draftKey!==key) {
+      if (chat.host.isRunning()) throw Error("Wait for this turn to finish before switching drafts in this tab.");
+      await trackAction("resumeDraft",chat.host.handle({type:projectId ? "openProject" : "openSidebarConversation",
+        id:projectId,folder,treeId,sessionId,newChat:!sessionId,workspaceKey:chat.workspaceKey}));
+      if (chat.draftKey!==key) throw Error("This draft is unavailable. Reopen Drafts to refresh the list.");
+    }
+    if (chat!==origin && conversations.has(chat.contents)) {
+      focusChat(chat);
+      chat.send({type:"focusDraft"});
+    }
   });
   function layoutActiveTab(win) {
     const activeTab = activeByWindow.get(win);

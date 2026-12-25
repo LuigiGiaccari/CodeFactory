@@ -203,17 +203,22 @@ function draftItemDisclosure(by) {
   const attachments = by("attachment"), excerpts = by("pastedText");
   let draft, expanded = false;
   function render() {
-    const files = attachments.childElementCount, pastes = excerpts.childElementCount;
+    const total = attachments.childElementCount, pastes = excerpts.childElementCount;
+    const selections = [...attachments.querySelectorAll("[data-excerpt]")];
+    const paths = new Set(selections.map(chip=>chip.dataset.excerpt));
+    const files = total-selections.length+paths.size;
     // Keep small drafts directly editable and never conceal a required reattachment.
-    const grouped = files+pastes >= 3 && !attachments.querySelector('[data-kind="missing"]');
+    const grouped = total+pastes >= 3 && !attachments.querySelector('[data-kind="missing"]');
     if (!files && !pastes) expanded = false;
     if (grouped && panel.contains(document.activeElement)) expanded = true;
     const label = [
-      files && files+(files===1 ? " file" : " files"),
-      pastes && pastes+(pastes===1 ? " excerpt" : " excerpts")
+      files===1 && selections.length ? selections[0].dataset.excerpt : files && files+(files===1 ? " file" : " files"),
+      selections.length && selections.length+(selections.length===1 ? " excerpt" : " excerpts"),
+      pastes && pastes+(selections.length ? (pastes===1 ? " paste" : " pastes") : (pastes===1 ? " excerpt" : " excerpts"))
     ].filter(Boolean).join(" · ");
     const count = by("draftItemsCount");
     if (count.textContent !== label) count.textContent = label;
+    count.title=label;
     if (!grouped && document.activeElement===toggle) by("prompt").focus();
     toggle.hidden = !grouped;
     toggle.setAttribute("aria-expanded",String(expanded));
@@ -514,6 +519,8 @@ function createAttachmentChips(by, post, review) {
     for (const {target} of entries) fitChip(target);
   });
   function labelChip(chip,item) {
+    if (item.excerpt) chip.dataset.excerpt=item.excerpt.name;
+    else delete chip.dataset.excerpt;
     const missing = item.kind==="missing";
     const open=chip.querySelector(".attachment-open"), remove=chip.querySelector(".attachment-remove");
     open.setAttribute("aria-label",missing ? "Reattach "+item.name : "Preview "+item.label);
@@ -525,11 +532,12 @@ function createAttachmentChips(by, post, review) {
     open.dataset.hint=path ? path+item.label.slice(item.name.length) : item.label;
     const name=chip.querySelector(".attachment-name");
     const symbol=chip.querySelector(".attachment-symbol");
-    const extension=/\.([a-z0-9]{1,5})$/i.exec(item.name)?.[1];
+    const displayName=item.excerpt?.name || item.name;
+    const extension=/\.([a-z0-9]{1,5})$/i.exec(displayName)?.[1];
     if (symbol) symbol.dataset.type=missing ? "!" : extension?.toUpperCase() || "FILE";
     // Let CSS shorten just the first part, keeping a distinctive suffix and the full accessible name.
-    const suffix=missing ? " · Missing · Reattach" : item.name.match(/[^.\s/\\_-]{1,8}(?:\.[\p{L}\p{N}]{1,10})?$/u)?.[0];
-    const label=missing ? item.name+suffix : item.name;
+    const suffix=missing ? " · Missing · Reattach" : displayName.match(/[^.\s/\\_-]{1,8}(?:\.[\p{L}\p{N}]{1,10})?$/u)?.[0];
+    const label=missing ? item.name+suffix : displayName;
     if (suffix && suffix.length<label.length) {
       const stem=document.createElement("span"), tail=document.createElement("span");
       stem.textContent=label.slice(0,-suffix.length);
@@ -620,9 +628,10 @@ function createAttachmentChips(by, post, review) {
     chip.querySelector(".attachment-symbol")?.replaceWith(canvas);
   }
   return {update,checked,thumbnail,syncReview,listReview,focusReview,nextAffected,showSourceStatus,
-    textPreview(format) {
+    textPreview(format,location) {
       search.close();
       textPreview(format);
+      search.setLocation(location);
       search.update();
     }};
 }

@@ -1484,7 +1484,9 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         const trackedCall=meteredProvider(active,session,save,{root,inspector,standaloneHome:home,approveBudget:input.approveBudget,
           onUsageChanged:input.onUsageChanged,previewFilter:()=>clean});
         try {
-          const result=await reviewChanges({root,target:input.target,ref:input.ref,config:active,model,clean,trackedCall,signal:input.signal});
+          const result=await reviewChanges({root,target:input.target,ref:input.ref,config:active,model,clean,trackedCall,signal:input.signal,
+            preview:input.preview,selection:input.selection,revision:input.revision});
+          if (input.preview) return result;
           await save();
           return {...result,sessionId:session.sessionId,cost:conversationCost(session)};
         } catch (error) {

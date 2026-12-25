@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Factory 0.2.16 · Windows desktop · Before and after</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 "Segoe UI",sans-serif;background:#f4f6f7;color:#152932;--paper:#fff;--line:#c9d6d9;--ink:#08645b;--muted:#425861;--inset:#e9efef;color-scheme:light}
+body.dark{background:#12191e;color:#edf4f6;--paper:#1c262c;--line:#35464e;--ink:#8ae2cd;--muted:#bdcdd5;--inset:#151d22;color-scheme:dark}
+main{width:min(1440px,96%);margin:auto;padding:36px 2%}
+h1,h2{line-height:1.12;letter-spacing:-.03em}h1{font-size:clamp(34px,4.4vw,61px);margin:14px 0}
+h2{font-size:clamp(24px,2.4vw,34px);margin:9px 0 15px}
+p{max-width:92ch;margin:0 0 18px;color:var(--muted)}
+b,small,strong{color:var(--ink)}small,b{font-size:13px;font-weight:650;letter-spacing:.08em;text-transform:uppercase}
+a,button{color:inherit;font:inherit;cursor:pointer}a{text-decoration:none}a:hover{text-decoration:underline}
+button{border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:8px 14px}
+a:focus-visible,button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 20px;margin:26px 0}
+nav a{border-top:1px solid var(--line);padding:10px 0;font-weight:550}
+nav strong{margin-right:12px}
+aside{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 0;position:sticky;top:0;z-index:2;background:var(--paper);border-block:1px solid var(--line);padding-inline:16px}
+aside span{margin-right:auto;font-size:14px;color:var(--muted)}
+aside button[aria-pressed=true]{color:var(--paper);background:var(--ink);border-color:var(--ink)}
+section{padding:42px 0;border-bottom:1px solid var(--line);scroll-margin-top:82px}
+section>a{float:right;font-size:14px;color:var(--muted)}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+figure{margin:0;overflow:hidden;border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--paper);display:flex;flex-direction:column}
+figure button{flex:1;background:var(--inset);padding:6px;cursor:zoom-in;border:none}
+img{display:block;max-width:100%;margin:auto;border-radius:4px}figcaption{padding:8px 0 16px}
+body.dark .light-shot,body:not(.dark) .dark-shot{display:none}
+dialog{background:var(--paper);color:inherit;border:1px solid var(--line);border-radius:12px;width:fit-content;max-width:98vw;max-height:97dvh}
+dialog button{float:right}dialog p{padding:8px 58px 8px 0;margin:0}dialog img{max-height:78dvh;clear:both}
+dialog::backdrop{background:#070e12df}
+footer{padding-top:20px;font-size:14px;color:var(--muted)}
+@media(max-width:850px){.pair,nav{grid-template-columns:1fr}aside span{width:100%}section{scroll-margin-top:130px}nav{gap:0}main{padding-top:20px}}
+@media print{body,body.dark{background:white;color:black;--muted:#333;--ink:#175449;--paper:white;--inset:white}section{break-before:page}aside,section>a{display:none}figure button img{max-height:55vh}}
+</style></head>
+<body><main id="top"><small>Code Factory 0.2.16 · Windows desktop</small>
+<h1>Six changes, side by side</h1>
+<p>Compare the 0.2.15 release with 0.2.16. The screenshots use temporary profiles and the same sample projects. Select any picture to enlarge it.</p><nav aria-label="Workflows"><a href="#drafts"><strong>01</strong>Find a draft in another tab</a>
+<a href="#coverage"><strong>02</strong>Choose the changes for a Git review</a>
+<a href="#source"><strong>03</strong>Trace an excerpt to the original line</a>
+<a href="#batch"><strong>04</strong>Manage a group of search results</a>
+<a href="#history"><strong>05</strong>Reuse an older prompt</a>
+<a href="#schedules"><strong>06</strong>See which follow-ups can run</a>
+</nav><aside><span>Screenshot theme</span><button aria-pressed="true">Light</button><button aria-pressed="false">Dark</button></aside>
+<section id="drafts"><a href="#top">All six ↑</a><small>01 / 06</small><h2>Find a draft in another tab</h2><p>Choose Drafts and switch to All open tabs. Search for text or a file, choose Preview, then resume in the original tab. The search stays within the current window and resets to the current tab when you close Drafts.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.15</b><figcaption>The main tab lists one draft. A second draft is open in another tab.</figcaption><button aria-label="Enlarge before view of Find a draft in another tab"><img alt="The main tab lists one draft. A second draft is open in another tab." src="images/desktop-drafts-and-review-coverage/drafts-before-light.png"></button></figure>
+<figure><b>After · 0.2.16</b><figcaption>All open tabs shows both drafts, labeled by tab. Preview opens the right conversation with its draft intact.</figcaption><button aria-label="Enlarge after view of Find a draft in another tab"><img alt="All open tabs shows both drafts, labeled by tab. Preview opens the right conversation with its draft intact." src="images/desktop-drafts-and-review-coverage/drafts-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.15</b><figcaption>The main tab lists one draft. A second draft is open in another tab.</figcaption><button aria-label="Enlarge before view of Find a draft in another tab"><img alt="The main tab lists one draft. A second draft is open in another tab." src="images/desktop-drafts-and-review-coverage/drafts-before-dark.png"></button></figure>
+<figure><b>After · 0.2.16</b><figcaption>All open tabs shows both drafts, labeled by tab. Preview opens the right conversation with its draft intact.</figcaption><button aria-label="Enlarge after view of Find a draft in another tab"><img alt="All open tabs shows both drafts, labeled by tab. Preview opens the right conversation with its draft intact." src="images/desktop-drafts-and-review-coverage/drafts-after-dark.png"></button></figure>
+</div></section>
+<section id="coverage"><a href="#top">All six ↑</a><small>02 / 06</small><h2>Choose the changes for a Git review</h2><p>Open Tools → Review Git changes. Choose uncommitted changes, a branch comparison or a commit. Check the files, inspect coverage and estimated input tokens, then choose Run review. Refresh if the changes have moved on.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.15</b><figcaption>The review dialog offers a scope and Run review. The file list and review size are missing.</figcaption><button aria-label="Enlarge before view of Choose the changes for a Git review"><img alt="The review dialog offers a scope and Run review. The file list and review size are missing." src="images/desktop-drafts-and-review-coverage/coverage-before-light.png"></button></figure>
+<figure><b>After · 0.2.16</b><figcaption>Unchecking east/config.json leaves 28 changes selected. The estimate updates along with included, partial and excluded counts.</figcaption><button aria-label="Enlarge after view of Choose the changes for a Git review"><img alt="Unchecking east/config.json leaves 28 changes selected. The estimate updates along with included, partial and excluded counts." src="images/desktop-drafts-and-review-coverage/coverage-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.15</b><figcaption>The review dialog offers a scope and Run review. The file list and review size are missing.</figcaption><button aria-label="Enlarge before view of Choose the changes for a Git review"><img alt="The review dialog offers a scope and Run review. The file list and review size are missing." src="images/desktop-drafts-and-review-coverage/coverage-before-dark.png"></button></figure>
+<figure><b>After · 0.2.16</b><figcaption>Unchecking east/config.json leaves 28 changes selected. The estimate updates along with included, partial and excluded counts.</figcaption><button aria-label="Enlarge after view of Choose the changes for a Git review"><img alt="Unchecking east/config.json leaves 28 changes selected. The estimate updates along with included, partial and excluded counts." src="images/desktop-drafts-and-review-coverage/coverage-after-dark.png"></button></figure>
+</div></section>
+<section id="source"><a href="#top">All six ↑</a><small>03 / 06</small><h2>Trace an excerpt to the original line</h2><p>Preview a file excerpt and press Ctrl+F. Use Enter to move between matches. Open source jumps to the working file. Copy line reference gives you a location you can paste into Quick Open with Ctrl+P.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.15</b><figcaption>The attachment header names line 55, but Find and the gutter report line 1.</figcaption><button aria-label="Enlarge before view of Trace an excerpt to the original line"><img alt="The attachment header names line 55, but Find and the gutter report line 1." src="images/desktop-drafts-and-review-coverage/source-before-light.png"></button></figure>
+<figure><b>After · 0.2.16</b><figcaption>The header, search result and gutter agree on line 55. Copy line reference produces forecast.js:55.</figcaption><button aria-label="Enlarge after view of Trace an excerpt to the original line"><img alt="The header, search result and gutter agree on line 55. Copy line reference produces forecast.js:55." src="images/desktop-drafts-and-review-coverage/source-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.15</b><figcaption>The attachment header names line 55, but Find and the gutter report line 1.</figcaption><button aria-label="Enlarge before view of Trace an excerpt to the original line"><img alt="The attachment header names line 55, but Find and the gutter report line 1." src="images/desktop-drafts-and-review-coverage/source-before-dark.png"></button></figure>
+<figure><b>After · 0.2.16</b><figcaption>The header, search result and gutter agree on line 55. Copy line reference produces forecast.js:55.</figcaption><button aria-label="Enlarge after view of Trace an excerpt to the original line"><img alt="The header, search result and gutter agree on line 55. Copy line reference produces forecast.js:55." src="images/desktop-drafts-and-review-coverage/source-after-dark.png"></button></figure>
+</div></section>
+<section id="batch"><a href="#top">All six ↑</a><small>04 / 06</small><h2>Manage a group of search results</h2><p>In Files → Find in files, check matches across searches and choose Add selected excerpts. Expand the attachment summary. Edit selection changes the lines or their context. Undo batch removes just that group.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.15</b><figcaption>Three lines from forecast.js appear as three files. Removing them takes three separate actions.</figcaption><button aria-label="Enlarge before view of Manage a group of search results"><img alt="Three lines from forecast.js appear as three files. Removing them takes three separate actions." src="images/desktop-drafts-and-review-coverage/batch-before-light.png"></button></figure>
+<figure><b>After · 0.2.16</b><figcaption>The summary reads forecast.js · 3 excerpts. One group holds lines 27, 55 and 77.</figcaption><button aria-label="Enlarge after view of Manage a group of search results"><img alt="The summary reads forecast.js · 3 excerpts. One group holds lines 27, 55 and 77." src="images/desktop-drafts-and-review-coverage/batch-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.15</b><figcaption>Three lines from forecast.js appear as three files. Removing them takes three separate actions.</figcaption><button aria-label="Enlarge before view of Manage a group of search results"><img alt="Three lines from forecast.js appear as three files. Removing them takes three separate actions." src="images/desktop-drafts-and-review-coverage/batch-before-dark.png"></button></figure>
+<figure><b>After · 0.2.16</b><figcaption>The summary reads forecast.js · 3 excerpts. One group holds lines 27, 55 and 77.</figcaption><button aria-label="Enlarge after view of Manage a group of search results"><img alt="The summary reads forecast.js · 3 excerpts. One group holds lines 27, 55 and 77." src="images/desktop-drafts-and-review-coverage/batch-after-dark.png"></button></figure>
+</div></section>
+<section id="history"><a href="#top">All six ↑</a><small>05 / 06</small><h2>Reuse an older prompt</h2><p>Choose Prompt history in the composer options, or press ↑ on the first line of your draft and choose History. Search, then use the arrow keys to select a prompt. Enter opens it for editing. Ctrl+Enter inserts the text at your saved cursor without sending.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.15</b><figcaption>Pressing ↑ recalls one prompt at a time. This conversation has 21 earlier prompts.</figcaption><button aria-label="Enlarge before view of Reuse an older prompt"><img alt="Pressing ↑ recalls one prompt at a time. This conversation has 21 earlier prompts." src="images/desktop-drafts-and-review-coverage/history-before-light.png"></button></figure>
+<figure><b>After · 0.2.16</b><figcaption>The search for “sensor 1” finds 11 prompts and shows the selected text before insertion.</figcaption><button aria-label="Enlarge after view of Reuse an older prompt"><img alt="The search for “sensor 1” finds 11 prompts and shows the selected text before insertion." src="images/desktop-drafts-and-review-coverage/history-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.15</b><figcaption>Pressing ↑ recalls one prompt at a time. This conversation has 21 earlier prompts.</figcaption><button aria-label="Enlarge before view of Reuse an older prompt"><img alt="Pressing ↑ recalls one prompt at a time. This conversation has 21 earlier prompts." src="images/desktop-drafts-and-review-coverage/history-before-dark.png"></button></figure>
+<figure><b>After · 0.2.16</b><figcaption>The search for “sensor 1” finds 11 prompts and shows the selected text before insertion.</figcaption><button aria-label="Enlarge after view of Reuse an older prompt"><img alt="The search for “sensor 1” finds 11 prompts and shows the selected text before insertion." src="images/desktop-drafts-and-review-coverage/history-after-dark.png"></button></figure>
+</div></section>
+<section id="schedules"><a href="#top">All six ↑</a><small>06 / 06</small><h2>See which follow-ups can run</h2><p>Choose Schedules to see Ready, Chat closed, Busy and Overdue. Filter to Needs attention to find follow-ups that may need you. Open chat returns to an existing tab when available. Overdue runs still require a separate decision.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.15</b><figcaption>The list shows eight scheduled runs and their times. You have to check which conversations are open.</figcaption><button aria-label="Enlarge before view of See which follow-ups can run"><img alt="The list shows eight scheduled runs and their times. You have to check which conversations are open." src="images/desktop-drafts-and-review-coverage/schedules-before-light.png"></button></figure>
+<figure><b>After · 0.2.16</b><figcaption>Ready identifies the open conversation. The other seven are marked Chat closed.</figcaption><button aria-label="Enlarge after view of See which follow-ups can run"><img alt="Ready identifies the open conversation. The other seven are marked Chat closed." src="images/desktop-drafts-and-review-coverage/schedules-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.15</b><figcaption>The list shows eight scheduled runs and their times. You have to check which conversations are open.</figcaption><button aria-label="Enlarge before view of See which follow-ups can run"><img alt="The list shows eight scheduled runs and their times. You have to check which conversations are open." src="images/desktop-drafts-and-review-coverage/schedules-before-dark.png"></button></figure>
+<figure><b>After · 0.2.16</b><figcaption>Ready identifies the open conversation. The other seven are marked Chat closed.</figcaption><button aria-label="Enlarge after view of See which follow-ups can run"><img alt="Ready identifies the open conversation. The other seven are marked Chat closed." src="images/desktop-drafts-and-review-coverage/schedules-after-dark.png"></button></figure>
+</div></section>
+<footer>Code Factory · Windows desktop · 24 screenshots · Light and dark themes</footer></main>
+<dialog aria-labelledby="caption"><form method="dialog"><button>Close</button></form><p id="caption"></p><img alt=""></dialog>
+<script>
+const themes=document.querySelectorAll("aside button"),dialog=document.querySelector("dialog");
+themes.forEach((button,index)=>button.onclick=()=>{
+ const page=document.querySelectorAll("section"), visible=[...page].find(el=>el.getBoundingClientRect().bottom>135);
+ const y=visible?.getBoundingClientRect().top;
+ document.body.classList.toggle("dark",index===1);
+ themes.forEach(el=>el.setAttribute("aria-pressed",String(el===button)));
+ if(visible) window.scrollBy(0,visible.getBoundingClientRect().top-y);
+});
+document.querySelectorAll("figure button").forEach(button=>button.onclick=()=>{
+ const photo=button.querySelector("img"),large=dialog.querySelector("img");
+ large.src=photo.src;large.alt=photo.alt;
+ document.querySelector("#caption").textContent=button.parentElement.querySelector("b").innerText+" · "+photo.alt;
+ dialog.showModal();
+});
+dialog.addEventListener("click",event=>{if(event.target===dialog)dialog.close()});
+</script></body></html>

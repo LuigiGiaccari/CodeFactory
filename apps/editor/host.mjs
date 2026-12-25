@@ -9,7 +9,7 @@ export function createChatHost(api) {
   let busy;
   let sessionId, activeJobSession, activeUsageSession;
   let firstDraft=false;
-  let gitReviewEvidence;
+  let gitReviewEvidence,gitReviewPlan;
   // Improving a New draft can create a metered session before its first turn.
   // Keep that draft reachable when another conversation becomes selected.
   let promptDrafts = {...api.promptDrafts};
@@ -128,6 +128,7 @@ export function createChatHost(api) {
     removalTicket=undefined;
     draftCustomizations=undefined;
     gitReviewEvidence=undefined;
+    gitReviewPlan=undefined;
     clearTimeout(scheduleTimer);
     estimation?.abort();
     suggestionRequest?.controller.abort();
@@ -733,23 +734,37 @@ export function createChatHost(api) {
         } catch (error) {
           if (key===conversationKey) post("requestInsightsError",{conversationKey:key,ticket:message.ticket,message:error.message});
         }
-      } else if (message.type==="gitReview") {
+      } else if (message.type==="gitReview" || message.type==="gitReviewPreview") {
         const key=conversationKey;
         if (key!==message.conversationKey) return;
+        const preview=message.type==="gitReviewPreview";
+        const plan=gitReviewPlan;
+        gitReviewPlan=undefined;
         try {
           if (!workspace) throw Error("Choose a Git workspace before reviewing changes.");
           const instance=await getEngine();
           if (api.canAutoAct && !api.canAutoAct({workspace},lifetime.signal)) throw Error("Open a trusted workspace to review its Git changes.");
+          if (!preview && (!plan || plan.key!==key || plan.ticket!==message.previewTicket || plan.instance!==instance ||
+              plan.target!==message.target || plan.ref!==message.ref || !plan.selection.length))
+            throw Error("Refresh the Git preview before running a review.");
           const result=await instance.reviewGit({workspace,sessionId,target:message.target,ref:message.ref,
+            preview,selection:preview ? message.selection : plan.selection,revision:preview ? undefined : plan.revision,
             mode,actPermissions:await permissionsForNewTurn(instance),model:message.model || undefined,profile:message.profile || undefined,
             approveRead:proposal=>api.confirmAction("Allow reading this Git change set?",[workspace,proposal.arguments.target,proposal.arguments.ref].filter(Boolean).join("\n")),
             approveBudget,onUsageChanged,signal:lifetime.signal});
+          if (preview) {
+            const {revision,...view}=result;
+            const selection=result.files.filter(file=>file.selected).map(file=>file.id);
+            if (result.coverage.hunks) gitReviewPlan={key,instance,revision,selection,target:message.target,ref:message.ref,ticket:message.ticket};
+            post("gitReviewPreviewResult",{ticket:message.ticket,...view});
+            return;
+          }
           if (!sessionId) await refreshSession(result.sessionId);
           gitReviewEvidence={key:conversationKey,ticket:message.ticket,findings:result.findings};
           post("gitReviewResult",{ticket:message.ticket,...result});
         } catch (error) {
           if (!sessionId && error.sessionId) await refreshSession(error.sessionId);
-          post("gitReviewResult",{ticket:message.ticket,error:error.message});
+          post(preview ? "gitReviewPreviewResult" : "gitReviewResult",{ticket:message.ticket,error:error.message});
         } finally { activeUsageSession=undefined; }
       } else if (message.type==="openGitReviewLine") {
         const evidence=gitReviewEvidence;
@@ -1489,12 +1504,12 @@ export function createChatHost(api) {
   function selectionTarget() {
     return workspace && !lifetime.signal.aborted && !runRequested ? conversationKey : undefined;
   }
-  function attachSelection(snapshot,expectedWorkspace,expectedKey=conversationKey,unique=false) {
+  function attachSelection(snapshot,expectedWorkspace,expectedKey=conversationKey,unique=false,replacing) {
     if (runRequested) throw Error("Wait for the current response to finish before attaching a selection.");
     return enqueue(()=>{
       if (lifetime.signal.aborted || !workspace || !expectedWorkspace || relative(workspace,expectedWorkspace)!=="" || conversationKey!==expectedKey)
         throw Error("The conversation changed. Select the text again.");
-      return Array.isArray(snapshot) ? context.addAll(snapshot) : context.add(snapshot,unique);
+      return Array.isArray(snapshot) ? context.replaceExcerpts(snapshot,replacing) : context.add(snapshot,unique);
     });
   }
   function attachPastedImages(items,expectedKey) {

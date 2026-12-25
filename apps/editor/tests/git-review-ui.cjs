@@ -6,7 +6,9 @@ exports.reply=body=>{
   let answer;
   if (typeof system!=="string") return;
   if (system.startsWith("Review the supplied Git diff excerpts")) {
-    const hunk=JSON.parse(body.messages[1].content).find(item=>item.path==="workflow.txt");
+    const changes=JSON.parse(body.messages[1].content);
+    assert.ok(changes.every(item=>item.path==="workflow.txt" && item.scope==="commit"));
+    const hunk=changes[0];
     if (!hunk) throw Error("The native Git review omitted workflow.txt.");
     answer={findings:[{hunk:hunk.id,line:hunk.first,message:"The reviewed fixture changes the task baseline."}]};
   } else if (system.startsWith("Verify each proposed defect independently")) answer={confirmed:[0]};
@@ -18,6 +20,14 @@ exports.verify=async (frame,expected)=>{
   await clickTool(frame,"#gitReview");
   await frame.locator("#gitReviewScope").selectOption("commit");
   await frame.locator("#gitReviewRef").fill("HEAD");
+  const file=frame.locator("#gitReviewFiles .git-change").filter({hasText:"workflow.txt"}).locator("input");
+  await file.waitFor();
+  assert.ok(await file.isChecked());
+  await frame.locator("#gitReviewClear").click();
+  await frame.locator("#gitReviewSummary").filter({hasText:"0 selected"}).waitFor();
+  assert.equal(await frame.locator("#runGitReview").isEnabled(),false);
+  await file.check();
+  await frame.locator("#gitReviewSummary").filter({hasText:/1 selected.*input tokens/}).waitFor();
   await frame.locator("#runGitReview").click();
   const result=frame.locator("#gitReviewResults");
   const disclosure=result.getByRole("button",{name:"Show diff"});

@@ -9,6 +9,42 @@ function createAttachmentFind(by,dialog) {
   gutter.className="attachment-line-numbers";
   gutter.setAttribute("aria-hidden","true");
   let markdown, sourceDisabled, group, index, pre, position;
+  const openSource=by("attachmentOpenSource"), copy=by("attachmentCopyReference"), feedback=by("attachmentCopyStatus");
+  let location, target;
+  // Use the source location recorded with the snapshot, never its display
+  // label. Two excerpts from different repositories can have the same path.
+  function pointTo(line) {
+    feedback.textContent="";
+    target=undefined;
+    openSource.hidden=copy.hidden=!location?.path;
+    if (!location?.path) return;
+    const {path,repository=""}=location, folders=by("sideTreeRepository").options;
+    const folder=[...folders].find(option=>option.value===repository);
+    const repositoryLabel=folders.length>1 ? folder?.text : "";
+    const start=line ?? location.startLine, end=line ?? location.endLine;
+    const reference=(repositoryLabel ? repositoryLabel+"::" : "")+path+":"+start+(end>start ? "-"+end : "");
+    target={path,line:start,endLine:end,repository,repositoryLabel,reference};
+    copy.disabled=!!repository && !folder;
+    openSource.disabled=copy.disabled || by("attachmentSourceReview").dataset.status==="unavailable";
+    openSource.title=openSource.disabled ? "Source unavailable" : "Open "+reference+" on disk";
+    copy.title="Copy "+reference+" for Quick Open (Ctrl+P)";
+  }
+  openSource.onclick=()=>{
+    if (!target || openSource.disabled) return;
+    const detail=target;
+    dialog.close();
+    document.dispatchEvent(new CustomEvent("open-attachment-source",{detail}));
+  };
+  copy.onclick=async()=>{
+    const snapshot=target;
+    if (!snapshot) return;
+    try {
+      await window.codefactory.copyText(snapshot.reference);
+      if (target===snapshot) feedback.textContent="Copied "+snapshot.reference;
+    } catch {
+      if (target===snapshot) feedback.textContent="Could not copy the line reference.";
+    }
+  };
   function clear() {
     CSS.highlights.delete("attachment-results");
     CSS.highlights.delete("attachment-current");
@@ -18,6 +54,7 @@ function createAttachmentFind(by,dialog) {
     const total=group?.offsets.length || 0;
     previous.disabled=next.disabled=total<2;
     if (!total) {
+      pointTo();
       status.textContent=input.value ? "No matches" : "";
       return;
     }
@@ -26,7 +63,8 @@ function createAttachmentFind(by,dialog) {
     const highlight=new Highlight(range);
     highlight.priority=2;
     CSS.highlights.set("attachment-current",highlight);
-    const line=1+(pre.textContent.slice(0,offset).match(/\r\n?|\n/g)?.length || 0);
+    const line=(location?.startLine ?? 1)+(pre.textContent.slice(0,offset).match(/\r\n?|\n/g)?.length || 0);
+    pointTo(line);
     status.textContent=(index+1)+" of "+total+" · Line "+line;
     const box=pre.parentElement, rect=box.getBoundingClientRect(), hit=range.getBoundingClientRect();
     box.scrollTop+=hit.top-rect.top-(box.clientHeight-hit.height)/2;
@@ -58,7 +96,9 @@ function createAttachmentFind(by,dialog) {
     const box=pre.parentElement;
     position={top:box.scrollTop,left:box.scrollLeft};
     const lines=1+(pre.textContent.match(/\r\n?|\n/g)?.length || 0);
-    gutter.textContent=Array.from({length:lines},(_,i)=>i+1).join("\n");
+    const start=location?.startLine ?? 1;
+    const length=location?.endLine ? Math.min(lines,location.endLine-start+1) : lines;
+    gutter.textContent=Array.from({length},(_,i)=>i+start).join("\n");
     box.classList.add("numbered");
     pre.before(gutter);
     search();
@@ -69,6 +109,7 @@ function createAttachmentFind(by,dialog) {
     toggle.setAttribute("aria-expanded","false");
     input.value="";
     restore();
+    pointTo();
     source.disabled=sourceDisabled;
     if (markdown) {
       source.click();
@@ -110,5 +151,8 @@ function createAttachmentFind(by,dialog) {
     event.preventDefault();
     event.stopPropagation();
   });
-  return {close,update() {toggle.hidden=!attached.textContent || !by("attachmentImage").hidden;}};
+  return {close,setLocation(value) {location=value;pointTo();},update() {
+    toggle.hidden=!attached.textContent || !by("attachmentImage").hidden;
+    if (panel.hidden) pointTo();
+  }};
 }

@@ -467,7 +467,17 @@
   <div class="git-review-controls">
     <label>Changes to review <select id="gitReviewScope"><option value="uncommitted">Uncommitted changes</option><option value="base">Branch against base</option><option value="commit">Selected commit</option></select></label>
     <label id="gitReviewRefLabel" hidden>Git revision <input id="gitReviewRef" maxlength="240"></label>
-    <button id="runGitReview" type="button">Run review</button>
+    <button id="gitReviewRefresh" type="button" title="Reload changes and reset the selection">Refresh</button>
+    <button id="runGitReview" type="button" disabled>Run review</button>
+  </div>
+  <div id="gitReviewCoverage" hidden>
+    <div class="git-review-actions">
+      <strong id="gitReviewSummary" role="status"></strong>
+      <button id="gitReviewSelectAll" type="button">Select all</button>
+      <button id="gitReviewClear" type="button">Clear</button>
+    </div>
+    <div id="gitReviewLimits"></div>
+    <div id="gitReviewFiles" role="group" aria-label="Select changes for review"></div>
   </div>
   <p id="gitReviewStatus" role="status"></p><div id="gitReviewResults"></div>
 </dialog>
