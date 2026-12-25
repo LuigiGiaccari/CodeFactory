@@ -39,7 +39,7 @@ import { trackTurn, turnTimeline } from "./turn-activity.js";
 import { visibleReplyText } from "./visible-reply.js";
 import { runSideQuestion } from "./side-question.js";
 import { projectContext } from "./project-context.js";
-import { chatEvidence, chatEvidenceTool } from "./chat-evidence.js";
+import { chatEvidence, chatEvidenceTool, readConversationTool, sendConversationTool } from "./chat-evidence.js";
 import { jobLesson, lessonCheck, observeCheck, observeEdit, observeReplacement } from "./lesson-observations.js";
 import { cancelScheduledFollowup, claimScheduledFollowup, cronJobTool, editScheduledFollowup, holdDueFollowup, manageCronJob, scheduleFollowup, scheduledFollowup, stopScheduleTool } from "./scheduled-followups.js";
 import { modelFavorites } from "./model-favorites.js";
@@ -410,6 +410,10 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const availableTools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? [...permittedMemory,chatEvidenceTool] : []),
     investigationTool, consultModelTool, ...ado.definitions,
     ...project.tools, ...(editorDefinition?[editorDefinition]:[]), ...(renameDefinition?[renameDefinition]:[]), ...(mcp?.definitions ?? []), ...(permissions ? [webSearchTool,...jobTools] : [])] : [];
+  if (toolsEnabled && input.peerConversation && !input.scheduledId) {
+    availableTools.push(readConversationTool);
+    if (permissions && !input.sideQuestion) availableTools.push(sendConversationTool);
+  }
   if (toolsEnabled && input.stopSchedule) availableTools.push(stopScheduleTool);
   if (toolsEnabled && !input.sideQuestion && !input.scheduledId) availableTools.push(cronJobTool);
   const effectiveRequest = directive ? {...request,content:request.content.slice(directive.prefix)} : request;
@@ -778,6 +782,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const threshold = config.compaction?.threshold ?? 0.9;
   const isMemory = call => memoryTools.some(tool => tool.function.name === call.name);
   const scheduleText = text => redactWorkerNotes(secondaryText(config,notes ? [...privateLines,notes] : privateLines)(clean(text)));
+  const sentPrompts = new Map();
   async function dispatchTool(call, known) {
     if (custom.tools && !permittedNames.has(call.name))
       throw Error("The selected agent cannot use this tool in the current mode.");
@@ -806,6 +811,25 @@ async function runTurn(config, home, session, root, save, request, input, permis
         throw Error("The user declined Azure DevOps access.");
       signal?.throwIfAborted();
       return {content:adoToolText(await ado.invoke(call.name,args))};
+    }
+    if (known && (call.name === "read_conversation" || call.name === "send_conversation_prompt")) {
+      const args = JSON.parse(call.arguments);
+      const send = call.name === "send_conversation_prompt";
+      if (typeof args?.conversation !== "string" || !args.conversation.trim() || args.conversation.length > 512)
+        throw Error("Provide a conversation title or ID.");
+      if (send && (typeof args.prompt !== "string" || !args.prompt.trim() || args.prompt.length > 16000))
+        throw Error("Provide a prompt of up to 16,000 characters.");
+      if (!send && args.before !== undefined && (!Number.isSafeInteger(args.before) || args.before < 0))
+        throw Error("Provide a valid history cursor.");
+      const request = {conversation:args.conversation.trim(),sessionId:session.sessionId,
+        ...(send ? {prompt:scheduleText(args.prompt)} : {before:args.before})};
+      const key = send && JSON.stringify(request);
+      if (sentPrompts.has(key)) return sentPrompts.get(key);
+      const result = await input.peerConversation(request,signal);
+      const output = {content:JSON.stringify(result,(_,value)=>typeof value==="string" ? scheduleText(value) : value),
+        persisted:send ? "Conversation prompt queued." : "Conversation dialogue read."};
+      if (send) sentPrompts.set(key,output);
+      return output;
     }
     if (known && call.name === "web_search") {
       const proposal = webSearchProposal(JSON.parse(call.arguments),root);
@@ -1368,7 +1392,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       if (isMemory(result.toolCalls[i])) return {...c,function:{...c.function,arguments:"{}"}};
       if (lessonPrivateText.size && ["investigate","consult_model"].includes(c.function.name))
         return {...c,function:{...c.function,arguments:privateToolArguments(c.function.arguments,text=>redactLessonText(clean(text)))}};
-      if (c.function.name==="cron_job") return {...c,function:{...c.function,arguments:privateToolArguments(c.function.arguments,scheduleText)}};
+      if (["cron_job","send_conversation_prompt"].includes(c.function.name)) return {...c,function:{...c.function,arguments:privateToolArguments(c.function.arguments,scheduleText)}};
       const args = privateLines.size || attachment.sections.length || workspaceImages.length ? privateToolArguments(c.function.arguments,clean) : c.function.arguments;
       return {...c,function:{...c.function,arguments:args}};
     })};

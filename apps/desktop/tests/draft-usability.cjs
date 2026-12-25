@@ -126,8 +126,7 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   await require("./rewrite-with-pastes.cjs")(page,calls);
   pass("Improve a short instruction beside a folded log over 24,000 characters, opt in to rewrite a paste, and undo both with exact content");
   await prompt.fill(original);
-  await page.locator("#writingTools").click();
-  await page.locator("#improve").click();
+  await page.getByRole("button",{name:"Improve prompt",exact:true}).click();
   const rewrite=page.locator("#rewriteDialog[open]");
   await rewrite.locator("#rewriteDiff del").first().waitFor();
   await rewrite.locator("#rewriteVersions summary").click();
@@ -191,7 +190,7 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
     updated:button.querySelector("time").title
   }));
   assert.equal(row.description,["Open here",...(row.unread ? ["Unread reply"] : []),
-    "Unsent attachments. Open to review them.",model,"Updated "+row.updated].join(" · "));
+    "Unsent attachments. Open to review them.","Ready for review",model,"Updated "+row.updated].join(" · "));
   await page.locator("#draftsToggle").click();
   assert.equal(await query.inputValue(),"unfinished next message");
   await query.fill("CONTEXT.TXT");

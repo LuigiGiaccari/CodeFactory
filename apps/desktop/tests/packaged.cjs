@@ -51,10 +51,9 @@ async function checkComposerLayout(app, page) {
       if (size[0]>=900) {
         assert.ok(await page.locator(".side-brand-name").evaluate(name=>name.scrollWidth<=name.clientWidth+1),
           "The sidebar brand fits at "+size[0]);
-        assert.ok(await page.locator("#sideChatViews").evaluate(views=>{
-          const top=views.firstElementChild.offsetTop;
-          return Array.from(views.children).every(button=>button.offsetTop===top) && views.scrollWidth<=views.clientWidth+1;
-        }),"All three conversation tabs share one row at "+size[0]);
+        assert.equal(await page.locator("#sideHistoryHeading").textContent(),"All chats");
+        assert.ok(await page.locator(".side-history-heading").evaluate(row=>row.scrollWidth<=row.clientWidth+1),
+          "The chat heading and actions fit at "+size[0]);
       }
       const checkHeaderControl = async id => {
         const control = page.locator("#"+id);

@@ -959,7 +959,10 @@ async function initialize() {
       if (chat.initialSession) msg = {...msg,focusIndex:chat.initialSession.focusIndex,focusText:chat.initialSession.focusText};
     }
     if (msg?.type === "ready") publishTabs();
-    if (msg?.type === "draftTabTitle") {
+    if (msg?.type === "peerPromptResult") {
+      const delivery = pendingPrompts.get(msg.id);
+      if (delivery?.owner === chat) delivery.finish(msg.queued === true ? undefined : "The recipient could not queue the prompt. Check the chat and its queue.");
+    } else if (msg?.type === "draftTabTitle") {
       if (msg.conversationKey === chat.tabLocation && typeof msg.title === "string" && msg.title.length <= 160 &&
           typeof msg.hasDraft === "boolean" && (msg.title !== chat.draftTitle || msg.hasDraft !== chat.hasDraft)) {
         const draftChanged = !!chat.hasDraft !== msg.hasDraft;
@@ -1105,6 +1108,7 @@ async function initialize() {
   const {listProjectDiffs,listProjectDiffGroups,readProjectDiff,projectDiffHunks,matchProjectHunk} =
     await import(pathToFileURL(path.join(__dirname,"engine/git-review.js")).href);
   const {changedFilesInChat,recordedFileAtTurn} = await import(pathToFileURL(path.join(__dirname,"engine/history.js")).href);
+  const {conversationDialogue} = await import(pathToFileURL(path.join(__dirname,"engine/history.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   const { attachmentNames } = await import(pathToFileURL(path.join(__dirname, "context-panel.mjs")).href);
   const workspaceMentions = await import(pathToFileURL(path.join(__dirname,"engine/workspace-mentions.js")).href);
@@ -1295,6 +1299,70 @@ async function initialize() {
       pendingDrafts.set(ticket,{owner,finish});
       owner.send({type:"requestTabDrafts",ticket});
     });
+  }
+  const pendingPrompts = new Map();
+  function offerPeerPrompt(delivery) {
+    const {owner,row,signal} = delivery;
+    if (delivery.offered || owner.initialSession || signal.aborted) return;
+    if (owner.closingSavedTab || owner.host.activeSession({includeRunning:true}) !== row.sessionId ||
+        owner.sessionHome() !== row.home || owner.projectId() !== (row.projectId ?? undefined) ||
+        !sameFolder(owner.workspace(),row.folder) || owner.host.activeTree()?.id !== row.treeId) {
+      delivery.finish("The recipient conversation changed before delivery.");
+      return;
+    }
+    delivery.offered = true;
+    owner.send({type:"peerPrompt",id:delivery.id,draftKey:owner.workspaceKey+"."+row.sessionId,
+      prompt:delivery.prompt,expires:delivery.expires});
+  }
+  async function queuePeerPrompt(origin,row,prompt,signal) {
+    const owner = await navigateSavedConversation(origin,{type:row.projectId ? "openProject" : "openSidebarConversation",
+      id:row.projectId,folder:row.folder,treeId:row.treeId,sessionId:row.sessionId,openInTab:true});
+    signal.throwIfAborted();
+    if (!owner || owner.contents.isDestroyed()) throw Error("The recipient tab has closed.");
+    return new Promise((resolve,reject)=>{
+      const id = randomUUID(), expires = Date.now()+30000;
+      const timer = setTimeout(()=>finish("Delivery was not confirmed. Check the recipient chat before trying again."),30000);
+      const closed = ()=>finish("The recipient tab closed before confirming delivery.");
+      const aborted = ()=>finish("Delivery was interrupted. Check the recipient chat.");
+      function finish(error) {
+        clearTimeout(timer);
+        signal.removeEventListener("abort",aborted);
+        owner.contents.removeListener("destroyed",closed);
+        pendingPrompts.delete(id);
+        if (error) reject(Error(error));
+        else resolve({queued:true,conversation:row.title});
+      }
+      const delivery = {id,owner,row,prompt,signal,expires,finish};
+      pendingPrompts.set(id,delivery);
+      signal.addEventListener("abort",aborted,{once:true});
+      owner.contents.once("destroyed",closed);
+      offerPeerPrompt(delivery);
+    });
+  }
+  async function peerConversation(origin,request,signal,approve) {
+    const {conversation,sessionId,prompt,before} = request;
+    const groups = await sidebarGroups();
+    const rows = groups.flatMap(group=>group.sessions.filter(row=>!row.archived && !row.firstDraft && !row.promptDraft)
+      .map(row=>({...row,home:group.home,projectId:group.id,project:group.name})));
+    const needle = conversation.toLowerCase();
+    const exact = rows.filter(row=>row.sessionId === conversation || row.title.toLowerCase() === needle);
+    const matches = exact.length ? exact : rows.filter(row=>row.title.toLowerCase().includes(needle));
+    if (matches.length !== 1) throw Error(matches.length ? "Multiple chats match. Ask for the exact title or conversation ID." : "No saved chat matches that title or ID.");
+    const row = matches[0];
+    if (row.home === origin.sessionHome() && row.sessionId === sessionId) throw Error("Choose a different conversation.");
+    signal.throwIfAborted();
+    const target = {conversation:row.title,project:row.project,folder:row.folder,worktree:row.treeLabel,sessionId:row.sessionId};
+    const approved = await approve(prompt === undefined ? "Read messages from this conversation?" : "Send this prompt to the conversation?",
+      {...target,...(prompt === undefined ? {before} : {prompt})});
+    signal.throwIfAborted();
+    if (!approved) throw Error("The user declined the conversation request.");
+    const {home,workspace} = await sidebarConversationLocation(row);
+    if (home !== row.home || !sameFolder(await fs.realpath(workspace),row.physical) ||
+        !(await listSessions(home,workspace,signal)).some(item=>item.sessionId===row.sessionId && !item.firstDraft))
+      throw Error("The recipient conversation changed. Select it again.");
+    signal.throwIfAborted();
+    if (prompt !== undefined) return queuePeerPrompt(origin,row,prompt,signal);
+    return {conversation:row.title,...await conversationDialogue(home,await readManifest(home,workspace,row.sessionId),before,signal)};
   }
   function draftCandidates(chat,groups) {
     const candidates = new Map();
@@ -1859,6 +1927,7 @@ async function initialize() {
       throw Error("Choose a file inside this conversation’s workspace or one of its additional read folders.");
     }
     const host = createChatHost({
+      peerConversation:(request,signal,approve)=>peerConversation(chat,request,signal,approve),
       scheduleChanged: (home,workspace,id) => notifyScheduleChange(home,workspace,id,chat),
       themedChatRemoval:true,
       workspaceMentions,
@@ -1981,6 +2050,9 @@ async function initialize() {
           }
         }
         send(msg);
+        if (msg.type === "ready") {
+          for (const delivery of pendingPrompts.values()) if (delivery.owner === chat) offerPeerPrompt(delivery);
+        }
         if (rowAction) {
           try { showRowAction(chat,rowAction); }
           catch (error) { send({type:"notice",text:error.message}); }

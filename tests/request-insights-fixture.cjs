@@ -1,5 +1,4 @@
 const assert = require("node:assert/strict");
-const {openWritingTools} = require("../apps/editor/tests/conversation-tools.cjs");
 const draft = "Check cache accounting in the usage fixture.";
 const improved = "Compare cache reads and writes for each request.";
 
@@ -25,7 +24,6 @@ async function verify(frame,verifyFiles) {
   await frame.locator("#prompt").fill(draft);
   await frame.locator("#models").click();
   await frame.locator('[data-model="sample"] .model-choice').click();
-  await openWritingTools(frame);
   await frame.locator("#improve").click();
   await frame.locator("#rewriteDialog[open] #rewriteDiff").waitFor();
   assert.equal(await frame.locator("#rewrittenPrompt").textContent(),improved);

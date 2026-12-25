@@ -1,3 +1,4 @@
+const {clickTool} = require("../../editor/tests/conversation-tools.cjs");
 const assert = require("node:assert/strict");
 const {randomUUID} = require("node:crypto");
 const fs = require("node:fs/promises");
@@ -277,7 +278,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.equal(await page.locator("#prompt").inputValue(),"Keep my unsent draft");
     console.log("Desktop Find expanded and highlighted recorded paths, commands, arguments and exit codes. Archived title and message hits opened read-only across project homes, paged around the match, and restored without disturbing the current draft.");
     await query.press("Escape");
-    await page.locator("#sideReviewFilter").press("Enter");
+    await clickTool(page,"#reviewActivity");
     const activity=page.locator("#sideAttentionFilter"), advance=page.locator("#sideReviewNext");
     const current=page.locator("#sideAttentionRows .attention-open[aria-current]");
     await activity.selectOption("complete");

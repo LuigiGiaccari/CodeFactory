@@ -1,3 +1,4 @@
+const {clickTool} = require("../../editor/tests/conversation-tools.cjs");
 const {openTab,focusTab,closeTab} = require("./conversation-tab.cjs");
 const captureCopy = require("./capture-copy.cjs");
 const assert = require("node:assert/strict");
@@ -28,21 +29,14 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await page.waitForFunction(()=>!document.getElementById("sessions").value && !document.getElementById("prompt").readOnly);
   } finally { await page.mouse.up(); }
   await page.waitForFunction(id=>document.getElementById("sessions").value===id,saved);
-  const recent = page.getByRole("heading", { name:"Chats", exact:true });
+  const recent = page.getByRole("heading", { name:"All chats", exact:true });
   const create = page.getByRole("button", { name:"New chat", exact:true });
   const recentBox = await recent.boundingBox(), createBox = await create.boundingBox();
   assert(recentBox && createBox && createBox.width > recentBox.width && createBox.y + createBox.height <= recentBox.y);
   assert.equal(await page.locator("#sideSessionFilter").isVisible(),false);
   const unassigned = page.locator('#sideGroups [data-project=""]');
-  const activeFilter = page.locator("#sideActiveFilter");
-  await activeFilter.filter({hasText:"Open 1"}).waitFor();
+  assert.equal(await page.locator("#sideChatViews").count(),0);
   await unassigned.getByRole("button",{name:"Standalone chats",exact:true}).click();
-  await history.waitFor({state:"hidden"});
-  await activeFilter.click();
-  await history.waitFor();
-  assert.equal(await history.getAttribute("aria-current"),"true");
-  assert.equal(await activeFilter.getAttribute("aria-pressed"),"true");
-  await activeFilter.press("Enter");
   await history.waitFor({state:"hidden"});
   await unassigned.getByRole("button",{name:"Standalone chats",exact:true}).press("Enter");
   await history.waitFor();
@@ -51,7 +45,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   await page.waitForFunction(()=>document.hasFocus() && document.querySelector('#sideSessionList [aria-current="true"]:not([data-unread])'));
   assert.equal(await history.locator(".side-status-icon").count(),1);
   assert.ok(await history.locator(".side-open-here").isHidden());
-  assert.equal(await history.locator("svg:visible").count(),0,"A read conversation has no status glyph");
+  await history.locator(".side-review-marker").waitFor();
   await history.locator(".side-chat-meta time").waitFor();
   assert.equal(await page.locator("#sideHierarchy .side-session-list .side-title").count(),1);
   assert.notEqual(await history.evaluate(el=>getComputedStyle(el).boxShadow),"none");
@@ -94,7 +88,6 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     finishSecondConversation();
     const savedPeer = page.locator("[data-session-id]").filter({hasText:"A second workspace conversation"});
     await savedPeer.and(page.locator("[data-unread]")).locator('[data-status="complete"]').waitFor();
-    await activeFilter.filter({hasText:"Open 2"}).waitFor();
     assert.equal(await page.locator("#sideHierarchy .side-session-list .side-title").count(),2);
     const queueChip=page.locator("#sideQueueFilter"), queryField=page.locator("#sideSessionFilter");
     const searchQueue=async label=>{
@@ -102,11 +95,6 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
       await queueChip.filter({hasText:label}).waitFor();
       await queryField.fill("sample");
     };
-    await activeFilter.click();
-    assert.equal(await activeFilter.getAttribute("aria-pressed"),"true");
-    await searchQueue("Open");
-    await page.locator("#sideSessionList .side-match-group").nth(1).waitFor();
-    await queryField.press("Escape");
     const unreadTab = page.getByRole("tab",{name:"A second workspace conversation · Completed · Unread reply",exact:true});
     await unreadTab.locator('[data-status="complete"]').waitFor({state:"attached"});
     assert.ok(await unreadTab.locator('[data-status="complete"]').isHidden(),"The unread dot replaces the routine check");
@@ -117,9 +105,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     });
     assert.deepEqual(await status(unreadTab),await status(savedPeer));
     const activity=page.locator("#sideAttentionReview");
-    const reviewFilter=page.locator("#sideReviewFilter");
-    await reviewFilter.press("Enter");
-    assert.equal(await reviewFilter.getAttribute("aria-pressed"),"true");
+    await clickTool(page,"#reviewActivity");
     assert.ok(await page.locator("#sideGroups").isHidden(),"Review replaces the normal chat list");
     const review=activity.getByRole("list",{name:"Ready for review"});
     await review.locator(".attention-review").nth(1).waitFor();
@@ -166,7 +152,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await focusTab(app,page);
     await page.locator("#sideUnreadEmpty").waitFor();
     await unreadFilter.click();
-    await reviewFilter.click();
+    await clickTool(page,"#reviewActivity");
     await review.locator(".attention-review").nth(1).waitFor();
     assert.equal(await unreadReview.count(),0,"Reading an answer does not mark it reviewed");
     await page.locator("#sideAllChatsFilter").press("Enter");

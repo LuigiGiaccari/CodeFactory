@@ -200,6 +200,19 @@ function savedPrompt(entry,turn) {
   return Number.isSafeInteger(length) && length>=0 ? text.slice(0,length) : text;
 }
 
+export async function conversationDialogue(home,manifest,before,signal) {
+  const turns = new Map((manifest.restartTurns ?? []).map(turn=>[turn.start,turn]));
+  const messages = [];
+  let cursor = null;
+  for await (const entry of visibleMessages(home,manifest,before,signal)) {
+    if (entry.thinking || entry.sideQuestion) continue;
+    if (messages.length === 8) { cursor = messages.at(-1).index; break; }
+    const value = entry.role === "user" ? savedPrompt(entry,turns.get(entry.index)) : entry.text;
+    messages.push({index:entry.index,role:entry.role,text:value.slice(0,2400),...(value.length>2400 && {truncated:true})});
+  }
+  return {messages:messages.reverse(),before:cursor};
+}
+
 // Page through sent prompts independently of the visible transcript. Bound both
 // the number of entries and the text transferred from long conversations.
 export async function promptHistory(home,manifest,before) {

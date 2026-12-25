@@ -158,10 +158,19 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
   const compact = time && (quiet || (symbol === "draft" && !button.hasAttribute("aria-current"))) && !location && !row.lineChanges;
   if (compact && symbol === "draft" && !marker) status.dataset.label = "Draft";
   button.classList.toggle("side-chat-compact",!!compact);
-  const signature = JSON.stringify([symbol,label,!!draftHelp,marker?.textContent,row.replyModel,location,row.lineChanges,compact,time,updated]);
+  const needsReview = !row.status && !row.reviewed && !!reviewLabels[row.outcome];
+  const signature = JSON.stringify([symbol,label,needsReview,!!draftHelp,marker?.textContent,row.replyModel,location,row.lineChanges,compact,time,updated]);
   if (meta.dataset.signature !== signature || !meta.contains(status) || (marker && !meta.contains(marker))) {
     const parts = [status];
     if (marker) parts.push(marker);
+    if (needsReview) {
+      const badge = document.createElement("span");
+      badge.className = "side-review-marker";
+      badge.title = "Ready for review";
+      badge.setAttribute("aria-hidden","true");
+      badge.append(sidebarGlyph("icon-review"));
+      parts.push(badge);
+    }
     if (location) {
       const field = document.createElement("span");
       field.className = "side-chat-context";
@@ -192,7 +201,7 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
     meta.dataset.signature = signature;
   }
   const description = draftHelp && symbol !== "draft" ? label+" · "+draftHelp : draftHelp || label;
-  button.setAttribute("aria-description",[description,location,row.replyModel,row.lineChanges && (row.lineChanges.added+" lines added, "+row.lineChanges.removed+" removed across recorded edits"),updated && "Updated "+updated].filter(Boolean).join(" · "));
+  button.setAttribute("aria-description",[description,needsReview && "Ready for review",location,row.replyModel,row.lineChanges && (row.lineChanges.added+" lines added, "+row.lineChanges.removed+" removed across recorded edits"),updated && "Updated "+updated].filter(Boolean).join(" · "));
   if (draftHelp) button.removeAttribute("title");
   else button.title = [button.getAttribute("aria-label"),label,unreadDescription(row.unread),row.folder,row.treeLabel].filter(Boolean).join(" · ");
   showSidebarUnread(button,row.unread);
@@ -209,7 +218,7 @@ function filterConversationRows(saved,active,filter) {
   const unread = saved.filter(row=>row.unread);
   const current = unread.findIndex(row=>row.currentWindow);
   const next = unread[current+1] || unread[0];
-  const rows = filter === "open" ? active : filter === "unread" ? unread : [...saved,...active.filter(row=>!row.sessionId)];
+  const rows = filter === "unread" ? unread : [...saved,...active.filter(row=>!row.sessionId)];
   return {rows,unreadCount:unread.length,next};
 }
 
@@ -232,27 +241,28 @@ function conversationSearchTargets(saved,active,filter,selection) {
 if (typeof module !== "undefined") module.exports = {filterConversationRows,conversationSearchTargets};
 
 function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapshot,closeDrawer,openArchive) {
-  const groups = by("sideGroups"), local = by("sideLocalHistory"), activeFilter = by("sideActiveFilter");
+  const groups = by("sideGroups"), local = by("sideLocalHistory");
   const unreadFilter = by("sideUnreadFilter"), nextUnread = by("sideNextUnread");
-  const hierarchy = by("sideHierarchy"), reviewFilter = by("sideReviewFilter");
+  const hierarchy = by("sideHierarchy"), reviewFilter = by("reviewActivity");
   let filter;
-  const activeLocal = new Set();
   const scrollPositions = new Map();
-  const filters = [[undefined,by("sideAllChatsFilter")],["open",activeFilter],["review",reviewFilter],["unread",unreadFilter]]
-    .map(([key,button])=>[key,button,button.title]);
-  for (const [mode,button] of filters) {
-    button.onclick = () => {
-      scrollPositions.set(filter,hierarchy.scrollTop);
-      filter = filter === mode ? undefined : mode;
-      for (const [key,control,title] of filters) {
-        control.setAttribute("aria-pressed",String(key === filter));
-        control.title = key === filter ? "Show all conversations" : title;
-      }
-      renderAttention(snapshot);
-      onSnapshot();
-      hierarchy.scrollTop = scrollPositions.get(filter) || 0;
-    };
+  function setFilter(mode) {
+    scrollPositions.set(filter,hierarchy.scrollTop);
+    filter = mode;
+    unreadFilter.setAttribute("aria-pressed",String(mode === "unread"));
+    renderAttention(snapshot);
+    onSnapshot();
+    hierarchy.scrollTop = scrollPositions.get(filter) || 0;
   }
+  unreadFilter.onclick = () => setFilter(filter === "unread" ? undefined : "unread");
+  by("sideAllChatsFilter").onclick = () => { setFilter(); by("sideFilterToggle").focus(); };
+  reviewFilter.onclick = () => {
+    if (by("sideToggle").getAttribute("aria-expanded") === "false") by("sideToggle").click();
+    by("sideConversations").click();
+    if (!by("sideSearch").hidden) by("sideFilterToggle").click();
+    setFilter("review");
+    activityFilter.focus();
+  };
   let workspaceKey, projectId = null, projects = [], snapshot = {active:[],projects:[]};
   let visible = false, loading = false, dirty = true;
   let localStatuses = new Map();
@@ -307,7 +317,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   };
   function searchQueue() {
     if (!filter) return;
-    const label = filter === "open" ? "Open" : filter === "unread" ? "Unread" :
+    const label = filter === "unread" ? "Unread" :
       activityFilter.value === "all" ? "Review" : "Review · "+activityLabels[activityFilter.selectedIndex];
     return {label,targets:conversationSearchTargets(savedRows(),snapshot.active,filter,activityFilter.value)};
   }
@@ -402,10 +412,6 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     for (const group of categories) group.rows = all.filter(row=>group.kinds.includes(kind(row)));
     const [waiting] = categories, decisions = waiting.rows;
     const present = categories.filter(group=>group.rows.length);
-    by("sideReviewCount").textContent = String(all.length);
-    reviewFilter.toggleAttribute("data-waiting",!!decisions.length);
-    const breakdown = present.map(group=>group.rows.length+" "+group.label.toLowerCase()).join(" · ");
-    reviewFilter.setAttribute("aria-description",breakdown || "No conversations to review");
     if (filter !== "review") {
       if (attentionSignature !== undefined) {
         attentionList.replaceChildren();
@@ -541,7 +547,6 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     renderArchive();
     renderAttention(snapshot);
     localStatuses.clear();
-    activeLocal.clear();
     void refresh();
   }
   async function refresh() {
@@ -556,8 +561,6 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         snapshot = next;
         renderArchive(snapshot.archived);
         renderAttention(snapshot);
-        activeLocal.clear();
-        for (const row of next.active) if (row.currentWorkspace && row.sessionId) activeLocal.add(row.sessionId);
         localStatuses = new Map([...next.unassigned,...next.projects.flatMap(project=>project.sessions)]
           .filter(row=>row.currentWorkspace).map(row=>[row.sessionId,row]));
         by("sideHierarchyStatus").textContent = next.unreadable === 1 ? "One saved conversation could not be read." :
@@ -638,7 +641,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const existing = new Map([...list.children].map(item=>[item.dataset.key,item]));
     const prefixes = conversationTitlePrefixes(rows.map(row=>row.title || "New conversation"));
     for (const [index,row] of rows.entries()) {
-      const activeList = filter === "open" || !row.sessionId;
+      const activeList = !row.sessionId;
       const key = activeList ? String(row.windowId) : JSON.stringify([row.folder,row.treeId,row.sessionId,row.projectId]);
       let item = existing.get(key);
       if (!item) {
@@ -683,7 +686,6 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     return row.sidebarProjectId === null || projects.some(project=>project.id === row.sidebarProjectId) ? row.sidebarProjectId : owner;
   }
   function isLocalRow(row) {
-    if (filter === "open" && !activeLocal.has(row.sessionId)) return false;
     if (filter === "unread" && !localStatuses.get(row.sessionId)?.unread) return false;
     return row.pinned || (!row.section && filingProject(row,projectId) === projectId);
   }
@@ -699,15 +701,14 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     return {projectId,projects,sections:[...new Set(savedRows().map(row=>row.section).filter(Boolean))].sort((a,b)=>a.localeCompare(b))};
   }
   function render(filtered,localCount) {
-    hierarchy.hidden = by("sideChatViews").hidden = filtered;
+    hierarchy.hidden = filtered;
+    if (!filtered) by("sideHistoryHeading").textContent = filter === "review" ? "Review activity" : filter === "unread" ? "Unread chats" : "All chats";
     const {rows:conversations,unreadCount,next} = filterConversationRows(savedRows(),snapshot.active,filter);
     unreadFilter.hidden = filtered || (filter !== "unread" && !unreadCount);
     if (filtered) { attachLocal(by("sideFilteredHistory")); return; }
     hierarchy.toggleAttribute("data-filtered",!!filter);
     by("sideAttentionReview").hidden = filter !== "review";
     by("sideSavedViews").hidden = filter === "review";
-    by("sideActiveCount").textContent = String(snapshot.active.length);
-    by("sideActiveEmpty").hidden = filter !== "open" || !!snapshot.active.length;
     by("sideUnreadCount").textContent = String(unreadCount);
     by("sideUnreadEmpty").hidden = filter !== "unread" || !!unreadCount;
     nextUnread.hidden = filter !== "unread" || !next;
