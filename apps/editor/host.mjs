@@ -512,16 +512,16 @@ export function createChatHost(api) {
         } catch {
           post("subagentConversation",{conversationKey:key,id:message.id,error:"Could not load this conversation. Reopen it to try again."});
         }
-      } else if (message.type === "promptHistory") {
-        const key=conversationKey, scope={workspace,sessionId,before:message.before};
+      } else if (message.type === "promptHistory" || message.type === "promptExchange") {
+        const key=conversationKey, scope={workspace,sessionId,before:message.before,index:message.index};
         if (!sessionId || message.conversationKey!==key) return;
         const result={conversationKey:key,ticket:message.ticket};
         try {
-          Object.assign(result,await (await getEngine()).promptHistory(scope));
+          Object.assign(result,await (await getEngine())[message.type](scope));
         } catch (error) {
-          result.error="Could not load previous prompts. "+error.message;
+          result.error=(message.type==="promptExchange" ? "Could not load the exchange. " : "Could not load previous prompts. ")+error.message;
         }
-        if (key===conversationKey) post("promptHistory",result);
+        if (key===conversationKey) post(message.type,result);
       } else if (message.type === "historyPage") {
         const key=conversationKey, scope={workspace,sessionId,before:message.before};
         if (message.conversationKey!==undefined && message.conversationKey!==key) return;
@@ -1429,7 +1429,7 @@ export function createChatHost(api) {
     // Reading the source of a Git snapshot can outlive its preview. Keep
     // subsequent previews and typing responsive, serializing only mutations.
     if (message.type === "attachmentThumbnail" || message.type === "attachmentPreview") return dispatch(message);
-    if (message.type === "subagentConversation" || message.type === "promptHistory") return dispatch(message);
+    if (["subagentConversation","promptHistory","promptExchange"].includes(message.type)) return dispatch(message);
     if (message.type === "testMcpConnection") return testMcpConnection(message);
     if (message.type === "cancelMcpConnectionTest") {
       if (message.conversationKey === connectionTest?.key && message.ticket === connectionTest?.ticket)

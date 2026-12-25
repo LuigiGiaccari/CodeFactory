@@ -284,7 +284,9 @@ function gitReviewControls(by,post) {
   const results=by("gitReviewResults"),status=by("gitReviewStatus");
   const panel=by("gitReviewCoverage"),files=by("gitReviewFiles"),summary=by("gitReviewSummary");
   const all=by("gitReviewSelectAll"),clear=by("gitReviewClear"),refresh=by("gitReviewRefresh");
+  const updates=by("gitReviewUpdates");
   let ticket=0,conversationKey,timer,rows=[],editing=false;
+  let loaded=false,refreshTicket;
   const request=()=>({ticket,conversationKey,target:scope.value,ref:scope.value==="uncommitted"?undefined:ref.value.trim(),
     model:by("models").value,profile:by("presets").value});
   function preview(selection,delay=0) {
@@ -294,11 +296,13 @@ function gitReviewControls(by,post) {
     editing=false;
     run.textContent="Run review";
     status.textContent="";
+    updates.textContent=updates.title="";
     results.replaceChildren();
     if (!selection) {
       panel.hidden=true;
       files.replaceChildren();
       rows=[];
+      loaded=false;
     }
     if (scope.value!=="uncommitted" && !ref.value.trim()) {
       status.textContent="Enter a Git revision to preview changes.";
@@ -315,32 +319,57 @@ function gitReviewControls(by,post) {
   function selected() {
     return rows.filter(row=>row.input.checked).map(row=>row.id);
   }
+  function reload() {
+    refreshTicket=ticket+1;
+    preview(loaded ? selected() : undefined);
+  }
   function showPreview(m) {
     const existing=new Map(rows.map(row=>[row.id,row]));
+    let added=0,changed=0;
     const same=rows.length===m.files.length && m.files.every((item,i)=>item.id===rows[i].id);
     if (!same) files.replaceChildren();
     rows=m.files.map(item=>{
       let row=existing.get(item.id);
+      let update="";
       if (!row) {
+        if (loaded) { update="New"; added++; }
         const label=document.createElement("label"),input=document.createElement("input");
         const kind=document.createElement("span"),path=document.createElement("span"),state=document.createElement("span");
         label.className="git-change";
         input.type="checkbox";
         input.onchange=()=>preview(selected(),150);
         kind.textContent=item.scope[0].toUpperCase()+item.scope.slice(1);
-        path.textContent=item.path;
         label.append(input,kind,path,state);
-        row={id:item.id,input,label,state};
+        row={id:item.id,input,label,state,path,kind};
+      } else {
+        existing.delete(item.id);
+        if (item.stamp && row.stamp && item.stamp!==row.stamp) { update="Changed"; changed++; }
       }
+      if (item.stamp) row.stamp=item.stamp;
+      row.path.textContent=item.path;
+      if (update) row.label.dataset.update=update.toLowerCase();
+      else delete row.label.dataset.update;
       if (!same) files.append(row.label);
       row.input.checked=item.selected;
       row.input.disabled=item.blocked;
       const count=item.hunks+(item.hunks===1 ? " hunk" : " hunks");
-      row.state.textContent=item.reason ? (item.hunks ? count+" · partial" : item.reason) : item.selected ? count : "Not selected";
+      const state=item.reason ? (item.hunks ? count+" · partial" : item.reason) : item.selected ? count : "Not selected";
+      row.state.textContent=update ? update+" · "+state : state;
       row.state.className=item.reason ? "git-exclusion" : "";
       row.state.title=item.reason || "";
       return row;
     });
+    const notices=[];
+    if (added) notices.push(added+" new (unchecked)");
+    if (changed) notices.push(changed+" changed");
+    if (existing.size) {
+      const missing=Array.from(existing.values(),row=>row.kind.textContent+" "+row.path.textContent);
+      notices.push(missing.length+" removed ("+missing[0]+(missing.length>1 ? " and "+(missing.length-1)+" more" : "")+")");
+      updates.title=missing.join("\n");
+    }
+    if (notices.length) updates.textContent=notices.join(" · ");
+    else if (loaded && refreshTicket===ticket) updates.textContent="Selection kept.";
+    loaded=true;
     const c=m.coverage,extra=c.changes-rows.length;
     summary.textContent=m.selected+" selected · "+c.hunks+(c.hunks===1 ? " hunk" : " hunks")+" · ~"+m.tokens.toLocaleString()+" input tokens";
     summary.title="Estimated input for the initial review. Verifying potential findings can use another call.";
@@ -369,8 +398,8 @@ function gitReviewControls(by,post) {
     preview();
   };
   ref.oninput=()=>preview(undefined,400);
-  ref.onkeydown=event=>{if (event.key==="Enter") {event.preventDefault();preview();}};
-  refresh.onclick=()=>preview();
+  ref.onkeydown=event=>{if (event.key==="Enter") {event.preventDefault();reload();}};
+  refresh.onclick=reload;
   by("closeGitReview").onclick=()=>dialog.close();
   run.onclick=()=>{
     if (run.disabled) return;

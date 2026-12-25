@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Factory 0.2.17 · Windows desktop · Before and after</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 "Segoe UI",sans-serif;background:#f4f6f7;color:#152932;--paper:#fff;--line:#c9d6d9;--ink:#08645b;--muted:#425861;--inset:#e9efef;color-scheme:light}
+body.dark{background:#12191e;color:#edf4f6;--paper:#1c262c;--line:#35464e;--ink:#8ae2cd;--muted:#bdcdd5;--inset:#151d22;color-scheme:dark}
+main{width:min(1440px,96%);margin:auto;padding:36px 2%}
+h1,h2{line-height:1.12;letter-spacing:-.03em}h1{font-size:clamp(34px,4.4vw,61px);margin:14px 0}
+h2{font-size:clamp(24px,2.4vw,34px);margin:9px 0 15px}
+p{max-width:92ch;margin:0 0 18px;color:var(--muted)}
+b,small,strong{color:var(--ink)}small,b{font-size:13px;font-weight:650;letter-spacing:.08em;text-transform:uppercase}
+a,button{color:inherit;font:inherit;cursor:pointer}a{text-decoration:none}a:hover{text-decoration:underline}
+button{border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:8px 14px}
+a:focus-visible,button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 20px;margin:26px 0}
+nav a{border-top:1px solid var(--line);padding:10px 0;font-weight:550}
+nav strong{margin-right:12px}
+aside{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 0;position:sticky;top:0;z-index:2;background:var(--paper);border-block:1px solid var(--line);padding-inline:16px}
+aside span{margin-right:auto;font-size:14px;color:var(--muted)}
+aside button[aria-pressed=true]{color:var(--paper);background:var(--ink);border-color:var(--ink)}
+section{padding:42px 0;border-bottom:1px solid var(--line);scroll-margin-top:82px}
+section>a{float:right;font-size:14px;color:var(--muted)}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+figure{margin:0;overflow:hidden;border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--paper);display:flex;flex-direction:column}
+figure button{flex:1;background:var(--inset);padding:6px;cursor:zoom-in;border:none}
+img{display:block;max-width:100%;margin:auto;border-radius:4px}figcaption{padding:8px 0 16px}
+body.dark .light-shot,body:not(.dark) .dark-shot{display:none}
+dialog{background:var(--paper);color:inherit;border:1px solid var(--line);border-radius:12px;width:fit-content;max-width:98vw;max-height:97dvh}
+dialog button{float:right}dialog p{padding:8px 58px 8px 0;margin:0}dialog img{max-height:78dvh;clear:both}
+dialog::backdrop{background:#070e12df}
+footer{padding-top:20px;font-size:14px;color:var(--muted)}
+@media(max-width:850px){.pair,nav{grid-template-columns:1fr}aside span{width:100%}section{scroll-margin-top:130px}nav{gap:0}main{padding-top:20px}}
+@media print{body,body.dark{background:white;color:black;--muted:#333;--ink:#175449;--paper:white;--inset:white}section{break-before:page}aside,section>a{display:none}figure button img{max-height:55vh}}
+</style></head>
+<body><main id="top"><small>Code Factory 0.2.17 · Windows desktop</small>
+<h1>Six changes, side by side</h1>
+<p>Compare the 0.2.16 release with 0.2.17. The screenshots use temporary profiles and the same sample projects. Select any picture to enlarge it.</p><nav aria-label="Workflows"><a href="#review"><strong>01</strong>Keep the Git review selection</a>
+<a href="#find"><strong>02</strong>Jump to a conversation match</a>
+<a href="#quick"><strong>03</strong>Preview a file in Quick Open</a>
+<a href="#history"><strong>04</strong>Read the original exchange</a>
+<a href="#bookmark"><strong>05</strong>Bookmark a reply passage</a>
+<a href="#table"><strong>06</strong>Copy just the matching rows</a>
+</nav><aside><span>Screenshot theme</span><button aria-pressed="true">Light</button><button aria-pressed="false">Dark</button></aside>
+<section id="review"><a href="#top">All six ↑</a><small>01 / 06</small><h2>Keep the Git review selection</h2><p>Choose Tools → Review Git changes, check the files and stages you want, then choose Refresh. Inspect new, changed or removed entries before running the review.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.16</b><figcaption>Refreshing a one-file review selected all 29 changes and raised the estimate to 2,560 tokens.</figcaption><button aria-label="Enlarge before view of Keep the Git review selection"><img alt="Refreshing a one-file review selected all 29 changes and raised the estimate to 2,560 tokens." src="images/desktop-review-search-and-bookmarks/review-before-light.png"></button></figure>
+<figure><b>After · 0.2.17</b><figcaption>The same refresh keeps one staged file and its 158-token estimate. Newly discovered files start unchecked.</figcaption><button aria-label="Enlarge after view of Keep the Git review selection"><img alt="The same refresh keeps one staged file and its 158-token estimate. Newly discovered files start unchecked." src="images/desktop-review-search-and-bookmarks/review-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.16</b><figcaption>Refreshing a one-file review selected all 29 changes and raised the estimate to 2,560 tokens.</figcaption><button aria-label="Enlarge before view of Keep the Git review selection"><img alt="Refreshing a one-file review selected all 29 changes and raised the estimate to 2,560 tokens." src="images/desktop-review-search-and-bookmarks/review-before-dark.png"></button></figure>
+<figure><b>After · 0.2.17</b><figcaption>The same refresh keeps one staged file and its 158-token estimate. Newly discovered files start unchecked.</figcaption><button aria-label="Enlarge after view of Keep the Git review selection"><img alt="The same refresh keeps one staged file and its 158-token estimate. Newly discovered files start unchecked." src="images/desktop-review-search-and-bookmarks/review-after-dark.png"></button></figure>
+</div></section>
+<section id="find"><a href="#top">All six ↑</a><small>02 / 06</small><h2>Jump to a conversation match</h2><p>Press Ctrl+F in a chat and choose Show matches. Filter by prompts, replies, or commands and files. Choose a result, then use Back to reading position to return.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.16</b><figcaption>Searching for “pier” found 21 matches with previous and next controls.</figcaption><button aria-label="Enlarge before view of Jump to a conversation match"><img alt="Searching for “pier” found 21 matches with previous and next controls." src="images/desktop-review-search-and-bookmarks/find-before-light.png"></button></figure>
+<figure><b>After · 0.2.17</b><figcaption>The list groups matching passages by turn. Select a result to jump straight to it.</figcaption><button aria-label="Enlarge after view of Jump to a conversation match"><img alt="The list groups matching passages by turn. Select a result to jump straight to it." src="images/desktop-review-search-and-bookmarks/find-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.16</b><figcaption>Searching for “pier” found 21 matches with previous and next controls.</figcaption><button aria-label="Enlarge before view of Jump to a conversation match"><img alt="Searching for “pier” found 21 matches with previous and next controls." src="images/desktop-review-search-and-bookmarks/find-before-dark.png"></button></figure>
+<figure><b>After · 0.2.17</b><figcaption>The list groups matching passages by turn. Select a result to jump straight to it.</figcaption><button aria-label="Enlarge after view of Jump to a conversation match"><img alt="The list groups matching passages by turn. Select a result to jump straight to it." src="images/desktop-review-search-and-bookmarks/find-after-dark.png"></button></figure>
+</div></section>
+<section id="quick"><a href="#top">All six ↑</a><small>03 / 06</small><h2>Preview a file in Quick Open</h2><p>Press Ctrl+P, enter a filename and optional line number, then press Alt+P. Compare results with the arrow keys. Escape hides the preview and Enter opens the file.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.16</b><figcaption>Two folders contain config.json. The paths help distinguish them, but the contents are hidden.</figcaption><button aria-label="Enlarge before view of Preview a file in Quick Open"><img alt="Two folders contain config.json. The paths help distinguish them, but the contents are hidden." src="images/desktop-review-search-and-bookmarks/quick-before-light.png"></button></figure>
+<figure><b>After · 0.2.17</b><figcaption>The preview shows line 2 in west/config.json while both matches stay in the list.</figcaption><button aria-label="Enlarge after view of Preview a file in Quick Open"><img alt="The preview shows line 2 in west/config.json while both matches stay in the list." src="images/desktop-review-search-and-bookmarks/quick-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.16</b><figcaption>Two folders contain config.json. The paths help distinguish them, but the contents are hidden.</figcaption><button aria-label="Enlarge before view of Preview a file in Quick Open"><img alt="Two folders contain config.json. The paths help distinguish them, but the contents are hidden." src="images/desktop-review-search-and-bookmarks/quick-before-dark.png"></button></figure>
+<figure><b>After · 0.2.17</b><figcaption>The preview shows line 2 in west/config.json while both matches stay in the list.</figcaption><button aria-label="Enlarge after view of Preview a file in Quick Open"><img alt="The preview shows line 2 in west/config.json while both matches stay in the list." src="images/desktop-review-search-and-bookmarks/quick-after-dark.png"></button></figure>
+</div></section>
+<section id="history"><a href="#top">All six ↑</a><small>04 / 06</small><h2>Read the original exchange</h2><p>Open Prompt history from the composer options, search for a sent prompt and choose Show exchange. Use Back to history to keep your search and selection.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.16</b><figcaption>The oldest prompt can be edited or inserted. Its answer is missing from this view.</figcaption><button aria-label="Enlarge before view of Read the original exchange"><img alt="The oldest prompt can be edited or inserted. Its answer is missing from this view." src="images/desktop-review-search-and-bookmarks/history-before-light.png"></button></figure>
+<figure><b>After · 0.2.17</b><figcaption>Show exchange displays the original sent text and its saved reply. The current draft stays in the composer.</figcaption><button aria-label="Enlarge after view of Read the original exchange"><img alt="Show exchange displays the original sent text and its saved reply. The current draft stays in the composer." src="images/desktop-review-search-and-bookmarks/history-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.16</b><figcaption>The oldest prompt can be edited or inserted. Its answer is missing from this view.</figcaption><button aria-label="Enlarge before view of Read the original exchange"><img alt="The oldest prompt can be edited or inserted. Its answer is missing from this view." src="images/desktop-review-search-and-bookmarks/history-before-dark.png"></button></figure>
+<figure><b>After · 0.2.17</b><figcaption>Show exchange displays the original sent text and its saved reply. The current draft stays in the composer.</figcaption><button aria-label="Enlarge after view of Read the original exchange"><img alt="Show exchange displays the original sent text and its saved reply. The current draft stays in the composer." src="images/desktop-review-search-and-bookmarks/history-after-dark.png"></button></figure>
+</div></section>
+<section id="bookmark"><a href="#top">All six ↑</a><small>05 / 06</small><h2>Bookmark a reply passage</h2><p>Select text in a reply, right-click and choose Bookmark passage. Add an optional label and save. Use Actions → Bookmarks to return to the highlighted text. Bookmarks stay local to the chat.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.16</b><figcaption>The selection menu offers Quote in draft and Copy.</figcaption><button aria-label="Enlarge before view of Bookmark a reply passage"><img alt="The selection menu offers Quote in draft and Copy." src="images/desktop-review-search-and-bookmarks/bookmark-before-light.png"></button></figure>
+<figure><b>After · 0.2.17</b><figcaption>The bookmark has a label and a link back to the exact passage, even after restarting the app.</figcaption><button aria-label="Enlarge after view of Bookmark a reply passage"><img alt="The bookmark has a label and a link back to the exact passage, even after restarting the app." src="images/desktop-review-search-and-bookmarks/bookmark-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.16</b><figcaption>The selection menu offers Quote in draft and Copy.</figcaption><button aria-label="Enlarge before view of Bookmark a reply passage"><img alt="The selection menu offers Quote in draft and Copy." src="images/desktop-review-search-and-bookmarks/bookmark-before-dark.png"></button></figure>
+<figure><b>After · 0.2.17</b><figcaption>The bookmark has a label and a link back to the exact passage, even after restarting the app.</figcaption><button aria-label="Enlarge after view of Bookmark a reply passage"><img alt="The bookmark has a label and a link back to the exact passage, even after restarting the app." src="images/desktop-review-search-and-bookmarks/bookmark-after-dark.png"></button></figure>
+</div></section>
+<section id="table"><a href="#top">All six ↑</a><small>06 / 06</small><h2>Copy just the matching rows</h2><p>Expand a reply table and use Find. Check Matching rows only and open the copy menu to copy those rows for a spreadsheet or as Markdown. Clear the query to restore all rows.</p>
+<div class="pair light-shot"><figure><b>Before · 0.2.16</b><figcaption>Find highlights four matches while all twelve rows remain in the table.</figcaption><button aria-label="Enlarge before view of Copy just the matching rows"><img alt="Find highlights four matches while all twelve rows remain in the table." src="images/desktop-review-search-and-bookmarks/table-before-light.png"></button></figure>
+<figure><b>After · 0.2.17</b><figcaption>The filter keeps four rows. Both copy formats include the headers, and Copy all remains available.</figcaption><button aria-label="Enlarge after view of Copy just the matching rows"><img alt="The filter keeps four rows. Both copy formats include the headers, and Copy all remains available." src="images/desktop-review-search-and-bookmarks/table-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.2.16</b><figcaption>Find highlights four matches while all twelve rows remain in the table.</figcaption><button aria-label="Enlarge before view of Copy just the matching rows"><img alt="Find highlights four matches while all twelve rows remain in the table." src="images/desktop-review-search-and-bookmarks/table-before-dark.png"></button></figure>
+<figure><b>After · 0.2.17</b><figcaption>The filter keeps four rows. Both copy formats include the headers, and Copy all remains available.</figcaption><button aria-label="Enlarge after view of Copy just the matching rows"><img alt="The filter keeps four rows. Both copy formats include the headers, and Copy all remains available." src="images/desktop-review-search-and-bookmarks/table-after-dark.png"></button></figure>
+</div></section>
+<footer>Code Factory · Windows desktop · 24 screenshots · Light and dark themes</footer></main>
+<dialog aria-labelledby="caption"><form method="dialog"><button>Close</button></form><p id="caption"></p><img alt=""></dialog>
+<script>
+const themes=document.querySelectorAll("aside button"),dialog=document.querySelector("dialog");
+themes.forEach((button,index)=>button.onclick=()=>{
+ const page=document.querySelectorAll("section"), visible=[...page].find(el=>el.getBoundingClientRect().bottom>135);
+ const y=visible?.getBoundingClientRect().top;
+ document.body.classList.toggle("dark",index===1);
+ themes.forEach(el=>el.setAttribute("aria-pressed",String(el===button)));
+ if(visible) window.scrollBy(0,visible.getBoundingClientRect().top-y);
+});
+document.querySelectorAll("figure button").forEach(button=>button.onclick=()=>{
+ const photo=button.querySelector("img"),large=dialog.querySelector("img");
+ large.src=photo.src;large.alt=photo.alt;
+ document.querySelector("#caption").textContent=button.parentElement.querySelector("b").innerText+" · "+photo.alt;
+ dialog.showModal();
+});
+dialog.addEventListener("click",event=>{if(event.target===dialog)dialog.close()});
+</script></body></html>

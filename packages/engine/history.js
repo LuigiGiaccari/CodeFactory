@@ -204,18 +204,48 @@ function savedPrompt(entry,turn) {
 // the number of entries and the text transferred from long conversations.
 export async function promptHistory(home,manifest,before) {
   const turns=new Map((manifest.restartTurns ?? []).map(turn=>[turn.start,turn]));
-  const prompts=[];
+  const prompts=[], messageIndexes=[];
   let length=0, cursor;
   for await (const entry of visibleMessages(home,manifest,before)) {
     if (entry.role!=="user") continue;
     const text=savedPrompt(entry,turns.get(entry.index));
     if (!text.trim() || text.length>200000) continue;
-    if (prompts.length===20 || prompts.length && length+text.length>200000) return {prompts,before:cursor};
+    if (prompts.length===20 || prompts.length && length+text.length>200000) return {prompts,messageIndexes,before:cursor};
     prompts.push(text);
+    messageIndexes.push(entry.index);
     length+=text.length;
     cursor=entry.index;
   }
-  return {prompts,before:null};
+  return {prompts,messageIndexes,before:null};
+}
+
+// Use the original journal position, even for identical prompts. Read forward
+// across sealed parts only until the reply or the next question.
+export async function promptExchange(home,manifest,index) {
+  if (!Number.isSafeInteger(index) || index<0) throw Error("Choose a saved prompt.");
+  let end=0, prompt;
+  for (const part of [...descriptors(manifest,"messages"),null]) {
+    const start=end;
+    end+=part?.count ?? manifest.messages.length;
+    if (end<=index || part?.hasVisibleText===false) continue;
+    const rows=part ? await readPart(home,part) : manifest.messages;
+    for (let i=Math.max(start,index);i<end;i++) {
+      const row=rows[i-start];
+      if (i===index && row.role==="user" && visibleText(row)) {
+        const turn=manifest.restartTurns?.find(mark=>mark.start===index);
+        prompt=savedPrompt({text:row.content,attachments:row.sideQuestion && row.attachments},turn);
+        if (!prompt.trim() || prompt.length>200000) throw Error("Choose a saved prompt.");
+        continue;
+      }
+      if (!prompt) throw Error("Choose a saved prompt.");
+      if (row.role==="user") return {prompt};
+      if (row.role!=="assistant" || row.tool_calls?.length || !visibleText(row)) continue;
+      const reply=visibleReplyText(row.content);
+      if (reply) return {prompt,reply:reply.slice(0,200000),truncated:reply.length>200000};
+    }
+  }
+  if (!prompt) throw Error("Choose a saved prompt.");
+  return {prompt};
 }
 
 // Read the opening prompt even when it has scrolled out of the loaded history.

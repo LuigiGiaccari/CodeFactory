@@ -494,6 +494,7 @@ function conversationCitation(label,target) {
       return true;
     },
     read:()=>recall, load:requestOlderPrompts,
+    exchange(index,ticket) { post("promptExchange",{conversationKey:reportingKey,index,ticket}); },
     finish(index,insert) {
       if (!recall) return;
       recall.ticket=undefined;
@@ -1220,6 +1221,7 @@ function conversationCitation(label,target) {
     readingReturn.hidden=false;
   }
   function dismissReturn() {
+    bookmarks?.clearHighlight();
     readingReturns.delete(draftKey);
     readingReturn.hidden=true;
     chat.focus({preventScroll:true});
@@ -1232,12 +1234,13 @@ function conversationCitation(label,target) {
     if (anchor.promptOpen) article.querySelector('.prompt-disclosure[aria-expanded="false"]')?.click();
     const target=thinking && !thinking.open ? thinking : article;
     chat.scrollTop+=target.getBoundingClientRect().top-chat.getBoundingClientRect().top-anchor.offset;
+    anchor.onReveal?.(article);
     return true;
   }
   function goToReadingPosition(anchor,returning=false) {
     if (restoreReadingPosition(anchor)) {
       if (returning) dismissReturn();
-      return;
+      return true;
     }
     // Load only one bounded page around the saved message, even if it is
     // thousands of messages away or inside a previously unloaded gap.
@@ -1256,19 +1259,24 @@ function conversationCitation(label,target) {
     pendingReadingPage={anchor,cursor,gapAfter,returning,top:chat.scrollTop};
     by("earlier").disabled=true;
     post("historyPage",{conversationKey:reportingKey,before:Math.min(cursor,anchor.index+24),readingIndex:anchor.index});
+    return true;
   }
   const showLatest = () => {
     chat.scrollTop = chat.scrollHeight;
     jumpLatest.hidden = true;
   };
   chat.onscroll = () => { jumpLatest.hidden = !awayFromLatest(); };
+  function showPassage(index,onReveal) {
+    transcriptFind?.close(false);
+    bookmarks?.clearHighlight();
+    const previous=readingAnchor();
+    if (goToReadingPosition({index,offset:12,thinkingOpen:true,onReveal})) offerReturn(previous);
+    else status.textContent=locked ? "Open earlier messages when the turn finishes." : "This passage is unavailable. Try again after loading finishes.";
+    chat.focus({preventScroll:true});
+  }
+  const bookmarks=transcript && window.createPassageBookmarks?.({by,chat,status,goTo:showPassage});
   if (transcript) {
-    pastes?.enableQuotes(chat,index=>{
-      transcriptFind?.close(false);
-      offerReturn(readingAnchor());
-      goToReadingPosition({index,offset:12,thinkingOpen:true});
-      chat.focus({preventScroll:true});
-    });
+    pastes?.enableQuotes(chat,showPassage,bookmarks);
     chat.addEventListener("scrollend",rememberReadingPosition);
     window.addEventListener("pagehide",rememberReadingPosition);
     by("dismissReadingReturn").onclick=dismissReturn;
@@ -1585,6 +1593,10 @@ function conversationCitation(label,target) {
       runFileScope=m.queueFileScope;
       drawWaiting();
     }
+    if (m.type==="promptExchange") {
+      if (m.conversationKey===reportingKey) historyPicker?.receiveExchange(m);
+      return;
+    }
     if (m.type==="promptHistory") {
       if (!recall?.ticket || m.ticket!==recall.ticket || m.conversationKey!==reportingKey) return;
       recall.ticket=undefined;
@@ -1594,7 +1606,7 @@ function conversationCitation(label,target) {
         return;
       }
       recall.before=m.before;
-      recall.prompts.push(...m.prompts.map(text=>({original:text.replace(/\r\n?/g,"\n")})));
+      recall.prompts.push(...m.prompts.map((text,i)=>({original:text.replace(/\r\n?/g,"\n"),messageIndex:m.messageIndexes?.[i]})));
       if (historyPicker?.isOpen()) historyPicker.refresh();
       else if (m.prompts.length) showRecalledPrompt(recall.index+1);
       else if (recall.index<0) recall=undefined;
@@ -1748,6 +1760,7 @@ function conversationCitation(label,target) {
       updateSend();
     } else if (m.type === "ready") {
       savedSession = !!m.sessionId;
+      bookmarks?.select(savedSession ? draftKey : undefined);
       const firstDraft=!editor && !transport.secondary && m.sessions.find(row=>row.sessionId===m.sessionId && row.firstDraft);
       firstDraftKey=firstDraft ? draftKey : undefined;
       firstDraftVisible=firstDraft && !firstDraft.firstDraftEmpty;
@@ -1942,6 +1955,7 @@ function conversationCitation(label,target) {
       estimateDraft();
       if (chat.childElementCount>120) post("historyPage");
     } else if (m.type === "deletedChatDraft") {
+      bookmarks?.removeChat(m.draftKey);
       readingPositions.delete(m.draftKey);
       readingReturns.delete(m.draftKey);
       // The clear event follows deletion and must not resave the old position.
@@ -1951,6 +1965,7 @@ function conversationCitation(label,target) {
         if (!editor && transport.secondary) localStorage.removeItem("codefactory.draft."+m.draftKey+suffix);
       }
     } else if (m.type === "clear") {
+      bookmarks?.select();
       transcriptFind?.close(false);
       agents.reset();
       submittedDraft=undefined;

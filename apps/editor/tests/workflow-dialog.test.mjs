@@ -101,6 +101,41 @@ for (const client of ["editor","desktop"]) test(client+" keeps reopened Git revi
   assert.equal(run.disabled,false);
 });
 
+for (const client of ["desktop","editor"]) test(client+" keeps Git review choices on refresh and calls out changed rows",()=>{
+  const ui=view(client), scope=ui.get("gitReviewScope"), updates=ui.get("gitReviewUpdates");
+  function show(files) {
+    const request=ui.sent.at(-1),selected=files.filter(file=>file.selected).length;
+    ui.receive({type:"gitReviewPreviewResult",ticket:request.ticket,selected,tokens:450,files,
+      coverage:{reviewed:selected,changes:files.length,hunks:selected,partial:0,skipped:files.length-selected}});
+  }
+  const keep={id:"keep",scope:"unstaged",path:"a.txt",selected:true,hunks:1,stamp:"initial"};
+  const other={id:"other",scope:"staged",path:"a.txt",selected:false,hunks:0};
+  const gone={...keep,id:"gone",path:"b.txt"};
+  scope.value="uncommitted";
+  ui.click("gitReview");
+  show([other,keep,gone]);
+  ui.click("gitReviewRefresh");
+  assert.deepEqual([...ui.sent.at(-1).selection],["keep","gone"]);
+  show([other,{...keep,stamp:"changed"},{...other,id:"new",path:"c.txt"}]);
+  const rows=ui.get("gitReviewFiles").children;
+  assert.deepEqual(rows.map(row=>row.children[0].checked),[false,true,false]);
+  assert.deepEqual(rows.map(row=>row.dataset.update),[undefined,"changed","new"]);
+  assert.match(updates.textContent,/1 new .*1 changed.*1 removed.*b\.txt/);
+  ui.click("gitReviewRefresh");
+  assert.deepEqual([...ui.sent.at(-1).selection],["keep"]);
+  show([]);
+  ui.click("gitReviewRefresh");
+  assert.deepEqual([...ui.sent.at(-1).selection],[]);
+  show([{...keep,selected:false}]);
+  assert.equal(ui.get("runGitReview").disabled,true);
+  scope.value="commit";
+  ui.get("gitReviewRef").value="HEAD";
+  scope.onchange();
+  assert.equal(ui.sent.at(-1).selection,undefined);
+  show([keep]);
+  assert.equal(updates.textContent,"");
+});
+
 test("editor shows only the current context query error and clears it on retry",()=>{
   const ui=view("editor"), status=ui.get("editorContextDialog[role=status]");
   ui.get("contextKind").value="diagnostics";

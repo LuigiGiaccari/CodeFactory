@@ -153,6 +153,9 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   const by = id=>document.getElementById(id);
   const panel=by("transcriptFind"), input=by("transcriptQuery"), status=by("transcriptMatchCount");
   const previous=by("transcriptPrevious"), next=by("transcriptNext"), earlier=by("earlier");
+  const toggle=by("transcriptShowMatches"), drawer=by("transcriptMatchPanel"), role=by("transcriptRole");
+  const list=by("transcriptResults"), loadPage=by("transcriptLoadPage"), pageInfo=by("transcriptResultPage");
+  const pageBack=by("transcriptPageBack"), pageNext=by("transcriptPageNext");
   const bodies=".turn-body,.sent-attachment summary,.sent-attachment pre,.work-body > .work-path,.work-command > code,.work-command > .work-exit,.work-body > .work-output";
   const draft=createPromptFind(by,pastes,links), expand=by("expandPrompt");
   const expanded=()=>expand.getAttribute("aria-expanded")==="true";
@@ -162,7 +165,98 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   }).observe(expand,{attributes:true,attributeFilter:["aria-expanded"]});
   let cache=new WeakMap();
   let groups=[], total=0, selected=-1, step=0, timer, error="", opener, originAnchor;
+  const pageSize=40;
+  let listStart=0;
   const groupAt=index=>groups.find(group=>index>=group.first && index<group.first+group.offsets.length);
+  function kind(body) {
+    if (body.closest(".turn-work,.sent-attachment")) return "work";
+    return body.closest("article")?.dataset.role || "assistant";
+  }
+  function drawList(start) {
+    if (drawer.hidden) return;
+    const active=list.contains(document.activeElement) && document.activeElement.dataset.index;
+    listStart=Math.max(0,start);
+    const end=Math.min(total,listStart+pageSize);
+    list.replaceChildren();
+    pageBack.hidden=pageNext.hidden=total<=pageSize;
+    pageBack.disabled=!listStart;
+    pageNext.disabled=end===total;
+    pageInfo.textContent=total>pageSize ? (listStart+1)+"–"+end+" of "+total : "";
+    if (!total) {
+      list.textContent=input.value ? status.textContent : "Type a search above to see matches by turn.";
+      return;
+    }
+    // Keep the list bounded even when a short query matches thousands of
+    // occurrences in one log. Use the same offsets as the in-chat highlights.
+    const turns=new Map(), partial=pages().length;
+    let turn, count=0;
+    for (const article of chat.querySelectorAll("article.chat-turn")) {
+      if (!turn || article.dataset.role==="user" || article.previousElementSibling?.classList.contains("history-gap")) {
+        const index=Number(article.dataset.messageIndex);
+        turn={label:partial && Number.isSafeInteger(index) ? "Msg "+(index+1) : "Turn "+(++count)};
+      }
+      turns.set(article,turn);
+    }
+    let last, container;
+    for (const group of groups) {
+      if (group.first>=end) break;
+      if (group.first+group.offsets.length<=listStart) continue;
+      const article=group.block.closest("article"), current=turns.get(article);
+      if (!container || last!==current) {
+        last=current;
+        container=document.createElement("div");
+        const label=document.createElement("strong");
+        label.textContent=current?.label || "Chat";
+        container.setAttribute("role","group");
+        container.setAttribute("aria-label",label.textContent);
+        container.append(label);
+        list.append(container);
+      }
+      const text=group.nodes.map(node=>node.data).join("");
+      const what={user:"You",assistant:"Reply",work:"Work"}[kind(group.block)];
+      for (let i=Math.max(listStart-group.first,0); i<group.offsets.length && group.first+i<end; i++) {
+        const index=group.first+i;
+        const offset=group.offsets[i], after=offset+input.value.length;
+        const row=document.createElement("button"), source=document.createElement("small");
+        const excerpt=document.createElement("span"), mark=document.createElement("mark");
+        row.type="button";
+        row.dataset.index=index;
+        source.textContent=(index+1)+" · "+what;
+        mark.textContent=text.slice(offset,after);
+        excerpt.append(offset>36 ? "…" : "",text.slice(Math.max(0,offset-36),offset),mark,
+          text.slice(after,after+90),after+90<text.length ? "…" : "");
+        row.title=excerpt.textContent;
+        row.append(source,excerpt);
+        row.onclick=()=>{
+          if (!group.block.isConnected) return;
+          step=0;
+          if (timer!==undefined) {
+            clearTimeout(timer);
+            refresh();
+            const current=groups.find(item=>item.block===group.block && item.offsets.includes(offset));
+            if (!current) return;
+            show(current.first+current.offsets.indexOf(offset),true);
+          } else show(index,true);
+          update();
+        };
+        container.append(row);
+      }
+    }
+    if (active) list.querySelector('[data-index="'+active+'"]')?.focus({preventScroll:true});
+    drawer.scrollTop=0;
+    markSelected();
+  }
+  function markSelected() {
+    if (drawer.hidden) return;
+    list.querySelector("[aria-current]")?.removeAttribute("aria-current");
+    const row=list.querySelector('[data-index="'+selected+'"]');
+    if (!row) return;
+    row.setAttribute("aria-current","true");
+    const box=row.getBoundingClientRect(), top=role.parentElement.getBoundingClientRect().bottom;
+    const bottom=drawer.getBoundingClientRect().bottom;
+    if (box.top<top) drawer.scrollTop+=box.top-top-2;
+    else if (box.bottom>bottom) drawer.scrollTop+=box.bottom-bottom+2;
+  }
   function show(index, reveal) {
     selected=index;
     CSS.highlights.delete("transcript-current");
@@ -173,6 +267,8 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     current.priority=2;
     CSS.highlights.set("transcript-current",current);
     if (reveal) {
+      if (!drawer.hidden && (index<listStart || index>=listStart+pageSize)) drawList(index-index%pageSize);
+      else markSelected();
       const top=chat.scrollTop;
       revealTranscriptMatch(chat,group,range);
       if (originAnchor && chat.scrollTop!==top) {
@@ -188,6 +284,8 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     const gaps=pages();
     const available=!!input.value && (total>1 || gaps.length>0);
     previous.disabled=next.disabled=!available;
+    loadPage.hidden=!input.value || !gaps.length;
+    loadPage.disabled=!by("cancel").hidden || gaps.at(-1)?.disabled || gaps.at(-1)?.getAttribute("aria-busy")==="true";
     status.textContent=error || (!input.value ? "" : total ? (selected+1)+" of "+total+(gaps.length ? " in loaded messages" : "") :
       gaps.length ? "Searching earlier messages…" : "No matches");
   }
@@ -226,6 +324,7 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     if (input.value) {
       const pattern=literalFindPattern(input.value);
       for (const body of chat.querySelectorAll(bodies)) {
+        if (role.value!=="all" && role.value!==kind(body)) continue;
         if (!cache.has(body)) cache.set(body,transcriptMatches(body,pattern));
         for (const group of cache.get(body)) {
           group.first=total; total+=group.offsets.length;
@@ -238,6 +337,7 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     CSS.highlights.set("transcript-results",highlights);
     show(same ? same.first+same.offsets.indexOf(offset) : total ? 0 : -1,!same);
     update();
+    drawList(selected-selected%pageSize);
     if (input.value && (!total || step)) advance();
   }
   function queueRefresh(delay=0) {
@@ -256,6 +356,8 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     draft.close(restoreFocus);
     if (panel.hidden) return;
     panel.hidden=true; observer.disconnect(); clearTimeout(timer);
+    drawer.hidden=true; list.replaceChildren(); role.value="all";
+    toggle.setAttribute("aria-expanded","false"); toggle.textContent="Show matches";
     cache=new WeakMap(); input.value=error=""; groups=[]; total=step=0; selected=-1;
     CSS.highlights.delete("transcript-results"); CSS.highlights.delete("transcript-current");
     if (restoreFocus) (opener?.isConnected ? opener : chat).focus({preventScroll:true});
@@ -279,9 +381,43 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   }
   input.oninput=()=>{
     cache=new WeakMap(); step=0; selected=-1; groups=[]; total=0; error="";
+    list.replaceChildren();
     CSS.highlights.delete("transcript-current"); CSS.highlights.delete("transcript-results");
     status.textContent=input.value ? "Searching…" : "";
     queueRefresh(120);
+  };
+  function showList(open) {
+    drawer.hidden=!open;
+    toggle.setAttribute("aria-expanded",String(open));
+    toggle.textContent=open ? "Hide matches" : "Show matches";
+    if (!open) {
+      list.replaceChildren();
+      role.value="all";
+    }
+    clearTimeout(timer);
+    step=0;
+    refresh();
+    if (selected>=0) show(selected,true);
+  }
+  toggle.onclick=()=>showList(drawer.hidden);
+  role.onchange=()=>{
+    clearTimeout(timer);
+    step=0; error="";
+    refresh();
+  };
+  loadPage.onclick=()=>{
+    error="";
+    pages().at(-1)?.click();
+  };
+  pageBack.onclick=()=>drawList(listStart-pageSize);
+  pageNext.onclick=()=>drawList(listStart+pageSize);
+  list.onkeydown=event=>{
+    if (!["ArrowDown","ArrowUp"].includes(event.key) || event.isComposing || event.defaultPrevented) return;
+    const index=Number(event.target.dataset.index)+(event.key==="ArrowDown" ? 1 : -1);
+    if (!(index>=0 && index<total)) return;
+    event.preventDefault();
+    if (index<listStart || index>=listStart+pageSize) drawList(index-index%pageSize);
+    list.querySelector('[data-index="'+index+'"]').focus();
   };
   previous.onclick=()=>move(-1);
   next.onclick=()=>move(1);
@@ -299,6 +435,8 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
       event.preventDefault();
       if (expanded()) draft.open(replace);
       else open(event.target);
+    } else if (!drawer.hidden && drawer.contains(event.target) && event.key==="Escape") {
+      event.preventDefault(); showList(false); input.focus();
     } else if (!panel.hidden && panel.contains(event.target) && event.key==="Escape") {
       event.preventDefault(); close();
     } else if (event.target===input && event.key==="Enter") {

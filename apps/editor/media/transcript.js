@@ -333,7 +333,11 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
           if (tableControls) {
             const source = [headerCandidate.text + headerCandidate.ending, text + ending];
             table.source = source;
-            wrapper.append(tableControls(grid, () => source.join("")));
+            // Keep the source header, alignment row and each retained row's
+            // exact delimiters, escaping and line endings for Markdown copy.
+            wrapper.append(tableControls(grid, rows => rows
+              ? [source[0],source[1],...rows.map(row=>source[row.sectionRowIndex+2])].join("")
+              : source.join("")));
           }
           if (headerCandidate.previousLength) {
             while (paragraph.childNodes.length > headerCandidate.previousLength)

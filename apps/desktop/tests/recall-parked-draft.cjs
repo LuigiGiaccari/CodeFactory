@@ -98,8 +98,16 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await historyQuery.fill("only the estimates");
     await page.locator("#historyMatches [role=option]").filter({hasText:"Edited"}).waitFor();
     assert.equal(await page.locator("#historyPreview").textContent(),edited);
+    await page.locator("#showExchange").click();
+    await page.locator("#exchangeReply").getByText("Report reviewed.",{exact:true}).waitFor();
+    assert.equal(await page.locator("#exchangePrompt").textContent(),history);
+    await page.keyboard.press("Escape");
+    await historyQuery.waitFor();
+    assert.equal(await historyQuery.inputValue(),"only the estimates");
+    assert.equal(await page.locator("#historyPreview").textContent(),edited);
     await historyQuery.fill("not in these prompts");
     assert.ok(await page.locator("#historyInsert").isDisabled());
+    assert.ok(await page.locator("#showExchange").isDisabled());
     await historyQuery.press("Escape");
     await page.locator("#promptHistoryDialog").waitFor({state:"hidden"});
     assert.equal(await prompt.inputValue(),edited);

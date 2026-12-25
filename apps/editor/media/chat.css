@@ -196,6 +196,7 @@ dialog h2 { margin-top:0; font-size:1.15rem }
 #gitReviewSummary { flex:1 1 15rem; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
 .git-review-actions button { padding:.23rem .52rem; font-size:inherit }
 #gitReviewLimits { margin:.3rem 0 .65rem; line-height:1.55; color:var(--checkout-muted); overflow-wrap:anywhere }
+#gitReviewUpdates:not(:empty) { padding:0 0 .55rem; max-height:12vh; overflow:auto; overflow-wrap:anywhere }
 #gitReviewFiles { max-height:47dvh; min-height:0; overflow:auto; overscroll-behavior:contain;
   border:1px solid var(--checkout-edge); border-radius:6px; scrollbar-gutter:stable }
 #gitReviewFiles:empty { display:none }
@@ -207,6 +208,7 @@ dialog h2 { margin-top:0; font-size:1.15rem }
 .git-change span:first-of-type { color:var(--accent,var(--vscode-textLink-foreground,LinkText)); font-weight:550 }
 .git-change span:last-of-type { color:var(--checkout-muted); font-size:.93em; max-width:18ch }
 .git-change .git-exclusion { font-style:italic }
+.git-change[data-update] span:last-of-type { color:var(--accent,var(--vscode-textLink-foreground,LinkText)); font-weight:550 }
 .git-change:has(:disabled) { cursor:default; color:var(--checkout-muted) }
 @media(max-width:550px) {
   .git-change { grid-template-columns:auto minmax(0,1fr) auto }

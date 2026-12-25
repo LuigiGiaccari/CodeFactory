@@ -1,9 +1,12 @@
 // Share the recall session and its bounded history pages with arrow navigation.
 // Browsing changes only the preview until a prompt is selected.
-function createPromptHistory(by,{start,read,load,finish}) {
+function createPromptHistory(by,{start,read,load,finish,exchange}) {
   const dialog=by("promptHistoryDialog"), query=by("historyQuery"), list=by("historyMatches");
   const more=by("historyMore"), count=by("historyCount"), preview=by("historyPreview");
   const edit=by("historyEdit"), insert=by("historyInsert");
+  const show=by("showExchange"), view=by("historyExchange"), back=by("backToHistory");
+  const reply=by("exchangeReply"), notice=by("exchangeNotice");
+  let ticket=0, previousScroll=0;
   let selected, limit, remainingPages;
   const textOf=item=>item.state?.text ?? item.original;
   const total=session=>session.prompts.length+(session.before===null ? "" : "+");
@@ -15,6 +18,7 @@ function createPromptHistory(by,{start,read,load,finish}) {
     const row=by("historyOption-"+index);
     const text=row ? textOf(read().prompts[index]) : "";
     edit.disabled=!row;
+    show.disabled=!row || !Number.isSafeInteger(read().prompts[index].messageIndex);
     insert.disabled=!text.trim();
     preview.textContent=text;
     preview.scrollTop=0;
@@ -30,6 +34,42 @@ function createPromptHistory(by,{start,read,load,finish}) {
     dialog.close();
     finish(index,insertText);
   }
+  function hideExchange() {
+    ++ticket;
+    view.hidden=true;
+    by("historyHeading").textContent="Prompt history";
+    by("exchangePrompt").textContent=notice.textContent="";
+    reply.replaceChildren();
+  }
+  show.onclick=()=>{
+    const item=read().prompts[selected];
+    previousScroll=list.scrollTop;
+    by("historyHeading").textContent="Original exchange";
+    by("exchangePrompt").textContent=item.original;
+    notice.textContent="Loading reply…";
+    view.hidden=false;
+    by("exchangeContent").scrollTop=0;
+    back.focus();
+    exchange(item.messageIndex,++ticket);
+  };
+  function receiveExchange(message) {
+    if (!dialog.open || view.hidden || message.ticket!==ticket) return;
+    if (message.error || message.prompt?.replace(/\r\n?/g,"\n")!==read()?.prompts[selected]?.original) {
+      notice.textContent=message.error || "The conversation changed. Reopen prompt history to try again.";
+      return;
+    }
+    if (!message.reply) {
+      notice.textContent="No saved reply for this prompt.";
+      return;
+    }
+    markdownReply(reply,{interactiveLinks:false}).append(message.reply,true);
+    notice.textContent=message.truncated ? "Preview limited to the first 200,000 characters." : "";
+  }
+  back.onclick=()=>{
+    hideExchange();
+    list.scrollTop=previousScroll;
+    show.focus({preventScroll:true});
+  };
   function refresh(error) {
     const session=read();
     if (!dialog.open || !session) return;
@@ -96,12 +136,13 @@ function createPromptHistory(by,{start,read,load,finish}) {
   }
   function dismiss() {
     if (dialog.open) dialog.close();
+    hideExchange();
     list.replaceChildren();
     query.value=preview.textContent=count.textContent="";
   }
   by("openPromptHistory").onclick=by("browsePrompts").onclick=open;
   by("closePromptHistory").onclick=()=>close();
-  dialog.oncancel=event=>{event.preventDefault();close();};
+  dialog.oncancel=event=>{event.preventDefault();if (!view.hidden) back.click();else close();};
   dialog.onclose=()=>{if (!dialog.open) dismiss();};
   query.oninput=reset;
   more.onclick=()=>{limit+=40;remainingPages=10;refresh();};
@@ -126,5 +167,5 @@ function createPromptHistory(by,{start,read,load,finish}) {
     const next=event.key==="ArrowDown" ? row?.nextElementSibling : row?.previousElementSibling;
     if (next) select(+next.dataset.index,true);
   });
-  return {isOpen:()=>dialog.open,refresh,position,dismiss};
+  return {isOpen:()=>dialog.open,refresh,position,dismiss,receiveExchange};
 }

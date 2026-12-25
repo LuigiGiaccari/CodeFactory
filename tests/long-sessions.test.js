@@ -9,7 +9,28 @@ import { summarizeCosts } from "../packages/engine/accounting.js";
 import { restartActions } from "../packages/engine/restart.js";
 import { compactContext, estimateTokens, projected } from "../packages/engine/context.js";
 import { secondaryText, suggest } from "../packages/engine/suggestions.js";
-import { expandJournal, historyPage, inferencePage, openingPrompt, packJournal, promptHistory, saveTurnWork } from "../packages/engine/history.js";
+import { expandJournal, historyPage, inferencePage, openingPrompt, packJournal, promptExchange, promptHistory, saveTurnWork } from "../packages/engine/history.js";
+
+test("original exchanges use journal positions across parts and omit attachments, tool output and thinking",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-exchange-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"workspace"),home=path.join(tmp,"data");
+  await fs.mkdir(workspace);
+  const prompt={role:"user",content:"Same question"};
+  const manifest=await packJournal(home,workspace,{messages:[
+    {...prompt,content:prompt.content+"\nPrivate attachment"},
+    {role:"assistant",content:"Working",tool_calls:[{}]},
+    ...Array.from({length:256},()=>({role:"tool",content:"raw data"})),
+    {role:"assistant",content:"<think>private</think>First answer"},prompt,prompt,
+    {role:"assistant",content:"Third answer"},
+  ],restartTurns:[{start:0,attachments:{promptLength:prompt.content.length}}]});
+  const {messageIndexes}=await promptHistory(home,manifest);
+  assert.deepEqual(messageIndexes,[260,259,0]);
+  assert.deepEqual(await promptExchange(home,manifest,0),{prompt:prompt.content,reply:"First answer",truncated:false});
+  assert.deepEqual(await promptExchange(home,manifest,259),{prompt:prompt.content});
+  assert.equal((await promptExchange(home,manifest,260)).reply,"Third answer");
+  for (const index of [-1,1,100,262]) await assert.rejects(promptExchange(home,manifest,index),/saved prompt/);
+});
 
 test("copy recovers the first main prompt from archived and legacy conversations",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-opening-prompt-"));
@@ -30,7 +51,7 @@ test("copy recovers the first main prompt from archived and legacy conversations
   const recent=await promptHistory(home,manifest);
   assert.deepEqual(recent.prompts,Array(20).fill("Later turn"));
   const older=await promptHistory(home,manifest,131);
-  assert.deepEqual(older,{prompts:[prompt,"Steering","Aside"],before:null});
+  assert.deepEqual(older,{prompts:[prompt,"Steering","Aside"],messageIndexes:[130,129,128],before:null});
   assert.equal((await promptHistory(home,manifest,recent.before)).before,recent.before-20);
   assert.equal(await openingPrompt(home,{messages:[{role:"user",content:"Legacy prompt"}]}),"Legacy prompt");
   assert.equal(await openingPrompt(home,{messages:[{role:"user",content:"Prompt + private mail"}],

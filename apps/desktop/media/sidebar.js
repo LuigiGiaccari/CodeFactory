@@ -399,7 +399,9 @@
     (query,repo) => api.files({action:"find",query,workspaceKey,...searchScope(repo)}),
     (path,line,column,saved,repository,repositoryLabel,endLine) => openWorkspaceFile(path,line,column,{
       saved:saved && {...saved,changed:false},repository,repositoryLabel,endLine}),
-    fileHistory.recent);
+    fileHistory.recent,
+    (path,repository,atLine,endLine) => api.files({action:"peek",path,workspaceKey,atLine,
+      page:endLine ? {startLine:atLine,endLine} : undefined,...searchScope(repository || "")}));
   by("chat").addEventListener("open-chat-file",async event => {
     const key = workspaceKey;
     try {
