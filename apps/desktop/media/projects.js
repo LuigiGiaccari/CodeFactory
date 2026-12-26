@@ -134,6 +134,13 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
       menu.className = "workbench-menu project-folder-menu";
       menu.popover = "auto";
       actions.popoverTargetElement = menu;
+      menu.onkeydown = event => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        menu.hidePopover();
+        actions.focus({preventScroll:true});
+      };
       const remove = document.createElement("button");
       remove.type = "button";
       remove.autofocus = true;
