@@ -175,9 +175,20 @@ async function planAndCompact(frame,workspace,checkpoint) {
 }
 
 async function memory(frame) {
+  await fresh(frame);
+  await send(frame,flow.prompts.decision);
+  await reply(frame,"Understood.");
+  const receipt=frame.locator("#memoryNotices > div").filter({hasText:flow.prompts.decision});
+  await click(receipt,"View");
+  await frame.waitForFunction(expected=>document.querySelector("#memoryText").value===expected,flow.prompts.decision);
+  assert.equal(await frame.locator("#memoryOrigin").isEnabled(),true);
+  await click(frame,"Close memory");
+  await click(receipt,"Undo");
+  await receipt.waitFor({state:"detached"});
   await click(frame,"Conversation actions");
   await click(frame,"Memory");
   const dialog=frame.locator("#memoryDialog[open]");
+  assert.equal(await dialog.locator("option").filter({hasText:flow.prompts.decision}).count(),0);
   await require("./memory-levels.cjs")(frame);
   for (const [label,text] of [["User",flow.userNote],["Project · current folder",flow.workspaceNote]]) {
     await select(dialog,"Memory scope",label);

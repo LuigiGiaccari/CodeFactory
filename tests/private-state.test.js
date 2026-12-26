@@ -72,8 +72,8 @@ test("private notes require trusted clone groups and reject stale edits",async t
   const separate=await api.addMemory({workspace,scope:"workspace",text:"Separate note."});
   const projectFile = dir => api.memoryFilePath({workspace:dir,scope:"workspace"});
   assert.notEqual(await projectFile(workspace),await projectFile(other));
-  assert.deepEqual(JSON.parse(await fs.readFile(await projectFile(workspace),"utf8")),[separate]);
-  assert.equal(await api.memoryFilePath({workspace,scope:"user"}),path.join(await fs.realpath(home),"memory","personal.json"));
+  assert.ok((await fs.readFile(await projectFile(workspace),"utf8")).includes(separate.text));
+  assert.equal(await api.memoryFilePath({workspace,scope:"user"}),path.join(await fs.realpath(home),"memory","personal.md"));
   await assert.rejects(api.memoryFilePath({workspace,scope:"other"}),/Choose user or workspace memory/);
   assert.deepEqual(await api.listMemory({workspace:other}),[]);
   await api.removeMemory({workspace,scope:"workspace",id:separate.id});
@@ -91,15 +91,16 @@ test("private notes require trusted clone groups and reject stale edits",async t
   assert.deepEqual(await fs.readdir(workspace),[".git"]);
 });
 
-test("model-proposed memories require separate approval and recall leaves a neutral journal receipt",async t=>{
+test("old JSON notes migrate to editable Markdown and recall leaves a neutral journal receipt",async t=>{
   const {workspace,other,api,home,config}=await setup(t);
   const data={home,config,workspace}, text="Synthetic scope note";
-  const call={name:"save_memory",arguments:JSON.stringify({scope:"workspace",text})};
-  assert.match((await memoryCall({...data,call})).content,/did not approve/);
-  const stop=new AbortController();
-  await assert.rejects(memoryCall({...data,signal:stop.signal,call,approveMemory:()=>{stop.abort();return true;}}),{name:"AbortError"});
-  assert.deepEqual(await api.listMemory({workspace}),[]);
-  await memoryCall({...data,call,approveMemory:async proposal=>proposal.text===text});
+  const file=await api.memoryFilePath({workspace,scope:"workspace"});
+  const legacy=file.slice(0,-3)+".json";
+  await fs.mkdir(path.dirname(file),{recursive:true});
+  await fs.writeFile(legacy,JSON.stringify([{id:"old",scope:"workspace",text,applyMode:"always"}]));
+  assert.equal((await api.listMemory({workspace}))[0].id,"old");
+  assert.ok((await fs.readFile(file,"utf8")).includes(text));
+  assert.ok(!(await fs.readFile(legacy,"utf8")).includes(text));
   const found=await memoryCall({...data,call:{name:"recall_memory",arguments:'{"query":"scope"}'}});
   assert.ok(found.content.includes(text) && !found.persisted.includes(text));
   assert.deepEqual(await api.listMemory({workspace:other}),[]);
@@ -137,7 +138,7 @@ test("overlapping local note changes publish together and preserve independent r
   const {workspace,api,home}=await setup(t);
   const scope={workspace,scope:"user"};
   const seed=await api.addMemory({...scope,text:"Original"});
-  const file=path.join(home,"memory","personal.json");
+  const file=path.join(home,"memory","personal.md");
   const realpath=fs.realpath, rename=fs.rename;
   const count=12, ready=Promise.withResolvers();
   let arrived=0, writes=0, fail=false;
@@ -183,11 +184,10 @@ test("full memory stores return relevant live notes within the selected model's 
   const files=await fs.readdir(dir);
   for (const name of files) {
     const file=path.join(dir,name);
-    const [seed]=JSON.parse(await fs.readFile(file,"utf8"));
-    const entries=Array.from({length:998},(_,i)=>({id:seed.scope+"-"+i,scope:seed.scope,text:"Unrelated fixture note "+i}));
-    entries.push({...seed,text:seed.scope+" keyneedle "+"字".repeat(220)});
-    entries.push({id:"short",scope:seed.scope,text:seed.scope+" keyneedle command"});
-    await fs.writeFile(file,JSON.stringify(entries));
+    const scope=name==="personal.md" ? "user" : "workspace";
+    const entries=Array.from({length:998},(_,i)=>"Unrelated fixture note "+i);
+    entries.push(scope+" keyneedle "+"字".repeat(220),scope+" keyneedle command");
+    await fs.writeFile(file,entries.join("\n\n"));
   }
   assert.equal((await api.listMemory({workspace})).length,2000);
   await assert.rejects(api.addMemory({workspace,text:"one more"}),/Review existing notes/);

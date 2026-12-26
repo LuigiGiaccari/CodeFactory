@@ -148,7 +148,7 @@ function createDesktopMemoryBrowser(by, describeNote) {
   function render() {
     const enabled = by("memoryEnabled").checked, learning = by("memoryLearning");
     by("memorySettingsState").textContent = !enabled ? "Memory off" : learning.disabled ? "Memory on" :
-      "Memory on · Learning " + (learning.checked ? "on" : "off");
+      "Memory on · Turn learning "+(by("memoryTurnLearning").checked ? "on" : "off")+" · Error learning "+(learning.checked ? "on" : "off");
     rows.replaceChildren();
     buttons.clear();
     for (const option of picker.options) {
@@ -178,7 +178,7 @@ function createDesktopMemoryBrowser(by, describeNote) {
     if (active) updateRow(active, picker.value);
     newNote.textContent = describeNote("").dirty ? "New note · Unsaved" : "New note";
   }
-  return {render,select,draft,browse};
+  return {render,select,draft,browse,choose};
 }
 
 function attachmentTextPreview(source,toggle,rendered) {

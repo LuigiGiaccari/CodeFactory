@@ -40,7 +40,9 @@ test("open and resumed chats send only currently applicable manual notes after e
       await save();
     });
   }
-  const updated=await writer.updateMemory({...note,workspace,text:"Inspect the spectrometers monthly."});
+  const file=await writer.memoryFilePath({workspace,scope:note.scope});
+  const updated={...note,text:"Inspect the spectrometers monthly."};
+  await fs.writeFile(file,(await fs.readFile(file,"utf8")).replace(note.text,updated.text));
   const chats=[[writer,a],[await createEngine(settings),b]];
   for (const [client,id] of chats) {
     await run(client,related,id);
@@ -54,7 +56,7 @@ test("open and resumed chats send only currently applicable manual notes after e
     await run(client,unrelated,id);
     assert.ok(instructions.includes(updated.text));
   }
-  await writer.removeMemory({workspace,...updated});
+  await fs.unlink(file);
   for (const [client,id] of chats) {
     await run(client,related,id);
     assert.ok(!instructions.includes(updated.text) && !instructions.includes(note.text));
