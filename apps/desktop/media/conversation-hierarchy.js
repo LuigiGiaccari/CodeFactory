@@ -511,9 +511,55 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     return {projectId,folder,treeId,sessionId,updatedAt};
   }
   let previewRequest=0, previewRows=[];
+  const fileViews=new Map();
+  function outputControls(output,text) {
+    const field=by("reviewLogQuery"), count=by("reviewLogCount"), copy=by("reviewLogCopy");
+    const back=by("reviewLogPrev"), next=by("reviewLogNext");
+    let hits=[], current=-1;
+    field.value=count.textContent="";
+    output.textContent=text;
+    field.disabled=copy.disabled=!text;
+    copy.textContent="Copy output";
+    back.disabled=next.disabled=true;
+    const move=step=>{
+      if (!hits.length) return;
+      hits[current]?.removeAttribute("aria-current");
+      current=(current+step+hits.length)%hits.length;
+      count.textContent=(current+1)+" of "+hits.length;
+      hits[current].setAttribute("aria-current","true");
+      hits[current].scrollIntoView({block:"nearest"});
+    };
+    field.oninput=()=>{
+      output.replaceChildren();
+      if (field.value) appendSearchHighlights(output,text,field.value);
+      else output.textContent=text;
+      hits=output.querySelectorAll("mark");
+      current=-1;
+      back.disabled=next.disabled=hits.length<2;
+      count.textContent=field.value ? "No matches" : "";
+      move(1);
+    };
+    field.onkeydown=event=>{
+      if (event.key==="Enter") {event.preventDefault();move(event.shiftKey ? -1 : 1);}
+    };
+    back.onclick=()=>move(-1);
+    next.onclick=()=>move(1);
+    const copyText=copy.onclick=async()=>{
+      try {
+        await api.copyText(text);
+        if (copy.onclick===copyText) copy.textContent="Copied";
+      } catch {
+        if (copy.onclick===copyText) copy.textContent="Select output to copy";
+      }
+    };
+  }
   async function inspectFiles(target,title) {
     const dialog=by("reviewFilesDialog"), list=by("reviewFilesList");
     const task=api.organizeConversation({...target,action:"reviewFiles"});
+    const key=JSON.stringify(target), view=fileViews.get(key), field=by("reviewFileQuery");
+    field.value=view?.query || "";
+    by("reviewFilesCount").textContent="";
+    dialog.onclose=null;
     dialog.reading=task;
     by("reviewFilesTitle").textContent=title || "Recorded changes";
     list.textContent="Loading recorded files…";
@@ -525,7 +571,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         const details=document.createElement("details"), summary=document.createElement("summary");
         summary.textContent=path;
         details.append(summary);
-        details.open=files.length===1;
+        details.open=view ? view.expanded.has(path) : files.length===1;
         if (diffs.length) details.append(...diffs.map(recordedDiffBlock));
         else {
           const note=document.createElement("p");
@@ -535,7 +581,28 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         }
         return details;
       }));
-      list.scrollTop=0;
+      const entries=[...list.children];
+      const filter=()=>{
+        let shown=0;
+        for (const item of entries) {
+          item.hidden=!item.firstChild.textContent.toLowerCase().includes(field.value.trim().toLowerCase());
+          if (!item.hidden) shown++;
+        }
+        by("reviewFilesCount").textContent=shown+" of "+entries.length+" files";
+        by("reviewExpand").disabled=by("reviewCollapse").disabled=!shown;
+      };
+      field.oninput=filter;
+      for (const id of ["reviewExpand","reviewCollapse"]) by(id).onclick=()=>{
+        for (const item of entries) if (!item.hidden) item.open=id==="reviewExpand";
+      };
+      filter();
+      list.scrollTop=view?.top || 0;
+      let top=list.scrollTop;
+      list.onscroll=()=>{if (dialog.open) top=list.scrollTop;};
+      dialog.onclose=()=>{
+        fileViews.set(key,{query:field.value,top,expanded:new Set(entries.filter(el=>el.open).map(el=>el.firstChild.textContent))});
+        if (fileViews.size>20) fileViews.delete(fileViews.keys().next().value);
+      };
     } catch (error) {
       if (dialog.open && dialog.reading===task) list.textContent=error.message;
     }
@@ -577,8 +644,9 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     reply.textContent="Loading latest reply…";
     failure.hidden=true;
     const evidence=by("reviewPreviewEvidence"), output=by("reviewPreviewOutput");
+    const keepExpanded=dialog.open && evidence.open;
     evidence.open=false;
-    output.textContent="";
+    outputControls(output,"");
     previous.disabled=next.disabled=false;
     mark.disabled=advance.disabled=true;
     dialog.returnValue="";
@@ -606,7 +674,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       output.textContent="Loading output…";
       try {
         const text=await api.organizeConversation({...target,action:"reviewCommandOutput"});
-        if (active()) output.textContent=text || "No output was recorded.";
+        if (active()) outputControls(output,text || "No output was recorded.");
       } catch(error) {
         if (active()) output.textContent=error.message;
       }
@@ -644,7 +712,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         failure.querySelector("span").textContent=result.failure.reason;
         failure.querySelector("code").textContent=result.failure.command;
         failure.hidden=false;
-        if (inspectFailure) {
+        if (inspectFailure || keepExpanded) {
           evidence.open=true;
           failure.scrollIntoView({block:"start"});
           evidence.querySelector("summary").focus();
@@ -754,6 +822,20 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       option.textContent = activityLabels[i]+" ("+count+")";
     }
     const selection = activityFilter.value;
+    const scanned=all.filter(row=>!row.windowId).length-unchecked.length-unavailable;
+    const retry=by("retryUnavailable");
+    by("reviewScan").hidden=selection!=="commands" && !unavailable;
+    by("reviewScanCounts").textContent=scanned+" checked · "+all.filter(row=>row.commandFailed).length+
+      " failed · "+unavailable+" unavailable"+(unchecked.length ? " · "+unchecked.length+" pending" : "");
+    retry.hidden=!unavailable;
+    retry.disabled=checkingCommands;
+    retry.onclick=()=>{
+      for (const row of all) {
+        const key=activityKey(row);
+        if (commandStates.get(key)?.failed===null) commandStates.delete(key);
+      }
+      renderAttention(snapshot);
+    };
     const visible = present.filter(group=>group.rows.some(row=>matchesActivity(row,selection)));
     for (const group of visible) {
       if (selection!=="all") group.rows = group.rows.filter(row=>matchesActivity(row,selection));

@@ -13,6 +13,11 @@ test("filtered call reports retain ranking and scope, and exclude request data",
       request:"private text",response:"private text"}
   ]};
   const csv=callsCsv(snapshot,filter), markdown=usageMarkdown(snapshot,{},filter);
+  const selected={callIndex:109};
+  for (const text of [callsCsv(snapshot,selected),usageMarkdown(snapshot,{},selected)]) {
+    assert.match(text,/Selected call #109/);
+    assert.doesNotMatch(text,/private text/);
+  }
   assert.ok(csv.includes('109,"\'=1+2,""test""","completion","failed",345,5,,,2,7,'));
   assert.ok(csv.includes('"Matching calls",1'));
   assert.match(markdown,/\| 109 \|.*\| 345 \| 7 \|/);
@@ -100,7 +105,7 @@ for (const client of ["editor","desktop"]) test(client+" keeps reopened Git revi
       coverage:{reviewed:1,changes:1,hunks:1,partial:0,skipped:0}});
     assert.equal(run.disabled,false);
     if (client==="desktop") {
-      assert.equal(ui.get("gitReviewSummary").textContent,"1 included");
+      assert.equal(ui.get("gitReviewSummary").textContent,"1 selected · 1 included");
       assert.equal(ui.get("gitReviewIncluded").textContent,"1 hunk · ~450 input tokens");
       assert.equal(ui.get("gitReviewDeferred").hidden,true);
     } else assert.match(ui.get("gitReviewSummary").textContent,/1 selected.*450 input tokens/);
@@ -139,8 +144,8 @@ test("Desktop distinguishes deferred, unavailable and partial Git changes in the
       {id:"blocked",scope:"staged",path:"d.txt",selected:false,blocked:true,hunks:0,reason:"private or unsupported path"}
     ],coverage:{reviewed:1,changes:5,hunks:1,partial:1,skipped:4}});
   const summary=ui.get("gitReviewSummary"), rows=ui.get("gitReviewFiles").children;
-  assert.equal(summary.textContent,"1 included");
-  assert.equal(ui.get("runGitReview").textContent,"Review 1 included");
+  assert.equal(summary.textContent,"2 selected · 0 included");
+  assert.equal(ui.get("runGitReview").textContent,"Review batch (1 file)");
   assert.deepEqual(rows[0].children[2].children.map(part=>part.textContent || part),["a.txt","src/"]);
   assert.equal(rows[0].children[4].textContent,"1 of 2 hunks");
   assert.match(rows[0].children[4]["aria-label"],/Choose hunks for src\/a.txt/);
@@ -149,7 +154,7 @@ test("Desktop distinguishes deferred, unavailable and partial Git changes in the
   assert.equal(ui.get("gitReviewDeferred").textContent,"1 deferred");
   ui.click("gitReviewDeferred");
   assert.deepEqual(rows.map(row=>row.hidden),[true,true,false,true]);
-  assert.equal(ui.get("runGitReview").textContent,"Review 1 included");
+  assert.equal(ui.get("runGitReview").textContent,"Review batch (1 file)");
   assert.equal(ui.get("gitReviewVisible").hidden,false);
   const links=summary.children.filter(node=>node.onclick);
   assert.deepEqual(links.map(node=>node.textContent),["1 deferred","1 partial","1 unavailable"]);

@@ -19,6 +19,7 @@ function modelPicker(by, post, onSelect, desktop) {
   const automatic = by("modelAutomatic"), search = by("modelSearch");
   const sort = desktop && by("modelSort"), clearSearch = desktop && by("modelClearSearch");
   const fitFilter = by("modelFitFilter"), draftEstimate = by("modelDraftEstimate");
+  const replyEstimate=desktop && by("replyEstimate");
   const labels = {free: "Free", paid: "Paid", unknown: "Price unknown"};
   let catalog = [], favoriteModels = [], price = "all", favoritesOnly = false, fitsOnly = false;
   let imageRoutes, imageChoices = false, draft, route, routePending = false;
@@ -176,6 +177,18 @@ function modelPicker(by, post, onSelect, desktop) {
         estimate.amount.toLocaleString(undefined,{maximumSignificantDigits:4})+" input" : "Input cost unknown");
       cost.title="Estimate for this draft at the full uncached input rate. Excludes output and cache charges.";
       price.append(cost);
+      const replyTokens=replyEstimate?.valueAsNumber;
+      if (Number.isFinite(replyTokens) && replyEstimate.validity.valid) {
+        const rate=model.pricing?.outputPerMillion;
+        const output=Number.isFinite(rate) ? replyTokens*rate/1e6 : undefined;
+        const money=amount=>model.pricing.currency+" "+amount.toLocaleString(undefined,{maximumSignificantDigits:4});
+        const text=estimate && output!==undefined
+          ? "≈ "+money(output)+" output · "+money(estimate.amount+output)+" total"
+          : "Total cost unknown";
+        const total=span("model-draft-cost model-total-cost",text);
+        total.title="Estimated input plus "+replyTokens.toLocaleString()+" output tokens at standard rates, excluding cache charges.";
+        price.append(total);
+      }
     }
     choice.append(identity, price, capacity);
   }
@@ -362,6 +375,7 @@ function modelPicker(by, post, onSelect, desktop) {
   search.oninput = render;
   if (desktop) {
     sort.onchange=render;
+    if (replyEstimate) replyEstimate.oninput=render;
     clearSearch.onclick=()=>{
       search.value="";
       render();
@@ -415,6 +429,7 @@ function modelPicker(by, post, onSelect, desktop) {
       tokens:estimate.estimatedTokens, multiplier:estimate.pickerContextMultiplier ?? 1, images
     } : undefined;
     fitFilter.hidden = draftEstimate.hidden = !draft;
+    if (replyEstimate) by("replyEstimateLabel").hidden=!draft;
     draftEstimate.textContent = draft ? "Estimated input for this draft: " + draft.tokens.toLocaleString() + " tokens" : "";
     if (!draft && fitsOnly) {
       fitsOnly = false;

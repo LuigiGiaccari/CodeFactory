@@ -375,6 +375,35 @@ test("attachment removal can only be undone on its originating draft and before 
   assert.deepEqual(panel.values(),[]);
 });
 
+test("parked drafts keep their own workspace, attachments and queue, and reject competing saves",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-parked-drafts-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true}));
+  const first=path.join(tmp,"first"),second=path.join(tmp,"second");
+  await Promise.all([fs.mkdir(first),fs.mkdir(second)]);
+  const store=draftAttachmentStore(path.join(tmp,"data")), key="workspace.saved", queued="workspace.next";
+  const create=()=>contextPanel({savedTabDrafts:store},async()=>{},()=>{});
+  const tab=create(), peer=create(), options={parkedWorkspace:first};
+  for (const owner of [tab,peer]) {
+    await owner.selectDraft(key,undefined,false,first);
+    await owner.add({kind:"text",name:"details.txt",text:"A parked attachment"});
+    await owner.selectDraft("another.saved",undefined,false,second);
+    await owner.add({kind:"text",name:"current.txt",text:"Active workspace"});
+  }
+  await assert.rejects(tab.saveTab(key,{text:"wrong location"}),/conversation changed/);
+  await tab.saveTab(key,{text:"parked"},key,undefined,options);
+  await assert.rejects(peer.saveTab(key,{text:"conflict"},key,undefined,options),/Another draft was saved/);
+  assert.equal(tab.values()[0].text,"Active workspace");
+  const pending=JSON.stringify([{text:"A queued follow-up"}]);
+  await tab.saveTab(queued,{text:"",pending},queued,undefined,options);
+  const rows=await store.summaries(new Map([[queued,{workspace:first}]]),true);
+  assert.equal(rows.get(queued).queued,true);
+  const restored=create();
+  assert.equal((await restored.selectDraft(key,undefined,false,first)).text,"parked");
+  assert.equal(restored.values()[0].text,"A parked attachment");
+  assert.equal((await restored.selectDraft(queued,undefined,false,first)).pending,pending);
+  assert.deepEqual(restored.values(),[]);
+});
+
 test("overlapping saves publish one complete composer and a failed replacement retains the previous bytes",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-parallel-drafts-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true}));
@@ -624,4 +653,50 @@ test("native selection actions are bound to a single draft, including queued swi
   const next=host.selectionTarget();
   for (let i=0;i<8;i++) await host.attachSelection(excerpt,root,next);
   await assert.rejects(host.attachSelection(excerpt,root,next),/maximum eight/);
+});
+
+test("overflow shows distinct paths, verifies skipped files and keeps the replacement explicit",async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-choose-skipped-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const posts=[], panel=contextPanel({chooseBatchOverflow:true},async()=>({}),(type,message)=>posts.push({type,...message}));
+  await panel.selectDraft("ws.test",undefined,false,root);
+  for (let n=0;n<7;n++) await panel.add({kind:"text",name:"slot-"+n,text:"original"});
+  const files=[];
+  for (const dir of ["east","west","north"]) {
+    await fs.mkdir(path.join(root,dir));
+    const file=path.join(root,dir,"config.json");
+    await fs.writeFile(file,dir);
+    files.push(file);
+  }
+  await panel.addFiles(files);
+  const {token,items}=posts.at(-1);
+  assert.deepEqual(posts.at(-1).files,["east/config.json","west/config.json","north/config.json"]);
+  await panel.handle({type:"acceptBatch",token,indices:[1,0],replacing:items[0].id},root);
+  assert.deepEqual(panel.values().slice(-2).map(item=>item.text),["west","east"]);
+  const {retryToken,omitted}=posts.at(-1);
+  assert.deepEqual(omitted,["north/config.json"]);
+  await fs.writeFile(files[2],"different contents");
+  await panel.handle({type:"reviewSkippedBatch",token:retryToken},root);
+  assert.match(posts.at(-1).warnings[0],/Changed on disk/);
+  const retry=posts.at(-1).token;
+  await assert.rejects(panel.handle({type:"acceptBatch",token:retry,indices:[0],replacing:items[1].id},root),/changed files/);
+  assert.equal(panel.values().length,8);
+});
+
+test("disjoint ranges keep source numbers and undo restores the entire snapshot",async()=>{
+  const posts=[],panel=contextPanel({},async()=>({selection}),(type,message)=>posts.push({type,...message}));
+  const draftKey="ws.test";
+  await panel.selectDraft(draftKey);
+  const original={kind:"text",name:"a.txt",text:"one\ntwo\nthree\nfour\nfive\n",sourcePath:"east/a.txt"};
+  await panel.add(original);
+  const {id}=panel.references()[0];
+  const apply=ranges=>panel.handle({type:"applyAttachmentLines",draftKey,id,ranges});
+  await apply([[2,3],[3,4]]);
+  assert.equal(posts.at(-1).type,"attachmentRangeError");
+  assert.deepEqual(panel.values(),[original]);
+  await apply([[1,2],[5,5]]);
+  assert.deepEqual(panel.values().map(a=>[a.startLine,a.endLine,a.text,a.sourcePath]),
+    [[1,2,"one\ntwo\n","east/a.txt"],[5,5,"five\n","east/a.txt"]]);
+  await panel.handle({type:"undoAttachmentRemoval",id,draftKey});
+  assert.deepEqual(panel.values(),[original]);
 });

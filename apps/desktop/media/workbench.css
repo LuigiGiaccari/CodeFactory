@@ -16,6 +16,9 @@ body > header {
   gap: 8px;
   border-bottom: 1px solid var(--side-edge);
 }
+#historyExchange mark[aria-current] { outline:2px solid var(--accent); background:Highlight; color:HighlightText }
+#exchangeHits[hidden] {display:none}
+#tabSwitcher select { min-width:0; max-width:100%; padding:4px }
 #closeConversationTabDialog form { display:flex; flex-wrap:wrap; gap:.5rem }
 .conversation-heading { min-width: 0; flex: 1 1 10rem }
 .conversation-title-row { display:flex; flex-wrap:wrap; gap:3px 9px; align-items:center }
@@ -55,6 +58,9 @@ body > header {
   margin-top:auto; padding-top:7px; border-top:1px solid var(--side-edge);
 }
 #modelDialog #modelKeys { margin:0 }
+#replyEstimateLabel { color:var(--secondary); font-size:var(--type-meta) }
+#replyEstimate { width:7.5em; padding:3px 6px }
+#replyEstimate:invalid { border-color:var(--danger) }
 /* Keep visually hidden rate and token units inside the scrollable list. */
 #modelList { position:relative }
 #modelList, #modelColumns { scrollbar-gutter:stable }
@@ -292,6 +298,18 @@ body > header {
   #gitReviewFiles .git-change > span:last-of-type { grid-column:2/-1; grid-row:3 }
   #gitReviewFiles .git-parts-toggle { grid-column:3 }
 }
+#gitReviewFiles .review-displaced { outline:2px solid var(--accent); outline-offset:-2px }
+#gitReviewFiles .git-parts .review-patch { white-space:pre-wrap; overflow-wrap:anywhere; max-height:52vh; padding:0; font:var(--type-code)/1.45 var(--mono); user-select:text }
+#gitReviewFiles .git-parts .review-patch.unwrapped { white-space:pre }
+.review-patch :is(button,span) { display:block }
+.review-patch button { margin:6px; font:500 var(--type-meta) var(--ui); padding:3px 6px }
+.review-patch span[data-old] { position:relative; padding-left:15ch }
+.review-patch span[data-old]::before { content:attr(data-old) / ""; inset-inline-start:0 }
+.review-patch span[data-old]::after { content:attr(data-current) / ""; inset-inline-start:7ch }
+.review-patch span[data-old]::before,.review-patch span[data-old]::after { position:absolute; top:0; width:6.5ch; text-align:end; color:var(--secondary); user-select:none }
+.review-patch .patch-add { background:color-mix(in srgb,#349c67 22%,var(--field)) }
+.review-patch .patch-remove { background:color-mix(in srgb,#e66060 22%,var(--field)) }
+.review-patch .patch-header { color:var(--accent); padding-inline:8px }
 #gitReviewSummary { font:600 var(--type-body) var(--ui); font-variant-numeric:tabular-nums }
 #gitReviewSummary button {
   background:transparent; color:var(--accent); padding:3px 1px; border:0;
@@ -1072,7 +1090,9 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #batchFiles label { display:flex; gap:8px; padding:6px; overflow-wrap:anywhere; cursor:pointer }
 #batchFiles label:hover { background:var(--hover) }
 #batchFiles input { flex:none; width:1rem; margin:0 }
-#batchTarget { display:block; max-width:100%; margin-top:6px }
+#batchTarget, #batchIncoming { display:block; max-width:100%; margin:4px 0 8px }
+#batchPlan { overflow-wrap:anywhere; color:var(--text); font-size:var(--type-meta) }
+#batchFiles small { color:var(--muted) }
 .batch-actions { display:flex; gap:8px; justify-content:flex-end; margin-top:16px }
 #savedTrim:not([hidden]) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:var(--type-meta); color:var(--accent) }
 #attachmentSavings { margin:4px 0 10px; font:500 var(--type-meta) var(--ui) }
@@ -1325,6 +1345,8 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
   font:inherit; font-variant-numeric:tabular-nums; text-align:center }
 #callNavigation #callNumber::-webkit-inner-spin-button { appearance:none }
 #callNavigation #callNumber:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
+#callComparison:not([hidden]) { display:grid;  grid-template-columns:auto repeat(3,minmax(0,1fr)); align-items:baseline; gap:3px 8px; padding:7px; background:var(--field); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; border-left:3px solid var(--accent) }
+#singleCallLabel:not([hidden]) { display:flex; flex:1 1 100%; align-items:center; gap:6px; order:-1 }
 #callNavigation button { font:inherit; min-height:26px; padding:3px 8px }
 #callNavigation :is(#previousCall,#nextCall) { font:500 19px/1 var(--ui); padding:0; width:26px }
 #callNavigation button:disabled { opacity:.45 }
@@ -2009,6 +2031,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   min-height:44px; margin:0; padding:4px 0; color:var(--text); font:400 var(--type-control) var(--ui);
 }
 #settingsDialog .settings-row select { min-width:0; max-width:62%; text-overflow:ellipsis }
+#settingsDialog #terminalSetting { flex-direction:column; align-items:stretch; gap:4px }
+#settingsDialog #terminalChoice { width:100%; max-width:100% }
 #settingsDialog .settings-row > :is(select,button) { min-height:32px; font:500 var(--type-control) var(--ui) }
 #settingsDialog .settings-link { width:100%; text-align:start; border:0; border-radius:4px; background:transparent }
 #settingsModels .settings-row.settings-link { min-height:36px }
@@ -2328,3 +2352,24 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #chatRemovalDialog button[value="delete"] { color:var(--review-error) }
 body > main:has(> .center-file[open]) { position:relative }
 #settingsFileDialog.center-file { position:absolute; inset:0; margin:0; width:100%; height:100%; max-height:none; max-width:none; box-sizing:border-box; z-index:5 }
+
+/* Skills & agents */
+#resourceReview,#resourceLeave { width:min(520px,92vw); max-height:80vh; overflow:auto }
+#resourceReview form,.resource-tools { display:flex; gap:5px; flex-wrap:wrap; margin-top:5px }
+.resource-tools:not(:has(button:not([hidden]))) { display:none }
+.resource-tools button,#resourceReviewList button { font-size:var(--type-meta); padding:3px 7px }
+#resourceReviewList > div { margin-block:8px; overflow-wrap:anywhere }
+#resourceReviewList strong,#resourcePending { color:var(--accent) }
+#resourcePreview { white-space:pre-wrap; overflow-wrap:anywhere; max-height:38vh; overflow:auto; background:var(--field); padding:8px }
+#resourceActive { font-size:var(--type-meta) }
+#resourcePending { margin:2px 0 0 }
+#customizationsDialog .resource-filters { gap:5px }
+#customizationsDialog .resource-filters select { max-width:32% }
+#customizationsDialog .resource-summary #resourcePending[hidden] {display:none}
+
+#keptAttachmentRanges:not([hidden]) { display:flex; flex-wrap:wrap; gap:4px; max-height:5em; overflow:auto }
+#keptAttachmentRanges::before { content:"Also keep"; align-self:center }
+#attachmentSavings #rangeActions { flex-wrap:wrap }
+
+:is(#schedulePreview,#workspaceSchedulePreview) summary {cursor:pointer;color:var(--accent)}
+:is(#schedulePreview,#workspaceSchedulePreview) ol {max-height:23vh; overflow:auto; margin:4px 0; padding-left:28px}

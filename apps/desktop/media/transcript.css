@@ -100,6 +100,15 @@
 #promptFind label { display:flex; gap:.4em; align-items:center; font-size:var(--type-control) }
 #promptFind input[type=checkbox] { width:1em; min-width:1em; flex:none; margin:0 }
 #promptChanges { max-height:min(20vh,12rem); overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere }
+#promptIncludeTools:not([hidden]) { display:flex; flex:1 0 100%; gap:4px; align-items:center; flex-wrap:wrap; color:var(--secondary); font-size:var(--type-meta) }
+#promptIncludeTools button[aria-pressed=true] { background:var(--side-selected) }
+#promptChanges > div { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:baseline }
+#promptChanges > div > button { font:500 var(--type-meta) var(--ui); color:var(--accent); min-width:4em }
+.prompt-match-options { flex-wrap:wrap }
+#promptFind .prompt-match-options label[hidden] { display:none }
+.transcript-match-tools label { display:flex; gap:4px; align-items:center }
+#transcriptResults .repeat-hits { color:var(--accent); grid-column:2; font-size:var(--type-meta) }
+#transcriptResults > div[hidden],#transcriptResults button[hidden] {display:none}
 #promptChanges label { padding:4px; cursor:pointer }
 #promptChanges label:hover { background:var(--hover) }
 #promptChanges label:has(:not(:checked)[type=checkbox]) { opacity:.62 }
@@ -408,11 +417,18 @@
 }
 #chat .table-toolbar .transcript-copy:not([hidden]) { display: inline-flex; align-items: center; gap: .45rem }
 #chat .table-record[open] {
-  display:flex; flex-direction:column; width:min(38rem,90vw); max-height:84dvh; box-sizing:border-box;
+  display:flex; flex-direction:column; width:min(48rem,90vw); max-height:84dvh; box-sizing:border-box;
   background:var(--canvas); color:var(--text); border:1px solid var(--side-edge); border-radius:12px;
 }
 #chat .table-record::backdrop { background:#0009 }
-#chat .table-record dl { overflow:auto; margin:8px 0 0; display:grid; grid-template-columns:minmax(5em,30%) 1fr }
+#chat .table-record dl { overflow:auto; margin:8px 0 0; display:grid; grid-template-columns:minmax(4em,27%) minmax(0,1fr) auto }
+#chat .table-record dl button { align-self:center; font-size:var(--type-meta); min-height:24px; padding:2px 6px }
+#chat .expanded-table th[aria-sort] { cursor:pointer }
+#chat .expanded-table th[aria-sort]::after { content:" ↕" / ""; color:var(--secondary); font-size:.8em }
+#chat .expanded-table th[aria-sort="ascending"]::after { content:" ↑" / ""; color:var(--accent) }
+#chat .expanded-table th[aria-sort="descending"]::after { content:" ↓" / ""; color:var(--accent) }
+#chat .table-sort-order { font:500 var(--type-meta) var(--ui); color:var(--accent); overflow-wrap:anywhere }
+#chat .table-sort-order:empty { display:none }
 #chat .table-record :is(dt,dd) { padding:8px 4px; margin:0; border-top:1px solid var(--side-edge); overflow-wrap:anywhere }
 #chat .table-record dt { color:var(--secondary) }
 #chat .table-copy-menu .copy-columns { padding:6px; max-width:18rem; white-space:normal; overflow-wrap:anywhere }

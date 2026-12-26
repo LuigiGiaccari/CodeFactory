@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createEngine } from "../../../packages/engine/index.js";
-import { customizationCatalog,selectedInstructions } from "../../../packages/engine/customizations.js";
+import { customizationCatalog,customizationPreview,setCustomizationEnabled,selectedInstructions } from "../../../packages/engine/customizations.js";
 import { createChatHost } from "../host.mjs";
 
 test("the customization picker and Apply agree on long headers and unusable definitions",async t=>{
@@ -109,4 +109,33 @@ test("composer applies chosen definitions, restores them per chat and allows rem
   await send("setCustomizations",{selection:{agent:"",skills:[]}});
   await send("run",{prompt:"Continue"});
   assert.doesNotMatch(calls.at(-1).messages[0].content,/Use the issue checklist|Check the color palette/);
+});
+
+test("a reviewed skill subset changes together and stale previews require a rescan",async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-match-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true,maxRetries:3}));
+  const workspace=path.join(root,"project"), preferencesHome=path.join(root,"preferences");
+  const folder=path.join(workspace,".codefactory","skills");
+  await fs.mkdir(folder,{recursive:true});
+  for (const name of ["one","two","three"]) await fs.writeFile(path.join(folder,name+".md"),"Inspect "+name);
+  const options={workspace,preferencesHome,personal:root};
+  const scan=()=>customizationCatalog({...options,includeSummary:true});
+  const catalog=await scan();
+  const [first,other,last]=catalog.filter(item=>item.scope==="workspace");
+  const builtins=catalog.filter(item=>item.onDemand);
+  assert.ok(builtins.length>0);
+  assert.equal(first.summary,"Inspect one");
+  assert.equal((await customizationCatalog(options)).find(item=>item.id===first.id).summary,undefined);
+  assert.equal(await customizationPreview({workspace,...first}),"Inspect one");
+  await fs.writeFile(path.join(folder,"one.md"),"Inspect two");
+  await assert.rejects(customizationPreview({workspace,...first}),/Rescan/);
+  const disable=ids=>setCustomizationEnabled(preferencesHome,{workspace,kind:"skill",ids,enabled:false});
+  await assert.rejects(disable([first.id,"workspace:.codefactory/skills/missing.md"]),/Missing/);
+  assert.ok((await scan()).every(item=>item.enabled));
+  await disable([first.id,last.id]);
+  const changed=await scan();
+  assert.deepEqual(changed.filter(item=>item.enabled && !item.onDemand).map(item=>item.id),[other.id]);
+  assert.ok(changed.filter(item=>item.onDemand).every(item=>item.enabled));
+  await disable([other.id,builtins[0].id]);
+  assert.deepEqual((await scan()).filter(item=>item.enabled).map(item=>item.id),builtins.slice(1).map(item=>item.id));
 });

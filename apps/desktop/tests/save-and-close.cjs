@@ -56,6 +56,15 @@ module.exports = async function verify({app,page,home,selectPath,pass,images,bef
   if (before) return;
   await dialog.getByRole("button",{name:"Keep editing"}).click();
   assert.equal(await prompt.inputValue(),display);
+  // A clean active composer must still protect the message parked in this tab.
+  await peer.locator("#new").click();
+  await peer.waitForFunction(()=>!document.querySelector("#sessions").value && !document.querySelector("#prompt").value);
+  await dismiss.click();
+  await peer.locator("#reviewTabDrafts").waitFor();
+  await dialog.getByRole("button",{name:"Keep editing"}).click();
+  await peer.locator(row).first().click();
+  await peer.locator("#pastedText summary").waitFor();
+  assert.equal(await prompt.inputValue(),display);
   await dismiss.click();
   // Fail one atomic manifest publication in the isolated test profile.
   await app.evaluate(()=>{

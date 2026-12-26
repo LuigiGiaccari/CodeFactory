@@ -32,6 +32,17 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   const target=page.locator("#quickOpenPreviewText .quick-line-target");
   await input.press("Alt+p");
   await target.filter({hasText:"Line 8000 in "+await options.first().getAttribute("data-path")}).waitFor();
+  await input.fill("examples/"+name+":9:4");
+  await target.locator("mark").waitFor();
+  assert.equal(await page.locator("#quickOpenCopy").getAttribute("title"),"Copy examples/"+name+":9:4");
+  await input.fill("examples/"+name+":9:900");
+  await page.locator("#quickOpenLast").filter({hasText:"last column"}).click();
+  await target.locator("mark").waitFor();
+  assert.equal(await input.inputValue(),"examples/"+name+":9:"+(("Line 9 in examples/"+name).length+1));
+  await input.fill("examples/"+name+":9-290");
+  await page.locator(".quick-repair button").last().click();
+  await page.locator('#quickOpenPreviewText [data-line="290"].quick-line-target').waitFor();
+  assert.equal(await input.inputValue(),"examples/"+name+":265-290");
   await input.fill("examples/"+name+":9000");
   await page.locator("#quickOpenPreviewStatus").filter({hasText:"Available lines 1–8100"}).waitFor();
   assert.ok(await page.locator("#quickOpenFile").isVisible());

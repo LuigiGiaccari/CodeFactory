@@ -375,7 +375,7 @@ function memoryControls(by,post) {
     dialog.showModal();
     request("memory","");
   }
-  by("memory").onclick=()=>openMemory();
+  by("memory").onclick=()=>openMemory(by("memory").dataset?.editId);
   text.oninput=scope.onchange=applyMode.onchange=updateDraft;
   list.onchange=()=>{preferredNote=list.value;showSelected();};
   query.oninput=filter.onchange=()=>filterNotes();
@@ -473,6 +473,7 @@ function memoryControls(by,post) {
       }
       if (action==="memoryRestore") browser.choose(message.savedId);
       status.textContent=(action==="memoryRestore" ? "Restored to " : "Saved to ")+destination(entries.get(message.savedId).scope)+".";
+      if (action==="memorySave" && dialog.dataset?.returnNote===message.savedId && !saveAndClose && !drafts.size) close();
     }
     if (viewId) {
       if (entries.has(viewId)) browser?.choose(viewId);

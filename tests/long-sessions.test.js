@@ -173,6 +173,14 @@ test("usage insights page archived calls and export full accounting without tran
   assert.equal(exported.cost.importedTotals,true);
   assert.equal(exported.cost.calls,212);
   assert.equal(exported.cost.currencies[0].measuredCalls,212);
+  const single=await engine.conversationUsageSummary({...scope,filter:{callIndex:2}});
+  assert.deepEqual(single.inferences,[exported.inferences[0]]);
+  assert.equal(single.cost.calls,1);
+  assert.equal(single.cost.tokens.inputTokens,80);
+  assert.doesNotMatch(JSON.stringify(single),/personal prompt/);
+  const unavailable=await engine.conversationUsageSummary({...scope,filter:{callIndex:1}});
+  assert.deepEqual(unavailable.inferences,[]);
+  assert.equal(unavailable.cost.calls,0);
   const filtered=await engine.conversationUsageSummary({...scope,filter:{model:"b",order:"tokens"}});
   assert.deepEqual(filtered.inferences,[...b.inferences,...olderB.inferences].sort((a,b)=>b.index-a.index));
   assert.equal(filtered.cost.calls,106);

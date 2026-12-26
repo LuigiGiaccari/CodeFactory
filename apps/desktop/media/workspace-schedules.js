@@ -18,6 +18,29 @@
   fields.addEventListener("focusin",event=>{ lastField=event.target; });
   const labels={prompt:"Message",nextAt:"Next run",remaining:"Runs remaining",intervalMinutes:"Interval (minutes)"};
   let displayedTime;
+  const unitNames={1:"minute",60:"hour",1440:"day"};
+  const unitFor=minutes=>minutes && minutes%1440===0 ? 1440 : minutes && minutes%60===0 ? 60 : 1;
+  window.scheduleDuration=minutes=>{
+    const unit=unitFor(minutes), amount=minutes/unit;
+    return amount+" "+unitNames[unit]+(amount===1 ? "" : "s");
+  };
+  window.setScheduleDuration=(input,select,minutes)=>{
+    const unit=unitFor(minutes);
+    select.value=String(unit);
+    input.value=minutes ? minutes/unit : "";
+  };
+  window.scheduleMinutes=(input,select)=>{
+    const minutes=input.valueAsNumber*Number(select.value);
+    return Math.abs(minutes-Math.round(minutes))<1e-8 ? Math.round(minutes) : NaN;
+  };
+  for (const [amount,units] of [[interval,unit],[by("scheduleInterval"),by("scheduleUnit")]]) {
+    amount.step="any";
+    // A unit change is a conversion. Keep e.g. 90 minutes as 1.5 hours.
+    units.addEventListener("input",()=>{
+      const before=Number(units.dataset.previousUnit || 1);
+      if (Number.isFinite(amount.valueAsNumber)) amount.value=amount.valueAsNumber*before/Number(units.value);
+    });
+  }
   function updatePreview() {
     interval.disabled=unit.disabled=runs.valueAsNumber<=1 || !!selected?.cron || action==="resume";
     interval.max=String(43200/Number(unit.value));
@@ -51,8 +74,10 @@
     minute:"2-digit",second:"2-digit",timeZoneName:"short"});
   const dayFormat=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",year:"numeric"});
   const timeFormat=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit"});
-  const secondFormat=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",second:"2-digit"});
-  const clockLabel=date=>(date.getSeconds() ? secondFormat : timeFormat).format(date);
+  const preciseTime=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",second:"2-digit"});
+  const clockTime=date=>(date.getSeconds() ? preciseTime : timeFormat).format(date);
+  const expandedDate=new Intl.DateTimeFormat(undefined,{weekday:"short",year:"numeric",month:"short",
+    day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit",timeZoneName:"short"});
   const previewTokens=new WeakMap();
   function fieldIssue(field,message) {
     let hint=by(field.id+"Issue");
@@ -77,11 +102,17 @@
     const units=agendaEditor ? unit : by("scheduleUnit");
     const invalid=field=>field.willValidate && (field.required || field.value || field.validity.badInput) &&
       (!Number.isInteger(field.valueAsNumber) || field.valueAsNumber<Number(field.min) || field.valueAsNumber>Number(field.max));
+    const keptTime=agendaEditor && action==="edit" && selected?.paused && nextAt===selected.nextAt;
     const badDate=fieldIssue(date,!Number.isSafeInteger(nextAt) ? "Choose a valid local date and time." :
-      nextAt<=Date.now() ? "Choose a future time." : "");
+      !keptTime && nextAt<=Date.now() ? "Choose a future time." : "");
     const badCount=fieldIssue(count,invalid(count) ? "Enter "+count.min+"–"+count.max+" runs." : "");
-    const badAmount=fieldIssue(amount,invalid(amount) ?
-      "Enter 1–"+amount.max+" "+units.selectedOptions[0].textContent.toLowerCase()+"." : "");
+    units.dataset.previousUnit=units.value;
+    amount.min=String(1/Number(units.value));
+    const label=unitNames[units.value]+(amount.valueAsNumber===1 ? "" : "s");
+    units.selectedOptions[0].textContent=label[0].toUpperCase()+label.slice(1);
+    const minutes=window.scheduleMinutes(amount,units);
+    const badAmount=fieldIssue(amount,amount.willValidate && (!Number.isInteger(minutes) || minutes<1 || minutes>43200) ?
+      "Enter 1–"+amount.max+" "+unitNames[units.value]+"s, or a fraction equal to whole minutes." : "");
     return badDate || badCount || badAmount;
   }
   window.desktopSchedulePreview=async (output,item)=>{
@@ -92,6 +123,7 @@
     const route=item.model ? "Model · "+item.model : "Automatic"+(item.profile ? " · "+item.profile : "");
     const summary=[route,item.paused ? "Paused" : "",
       cron ? "Cron "+cron+(remaining===null ? " · until cancelled" : "") : ""].filter(Boolean).join("\n");
+    const expanded=output.querySelector("details")?.open;
     output.textContent=summary;
     output.removeAttribute("title");
     if (invalidSchedule(output===preview,nextAt)) return;
@@ -107,7 +139,7 @@
         const date=new Date(at);
         const day=date.toDateString()===today.toDateString() ? "Today" :
           date.toDateString()===tomorrow.toDateString() ? "Tomorrow" : dayFormat.format(date);
-        return day+" · "+clockLabel(date);
+        return day+" · "+clockTime(date);
       });
       const first=local[0]+" · "+timeFormat.resolvedOptions().timeZone+" · "+
         (remaining===null ? "Repeating" : count===1 ? "Once" : count+" runs");
@@ -115,7 +147,17 @@
         (index+2===remaining ? "Final run · " : "Run "+(index+2)+" · ")+text);
       if (remaining>3) labels.push("Final run · "+local.at(-1));
       output.title=times.map(at=>localFormat.format(at)).join("\n");
-      output.textContent=[item.paused ? "If resumed · "+first : first,summary,...labels].join("\n");
+      const shift=times.some(at=>new Date(at).getTimezoneOffset()!==new Date(nextAt).getTimezoneOffset());
+      const timing=shift ? "Clock change during this series. "+(cron ? "Calendar times follow the local clock." :
+        "The fixed interval may change the local hour.") : "";
+      output.textContent=[item.paused ? "Saved time · "+first : first,summary,...labels,item.hint,timing].filter(Boolean).join("\n");
+      if (times.length>1) {
+        const dates=node("details",""), list=node("ol","");
+        dates.open=!!expanded;
+        dates.append(node("summary",remaining===null ? "Show upcoming dates" : "Show all "+times.length+" dates"),list);
+        for (const at of times) list.append(node("li",expandedDate.format(at)));
+        output.append(dates);
+      }
     } catch {
       if (previewTokens.get(output)===token) output.textContent=summary+"\nCould not preview these calendar dates.";
     }
@@ -149,11 +191,12 @@
         time.textContent=minutes<1 ? "Due now" : delay+" late";
         label=minutes<1 ? "Due now" : "Overdue by "+delay;
       } else {
-        time.textContent=clockLabel(due);
+        time.textContent=clockTime(due);
       }
       time.setAttribute("aria-label",(label || time.textContent.replace("\n"," "))+" · "+time.title);
       const state=row.dataset.readiness, badge=row.querySelector(".agenda-readiness");
-      badge.dataset.state=badge.textContent=paused ? "Paused" : late>=0 ? "Overdue" : readinessLabels[state];
+      badge.dataset.state=paused ? "Paused" : late>=0 ? "Overdue" : readinessLabels[state];
+      badge.textContent=badge.dataset.state+(late>=0 ? " · "+readinessLabels[state] : "");
       badge.title=paused ? "No follow-up will run until you resume. Time shown is the saved time." :
         late>=0 ? readinessLabels[state]+". The scheduled time has passed. Inspect to open without sending."
         : readinessHelp[state];
@@ -206,8 +249,7 @@
     runs.value=draft.remaining ?? "";
     runs.required=!selected?.cron;
     runs.placeholder=selected?.cron ? "Until cancelled" : "";
-    interval.value=draft.intervalMinutes ?? "";
-    unit.value="1";
+    window.setScheduleDuration(interval,unit,draft.intervalMinutes);
     unit.parentElement.hidden=interval.parentElement.hidden=!!selected?.cron;
     cron.hidden=!selected?.cron;
     if (selected?.cron) cron.replaceChildren("Following runs",recurrence(selected.cron));
@@ -222,7 +264,7 @@
     const valid=date.getTime()-date.getTimezoneOffset()*60000===Date.parse(time.value+"Z");
     return {prompt:prompt.value,nextAt:time.value===time.defaultValue ? displayedTime : valid ? date.getTime() : NaN,
       remaining:selected?.cron && !runs.value ? null : runs.valueAsNumber,
-      intervalMinutes:selected?.cron ? undefined : interval.valueAsNumber*Number(unit.value)};
+      intervalMinutes:selected?.cron ? undefined : window.scheduleMinutes(interval,unit)};
   }
   function loadSaved(row) {
     selected=row;
@@ -247,7 +289,7 @@
     summary.hidden=kind!=="cancel";
     pauseInstead.hidden=kind!=="cancel" || !!row.paused;
     by("workspaceResumeTimes").hidden=!resume;
-    save.textContent=editing ? "Save changes" : resume ? "Resume follow-up" :
+    save.textContent=editing ? (row.paused ? "Save and stay paused" : "Save changes") : resume ? "Resume follow-up" :
       row.remaining===null ? "Cancel all future runs" : row.remaining===1 ? "Cancel remaining run" :
       "Cancel all "+row.remaining+" remaining runs";
     if (kind==="cancel") {
@@ -338,7 +380,7 @@
     next.title=localFormat.format(row.nextAt);
     next.tabIndex=0;
     next.dataset.action="time";
-    const repeat=!row.cron && row.remaining>1 ? " · every "+row.intervalMinutes+" min" : "";
+    const repeat=!row.cron && row.remaining>1 ? " · every "+window.scheduleDuration(row.intervalMinutes) : "";
     const count=row.remaining===null ? "Until cancelled" : row.remaining+" run"+(row.remaining===1 ? "" : "s")+" remaining";
     const readiness=node("span","");
     readiness.className="agenda-readiness";
@@ -423,6 +465,11 @@
         await load(message);
       };
       menu.append(pause);
+    } else {
+      const revise=node("button","Edit while paused");
+      revise.type="button";
+      revise.onclick=()=>{menu.hidePopover();edit(row,"edit");};
+      menu.append(revise);
     }
     menu.append(cancel);
     const actions=document.createElement("div");
@@ -669,7 +716,7 @@
         }
         const message=operation==="pause" ? "Paused. No further runs until you resume." :
           action==="cancel" ? "Follow-up canceled." : action==="resume" ? "Resumed. Next run · "+localFormat.format(draft.nextAt) :
-          attempt ? "Follow-up updated with your edits and the latest schedule changes." : "Follow-up updated.";
+          selected.paused ? "Changes saved. This follow-up remains paused." : attempt ? "Follow-up updated with your edits and the latest schedule changes." : "Follow-up updated.";
         if (closeOnSuccess) return dialog.close();
         showList();
         refresh.focus();

@@ -40,6 +40,17 @@ test("the built-in conversation skill loads on use and obeys workspace availabil
     ["Find a past decision","Manage background jobs","Open conversations","Scheduled follow-ups","Trace a memory"]);
   const skill=items.find(item=>item.scope==="builtin" && item.name==="Open conversations");
   assert.ok(skill?.enabled && skill.onDemand);
+  const detailed=await engine.customizationCatalog({...options,includeSummary:true});
+  const preview=detailed.find(item=>item.id===skill.id);
+  assert.ok(preview.summary && preview.revision);
+  assert.ok((await engine.customizationPreview({workspace,...preview})).includes(marker));
+  await assert.rejects(engine.customizationPreview({workspace,...preview,revision:"stale"}),/Rescan/);
+  const matching=detailed.filter(item=>item.onDemand).slice(0,2).map(item=>item.id);
+  await engine.setCustomizationEnabled({workspace,kind:"skill",ids:matching,enabled:false});
+  const changed=await engine.customizationCatalog(options);
+  assert.deepEqual(changed,items.map(item=>matching.includes(item.id) ? {...item,enabled:false} : item));
+  await engine.setCustomizationEnabled({workspace,kind:"skill",ids:matching,enabled:true});
+  assert.equal(snapshotReads,0,"Catalog, preview and availability checks must not read live conversations");
   assert.ok(!(await engine.customizationCatalog({workspace})).some(item=>item.id===skill.id));
   const idle=await engine.run({...options,prompt:"Unrelated question"});
   assert.deepEqual(idle.loadedSkills,[]);

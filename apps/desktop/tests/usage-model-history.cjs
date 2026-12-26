@@ -59,8 +59,18 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await section.locator("#inferenceHeading").hover();
   assert.equal(await section.locator(".call-details #inferenceDetails").count(),1);
   assert.equal(await latest.getAttribute("data-failed"),"true");
+  await section.locator("#pinCall").click();
   await latest.press("Home");
   await range.filter({hasText:/Calls 271–/}).waitFor();
+  const comparison=section.locator("#callComparison");
+  await comparison.filter({hasText:"#271"}).waitFor();
+  assert.match(await comparison.textContent(),/#370.*Tokens.*Duration.*Unknown.*Cost/);
+  await section.locator("#pinCall").click();
+  assert.ok(await comparison.isHidden());
+  await section.locator("#exportCalls").click();
+  await section.locator("#singleCallExport").check();
+  assert.equal(await section.locator("#exportCallRows").textContent(),"1 row · Call #271");
+  await page.keyboard.press("Escape");
   await labels.getByText("#271",{exact:true}).waitFor();
   assert.doesNotMatch(await labels.innerText(),/#370/);
   assert.deepEqual(await legend.allTextContents(),["Output","Unclassified"]);

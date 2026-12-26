@@ -106,3 +106,11 @@ test("browser bounds account for chrome zoom and clip to the window", () => {
     assert.equal(viewportBounds(rect, window), undefined);
   }
 });
+
+test("HTTP recovery is offered only for implicit loopback HTTPS targets",()=>{
+  const {httpRetry}=require("../browser.cjs");
+  assert.equal(httpRetry("localhost:443/path?q=1#h"),"http://localhost:443/path?q=1#h");
+  assert.equal(httpRetry("[::1]:5173"),"http://[::1]:5173/");
+  for(const input of ["https://localhost:5173","http://127.0.0.1","localhost.example.org","invalid","file:///tmp"])
+    assert.equal(httpRetry(input),undefined);
+});

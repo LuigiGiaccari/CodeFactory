@@ -54,3 +54,8 @@ test("reports a project folder that has disappeared before launching", async t =
   const workspace = await projectFolder(t);
   await assert.rejects(openProjectTerminal(path.join(workspace, "removed")), /no longer available/);
 });
+
+test("a missing or unrecognized Windows terminal never falls back to another executable",async t=>{
+  const workspace=await projectFolder(t);
+  await assert.rejects(openProjectTerminal(workspace,"win32","custom.exe"),/unavailable/);
+});
