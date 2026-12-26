@@ -77,6 +77,14 @@
   #transcriptResults > div { display:block }
   #transcriptMatchPanel .transcript-match-tools { position:static }
 }
+@media (max-width:760px) {
+  #transcriptMatchPanel:not([hidden]) { flex:1 1 0; min-height:0; max-height:none; width:calc(100% - 16px) }
+  #transcriptMatchPanel .transcript-match-tools { position:sticky; z-index:1 }
+  #transcriptMatchPanel:not([hidden]) ~ #chat { flex:0 0 0; visibility:hidden; padding-block:0 }
+  #transcriptFind:not([hidden]) { flex-wrap:nowrap }
+  #transcriptFind #transcriptQuery { min-width:1.75rem }
+  #transcriptFind #transcriptShowMatches { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+}
 #promptFind:not([hidden]) { margin:0 0 6px; width:min(35rem,100%); flex-wrap:wrap }
 #promptFind input { min-width:6rem }
 #promptFind :is(#promptEditMatch,#promptReplaceToggle,#promptReplaceRow button) {
@@ -86,7 +94,17 @@
   display:flex; flex:1 0 100%; gap:4px; flex-wrap:wrap; align-items:center;
   padding-top:3px; border-top:1px solid var(--side-edge);
 }
-#promptReplaceRow input { margin-inline-start:19px }
+#promptReplaceRow > input { margin-inline-start:19px }
+.prompt-match-options, #promptChanges { flex:1 0 100%; min-width:0 }
+.prompt-match-options { display:flex; gap:1em }
+#promptFind label { display:flex; gap:.4em; align-items:center; font-size:var(--type-control) }
+#promptFind input[type=checkbox] { width:1em; min-width:1em; flex:none; margin:0 }
+#promptChanges { max-height:min(20vh,12rem); overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere }
+#promptChanges label { padding:4px; cursor:pointer }
+#promptChanges label:hover { background:var(--hover) }
+#promptChanges label:has(:not(:checked)[type=checkbox]) { opacity:.62 }
+#promptChanges ins { color:var(--accent); font-weight:600 }
+#promptFind:not([hidden]) { max-height:44vh; overflow-y:auto }
 #promptFind #promptReplaceToggle[aria-expanded="true"] { background:var(--hover); color:var(--text) }
 @container (max-width:480px) {
   #promptFind > svg { display:none }
@@ -346,6 +364,17 @@
   font: var(--type-meta) var(--ui);
 }
 #chat .table-toolbar .transcript-copy:not([hidden]) { display: inline-flex; align-items: center; gap: .45rem }
+#chat .table-record[open] {
+  display:flex; flex-direction:column; width:min(38rem,90vw); max-height:84dvh; box-sizing:border-box;
+  background:var(--canvas); color:var(--text); border:1px solid var(--side-edge); border-radius:12px;
+}
+#chat .table-record::backdrop { background:#0009 }
+#chat .table-record dl { overflow:auto; margin:8px 0 0; display:grid; grid-template-columns:minmax(5em,30%) 1fr }
+#chat .table-record :is(dt,dd) { padding:8px 4px; margin:0; border-top:1px solid var(--side-edge); overflow-wrap:anywhere }
+#chat .table-record dt { color:var(--secondary) }
+#chat .table-copy-menu .copy-columns { padding:6px; max-width:18rem; white-space:normal; overflow-wrap:anywhere }
+#chat .copy-columns :is(label,summary) { padding:4px; cursor:pointer }
+#chat .copy-columns label { display:flex; gap:5px }
 #chat .table-copy-menu {
   position-area: block-end span-inline-end;
   position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;

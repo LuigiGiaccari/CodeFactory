@@ -18,6 +18,28 @@ async function setup(t) {
   return {tmp,workspace,other,home,config,api:privateActions({home,config})};
 }
 
+test("undoing a removed decision restores its identity, apply mode and source without losing intervening notes",async t=>{
+  const {workspace,home,api,config}=await setup(t);
+  const decision={kind:"decision",text:"Keep the fixture data in the project folder.",key:"fixture-data"};
+  const seed={workspace,sessionId:"example-source",index:3,items:[decision],onSave:()=>{}};
+  await api.collectTurnMemory(seed);
+  const [learned]=await api.listMemory({workspace});
+  const saved=await api.updateMemory({workspace,...learned,applyMode:"always"});
+  let undo;
+  await api.removeMemory({workspace,...saved,offerUndo:restore=>{undo=restore;}});
+  await api.collectTurnMemory(seed);
+  assert.deepEqual(await api.listMemory({workspace}),[],"A removed decision stays suppressed before undo.");
+  const peer=privateActions({home,config});
+  const other=await peer.addMemory({workspace,scope:saved.scope,text:"Unrelated work in another window."});
+  assert.deepEqual(await undo(),saved);
+  assert.deepEqual(await peer.listMemory({workspace}),[saved,other]);
+  await assert.rejects(undo(),/already exists/);
+  await api.removeMemory({workspace,...saved,offerUndo:restore=>{undo=restore;}});
+  const replacement=await peer.addMemory({workspace,scope:saved.scope,text:saved.text});
+  await assert.rejects(undo(),/already exists/);
+  assert.deepEqual(await api.listMemory({workspace}),[other,replacement]);
+});
+
 test("Markdown export round trips visible archived turns, code, whitespace and side questions",async t=>{
   const {workspace,other,api,home,tmp}=await setup(t);
   const rows=[...Array.from({length:132},(_,i)=>({role:"user",content:"Earlier turn "+i})),

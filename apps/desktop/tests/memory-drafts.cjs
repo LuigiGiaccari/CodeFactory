@@ -104,6 +104,19 @@ module.exports = async function memoryDrafts(page,app) {
   } finally { await resize(size); }
   await noteButton(id).click();
   assert.equal(await text.inputValue(),edited);
+  await filter.selectOption("workspace");
+  await newNote.click();
+  assert.equal(await dialog.locator("#memoryScope").inputValue(),"workspace");
+  await filter.selectOption("");
+  await dialog.locator("#memoryOriginFilter").selectOption("manual");
+  await noteButton(id).click();
+  await dialog.locator("#memoryRemove").click();
+  await noteButton(id).waitFor({state:"detached"});
+  await dialog.locator("#memoryUndoRemove").click();
+  await noteButton(id).waitFor();
+  assert.equal(await active.getAttribute("data-note-id"),id);
+  assert.equal(await text.inputValue(),edited);
+  assert.equal(await applyMode.inputValue(),"always");
   for (const key of [id,second]) {
     await noteButton(key).click();
     assert.equal(await applyMode.inputValue(),key===id ? "always" : "relevant");

@@ -366,6 +366,13 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     onSnapshot();
     hierarchy.scrollTop = 0;
   };
+  for (const [id,selection] of [["reviewRemaining","all"],["reviewCommands","commands"]]) {
+    by(id).onclick=()=>{
+      activityFilter.value=selection;
+      activityFilter.onchange();
+      activityFilter.focus();
+    };
+  }
   function searchQueue() {
     if (!filter) return;
     const label = filter === "unread" ? "Unread" :
@@ -429,6 +436,35 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     return {projectId,folder,treeId,sessionId,updatedAt};
   }
   let previewRequest=0, previewRows=[];
+  async function inspectFiles(target,title) {
+    const dialog=by("reviewFilesDialog"), list=by("reviewFilesList");
+    const task=api.organizeConversation({...target,action:"reviewFiles"});
+    dialog.reading=task;
+    by("reviewFilesTitle").textContent=title || "Recorded changes";
+    list.textContent="Loading recorded files…";
+    dialog.showModal();
+    try {
+      const files=await task;
+      if (!dialog.open || dialog.reading!==task) return;
+      list.replaceChildren(...files.map(({path,diffs})=>{
+        const details=document.createElement("details"), summary=document.createElement("summary");
+        summary.textContent=path;
+        details.append(summary);
+        details.open=files.length===1;
+        if (diffs.length) details.append(...diffs.map(recordedDiffBlock));
+        else {
+          const note=document.createElement("p");
+          note.className="side-muted";
+          note.textContent="No diff was recorded for this file.";
+          details.append(note);
+        }
+        return details;
+      }));
+      list.scrollTop=0;
+    } catch (error) {
+      if (dialog.open && dialog.reading===task) list.textContent=error.message;
+    }
+  }
   async function previewResult(row,inspectFailure=false) {
     const dialog=by("reviewPreviewDialog"), reply=by("reviewPreviewReply"), files=by("reviewPreviewFiles");
     const failure=by("reviewPreviewFailure"), mark=by("reviewPreviewMark");
@@ -457,6 +493,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     by("reviewPreviewTitle").textContent=row.title || "Untitled conversation";
     by("reviewPreviewTitle").title=by("reviewPreviewTitle").textContent;
     by("reviewPreviewContext").textContent=[reviewLabels[row.outcome],activityLocation(row)].filter(Boolean).join(" · ");
+    // Keep arrow navigation in the dialog while the new result loads.
+    // Disabling or hiding the focused control would move focus to the page.
+    if (dialog.open && ![previous,next,by("reviewPreviewOpen"),by("reviewPreviewClose")].includes(document.activeElement))
+      by("reviewPreviewBody").focus({preventScroll:true});
+    files.disabled=true;
     files.textContent="";
     reply.textContent="Loading latest reply…";
     failure.hidden=true;
@@ -521,7 +562,9 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       reply.replaceChildren();
       markdownReply(reply,{interactiveLinks:false,headingOffset:2,decorateCell:decorateDesktopVerdict}).append(result.reply || "No final reply was saved.",true);
       if (result.truncated) reply.append("… Open chat for the full reply.");
-      files.textContent=" · "+result.fileCount+(result.fileCount===1 ? " file changed" : " files changed");
+      files.textContent=result.fileCount+(result.fileCount===1 ? " file changed" : " files changed");
+      files.disabled=!result.fileCount;
+      files.onclick=()=>void inspectFiles(target,row.title);
       if (result.failure) {
         failure.querySelector("span").textContent=result.failure.reason;
         failure.querySelector("code").textContent=result.failure.command;
@@ -642,6 +685,9 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       group.rows.sort((a,b)=>(b.updatedAt || "").localeCompare(a.updatedAt || ""));
     }
     by("sideAttentionEmpty").hidden = visible.some(group=>group.rows.length);
+    by("reviewAlternatives").hidden=!!visible.length || !all.length;
+    by("reviewRemaining").textContent="Show "+all.length+" remaining";
+    by("reviewCommands").hidden=!all.some(row=>row.commandFailed);
     by("sideAttentionEmpty").textContent =
       selection==="commands" && unchecked.length ? "Checking commands…" :
       selection==="commands" && unavailable ? "Some command summaries are unavailable." :

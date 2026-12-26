@@ -203,14 +203,26 @@ export function privateActions({home,config,sessionHome=home,projectMemoryHome})
       if (!args.id) throw new Error("Select the note to edit.");
       return save(args);
     }, memorySettings:settings,
-    async removeMemory({workspace,scope,id,previousText,previousApplyMode}) {
-      await updateNotes(await memoryFile(home,workspace,scope,config,projectMemoryHome),entries=>{
+    async removeMemory({workspace,scope,id,previousText,previousApplyMode,offerUndo}) {
+      const file=await memoryFile(home,workspace,scope,config,projectMemoryHome);
+      const {note,index}=await updateNotes(file,entries=>{
         const i = entries.findIndex(entry=>entry.id===id);
         checkNote(entries[i],previousText,previousApplyMode);
-        const origin=entries[i].origin;
-        const key=origin?.key;
+        const note=entries[i], key=note.origin?.key;
         if (key) entries.splice(i,1,{suppressed:key}); else entries.splice(i,1);
+        return {note,index:i};
       });
+      // Keep the original metadata in the host, never accept a replacement
+      // from the renderer. Merge with unrelated changes under the normal lock.
+      offerUndo?.(()=>updateNotes(file,entries=>{
+        if (entries.some(item=>item.id===id || item.text===note.text ||
+            (note.origin?.key && item.origin?.key===note.origin.key)))
+          throw Error("This note already exists. Reopen Memory to see its current version.");
+        if (entries.filter(item=>!item.suppressed).length>=1000)
+          throw Error("Remove another note before restoring this one.");
+        entries.splice(index,0,note);
+        return note;
+      }));
       return {removed:true,id};
     },
     importConversation:args=>withWorktreeRun(sessionHome,args.workspace,()=>importConversation(sessionHome,config,args,home)),

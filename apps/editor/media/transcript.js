@@ -214,7 +214,7 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
     parent.append(text.slice(start));
   }
 
-  function cells(text) {
+  function cells(text, keepEscapes=false) {
     const row = text.trim();
     const values = [];
     let field = "";
@@ -222,7 +222,7 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
       const character = row[index];
       if (character === "\\" && index + 1 < row.length) {
         const next = row[++index];
-        field += next === "|" ? "|" : "\\" + next;
+        field += !keepEscapes && next === "|" ? "|" : "\\" + next;
       } else if (character === "|") {
         values.push(field.trim());
         field = "";
@@ -335,9 +335,14 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
             table.source = source;
             // Keep the source header, alignment row and each retained row's
             // exact delimiters, escaping and line endings for Markdown copy.
-            wrapper.append(tableControls(grid, rows => rows
-              ? [source[0],source[1],...rows.map(row=>source[row.sectionRowIndex+2])].join("")
-              : source.join("")));
+            wrapper.append(tableControls(grid, (rows,columns) => {
+              const lines=rows ? [source[0],source[1],...rows.map(row=>source[row.sectionRowIndex+2])] : source;
+              if (!columns) return lines.join("");
+              return lines.map(line=>{
+                const fields=cells(line,true);
+                return "| "+columns.map(i=>fields[i] ?? "").join(" | ")+" |"+(line.match(/[\r\n]+$/)?.[0] || "");
+              }).join("");
+            }));
           }
           if (headerCandidate.previousLength) {
             while (paragraph.childNodes.length > headerCandidate.previousLength)

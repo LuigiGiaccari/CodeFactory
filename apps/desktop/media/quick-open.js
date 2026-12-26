@@ -44,7 +44,7 @@ function renderDesktopMention(row,item,query) {
   row.title=[row.getAttribute("aria-label"),item.detail].filter(Boolean).join("\n");
 }
 
-function createQuickOpen(by, search, openFile, recentFiles, peek) {
+function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) {
   const dialog = by("quickOpenDialog");
   const input = by("quickOpenInput");
   const results = by("quickOpenResults");
@@ -52,6 +52,8 @@ function createQuickOpen(by, search, openFile, recentFiles, peek) {
   const repository = by("quickOpenRepository");
   const toggle = by("quickOpenPreviewToggle"), preview = by("quickOpenPreview");
   const heading = by("quickOpenPreviewPath"), content = by("quickOpenPreviewText"), notice = by("quickOpenPreviewStatus");
+  const actions=by("quickOpenRangeActions"), lastLine=by("quickOpenLast"), whole=by("quickOpenFile");
+  const add=by("quickOpenAttach"), reference=by("quickOpenCopy");
   let generation = 0, timer, pending, selected = -1, line, column, endLine, acceptFirst = false;
   let recent = [];
   let awaitingWorkspace = false;
@@ -66,8 +68,54 @@ function createQuickOpen(by, search, openFile, recentFiles, peek) {
   }
   new ResizeObserver(centerTarget).observe(content);
 
+  function referenceFor(start,end=start) {
+    const {path,repositoryLabel}=results.children[selected].dataset;
+    return (repositoryLabel && repository.options.length>1 ? repositoryLabel+"::" : "")+
+      path+":"+start+(end>start ? "-"+end : "");
+  }
+  function recover(last) {
+    actions.hidden=whole.hidden=false;
+    lastLine.hidden=!last;
+    if (last) notice.textContent+=" Available lines 1–"+last+".";
+    lastLine.onclick=()=>{
+      input.value=referenceFor(last);
+      input.focus();
+      input.oninput();
+    };
+    whole.onclick=()=>{
+      const {path,repository,repositoryLabel}=results.children[selected].dataset;
+      dialog.close();
+      openFile(path,undefined,undefined,undefined,repository,repositoryLabel);
+    };
+  }
+  function offerRange(file,start,end) {
+    const ticket=previewVersion, location=referenceFor(start,end);
+    const {path,repository}=results.children[selected].dataset;
+    actions.hidden=add.hidden=reference.hidden=false;
+    reference.title="Copy "+location;
+    reference.onclick=async()=>{
+      try {
+        await copy(location);
+        if (ticket===previewVersion) notice.textContent="Copied "+location;
+      } catch {
+        if (ticket===previewVersion) notice.textContent="Copy this reference manually: "+location;
+      }
+    };
+    add.onclick=async()=>{
+      if (ticket!==previewVersion || !dialog.open) return;
+      dialog.inert=true;
+      try {
+        await attach([{path,repository,revision:file.revision,startLine:start,endLine:end,
+          lines:Array.from({length:end-start+1},(_,i)=>start+i),padding:0}]);
+        if (ticket===previewVersion) dialog.close();
+      } catch (error) {
+        if (ticket===previewVersion)
+          notice.textContent=error.message.replace(/^Error invoking remote method 'codefactory:files': (?:Error: )?/,"");
+      } finally {dialog.inert=false;}
+    };
+  }
   function showExcerpt(file,target) {
-    if (!file.text) { notice.textContent="Empty file."; return; }
+    if (!file.text) { notice.textContent="Empty file."; recover(0);return; }
     const lines=file.text.split(/\r\n?|\n/);
     if (!lines.at(-1)) lines.pop();
     const first=file.firstLine ?? 1, last=file.lastLine ?? first+lines.length-1-Number(file.truncated);
@@ -75,6 +123,8 @@ function createQuickOpen(by, search, openFile, recentFiles, peek) {
     if (start<first || end>last) {
       notice.textContent=(endLine ? "Lines "+start+"–"+end+" are" : "Line "+start+" is")+
         (file.truncated && file.hasNext!==false ? " outside this preview." : " outside this file.");
+      const total=file.rangeNotice?.match(/\((\d+) lines\)/)?.[1];
+      recover(total ? Number(total) : file.truncated && file.hasNext!==false ? 0 : last);
       return;
     }
     // Keep the result list responsive even for generated files with long lines.
@@ -103,12 +153,14 @@ function createQuickOpen(by, search, openFile, recentFiles, peek) {
     content.scrollTop=content.scrollLeft=0;
     centerTarget();
     notice.textContent=(from===to ? "Line "+from : "Lines "+from+"–"+to)+" · Read only"+columnNotice;
+    if (line && !column && end-start<256) offerRange(file,start,end);
   }
   function updatePreview(option) {
     const ticket=++previewVersion;
     clearTimeout(previewTimer);
     heading.textContent=heading.title="";
     content.replaceChildren();
+    actions.hidden=whole.hidden=lastLine.hidden=add.hidden=reference.hidden=true;
     notice.textContent="";
     if (preview.hidden || !option) return;
     heading.textContent=heading.title=option.title;
@@ -119,8 +171,11 @@ function createQuickOpen(by, search, openFile, recentFiles, peek) {
         const file=await peek(option.dataset.path,option.dataset.repository,target,endLine);
         if (ticket===previewVersion && dialog.open) showExcerpt(file,target);
       } catch (error) {
-        if (ticket===previewVersion && dialog.open)
+        if (ticket===previewVersion && dialog.open) {
           notice.textContent=error.message.replace(/^Error invoking remote method 'codefactory:files': Error: /,"");
+          const total=notice.textContent.match(/Range starts beyond the end of the file \((\d+) lines\)/)?.[1];
+          if (total) recover(Number(total));
+        }
       }
     },100);
   }

@@ -415,13 +415,25 @@
     textSearch.changeWorkspace(!!workspaceKey);
     return true;
   }
+  async function draftExcerpts(ranges,attach,replacing,undo) {
+    if (!by("promptRecall").hidden) throw Error("Return to your draft to attach files.");
+    if (locked || !conversationKey) throw Error("Wait for the current turn to finish.");
+    return api.files({action:"searchExcerpts",workspaceKey,conversationKey,sessionId:fileSessionId,
+      qualifyRepository:by("fileTextRepository").options.length>1,ranges,attach,replacing,undo});
+  }
   const quickOpen = createQuickOpen(by,
     (query,repo) => api.files({action:"find",query,workspaceKey,...searchScope(repo)}),
     (path,line,column,saved,repository,repositoryLabel,endLine) => openWorkspaceFile(path,line,column,{
       saved:saved && {...saved,changed:false},repository,repositoryLabel,endLine}),
     fileHistory.recent,
     (path,repository,atLine,endLine) => api.files({action:"peek",path,workspaceKey,atLine,
-      page:endLine ? {startLine:atLine,endLine} : undefined,...searchScope(repository || "")}));
+      page:endLine ? {startLine:atLine,endLine} : undefined,...searchScope(repository || "")}),
+    async ranges=>{
+      await draftExcerpts(ranges,true);
+      if (!fileReader.hidden) setReader(false);
+      if (narrow.matches) returnToChat();
+      showDesktopConfirmation(by("status"),"Selection attached to your draft.","attachment");
+    },text=>api.copyText(text));
   by("chat").addEventListener("open-chat-file",async event => {
     const key = workspaceKey;
     try {
@@ -436,12 +448,7 @@
     (match,query) => preview(match.path,{line:match.line,column:match.column,repository:match.repository,
       repositoryLabel:match.repositoryLabel,match:{...match,query},focus:true}),
     () => previewId && {path:selectedFile,repository:selectedRepository,repositoryLabel:selectedRepositoryLabel,largeFile},
-    async (ranges,attach,replacing,undo) => {
-      if (!by("promptRecall").hidden) throw Error("Return to your draft to attach files.");
-      if (locked || !conversationKey) throw Error("Wait for the current turn to finish.");
-      return api.files({action:"searchExcerpts",workspaceKey,conversationKey,sessionId:fileSessionId,
-        qualifyRepository:by("fileTextRepository").options.length>1,ranges,attach,replacing,undo});
-    },
+    draftExcerpts,
     count => {
       if (!fileReader.hidden) setReader(false);
       if (narrow.matches) returnToChat();
@@ -934,8 +941,13 @@
     const current=()=>dialog.open && dialog.reading===reading;
     const fetchPage=before=>api.organizeConversation({...target,action:"readArchive",before});
     const more=()=>!saved && searchResult?.groups.at(-1)===group && searchResult.continuation;
-    let pattern=globalPattern, matches=group.matches, saved, displayed, timer, generation=0;
-    let index=group.matches.indexOf(hit), occurrence=0, busy=false;
+    // Search pages arrive newest first. Leave sidebar order alone while
+    // navigating the archive in the order the messages appear on screen.
+    const ordered=()=>group.matches.toSorted((a,b)=>a.index-b.index);
+    let pattern=globalPattern, matches=ordered(), saved, displayed, timer, generation=0;
+    let index=matches.indexOf(hit), occurrence=0, busy=false;
+    const wrap=by("archiveWrap");
+    wrap.textContent="";
     const marks=new Map();
     function setDisabled(control,disabled) {
       // Disabling a focused button drops focus outside the modal. Keep F3,
@@ -951,8 +963,8 @@
       if (position) positionLabel.textContent="Match "+position+" of "+total+(more()?" loaded":"");
       else if (saved) positionLabel.textContent=pattern ? "No matches" : "";
       else positionLabel.textContent=total+" message match"+(total===1?"":"es");
-      setDisabled(previous,busy || (saved ? total<2 : position<=1));
-      setDisabled(next,busy || (saved ? total<2 : position===total && !more()));
+      setDisabled(previous,busy || (!more() && total<2) || !position);
+      setDisabled(next,busy || (!more() && (total===0 || total===1 && !!position)));
       messages.querySelector("mark[aria-current]")?.removeAttribute("aria-current");
       const mark=marks.get(match?.index)?.[occurrence];
       mark?.setAttribute("aria-current","true");
@@ -967,21 +979,26 @@
     }
     async function step(direction) {
       if (busy) return;
+      wrap.textContent="";
       const selected=matches[index];
       const nextOffset=occurrence+direction;
       if (selected && nextOffset>=0 && nextOffset<(selected.snippet.occurrences || 1)) occurrence=nextOffset;
       else {
-        const cursor=more();
-        if (direction>0 && index===matches.length-1 && cursor) {
+        while (more() && ((direction<0 && index===0) || (direction>0 && index===matches.length-1))) {
+          const cursor=more();
           loading(true);
           await loadSearchPage(searchTicket,query,cursor);
           if (!current()) return;
+          matches=ordered();
+          index=matches.indexOf(selected);
           loading(false);
           if (cursor===more()) { status.textContent="Could not load more matches. Try again."; return; }
         }
-        const destination=saved ? (index+direction+matches.length)%matches.length : index+direction;
+        const destination=(index+direction+matches.length)%matches.length;
         const item=matches[destination];
         if (!item) return;
+        if (selected && destination!==index+direction)
+          wrap.textContent=direction>0 ? "Wrapped to start" : "Wrapped to end";
         index=destination;
         occurrence=direction>0 ? 0 : (item.snippet.occurrences || 1)-1;
       }
@@ -1008,8 +1025,11 @@
         } while (before!=null);
         matches=hits.reverse();
         if (matches.length) {
-          index=0;
-          await read([matches[0].before]);
+          const preserved=pattern.source===globalPattern?.source ?
+            matches.findIndex(match=>match.index===saved.message) : -1;
+          index=Math.max(0,preserved);
+          if (preserved>=0) occurrence=Math.min(saved.occurrence,matches[index].snippet.occurrences-1);
+          await read([matches[index].before]);
         } else loading(false);
       } catch (error) {
         if (!current() || ticket!==generation) return;
@@ -1025,6 +1045,7 @@
       input.focus();
     };
     input.oninput=()=>{
+      wrap.textContent="";
       clear.hidden=!input.value;
       const ticket=++generation;
       clearTimeout(timer);
@@ -1047,11 +1068,12 @@
     function openFind() {
       if (!saved) {
         if (busy || !displayed) return;
-        saved={displayed,index,occurrence,top:messages.scrollTop,outer:dialog.scrollTop,focus:document.activeElement};
+        saved={displayed,index,occurrence,message:matches[index]?.index,
+          top:messages.scrollTop,outer:dialog.scrollTop,focus:document.activeElement};
         earlier.hidden=newer.hidden=true;
         panel.hidden=input.hidden=closeFind.hidden=false;
         find.setAttribute("aria-expanded","true");
-        input.value="";
+        input.value=index>=0 ? query : "";
         input.oninput();
       }
       input.focus();
@@ -1065,7 +1087,8 @@
       occurrence=saved.occurrence;
       saved=undefined;
       pattern=globalPattern;
-      matches=group.matches;
+      matches=ordered();
+      wrap.textContent="";
       input.hidden=closeFind.hidden=true;
       find.setAttribute("aria-expanded","false");
       render(original.page,original.pages);
@@ -1188,6 +1211,7 @@
       source.querySelectorAll("mark")[readingSearch?.occurrence || 0] : readingSearch ? null : searchResults.querySelector("mark");
     mark?.setAttribute("data-current","");
   }
+  const expandedRepeats=new WeakSet();
   function renderSearch(fragment,oldFocus) {
     let refocus, lastWorkspace;
     for (const group of searchResult?.groups || []) {
@@ -1310,7 +1334,50 @@
           const expanded = expandedSearchGroups.has(key);
           total.setAttribute("aria-expanded",String(expanded));
           more.hidden = !expanded;
-          if (expanded && !more.childElementCount) more.append(...group.matches.slice(1).map(matchButton));
+          if (!expanded || more.childElementCount) return;
+          // Keep the original result order and journal indices for navigation.
+          // The leading excerpt already lives beside the conversation title.
+          const excerpts=new Map();
+          for (const hit of group.matches) {
+            const signature=JSON.stringify([hit.role,hit.snippet]);
+            if (!excerpts.has(signature)) excerpts.set(signature,[]);
+            excerpts.get(signature).push(hit);
+          }
+          for (const hits of excerpts.values()) {
+            const first=hits[0];
+            if (first!==group.matches[0]) more.append(matchButton(first));
+            if (hits.length===1) continue;
+            const toggle=document.createElement("button"), details=document.createElement("div");
+            toggle.type="button";
+            toggle.className="side-repeat-toggle";
+            toggle.dataset.searchKey=key+".repeat."+first.index;
+            if (toggle.dataset.searchKey===oldFocus) refocus=toggle;
+            details.id=more.id+"-repeat-"+first.index;
+            toggle.setAttribute("aria-controls",details.id);
+            const turns=hits.map(hit=>hit.turn).filter(Boolean);
+            const from=Math.min(...turns), to=Math.max(...turns);
+            const range=turns.length ? (from===to ? " · Turn "+from : " · Turns "+from+"–"+to) : "";
+            toggle.append(hits.length+" identical excerpts"+range,sidebarGlyph("icon-chevron-down"));
+            const repeated=hits.slice(1);
+            const disclose=open=>{
+              toggle.setAttribute("aria-expanded",String(open));
+              details.hidden=!open;
+              if (!open || details.childElementCount) return;
+              for (const hit of repeated) {
+                const button=matchButton(hit);
+                if (hit.turn) button.querySelector(".side-match-role").prepend("Turn "+hit.turn+" · ");
+                details.append(button);
+              }
+            };
+            toggle.onclick=()=>{
+              if (details.hidden) expandedRepeats.add(first);
+              else expandedRepeats.delete(first);
+              disclose(details.hidden);
+              updateSidebarMatch();
+            };
+            disclose(expandedRepeats.has(first) || (readingSearch?.group===key && repeated.some(hit=>hit.index===readingSearch.index)));
+            more.append(toggle,details);
+          }
         }
         total.onclick = () => {
           if (more.hidden) expandedSearchGroups.add(key);
@@ -2950,10 +3017,43 @@
       quickOpen.open();
     } else if (m.type === "openSelectionPreview") {
       openSelectionPreview(m);
+    } else if (m.type === "chooseBatch") {
+      const dialog=by("batchChooser"), target=by("batchTarget"), confirm=by("acceptBatch");
+      target.replaceChildren(new Option("Keep all existing files",""),...m.items.map(item=>new Option(item.label,item.id)));
+      target.parentElement.hidden=!m.items.length;
+      const checks=[];
+      function selected() { return checks.flatMap((check,i)=>check.checked ? [i] : []); }
+      function update() {
+        const room=m.room+(target.value ? 1 : 0), count=selected().length;
+        by("batchRoom").textContent=room+" of 8 slots available · "+count+" selected · "+(m.files.length-count)+" skipped";
+        confirm.disabled=!count || count>room;
+        for (const check of checks) check.disabled=!check.checked && count>=room;
+      }
+      by("batchFiles").replaceChildren(...m.files.map(file=>{
+        const label=document.createElement("label"), check=document.createElement("input");
+        check.type="checkbox";
+        check.onchange=update;
+        checks.push(check);
+        label.append(check,file);
+        return label;
+      }));
+      target.onchange=update;
+      update();
+      by("cancelBatch").onclick=()=>dialog.close();
+      let indices;
+      confirm.onclick=()=>{ indices=selected(); dialog.close(); };
+      dialog.onclose=()=>api.postMessage({type:"acceptBatch",conversationKey,token:m.token,indices,replacing:target.value});
+      dialog.showModal();
     } else if (m.type === "batchAttached") {
       const status=by("status");
       if (m.skippedCount) status.textContent=m.summary;
       else showDesktopConfirmation(status,m.summary,"attachment");
+      if (m.omitted?.length) {
+        const details=document.createElement("details"), summary=document.createElement("summary");
+        summary.textContent="Skipped files";
+        details.append(summary,m.omitted.join(", "));
+        status.append(details);
+      }
       for (const target of m.previews || []) {
         if (target.conversationKey!==conversationKey) continue;
         const button=document.createElement("button");

@@ -244,7 +244,9 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding) {
     const sources = by("draftTokenSources");
     sources.replaceChildren();
     const breakdown=estimate?.breakdown ?? [];
-    const largest=sources.dataset.highlight ? breakdown.reduce((best,row,index)=>row.tokens>breakdown[best].tokens ? index : best,0) : -1;
+    const editable=row=>row.attachmentId || row.label==="Draft message";
+    const largest=sources.dataset.highlight ? breakdown.reduce((best,row,index)=>
+      editable(row) && (best<0 || row.tokens>breakdown[best].tokens) ? index : best,-1) : -1;
     for (const {label,tokens,attachmentId} of breakdown) {
       const row = document.createElement("li");
       if (sources.childElementCount===largest) row.dataset.largest="true";
@@ -278,6 +280,28 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding) {
         row.append(preview);
       } else row.textContent = caption;
       sources.append(row);
+    }
+    if (desktop) {
+      let advice=by("draftReduction");
+      if (!advice) {
+        advice=document.createElement("div");
+        advice.id="draftReduction";
+        sources.before(advice);
+      }
+      const excess=estimate?.estimatedTokens-estimate?.inputLimit;
+      advice.hidden=!estimate?.overBudget || !Number.isFinite(estimate.inputLimit) || !(excess>0);
+      if (!advice.hidden) {
+        const sum=predicate=>breakdown.reduce((total,row)=>total+(predicate(row) ? row.tokens : 0),0);
+        const files=sum(row=>row.attachmentId), text=sum(row=>row.label==="Draft message"), other=sum(row=>!editable(row));
+        const fit=document.createElement("button");
+        fit.type="button";
+        fit.textContent=by("draftFindFit").textContent;
+        fit.onclick=()=>{ dialog.close(); by("draftFindFit").click(); };
+        advice.replaceChildren("Estimated gap · "+format(excess)+" tokens. Editable draft ≈ "+format(text)+
+          " · files ≈ "+format(files)+" · overhead and history ≈ "+format(other)+". "+
+          (files>=excess ? "Trimming files could close the gap. " : files ?
+            "Removing all files still leaves ≈ "+format(excess-files)+" tokens over. " : "Shorten the prompt or choose a larger model. "),fit);
+      }
     }
     by("insightCompact").textContent = compact ? format(compact.beforeTokens)+" → "+format(compact.afterTokens)+" estimated history tokens" : "None recorded";
     modelRows();
@@ -337,6 +361,8 @@ function gitReviewControls(by,post,appendFinding) {
   const visibleOnly=by("gitReviewVisible"),confirmPanel=by("gitReviewConfirmPanel");
   const revisions=by("gitReviewRevisions"),history=by("gitReviewHistory");
   const batches=[], omissions=new Map();
+  const restore=by("gitReviewRestore"), broaden=by("gitReviewExpandPanel"), deferred=by("gitReviewDeferred");
+  let prior,priorityId;
   let expandFile, lastPreview, hiddenCount=0;
   const saved=new Map();
   let ticket=0,conversationKey,timer,rows=[],editing=false;
@@ -375,6 +401,8 @@ function gitReviewControls(by,post,appendFinding) {
     resetFilters();
   }
   function clearComparison() {
+    prior=priorityId=undefined;
+    restore.hidden=broaden.hidden=true;
     batches.length=0;
     omissions.clear();
     expandFile=undefined;
@@ -383,6 +411,7 @@ function gitReviewControls(by,post,appendFinding) {
     visibleOnly.hidden=confirmPanel.hidden=true;
   }
   function applyFilters() {
+    broaden.hidden=true;
     const query=pathFilter.value.trim().toLowerCase();
     const active=!!(query || stage.value || filter.value);
     let visible=0,hiddenSelected=0,canSelect=false,canClear=false;
@@ -391,7 +420,8 @@ function gitReviewControls(by,post,appendFinding) {
       const coverage=input.disabled ? "excluded" : !input.checked ? "unchecked" :
         row.partial ? "partial" : row.hunks ? "included" : "excluded";
       label.hidden=!row.path.textContent.toLowerCase().includes(query) || !!stage.value && stage.value!==row.scope ||
-        !!filter.value && filter.value!==coverage;
+        (filter.value==="deferred" ? !input.checked || !!row.hunks : filter.value==="selected" ? !input.checked :
+          !!filter.value && filter.value!==coverage);
       if (label.hidden) { if (input.checked) hiddenSelected++; continue; }
       visible++;
       if (!input.disabled && !input.checked) canSelect=true;
@@ -417,21 +447,55 @@ function gitReviewControls(by,post,appendFinding) {
     preview(ids);
   };
   pathFilter.oninput=stage.onchange=filter.onchange=applyFilters;
-  reset.onclick=()=>{resetFilters();applyFilters();pathFilter.focus();};
-  function candidates() {
-    return rows.filter(row=>!row.input.disabled && !row.done &&
-      (!row.input.checked || row.partial || row.reason==="review limit" || row.reason==="context or hunk limit"));
-  }
-  next.onclick=()=>{
-    const ids=candidates().slice(0,40).map(row=>row.id);
-    if (!ids.length) return;
+  deferred.onclick=()=>{
     resetFilters();
+    filter.value="deferred";
+    applyFilters();
+    filter.focus();
+  };
+  reset.onclick=()=>{resetFilters();applyFilters();pathFilter.focus();};
+  function candidates(unchecked=false) {
+    return rows.filter(row=>!row.input.disabled && !row.done && (unchecked ? !row.input.checked :
+      row.input.checked && ["review limit","context or hunk limit"].includes(row.reason)));
+  }
+  function rememberPlan() {
+    prior={ids:selected(),remaining:remaining.checked,batch:batch.hidden,priorityId,choices:[...omissions],
+      path:pathFilter.value,stage:stage.value,filter:filter.value,parts:new Map(rows.map(row=>[row.id,row.hunks]))};
+  }
+  restore.onclick=()=>{
+    if (!prior) return;
+    const saved=prior;
+    priorityId=saved.priorityId;
+    prior=expandFile=undefined;
+    remaining.checked=saved.remaining;
+    batch.hidden=saved.batch;
+    pathFilter.value=saved.path;
+    stage.value=saved.stage;
+    filter.value=saved.filter;
+    omissions.clear();
+    for (const [id,choice] of saved.choices) omissions.set(id,choice);
+    preview(saved.ids);
+  };
+  function prepare(unchecked) {
+    const ids=candidates(unchecked).map(row=>row.id);
+    if (!ids.length) return;
+    rememberPlan();
+    resetFilters();
+    filter.value="selected";
     remaining.checked=true;
     batch.hidden=false;
-    omissions.clear();
-    expandFile=undefined;
+    priorityId=expandFile=undefined;
     preview(ids);
+  }
+  next.onclick=()=>{
+    if (candidates().length) return prepare(false);
+    const count=candidates(true).length;
+    by("gitReviewExpandText").textContent="No deferred files remain. Add "+count+" unchecked changes to a new preview?";
+    broaden.hidden=false;
+    by("gitReviewStay").focus();
   };
+  by("gitReviewStay").onclick=()=>{broaden.hidden=true;next.focus();};
+  by("gitReviewExpand").onclick=()=>{if (!broaden.hidden) prepare(true);};
   remaining.onchange=()=>preview(selected());
   function preview(selection,delay=0) {
     const current=++ticket;
@@ -442,6 +506,7 @@ function gitReviewControls(by,post,appendFinding) {
     visibleOnly.disabled=true;
     confirmPanel.hidden=true;
     lastPreview=undefined;
+    restore.hidden=broaden.hidden=true;
     next.hidden=true;
     if (back) back.hidden=true;
     returnLink=undefined;
@@ -472,7 +537,7 @@ function gitReviewControls(by,post,appendFinding) {
     const send=()=>{
       if (dialog.open && current===ticket) {
         const hunkSelection=Object.fromEntries([...omissions].filter(([id])=>selection?.includes(id)));
-        post("gitReviewPreview",{...request(),selection,remaining:remaining.checked,hunkSelection,expandFile,checkBatch});
+        post("gitReviewPreview",{...request(),selection,remaining:remaining.checked,hunkSelection,expandFile,checkBatch,priorityId});
       }
     };
     if (delay) timer=setTimeout(send,delay);
@@ -488,7 +553,7 @@ function gitReviewControls(by,post,appendFinding) {
   function renderParts(row,item) {
     const {parts,toggle}=row;
     const open=expandFile===row.id && !!item.parts;
-    toggle.hidden=!item.available;
+    toggle.hidden=!item.available && !(item.reason==="review limit" && item.available===undefined && !item.resetHunks);
     toggle.textContent=open ? "Hide hunks" : "Choose hunks";
     toggle.setAttribute("aria-expanded",String(open));
     parts.hidden=!open;
@@ -496,8 +561,37 @@ function gitReviewControls(by,post,appendFinding) {
     row.label.after(parts);
     const excluded=omissions.get(item.id)?.excluded ?? [];
     const selectedParts=new Set(item.includedParts);
+    const actions=document.createElement("div"), estimate=document.createElement("span"), full=document.createElement("button");
+    const prioritize=document.createElement("button"), patch=document.createElement("pre");
+    actions.className="git-priority";
+    full.type=prioritize.type="button";
+    full.className="git-full";
+    prioritize.className="git-prioritize";
+    estimate.textContent=item.aloneHunks ? "Alone · "+item.aloneHunks+" of "+(item.available-excluded.length)+
+      " selected · ~"+item.aloneTokens.toLocaleString()+" input tokens" : "Too large to fit alone. Choose smaller hunks.";
+    patch.hidden=true;
+    patch.tabIndex=0;
+    patch.textContent=item.parts.map(part=>part.patch).join("");
+    full.textContent="Full patch";
+    full.setAttribute("aria-expanded","false");
+    full.onclick=()=>{
+      patch.hidden=!patch.hidden;
+      full.textContent=patch.hidden ? "Full patch" : "Hide patch";
+      full.setAttribute("aria-expanded",String(!patch.hidden));
+    };
+    prioritize.textContent=priorityId===item.id ? "Prioritized" : "Preview first";
+    prioritize.title="Recalculate coverage with this file first, without starting a review.";
+    prioritize.disabled=!item.aloneHunks || priorityId===item.id;
+    prioritize.onclick=()=>{
+      rememberPlan();
+      priorityId=item.id;
+      resetFilters();
+      filter.value="selected";
+      preview(selected());
+    };
+    actions.append(estimate,full,prioritize);
     const active=parts.contains(document.activeElement) ? document.activeElement.dataset.index : undefined;
-    parts.replaceChildren(...item.parts.map(({index,text})=>{
+    parts.replaceChildren(actions,patch,...item.parts.map(({index,text})=>{
       const label=document.createElement("label"), box=document.createElement("input"), code=document.createElement("code");
       label.className="git-part";
       box.type="checkbox";
@@ -576,7 +670,7 @@ function gitReviewControls(by,post,appendFinding) {
       renderParts(row,item);
       row.input.disabled=item.blocked;
       const count=item.hunks+(item.hunks===1 ? " hunk" : " hunks");
-      const state=item.reason ? (item.hunks ? count+" · partial" : item.reason) : item.selected ? count : row.done ? "Reviewed" : "Not selected";
+      const state=item.reason ? (item.hunks ? count+" · partial" : item.limitReason || item.reason) : item.selected ? count : row.done ? "Reviewed" : "Not selected";
       row.state.textContent=update ? update+" · "+state : state;
       row.state.className=item.reason ? "git-exclusion" : "";
       row.state.title=item.reason || "";
@@ -601,8 +695,14 @@ function gitReviewControls(by,post,appendFinding) {
     const c=m.coverage,extra=c.changes-rows.length;
     summary.textContent=m.selected+" selected · "+c.hunks+(c.hunks===1 ? " hunk" : " hunks")+" · ~"+m.tokens.toLocaleString()+" input tokens";
     summary.title="Estimated input for the initial review. Verifying potential findings can use another call.";
-    by("gitReviewLimits").textContent=c.reviewed+" of "+c.changes+(c.changes===1 ? " change" : " changes")+" included · "+
-      c.partial+" partial · "+c.skipped+" excluded"+(extra ? " · Showing the first "+rows.length+" changes" : "")+
+    const skipped=m.selected-c.reviewed;
+    const unchecked=rows.filter(row=>!row.input.checked && !row.input.disabled).length;
+    const blocked=rows.length-m.selected-unchecked;
+    by("gitReviewIncluded").textContent=c.reviewed+" of "+m.selected+" selected included · ";
+    deferred.textContent=skipped+" deferred";
+    deferred.disabled=!skipped;
+    by("gitReviewOther").textContent=" · "+unchecked+" unchecked"+(blocked ? " · "+blocked+" unavailable" : "")+
+      (c.partial ? " · "+c.partial+" partial" : "")+(extra ? " · Showing the first "+rows.length+" changes" : "")+
       " · Up to 40 changes and 32 hunks"+(m.resolved ? " · Commit "+m.resolved.slice(0,12) : "");
     by("gitReviewLimits").title=m.resolved || "";
     for (const result of batches) {
@@ -612,14 +712,20 @@ function gitReviewControls(by,post,appendFinding) {
     updateHistory();
     stage.hidden=scope.value!=="uncommitted";
     applyFilters();
-    const pending=candidates().slice(0,40);
+    const pending=candidates();
     // A partial preview is not a completed review. Do not offer the same
     // selection again until the first batch has actually succeeded.
-    next.hidden=!pending.length || pending.length===m.selected && pending.every(row=>row.input.checked);
+    next.hidden=pending.length ? pending.every(row=>row.hunks) || !c.hunks : !candidates(true).length || !m.selected;
+    restore.hidden=!prior;
     panel.hidden=false;
     status.textContent=!c.changes ? "No changes in this scope." : rows.every(row=>row.input.disabled) ?
       "All changes are private or unsupported." : !m.selected ? "Select changes to include in the review." :
-      !c.hunks ? "No selected text changes fit this review." : "";
+      !c.hunks ? "No selected text changes fit. Check the limits beside each file or choose smaller hunks." : "";
+    if (priorityId && prior) {
+      const moved=rows.filter(row=>prior.parts.get(row.id)>row.hunks);
+      status.textContent ||= moved.length ? "Moved to a later batch · "+moved.map(row=>row.scope+" "+row.path.textContent).join(", ") :
+        "Priority preview. No other changes moved to a later batch.";
+    }
     run.disabled=!c.hunks;
     if (m.files.some(item=>item.resetHunks)) {
       run.disabled=true;
@@ -627,7 +733,7 @@ function gitReviewControls(by,post,appendFinding) {
     }
     if (!batch.hidden) {
       status.textContent ||= "Batch preview only. Check the selection and estimate before running.";
-      files.querySelector("input:checked")?.scrollIntoView?.({block:"nearest"});
+      files.querySelector(".git-change:not([hidden]):has(input:checked)")?.scrollIntoView?.({block:"nearest"});
     }
   }
   for (const button of [all,clear]) button.onclick=()=>{
@@ -683,6 +789,7 @@ function gitReviewControls(by,post,appendFinding) {
   };
   by("gitReviewConfirm").onclick=()=>{if (!confirmPanel.hidden && !run.disabled) startReview();};
   function startReview() {
+    restore.hidden=broaden.hidden=true;
     visibleOnly.hidden=confirmPanel.hidden=true;
     history.disabled=revisions.disabled=true;
     scope.disabled=ref.disabled=refresh.disabled=run.disabled=true;
@@ -705,7 +812,8 @@ function gitReviewControls(by,post,appendFinding) {
       editing=true;
       run.textContent="Edit selection";
       run.disabled=false;
-      next.hidden=!candidates().length;
+      next.hidden=!candidates().length && !candidates(true).length;
+      restore.hidden=broaden.hidden=true;
       panel.hidden=visibleOnly.hidden=confirmPanel.hidden=true;
       showFindings(entry);
     } else preview(selected());
@@ -755,7 +863,7 @@ function gitReviewControls(by,post,appendFinding) {
     run.textContent="Edit selection";
     if (m.error) {status.textContent=m.error;return;}
     for (const row of rows) if (row.input.checked && row.hunks) row.done=!row.partial;
-    next.hidden=!candidates().length;
+    next.hidden=!candidates().length && !candidates(true).length;
     const stamps=new Map(rows.filter(row=>row.input.checked && row.hunks).map(row=>[row.id,row.stamp]));
     const entry={...m,stamps,batch:(batches[0]?.batch || 0)+1};
     batches.unshift(entry);
@@ -933,6 +1041,37 @@ function inferenceHistory(by,desktop) {
     return ms < 1000 ? number(ms)+" ms" : (ms/1000).toLocaleString(undefined,{maximumFractionDigits:2})+" s";
   }
   let cost, page=[], selected, cursor, earlier, back=[], currentModels, failedOnly=false, loadingFilter=false;
+  // Retain navigation only. Request bodies and provider records are fetched
+  // again with the current conversation key and the normal ticket checks.
+  const views=new Map();
+  let activeKey, priorFailures, priorJump, restoring, lastScroll, lookup;
+  function remember() {
+    return {selected,cursor,back:[...back],model:selector.value,order:order?.value,failedOnly,
+      scroll:chart.clientWidth ? {left:chart.scrollLeft,top:chart.scrollTop} : lastScroll,
+      debug:by("inferenceDebug").open};
+  }
+  function restore(view) {
+    restoring=view;
+    if (view.model && !Array.from(selector.options || []).some(item=>item.value===view.model))
+      selector.add(new Option(view.model==="unknown" ? "Unattributed" : view.model.slice(6),view.model));
+    selector.value=view.model;
+    if (order) order.value=view.order;
+    failedOnly=view.failedOnly;
+    back=[...view.back];
+    cursor=view.cursor;
+    selected=view.selected;
+    by("inferenceDebug").open=view.debug;
+  }
+  function clearJump() {
+    if (!desktop) return;
+    by("revealCall").hidden=by("returnToCalls").hidden=true;
+    by("callNotice").textContent=by("callNumber").value="";
+    by("revealCall").onclick=null;
+    priorJump=lookup=undefined;
+  }
+  if (desktop) chart.addEventListener("scroll",()=>{
+    if (chart.clientWidth) lastScroll={left:chart.scrollLeft,top:chart.scrollTop};
+  });
   const single=desktop && by("singleInference");
   function showBreakdown(expanded) {
     const toggle=by("toggleInferenceBreakdown");
@@ -981,6 +1120,7 @@ function inferenceHistory(by,desktop) {
     }
     const mix=breakdown(call?.usage,call?.tokenMix,true);
     if (desktop) {
+      by("currentCall").textContent=call ? "Selected #"+call.index : "";
       const fields=by("selectedInference");
       fields.hidden=!call || !single.hidden || chart.dataset.layout==="rows";
       const label=call && ["Call "+call.index,call.kind].filter(Boolean).join(" · ");
@@ -1113,7 +1253,14 @@ function inferenceHistory(by,desktop) {
     buttons[next].click();
   };
   return {
-    latest() { return cursor==null; },
+    location(key) { activeKey=key; },
+    resume() {
+      const view=views.get(activeKey);
+      if (!view || !desktop || page.length) return;
+      priorFailures=view.priorFailures;
+      restore(view);
+    },
+    latest() { return cursor==null && !restoring; },
     cursor() {return cursor;},
     showTotals,
     filter() {
@@ -1121,7 +1268,9 @@ function inferenceHistory(by,desktop) {
         ...(selector.value && {model:selector.value==="unknown" ? null : selector.value.slice(6)})};
     },
     connect(fetchPage) {
-      function reloadFilter() {
+      function reloadFilter(temporary=false) {
+        restoring=undefined;
+        if (temporary!==true) { priorFailures=undefined; clearJump(); }
         showTotals();
         loadingFilter=true;
         selected=cursor=earlier=undefined; back=[]; page=[];
@@ -1129,9 +1278,16 @@ function inferenceHistory(by,desktop) {
         fetchPage(undefined,"filter");
       }
       failed.onclick=()=>{
+        if (desktop && failedOnly && priorFailures) {
+          restore(priorFailures);
+          priorFailures=undefined;
+          fetchPage(cursor,"restore");
+          return;
+        }
+        if (desktop && !failedOnly) priorFailures=remember();
         failedOnly=!failedOnly;
         if (failedOnly) by("inferenceDebug").open=true;
-        reloadFilter();
+        reloadFilter(true);
       };
       if (failureLink) failureLink.onclick=()=>{
         // The collapsed count covers every model, regardless of earlier filters.
@@ -1142,6 +1298,40 @@ function inferenceHistory(by,desktop) {
         reloadFilter();
         failed.focus();
       };
+      if (desktop) {
+        const input=by("callNumber");
+        input.oninput=()=>{
+          by("revealCall").hidden=true;
+          by("callNotice").textContent="";
+          lookup=undefined;
+        };
+        input.onkeydown=event=>{
+          if (event.key==="Enter") { event.preventDefault(); by("findCall").click(); }
+        };
+        by("findCall").onclick=()=>{
+          const id=input.valueAsNumber;
+          input.oninput();
+          if (!Number.isSafeInteger(id) || id<1) {
+            by("callNotice").textContent="Enter a positive call number.";
+            return;
+          }
+          const existing=page.find(call=>call.index===id);
+          if (existing) {
+            select(existing);
+            chart.querySelector('[aria-pressed=true]')?.scrollIntoView({block:"nearest"});
+            return;
+          }
+          lookup=id;
+          fetchPage(id,"locate");
+        };
+        by("returnToCalls").onclick=()=>{
+          if (!priorJump) return;
+          restore(priorJump);
+          priorFailures=priorJump.priorFailures;
+          clearJump();
+          fetchPage(cursor,"restore");
+        };
+      }
       selector.onchange=reloadFilter;
       if (latest) latest.onclick=()=>{
         order.value="";
@@ -1153,6 +1343,12 @@ function inferenceHistory(by,desktop) {
     },
     setCost(value) { cost=value && !value.models && currentModels ? {...value,models:currentModels} : value; draw(); },
     reset() {
+      if (desktop && activeKey && !activeKey.endsWith(".new") && (page.length || failedOnly || order.value || cursor!=null)) {
+        views.set(activeKey,{...remember(),priorFailures});
+        if (views.size>100) views.delete(views.keys().next().value);
+      }
+      activeKey=priorFailures=restoring=lastScroll=undefined;
+      clearJump();
       showTotals();
       cost=currentModels=cursor=earlier=selected=undefined;
       if (order) order.value="";
@@ -1161,6 +1357,35 @@ function inferenceHistory(by,desktop) {
       draw();
     },
     filterError(message) { loadingFilter=false;draw();by("inferencePage").textContent=message; },
+    locate(m) {
+      if (!lookup || lookup!==m.requestedBefore) return;
+      const call=m.inferences?.find(row=>row.index===lookup);
+      const note=by("callNotice"), reveal=by("revealCall");
+      if (!call) { note.textContent="No individual record for #"+lookup+"."; return; }
+      const blocked=[selector.value && modelKey(call.model)!==selector.value && "model",
+        failedOnly && call.status!=="failed" && "failed calls"].filter(Boolean);
+      reveal.onclick=()=>{
+        priorJump ??= {...remember(),priorFailures};
+        priorFailures=restoring=undefined;
+        by("returnToCalls").hidden=false;
+        reveal.hidden=true;
+        note.textContent="Showing all models and statuses in chronological order.";
+        order.value=selector.value="";
+        failedOnly=false;
+        selected=lookup;
+        this.show(m,undefined);
+        by("usageFilters").dataset.scope="All models · All statuses · Chronological ▾";
+        if (by("usageFilters").getAttribute("aria-expanded")!=="true")
+          by("usageFilters").textContent=by("usageFilters").dataset.scope;
+        chart.querySelector('[aria-pressed=true]')?.scrollIntoView({block:"nearest"});
+      };
+      if (!blocked.length && !order.value && !selector.value && !failedOnly) reveal.onclick();
+      else {
+        note.textContent=blocked.length ? "#"+lookup+" excluded by "+blocked.join(" and ")+" filter." :
+          "Open #"+lookup+" in chronological order?";
+        reveal.hidden=false;
+      }
+    },
     show(m,direction) {
       loadingFilter=false;
       if (direction==="older") back.push(cursor);
@@ -1174,13 +1399,19 @@ function inferenceHistory(by,desktop) {
         selected=undefined;
         chart.scrollTop=0;
       }
+      const view=restoring;
+      if (view && direction==="restore") restore(view);
+      restoring=undefined;
       const previous=selected;
       cursor=m.requestedBefore; earlier=m.before;page=m.inferences ?? [];draw();
       if (direction==="restore") {
         if (previous!=null && previous!==selected)
           by("inferencePage").textContent+=" · Previous call unavailable.";
         const row=chart.querySelector?.('[aria-pressed="true"]');
-        if (row && chart.dataset.layout==="rows") chart.scrollTop=row.offsetTop-chart.offsetTop;
+        if (view?.scroll && previous===selected) {
+          chart.scrollTop=view.scroll.top;
+          chart.scrollLeft=view.scroll.left;
+        } else if (row && chart.dataset.layout==="rows") chart.scrollTop=row.offsetTop-chart.offsetTop;
       }
     },
   };
@@ -1244,6 +1475,21 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     }
     const saved=budget ? budget.currency+" "+budget.amount : "Unlimited";
     const different=editing && (editBaseline?.amount!==budget?.amount || editBaseline?.currency!==budget?.currency);
+    if (desktop) {
+      const proposed=by("proposedThreshold");
+      proposed.hidden=!editing;
+      if (editing) {
+        const unit=currency.value.trim().toUpperCase(), limit=Number(amount.value);
+        const spent=cost?.currencies?.find(item=>item.currency===unit)?.total ?? 0;
+        const money=n=>unit+" "+n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:6});
+        proposed.textContent="Saved · "+saved+"   /   Proposed · "+(!amount.value ?
+          "Unlimited. No threshold pause." : !/^[A-Z]{3}$/.test(unit) || !(limit>0) ?
+          "Enter a positive amount and three-letter currency." : money(limit)+" · "+
+          (spent>=limit ? (spent>limit ? money(spent-limit)+" over proposed limit." : "Proposed limit reached.")+
+            " Saving pauses before the next potentially paid call." :
+            money(limit-spent)+" remaining. The next paid call may exceed this amount."));
+      }
+    }
     by("budgetStatus").textContent=editing ? [
       "Unsaved threshold changes.",
       different && "The saved threshold changed to "+saved+". Saving will replace it.",
@@ -1262,7 +1508,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     if (!conversationKey || (nav && nav!=="filter" && nav!=="restore" && (!loaded || pending))) return;
     direction=nav; pending=true;
     if (desktop && nav==="filter") describeExport();
-    post("getRequestInsights",{conversationKey,before,ticket:++ticket,...history.filter(),...(nav==="restore" && {restore:true})});
+    post("getRequestInsights",{conversationKey,before,ticket:++ticket,...(nav==="locate" ? {} : history.filter()),...(nav==="restore" && {restore:true})});
   }
   function updateLive() {
     if (!dialog.open || !changed || pending) return;
@@ -1275,18 +1521,22 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     const scope=[by("inferenceModel").selectedOptions?.[0]?.textContent || "All models",
       failures ? "Failed only" : "All statuses",by("inferenceOrder").selectedOptions?.[0]?.textContent || "Chronological"].join(" · ");
     const filters=by("usageFilters");
-    filters.textContent=scope+" ▾";
+    filters.dataset.scope=scope+" ▾";
+    filters.textContent=filters.getAttribute?.("aria-expanded")==="true" ? "Done" : filters.dataset.scope;
     filters.title="Filter calls · "+scope;
     by("exportCallScope").textContent=scope;
+    const matched=by("matchingUsage");
+    const count=matched.hidden ? (cost?.calls ?? 0)+" calls" : matched.textContent.split(" · ")[0];
+    by("exportCallSelection").textContent=[count,by("currentCall").textContent].filter(Boolean).join(" · ");
     by("exportCallStatus").textContent="";
   }
   if (desktop) {
     const toggle=by("exportCalls"), options=by("exportCallOptions");
     toggle.onclick=()=>{
-      options.hidden=!options.hidden;
-      toggle.setAttribute("aria-expanded",String(!options.hidden));
       describeExport();
     };
+    toggle.popoverTargetElement=options;
+    options.ontoggle=()=>toggle.setAttribute("aria-expanded",String(options.matches(":popover-open")));
     for (const [id,format] of [["exportCallsCsv","csv"],["exportCallsMarkdown","md"]]) {
       by(id).onclick=()=>{
         if (!loaded || !conversationKey) return;
@@ -1353,6 +1603,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
       budgetSection.open=true;
       budgetSummary.focus();
     }
+    if (desktop) history.resume();
     if (desktop && !history.latest()) page(history.cursor(),"restore");
     else page(undefined,undefined);
   }
@@ -1382,7 +1633,8 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     if (m.type==="clear") {
       ticket++; pending=changed=false; cost=undefined; history.reset(); by("inferenceDebug").open=false;
       if (desktop) {
-        by("exportCallOptions").hidden=true;
+        by("exportCallOptions").hidePopover?.();
+        by("proposedThreshold").hidden=true;
         by("exportCalls").setAttribute("aria-expanded","false");
         by("exportCallStatus").textContent="";
       }
@@ -1395,6 +1647,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
       by("saveBudget").disabled=true;
       draw();
     }
+    if (desktop && m.type==="location") history.location(m.draftKey);
     // The host rotates this key for each turn. Only clear resets the conversation's edit.
     if (["ready","running","location"].includes(m.type)) conversationKey=m.conversationKey;
     if (m.type==="running" || m.type==="finished") {
@@ -1403,13 +1656,19 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
       if (dialog.open) open();
     }
     if (m.type==="ready" && dialog.open) open();
-    if (m.type==="cost") { cost=m.cost;history.setCost(cost);refreshBudget(); }
+    if (m.type==="cost") { cost=m.cost;history.setCost(cost);refreshBudget(); if (desktop && editBaseline!==undefined) displayBudgetEdit(); }
     if (!conversationKey || m.conversationKey!==conversationKey) return;
     if (m.type==="usageChanged") { changed=true;updateLive(); }
     if (m.type==="usageSummaryStatus") by("summaryStatus").textContent=m.text;
     if (desktop && m.type==="callExportStatus") by("exportCallStatus").textContent=m.text;
     if (m.ticket!=null && m.ticket!==ticket) return;
     if (m.type==="requestInsightsError") {
+      if (direction==="locate") {
+        pending=false; direction=undefined;
+        by("callNotice").textContent="Call number outside the recorded history.";
+        updateLive();
+        return;
+      }
       if (direction==="restore") {
         by("summaryStatus").textContent="Saved page unavailable. Showing the first page.";
         page(undefined,undefined);
@@ -1424,6 +1683,12 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     pending=false;
     const navigation=direction; direction=undefined;
     if (m.cost) cost=m.cost;
+    if (navigation==="locate") {
+      history.locate(m);
+      describeExport();
+      updateLive();
+      return;
+    }
     if (navigation==="totals") { history.setCost(cost); history.showTotals(m.matchingTotals); }
     else history.show(m,navigation);
     if (desktop && navigation!=="totals") describeExport();

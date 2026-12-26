@@ -66,6 +66,28 @@ export async function editScheduledFollowup(home, input) {
   },"Scheduled follow-up",1000));
 }
 
+// Suggest a future occurrence without consuming any missed runs. Day-based
+// schedules retain their local hour even across a daylight-saving transition.
+export function nextResumeTime({nextAt,cron,intervalMinutes,remaining},now=Date.now()) {
+  if (nextAt>now) return nextAt;
+  if (cron) return nextCronTime(cron,now);
+  // A recurring series can also have one run left. Keep its saved interval.
+  if (remaining===1 && intervalMinutes==null) return now+20*60000;
+  if (!Number.isInteger(intervalMinutes) || intervalMinutes<1 || intervalMinutes>43200)
+    throw Error("Choose an interval of 1 minute to 30 days.");
+  const interval=intervalMinutes*60000;
+  if (intervalMinutes%1440) return nextAt+(Math.floor((now-nextAt)/interval)+1)*interval;
+  const date=new Date(nextAt);
+  const day=value=>Date.UTC(value.getFullYear(),value.getMonth(),value.getDate());
+  const periods=Math.floor((day(new Date(now))-day(date))/interval);
+  const occurrence=n=>{
+    const target=new Date(date);
+    return target.setDate(date.getDate()+n*(intervalMinutes/1440));
+  };
+  const candidate=occurrence(periods);
+  return candidate>now ? candidate : occurrence(periods+1);
+}
+
 // Pause invalidates an already offered timer. Only an explicit resume with a
 // future occurrence can rearm it, even when another host has the chat open.
 export async function setFollowupPaused(home,scope,expected,paused,nextAt) {

@@ -330,6 +330,21 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceScheduleNew { flex:none }
 #workspaceScheduleHelp { overflow-wrap:anywhere; font-size:var(--type-meta) }
 #workspaceSchedulePreview { white-space:pre-line; overflow-wrap:anywhere }
+#workspaceScheduleConflict:not([hidden]), #workspaceScheduleSummary, #workspaceResumeTimes:not([hidden]) {
+  margin:8px 0 14px; padding:10px 12px; background:var(--side-selected); border-radius:7px;
+  font:400 var(--type-control) var(--ui); overflow-wrap:anywhere
+}
+#workspaceScheduleConflict:not([hidden]) { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between }
+#workspaceScheduleSummary p { max-height:22vh; overflow:auto; margin:9px 0; white-space:pre-wrap; user-select:text }
+#workspaceScheduleSummary span,#workspaceResumeTimes div { color:var(--secondary) }
+#workspaceResumeTimes:not([hidden]) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:10px }
+#workspaceResumeTimes strong { display:block; margin-top:3px; color:var(--text); font-weight:500 }
+#workspaceProposedTime { color:var(--accent) }
+#workspaceScheduleSummary:not([hidden]) ~ #workspaceScheduleSave { color:var(--review-error); background:transparent; border-color:currentColor }
+#workspaceScheduleSummary:not([hidden]) ~ button { margin-bottom:5px }
+#workspaceSchedulePauseInstead { background:var(--accent); color:var(--on-accent); border-color:transparent }
+.schedule-field-issue { display:block; font:500 var(--type-meta) var(--ui); color:var(--review-error); overflow-wrap:anywhere }
+#workspaceScheduleFields input[aria-invalid=true], #scheduleForm input[aria-invalid=true] { border-color:var(--review-error) }
 #workspaceScheduleList li[data-group] { position:relative; padding-top:34px }
 #workspaceScheduleList li[data-group]::before { content:attr(data-group); position:absolute; top:6px; color:var(--accent); font:600 var(--type-control) var(--ui) }
 #workspaceScheduleAgenda, #workspaceScheduleForm { overflow:auto; min-height:0; scroll-padding:6px }
@@ -446,6 +461,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 #quickOpenPreviewPath { flex:1 1 11rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:600 var(--type-control) var(--ui) }
 #quickOpenPreviewStatus { color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
+#quickOpenRangeActions:not([hidden]) { display:flex; gap:5px; flex-wrap:wrap; flex-basis:100% }
+#quickOpenRangeActions #quickOpenAttach { background:var(--accent); color:var(--on-accent) }
+#quickOpenPreviewText:empty { display:none }
 #quickOpenPreviewText {
   position:relative; margin:4px 0 0; width:100%; overflow:auto; height:clamp(85px,28dvh,260px);
   background:var(--canvas); border:1px solid var(--side-edge); border-radius:6px; white-space:pre;
@@ -580,7 +598,17 @@ body.side-collapsed #workspaceSidebar { display:none }
   background:var(--side-selected); border-radius:12px; max-width:100%; font:500 var(--type-meta) var(--ui);
 }
 #fileTextSelectedLines button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:rtl; unicode-bidi:plaintext }
-#fileTextSelectedLines button::after { content:"×" / ""; color:var(--secondary) }
+#fileTextSelectedLines .excerpt-chip { display:flex; background:var(--side-selected); border-radius:12px; max-width:100% }
+#fileTextSelectedLines .excerpt-remove::after { content:"×" / ""; color:var(--secondary) }
+#fileTextDialog #fileTextBatch #fileTextSelectedLines .excerpt-source { min-width:0; padding-right:0 }
+#fileTextDialog #fileTextBatch #fileTextSelectedLines .excerpt-remove { flex:none; padding-left:6px; min-width:0 }
+#fileTextDialog #fileTextBatch #fileTextSelectedLines button:hover { color:var(--accent); text-decoration:underline }
+#fileTextNavigation:not([hidden]), #fileTextExcerpts .excerpt-header { display:flex; align-items:center; flex-wrap:wrap; gap:5px }
+#fileTextNavigation:not([hidden]) { margin-bottom:6px }
+#fileTextNavigation select { flex:1 1 11rem; min-width:0; font:500 var(--type-control) var(--ui); max-width:100% }
+#fileTextExcerpts .excerpt-header label { display:flex; gap:4px; padding:6px; align-items:center }
+#fileTextExcerpts .excerpt-header strong { flex:1 1 12rem }
+#fileTextExcerpts mark { background:var(--accent); color:var(--on-accent); border-radius:2px }
 #fileTextSelectedLines button:focus-visible { outline-offset:-2px }
 #fileTextBatchNotice { flex-basis:100%; margin:0; overflow-wrap:anywhere; color:var(--text) }
 #fileTextBatchNotice:empty { display:none }
@@ -772,6 +800,18 @@ body.side-collapsed #workspaceSidebar { display:none }
 #reviewPreviewDialog:modal { display:flex; flex-direction:column; gap:10px; height:min(39rem,calc(100dvh - 26px)); max-height:calc(100dvh - 26px) }
 #reviewPreviewDialog > :not(#reviewPreviewBody) { flex-shrink:0 }
 #reviewPreviewDialog #reviewNotice { margin:0 }
+#workspaceSidebar #reviewAlternatives button { display:block; margin-top:6px; color:var(--accent); background:var(--side-selected) }
+#workspaceSidebar #reviewAlternatives button[hidden] { display:none }
+#reviewPreviewFiles { color:var(--accent); font:inherit; border:0; background:none; padding:2px }
+#reviewPreviewFiles:enabled { text-decoration:underline; text-underline-offset:3px }
+#reviewPreviewFiles:disabled { color:inherit }
+#reviewFilesDialog { width:min(48rem,calc(100vw - 24px)); max-height:85dvh }
+#reviewFilesDialog form { margin:0 }
+#reviewFilesDialog h2 { font:600 var(--type-heading) var(--ui); overflow-wrap:anywhere }
+#reviewFilesList { overflow:auto; max-height:53dvh; user-select:text }
+#reviewFilesList details { border-block:1px solid var(--side-edge); padding:10px 0 }
+#reviewFilesList summary { cursor:pointer; font:500 var(--type-control) var(--mono); overflow-wrap:anywhere }
+#reviewFilesList .work-diff { white-space:pre; overflow:auto; background:var(--field); padding:8px }
 #reviewPreviewDialog #undoReview { margin-left:auto; color:var(--accent); font-weight:600 }
 #reviewPreviewDialog :is(#reviewPreviewTitle,p.side-muted,#reviewNoticeText) { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
 #reviewPreviewEvidence { margin-top:6px }
@@ -830,8 +870,12 @@ body.side-collapsed #workspaceSidebar { display:none }
   color:var(--secondary); font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums; white-space:nowrap;
 }
 #workspaceSidebar #sideSessionList button.side-match-total:is(:hover,:focus-visible,[aria-expanded=true]) { color:var(--accent) }
-.side-match-total .ui-icon { width:13px; height:13px }
-.side-match-total[aria-expanded="true"] .ui-icon { transform:rotate(180deg) }
+:is(.side-match-total,.side-repeat-toggle) .ui-icon { width:13px; height:13px }
+:is(.side-match-total,.side-repeat-toggle)[aria-expanded="true"] .ui-icon { transform:rotate(180deg) }
+#workspaceSidebar #sideSessionList button.side-repeat-toggle {
+  display:flex; gap:5px; align-items:center; padding:5px 8px; color:var(--accent); background:var(--side-selected);
+  font:500 var(--type-meta) var(--ui); white-space:normal;
+}
 .side-match-group:not(:has(.side-match-total[aria-expanded="true"])) .side-message-count { display:none }
 #workspaceSidebar #sideSessionList .side-match {
   display:block; overflow:hidden; padding:0 8px; margin:2px 0; font:400 var(--type-meta) var(--ui); line-height:1.5;
@@ -1277,6 +1321,9 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 }
 #projectToolDrawer #projectDiffList button[aria-current="true"] { color:var(--accent); background:var(--side-selected) }
 #projectDiffList .diff-counts { display:flex; gap:6px; font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums }
+#projectDiffList .diff-hit-badge { font:600 var(--type-meta) var(--ui); color:var(--accent); white-space:nowrap }
+#projectDiffMatchedLabel:not([hidden]) { display:flex; grid-column:1/-1; gap:6px; align-items:center; font:500 var(--type-meta) var(--ui) }
+#projectDiffFind #projectDiffMatchedOnly { flex:none; margin:0; width:auto; accent-color:var(--accent) }
 #projectDiffList button > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #projectDiffList button[data-reviewed]::after { content:"✓"; color:var(--accent); font-weight:700 }
 #projectDiffList button[data-incomplete]::after { content:"…"; color:var(--secondary); font-weight:700 }
@@ -1350,6 +1397,9 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #diffJumpResults button:is(:hover,:focus-visible) { background:color-mix(in srgb,var(--accent) 15%,var(--field)) }
 #diffJumpResults button[data-attached] span { color:var(--accent) }
 #diffJumpResults code { display:block; margin-top:5px; font:var(--type-control) var(--mono); white-space:pre; text-overflow:ellipsis; overflow:hidden; color:var(--secondary) }
+#diffJumpResults code[data-side="+"] { color:light-dark(#175938,#acf0be) }
+#diffJumpResults code[data-side="-"] { color:light-dark(#8a222c,#ffbbb9) }
+#diffJumpResults code mark { color:var(--on-accent); background:var(--accent); border-radius:2px }
 #projectDiffReview .diff-section[data-current] .diff-columns { box-shadow:inset 3px 0 var(--accent) }
 #projectDiffRaw::highlight(diff-heading) { background:var(--side-selected); color:var(--accent) }
 #projectDiffPatch {
@@ -1595,6 +1645,9 @@ body.compact-diff #workspaceSidebar { display:none }
 #draftsDialog form { margin:0 }
 #draftsDialog .draft-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:8px }
 #draftsDialog p { margin:10px 0 0 }
+#draftsSearchTabs { align-self:start; margin-top:10px; color:var(--accent) }
+#draftsDetail { overflow-wrap:anywhere; max-height:4.5em; overflow:auto; user-select:text }
+#draftsDetail:empty, #draftsDialog:has(#draftsDetail:not(:empty)) #draftsScope { display:none }
 #draftsList { list-style:none; overflow:auto; min-height:0; margin:4px 0 0; padding:0; scroll-padding:6px }
 #draftsList li { border-top:1px solid var(--side-edge); display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center }
 #draftsList li[data-location]::before {
@@ -1624,7 +1677,6 @@ body.compact-diff #workspaceSidebar { display:none }
   grid-column:1/-1; overflow-wrap:anywhere; color:var(--secondary);
 }
 #draftsList button > time { font-variant-numeric:tabular-nums; align-self:center; text-align:end; white-space:normal }
-#draftsList button:not(:focus-visible) time bdi:last-child, #draftsList button:focus-visible time bdi:first-child { display:none }
 #draftsList :is(small,time) { font:400 var(--type-meta) var(--ui); color:var(--secondary) }
 #draftsList strong { font-weight:600 }
 #draftsList .draft-tab { color:var(--accent); margin-right:6px; font:600 var(--type-meta) var(--ui) }

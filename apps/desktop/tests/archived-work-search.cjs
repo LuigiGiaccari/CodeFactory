@@ -23,7 +23,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
       session.outcome="complete";
       session.messages=[{role:"user",content:"Check the build."},{role:"assistant",content:"The check failed."}];
       session.restartTurns=[{start:0,endIndex:1}];
-      await saveTurnWork(home,dir,session,{files:[{path:"docs/shiplist.md"}],
+      await saveTurnWork(home,dir,session,{files:[{path:"docs/shiplist.md",diffs:["@@ -1,1 +1,1 @@\n-old\n+new"]}],
         commands:[
           {command:"prepare",args:[],exitCode:0},
           {command:"watch",args:[],cancelled:true,exitCode:9,terminationSignal:"SIGTERM"},
@@ -41,6 +41,10 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
       session.outcome="complete";
       session.messages=Array.from({length:112},(_,i)=>({role:i%2 ? "assistant" : "user",
         content:i===55 ? "Measure the barometer before boarding. Check the BAROMETER again." : "Archived entry "+i}));
+      for (const i of [14,18,22,30]) {
+        session.messages[i].content+=". "+"A reading near the western pier was saved. ".repeat(2)+
+          "Inspection note "+(i===22 ? "needs review." : "confirmed.");
+      }
       await save();
       return session.sessionId;
     });
@@ -149,6 +153,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.equal(await selected.locator("..").innerText(),"Archived entry 0");
     await local.press("Shift+Enter");
     await position.getByText("Match 111 of 111",{exact:true}).waitFor();
+    assert.equal(await reader.locator("#archiveWrap").innerText(),"Wrapped to end");
     assert.equal(await selected.locator("..").innerText(),"Archived entry 111");
     await local.press("Enter");
     await position.getByText("Match 1 of 111",{exact:true}).waitFor();
@@ -214,11 +219,19 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await reader.press("Escape");
     await filters.click();
     await source.selectOption("user");
+    await query.fill("Inspection note");
+    await summary.getByText("4 matches in 1 chat",{exact:true}).waitFor();
+    await results.locator("button.side-match-total").click();
+    const duplicates=results.locator(".side-repeat-toggle");
+    assert.match(await duplicates.innerText(),/3 identical excerpts/);
+    await results.getByText(/needs review\./).first().waitFor();
+    await duplicates.click();
+    assert.equal(await results.locator(".side-match:visible").count(),4);
     await query.fill("Archived entry");
     await summary.getByText("56 matches in 1 chat",{exact:true}).waitFor();
     assert.ok(await page.locator("#sideSearchMore").isHidden());
     await results.locator(".side-match").click();
-    await position.getByText("Match 1 of 56",{exact:true}).waitFor();
+    await position.getByText("Match 56 of 56",{exact:true}).waitFor();
     assert.equal(await selected.locator("..").textContent(),"Archived entry 110");
     assert.ok(await reader.locator("article:has(mark) strong").evaluateAll(nodes=>nodes.length>0 && nodes.every(n=>n.textContent==="You")));
     await reader.press("Escape");
@@ -236,20 +249,20 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await page.locator("#sideSearchMore").waitFor();
     await results.locator("button.side-match-total").click();
     await results.locator(".side-match").nth(59).click();
-    await position.getByText("Match 60 of 60 loaded",{exact:true}).waitFor();
+    await position.getByText("Match 1 of 60 loaded",{exact:true}).waitFor();
     const originalHit=await selected.locator("..").textContent();
     await reader.locator("#archiveFindToggle").click();
     await local.fill(messageMatch);
     await position.getByText("Match 1 of 2",{exact:true}).waitFor();
     await reader.locator("#archiveFindClose").click();
-    await position.getByText("Match 60 of 60 loaded",{exact:true}).waitFor();
+    await position.getByText("Match 1 of 60 loaded",{exact:true}).waitFor();
     assert.equal(await selected.locator("..").textContent(),originalHit);
     assert.equal(await query.inputValue(),"Archived entry");
     console.log("Archived Find searched all 112 messages in three pages, wrapped both ways and restored the reading position and sidebar search.");
-    await reader.getByRole("button",{name:"Next archived match"}).click();
-    await position.getByText("Match 61 of 111",{exact:true}).waitFor();
-    await page.keyboard.press("Shift+F3");
-    await position.getByText("Match 60 of 111",{exact:true}).waitFor();
+    await reader.getByRole("button",{name:"Previous archived match"}).click();
+    await position.getByText("Match 51 of 111",{exact:true}).waitFor();
+    await page.keyboard.press("F3");
+    await position.getByText("Match 52 of 111",{exact:true}).waitFor();
     await reader.press("Escape");
     const oldest=results.locator(".side-match").filter({hasText:/Archived entry 0$/});
     await oldest.click();
@@ -309,7 +322,8 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.match(await advance.getAttribute("title"),/Updated harbor smoke tests.*Old harbor checklist/);
     await activity.selectOption("failed");
     assert.ok(await advance.isHidden());
-    await activity.selectOption("commands");
+    await page.locator("#reviewCommands").click();
+    assert.equal(await activity.inputValue(),"commands");
     const failedCommand=page.locator("#sideAttentionRows .command-failure").first();
     await failedCommand.click();
     await page.locator("#reviewPreviewOutput").filter({hasText:"Build incomplete"}).waitFor();
@@ -321,6 +335,10 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await page.locator("#reviewPreviewMark:enabled").waitFor();
     assert.equal(await page.locator("#reviewPreviewReply").textContent(),"The check failed.");
     assert.match(await page.locator("#reviewPreviewFiles").textContent(),/1 file changed/);
+    await page.locator("#reviewPreviewFiles").click();
+    await page.locator("#reviewFilesList .work-add").filter({hasText:"+new"}).waitFor();
+    await page.keyboard.press("Escape");
+    assert.ok(await page.locator("#reviewPreviewDialog").isVisible());
     assert.equal(await page.locator("#reviewPreviewFailure code").textContent(),"check-release --target harbor-nightly");
     await page.keyboard.press("ArrowRight");
     await page.locator("#reviewPreviewTitle").filter({hasText:archiveTitle}).waitFor();

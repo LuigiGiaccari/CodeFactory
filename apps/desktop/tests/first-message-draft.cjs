@@ -101,13 +101,17 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     await peer.getByRole("button",{name:"Preview release.txt"}).waitFor();
     const display=await prompt.inputValue();
     // Both composers have the same workspace + ".new" key but different stores.
-    const browse=async target=>{
+    const browse=async (target,includeTabs=false)=>{
       await target.locator("#draftsToggle").click();
       const rows=target.locator("#draftsList > li");
       await rows.first().waitFor();
-      assert.equal(await target.locator("#draftsTabs").inputValue(),"current");
-      assert.equal(await rows.count(),1,"Other tabs are private until explicitly included");
-      await target.locator("#draftsTabs").selectOption("all");
+      assert.equal(await target.locator("#draftsTabs").inputValue(),includeTabs ? "all" : "current");
+      if (!includeTabs) {
+        assert.equal(await rows.count(),1,"Other tabs are private until explicitly included");
+        await target.locator("#draftsQuery").fill("no matching draft");
+        await target.locator("#draftsSearchTabs").click();
+        await target.locator("#draftsQuery").fill("");
+      }
       await rows.nth(1).waitFor();
       assert.equal(await rows.count(),2);
       return rows;
@@ -117,7 +121,7 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     await active(page);
     assert.equal(await page.locator("#prompt").inputValue(),other);
     assert.equal(await page.locator("#attachment").textContent(),"");
-    const mainRows=await browse(page);
+    const mainRows=await browse(page,true);
     await page.locator("#draftsQuery").fill("release.txt");
     assert.equal(await mainRows.count(),1);
     await mainRows.locator(".draft-preview").click();

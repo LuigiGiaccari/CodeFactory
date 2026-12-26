@@ -91,6 +91,14 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   const waitSelected=index=>section.locator('#inferenceChart [data-index="'+index+'"][aria-pressed="true"]').waitFor();
   await model.selectOption({label:subset});
   await waitSelected(252);
+  const number=section.locator("#callNumber");
+  await number.fill("3");
+  await number.press("Enter");
+  await section.locator("#callNotice").filter({hasText:"excluded by model"}).waitFor();
+  await section.locator("#revealCall").click();
+  await waitSelected(3);
+  await section.locator("#returnToCalls").click();
+  await waitSelected(252);
   await range.filter({hasText:"Calls 211–252 in view"}).waitFor();
   assert.ok(await chart.evaluate(node=>node.scrollWidth<=node.clientWidth && !node.hasAttribute("data-fit")),
     "All 42 calls fit without needing the manual zoom override");
@@ -163,6 +171,8 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.deepEqual([debug.index,debug.model,debug.status],[201,"early","failed"]);
   assert.equal(await bars.count(),1);
   assert.ok(await earlier.isHidden());
+  await failed.click();
+  await waitSelected(209);
   await section.locator(":scope > summary").click();
   await shortcut.press("Enter");
   await waitSelected(370);

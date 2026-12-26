@@ -34,6 +34,9 @@ test("review previews read only the current result and its first failed command"
   assert.deepEqual(await reviewResultPreview(home,manifest,revision),{
     reply:"One test failed.",fileCount:2,truncated:false,failure:{command:'test "a b"',reason:"Exit 1"}});
   const inspected=await reviewResultPreview(home,manifest,revision,{showOutput:true});
+  const changes=await reviewResultPreview(home,manifest,revision,{showFiles:true});
+  assert.deepEqual(changes.files,[{path:"a",diffs:[]},{path:"b",diffs:[]}]);
+  assert.equal(changes.failure.output,undefined);
   assert.equal(inspected.failure.output,"details\nprivate");
   await assert.rejects(reviewResultPreview(home,manifest,"stale",{showOutput:true}),/conversation changed/);
   await assert.rejects(reviewResultPreview(home,manifest,"stale"),/conversation changed/);
@@ -57,7 +60,8 @@ test("original exchanges use journal positions across parts and omit attachments
     {role:"assistant",content:"<think>private</think>First answer"},prompt,prompt,
     {role:"assistant",content:"Third answer"},
   ],restartTurns:[{start:0,attachments:{promptLength:prompt.content.length}}]});
-  const {messageIndexes}=await promptHistory(home,manifest);
+  const {messageIndexes,promptNumbers}=await promptHistory(home,manifest);
+  assert.deepEqual(promptNumbers,[3,2,1]);
   assert.deepEqual(messageIndexes,[260,259,0]);
   const search=async(query,before)=>(await promptHistory(home,manifest,before,query)).replySnippets;
   assert.deepEqual(await search("ANSWER"),["Third answer","","First answer"]);
@@ -90,7 +94,7 @@ test("copy recovers the first main prompt from archived and legacy conversations
   const recent=await promptHistory(home,manifest);
   assert.deepEqual(recent.prompts,Array(20).fill("Later turn"));
   const older=await promptHistory(home,manifest,131);
-  assert.deepEqual(older,{prompts:[prompt,"Steering","Aside"],messageIndexes:[130,129,128],before:null});
+  assert.deepEqual(older,{prompts:[prompt,"Steering","Aside"],messageIndexes:[130,129,128],before:null,promptNumbers:[3,2,1]});
   assert.equal((await promptHistory(home,manifest,recent.before)).before,recent.before-20);
   assert.equal(await openingPrompt(home,{messages:[{role:"user",content:"Legacy prompt"}]}),"Legacy prompt");
   assert.equal(await openingPrompt(home,{messages:[{role:"user",content:"Prompt + private mail"}],
@@ -362,6 +366,8 @@ test("workspace search returns literal title and visible message matches at thei
   assert.deepEqual(await source("title",{includeSession:row=>row.sessionId===archived}),[]);
   assert.deepEqual(await source("user",{includeSession:row=>row.sessionId===legacy}),[]);
   const common=await searchSessions(home,one,"Continue");
+  const numbered=await searchSessions(home,one,"[a].",undefined,{replyBlocks:text=>[text]});
+  assert.deepEqual(numbered.groups.find(group=>group.sessionId===archived).matches.map(hit=>hit.turn),[128,3]);
   assert.equal(common.truncated,true);
   assert.equal(common.groups[0].matches.length,60);
   const firstPage=await searchSessions(home,one,"Continue",undefined,{paged:true});

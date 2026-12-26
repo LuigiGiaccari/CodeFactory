@@ -32,6 +32,17 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   const target=page.locator("#quickOpenPreviewText .quick-line-target");
   await input.press("Alt+p");
   await target.filter({hasText:"Line 8000 in "+await options.first().getAttribute("data-path")}).waitFor();
+  await input.fill("examples/"+name+":9000");
+  await page.locator("#quickOpenPreviewStatus").filter({hasText:"Available lines 1–8100"}).waitFor();
+  assert.ok(await page.locator("#quickOpenFile").isVisible());
+  assert.equal(await input.inputValue(),"examples/"+name+":9000");
+  await page.locator("#quickOpenLast").click();
+  await target.filter({hasText:"Line 8100 in examples/"+name}).waitFor();
+  assert.ok(await page.locator("#quickOpenAttach").isVisible());
+  assert.equal(await page.locator("#quickOpenCopy").getAttribute("title"),"Copy examples/"+name+":8100");
+  await input.fill(name+":8000");
+  await options.nth(1).waitFor();
+  await target.filter({hasText:"Line 8000 in "+await options.first().getAttribute("data-path")}).waitFor();
   assert.match(await target.evaluate(el=>getComputedStyle(el).fontFamily),/monospace/i);
   const originalWindowSize=await page.evaluate(()=>[innerWidth,innerHeight]);
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(760,560));

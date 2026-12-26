@@ -308,7 +308,8 @@ async function initialize() {
         if (error) throw Error("Could not open the default app. "+error);
         return;
       }
-      return {file,text:await fs.readFile(file,"utf8"),canOpen};
+      const text=await fs.readFile(file,"utf8");
+      return {file,text,canOpen,...(kind!=="profile" && {notes:decodeMemoryMarkdown(file,text)})};
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
       if (openFile !== undefined) throw Error("This file is no longer available.");
@@ -398,7 +399,7 @@ async function initialize() {
   });
   const {listSessionSchedules} = await import(pathToFileURL(path.join(__dirname,"engine/sessions.js")).href);
   const {nextCronTime}=await import(pathToFileURL(path.join(__dirname,"engine/cron.js")).href);
-  const {scheduledFollowup,editScheduledFollowup,cancelScheduledFollowup,holdDueFollowup,setFollowupPaused} =
+  const {scheduledFollowup,editScheduledFollowup,cancelScheduledFollowup,holdDueFollowup,setFollowupPaused,nextResumeTime} =
     await import(pathToFileURL(path.join(__dirname,"engine/scheduled-followups.js")).href);
   // Match by physical worktree, project and journal id. Older settings can
   // reach a running chat via a different alias than its schedule's folder.
@@ -480,10 +481,16 @@ async function initialize() {
       while (times.length<(remaining ?? 3)) times.push(nextCronTime(cron,times.at(-1)));
       return times;
     }
-    if (!["open","run","edit","reschedule","cancel","pause","resume"].includes(request?.action) || !request.expected?.id)
+    if (!["open","run","edit","reschedule","cancel","pause","resume","resumeTime"].includes(request?.action) || !request.expected?.id)
       throw Error("Choose a scheduled follow-up.");
     const {home,workspace} = await sidebarConversationLocation(request);
     const scope = {workspace,sessionId:request.sessionId}, expected=request.expected;
+    if (request.action==="resumeTime") {
+      const saved=await scheduledFollowup(home,scope);
+      if (!saved?.paused || saved.id!==expected.id || saved.nextAt!==expected.nextAt || saved.remaining!==expected.remaining)
+        throw Error("The schedule changed. Open it again.");
+      return nextResumeTime(saved);
+    }
     if (request.action==="open" || request.action==="run") {
       const [open,physical,current]=await Promise.all([openScheduleTabs(),physicalWorkspace(workspace),scheduledFollowup(home,scope)]);
       if (!current || current.id!==expected.id || current.nextAt!==expected.nextAt ||
@@ -618,10 +625,11 @@ async function initialize() {
       await openConversation(folder,true,projectId ?? undefined,{treeId,sessionId});
       return;
     }
-    if (["previewResult","reviewCommandStatus","reviewCommandOutput"].includes(request.action)) {
+    if (["previewResult","reviewCommandStatus","reviewCommandOutput","reviewFiles"].includes(request.action)) {
       const manifest = await readManifest(home,workspace,request.sessionId);
       const result = await reviewResultPreview(home,manifest,request.updatedAt,
-        {showOutput:request.action==="reviewCommandOutput"});
+        {showOutput:request.action==="reviewCommandOutput",showFiles:request.action==="reviewFiles"});
+      if (request.action==="reviewFiles") return result.files || [];
       if (request.action==="reviewCommandStatus") return !!result.failure;
       if (request.action==="reviewCommandOutput") return result.failure?.output;
       return result;
@@ -1122,6 +1130,7 @@ async function initialize() {
   const {formatJobCommand} = require("./media/actions.js");
   const {defaultProfilePath} = await import(pathToFileURL(path.join(__dirname, "engine/profile.js")).href);
   const {privateActions} = await import(pathToFileURL(path.join(__dirname,"engine/private-state.js")).href);
+  const {decodeMemoryMarkdown} = await import(pathToFileURL(path.join(__dirname,"engine/markdown-memory.js")).href);
   const {withWorktreeRun,worktreeActions} = await import(pathToFileURL(path.join(__dirname, "engine/worktrees.js")).href);
   const {selectionFromPreview,reviewImage,readImage} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
   const {readTextPage} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
@@ -1245,6 +1254,32 @@ async function initialize() {
         byWorkspace.set(key,{...loc,physical:key});
     }
     return {locations:[...byWorkspace.values()],missing};
+  }
+  // Match a stored source against known workspaces only. Folder captions and
+  // user-edited Markdown metadata are not file paths or navigation authority.
+  async function openNoteSource(chat,source) {
+    const {sessionId,index,location}=source;
+    if (typeof sessionId!=="string" || !Number.isSafeInteger(index) || index<0 || typeof location!=="string")
+      throw Error("The note has no valid source turn.");
+    const key=chat.workspaceKey;
+    const projects=[null,...(settings.projects || [])];
+    projects.sort((a,b)=>Number(b?.id===chat.projectId())-Number(a?.id===chat.projectId()));
+    for (const project of projects) {
+      const home=projectHome(dataHome(),project);
+      const {memoryLocation}=privateActions({home,config:{}});
+      const {locations}=await sidebarLocations(project,()=>{});
+      const origin=locations.find(row=>memoryLocation(row.workspace)===location);
+      if (!origin) continue;
+      const {folder,treeId,workspace}=origin;
+      const page=await readHistoryPage(home,{workspace,sessionId,before:index+1,limit:1}).catch(()=>null);
+      if (page?.entries[0]?.index!==index || page.entries[0].role!=="user")
+        throw Error("The original conversation or turn is no longer available.");
+      if (chat.workspaceKey!==key) throw Error("The workspace changed. Reopen Memory.");
+      await navigateSavedConversation(chat,{type:project ? "openProject" : "openSidebarConversation",
+        id:project?.id,folder,treeId,sessionId,focusIndex:index,openInTab:true});
+      return;
+    }
+    throw Error("Source folder unavailable. Reconnect "+source.folder+" in its original project to open this turn.");
   }
   async function sidebarGroup(project) {
     const home = projectHome(dataHome(),project);
@@ -1462,6 +1497,15 @@ async function initialize() {
     }
     return candidates;
   }
+  // Keep the search in this window only. Never persist search text to disk.
+  const draftViews=new WeakMap();
+  ipcMain.handle("codefactory:draft-view",(event,view)=>{
+    const win=fromChat(event)?.win;
+    if (!win) return;
+    if (view && typeof view.query==="string" && typeof view.all==="boolean")
+      draftViews.set(win,{query:view.query,all:view.all});
+    return draftViews.get(win);
+  });
   ipcMain.handle("codefactory:list-drafts",async (event,keys,allTabs) => {
     const chat=fromChat(event);
     if (!chat || !Array.isArray(keys)) throw Error("Open a Desktop tab to find drafts.");
@@ -1491,7 +1535,7 @@ async function initialize() {
     }));
     return drafts.flat();
   });
-  ipcMain.handle("codefactory:resume-draft",async (event,targetId) => {
+  ipcMain.handle("codefactory:resume-draft",async (event,targetId,match) => {
     const origin=fromChat(event), target=origin?.draftTargets?.get(targetId);
     const chat=target && tabsIn(origin.win).find(tab=>tab.contents.id===target.owner);
     if (!chat) throw Error("This tab or draft is no longer available. Reopen Drafts.");
@@ -1506,7 +1550,7 @@ async function initialize() {
     }
     if (chat!==origin && conversations.has(chat.contents)) {
       focusChat(chat);
-      chat.send({type:"focusDraft"});
+      chat.send({type:"focusDraft",draftKey:key,match});
     }
   });
   function layoutActiveTab(win) {
@@ -2281,6 +2325,7 @@ async function initialize() {
       },
       chooseAttachment: () => pick("Attach text file", ["openFile"]),
       readAttachmentImage: readImage,
+      chooseBatchOverflow:true,
       chooseAttachmentFiles: async (imagesOnly,queued=false) => {
         const result=await dialog.showOpenDialog(win,{
           buttonLabel:queued ? "Attach to follow-up" : "Attach to draft",properties:["openFile","multiSelections"],
@@ -2307,6 +2352,8 @@ async function initialize() {
         if (host.selectionTarget()===key) return preview;
       },
       manualReportIssues: false,
+      memoryProjectName: () => currentProject()?.name,
+      openMemorySource: source => openNoteSource(chat,source),
       openMemoryFile: async filename => {
         if (path.extname(filename).toLowerCase()!==".md") throw Error("Choose a Markdown memory file.");
         const error=await shell.openPath(filename);
