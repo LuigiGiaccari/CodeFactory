@@ -157,37 +157,70 @@ function rankedPage(order, cursor, upper) {
   };
 }
 
-export async function inferencePage(home,manifest,before,failures,model=failures?.model,order) {
+// Accumulate the same recorded calls as the filtered export while scanning
+// the journal. Keep only the page and one subtotal per currency in memory.
+function inferenceTotals(order) {
+  const score=order && inferenceMetric(order);
+  const costs=new Map();
+  const totals={calls:0,failed:0,tokens:0,missingTokens:0,unpriced:0};
+  return {
+    add(call) {
+      if (score && !Number.isFinite(score(call))) return;
+      totals.calls++;
+      if (call.status==="failed") totals.failed++;
+      const tokens=call.usage?.totalTokens ?? call.usage?.inputTokens+call.usage?.outputTokens;
+      if (Number.isFinite(tokens)) totals.tokens+=tokens;
+      else totals.missingTokens++;
+      const {amount,currency,source}=call.cost;
+      if (!Number.isFinite(amount)) {totals.unpriced++;return;}
+      const row=costs.get(currency) || {currency,amount:0,estimated:false};
+      row.amount+=amount;
+      row.estimated ||= source==="estimated";
+      costs.set(currency,row);
+    },
+    result() {return {...totals,costs:[...costs.values()]};}
+  };
+}
+
+export async function inferencePage(home,manifest,before,failures,model=failures?.model,order,includeTotals=false) {
   const parts = descriptors(manifest,"ledger"), tail = manifest.ledger ?? [];
   let end = partCount(parts) + tail.length;
   const upper = before === undefined ? end : order ? before?.upper : before;
   if (!Number.isSafeInteger(upper) || upper < 0 || upper > end) throw Error("Choose a valid inference history cursor.");
   const ranking = order && rankedPage(order,before,upper);
+  const totals=includeTotals && (ranking || failures || model!==undefined) ? inferenceTotals(order) : null;
+  let next;
   const lower = ranking || failures || model !== undefined ? 0 : Math.max(0,upper - 100), inferences = [];
   for (let i=parts.length;i>=0 && end>lower;i--) {
     const part = parts[i], start = end - (part?.count ?? tail.length);
     const skipModel = model !== undefined && Array.isArray(part?.models) && !part.models.includes(model);
-    if (start < upper && !skipModel && !(failures && part?.hasFailures === false)) {
+    if ((totals || start < upper) && !skipModel && !(failures && part?.hasFailures === false)) {
       const entries = part ? await readPart(home,part) : tail;
-      for (let j=Math.min(end,upper)-1;j>=Math.max(lower,start);j--) {
+      for (let j=(totals ? end : Math.min(end,upper))-1;j>=Math.max(lower,start);j--) {
         const entry = entries[j-start];
         if (entry.kind === "import-total") continue;
         if (failures && entry.status !== "failed") continue;
         if (model !== undefined && inferenceModel(entry) !== model) continue;
+        const call=inferenceUsage(entry,j+1);
+        totals?.add(call);
+        if (j>=upper) continue;
         if (ranking) {
-          ranking.add(inferenceUsage(entry,j+1));
+          ranking.add(call);
           continue;
         }
         if (inferences.length === 100) {
           // The next page includes this older matching call, even across a long gap.
-          return {inferences:inferences.reverse(),before:j+1};
+          if (!totals) return {inferences:inferences.reverse(),before:j+1};
+          next??=j+1;
+          continue;
         }
-        inferences.push(inferenceUsage(entry,j+1));
+        inferences.push(call);
       }
     }
     end = start;
   }
-  return ranking ? ranking.result() : {inferences:inferences.reverse(),before:lower || null};
+  const page=ranking ? ranking.result() : {inferences:inferences.reverse(),before:next || lower || null};
+  return totals ? {...page,matchingTotals:totals.result()} : page;
 }
 
 function visibleText(row) {
@@ -220,7 +253,31 @@ export async function promptHistory(home,manifest,before,replyQuery) {
   const prompts=[], messageIndexes=[];
   const term=typeof replyQuery==="string" && replyQuery.length<=512 ? replyQuery.trim().toLowerCase() : "";
   const replySnippets=[];
-  const page=cursor=>({prompts,messageIndexes,before:cursor,...(term && {replyQuery,replySnippets,replyBefore:before})});
+  const page=async cursor=>{
+    if (!term) return {prompts,messageIndexes,before:cursor};
+    // Number prompts from the beginning of the journal so results do not
+    // change labels as another page arrives or a later turn is appended.
+    const first=messageIndexes.at(-1), numbers=new Map();
+    let start=0, number=0;
+    if (first!==undefined) for (const part of [...descriptors(manifest,"messages"),null]) {
+      if (part && start+part.count<=first && (part.hasUser===false || Number.isSafeInteger(part.promptCount))) {
+        number+=part.promptCount || 0;
+        start+=part.count;
+        continue;
+      }
+      if (start>messageIndexes[0]) break;
+      const entries=part ? await readPart(home,part) : manifest.messages;
+      for (const row of entries) {
+        if (row.role==="user" && visibleText(row)) {
+          number++;
+          if (start>=first) numbers.set(start,number);
+        }
+        start++;
+      }
+    }
+    return {prompts,messageIndexes,before:cursor,replyQuery,replySnippets,replyBefore:before,
+      promptNumbers:messageIndexes.map(index=>numbers.get(index))};
+  };
   let length=0, cursor, reply="";
   for await (const entry of visibleMessages(home,manifest,before)) {
     if (entry.role!=="user") {
@@ -233,7 +290,8 @@ export async function promptHistory(home,manifest,before,replyQuery) {
     if (prompts.length===20 || prompts.length && length+text.length>200000) return page(cursor);
     if (term) {
       const at=reply.toLowerCase().indexOf(term);
-      replySnippets.push(at<0 ? "" : reply.slice(Math.max(0,at-32),at+term.length+160));
+      const prefix=at>32 ? reply.slice(at-32,at).replace(/^\S*\s+/,"") : at>0 ? reply.slice(0,at) : "";
+      replySnippets.push(at<0 ? "" : prefix+reply.slice(at,at+term.length+160));
       reply="";
     }
     prompts.push(text);
@@ -499,6 +557,7 @@ export async function packJournal(home,workspace,record,previous = {}) {
       }
       if (key === "messages") {
         part.hasUser = rows.some(message => message.role === "user");
+        if (part.hasUser) part.promptCount=rows.filter(row=>row.role==="user" && visibleText(row)).length;
         if (!rows.some(visibleText)) part.hasVisibleText = false;
         else if (!rows.some(row=>row.role==="assistant" && visibleText(row))) part.hasAssistantText=false;
       }
@@ -530,8 +589,8 @@ export function terminalTurnsByIndex(manifest) {
 }
 
 // Read the saved result in place. Never return a prompt, an earlier turn's
-// work, or the (potentially large) stdout and stderr attached to commands.
-export async function reviewResultPreview(home,manifest,updatedAt) {
+// work, or command output unless the user explicitly opens the failure.
+export async function reviewResultPreview(home,manifest,updatedAt,{showOutput=false}={}) {
   if (!["complete","cancelled","failed"].includes(manifest.outcome) ||
       !updatedAt || (manifest.attentionAt ?? manifest.updatedAt) !== updatedAt)
     throw Error("This conversation changed. Review the latest result.");
@@ -548,6 +607,11 @@ export async function reviewResultPreview(home,manifest,updatedAt) {
       const command=[failed.command,...failed.args].map(arg=>/^[\w./:@=+-]+$/.test(arg) ? arg : JSON.stringify(arg)).join(" ");
       preview.failure={command:command.length>1000 ? command.slice(0,1000)+"…" : command,
         reason:failed.timedOut ? "Timed out" : failed.terminationSignal ? "Signal "+failed.terminationSignal : "Exit "+failed.exitCode};
+      if (showOutput) {
+        const output=[failed.stderr,failed.stdout].filter(text=>typeof text==="string" && text.trim()).join("\n");
+        preview.failure.output=output.length>6000 ? output.slice(0,6000)+"\n… Open chat for more." :
+          output || "No output was recorded for this command.";
+      }
     }
     return preview;
   }

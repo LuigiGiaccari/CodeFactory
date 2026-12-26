@@ -225,6 +225,7 @@ async function main() {
     await fs.writeFile(attached,"Attachment sample");
     await selectPath(app,page,"#attach",attached);
     await page.getByText("input.txt",{exact:true}).waitFor();
+    assert.equal(await page.locator("#swapTarget option").count(),0);
     await send(page,"Review the attachment");
     await page.getByText("Reply delivered",{exact:true}).waitFor();
     await waitIdle(page);

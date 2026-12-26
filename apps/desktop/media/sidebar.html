@@ -125,6 +125,8 @@
             <option value="failed">Failed</option>
             <option value="cancelled">Stopped</option>
             <option value="complete">Ready for review</option>
+            <option value="commands">Failed commands</option>
+            <option value="tabs" hidden>Matching tabs</option>
             <option value="running">Running</option>
           </select>
           <button type="button" class="side-small" id="sideNextDecision" aria-description="Focus the next chat waiting for an approval or an answer. You decide how to respond.">Next decision</button>
@@ -612,10 +614,14 @@
   <details id="fileCompareRanges">
     <summary>Compare line ranges</summary>
     <form id="fileCompareRangeForm">
+      <button id="fileCompareAround" type="button" hidden>Compare around open line</button>
+      <label><input id="fileCompareLink" type="checkbox"> Link ranges</label>
       <div>Before <input id="fileCompareBeforeStart" type="number" aria-label="Before first line" min="1" placeholder="First">–<input id="fileCompareBeforeEnd" type="number" aria-label="Before last line" min="1" placeholder="Last"></div>
       <div>After <input id="fileCompareAfterStart" type="number" aria-label="After first line" min="1" placeholder="First">–<input id="fileCompareAfterEnd" type="number" aria-label="After last line" min="1" placeholder="Last"></div>
       <button id="fileCompareApply" type="submit">Compare ranges</button>
       <button id="fileCompareReset" type="button">Whole files</button>
+      <button id="fileCompareEarlier" type="button" hidden>Earlier lines</button>
+      <button id="fileCompareLater" type="button" hidden>Later lines</button>
     </form>
     <small>Up to 256 lines per side. Leave both fields blank for a whole file up to 64 KiB.</small>
   </details>
@@ -702,10 +708,13 @@
     <button type="button" class="side-small" id="reviewPreviewNext">Next →</button>
   </div>
   <section id="reviewPreviewBody" tabindex="0" aria-label="Latest reply" aria-live="polite">
-    <div id="reviewPreviewReply"></div>
+    <div id="reviewPreviewReply" class="reply-markdown"></div>
     <div id="reviewPreviewFailure" hidden>
       <strong>First failed command</strong> · <span></span>
       <code></code>
+      <details id="reviewPreviewEvidence"><summary>Command output</summary>
+        <pre id="reviewPreviewOutput"></pre>
+      </details>
     </div>
   </section>
   <div class="review-preview-actions">
@@ -800,8 +809,20 @@
     <button type="button" id="workspaceScheduleRefresh" aria-label="Refresh schedules">Refresh</button>
     <form method="dialog"><button class="side-small" title="Close scheduled follow-ups" aria-label="Close scheduled follow-ups">×</button></form>
   </div>
-  <p class="side-muted">Keep a chat open to run its follow-up. Busy chats wait for the current turn. Times are local.</p>
   <div id="workspaceScheduleAgenda">
+    <div class="agenda-search">
+      <input id="workspaceScheduleQuery" type="search" aria-label="Search scheduled follow-ups" placeholder="Search chats, messages or projects">
+      <select id="workspaceScheduleProject" aria-label="Scheduled project"><option value="">All projects</option></select>
+      <select id="workspaceScheduleReadiness" aria-label="Follow-up readiness">
+        <option value="all">Any status</option><option value="ready">Ready</option><option value="closed">Chat closed</option>
+        <option value="busy">Busy</option><option value="paused">Paused</option>
+      </select>
+    </div>
+    <div class="agenda-start">
+      <button id="workspaceScheduleNew" type="button" class="side-small">New follow-up</button>
+      <span class="side-muted" id="workspaceScheduleTarget"></span>
+    </div>
+    <p class="side-muted" id="workspaceScheduleHelp">Keep chats open to run follow-ups. Busy chats wait until idle. Times are local.</p>
     <ul id="workspaceScheduleList" aria-label="Scheduled follow-ups by next run"></ul>
     <details id="workspaceScheduleUnavailable" hidden><summary>Some schedules could not be checked</summary><ul></ul></details>
   </div>
@@ -812,10 +833,12 @@
       <label>Next run (local time) <input type="datetime-local" step="1" id="workspaceScheduleAt" required></label>
       <div class="schedule-recurrence">
         <label>Runs remaining <input type="number" id="workspaceScheduleRuns" min="1" max="10" required></label>
-        <label>Interval (minutes) <input type="number" id="workspaceScheduleInterval" min="1" max="43200" required></label>
+        <label>Interval <input type="number" id="workspaceScheduleInterval" min="1" max="43200" required></label>
+        <label>Unit <select id="workspaceScheduleUnit"><option value="1">Minutes</option><option value="60">Hours</option><option value="1440">Days</option></select></label>
         <div id="workspaceScheduleCron" hidden>Following runs</div>
       </div>
     </fieldset>
+    <p class="side-muted" id="workspaceSchedulePreview" role="status"></p>
     <div id="workspaceScheduleConflicts" hidden></div>
     <button type="submit" id="workspaceScheduleSave">Save changes</button>
     <button type="button" id="workspaceScheduleBack">Back</button>

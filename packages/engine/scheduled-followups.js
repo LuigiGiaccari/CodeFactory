@@ -61,7 +61,30 @@ export async function editScheduledFollowup(home, input) {
         code:"SCHEDULE_CHANGED", latest:current ?? null
       });
     // A replacement gets a new ID so any timer already offering the old run cannot claim it.
-    return data.schedule={...scheduleFields({...input,cron:current.cron,model:current.model,profile:current.profile}),seriesId:current.seriesId ?? current.id};
+    return data.schedule={...scheduleFields({...input,cron:current.cron,model:current.model,profile:current.profile}),
+      seriesId:current.seriesId ?? current.id,...(current.paused && {paused:true})};
+  },"Scheduled follow-up",1000));
+}
+
+// Pause invalidates an already offered timer. Only an explicit resume with a
+// future occurrence can rearm it, even when another host has the chat open.
+export async function setFollowupPaused(home,scope,expected,paused,nextAt) {
+  return withSessionMetadata(home,scope.workspace,scope.sessionId,stem=>updateFile(stem+".schedule",{},data=>{
+    const item=data.schedule;
+    if (!item || item.id!==expected?.id || item.nextAt!==expected.nextAt || item.remaining!==expected.remaining ||
+        typeof paused!=="boolean" || !!item.paused===paused)
+      throw Error("The schedule changed. Open it again.");
+    if (!paused && (!Number.isSafeInteger(nextAt) || nextAt<=Date.now() || nextAt>8640000000000000))
+      throw Error("Choose a future time to resume this follow-up.");
+    item.seriesId ??= item.id;
+    item.id=randomUUID();
+    delete item.heldForReview;
+    if (paused) item.paused=true;
+    else {
+      delete item.paused;
+      item.nextAt=nextAt;
+    }
+    return item;
   },"Scheduled follow-up",1000));
 }
 
@@ -80,7 +103,7 @@ export async function holdDueFollowup(home, scope, expected, hold) {
   return withSessionMetadata(home,scope.workspace,scope.sessionId,stem=>updateFile(stem+".schedule",{},data=>{
     const item=data.schedule;
     if (!item || item.id!==expected?.id || item.nextAt!==expected.nextAt ||
-        item.remaining!==expected.remaining || item.nextAt>Date.now())
+        item.remaining!==expected.remaining || item.nextAt>Date.now() || item.paused)
       throw Error("This follow-up changed. Review its updated time before running it.");
     if (hold) item.heldForReview=true;
     else delete item.heldForReview;
@@ -92,7 +115,7 @@ export async function holdDueFollowup(home, scope, expected, hold) {
 export async function claimScheduledFollowup(home, scope, id) {
   return updateFile(await fileFor(home,scope),{},data=>{
     const now = Date.now(), current = data.schedule;
-    if (!current || current.id !== id || current.nextAt > now || current.heldForReview) return null;
+    if (!current || current.id !== id || current.nextAt > now || current.heldForReview || current.paused) return null;
     if (current.remaining === 1) delete data.schedule;
     else data.schedule = {...current,remaining:current.remaining===null ? null : current.remaining-1,
       nextAt:current.cron ? nextCronTime(current.cron,now) : now + current.intervalMinutes*60000};
@@ -116,13 +139,14 @@ export async function manageCronJob(home, scope, args) {
     return {status:"scheduled",item};
   }
   const item = await scheduledFollowup(home,scope);
-  if (args?.action === "status") return {status:item ? "scheduled" : "none",item};
+  if (args?.action === "status") return {status:item?.paused ? "paused" : item ? "scheduled" : "none",item};
   if (!item) throw Error("This conversation has no scheduled follow-up.");
   if (args?.action === "cancel") {
     await cancelScheduledFollowup(home,scope,item.id,item);
     return {status:"cancelled"};
   }
   if (args?.action !== "run_now") throw Error("Choose schedule, run_now, status or cancel.");
+  if (item.paused) throw Error("Resume this paused follow-up in Schedules first.");
   return withSessionMetadata(home,scope.workspace,scope.sessionId,stem=>updateFile(stem+".schedule",{},data=>{
     const current=data.schedule;
     if (current?.id!==item.id || current.nextAt!==item.nextAt || current.remaining!==item.remaining ||

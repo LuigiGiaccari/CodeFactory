@@ -2,7 +2,7 @@
 // same name. Store offsets in the expanded draft so folding a paste is harmless.
 function mentionAttachmentLinks(by,post,draft) {
   const field=by("prompt"), choice=by("mentionAttachmentChoice");
-  let scope, records=[], previous="", selection, removed, undoEdit, pendingId;
+  let scope, records=[], previous="", selection, removed, undoEdit, pendingId, swapped;
   const unresolved=()=>records.find(item=>item.at===null);
   function draw() {
     const item=unresolved();
@@ -21,7 +21,7 @@ function mentionAttachmentLinks(by,post,draft) {
       item.token.startsWith("@") && (item.at===null || Number.isSafeInteger(item.at) && item.at>=0));
     previous=draft.text();
     for (const item of records) if (item.at!==null && previous.slice(item.at,item.at+item.token.length)!==item.token) item.at=null;
-    selection=removed=undoEdit=pendingId=undefined;
+    selection=removed=undoEdit=pendingId=swapped=undefined;
     draw();
   }
   function remember(from,to,type) {
@@ -92,10 +92,12 @@ function mentionAttachmentLinks(by,post,draft) {
         save();
         return;
       }
+      if (message.swap) swapped={id:item.id,token:item.token};
+      const reference=message.undoSwap && swapped?.id===message.replacementId ? swapped.token : message.reference;
       records=records.filter(link=>link!==item);
-      if (item.at!==null && item.token!==message.reference)
-        replace(item.at,item.at+item.token.length,message.reference || "");
-      if (message.reference) records.push({...item,id:message.replacementId,token:message.reference});
+      if (item.at!==null && item.token!==reference)
+        replace(item.at,item.at+item.token.length,reference || "");
+      if (reference) records.push({...item,id:message.replacementId,token:reference});
       save();
     } else if (message.removedId) {
       sync();

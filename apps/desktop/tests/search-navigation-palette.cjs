@@ -8,6 +8,20 @@ module.exports = async function searchNavigationPalette(page,workspace) {
     await page.keyboard.press("Control+Shift+p");
     await commands.fill(query);
   }
+  for (const [query,target] of [["theme","#theme input:checked"],["placement","#filesPlacement input:checked"],
+    ["browser placement","#browserPlacement input:checked"],["memory file",'[data-settings-file="user"]']]) {
+    await findAction(query);
+    await commands.press("Enter");
+    const control=page.locator(target);
+    await control.waitFor({state:"attached"});
+    assert.ok(await control.evaluate(element=>element===document.activeElement && !element.closest(".settings-group").hidden),query);
+    await page.keyboard.press("Escape");
+  }
+  await findAction("shortcuts");
+  await commands.press("Enter");
+  await page.locator("#shortcutSearch").fill("tabs");
+  await page.locator("#shortcutList").getByText("Search open tabs").waitFor();
+  await page.locator("#shortcutDialog").getByRole("button",{name:"Done"}).click();
   await findAction("");
   const list = page.getByRole("listbox",{name:"Matching actions"});
   const groups = list.getByRole("group");

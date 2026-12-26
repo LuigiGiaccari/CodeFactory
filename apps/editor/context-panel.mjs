@@ -185,7 +185,8 @@ export function contextPanel(api,getEngine,post) {
       ...(api.savedTabDrafts && paths.some(Boolean) && {draftPaths:paths}),
       ...(diffKeys.length && {diffKeys}),
       ...(removedAttachment && {undoRemoval:{id:removedAttachment.id,label:removedAttachment.label,
-        trimmed:!!removedAttachment.replacementId}})});
+        trimmed:!!removedAttachment.replacementId && !removedAttachment.swap,
+        ...(removedAttachment.swap && {swapped:true})}})});
   }
   async function replace(next,removed,change) {
     if (store && draftKey) await store.save(draftKey,draftWorkspace,next,attachments);
@@ -496,6 +497,24 @@ export function contextPanel(api,getEngine,post) {
             report();
           }
           break;
+        case "replaceDraftFile": {
+          const {id,draftKey:key}=message, previous=attachments;
+          if (!api.chooseAttachment || !api.confirmAction || !key || key!==draftKey || !previous.has(id)) break;
+          const file=await api.chooseAttachment();
+          if (!file || draftKey!==key || previous!==attachments) break;
+          const label=references().find(ref=>ref.id===id).label;
+          if (!await api.confirmAction("Replace "+label+" in this draft?",file)) break;
+          const item=/\.(png|jpe?g|webp)$/i.test(file) ? await api.readAttachmentImage(file) : await textFile(file);
+          if (draftKey!==key || previous!==attachments) break;
+          const checked=new Map(previous);
+          checked.delete(id);
+          const replacementId=append(checked,withSource(item,file,draftWorkspace));
+          // Keep the order of every chip, including any independently attached duplicates.
+          const next=new Map([...previous].map(pair=>pair[0]===id ? [replacementId,item] : pair));
+          await replace(next,{id,label,previous,replacementId,swap:true},
+            {replacedId:id,replacementId,reference:"@"+(item.sourcePath || item.name),swap:true});
+          break;
+        }
         case "attach": {
           if (api.chooseAttachmentFiles) { await addFiles(await api.chooseAttachmentFiles(false)); break; }
           const file=await api.chooseAttachment();
@@ -550,7 +569,7 @@ export function contextPanel(api,getEngine,post) {
           if (removedAttachment && message.draftKey===draftKey && message.id===removedAttachment.id) {
             const replacedId=removedAttachment.replacementId;
             await replace(removedAttachment.previous,undefined,replacedId ?
-              {replacedId,replacementId:message.id,updatedSource:true} : {restoredId:message.id});
+              {replacedId,replacementId:message.id,...(removedAttachment.swap ? {undoSwap:true} : {updatedSource:true})} : {restoredId:message.id});
           }
           break;
         }

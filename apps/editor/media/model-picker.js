@@ -212,12 +212,12 @@ function modelPicker(by, post, onSelect, desktop) {
     const ranks = new Map(favoriteModels.map((id, rank) => [id, rank]));
     const query = search.value.trim().toLowerCase();
     const terms = query.split(/\s+/);
-    const visible = catalog.filter(model => {
-      const inFilter = imageChoices ? imageRoutes.models.includes(model.id) :
-        (price === "all" || model.priceTier === price) && (!favoritesOnly || ranks.has(model.id)) && (!fitsOnly || fits(model));
+    const matches = catalog.filter(model => {
       const description = [model.id,model.displayName,model.description,model.capabilitiesText,...(model.capabilities || [])].join(" ").toLowerCase();
-      return inFilter && terms.every(term=>description.includes(term));
+      return terms.every(term=>description.includes(term));
     });
+    const visible = matches.filter(model => imageChoices ? imageRoutes.models.includes(model.id) :
+      (price === "all" || model.priceTier === price) && (!favoritesOnly || ranks.has(model.id)) && (!fitsOnly || fits(model)));
     const exactName = model => query === model.id.toLowerCase() || query === model.displayName?.toLowerCase();
     visible.sort((a, b) => Number(exactName(b)) - Number(exactName(a)) || compareDraft(a,b) ||
       (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size));
@@ -239,6 +239,28 @@ function modelPicker(by, post, onSelect, desktop) {
     if (desktop) by("modelColumns").hidden = !rows.length;
     const empty = by("modelEmpty");
     empty.hidden = rows.length > 0 || autoMatch;
+    if (desktop) {
+      const relax=by("modelRelax");
+      relax.hidden=!query || imageChoices || !matches.length || empty.hidden;
+      if (!relax.hidden) {
+        // Remove the smallest set of filters needed to reveal a match.
+        const rules=[
+          [labels[price],m=>price!=="all" && m.priceTier!==price,()=>{price="all";}],
+          ["Favorites",m=>favoritesOnly && !ranks.has(m.id),()=>{favoritesOnly=false;}],
+          ["Fits this draft",m=>fitsOnly && !fits(m),()=>{fitsOnly=false;}],
+        ];
+        const excluded=matches.map(model=>rules.filter(([,test])=>test(model)));
+        const clear=excluded.sort((a,b)=>a.length-b.length)[0];
+        const count=excluded.filter(set=>set.every(rule=>clear.includes(rule))).length;
+        relax.textContent="Show "+count+(count===1 ? " match" : " matches")+" outside "+clear.map(rule=>rule[0]).join(" + ");
+        relax.onclick=()=>{
+          for (const [,,remove] of clear) remove();
+          updateFilters();
+          render();
+          search.focus();
+        };
+      }
+    }
     empty.textContent = query ? "No matching models in this view." : filterCount > 1 ? "No models match these filters." :
       imageChoices ? "No image-capable models are configured." : favoritesOnly ? "Star a model to see it here." :
       fitsOnly ? "No model has a known limit that fits this draft." :
@@ -267,6 +289,14 @@ function modelPicker(by, post, onSelect, desktop) {
     post("getModelFavorites");
   }
   trigger.onclick = () => open(false);
+  if (desktop) by("draftFindFit").onclick=()=>{
+    if (route?.directive) { by("modelRouteAction").click(); return; }
+    favoritesOnly=false;
+    price="all";
+    fitsOnly=!!draft;
+    updateFilters();
+    open(false);
+  };
   if (by("chooseImageModel")) by("chooseImageModel").onclick = () => open(true);
   dialog.onclose = () => {
     if (!dialog.open && imageChoices) {
@@ -386,6 +416,12 @@ function modelPicker(by, post, onSelect, desktop) {
     trigger.setAttribute("aria-busy", String(routePending));
     detail.hidden = !visible;
     action.hidden = !estimate?.modelDirectiveRange && !(estimate?.overBudget && draft);
+    if (desktop) {
+      const extra=estimate?.estimatedTokens-estimate?.inputLimit;
+      by("draftCapacity").hidden=!visible || !estimate?.overBudget || !(extra>0);
+      by("draftShortfall").textContent=extra>0 ? extra.toLocaleString()+" tokens over" : "";
+      by("draftFindFit").textContent=estimate?.modelDirectiveRange ? "Edit model in prompt" : "Show fitting models";
+    }
     if (!action.hidden) action.textContent = estimate.modelDirectiveRange ? "Edit model in prompt" : "Show models that fit";
     const selected = catalog.find(model => model.id === trigger.value);
     showTrigger(selected, Boolean(trigger.value && !selected));

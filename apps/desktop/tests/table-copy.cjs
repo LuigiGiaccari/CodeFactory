@@ -54,12 +54,20 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await expanded.getByText("Copy 1 row as Markdown",{exact:true}).click();
   assert.equal(await readClipboard(),markdown.split("\r\n").slice(0,3).join("\r\n")+"\r\n");
   await filter.fill("Guide");
+  await expanded.getByLabel("Search column").selectOption({label:"Notes"});
+  assert.equal(await expanded.locator("tbody tr:visible").count(),0);
+  await expanded.getByLabel("Search column").selectOption({label:"Item"});
+  await expanded.getByLabel("Cell matching").selectOption("exact");
+  await filter.fill("Guid");
+  assert.equal(await expanded.locator("tbody tr:visible").count(),0);
+  await filter.fill("Guide");
   await filtered.click();
   await expanded.getByText("Copy 1 row for spreadsheet",{exact:true}).click();
   assert.equal(await readClipboard(),sheet.split("\r\n").filter((_,i)=>i!==1).join("\r\n"));
   await filter.fill("missing");
   assert.equal(await expanded.locator("tbody tr:visible").count(),0);
-  await expanded.getByRole("button",{name:"Copy all",exact:true}).click();
+  assert.ok(await expanded.getByRole("button",{name:"Clear table search"}).isVisible());
+  await expanded.getByRole("button",{name:"Copy all 2 rows",exact:true}).click();
   assert.ok(await expanded.getByText("Copy 0 rows as Markdown",{exact:true}).isDisabled());
   await expanded.getByText("Copy all as Markdown",{exact:true}).click();
   assert.equal(await readClipboard(),markdown+"\n");
@@ -91,7 +99,10 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   const right=region.getByRole("button",{name:"Scroll table right"});
   await right.waitFor();
   const range=region.locator(".table-range");
-  await range.filter({hasText:/Cols 1.* of 5/}).waitFor();
+  // The pinned first column also appears at the far right ("Cols 1, 5 of 5").
+  // Wait for the scroll event to report the left edge before testing navigation.
+  await region.locator(":scope[data-more-right]:not([data-more-left]) .table-range")
+    .filter({hasText:/^Cols 1(?:–\d+)? of 5$/}).waitFor();
   assert.notEqual(await region.getAttribute("data-more-right"),null);
   const firstRange=await range.innerText();
   assert.equal(await region.getByRole("button",{name:"Expand table"}).evaluate(el=>getComputedStyle(el).opacity),"1");

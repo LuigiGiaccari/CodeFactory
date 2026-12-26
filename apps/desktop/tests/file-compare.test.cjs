@@ -4,7 +4,19 @@ const fs=require("node:fs/promises");
 const os=require("node:os");
 const path=require("node:path");
 const {compareFiles}=require("../workspace-files.cjs");
-const {fileComparisonRows}=require("../media/file-compare.js");
+const {fileComparisonRows,comparisonAnchor}=require("../media/file-compare.js");
+
+test("refresh and swap retain the line of the active file or identify the nearest remaining hit",()=>{
+  const saved={side:"before",line:92,matched:true};
+  const view={rows:[{before:8,after:92},{before:86},{before:92,after:184}],matches:[0,1,2]};
+  assert.deepEqual(comparisonAnchor(view,saved,false),{index:2,match:2,missing:false});
+  assert.deepEqual(comparisonAnchor(view,saved,true),{index:0,match:0,missing:false});
+  view.matches.pop();
+  assert.deepEqual(comparisonAnchor(view,saved,false),{index:1,match:1,missing:true});
+  assert.equal(comparisonAnchor(view,{...saved,matched:false},false).index,2);
+  view.matches=[];
+  assert.equal(comparisonAnchor(view,saved,false).missing,true);
+});
 
 test("comparison links retain each side's line numbers across insertions and gaps",async()=>{
   const {replacementDiff}=await import("../../../packages/engine/review-diff.js");

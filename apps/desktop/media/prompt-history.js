@@ -6,6 +6,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
   const edit=by("historyEdit"), insert=by("historyInsert");
   const show=by("showExchange"), view=by("historyExchange"), back=by("backToHistory");
   const reply=by("exchangeReply"), notice=by("exchangeNotice");
+  const previous=by("exchangePrevious"), next=by("exchangeNext"), copy=by("exchangeCopy");
   let ticket=0, previousScroll=0;
   const replies=by("historyReplies");
   let selected, limit, remainingPages, scan, timer;
@@ -54,18 +55,35 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
     by("historyHeading").textContent="Prompt history";
     by("exchangePrompt").textContent=notice.textContent="";
     reply.replaceChildren();
+    copy.onclick=null;
   }
-  show.onclick=()=>{
+  function showExchange() {
     const item=read().prompts[selected];
-    previousScroll=list.scrollTop;
+    if (view.hidden) previousScroll=list.scrollTop;
+    const row=by("historyOption-"+selected);
+    previous.hidden=next.hidden=!scan;
+    previous.disabled=!row.previousElementSibling;
+    next.disabled=!row.nextElementSibling;
+    copy.disabled=true;
+    copy.onclick=null;
+    reply.replaceChildren();
     by("historyHeading").textContent="Original exchange";
     by("exchangePrompt").textContent=item.original;
     notice.textContent="Loading reply…";
     view.hidden=back.hidden=false;
     by("exchangeContent").scrollTop=0;
-    back.focus();
+    if (!view.contains(document.activeElement) || document.activeElement?.disabled) back.focus();
     exchange(item.messageIndex,++ticket);
-  };
+  }
+  show.onclick=showExchange;
+  for (const [button,relation] of [[previous,"previousElementSibling"],[next,"nextElementSibling"]]) {
+    button.onclick=()=>{
+      const target=by("historyOption-"+selected)?.[relation];
+      if (!target) return;
+      select(+target.dataset.index,false);
+      showExchange();
+    };
+  }
   function receiveExchange(message) {
     if (!dialog.open || view.hidden || message.ticket!==ticket) return;
     if (message.error || message.prompt?.replace(/\r\n?/g,"\n")!==read()?.prompts[selected]?.original) {
@@ -78,10 +96,32 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
     }
     markdownReply(reply,{interactiveLinks:false,headingOffset:2,decorateCell:decorateDesktopVerdict}).append(message.reply,true);
     notice.textContent=message.truncated ? "Preview limited to the first 200,000 characters." : "";
+    if (scan) {
+      const walker=document.createTreeWalker(reply,NodeFilter.SHOW_TEXT);
+      const nodes=[];
+      while (walker.nextNode()) nodes.push(walker.currentNode);
+      for (const text of nodes) {
+        const marked=document.createDocumentFragment();
+        appendSearchHighlights(marked,text.data,scan.query);
+        if (marked.childElementCount) text.replaceWith(marked);
+      }
+      reply.querySelector("mark")?.scrollIntoView({block:"center"});
+    }
+    copy.disabled=false;
+    copy.textContent=message.truncated ? "Copy preview" : "Copy reply";
+    copy.onclick=async()=>{
+      try {
+        await window.codefactory.copyText(message.reply);
+        if (ticket===message.ticket) copy.textContent="Copied";
+      } catch {
+        if (ticket===message.ticket) notice.textContent="Could not copy. Select the reply text to copy manually.";
+      }
+    };
   }
   back.onclick=()=>{
     hideExchange();
     list.scrollTop=previousScroll;
+    by("historyOption-"+selected)?.scrollIntoView({block:"nearest"});
     show.focus({preventScroll:true});
   };
   function receiveReplyPage(message) {
@@ -98,6 +138,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
       }
       if (!loaded) session.prompts.push({original,messageIndex});
       scan.snippets.push(message.replySnippets[i]);
+      scan.numbers.push(message.promptNumbers?.[i]);
     }
     scan.before=message.before;
     if (session.prompts.length===scan.snippets.length) session.before=message.before;
@@ -118,9 +159,14 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
       row.dataset.index=index;
       row.setAttribute("role","option");
       row.setAttribute("aria-selected","false");
-      number.textContent=String(index+1);
+      number.textContent=scan && scan.numbers[index] ? "#"+scan.numbers[index] : String(index+1);
       const begin=Math.max(0,at-32);
-      if (scan) snippet.append("Reply · ");
+      if (scan) {
+        const origin=document.createElement("span");
+        origin.className="history-origin";
+        origin.textContent=item.original.trim().replace(/\s+/g," ").slice(0,180);
+        snippet.append(origin);
+      }
       else if (text!==item.original) snippet.append("Edited · ");
       if (begin) snippet.append("…");
       snippet.append(text.slice(begin,at));
@@ -132,7 +178,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
       snippet.append(text.slice(at+term.length,at+term.length+160));
       row.append(number,snippet);
       row.onclick=()=>{select(index,false);list.focus({preventScroll:true});};
-      row.ondblclick=()=>close(index);
+      row.ondblclick=()=>{if (scan) show.click(); else close(index);};
       rows.push(row);
     });
     const top=list.scrollTop;
@@ -149,7 +195,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
     more.disabled=!!(session.ticket || timer);
     more.textContent=more.disabled ? "Loading…" : error ? "Try again" : scan ? "Search older replies" : "Load older prompts";
     if (scan) {
-      count.textContent=error || (matches ? rows.length+" matching "+(rows.length===1 ? "reply" : "replies")+" · Prompt preview below" :
+      count.textContent=error || (matches ? rows.length+" matching "+(rows.length===1 ? "reply" : "replies")+" · Enter opens exchange" :
         more.disabled ? "Searching replies…" : older ? "No matching replies so far." : "No matching replies.");
       return;
     }
@@ -159,7 +205,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
   }
   function reset() {
     clearTimeout(timer);
-    scan=replies.checked && query.value.trim() ? {query:query.value.trim(),snippets:[]} : undefined;
+    scan=replies.checked && query.value.trim() ? {query:query.value.trim(),snippets:[],numbers:[]} : undefined;
     timer=scan && setTimeout(()=>{timer=undefined;refresh();},150);
     selected=undefined;
     remainingPages=10;
@@ -202,7 +248,14 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
   edit.onclick=()=>close(selected);
   insert.onclick=()=>close(selected,true);
   dialog.addEventListener("keydown",event=>{
-    if (event.isComposing || event.defaultPrevented || ![query,list].includes(event.target)) return;
+    if (event.isComposing || event.defaultPrevented) return;
+    if (event.key==="Escape" && !view.hidden) {
+      event.preventDefault();
+      event.stopPropagation();
+      back.click();
+      return;
+    }
+    if (![query,list].includes(event.target)) return;
     if (event.key==="Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -211,7 +264,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
     }
     if (event.key==="Enter") {
       event.preventDefault();
-      (event.ctrlKey || event.metaKey ? insert : edit).click();
+      (event.ctrlKey || event.metaKey ? insert : scan ? show : edit).click();
       return;
     }
     if (!["ArrowDown","ArrowUp"].includes(event.key)) return;

@@ -33,6 +33,9 @@ test("review previews read only the current result and its first failed command"
   manifest.updatedAt="later metadata change";
   assert.deepEqual(await reviewResultPreview(home,manifest,revision),{
     reply:"One test failed.",fileCount:2,truncated:false,failure:{command:'test "a b"',reason:"Exit 1"}});
+  const inspected=await reviewResultPreview(home,manifest,revision,{showOutput:true});
+  assert.equal(inspected.failure.output,"details\nprivate");
+  await assert.rejects(reviewResultPreview(home,manifest,"stale",{showOutput:true}),/conversation changed/);
   await assert.rejects(reviewResultPreview(home,manifest,"stale"),/conversation changed/);
   await assert.rejects(reviewResultPreview(home,{...manifest,outcome:"in_progress"},revision),/conversation changed/);
   manifest.messages.push({role:"user",content:"Retry"},{role:"assistant",content:"private",tool_calls:[{}]});
@@ -59,6 +62,8 @@ test("original exchanges use journal positions across parts and omit attachments
   const search=async(query,before)=>(await promptHistory(home,manifest,before,query)).replySnippets;
   assert.deepEqual(await search("ANSWER"),["Third answer","","First answer"]);
   assert.deepEqual(await search("answer",260),["","First answer"]);
+  assert.deepEqual((await promptHistory(home,manifest,undefined,"answer")).promptNumbers,[3,2,1]);
+  assert.deepEqual((await promptHistory(home,manifest,260,"answer")).promptNumbers,[2,1]);
   for (const query of ["private","raw data","Working"]) assert.deepEqual(await search(query),["","",""]);
   assert.deepEqual(await promptExchange(home,manifest,0),{prompt:prompt.content,reply:"First answer",truncated:false});
   assert.deepEqual(await promptExchange(home,manifest,259),{prompt:prompt.content});
@@ -168,6 +173,13 @@ test("usage insights page archived calls and export full accounting without tran
   assert.deepEqual(filtered.inferences,[...b.inferences,...olderB.inferences].sort((a,b)=>b.index-a.index));
   assert.equal(filtered.cost.calls,106);
   assert.equal(filtered.cost.failedCalls,36);
+  const allB=await engine.requestInsights({...scope,model:"b",includeTotals:true});
+  assert.deepEqual(allB.inferences,b.inferences);
+  assert.equal(allB.before,b.before);
+  assert.equal(allB.matchingTotals.calls,106);
+  assert.equal(allB.matchingTotals.failed,36);
+  assert.equal(allB.matchingTotals.tokens,106*(110+105));
+  assert.equal((await engine.requestInsights({...scope,model:"b",order:"tokens",failures:true,includeTotals:true})).matchingTotals.calls,36);
   const errors=await engine.conversationUsageSummary({...scope,filter:{model:"b",failures:true}});
   assert.deepEqual(errors.inferences,failed.inferences);
   assert.equal(errors.cost.calls,36);

@@ -45,6 +45,10 @@ body > header {
 #modelDialog #expectedModel { color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
 #modelDialog:has(.model-row[data-expected=true]) #expectedModel { display:none }
 #modelRouteAction { padding:3px 6px; font:500 var(--type-meta) var(--ui) }
+#modelRelax { align-self:flex-start; font-size:var(--type-meta); padding:4px 8px }
+#draftCapacity:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; padding:3px 0; font-size:var(--type-meta); color:var(--text) }
+#draftCapacity button { padding:3px 6px; min-height:24px; font-size:inherit }
+#draftTokenSources [data-largest] { font-weight:650; color:var(--accent) }
 #modelDialog .model-footer {
   display:flex; flex-wrap:wrap; justify-content:space-between; gap:.3rem 1rem;
   margin-top:auto; padding-top:7px; border-top:1px solid var(--side-edge);
@@ -131,6 +135,7 @@ body > header {
 #renameChatTitle { display:block; min-height:36px; border:1px solid var(--border); border-radius:6px; background:var(--field); color:var(--text); padding:6px 9px; font-weight:400 }
 #renameChatTitle:focus { outline:2px solid var(--focus); outline-offset:0; border-color:transparent }
 #scheduleDialog .decision-body { display:grid; gap:10px; grid-template-columns:minmax(0,1fr) }
+#scheduleHeading { overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
 #scheduleDialog p { margin:0; color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
 #scheduleDialog p:empty, #scheduleDialog .schedule-existing:has(#editSchedule[hidden]), #scheduleForm:has(#cancelScheduleEdit:not([hidden])) #dismissSchedule { display:none }
 .schedule-message { display:flex; flex-wrap:wrap; gap:4px 8px; justify-content:space-between; align-items:baseline }
@@ -138,9 +143,9 @@ body > header {
 #scheduleDialog #schedulePrompt { margin:0; padding:8px; width:100%; min-height:5rem; resize:vertical }
 #scheduleForm:has(#schedulePrompt[aria-invalid=true]) #scheduleLength { color:var(--text); font-weight:600 }
 .schedule-time,#scheduleRecurrence { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:10px; margin:0 }
-#scheduleRecurrence { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:end }
+#scheduleRecurrence { grid-template-columns:repeat(3,minmax(0,1fr)); align-items:end }
 #scheduleForm :is(select,input) { display:block; min-width:0; width:100%; height:36px; margin-top:4px; padding:5px 8px; border:1px solid var(--border); border-radius:5px }
-#scheduleDialog #schedulePreview { color:var(--accent); font-weight:500 }
+#scheduleDialog #schedulePreview { color:var(--accent); font-weight:500; white-space:pre-line; overflow-wrap:anywhere }
 #scheduleDialog #scheduledDetails { white-space:pre-wrap; overflow:auto; padding:14px 16px; font:400 var(--type-control) var(--ui); color:var(--text) }
 #scheduleDialog #scheduleStatus { padding:6px 16px; overflow:auto; max-height:18vh; color:var(--text) }
 #scheduleDialog .schedule-existing p { flex-basis:100% }
@@ -965,6 +970,15 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #attachmentSavings div { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:6px 0 }
 #attachmentSavings input { width:6em; max-width:100%; padding:4px; background:var(--field); border:1px solid var(--side-edge); border-radius:5px }
 #attachmentSavings small { color:var(--secondary); font-size:inherit }
+#rangeActions button,#matchExcerpt button { padding:4px 8px; min-height:26px; font-size:var(--type-meta) }
+#attachmentFind #matchContext { width:4.5em; padding:4px }
+#matchExcerpt { color:var(--secondary); font-size:var(--type-meta) }
+#swapFile select { max-width:min(220px,54vw) }
+#attachMenu:has(#swapFile:not([hidden])) :is(#attach,#attachSelection,#attachHighlighted,#attachHighlightDetail,#attachImage,small:last-child) { display:none }
+#attachmentFind #matchContext { width:4.5em; border:1px solid var(--side-edge); border-radius:4px; background:var(--field); color:var(--text); padding:3px }
+#swapFile label { margin:5px 9px; display:flex; gap:8px; align-items:center }
+#draftFileCost { font:400 var(--type-meta) var(--ui); color:var(--secondary); overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#draftFileCost[hidden] { display:none }
 #attachmentExcerpt { padding:7px; border-inline-start:3px solid var(--accent); max-height:12vh; overflow:auto;
   white-space:pre; margin:6px 0; background:var(--field); color:var(--text); font:normal var(--type-meta) var(--mono) }
 #applyAttachmentLines { margin-inline-end:6px }
@@ -1025,13 +1039,28 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 :is(#attachmentFind,#archiveMatches) button:has(.ui-icon) { background:transparent; border-color:transparent; padding:4px }
 :is(#attachmentFind,#archiveMatches) button:has(.ui-icon):hover:enabled { background:var(--hover) }
 :is(#attachmentFindPrevious,#archivePreviousMatch) .ui-icon { transform:rotate(180deg) }
-#attachmentsDialog .attachment-preview-content.numbered {
+#attachmentsDialog .attachment-preview-content:is(.numbered,.trimming) {
   display:flex; align-items:flex-start; padding-inline:0;
   --line-tint:color-mix(in srgb,var(--accent) 12%,transparent);
 }
-#attachmentsDialog .attachment-preview-content.numbered > pre {
+#attachmentsDialog .attachment-preview-content:is(.numbered,.trimming) > pre {
   flex:1 0 auto; padding-inline:12px; white-space:pre; font:400 var(--type-code) var(--mono);
   background:linear-gradient(var(--line-tint),var(--line-tint)) 0 calc(var(--attachment-active-line,-1) * 1lh)/100% 1lh no-repeat;
+}
+#attachmentsDialog .attachment-preview-content.trimming > #attachmentText {
+  white-space:pre; font:400 var(--type-code) var(--mono);
+  background:linear-gradient(var(--line-tint),var(--line-tint)) 0 calc(var(--attachment-active-line,-1)*1lh)/100% 1lh no-repeat,
+    linear-gradient(color-mix(in srgb,var(--accent) 21%,transparent) 0 0) 0 calc(var(--first-kept,0)*1lh)/100% calc(var(--kept-lines,0)*1lh) no-repeat;
+}
+@media(max-height:610px) {
+  #attachmentsDialog:has(#attachmentSavings[open]) .attachment-review-preview { display:flex; flex-direction:column }
+  #attachmentSavings[open] { margin:0 0 4px }
+  #attachmentSavings[open] div { gap:4px; margin:4px 0 }
+  #attachmentsDialog:has(#attachmentSavings[open]) .attachment-preview-content { min-height:9lh; max-height:34vh }
+  #attachmentsDialog:has(#attachmentSavings[open]) .attachment-picker { padding:5px 14px; flex-direction:row; align-items:center }
+  #attachmentsDialog:has(#attachmentSavings[open]) .attachment-picker > span { flex-shrink:0 }
+  #attachmentsDialog:has(#attachmentSavings[open]) .attachment-review-preview { padding-block:6px }
+  #attachmentsDialog:has(#attachmentSavings[open]) .attachment-preview-header button { padding:3px 6px; min-height:26px; font-size:var(--type-meta) }
 }
 .attachment-line-numbers {
   flex:none; position:sticky; left:0; padding:0 10px 0 12px; border-right:1px solid var(--side-edge);
@@ -1145,6 +1174,8 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #insightsDialog .inference-section { container-type:inline-size }
 #insightsDialog .inference-section .summary-header { justify-content:flex-start; gap:6px 8px; margin:4px 0 }
 #inferenceHeading { margin:0 auto 0 0; font:600 var(--type-control) var(--ui) }
+#usageFilters { display:none }
+#matchingUsage { font:500 var(--type-meta) var(--ui); padding:4px 0; color:var(--accent); overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
 #inferenceOrder { field-sizing:content; max-width:100% }
 #inferenceModel { flex:1 1 6rem; min-width:0; text-overflow:ellipsis }
 #exportCallOptions:not([hidden]) { display:flex; flex-wrap:wrap; gap:5px 8px; align-items:center;
@@ -1246,12 +1277,21 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #inferenceMissing { margin:6px 0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #inferenceMissing p { margin:.3rem 0 }
 @container (max-width:440px) {
+  #insightsDialog #usageFilters { display:block; flex:1 1 11rem; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+  #usageFilters[aria-expanded=false] ~ :is(#inferenceOrder,#inferenceModel,#failedInferences),
+  #insightsDialog .summary-header:has(#usageFilters) #inferenceHeading { display:none }
+  #usageFilters[aria-expanded=true] { flex-basis:100% }
+  #inferenceChart[data-ranked=true][data-layout=rows] { max-height:none; overflow:visible; scrollbar-gutter:auto }
+  #exportCallOptions:not([hidden]) { gap:3px 6px; padding:4px }
+  #exportCallScope { flex-basis:100% }
+  #exportCallOptions button { font:500 var(--type-meta) var(--ui); min-height:28px; padding:3px 8px }
+  #inferenceChart[data-layout=rows] button span:nth-child(n+3) { font:400 var(--type-meta) var(--ui) }
   #insightsDialog #selectedInference dl { grid-template-columns:repeat(3,minmax(0,1fr)) }
   #selectedInference dl > div:first-child { grid-column:span 2 }
   #inferenceRowHead:not([hidden]) { display:none }
-  #inferenceChart[data-layout=rows] button { grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px 8px; border-bottom:1px solid var(--side-edge) }
+  #inferenceChart[data-layout=rows] button { grid-template-columns:1fr .9fr 1.65fr; gap:0 6px; padding:4px 6px; border-bottom:1px solid var(--side-edge) }
   #inferenceChart[data-layout=rows] button span:first-child { grid-column:span 2 }
-  #inferenceChart[data-layout=rows] button span:nth-child(n+3)::before { content:attr(data-label); display:block; font:500 var(--type-meta) var(--ui); color:var(--secondary) }
+  #inferenceChart[data-layout=rows] button span:nth-child(4)::after { content:" tokens" }
   #inferenceChart[data-layout=rows] button span:nth-child(4) { text-align:start }
 }
 #usageMix { margin:4px 0 12px }
@@ -1770,7 +1810,14 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #settingsFileDialog { width:min(48rem,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto }
 #settingsFilePath, #settingsFileStatus { color:var(--secondary); overflow-wrap:anywhere }
 #settingsFileContents { max-height:55vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text }
-#settingsFileDialog form { display:flex; gap:8px; justify-content:flex-end }
+#settingsFileDialog form { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end }
+#shortcutDialog { width:min(34rem,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto }
+#shortcutSearch { width:100%; box-sizing:border-box; padding:7px 10px; border:1px solid var(--border); border-radius:6px; background:var(--field); color:var(--text) }
+#shortcutList { padding:0; max-height:55vh; overflow:auto }
+#shortcutList li { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px }
+#shortcutList li:nth-child(odd), #shortcutList kbd { background:color-mix(in srgb,currentColor 7%,transparent); border-radius:5px }
+#shortcutList kbd { padding:3px 6px; font-size:.94em }
+#shortcutDialog form { text-align:right }
 #desktop-update-status { margin:4px 0; color:var(--secondary); font:400 var(--type-control) var(--ui); overflow-wrap:anywhere }
 #desktop-update-status:empty { display:none }
 @media (max-width: 520px) {
@@ -1917,7 +1964,10 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #historyMatches [aria-selected=true] { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent) }
 #historyMatches small { flex:none; color:var(--secondary); font-variant-numeric:tabular-nums; min-width:2ch }
 #historyMatches span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; user-select:text }
-#historyMatches mark { color:inherit; font-weight:650; background:color-mix(in srgb,var(--accent) 24%,transparent) }
+#historyMatches mark, #exchangeReply mark { color:inherit; font-weight:650; background:color-mix(in srgb,var(--accent) 24%,transparent) }
+#historyMatches .history-origin { display:block; font-size:var(--type-meta); color:var(--secondary); margin-bottom:3px }
+.exchange-actions { display:flex; flex-wrap:wrap; gap:5px; align-items:center }
+.exchange-actions button { padding:5px 8px; font-size:var(--type-control) }
 #historyPreview { border-top:1px solid var(--border); padding:10px 4px; white-space:pre-wrap; overflow:auto; min-height:3rem; max-height:18vh; overflow-wrap:anywhere; user-select:text }
 .history-actions { display:flex; flex:none; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px }
 .history-actions span { flex:1 1 11rem }

@@ -19,11 +19,16 @@ function checkedTarget(target,ref) {
 
 async function scopes(run,target,ref) {
   if (target==="uncommitted") return [{name:"staged",args:["diff","--cached"]},{name:"unstaged",args:["diff"]},{name:"untracked"}];
-  const sha=(await run(["rev-parse","--verify","--end-of-options",ref+"^{commit}"])).trim();
+  let sha;
+  try { sha=(await run(["rev-parse","--verify","--end-of-options",ref+"^{commit}"])).trim(); }
+  catch (error) {
+    if (error.code===128) throw Error("Could not resolve this Git revision. Choose a local branch or commit.");
+    throw error;
+  }
   if (target==="base") {
     const head=(await run(["rev-parse","--verify","HEAD^{commit}"])).trim();
     const base=(await run(["merge-base",sha,head])).trim();
-    return [{name:"branch",args:["diff",base,head],base,head}];
+    return [{name:"branch",args:["diff",base,head],base,head,resolved:sha}];
   }
   const [,parent]=(await run(["rev-list","--parents","-n","1",sha])).trim().split(" ");
   return [{name:"commit",head:sha,base:parent,args:parent ? ["diff",parent,sha] : ["diff-tree","--root","--no-commit-id","-r",sha]}];
@@ -51,6 +56,20 @@ async function unstagedFlags(root,path,options) {
 
 function diffRunner(root, signal) {
   return (args,maxBuffer=4*1024*1024)=>git(root,["--literal-pathspecs","-c","diff.suppressBlankEmpty=false",...args],{maxBuffer,signal});
+}
+
+// Local suggestions only. Use immutable commit IDs for the selected values.
+export async function reviewRevisions(root,signal,clean) {
+  const run=diffRunner(root,signal);
+  const branches=await run(["for-each-ref","--sort=-committerdate","--count=50",
+    "--format=%(objectname)%00%(refname:short)%00%(subject)","refs/heads"]);
+  const commits=await run(["log","-n","40","--no-show-signature","--format=%H%x00%x00%s","--"])
+    .catch(error=>{ if (error.code===128) return ""; throw error; });
+  return (branches+"\n"+commits).split("\n").flatMap(row=>{
+    const [sha,branch,subject]=row.split("\0");
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(sha) || subject===undefined) return [];
+    return [{sha,branch:clean(branch),subject:clean(subject).slice(0,120)}];
+  });
 }
 
 function listPaths(run,set,path=".") {
@@ -205,7 +224,8 @@ const patchSalt=randomUUID();
 
 // Use the very same excerpts and token accounting for the local preview and
 // the paid review. Never trust paths or diff contents from a view.
-export async function reviewChanges({root,target,ref,config,model,clean,trackedCall,signal,preview=false,selection,revision,reviewedHunks}) {
+export async function reviewChanges({root,target,ref,config,model,clean,trackedCall,signal,preview=false,selection,revision,reviewedHunks,
+    hunkSelection,expandFile,snapshotIds}) {
   checkedTarget(target,ref);
   if (selection!==undefined && (!Array.isArray(selection) || selection.length>checklistLimit ||
       selection.some(id=>typeof id!=="string" || !/^[a-f0-9]{64}$/.test(id)) ||
@@ -216,7 +236,7 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
   const run=diffRunner(root,signal);
   const sets=await scopes(run,target,ref);
   const hunks=[],limit=Math.min(8192,budget(config,model));
-  const files=[],selected=[],inputs=[];
+  const files=[],selected=[],inputs=[],snapshot=[];
   let total=0,reviewed=0,partial=0;
   const groups=await Promise.all(sets.map(set=>listPaths(run,set)));
   for (const [i,paths] of groups.entries()) {
@@ -230,6 +250,7 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
       const id=fingerprint([root,target,ref,set.name,path]);
       const file={id,scope:set.name,path:clean(path),blocked,selected:!blocked && (!pending || pending.delete(id)),hunks:0};
       files.push(file);
+      if (preview && !blocked && snapshotIds?.has(id) && snapshot.length<40) snapshot.push({file,path,set});
       if (blocked) file.reason="private or unsupported path";
       if (file.selected) {
         if (!preview && !pending && total>40) file.reason="review limit";
@@ -262,7 +283,7 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
       if (preview || pending) {
         const digest=fingerprint(diff);
         inputs.push([file.id,digest]);
-        if (preview || reviewedHunks) file.stamp=fingerprint([patchSalt,file.id,digest]);
+        if (preview || reviewedHunks || hunkSelection) file.stamp=fingerprint([patchSalt,file.id,digest]);
       }
       const pieces=validText(diff) ? diff.match(/^@@ .*?(?=^@@ |(?![\s\S]))/gms) ?? [] : [];
       // Only a completed review of this exact patch can cover a hunk. A
@@ -270,9 +291,30 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
       const previous=reviewedHunks?.get(file.id);
       const covered=previous?.stamp===file.stamp ? previous?.indexes : undefined;
       const available=pieces.length-(covered?.size || 0);
+      const choice=hunkSelection?.[file.id];
+      if (choice && (choice.stamp!==file.stamp || !Array.isArray(choice.excluded) ||
+          choice.excluded.length>pieces.length || choice.excluded.some(i=>!Number.isSafeInteger(i) || i<0 || i>=pieces.length))) {
+        // Never reapply ordinal selections to a changed patch. Require the
+        // user to inspect it again instead of broadening a paid request.
+        if (!preview) throw staleReview();
+        file.resetHunks=true;
+        file.reason="patch changed · reselect file";
+        file.selected=false;
+        continue;
+      }
+      const omitted=new Set(choice?.excluded);
+      if (preview) {
+        file.available=available;
+        if (expandFile===file.id) file.parts=pieces.flatMap((piece,index)=>{
+          if (covered?.has(index)) return [];
+          const lines=clean(piece).split("\n");
+          const excerpt=[lines[0],...lines.slice(1).filter(line=>/^[+-]/.test(line)).slice(0,5)];
+          return [{index,text:excerpt.map(line=>line.slice(0,240)).join("\n")}];
+        });
+      }
       for (const [part,piece] of pieces.entries()) {
         if (hunks.length>=32) break;
-        if (covered?.has(part)) continue;
+        if (covered?.has(part) || omitted.has(part)) continue;
         const range=/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(piece);
         if (!range) continue;
         const deleted=range[4]==="0";
@@ -285,16 +327,26 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
       if (file.hunks) reviewed++;
       if (file.hunks && file.hunks<available) partial++;
       if (!file.hunks || file.hunks<available) file.reason=!pieces.length ? "no reviewable text hunk" :
-        !available ? "already reviewed" : "context or hunk limit";
+        !available ? "already reviewed" : omitted.size && file.hunks+omitted.size===available ? "individual selection" : "context or hunk limit";
     }
   }
   for (const {file} of selected.slice(cursor)) file.reason="review limit";
+  // Explicit refresh verifies the displayed batch even if the user has since
+  // unchecked its files. The extra stamps never enter the paid review input.
+  const unchecked=snapshot.filter(({file})=>!file.stamp);
+  for (let i=0;i<unchecked.length;i+=4) {
+    await Promise.all(unchecked.slice(i,i+4).map(async ({file,path,set})=>{
+      const patch=await load({file:{},path,set});
+      if (patch!==undefined) file.stamp=fingerprint([patchSalt,file.id,fingerprint(patch)]);
+    }));
+  }
   const details=files.filter(file=>file.reason).slice(0,32).map(({path,scope,reason})=>({path,scope,reason}));
   const coverage={changes:total,reviewed,partial,hunks:hunks.length,skipped:total-reviewed,details};
   const summary={target,ref,base:sets[0].base,head:sets[0].head,model,coverage};
+  if (sets[0].head) summary.resolved=sets[0].resolved || sets[0].head;
   if (preview || pending) {
     const snapshot=fingerprint([root,summary,limit,selected.map(({file})=>file.id),inputs,hunks]);
-    if (preview) return {...summary,files,revision:snapshot,selected:selected.length,
+    if (preview) return {...summary,files,revision:snapshot,selected:files.filter(file=>file.selected).length,
       tokens:hunks.length ? estimateTokens(messages(instructions,hunks)) : 0};
     if (snapshot!==revision) throw staleReview();
   }
