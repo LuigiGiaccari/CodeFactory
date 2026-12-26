@@ -33,7 +33,7 @@ module.exports = async function verifyPrWatches(app,page) {
     try {
       const picker=page.getByRole("combobox",{name:"Workspace view"});
       await picker.waitFor();
-      assert.equal(await picker.inputValue(),"projects");
+      assert.equal(await picker.inputValue(),"conversations");
       await page.locator("#prWatchRefresh").click();
     } finally {
       await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),previousSize);

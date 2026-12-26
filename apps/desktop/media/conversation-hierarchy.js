@@ -132,10 +132,9 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
     status = document.createElement("span");
     status.className = "side-row-status";
     status.setAttribute("aria-hidden","true");
-    button.append(status);
+    button.prepend(status);
   }
   const quiet = ["saved","open","complete"].includes(symbol) && !row.unread;
-  status.toggleAttribute("data-quiet",quiet);
   const existing = status.firstElementChild;
   if (existing?.dataset.status !== symbol) {
     const icon = sidebarStatusGlyph(symbol);
@@ -160,9 +159,15 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
   button.classList.toggle("side-chat-compact",!!compact);
   const needsReview = !row.status && !row.reviewed && !!reviewLabels[row.outcome];
   const reviewHint=needsReview && (row.outcome==="complete" ? reviewLabels.complete : reviewLabels[row.outcome]+" · Needs review");
-  const signature = JSON.stringify([symbol,label,reviewHint,!!draftHelp,marker?.textContent,row.replyModel,location,row.lineChanges,compact,time,updated]);
-  if (meta.dataset.signature !== signature || !meta.contains(status) || (marker && !meta.contains(marker))) {
-    const parts = [status];
+  const signature = JSON.stringify([symbol,label,quiet,reviewHint,!!draftHelp,marker?.textContent,row.replyModel,location,row.lineChanges,compact,time,updated]);
+  if (meta.dataset.signature !== signature || (marker && !meta.contains(marker))) {
+    const parts = [];
+    if (!quiet && status.dataset.label) {
+      const stateLabel = document.createElement("span");
+      stateLabel.className = "side-state-label";
+      stateLabel.textContent = status.dataset.label;
+      parts.push(stateLabel);
+    }
     if (marker) parts.push(marker);
     if (needsReview) {
       const badge = document.createElement("span");
@@ -414,9 +419,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       if (!openInTab) closeDrawer();
     } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
   }
-  function activityLocation(row) {
+  function activityLocation(row,compact=false) {
     const project=projects.find(item=>item.id===row.projectId);
-    return [project?.name || row.projectName,row.folder?.split(/[\\/]/).filter(Boolean).at(-1),row.treeLabel].filter(Boolean).join(" / ");
+    const name=project?.name || row.projectName, folder=row.folder?.split(/[\\/]/).filter(Boolean).at(-1);
+    const showFolder=!compact || (folder!==name && project?.folders?.length!==1);
+    return [name,showFolder && folder,row.treeLabel].filter(Boolean).join(" / ");
   }
   function activityKey({projectId,folder,treeId,sessionId,windowId}) {
     return JSON.stringify([projectId,folder,treeId,sessionId,windowId]);
@@ -815,7 +822,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       open.setAttribute("aria-label",title);
       if (row.currentWindow) open.setAttribute("aria-current","true");
       else open.removeAttribute("aria-current");
-      showSidebarStatus(open,row,"",source === "recent" ? activityLocation(row) : pinLocation(row,row.projectId));
+      showSidebarStatus(open,row,"",source === "recent" ? activityLocation(row,true) : pinLocation(row,row.projectId));
       if (row.sessionId) {
         const actionState = JSON.stringify([row.projectId,row.folder,row.treeId,row.sessionId,title,row.pinned,
           row.updatedAt,row.reviewed,row.outcome,row.status,row.unread,row.section,row.sidebarProjectId]);

@@ -46,7 +46,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideViewPicker { field-sizing:content; flex:0 1 auto; min-width:0; max-width:100%; min-height:32px; border:1px solid var(--side-edge); border-radius:6px; padding:3px 4px; background:var(--surface); color:var(--text); font:600 var(--type-control) var(--ui) }
 #sideProjectsPane:not([hidden]) { display:grid; min-width:0; gap:8px; padding:8px; background:var(--side-rail); border-radius:6px }
 #sideProjectsPane .side-heading { flex-wrap:wrap }
-#sideProjectsPane .side-heading h2 { font-size:var(--type-control) }
+#sideProjectsPane .side-heading h2 { font:600 var(--type-control) var(--ui) }
 #sideProjectsPane ul { list-style:none; margin:0; padding:0 }
 #sideProjectsPane li { min-width:0 }
 #sideProjectsPane li button { display:flex; align-items:center; gap:9px; width:100%; min-width:0; padding:6px 8px; text-align:left; background:transparent; font:400 var(--type-control) var(--ui) }
@@ -175,7 +175,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideHierarchy { flex:1; min-height:6rem; overflow:auto }
 #sideSavedViews > .side-library-section { margin:2px 0 6px; border-bottom:1px solid var(--side-edge); padding-bottom:4px }
 .side-library-heading { display:flex; align-items:center; justify-content:space-between; gap:4px }
-#sideHierarchy .side-library-heading h3 { margin:5px 8px; font-size:var(--type-control) }
+#sideHierarchy .side-library-heading h3 { margin:5px 8px; font:600 var(--type-control) var(--ui) }
 .side-library-heading .side-small { flex:none }
 #sideNewSection { width:28px }
 #sideSectionGroups .side-small svg { width:14px; height:14px }
@@ -630,18 +630,17 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-session-row { position:relative }
 #workspaceSidebar .side-session-list button { display:flex; align-items:baseline; gap:6px; width:100%; padding:6px 8px 6px 12px; text-align:left; background:transparent; color:var(--secondary); font:400 var(--type-control) var(--ui) }
 #workspaceSidebar .side-session-list button:has(> .side-chat-meta) {
-  display:block; min-width:0; min-height:35px; position:relative; padding:5px 8px; color:var(--text);
+  display:block; min-width:0; min-height:35px; position:relative; padding:5px 8px 5px 28px; color:var(--text);
 }
+.side-session-list button > .side-row-status { position:absolute; inset-inline-start:7px; top:8px }
+.side-session-list button.side-chat-compact > .side-row-status { top:50%; transform:translateY(-50%) }
 #workspaceSidebar .side-chat-meta { display:flex; align-items:center; gap:0 6px; min-width:0; color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow:hidden; white-space:nowrap }
 .side-chat-meta > :not([hidden]) ~ :not([hidden])::before { content:"·"; margin-inline-end:6px; color:var(--secondary) }
-.side-chat-meta .side-row-status:not([data-quiet])[data-label]::after { content:attr(data-label) }
-.side-chat-meta > .side-row-status:has([data-status="draft"]) + .side-draft-marker::before { content:none }
-.side-chat-meta .side-row-status[hidden] { display:none }
 .side-chat-context { min-width:0; overflow:hidden; text-overflow:ellipsis }
 .side-chat-changes { display:inline-flex; align-items:center; gap:3px }
 .side-lines-added { color:light-dark(#226535,#9bd9ab) }
 .side-lines-removed { color:light-dark(#99453c,#f0aaa0) }
-.side-chat-meta > :is(time,.side-chat-changes,.side-draft-marker,.side-row-status) { flex:none }
+.side-chat-meta > :is(time,.side-chat-changes,.side-draft-marker,.side-state-label) { flex:none }
 #workspaceSidebar .side-session-list button:has(> .side-chat-meta) > .side-title:not(:has(.side-title-prefix)) { display:block }
 #workspaceSidebar .side-session-list button[aria-current="true"] .side-title,
 #sideProjectsPane #projectChats button[aria-current="true"] > span:first-child {
@@ -656,8 +655,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 #workspaceSidebar .side-chat-compact .side-chat-meta { font-variant-numeric:tabular-nums }
 .side-chat-compact .side-chat-meta time::before { content:none }
-.side-chat-compact .side-chat-meta :is(.side-draft-marker,.side-row-status:has([data-status="draft"])) { color:var(--accent) }
-.side-chat-compact .side-chat-meta .side-row-status + .side-unsent { margin-inline-start:-3px }
+.side-chat-compact .side-draft-marker { color:var(--accent) }
 #sideProjectsPane #projectChats button[aria-current="true"],
 #workspaceSidebar .side-session-list button[aria-current="true"] { border-radius:4px; box-shadow:inset 2px 0 var(--accent); background:var(--side-selected); color:var(--text); font-weight:600 }
 #workspaceSidebar .side-session-list button:focus-visible { outline-offset:-2px }
@@ -689,6 +687,10 @@ body.side-collapsed #workspaceSidebar { display:none }
   .side-session-row > .side-chat-compact time { display:none }
 }
 @media (hover:hover) {
+  .side-scoped-row { position:relative }
+  .side-scoped-row > .side-row-tools { position:absolute; inset-inline-end:2px; top:3px; border-radius:4px; background:var(--side-bg); pointer-events:none }
+  .side-scoped-row:is(:hover,:focus-within) > .side-row-tools { pointer-events:auto }
+  #workspaceSidebar .side-scoped-row:is(:hover,:focus-within) > button:first-child { padding-inline-end:52px }
   #projectChats li { position:relative }
   #projectChats li > .side-row-tools { position:absolute; inset-inline-end:0; border-radius:4px; background:var(--side-bg); pointer-events:none }
   #projectChats li:is(:hover,:focus-within,:has([aria-expanded="true"])) > .side-row-tools { pointer-events:auto }
@@ -840,11 +842,11 @@ body.side-collapsed #workspaceSidebar { display:none }
 @container conversation-pane (max-width: 17rem) {
   .side-session-list .side-title-prefix { display:none }
   /* At minimum width keep the pencil and accessible label. */
-  .side-chat-meta:has(.side-chat-context,.side-chat-changes) > .side-row-status:has([data-status="draft"]) + .side-unsent { display:none }
+  button:has(> .side-row-status [data-status="draft"]) .side-chat-meta:has(.side-chat-context,.side-chat-changes) .side-unsent { display:none }
 }
 @container conversation-pane (max-width:205px) {
-  .side-chat-meta > .side-row-status:has([data-status="draft"]) + .side-unsent { display:none }
-  .side-chat-compact .side-row-status:has([data-status="draft"])::after { display:none }
+  button:has(> .side-row-status [data-status="draft"]) .side-unsent,
+  .side-chat-compact:has(> .side-row-status [data-status="draft"]) .side-state-label { display:none }
 }
 .side-draft-marker { font:500 var(--type-meta) var(--ui); color:var(--accent); white-space:nowrap }
 .side-footer { flex:none; display:flex; flex-wrap:wrap; gap:5px; margin-top:auto; padding-top:8px }
