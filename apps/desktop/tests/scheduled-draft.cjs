@@ -36,6 +36,8 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   const initialTime=await time.inputValue();
   const frequency=page.getByRole("combobox",{name:"Frequency"}), preview=page.locator("#schedulePreview");
   assert.equal(await frequency.inputValue(),"once");
+  assert.match(await preview.innerText(),/ · Once/);
+  assert.ok(await preview.getAttribute("title"),"Exact time remains available");
   assert.ok(await page.locator("#scheduleDialog .decision-heading #closeSchedule").isVisible());
   const [dateBox,frequencyBox]=await Promise.all([time.boundingBox(),frequency.boundingBox()]);
   assert.equal(dateBox.height,frequencyBox.height);
@@ -48,8 +50,12 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   await units.selectOption("1440");
   await count.fill("5");
   await interval.fill("2");
-  const finalRun=await page.evaluate(()=>
-    new Date(new Date(document.querySelector("#scheduleAt").value).getTime()+8*86400000).toLocaleString());
+  const finalRun=await page.evaluate(()=>{
+    const at=new Date(document.querySelector("#scheduleAt").value).getTime()+8*86400000;
+    return new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",year:"numeric"}).format(at)+
+      " · "+new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit"}).format(at);
+  });
+  assert.match(await preview.innerText(),/ · 5 runs/);
   assert.ok((await preview.textContent()).includes("Final run · "+finalRun));
   await units.selectOption("1");
   await count.fill("3");

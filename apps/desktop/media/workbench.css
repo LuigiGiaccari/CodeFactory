@@ -1622,7 +1622,7 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 [data-kind="missing"] .attachment-symbol { color:var(--review-error) }
 .attachment-thumbnail { flex:none; width:2.25rem; height:21px; object-fit:contain; border-radius:3px }
 .composer-actions, .composer-settings, .composer-options { display:flex; align-items:center; min-width:0 }
-.composer-actions { container:composer-toolbar / inline-size; flex-wrap:wrap; gap:6px; margin-top:5px; border-top:1px solid var(--side-edge); padding-top:5px }
+.composer-actions { container:composer-toolbar / inline-size; flex-wrap:wrap; gap:4px; margin-top:5px; border-top:1px solid var(--side-edge); padding-top:5px }
 /* Reserve room for the editable limit before distributing extra width to
    the model. Only wrap usage if even a compact model wouldn't fit. */
 .composer-settings { flex:1; flex-wrap:wrap; gap:5px }
@@ -1890,7 +1890,6 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 @container (max-width:900px) {
   #prompt { min-height:2em }
   #composer { padding-block-start:8px }
-  .composer-actions { gap:4px }
   .composer-dock { padding-bottom:10px }
 }
 @container (max-width:580px) {
@@ -1915,7 +1914,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   #writingTools::before { content:"⋯" / ""; font:600 1.1rem/1 var(--ui) }
   #send, #cancel { min-width:48px; padding-inline:7px }
 }
-@container composer-toolbar (34rem < width <= 43rem) {
+@container composer-toolbar (34rem < width <= 50rem) {
   #composerInfo .composer-usage button { padding-inline:3px }
 }
 @container composer-options (max-width:20rem) {
@@ -2093,11 +2092,11 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #conversationTabTip { position:fixed; inset:auto; margin:0; max-width:min(32rem,calc(100vw - 12px)); padding:5px 9px;
   border:1px solid var(--side-edge); border-radius:4px; background:var(--surface); color:var(--fg); overflow-wrap:anywhere; pointer-events:none }
 #conversationTabBar button { min-height:28px; border:0; background:transparent; color:var(--secondary); border-radius:4px }
-#openConversationTabs > span { position:relative; min-width:7rem; border-bottom:2px solid transparent }
-/* Spend spare width on titles. In a narrow or split strip the current
-   conversation keeps priority over background tabs. */
-@container tab-strip (max-width:42rem) {
-  #openConversationTabs > span { max-width:13rem }
+/* Spend spare width on titles after allowing room for the current tab,
+   another background tab, and the strip controls. */
+#openConversationTabs > span {
+  position:relative; min-width:7rem; max-width:max(13rem,100cqi - 31rem);
+  border-bottom:2px solid transparent;
 }
 #conversationTabBar:has(+ #sideFileTabs:not(:empty)) #openConversationTabs > span:not(:has([aria-selected=true])) {
   max-width:13rem;

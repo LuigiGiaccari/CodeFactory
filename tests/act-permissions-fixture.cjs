@@ -40,7 +40,7 @@ async function verify(frame, resume) {
     assert.ok(await dialog.getByRole("radiogroup",{name:"Search the web"}).getByRole("radio",{name:"Auto"}).isChecked());
     assert.equal(await full.evaluate(input=>input.indeterminate),false);
   }
-  assert.equal(await dialog.locator("#permissionSummary").textContent(),segmented ? "2 of 5 automatic" : "Custom · 2 of 5 allowed");
+  assert.equal(await dialog.locator("#permissionSummary").textContent(),segmented ? "Act can read and search files and search the web without asking." : "Custom · 2 of 5 allowed");
   await apply();
   assert.match(await trigger("Auto-allow reads, web searches").getAttribute("aria-description"),/read and search files and search the web without asking/);
   await open("Auto-allow reads, web searches");

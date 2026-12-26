@@ -71,6 +71,11 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
     return row?.offsetHeight > parseFloat(getComputedStyle(field).lineHeight) && field.scrollWidth<=field.clientWidth+1;
   });
   const gutter=page.locator("#sideLineNumbers"), selectedText=()=>preview.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd));
+  assert.ok(await gutter.evaluate(el=>{
+    const [long,short]=el.children;
+    const marker=getComputedStyle(long,"::after");
+    return marker.content.includes("↳") && parseFloat(marker.height)>0 && parseFloat(getComputedStyle(short,"::after").height)===0;
+  }),"Only wrapped source lines show a gutter continuation mark");
   const positions=await gutter.evaluate(el=>Array.from(el.children).slice(0,3).map(row=>
     ({x:10,y:row.getBoundingClientRect().top-el.getBoundingClientRect().top+5})));
   await gutter.click({position:positions[1]});

@@ -15,7 +15,7 @@ module.exports = async function verifyWorkbench(app, page) {
   await page.waitForFunction(() => document.querySelectorAll("#chat article").length === 12);
 
   const cost=page.locator("#editConversationBudget");
-  await cost.filter({hasText:/Est\. < USD 0[.,]001 \/ USD 5/}).waitFor();
+  await cost.filter({hasText:/Est\. < \$0[.,]001 \/ \$5/}).waitFor();
   assert.match(await cost.getAttribute("aria-description"),/USD 0[.,]000632 estimated/);
   assert.match(await cost.getAttribute("title"),/USD 0[.,]000632 estimated/);
   for (const [width, height] of [[1280,800], [1180,720], [760,560], [440,480]]) {
@@ -51,7 +51,7 @@ module.exports = async function verifyWorkbench(app, page) {
         available:toolbar.getBoundingClientRect().width/parseFloat(getComputedStyle(document.documentElement).fontSize),
         visible:toolbar.querySelector("#send kbd").offsetWidth>0
       }));
-      assert.equal(shortcut.visible,shortcut.available>54,"Send shortcut at "+shortcut.available+"rem");
+      assert.equal(shortcut.visible,shortcut.available>48,"Send shortcut at "+shortcut.available+"rem");
       const displayed=await page.locator("#modelLabel").evaluate(label=>{
         const saved=label.textContent, budget=document.querySelector("#editConversationBudget");
         try {
@@ -148,10 +148,38 @@ module.exports = async function verifyWorkbench(app, page) {
   await strip.locator(".close-background-tab").first().waitFor();
   assert.deepEqual(await tabs.evaluateAll(items=>items.map(tab=>tab.offsetWidth)),widths,
     "Revealing the background close button must not shift tab labels");
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1440,900));
+  await page.waitForFunction(()=>innerWidth===1440 && document.querySelector("#sideDivider").offsetWidth);
+  assert.ok(await strip.locator(".tab-title > :last-child").evaluateAll(labels=>
+    labels.every(label=>label.clientWidth>=label.scrollWidth)),"Extra space is available to background conversation titles");
+  const search=page.locator("#sideSessionFilter"), divider=page.locator("#sideDivider");
+  const sideWidth=()=>page.locator("#workspaceSidebar").evaluate(sidebar=>sidebar.offsetWidth);
+  const initial=await sideWidth();
+  const composer=await page.locator("#composer").boundingBox();
+  assert.equal((await page.locator('#chat [data-role="assistant"]').first().boundingBox()).x,composer.x);
+  await page.keyboard.press("Control+Shift+f");
+  await search.waitFor();
+  assert.equal(await sideWidth(),initial,"Opening search keeps the current chat width");
+  assert.equal((await page.locator("#composer").boundingBox()).x,composer.x);
+  await divider.press("ArrowRight");
+  await search.press("Escape");
+  assert.equal(await sideWidth(),initial,"Closing search restores the list width");
+  await page.keyboard.press("Control+Shift+f");
+  await search.waitFor();
+  assert.equal(await sideWidth(),initial+16,"Manual search resizing is independent of the list width");
+  await search.press("Escape");
+  await page.evaluate(()=>localStorage.removeItem("codefactory.paneWidth.chatSearch"));
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(960,720));
   await page.waitForFunction(()=>innerWidth===960);
+  const savedWidth=await page.evaluate(()=>localStorage.getItem("codefactory.paneWidth.conversations"));
+  await divider.press("Home");
+  await page.mouse.move(400,200);
   await page.keyboard.press("Control+Shift+f");
   await page.locator("#sideSessionFilter").press("Escape");
+  assert.ok(await page.locator("#sideViewPicker").evaluate(picker=>{
+    const view=picker.getBoundingClientRect(), toggle=document.querySelector("#sideFilterToggle").getBoundingClientRect();
+    return view.right<=toggle.left && Math.abs(view.top+view.height/2-toggle.top-toggle.height/2)<1;
+  }),"View selector and search share one row in the compact sidebar");
   const {workspaceKey}=await page.evaluate(()=>window.codefactory.sidebarConversations());
   // The preceding transcript tests clear the selection. Resume a specific row
   // before publishing the fixture list instead of relying on a background refresh.
@@ -189,10 +217,9 @@ module.exports = async function verifyWorkbench(app, page) {
   assert.equal(await rows.locator("time").count(),4);
   assert.ok(await rows.nth(1).locator("time").isHidden(),"Avoid repeating Now across consecutive chats");
   assert.ok(await rows.first().evaluate(row=>{
-    const stamp=row.querySelector("time"), title=row.querySelector(".side-title").getBoundingClientRect();
-    const box=stamp.getBoundingClientRect();
-    return box.left>title.right && box.top<title.bottom && row.getAttribute("aria-description").includes(stamp.title);
-  }),"A short title and time share one line and the full time remains in contextual help");
+    const stamp=row.querySelector("time");
+    return !stamp.offsetWidth && row.getAttribute("aria-description").includes(stamp.title);
+  }),"The selected title can use the timestamp space while the full time remains in contextual help");
   const heights=await rows.evaluateAll(items=>items.map(row=>row.getBoundingClientRect().height));
   assert.ok(heights.every(height=>height===heights[0] && height>=34 && height<=36),
     "Selecting a chat must not change its row height");
@@ -215,6 +242,11 @@ module.exports = async function verifyWorkbench(app, page) {
     });
     return Math.max(...eyes)-Math.min(...eyes)<1;
   }),"Review icons align while failed, stopped and unsent labels sit below the title");
+  await page.evaluate(saved=>{
+    const key="codefactory.paneWidth.conversations";
+    if (saved==null) localStorage.removeItem(key);
+    else localStorage.setItem(key,saved);
+  },savedWidth);
   await page.reload();
   console.log("The transcript scrolls independently, the composer stays visible, and all four menus fit at desktop and narrow window sizes.");
 };
