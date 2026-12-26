@@ -244,24 +244,37 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
         button.title = title + "\n" + chat.folder;
         if (query) button.dataset.result=String(results.length-1);
         if (group) {
-          if (!group.details) {
-            group.details=document.createElement("details");
-            group.caption=document.createElement("summary");
-            group.details.append(group.caption);
-            group.item.classList.add("project-match-group");
-            group.item.append(group.details);
-          }
+          group.item.classList.add("project-match-group");
           group.count+=chat.snippet.occurrences || 1;
-          group.caption.textContent=group.count+" matches · "+(++group.extra)+" more";
           button.parentElement.remove();
           button.firstChild.replaceChildren();
           button.firstChild.className="project-snippet";
           navigation.matchText(button.firstChild,chat.snippet);
-          group.details.append(button);
+          // A title hit has no excerpt. Leave the first message visible and
+          // independently navigable even if the title matched as well.
+          if (!group.hasExcerpt) {
+            group.hasExcerpt=true;
+            group.caption=document.createElement("small");
+            group.caption.textContent=group.count+" matches";
+            button.prepend(group.caption);
+            button.classList.add("project-first-excerpt");
+            group.item.append(button);
+          } else {
+            if (!group.details) {
+              group.caption?.remove();
+              group.details=document.createElement("details");
+              group.caption=document.createElement("summary");
+              group.details.append(group.caption);
+              group.item.append(group.details);
+            }
+            group.caption.textContent=group.count+" matches · "+(++group.extra)+" more";
+            group.details.append(button);
+          }
           if (focused?.key===button.dataset.key) revealResult(results.length-1).focus({preventScroll:true});
           continue;
         }
-        if (query) resultGroups.set(groupKey,{item:button.parentElement,count:chat.snippet.occurrences || 1,extra:0});
+        if (query) resultGroups.set(groupKey,{item:button.parentElement,count:chat.snippet.occurrences || 1,
+          hasExcerpt:chat.index!==undefined,extra:0});
         if (chat.folder !== sharedFolder || chat.treeId) {
           const folder = document.createElement("small");
           folder.textContent = locationLabel(chat);
