@@ -7,7 +7,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
     session.title="Archived model history";
     session.messages=[{role:"user",content:"Compare the recorded calls."}];
     session.ledger=Array.from({length:370},(_,i)=>({
-      model:i<210 && i%2===0 ? "early" : "recent",
+      model:i<210 && i%2===0 ? "early" : i>=210 && i<252 ? "subset" : "recent",
       status:i===200 || i===369 ? "failed" : "success",
       ...(i===369 ? {durationMs:12850} : i===200 ? {durationMs:425} : i===8 ? {durationMs:48000} : {}),
       kind:"completion",usage:{inputTokens:i===5 ? 500 : 16,outputTokens:4},
@@ -41,6 +41,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   const chart=section.locator("#inferenceChart");
   const range=section.locator("#visibleInferences");
   await range.filter({hasText:/–370 in view/}).waitFor();
+  assert.equal(await section.locator("#inferencePage").textContent(),"100 of 370 calls loaded");
   assert.ok(await section.locator("#inferenceScale").isVisible());
   assert.equal(await section.locator("#inferencePeak").textContent(),"20");
   assert.equal(await section.locator("#inferenceMidpoint").textContent(),"10");
@@ -87,6 +88,14 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   const model=section.locator("#inferenceModel"), earlier=section.locator("#olderInferences"), newer=section.locator("#newerInferences");
   const order=section.locator("#inferenceOrder");
   const waitSelected=index=>section.locator('#inferenceChart [data-index="'+index+'"][aria-pressed="true"]').waitFor();
+  await model.selectOption({label:"subset"});
+  await waitSelected(252);
+  await range.filter({hasText:"Calls 211–252 in view"}).waitFor();
+  assert.ok(await chart.evaluate(node=>node.scrollWidth<=node.clientWidth && !node.hasAttribute("data-fit")),
+    "All 42 calls fit without needing the manual zoom override");
+  assert.ok(await fit.isHidden());
+  await model.selectOption({label:"All models"});
+  await waitSelected(370);
   await order.selectOption({label:"Slowest"});
   await waitSelected(9);
   assert.ok(await section.locator("#inferenceViewport").isHidden());

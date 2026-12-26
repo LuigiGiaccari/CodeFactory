@@ -1,7 +1,7 @@
-function showDesktopConfirmation(status, text, attachment=false) {
+function showDesktopConfirmation(status, text, kind) {
   // Expire only this notice. A newer error or confirmation must survive its timer.
   const notice = document.createElement("span");
-  if (attachment) notice.className = "attachment-confirmation";
+  if (kind) notice.className = kind+"-confirmation";
   notice.textContent = text;
   status.replaceChildren(notice);
   setTimeout(() => notice.remove(), 3500);
@@ -67,7 +67,7 @@ function createImagePaste(by, updateSend) {
       }));
       if (key !== conversationKey) return;
       await window.codefactory.pasteImages({conversationKey:key, images});
-      if (key === conversationKey) showDesktopConfirmation(status, files.length === 1 ? "Image attached." : files.length + " images attached.",true);
+      if (key === conversationKey) showDesktopConfirmation(status, files.length === 1 ? "Image attached." : files.length + " images attached.","attachment");
     } catch (error) {
       if (key === conversationKey) status.textContent = error.message.replace(/^Error invoking remote method 'codefactory:paste-images': Error: /, "");
     } finally {
@@ -223,7 +223,15 @@ function draftItemDisclosure(by) {
     ].filter(Boolean).join(" · ");
     const count = by("draftItemsCount");
     if (count.textContent !== label) count.textContent = label;
-    count.title=label;
+    // Keep counts for mixed drafts and the accessible name. A collapsed
+    // file stack can show a useful name without hiding the remaining count.
+    const stack = grouped && files===total && !pastes && !expanded;
+    const first = by("draftFirstFile"), extra = by("draftExtraFiles");
+    first.textContent = stack ? items[0].name : "";
+    extra.textContent = stack ? "+"+(total-1) : "";
+    count.hidden=stack;
+    toggle.title=stack ? items[0].name+" · "+label : label;
+    toggle.ariaDescription=stack ? items[0].name : null;
     if (!grouped && document.activeElement===toggle) by("prompt").focus();
     toggle.hidden = !grouped;
     toggle.setAttribute("aria-expanded",String(expanded));
@@ -845,6 +853,10 @@ function setupWorkflowDialogs(by) {
   }
 
   const jobs=by("desktopJobLayout").content;
+  const chatJobs=by("chatJobContent"), launch=by("jobLaunch");
+  by("jobScopeControls").append(by("jobRefresh"),by("jobConfigure"));
+  chatJobs.prepend(chatJobs.querySelector("[role=status]"));
+  chatJobs.append(launch);
   const location=jobs.querySelector(".job-location"), folder=location.querySelector(".job-folder");
   location.prepend(by("jobCommand").closest("label"));
   folder.append(by("jobFolder").closest("label"),by("jobBrowseFolder"));
@@ -974,14 +986,16 @@ function setupPermissionLayout(by) {
   resourceClose.replaceChildren(resourceHeader.querySelector("svg"));
   resourceHeader.append(resourceTitle,resourceClose);
   const columns = by("resourceFields").querySelector(".resource-columns");
-  const [name,inChat,enabled] = columns.children;
-  columns.replaceChildren(name,resourceLayout.querySelector(".resource-tokens"),enabled,inChat);
+  const [name,inChat] = columns.children;
   const totals = resourceLayout.querySelector(".resource-totals"), bulk = by("resourceFields").querySelector(".resource-bulk");
   bulk.before(totals);
-  totals.prepend(bulk);
-  const workspace = document.createElement("span");
-  bulk.prepend(workspace);
-  workspace.append("Workspace · ",by("resourceBulkName"));
+  const workspace=totals.querySelector(".resource-bulk");
+  workspace.firstElementChild.append(by("resourceBulkName"));
+  workspace.append(by("resourceCount"));
+  bulk.className="resource-enable-all";
+  bulk.prepend("Enable all");
+  columns.removeAttribute("aria-hidden");
+  columns.replaceChildren(name,resourceLayout.querySelector(".resource-tokens"),bulk,inChat);
   by("resourceSelected").removeAttribute("role");
   by("resourceChatTokens").before(by("resourceSelected"));
   const router = by("routerDialog"), routerEditor = by("routerEditor");

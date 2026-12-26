@@ -106,6 +106,8 @@ module.exports=async function verifyParkedDraft(executablePath) {
     assert.equal(await page.locator("#historyPreview").textContent(),edited);
     await page.locator("#showExchange").click();
     await page.locator("#exchangeReply").getByText("Report reviewed.",{exact:true}).waitFor();
+    const back=page.getByRole("button",{name:"Back to history",exact:true});
+    assert.ok(await back.evaluate(button=>button===document.activeElement && button.parentElement.contains(document.getElementById("historyHeading"))));
     assert.equal(await page.locator("#exchangePrompt").textContent(),history);
     await page.keyboard.press("Escape");
     await historyQuery.waitFor();

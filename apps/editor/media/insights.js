@@ -712,15 +712,23 @@ function inferenceHistory(by,desktop) {
       chart.append(button);
     }
     select(page.find(call=>call.index===selected) ?? (ranked ? page[0] : page.at(-1)));
-    by("inferencePage").textContent=loadingFilter ? "Loading calls…" : page.length ? "Calls "+page[0].index+"–"+page.at(-1).index+
-      (selector.value || failedOnly ? " · "+number(page.length)+" of "+number(matchingTotal)+" matching "+(matchingTotal===1 ? "call" : "calls") : "") :
-      failedOnly ? "No failed calls for this selection." : selector.value ? "No individual calls for this model." : "No individual calls recorded.";
+    const pagination=by("inferencePage");
+    const filtered=selector.value || failedOnly;
+    const count=number(page.length)+" of "+number(matchingTotal);
+    const matches=filtered ? count+" matching "+(matchingTotal===1 ? "call" : "calls") : "";
+    if (loadingFilter) pagination.textContent="Loading calls…";
+    else if (!page.length) pagination.textContent=failedOnly ? "No failed calls for this selection." :
+      selector.value ? "No individual calls for this model." : "No individual calls recorded.";
+    else if (desktop && !short) {
+      // The desktop viewport already reports the visible call numbers above the bars.
+      pagination.textContent=matches || (page.length<matchingTotal ? count+" calls loaded" : "");
+    } else pagination.textContent="Calls "+page[0].index+"–"+page.at(-1).index+(matches ? " · "+matches : "");
     by("olderInferences").hidden=earlier==null;
     by("newerInferences").hidden=!back.length;
     by("olderInferences").textContent=ranked ? "Next page" : "Earlier calls";
     by("newerInferences").textContent=ranked ? "Previous page" : "Newer calls";
     if (ranked && !loadingFilter) {
-      by("inferencePage").textContent=page.length ?
+      pagination.textContent=page.length ?
         "Rank "+rankStart+"–"+(rankStart+page.length-1)+" of "+rankedCount+" with recorded values" :
         "No recorded values for this selection.";
     }

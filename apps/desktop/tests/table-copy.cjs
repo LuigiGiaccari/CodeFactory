@@ -90,9 +90,17 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await region.evaluate(wrapper=>{wrapper.scrollLeft=0;});
   const right=region.getByRole("button",{name:"Scroll table right"});
   await right.waitFor();
+  const range=region.locator(".table-range");
+  await range.filter({hasText:/Cols 1.* of 5/}).waitFor();
+  assert.notEqual(await region.getAttribute("data-more-right"),null);
+  const firstRange=await range.innerText();
   assert.equal(await region.getByRole("button",{name:"Expand table"}).evaluate(el=>getComputedStyle(el).opacity),"1");
   await right.press("Enter");
   assert.ok(await region.evaluate(wrapper=>wrapper.scrollLeft>0));
+  await page.waitForFunction(text=>{
+    const scroller=document.querySelector("#chat .reply-table[data-more-left]");
+    return scroller && scroller.querySelector(".table-range").textContent!==text;
+  },firstRange);
   await region.getByRole("button",{name:"Scroll table left"}).click();
   assert.equal(await region.evaluate(wrapper=>wrapper.scrollLeft),0);
   await region.press("Control+f");

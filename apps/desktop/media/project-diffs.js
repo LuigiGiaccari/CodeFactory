@@ -6,6 +6,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const labels = {staged:"Staged", unstaged:"Unstaged", untracked:"Untracked"};
   const filter = by("projectDiffFilter"), kindFilter = by("projectDiffKind");
   const reviewFilter=by("projectDiffReviewFilter");
+  const filters=by("projectDiffFilters"), filtersToggle=by("projectDiffFiltersToggle"), clearFilters=by("projectDiffClearFilters");
   const reviewLabels=new Map([...reviewFilter.options].map(option=>[option.value,option.textContent]));
   const groupBar = by("projectDiffGroups"), collapsed = new Set();
   const pages = by("projectDiffPages"), previous = by("projectDiffPrevious"), next = by("projectDiffNext");
@@ -80,6 +81,14 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     return 0;
   }
   function updateProgress() {
+    const active=[];
+    if (filter.value) active.push("Path: "+filter.value);
+    if (kindFilter.value!=="all") active.push(labels[kindFilter.value]);
+    if (reviewFilter.value!=="all") active.push(reviewLabels.get(reviewFilter.value));
+    by("projectDiffFilterCount").textContent=active.length || "";
+    filtersToggle.title=["Diff filters",...active].join(" · ");
+    filtersToggle.setAttribute("aria-description",active.length ? active.length+" active · "+active.join(" · ") : "No active filters");
+    clearFilters.disabled=!active.length;
     const count=reviewScope.reduce((n,item)=>n+Number(reviewed.has(reviewKey(item))),0);
     const blocked=reviewScope.reduce((n,item)=>n+Number(incomplete.has(reviewKey(item))),0);
     const counts={all:reviewScope.length,remaining:reviewScope.length-count,incomplete:blocked,reviewed:count};
@@ -120,7 +129,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (inReviewFilter(selected)) updateProgress();
     else {
       filterChanges(false,undefined,true);
-      if (!matches.length) reviewFilter.focus({preventScroll:true});
+      if (!matches.length) filtersToggle.focus({preventScroll:true});
     }
   };
   nextPending.onclick=()=>stepFile(nextReviewStep(false));
@@ -234,7 +243,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (pane.contains(focused) && (!focused.getClientRects().length || focused.disabled))
       fileToggle.focus({preventScroll:true});
   }
-  shortWindow.addEventListener("change",()=>{ browsing=false; updateFileBar(); });
+  shortWindow.addEventListener("change",()=>{ filters.hidePopover(); browsing=false; updateFileBar(); });
   fileToggle.onclick = () => {
     browsing = !browsing;
     updateFileBar();
@@ -246,7 +255,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     updateFileBar();
   }
   switcher.addEventListener("keydown",event=>{
-    if (event.key!=="Escape" || !browsing || fileBar.hidden) return;
+    if (event.key!=="Escape" || filters.matches(":popover-open") || !browsing || fileBar.hidden) return;
     event.preventDefault();
     event.stopPropagation();
     dismissPicker();
@@ -788,7 +797,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     updateProgress();
     updateFileBar();
     pages.hidden = true;
-    filter.disabled = kindFilter.disabled = reviewFilter.disabled = true;
+    filters.hidePopover();
+    filter.disabled = kindFilter.disabled = reviewFilter.disabled = filtersToggle.disabled = true;
     refresh.disabled = !workspaceKey;
     if (!visible || !workspaceKey) {
       report(visible ? "Open a project to view file diffs." : "");
@@ -817,7 +827,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       groups = result;
       groups.storage="codefactory.diffReviewed."+result.reviewScope;
       pathLabels = changedFileLabels(groups);
-      filter.disabled = kindFilter.disabled = reviewFilter.disabled = false;
+      filter.disabled = kindFilter.disabled = reviewFilter.disabled = filtersToggle.disabled = false;
       if (target) selected=target;
       filterChanges(true,saved);
       if (target) list.querySelector('[aria-current]')?.scrollIntoView({block:"nearest"});
@@ -965,10 +975,18 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     showPage(reloadPatch || moved,saved,current);
     if (moved) list.querySelector('[aria-current]')?.scrollIntoView({block:"nearest"});
   }
-  filter.oninput = kindFilter.onchange = reviewFilter.onchange = () => {
+  function applyFilters() {
     browsing = shortWindow.matches;
     collapsed.clear();
     filterChanges();
+  }
+  filter.oninput = kindFilter.onchange = reviewFilter.onchange = applyFilters;
+  clearFilters.onclick=()=>{
+    filter.value="";
+    kindFilter.value=reviewFilter.value="all";
+    filters.hidePopover();
+    applyFilters();
+    filter.focus();
   };
   previous.onclick = () => { offset -= pageSize; showPage(true,undefined,listed[offset]); };
   next.onclick = () => { offset += pageSize; showPage(true,undefined,listed[offset]); };

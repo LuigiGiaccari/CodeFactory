@@ -155,8 +155,7 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
   const updated = time ? new Date(row.updatedAt).toLocaleString() : "";
   const marker = button.querySelector(".side-draft-marker");
   // Model and precise time remain available on focus and hover via aria-description.
-  const compact = time && (quiet || (symbol === "draft" && !button.hasAttribute("aria-current"))) && !location && !row.lineChanges;
-  if (compact && symbol === "draft" && !marker) status.dataset.label = "Draft";
+  const compact = time && quiet && !location && !row.lineChanges;
   button.classList.toggle("side-chat-compact",!!compact);
   const needsReview = !row.status && !row.reviewed && !!reviewLabels[row.outcome];
   const signature = JSON.stringify([symbol,label,needsReview,!!draftHelp,marker?.textContent,row.replyModel,location,row.lineChanges,compact,time,updated]);

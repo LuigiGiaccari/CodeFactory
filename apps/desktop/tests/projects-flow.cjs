@@ -289,6 +289,7 @@ module.exports = async function verifyProjects(app,page,home) {
   },archivedTarget);
   await page.keyboard.press("Control+Shift+f");
   const globalInput = page.locator("#sideSessionFilter"), globalScope = page.getByRole("combobox",{name:"Search in chats",exact:true});
+  await page.locator("#sideSearchFilters").click();
   assert.equal(await globalScope.inputValue(),"all");
   await globalInput.fill("Maintenance record");
   const matchLocation = page.locator(".side-match-location");
@@ -300,7 +301,10 @@ module.exports = async function verifyProjects(app,page,home) {
     await globalScope.selectOption(scope);
     await page.getByText("No matching conversations.",{exact:true}).waitFor();
   }
-  await globalScope.selectOption("all");
+  await globalScope.press("Escape");
+  assert.equal(await page.locator("#sideSearchFilters").getAttribute("aria-expanded"),"false");
+  await page.getByRole("button",{name:"Remove This project filter"}).press("Enter");
+  assert.equal(await globalInput.inputValue(),"reference pressure");
   await matchLocation.filter({hasText:design+" · "+path.basename(second)}).waitFor();
   await globalInput.press("ArrowDown");
   await page.keyboard.press("Enter");
