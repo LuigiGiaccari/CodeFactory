@@ -1902,4 +1902,5 @@ body.compact-diff #workspaceSidebar { display:none }
 #sideProjectsPane #projectChats .project-match-group { flex-wrap:wrap }
 #projectChats .project-match-group details { flex-basis:100%; min-width:0; padding:0 6px 6px 14px }
 #projectChats .project-match-group summary { cursor:pointer; padding:4px; color:var(--accent); font-size:var(--type-meta) }
+#projectChats .project-match-count { color:var(--accent); font-size:var(--type-meta) }
 #projectChats .project-match-group details button, #projectChats .project-first-excerpt { width:100%; text-align:left }

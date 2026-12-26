@@ -219,6 +219,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await search.fill("Review the");
   await page.waitForFunction(()=>document.querySelector("#projectChatStatus").textContent === "4 matches");
   assert.deepEqual(new Set(await chats.locator("small").allTextContents()),new Set(["calibration","measurements"]));
+  assert.deepEqual(await chats.locator(".project-match-count").allTextContents(),["2 matches","2 matches"]);
   await search.fill("reference pressure");
   await chats.locator("mark").filter({hasText:"reference pressure"}).waitFor();
   await search.press("ArrowDown");

@@ -254,7 +254,8 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
           // independently navigable even if the title matched as well.
           if (!group.hasExcerpt) {
             group.hasExcerpt=true;
-            group.caption=document.createElement("small");
+            group.caption=document.createElement("span");
+            group.caption.className="project-match-count";
             group.caption.textContent=group.count+" matches";
             button.prepend(group.caption);
             button.classList.add("project-first-excerpt");
