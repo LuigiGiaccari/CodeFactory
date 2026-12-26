@@ -248,6 +248,11 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await last.click();
   await excerpts.locator("section").nth(15).waitFor();
   assert.match(await page.locator("#fileTextBatchNotice").innerText(),/8 over the limit/);
+  await page.locator("#fileTextUndo").click();
+  await page.locator("#fileTextBatchNotice").filter({hasText:"9 over the limit"}).waitFor();
+  await excerpts.getByText("Next excerpts").click();
+  await last.click();
+  await excerpts.locator("section").nth(15).waitFor();
   await page.locator("#fileTextContext").selectOption("1");
   await page.locator("#fileTextAdd:enabled").waitFor();
   assert.equal(await excerpts.locator("section").count(),1);

@@ -239,6 +239,7 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
     assert.equal(await page.locator("#sideAskSelection").isDisabled(),true);
   } finally { await fs.writeFile(pathOnDisk,original); }
   await visit((contentFile===files[0] ? files[1] : files[0])+":200");
-  assert.equal(await forward.isDisabled(),true);
+  assert.ok(await forward.isHidden());
+  assert.ok(await page.locator("#sideFileForward").isDisabled());
   console.log("Files history restored a partial preview and its selection, reread changed files, and discarded the forward branch on a new visit.");
 };
