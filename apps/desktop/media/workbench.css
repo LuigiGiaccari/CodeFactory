@@ -2098,8 +2098,9 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   position:relative; min-width:7rem; max-width:max(13rem,100cqi - 31rem);
   border-bottom:2px solid transparent;
 }
+/* Reserve a file tab in a split strip, but still let chat titles use spare room. */
 #conversationTabBar:has(+ #sideFileTabs:not(:empty)) #openConversationTabs > span:not(:has([aria-selected=true])) {
-  max-width:13rem;
+  max-width:max(13rem,100cqi - 44rem);
 }
 #openConversationTabs > span:not(:has([aria-selected=true])) + span:not(:has([aria-selected=true]))::before {
   content:""; position:absolute; inset-inline-start:0; height:18px; border-inline-start:1px solid var(--side-edge);

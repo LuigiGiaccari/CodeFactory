@@ -68,9 +68,17 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   assert.equal(await frequency.inputValue(),"repeat");
   assert.equal(await count.inputValue(),"3");
   assert.equal(await interval.inputValue(),"45");
-  const localRuns=await page.evaluate(()=>Array.from({length:3},(_,i)=>
-    new Date(new Date(document.querySelector("#scheduleAt").value).getTime()+i*45*60000).toLocaleString()));
-  for (const run of localRuns) assert.ok((await preview.textContent()).includes(run));
+  const localRuns=await page.evaluate(()=>{
+    const at=new Date(document.querySelector("#scheduleAt").value).getTime();
+    const short=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit"});
+    const exact=new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"numeric",
+      minute:"2-digit",second:"2-digit",timeZoneName:"short"});
+    return Array.from({length:3},(_,i)=>[short.format(at+i*45*60000),exact.format(at+i*45*60000)]);
+  });
+  const planned=await preview.textContent();
+  assert.match(planned,/ · 3 runs[\s\S]+Run 2 · [\s\S]+Final run/);
+  for (const [run] of localRuns) assert.ok(planned.includes(run));
+  assert.equal(await preview.getAttribute("title"),localRuns.map(([,stamp])=>stamp).join("\n"));
   await page.locator("#saveSchedule").click();
   await page.locator("#cancelSchedule").waitFor();
   assert.ok((await page.locator("#scheduledDetails").textContent()).startsWith(shortened+" — "));
