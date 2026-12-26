@@ -40,11 +40,22 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   await history.waitFor({state:"hidden"});
   await unassigned.getByRole("button",{name:"Standalone chats",exact:true}).press("Enter");
   await history.waitFor();
-  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].focus());
-  await page.locator('#chat article[data-role="assistant"]').last().scrollIntoViewIfNeeded();
+  const readingWindow = await app.browserWindow(page);
+  try {
+    // The renderer can retain DOM focus while the native window is in the
+    // background. Only a reply visible in the foreground may be marked read.
+    await readingWindow.evaluate(win=>{
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+      win.webContents.focus();
+    });
+    await page.locator('#chat article[data-role="assistant"] .turn-body').last().click();
+    assert.ok(await readingWindow.evaluate(win=>win.isFocused()),"The native chat window must be focused to read a reply");
+  } finally { await readingWindow.dispose(); }
   await page.waitForFunction(()=>document.hasFocus() && document.querySelector('#sideSessionList [aria-current="true"]:not([data-unread])'));
   assert.equal(await history.locator(".side-status-icon").count(),1);
-  assert.ok(await history.locator(".side-open-here").isHidden());
+  assert.ok(await history.locator(".side-open-here .side-status-icon").isVisible());
   await history.locator(".side-review-marker").waitFor();
   await history.locator(".side-chat-meta time").waitFor();
   assert.equal(await page.locator("#sideHierarchy .side-session-list .side-title").count(),1);
@@ -424,7 +435,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await filesDivider.press("ArrowRight");
     assert.equal(await sideWidth(),256);
     await page.locator("#sideConversations").click();
-    const conversationDivider=page.getByRole("separator",{name:"Conversations pane width"});
+    const conversationDivider=page.getByRole("separator",{name:"Workspace pane width"});
     assert.equal(await conversationDivider.getAttribute("aria-controls"),"sideConversationPane");
     const datedRow=page.locator('#sideSessionList button[data-session-id]').filter({has:page.locator("time")}).first();
     const timestamp=datedRow.locator("time");
@@ -450,9 +461,8 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await conversationDivider.press("ArrowRight");
     assert.equal(await sideWidth(),conversationWidth+16);
     await page.locator("#sideProjects").click();
-    const projectsDivider=page.getByRole("separator",{name:"Projects pane width"});
-    await projectsDivider.press("End");
-    assert.equal(await sideWidth(),await page.evaluate(()=>innerWidth-400-document.getElementById("projectToolRail").offsetWidth));
+    assert.ok(await page.locator("#sideConversationPane #sideProjectsPane").isVisible());
+    assert.equal(await sideWidth(),conversationWidth+16);
     await page.locator("#sideConversations").click();
     assert.equal(await sideWidth(),conversationWidth+16);
     await page.locator("#sideBrowser").click();
@@ -539,7 +549,8 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     assert.equal(await picker.evaluate(select=>select===document.activeElement),true);
     await picker.selectOption("browser");
     await picker.press("Home");
-    await page.locator("#sideProjectsPane").waitFor();
+    await page.locator("#sideConversationPane").waitFor();
+    assert.equal(await picker.locator('option[value="projects"]').count(),0);
     await picker.selectOption("files");
     assert.equal(await page.locator("#sideDivider").isVisible(),false);
     await page.locator("#sideFindFile").click();

@@ -1,3 +1,4 @@
+const openProjectSettings = require("./open-project-settings.cjs");
 const assert=require("node:assert/strict");
 const {randomUUID}=require("node:crypto");
 const fs=require("node:fs/promises");
@@ -104,7 +105,7 @@ module.exports=async function usageEditsAndProjectScope(executablePath) {
     await status.filter({hasText:"Unsaved threshold changes"}).waitFor();
     assert.equal(await amount.inputValue(),"333");
     await page.locator("#closeInsights").click();
-    await page.locator("#sideProjects").click();
+    await openProjectSettings(page);
     await page.locator("#projectList").getByRole("button",{name:project.name,exact:true}).click();
     await page.locator("#projectFolders").getByRole("button",{name:"Locate folder: "+missing}).waitFor();
     await page.locator("#projectMultiChat").click();

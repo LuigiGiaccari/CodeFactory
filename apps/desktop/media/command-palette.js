@@ -7,6 +7,7 @@
   // Dispatch to the original controls so their current locks and review flows apply.
   const groups = {
     Workspace: [
+      ["workspaceJump","Jump to project or chat","switch search archived conversations folders",undefined,"Control+K"],
       ["chooseWorkspace","Open folder","workspace directory browse"],
       ["newProject","New project","group folders"],
       ["workspaceSchedules","Manage scheduled follow-ups","workspace schedules overdue reminders reschedule cancel"],
@@ -95,7 +96,7 @@
     actions.push({id,label,aliases,setting,requirement,scope:"Settings",target:by("settingsToggle")});
   const actionId = action => action.id || action.target.id;
   const icons = {
-    chooseWorkspace:"folder", newProject:"projects", workspaceSchedules:"clock", sideFindFile:"search-file",
+    workspaceJump:"search", chooseWorkspace:"folder", newProject:"projects", workspaceSchedules:"clock", sideFindFile:"search-file",
     sideFindText:"search", railDiffs:"diff", railFiles:"files-right", railBrowser:"browser-right",
     railTerminal:"terminal", trees:"branch", rules:"file",
     new:"conversations", draftsToggle:"rename", sideFilterToggle:"search", findInConversation:"search", expandPrompt:"expand",

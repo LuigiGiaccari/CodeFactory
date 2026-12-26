@@ -66,11 +66,10 @@
 <button id="sideScrim" type="button" hidden aria-label="Close workspace sidebar" tabindex="-1"></button>
 <aside id="workspaceSidebar" aria-label="Workspace sidebar">
   <div class="side-brand"><span class="side-brandmark" aria-hidden="true">{{brandmark}}</span><span class="side-brand-name">CodeFactory</span>
-    <button id="sideProjects" type="button" aria-controls="sideProjectsPane" aria-label="Manage projects" title="Manage projects"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-projects"/></svg></button>
     <button type="button" id="sideClose" aria-label="Close sidebar" title="Close sidebar"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></div>
   <select id="sideViewPicker" aria-label="Workspace view"></select>
   <nav class="side-nav" aria-label="Workspace views">
-    <button id="sideConversations" type="button" aria-current="page" aria-controls="sideConversationPane" title="Conversations"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-conversations"/></svg><span class="side-nav-label">Chats</span></button>
+    <button id="sideConversations" type="button" aria-current="page" aria-controls="sideConversationPane" title="Workspace" aria-label="Workspace"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-conversations"/></svg><span class="side-nav-label">Home</span></button>
     <button id="sideFiles" type="button" aria-controls="sideFilesPane" title="Files"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file-tree"/></svg><span class="side-nav-label">Files</span></button>
     <button id="sideBrowser" type="button" aria-controls="sideBrowserPane" title="Browser"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-globe"/></svg><span class="side-nav-label">Browser</span></button>
   </nav>
@@ -78,46 +77,9 @@
     <span id="reviewNoticeText" role="status"></span>
     <button id="undoReview" type="button" class="side-small" aria-label="Undo Mark reviewed">Undo</button>
   </div>
-  <section id="sideProjectsPane" class="side-pane" aria-labelledby="sideProjectsHeading" hidden>
-    <div class="side-heading"><h2 id="sideProjectsHeading">Projects</h2>
-      <button id="newProject" class="project-action" type="button" aria-haspopup="dialog" aria-label="New project">+ New project</button>
-    </div>
-    <ul id="projectList" aria-label="Saved projects"></ul>
-    <p id="projectEmpty" class="side-muted">Create a project to group folders and conversations.</p>
-    <div id="projectContents" hidden>
-      <div class="side-heading"><h3>Folders</h3><button id="projectAddFolder" class="project-action" type="button">Add folders…</button></div>
-      <template id="projectFolderGlyph"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg></template>
-      <ul id="projectFolders" aria-label="Project folders"></ul>
-      <p class="side-muted" id="projectFolderStatus" role="status"></p>
-      <button class="project-action" type="button" id="undoProjectFolder" hidden>Undo removal</button>
-      <div class="side-heading"><h3>Conversations</h3><button id="projectNewChat" class="project-action" type="button" aria-label="New project conversation">+ New chat</button></div>
-      <button id="projectMultiChat" type="button" aria-haspopup="dialog" hidden>New multi-folder chat…</button>
-      <p class="side-muted" id="projectChatScope" hidden></p>
-      <div id="projectSearchLocation" hidden>
-        <label class="side-muted" for="projectSearchScope">Search location</label>
-        <select id="projectSearchScope"><option value="">All project folders</option></select>
-      </div>
-      <input id="projectChatSearch" type="search" aria-label="Search project conversations" placeholder="Search titles and messages" maxlength="256" autocomplete="off" aria-controls="projectChats">
-      <ul id="projectChats" aria-label="Project conversations"></ul>
-      <p id="projectChatStatus" class="side-muted" role="status"></p>
-      <button id="projectSearchMore" type="button" class="side-small" aria-controls="projectChats" hidden>Load more matches</button>
-      <p id="projectChatActionStatus" class="side-muted" role="status"></p>
-    </div>
-    <details id="projectWatches">
-      <summary>Watched pull requests</summary>
-      <button id="prWatchToggle" type="button" class="project-action" aria-expanded="false" aria-controls="prWatchForm">Pin a PR</button>
-      <form id="prWatchForm" hidden><label for="prWatchUrl">GitHub or Azure DevOps pull request URL</label>
-        <input id="prWatchUrl" type="url" required placeholder="https://github.com/owner/repo/pull/42">
-        <button type="submit">Pin PR</button>
-      </form>
-      <p id="prWatchOffline" class="side-muted" role="status" hidden></p>
-      <ul id="prWatchList" aria-label="Watched pull requests"></ul>
-      <p id="prWatchStatus" class="side-muted" role="status"></p>
-      <button id="prWatchRefresh" type="button" class="side-small">Refresh pull requests</button>
-    </details>
-  </section>
-  <section id="sideConversationPane" class="side-pane" aria-label="Workspace conversations">
+  <section id="sideConversationPane" class="side-pane" aria-label="Projects and conversations">
     <button id="new" type="button" aria-label="New chat" title="Start a standalone chat">New chat</button>
+    <button id="workspaceJump" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>Jump to…<kbd id="workspaceJumpKey">Ctrl+K</kbd></button>
     <div class="side-heading side-history-heading">
       <h2 id="sideHistoryHeading">All chats</h2>
       <div class="side-actions">
@@ -176,21 +138,82 @@
       <div id="sideSavedViews">
       <button id="sideNextUnread" type="button" class="side-small" title="Go to the next unread reply or manually marked chat across all projects" hidden>Next unread</button>
       <p id="sideUnreadEmpty" class="side-muted" role="status" hidden>All caught up. Select Unread again to see all chats.</p>
-      <details id="sidePins" open hidden>
+      <details class="side-library-section" id="sidePins" open>
         <summary>Pinned</summary>
+        <p id="sidePinsEmpty" class="side-muted">Pin a chat from its row menu.</p>
         <ul id="sidePinnedList" class="side-session-list" aria-label="Pinned conversations"></ul>
         <ul id="sideScopedPins" class="side-session-list" aria-label="Pinned chats from other folders"></ul>
       </details>
-      <section id="sideSections" aria-labelledby="sideSectionsHeading" hidden>
-        <h3 id="sideSectionsHeading">Sections</h3>
+      <details class="side-library-section" id="workspaceFilters">
+        <summary>Saved filters</summary>
+        <div id="workspaceFilterList"></div>
+        <button id="workspaceFilterCreate" class="side-small" type="button" aria-haspopup="dialog">Create filter</button>
+      </details>
+      <details class="side-library-section" id="sideRecents">
+        <summary>Recent</summary>
+        <ul id="sideRecentChats" class="side-session-list" aria-label="Recently updated conversations"></ul>
+        <p id="sideRecentsEmpty" class="side-muted">No recent conversations.</p>
+      </details>
+      <section id="sideSections" class="side-library-section" aria-labelledby="sideSectionsHeading">
+        <div class="side-library-heading"><h3 id="sideSectionsHeading">Custom sections</h3>
+          <button type="button" class="side-small" id="sideNewSection" aria-label="Create custom section" title="Create custom section" aria-haspopup="dialog">+</button>
+        </div>
         <div id="sideSectionGroups"></div>
       </section>
-      <div id="sideGroups" role="group" aria-label="Chats by project"></div>
+      <section class="side-library-section" aria-labelledby="workspaceProjectsHeading">
+        <div class="side-library-heading" id="workspaceProjectTools"><h3 id="workspaceProjectsHeading">Projects</h3>
+          <button id="sideProjects" type="button" class="side-small" aria-controls="sideProjectsPane" aria-expanded="false" aria-label="Manage projects" title="Manage projects">Manage</button>
+        </div>
+        <section id="sideProjectsPane" aria-labelledby="sideProjectsHeading" hidden>
+          <div class="side-heading"><h2 id="sideProjectsHeading">Project settings</h2>
+            <button id="newProject" class="project-action" type="button" aria-haspopup="dialog" aria-label="New project">+ New project</button>
+          </div>
+          <ul id="projectList" aria-label="Saved projects"></ul>
+          <p id="projectEmpty" class="side-muted">Create a project to group folders and conversations.</p>
+          <div id="projectContents" hidden>
+            <div class="side-heading"><h3>Folders</h3><button id="projectAddFolder" class="project-action" type="button">Add folders…</button></div>
+            <template id="projectFolderGlyph"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg></template>
+            <ul id="projectFolders" aria-label="Project folders"></ul>
+            <p class="side-muted" id="projectFolderStatus" role="status"></p>
+            <button class="project-action" type="button" id="undoProjectFolder" hidden>Undo removal</button>
+            <div class="side-heading"><h3>Conversations</h3><button id="projectNewChat" class="project-action" type="button" aria-label="New project conversation">+ New chat</button></div>
+            <button id="projectMultiChat" type="button" aria-haspopup="dialog" hidden>New multi-folder chat…</button>
+            <p class="side-muted" id="projectChatScope" hidden></p>
+            <div id="projectSearchLocation" hidden>
+              <label class="side-muted" for="projectSearchScope">Search location</label>
+              <select id="projectSearchScope"><option value="">All project folders</option></select>
+            </div>
+            <input id="projectChatSearch" type="search" aria-label="Search project conversations" placeholder="Search titles and messages" maxlength="256" autocomplete="off" aria-controls="projectChats">
+            <ul id="projectChats" aria-label="Project conversations"></ul>
+            <p id="projectChatStatus" class="side-muted" role="status"></p>
+            <button id="projectSearchMore" type="button" class="side-small" aria-controls="projectChats" hidden>Load more matches</button>
+            <p id="projectChatActionStatus" class="side-muted" role="status"></p>
+          </div>
+          <details id="projectWatches">
+            <summary>Watched pull requests</summary>
+            <button id="prWatchToggle" type="button" class="project-action" aria-expanded="false" aria-controls="prWatchForm">Pin a PR</button>
+            <form id="prWatchForm" hidden><label for="prWatchUrl">GitHub or Azure DevOps pull request URL</label>
+              <input id="prWatchUrl" type="url" required placeholder="https://github.com/owner/repo/pull/42">
+              <button type="submit">Pin PR</button>
+            </form>
+            <p id="prWatchOffline" class="side-muted" role="status" hidden></p>
+            <ul id="prWatchList" aria-label="Watched pull requests"></ul>
+            <p id="prWatchStatus" class="side-muted" role="status"></p>
+            <button id="prWatchRefresh" type="button" class="side-small">Refresh pull requests</button>
+          </details>
+        </section>
+        <div id="sideGroups" role="group" aria-label="Chats by project"></div>
+      </section>
       <details id="sideArchive" hidden>
         <summary>Archived chats</summary>
         <ul id="sideArchiveRows" aria-label="Archived conversations"></ul>
       </details>
       </div>
+      <section id="workspaceFilterResults" hidden aria-labelledby="sideHistoryHeading">
+        <button type="button" class="side-small" id="workspaceFilterBack">Back to all chats</button>
+        <ul class="side-session-list" id="workspaceFilterChats" aria-label="Matching conversations"></ul>
+        <p id="workspaceFilterEmpty" class="side-muted" role="status">No chats match this filter.</p>
+      </section>
       <p id="sideHierarchyStatus" class="side-muted" role="status"></p>
     </div>
     <div id="sideFilteredHistory"></div>
@@ -474,6 +497,21 @@
       <p id="sideSelectionStatus" class="side-muted" role="status"></p>
     </section>
 </section>
+<dialog id="workspaceJumpDialog" class="workspace-dialog" aria-labelledby="workspaceJumpTitle">
+  <div class="side-heading"><h2 id="workspaceJumpTitle">Jump to project or chat</h2><form method="dialog"><button class="side-small">Close</button></form></div>
+  <input id="workspaceJumpInput" type="search" role="combobox" aria-label="Find a project or saved chat" aria-autocomplete="list" aria-expanded="true" aria-controls="workspaceJumpList" placeholder="Search projects and chats…" autofocus>
+  <ul id="workspaceJumpList" role="listbox" aria-label="Projects and chats"></ul>
+  <p class="side-muted" id="workspaceJumpStatus" role="status"></p>
+</dialog>
+<dialog id="workspaceFilterDialog" class="workspace-dialog" aria-labelledby="workspaceFilterTitle">
+  <form id="workspaceFilterForm">
+    <h2 id="workspaceFilterTitle">Create saved filter</h2>
+    <label>Status<select id="workspaceFilterStatus"><option value="unread">Unread</option><option value="approval">Waiting for my approval</option><option value="answer">Waiting for my answer</option><option value="running">Running</option><option value="failed">Failed</option></select></label>
+    <label>Project<select id="workspaceFilterProject"></select></label>
+    <label>Name<input id="workspaceFilterName" maxlength="100" required></label>
+    <div class="workspace-filter-actions"><button type="button" class="side-small" id="workspaceFilterCancel">Cancel</button><button type="submit">Save filter</button></div>
+  </form>
+</dialog>
 <dialog id="multiFolderDialog" aria-labelledby="multiFolderTitle"><form method="dialog">
   <h2 id="multiFolderTitle">New multi-folder chat</h2>
   <div class="scope-body">

@@ -7,7 +7,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
   const undoFolder = by("undoProjectFolder"), folderStatus = by("projectFolderStatus");
   const search = by("projectChatSearch");
   const searchScope = by("projectSearchScope"), more = by("projectSearchMore");
-  const pane = by("sideProjectsPane");
+  const pane = by("sideHierarchy");
   let continuation, pages=0, results=[], restore, setup, sourceProject;
   let project, workspace, sessionId, historyRequest = 0, visible = false, running = false;
   let searchTimer, pendingSearch, openFirst = false;

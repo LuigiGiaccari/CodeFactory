@@ -206,7 +206,9 @@ module.exports = async function verifyWorkbench(app, page) {
       const eye=row.querySelector(".side-review-marker").getBoundingClientRect();
       const title=row.querySelector(".side-title").getBoundingClientRect();
       const status=row.querySelector(".side-row-status").getBoundingClientRect();
-      if (!eye.width || title.right>eye.left || (i && status.top<title.bottom-1)) return NaN;
+      if (!eye.width || title.right>eye.left || !status.width || status.right>title.left) return NaN;
+      const stateLabel=row.querySelector(".side-state-label");
+      if (i && (!stateLabel || stateLabel.getBoundingClientRect().top<title.bottom-1)) return NaN;
       if (state.outcome!=="complete") {
         const label=row.querySelector(".side-review-label");
         if (label.textContent!=="Needs review" || label.getBoundingClientRect().top<title.bottom-1) return NaN;
