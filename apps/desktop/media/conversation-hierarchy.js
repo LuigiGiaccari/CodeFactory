@@ -243,8 +243,8 @@ function groupActivity(rows) {
   }
   return Object.entries(counts).filter(([,n])=>n);
 }
-function conversationSearchTargets(saved,active,filter,selection) {
-  const rows = filter === "review" ? reviewRows(saved,active).filter(row=>selection==="all" || reviewKind(row)===selection) :
+function conversationSearchTargets(saved,active,filter,selection,matches=row=>selection==="all" || reviewKind(row)===selection) {
+  const rows = filter === "review" ? reviewRows(saved,active).filter(matches) :
     filterConversationRows(saved,active,filter).rows;
   // Unsaved tabs have no searchable history. Keep project and worktree identities
   // even when a chat has been filed under a different sidebar project.
@@ -262,6 +262,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   function setFilter(mode) {
     scrollPositions.set(filter,hierarchy.scrollTop);
     filter = mode;
+    if (mode!=="review" && tabKeys) {
+      if (activityFilter.value==="tabs") activityFilter.value="all";
+      tabKeys=undefined;
+      activityFilter.querySelector('[value="tabs"]').hidden=true;
+    }
     unreadFilter.setAttribute("aria-pressed",String(mode === "unread"));
     renderAttention(snapshot);
     onSnapshot();
@@ -277,7 +282,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     activityFilter.focus();
   };
   let workspaceKey, projectId = null, projects = [], snapshot = {active:[],projects:[]};
-  let visible = false, loading = false, dirty = true;
+  let visible = false, loading, dirty = true;
   let localStatuses = new Map();
   const states = new Map(), sections = new Map();
   const sectionGroups = by("sideSectionGroups");
@@ -286,6 +291,20 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   const reviewNext = by("sideReviewNext");
   const activityLabels = Array.from(activityFilter.options,option=>option.textContent);
   const notice=by("reviewNotice"), undo=by("undoReview");
+  const noticeAnchor=notice.nextElementSibling, previewDialog=by("reviewPreviewDialog");
+  function placeNotice() {
+    clearTimeout(reviewTimer);
+    if (previewDialog.open) {
+      previewDialog.querySelector(".review-preview-actions").before(notice);
+    } else {
+      noticeAnchor.before(notice);
+      if (!notice.hidden) reviewTimer=setTimeout(()=>{
+        if (document.activeElement===undo) undo.onblur=dismissReview;
+        else dismissReview();
+      },12000);
+    }
+  }
+  previewDialog.addEventListener("close",placeNotice);
   let reviewTimer, lastReview;
   function dismissReview() {
     clearTimeout(reviewTimer);
@@ -299,10 +318,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const label=by("reviewNoticeText");
     label.textContent=label.title="Reviewed · "+(title || "Untitled conversation");
     notice.hidden=false;
-    reviewTimer=setTimeout(()=>{
-      if (document.activeElement===undo) undo.onblur=dismissReview;
-      else dismissReview();
-    },12000);
+    placeNotice();
   }
   async function setReviewed(target,title,reviewed) {
     await api.organizeConversation({...target,action:reviewed ? "reviewed" : "returnToReview"});
@@ -310,7 +326,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     else dismissReview();
     await refresh();
   }
-  function resumeReview({selection,target,title}) {
+  function resumeReview({selection,target,title,matchingTabs}) {
+    if (selection==="tabs") {
+      tabKeys=new Set(matchingTabs);
+      activityFilter.querySelector('[value="tabs"]').hidden=false;
+    }
     activityFilter.value=selection;
     if (filter!=="review") reviewFilter.click();
     else activityFilter.onchange();
@@ -320,8 +340,20 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const target=lastReview;
     if (!target) return;
     dismissReview();
-    try { await setReviewed(target,undefined,false); }
-    catch (error) { by("sideOrganizeStatus").textContent=error.message; }
+    const request=previewRequest;
+    try {
+      await setReviewed(target,undefined,false);
+      if (previewDialog.open && previewRequest===request) {
+        const restored=previewRows.find(row=>activityKey(row)===activityKey(target));
+        if (restored) {
+          await previewResult(restored);
+          if (previewDialog.open) by("reviewPreviewBody").focus();
+        }
+      }
+    } catch (error) {
+      if (previewDialog.open) by("reviewPreviewPosition").textContent=error.message;
+      else by("sideOrganizeStatus").textContent=error.message;
+    }
   };
   activityFilter.onchange = () => {
     renderAttention(snapshot);
@@ -332,7 +364,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     if (!filter) return;
     const label = filter === "unread" ? "Unread" :
       activityFilter.value === "all" ? "Review" : "Review · "+activityLabels[activityFilter.selectedIndex];
-    return {label,targets:conversationSearchTargets(savedRows(),snapshot.active,filter,activityFilter.value)};
+    return {label,targets:conversationSearchTargets(savedRows(),snapshot.active,filter,activityFilter.value,row=>matchesActivity(row,activityFilter.value))};
   }
   let attentionSignature;
   const archive = by("sideArchive"), archiveRows = by("sideArchiveRows");
@@ -391,7 +423,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     return {projectId,folder,treeId,sessionId,updatedAt};
   }
   let previewRequest=0, previewRows=[];
-  async function previewResult(row) {
+  async function previewResult(row,inspectFailure=false) {
     const dialog=by("reviewPreviewDialog"), reply=by("reviewPreviewReply"), files=by("reviewPreviewFiles");
     const failure=by("reviewPreviewFailure"), mark=by("reviewPreviewMark");
     const previous=by("reviewPreviewPrevious"), next=by("reviewPreviewNext"), advance=by("reviewPreviewAdvance");
@@ -399,6 +431,13 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const index=previewRows.findIndex(item=>activityKey(item)===key);
     const other=step=>previewRows[(index+step+previewRows.length)%previewRows.length];
     const multiple=index>=0 && previewRows.length>1;
+    dialog.onkeydown=event=>{
+      if (!multiple || !["ArrowLeft","ArrowRight"].includes(event.key) || event.isComposing ||
+          event.altKey || event.shiftKey || event.ctrlKey || event.metaKey ||
+          event.target.closest("input,textarea,select,[contenteditable=true],.reply-table,pre")) return;
+      event.preventDefault();
+      (event.key==="ArrowLeft" ? previous : next).click();
+    };
     by("reviewPreviewNavigation").hidden=advance.hidden=!multiple;
     by("reviewPreviewPosition").textContent=(index+1)+" of "+previewRows.length;
     if (multiple) {
@@ -410,10 +449,14 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     }
     const findRow=()=>[...attentionList.querySelectorAll("li")].find(item=>item.dataset.key===key);
     by("reviewPreviewTitle").textContent=row.title || "Untitled conversation";
+    by("reviewPreviewTitle").title=by("reviewPreviewTitle").textContent;
     by("reviewPreviewContext").textContent=[reviewLabels[row.outcome],activityLocation(row)].filter(Boolean).join(" · ");
     files.textContent="";
     reply.textContent="Loading latest reply…";
     failure.hidden=true;
+    const evidence=by("reviewPreviewEvidence"), output=by("reviewPreviewOutput");
+    evidence.open=false;
+    output.textContent="";
     previous.disabled=next.disabled=false;
     mark.disabled=advance.disabled=true;
     dialog.returnValue="";
@@ -432,10 +475,20 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       if (dialog.open || dialog.returnValue) return;
       (findRow()?.querySelector(".attention-open") || activityFilter).focus({preventScroll:true});
     };
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) {dialog.showModal();placeNotice();}
     by("reviewPreviewBody").scrollTop=0;
     const request=++previewRequest;
     const active=()=>dialog.open && request===previewRequest;
+    evidence.ontoggle=async()=>{
+      if (!active() || !evidence.open || output.textContent) return;
+      output.textContent="Loading output…";
+      try {
+        const text=await api.organizeConversation({...target,action:"reviewCommandOutput"});
+        if (active()) output.textContent=text || "No output was recorded.";
+      } catch(error) {
+        if (active()) output.textContent=error.message;
+      }
+    };
     advance.onclick=async()=>{
       const upcoming=[...previewRows.slice(index+1),...previewRows.slice(0,index)].map(activityKey);
       mark.disabled=advance.disabled=previous.disabled=next.disabled=true;
@@ -459,12 +512,19 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     try {
       const result=await api.organizeConversation({...target,action:"previewResult"});
       if (!active()) return;
-      reply.textContent=(result.reply || "No final reply was saved.")+(result.truncated ? "\n\n… Open chat for the full reply." : "");
+      reply.replaceChildren();
+      markdownReply(reply,{interactiveLinks:false}).append(result.reply || "No final reply was saved.",true);
+      if (result.truncated) reply.append("… Open chat for the full reply.");
       files.textContent=" · "+result.fileCount+(result.fileCount===1 ? " file changed" : " files changed");
       if (result.failure) {
         failure.querySelector("span").textContent=result.failure.reason;
         failure.querySelector("code").textContent=result.failure.command;
         failure.hidden=false;
+        if (inspectFailure) {
+          evidence.open=true;
+          failure.scrollIntoView({block:"start"});
+          evidence.querySelector("summary").focus();
+        }
       }
       mark.disabled=advance.disabled=false;
     } catch (error) {
@@ -489,14 +549,48 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         const saved=savedRows();
         if (!saved.some(item=>item.currentWindow && activityKey(item)===activityKey(row))) return;
         if (!saved.some(item=>activityKey(item)===activityKey(next) && !item.status && !item.reviewed && item.updatedAt===next.updatedAt)) return;
-        await openActivity(next,false,{selection,target,title:row.title});
+        await openActivity(next,false,{selection,target,title:row.title,matchingTabs:selection==="tabs" ? [...tabKeys] : undefined});
       } catch (error) {
         by("sideHierarchyStatus").textContent=error.message;
       } finally { reviewNext.disabled=false; }
     };
   }
+  let tabKeys;
+  document.addEventListener("review-matching-tabs",event=>{
+    tabKeys=new Set(event.detail.map(({projectId,folder,sessionId,treeId})=>activityKey({projectId,folder,sessionId,treeId})));
+    activityFilter.querySelector('[value="tabs"]').hidden=false;
+    activityFilter.value="tabs";
+    reviewFilter.click();
+  });
+  const commandStates=new Map();
+  let checkingCommands=false;
+  function matchesActivity(row,selection) {
+    if (selection==="tabs") return tabKeys?.has(activityKey(row));
+    if (selection==="commands") {
+      const state=commandStates.get(activityKey(row));
+      return state?.failed && state.revision===row.updatedAt;
+    }
+    return selection==="all" || reviewKind(row)===selection;
+  }
+  async function checkCommands(rows) {
+    checkingCommands=true;
+    try {
+      for (let i=0;i<rows.length && filter==="review";i+=4) {
+        await Promise.all(rows.slice(i,i+4).map(async row=>{
+          let failed;
+          try { failed=await api.organizeConversation({...reviewTarget(row),action:"reviewCommandStatus"}); }
+          catch { failed=null; }
+          commandStates.set(activityKey(row),{revision:row.updatedAt,failed});
+        }));
+      }
+    } finally { checkingCommands=false; }
+    if (filter==="review") {
+      renderAttention(snapshot);
+      if (activityFilter.value==="commands") onSnapshot();
+    }
+  }
   function renderAttention({active}) {
-    const all = reviewRows(savedRows(),active), kind = reviewKind;
+    const all = reviewRows(savedRows(),active).map(row=>({...row})), kind = reviewKind;
     // Keep requests for a decision separate from unread and unreviewed replies.
     const categories = [
       {label:"Waiting for you",kinds:["approval","answer"]},
@@ -514,6 +608,16 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       }
       return;
     }
+    const unchecked=[];
+    let unavailable=0;
+    for (const row of all) {
+      if (row.windowId) continue;
+      const state=commandStates.get(activityKey(row));
+      if (!state || state.revision!==row.updatedAt) unchecked.push(row);
+      else if (state.failed===null) unavailable++;
+      else if (state.failed) row.commandFailed=true;
+    }
+    if (!checkingCommands && unchecked.length) void checkCommands(unchecked);
     by("sideWaiting").hidden = !decisions.length;
     by("sideAttentionCount").textContent = String(decisions.length);
     nextDecision.hidden = !decisions.length;
@@ -522,17 +626,20 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       if (decisions.length) void openActivity(decisions[(current+1)%decisions.length]);
     };
     for (const [i,option] of Array.from(activityFilter.options).entries()) {
-      const count = i ? all.filter(row=>kind(row)===option.value).length : all.length;
+      const count = i ? all.filter(row=>matchesActivity(row,option.value)).length : all.length;
       option.textContent = activityLabels[i]+" ("+count+")";
     }
     const selection = activityFilter.value;
-    const visible = present.filter(group=>selection==="all" || group.kinds.includes(selection));
+    const visible = present.filter(group=>group.rows.some(row=>matchesActivity(row,selection)));
     for (const group of visible) {
-      if (selection!=="all") group.rows = group.rows.filter(row=>kind(row)===selection);
+      if (selection!=="all") group.rows = group.rows.filter(row=>matchesActivity(row,selection));
       group.rows.sort((a,b)=>(b.updatedAt || "").localeCompare(a.updatedAt || ""));
     }
     by("sideAttentionEmpty").hidden = visible.some(group=>group.rows.length);
-    by("sideAttentionEmpty").textContent = all.length ? "No conversations match this filter." : "No conversations to review.";
+    by("sideAttentionEmpty").textContent =
+      selection==="commands" && unchecked.length ? "Checking commands…" :
+      selection==="commands" && unavailable ? "Some command summaries are unavailable." :
+      all.length ? "No conversations match this filter." : "No conversations to review.";
     const signature = JSON.stringify([selection,visible]);
     if (signature === attentionSignature) return;
     attentionSignature = signature;
@@ -593,6 +700,15 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
           } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
         };
         item.append(review);
+        if (row.commandFailed) {
+          const evidence=document.createElement("button");
+          evidence.className="command-failure";
+          evidence.type="button";
+          evidence.title="Preview the failed command and output";
+          evidence.append(sidebarStatusGlyph("failed"),"Failed command");
+          evidence.onclick=()=>void previewResult(row,true);
+          item.append(evidence);
+        }
       }
       return item;
     }
@@ -652,10 +768,14 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     localStatuses.clear();
     void refresh();
   }
-  async function refresh() {
+  function refresh() {
     dirty = true;
-    if (loading || !visible) return;
-    loading = true;
+    if (!visible) return;
+    // An IPC notification may already have scheduled this revision. Undo and
+    // advance need the refreshed rows before they choose the next preview.
+    return loading ??= loadSnapshots();
+  }
+  async function loadSnapshots() {
     try {
       do {
         dirty = false;
@@ -672,7 +792,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       } while (dirty && visible);
     } catch (error) {
       by("sideHierarchyStatus").textContent = error.message || "Could not load conversations.";
-    } finally { loading = false; }
+    } finally { loading = undefined; }
   }
   function setVisible(next) {
     if (visible === next) return;

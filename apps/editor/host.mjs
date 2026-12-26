@@ -9,7 +9,8 @@ export function createChatHost(api) {
   let busy;
   let sessionId, activeJobSession, activeUsageSession;
   let firstDraft=false;
-  let gitReviewEvidence,gitReviewPlan;
+  const gitReviewEvidence=new Map();
+  let gitReviewPlan;
   const reviewedHunks=new Map();
   // Improving a New draft can create a metered session before its first turn.
   // Keep that draft reachable when another conversation becomes selected.
@@ -57,7 +58,7 @@ export function createChatHost(api) {
   function armSchedule(item, retryDelay=0) {
     clearTimeout(scheduleTimer);
     offeredSchedule = undefined;
-    if (!item || item.heldForReview || lifetime.signal.aborted) return;
+    if (!item || item.heldForReview || item.paused || lifetime.signal.aborted) return;
     const key = conversationKey;
     const tick = () => {
       if (key !== conversationKey || lifetime.signal.aborted) return;
@@ -136,7 +137,7 @@ export function createChatHost(api) {
   function changeConversation(id) {
     removalTicket=undefined;
     draftCustomizations=undefined;
-    gitReviewEvidence=undefined;
+    gitReviewEvidence.clear();
     gitReviewPlan=undefined;
     reviewedHunks.clear();
     clearTimeout(scheduleTimer);
@@ -754,7 +755,8 @@ export function createChatHost(api) {
             if (!sessionId) await refreshSession(result.sessionId);
           }
           const state=await instance.requestInsights({workspace,sessionId:activeUsageSession || sessionId,
-            before:message.before,failures:message.failures,model:message.model,order:message.order});
+            before:message.before,failures:message.failures,model:message.model,order:message.order,
+            includeTotals:!!api.saveCallReport && (message.before==null || message.restore===true)});
           if (key===conversationKey) post("requestInsights",{conversationKey:key,requestedBefore:message.before,ticket:message.ticket,...state});
         } catch (error) {
           if (key===conversationKey) post("requestInsightsError",{conversationKey:key,ticket:message.ticket,message:error.message});
@@ -773,7 +775,10 @@ export function createChatHost(api) {
               plan.target!==message.target || plan.ref!==message.ref || !plan.selection.length))
             throw Error("Refresh the Git preview before running a review.");
           const remaining=preview ? message.remaining===true : plan.remaining;
+          const hunkSelection=preview ? message.hunkSelection : plan.hunkSelection;
+          const snapshotIds=preview ? gitReviewEvidence.get(message.checkBatch)?.ids : undefined;
           const result=await instance.reviewGit({workspace,sessionId,target:message.target,ref:message.ref,
+            hunkSelection,snapshotIds,expandFile:preview && message.expandFile,listRevisions:preview && message.listRevisions===true,
             preview,selection:preview ? message.selection : plan.selection,revision:preview ? undefined : plan.revision,
             reviewedHunks:remaining ? reviewedHunks : undefined,
             mode,actPermissions:await permissionsForNewTurn(instance),model:message.model || undefined,profile:message.profile || undefined,
@@ -781,10 +786,15 @@ export function createChatHost(api) {
             approveBudget,onUsageChanged,signal:lifetime.signal});
           if (key!==conversationKey) return;
           if (preview) {
+            if (result.revisions) {
+              post("gitReviewPreviewResult",{ticket:message.ticket,revisions:result.revisions});
+              return;
+            }
             const {revision,...view}=result;
             const selection=result.files.filter(file=>file.selected).map(file=>file.id);
-            const included=result.files.filter(file=>file.includedParts);
-            if (result.coverage.hunks) gitReviewPlan={key,instance,revision,selection,remaining,included,target:message.target,ref:message.ref,ticket:message.ticket};
+            const included=result.files.filter(file=>file.includedParts).map(({id,stamp,includedParts})=>({id,stamp,includedParts}));
+            if (result.coverage.hunks && !result.files.some(file=>file.resetHunks))
+              gitReviewPlan={key,instance,revision,selection,remaining,included,hunkSelection,target:message.target,ref:message.ref,ticket:message.ticket};
             post("gitReviewPreviewResult",{ticket:message.ticket,...view});
             return;
           }
@@ -796,15 +806,16 @@ export function createChatHost(api) {
             if (reviewedHunks.size>2000) reviewedHunks.delete(reviewedHunks.keys().next().value);
           }
           if (!sessionId) await refreshSession(result.sessionId);
-          gitReviewEvidence={key:conversationKey,ticket:message.ticket,findings:result.findings};
+          gitReviewEvidence.set(message.ticket,{key:conversationKey,findings:result.findings,ids:new Set(plan.included.map(file=>file.id))});
+          if (gitReviewEvidence.size>20) gitReviewEvidence.delete(gitReviewEvidence.keys().next().value);
           post("gitReviewResult",{ticket:message.ticket,...result});
         } catch (error) {
           if (!sessionId && error.sessionId) await refreshSession(error.sessionId);
           post(preview ? "gitReviewPreviewResult" : "gitReviewResult",{ticket:message.ticket,error:error.message});
         } finally { activeUsageSession=undefined; }
       } else if (message.type==="openGitReviewLine") {
-        const evidence=gitReviewEvidence;
-        if (!evidence || evidence.key!==conversationKey || evidence.ticket!==message.ticket || !Number.isSafeInteger(message.index)) return;
+        const evidence=gitReviewEvidence.get(message.batch ?? message.ticket);
+        if (!evidence || evidence.key!==conversationKey || !Number.isSafeInteger(message.index)) return;
         const finding=evidence.findings[message.index];
         if (!finding) return;
         try {

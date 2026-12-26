@@ -230,6 +230,8 @@ export async function listSessionSchedules(home,workspace) {
       const {title} = await readSessionHeader(stem+".json");
       const displayTitle = entries.has(sessionId+".title") ? await fs.readFile(stem+".title","utf8") : title;
       rows.push({sessionId,title:displayTitle,id,prompt,nextAt,remaining,...(schedule.cron ? {cron:schedule.cron} : {intervalMinutes}),
+        ...(schedule.paused && {paused:true}),...(schedule.heldForReview && {heldForReview:true}),
+        ...(schedule.model && {model:schedule.model}),...(schedule.profile && {profile:schedule.profile}),
         ...(schedule.seriesId && {seriesId:schedule.seriesId})});
     } catch (error) {
       if (error.code !== "ENOENT") unavailable.push(sessionId);

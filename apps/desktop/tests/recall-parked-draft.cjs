@@ -4,6 +4,7 @@ const http=require("node:http");
 const os=require("node:os");
 const path=require("node:path");
 const launchCandidate=require("./launch-candidate.cjs");
+const captureCopy=require("./capture-copy.cjs");
 const {openTab}=require("./conversation-tab.cjs");
 
 module.exports=async function verifyParkedDraft(executablePath) {
@@ -114,6 +115,20 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await page.locator("#historyReplies").check();
     await historyQuery.fill("Report reviewed.");
     await page.locator("#historyMatches mark").filter({hasText:"Report reviewed."}).first().waitFor();
+    await page.locator("#historyMatches .history-origin").filter({hasText:history}).first().waitFor();
+    await historyQuery.press("Enter");
+    await page.locator("#exchangeReply mark").filter({hasText:"Report reviewed."}).waitFor();
+    assert.equal(await captureCopy(app,async()=>{
+      await page.locator("#exchangeCopy").click();
+      await page.locator("#exchangeCopy").filter({hasText:"Copied"}).waitFor();
+    }),"Report reviewed.");
+    assert.equal(await prompt.inputValue(),edited);
+    await page.keyboard.press("Escape");
+    await historyQuery.waitFor();
+    await page.locator("#historyMatches [role=option]").first().dblclick();
+    await page.locator("#exchangeReply mark").filter({hasText:"Report reviewed."}).waitFor();
+    await page.keyboard.press("Escape");
+    await historyQuery.waitFor();
     assert.equal(await page.locator("#historyPreview").textContent(),edited);
     await page.locator("#historyReplies").uncheck();
     await historyQuery.fill("not in these prompts");

@@ -268,7 +268,7 @@ function memoryControls(by,post) {
     browser?.draft();
   }
   function request(action,id,fields={}) {
-    pending={action,id,ticket:"memory-"+(++sequence)};
+    pending={action,id,ticket:"memory-"+(++sequence),newScope:by("memory").dataset?.newScope};
     by("memoryFields").disabled=true;
     by("closeMemory").disabled=action!=="memory";
     post(action,{...fields,ticket:pending.ticket,conversationKey});
@@ -337,7 +337,7 @@ function memoryControls(by,post) {
     }
     if (lessons(message)) return true;
     if (!pending || message.ticket!==pending.ticket || !["memories","error"].includes(message.type)) return false;
-    const {id,action}=pending;
+    const {id,action,newScope}=pending;
     pending=undefined;
     by("closeMemory").disabled=false;
     by("memoryFields").disabled=false;
@@ -369,6 +369,12 @@ function memoryControls(by,post) {
     const pickFirst=browser && (action==="memory" || action==="memoryRemove");
     filterNotes(pickFirst ? null : (browser && message.savedId) || id);
     if (browser) preferredNote=list.value;
+    if (browser && action==="memory" && newScope) {
+      if (scopes.includes(newScope)) {
+        by("memoryNew").click();
+        scope.value=newScope;
+      } else status.textContent="That note scope is no longer available. Check the active folder.";
+    }
     if (browser && action==="memoryRemove") browser.browse(true);
     if (saveAndClose) {
       if (drafts.size) save(drafts.keys().next().value);

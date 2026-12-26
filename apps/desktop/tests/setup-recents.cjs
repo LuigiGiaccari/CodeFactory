@@ -117,6 +117,15 @@ module.exports = async function setupRecents({app,page,home,one,profile,settings
     assert.equal(path.dirname(file),path.join(await fs.realpath(home),"memory"));
     assert.match(path.basename(file),kind === "user" ? /^personal\.json$/ : /^[0-9a-f]{64}\.json$/);
     await assert.rejects(fs.stat(file),{code:"ENOENT"});
+    await preview.locator("#createMemoryFromFile").click();
+    await page.waitForFunction(()=>document.activeElement.id==="memoryText");
+    assert.equal(await page.locator("#memoryScope").inputValue(),kind);
+    assert.equal(await page.locator("#memoryText").inputValue(),"");
+    await page.locator("#closeMemory").click();
+    await page.locator("#settingsToggle").click();
+    await page.locator('#settingsCategories [value="settingsFiles"]').click();
+    await page.locator('[data-settings-file="'+kind+'"]').click();
+    await preview.getByText(/does not exist yet/).waitFor();
     const note = await memory.addMemory({workspace:one,scope:kind,text:"Example "+kind+" note"});
     await switchFile(kind);
     await preview.locator("#openSettingsFileExternally").waitFor();

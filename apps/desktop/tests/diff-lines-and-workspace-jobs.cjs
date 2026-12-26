@@ -184,6 +184,11 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await reviewButton.click();
     await page.locator('#projectDiffList [aria-current][data-path="east/guide.md"]').waitFor();
     assert.equal(await progress.innerText(),"1 of 2 reviewed");
+    await page.locator("#diffUndoReviewedNext").click();
+    await page.locator('#projectDiffList [aria-current][data-path="west/guide.md"]').waitFor();
+    assert.equal(await progress.innerText(),"0 of 2 reviewed");
+    await reviewButton.click();
+    await page.locator('#projectDiffList [aria-current][data-path="east/guide.md"]').waitFor();
     assert.deepEqual(await queue.locator("option").allTextContents(),["All reviews (2)","Remaining (1)","Needs full review (0)","Reviewed (1)"]);
     await reviewButton.click();
     await page.locator("#projectDiffStatus").filter({hasText:"All matching changes reviewed."}).waitFor();

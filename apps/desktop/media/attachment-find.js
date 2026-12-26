@@ -53,6 +53,8 @@ function createAttachmentFind(by,dialog) {
     group=undefined;
   }
   function select(at) {
+    const use=by("matchExcerpt");
+    use.hidden=true;
     const total=group?.offsets.length || 0;
     previous.disabled=next.disabled=total<2;
     if (!total) {
@@ -68,6 +70,10 @@ function createAttachmentFind(by,dialog) {
     const row=pre.textContent.slice(0,offset).match(/\r\n?|\n/g)?.length || 0;
     pre.parentElement.style.setProperty("--attachment-active-line",row);
     const line=(location?.startLine ?? 1)+row;
+    if (pre===attached && !by("attachmentSavings").hidden) {
+      use.dataset.line=String(line);
+      use.hidden=false;
+    }
     pointTo(line);
     status.textContent=(index+1)+" of "+total+" · Line "+line;
     const box=pre.parentElement, rect=box.getBoundingClientRect(), hit=range.getBoundingClientRect();

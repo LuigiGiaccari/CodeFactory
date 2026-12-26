@@ -92,6 +92,7 @@
   <div class="tab-close-tools">
     <button id="closeSelectedTab" type="button" aria-keyshortcuts="Control+Delete" aria-describedby="tabCloseReason">Close selected <kbd>Ctrl+Delete</kbd></button>
     <button id="closeFinishedTabs" type="button" aria-haspopup="dialog">Close finished tabs…</button>
+    <button id="reviewMatchedTabs" type="button" hidden>Review matching tabs</button>
   </div>
   <div id="tabCloseReason" role="status"></div>
   <button id="reopenConversationTab" type="button" aria-keyshortcuts="Control+Shift+T" hidden>Reopen closed chat <kbd aria-hidden="true">Ctrl+Shift+T</kbd></button>
@@ -128,6 +129,13 @@
   </div>
   <p id="branchChecksResult" role="status"></p>
   <button id="refreshBranchPR" type="button">Refresh</button>
+</dialog>
+<dialog id="shortcutDialog" aria-labelledby="shortcutHeading">
+  <h2 id="shortcutHeading">Keyboard shortcuts</h2>
+  <input id="shortcutSearch" type="search" aria-label="Find a shortcut" placeholder="Search actions or keys…" autofocus>
+  <ul id="shortcutList"></ul>
+  <p id="shortcutEmpty" role="status" hidden>No matching shortcuts. Try a key like Ctrl or an action like Find.</p>
+  <form method="dialog"><button type="submit">Done</button></form>
 </dialog>
 <dialog id="commandPalette" aria-labelledby="commandHeading">
   <div class="side-heading"><h2 id="commandHeading">Find an action</h2>
@@ -244,7 +252,10 @@
         <option value="duration">Slowest</option>
         <option value="tokens">Most tokens</option>
       </select>
+      <button id="usageFilters" type="button" aria-controls="inferenceModel failedInferences inferenceOrder" aria-expanded="false">Filters</button>
       <button id="exportCalls" type="button" aria-controls="exportCallOptions" aria-expanded="false">Export calls…</button>
+      <div id="matchingUsage" role="status" hidden></div>
+      <button id="latestInference" type="button" hidden>Latest calls</button>
       <div id="exportCallOptions" hidden>
         <span id="exportCallScope"></span>
         <button id="exportCallsCsv" type="button">Save CSV</button>
@@ -363,6 +374,7 @@
         <button id="draftItemsToggle" type="button" aria-labelledby="draftItemsCount" aria-controls="draftItems" aria-expanded="false" hidden>
           <span class="attachment-icon" aria-hidden="true"></span>
           <span id="draftItemsCount" aria-live="polite"></span>
+          <span id="draftFileCost" hidden></span>
           <span id="pasteReferencePreview" role="status"></span>
           <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg>
         </button>
@@ -424,6 +436,11 @@
         <button id="reportFailure" type="button" hidden>Report a problem</button>
       </div>
       <p id="attachmentMessageHint" role="status" hidden></p>
+      <div id="draftCapacity" hidden>
+        <strong id="draftShortfall"></strong>
+        <button type="button" class="side-small" id="draftFindFit">Show fitting models</button>
+        <button type="button" class="side-small" id="draftLargest">Review largest inputs</button>
+      </div>
       <p id="peerConversationStatus" role="status" hidden>This conversation is running in another window. You can draft a message while it finishes.</p>
       <div id="imageCompatibility" hidden>
         <span id="imageCompatibilityHint" role="status"></span>
@@ -432,6 +449,11 @@
       <div class="composer-actions">
         <button id="attachToggle" type="button" popovertarget="attachMenu" aria-label="Attach" title="Attach"><span class="attachment-icon" aria-hidden="true"></span><span class="toolbar-label">Attach</span></button>
         <div id="attachMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="attachToggle">
+          <small id="attachmentCapacity" hidden></small>
+          <div id="swapFile" hidden>
+            <label>Replace <select id="swapTarget" aria-label="Attachment to replace"></select></label>
+            <button type="button" id="swapChoose">Choose replacement…</button>
+          </div>
           <button id="queueWithFiles" type="button" hidden>Queue follow-up with files…</button>
           <button id="queueWithImage" type="button" hidden>Queue follow-up with an image…</button>
           <button id="queueWithLines" type="button" hidden>Queue follow-up with selected lines…</button>
@@ -597,7 +619,12 @@
   <button type="button" id="historyMore" hidden>Load older prompts</button>
   <div id="historyPreview" tabindex="0" aria-label="Prompt preview"></div>
   <div id="historyExchange" hidden>
-    <button id="backToHistory" type="button" title="Return to your search (Esc)">← Back to history</button>
+    <div class="exchange-actions">
+      <button id="backToHistory" type="button" title="Return to your search (Esc)">← Back to history</button>
+      <button id="exchangePrevious" type="button" hidden>Previous match</button>
+      <button id="exchangeNext" type="button" hidden>Next match</button>
+      <button id="exchangeCopy" type="button" disabled>Copy reply</button>
+    </div>
     <div id="exchangeContent" tabindex="0" role="region" aria-label="Original exchange">
       <h3>Sent prompt</h3>
       <div id="exchangePrompt"></div>
@@ -653,8 +680,11 @@
           <label>To line <input id="attachmentEnd" type="number" step="1"></label>
           <output id="attachmentProjection" for="attachmentStart attachmentEnd"></output>
         </div>
-        <button id="applyAttachmentLines" type="button" disabled>Apply selected lines</button>
-        <small>Updates this draft only. You can undo it in the composer.</small>
+        <div id="rangeActions">
+          <button id="applyAttachmentLines" type="button" disabled title="Update only this draft. Undo in the composer.">Apply selected lines</button>
+          <button id="useAttachmentSelection" type="button" hidden>Use selection</button>
+          <button id="toggleAttachmentExcerpt" type="button" aria-expanded="false" aria-controls="attachmentExcerpt" disabled>Excerpt</button>
+        </div>
         <pre id="attachmentExcerpt" aria-label="Selected lines" hidden></pre>
       </details>
       <div id="attachmentFind" role="search" aria-label="Find in attachment" hidden>
@@ -668,6 +698,10 @@
         <button id="attachmentFindPrevious" type="button" class="side-small" aria-label="Previous attachment match" title="Previous match (Shift+Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <button id="attachmentFindNext" type="button" class="side-small" aria-label="Next attachment match" title="Next match (Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <button id="attachmentFindClose" type="button" class="side-small" aria-label="Close attachment search" title="Close search (Esc)">Close</button>
+        <div id="matchExcerpt" hidden>
+          <button id="useAttachmentMatch" type="button" class="side-small">Use match</button>
+          <label>± <input id="matchContext" type="number" value="4" min="0" max="127" step="1" aria-label="Lines around match"> lines</label>
+        </div>
       </div>
       <div id="attachmentChanges" role="group" aria-label="Attachment changes" hidden>
         <span id="attachmentChangePosition" role="status"></span>
@@ -718,6 +752,7 @@
   <details id="routerSuggestions"><summary>Suggestion model</summary></details>
 </template>
 <template id="desktopModelLayout">
+  <button type="button" id="modelRelax" hidden></button>
   <div class="model-search-row"><button type="button" id="modelClearSearch" aria-label="Clear model search" title="Clear search" hidden>×</button></div>
   <select id="modelSort" aria-label="Sort models" title="Sort models" hidden>
     <option value="">Favorites first</option>
@@ -848,6 +883,7 @@
   <pre id="settingsFileContents" tabindex="0" aria-label="File contents"></pre>
   <p id="settingsFileStatus" role="status"></p>
   <form method="dialog">
+    <button id="createMemoryFromFile" type="button" hidden>Create personal note</button>
     <button id="openSettingsFileExternally" type="button" hidden>Open in default app</button>
     <button type="submit" autofocus>Done</button>
   </form>

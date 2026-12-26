@@ -209,6 +209,35 @@ test("an external file trims the attached snapshot only and undo restores its or
   assert.deepEqual(panel.values().map(item=>item.text),["first","a\rb\r\nc","last"]);
 });
 
+test("replacing one of eight files respects cancellation, preserves order and supports undo",async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-replace-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const file=path.join(root,"replacement.txt"), draftKey="ws.test", posts=[];
+  await fs.writeFile(file,"new snapshot");
+  let confirmed=false;
+  const panel=contextPanel({
+    chooseAttachment:async()=>file,
+    confirmAction:async()=>confirmed
+  },async()=>({selection}),(type,message)=>posts.push({type,...message}));
+  await panel.selectDraft(draftKey,undefined,false,root);
+  const original=Array.from({length:8},(_,i)=>({name:i+".txt",text:String(i)}));
+  await panel.addAll(original);
+  const refs=panel.references(), id=refs[3].id;
+  const replace={type:"replaceDraftFile",draftKey,id};
+  await panel.handle(replace,root);
+  assert.deepEqual(panel.references(),refs);
+  confirmed=true;
+  await panel.handle({...replace,draftKey:"other"},root);
+  assert.deepEqual(panel.references(),refs);
+  await panel.handle(replace,root);
+  assert.equal(posts.at(-1).reference,"@replacement.txt");
+  assert.equal(panel.values()[3].sourcePath,"replacement.txt");
+  assert.deepEqual(panel.values().map(item=>item.text),["0","1","2","new snapshot","4","5","6","7"]);
+  await panel.handle({type:"undoAttachmentRemoval",draftKey,id},root);
+  assert.deepEqual(panel.references(),refs);
+  assert.deepEqual(panel.values(),original);
+});
+
 test("retry keeps trim undo only while the shortened attachment remains in the draft",async()=>{
   const draftKey="ws.saved", posts=[];
   const panel=contextPanel({},async()=>({selection}),(type,message)=>posts.push({type,...message}));

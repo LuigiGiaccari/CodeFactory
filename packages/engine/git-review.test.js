@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {git} from "./worktrees.js";
-import {listProjectDiffGroups,listProjectDiffs,readProjectDiff,matchProjectHunk,projectDiffHunks,reviewChanges} from "./git-review.js";
+import {listProjectDiffGroups,listProjectDiffs,readProjectDiff,matchProjectHunk,projectDiffHunks,reviewChanges,reviewRevisions} from "./git-review.js";
 import {estimateTokens} from "./context.js";
 
 test("Git coverage distinguishes stages and only reviews selected, current changes",async t=>{
@@ -76,7 +76,30 @@ test("a second Git batch skips only previously reviewed hunks in the identical p
     return {text:'{"findings":[]}'};
   }});
   assert.equal(calls,1);
+  const choice={...input,expandFile:id,hunkSelection:{[id]:{stamp,excluded:[34]}}};
+  const partial=await reviewChanges({...choice,preview:true});
+  const row=partial.files.find(f=>f.id===id);
+  assert.equal(row.reason,"individual selection");
+  assert.equal(row.parts.length,next.coverage.hunks);
+  assert.ok(row.parts.at(-1).text.includes("Changed 340"));
+  assert.ok(partial.tokens<next.tokens);
+  assert.ok(!row.includedParts.includes(34));
+  await reviewChanges({...choice,revision:partial.revision,trackedCall:async (_type,request)=>{
+    calls++;
+    assert.equal(estimateTokens(request.messages),partial.tokens);
+    assert.ok(!request.messages[1].content.includes("Changed 340"));
+    return {text:'{"findings":[]}'};
+  }});
   await fs.appendFile(file,"\nnew reading");
+  const stale=await reviewChanges({...choice,preview:true});
+  assert.equal(stale.selected,0);
+  assert.equal(stale.files.find(f=>f.id===id).resetHunks,true);
+  const refreshed=await reviewChanges({...options,preview:true,selection:[],snapshotIds:new Set([id])});
+  assert.equal(refreshed.tokens,0);
+  assert.equal(refreshed.files.find(f=>f.id===id).stamp,stale.files.find(f=>f.id===id).stamp);
+  assert.notEqual(refreshed.files.find(f=>f.id===id).stamp,stamp);
+  await assert.rejects(reviewChanges({...choice,revision:partial.revision,trackedCall:()=>calls++}),/Refresh/);
+  assert.equal(calls,2);
   const changed=await reviewChanges({...input,preview:true});
   assert.equal(changed.coverage.partial,1);
   assert.equal(changed.files.find(file=>file.id===id).includedParts[0],0);
@@ -132,6 +155,11 @@ test("branch preview shows partial coverage, oversized hunks and resolved revisi
   const head=(await git(root,["rev-parse","HEAD"])).trim();
   const input={root,model:"fixture",config:{models:[{id:"fixture"}]},clean:value=>value,preview:true};
   const preview=await reviewChanges({...input,target:"base",ref:base});
+  const refs=await reviewRevisions(root,undefined,text=>text.replace("fixture","safe"));
+  assert.ok(refs.some(row=>row.branch && row.sha===head));
+  assert.ok(refs.some(row=>!row.branch && row.sha===base && row.subject==="safe"));
+  assert.equal(preview.resolved,base);
+  await assert.rejects(reviewChanges({...input,target:"commit",ref:"made-up-ref"}),/Could not resolve/);
   assert.equal(preview.base,base);
   assert.equal(preview.head,head);
   assert.equal(preview.coverage.partial,1);

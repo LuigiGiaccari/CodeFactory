@@ -137,9 +137,20 @@ function createDesktopTranscript(chat, openRestart) {
     const previous=button("↑","Previous table match",()=>move(-1));
     const next=button("↓","Next table match",()=>move(1));
     const filter=element("label","table-filter"), only=element("input"), summary=element("span","table-row-count");
+    const column=element("select"), mode=element("select");
+    column.setAttribute("aria-label","Search column");
+    column.add(new Option("All columns",""));
+    for (const cell of grid.tHead.rows[0].cells)
+      column.add(new Option(cell.textContent.trim() || "Column "+(cell.cellIndex+1),String(cell.cellIndex)));
+    mode.setAttribute("aria-label","Cell matching");
+    mode.add(new Option("Contains","contains"));
+    mode.add(new Option("Exact cell","exact"));
+    const reset=button("Clear search","Clear table search",()=>{
+      query.value=""; only.checked=false; index=0; refresh(); query.focus();
+    });
     only.type="checkbox";
     filter.append(only,"Matching rows only");
-    panel.append(query,count,previous,next,filter,summary,button("×","Close table search",hide));
+    panel.append(query,count,previous,next,column,mode,filter,summary,reset,button("×","Close table search",hide));
     panel.hidden=true;
     toolbar.append(close,toggle,panel);
     let groups=[], total=0, index=0, activeRow;
@@ -172,10 +183,12 @@ function createDesktopTranscript(chat, openRestart) {
       summary.textContent=active ? kept.length+" of "+rows.length+" rows" : "";
       setCopyRows(kept);
     }
-    only.onchange=()=>{index=0;refresh();};
+    only.onchange=column.onchange=mode.onchange=()=>{index=0;refresh();};
     function refresh() {
-      const pattern=query.value && new RegExp(RegExp.escape(query.value),"giu");
+      const literal=RegExp.escape(query.value);
+      const pattern=query.value && new RegExp(mode.value==="exact" ? "^"+literal+"$" : literal,"giu");
       groups=pattern ? renderedTextMatches(only.checked ? grid.tBodies[0] : grid,pattern,"td,th") : [];
+      if (column.value) groups=groups.filter(group=>group.block.closest("td,th").cellIndex===Number(column.value));
       total=0;
       for (const group of groups) {
         group.first=total;
@@ -183,6 +196,7 @@ function createDesktopTranscript(chat, openRestart) {
       }
       index=Math.min(index,Math.max(0,total-1));
       filterRows();
+      reset.hidden=!(only.checked && query.value && !total);
       CSS.highlights.set("table-results",transcriptHighlights(groups,query.value.length));
       move(0);
     }
@@ -209,6 +223,8 @@ function createDesktopTranscript(chat, openRestart) {
       panel.hidden=true;
       toggle.hidden=false;
       query.value="";
+      column.value="";
+      mode.value="contains";
       toggle.focus({preventScroll:true});
     }
     query.oninput=()=>{ index=0; refresh(); };
@@ -310,7 +326,7 @@ function createDesktopTranscript(chat, openRestart) {
     function setCopyRows(rows) {
       filtered=rows;
       const label=rows ? "Copy "+rows.length+(rows.length===1 ? " row" : " rows") : "Copy table";
-      trigger.firstChild.data=rows?.length===0 ? "Copy all" : label;
+      trigger.firstChild.data=rows?.length===0 ? "Copy all "+grid.tBodies[0].rows.length+" rows" : label;
       trigger.title=rows ? "Copy matching rows with headers or choose all rows" : "Choose a format";
       sheet.hidden=source.hidden=!rows;
       sheet.disabled=source.disabled=!rows?.length;

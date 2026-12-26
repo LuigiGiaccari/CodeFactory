@@ -178,7 +178,17 @@ for (const client of ["desktop","editor"]) test(client+" reopens a scoped Git ch
   show(["one","three"]);
   assert.equal(path.value,"src/");
   assert.equal(stage.value,"unstaged");
+  assert.equal(ui.get("gitReviewVisible").disabled,true);
+  const before=ui.sent.length;
   ui.click("runGitReview");
+  assert.equal(ui.sent.length,before);
+  assert.match(ui.get("gitReviewConfirmText").textContent,/2 of 2 selected changes are hidden.*450 input tokens/);
+  ui.click("gitReviewCancel");
+  assert.equal(ui.sent.length,before);
+  ui.click("runGitReview");
+  ui.click("gitReviewConfirm");
+  assert.equal(ui.sent.at(-1).type,"gitReview");
+  const firstTicket=ui.sent.at(-1).ticket;
   ui.receive({type:"gitReviewResult",ticket:ui.sent.at(-1).ticket,model:"fixture",findings:[],
     coverage:{reviewed:2,changes:3,hunks:2,partial:0,details:[]}});
   ui.click("gitReviewNextBatch");
@@ -189,6 +199,36 @@ for (const client of ["desktop","editor"]) test(client+" reopens a scoped Git ch
   show(["two"]);
   assert.equal(ui.get("gitReviewNextBatch").hidden,true);
   assert.equal(path.value,"");
+  const history=ui.get("gitReviewHistory");
+  history.value=String(firstTicket);
+  history.onchange();
+  assert.match(ui.get("gitReviewStatus").textContent,/Batch 1.*2 of 3 file changes reviewed/);
+  assert.equal(ui.sent.at(-1),batch);
+});
+
+test("refresh checks prior review evidence and keeps outdated findings available locally",()=>{
+  const ui=view("editor"), history=ui.get("gitReviewHistory");
+  ui.get("gitReviewScope").value="uncommitted";
+  ui.click("gitReview");
+  const coverage={reviewed:1,changes:1,hunks:1,partial:0,skipped:0,details:[]};
+  const preview=stamp=>ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,
+    selected:1,tokens:300,coverage,files:[{id:"file",scope:"unstaged",path:"sensor.js",selected:true,hunks:1,stamp}]});
+  preview("original");
+  ui.click("runGitReview");
+  const ticket=ui.sent.at(-1).ticket;
+  ui.receive({type:"gitReviewResult",ticket,model:"fixture",coverage,
+    findings:[{message:"Verify this line",path:"sensor.js",line:2,diff:"+line",scope:"unstaged",side:"after"}]});
+  ui.click("gitReviewRefresh");
+  assert.equal(ui.sent.at(-1).checkBatch,ticket);
+  preview("changed");
+  history.value=String(ticket);
+  history.onchange();
+  assert.match(ui.get("gitReviewStatus").textContent,/Outdated snapshot/);
+  const result=ui.get("gitReviewResults").children[0];
+  assert.equal(result.querySelector(".git-review-actions-row").children[1].textContent,"Add to draft");
+  result.querySelector(".git-review-meta").children[0].onclick({preventDefault(){}});
+  assert.equal(ui.sent.at(-1).batch,ticket);
+  assert.equal(ui.sent.filter(m=>m.type==="gitReview").length,1);
 });
 
 test("Git suggests a second batch for a single partial file only after review",()=>{

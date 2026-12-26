@@ -190,6 +190,10 @@ dialog h2 { margin-top:0; font-size:1.15rem }
 .git-review-controls label:not([hidden]), #treesDialog label:not([for]) { display:grid; gap:.25rem; font-size:.86em }
 .git-review-controls label { flex:1 1 11rem; min-width:0 }
 .git-review-controls :is(input,select) { width:100%; min-width:0 }
+#gitReviewConfirmPanel:not([hidden]) { display:flex; flex:0 0 auto; align-items:center; gap:.45rem; flex-wrap:wrap;
+  margin:0 1rem .75rem; border-inline-start:3px solid var(--accent,var(--vscode-focusBorder,Highlight)); padding-left:.65rem; font-size:.88em }
+#gitReviewConfirmText { flex:1 1 17rem; overflow-wrap:anywhere }
+#gitReviewConfirmPanel button { font:inherit; padding:.22rem .5rem }
 #gitReviewCoverage { display:flex; flex-direction:column; min-height:0; margin:0 1rem .85rem;
   padding-top:.7rem; border-top:1px solid var(--checkout-edge); font-size:.87em }
 .git-review-actions { display:flex; align-items:center; gap:.4rem; flex-wrap:wrap }
@@ -204,7 +208,7 @@ dialog h2 { margin-top:0; font-size:1.15rem }
 #gitReviewMatchCount:not(:empty), #gitReviewBatch { display:block; margin-bottom:.5rem; overflow-wrap:anywhere }
 #gitReviewRemaining { vertical-align:middle; margin:0 .25rem 0 0 }
 #backToGitReview { margin-block:.3rem; align-self:flex-start }
-@media(max-height:620px), (max-width:530px) {
+@media(max-height:720px), (max-width:680px) {
   #gitReviewDialog[open] { overflow:auto; scroll-padding-top:4rem }
   #gitReviewDialog #gitReviewCoverage { flex:none }
   #gitReviewDialog #gitReviewFiles { max-height:none; overflow:visible }
@@ -214,7 +218,7 @@ dialog h2 { margin-top:0; font-size:1.15rem }
 #gitReviewFiles { max-height:47dvh; min-height:0; overflow:auto; overscroll-behavior:contain;
   border:1px solid var(--checkout-edge); border-radius:6px; scrollbar-gutter:stable }
 #gitReviewFiles:empty { display:none }
-.git-change { display:grid; grid-template-columns:auto 6em minmax(0,1fr) auto; align-items:center;
+.git-change { display:grid; grid-template-columns:auto 6em minmax(0,1fr) auto auto; align-items:center;
   gap:.25rem .55rem; padding:.46rem .6rem; cursor:pointer; overflow-wrap:anywhere }
 .git-change + .git-change { border-top:1px solid var(--checkout-edge) }
 .git-change:is(:hover,:focus-within) { background:var(--hover,var(--vscode-list-hoverBackground,Canvas)) }
@@ -224,9 +228,15 @@ dialog h2 { margin-top:0; font-size:1.15rem }
 .git-change .git-exclusion { font-style:italic }
 .git-change[data-update] span:last-of-type { color:var(--accent,var(--vscode-textLink-foreground,LinkText)); font-weight:550 }
 .git-change:has(:disabled) { cursor:default; color:var(--checkout-muted) }
+.git-change .git-parts-toggle { font:inherit; padding:.15rem .4rem; grid-column:5; justify-self:end }
+.git-parts:not([hidden]) { padding:.3rem .6rem .5rem 1.5rem; border-bottom:1px solid var(--checkout-edge) }
+.git-part { display:flex; align-items:flex-start; gap:.45rem; padding:.35rem 0; cursor:pointer }
+.git-part input { flex:none; margin:0; accent-color:var(--accent,var(--vscode-focusBorder,auto)) }
+.git-part code { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.9em }
 @media(max-width:550px) {
   .git-change { grid-template-columns:auto minmax(0,1fr) auto }
   .git-change span:nth-of-type(2) { grid-row:2; grid-column:2/-1 }
+  .git-change .git-parts-toggle { grid-column:2/-1 }
 }
 #gitReviewStatus { flex:none; margin:0; padding:0 1rem .75rem; color:var(--checkout-muted); font-size:.85em; overflow:auto; max-height:22vh }
 #gitReviewStatus:empty, #gitReviewResults:empty, #treesDialog [role=status]:empty { display:none }
@@ -236,6 +246,9 @@ dialog h2 { margin-top:0; font-size:1.15rem }
 .git-review-meta { display:flex; align-items:center; gap:.4rem .7rem; flex-wrap:wrap; margin-top:.3rem; color:var(--checkout-muted); font-size:.85em }
 .git-review-meta a { color:var(--accent,var(--vscode-textLink-foreground,LinkText)); overflow-wrap:anywhere }
 .git-review-meta button { margin-inline-start:auto; font-size:inherit; padding:.18rem .45rem }
+.git-review-actions-row { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; margin-top:.5rem; font-size:.85em }
+.git-review-actions-row button { font:inherit; padding:.23rem .52rem }
+.git-review-actions-row label { display:flex; align-items:center; gap:.2rem }
 .git-review-patch { margin-top:.5rem; border:1px solid var(--checkout-edge); border-radius:5px; background:var(--field,var(--vscode-input-background,Field)); overflow:hidden }
 .git-review-line { display:grid; grid-template-columns:1ch minmax(0,1fr); gap:.7ch; padding:.1rem .65rem; font:400 .85rem/1.45 var(--mono,var(--vscode-editor-font-family,monospace)); tab-size:4 }
 .git-review-line code { font:inherit; white-space:pre-wrap; overflow-wrap:anywhere }

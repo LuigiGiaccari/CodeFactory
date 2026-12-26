@@ -187,7 +187,7 @@ async function initialize() {
       outcome:result?.outcome,reviewed:result?.reviewed,closeToken:chat.closeToken,
       status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),sessionId,
       windowId:chat.win.id,project:settings.projects?.find(item=>item.id===projectId)?.name,
-      folder:location.folder,tree:location.treeLabel,
+      folder:location.folder,tree:location.treeLabel,projectId,treeId:location.treeId,
       unreadIndex:Number.isSafeInteger(state) ? state : undefined,markedUnread:state === "manual"};
     return {...tab,...closeOptions(tab,{
       current:activeByWindow.get(chat.win) === chat,
@@ -397,7 +397,8 @@ async function initialize() {
     return result;
   });
   const {listSessionSchedules} = await import(pathToFileURL(path.join(__dirname,"engine/sessions.js")).href);
-  const {scheduledFollowup,editScheduledFollowup,cancelScheduledFollowup,holdDueFollowup} =
+  const {nextCronTime}=await import(pathToFileURL(path.join(__dirname,"engine/cron.js")).href);
+  const {scheduledFollowup,editScheduledFollowup,cancelScheduledFollowup,holdDueFollowup,setFollowupPaused} =
     await import(pathToFileURL(path.join(__dirname,"engine/scheduled-followups.js")).href);
   // Match by physical worktree, project and journal id. Older settings can
   // reach a running chat via a different alias than its schedule's folder.
@@ -435,7 +436,7 @@ async function initialize() {
             for (const row of result.rows) {
               const owner=open.get(rowKey(projectId,physical,row.sessionId));
               const readiness=!owner ? "closed" : owner.host.isRunning() ? "busy" : "ready";
-              rows.push({...row,projectId,folder,treeId,location,label,readiness});
+              rows.push({...row,projectId,projectName:group,folder,treeId,location,label,readiness});
             }
             if (result.unavailable.length) unavailable.push(location+" ("+result.unavailable.length+" unreadable)");
           } catch { unavailable.push(location); }
@@ -468,16 +469,25 @@ async function initialize() {
     if (request?.action === "list") return workspaceScheduleList(true);
     if (request?.action === "summary") {
       const {rows,unavailable}=await workspaceScheduleList();
-      return {times:rows.map(row=>row.nextAt),partial:unavailable.length>0};
+      return {times:rows.filter(row=>!row.paused).map(row=>row.nextAt),partial:unavailable.length>0};
     }
-    if (!["open","run","edit","reschedule","cancel"].includes(request?.action) || !request.expected?.id)
+    if (request?.action==="previewCron") {
+      const {cron,nextAt,remaining}=request;
+      if (!Number.isSafeInteger(nextAt) || nextAt<0 || nextAt>8640000000000000 ||
+          remaining!==null && (!Number.isInteger(remaining) || remaining<1 || remaining>10))
+        throw Error("Choose a valid next run and occurrence count.");
+      const times=[nextAt];
+      while (times.length<(remaining ?? 3)) times.push(nextCronTime(cron,times.at(-1)));
+      return times;
+    }
+    if (!["open","run","edit","reschedule","cancel","pause","resume"].includes(request?.action) || !request.expected?.id)
       throw Error("Choose a scheduled follow-up.");
     const {home,workspace} = await sidebarConversationLocation(request);
     const scope = {workspace,sessionId:request.sessionId}, expected=request.expected;
     if (request.action==="open" || request.action==="run") {
       const [open,physical,current]=await Promise.all([openScheduleTabs(),physicalWorkspace(workspace),scheduledFollowup(home,scope)]);
       if (!current || current.id!==expected.id || current.nextAt!==expected.nextAt ||
-          current.remaining!==expected.remaining || (current.nextAt<=Date.now())!==request.due ||
+          current.remaining!==expected.remaining || (!current.paused && current.nextAt<=Date.now())!==request.due ||
           (request.action==="run" && !request.due))
         throw Error("This follow-up changed. Review its updated time before opening the chat.");
       const {projectId,sessionId}=request;
@@ -496,6 +506,8 @@ async function initialize() {
     }
     try { await trackAction("manageSchedule",withWorktreeRun(home,workspace,async () => {
       if (request.action === "cancel") return cancelScheduledFollowup(home,scope,expected.id,expected);
+      if (request.action==="pause" || request.action==="resume")
+        return setFollowupPaused(home,scope,expected,request.action==="pause",request.nextAt);
       const fields=request.action==="reschedule" ? await scheduledFollowup(home,scope) :
         {prompt:request.prompt,remaining:request.remaining,intervalMinutes:request.intervalMinutes};
       await editScheduledFollowup(home,{...fields,...scope,expected,nextAt:request.nextAt});
@@ -606,10 +618,13 @@ async function initialize() {
       await openConversation(folder,true,projectId ?? undefined,{treeId,sessionId});
       return;
     }
-    if (request.action === "previewResult") {
+    if (["previewResult","reviewCommandStatus","reviewCommandOutput"].includes(request.action)) {
       const manifest = await readManifest(home,workspace,request.sessionId);
-      const result = await reviewResultPreview(home,manifest,request.updatedAt);
-      return {...result,reply:replySearchBlocks(result.reply).join("\n\n")};
+      const result = await reviewResultPreview(home,manifest,request.updatedAt,
+        {showOutput:request.action==="reviewCommandOutput"});
+      if (request.action==="reviewCommandStatus") return !!result.failure;
+      if (request.action==="reviewCommandOutput") return result.failure?.output;
+      return result;
     }
     if (request.action === "readArchive") {
       const page = await readHistoryPage(home,{workspace,sessionId:request.sessionId,before:request.before});

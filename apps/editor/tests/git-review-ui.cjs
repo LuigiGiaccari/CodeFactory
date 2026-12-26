@@ -19,10 +19,12 @@ exports.reply=body=>{
 exports.verify=async (frame,expected)=>{
   await clickTool(frame,"#gitReview");
   await frame.locator("#gitReviewScope").selectOption("commit");
+  await frame.locator("#gitReviewRevisions option").nth(1).waitFor({state:"attached"});
   await frame.locator("#gitReviewRef").fill("HEAD");
   const file=frame.locator("#gitReviewFiles .git-change").filter({hasText:"workflow.txt"}).locator("input");
   await file.waitFor();
   assert.ok(await file.isChecked());
+  assert.match(await frame.locator("#gitReviewLimits").textContent(),/Commit [0-9a-f]{12}/);
   await frame.locator("#gitReviewClear").click();
   await frame.locator("#gitReviewSummary").filter({hasText:"0 selected"}).waitFor();
   assert.equal(await frame.locator("#runGitReview").isEnabled(),false);
@@ -42,6 +44,8 @@ exports.verify=async (frame,expected)=>{
   assert.equal(await cited.locator("code").innerText(),expected);
   assert.equal(await cited.locator("span").innerText(),"+");
   assert.match(await frame.locator("#gitReviewStatus").textContent(),/file changes reviewed/);
+  assert.ok(await result.getByRole("button",{name:"Copy finding"}).isVisible());
+  assert.ok(await result.getByRole("button",{name:"Add to draft"}).isVisible());
   await result.getByRole("button",{name:"Hide diff"}).click();
   assert.equal(await cited.isVisible(),false);
   await result.getByRole("link",{name:"workflow.txt:1"}).click();

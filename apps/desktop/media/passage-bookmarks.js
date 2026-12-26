@@ -105,8 +105,28 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     action("Remove","remove",()=>{
       if (!change(items=>items.filter(entry=>!samePassage(entry,item)))) return;
       clearHighlight();
+      const undo=document.createElement("button"), owner=key;
+      undo.type="button";
+      undo.className="side-small";
+      undo.textContent="Undo";
+      undo.onclick=()=>{
+        if (key!==owner || !dialog.open) return;
+        let position;
+        if (change(items=>{
+          position=items.findIndex(entry=>samePassage(entry,item));
+          if (position<0) {
+            position=Math.min(index,items.length);
+            items.splice(position,0,item);
+          }
+          return items;
+        })) {
+          notice.textContent="Bookmark restored.";
+          list.children[position]?.querySelector(".bookmark-jump").focus();
+        }
+      };
+      notice.replaceChildren("Bookmark removed. ",undo);
       (list.children[index] || list.lastElementChild)?.querySelector(".bookmark-jump").focus();
-      if (!list.childElementCount) close.focus();
+      if (!list.childElementCount) undo.focus();
     });
     return li;
   }

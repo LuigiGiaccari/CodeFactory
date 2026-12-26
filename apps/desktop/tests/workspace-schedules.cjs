@@ -6,7 +6,6 @@ const path = require("node:path");
 const http = require("node:http");
 const {once} = require("node:events");
 const launchCandidate = require("./launch-candidate.cjs");
-const {clickTool} = require("../../editor/tests/conversation-tools.cjs");
 const {openTab,focusTab}=require("./conversation-tab.cjs");
 
 module.exports = async function workspaceSchedules(executablePath) {
@@ -93,6 +92,18 @@ module.exports = async function workspaceSchedules(executablePath) {
     await rows.nth(1).waitFor();
     assert.equal(await first.locator(".agenda-readiness").innerText(),"Overdue");
     assert.equal(await rows.last().locator(".agenda-readiness").innerText(),"Ready");
+    const query=manager.locator("#workspaceScheduleQuery"), readiness=manager.locator("#workspaceScheduleReadiness");
+    await query.fill("delivery release");
+    assert.equal(await rows.count(),1);
+    assert.match(await first.innerText(),/Weekly release/);
+    await readiness.selectOption("ready");
+    assert.equal(await rows.count(),0);
+    await query.fill("");
+    assert.match(await first.innerText(),/Build review/);
+    await readiness.selectOption("all");
+    await manager.locator("#workspaceScheduleProject").selectOption(project.id);
+    assert.equal(await rows.count(),1);
+    await manager.locator("#workspaceScheduleProject").selectOption("");
     await filter.selectOption("attention");
     await rows.nth(1).waitFor({state:"detached"});
     assert.equal(await rows.count(),1);
@@ -119,7 +130,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     await first.filter({hasText:"Weekly release"}).waitFor();
     assert.match(await first.innerText(),/Overdue[\s\S]+Delivery[\s\S]+3 runs remaining/);
     assert.equal(await first.locator("time").getAttribute("datetime"),new Date(overdue.nextAt).toISOString());
-    await first.getByRole("button",{name:"Open chat",exact:true}).waitFor();
+    await first.getByRole("button",{name:"Inspect without sending",exact:true}).waitFor();
     await first.getByRole("button",{name:"Run now",exact:true}).waitFor();
     const positions=await rows.evaluateAll(items=>items.map(row=>({
       due:row.querySelector("time").getBoundingClientRect().left,
@@ -127,7 +138,7 @@ module.exports = async function workspaceSchedules(executablePath) {
       more:row.querySelector('[data-action="more"]').getBoundingClientRect().right
     })));
     assert.ok(positions.every(({due,title,more})=>due<title && Math.abs(more-positions[0].more)<1));
-    assert.equal(await first.locator('[data-action="open"]').textContent(),"Open chat");
+    assert.equal(await first.locator('[data-action="open"]').textContent(),"Inspect without sending");
     assert.ok(await rows.last().locator('[data-action="run"]').isHidden());
     await first.locator("time").focus();
     assert.match(await first.locator("time").getAttribute("aria-label"),/Overdue by .* · .+/);
@@ -164,6 +175,20 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.deepEqual(deferred,{...overdue,id:deferred.id,seriesId:overdue.id,nextAt:deferred.nextAt});
     assert.equal(await page.locator("#prompt").inputValue(),draft);
     assert.deepEqual(calls,[],"Snoozing must not send a prompt or consume an occurrence.");
+    await first.locator('[data-action="more"]').click();
+    await first.getByRole("button",{name:"Pause follow-up"}).click();
+    await manager.locator("#workspaceScheduleStatus").filter({hasText:"Paused."}).waitFor();
+    const paused=await scheduledFollowup(projectHome,remote.owner);
+    assert.deepEqual(paused,{...deferred,id:paused.id,paused:true});
+    await readiness.selectOption("paused");
+    assert.equal(await rows.count(),1);
+    await first.getByRole("button",{name:"Resume",exact:true}).click();
+    assert.match(await manager.locator("#workspaceSchedulePreview").innerText(),/fixture/);
+    await manager.locator("#workspaceScheduleSave").click();
+    await manager.locator("#workspaceScheduleStatus").filter({hasText:"Resumed."}).waitFor();
+    const resumed=await scheduledFollowup(projectHome,remote.owner);
+    assert.deepEqual(resumed,{...deferred,id:resumed.id});
+    await readiness.selectOption("all");
     console.log("The agenda snoozed an overdue run without changing the saved message, model, remaining runs or interval.");
     // Another process can renew a pending follow-up without sending an IPC event.
     // Keep the keyboard on its exact time when the due-time rescan updates the row.
@@ -181,7 +206,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.ok(await timeAt(renewed.nextAt).evaluate(time=>document.activeElement===time));
     await first.getByRole("button",{name:"Edit follow-up"}).click();
     const message=manager.getByLabel("Message",{exact:true}), runs=manager.getByLabel("Runs remaining");
-    const interval=manager.getByLabel("Interval (minutes)");
+    const interval=manager.getByLabel("Interval",{exact:true});
+    assert.match(await manager.locator("#workspaceSchedulePreview").innerText(),/Planned local runs/);
     assert.equal(await message.inputValue(),renewed.prompt);
     const unsaved=page.locator("#scheduleUnsaved");
     await message.fill("Keep this edit.");
@@ -303,11 +329,12 @@ module.exports = async function workspaceSchedules(executablePath) {
     await manager.locator("#workspaceScheduleSave").click();
     await manager.getByText(/No follow-ups found in available conversations/).waitFor();
     await page.waitForFunction(()=>document.querySelector("#manageSchedule").textContent==="Scheduled follow-up");
-    await manager.getByRole("button",{name:"Close scheduled follow-ups"}).click();
+    await manager.getByRole("button",{name:"New follow-up"}).click();
     assert.equal(await page.locator("#prompt").inputValue(),draft);
     assert.equal(await page.locator("#sessions").inputValue(),local.owner.sessionId);
-    await clickTool(page,"#manageSchedule");
     await page.locator("#schedulePrompt").waitFor();
+    await page.locator("#schedulePrompt").fill("Independent message");
+    assert.equal(await page.locator("#prompt").inputValue(),draft);
     assert.ok(await page.locator("#cancelSchedule").isHidden());
     assert.deepEqual(calls,[],"Managing schedules must not deliver an overdue prompt.");
     await page.locator("#scheduleDialog").press("Escape");
@@ -364,7 +391,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     await owner.getByRole("button",{name:/^15 minutes/}).click();
     await manager.getByText(/schedule changed while you were editing/).waitFor();
     assert.deepEqual(await scheduledFollowup(projectHome,followup.owner),changed);
-    const peer=await openTab(app,()=>owner.getByRole("button",{name:"Open chat",exact:true}).click());
+    const peer=await openTab(app,()=>owner.getByRole("button",{name:"Inspect without sending",exact:true}).click());
     await peer.waitForFunction(id=>document.querySelector("#sessions").value===id,followup.owner.sessionId);
     const held=peer.locator("#heldFollowup");
     await held.locator("summary").click();

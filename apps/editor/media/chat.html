@@ -355,7 +355,7 @@
 </dialog>
 <dialog id="scheduleDialog" aria-labelledby="scheduleHeading">
   <h2 id="scheduleHeading">Scheduled follow-up</h2>
-  <p>Runs while this conversation is open. Reopening it sends one overdue follow-up.</p>
+  <p>Runs while this chat is open. Reopening normally sends one overdue follow-up, even if several were missed. Paused or held follow-ups wait.</p>
   <form id="scheduleForm">
     <p id="scheduleDraftStatus" role="status" hidden></p>
     <label>Message <textarea id="schedulePrompt" rows="3" required aria-describedby="scheduleLength"></textarea></label>
@@ -363,7 +363,8 @@
     <label>Next run (local time) <input id="scheduleAt" type="datetime-local" step="1" required></label>
     <label>Frequency <select id="scheduleFrequency"><option value="once">Run once</option><option value="repeat">Repeat</option><option id="scheduleUntilCancelled" value="open" hidden disabled>Repeat until cancelled</option></select></label>
     <div class="tools" id="scheduleRecurrence" hidden><label>Remaining runs <input id="scheduleCount" type="number" min="2" max="10" value="2" required disabled></label>
-      <label>Minutes between runs <input id="scheduleInterval" type="number" min="1" max="43200" value="20" required disabled></label></div>
+      <label>Interval <input id="scheduleInterval" type="number" min="1" max="43200" value="20" required disabled></label>
+      <label>Unit <select id="scheduleUnit" disabled><option value="1">Minutes</option><option value="60">Hours</option><option value="1440">Days</option></select></label></div>
     <p id="schedulePreview" role="status"></p>
     <p id="scheduleAttachmentNote" role="status" hidden></p>
     <button id="saveSchedule" type="submit" aria-description="Schedule only the message text shown here. Attachments stay in your draft.">Schedule</button>
@@ -466,10 +467,18 @@
   <div class="checkout-heading"><h2 id="gitReviewTitle">Review Git changes</h2><button type="button" class="dialog-close" id="closeGitReview" aria-label="Close Git review" title="Close Git review"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close</span></button></div>
   <div class="git-review-controls">
     <label>Changes to review <select id="gitReviewScope"><option value="uncommitted">Uncommitted changes</option><option value="base">Branch against base</option><option value="commit">Selected commit</option></select></label>
-    <label id="gitReviewRefLabel" hidden>Git revision <input id="gitReviewRef" maxlength="240"></label>
+    <label id="gitReviewRefLabel" hidden>Git revision <input id="gitReviewRef" maxlength="240" placeholder="Branch, tag or commit"></label>
     <button id="gitReviewRefresh" type="button" title="Keep your choices for this comparison. New changes start unchecked.">Refresh</button>
     <button id="gitReviewNextBatch" type="button" hidden title="Preview the next group of unchecked or uncovered changes without calling a model">Prepare next batch</button>
+    <button id="gitReviewVisible" type="button" hidden title="Preview just the visible checked changes. No model request yet.">Review visible</button>
     <button id="runGitReview" type="button" disabled>Run review</button>
+    <select id="gitReviewRevisions" aria-label="Local branches and recent commits" hidden></select>
+    <select id="gitReviewHistory" aria-label="View a previous Git review batch in this chat" hidden></select>
+  </div>
+  <div id="gitReviewConfirmPanel" hidden>
+    <span id="gitReviewConfirmText"></span>
+    <button id="gitReviewConfirm" type="button">Confirm review</button>
+    <button id="gitReviewCancel" type="button">Cancel</button>
   </div>
   <div id="gitReviewCoverage" hidden>
     <div class="git-review-actions">

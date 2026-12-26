@@ -308,7 +308,67 @@ function attachmentSavings(by) {
   const encoder=new TextEncoder();
   const tokens=text=>Math.ceil((encoder.encode(JSON.stringify(text)).length-2)/4);
   const excerpt=by("attachmentExcerpt"), apply=by("applyAttachmentLines");
+  const toggle=by("toggleAttachmentExcerpt"), pre=by("attachmentText"), box=pre.parentElement;
+  const selection=by("useAttachmentSelection"), join=by("matchExcerpt"), padding=by("matchContext");
+  const numbers=document.createElement("span");
+  numbers.className="attachment-line-numbers range-numbers";
+  numbers.setAttribute("aria-hidden","true");
+  pre.before(numbers);
+  let span, restoreSource=false;
+  toggle.onclick=()=>{
+    excerpt.hidden=!excerpt.hidden;
+    toggle.setAttribute("aria-expanded",String(!excerpt.hidden));
+  };
+  panel.ontoggle=()=>{
+    box.classList.toggle("trimming",panel.open);
+    const source=by("attachmentSource");
+    if (panel.open && pre.hidden && !source.hidden && !source.disabled) {
+      restoreSource=true;
+      source.click();
+    } else if (!panel.open && restoreSource) {
+      restoreSource=false;
+      if (!pre.hidden && !source.hidden && !source.disabled) source.click();
+    }
+  };
+  document.addEventListener("selectionchange",()=>{
+    const sel=getSelection();
+    if (!sel?.rangeCount || !panel.open || sel.isCollapsed || !pre.contains(sel.anchorNode) || !pre.contains(sel.focusNode)) {
+      if (document.activeElement!==selection) selection.hidden=true;
+      return;
+    }
+    const range=sel.getRangeAt(0), prefix=range.cloneRange();
+    prefix.selectNodeContents(pre);
+    prefix.setEnd(range.startContainer,range.startOffset);
+    const breaks=text=>(text.match(/\r\n?|\n/g) || []).length;
+    const a=Number(start.min)+breaks(prefix.toString());
+    span=[a,a+breaks(range.toString().replace(/(?:\r\n?|\n)$/,""))];
+    selection.hidden=false;
+  });
+  selection.onmousedown=e=>e.preventDefault();
+  selection.onclick=()=>{
+    if (!span) return;
+    [start.value,end.value]=span;
+    start.oninput();
+    getSelection().removeAllRanges();
+    selection.hidden=true;
+    start.focus();
+  };
+  by("useAttachmentMatch").onclick=()=>{
+    if (!padding.reportValidity() || !start.oninput) return;
+    const line=Number(join.dataset.line), extra=padding.valueAsNumber || 0;
+    start.value=Math.max(Number(start.min),line-extra);
+    end.value=Math.min(Number(end.max),line+extra);
+    panel.open=true;
+    start.oninput();
+    requestAnimationFrame(()=>box.scrollIntoView({block:"nearest"}));
+  };
   return (format,location,canTrim)=>{
+    restoreSource=false;
+    box.classList.remove("trimming");
+    selection.hidden=join.hidden=true;
+    toggle.setAttribute("aria-expanded","false");
+    span=undefined;
+    numbers.textContent="";
     panel.hidden=true;
     panel.open=false;
     apply.hidden=!canTrim;
@@ -320,12 +380,14 @@ function attachmentSavings(by) {
     const lines=text.match(/[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$/g) || [];
     if (lines.length<2) return;
     const first=location?.startLine ?? 1, last=first+lines.length-1;
+    numbers.textContent=lines.map((_,i)=>first+i).join("\n");
     start.value=start.min=end.min=first;
     end.value=end.max=start.max=last;
     const full=tokens(text);
     start.oninput=end.oninput=()=>{
       const a=start.valueAsNumber, b=end.valueAsNumber;
-      apply.disabled=true;
+      toggle.disabled=apply.disabled=true;
+      box.style.removeProperty("--kept-lines");
       excerpt.hidden=true;
       if (!Number.isInteger(a) || !Number.isInteger(b) || a<first || b>last || a>b) {
         output.textContent="Choose a range within lines "+first+"–"+last+".";
@@ -337,8 +399,13 @@ function attachmentSavings(by) {
       if (selected===text) return;
       if (b-a>=256) { output.textContent+=" · Select up to 256 lines."; return; }
       excerpt.textContent=selected;
-      excerpt.hidden=false;
-      apply.disabled=false;
+      excerpt.hidden=toggle.getAttribute("aria-expanded")!=="true";
+      toggle.disabled=apply.disabled=false;
+      box.style.setProperty("--first-kept",a-first);
+      box.style.setProperty("--kept-lines",b-a+1);
+      const height=Number.parseFloat(getComputedStyle(pre).lineHeight);
+      if (height && ((a-first)*height<box.scrollTop || (a-first+1)*height>box.scrollTop+box.clientHeight))
+        box.scrollTop=Math.max(0,(a-first-1)*height);
     };
     start.oninput();
     panel.hidden=false;
@@ -354,6 +421,7 @@ function createAttachmentChips(by, post, review) {
   const heading=by("attachmentReviewHeading"), defaultHeading=heading.textContent;
   const actions=dialog.querySelector(".attachment-preview-header"), sourceBar=by("attachmentSourceReview");
   const picker = by("pendingAttachments");
+  by("swapChoose").onclick=()=>post("replaceDraftFile",{id:by("swapTarget").value,draftKey:sourceDraft});
   by("applyAttachmentLines").onclick=()=>{
     by("applyAttachmentLines").disabled=true;
     post("applyAttachmentLines",{id:picker.value,draftKey:sourceDraft,
@@ -644,7 +712,7 @@ function createAttachmentChips(by, post, review) {
   function update(items,undo,draftKey,resolvedId) {
     const undoFocused = document.activeElement===by("undoAttachmentRemoval");
     removal=undo && {id:undo.id,draftKey};
-    by("removedAttachmentName").textContent=undo ? (undo.trimmed ? "Shortened " : "Removed ")+undo.label+"." : "";
+    by("removedAttachmentName").textContent=undo ? (undo.trimmed ? "Shortened " : undo.swapped ? "Replaced " : "Removed ")+undo.label+"." : "";
     by("removedAttachment").hidden=!undo;
     const pending = new Map(items.map(item => [item.id,item]));
     const previous = [...list.children];
@@ -661,6 +729,13 @@ function createAttachmentChips(by, post, review) {
       if (pending.has(item.id)) add(item,list.children[index] || null);
     });
     by("attachmentChips").hidden = !items.length;
+    by("attachmentCapacity").hidden=!items.length;
+    by("attachmentCapacity").textContent=items.length+" of 8 attachments"+(items.length===8 ? " · Draft full" : "");
+    by("attachToggle").title=items.length ? "Attach · "+items.length+" of 8" : "Attach";
+    by("attachToggle").querySelector(".toolbar-label").textContent=items.length===8 ? "8 of 8" : "Attach";
+    by("swapFile").hidden=items.length!==8;
+    by("swapTarget").replaceChildren(...items.map(item=>new Option(item.label,item.id)));
+    by("draftFileCost").hidden=true;
     updateDisclosure(draftKey,items);
     for (const name of list.querySelectorAll(".attachment-name")) {
       chipSizes.observe(name);
@@ -696,11 +771,23 @@ function createAttachmentChips(by, post, review) {
   return {update,checked,thumbnail,syncReview,listReview,focusReview,nextAffected,showSourceStatus,
     attachmentCosts(rows=[]) {
       const costs=new Map(rows.map(row=>[row.attachmentId,row.tokens]));
+      let total=0, largest, max=-1, known=0;
       for (const chip of list.children) {
         const cost=chip.querySelector(".attachment-tokens"), tokens=costs.get(chip.dataset.id);
         cost.hidden=!Number.isFinite(tokens);
         cost.textContent=cost.hidden ? "" : "≈ "+tokens.toLocaleString()+" tokens";
+        if (cost.hidden) continue;
+        total+=tokens;
+        known++;
+        if (tokens>max) {largest=chip.querySelector(".attachment-open").dataset.hint; max=tokens;}
       }
+      const text=by("draftFileCost");
+      text.hidden=!known || known!==list.childElementCount;
+      if (!text.hidden) {
+        text.textContent="≈ "+total.toLocaleString()+" tokens · largest "+largest;
+        text.title=text.textContent+" ("+max.toLocaleString()+" tokens)";
+        by("draftItemsToggle").setAttribute("aria-describedby","draftFileCost");
+      } else by("draftItemsToggle").removeAttribute("aria-describedby");
     },
     textPreview(format,location,canTrim) {
       search.close();
@@ -1031,6 +1118,7 @@ function setupPermissionLayout(by) {
   const searchRow=modelLayout.querySelector(".model-search-row");
   modelDialog.querySelector(".model-top").after(searchRow);
   searchRow.prepend(by("modelSearch"));
+  by("modelEmpty").after(modelLayout.querySelector("#modelRelax"));
   searchRow.append(modelLayout.querySelector("#modelSort"));
   const filterRow = modelLayout.querySelector(".model-filter-row");
   by("modelFilters").before(filterRow);
@@ -1096,8 +1184,12 @@ function setupPermissionLayout(by) {
   by("usageTokenDetails").querySelector("summary").after(by("usageMix"));
   const historyStats=by("inferenceHistoryStats");
   by("inferenceModel").before(by("inferenceOrder"));
+  const filters=by("usageFilters");
+  by("inferenceOrder").before(filters);
+  filters.onclick=()=>filters.setAttribute("aria-expanded",String(filters.getAttribute("aria-expanded")!=="true"));
   by("failedInferences").after(by("exportCalls"));
-  by("exportCalls").closest(".summary-header").after(by("exportCallOptions"));
+  by("exportCalls").closest(".summary-header").after(by("matchingUsage"),by("exportCallOptions"));
+  by("newerInferences").after(by("latestInference"));
   historyStats.append(by("insightStart").closest("dl"),by("inferenceTotals"),by("inferenceMix"));
   by("inferenceHistoryFull").after(historyStats);
   const callDetails=document.createElement("div");
@@ -1132,6 +1224,16 @@ function setupPermissionLayout(by) {
   };
   removalDialog.oncancel = event => { event.preventDefault(); finishRemoval("cancel"); };
   const fileDialog = by("settingsFileDialog"), externalFile = by("openSettingsFileExternally");
+  const createNote = by("createMemoryFromFile");
+  const noteActions={user:"Create personal note",project:"Create project note",workspace:"Create folder note"};
+  createNote.onclick = () => {
+    const kind = selectedFile?.kind, memory = by("memory");
+    if (!noteActions[kind] || memory.disabled) return;
+    fileDialog.close();
+    memory.dataset.newScope = kind;
+    memory.click();
+    delete memory.dataset.newScope;
+  };
   const filePath = by("settingsFilePath"), fileContents = by("settingsFileContents"), fileStatus = by("settingsFileStatus");
   let selectedFile;
   document.addEventListener("preview-chat-file",event => {
@@ -1159,6 +1261,7 @@ function setupPermissionLayout(by) {
     if (event.newState !== "closed") return;
     selectedFile = undefined;
     fileDialog.classList.remove("center-file");
+    createNote.hidden = true;
 
     fileContents.textContent = filePath.textContent = fileStatus.textContent = "";
     externalFile.hidden = true;
@@ -1188,6 +1291,11 @@ function setupPermissionLayout(by) {
           ? "This profile file does not exist. Use Choose profile in Settings to select a file."
           : "This memory file does not exist yet. Save a note for this scope in Memory to create it.") : "";
         externalFile.hidden = !result.canOpen;
+        if (result.missing && noteActions[request.kind]) {
+          createNote.textContent = noteActions[request.kind];
+          createNote.hidden = false;
+          createNote.disabled = by("memory").disabled;
+        }
       } catch (error) {
         if (selectedFile === request) fileStatus.textContent = error.message;
       }
@@ -1403,7 +1511,8 @@ function setupPermissionLayout(by) {
     query.focus();
   };
   let previewTokens, skipped;
-  document.getElementById("closeFinishedTabs").onclick = () => {
+  const cleanup=document.getElementById("closeFinishedTabs"), reviewMatches=document.getElementById("reviewMatchedTabs");
+  cleanup.onclick = () => {
     // Freeze the matching local tabs at preview time. A later update may
     // invalidate a selection, but must never add another tab to the batch.
     const matches=localTabs.filter(tab=>choices.querySelector("#tabChoice-"+tab.id));
@@ -1507,18 +1616,31 @@ function setupPermissionLayout(by) {
       const current = String(tab.id) === bar.dataset.current;
       const remote = tab.windowId !== localTabs[0]?.windowId;
       const state = tabStatus(tab);
-      const status = [current && "Current",state.description].filter(Boolean).join(" · ");
+      const eligibility=remote || current ? "" : tab.finishedBlock || "Ready to close";
+      const status = [...new Set([current && "Current",state.description,eligibility].filter(Boolean))].join(" · ");
       const scope = [remote && "Window "+tab.windowId,tab.project || "Standalone chats",tab.tree];
       const context = [...scope,tab.folder].filter(Boolean).join(" · ");
       const searchable = (tab.title+" "+context+" "+status).toLowerCase();
       if (!terms.every(term=>searchable.includes(term))) continue;
-      matches.push({tab,current,remote,state,status,scope,context});
+      matches.push({tab,current,remote,state,status,scope,context,eligibility});
     }
     // Keep keyboard order identical to the tab strip. Only shorten a run of
     // neighboring results in the same folder and window, after filtering.
+    const local=matches.filter(item=>!item.remote);
+    const eligible=local.filter(({tab})=>!tab.finishedBlock).length;
+    cleanup.textContent="Close finished tabs ("+eligible+")…";
+    cleanup.disabled=!eligible;
+    const reviewable=local.filter(({tab})=>tab.sessionId && !tab.running && !tab.status &&
+      !tab.reviewed && ["complete","failed","cancelled"].includes(tab.outcome));
+    reviewMatches.hidden=eligible>0 || !reviewable.length;
+    reviewMatches.textContent="Review matching tabs ("+reviewable.length+")";
+    reviewMatches.onclick=()=>{
+      switcher.close();
+      document.dispatchEvent(new CustomEvent("review-matching-tabs",{detail:reviewable.map(({tab})=>tab)}));
+    };
     const prefixes = conversationTitlePrefixes(matches.map(({tab})=>tab.title));
     let lastContext, lastPrefix;
-    for (const [index,{tab,current,remote,state,status,scope,context}] of matches.entries()) {
+    for (const [index,{tab,current,remote,state,status,scope,context,eligibility}] of matches.entries()) {
       const shared = prefixes.get(tab.title);
       const next = matches[index+1];
       const continuesGroup = context === lastContext && lastPrefix === shared;
@@ -1554,7 +1676,7 @@ function setupPermissionLayout(by) {
       if (!read) row.append(sidebarStatusGlyph(state.symbol));
       row.append(label);
       if (state.alsoDraft) row.append(sidebarStatusGlyph("draft"));
-      detail.textContent = read ? [current && "Current",state.alsoDraft && "Unsent draft"].filter(Boolean).join(" · ") : status;
+      detail.textContent = read ? [current && "Current",state.alsoDraft && "Unsent draft",eligibility].filter(Boolean).join(" · ") : status;
       if (detail.textContent) row.append(detail);
       item.append(row);
       item.onclick = async () => {

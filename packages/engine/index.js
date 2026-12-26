@@ -12,7 +12,7 @@ import { automaticInputLimit, isModelExcluded, modelInputCapacity, resolveSelect
 import { detailInstruction, responseDetail } from "./response-detail.js";
 import { agentTools, customizationCatalog, selectedInstructions, setCustomizationEnabled } from "./customizations.js";
 import { announcesToolAction, formatAnswer, generateConversationTitle, reviewEdits, taskTitle } from "./finish-turn.js";
-import { reviewChanges } from "./git-review.js";
+import { reviewChanges, reviewRevisions } from "./git-review.js";
 import { promptDiff } from "./review-diff.js";
 import { routerPreferences } from "./router-settings.js";
 import { dataHome, deleteSession, followupPreference, hasConversationRename, listSessions, organizeSession, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, replyFollowup, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
@@ -1512,10 +1512,12 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         const model=input.model ? requireModel(active,input.model) : active.diffReview?.model ?? selectRoute(active,{profile:input.profile,intent:"review"}).model;
         const {privateLines}=await collectRules({config:active,root,includeProject:false});
         const clean=secondaryText(active,privateLines);
+        if (input.preview && input.listRevisions) return {revisions:await reviewRevisions(root,input.signal,clean)};
         const trackedCall=meteredProvider(active,session,save,{root,inspector,standaloneHome:home,approveBudget:input.approveBudget,
           onUsageChanged:input.onUsageChanged,previewFilter:()=>clean});
         try {
           const result=await reviewChanges({root,target:input.target,ref:input.ref,config:active,model,clean,trackedCall,signal:input.signal,
+            hunkSelection:input.hunkSelection,expandFile:input.expandFile,snapshotIds:input.snapshotIds,
             preview:input.preview,selection:input.selection,revision:input.revision,reviewedHunks:input.reviewedHunks});
           if (input.preview) return result;
           await save();
@@ -1527,16 +1529,16 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       },preferencesHome));
     },
     profileSuggestionModel: () => config.suggestions?.model,
-    async requestInsights({workspace,sessionId,before,failures,model,order}) {
+    async requestInsights({workspace,sessionId,before,failures,model,order,includeTotals}) {
       if (!sessionId) return {requests:[],budget:{...DEFAULT_CONVERSATION_BUDGET},startedAt:null,inferences:[],before:null,
         cost:conversationCost({ledger:[],spendingBudget:DEFAULT_CONVERSATION_BUDGET},true)};
       const root=await fs.realpath(workspace || process.cwd());
       const session=await readManifest(home,root,sessionId);
       // Both totals and bars refer to the same committed manifest, even when
       // another provider call completes while the chart is opening.
-      const accounting=before===undefined && await expandJournal(home,session,["ledger"],true);
+      const accounting=(before===undefined || includeTotals) && await expandJournal(home,session,["ledger"],true);
       return {requests:inspector.read(root,sessionId),budget:session.spendingBudget ?? null,
-        startedAt:session.startedAt ?? null,...await inferencePage(home,session,before,failures,model,order),
+        startedAt:session.startedAt ?? null,...await inferencePage(home,session,before,failures,model,order,includeTotals),
         ...(accounting && {cost:conversationCost(accounting,true)})};
     },
     async conversationUsageSummary({workspace,sessionId,filter}) {

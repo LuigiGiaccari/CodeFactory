@@ -1228,6 +1228,7 @@
       const metadata = document.createElement("div");
       metadata.className = "side-match-meta";
       if (chatScope.value === "archived") {
+        item.classList.add("archived-match");
         const restore = button("Restore",async () => {
           restore.disabled = true;
           try {
@@ -1241,7 +1242,8 @@
           }
         });
         restore.setAttribute("aria-label","Restore "+name);
-        metadata.append(restore);
+        restore.classList.add("restore-match");
+        item.append(restore);
       } else metadata.append(session ? actionsButton(session) : actionsButton(group,"search"));
       item.append(heading,metadata);
       function matchButton(hit) {
@@ -1261,7 +1263,10 @@
         }
         const snippet = document.createElement("span");
         snippet.className = "side-snippet";
-        matchText(snippet,hit.snippet);
+        const excerpt=hit.snippet;
+        if (chatScope.value==="archived" && excerpt.prefix.length>18) {
+          matchText(snippet,{...excerpt,prefix:"…"+excerpt.prefix.slice(-18).replace(/^\S*\s+/,"")});
+        } else matchText(snippet,excerpt);
         row.append(role,snippet);
         return row;
       }
