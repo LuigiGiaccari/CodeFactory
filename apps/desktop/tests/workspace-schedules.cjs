@@ -207,7 +207,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     await first.getByRole("button",{name:"Edit follow-up"}).click();
     const message=manager.getByLabel("Message",{exact:true}), runs=manager.getByLabel("Runs remaining");
     const interval=manager.getByLabel("Interval",{exact:true});
-    assert.match(await manager.locator("#workspaceSchedulePreview").innerText(),/Planned local runs/);
+    assert.match(await manager.locator("#workspaceSchedulePreview").innerText(),/ · 3 runs[\s\S]+Final run/);
     assert.equal(await message.inputValue(),renewed.prompt);
     const unsaved=page.locator("#scheduleUnsaved");
     await message.fill("Keep this edit.");

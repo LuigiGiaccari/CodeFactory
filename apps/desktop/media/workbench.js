@@ -119,6 +119,12 @@ function createDesktopMemoryBrowser(by, describeNote) {
   dialog.addEventListener("beforetoggle", event => { if (event.newState === "open") fitSettings(); });
   short.addEventListener("change", fitSettings);
   const picker = by("memoryList"), rows = by("memoryRows"), newNote = by("memoryNew");
+  const query = by("memoryQuery"), filter = by("memoryFilter"), reset = by("memoryReset");
+  reset.onclick = () => {
+    query.value = filter.value = "";
+    query.dispatchEvent(new Event("input"));
+    (query.hidden ? newNote : query).focus();
+  };
   const buttons = new Map(), compact = matchMedia("(max-width: 700px)");
   function choose(id) {
     picker.value = id;
@@ -140,7 +146,7 @@ function createDesktopMemoryBrowser(by, describeNote) {
     const note = describeNote(id);
     const preview = button.firstElementChild;
     preview.replaceChildren();
-    appendSearchHighlights(preview,note.preview,by("memoryQuery").value.trim());
+    appendSearchHighlights(preview,note.preview,query.value.trim());
     const mode = document.createElement("b");
     mode.textContent = note.applyMode === "always" ? "Always" : "When relevant";
     button.lastElementChild.replaceChildren(note.scope+" · ",mode,note.dirty ? " · Unsaved" : "");
@@ -162,6 +168,20 @@ function createDesktopMemoryBrowser(by, describeNote) {
       item.append(button);
       rows.append(item);
       buttons.set(id, button);
+    }
+    // The shared picker keeps a New note option during loading and filtering.
+    const matches = by("memoryMatches"), intro = by("memoryIntro");
+    const noResults = !buttons.size && !matches.hidden;
+    const empty = noResults && !query.value.trim() && !filter.value;
+    query.hidden = filter.hidden = empty;
+    intro.hidden = !empty;
+    reset.hidden = !noResults || empty;
+    by("memoryListHeading").textContent = empty ? "No saved notes" : "Saved notes";
+    if (empty) {
+      matches.hidden = true;
+      intro.textContent = by("memoryScope").options.length > 1
+        ? "Save a preference for all your chats or a note just for this project."
+        : "Save a preference to use across your chats.";
     }
   }
   function select() {
@@ -1164,7 +1184,18 @@ function setupPermissionLayout(by) {
   const usageOverview = by("desktopUsageTotals").content.querySelector("#conversationOverview");
   usageDialog.querySelector(".usage-overview").replaceWith(by("usageMeters"),usageOverview);
   usageOverview.prepend(by("insightOverviewHeading"));
-  usageOverview.append(usageDialog.querySelector(".usage-exports"));
+  const summaryActions=usageDialog.querySelector(".usage-exports"), summaryToggle=by("summaryToggle"), summaryMenu=by("summaryMenu");
+  const compactUsage=matchMedia("(max-width: 650px)");
+  by("saveSummary").textContent="Export summary (Markdown)";
+  function fitSummaryActions() {
+    if (summaryMenu.matches(":popover-open")) summaryMenu.hidePopover();
+    const restore=summaryActions.contains(document.activeElement) || document.activeElement===summaryToggle;
+    summaryToggle.hidden=!compactUsage.matches;
+    (compactUsage.matches ? summaryMenu : usageOverview).append(summaryActions);
+    if (restore) (compactUsage.matches ? summaryToggle : by("copySummary")).focus({preventScroll:true});
+  }
+  compactUsage.addEventListener("change",fitSummaryActions);
+  fitSummaryActions();
   const budgetSection=by("usageBudgetDetails"), editThreshold=by("usageEditThreshold");
   by("usageMeters").append(budgetSection);
   budgetSection.querySelector("summary").hidden=true;
@@ -1188,6 +1219,15 @@ function setupPermissionLayout(by) {
   filters.onclick=()=>filters.setAttribute("aria-expanded",String(filters.getAttribute("aria-expanded")!=="true"));
   by("failedInferences").after(by("exportCalls"));
   by("exportCalls").closest(".summary-header").after(by("matchingUsage"),by("exportCallOptions"));
+  // Reveal the chart after the shared export handler opens the scope controls.
+  by("exportCalls").addEventListener("click",()=>requestAnimationFrame(()=>{
+    const chart=by("inferenceChart");
+    if (!usageDialog.open || by("exportCallOptions").hidden || chart.dataset.layout!=="chart") return;
+    const body=usageDialog.querySelector(".insights-body"), bounds=body.getBoundingClientRect();
+    const room=by("exportCalls").getBoundingClientRect().top-bounds.top;
+    const clipped=chart.getBoundingClientRect().bottom-bounds.bottom;
+    if (room>0 && clipped>0) body.scrollTop+=Math.min(room,clipped);
+  }));
   by("newerInferences").after(by("latestInference"));
   historyStats.append(by("insightStart").closest("dl"),by("inferenceTotals"),by("inferenceMix"));
   by("inferenceHistoryFull").after(historyStats);
@@ -1409,7 +1449,7 @@ function setupPermissionLayout(by) {
 
   // Return focus to the disclosure before the action opens a dialog or native
   // file picker. Its own close action can then restore focus to a visible button.
-  for (const id of ["conversationActionsToggle", "toolsToggle", "attachToggle", "workspaceMenuToggle", "writingTools"]) {
+  for (const id of ["conversationActionsToggle", "toolsToggle", "attachToggle", "workspaceMenuToggle", "writingTools", "summaryToggle"]) {
     const trigger = by(id);
     const panel = trigger.popoverTargetElement;
     panel.addEventListener("click", event => {

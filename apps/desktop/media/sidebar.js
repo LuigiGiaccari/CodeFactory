@@ -637,7 +637,7 @@
     toggle.focus();
   }
   function syncSidebarSize() {
-    const pane = view === "conversations" && by("sideConversationPane").hasAttribute("data-all-search") ? "chatSearch" : view;
+    const pane = view === "conversations" && !search.hidden ? "chatSearch" : view;
     selectResizablePane(sidebarContentVisible() && !narrow.matches ? pane : null, views[view][0]);
   }
   toggle.onclick = () => {
@@ -1523,12 +1523,7 @@
       queueFilter.title = "Remove "+searchQueue.label+" filter and search all chats";
       queueFilter.setAttribute("aria-label",queueFilter.title);
     }
-    const pane = by("sideConversationPane"), wide = !search.hidden && chatScope.value === "all";
-    if (pane.hasAttribute("data-all-search") !== wide) {
-      pane.toggleAttribute("data-all-search",wide);
-      syncSidebarSize();
-    }
-    pane.toggleAttribute("data-search-results",!!query);
+    by("sideConversationPane").toggleAttribute("data-search-results",!!query);
     let refocus;
     if (!query) renderSavedSessions(list,pinnedList);
     else if (searchResultChanged || chatScope.value !== "archived") {
@@ -1627,6 +1622,7 @@
     searchQueue = removedQueue = undefined;
     clearSearchHit();
     search.hidden = true;
+    syncSidebarSize();
     showSearchFilters(false);
     filterToggle.setAttribute("aria-expanded", "false");
     filter.value = "";
@@ -1641,6 +1637,7 @@
     updateLayout();
     if (search.hidden && !filter.value.trim() && hierarchy.searchQueue()) chatScope.value = "all";
     search.hidden = false;
+    syncSidebarSize();
     renderRecentSearches();
     filterToggle.setAttribute("aria-expanded", "true");
     renderSessions();

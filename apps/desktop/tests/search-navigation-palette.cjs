@@ -15,6 +15,15 @@ module.exports = async function searchNavigationPalette(page,workspace) {
     const control=page.locator(target);
     await control.waitFor({state:"attached"});
     assert.ok(await control.evaluate(element=>element===document.activeElement && !element.closest(".settings-group").hidden),query);
+    if (query.includes("placement")) {
+      const tool=query.startsWith("browser") ? "browser" : "files";
+      const icon=page.locator("#"+tool+"PlacementLabel use");
+      const previews=page.locator("#placementPreview .preview-"+tool+":visible");
+      const symbol=await icon.getAttribute("href");
+      assert.equal(await previews.count(),await control.inputValue()==="both" ? 2 : 1);
+      assert.ok(await previews.evaluateAll((items,href)=>items.every(item=>
+        item.querySelector("use").getAttribute("href")===href && getComputedStyle(item).outlineStyle==="solid"),symbol));
+    }
     await page.keyboard.press("Escape");
   }
   await findAction("shortcuts");
@@ -36,6 +45,10 @@ module.exports = async function searchNavigationPalette(page,workspace) {
     return icon?.clientWidth === 16 && icon.clientHeight === 16 &&
       document.querySelector(icon.querySelector("use").getAttribute("href"))?.localName === "symbol";
   })),"All actions have a 16px icon with a matching symbol");
+  const weights=await list.getByRole("option").evaluateAll(rows=>rows.map(row=>[
+    row.getAttribute("aria-selected"),getComputedStyle(row).fontWeight,row.querySelector("svg").getBoundingClientRect().x
+  ]));
+  assert.ok(weights.every(([selected,weight,x])=>weight===(selected==="true" ? "600" : "400") && x===weights[0][2]));
   const findKeys = list.locator("#command-sideFindFile kbd");
   const expandKeys = list.locator("#command-expandPrompt kbd");
   assert.deepEqual(await expandKeys.locator("span").allTextContents(),["Ctrl","Shift","Enter"]);
@@ -158,6 +171,7 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   assert.ok(await menu.getByRole("group",{name:"Workspace",exact:true}).isVisible());
   assert.ok(await menu.getByRole("group",{name:"Conversation",exact:true}).isVisible());
   assert.equal(await menu.locator("#openCommandPalette kbd").innerText(),"Ctrl+Shift+P");
+  assert.ok(await menu.getByRole("button",{name:"Inline suggestions",exact:true}).isVisible());
   await page.locator("#openCommandPalette").click();
   await commands.fill("search workspace contents");
   await commands.press("Enter");

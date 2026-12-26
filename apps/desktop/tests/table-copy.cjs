@@ -130,6 +130,22 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await region.locator("tbody tr").nth(49).waitFor();
   assert.ok(await region.evaluate(el=>el.scrollHeight<=el.clientHeight+1),
     "The transcript owns vertical scrolling until Expand is used");
+  await region.evaluate(el=>{
+    const chat=el.closest("#chat");
+    el.style.maxWidth="18rem";
+    chat.scrollTop+=el.getBoundingClientRect().top-chat.getBoundingClientRect().top+320;
+    el.scrollLeft=el.scrollWidth;
+  });
+  await page.waitForFunction(()=>{
+    const chat=document.getElementById("chat"), wrapper=chat.querySelector(".reply-table");
+    const [first,,,amount]=wrapper.querySelector("thead tr").cells;
+    const value=wrapper.querySelector("tbody tr").cells[3];
+    return wrapper.scrollLeft>0 && [first,amount].every(cell=>
+      Math.abs(cell.getBoundingClientRect().top-chat.getBoundingClientRect().top)<2) &&
+      Math.abs(first.getBoundingClientRect().left-wrapper.getBoundingClientRect().left)<2 &&
+      Math.abs(amount.getBoundingClientRect().left-value.getBoundingClientRect().left)<2;
+  });
+  await region.evaluate(el=>{el.style.maxWidth="";el.scrollLeft=0;});
   const expand=region.getByRole("button",{name:"Expand table"});
   await expand.click();
   const dialog=page.getByRole("dialog",{name:"Expanded table"});

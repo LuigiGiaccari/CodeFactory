@@ -52,7 +52,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   const sidebarWidth = () => page.locator("#workspaceSidebar").evaluate(side=>side.clientWidth);
   const beforeSearch = await sidebarWidth();
   await page.getByRole("button", { name:"Search conversations" }).click();
-  assert.ok(await sidebarWidth() > beforeSearch,"All-chat search widens the default conversation pane");
+  assert.equal(await sidebarWidth(),beforeSearch,"Opening all-chat search keeps the current conversation pane width");
   assert.equal(await page.locator("#sideSessionFilter").evaluate(input=>input===document.activeElement),true);
   await page.locator("#sideSessionFilter").fill("no matching conversation");
   await page.getByText("No matching conversations.",{exact:true}).waitFor();

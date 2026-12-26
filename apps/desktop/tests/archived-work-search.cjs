@@ -59,6 +59,17 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     });
     const jump=work.getByRole("button",{name:"2 failed commands",exact:true});
     assert.equal(await work.evaluate(details=>details.open),false);
+    // Open the ordinary disclosure with the command just below the fold.
+    await chat.evaluate(el=>{el.style.maxHeight="185px";el.scrollTop=el.scrollHeight;});
+    await work.locator("summary").click({position:{x:12,y:12}});
+    await page.waitForFunction(()=>{
+      const bounds=document.querySelector("#chat").getBoundingClientRect();
+      const command=document.querySelector(".work-command[data-failed]");
+      return command.querySelector(".work-output").getBoundingClientRect().top>=bounds.top &&
+        command.querySelector(".work-invocation").getBoundingClientRect().bottom<=bounds.bottom;
+    });
+    await work.locator("summary").click({position:{x:12,y:12}});
+    await chat.evaluate(el=>{el.style.maxHeight="";});
     await jump.click();
     assert.equal(await work.locator(".work-command[data-failed]:focus code").textContent(),"check-release --target harbor-nightly");
     assert.deepEqual(await work.locator(".work-command[data-failed] code").allTextContents(),["check-release --target harbor-nightly","publish-preview"]);

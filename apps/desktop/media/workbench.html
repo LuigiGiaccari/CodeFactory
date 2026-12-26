@@ -259,8 +259,8 @@
       <button id="latestInference" type="button" hidden>Latest calls</button>
       <div id="exportCallOptions" hidden>
         <span id="exportCallScope"></span>
-        <button id="exportCallsCsv" type="button">Save CSV</button>
-        <button id="exportCallsMarkdown" type="button">Save Markdown</button>
+        <button id="exportCallsCsv" type="button" aria-label="Save matching calls as CSV">CSV</button>
+        <button id="exportCallsMarkdown" type="button" aria-label="Save matching calls as Markdown">Markdown</button>
         <small>All matching pages. Excludes prompts and replies.</small>
         <span id="exportCallStatus" role="status"></span>
       </div>
@@ -275,10 +275,12 @@
         <div id="inferenceLabels" aria-hidden="true"></div>
       </div>
       <section id="selectedInference" aria-labelledby="selectedInferenceHeading" hidden>
-        <h4 id="selectedInferenceHeading"></h4>
+        <div class="call-heading">
+          <h4 id="selectedInferenceHeading"></h4>
+          <span id="selectedInferenceStatus"></span>
+          <span id="selectedInferenceModel" title="Model"></span>
+        </div>
         <dl class="usage-overview">
-          <div><dt>Model</dt><dd id="selectedInferenceModel"></dd></div>
-          <div><dt>Status</dt><dd id="selectedInferenceStatus"></dd></div>
           <div><dt>Duration</dt><dd id="selectedInferenceDuration"></dd></div>
           <div><dt>Tokens</dt><dd id="selectedInferenceTokens"></dd></div>
           <div><dt id="selectedInferenceCostLabel">Cost</dt><dd id="selectedInferenceCost"></dd></div>
@@ -304,7 +306,11 @@
         </button>
       </div>
       <template id="desktopUsageTotals">
-        <div id="conversationOverview"><span><b id="insightTotal"></b> tokens across <b id="insightCalls"></b></span></div>
+        <div id="conversationOverview">
+          <span><b id="insightTotal"></b> tokens across <b id="insightCalls"></b></span>
+          <button type="button" id="summaryToggle" popovertarget="summaryMenu" hidden>Summary <span class="disclosure-arrow" aria-hidden="true"></span></button>
+          <div id="summaryMenu" class="workbench-menu" popover="auto" role="group" aria-label="Conversation summary"></div>
+        </div>
       </template>
       <span id="providerBudgetInline" hidden><span id="providerBudgetText"></span> <button type="button" id="refreshProviderBudget" aria-label="Refresh Pliny budget">Refresh</button></span>
       <section class="usage-mix" id="usageMix" aria-labelledby="usageMixHeading">
@@ -573,11 +579,16 @@
     </details>
     <div class="memory-layout">
       <section id="memoryBrowser" aria-labelledby="memoryListHeading">
-        <div class="memory-list-heading"><h3 id="memoryListHeading">Saved notes</h3><button type="button" id="memoryNew">New note</button></div>
+        <div class="memory-list-heading">
+          <h3 id="memoryListHeading">Saved notes</h3>
+          <p id="memoryIntro" hidden></p>
+          <button type="button" id="memoryNew">New note</button>
+        </div>
         <input id="memoryQuery" type="search" aria-label="Search notes" placeholder="Search full note text">
         <select id="memoryFilter" aria-label="Filter by scope"><option value="">All scopes</option></select>
         <select id="memoryList" aria-label="Saved notes" hidden></select>
         <p id="memoryMatches" role="status" hidden></p>
+        <button type="button" id="memoryReset" hidden>Clear search and filters</button>
         <ul id="memoryRows" aria-labelledby="memoryListHeading"></ul>
       </section>
       <section id="memoryEditor" aria-labelledby="memoryEditorHeading">
@@ -827,13 +838,13 @@
         </span>
       </div>
       <div id="filesPlacement" role="radiogroup" aria-labelledby="filesPlacementLabel">
-        <span id="filesPlacementLabel">Files</span>
+        <span id="filesPlacementLabel"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file-tree"/></svg>Files</span>
         <label><input type="radio" name="filesPlacement" value="left">Left</label>
         <label><input type="radio" name="filesPlacement" value="right">Right</label>
         <label><input type="radio" name="filesPlacement" value="both">Both</label>
       </div>
       <div id="browserPlacement" role="radiogroup" aria-labelledby="browserPlacementLabel">
-        <span id="browserPlacementLabel">Browser</span>
+        <span id="browserPlacementLabel"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-globe"/></svg>Browser</span>
         <label><input type="radio" name="browserPlacement" value="left">Left</label>
         <label><input type="radio" name="browserPlacement" value="right">Right</label>
         <label><input type="radio" name="browserPlacement" value="both">Both</label>

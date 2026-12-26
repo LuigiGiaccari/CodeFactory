@@ -18,6 +18,9 @@ module.exports = async function memoryDrafts(page,app) {
   const fresh="Run the workspace checks.";
 
   await open();
+  await dialog.locator("#memoryFields:not(:disabled)").waitFor();
+  assert.ok(await dialog.locator("#memoryIntro").isVisible() && await newNote.isVisible());
+  assert.ok(await dialog.locator("#memoryQuery").isHidden() && await dialog.locator("#memoryFilter").isHidden());
   if (await dialog.locator("#memoryLevels").isHidden()) await dialog.locator("#memorySettings > summary").click();
   await require("../../editor/tests/memory-levels.cjs")(page);
   await newNote.click();
@@ -47,6 +50,11 @@ module.exports = async function memoryDrafts(page,app) {
   assert.equal(await active.locator("small b").innerText(),"Always");
   await filter.selectOption("workspace");
   assert.equal(await dialog.locator("#memoryMatches").innerText(),"No matching notes.");
+  assert.ok(await query.isVisible() && await filter.isVisible() && await dialog.locator("#memoryIntro").isHidden());
+  await dialog.locator("#memoryReset").click();
+  assert.equal(await query.inputValue(),"");
+  assert.equal(await filter.inputValue(),"");
+  await query.fill("REVIEWED");
   await filter.selectOption("user");
   assert.equal(await active.getAttribute("data-note-id"),id);
   assert.equal(await text.inputValue(),edited);
