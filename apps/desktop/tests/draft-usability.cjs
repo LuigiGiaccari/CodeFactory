@@ -209,7 +209,12 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   assert.equal(await result.locator(".draft-files mark").innerText(),"notes/context");
   await drafts.locator(".draft-preview").click();
   assert.equal(await activeHit(),"notes/context");
+  assert.ok(await previewFind.isVisible());
   await page.keyboard.press("Escape");
+  assert.ok(await previewFind.isHidden());
+  assert.ok(await page.locator("#draftPreview").isVisible());
+  await page.keyboard.press("Escape");
+  await page.locator("#draftPreview").waitFor({state:"hidden"});
   assert.equal(await query.inputValue(),"NOTES\\context");
   const before=await page.evaluate(()=>[innerWidth,innerHeight]);
   await resize([500,540]);
