@@ -35,17 +35,18 @@ body.side-collapsed #workspaceSidebar { display:none }
 @container brand (max-width:158px) {
   .side-brand-name { position:absolute; width:1px; height:1px; clip-path:inset(50%) }
 }
-#workspaceSidebar #sideProjects { display:grid; place-items:center; flex:none; margin-inline-start:auto; width:32px; height:32px; padding:0; color:var(--secondary); background:transparent }
-#workspaceSidebar #sideProjects[aria-current="page"] { color:var(--accent); background:var(--side-selected) }
-#workspaceSidebar #sideProjects:hover { color:var(--text); background:var(--hover) }
-#sideClose { display:none; background:transparent; padding:4px }
+#workspaceSidebar .side-brand #sideProjects { margin-inline-start:auto }
+#workspaceSidebar #sideProjects[aria-expanded="true"] { color:var(--accent); background:var(--side-selected) }
+#sideClose { display:none; margin-inline-start:auto; background:transparent; padding:4px }
 .side-brandmark { flex:none }
 .side-brandmark svg { display:block; width:22px; height:22px; fill:var(--accent) }
 .side-nav { display:none }
 :is(#workspaceSidebar,#projectToolDrawer) button { border:1px solid transparent; border-radius:6px; color:inherit; font:inherit }
 :is(#workspaceSidebar,#projectToolDrawer) button:not(:disabled):hover,#sideToggle:hover { background:var(--hover) }
 #sideViewPicker { field-sizing:content; flex:0 1 auto; min-width:0; max-width:100%; min-height:32px; border:1px solid var(--side-edge); border-radius:6px; padding:3px 4px; background:var(--surface); color:var(--text); font:600 var(--type-control) var(--ui) }
-#sideProjectsPane { gap:8px }
+#sideProjectsPane:not([hidden]) { display:grid; min-width:0; gap:8px; padding:8px; background:var(--side-rail); border-radius:6px }
+#sideProjectsPane .side-heading { flex-wrap:wrap }
+#sideProjectsPane .side-heading h2 { font-size:var(--type-control) }
 #sideProjectsPane ul { list-style:none; margin:0; padding:0 }
 #sideProjectsPane li { min-width:0 }
 #sideProjectsPane li button { display:flex; align-items:center; gap:9px; width:100%; min-width:0; padding:6px 8px; text-align:left; background:transparent; font:400 var(--type-control) var(--ui) }
@@ -77,7 +78,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #prWatchList li .watch-remove { justify-self:start; padding:0; color:var(--secondary); font:var(--type-meta) var(--ui) }
 #prWatchList summary { cursor:pointer; font-weight:600 }
 #prWatchList .watch-failed { color:var(--review-error) }
-:is(#sidePins,#sideArchive) > summary { cursor:pointer; padding:6px 8px; color:var(--secondary); font:600 var(--type-control) var(--ui) }
+:is(.side-library-section,#sideArchive) > summary { cursor:pointer; padding:6px 8px; color:var(--secondary); font:600 var(--type-control) var(--ui) }
 #sideArchiveRows { margin:0; padding:0; list-style:none }
 #sideArchiveRows li { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 6px; padding:5px 6px; border-block-end:1px solid var(--side-edge) }
 #sideArchiveRows .side-archive-preview, #sideArchiveRows small { grid-column:1; overflow-wrap:anywhere }
@@ -172,7 +173,12 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-history-heading { padding-left:8px }
 .side-history-heading h2 { font:600 var(--type-control) var(--ui); color:var(--secondary) }
 #sideHierarchy { flex:1; min-height:6rem; overflow:auto }
-#sideHierarchy section:not([hidden]) + section { margin-top:16px; border-top:1px solid var(--side-edge) }
+#sideSavedViews > .side-library-section { margin:2px 0 6px; border-bottom:1px solid var(--side-edge); padding-bottom:4px }
+.side-library-heading { display:flex; align-items:center; justify-content:space-between; gap:4px }
+#sideHierarchy .side-library-heading h3 { margin:5px 8px; font-size:var(--type-control) }
+.side-library-heading .side-small { flex:none }
+#sideNewSection { width:28px }
+#sideSectionGroups .side-small svg { width:14px; height:14px }
 #sideHierarchy h3 { margin:12px 8px 5px; font:600 var(--type-meta) var(--ui); color:var(--secondary) }
 #sideHierarchy .side-muted { padding:4px 8px }
 #sidePins > .side-session-list { margin-inline-start:10px; padding-inline-start:3px; border-inline-start:1px solid var(--side-edge) }
@@ -628,7 +634,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 #workspaceSidebar .side-chat-meta { display:flex; align-items:center; gap:0 6px; min-width:0; color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow:hidden; white-space:nowrap }
 .side-chat-meta > :not([hidden]) ~ :not([hidden])::before { content:"·"; margin-inline-end:6px; color:var(--secondary) }
-.side-chat-meta .side-row-status:not([hidden])[data-label]::after { content:attr(data-label) }
+.side-chat-meta .side-row-status:not([data-quiet])[data-label]::after { content:attr(data-label) }
 .side-chat-meta > .side-row-status:has([data-status="draft"]) + .side-draft-marker::before { content:none }
 .side-chat-meta .side-row-status[hidden] { display:none }
 .side-chat-context { min-width:0; overflow:hidden; text-overflow:ellipsis }

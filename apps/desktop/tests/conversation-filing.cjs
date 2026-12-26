@@ -1,3 +1,4 @@
+const openProjectSettings = require("./open-project-settings.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
@@ -31,11 +32,14 @@ module.exports = async function verifyConversationFiling(executablePath) {
       models:[{id:"fixture"}],profiles:[{id:"default",pool:["fixture"],rules:[]}],defaultProfile:"default"}));
     const {sessionId} = await insertImportedSession(projectHome(home,owner),folder,"calibration",
       {title,messages:[{role:"user",content:title}],ledger:[]});
+    const otherTitle = "Prepare delivery notes";
+    await insertImportedSession(projectHome(home,destination),other,"delivery",
+      {title:otherTitle,messages:[{role:"user",content:otherTitle}],ledger:[]});
     const stem = await preferenceStem(projectHome(home,owner),folder,sessionId);
     const damaged = path.join(path.dirname(stem),"abcdef01-0000-4000-8000-000000000001.json");
     const zeros = Buffer.alloc(171999);
     await fs.writeFile(damaged,zeros);
-    await exerciseFiling(await launch(),{title,sessionId,owner,destination,relaunch:launch});
+    await exerciseFiling(await launch(),{title,otherTitle,sessionId,owner,destination,relaunch:launch});
     assert.deepEqual(await fs.readFile(damaged),zeros);
   } finally {
     await app?.close();
@@ -43,7 +47,7 @@ module.exports = async function verifyConversationFiling(executablePath) {
   }
 };
 
-async function exerciseFiling(page,{title,sessionId,owner,destination,relaunch}) {
+async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination,relaunch}) {
   const sectionName = "Follow up this week";
   const projectRow = project => page.locator('#sideGroups [data-project="'+project.id+'"]').getByRole("button",{name:title,exact:true});
   const sectionRow = () => page.locator("#sideSections").getByRole("button",{name:title,exact:true});
@@ -60,6 +64,24 @@ async function exerciseFiling(page,{title,sessionId,owner,destination,relaunch})
   }
   await page.locator("#sideConversations").click();
   await page.getByText("One saved conversation could not be read.",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Create custom section"}).click();
+  await page.getByLabel("Section name",{exact:true}).fill("Release queue");
+  await page.locator("#sideNameSave").click();
+  const recent = () => page.locator("#sideRecentChats");
+  await page.locator("#sideRecents summary").click();
+  const recentChat = name => recent().getByRole("button",{name,exact:true});
+  await recentChat(otherTitle).waitFor();
+  assert.deepEqual(await recent().locator(".side-title").allTextContents(),[otherTitle,title]);
+  assert.match(await recentChat(title).getAttribute("aria-description"),/Research/);
+  await action(recentChat(otherTitle),"Pin");
+  await page.locator("#sidePins").getByRole("button",{name:otherTitle,exact:true}).waitFor();
+  await recentChat(otherTitle).waitFor({state:"detached"});
+  await action(recentChat(title),"Move to section");
+  await menu().getByRole("menuitemradio",{name:"Release queue",exact:true}).click();
+  await sectionRow().waitFor();
+  await action(sectionRow(),"Move to section");
+  await menu().getByRole("menuitemradio",{name:"No section",exact:true}).click();
+  await page.locator("#sideRecents summary").click();
   await move(projectRow(owner),destination);
   assert.equal(await projectRow(owner).count(),0);
   await action(projectRow(destination),"Move to section");
@@ -72,6 +94,8 @@ async function exerciseFiling(page,{title,sessionId,owner,destination,relaunch})
   page = await relaunch();
   await page.locator("#sideConversations").click();
   await sectionRow().and(page.locator("[data-unread]")).waitFor();
+  await page.getByRole("button",{name:"Remove empty section Release queue",exact:true}).click();
+  await page.locator('[data-section="Release queue"]').waitFor({state:"detached"});
   await action(sectionRow(),"Mark as read");
   await sectionRow().and(page.locator(":not([data-unread])")).waitFor();
   await action(sectionRow(),"Mark as unread");
@@ -87,7 +111,7 @@ async function exerciseFiling(page,{title,sessionId,owner,destination,relaunch})
   await sectionRow().waitFor();
   await action(sectionRow(),"Mark as unread");
   await sectionRow().and(page.locator("[data-unread]")).waitFor();
-  await page.locator("#sideProjects").click();
+  await openProjectSettings(page);
   await page.locator("#projectList").getByRole("button",{name:destination.name,exact:true}).click();
   await inProject(page).waitFor();
   await page.locator("#projectChatSearch").fill(title);
@@ -106,7 +130,7 @@ async function exerciseFiling(page,{title,sessionId,owner,destination,relaunch})
   await menu().getByRole("menuitemradio",{name:"No section",exact:true}).click();
   await projectRow(destination).waitFor();
   await move(projectRow(destination),owner);
-  await page.locator("#sideProjects").click();
+  await openProjectSettings(page);
   await page.locator("#projectList").getByRole("button",{name:destination.name,exact:true}).click();
   await inProject(page).waitFor({state:"detached"});
   await page.locator("#sideConversations").click();

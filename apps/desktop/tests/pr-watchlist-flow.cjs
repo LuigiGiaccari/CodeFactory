@@ -1,7 +1,8 @@
+const openProjectSettings = require("./open-project-settings.cjs");
 const assert = require("node:assert/strict");
 
 module.exports = async function verifyPrWatches(app,page) {
-  await page.locator("#sideProjects").click();
+  await openProjectSettings(page);
   await page.locator("#projectWatches summary").click();
   const watchForm = page.locator("#prWatchForm"), watchList = page.locator("#prWatchList");
   const reveal = page.getByRole("button",{name:"Pin a PR",exact:true});

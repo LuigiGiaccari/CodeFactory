@@ -14,14 +14,13 @@
   }).observe(header,{box:"border-box"});
 
   const views = {
-    projects: [by("sideProjects"), by("sideProjectsPane")],
     conversations: [by("sideConversations"), by("sideConversationPane")],
     files: [by("sideFiles"), by("sideFilesPane")],
     browser: [by("sideBrowser"), by("sideBrowserPane")],
   };
   const viewPicker = by("sideViewPicker");
   for (const [name, [tab]] of Object.entries(views)) {
-    viewPicker.add(new Option(name === "projects" ? "Projects" : tab.title, name));
+    viewPicker.add(new Option(tab.title,name));
   }
   viewPicker.onchange = () => views[viewPicker.value][0].click();
   let view = "conversations";
@@ -214,12 +213,27 @@
   let previewLines;
   let previewId, conversationKey, addingSelection = false, highlighted = false;
   const address = by("sideAddress");
+  const projectSettings = by("sideProjectsPane"), manageProjects = by("sideProjects");
+  function setProjectSettings(open) {
+    projectSettings.hidden = !open;
+    by("sideGroups").hidden = open;
+    label(manageProjects,open ? "Close project settings" : "Manage projects");
+    manageProjects.setAttribute("aria-expanded",String(open));
+  }
   function showProjects() {
-    view = "projects";
+    if (!search.hidden) closeFilter();
+    hierarchy.showAll();
+    view = "conversations";
     expanded = true;
     clearSearchHit();
+    setProjectSettings(true);
     updateLayout();
+    manageProjects.scrollIntoView({block:"nearest"});
   }
+  manageProjects.onclick = () => {
+    if (view !== "conversations" || projectSettings.hidden) showProjects();
+    else { setProjectSettings(false); updateLayout(); }
+  };
   const projectPane = createProjectsPane(by,api,showProjects,() => {
     if (narrow.matches) collapse();
     by("prompt").focus();
@@ -320,7 +334,7 @@
   };
   const watches = by("projectWatches");
   function refreshVisibleWatches() {
-    if (watches.open && expanded && view === "projects")
+    if (watches.open && sidebarContentVisible() && view === "conversations" && !projectSettings.hidden)
       void displayWatches().catch(error => { by("prWatchStatus").textContent = error.message; });
   }
   watches.ontoggle = refreshVisibleWatches;
@@ -585,6 +599,10 @@
   function updateLayout() {
     if (projectTool && expanded && narrow.matches) setProjectTool(undefined);
     const paneHeading = views[view][1].querySelector(".side-heading");
+    const projectTools = view === "conversations" ? by("workspaceProjectTools") : by("sideClose").parentElement;
+    if (manageProjects.parentElement !== projectTools)
+      projectTools.moveBefore(manageProjects,view === "conversations" ? null : by("sideClose"));
+    manageProjects.textContent = view !== "conversations" ? "Projects" : projectSettings.hidden ? "Manage" : "Done";
     if (viewPicker.parentElement !== paneHeading) {
       const wasFocused = viewPicker === document.activeElement;
       paneHeading.prepend(viewPicker);
@@ -624,8 +642,8 @@
     if (fileReader.hidden && !isPaneVisible("files")) pickerOrigin=undefined;
     syncSidebarSize();
     projectDiffs.setVisible(projectTool === "diffs");
-    projectPane.setVisible(sidebarOpen && view === "projects");
-    hierarchy.setVisible(sidebarOpen && (view === "conversations" || view === "projects"));
+    projectPane.setVisible(sidebarOpen && view === "conversations" && !projectSettings.hidden);
+    hierarchy.setVisible(sidebarOpen && view === "conversations");
     refreshVisibleWatches();
     updateBrowserBounds();
   }
@@ -678,6 +696,7 @@
   for (const [name, [tab]] of Object.entries(views)) {
     tab.onclick = () => {
       setFileFocus(false);
+      setProjectSettings(false);
       if (projectTool && (compactFiles() || name === "files" || name === "browser")) setProjectTool(undefined);
       view = name;
       if (name === "conversations" && !fileReader.hidden) setReader(false);
@@ -715,9 +734,9 @@
     return trigger;
   }
   function openRename(target,title,returnFocus,newSection=false) {
-    const isProject = !target.sessionId;
+    const isProject = !target?.sessionId;
     renaming = {target,returnFocus,newSection};
-    by("sideNameHeading").textContent = newSection ? "Move to new section" : isProject ? "Rename project" : "Rename conversation";
+    by("sideNameHeading").textContent = newSection ? (target ? "Move to new section" : "Create custom section") : isProject ? "Rename project" : "Rename conversation";
     by("sideNameLabel").textContent = newSection ? "Section name" : isProject ? "Project name" : "Conversation title";
     nameInput.value = title || "";
     by("sideNameError").textContent = "";
@@ -726,6 +745,7 @@
     nameInput.focus();
     nameInput.select();
   }
+  by("sideNewSection").onclick = () => openRename(null,"",() => by("sideNewSection"),true);
   function closeRename() {
     const restore = renaming?.returnFocus;
     renaming = undefined;
@@ -742,7 +762,11 @@
     by("sideNameSave").disabled = true;
     try {
       const title = nameInput.value.trim();
-      if (request.newSection) await api.organizeConversation({...request.target,action:"moveSection",section:title});
+      if (!request.target) hierarchy.createSection(title);
+      else if (request.newSection) {
+        await api.organizeConversation({...request.target,action:"moveSection",section:title});
+        hierarchy.createSection(title,true);
+      }
       else if (request.target.sessionId) await api.organizeConversation({...request.target,action:"rename",title});
       else await api.renameProject(request.target.projectId,title);
       if (renaming === request && renameDialog.open) closeRename();
@@ -1610,6 +1634,7 @@
   }
   function openFilter() {
     if (readingSearch?.projectId) clearSearchHit();
+    setProjectSettings(false);
     view = "conversations";
     expanded = true;
     updateLayout();

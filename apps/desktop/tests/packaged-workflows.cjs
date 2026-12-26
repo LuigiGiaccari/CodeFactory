@@ -188,7 +188,7 @@ async function main() {
     await page.waitForFunction(()=>document.documentElement.dataset.theme==="light");
     assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).theme,"light");
     await page.locator("#sideConversations").click();
-    const conversationDivider=page.getByRole("separator",{name:"Conversations pane width"});
+    const conversationDivider=page.getByRole("separator",{name:"Workspace pane width"});
     await conversationDivider.press("Home");
     await conversationDivider.press("ArrowRight");
     const conversationWidth=Number(await conversationDivider.getAttribute("aria-valuenow"));
