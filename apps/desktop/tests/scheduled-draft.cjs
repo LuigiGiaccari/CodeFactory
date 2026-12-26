@@ -36,6 +36,8 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   const initialTime=await time.inputValue();
   const frequency=page.getByRole("combobox",{name:"Frequency"}), preview=page.locator("#schedulePreview");
   assert.equal(await frequency.inputValue(),"once");
+  assert.match(await preview.innerText(),/ · Once/);
+  assert.ok(await preview.getAttribute("title"),"Exact time remains available");
   assert.ok(await page.locator("#scheduleDialog .decision-heading #closeSchedule").isVisible());
   const [dateBox,frequencyBox]=await Promise.all([time.boundingBox(),frequency.boundingBox()]);
   assert.equal(dateBox.height,frequencyBox.height);
@@ -47,7 +49,8 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   const units=page.locator("#scheduleUnit");
   await count.fill("12");
   await page.locator("#scheduleCountIssue").filter({hasText:"2–10"}).waitFor();
-  assert.doesNotMatch(await preview.innerText(),/Planned local runs/);
+  assert.doesNotMatch(await preview.innerText(),/ · Once| · \d+ runs|Final run/);
+  assert.equal(await preview.getAttribute("title"),null,"Invalid dates must not retain an earlier preview");
   await time.fill("2025-01-21T11:30:05");
   await page.locator("#scheduleAtIssue").filter({hasText:"future"}).waitFor();
   await time.fill(initialTime);
@@ -56,8 +59,12 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   await page.locator("#scheduleIntervalIssue").filter({hasText:"1–30 days"}).waitFor();
   await count.fill("5");
   await interval.fill("2");
-  const finalRun=await page.evaluate(()=>
-    new Date(new Date(document.querySelector("#scheduleAt").value).getTime()+8*86400000).toLocaleString());
+  const finalRun=await page.evaluate(()=>{
+    const at=new Date(document.querySelector("#scheduleAt").value).getTime()+8*86400000;
+    return new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",year:"numeric"}).format(at)+
+      " · "+new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit"}).format(at);
+  });
+  assert.match(await preview.innerText(),/ · 5 runs/);
   assert.ok((await preview.textContent()).includes("Final run · "+finalRun));
   await units.selectOption("1");
   await count.fill("3");
@@ -70,9 +77,17 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   assert.equal(await frequency.inputValue(),"repeat");
   assert.equal(await count.inputValue(),"3");
   assert.equal(await interval.inputValue(),"45");
-  const localRuns=await page.evaluate(()=>Array.from({length:3},(_,i)=>
-    new Date(new Date(document.querySelector("#scheduleAt").value).getTime()+i*45*60000).toLocaleString()));
-  for (const run of localRuns) assert.ok((await preview.textContent()).includes(run));
+  const localRuns=await page.evaluate(()=>{
+    const at=new Date(document.querySelector("#scheduleAt").value).getTime();
+    const short=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit"});
+    const exact=new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"numeric",
+      minute:"2-digit",second:"2-digit",timeZoneName:"short"});
+    return Array.from({length:3},(_,i)=>[short.format(at+i*45*60000),exact.format(at+i*45*60000)]);
+  });
+  const planned=await preview.textContent();
+  assert.match(planned,/ · 3 runs[\s\S]+Run 2 · [\s\S]+Final run/);
+  for (const [run] of localRuns) assert.ok(planned.includes(run));
+  assert.equal(await preview.getAttribute("title"),localRuns.map(([,stamp])=>stamp).join("\n"));
   await page.locator("#saveSchedule").click();
   await page.locator("#cancelSchedule").waitFor();
   assert.ok((await page.locator("#scheduledDetails").textContent()).startsWith(shortened+" — "));

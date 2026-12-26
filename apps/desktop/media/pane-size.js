@@ -14,7 +14,7 @@ function createPaneResizer(updateBrowserBounds) {
     const dockedWidth = getComputedStyle(drawer).gridColumnStart === "drawer" ? drawer.offsetWidth : 0;
     return innerWidth - chatMinimum - document.getElementById("projectToolRail").offsetWidth - dockedWidth;
   };
-  let view, drag, searchWidth;
+  let view, drag;
 
   function apply(width) {
     const style = document.body.style;
@@ -33,14 +33,13 @@ function createPaneResizer(updateBrowserBounds) {
     if (!view) return;
     divider.setAttribute("aria-valuemin", minimum());
     divider.setAttribute("aria-valuemax", maximum());
-    const stored = view === "chatSearch" ? searchWidth ?? Math.max(
-      384 + (innerWidth >= 1100 ? 52 : 0), Number(localStorage.getItem("codefactory.paneWidth.conversations"))
-    ) : Number(localStorage.getItem(key()));
+    // Search starts at the chat list width until the user resizes it separately.
+    const stored = Number(localStorage.getItem(key()) ??
+      (view === "chatSearch" ? localStorage.getItem("codefactory.paneWidth.conversations") : null));
     apply(stored > 0 ? stored : undefined);
   }
   function save() {
-    if (view === "chatSearch") searchWidth = Number(divider.getAttribute("aria-valuenow"));
-    else localStorage.setItem(key(), divider.getAttribute("aria-valuenow"));
+    localStorage.setItem(key(), divider.getAttribute("aria-valuenow"));
   }
   function endDrag(commit) {
     if (!drag) return;
@@ -91,11 +90,12 @@ function createPaneResizer(updateBrowserBounds) {
 
   window.addEventListener("resize", () => { endDrag(false); restore(); });
   window.addEventListener("storage", event => {
-    if (view && !drag && (event.key === key() || event.key === null)) restore();
+    if (!view || drag) return;
+    if (event.key === key() || event.key === null ||
+      (view === "chatSearch" && event.key === "codefactory.paneWidth.conversations" && !localStorage.getItem(key()))) restore();
   });
   return function selectPane(name, tab) {
     endDrag(false);
-    if (name !== view) searchWidth = undefined;
     view = name;
     divider.hidden = !view;
     if (!view) { document.body.style.removeProperty("--side-width"); return; }

@@ -128,7 +128,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
       return;
     }
     // Keep the result list responsive even for generated files with long lines.
-    const from=Math.max(first,start-3), to=Math.min(last,Math.max(end,start+16));
+    const from=Math.max(first,start-10), to=Math.min(last,Math.max(end,start+19));
     let columnNotice="";
     const rows=[];
     for (let n=from;n<=to;n++) {

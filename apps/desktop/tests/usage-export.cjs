@@ -20,7 +20,7 @@ module.exports = async function verifyUsageExport(app,panel,home,calls) {
     assert.ok(copied.includes("Spending threshold: USD 5"));
     assert.match(copied,/\| \d+ \| sample \| suggestion \| success \| 30 \| 20 \| 50 \| 10 \| 0 \| USD 0\.02 \(measured\) \|/);
     assert.doesNotMatch(copied,/Check cache accounting in the usage fixture|hello/);
-    await panel.getByRole("button",{name:"Export Markdown"}).click();
+    await panel.getByRole("button",{name:"Export summary (Markdown)"}).click();
     await panel.locator("#summaryStatus").filter({hasText:path.basename(file)}).waitFor();
     assert.equal(await fs.readFile(file,"utf8"),copied);
   } finally {
