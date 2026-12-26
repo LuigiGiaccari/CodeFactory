@@ -246,6 +246,33 @@ export async function conversationDialogue(home,manifest,before,signal) {
   return {messages:messages.reverse(),before:cursor};
 }
 
+// Match visible prompt and reply indexes to the same chronological turn number.
+// Most sealed segments have a prompt count and need no disk read.
+export async function journalTurns(home,manifest,indexes,signal) {
+  const wanted=new Set(indexes), numbers=new Map();
+  const sorted=[...wanted].sort((a,b)=>a-b);
+  let start=0, number=0, i=0;
+  for (const part of [...descriptors(manifest,"messages"),null]) {
+    if (i===sorted.length) break;
+    signal?.throwIfAborted();
+    if (part && start+part.count<=sorted[i] && (part.hasUser===false || Number.isSafeInteger(part.promptCount))) {
+      number+=part.promptCount || 0;
+      start+=part.count;
+      continue;
+    }
+    const entries=part ? await readPart(home,part) : manifest.messages;
+    for (const row of entries) {
+      if (row.role==="user" && visibleText(row)) number++;
+      if (sorted[i]===start) {
+        numbers.set(start,number);
+        if (++i===sorted.length) break;
+      }
+      start++;
+    }
+  }
+  return indexes.map(index=>numbers.get(index));
+}
+
 // Page through sent prompts independently of the visible transcript. Bound both
 // the number of entries and the text transferred from long conversations.
 export async function promptHistory(home,manifest,before,replyQuery) {
@@ -254,29 +281,8 @@ export async function promptHistory(home,manifest,before,replyQuery) {
   const term=typeof replyQuery==="string" && replyQuery.length<=512 ? replyQuery.trim().toLowerCase() : "";
   const replySnippets=[];
   const page=async cursor=>{
-    if (!term) return {prompts,messageIndexes,before:cursor};
-    // Number prompts from the beginning of the journal so results do not
-    // change labels as another page arrives or a later turn is appended.
-    const first=messageIndexes.at(-1), numbers=new Map();
-    let start=0, number=0;
-    if (first!==undefined) for (const part of [...descriptors(manifest,"messages"),null]) {
-      if (part && start+part.count<=first && (part.hasUser===false || Number.isSafeInteger(part.promptCount))) {
-        number+=part.promptCount || 0;
-        start+=part.count;
-        continue;
-      }
-      if (start>messageIndexes[0]) break;
-      const entries=part ? await readPart(home,part) : manifest.messages;
-      for (const row of entries) {
-        if (row.role==="user" && visibleText(row)) {
-          number++;
-          if (start>=first) numbers.set(start,number);
-        }
-        start++;
-      }
-    }
-    return {prompts,messageIndexes,before:cursor,replyQuery,replySnippets,replyBefore:before,
-      promptNumbers:messageIndexes.map(index=>numbers.get(index))};
+    return {prompts,messageIndexes,before:cursor,...(term && {replyQuery,replySnippets,replyBefore:before}),
+      promptNumbers:await journalTurns(home,manifest,messageIndexes)};
   };
   let length=0, cursor, reply="";
   for await (const entry of visibleMessages(home,manifest,before)) {
@@ -590,7 +596,7 @@ export function terminalTurnsByIndex(manifest) {
 
 // Read the saved result in place. Never return a prompt, an earlier turn's
 // work, or command output unless the user explicitly opens the failure.
-export async function reviewResultPreview(home,manifest,updatedAt,{showOutput=false}={}) {
+export async function reviewResultPreview(home,manifest,updatedAt,{showOutput=false,showFiles=false}={}) {
   if (!["complete","cancelled","failed"].includes(manifest.outcome) ||
       !updatedAt || (manifest.attentionAt ?? manifest.updatedAt) !== updatedAt)
     throw Error("This conversation changed. Review the latest result.");
@@ -601,6 +607,7 @@ export async function reviewResultPreview(home,manifest,updatedAt,{showOutput=fa
     const [work]=ref ? await readPart(home,ref.part) : [];
     const text=entry.role==="assistant" && !entry.thinking ? entry.text : "";
     const preview={reply:text.slice(0,12000),truncated:text.length>12000,fileCount:work?.files.length ?? 0};
+    if (showFiles) preview.files=(work?.files || []).map(({path,diffs=[]})=>({path,diffs}));
     const failed=work?.commands.find(cmd=>!cmd.cancelled && (cmd.timedOut || cmd.terminationSignal ||
       (Number.isInteger(cmd.exitCode) && cmd.exitCode!==0)));
     if (failed) {

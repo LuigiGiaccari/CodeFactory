@@ -83,7 +83,7 @@ function modelPicker(by, post, onSelect, desktop) {
       route?.directive ? "Draft model" : !trigger.value ? "Auto" : "";
     trigger.dataset.warning = String(Boolean(!routePending && route?.warning));
     const detail = routePending ? "Estimating model…" : route?.warning || (routeName && "Expected model · " + routeName);
-    if (desktop) by("expectedModel").textContent = detail || "";
+    if (desktop) by("expectedModel").textContent = route?.shortfall || detail || "";
     trigger.setAttribute("aria-description", detail ? detail + ". " + help : help);
     trigger.setAttribute("aria-label", "Choose model, current selection: " + label);
     trigger.title = detail || help;
@@ -225,6 +225,11 @@ function modelPicker(by, post, onSelect, desktop) {
     list.replaceChildren(...rows);
     const filterCount = imageChoices ? 0 : Number(price !== "all") + Number(favoritesOnly) + Number(fitsOnly);
     by("modelMatchCount").textContent = rows.length + (rows.length === 1 ? " model" : " models");
+    if (desktop && !imageChoices && route?.shortfall) {
+      by("modelRouteAction").hidden=fitsOnly && !route.directive;
+      by("expectedModel").textContent=route.shortfall;
+      if (fitsOnly) by("modelMatchCount").textContent+=" fit the estimated input";
+    }
     by("modelClearFilters").hidden = !filterCount && (desktop || !query);
     let autoMatch=false;
     if (desktop) {
@@ -418,10 +423,20 @@ function modelPicker(by, post, onSelect, desktop) {
     action.hidden = !estimate?.modelDirectiveRange && !(estimate?.overBudget && draft);
     if (desktop) {
       const extra=estimate?.estimatedTokens-estimate?.inputLimit;
-      by("draftCapacity").hidden=!visible || !estimate?.overBudget || !(extra>0);
-      by("draftShortfall").textContent=extra>0 ? extra.toLocaleString()+" tokens over" : "";
+      by("draftCapacity").hidden=!visible || !estimate?.overBudget || !Number.isFinite(estimate.inputLimit) || !(extra>0);
+      const resolve=!by("draftCapacity").hidden, send=by("send");
+      by("draftShortfall").textContent=resolve ? "≈ "+extra.toLocaleString()+" tokens over" : "";
+      by("sendLabel").textContent=resolve ? "Resolve limit" : "Send";
+      send.title=resolve ? "Estimated input exceeds usable context. Review options (Ctrl+Enter)" : "Send (Ctrl+Enter)";
+      send.dataset.resolveLimit=String(resolve);
+      if (resolve && route) {
+        const name=catalog.find(model=>model.id===route.model)?.displayName || route.model || trigger.value || "Automatic";
+        route.shortfall=name+" · ≈ "+extra.toLocaleString()+" over · "+estimate.inputLimit.toLocaleString()+
+          " usable input tokens after output reserve";
+      }
       by("draftFindFit").textContent=estimate?.modelDirectiveRange ? "Edit model in prompt" : "Show fitting models";
     }
+    if (desktop && fitsOnly && route?.shortfall && !route.directive) action.hidden=true;
     if (!action.hidden) action.textContent = estimate.modelDirectiveRange ? "Edit model in prompt" : "Show models that fit";
     const selected = catalog.find(model => model.id === trigger.value);
     showTrigger(selected, Boolean(trigger.value && !selected));

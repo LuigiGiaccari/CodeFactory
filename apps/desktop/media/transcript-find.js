@@ -8,7 +8,46 @@ function createPromptFind(by,pastes,links) {
   const highlight=by("promptFindHighlight"), edit=by("promptEditMatch");
   const toggle=by("promptReplaceToggle"), row=by("promptReplaceRow"), replacement=by("promptReplacement");
   const replace=by("promptReplace"), all=by("promptReplaceAll"), undo=by("promptUndoReplace");
-  let matches=[], current=0, original, applying=false;
+  const preview=by("promptPreview"), changes=by("promptChanges"), excluded=new Set();
+  const word=by("promptWord"), sensitive=by("promptCase");
+  let matches=[], current=0, original, applying=false, compact=false;
+  function showChanges() {
+    changes.replaceChildren();
+    if (changes.hidden) return;
+    // Keep the preview bounded for large pastes. Exclusions span all pages.
+    const source=prompt.value, length=input.value.length;
+    let offset=0;
+    function more() {
+      const end=Math.min(matches.length,offset+50);
+      for (;offset<end;offset++) {
+        const hit=matches[offset], start=hit.start, stop=start+length;
+        const label=document.createElement("label"), check=document.createElement("input");
+        check.type="checkbox";
+        check.checked=!excluded.has(hit);
+        check.onchange=()=>{
+          if (check.checked) excluded.delete(hit);
+          else excluded.add(hit);
+          updateButtons();
+        };
+        const content=document.createElement("span");
+        const removed=document.createElement("del"), inserted=document.createElement("ins");
+        removed.textContent=source.slice(start,stop);
+        inserted.textContent=replacement.value.length>240 ? replacement.value.slice(0,240)+"…" : replacement.value || "(delete)";
+        content.append(source.slice(Math.max(0,start-48),start).split("\n").pop(),removed," → ",inserted,
+          source.slice(stop,stop+48).split("\n")[0]);
+        label.append(check,content);
+        changes.append(label);
+      }
+      if (offset<matches.length) {
+        const nextPage=document.createElement("button");
+        nextPage.type="button";
+        nextPage.textContent="Show more matches";
+        nextPage.onclick=()=>{ nextPage.remove(); more(); };
+        changes.append(nextPage);
+      }
+    }
+    more();
+  }
   // A textarea loses its native selection highlight when focus moves to
   // Find. Paint only the current hit over the same wrapped, scrollable text.
   function align() {
@@ -40,15 +79,22 @@ function createPromptFind(by,pastes,links) {
     const room=prompt.maxLength-prompt.value.length;
     const disabled=!matches.length || prompt.readOnly;
     replace.disabled=disabled || delta>room;
-    all.disabled=disabled || delta*matches.length>room;
-    all.textContent="Replace all"+(matches.length ? " ("+matches.length+")" : "");
+    const selected=matches.length-excluded.size;
+    preview.disabled=disabled && changes.hidden;
+    all.disabled=disabled || !selected || delta*selected>room;
+    all.textContent=(excluded.size ? "Replace selected" : "Replace all")+(matches.length ? " ("+selected+")" : "");
     undo.hidden=!pastes.canUndoReplacement();
     const limit="This would exceed the message length limit.";
     replace.title=!disabled && replace.disabled ? limit : "Replace this match (Enter in replacement field)";
-    all.title=!disabled && all.disabled ? limit : "Replace all matches in the draft";
+    all.title=!selected ? "Select at least one match" : all.disabled ? limit : "Replace included matches in the draft";
   }
   function search(from=0) {
-    matches=input.value ? pastes.findEditable(literalFindPattern(input.value)) : [];
+    excluded.clear();
+    const boundary="[\\p{L}\\p{M}\\p{N}_]";
+    const literal=RegExp.escape(input.value);
+    const pattern=word.checked ? "(?<!"+boundary+")"+literal+"(?!"+boundary+")" : literal;
+    matches=input.value ? pastes.findEditable(new RegExp(pattern,sensitive.checked ? "gu" : "giu")) : [];
+    showChanges();
     show(Math.max(0,matches.findIndex(hit=>hit.start>=from)));
     updateButtons();
   }
@@ -56,9 +102,10 @@ function createPromptFind(by,pastes,links) {
     if ((batch ? all : replace).disabled || prompt.readOnly) return;
     const hit=matches[current], caret=hit.start+replacement.value.length;
     applying=true;
-    try { pastes.replaceMatches(batch ? matches : [hit],input.value.length,replacement.value,links,original); }
+    const targets=batch ? matches.filter(match=>!excluded.has(match)) : [hit];
+    try { pastes.replaceMatches(targets,input.value.length,replacement.value,links,original); }
     finally { applying=false; }
-    const end=batch ? matches[0].start+replacement.value.length : caret;
+    const end=batch ? targets[0].start+replacement.value.length : caret;
     original={start:end,end,scroll:prompt.scrollTop};
     search(end);
     if (batch || replace.disabled) undo.focus();
@@ -92,6 +139,14 @@ function createPromptFind(by,pastes,links) {
     highlight.replaceChildren();
     matches=[]; input.value=status.textContent=replacement.value="";
     replaceMode(false);
+    changes.hidden=true;
+    preview.setAttribute("aria-expanded","false");
+    changes.replaceChildren();
+    word.checked=sensitive.checked=false;
+    excluded.clear();
+    if (restore && compact && !select && by("expandPrompt").getAttribute("aria-expanded")==="true")
+      by("expandPrompt").click();
+    compact=false;
     if (restore) {
       prompt.focus({preventScroll:true});
       if (select && start!==undefined) prompt.setSelectionRange(start,start+length);
@@ -102,9 +157,11 @@ function createPromptFind(by,pastes,links) {
     }
     original=undefined;
   }
-  function open(withReplacement) {
+  function open(withReplacement,fromCompact=false) {
     if (panel.hidden) {
+      compact=fromCompact;
       original={start:prompt.selectionStart,end:prompt.selectionEnd,direction:prompt.selectionDirection,scroll:prompt.scrollTop};
+      if (compact) by("expandPrompt").click();
       const selected=prompt.value.slice(original.start,original.end);
       if (selected.length<=input.maxLength && !selected.includes("\n")) input.value=selected;
       panel.hidden=false;
@@ -115,7 +172,14 @@ function createPromptFind(by,pastes,links) {
     input.focus(); input.select();
   }
   input.oninput=()=>search();
-  replacement.oninput=updateButtons;
+  word.onchange=sensitive.onchange=()=>search();
+  replacement.oninput=()=>{ updateButtons(); showChanges(); };
+  preview.onclick=()=>{
+    changes.hidden=!changes.hidden;
+    preview.setAttribute("aria-expanded",String(!changes.hidden));
+    showChanges();
+    updateButtons();
+  };
   toggle.onclick=()=>{
     replaceMode(row.hidden);
     (row.hidden ? input : replacement).focus();
@@ -154,14 +218,15 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   const panel=by("transcriptFind"), input=by("transcriptQuery"), status=by("transcriptMatchCount");
   const previous=by("transcriptPrevious"), next=by("transcriptNext"), earlier=by("earlier");
   const toggle=by("transcriptShowMatches"), drawer=by("transcriptMatchPanel"), role=by("transcriptRole");
+  let listPosition;
   const list=by("transcriptResults"), loadPage=by("transcriptLoadPage"), pageInfo=by("transcriptResultPage");
   const pageBack=by("transcriptPageBack"), pageNext=by("transcriptPageNext");
   const bodies=".turn-body,.sent-attachment summary,.sent-attachment pre,.work-body > .work-file,.work-command code,.work-command > .work-exit,.work-body .work-output";
   const draft=createPromptFind(by,pastes,links), expand=by("expandPrompt");
   const expanded=()=>expand.getAttribute("aria-expanded")==="true";
   new MutationObserver(()=>{
-    if (expanded()) close(false);
-    else draft.close(false);
+    if (!expanded()) draft.close(false);
+    else if (!panel.hidden) close(false);
   }).observe(expand,{attributes:true,attributeFilter:["aria-expanded"]});
   let cache=new WeakMap();
   let groups=[], total=0, selected=-1, step=0, timer, error="", opener, originAnchor;
@@ -241,6 +306,7 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
           // Reclaim the space before revealing the range so the hit lands in
           // the resized transcript. Leave Enter and Shift+Enter on the query.
           if (window.matchMedia("(max-width:760px)").matches) {
+            listPosition={query:input.value,role:role.value,index:target,scroll:drawer.scrollTop};
             setDrawer(false);
             input.focus({preventScroll:true});
           }
@@ -364,6 +430,7 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     draft.close(restoreFocus);
     if (panel.hidden) return;
     panel.hidden=true; observer.disconnect(); clearTimeout(timer);
+    listPosition=undefined;
     role.value="all";
     setDrawer(false);
     cache=new WeakMap(); input.value=error=""; groups=[]; total=step=0; selected=-1;
@@ -407,6 +474,11 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     step=0;
     refresh();
     if (selected>=0) show(selected,true);
+    if (open && listPosition?.query===input.value && listPosition.role===role.value && listPosition.index===selected) {
+      drawer.scrollTop=listPosition.scroll;
+      markSelected();
+      listPosition=undefined;
+    }
   }
   toggle.onclick=()=>showList(drawer.hidden);
   role.onchange=()=>{
@@ -438,11 +510,11 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   };
   document.addEventListener("keydown",event=>{
     if (event.defaultPrevented || event.isComposing || document.querySelector("dialog[open], :popover-open")) return;
-    const replace=expanded() && event.key.toLowerCase()==="h";
+    const replace=(expanded() || event.target===by("prompt")) && event.key.toLowerCase()==="h";
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && (event.key.toLowerCase()==="f" || replace) &&
         (event.target===document.body || event.target.closest(".transcript-pane,#composer,#promptFind"))) {
       event.preventDefault();
-      if (expanded()) draft.open(replace);
+      if (expanded() || replace) draft.open(replace,!expanded());
       else open(event.target);
     } else if (!drawer.hidden && drawer.contains(event.target) && event.key==="Escape") {
       event.preventDefault(); showList(false); input.focus();

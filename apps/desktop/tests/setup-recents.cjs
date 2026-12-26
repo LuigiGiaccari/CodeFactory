@@ -130,7 +130,12 @@ module.exports = async function setupRecents({app,page,home,one,profile,settings
     await switchFile(kind);
     await preview.locator("#openSettingsFileExternally").waitFor();
     assert.equal(await preview.locator("#settingsFilePath").textContent(),file);
-    assert.ok((await preview.locator("#settingsFileContents").textContent()).includes(note.text));
+    const raw=preview.locator("#settingsFileContents");
+    assert.ok(await raw.isHidden());
+    await preview.locator("#settingsMemoryNotes").getByText(note.text,{exact:true}).waitFor();
+    await preview.getByRole("button",{name:"Raw Markdown"}).click();
+    await raw.waitFor();
+    assert.equal(await raw.textContent(),await fs.readFile(file,"utf8"));
     await memory.removeMemory({workspace:one,scope:kind,id:note.id});
   }
   await preview.getByRole("button",{name:"Done"}).click();

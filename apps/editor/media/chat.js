@@ -515,6 +515,9 @@ function conversationCitation(label,target) {
       return true;
     },
     read:()=>recall, load:requestOlderPrompts,
+    showInChat(index,onReveal) {
+      return goToReadingPosition({index,offset:12,promptOpen:true,onReveal});
+    },
     exchange(index,ticket) { post("promptExchange",{conversationKey:reportingKey,index,ticket}); },
     finish(index,insert) {
       if (!recall) return;
@@ -1645,7 +1648,8 @@ function conversationCitation(label,target) {
       }
       if (m.replySnippets) return historyPicker?.receiveReplyPage(m);
       recall.before=m.before;
-      recall.prompts.push(...m.prompts.map((text,i)=>({original:text.replace(/\r\n?/g,"\n"),messageIndex:m.messageIndexes?.[i]})));
+      recall.prompts.push(...m.prompts.map((text,i)=>({original:text.replace(/\r\n?/g,"\n"),
+        messageIndex:m.messageIndexes?.[i],number:m.promptNumbers?.[i]})));
       if (historyPicker?.isOpen()) historyPicker.refresh();
       else if (m.prompts.length) showRecalledPrompt(recall.index+1);
       else if (recall.index<0) recall=undefined;
@@ -2488,6 +2492,10 @@ function conversationCitation(label,target) {
     const images=retry ? retryAttachments.filter(item=>item.kind==="image").map(item=>item.name) : recalled ? [] : imageNames;
     if ((!text.trim() && (editor || !images.length)) || exceedsMessageLimit(text) || missingPreset || savingPreset ||
         (retry ? by("sendRetry").disabled : useDraft ? by("send").disabled : draftBlocked())) return false;
+    if (!editor && useDraft && !recalled && by("send").dataset.resolveLimit==="true") {
+      by("draftLargest").click();
+      return false;
+    }
     const sideQuestion = retry ? failedSide : useDraft && savedSession && by("sideQuestion").checked;
     if (useDraft && sideQuestion) by("sideQuestion").checked=false;
     submittedAt = clock();

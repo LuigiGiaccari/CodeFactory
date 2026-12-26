@@ -182,6 +182,33 @@ test("shortening a workspace file preserves its nested source through reload and
   assert.deepEqual((await reopen()).values(),[item]);
 });
 
+test("overflow choices are tied to the original draft and Undo restores all eight original snapshots",async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-attachment-overflow-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const draftKey="ws.test", posts=[];
+  const files=Array.from({length:10},(_,i)=>path.join(root,"item-"+i+".txt"));
+  await Promise.all(files.map((file,i)=>fs.writeFile(file,String(i))));
+  const panel=contextPanel({chooseBatchOverflow:true},async()=>({}),(type,message)=>posts.push({type,...message}));
+  await panel.selectDraft(draftKey,undefined,false,root);
+  await panel.addFiles(files.slice(0,8));
+  const before=panel.references();
+  await panel.addFiles(files.slice(8));
+  const {token,room}=posts.at(-1);
+  assert.equal(room,0);
+  assert.deepEqual(panel.references(),before);
+  await panel.handle({type:"acceptBatch",token,indices:[1],replacing:before[3].id},root);
+  assert.equal(panel.values().length,8);
+  assert.equal(panel.values().at(-1).text,"9");
+  assert.deepEqual(posts.at(-1).omitted,["item-8.txt"]);
+  await panel.handle({type:"undoAttachmentRemoval",draftKey,id:before[3].id},root);
+  assert.deepEqual(panel.references(),before);
+  await panel.addFiles(files.slice(8));
+  const stale=posts.at(-1).token;
+  await panel.selectDraft("ws.other",undefined,false,root);
+  await panel.handle({type:"acceptBatch",token:stale,indices:[0]},root);
+  assert.equal(panel.references().length,0);
+});
+
 test("an external file trims the attached snapshot only and undo restores its original position and identity",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-trim-snapshot-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true}));

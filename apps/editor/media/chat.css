@@ -190,9 +190,15 @@ dialog h2 { margin-top:0; font-size:1.15rem }
 .git-review-controls label:not([hidden]), #treesDialog label:not([for]) { display:grid; gap:.25rem; font-size:.86em }
 .git-review-controls label { flex:1 1 11rem; min-width:0 }
 .git-review-controls :is(input,select) { width:100%; min-width:0 }
-#gitReviewConfirmPanel:not([hidden]) { display:flex; flex:0 0 auto; align-items:center; gap:.45rem; flex-wrap:wrap;
+:is(#gitReviewConfirmPanel,#gitReviewExpandPanel):not([hidden]) { display:flex; flex:0 0 auto; align-items:center; gap:.45rem; flex-wrap:wrap;
   margin:0 1rem .75rem; border-inline-start:3px solid var(--accent,var(--vscode-focusBorder,Highlight)); padding-left:.65rem; font-size:.88em }
-#gitReviewConfirmText { flex:1 1 17rem; overflow-wrap:anywhere }
+#gitReviewConfirmText,#gitReviewExpandText { flex:1 1 17rem; overflow-wrap:anywhere }
+#gitReviewDeferred { font:inherit; padding:0; color:inherit; background:none; border:none; text-decoration:underline }
+#gitReviewDeferred:disabled { text-decoration:none; opacity:1 }
+.git-priority { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; margin:.3rem 0 }
+.git-priority span { flex:1 1 12rem }
+.git-priority button { font:inherit; padding:.2rem .45rem }
+.git-parts pre { white-space:pre; tab-size:4; max-height:22vh; overflow:auto; margin:0; padding:.65rem; background:var(--field,var(--vscode-editor-background,Canvas)) }
 #gitReviewConfirmPanel button { font:inherit; padding:.22rem .5rem }
 #gitReviewCoverage { display:flex; flex-direction:column; min-height:0; margin:0 1rem .85rem;
   padding-top:.7rem; border-top:1px solid var(--checkout-edge); font-size:.87em }

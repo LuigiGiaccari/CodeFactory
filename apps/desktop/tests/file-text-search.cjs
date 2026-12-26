@@ -15,6 +15,10 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await input.fill(query);
   const hit = results.locator('[data-path="src/reconcile.js"]');
   await hit.waitFor();
+  await page.locator("#fileTextNextFile").click();
+  assert.equal(await page.locator("#fileTextFileIndex").evaluate(e=>e.selectedIndex),1);
+  await page.locator("#fileTextPreviousFile").click();
+  assert.equal(await page.locator("#fileTextFileIndex").evaluate(e=>e.selectedIndex),0);
   assert.deepEqual((await results.locator("summary").evaluateAll(items=>items.map(item=>item.title))).sort(),["examples/diagnostics.txt",file]);
   const disclosure = results.locator('summary[title="src/reconcile.js"]');
   assert.equal(await disclosure.locator("small").textContent(),"2 hits · 1 line");
@@ -178,8 +182,13 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await pick("heading",1);
   await page.locator("#fileTextPattern").fill("");
   await pick("body",3);
-  const choices=page.locator("#fileTextSelectedLines button");
+  const choices=page.locator("#fileTextSelectedLines .excerpt-source");
   assert.deepEqual(await choices.allTextContents(),["batch-a.txt:1","batch-a.txt:3","batch-a.txt:5"]);
+  await choices.first().click();
+  await page.locator("#fileTextExcerpts mark").filter({hasText:/heading/i}).waitFor();
+  await page.locator("#fileTextPreview").click();
+  assert.equal(await input.inputValue(),"body");
+  assert.equal(await choices.count(),3);
   await input.press("Control+Enter");
   const actions=page.locator("#excerptBatches");
   await actions.getByText("Edit selection").waitFor();
@@ -216,6 +225,33 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   assert.equal(await prompt.inputValue(),initial);
   console.log("Three searches on one file stayed grouped. Editing, stale rejection and batch undo preserved the draft.");
 
+  // Preview may page beyond the eight-attachment limit. The draft must not
+  // receive the first eight excerpts as an accidental partial submission.
+  await fs.writeFile(path.join(workspace,"overflow.txt"),"overflowTest\n\n".repeat(17));
+  await page.locator("#sideFindText").click();
+  await input.fill("overflowTest");
+  const checks=results.locator('.file-text-match:has(button[data-path="overflow.txt"]) input');
+  for (let i=0;i<17;i++) await checks.nth(i).check();
+  await page.locator("#fileTextContext").selectOption("0");
+  await page.locator("#fileTextPreview").click();
+  await excerpts.locator("section").nth(15).waitFor();
+  assert.equal(await page.locator("#fileTextAdd").isDisabled(),true);
+  await excerpts.getByText("Next excerpts").click();
+  const last=excerpts.getByRole("checkbox",{name:"Include overflow.txt · line 33"});
+  await last.press("Control+Enter");
+  assert.equal(await chips.count(),0);
+  await last.click();
+  await excerpts.locator("section").nth(15).waitFor();
+  assert.match(await page.locator("#fileTextBatchNotice").innerText(),/8 over the limit/);
+  await page.locator("#fileTextContext").selectOption("1");
+  await page.locator("#fileTextAdd:enabled").waitFor();
+  assert.equal(await excerpts.locator("section").count(),1);
+  assert.equal(await chips.count(),0);
+  await page.keyboard.press("Escape");
+  await input.press("Escape");
+  await page.locator("#fileTextDialog").waitFor({state:"hidden"});
+  console.log("Find in files paged through 17 excerpts, then removed and merged ranges without editing the draft.");
+
   const pagedFile = "examples/many-matches.txt", needle = "calcheck";
   const upper = needle.toUpperCase();
   await fs.writeFile(path.join(workspace,pagedFile),(upper+" ").repeat(105)+"\r\nlast "+needle+" "+needle+"Pool");
@@ -223,7 +259,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.getByRole("button",{name:"Filters",exact:true}).click();
   await page.locator("#fileTextFolder").fill("examples");
   await input.fill(needle);
-  const caseOption = page.getByLabel("Match case",{exact:true}), wordOption = page.getByLabel("Whole word",{exact:true});
+  const caseOption = page.locator("#fileTextMatchCase"), wordOption = page.locator("#fileTextWholeWord");
   await page.locator("#fileTextStatus").filter({hasText:"2 occurrences."}).waitFor();
   await wordOption.check();
   await page.waitForFunction(()=>document.querySelectorAll("#fileTextResults mark").length===1);

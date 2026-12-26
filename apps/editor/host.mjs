@@ -21,6 +21,7 @@ export function createChatHost(api) {
   let followups = true, eligibleTurn, suggestionRequest;
   let connectionTest;
   let removalTicket;
+  let removedMemory;
   let conversationKey=randomUUID();
   let baseWorkspace, tree, mode = "act", importFile;
   let reportPath, reportId, issuePreview, issueUrl, draftIssueRepository, uncertainSubmission;
@@ -36,7 +37,7 @@ export function createChatHost(api) {
   const lifetime=new AbortController();
   const usageReads=new Set(["copyUsageSummary","saveUsageSummary","getRequestInsights","exportInferenceCalls"]);
   const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule","editSchedule","runDueFollowup",
-    "memory","memoryOpenFile","memoryRemove","memorySave","memorySetting","lessonList","lessonCorrect","lessonForget"]);
+    "memory","memoryOpenFile","memoryRemove","memoryRestore","memorySource","memorySave","memorySetting","lessonList","lessonCorrect","lessonForget"]);
   const post = (type, data = {}) => api.post({ type, ...data });
   const openQueueFiles=queuedAttachmentPanels(api,getEngine);
   const pendingQueueFiles=new Map();
@@ -777,9 +778,10 @@ export function createChatHost(api) {
             throw Error("Refresh the Git preview before running a review.");
           const remaining=preview ? message.remaining===true : plan.remaining;
           const hunkSelection=preview ? message.hunkSelection : plan.hunkSelection;
+          const priorityId=preview ? message.priorityId : plan.priorityId;
           const snapshotIds=preview ? gitReviewEvidence.get(message.checkBatch)?.ids : undefined;
           const result=await instance.reviewGit({workspace,sessionId,target:message.target,ref:message.ref,
-            hunkSelection,snapshotIds,expandFile:preview && message.expandFile,listRevisions:preview && message.listRevisions===true,
+            hunkSelection,snapshotIds,priorityId,expandFile:preview && message.expandFile,listRevisions:preview && message.listRevisions===true,
             preview,selection:preview ? message.selection : plan.selection,revision:preview ? undefined : plan.revision,
             reviewedHunks:remaining ? reviewedHunks : undefined,
             mode,actPermissions:await permissionsForNewTurn(instance),model:message.model || undefined,profile:message.profile || undefined,
@@ -795,7 +797,7 @@ export function createChatHost(api) {
             const selection=result.files.filter(file=>file.selected).map(file=>file.id);
             const included=result.files.filter(file=>file.includedParts).map(({id,stamp,includedParts})=>({id,stamp,includedParts}));
             if (result.coverage.hunks && !result.files.some(file=>file.resetHunks))
-              gitReviewPlan={key,instance,revision,selection,remaining,included,hunkSelection,target:message.target,ref:message.ref,ticket:message.ticket};
+              gitReviewPlan={key,instance,revision,selection,remaining,included,hunkSelection,priorityId,target:message.target,ref:message.ref,ticket:message.ticket};
             post("gitReviewPreviewResult",{ticket:message.ticket,...view});
             return;
           }
@@ -878,13 +880,24 @@ export function createChatHost(api) {
           if (preview) post(response,{...reply,line:result?.draft.trimStart().split(/\r?\n/,1)[0].slice(0,300)});
           else post(response,{...reply,result});
         } catch (error) { post(response,{...reply,error:error.message}); }
-      } else if (["memory","memoryOpenFile","memorySave","memoryRemove","memorySetting","lessonList","lessonCorrect","lessonForget"].includes(message.type)) {
+      } else if (["memory","memoryOpenFile","memorySave","memoryRemove","memoryRestore","memorySource","memorySetting","lessonList","lessonCorrect","lessonForget"].includes(message.type)) {
         if (message.conversationKey!==conversationKey) throw Error("The conversation changed. Reopen Memory.");
         const owner=conversationKey, folder=workspace;
         const instance=await getEngine();
         if (owner!==conversationKey || lifetime.signal.aborted) throw Error("The conversation changed. Reopen Memory.");
         if (!["memory","lessonList"].includes(message.type) && api.canManageProfile && !api.canManageProfile())
           throw Error("Open a trusted CodeFactory window to change memory.");
+        if (message.type==="memory") removedMemory=undefined;
+        if (message.type==="memorySource") {
+          if (!api.openMemorySource || !folder) throw Error("Open this note in its original folder.");
+          const notes=await instance.listMemory({workspace:folder});
+          const note=notes.find(n=>n.id===message.id && n.scope===message.scope);
+          if (!note?.origin || note.origin.location!==message.location)
+            throw Error("The note’s source changed. Reopen Memory to check the latest note.");
+          if (owner===conversationKey && !lifetime.signal.aborted) await api.openMemorySource(note.origin);
+          if (owner===conversationKey) post("memorySourceOpened",{ticket:message.ticket});
+          return;
+        }
         if (message.type==="memoryOpenFile") {
           if (!folder && message.scope!=="user") throw Error("Choose a workspace for project memory.");
           const file=await instance.memoryFilePath({workspace:folder,scope:message.scope,create:true});
@@ -907,15 +920,25 @@ export function createChatHost(api) {
           previousText:message.previousText,previousApplyMode:message.previousApplyMode};
         if (!folder && ["memorySave","memoryRemove"].includes(message.type) && fields.scope!=="user")
           throw Error("Choose a workspace for project memory.");
-        const saved=message.type==="memorySave" ? await (message.id?instance.updateMemory:instance.addMemory)(fields) : undefined;
-        if (message.type==="memoryRemove") await instance.removeMemory(fields);
+        let saved=message.type==="memorySave" ? await (message.id?instance.updateMemory:instance.addMemory)(fields) : undefined;
+        if (message.type==="memoryRemove") await instance.removeMemory({...fields,offerUndo:undo=>{
+          if (owner===conversationKey) removedMemory={id:fields.id,owner,undo};
+        }});
+        if (message.type==="memoryRestore") {
+          const receipt=removedMemory;
+          if (!receipt || receipt.owner!==owner || receipt.id!==message.id)
+            throw Error("This removal is no longer available to undo.");
+          saved=await receipt.undo();
+          if (removedMemory===receipt) removedMemory=undefined;
+        }
         if (message.type==="memorySetting") await instance.memorySettings({workspace:folder,enabled:message.enabled,
           learnFromProjectErrors:message.learnFromProjectErrors,learnFromTurns:message.learnFromTurns});
         const [entries,settings]=await Promise.all([instance.listMemory({workspace:folder,scope:folder?undefined:"user"}),
           instance.memorySettings({workspace:folder})]);
         if (owner===conversationKey) post("memories",{ticket:message.ticket,savedId:saved?.id,scopes:folder?instance.memoryScopes:["user"],
           guide:instance.appMemoryGuide,folder:folder && basename(folder),entries,settings,
-          location:folder && instance.memoryLocation(folder)});
+          undoId:removedMemory?.owner===owner ? removedMemory.id : undefined,
+          project:api.memoryProjectName?.(),location:folder && instance.memoryLocation(folder)});
       } else if (message.type === "reloadConversationList" && workspace) {
         const sessions = (await (await getEngine()).sessions(workspace)).filter(item=>!item.promptDraft);
         post("conversationList",{sessions,sessionId,conversationKey});

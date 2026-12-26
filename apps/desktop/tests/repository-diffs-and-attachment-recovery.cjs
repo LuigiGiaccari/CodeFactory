@@ -268,7 +268,9 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     const jumpQuery=page.locator("#diffJumpQuery"), choices=page.locator("#diffJumpResults button");
     await position.click();
     assert.equal(await choices.count(),2);
-    assert.match(await choices.first().innerText(),/Lines? \d+.*\n\+High tide at the quay/);
+    assert.match(await choices.first().innerText(),/Lines? \d+.*\n− 2\s+Reading 2\n\+ 2\s+High tide at the quay/);
+    await jumpQuery.fill("Reading 2");
+    assert.equal(await choices.first().locator("mark").first().innerText(),"Reading 2");
     await jumpQuery.fill("no such tide");
     assert.equal(await choices.count(),0);
     await jumpQuery.fill("low tide");

@@ -62,6 +62,24 @@ test("a second Git batch skips only previously reviewed hunks in the identical p
   const options={root,target:"uncommitted",model:"fixture",config:{models:[{id:"fixture"}]},clean:x=>x};
   const initial=await reviewChanges({...options,preview:true});
   const {id,stamp,includedParts}=initial.files.find(file=>file.scope==="unstaged");
+  const first=await reviewChanges({...options,priorityId:id,expandFile:id,preview:true});
+  const firstFile=first.files.find(file=>file.id===id);
+  assert.equal(firstFile.hunks,32);
+  assert.equal(firstFile.aloneHunks,32);
+  assert.equal(firstFile.aloneTokens,first.tokens);
+  const beyond=first.files.find(file=>file.scope==="staged");
+  assert.equal(beyond.limitReason,"32-hunk limit");
+  const inspected=await reviewChanges({...options,priorityId:id,expandFile:beyond.id,preview:true});
+  assert.equal(inspected.revision,first.revision);
+  assert.ok(inspected.files.find(file=>file.id===beyond.id).aloneTokens>0);
+  assert.ok(firstFile.parts[34].patch.includes("Changed 340"));
+  const ids=first.files.map(file=>file.id);
+  await assert.rejects(reviewChanges({...options,selection:ids,revision:first.revision}),/Refresh/);
+  await reviewChanges({...options,selection:ids,priorityId:id,revision:first.revision,trackedCall:async (_type,request)=>{
+    assert.equal(estimateTokens(request.messages),first.tokens);
+    assert.ok(JSON.parse(request.messages[1].content).every(hunk=>hunk.scope==="unstaged"));
+    return {text:'{"findings":[]}'};
+  }});
   const input={...options,selection:[id],reviewedHunks:new Map([[id,{stamp,indexes:new Set(includedParts)}]])};
   const next=await reviewChanges({...input,preview:true});
   assert.equal(next.coverage.hunks,35-includedParts.length);

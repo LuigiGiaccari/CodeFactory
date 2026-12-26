@@ -13,7 +13,7 @@ import { readActDefaults } from "./act-permissions.js";
 import { jobActions } from "./jobs.js";
 import { terminal } from "./job-store.js";
 import { DEFAULT_CONVERSATION_BUDGET } from "./request-insights.js";
-import { expandJournal, historyPage, lastMessageIndex, packJournal, visibleMessages } from "./history.js";
+import { expandJournal, historyPage, journalTurns, lastMessageIndex, packJournal, visibleMessages } from "./history.js";
 
 export function dataHome() {
   const native = process.platform === "win32" ? process.env.LOCALAPPDATA : process.env.XDG_DATA_HOME;
@@ -190,16 +190,22 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     }
     // Apply the source filter before counting hits, including on continuation pages.
     if (matchIn==="title") continue;
+    async function labelHits() {
+      if (!replyBlocks || !group.matches.length) return;
+      const turns=await journalTurns(home,manifest,group.matches.map(hit=>hit.index),signal);
+      group.matches.forEach((hit,i)=>{hit.turn=turns[i];});
+    }
     for await (const {index,role,text,sideQuestion} of visibleMessages(home,manifest,before,signal)) {
       if (matchIn!=="all" && matchIn!==role) continue;
       if (evidenceFor && sideQuestion) continue;
       const snippet = matchMessage(role,text);
       if (!snippet) continue;
-      if (count === limit) return full(index+1);
+      if (count === limit) {await labelHits();return full(index+1);}
       count++;
       if (!titleMatch && !group.matches.length) groups.push(group);
       group.matches.push({index,role,snippet});
     }
+    await labelHits();
   }
   return {groups,truncated:false};
 }

@@ -7,6 +7,7 @@ module.exports = async function memoryDrafts(page,app) {
   const leave=page.locator("#memoryLeave");
   const text=dialog.locator("#memoryText");
   const rows=dialog.locator("#memoryRows");
+  const origin=dialog.locator("#memoryOriginFilter");
   const active=rows.locator('[aria-current="true"]');
   const noteButton=id=>rows.locator('[data-note-id="'+id+'"]');
   const newNote=dialog.locator("#memoryNew");
@@ -21,6 +22,7 @@ module.exports = async function memoryDrafts(page,app) {
   await dialog.locator("#memoryFields:not(:disabled)").waitFor();
   assert.ok(await dialog.locator("#memoryIntro").isVisible() && await newNote.isVisible());
   assert.ok(await dialog.locator("#memoryQuery").isHidden() && await dialog.locator("#memoryFilter").isHidden());
+  assert.ok(await origin.isHidden());
   if (await dialog.locator("#memoryLevels").isHidden()) await dialog.locator("#memorySettings > summary").click();
   await require("../../editor/tests/memory-levels.cjs")(page);
   await newNote.click();
@@ -54,6 +56,12 @@ module.exports = async function memoryDrafts(page,app) {
   await dialog.locator("#memoryReset").click();
   assert.equal(await query.inputValue(),"");
   assert.equal(await filter.inputValue(),"");
+  await origin.selectOption("learned");
+  assert.equal(await dialog.locator("#memoryMatches").innerText(),"No matching notes.");
+  assert.ok(await origin.isVisible() && await dialog.locator("#memoryIntro").isHidden());
+  await dialog.locator("#memoryReset").click();
+  assert.equal(await origin.inputValue(),"");
+  assert.ok(await noteButton(id).isVisible());
   await query.fill("REVIEWED");
   await filter.selectOption("user");
   assert.equal(await active.getAttribute("data-note-id"),id);
@@ -112,6 +120,19 @@ module.exports = async function memoryDrafts(page,app) {
   } finally { await resize(size); }
   await noteButton(id).click();
   assert.equal(await text.inputValue(),edited);
+  await filter.selectOption("workspace");
+  await newNote.click();
+  assert.equal(await dialog.locator("#memoryScope").inputValue(),"workspace");
+  await filter.selectOption("");
+  await origin.selectOption("manual");
+  await noteButton(id).click();
+  await dialog.locator("#memoryRemove").click();
+  await noteButton(id).waitFor({state:"detached"});
+  await dialog.locator("#memoryUndoRemove").click();
+  await noteButton(id).waitFor();
+  assert.equal(await active.getAttribute("data-note-id"),id);
+  assert.equal(await text.inputValue(),edited);
+  assert.equal(await applyMode.inputValue(),"always");
   for (const key of [id,second]) {
     await noteButton(key).click();
     assert.equal(await applyMode.inputValue(),key===id ? "always" : "relevant");

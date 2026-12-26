@@ -182,7 +182,16 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.deepEqual(paused,{...deferred,id:paused.id,paused:true});
     await readiness.selectOption("paused");
     assert.equal(await rows.count(),1);
+    await query.fill("release");
+    await filter.selectOption("overdue");
+    await manager.getByText("Paused follow-ups cannot be overdue.").waitFor();
+    await manager.getByRole("button",{name:"Show all paused (1)",exact:true}).click();
+    await first.waitFor();
+    assert.equal(await query.inputValue(),"release");
+    await query.fill("");
     await first.getByRole("button",{name:"Resume",exact:true}).click();
+    await manager.locator("#workspaceResumeTimes").waitFor();
+    assert.equal(await manager.locator("#workspaceSavedTime").innerText(),await manager.locator("#workspaceProposedTime").innerText());
     assert.match(await manager.locator("#workspaceSchedulePreview").innerText(),/fixture/);
     await manager.locator("#workspaceScheduleSave").click();
     await manager.locator("#workspaceScheduleStatus").filter({hasText:"Resumed."}).waitFor();
@@ -317,6 +326,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     try {
       await row.getByRole("button",{name:"More actions for Weekly release"}).press("Enter");
       await row.getByRole("button",{name:"Cancel follow-up"}).press("Enter");
+      assert.match(await manager.locator("#workspaceScheduleSummary").innerText(),/Delivery[\s\S]*Start a new review/);
+      assert.ok(await manager.locator("#workspaceSchedulePauseInstead").isVisible());
       await manager.locator("#workspaceScheduleSave").click();
       await manager.locator("#workspaceScheduleStatus").filter({hasText:/being edited by another client/}).waitFor();
       assert.equal((await scheduledFollowup(projectHome,remote.owner)).id,replacement.id);

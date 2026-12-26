@@ -225,7 +225,7 @@ const patchSalt=randomUUID();
 // Use the very same excerpts and token accounting for the local preview and
 // the paid review. Never trust paths or diff contents from a view.
 export async function reviewChanges({root,target,ref,config,model,clean,trackedCall,signal,preview=false,selection,revision,reviewedHunks,
-    hunkSelection,expandFile,snapshotIds}) {
+    hunkSelection,expandFile,snapshotIds,priorityId}) {
   checkedTarget(target,ref);
   if (selection!==undefined && (!Array.isArray(selection) || selection.length>checklistLimit ||
       selection.some(id=>typeof id!=="string" || !/^[a-f0-9]{64}$/.test(id)) ||
@@ -261,6 +261,10 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
   // Only a preview may drop choices that vanished during refresh.
   // A paid review must still match its exact accepted preview.
   if (!preview && pending?.size) throw staleReview();
+  // Reorder only the checked patches. The accepted preview fingerprint
+  // includes this order as well as the actual hunks sent to the model.
+  const first=selected.findIndex(({file})=>file.id===priorityId);
+  if (first>0) selected.unshift(...selected.splice(first,1));
   async function load({set,path,file}) {
     try {
       return await filePatch(run,root,set,path,signal);
@@ -268,6 +272,30 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
       signal?.throwIfAborted();
       file.reason=error.code==="ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? "file diff exceeds the limit" : "file unavailable for text review";
     }
+  }
+  function include(target,file,piece) {
+    if (target.length>=32) return false;
+    const range=/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(piece);
+    if (!range) return false;
+    const deleted=range[4]==="0";
+    const first=Number(range[deleted ? 1 : 3]),count=Number(range[deleted ? 2 : 4] ?? 1);
+    const hunk={id:target.length,scope:file.scope,path:file.path,side:deleted?"before":"after",first,last:first+count-1,diff:clean(piece)};
+    if (estimateTokens(messages(instructions,[...target,hunk]))>limit-256) return false;
+    target.push(hunk);
+    return true;
+  }
+  function showParts(file,pieces,covered,omitted) {
+    const alone=[];
+    file.parts=pieces.flatMap((piece,index)=>{
+      if (covered?.has(index)) return [];
+      if (!omitted.has(index)) include(alone,file,piece);
+      const patch=clean(piece);
+      const lines=patch.split("\n");
+      const excerpt=[lines[0],...lines.slice(1).filter(line=>/^[+-]/.test(line)).slice(0,5)];
+      return [{index,patch,text:excerpt.map(line=>line.slice(0,240)).join("\n")}];
+    });
+    file.aloneHunks=alone.length;
+    file.aloneTokens=alone.length ? estimateTokens(messages(instructions,alone)) : 0;
   }
   // Git startup can dominate a large review on Windows. Read a few patches
   // together, preserving the allocation order and the original review bounds.
@@ -305,32 +333,49 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
       const omitted=new Set(choice?.excluded);
       if (preview) {
         file.available=available;
-        if (expandFile===file.id) file.parts=pieces.flatMap((piece,index)=>{
-          if (covered?.has(index)) return [];
-          const lines=clean(piece).split("\n");
-          const excerpt=[lines[0],...lines.slice(1).filter(line=>/^[+-]/.test(line)).slice(0,5)];
-          return [{index,text:excerpt.map(line=>line.slice(0,240)).join("\n")}];
-        });
+        if (expandFile===file.id) showParts(file,pieces,covered,omitted);
       }
       for (const [part,piece] of pieces.entries()) {
         if (hunks.length>=32) break;
         if (covered?.has(part) || omitted.has(part)) continue;
-        const range=/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(piece);
-        if (!range) continue;
-        const deleted=range[4]==="0";
-        const first=Number(range[deleted ? 1 : 3]),count=Number(range[deleted ? 2 : 4] ?? 1);
-        const hunk={id:hunks.length,scope:file.scope,path:file.path,side:deleted?"before":"after",first,last:first+count-1,diff:clean(piece)};
-        if (estimateTokens(messages(instructions,[...hunks,hunk]))>limit-256) continue;
-        hunks.push(hunk);file.hunks++;
+        if (!include(hunks,file,piece)) continue;
+        file.hunks++;
         if (preview) (file.includedParts ??= []).push(part);
       }
       if (file.hunks) reviewed++;
       if (file.hunks && file.hunks<available) partial++;
       if (!file.hunks || file.hunks<available) file.reason=!pieces.length ? "no reviewable text hunk" :
         !available ? "already reviewed" : omitted.size && file.hunks+omitted.size===available ? "individual selection" : "context or hunk limit";
+      if (preview && file.reason==="context or hunk limit") file.limitReason=hunks.length>=32 ? "32-hunk limit" : "Input token limit";
     }
   }
-  for (const {file} of selected.slice(cursor)) file.reason="review limit";
+  for (const row of selected.slice(cursor)) {
+    const {file}=row;
+    file.reason="review limit";
+    if (!preview) continue;
+    file.limitReason=hunks.length>=32 ? "32-hunk limit" : "40-change limit";
+    if (expandFile!==file.id) continue;
+    // Inspect just the expanded file beyond the batch cap. Do not alter the
+    // paid snapshot, token estimate, or coverage until it is prioritized.
+    const patch=await load({...row,file:{}});
+    if (!patch || !validText(patch)) {
+      file.limitReason="No text preview available";
+      continue;
+    }
+    file.stamp=fingerprint([patchSalt,file.id,fingerprint(patch)]);
+    const pieces=patch.match(/^@@ .*?(?=^@@ |(?![\s\S]))/gms) ?? [];
+    const previous=reviewedHunks?.get(file.id);
+    const covered=previous?.stamp===file.stamp ? previous.indexes : undefined;
+    const choice=hunkSelection?.[file.id];
+    if (choice && choice.stamp!==file.stamp) {
+      file.resetHunks=true;
+      file.selected=false;
+      file.limitReason="Patch changed · reselect file";
+      continue;
+    }
+    file.available=pieces.length-(covered?.size || 0);
+    showParts(file,pieces,covered,new Set(choice?.excluded));
+  }
   // Explicit refresh verifies the displayed batch even if the user has since
   // unchecked its files. The extra stamps never enter the paid review input.
   const unchecked=snapshot.filter(({file})=>!file.stamp);

@@ -146,14 +146,17 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   assert.equal(await drafts.locator('#draftsList li[data-location$="draft-scope"]').count(),1,
     "Consecutive drafts share a workspace label without losing their recency order");
   await query.fill("unfinished next message");
+  await query.press("ArrowDown");
+  await page.locator("#draftsDetail").filter({hasText:"draft-scope"}).waitFor();
   const result=drafts.locator("li > button:first-child");
   await result.getByText(newer,{exact:true}).waitFor();
   assert.equal(await result.locator("span mark").innerText(),"unfinished next message");
   assert.equal(await result.count(),1);
   assert.ok(await result.locator("time[datetime]").isVisible());
   assert.equal(await result.locator("span").evaluate(el=>getComputedStyle(el).webkitLineClamp),"2");
-  await query.press("ArrowDown");
-  assert.ok(await result.locator("time bdi:last-child").isVisible(),"Keyboard focus reveals the full edit date");
+  const timestamp=await result.locator("time").getAttribute("aria-label");
+  assert.ok(timestamp && (await page.locator("#draftsDetail").innerText()).includes(timestamp),
+    "Keyboard focus reveals the exact save time on the same line as the path");
   await drafts.locator(".draft-preview").click();
   assert.equal(await page.locator("#draftPreviewText").innerText(),newer);
   assert.equal(await page.locator("#draftPreviewFiles").innerText(),"notes/context.txt");
@@ -180,6 +183,7 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   await page.locator("#draftResume").click();
   await drafts.waitFor({state:"hidden"});
   await waitDraft(newer);
+  assert.equal(await prompt.evaluate(t=>t.value.slice(t.selectionStart,t.selectionEnd)),"unfinished next message");
   await contextChip.click();
   await page.locator("#attachmentsDialog").getByText("Selected context for the first thread.",{exact:true}).waitFor();
   await page.locator("#closeAttachments").click();

@@ -8,7 +8,7 @@ const scopeOf=file=>({personal:"user",project:"project"})[path.basename(file,".m
 const indexOf=file=>file.slice(0,-3)+".json";
 const marker=/^<!-- codefactory-note (.+) -->\r?$/gm;
 
-function decode(file,raw) {
+export function decodeMemoryMarkdown(file,raw) {
   const scope=scopeOf(file), notes=[];
   const plainIds=new Set();
   let start=0, meta;
@@ -62,7 +62,7 @@ async function publish(file,text) {
 async function snapshot(file) {
   const raw=await optionalText(file), index=JSON.parse(await optionalText(indexOf(file)) ?? "{}");
   const legacy=Array.isArray(index);
-  const entries=raw!==undefined ? decode(file,raw) : [];
+  const entries=raw!==undefined ? decodeMemoryMarkdown(file,raw) : [];
   if (legacy) {
     const ids=new Set(entries.map(note=>note.id));
     entries.push(...index.filter(note=>!ids.has(note.id)));
@@ -77,7 +77,7 @@ export async function readNotes(file) {
   const previous=await optionalText(indexOf(file));
   if (previous && Array.isArray(JSON.parse(previous))) return changeNotes(file,entries=>entries.filter(note=>!note.suppressed));
   const raw=await optionalText(file);
-  return raw===undefined ? [] : decode(file,raw);
+  return raw===undefined ? [] : decodeMemoryMarkdown(file,raw);
 }
 
 export async function changeNotes(file,change) {

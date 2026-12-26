@@ -26,7 +26,7 @@ exports.verify=async (frame,expected)=>{
   assert.ok(await file.isChecked());
   assert.match(await frame.locator("#gitReviewLimits").textContent(),/Commit [0-9a-f]{12}/);
   await frame.locator("#gitReviewClear").click();
-  const estimate=frame.locator("#gitReviewSummary, #gitReviewLimits");
+  const estimate=frame.locator("#gitReviewSummary, #gitReviewIncluded").filter({hasText:"input tokens"});
   await estimate.filter({hasText:"0 selected"}).waitFor();
   assert.equal(await frame.locator("#runGitReview").isEnabled(),false);
   await frame.locator("#gitReviewRefresh").click();

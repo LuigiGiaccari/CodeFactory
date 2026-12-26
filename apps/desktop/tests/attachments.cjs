@@ -187,6 +187,15 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     assert.equal(await rendered.isVisible(),false);
     await sourceToggle.press("Enter");
     await rendered.waitFor();
+    await review.locator("#attachmentSavings summary").click();
+    await review.locator("#attachmentStart").fill("7");
+    await review.locator("#attachmentEnd").fill("9");
+    await review.locator("#applyAttachmentLines").click();
+    await review.locator("#savedTrimSummary").filter({hasText:"Saved lines 7–9"}).waitFor();
+    await review.locator("#undoTrim").click();
+    await page.waitForFunction(()=>document.querySelector("#attachmentText").textContent.startsWith("# Release notes"));
+    assert.equal(await review.locator("#attachmentStart").inputValue(),"7");
+    assert.equal(await review.locator("#attachmentEnd").inputValue(),"9");
     await compactPicker.selectOption({label:"release-notes.txt"});
     await page.waitForFunction(()=>document.querySelector("#attachmentText").classList.contains("attachment-prose"));
     assert.ok(await sourceToggle.isHidden());

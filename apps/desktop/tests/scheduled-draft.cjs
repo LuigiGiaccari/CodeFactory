@@ -47,7 +47,16 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   assert.ok(await interval.isDisabled());
   await frequency.selectOption("repeat");
   const units=page.locator("#scheduleUnit");
+  await count.fill("12");
+  await page.locator("#scheduleCountIssue").filter({hasText:"2–10"}).waitFor();
+  assert.doesNotMatch(await preview.innerText(),/ · Once| · \d+ runs|Final run/);
+  assert.equal(await preview.getAttribute("title"),null,"Invalid dates must not retain an earlier preview");
+  await time.fill("2025-01-21T11:30:05");
+  await page.locator("#scheduleAtIssue").filter({hasText:"future"}).waitFor();
+  await time.fill(initialTime);
   await units.selectOption("1440");
+  await interval.fill("31");
+  await page.locator("#scheduleIntervalIssue").filter({hasText:"1–30 days"}).waitFor();
   await count.fill("5");
   await interval.fill("2");
   const finalRun=await page.evaluate(()=>{
