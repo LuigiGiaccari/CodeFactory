@@ -7,6 +7,7 @@
   // Dispatch to the original controls so their current locks and review flows apply.
   const groups = {
     Workspace: [
+      ["workspaceJump","Jump to project or chat","switch search saved archived conversations folders",undefined,"Control+K"],
       ["chooseWorkspace","Open folder","workspace directory browse"],
       ["newProject","New project","group folders"],
       ["workspaceSchedules","Manage scheduled follow-ups","workspace schedules overdue reminders reschedule cancel"],
@@ -78,7 +79,7 @@
   const actions = Object.entries(groups).flatMap(([scope,items]) =>
     items.map(([id,label,aliases,requirement,shortcut]) => ({target:by(id), label, aliases, scope, requirement, shortcut})));
   const icons = {
-    chooseWorkspace:"folder", newProject:"projects", workspaceSchedules:"clock", sideFindFile:"search-file",
+    workspaceJump:"search", chooseWorkspace:"folder", newProject:"projects", workspaceSchedules:"clock", sideFindFile:"search-file",
     sideFindText:"search", railDiffs:"diff", railFiles:"files-right", railBrowser:"browser-right",
     railTerminal:"terminal", trees:"branch", rules:"file",
     new:"conversations", draftsToggle:"rename", sideFilterToggle:"search", findInConversation:"search", expandPrompt:"expand",

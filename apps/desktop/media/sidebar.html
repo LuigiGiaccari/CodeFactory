@@ -79,6 +79,7 @@
   </div>
   <section id="sideConversationPane" class="side-pane" aria-label="Projects and conversations">
     <button id="new" type="button" aria-label="New chat" title="Start a standalone chat">New chat</button>
+    <button id="workspaceJump" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>Jump to…<kbd id="workspaceJumpKey">Ctrl+K</kbd></button>
     <div class="side-heading side-history-heading">
       <h2 id="sideHistoryHeading">All chats</h2>
       <div class="side-actions">
@@ -141,6 +142,11 @@
         <ul id="sidePinnedList" class="side-session-list" aria-label="Pinned conversations"></ul>
         <ul id="sideScopedPins" class="side-session-list" aria-label="Pinned chats from other folders"></ul>
       </details>
+      <details class="side-library-section" id="workspaceFilters">
+        <summary>Saved filters</summary>
+        <div id="workspaceFilterList"></div>
+        <button id="workspaceFilterCreate" class="side-small" type="button" aria-haspopup="dialog">Create filter</button>
+      </details>
       <details class="side-library-section" id="sideRecents">
         <summary>Recent</summary>
         <ul id="sideRecentChats" class="side-session-list" aria-label="Recently updated conversations"></ul>
@@ -201,6 +207,11 @@
         <ul id="sideArchiveRows" aria-label="Archived conversations"></ul>
       </details>
       </div>
+      <section id="workspaceFilterResults" hidden aria-labelledby="sideHistoryHeading">
+        <button type="button" class="side-small" id="workspaceFilterBack">Back to all chats</button>
+        <ul class="side-session-list" id="workspaceFilterChats" aria-label="Matching conversations"></ul>
+        <p id="workspaceFilterEmpty" class="side-muted" role="status">No chats match this filter.</p>
+      </section>
       <p id="sideHierarchyStatus" class="side-muted" role="status"></p>
     </div>
     <div id="sideFilteredHistory"></div>
@@ -484,6 +495,21 @@
       <p id="sideSelectionStatus" class="side-muted" role="status"></p>
     </section>
 </section>
+<dialog id="workspaceJumpDialog" class="workspace-dialog" aria-labelledby="workspaceJumpTitle">
+  <div class="side-heading"><h2 id="workspaceJumpTitle">Jump to project or chat</h2><form method="dialog"><button class="side-small">Close</button></form></div>
+  <input id="workspaceJumpInput" type="search" role="combobox" aria-label="Find a project or saved chat" aria-autocomplete="list" aria-expanded="true" aria-controls="workspaceJumpList" placeholder="Search projects and chats…" autofocus>
+  <ul id="workspaceJumpList" role="listbox" aria-label="Projects and chats"></ul>
+  <p class="side-muted" id="workspaceJumpStatus" role="status"></p>
+</dialog>
+<dialog id="workspaceFilterDialog" class="workspace-dialog" aria-labelledby="workspaceFilterTitle">
+  <form id="workspaceFilterForm">
+    <h2 id="workspaceFilterTitle">Create saved filter</h2>
+    <label>Status<select id="workspaceFilterStatus"><option value="unread">Unread</option><option value="approval">Waiting for my approval</option><option value="answer">Waiting for my answer</option><option value="running">Running</option><option value="failed">Failed</option></select></label>
+    <label>Project<select id="workspaceFilterProject"></select></label>
+    <label>Name<input id="workspaceFilterName" maxlength="100" required></label>
+    <div class="workspace-filter-actions"><button type="button" class="side-small" id="workspaceFilterCancel">Cancel</button><button type="submit">Save filter</button></div>
+  </form>
+</dialog>
 <dialog id="multiFolderDialog" aria-labelledby="multiFolderTitle"><form method="dialog">
   <h2 id="multiFolderTitle">New multi-folder chat</h2>
   <div class="scope-body">

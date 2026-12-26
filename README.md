@@ -465,6 +465,10 @@ To work in a standalone folder, use **File → Open Folder…** or choose a rece
 
 In **Workspace**, expand **Pinned** for pinned conversations or **Recent** for the eight most recently updated unpinned chats across projects. Both remember whether you left them expanded. To organize chats, choose **+** beside **Custom sections**, name the section, then choose **Move to section** from a chat’s menu. Opening a filed chat restores its original folder and worktree.
 
+Press **Ctrl+K** (**⌘K** on macOS) to jump to a project or saved chat anywhere in Desktop. Type a title, project, folder or worktree, use the arrow keys to select a result, and press **Enter**. Archived chats open in the archive reader.
+
+Open **Saved filters** in Workspace to see **Waiting for my approval**. Choose **Create filter**, select a status and optionally a project, then save it with a name such as **Unread in Meshing**. Project filters follow where the chat is filed. Results update as chats change status.
+
 The icon beside each title shows whether a chat is saved, open, running, waiting for input, completed, failed, stopped, or has an unsent draft. An eye marks a finished reply awaiting review. Hover or focus the row for its status and recorded model. Choose **Unread** for unread replies and chats you marked unread across projects. **Next unread** jumps to the reply. Green and red counts show lines added and removed across recorded edits.
 
 Open **Tools → Review activity** to filter approvals, questions, failures, completed replies or running turns. **Ready for review** shows a workspace heading once for consecutive replies in that workspace. **Next decision** takes you to the next approval or question without answering it. Running turns are counted separately from items that need review. Choose **Mark reviewed** to clear a finished turn from this view.

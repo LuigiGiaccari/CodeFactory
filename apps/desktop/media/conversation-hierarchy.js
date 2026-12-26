@@ -289,12 +289,13 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     activityFilter.focus();
   };
   let workspaceKey, projectId = null, projects = [], snapshot = {active:[],projects:[]};
+  const savedFilters = createWorkspaceFilters(by,()=>projects,setFilter,()=>filter);
   let visible = false, loading = false, dirty = true;
   let localStatuses = new Map();
   const states = new Map(), sections = new Map();
   const sectionGroups = by("sideSectionGroups");
   const recent = by("sideRecents");
-  for (const section of [by("sidePins"),recent]) {
+  for (const section of [by("sidePins"),recent,by("workspaceFilters")]) {
     const key = "codefactory.sidebar.expanded."+section.id;
     const stored = localStorage.getItem(key);
     if (stored !== null) section.open = stored === "true";
@@ -375,6 +376,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   };
   function searchQueue() {
     if (!filter) return;
+    const rule = savedFilters.get(filter);
+    if (rule) return {label:rule.name,targets:matchingRows(rule).filter(row=>row.sessionId).map(reviewTarget)};
     const label = filter === "unread" ? "Unread" :
       activityFilter.value === "all" ? "Review" : "Review · "+activityLabels[activityFilter.selectedIndex];
     return {label,targets:conversationSearchTargets(savedRows(),snapshot.active,filter,activityFilter.value)};
@@ -421,7 +424,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     try {
       if (windowId) await api.focusSidebarConversation(windowId);
       else api.postMessage({type:projectId ? "openProject" : "openSidebarConversation",id:projectId,folder,treeId,sessionId,
-        openInTab,focusUnread:filter === "unread",reviewAdvance});
+        openInTab,focusUnread:filter === "unread" || savedFilters.get(filter)?.status === "unread",reviewAdvance});
       if (!openInTab) closeDrawer();
     } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
   }
@@ -828,7 +831,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       open.setAttribute("aria-label",title);
       if (row.currentWindow) open.setAttribute("aria-current","true");
       else open.removeAttribute("aria-current");
-      showSidebarStatus(open,row,"",source === "recent" ? activityLocation(row,true) : pinLocation(row,row.projectId));
+      showSidebarStatus(open,row,"",["recent","filter"].includes(source) ? activityLocation(row,true) : pinLocation(row,row.projectId));
       if (row.sessionId) {
         const actionState = JSON.stringify([row.projectId,row.folder,row.treeId,row.sessionId,title,row.pinned,
           row.updatedAt,row.reviewed,row.outcome,row.status,row.unread,row.section,row.sidebarProjectId]);
@@ -864,18 +867,35 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   function savedRows() {
     return [...(snapshot.unassigned || []),...snapshot.projects.flatMap(project=>project.sessions)];
   }
+  function matchingRows(rule) {
+    const rows = rule.status === "unread" ? savedRows().filter(row=>row.unread) :
+      reviewRows(savedRows(),snapshot.active).filter(row=>reviewKind(row) === rule.status);
+    return rows.filter(row=>!rule.projectId || filingProject(row,row.projectId) === rule.projectId)
+      .sort((a,b)=>(b.updatedAt || "").localeCompare(a.updatedAt || "") || (a.title || "").localeCompare(b.title || ""));
+  }
   function destinations() {
     return {projectId,projects,sections:[...new Set([...namedSections,...savedRows().map(row=>row.section).filter(Boolean)])].sort((a,b)=>a.localeCompare(b))};
   }
   function render(filtered,localCount) {
     hierarchy.hidden = filtered;
-    if (!filtered) by("sideHistoryHeading").textContent = filter === "review" ? "Review activity" : filter === "unread" ? "Unread chats" : "All chats";
+    const rule = savedFilters.get(filter);
+    if (!filtered) by("sideHistoryHeading").textContent = rule?.name || (filter === "review" ? "Review activity" : filter === "unread" ? "Unread chats" : "All chats");
     const {rows:conversations,unreadCount,next} = filterConversationRows(savedRows(),snapshot.active,filter);
     unreadFilter.hidden = filtered || (filter !== "unread" && !unreadCount);
     if (filtered) { attachLocal(by("sideFilteredHistory")); return; }
     hierarchy.toggleAttribute("data-filtered",!!filter);
     by("sideAttentionReview").hidden = filter !== "review";
-    by("sideSavedViews").hidden = filter === "review";
+    by("sideSavedViews").hidden = !!rule || filter === "review";
+    by("workspaceFilters").hidden = !!filter;
+    by("workspaceFilterResults").hidden = !rule;
+    if (rule) {
+      attachLocal(by("sideSavedViews"));
+      const rows = matchingRows(rule);
+      updateRows(by("workspaceFilterChats"),rows,"filter");
+      by("workspaceFilterEmpty").hidden = !!rows.length;
+      return;
+    }
+    by("workspaceFilterChats").replaceChildren();
     by("sideUnreadCount").textContent = String(unreadCount);
     by("sideUnreadEmpty").hidden = filter !== "unread" || !!unreadCount;
     nextUnread.hidden = filter !== "unread" || !next;
@@ -986,5 +1006,5 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   }
   return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,resumeReview,previewResult,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,createSection,
     showAll() { if (filter) setFilter(); },
-    get unreadOnly() { return filter === "unread"; }};
+    get unreadOnly() { return filter === "unread" || savedFilters.get(filter)?.status === "unread"; }};
 }

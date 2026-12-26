@@ -247,6 +247,19 @@
   },() => {
     if (narrow.matches) collapse();
   },openArchive);
+  createWorkspaceJump(by,api,({kind,row})=>{
+    if (kind === "archive") return openArchive({...row,matches:[]});
+    window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
+    if (kind === "project") {
+      if (locked) return startProjectDraft({id:row.id},()=>{});
+      showProjects();
+      by("projectList").querySelector('[data-key="'+CSS.escape(row.id)+'"]')?.click();
+      return;
+    }
+    api.postMessage({type:row.projectId ? "openProject" : "openSidebarConversation",id:row.projectId,
+      folder:row.folder,treeId:row.treeId,sessionId:row.sessionId,focusUnread:!!row.unread});
+    if (narrow.matches) collapse();
+  });
   let watchRequest = 0;
   async function displayWatches() {
     const ticket = ++watchRequest;

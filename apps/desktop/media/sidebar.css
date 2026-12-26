@@ -177,6 +177,26 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-library-heading { display:flex; align-items:center; justify-content:space-between; gap:4px }
 #sideHierarchy .side-library-heading h3 { margin:5px 8px; font:600 var(--type-control) var(--ui) }
 .side-library-heading .side-small { flex:none }
+#workspaceSidebar #workspaceJump { display:flex; align-items:center; gap:8px; padding:4px 9px; color:var(--secondary); background:transparent; text-align:left }
+#workspaceJump kbd { margin-inline-start:auto; font:inherit; font-size:var(--type-meta) }
+#workspaceFilterList > div { display:flex; align-items:center }
+#workspaceFilterList button { background:transparent; padding:4px 8px; text-align:left; overflow-wrap:anywhere }
+#workspaceFilterList button:first-child { flex:1 }
+#workspaceFilterList .ui-icon { width:14px; height:14px }
+.workspace-dialog { box-sizing:border-box; width:min(580px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); padding:18px; border:1px solid var(--side-edge); border-radius:12px; color:var(--text); background:var(--surface) }
+.workspace-dialog h2 { margin:0; font:600 var(--type-heading) var(--ui) }
+.workspace-dialog :is(input,select) { width:100%; min-width:0; box-sizing:border-box; padding:8px; border:1px solid var(--border); border-radius:6px; background:var(--field); color:var(--text); font:inherit }
+#workspaceJumpInput { margin:12px 0 6px }
+#workspaceJumpList { list-style:none; max-height:min(47dvh,350px); overflow:auto; margin:0 0 6px; padding:0 }
+#workspaceJumpList li { display:grid; grid-template-columns:18px minmax(0,1fr); align-items:center; column-gap:8px; padding:7px; cursor:pointer; border-radius:5px }
+#workspaceJumpList li:hover { background:var(--hover) }
+#workspaceJumpList [aria-selected=true] { background:var(--side-selected); box-shadow:inset 2px 0 var(--accent) }
+#workspaceJumpList small { grid-column:2; color:var(--secondary); overflow-wrap:anywhere }
+#workspaceJumpList strong { overflow-wrap:anywhere }
+#workspaceFilterDialog { max-width:23rem }
+#workspaceFilterForm, #workspaceFilterForm label { display:grid; gap:6px }
+#workspaceFilterForm { gap:14px }
+.workspace-filter-actions { display:flex; justify-content:flex-end; gap:8px }
 #sideNewSection { width:28px }
 #sideSectionGroups .side-small svg { width:14px; height:14px }
 #sideHierarchy h3 { margin:12px 8px 5px; font:600 var(--type-meta) var(--ui); color:var(--secondary) }
