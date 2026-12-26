@@ -257,11 +257,17 @@
           <dd id="usageContextTrack" hidden><meter id="usageContextMeter" min="0" max="1" value="0" aria-label="Estimated share of usable input capacity"></meter></dd>
         </dl>
         <dl id="conversationSpending">
-          <dt>Chat budget <button id="usageEditThreshold" type="button" aria-label="Edit threshold" title="Edit threshold" aria-controls="usageBudgetDetails"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-rename"/></svg></button></dt>
+          <dt>Chat budget <button id="usageEditThreshold" type="button" aria-label="Edit threshold" title="Edit threshold" aria-expanded="false" aria-controls="usageBudgetDetails"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-rename"/></svg></button></dt>
           <dd id="usageSpendingShare" hidden></dd>
           <dd id="usageSpendingTrack" hidden><meter id="usageSpendingMeter" min="0" max="1" value="0" aria-label="Share of spending threshold"></meter></dd>
           <dd id="usageCostDetails" hidden></dd>
         </dl>
+      </div>
+      <div id="usageHistoryEntry">
+        <button id="usageFailureLink" type="button" aria-controls="usageInferenceDetails" hidden>
+          <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 19 18H1Z M10 7v5 M10 15h.01"/></svg>
+          <span id="usageFailureCount"></span>
+        </button>
       </div>
       <template id="desktopUsageTotals">
         <div id="conversationOverview"><span><b id="insightTotal"></b> tokens across <b id="insightCalls"></b></span></div>
@@ -279,14 +285,18 @@
       </section>
     </div>
     <div id="starter">
-      <div class="starter-heading">
-        <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg>
-        <span id="starterWorkspace"></span>
+      <div id="starterHeading" hidden>
         <strong>What would you like to work on?</strong>
         <div id="starterActions" role="group" aria-label="Start a draft">
-          <button type="button" data-starter="Explain how this project is organized and where I should start reading.">Explain project</button>
-          <button type="button" data-starter="Review the current changes for bugs and missing tests. Summarize your findings without editing files.">Review changes</button>
-          <button type="button" data-starter="Find the tests for this project and explain how to run them.">Find tests</button>
+          <button type="button" data-starter="Explain how this project is organized and where I should start reading.">
+            <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-projects"/></svg>Explain project
+          </button>
+          <button type="button" data-starter="Review the current changes for bugs and missing tests. Summarize your findings without editing files.">
+            <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-diff"/></svg>Review changes
+          </button>
+          <button type="button" data-starter="Find the tests for this project and explain how to run them.">
+            <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file-test"/></svg>Find tests
+          </button>
         </div>
       </div>
       <div id="suggestionRow" role="group" aria-label="Prompt suggestions">
@@ -539,8 +549,8 @@
   <p id="memoryStatus" role="status"></p>
 </template>
 <dialog id="bookmarksDialog" aria-labelledby="bookmarksHeading">
-  <div class="checkout-heading"><h2 id="bookmarksHeading">Bookmarks</h2>
-    <button id="closeBookmarks" type="button" class="dialog-close" aria-label="Close bookmarks" title="Close (Esc)">×</button>
+  <div class="checkout-heading"><h2 id="bookmarksHeading"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-bookmark"/></svg>Bookmarks</h2>
+    <button id="closeBookmarks" type="button" class="dialog-close" aria-label="Close bookmarks" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
   <p>Saved on this device for this conversation only.</p>
   <form id="bookmarkForm" hidden>
@@ -554,7 +564,7 @@
 </dialog>
 <dialog id="promptHistoryDialog" aria-labelledby="historyHeading">
   <div class="checkout-heading"><h2 id="historyHeading">Prompt history</h2>
-    <button id="closePromptHistory" type="button" class="dialog-close" aria-label="Close prompt history" title="Close (Esc)">×</button>
+    <button id="closePromptHistory" type="button" class="dialog-close" aria-label="Close prompt history" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
   <input id="historyQuery" type="search" autocomplete="off" placeholder="Search your prompts in this chat" aria-label="Search prompts in this chat" maxlength="512">
   <div id="historyCount" role="status"></div>

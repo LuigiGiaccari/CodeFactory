@@ -1344,6 +1344,26 @@ test("VS Code filters models using only the current draft estimate",t=>{
   assert.deepEqual(rows(),["small","large"]);
 });
 
+test("desktop history shortcut finds failures across models and clears for a fresh conversation",()=>{
+  const ui=view("desktop"), conversationKey="failed-history";
+  ui.receive({type:"ready",sessions:[],conversationKey,modelCatalog:[],presets:[],favoriteModels:[]});
+  ui.receive({type:"cost",cost:{calls:1,failedCalls:0}});
+  assert.equal(ui.get("usageFailureLink").hidden,true);
+  ui.receive({type:"cost",cost:{calls:2,failedCalls:1}});
+  assert.equal(ui.get("usageFailureLink").hidden,false);
+  assert.equal(ui.get("usageFailureCount").textContent,"1 failed");
+  ui.get("inferenceModel").value="model:other";
+  ui.get("inferenceOrder").value="duration";
+  ui.click("usageFailureLink");
+  assert.equal(ui.get("usageInferenceDetails").open,true);
+  assert.equal(ui.get("inferenceDebug").open,true);
+  assert.equal(ui.sent.at(-1).failures,true);
+  assert.equal(ui.sent.at(-1).model,undefined);
+  assert.equal(ui.sent.at(-1).order,undefined);
+  ui.receive({type:"clear"});
+  assert.equal(ui.get("usageFailureLink").hidden,true);
+});
+
 test("desktop shows configured model rates with currency and distinguishes free from missing prices",()=>{
   const ui=view("desktop"), modelCatalog=[
     {id:"priced",priceTier:"paid",pricing:{currency:"EUR",inputPerMillion:0.0015,outputPerMillion:2}},
@@ -1352,6 +1372,7 @@ test("desktop shows configured model rates with currency and distinguishes free 
   ui.receive({type:"ready",sessions:[],modelCatalog,presets:[],favoriteModels:[]});
   const [priced,free,legacy,unknown]=ui.get("modelList").children.map(row=>row.children[0].children[1]);
   assert.equal(priced.title,"EUR "+(0.0015).toLocaleString(undefined,{maximumSignificantDigits:15})+" / 2 input / output per million tokens");
+  assert.match(priced.children[1].textContent,/^EUR .+ in · 2 out/);
   assert.equal(free.textContent,"Free");
   assert.equal(legacy.textContent,"Paid · rates unknown");
   assert.equal(unknown.textContent,"Price unknown");

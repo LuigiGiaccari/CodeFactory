@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 
-module.exports = async function verifyQuickOpen(page,workspace) {
+module.exports = async function verifyQuickOpen(page,workspace,app) {
   const name = "invoice-total.cjs";
   await fs.mkdir(path.join(workspace,"examples"));
   const files = ["examples/"+name,"src/"+name];
@@ -32,6 +32,16 @@ module.exports = async function verifyQuickOpen(page,workspace) {
   const target=page.locator("#quickOpenPreviewText .quick-line-target");
   await input.press("Alt+p");
   await target.filter({hasText:"Line 8000 in "+await options.first().getAttribute("data-path")}).waitFor();
+  assert.match(await target.evaluate(el=>getComputedStyle(el).fontFamily),/monospace/i);
+  const originalWindowSize=await page.evaluate(()=>[innerWidth,innerHeight]);
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(760,560));
+  await page.waitForFunction(()=>{
+    const row=document.querySelector("#quickOpenPreviewText .quick-line-target");
+    const box=row.getBoundingClientRect(), preview=row.parentElement.getBoundingClientRect();
+    return innerHeight===560 && Math.abs((box.top+box.bottom-preview.top-preview.bottom)/2)<2;
+  });
+  await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),originalWindowSize);
+  await page.waitForFunction(([w,h])=>innerWidth===w && innerHeight===h,originalWindowSize);
   await input.press("ArrowDown");
   await target.filter({hasText:"Line 8000 in "+await options.last().getAttribute("data-path")}).waitFor();
   assert.equal(await page.locator("#sideFileTitle").getAttribute("data-path"),files[0]);

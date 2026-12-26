@@ -446,13 +446,18 @@ function createDesktopTranscript(chat, openRestart) {
   let nextFailureId=0;
   function workSummary(article, work) {
     const {files,commands}=work;
-    const parts=[];
-    if (files.length) parts.push(files.length + (files.length === 1 ? " file changed" : " files changed"));
-    if (commands.length) parts.push(commands.length + (commands.length === 1 ? " command" : " commands"));
+    const count=element("span","work-count");
+    if (files.length) {
+      count.append(files.length+(files.length===1 ? " file" : " files"),element("span","work-detail"," changed"));
+    }
+    if (files.length && commands.length) count.append(" · ");
+    if (commands.length) count.append(commands.length+(commands.length===1 ? " command" : " commands"));
     const panel=element("details","turn-work");
     const summary=element("summary");
     const label=element("span","work-heading");
-    label.append(element("strong","","Work summary"), element("span","work-count",parts.join(" · ")));
+    const title=element("strong","","Work");
+    title.append(element("span","work-title-detail"," summary"));
+    label.append(title,count);
     summary.append(label);
     panel.append(summary);
     const body=element("div","work-body");
@@ -521,7 +526,8 @@ function createDesktopTranscript(chat, openRestart) {
       const target=failures[0];
       target.id="work-failure-"+ ++nextFailureId;
       target.tabIndex=-1;
-      const jump=element("button","work-failures",failures.length+(failures.length===1 ? " failed command" : " failed commands"));
+      const jump=element("button","work-failures",failures.length+" failed");
+      jump.append(element("span","work-detail",failures.length===1 ? " command" : " commands"));
       jump.type="button";
       jump.title="Jump to the first failed command and its recorded output";
       jump.setAttribute("aria-controls",target.id);

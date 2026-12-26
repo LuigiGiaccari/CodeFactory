@@ -148,6 +148,20 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await page.locator("#browsePrompts").click();
     await historyQuery.fill("NORTH");
     await page.locator("#historyMatches [role=option]").filter({hasText:history}).waitFor();
+    const original=await page.evaluate(()=>[innerWidth,innerHeight]);
+    const resize=async size=>{
+      await app.evaluate(({BrowserWindow},s)=>BrowserWindow.getAllWindows()[0].setContentSize(...s),size);
+      await page.waitForFunction(([w,h])=>innerWidth===w && innerHeight===h,size);
+    };
+    try {
+      await resize([520,590]);
+      assert.ok(await page.locator("#historyPreview").isHidden());
+      assert.ok(await page.locator(".history-actions button").evaluateAll(buttons=>{
+        const boxes=buttons.map(button=>button.getBoundingClientRect());
+        return boxes.length===3 && boxes.every(box=>Math.abs(box.y-boxes[0].y)<1) &&
+          Math.abs(boxes.at(-1).right-buttons[0].parentElement.getBoundingClientRect().right)<1;
+      }));
+    } finally { await resize(original); }
     await historyQuery.press("Control+Enter");
     assert.ok((await prompt.inputValue()).includes(history));
     await page.locator("#undoRecallInsert").click();

@@ -59,8 +59,21 @@ module.exports=async function usageEditsAndProjectScope(executablePath) {
     const status=page.locator("#budgetStatus");
     await open();
     await status.filter({hasText:"USD 5"}).waitFor();
+    const edit=page.locator("#usageEditThreshold");
+    assert.ok(await page.locator("#usageBudgetDetails > summary").isHidden());
+    assert.ok(await page.locator("#budgetForm").evaluate(form=>{
+      const box=form.getBoundingClientRect();
+      return box.top>=document.getElementById("conversationSpending").getBoundingClientRect().bottom &&
+        box.bottom<=document.getElementById("conversationOverview").getBoundingClientRect().top;
+    }),"The budget editor opens immediately below the meters");
     await currency.fill("EUR");
     await amount.fill("123.45");
+    await edit.press("Enter");
+    await amount.waitFor({state:"hidden"});
+    assert.ok(await edit.evaluate(button=>document.activeElement===button));
+    await edit.press("Enter");
+    assert.equal(await amount.inputValue(),"123.45");
+    assert.ok(await amount.evaluate(input=>document.activeElement===input));
     await status.filter({hasText:"Unsaved threshold changes"}).waitFor();
     assert.ok(await save.isDisabled());
     release();
