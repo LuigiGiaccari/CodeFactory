@@ -13,7 +13,7 @@ function fileComparisonRows({before,after,changes,beforeRange,afterRange},expand
       const skip=end-old-(tail ? 0 : 2);
       const expandedHere=expanded.has(old);
       const found=query && before.slice(old,old+skip).some(text=>text.toLowerCase().includes(query));
-      rows.push({kind:"gap",text:skip+" unchanged "+(skip===1?"line":"lines"),start:old,expanded:!!(expandedHere||found),found:!!found});
+      rows.push({kind:"gap",text:skip+" unchanged "+(skip===1?"line":"lines"),start:old,opposite:next,expanded:!!(expandedHere||found),found:!!found});
       if (!expandedHere && !found) {old+=skip;next+=skip;}
     }
     while (old<end) line();
@@ -35,6 +35,23 @@ function fileComparisonRows({before,after,changes,beforeRange,afterRange},expand
   return {rows,added,removed,differences,matches};
 }
 
+// Anchor a comparison to the line of the actual file, even when it switches sides.
+function comparisonAnchor(view,position,swapped) {
+  const side=swapped ? (position.side==="before" ? "after" : "before") : position.side;
+  const found=view.matches.length>0;
+  let best, distance=Infinity;
+  const candidates=position.matched && found ? view.matches : view.rows.map((_,i)=>i);
+  for (const index of candidates) {
+    const line=view.rows[index][side];
+    if (line===undefined) continue;
+    const gap=Math.abs(line-position.line);
+    if (gap<distance) { best=index;distance=gap; }
+    if (!gap) break;
+  }
+  const index=best ?? candidates[0];
+  return {index,match:Math.max(0,view.matches.indexOf(index)),missing:position.matched && (!found || distance>0)};
+}
+
 function createFileComparison(by,compare,open,errorText) {
   const button=by("sideCompareFile"), dialog=by("fileCompareDialog"), base=by("fileCompareBase");
   const status=by("fileCompareStatus"), diff=by("fileCompareDiff"), pages=by("fileComparePages");
@@ -46,6 +63,8 @@ function createFileComparison(by,compare,open,errorText) {
   const label=item=>(item.repositoryLabel || by("sideFileWorkspace").dataset.primaryLabel || ".")+" / "+item.path;
   const ref=(item,range)=>({path:item.path,repository:item.repository || "",range});
   const fields=["Before","After"].map(side=>[by("fileCompare"+side+"Start"),by("fileCompare"+side+"End")]);
+  const link=by("fileCompareLink"), around=by("fileCompareAround");
+  const earlier=by("fileCompareEarlier"), later=by("fileCompareLater");
   const expanded=new Set();
   let current, pins=[], generation=0, snapshot, resume;
   let pinnedFiles, active, reversed, before, after, applied, view, page, difference, match;
@@ -180,7 +199,25 @@ function createFileComparison(by,compare,open,errorText) {
 
   const read=()=>compare(ref(before,applied[0]),ref(after,applied[1]));
   const source=(item,range)=>label(item)+(range ? " · Lines "+range.startLine+"–"+range.endLine : "");
-  async function load() {
+  function position() {
+    if (!view) return;
+    const bounds=diff.getBoundingClientRect();
+    const visible=node=>{
+      if (!node || node.dataset.kind==="gap") return false;
+      const rect=node.getBoundingClientRect();
+      return rect.bottom>bounds.top && rect.top<bounds.bottom;
+    };
+    const onScreen=index=>visible(diff.children[index-page*pageSize]);
+    const matched=onScreen(view.matches[match]) ? view.matches[match] : undefined;
+    const activeChange=onScreen(view.differences[difference]) ? view.differences[difference] : undefined;
+    const index=matched ?? activeChange ?? page*pageSize+Math.max(Array.from(diff.children).findIndex(visible),0);
+    const row=view.rows[index], side=row.before ? "before" : "after";
+    const node=diff.children[index-page*pageSize];
+    return {matched:matched!==undefined,side,line:row[side],left:diff.scrollLeft,
+      opposite:view.rows.filter(row=>row.kind==="gap" && expanded.has(row.start)).map(row=>row.opposite),
+      offset:node && node.getBoundingClientRect().top-bounds.top};
+  }
+  async function load(saved,swapped=false) {
     const id=++generation, pinned=pinnedFiles[base.selectedIndex];
     [before,after]=reversed ? [active,pinned] : [pinned,active];
     by("fileCompareBefore").textContent=label(before);
@@ -188,14 +225,22 @@ function createFileComparison(by,compare,open,errorText) {
     diff.replaceChildren();
     navigation.hidden=pages.hidden=true;
     view=snapshot=undefined;
-    query.value="";
-    expanded.clear();
+    if (!saved) query.value="";
+    if (!saved || swapped) expanded.clear();
+    if (swapped && saved) for (const index of saved.opposite) expanded.add(index);
+    const line=active.atLine || active.page?.startLine;
+    around.hidden=!line;
+    if (line) around.textContent="Compare around line "+line;
+    earlier.hidden=later.hidden=!applied.some(Boolean);
+    earlier.disabled=!applied.some(range=>range?.startLine>1);
+    later.disabled=false;
     status.textContent="Reading both files…";
     try {
       const result=await read();
       if (id!==generation || !dialog.open) return;
       by("fileCompareBefore").textContent=source(before,result.beforeRange);
       by("fileCompareAfter").textContent=source(after,result.afterRange);
+      later.disabled=applied.some((range,i)=>range && [result.beforeRange,result.afterRange][i]?.endLine<range.endLine);
       if (result.notice || !result.changes.length) {
         status.textContent=result.notice || (applied.some(Boolean) ? "The selected text is identical." : "The files have identical text.");
         if (result.notice) ranges.open=true;
@@ -207,7 +252,18 @@ function createFileComparison(by,compare,open,errorText) {
       status.textContent=view.removed+" removed · "+view.added+" added"+
         (result.grouped ? " · Large changes grouped" : "")+" · Select a line number to open its file.";
       navigation.hidden=false;
-      showPage(0);
+      if (!saved) return showPage(0);
+      const restored=comparisonAnchor(view,saved,swapped);
+      match=restored.match;
+      difference=Math.max(0,view.differences.findLastIndex(i=>i<=restored.index));
+      showRow(restored.index);
+      if (restored.missing) status.textContent+=view.matches.length ?
+        " Previous match moved or disappeared. Showing the nearest match." : " Previous match no longer found.";
+      else if (saved.offset!==undefined) {
+        const node=diff.children[restored.index%pageSize];
+        diff.scrollTop+=node.getBoundingClientRect().top-diff.getBoundingClientRect().top-saved.offset;
+      }
+      diff.scrollLeft=saved.left;
     } catch (error) {
       if (id!==generation || !dialog.open) return;
       status.textContent=errorText(error);
@@ -220,6 +276,35 @@ function createFileComparison(by,compare,open,errorText) {
     applied=[undefined,undefined];
     void load();
   }
+  function mirror(index) {
+    if (link.checked) fields[index].forEach((input,i)=>fields[1-index][i].value=input.value);
+  }
+  fields.forEach((pair,index)=>pair.forEach(input=>input.oninput=()=>mirror(index)));
+  link.onchange=()=>mirror(fields[0][0].value ? 0 : 1);
+  function useRanges(values) {
+    fields.forEach(([start,end],i)=>{
+      start.value=values[i]?.startLine ?? "";
+      end.value=values[i]?.endLine ?? "";
+    });
+    form.requestSubmit();
+  }
+  around.onclick=()=>{
+    const startLine=Math.max(1,(active.atLine || active.page.startLine)-32);
+    link.checked=true;
+    useRanges(Array(2).fill({startLine,endLine:startLine+63}));
+  };
+  function stepWindow(step) {
+    const next=applied.map(range=>{
+      if (!range) return;
+      const span=range.endLine-range.startLine+1;
+      const startLine=Math.max(1,range.startLine+step*span);
+      return {startLine,endLine:startLine+span-1};
+    });
+    if (link.checked) next.fill(next[0] || next[1]);
+    useRanges(next);
+  }
+  earlier.onclick=()=>stepWindow(-1);
+  later.onclick=()=>stepWindow(1);
   form.onsubmit=event=>{
     event.preventDefault();
     const selection=fields.map(([start,end])=>!start.value && !end.value ? undefined :
@@ -249,9 +334,9 @@ function createFileComparison(by,compare,open,errorText) {
       const left=fields[0][i], right=fields[1][i];
       [left.value,right.value]=[right.value,left.value];
     }
-    void load();
+    void load(position(),true);
   };
-  by("fileCompareRefresh").onclick=load;
+  by("fileCompareRefresh").onclick=()=>load(position());
   by("fileCompareBack").onclick=close;
   dialog.onclose=()=>{
     if (!dialog.open && !resume) discard();
@@ -284,4 +369,4 @@ function createFileComparison(by,compare,open,errorText) {
   }};
 }
 
-if (typeof module!=="undefined") module.exports={fileComparisonRows};
+if (typeof module!=="undefined") module.exports={fileComparisonRows,comparisonAnchor};

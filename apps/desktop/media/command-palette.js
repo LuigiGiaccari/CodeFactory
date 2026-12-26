@@ -68,7 +68,8 @@
       ["deleteChat","Delete conversation…","remove chat",conversation],
     ],
     Settings: [
-      ["settingsToggle","Settings","appearance theme"],
+      ["settingsToggle","Settings","preferences"],
+      ["shortcutDialog","Keyboard shortcuts","help hotkeys key bindings reference"],
       ["routerSettings","Router settings","model priority routing profile",profile],
       ["mcpSettings","MCP servers","tools connections",profile],
       ["actPermissions","Act permissions","allow ask review","Select Act mode."],
@@ -77,6 +78,22 @@
   };
   const actions = Object.entries(groups).flatMap(([scope,items]) =>
     items.map(([id,label,aliases,requirement,shortcut]) => ({target:by(id), label, aliases, scope, requirement, shortcut})));
+  const settings = [
+    ["theme","Theme","appearance light dark colors","#theme input:checked"],
+    ["filesPlacement","Files placement","appearance tool position panel left right both","#filesPlacement input:checked"],
+    ["browserPlacement","Browser placement","appearance tool position panel left right both","#browserPlacement input:checked"],
+    ["userMemory","User memory file","personal notes",'[data-settings-file="user"]'],
+    ["projectMemory","Project memory file","notes all folders",'[data-settings-file="project"]',"Open a project."],
+    ["folderMemory","Folder memory file","notes workspace repository",'[data-settings-file="workspace"]',workspace],
+    ["providerFile","Provider profile file","configuration",'[data-settings-file="profile"]',profile],
+    ["providers","Choose provider profile","setup models","#setup"],
+    ["profiles","Routing profile","models presets","#presets"],
+    ["azure","Azure DevOps","ado integrations","#adoSettings",profile],
+    ["version","Installed version","desktop updates","#desktop-update"],
+  ];
+  for (const [id,label,aliases,setting,requirement] of settings)
+    actions.push({id,label,aliases,setting,requirement,scope:"Settings",target:by("settingsToggle")});
+  const actionId = action => action.id || action.target.id;
   const icons = {
     chooseWorkspace:"folder", newProject:"projects", workspaceSchedules:"clock", sideFindFile:"search-file",
     sideFindText:"search", railDiffs:"diff", railFiles:"files-right", railBrowser:"browser-right",
@@ -93,7 +110,7 @@
     showBookmarks:"bookmark", checkBranchPR:"branch", renameChat:"rename", copyPrompt:"copy", troubleshoot:"bug", deleteChat:"delete",
     openCommandPalette:"search", gitReview:"diff", queueWithFiles:"file", queueWithImage:"image",
     queueWithLines:"search-file", editorContext:"terminal", usageFromWritingTools:"usage",
-    reviewActivity:"reviewed", sideLabel:"conversations",
+    reviewActivity:"reviewed", sideLabel:"conversations", shortcutDialog:"search",
   };
   // Use the same symbols for commands in the palette and their menu entries.
   for (const row of document.querySelectorAll(":is(#toolsMenu, #attachMenu, #writingMenu) :is(button, label)")) {
@@ -109,7 +126,33 @@
     return (shortcut || target.getAttribute("aria-keyshortcuts") || "").replace(/\bControl\b/g,"Ctrl");
   }
 
-  function unavailable({target,requirement}) {
+  const shortcutSearch = by("shortcutSearch");
+  function showShortcuts() {
+    const query = shortcutSearch.value.toLowerCase().replace(/\bcontrol\b/g,"ctrl").trim().split(/\s+/);
+    const rows = [
+      ["Find an action",shortcutText({target:by("openCommandPalette")})],
+      ["Send prompt",shortcutText({target:by("send")})],
+      ["Next conversation tab","Ctrl+Tab"], ["Previous conversation tab","Ctrl+Shift+Tab"],
+      ["Use suggested follow-up","Tab"],
+      ...actions.filter(action => shortcutText(action)).map(action => [actionName(action),shortcutText(action)]),
+    ];
+    const list = by("shortcutList");
+    list.replaceChildren();
+    for (const [label,keys] of rows) {
+      if (!query.every(term => (label+" "+keys).toLowerCase().includes(term))) continue;
+      const item = document.createElement("li"), shortcut = document.createElement("kbd");
+      shortcut.textContent = keys;
+      item.append(label,shortcut);
+      list.append(item);
+    }
+    by("shortcutEmpty").hidden = !!list.childElementCount;
+  }
+  shortcutSearch.oninput = showShortcuts;
+  function unavailable({target,requirement,setting}) {
+    if (setting) {
+      const control = document.querySelector(setting);
+      if (!control || control.hidden || control.disabled) return requirement || "Currently unavailable.";
+    }
     if (target.id==="sideLabel" && by("sideQuestion").disabled) return "Wait for the current turn to finish.";
     if (!by("promptRecall").hidden && ["attach","attachImage","attachSelection","attachHighlighted"].includes(target.id))
       return "Return to your draft to attach files.";
@@ -121,7 +164,7 @@
   function select(index) {
     list.querySelector('[aria-selected="true"]')?.setAttribute("aria-selected","false");
     selected = index;
-    const option = runnable[index] && by("command-" + runnable[index].target.id);
+    const option = runnable[index] && by("command-" + actionId(runnable[index]));
     if (!option) { input.removeAttribute("aria-activedescendant"); return; }
     option.setAttribute("aria-selected","true");
     input.setAttribute("aria-activedescendant",option.id);
@@ -131,6 +174,21 @@
     const action = runnable[index];
     if (!action || unavailable(action)) return;
     dialog.close();
+    if (action.target.id === "shortcutDialog") {
+      shortcutSearch.value = "";
+      showShortcuts();
+      action.target.showModal();
+      return;
+    }
+    if (action.setting) {
+      action.target.click();
+      const control = document.querySelector(action.setting), category = by("settingsCategory");
+      category.value = control.closest(".settings-group").id;
+      category.dispatchEvent(new Event("change"));
+      control.scrollIntoView({block:"nearest"});
+      control.focus();
+      return;
+    }
     const reader = by("fileReader");
     if (action.scope === "Conversation" && action.target.id !== "attachHighlighted" && !reader.contains(action.target))
       window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
@@ -155,7 +213,7 @@
   }
   function commandOption(action, terms, reasonId) {
     const row = document.createElement("div"), name = document.createElement("span");
-    row.id = "command-" + action.target.id;
+    row.id = "command-" + actionId(action);
     row.setAttribute("role","option");
     row.setAttribute("aria-selected","false");
     name.id = row.id + "-name";
@@ -257,7 +315,7 @@
       for (const [reason,items] of blocked) {
         const detail = document.createElement("p");
         detail.className = "command-prerequisite";
-        detail.id = "command-requirement-" + items[0].target.id;
+        detail.id = "command-requirement-" + actionId(items[0]);
         detail.textContent = reason;
         reasons.push(detail.id);
         group.append(detail,...items.map(action => commandOption(action,terms,detail.id)));

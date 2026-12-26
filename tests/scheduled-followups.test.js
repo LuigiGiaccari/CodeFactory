@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
 import { acknowledgeAttention, listSessions, listSessionSchedules, organizeSession, preferenceStem, withSession } from "../packages/engine/sessions.js";
-import { cancelScheduledFollowup, holdDueFollowup } from "../packages/engine/scheduled-followups.js";
+import { cancelScheduledFollowup, holdDueFollowup, manageCronJob, setFollowupPaused } from "../packages/engine/scheduled-followups.js";
 import { nextCronTime } from "../packages/engine/cron.js";
 import { createChatHost } from "../apps/editor/host.mjs";
 
@@ -271,6 +271,39 @@ test("overdue schedules survive reopening, claim at most once and keep their int
   now += 21*60000;
   assert.equal((await run()).skippedSchedule,true);
   assert.equal(await engine.scheduledFollowup(scope),null);
+});
+
+test("pause invalidates timers across hosts, survives edits and skips missed occurrences on resume",async t=>{
+  const {engine,scope,calls,open,home}=await fixture(t,async ()=>({content:"Done."}));
+  let now=Date.now();
+  t.mock.method(Date,"now",()=>now);
+  const original=await engine.scheduleFollowup({...scope,prompt:"Watch",model:"sample",remaining:3,intervalMinutes:45,nextAt:now+60000});
+  const paused=await setFollowupPaused(home,scope,original,true);
+  assert.notEqual(paused.id,original.id);
+  assert.deepEqual(paused,{...original,seriesId:original.id,id:paused.id,paused:true});
+  const other=await open();
+  now+=86400000;
+  assert.deepEqual(await other.scheduledFollowup(scope),paused);
+  assert.equal((await manageCronJob(home,scope,{action:"status"})).status,"paused");
+  await assert.rejects(manageCronJob(home,scope,{action:"run_now"}),/paused/);
+  await assert.rejects(holdDueFollowup(home,scope,paused,false),/changed/);
+  for (const scheduledId of [original.id,paused.id])
+    assert.equal((await other.run({...scope,scheduledId})).skippedSchedule,true);
+  const edited=await other.editScheduledFollowup({...scope,...paused,expected:paused,prompt:"Watch again",nextAt:now+60000});
+  assert.equal(edited.paused,true);
+  await assert.rejects(setFollowupPaused(home,scope,paused,false,now+60000),/changed/);
+  await assert.rejects(setFollowupPaused(home,scope,edited,false,now),/future/);
+  const resumed=await setFollowupPaused(home,scope,edited,false,now+120000);
+  assert.equal((await engine.run({...scope,scheduledId:resumed.id})).skippedSchedule,true);
+  assert.equal(calls.length,1);
+  now=resumed.nextAt;
+  await engine.run({...scope,scheduledId:resumed.id});
+  assert.equal(calls.length,2);
+  assert.equal(calls.at(-1).messages.at(-1).content,"Watch again");
+  const next=await other.scheduledFollowup(scope);
+  assert.equal(next.model,"sample");
+  assert.equal(next.remaining,2);
+  assert.equal(next.nextAt,now+45*60000);
 });
 
 test("editing a schedule invalidates stale offers and rejects stale edits after another client claims a run",async t=>{

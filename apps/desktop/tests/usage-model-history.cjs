@@ -118,6 +118,13 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
     "Ranked rows scroll within the chart, keeping details below them visible");
   await earlier.click();
   await waitSelected(361);
+  await bars.nth(1).click();
+  const remembered=await bars.nth(1).getAttribute("data-index");
+  await page.locator("#closeInsights").click();
+  await page.locator("#openInsights").click();
+  await section.locator(":scope > summary").click();
+  await waitSelected(remembered);
+  await section.locator("#matchingUsage").filter({hasText:"matching"}).waitFor();
   await newer.click();
   await waitSelected(6);
   await order.selectOption({label:"Chronological"});

@@ -249,6 +249,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 #fileCompareRangeForm { margin:6px 0 }
 #fileCompareRanges input { width:7em; max-width:32% }
+#fileCompareRanges #fileCompareLink { width:auto; min-height:0; vertical-align:middle; accent-color:var(--accent) }
 #fileCompareNavigation { font:500 var(--type-meta) var(--ui); color:var(--secondary); font-variant-numeric:tabular-nums }
 #fileCompareNavigation > div:last-child { margin-inline-start:auto }
 #fileCompareDialog input { padding:5px 8px; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); color:var(--text); min-height:32px }
@@ -296,7 +297,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #tabChoices li[aria-selected=true] .tab-choice-row { border-color:var(--accent); background:var(--side-selected) }
 #tabChoices small { margin-left:auto; color:var(--secondary); flex:none; max-width:42%; text-align:right }
 #tabChoices [aria-current=true] small { color:var(--accent) }
-#workspaceSchedulesDialog { box-sizing:border-box; width:45rem; max-width:calc(100vw - 32px); max-height:85dvh; padding:16px 18px; border:1px solid var(--side-edge); border-radius:10px }
+#workspaceSchedulesDialog { box-sizing:border-box; width:51rem; max-width:calc(100vw - 32px); max-height:90dvh; padding:16px 18px; border:1px solid var(--side-edge); border-radius:10px }
 #workspaceSchedulesDialog:modal { display:flex; flex-direction:column }
 .schedule-links { display:inline-flex; align-items:center }
 #workspaceSidebar .side-footer #workspaceOverdue {
@@ -316,6 +317,21 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 #workspaceScheduleFilter, #draftsTabs { width:auto; max-width:100%; font:500 var(--type-control) var(--ui) }
 #workspaceSchedulesDialog .side-muted { margin:2px 0 8px }
+.agenda-search { display:flex; flex-wrap:wrap; gap:6px; margin-block:6px 10px }
+.agenda-search input { flex:2 1 16rem; min-width:0 }
+.agenda-search select { flex:1 1 8rem; min-width:0; max-width:100% }
+.agenda-search :is(input,select) {
+  font:400 var(--type-control) var(--ui); padding:6px 8px; min-height:36px;
+  border:1px solid var(--border); border-radius:6px; background:var(--field); color:var(--text)
+}
+.agenda-search :focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
+.agenda-start { display:flex; align-items:center; gap:10px; margin-bottom:8px }
+#workspaceScheduleTarget { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin:0 }
+#workspaceScheduleNew { flex:none }
+#workspaceScheduleHelp { overflow-wrap:anywhere; font-size:var(--type-meta) }
+#workspaceSchedulePreview { white-space:pre-line; overflow-wrap:anywhere }
+#workspaceScheduleList li[data-group] { position:relative; padding-top:34px }
+#workspaceScheduleList li[data-group]::before { content:attr(data-group); position:absolute; top:6px; color:var(--accent); font:600 var(--type-control) var(--ui) }
 #workspaceScheduleAgenda, #workspaceScheduleForm { overflow:auto; min-height:0; scroll-padding:6px }
 #workspaceScheduleForm { margin-inline:-5px; padding-inline:5px }
 #workspaceScheduleList { list-style:none; padding:0; margin:0; container:agenda / inline-size }
@@ -358,7 +374,15 @@ body.side-collapsed #workspaceSidebar { display:none }
   .agenda-actions { grid-column:3 }
 }
 .agenda-menu { inset:auto; margin:0; position-area:block-end span-inline-start; position-try-fallbacks:flip-block; border:1px solid var(--side-edge); border-radius:6px; background:var(--surface); padding:4px }
-.agenda-menu button { color:var(--review-error); background:transparent; border:0; padding:6px 9px }
+.agenda-menu button { display:block; width:100%; text-align:left; color:var(--text); background:transparent; border:0; padding:6px 9px }
+.agenda-menu button:last-child { color:var(--review-error) }
+.agenda-menu button:hover { background:var(--hover) }
+@container agenda (max-width:35rem) {
+  #workspaceScheduleList li { padding:8px 0; gap:4px 8px; grid-template-columns:6rem minmax(0,1fr) }
+  #workspaceScheduleList .schedule-prompt:not(.expanded) { -webkit-line-clamp:1 }
+  #workspaceScheduleList time { font-size:var(--type-meta) }
+  .agenda-actions { grid-column:1 / -1 }
+}
 .agenda-snooze {
   inset:auto; margin:0; position-area:block-end span-inline-start; position-try-fallbacks:flip-block;
   padding:6px; border:1px solid var(--side-edge); border-radius:8px; background:var(--surface); color:var(--text);
@@ -375,7 +399,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceScheduleFields:not([hidden]) { display:grid; gap:10px }
 #workspaceScheduleFields label { display:grid; gap:4px; min-width:0; font:500 var(--type-control) var(--ui) }
 .schedule-recurrence { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap:10px }
-#workspaceScheduleFields :is(input,textarea) {
+#workspaceScheduleFields :is(input,textarea,select) {
   box-sizing:border-box; width:100%; min-width:0; min-height:34px; margin:0; padding:6px 9px;
   border:1px solid var(--border); border-radius:6px; background:var(--field); color:var(--text); font:400 var(--type-control) var(--ui);
 }
@@ -745,7 +769,25 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-match-group { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; margin:4px 0; padding-block:2px 6px }
 .side-match-group[aria-current] { border-radius:4px; background:var(--side-selected); box-shadow:inset 2px 0 var(--accent) }
 .side-match-group + .side-match-group { border-block-start:1px solid var(--side-edge); padding-top:5px }
-#reviewPreviewDialog:modal { display:flex; flex-direction:column; gap:10px; max-height:85dvh }
+#reviewPreviewDialog:modal { display:flex; flex-direction:column; gap:10px; height:min(39rem,calc(100dvh - 26px)); max-height:calc(100dvh - 26px) }
+#reviewPreviewDialog > :not(#reviewPreviewBody) { flex-shrink:0 }
+#reviewPreviewDialog #reviewNotice { margin:0 }
+#reviewPreviewDialog #undoReview { margin-left:auto; color:var(--accent); font-weight:600 }
+#reviewPreviewDialog :is(#reviewPreviewTitle,p.side-muted,#reviewNoticeText) { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+#reviewPreviewEvidence { margin-top:6px }
+#reviewPreviewEvidence summary { color:var(--accent); cursor:pointer }
+#reviewPreviewOutput { white-space:pre-wrap; padding:8px; margin-block:6px }
+#workspaceSidebar #sideAttentionRows .command-failure {
+  display:flex; justify-content:start; align-items:center; gap:5px; background:transparent; color:light-dark(#a1322c,#ffa69f);
+  font:500 var(--type-meta) var(--ui); padding:3px 6px; flex:0 0 100%; order:1;
+}
+#workspaceSidebar #sideAttentionRows .command-failure:hover { text-decoration:underline }
+#sideAttentionRows .command-failure .ui-icon { width:13px; height:13px }
+#sideAttentionRows li:has(> .command-failure) { flex-wrap:wrap }
+@media(max-height:560px) {
+  #reviewPreviewDialog:modal { gap:5px; padding:10px }
+  #reviewPreviewDialog .review-preview-actions button { padding:5px 7px; font-size:var(--type-meta) }
+}
 #reviewPreviewDialog :is(h2,form) { margin:0; overflow-wrap:anywhere }
 #reviewPreviewTitle { font:600 var(--type-heading) var(--ui) }
 #reviewPreviewNavigation:not([hidden]) { display:flex; gap:10px; align-items:center; justify-content:space-between }
@@ -754,7 +796,11 @@ body.side-collapsed #workspaceSidebar { display:none }
 #reviewPreviewAdvance:enabled { background:var(--accent); color:var(--on-accent) }
 #reviewPreviewClose { color:var(--secondary); background:transparent; padding:3px 8px }
 #reviewPreviewBody { overflow:auto; overflow-wrap:anywhere; padding:14px; border-radius:8px; background:var(--field); line-height:1.55; user-select:text }
-#reviewPreviewReply { white-space:pre-wrap }
+#reviewPreviewBody { flex:1 1 auto; min-height:4rem }
+#reviewPreviewReply .reply-table { max-width:100%; overflow:auto }
+#reviewPreviewReply :is(th,td) { white-space:nowrap; padding:6px 9px; border-bottom:1px solid var(--side-edge) }
+#reviewPreviewReply :is(th,td):first-child { position:sticky; left:0; background:var(--field); box-shadow:1px 0 var(--side-edge) }
+#reviewPreviewReply pre { max-width:100%; overflow:auto; white-space:pre; }
 #reviewPreviewFailure { border-top:1px solid var(--side-edge); padding-top:10px; margin-top:12px; font:var(--type-control) var(--ui) }
 #reviewPreviewFailure code { display:block; white-space:pre-wrap; margin-top:6px; font-family:var(--mono) }
 .review-preview-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:4px }
@@ -791,7 +837,7 @@ body.side-collapsed #workspaceSidebar { display:none }
   display:block; overflow:hidden; padding:0 8px; margin:2px 0; font:400 var(--type-meta) var(--ui); line-height:1.5;
   white-space:normal; overflow-wrap:anywhere;
 }
-#workspaceSidebar #sideSessionList .side-match-group:not(:has(.side-match-total[aria-expanded=true])) .side-match:not(:focus-visible) {
+#workspaceSidebar #sideSessionList .side-match-group:not(.archived-match,:has(.side-match-total[aria-expanded=true])) .side-match:not(:focus-visible) {
   white-space:nowrap; text-overflow:ellipsis;
 }
 .side-match-role { font:500 var(--type-meta) var(--ui); color:var(--secondary) }
@@ -816,6 +862,17 @@ body.side-collapsed #workspaceSidebar { display:none }
   #sideSessionList .side-match-group button:focus mark:first-of-type { background:var(--match-bg); color:var(--match-ink); text-decoration:none }
 }
 #workspaceSidebar #sideSessionList .side-match-meta .side-match { min-width:0 }
+#workspaceSidebar #sideSessionList .side-match-group.archived-match {
+  grid-template-columns:minmax(0,1fr) auto;
+  & .restore-match { grid-area:1 / 2; justify-self:end; width:auto; padding:4px 6px; font-size:var(--type-meta); color:var(--accent) }
+  & > .side-match-heading { grid-area:1 / 1 }
+  & .side-match-meta { grid-area:2 / 1 / 3 / -1; padding-inline-end:0 }
+  & .side-match-total { grid-area:3 / 1 / 4 / -1; justify-self:start }
+  & .side-match:not(.side-match-heading,:focus-visible) {
+    display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal;
+    text-align:start; width:100%;
+  }
+}
 #workspaceSidebar #sideSessionList .side-match:is([aria-current],:focus-visible) { outline:2px solid var(--focus); outline-offset:-2px }
 #chat article.search-hit { position:relative; outline:0 }
 #chat ::highlight(conversation-results) { color:var(--match-ink); background:var(--match-bg) }

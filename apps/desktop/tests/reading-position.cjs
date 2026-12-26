@@ -209,6 +209,10 @@ module.exports=async function verifyReadingPosition(executablePath) {
     await openBookmarks();
     await page.locator("#bookmarkList .bookmark-remove").click();
     assert.equal(await page.locator("#bookmarkList li").count(),0);
+    await page.locator("#bookmarkNotice button").click();
+    assert.equal(await page.locator("#bookmarkList .bookmark-jump strong").textContent(),"Cross-check the log");
+    assert.ok(await page.locator("#bookmarkList .bookmark-jump").evaluate(node=>node===document.activeElement));
+    await page.locator("#bookmarkList .bookmark-remove").click();
     await page.locator("#closeBookmarks").click();
     assert.equal(await page.locator("#prompt").inputValue(),"Preserve my draft.");
     await page.locator("#prompt").fill("");

@@ -172,6 +172,7 @@
 }
 #chat .expanded-table-tools { flex:none }
 #chat .table-search input[type=search] { font:var(--type-control) var(--ui); width:clamp(8rem,22vw,22rem); padding:6px }
+#chat .table-search select { max-width:min(36vw,12rem); padding:5px; font-size:var(--type-control) }
 #chat .table-filter { display:flex; gap:5px; align-items:center; font:var(--type-control) var(--ui); cursor:pointer }
 #chat .table-filter input { accent-color:var(--accent); margin:0 0 0 6px }
 #chat .table-row-count { margin-inline:4px; white-space:nowrap }

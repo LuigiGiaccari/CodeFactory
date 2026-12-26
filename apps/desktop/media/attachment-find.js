@@ -7,6 +7,7 @@ function createAttachmentFind(by,dialog) {
   const clearQuery=by("attachmentFindClear");
   const attached=by("attachmentText"), current=by("attachmentCurrentText");
   const gutter=document.createElement("span");
+  const savings=by("attachmentSavings");
   gutter.className="attachment-line-numbers";
   gutter.setAttribute("aria-hidden","true");
   let markdown, sourceDisabled, group, index, pre, position;
@@ -53,6 +54,8 @@ function createAttachmentFind(by,dialog) {
     group=undefined;
   }
   function select(at) {
+    const use=by("matchExcerpt");
+    use.hidden=true;
     const total=group?.offsets.length || 0;
     previous.disabled=next.disabled=total<2;
     if (!total) {
@@ -68,6 +71,10 @@ function createAttachmentFind(by,dialog) {
     const row=pre.textContent.slice(0,offset).match(/\r\n?|\n/g)?.length || 0;
     pre.parentElement.style.setProperty("--attachment-active-line",row);
     const line=(location?.startLine ?? 1)+row;
+    if (pre===attached && !by("attachmentSavings").hidden) {
+      use.dataset.line=String(line);
+      use.hidden=false;
+    }
     pointTo(line);
     status.textContent=(index+1)+" of "+total+" · Line "+line;
     const box=pre.parentElement, rect=box.getBoundingClientRect(), hit=range.getBoundingClientRect();
@@ -86,6 +93,32 @@ function createAttachmentFind(by,dialog) {
     }
     select(0);
   }
+  // Find and range selection share the same source, gutter and Markdown state.
+  function numberLines(source) {
+    const lines=1+(source.textContent.match(/\r\n?|\n/g)?.length || 0);
+    const start=location?.startLine ?? 1;
+    const length=location?.endLine ? Math.min(lines,location.endLine-start+1) : lines;
+    gutter.textContent=Array.from({length},(_,i)=>i+start).join("\n");
+    source.before(gutter);
+  }
+  function syncSource() {
+    if (pre) return;
+    if (savings.open && !savings.hidden) {
+      if (!source.hidden && !source.disabled && attached.hidden) {
+        markdown={top:attached.parentElement.scrollTop,left:attached.parentElement.scrollLeft};
+        source.click();
+      }
+      numberLines(attached);
+    } else {
+      gutter.remove();
+      if (markdown && !source.hidden && !source.disabled && !attached.hidden) {
+        source.click();
+        attached.parentElement.scrollTo(markdown.left,markdown.top);
+      }
+      markdown=undefined;
+    }
+  }
+  savings.addEventListener("toggle",syncSource);
   function restore() {
     if (!pre) return;
     const box=pre.parentElement;
@@ -100,12 +133,8 @@ function createAttachmentFind(by,dialog) {
     pre=scope.value==="current" ? current : attached;
     const box=pre.parentElement;
     position={top:box.scrollTop,left:box.scrollLeft};
-    const lines=1+(pre.textContent.match(/\r\n?|\n/g)?.length || 0);
-    const start=location?.startLine ?? 1;
-    const length=location?.endLine ? Math.min(lines,location.endLine-start+1) : lines;
-    gutter.textContent=Array.from({length},(_,i)=>i+start).join("\n");
     box.classList.add("numbered");
-    pre.before(gutter);
+    numberLines(pre);
     search();
   }
   function close(focus=false) {
@@ -116,19 +145,18 @@ function createAttachmentFind(by,dialog) {
     restore();
     pointTo();
     source.disabled=sourceDisabled;
-    if (markdown) {
-      source.click();
-      attached.parentElement.scrollTo(markdown.left,markdown.top);
-    }
+    by("matchExcerpt").hidden=true;
+    syncSource();
     if (focus) toggle.focus();
   }
   function open() {
     if (toggle.hidden) return;
     if (panel.hidden) {
       sourceDisabled=source.disabled;
-      markdown=!source.hidden && attached.hidden &&
-        {top:attached.parentElement.scrollTop,left:attached.parentElement.scrollLeft};
-      if (markdown) source.click();
+      if (!source.hidden && attached.hidden) {
+        markdown={top:attached.parentElement.scrollTop,left:attached.parentElement.scrollLeft};
+        source.click();
+      }
       source.disabled=true;
       scope.hidden=by("attachmentOnDisk").hidden || current.hidden;
       scope.options[1].textContent=by("attachmentCurrentHeading").textContent;
@@ -161,7 +189,7 @@ function createAttachmentFind(by,dialog) {
     event.preventDefault();
     event.stopPropagation();
   });
-  return {close,setLocation(value) {location=value;pointTo();},update() {
+  return {close,setLocation(value) {location=value;markdown=undefined;syncSource();pointTo();},update() {
     toggle.hidden=!attached.textContent || !by("attachmentImage").hidden;
     if (panel.hidden) pointTo();
   }};

@@ -129,8 +129,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const step=advance && !reviewed.has(key) ? nextReviewStep(false) : 0;
     const target=step && matches[selectedIndex()+step];
     if (advance && !target) return;
-    lastReview=advance ? {key,revision} : undefined;
-    if (advance) {
+    lastReview=reviewed.has(key) ? undefined : {key,revision,position:rememberHunk()};
+    if (lastReview) {
       const label=by("diffReviewSaved");
       label.textContent=label.title="Reviewed "+labels[selected.kind].toLowerCase()+" · "+selected.path;
       undoReview.hidden=false;
@@ -155,7 +155,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   advanceReview.onclick=()=>toggleReview(true);
   undoReview.onclick=()=>{
     if (!groups || !lastReview) return;
-    const {key,revision:expected}=lastReview;
+    const {key,revision:expected,position}=lastReview;
     lastReview=undefined;
     const marks=readMarks(groups.storage);
     const item=reviewScope.find(row=>reviewKey(row)===key);
@@ -168,8 +168,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     writeMarks(groups.storage,marks);
     reviewed.delete(key);
     collapsed.delete(item.kind);
-    filterChanges(true,undefined,false,item);
-    advanceReview.focus({preventScroll:true});
+    filterChanges(true,position,false,item);
+    undoReview.hidden=true;
+    (filtersToggle.getClientRects().length ? filtersToggle : fileToggle).focus({preventScroll:true});
   };
   nextPending.onclick=()=>stepFile(nextReviewStep(false));
   nextIncomplete.onclick=()=>stepFile(nextReviewStep(true));

@@ -342,7 +342,16 @@ function conversationCitation(label,target) {
   const plans = planControls(by,post,readDraft,saveDraft);
   const context = attachmentControls(by,post,{read:readDraft,save:saveDraft,text:()=>composerText(),recalling:isRecalling,
     offset:at=>pastes ? pastes.sourceOffset(at) : at,select:selectDraftRange,refresh:updateSend});
-  const insights = conversationInsights(by,post,estimateDraft,!editor);
+  const insights = conversationInsights(by,post,estimateDraft,!editor,text=>{
+    if (prompt.readOnly || prompt.disabled || isRecalling()) return "Return to an editable draft to add this finding.";
+    const addition=(prompt.value ? "\n\n" : "")+text;
+    if (composerText().length+addition.length>(pastes?.limit ?? prompt.maxLength))
+      return "This finding would exceed the draft limit. Try omitting the diff.";
+    const at=prompt.value.length;
+    context.links?.remember(at,at);
+    prompt.setRangeText(addition,at,at,"end");
+    prompt.dispatchEvent(new Event("input",{bubbles:true}));
+  });
   const budgetLine = by("providerBudgetInline"), budgetDetails = by("providerBudgetDetails");
   const budgetText = by("providerBudgetText"), budgetRefresh = by("refreshProviderBudget");
   const dollars = new Intl.NumberFormat(undefined,{style:"currency",currency:"USD"});
@@ -608,7 +617,7 @@ function conversationCitation(label,target) {
     post("subagentConversation",{conversationKey:reportingKey,start,id}),fileReference);
   let schedule, reservedSchedule;
   let scheduleDraft = "", editingSchedule, savingScheduleEdit=false, scheduleFormRevision;
-  const scheduleFields=["schedulePrompt","scheduleAt","scheduleFrequency","scheduleCount","scheduleInterval"];
+  const scheduleFields=["schedulePrompt","scheduleAt","scheduleFrequency","scheduleCount","scheduleInterval","scheduleUnit"];
   const scheduleSuffix=()=>editingSchedule ? ".scheduleEdit" : ".scheduleNew";
   function savedScheduleForm(key,suffix) {
     if (!key) return;
@@ -664,13 +673,25 @@ function conversationCitation(label,target) {
     by("scheduleRecurrence").hidden=!repeat;
     by("scheduleCount").disabled=!repeat;
     by("scheduleInterval").disabled=!repeat || !!editingSchedule?.cron;
+    const unit=Number(by("scheduleUnit").value)||1;
+    by("scheduleUnit").disabled=by("scheduleInterval").disabled;
+    by("scheduleInterval").max=String(43200/unit);
+    const count=repeat ? Number(by("scheduleCount").value) : 1;
+    const minutes=repeat ? Number(by("scheduleInterval").value)*unit : 0;
+    const start=scheduleInstant();
+    if (!editor && window.desktopSchedulePreview) {
+      window.desktopSchedulePreview(by("schedulePreview"),{
+        model:editingSchedule ? editingSchedule.model : by("models").value,
+        profile:editingSchedule ? editingSchedule.profile : by("presets").value,
+        cron:editingSchedule?.cron,remaining:open ? null : count,
+        intervalMinutes:minutes,nextAt:start,paused:editingSchedule?.paused,
+      });
+      return;
+    }
     if ((repeat || open) && editingSchedule?.cron) {
       by("schedulePreview").textContent="Following runs use cron "+editingSchedule.cron+" (local time)"+(open ? " until cancelled." : ".");
       return;
     }
-    const count=repeat ? Number(by("scheduleCount").value) : 1;
-    const minutes=repeat ? Number(by("scheduleInterval").value) : 0;
-    const start=scheduleInstant();
     const valid=Number.isFinite(start) && (!repeat || (Number.isInteger(count) && count>=2 && count<=10 &&
       Number.isInteger(minutes) && minutes>=1 && minutes<=43200));
     const times=valid ? Array.from({length:count},(_,i)=>new Date(start+i*minutes*60000).toLocaleString()) : [];
@@ -678,6 +699,7 @@ function conversationCitation(label,target) {
   }
   const changeScheduleTime=()=>{drawSchedulePreview();keepScheduleForm();};
   by("scheduleFrequency").onchange=changeScheduleTime;
+  by("scheduleUnit").onchange=changeScheduleTime;
   for (const id of ["scheduleCount","scheduleAt","scheduleInterval"]) by(id).oninput=changeScheduleTime;
   function fillScheduleForm(item,draft) {
     scheduleFormRevision=draft?.revision;
@@ -688,8 +710,9 @@ function conversationCitation(label,target) {
     by("scheduleFrequency").value=item?.remaining===null ? "open" : item?.remaining>1 ? "repeat" : "once";
     by("scheduleCount").value=item?.remaining>1 ? item.remaining : 2;
     by("scheduleInterval").value=item?.intervalMinutes ?? 20;
+    by("scheduleUnit").value="1";
     if (draft) {
-      for (const id of scheduleFields) by(id).value=draft.values[id];
+      for (const id of scheduleFields) if (draft.values[id]!==undefined) by(id).value=draft.values[id];
       updateScheduleDraft(by("schedulePrompt").value);
     }
     showScheduleDraft(!!draft);
@@ -713,10 +736,11 @@ function conversationCitation(label,target) {
       if (!matchesSchedule(editingSchedule,item)) by("scheduleStatus").textContent=stale;
       else if (by("scheduleStatus").textContent===stale) by("scheduleStatus").textContent="";
     }
-    const summary = item ? new Date(item.nextAt).toLocaleString()+" · "+(item.remaining===null ? "until cancelled" : item.remaining+" remaining") : "";
+    const summary = item ? (item.paused ? "Paused · " : "")+new Date(item.nextAt).toLocaleString()+" · "+(item.remaining===null ? "until cancelled" : item.remaining+" remaining") : "";
     by("scheduledDetails").hidden=!!editingSchedule;
     const recurrence = item?.cron ? " · cron "+item.cron+" (local time)" : item?.remaining>1 ? " · every "+item.intervalMinutes+" min" : "";
     by("scheduledDetails").textContent = item ? item.prompt+" — "+summary+recurrence : "";
+    if (!editor) by("manageSchedule").dataset.hasSchedule=String(!!item);
     actionLabel(by("manageSchedule")).textContent = summary ? "Scheduled follow-up · "+summary : "Scheduled follow-up";
   }
   by("runDueFollowup").onclick = () => {
@@ -727,6 +751,8 @@ function conversationCitation(label,target) {
     prompt.focus();
   };
   by("manageSchedule").onclick = () => {
+    if (!editor && by("conversationTitle")?.textContent)
+      by("scheduleHeading").textContent="Scheduled follow-up · "+by("conversationTitle").textContent;
     by("scheduleStatus").textContent = "";
     const edit=savedScheduleForm(draftKey,".scheduleEdit");
     editingSchedule=edit?.expected;
@@ -774,7 +800,7 @@ function conversationCitation(label,target) {
     }
     const fields={conversationKey:reportingKey,draftRevision:scheduleFormRevision,
       prompt:scheduleDraft,remaining:by("scheduleFrequency").value==="open" && editingSchedule?.cron ? null : repeat ? Number(by("scheduleCount").value) : 1,
-      ...(repeat && !editingSchedule?.cron && {intervalMinutes:Number(by("scheduleInterval").value)}),nextAt};
+      ...(repeat && !editingSchedule?.cron && {intervalMinutes:Number(by("scheduleInterval").value)*(Number(by("scheduleUnit").value)||1)}),nextAt};
     if (editingSchedule) {
       const {id,nextAt,remaining}=editingSchedule;
       savingScheduleEdit=true;

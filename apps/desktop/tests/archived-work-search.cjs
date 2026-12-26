@@ -309,6 +309,12 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.match(await advance.getAttribute("title"),/Updated harbor smoke tests.*Old harbor checklist/);
     await activity.selectOption("failed");
     assert.ok(await advance.isHidden());
+    await activity.selectOption("commands");
+    const failedCommand=page.locator("#sideAttentionRows .command-failure").first();
+    await failedCommand.click();
+    await page.locator("#reviewPreviewOutput").filter({hasText:"Build incomplete"}).waitFor();
+    await page.keyboard.press("Escape");
+    await current.and(page.locator(":focus")).waitFor();
     await activity.selectOption("complete");
     const mark=page.getByRole("button",{name:"Mark reviewed: Updated harbor smoke tests",exact:true});
     await current.press("Space");
@@ -316,9 +322,9 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.equal(await page.locator("#reviewPreviewReply").textContent(),"The check failed.");
     assert.match(await page.locator("#reviewPreviewFiles").textContent(),/1 file changed/);
     assert.equal(await page.locator("#reviewPreviewFailure code").textContent(),"check-release --target harbor-nightly");
-    await page.locator("#reviewPreviewNext").click();
+    await page.keyboard.press("ArrowRight");
     await page.locator("#reviewPreviewTitle").filter({hasText:archiveTitle}).waitFor();
-    await page.locator("#reviewPreviewPrevious").click();
+    await page.keyboard.press("ArrowLeft");
     await page.locator("#reviewPreviewTitle").filter({hasText:"Updated harbor smoke tests"}).waitFor();
     assert.equal(await page.locator("#sessions").inputValue(),active);
     await page.keyboard.press("Escape");
@@ -330,6 +336,10 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await page.locator("#reviewPreviewAdvance").click();
     await page.locator("#reviewPreviewTitle").filter({hasText:archiveTitle}).waitFor();
     assert.match(await page.locator("#reviewPreviewContext").textContent(),/Delivery/);
+    await page.locator("#reviewPreviewDialog #undoReview").click();
+    await page.locator("#reviewPreviewTitle").filter({hasText:"Updated harbor smoke tests"}).waitFor();
+    await page.locator("#reviewPreviewAdvance").click();
+    await page.locator("#reviewPreviewTitle").filter({hasText:archiveTitle}).waitFor();
     assert.equal(await page.locator("#sessions").inputValue(),active);
     assert.equal(await page.locator("#prompt").inputValue(),"Keep my unsent draft");
     await page.keyboard.press("Escape");

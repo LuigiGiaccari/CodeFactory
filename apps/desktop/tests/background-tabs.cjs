@@ -70,7 +70,16 @@ module.exports = async function verifyBackgroundTabs(executablePath) {
       await page.getByRole("tab",{name:title+" · Reviewed",exact:true}).waitFor();
     await page.getByRole("tab",{name:/^Equipment .*Unsent draft/}).waitFor();
     await page.locator("#switchConversationTab").click();
+    await query.fill("Review notes");
+    assert.ok(await page.locator("#closeFinishedTabs").isDisabled());
+    assert.match(await page.locator("#closeFinishedTabs").textContent(),/\(0\)/);
+    await page.locator("#reviewMatchedTabs").click();
+    await page.locator("#sideAttentionRows .attention-open").filter({hasText:"Review notes"}).waitFor();
+    assert.equal(await page.locator("#sideAttentionFilter").inputValue(),"tabs");
+    await page.locator("#sideAllChatsFilter").click();
+    await page.locator("#switchConversationTab").click();
     await query.fill("Pier survey");
+    assert.match(await page.locator("#closeFinishedTabs").textContent(),/\(1\)/);
     await page.locator("#closeFinishedTabs").click();
     const selectable=page.locator("#finishedTabsList input");
     assert.equal(await selectable.count(),1);

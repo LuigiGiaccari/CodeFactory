@@ -44,6 +44,14 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   assert.ok(await interval.isHidden());
   assert.ok(await interval.isDisabled());
   await frequency.selectOption("repeat");
+  const units=page.locator("#scheduleUnit");
+  await units.selectOption("1440");
+  await count.fill("5");
+  await interval.fill("2");
+  const finalRun=await page.evaluate(()=>
+    new Date(new Date(document.querySelector("#scheduleAt").value).getTime()+8*86400000).toLocaleString());
+  assert.ok((await preview.textContent()).includes("Final run · "+finalRun));
+  await units.selectOption("1");
   await count.fill("3");
   await interval.fill("45");
   await page.keyboard.press("Escape");

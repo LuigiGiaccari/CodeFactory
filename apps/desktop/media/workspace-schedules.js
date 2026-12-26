@@ -5,25 +5,33 @@
   const refresh=by("workspaceScheduleRefresh");
   const launch=by("workspaceSchedules"), badge=by("workspaceOverdue"), filter=by("workspaceScheduleFilter");
   const agenda=by("workspaceScheduleAgenda"), cron=by("workspaceScheduleCron");
+  const query=by("workspaceScheduleQuery"), project=by("workspaceScheduleProject"), state=by("workspaceScheduleReadiness");
+  const create=by("workspaceScheduleNew"), target=by("workspaceScheduleTarget"), manage=by("manageSchedule");
+  const unit=by("workspaceScheduleUnit"), preview=by("workspaceSchedulePreview");
   const prompt=by("workspaceSchedulePrompt"), runs=by("workspaceScheduleRuns"), interval=by("workspaceScheduleInterval");
   const fields=by("workspaceScheduleFields"), conflicts=by("workspaceScheduleConflicts");
   const unsaved=by("scheduleUnsaved"), apply=by("scheduleApply");
-  const editValues=()=>[prompt.value,time.value,runs.value,interval.value];
+  const editValues=()=>[prompt.value,time.value,runs.value,interval.value,unit.value];
   let originalValues, closeAfterSave=false, lastField;
   fields.addEventListener("focusin",event=>{ lastField=event.target; });
   const labels={prompt:"Message",nextAt:"Next run",remaining:"Runs remaining",intervalMinutes:"Interval (minutes)"};
   let displayedTime;
-  runs.oninput=()=>{interval.disabled=runs.valueAsNumber<=1 || !!selected?.cron;};
+  function updatePreview() {
+    interval.disabled=unit.disabled=runs.valueAsNumber<=1 || !!selected?.cron || action==="resume";
+    interval.max=String(43200/Number(unit.value));
+    if (action!=="cancel") window.desktopSchedulePreview(preview,{...selected,...readDraft(),paused:action!=="resume" && selected.paused});
+  }
+  fields.oninput=updatePreview;
   let revision=0, selected, action, timer, clock, saving=false;
   let visible=false;
   // Only scan for the active sidebar, on changes or when the next follow-up falls due.
-  function showCounts(times,partial,now) {
+  function showCounts(times,partial,now,total=times.length) {
     const count=times.filter(at=>at<=now).length;
     badge.hidden=!count;
     badge.textContent=String(count);
     badge.title="Show "+count+" overdue follow-up"+(count===1 ? "" : "s")+(partial ? " (some locations unavailable)" : "");
     badge.setAttribute("aria-label",badge.title);
-    filter.options[0].textContent="All ("+times.length+")";
+    filter.options[0].textContent="All ("+total+")";
     filter.options[1].textContent="Overdue ("+count+")";
     const future=times.find(at=>at>now);
     if (future) timer=setTimeout(()=>void load(),Math.min(2147483647,Math.max(1,future-Date.now())));
@@ -38,6 +46,31 @@
     minute:"2-digit",second:"2-digit",timeZoneName:"short"});
   const dayFormat=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",year:"numeric"});
   const timeFormat=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit"});
+  const previewTokens=new WeakMap();
+  window.desktopSchedulePreview=async (output,item)=>{
+    const token={};
+    previewTokens.set(output,token);
+    const {nextAt,remaining,intervalMinutes,cron}=item;
+    const count=remaining ?? 3;
+    const route=item.model ? "Model · "+item.model : "Automatic"+(item.profile ? " · "+item.profile : "");
+    const summary=[route,Intl.DateTimeFormat().resolvedOptions().timeZone,item.paused ? "Paused" : "",
+      cron ? "Cron "+cron+(remaining===null ? " · until cancelled" : "") : ""].filter(Boolean).join(" · ");
+    output.textContent=summary;
+    if (!Number.isSafeInteger(nextAt) || !Number.isInteger(count) || count<1 || count>10 ||
+        (!cron && count>1 && (!Number.isInteger(intervalMinutes) || intervalMinutes<1 || intervalMinutes>43200))) return;
+    try {
+      const times=cron && count>1 ? await api.workspaceSchedules({action:"previewCron",cron,nextAt,remaining}) :
+        Array.from({length:count},(_,i)=>nextAt+i*(intervalMinutes || 0)*60000);
+      if (previewTokens.get(output)!==token) return;
+      const local=times.map(at=>new Date(at).toLocaleString());
+      const labels=local.slice(0,3).map((text,index)=>
+        (remaining>1 && index===remaining-1 ? "Final run · " : (index+1)+". ")+text);
+      if (remaining>3) labels.push("Final run · "+local.at(-1));
+      output.textContent=[summary,item.paused ? "Planned times if resumed" : "Planned local runs",...labels].join("\n");
+    } catch {
+      if (previewTokens.get(output)===token) output.textContent=summary+"\nCould not preview these calendar dates.";
+    }
+  };
   const readinessLabels={ready:"Ready",closed:"Chat closed",busy:"Busy"};
   const readinessHelp={
     ready:"This chat is open and idle. Keep it open until the scheduled time.",
@@ -47,7 +80,9 @@
   function updateTimes() {
     const now=new Date();
     for (const time of list.querySelectorAll("time")) {
-      const due=new Date(time.dateTime), late=now-due;
+      const row=time.closest("li"), open=row.querySelector('[data-action="open"]');
+      const paused=row.dataset.paused==="true";
+      const due=new Date(time.dateTime), late=paused ? -1 : now-due;
       time.classList.toggle("overdue",late>=0);
       let label;
       if (late>=0) {
@@ -60,14 +95,15 @@
         time.textContent=day+"\n"+timeFormat.format(due);
       }
       time.setAttribute("aria-label",(label || time.textContent.replace("\n"," "))+" · "+time.title);
-      const row=time.closest("li"), open=row.querySelector('[data-action="open"]');
       const state=row.dataset.readiness, badge=row.querySelector(".agenda-readiness");
-      badge.dataset.state=badge.textContent=late>=0 ? "Overdue" : readinessLabels[state];
-      badge.title=late>=0 ? readinessLabels[state]+". The scheduled time has passed. Open the chat to inspect it without sending."
+      badge.dataset.state=badge.textContent=paused ? "Paused" : late>=0 ? "Overdue" : readinessLabels[state];
+      badge.title=paused ? "No follow-up will run until you resume. Time shown is the saved time." :
+        late>=0 ? readinessLabels[state]+". The scheduled time has passed. Inspect to open without sending."
         : readinessHelp[state];
       badge.setAttribute("aria-label",badge.textContent+". "+badge.title);
       const action=state==="closed" ? "Open chat in new tab" : "Open chat in existing tab";
-      open.setAttribute("aria-label",late>=0 ? "Open chat" : action);
+      open.textContent=late>=0 ? "Inspect without sending" : "Open chat";
+      open.setAttribute("aria-label",late>=0 ? open.textContent : action);
       open.title=late>=0 ? action+" without running this follow-up" : action;
       for (const action of row.querySelectorAll('[data-action="run"],[data-action="snooze"]'))
         action.hidden=late<0;
@@ -114,18 +150,22 @@
     runs.required=!selected?.cron;
     runs.placeholder=selected?.cron ? "Until cancelled" : "";
     interval.value=draft.intervalMinutes ?? "";
-    interval.disabled=draft.remaining===1 || !!selected?.cron;
-    interval.parentElement.hidden=!!selected?.cron;
+    unit.value="1";
+    unit.parentElement.hidden=interval.parentElement.hidden=!!selected?.cron;
     cron.hidden=!selected?.cron;
     if (selected?.cron) cron.replaceChildren("Following runs",recurrence(selected.cron));
     const date=new Date(draft.nextAt);
     time.value=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,19);
     time.defaultValue=time.value;
     displayedTime=draft.nextAt;
+    updatePreview();
   }
   function readDraft() {
-    return {prompt:prompt.value,nextAt:time.value===time.defaultValue ? displayedTime : new Date(time.value).getTime(),
-      remaining:selected?.cron && !runs.value ? null : runs.valueAsNumber,intervalMinutes:selected?.cron ? undefined : interval.valueAsNumber};
+    const date=new Date(time.value);
+    const valid=date.getTime()-date.getTimezoneOffset()*60000===Date.parse(time.value+"Z");
+    return {prompt:prompt.value,nextAt:time.value===time.defaultValue ? displayedTime : valid ? date.getTime() : NaN,
+      remaining:selected?.cron && !runs.value ? null : runs.valueAsNumber,
+      intervalMinutes:selected?.cron ? undefined : interval.valueAsNumber*Number(unit.value)};
   }
   function loadSaved(row) {
     selected=row;
@@ -140,16 +180,21 @@
     refresh.hidden=true;
     filter.hidden=true;
     status.textContent="";
-    const editing=kind==="edit";
-    by("workspaceScheduleSelection").textContent=(editing ? "Edit follow-up for " : "Cancel follow-up for ")+(row.title || "Untitled conversation");
-    fields.hidden=fields.disabled=!editing;
+    const editing=kind==="edit", resume=kind==="resume";
+    by("workspaceScheduleSelection").textContent=(editing ? "Edit follow-up for " : resume ? "Resume follow-up for " : "Cancel follow-up for ")+(row.title || "Untitled conversation");
+    fields.hidden=fields.disabled=preview.hidden=kind==="cancel";
+    prompt.readOnly=runs.readOnly=resume;
     conflicts.hidden=true;
     conflicts.replaceChildren();
     save.disabled=false;
-    save.textContent=editing ? "Save changes" : "Cancel follow-up";
+    save.textContent=editing ? "Save changes" : resume ? "Resume follow-up" : "Cancel follow-up";
     loadSaved(row);
+    if (resume) {
+      status.textContent="Missed runs will be skipped. Choose the next future time before resuming.";
+      if (row.nextAt<=Date.now()) writeDraft({...row,nextAt:Date.now()+20*60000});
+    }
     lastField=prompt;
-    (editing ? prompt : by("workspaceScheduleBack")).focus();
+    (editing ? prompt : resume ? time : by("workspaceScheduleBack")).focus();
     ++revision;
     clearTimeout(timer);
   }
@@ -203,6 +248,7 @@
     details.className="agenda-details";
     li.dataset.scheduleId=row.id;
     li.dataset.readiness=row.readiness;
+    li.dataset.paused=String(!!row.paused);
     const location=node("small",row.label);
     location.title=row.location;
     const title=node("strong",row.title || "Untitled conversation");
@@ -228,16 +274,17 @@
     const readiness=node("span","");
     readiness.className="agenda-readiness";
     details.append(readiness,title,prompt,toggle,location,node("small",count+repeat));
+    if (row.heldForReview) details.append(node("small","Held for inspection. Run now sends one follow-up."));
     if (row.cron) {
       const timing=recurrence(row.cron);
       timing.open=!!previous?.querySelector(".agenda-cron[open]");
       details.append(timing);
     }
-    const editButton=node("button","Edit");
-    editButton.setAttribute("aria-label","Edit follow-up");
+    const editButton=node("button",row.paused ? "Resume" : "Edit");
+    if (!row.paused) editButton.setAttribute("aria-label","Edit follow-up");
     editButton.type="button";
     editButton.dataset.action="edit";
-    editButton.onclick=()=>edit(row,"edit");
+    editButton.onclick=()=>edit(row,row.paused ? "resume" : "edit");
     const open=node("button","Open chat");
     open.type="button";
     open.dataset.action="open";
@@ -271,14 +318,77 @@
     more.popoverTargetElement=menu;
     const cancel=node("button","Cancel follow-up");
     cancel.type="button";
-    cancel.autofocus=true;
     cancel.onclick=()=>{ menu.hidePopover(); edit(row,"cancel"); };
+    if (!row.paused) {
+      const pause=node("button","Pause follow-up");
+      pause.type="button";
+      pause.autofocus=true;
+      pause.onclick=async()=>{
+        if (saving) return;
+        menu.hidePopover();
+        saving=dialog.inert=true;
+        const {id,nextAt,remaining,sessionId,projectId,folder,treeId}=row;
+        let message;
+        try {
+          await api.workspaceSchedules({action:"pause",sessionId,projectId,folder,treeId,expected:{id,nextAt,remaining}});
+          message="Paused. No further runs until you resume.";
+        } catch (error) { message=readableError(error); }
+        finally { saving=dialog.inert=false; }
+        refresh.focus();
+        await load(message);
+      };
+      menu.append(pause);
+    }
     menu.append(cancel);
     const actions=document.createElement("div");
     actions.className="agenda-actions";
     actions.append(open,run,...snoozeControls(row),editButton,more,menu);
     li.append(next,details,actions);
     return li;
+  }
+  let latest;
+  function renderRows(message="",focusId,focusAction) {
+      if (!latest || !dialog.open || selected) return;
+      const {rows,unavailable}=latest;
+      const now=Date.now(), overdue=filter.value==="overdue", attention=filter.value==="attention";
+      const active=rows.filter(row=>!row.paused);
+      showCounts(active.map(row=>row.nextAt),unavailable.length>0,now,rows.length);
+      const blocked=active.filter(row=>row.nextAt<=now || row.readiness!=="ready");
+      filter.options[2].textContent="Needs attention ("+blocked.length+")";
+      const terms=query.value.trim().toLowerCase().split(/\s+/);
+      const matches=row=>(!project.value || (row.projectId ?? "standalone")===project.value) &&
+        (state.value==="all" || (row.paused ? "paused" : row.readiness)===state.value) &&
+        terms.every(term=>[row.label,row.location,row.title,row.prompt].some(text=>text?.toLowerCase().includes(term)));
+      const scope=attention ? blocked : overdue ? active.filter(row=>row.nextAt<=now) : [...active,...rows.filter(row=>row.paused)];
+      const shown=scope.filter(matches);
+      const focused=document.activeElement;
+      const id=focusId ?? focused.closest("li")?.dataset.scheduleId;
+      const kind=focusAction ?? (focused.closest(".agenda-menu") ? "more" : focused.dataset.action);
+      const previous=new Map(Array.from(list.children,li=>[li.dataset.scheduleId,li]));
+      let group;
+      const today=new Date(now).toDateString();
+      list.replaceChildren(...shown.map(row=>{
+        const item=makeRow(row,previous.get(row.id));
+        const label=row.paused ? "Paused follow-ups" : row.nextAt<=now ? "Overdue" :
+          new Date(row.nextAt).toDateString()===today ? "Today" : "Later";
+        if (label!==group) item.dataset.group=group=label;
+        return item;
+      }));
+      by("workspaceScheduleHelp").textContent=shown.some(row=>!row.paused && row.nextAt<=now) ?
+        "Reopening a chat normally sends one overdue follow-up. Inspect holds it. Run now sends one when idle, skipping other missed times." :
+        "Keep chats open to run follow-ups. Busy chats wait until idle. Times are local.";
+      updateTimes();
+      updatePreviews();
+      if (id) {
+        const row=Array.from(list.children).find(li=>li.dataset.scheduleId===id);
+        (Array.from(row?.querySelectorAll("[data-action]") || []).find(control=>control.dataset.action===kind) || refresh).focus();
+      }
+      const partial=by("workspaceScheduleUnavailable");
+      partial.hidden=!unavailable.length;
+      partial.querySelector("ul").replaceChildren(...unavailable.map(label=>node("li",label)));
+      const empty=scope.length ? "No matches for these filters" : attention ? "No follow-ups need attention" : overdue ? "No overdue follow-ups" : unavailable.length ? "No follow-ups" : "No scheduled follow-ups";
+      const suffix=unavailable.length ? " found in available conversations." : ".";
+      status.textContent=[message,!shown.length && empty+suffix].filter(Boolean).join(" ");
   }
   async function load(message="",focusId,focusAction) {
     if (selected) return;
@@ -292,28 +402,12 @@
       }
       const {rows,unavailable}=await api.workspaceSchedules({action:"list"});
       if (ticket!==revision || !dialog.open) return;
-      const now=Date.now(), overdue=filter.value==="overdue", attention=filter.value==="attention";
-      showCounts(rows.map(row=>row.nextAt),unavailable.length>0,now);
-      const blocked=rows.filter(row=>row.nextAt<=now || row.readiness!=="ready");
-      filter.options[2].textContent="Needs attention ("+blocked.length+")";
-      const shown=attention ? blocked : overdue ? rows.filter(row=>row.nextAt<=now) : rows;
-      const focused=document.activeElement;
-      const id=focusId ?? focused.closest("li")?.dataset.scheduleId;
-      const kind=focusAction ?? (focused.closest(".agenda-menu") ? "more" : focused.dataset.action);
-      const previous=new Map(Array.from(list.children,li=>[li.dataset.scheduleId,li]));
-      list.replaceChildren(...shown.map(row=>makeRow(row,previous.get(row.id))));
-      updateTimes();
-      updatePreviews();
-      if (id) {
-        const row=Array.from(list.children).find(li=>li.dataset.scheduleId===id);
-        (Array.from(row?.querySelectorAll("[data-action]") || []).find(control=>control.dataset.action===kind) || refresh).focus();
-      }
-      const partial=by("workspaceScheduleUnavailable");
-      partial.hidden=!unavailable.length;
-      partial.querySelector("ul").replaceChildren(...unavailable.map(label=>node("li",label)));
-      const empty=attention ? "No follow-ups need attention" : overdue ? "No overdue follow-ups" : unavailable.length ? "No follow-ups" : "No scheduled follow-ups";
-      const suffix=unavailable.length ? " found in available conversations." : ".";
-      status.textContent=[message,!shown.length && empty+suffix].filter(Boolean).join(" ");
+      latest={rows,unavailable};
+      const old=project.value;
+      const projects=new Map(rows.map(row=>[row.projectId ?? "standalone",row.projectName]));
+      project.replaceChildren(new Option("All projects",""),...Array.from(projects,([id,name])=>new Option(name,id)));
+      if (projects.has(old)) project.value=old;
+      renderRows(message,focusId,focusAction);
     } catch (error) {
       if (ticket!==revision) return;
       if (dialog.open) status.textContent=readableError(error);
@@ -328,6 +422,11 @@
     selected=undefined;
   }
   function reconcile(latest,draft) {
+    if (latest && !!latest.paused!==!!selected.paused) {
+      status.textContent="The pause status changed elsewhere. Copy your edits, then reopen the updated schedule.";
+      save.disabled=true;
+      return false;
+    }
     if (!latest || (latest.seriesId ?? latest.id)!==(selected.seriesId ?? selected.id)) {
       status.textContent="The original follow-up ended or was canceled. You can copy your edits before going back.";
       save.disabled=true;
@@ -374,7 +473,20 @@
     return false;
   }
   const readableError=error=>error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/,"");
+  function updateDestination() {
+    create.disabled=manage.hidden || manage.disabled;
+    create.textContent=manage.dataset.hasSchedule==="true" ? "Current follow-up" : "New follow-up";
+    target.textContent=create.disabled ? "Select a saved conversation to schedule a follow-up." : by("conversationTitle").textContent;
+    target.title=target.textContent;
+  }
+  const destinationObserver=new MutationObserver(()=>{ if (dialog.open) updateDestination(); });
+  destinationObserver.observe(manage,{attributes:true,attributeFilter:["hidden","disabled","data-has-schedule"]});
+  destinationObserver.observe(by("conversationTitle"),{childList:true});
   function openAgenda(scope) {
+    latest=undefined;
+    query.value=project.value="";
+    state.value="all";
+    updateDestination();
     filter.value=scope;
     showList();
     list.replaceChildren();
@@ -387,6 +499,15 @@
   }
   launch.onclick=()=>openAgenda("all");
   badge.onclick=()=>openAgenda("overdue");
+  create.onclick=()=>{
+    if (manage.hidden || manage.disabled) return;
+    dialog.close();
+    manage.click();
+  };
+  query.oninput=state.onchange=project.onchange=()=>{
+    clearTimeout(timer);
+    renderRows();
+  };
   filter.onchange=()=>void load();
   function leaveEditor(close) {
     if (close) return dialog.close();
@@ -433,7 +554,7 @@
           if (!reconcile(result.latest,draft)) return;
           continue;
         }
-        const message=action==="cancel" ? "Follow-up canceled." :
+        const message=action==="cancel" ? "Follow-up canceled." : action==="resume" ? "Resumed. Next run · "+localFormat.format(draft.nextAt) :
           attempt ? "Follow-up updated with your edits and the latest schedule changes." : "Follow-up updated.";
         if (closeOnSuccess) return dialog.close();
         showList();
