@@ -56,7 +56,9 @@ module.exports = async function verifyBackgroundTabs(executablePath) {
     await query.fill("Invoice");
     await Promise.all([reopened.waitForEvent("close"),query.press("Control+Delete")]);
     await page.locator("#tabChoices [data-closed]").waitFor();
-    await query.press("Escape");
+    // Escape in a nonempty search field clears the filter before dismissing the dialog.
+    await page.getByRole("button",{name:"Close tab search"}).click();
+    await page.locator("#tabSwitcher").waitFor({state:"hidden"});
 
     await add(ids["Review notes"]);
     const equipment = await add(ids.Equipment);
