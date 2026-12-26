@@ -318,25 +318,13 @@ function attachmentSavings(by) {
   const excerpt=by("attachmentExcerpt"), apply=by("applyAttachmentLines");
   const toggle=by("toggleAttachmentExcerpt"), pre=by("attachmentText"), box=pre.parentElement;
   const selection=by("useAttachmentSelection"), join=by("matchExcerpt"), padding=by("matchContext");
-  const numbers=document.createElement("span");
-  numbers.className="attachment-line-numbers range-numbers";
-  numbers.setAttribute("aria-hidden","true");
-  pre.before(numbers);
-  let span, restoreSource=false;
+  let span;
   toggle.onclick=()=>{
     excerpt.hidden=!excerpt.hidden;
     toggle.setAttribute("aria-expanded",String(!excerpt.hidden));
   };
   panel.ontoggle=()=>{
     box.classList.toggle("trimming",panel.open);
-    const source=by("attachmentSource");
-    if (panel.open && pre.hidden && !source.hidden && !source.disabled) {
-      restoreSource=true;
-      source.click();
-    } else if (!panel.open && restoreSource) {
-      restoreSource=false;
-      if (!pre.hidden && !source.hidden && !source.disabled) source.click();
-    }
   };
   document.addEventListener("selectionchange",()=>{
     const sel=getSelection();
@@ -371,12 +359,10 @@ function attachmentSavings(by) {
     requestAnimationFrame(()=>box.scrollIntoView({block:"nearest"}));
   };
   return (format,location,canTrim)=>{
-    restoreSource=false;
     box.classList.remove("trimming");
     selection.hidden=join.hidden=true;
     toggle.setAttribute("aria-expanded","false");
     span=undefined;
-    numbers.textContent="";
     panel.hidden=true;
     panel.open=false;
     apply.hidden=!canTrim;
@@ -388,7 +374,6 @@ function attachmentSavings(by) {
     const lines=text.match(/[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$/g) || [];
     if (lines.length<2) return;
     const first=location?.startLine ?? 1, last=first+lines.length-1;
-    numbers.textContent=lines.map((_,i)=>first+i).join("\n");
     start.value=start.min=end.min=first;
     end.value=end.max=start.max=last;
     const full=tokens(text);

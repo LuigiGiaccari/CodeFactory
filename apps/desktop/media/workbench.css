@@ -1047,7 +1047,6 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
   flex:1 0 auto; padding-inline:12px; white-space:pre; font:400 var(--type-code) var(--mono);
   background:linear-gradient(var(--line-tint),var(--line-tint)) 0 calc(var(--attachment-active-line,-1) * 1lh)/100% 1lh no-repeat;
 }
-.attachment-preview-content:not(.trimming) .range-numbers, .numbered .range-numbers { display:none }
 #attachmentsDialog .attachment-preview-content.trimming > #attachmentText {
   white-space:pre; font:400 var(--type-code) var(--mono);
   background:linear-gradient(var(--line-tint),var(--line-tint)) 0 calc(var(--attachment-active-line,-1)*1lh)/100% 1lh no-repeat,

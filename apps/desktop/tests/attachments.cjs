@@ -170,6 +170,7 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     }),"The line 8 highlight aligns with the active line in the gutter");
     await review.locator("#matchContext").fill("1");
     await review.locator("#useAttachmentMatch").click();
+    assert.equal(await review.locator(".attachment-line-numbers").count(),1);
     assert.equal(await review.locator("#attachmentStart").inputValue(),"7");
     assert.equal(await review.locator("#attachmentEnd").inputValue(),"9");
     assert.equal(await review.locator("#attachmentExcerpt").textContent(),"```js\n  const cents = 12;\n```");
