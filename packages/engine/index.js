@@ -10,7 +10,7 @@ import { recordEmptyOutputLimit, recordOperationFailure, recordProviderFailure, 
 import { maxReportedFinishReasons, safeProviderDetails, safeTransportDiagnostics } from "./provider-details.js";
 import { automaticInputLimit, isModelExcluded, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
-import { agentTools, customizationCatalog, selectedInstructions, setCustomizationEnabled } from "./customizations.js";
+import { agentTools, customizationCatalog, customizationPreview, selectedInstructions, setCustomizationEnabled } from "./customizations.js";
 import { announcesToolAction, formatAnswer, generateConversationTitle, reviewEdits, taskTitle } from "./finish-turn.js";
 import { reviewChanges, reviewRevisions } from "./git-review.js";
 import { promptDiff } from "./review-diff.js";
@@ -1598,7 +1598,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       const inferences = [], matching=[];
       const score=filter?.order && inferenceMetric(filter.order);
       for (const [index,entry] of (session.ledger ?? []).entries()) {
-        if (entry.kind === "import-total") continue;
+        if (entry.kind === "import-total" || filter?.callIndex!==undefined && index+1!==filter.callIndex) continue;
         const call=inferenceUsage(entry,index+1);
         if (filter?.model!==undefined && filter.model!==call.model || filter?.failures && call.status!=="failed" ||
             score && !Number.isFinite(score(call))) continue;
@@ -1628,8 +1628,8 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     },
     providerBudget: accountBudgetReader(config.connection),
     responseDetail: ({workspace,value}={}) => responseDetail(preferencesHome,workspace,value),
-    async customizationCatalog({workspace,sessionId,mode,model,profile,editorTools,sideQuestion}) {
-      const items=await customizationCatalog({workspace,preferencesHome});
+    async customizationCatalog({workspace,sessionId,mode,model,profile,editorTools,sideQuestion,includeSummary}) {
+      const items=await customizationCatalog({workspace,preferencesHome,includeSummary});
       if (items.some(item=>item.tools)) {
         const available=await this.estimateContext({workspace,sessionId,mode,model,profile,editorTools,sideQuestion,
           prompt:"",contextOnly:true,customizations:{},catalogPreview:true});
@@ -1642,6 +1642,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     async customizationSelection({workspace,sessionId}) {
       return sessionId ? (await readManifest(home,workspace,sessionId)).customizations : undefined;
     },
+    customizationPreview,
     setCustomizationEnabled: input => setCustomizationEnabled(preferencesHome,input),
     async setCustomizations({workspace,sessionId,selection}) {
       const root=await fs.realpath(workspace);

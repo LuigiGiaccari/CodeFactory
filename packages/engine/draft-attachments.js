@@ -205,7 +205,8 @@ export function draftAttachmentStore(home) {
       const files = items.filter(item=>typeof item?.name==="string")
         .map(item=>({name:item.name,sourcePath:draftSourcePath(item)}));
       const text = typeof manifest.composer?.text==="string" ? manifest.composer.text : "";
-      if (files.length || text.trim()) result.set(key,{files,text,edited:stat.mtimeMs});
+      const queued=manifest.composer?.pending && manifest.composer.pending!=="[]";
+      if (files.length || text.trim() || queued) result.set(key,{files,text,edited:stat.mtimeMs,...(queued && {queued:true})});
     }
     return result;
   }

@@ -338,6 +338,9 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     const failedCommand=page.locator("#sideAttentionRows .command-failure").first();
     await failedCommand.click();
     await page.locator("#reviewPreviewOutput").filter({hasText:"Build incomplete"}).waitFor();
+    await page.locator("#reviewLogQuery").fill("incomplete");
+    assert.equal(await page.locator("#reviewLogCount").innerText(),"1 of 1");
+    await page.locator("#reviewLogQuery").fill("");
     await page.keyboard.press("Escape");
     await current.and(page.locator(":focus")).waitFor();
     await activity.selectOption("complete");
@@ -348,6 +351,12 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.match(await page.locator("#reviewPreviewFiles").textContent(),/1 file changed/);
     await page.locator("#reviewPreviewFiles").click();
     await page.locator("#reviewFilesList .work-add").filter({hasText:"+new"}).waitFor();
+    await page.locator("#reviewFileQuery").fill("nonexistent.txt");
+    assert.equal(await page.locator("#reviewFilesList details:visible").count(),0);
+    await page.locator("#reviewFileQuery").fill("");
+    await page.locator("#reviewCollapse").click();
+    assert.equal(await page.locator("#reviewFilesList details[open]").count(),0);
+    await page.locator("#reviewExpand").click();
     await page.keyboard.press("Escape");
     assert.ok(await page.locator("#reviewPreviewDialog").isVisible());
     assert.equal(await page.locator("#reviewPreviewFailure code").textContent(),"check-release --target harbor-nightly");

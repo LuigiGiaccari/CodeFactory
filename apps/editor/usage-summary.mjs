@@ -36,7 +36,7 @@ export function usageMarkdown({startedAt,budget,cost,inferences},context={},filt
     "Known uncached input: "+(tokenMix?.inputReported ? count(tokenMix.input) : "Unreported"),
     "Output: "+tokenCount(cost,"outputTokens"),
     "Cache hit rate: "+rate(cost.cacheSample),
-    ...(filter ? ["Scope: "+field(exportScope(filter)),"Includes recorded calls across all matching pages."] : ["",
+    ...(filter ? ["Scope: "+field(exportScope(filter)),filter.callIndex ? "Includes the selected call only." : "Includes recorded calls across all matching pages."] : ["",
     "Context model: "+field(typeof context?.model==="string" ? context.model : "Unavailable"),
     "Estimated context tokens: "+count(context?.estimatedTokens),
     "Model context window: "+count(context?.contextWindow),
@@ -65,7 +65,8 @@ function totalTokens(usage) {
   return usage?.totalTokens ?? (Number.isFinite(usage?.inputTokens) && Number.isFinite(usage.outputTokens)
     ? usage.inputTokens+usage.outputTokens : undefined);
 }
-function exportScope({model,failures,order}) {
+function exportScope({model,failures,order,callIndex}) {
+  if (callIndex) return "Selected call #"+callIndex;
   const sort=({tokens:"Most tokens",duration:"Slowest"})[order] || (order ? "Highest "+order.slice(5)+" cost" : "Chronological");
   return [model===undefined ? "All models" : model ?? "Unattributed",failures ? "Failed only" : "All statuses",sort].join(" · ");
 }

@@ -7,7 +7,7 @@ const {createHash,randomUUID} = require("node:crypto");
 const {createCrashStore} = require("./crash-records.cjs");
 const {monitorChatWindow, reviewPendingCrashes} = require("./crash-monitor.cjs");
 const {clipboardMenuItems} = require("./browser.cjs");
-const {openProjectTerminal} = require("./terminal.cjs");
+const {openProjectTerminal,terminalChoices} = require("./terminal.cjs");
 const {closeOptions,backgroundTargets} = require("./conversation-tabs.cjs");
 
 app.on("web-contents-created", (_event, contents) => {
@@ -320,11 +320,23 @@ async function initialize() {
     const root=chat?.host.activeWorkspace();
     return chat && root===chat.publishedRoot && chat.projectId()===chat.publishedProject ? root : undefined;
   }
+  ipcMain.handle("codefactory:terminal-options", async (event,choice) => {
+    if (!fromChat(event)) throw Error("Open a conversation first.");
+    const choices=await terminalChoices();
+    if (choice!==undefined) {
+      if (!choices.some(item=>item.id===choice)) throw Error("Choose an installed terminal.");
+      await save({terminal:choice});
+      for (const {contents} of conversations.values()) if (!contents.isDestroyed())
+        contents.send("codefactory:response",{type:"terminalChanged",choices,current:choice});
+    }
+    return {choices,current:settings.terminal || "powershell"};
+  });
+  const launchTerminal=workspace=>openProjectTerminal(workspace,process.platform,settings.terminal);
   ipcMain.handle("codefactory:open-terminal", (event, workspaceKey) => {
     const chat = fromChat(event), workspace = publishedWorkspace(chat);
     if (!workspace || !workspaceKey || workspaceKey !== chat.workspaceKey)
       throw Error("Choose a project to open a terminal.");
-    return openProjectTerminal(workspace);
+    return launchTerminal(workspace);
   });
   const {jobActions,listWorkspaceJobs}=await import(pathToFileURL(path.join(__dirname,"engine/jobs.js")).href);
   ipcMain.handle("codefactory:workspace-jobs",async (event,request)=>{
@@ -745,7 +757,7 @@ async function initialize() {
       if (publishedWorkspace(chat)!==workspace || request.workspaceKey!==chat.workspaceKey) throw Error("The workspace changed.");
       const change = await require("./workspace-files.cjs").treeOperation(entry?.root || workspace,request,{
         trash:file=>shell.trashItem(file), reveal:file=>shell.showItemInFolder(file),
-        terminal:openProjectTerminal, copyText:value=>clipboard.writeText(value),
+        terminal:launchTerminal, copyText:value=>clipboard.writeText(value),
         attach:file=>request.directory
           ? chat.host.attachSelection({kind:"text",name:"Folder · "+path.basename(file),text:file},workspace,request.conversationKey,true)
           : chat.host.attachDroppedFiles([file],request.conversationKey)
@@ -786,11 +798,11 @@ async function initialize() {
           if (!Array.isArray(request.items) || request.items.length>4) throw Error("Invalid patch search batch.");
           result=await Promise.all(request.items.map(async ({kind,path})=>{
             try {
-              const {diff,revision}=await readProjectDiff(root,kind,path,controller.signal,{complete:true,workingLines:false});
-              return revision ? {diff,revision} : null;
+              const {diff,revision,notice}=await readProjectDiff(root,kind,path,controller.signal,{complete:true,workingLines:false});
+              return revision ? {diff,revision} : {notice};
             } catch {
               controller.signal.throwIfAborted();
-              return null; // Missing or unreadable changes count as skipped.
+              return {notice:"Missing or unreadable change.",retry:true};
             }
           }));
         } else if (request.action === "projectDiffs") {
@@ -1506,6 +1518,27 @@ async function initialize() {
       draftViews.set(win,{query:view.query,all:view.all});
     return draftViews.get(win);
   });
+  ipcMain.handle("codefactory:save-private-draft",async (event,key,composer)=>{
+    const chat=fromChat(event);
+    if (!chat?.secondary || chat!==activeByWindow.get(chat.win) || chat.host.isRunning())
+      throw Error("Return to an idle tab before saving its drafts.");
+    const entry=draftCandidates(chat,await sidebarGroups()).get(key);
+    if (!entry || !composer || !["text","pastes","mentions","model","pending","queuePaused","queueEdit"]
+      .every(name=>typeof composer[name]==="string" && composer[name].length<=2000000) || !["","1"].includes(composer.queuePaused))
+      throw Error("This draft cannot be saved. Return to its conversation and try again.");
+    for (const other of conversations.values()) {
+      if (entry.sessionId && other!==chat && other.draftKey===key)
+        throw Error("This conversation is open in another tab. Keep editing to preserve both drafts.");
+    }
+    const saved=await trackAction("closeSavedConversationTab",chat.host.savePrivateDraft(key,entry,composer),chat.win);
+    if (!entry.sessionId) chat.newDraftIds.delete(key.split(".")[0]);
+    for (const other of conversations.values()) {
+      other.send({type:"savedTabDraft",...saved});
+      if (!entry.sessionId && other.workspaceKey===key.split(".")[0]) void other.refreshHistory();
+    }
+    if (!entry.sessionId) announceProjectHistory(entry.projectId,true);
+    return saved.draftKey;
+  });
   ipcMain.handle("codefactory:list-drafts",async (event,keys,allTabs) => {
     const chat=fromChat(event);
     if (!chat || !Array.isArray(keys)) throw Error("Open a Desktop tab to find drafts.");
@@ -1528,6 +1561,7 @@ async function initialize() {
         const {files=[],text="",edited=0}=saved.get(key) || {};
         const names=attachmentNames(files), snapshot=local.get(key);
         rows.push({...entry,key,targetId,remote,tab:all ? index+1 : undefined,
+          private:owner.secondary && !!snapshot && !snapshot.saved,queued:!!(snapshot?.queued || saved.get(key)?.queued),
           text:snapshot?.text || text,edited:Math.max(snapshot?.edited || 0,edited),
           files:snapshot?.files || files.map((file,i)=>({name:names[i],path:file.sourcePath}))});
       }
@@ -2024,14 +2058,14 @@ async function initialize() {
       return engineMod.createEngine({profilePath,home:scope,preferencesHome:dataHome(),
         ...(projectId && {projectMemory:true,defaultProjectRoots:workspace=>draftProjectRoots(scope,projectId,workspace)})});
     }
-    async function publishFirstDraft({workspace,sessionId,title,mode,actPermissions,customizations},stage) {
-      const home=sessionHome(), projectId=currentProjectId;
+    async function publishFirstDraft({workspace,sessionId,title,mode,actPermissions,customizations,projectId=currentProjectId},stage) {
+      const home=projectHome(dataHome(),projectId ? projectById(settings,projectId) : undefined);
       return withWorktreeRun(home,workspace,()=>withSession(home,workspace,sessionId,async(session,root,save)=>{
         if (sessionId && !session.promptDraft) throw Error("This conversation changed. Keep editing and try again.");
         if (projectId && !session.projectRoots) session.projectRoots=await draftProjectRoots(home,projectId,root);
         if (actPermissions) session.actPermissions=actPermissions;
         if (customizations) session.customizations=customizations;
-        session.mode=mode;
+        if (mode) session.mode=mode;
         session.firstDraftTitle=title;
         delete session.promptDraft;
         return {...await stage(session.sessionId,save),sessionId:session.sessionId};

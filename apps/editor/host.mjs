@@ -617,7 +617,7 @@ export function createChatHost(api) {
           instance = await getEngine();
           if (message.type === "createSchedule") {
             const {prompt,nextAt,remaining,intervalMinutes,model,profile} = message;
-            await instance.scheduleFollowup({...scope,prompt,nextAt,remaining,intervalMinutes,model,profile});
+            await instance.scheduleFollowup({...scope,prompt,nextAt,remaining,intervalMinutes,model,profile,...(message.cron && {cron:message.cron})});
           } else if (message.type === "editSchedule") {
             const {prompt,nextAt,remaining,intervalMinutes,expected} = message;
             const item=await instance.editScheduledFollowup({...scope,prompt,nextAt,remaining,intervalMinutes,expected});
@@ -715,15 +715,20 @@ export function createChatHost(api) {
         const key=message.conversationKey;
         if (!workspace || key!==conversationKey) return;
         const filter={model:message.model,failures:message.failures===true,order:message.order};
+        if (message.callIndex!==undefined) {
+          if (!Number.isSafeInteger(message.callIndex) || message.callIndex<1) return;
+          filter.callIndex=message.callIndex;
+        }
         let text="";
         try {
           const instance=await getEngine();
           const snapshot=await instance.conversationUsageSummary({workspace,sessionId:activeUsageSession || sessionId,filter});
           if (key!==conversationKey || lifetime.signal.aborted) return;
+          if (filter.callIndex && snapshot.inferences.length!==1) throw Error("The selected call is no longer available.");
           const csv=message.format==="csv";
           const report=csv ? callsCsv(snapshot,filter) : usageMarkdown(snapshot,message.context,filter);
           const file=await api.saveCallReport(report,csv);
-          if (file) text="Saved "+snapshot.inferences.length+" calls to "+file+".";
+          if (file) text="Saved "+snapshot.inferences.length+(snapshot.inferences.length===1 ? " call to " : " calls to ")+file+".";
         } catch (error) {text=error.message;}
         if (key===conversationKey) post("callExportStatus",{conversationKey:key,text});
       } else if (message.type==="copyUsageSummary" || message.type==="saveUsageSummary") {
@@ -828,20 +833,24 @@ export function createChatHost(api) {
           if (api.openGitReviewLine) await api.openGitReviewLine(workspace,finding.path,finding.line,finding.sourceLine);
           post("gitReviewLocation",{ticket:message.ticket,workspaceKey:locationKey(),path:finding.path,line:finding.line,native:!!api.openGitReviewLine});
         } catch { post("gitReviewLocation",{ticket:message.ticket,index:message.index,error:"This line is unavailable or has changed in the working file. The reviewed excerpt is shown."}); }
-      } else if (["getCustomizations","setCustomizations","setCustomizationEnabled"].includes(message.type)) {
+      } else if (["getCustomizations","setCustomizations","setCustomizationEnabled","previewCustomization"].includes(message.type)) {
         if (message.conversationKey!==conversationKey || !workspace) return;
         try {
           const instance=await getEngine();
-          if (message.type==="setCustomizations") {
+          if (message.type==="previewCustomization") {
+            const text=await instance.customizationPreview({workspace,id:message.id,kind:message.kind,revision:message.revision});
+            post("customizationPreview",{conversationKey:message.conversationKey,scan:message.scan,id:message.id,text});
+          } else if (message.type==="setCustomizations") {
             const selection=await instance.setCustomizations({workspace,sessionId,selection:message.selection});
             if (!sessionId) draftCustomizations=selection;
             post("customizationsSaved",{conversationKey,selection});
           } else {
             const availabilityChanged=message.type==="setCustomizationEnabled";
             if (availabilityChanged) {
-              await instance.setCustomizationEnabled({workspace,kind:message.kind,id:message.id,enabled:message.enabled});
+              await instance.setCustomizationEnabled({workspace,kind:message.kind,id:message.id,ids:message.ids,enabled:message.enabled});
             }
             const items=await instance.customizationCatalog({workspace,sessionId,mode,model:message.model || undefined,
+              includeSummary:message.includeSummary===true,
               profile:message.profile || undefined,editorTools:api.editorContext?.tools,sideQuestion:message.sideQuestion===true});
             const selection=draftCustomizations ?? await instance.customizationSelection({workspace,sessionId});
             post("customizations",{conversationKey:message.conversationKey,scan:message.scan,items,selection,availabilityChanged});
@@ -1621,6 +1630,21 @@ export function createChatHost(api) {
       return context.addFiles(files);
     });
   }
+  // Keys and locations come from the main process's current draft catalogue.
+  function savePrivateDraft(source,location,composer) {
+    return enqueue(async()=>{
+      const options={parkedWorkspace:location.workspace};
+      if (location.sessionId) return context.saveTab(source,composer,source,undefined,options);
+      if (source===locationKey()+"."+(sessionId || "new")) throw Error("Use Save draft and close for the current first message.");
+      const title=(composer.text.trim() || "Untitled draft").split(/\r?\n/,1)[0].slice(0,100);
+      const [scope,id]=source.split(".");
+      const saved=await api.publishFirstDraft({workspace:location.workspace,sessionId:id==="new" ? undefined : id,
+        projectId:location.projectId || null,title},
+        (newId,publish)=>context.saveTab(source,composer,scope+"."+newId,publish,options));
+      delete promptDrafts[scope];
+      return saved;
+    });
+  }
   function closeSavedTab(key,id,composer,discardQueue=[]) {
     return enqueue(async()=>{
       if (key!==conversationKey || !selectionTarget() || (id && id!==sessionId))
@@ -1644,7 +1668,7 @@ export function createChatHost(api) {
       return discarded;
     });
   }
-  return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, closeSavedTab, discardAttachmentDraft:context.discardParked,
+  return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, closeSavedTab, savePrivateDraft, discardAttachmentDraft:context.discardParked,
     async suspendForShutdown() {
       const turn = runningTurn;
       if (!turn) return;

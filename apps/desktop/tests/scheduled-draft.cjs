@@ -65,7 +65,7 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   const finalRun=await page.evaluate(()=>{
     const at=new Date(document.querySelector("#scheduleAt").value).getTime()+8*86400000;
     return new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",year:"numeric"}).format(at)+
-      " · "+new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit"}).format(at);
+      " · "+new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",...(new Date(at).getSeconds() && {second:"2-digit"})}).format(at);
   });
   assert.match(await preview.innerText(),/ · 5 runs/);
   assert.ok((await preview.textContent()).includes("Final run · "+finalRun));
@@ -82,7 +82,7 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   assert.equal(await interval.inputValue(),"45");
   const localRuns=await page.evaluate(()=>{
     const at=new Date(document.querySelector("#scheduleAt").value).getTime();
-    const short=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit"});
+    const short=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",...(new Date(at).getSeconds() && {second:"2-digit"})});
     const exact=new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"numeric",
       minute:"2-digit",second:"2-digit",timeZoneName:"short"});
     return Array.from({length:3},(_,i)=>[short.format(at+i*45*60000),exact.format(at+i*45*60000)]);

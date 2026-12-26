@@ -61,6 +61,13 @@ function localPreview(address) {
   return host === "localhost" || host === "[::1]" || /^127\.(?:\d+\.){2}\d+$/.test(host);
 }
 
+function httpRetry(value) {
+  const target=webAddress(value,true);
+  if (!target || !localPreview(target) || /^https?:/i.test(value.trim())) return;
+  // Build from the original address so an explicit :443 is not normalized away.
+  return webAddress("http://"+value.trim());
+}
+
 function annotationRegion(rect, size) {
   if (!rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isSafeInteger) ||
       rect.x < 0 || rect.y < 0 || rect.width < 1 || rect.height < 1 ||
@@ -75,6 +82,12 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   let view, region, mounted = false, disposed = false;
   let url = "", title = "", error = "", notice = "", failedUrl;
   let selectionEpoch = 0, selectionMenu, snapshot;
+  let typed, popup, findId, findText="", findCount="", stopped=false;
+  function clearFind() {
+    findId=undefined;
+    findText=findCount="";
+    view?.webContents.stopFindInPage("clearSelection");
+  }
 
   function invalidateSelection() {
     ++selectionEpoch;
@@ -86,7 +99,8 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     if (disposed || win.isDestroyed()) return;
     const contents = view?.webContents;
     const history = contents?.navigationHistory;
-    notify({url, title, error, notice, loading: !!contents?.isLoadingMainFrame(),
+    notify({url, title, error, notice, popup, findCount,
+      retry:failedUrl && webAddress(typed,true)===failedUrl ? httpRetry(typed) : undefined, loading: !!contents?.isLoadingMainFrame(),
       canAnnotate:localPreview(contents?.getURL()) && !failedUrl && !contents.isLoadingMainFrame(),
       canGoBack: !!history?.canGoBack(), canGoForward: !!history?.canGoForward()});
   }
@@ -118,7 +132,19 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
       webSecurity:true, webviewTag:false, navigateOnDragDrop:false, disableDialogs:true,
     }});
     const contents = view.webContents;
+    contents.on("found-in-page", (_event,result)=>{
+      if (result.requestId!==findId) return;
+      findCount=result.matches ? result.activeMatchOrdinal+" of "+result.matches : "No matches";
+      report();
+    });
     contents.on("before-input-event", (event,input) => {
+      if (mounted && input.type==="keyDown" && input.key.toLowerCase()==="f" &&
+          input.control && !input.alt && !input.shift && !input.meta) {
+        event.preventDefault();
+        chatContents.focus();
+        notify({openPageFind:true});
+        return;
+      }
       if (mounted && openQuickFile && input.type === "keyDown" && input.key.toLowerCase() === "p" &&
           input.control && !input.alt && !input.shift && !input.meta) {
         event.preventDefault();
@@ -163,8 +189,9 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
       event.preventDefault();
       respond();
     });
-    contents.setWindowOpenHandler(() => {
-      fail("This link requested a new window. Open its web address in this pane.");
+    contents.setWindowOpenHandler(({url}) => {
+      popup=webAddress(url);
+      fail(popup ? "This link requested a new window." : "This pane only opens HTTP and HTTPS links without credentials.");
       return {action:"deny"};
     });
     const checkNavigation = event => {
@@ -178,7 +205,12 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     contents.on("did-start-navigation", event => {
       invalidateSelection();
       const target = event.isMainFrame && webAddress(event.url);
-      if (target) {url = target; error = notice = ""; failedUrl = undefined; report();}
+      if (target) {
+        if (findText) clearFind();
+        stopped=false;
+        popup=undefined;
+        url = target; error = notice = ""; failedUrl = undefined; report();
+      }
     });
     contents.on("did-navigate", (_event, target) => {
       if (webAddress(target)) {url = target; title = contents.getTitle(); report();}
@@ -191,7 +223,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     contents.on("did-start-loading", report);
     contents.on("did-stop-loading", report);
     contents.on("did-fail-load", (_event, code, _description, target, main) => {
-      if (main && code !== -3 && webAddress(target)) loadFailed(target);
+      if (main && !stopped && code !== -3 && webAddress(target)) loadFailed(target);
     });
     contents.on("render-process-gone", () => {invalidateSelection(); loadFailed(url);});
     layout();
@@ -208,12 +240,15 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   }
   function navigate(value) {
     const target = webAddress(value, true);
+    typed=value;
+    popup=undefined;
+    stopped=false;
     if (!target) {fail("Enter an HTTP or HTTPS web address without a username or password."); return;}
     const contents = prepare();
     url = target; title = ""; error = notice = ""; failedUrl = undefined;
     report();
     contents.loadURL(target).catch(reason => {
-      if (!disposed && url === target && reason.code !== "ERR_ABORTED" && reason.errno !== -3) loadFailed(target);
+      if (!disposed && !stopped && url === target && reason.code !== "ERR_ABORTED" && reason.errno !== -3) loadFailed(target);
     });
   }
   function handle(message) {
@@ -224,6 +259,25 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
       case "layout": region = message.bounds; layout(); break;
       case "hide": region = undefined; layout(); break;
       case "navigate": navigate(message.url); break;
+      case "stop":
+        if (contents?.isLoadingMainFrame()) {
+          stopped=true;
+          contents.stop();
+          notice="Loading stopped.";
+          report();
+        }
+        break;
+      case "find":
+        if (!mounted || typeof message.text!=="string" || message.text.length>512) break;
+        if (!message.text) {clearFind(); report(); break;}
+        findId=contents.findInPage(message.text,{forward:message.forward!==false,findNext:message.text!==findText});
+        findText=message.text;
+        break;
+      case "closeFind":
+        clearFind();
+        if (mounted) contents.focus();
+        report();
+        break;
       case "back": if (contents?.navigationHistory.canGoBack()) contents.navigationHistory.goBack(); break;
       case "forward": if (contents?.navigationHistory.canGoForward()) contents.navigationHistory.goForward(); break;
       case "reload": if (failedUrl) navigate(failedUrl); else contents?.reload(); break;
@@ -282,4 +336,4 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   return {handle, annotate, dispose, setActive(value) { active = value; layout(); }};
 }
 
-module.exports = {clipboardMenuItems, createBrowserPane, openConversationLink, pageSelection, webAddress, viewportBounds, localPreview, annotationRegion};
+module.exports = {httpRetry, clipboardMenuItems, createBrowserPane, openConversationLink, pageSelection, webAddress, viewportBounds, localPreview, annotationRegion};

@@ -1,6 +1,13 @@
+function diffPattern(query,sensitive=false,whole=false,global=false) {
+  const escaped=query.replace(/[.*+?^\x24{}()|[\]\\]/g,"\\$&");
+  const boundary="[\\p{L}\\p{M}\\p{N}_]";
+  return new RegExp(whole ? "(?<!"+boundary+")"+escaped+"(?!"+boundary+")" : escaped,
+    (global ? "g" : "")+(sensitive ? "u" : "iu"));
+}
+
 // Pair the same ordinal removal and insertion within one replacement block.
 // Never imply a correspondence across unchanged context or a different hunk.
-function diffJumpPair(source,query) {
+function diffJumpPair(source,query,pattern=diffPattern(query)) {
   const range=/^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(source[0]);
   if (!range) return [];
   let old=Number(range[1]), current=Number(range[2]), first, context;
@@ -8,7 +15,7 @@ function diffJumpPair(source,query) {
     const text=source[i];
     if (!/^[+-]/.test(text)) {
       if (text.startsWith(" ")) {
-        if (query && text.toLowerCase().includes(query)) context ??= {side:" ",number:current,text:text.slice(1)};
+        if (query && pattern.test(text.slice(1))) context ??= {side:" ",number:current,text:text.slice(1)};
         old++;current++;
       }
       i++;
@@ -22,12 +29,12 @@ function diffJumpPair(source,query) {
     for (let j=0;j<Math.max(minus.length,plus.length);j++) {
       const pair=[minus[j],plus[j]].filter(Boolean);
       first ??= pair;
-      if (!query || pair.some(row=>(row.side+row.text).toLowerCase().includes(query))) return pair;
+      if (!query || pair.some(row=>pattern.test(row.text))) return pair;
     }
   }
   return context ? [context] : first || [];
 }
-if (typeof module!=="undefined") module.exports={diffJumpPair};
+if (typeof module!=="undefined") module.exports={diffJumpPair,diffPattern};
 
 function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const list = by("projectDiffList"), patch = by("projectDiffPatch"), status = by("projectDiffStatus");
@@ -136,7 +143,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     by("diffReviewUndo").hidden=!lastReview || !reviewed.has(lastReview.key);
     if (progress.hidden) return;
     const done=selected && reviewed.has(reviewKey(selected));
-    by("diffReviewedCount").textContent=count+" of "+reviewScope.length+" reviewed"+
+    const matching=matches.reduce((n,item)=>n+Number(reviewed.has(reviewKey(item))),0);
+    by("diffReviewedCount").textContent=(unfiltered ? matching+"/"+matches.length+" matching · " : "")+
+      count+" of "+reviewScope.length+" reviewed"+
       (blocked ? " · Needs full review: "+blocked : "");
     loadRemaining.hidden=!continuation;
     nextIncomplete.hidden=!nextReviewStep(true);
@@ -362,7 +371,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   let hunks=[], activeHunk=-1, trackedTop=0;
   const jump=by("diffJumpDialog"), jumpQuery=by("diffJumpQuery"), jumpResults=by("diffJumpResults"), more=by("diffJumpMore");
   function showJumpResults() {
-    const query=jumpQuery.value.trim().toLowerCase();
+    const query=jumpQuery.value.trim();
+    const pattern=diffPattern(query,by("diffJumpCase").checked,by("diffJumpWord").checked);
     const line=/^\d+$/.test(query) ? Number(query) : undefined;
     jumpResults.replaceChildren();
     const matches=[];
@@ -370,8 +380,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       const {first,count,key,location,source}=item;
       const added=attached.has(key);
       const label="Change "+(index+1)+" · "+location+(added ? " · Added to draft" : "");
-      const hit=query && source.find((text,i)=>i && text.toLowerCase().includes(query));
-      if (!hit && !label.toLowerCase().includes(query) && !(line>=first && line<first+count)) continue;
+      const hit=query && source.find((text,i)=>i && pattern.test(text.slice(1)));
+      if (!hit && !pattern.test(label) && !(line>=first && line<first+count)) continue;
       matches.push({index,label,added,source});
     }
     // Raw-only patches can contain thousands of hunks. Search all of them,
@@ -385,10 +395,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         row.toggleAttribute("data-attached",added);
         name.textContent=label;
         row.append(name);
-        for (const {side,number,text} of diffJumpPair(source,query)) {
+        for (const {side,number,text} of diffJumpPair(source,query,pattern)) {
           const code=document.createElement("code");
           code.dataset.side=side;
-          const hit=query ? text.toLowerCase().indexOf(query) : -1;
+          const hit=query ? text.search(pattern) : -1;
           const offset=hit>32 ? hit-20 : 0;
           code.append((side==="-" ? "−" : side)+" "+number+"  "+(offset ? "…" : ""));
           if (hit<0) code.append(text.slice(0,240));
@@ -416,7 +426,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     jumpResults.scrollTop=0;
     if (!query) jumpResults.querySelector("[aria-current]")?.scrollIntoView({block:"nearest"});
   }
-  jumpQuery.oninput=showJumpResults;
+  jumpQuery.oninput=by("diffJumpCase").onchange=by("diffJumpWord").onchange=showJumpResults;
   jump.onkeydown=event=>{
     if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.target===jumpQuery && event.key==="Enter") {
@@ -969,6 +979,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     updateListed();
     showPage();
     list.scrollTop=top;
+    updateProgress();
   }
   only.onchange=restrictList;
   function updateListed() {

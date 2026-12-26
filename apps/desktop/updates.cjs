@@ -174,6 +174,7 @@ function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, 
       set("checking", automatic ? "" : "Checking GitHub Releases…");
       const update = await checkUpdate("desktop-windows", currentVersion);
       if (!update.available) return set("current", automatic ? "" : `CodeFactory ${currentVersion} is up to date.`);
+      state={...state,offeredVersion:update.version};
       if (!destination) return set("available", `CodeFactory ${update.version} is available. Automatic installation requires the packaged Windows x64 Desktop.`);
       const relative = path.relative(destination, data);
       if (!relative || (!path.isAbsolute(relative) && !relative.startsWith(".." + path.sep) && relative !== ".."))

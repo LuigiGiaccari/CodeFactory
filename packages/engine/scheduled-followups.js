@@ -26,11 +26,11 @@ export async function scheduledFollowup(home, scope) {
   return (await readJson(await fileFor(home,scope),{})).schedule ?? null;
 }
 
-function scheduleFields(input) {
+function scheduleFields(input,pausedTime) {
   const {prompt,nextAt,remaining,intervalMinutes,model,profile,cron} = input;
   if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 8000)
     throw Error("Enter a follow-up of 1 to 8,000 characters.");
-  if (!Number.isSafeInteger(nextAt) || nextAt <= Date.now() || nextAt > 8640000000000000)
+  if (!Number.isSafeInteger(nextAt) || (nextAt!==pausedTime && nextAt<=Date.now()) || nextAt>8640000000000000)
     throw Error("Choose a first run in the future.");
   if (!(cron && remaining === null) && (!Number.isInteger(remaining) || remaining < 1 || remaining > 10))
     throw Error("Choose between 1 and 10 runs.");
@@ -61,7 +61,8 @@ export async function editScheduledFollowup(home, input) {
         code:"SCHEDULE_CHANGED", latest:current ?? null
       });
     // A replacement gets a new ID so any timer already offering the old run cannot claim it.
-    return data.schedule={...scheduleFields({...input,cron:current.cron,model:current.model,profile:current.profile}),
+    return data.schedule={...scheduleFields({...input,cron:current.cron,model:current.model,profile:current.profile},
+      current.paused ? current.nextAt : undefined),
       seriesId:current.seriesId ?? current.id,...(current.paused && {paused:true})};
   },"Scheduled follow-up",1000));
 }

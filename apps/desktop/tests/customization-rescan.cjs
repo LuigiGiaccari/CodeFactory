@@ -111,9 +111,16 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     await generic.check();
     assert.ok(await apply.isEnabled());
     await dialog.getByRole("button",{name:"Close",exact:true}).click();
+    await page.locator("#resourceKeep").click();
+    assert.ok(await check("fixture-keep").count()===0);
+    await showSkills();
+    assert.ok(await check("fixture-keep").isChecked());
+    await dialog.getByRole("button",{name:"Close",exact:true}).click();
+    await page.locator("#resourceDiscard").click();
     await open();
     await apply.waitFor();
     await page.waitForFunction(()=>!document.querySelector("#refreshCustomizations").disabled);
+    await showAgents();
     assert.equal(await generic.isChecked(),true);
     await showSkills();
     assert.equal(await check("fixture-keep").isChecked(),false);

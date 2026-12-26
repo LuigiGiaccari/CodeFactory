@@ -5,6 +5,8 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
   const count=by("projectDiffMatchCount"), previous=by("projectDiffFindPrevious"), next=by("projectDiffFindNext");
   let groups=[], total=0, selected=-1, opener;
   let search, delay;
+  const sensitive=by("projectDiffCase"), word=by("projectDiffWord"), retry=by("diffRetry");
+  const patternForQuery=()=>diffPattern(query.value,sensitive.checked,word.checked,true);
 
   function select(index) {
     selected=index;
@@ -84,7 +86,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     groups=[];
     total=0;
     if (query.value && !patch.hidden) {
-      const pattern=new RegExp(RegExp.escape(query.value),"giu");
+      const pattern=patternForQuery();
       groups=matches(pattern);
       for (const group of groups) {
         group.first=total;
@@ -124,7 +126,17 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     files.replaceChildren(placeholder,...options);
     files.hidden=!n;
     skipped.hidden=!unavailable;
-    skipped.textContent=unavailable+" skipped · Binary, too large or unavailable";
+    skipped.querySelector("summary").textContent=unavailable+" skipped · Show reasons";
+    const reasons=skipped.querySelector("ul");
+    reasons.replaceChildren();
+    retry.hidden=!search.rows.some(row=>row.retry);
+    for (const row of search.rows) {
+      if (row.revision) continue;
+      const li=document.createElement("li");
+      li.textContent=changes.labels[row.kind]+" · "+row.path+" — "+(row.notice || "This patch is unavailable.");
+      reasons.append(li);
+    }
+    if (!unavailable) skipped.open=false;
   }
   function visit(index,at=0) {
     const row=search.rows[index];
@@ -135,24 +147,27 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     search.target={index,at};
     changes.jump(index);
   }
-  async function scan(run) {
-    const pattern=new RegExp(RegExp.escape(query.value),"giu");
-    try {
-      for (let i=0;i<run.rows.length;i+=4) {
-        count.textContent="Searching "+i+" of "+run.rows.length+"…";
-        const batch=await changes.read(run.rows.slice(i,i+4));
-        if (run!==search) return;
-        for (const [j,patch] of batch.entries()) {
-          if (!patch) continue;
-          const row=run.rows[i+j];
-          row.revision=patch.revision;
-          row.count=codeOffsets(patch.diff,pattern).length;
-        }
+  retry.onclick=()=>{
+    if (search?.ready) scan(search,search.rows.filter(row=>row.retry));
+  };
+  async function scan(run,rows=run.rows) {
+    const pattern=patternForQuery();
+    run.ready=false;
+    retry.disabled=true;
+    for (let i=0;i<rows.length;i+=4) {
+      count.textContent="Searching "+i+" of "+rows.length+"…";
+      const part=rows.slice(i,i+4);
+      const batch=await changes.read(part.map(({path,kind})=>({path,kind}))).catch(()=>[]);
+      if (run!==search) return;
+      for (const [j,row] of part.entries()) {
+        const patch=batch[j];
+        row.revision=patch?.revision;
+        row.count=row.revision ? codeOffsets(patch.diff,pattern).length : 0;
+        row.notice=patch?.notice || "Could not read the patch.";
+        row.retry=!patch || !!patch.retry;
       }
-    } catch {
-      if (search===run) count.textContent="Search interrupted. Refresh changes.";
-      return;
     }
+    retry.disabled=false;
     publish();
     const current=changes.current();
     // Keep an explicit file choice if it has hits. Otherwise reveal the
@@ -212,6 +227,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     CSS.highlights.delete("diff-results");
     CSS.highlights.delete("diff-current");
     query.value="";
+    sensitive.checked=word.checked=false;
     scope.value="all";
     searchRange.value="current";
     cancelSearch();
@@ -231,7 +247,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
       if (rows[index].count) return visit(index,direction>0 ? 0 : rows[index].count-1);
     }
   }
-  query.oninput=scope.onchange=searchRange.onchange=start;
+  query.oninput=sensitive.onchange=word.onchange=scope.onchange=searchRange.onchange=start;
   files.onchange=()=>visit(Number(files.value));
   previous.onclick=()=>step(-1);
   next.onclick=()=>step(1);

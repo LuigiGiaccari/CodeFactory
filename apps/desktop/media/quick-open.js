@@ -91,6 +91,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
   }
   function recover(last) {
     actions.hidden=whole.hidden=false;
+    lastLine.textContent="Go to last line";
     lastLine.hidden=!last;
     if (last) notice.textContent+=" Available lines 1–"+last+".";
     lastLine.onclick=()=>{
@@ -104,10 +105,35 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
       openFile(path,undefined,undefined,undefined,repository,repositoryLabel);
     };
   }
+  function repairRange(query) {
+    const parts=/^(.+):(\d+)-(\d+)$/.exec(query);
+    if (!parts) return;
+    const [,path,a,b]=parts,start=Number(a),end=Number(b);
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start<1 || end-start<256) return;
+    const actions=document.createElement("div");
+    actions.className="quick-repair";
+    for (const [first,last] of [[start,start+255],[start+256,end]]) {
+      const button=document.createElement("button");
+      button.type="button";
+      button.textContent=(first===start ? "Use lines " : "Review remainder ")+first+"–"+last;
+      button.onclick=()=>{
+        input.value=path+":"+first+(last>first ? "-"+last : "");
+        input.focus();
+        input.oninput();
+        setPreview(true);
+      };
+      actions.append(button);
+    }
+    status.append(actions);
+  }
   function offerRange(file,start,end) {
-    const ticket=previewVersion, location=referenceFor(start,end);
+    const ticket=previewVersion, location=referenceFor(start,end)+(column ? ":"+column : "");
     const {path,repository}=results.children[selected].dataset;
     actions.hidden=add.hidden=reference.hidden=false;
+    const full=by("attachment").childElementCount>=8;
+    add.disabled=full;
+    add.textContent=full ? "No free slots" : column ? "Add line "+start+" to draft" : "Add to draft";
+    add.title=full ? "Remove an attachment to make room." : "Attach these lines without sending your draft";
     reference.title="Copy "+location;
     reference.onclick=async()=>{
       try {
@@ -170,7 +196,16 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
     content.scrollTop=content.scrollLeft=0;
     centerTarget();
     notice.textContent=(from===to ? "Line "+from : "Lines "+from+"–"+to)+" · Read only"+columnNotice;
-    if (line && !column && end-start<256) offerRange(file,start,end);
+    if (columnNotice) {
+      actions.hidden=lastLine.hidden=false;
+      const lastColumn=lines[start-first].length+1;
+      lastLine.textContent="Go to last column ("+lastColumn+")";
+      lastLine.onclick=()=>{
+        input.value=input.value.replace(/:\d+\s*$/,":"+lastColumn);
+        input.focus();
+        input.oninput();
+      };
+    } else if (line && end-start<256) offerRange(file,start,end);
   }
   function updatePreview(option) {
     const ticket=++previewVersion;
@@ -322,8 +357,10 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
         if (found.unavailable?.length) status.textContent += " Unavailable: "+found.unavailable.join(", ")+".";
         if (acceptFirst && selected >= 0) choose(selected);
       } catch (error) {
-        if (generation === ticket && dialog.open)
+        if (generation === ticket && dialog.open) {
           status.textContent = error.message.replace(/^Error invoking remote method 'codefactory:files': Error: /,"");
+          repairRange(query);
+        }
       } finally { if (pending === ticket) pending = undefined; }
     },120);
   };

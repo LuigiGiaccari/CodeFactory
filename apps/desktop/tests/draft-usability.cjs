@@ -178,6 +178,9 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   assert.ok(await page.locator("#draftPreviewNext").isDisabled());
   assert.equal(await prompt.inputValue(),unsent);
   await page.keyboard.press("Escape");
+  assert.ok(await page.locator("#draftPreview").isVisible());
+  assert.ok(await previewFind.isHidden());
+  await page.keyboard.press("Escape");
   assert.equal(await query.inputValue(),"unfinished next message");
   await drafts.locator(".draft-preview").click();
   await page.locator("#draftResume").click();

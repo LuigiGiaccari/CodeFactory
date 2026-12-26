@@ -356,8 +356,10 @@
   by("prWatchRefresh").onclick = () => void watchAction("refresh");
   api.onMessage(message => {
     if (message.type === "pullWatchlistChanged") refreshVisibleWatches();
+    if (message.type==="terminalChanged") displayTerminal(message);
     if (message.type === "desktopSetup") {
       primaryPath = message.activePath || "";
+      by("railTerminal").title=terminalHint(primaryPath);
       updateTreeWorkspace();
       hierarchy.setSetup(message);
       const project = message.projects?.find(item => item.id === message.projectId);
@@ -611,6 +613,37 @@
     };
   }
   by("closeProjectTool").onclick = () => closeProjectTool(true);
+  const terminalChoice=by("terminalChoice"), terminalStatus=by("terminalSettingStatus");
+  function terminalHint(folder) {
+    return [terminalChoice.selectedOptions[0]?.text || "Open terminal",folder].filter(Boolean).join(" · ");
+  }
+  function displayTerminal({choices,current}) {
+    if (!api.platform.startsWith("Windows")) return;
+    by("terminalSetting").hidden=false;
+    const available=choices.some(item=>item.id===current);
+    terminalChoice.replaceChildren(...choices.map(item=>new Option(item.label,item.id)));
+    if (!available) terminalChoice.add(new Option("Unavailable",current));
+    terminalChoice.value=current;
+    terminalStatus.textContent=available ? "Used by the project shortcut and file tree" : "Choose an installed terminal.";
+    by("railTerminal").title=terminalHint(primaryPath);
+  }
+  async function terminalOptions(choice) {
+    const saved=terminalChoice.dataset.saved;
+    try {
+      terminalChoice.disabled=true;
+      const result=await api.terminalOptions(choice);
+      displayTerminal(result);
+      terminalChoice.dataset.saved=result.current;
+    } catch (error) {
+      if (saved) terminalChoice.value=saved;
+      terminalStatus.textContent=errorText(error);
+    } finally {terminalChoice.disabled=false;}
+  }
+  terminalChoice.onchange=()=>terminalOptions(terminalChoice.value);
+  if (api.platform.startsWith("Windows")) {
+    void terminalOptions();
+    by("settingsToggle").addEventListener("click",()=>void terminalOptions());
+  }
   by("railTerminal").onclick = async () => {
     const target = workspaceKey;
     try { await api.openTerminal(target); }
@@ -2751,7 +2784,7 @@
     const attach = ["attach",directory ? "Add folder path to chat" : "Add to chat","add-chat"];
     const explore = [
       ["reveal","Reveal in File Explorer","folder"],
-      ["terminal","Open in terminal","terminal"],
+      ["terminal","Open in terminal","terminal",{tooltip:terminalHint([repository || primaryPath,folder].filter(Boolean).join("/"))}],
       ["find","Find in folder…","search"]
     ];
     const paths = [["relative","Copy relative path","relative"],["path","Copy full path","link"]];
@@ -3024,10 +3057,68 @@
   }
   by("chat").addEventListener("open-chat-link", openConversationLink);
   by("planDialog").addEventListener("open-chat-link", openConversationLink);
-  for (const action of ["back", "forward", "reload"]) {
+  const reload=by("sideReload"), pageQuery=by("sidePageQuery"), pageFind=by("sidePageFind");
+  const retry=by("sideRetryHttp"), popup=by("sidePopup");
+  let ignoredLink, loading=false;
+  const reloadIcon=reload.firstElementChild;
+  reload.onclick=()=>api.browser({action:loading ? "stop" : "reload"});
+  function openPageFind() {
+    pageFind.hidden=false;
+    pageQuery.focus();
+    pageQuery.select();
+    if (pageQuery.value) findPage();
+  }
+  function findPage(forward=true) {
+    api.browser({action:"find",text:pageQuery.value,forward});
+  }
+  by("sidePageFindOpen").onclick=openPageFind;
+  pageQuery.oninput=()=>findPage();
+  by("sidePageNext").onclick=()=>findPage();
+  by("sidePagePrevious").onclick=()=>findPage(false);
+  by("sidePageClose").onclick=()=>{
+    pageFind.hidden=true;api.browser({action:"closeFind"});
+  };
+  pageFind.addEventListener("keydown",event=>{
+    if (event.key==="Escape") by("sidePageClose").click();
+    else if (event.key==="Enter" && event.target===pageQuery) findPage(!event.shiftKey);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  retry.onclick=()=>{address.value=retry.dataset.url;by("sideAddressForm").requestSubmit();};
+  by("sideOpenLink").onclick=()=>{
+    address.value=by("sidePopupLink").textContent;
+    by("sideAddressForm").requestSubmit();
+  };
+  by("sideCopyLink").onclick=async()=>{
+    try {
+      await api.copyText(by("sidePopupLink").textContent);
+      by("sideBrowserStatus").textContent="Link copied.";
+    } catch {by("sideBrowserStatus").textContent="Select the link and copy it manually.";}
+  };
+  by("sideHideLink").onclick=()=>{
+    ignoredLink=by("sidePopupLink").textContent;
+    popup.hidden=true;
+    by("sideBrowserStatus").textContent="";
+  };
+  for (const action of ["back", "forward"]) {
     by("side" + action[0].toUpperCase() + action.slice(1)).onclick = () => api.browser({ action });
   }
   function browserState(m) {
+    if (m.openPageFind) return openPageFind();
+    if (loading!==!!m.loading) {
+      loading=!!m.loading;
+      reload.title=loading ? "Stop loading" : "Reload";
+      reload.setAttribute("aria-label",reload.title);
+      reload.replaceChildren(loading ? "■" : reloadIcon);
+    }
+    by("sidePageFindOpen").disabled=!m.url;
+    by("sidePageMatches").textContent=m.findCount || "";
+    retry.hidden=!m.retry;
+    retry.dataset.url=retry.title=m.retry || "";
+    if (!m.popup) ignoredLink=undefined;
+    popup.hidden=!m.popup || m.popup===ignoredLink;
+    by("sidePopupLink").textContent=m.popup || "";
     const url = m.url || "";
     const editing = document.hasFocus() && document.activeElement === address && address.value !== currentURL;
     if (url !== currentURL && (!editing || navigating)) address.value = url;
@@ -3069,31 +3160,59 @@
       const dialog=by("batchChooser"), target=by("batchTarget"), confirm=by("acceptBatch");
       target.replaceChildren(new Option("Keep all existing files",""),...m.items.map(item=>new Option(item.label,item.id)));
       target.parentElement.hidden=!m.items.length;
-      const checks=[];
+      const checks=[], incoming=by("batchIncoming");
+      incoming.replaceChildren();
       function selected() { return checks.flatMap((check,i)=>check.checked ? [i] : []); }
       function update() {
-        const room=m.room+(target.value ? 1 : 0), count=selected().length;
+        const room=m.room+(target.value ? 1 : 0), indices=selected(), count=indices.length;
         by("batchRoom").textContent=room+" of 8 slots available · "+count+" selected · "+(m.files.length-count)+" skipped";
         confirm.disabled=!count || count>room;
-        for (const check of checks) check.disabled=!check.checked && count>=room;
+        for (const [i,check] of checks.entries()) check.disabled=!!m.warnings?.[i] || (!check.checked && count>=room);
+        const previous=incoming.value;
+        incoming.replaceChildren(...indices.map(i=>new Option(m.files[i],String(i))));
+        if (indices.includes(Number(previous)) && previous!=="") incoming.value=previous;
+        incoming.parentElement.hidden=!target.value || count<2;
+        const swap=target.value && count ? target.selectedOptions[0].textContent+" → "+m.files[Number(incoming.value)] : "";
+        const added=indices.filter(i=>!swap || i!==Number(incoming.value)).map(i=>m.files[i]);
+        by("batchPlan").textContent=[swap,added.length ? "Add "+added.join(", ") : "", count>room ?
+          "Uncheck "+(count-room)+" file to fit." : !room ? "Choose an attachment to replace first." : ""].filter(Boolean).join(" · ");
       }
-      by("batchFiles").replaceChildren(...m.files.map(file=>{
+      by("batchFiles").replaceChildren(...m.files.map((file,i)=>{
         const label=document.createElement("label"), check=document.createElement("input");
         check.type="checkbox";
         check.onchange=update;
         checks.push(check);
         label.append(check,file);
+        if (m.warnings?.[i]) {
+          const note=document.createElement("small");
+          note.textContent=m.warnings[i];
+          label.append(note);
+        }
         return label;
       }));
+      incoming.onchange=update;
       target.onchange=update;
       update();
       by("cancelBatch").onclick=()=>dialog.close();
       let indices;
-      confirm.onclick=()=>{ indices=selected(); dialog.close(); };
+      confirm.onclick=()=>{
+        indices=selected();
+        if (target.value) {
+          const first=Number(incoming.value);
+          indices=[first,...indices.filter(i=>i!==first)];
+        }
+        dialog.close();
+      };
       dialog.onclose=()=>api.postMessage({type:"acceptBatch",conversationKey,token:m.token,indices,replacing:target.value});
       dialog.showModal();
     } else if (m.type === "batchAttached") {
       const status=by("status");
+      const revisit=by("retrySkippedFiles");
+      revisit.hidden=!m.retryToken;
+      revisit.onclick=m.retryToken ? ()=>{
+        by("attachMenu").hidePopover();
+        api.postMessage({type:"reviewSkippedBatch",conversationKey,token:m.retryToken});
+      } : null;
       if (m.skippedCount) status.textContent=m.summary;
       else showDesktopConfirmation(status,m.summary,"attachment");
       if (m.omitted?.length) {
@@ -3101,6 +3220,13 @@
         summary.textContent="Skipped files";
         details.append(summary,m.omitted.join(", "));
         status.append(details);
+        if (m.retryToken) {
+          const retry=document.createElement("button");
+          retry.type="button";
+          retry.textContent="Review skipped";
+          retry.onclick=()=>api.postMessage({type:"reviewSkippedBatch",conversationKey,token:m.retryToken});
+          status.append(retry);
+        }
       }
       for (const target of m.previews || []) {
         if (target.conversationKey!==conversationKey) continue;
@@ -3113,6 +3239,7 @@
         status.append(" ",button);
       }
     } else if (m.type === "ready") {
+      by("retrySkippedFiles").hidden=true;
       loadTextDrafts();
       for (const id of m.savedTabTextDrafts || []) textDrafts.add(id);
       attachmentDrafts = new Set(m.attachmentDrafts);
@@ -3145,6 +3272,7 @@
     } else if (m.type === "sidebarSessions" && m.workspaceKey === workspaceKey) {
       refreshSessions(m.sessions);
     } else if (m.type === "attached") {
+      if (!m.retryToken) by("retrySkippedFiles").hidden=true;
       projectDiffs.setAttached(m.diffKeys);
       textSearch.attachmentBatches(m.items || []);
       updateDraft(attachmentDrafts,m.draftKey,!!m.items?.length);

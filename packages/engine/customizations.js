@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -121,21 +122,28 @@ function isEnabled(settings,kind,id) {
   return settings[kind]?.overrides?.[id] ?? settings[kind]?.enabled ?? true;
 }
 
-export async function setCustomizationEnabled(home,{workspace,kind,id,enabled}) {
+export async function setCustomizationEnabled(home,{workspace,kind,id,ids,enabled}) {
   if (!["skill","agent"].includes(kind) || typeof enabled!=="boolean") throw Error("Choose whether to enable skills or agents.");
-  if (id!==undefined) {
+  if (ids!==undefined && (id!==undefined || !Array.isArray(ids) || !ids.length))
+    throw Error("Choose matching skills or agents first.");
+  // Validate the entire preview before changing any preference. New matches
+  // from a later scan must not be added to this selection.
+  const selected=ids ?? (id===undefined ? [] : [id]);
+  for (const id of selected) {
     const {scope,source}=entryLocation(kind,id);
     const item=await readDefinition(scope==="workspace" ? await fs.realpath(workspace) : os.homedir(),source);
     if (!item || item.problem) throw Error("Review Skills & agents. "+source+" — "+(item?.problem || "Missing definition."));
   }
   const file=await preferencesFile(home,workspace);
   await updateFile(file,{},settings=>{
-    if (id===undefined) {
+    if (!selected.length) {
       settings[kind]={enabled,overrides:{}};
     } else {
       const group=settings[kind] ??= {enabled:true,overrides:{}};
-      if (enabled===group.enabled) delete group.overrides[id];
-      else group.overrides[id]=enabled;
+      for (const id of selected) {
+        if (enabled===group.enabled) delete group.overrides[id];
+        else group.overrides[id]=enabled;
+      }
     }
   },"Skills & agents",3000);
   return {kind,id,enabled};
@@ -145,6 +153,7 @@ async function readDefinition(root,source) {
   const record=await readInstructionFile(path.join(root,source),MAX_FILE);
   if (!record) return;
   const item=definition(record.text,source);
+  item.revision=createHash("sha256").update(record.text).digest("hex");
   // Estimate the instruction body using the request meter's serialized UTF-8 bytes.
   // Oversized definitions cannot load, so use their file size without reading the rest.
   item.tokens=Math.ceil((record.clipped ? record.size : Buffer.byteLength(JSON.stringify(item.body))-2)/4);
@@ -153,7 +162,14 @@ async function readDefinition(root,source) {
   return item;
 }
 
-export async function customizationCatalog({workspace,personal=os.homedir(),preferencesHome}) {
+export async function customizationPreview({workspace,id,kind,revision}) {
+  const {scope,source}=entryLocation(kind,id);
+  const item=await readDefinition(scope==="workspace" ? await fs.realpath(workspace) : os.homedir(),source);
+  if (!item || item.revision!==revision) throw Error("This file changed. Rescan files first.");
+  return item.body;
+}
+
+export async function customizationCatalog({workspace,personal=os.homedir(),preferencesHome,includeSummary=false}) {
   const items=[];
   if (!workspace) return items;
   const settings=preferencesHome ? await readJson(await preferencesFile(preferencesHome,workspace),{}) : {};
@@ -179,6 +195,7 @@ export async function customizationCatalog({workspace,personal=os.homedir(),pref
           if (item) {
             const id=scope+":"+source;
             items.push({id,kind,scope,source,name:item.name,description:item.description,tokens:item.tokens,
+              ...(includeSummary && {revision:item.revision,summary:item.description || item.body.slice(0,350)}),
               enabled:!item.problem && isEnabled(settings,kind,id),disabled:Boolean(item.problem),problem:item.problem,tools:item.tools});
           }
         }
