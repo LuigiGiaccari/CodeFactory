@@ -148,7 +148,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal((await choices.locator(".model-unit").boundingBox()).width,1);
     assert.equal(await choices.locator(".model-fit").count(),0);
     assert.match(await choices.locator(".model-room").textContent(),/left$/);
-    assert.deepEqual(await page.locator("#modelColumns span").allTextContents(),["Model","Input / output per 1M","Context (tokens)"]);
+    assert.deepEqual(await page.locator("#modelColumns > span").allTextContents(),["Model","Price","Context (tokens)"]);
     const choice = choices.locator(".model-choice");
     assert.equal(await choice.getAttribute("aria-description"),"quick-edit");
     assert.equal(await choice.getAttribute("title"),"quick-edit");
@@ -168,12 +168,18 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
       assert.ok(await page.locator("#modelDialog").evaluate(dialog=>
         dialog.scrollHeight===dialog.clientHeight && dialog.querySelector(".model-footer").getBoundingClientRect().bottom<=dialog.getBoundingClientRect().bottom),
       "Only the model list scrolls, keeping the footer visible");
-      const edges = await page.locator("#modelColumns span").evaluateAll(cells=>cells.slice(1).map(cell=>cell.getBoundingClientRect().right));
+      const edges = await page.locator("#modelColumns > span").evaluateAll(cells=>cells.slice(1).map(cell=>cell.getBoundingClientRect().right));
+      const rateEdges = cells=>cells.map(cell=>cell.getBoundingClientRect().right);
+      const header = await page.locator("#modelColumns .model-rate span").evaluateAll(rateEdges);
+      const rates = await priced.locator(".model-rate span").evaluateAll(rateEdges);
+      assert.equal(rates.length,2);
+      rates.forEach((value,i)=>assert.ok(Math.abs(value-header[i])<=1,"Input and output rates align independently"));
       const positions = await choices.evaluateAll(rows=>rows.map(row=>
         [".model-price",".model-capacity"].map(selector=>row.querySelector(selector).getBoundingClientRect().right)));
       for (const columns of positions) columns.forEach((value,i)=>assert.ok(Math.abs(value-edges[i])<=1,"Model columns must align with their headings"));
       if (size[0] < 520) {
-        assert.deepEqual(await page.locator("#modelColumns span:visible").allTextContents(),["Model","Input / output per 1M","Context (tokens)"]);
+        assert.deepEqual(await page.locator("#modelColumns .model-rate span:visible").allTextContents(),["In","Out"]);
+        assert.match(await page.locator("#modelColumns .model-prices").innerText(),/USD \/ 1M/);
         assert.ok(await choices.evaluateAll(rows=>rows.every(row=>{
           const columns=Array.from(row.querySelector(".model-choice").children,cell=>cell.getBoundingClientRect());
           return columns.every((cell,i)=>!i || columns[i-1].right<=cell.left) &&
@@ -183,7 +189,8 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
         await page.locator("#modelSearch").focus();
         assert.ok(await first.locator(".model-description").isHidden());
         assert.ok((await priced.locator(".model-rate").boundingBox()).width>40,"Rates are legible before focusing a model");
-        assert.equal(await priced.locator(".model-rate").textContent(),"USD 1 in · 2 out / 1M tokens");
+        assert.deepEqual(await priced.locator(".model-rate span").allTextContents(),["1","2"]);
+        assert.equal(await priced.locator(".model-rate-units").textContent(),"USD 1 in · 2 out / 1M tokens");
         await priced.focus();
         assert.equal((await priced.locator(".model-rate-units").boundingBox()).width,1,"Rate units remain accessible but appear only in the heading");
         assert.ok(await page.locator('[data-model="sample"] .model-star').isVisible());

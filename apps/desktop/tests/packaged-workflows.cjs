@@ -315,7 +315,7 @@ async function main() {
     const failedBars=inferenceSection.locator("#inferenceChart button");
     assert.ok((await failedBars.allTextContents()).length>0);
     for (const bar of await failedBars.all()) assert.match(await bar.getAttribute("aria-label"),/ · failed · /);
-    await failureFilter.press("Enter");
+    await inferenceSection.getByRole("button",{name:"All calls",exact:true}).press("Enter");
     await inferenceSection.locator('#inferenceChart button[aria-label*=" · success · "]').first().waitFor();
     await page.locator("#closeInsights").click();
     pass("Failed calls filters real history, selects a failure for debugging, and restores successful calls");
@@ -491,6 +491,17 @@ async function main() {
     assert.equal(await work.locator(".delivery-tests").textContent(),"Test command results in order: exit 1, exit 0");
     assert.ok(await work.locator(".work-checks .ui-icon").isVisible());
     assert.ok(await work.locator(".work-file [data-file-icon]").first().isVisible());
+    assert.ok(await work.evaluate(panel=>{
+      // Recorded commands put the summary inside the padded activity timeline.
+      const parent=panel.parentElement, style=getComputedStyle(parent);
+      const available=parent.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+      return Math.abs(panel.getBoundingClientRect().width-available)<=1;
+    }),"The summary fills the timeline's content width");
+    assert.ok(await work.evaluate(panel=>{
+      const file=panel.querySelector(".work-links .work-file").getBoundingClientRect();
+      const status=panel.querySelector(".work-links .work-checks").getBoundingClientRect();
+      return file.right<=status.left && Math.abs(file.top-status.top)<=2;
+    }),"The changed file and PR status share a row");
     await work.getByRole("button",{name:"Check PR status"}).click();
     await work.getByRole("button",{name:"Refresh PR status"}).waitFor();
     assert.match(await work.locator(".delivery-remote").textContent(),/checkout unavailable|no GitHub HTTPS origin|Select a branch/);

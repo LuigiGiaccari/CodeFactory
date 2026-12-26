@@ -128,6 +128,10 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   assert.equal(await region.getByRole("button",{name:"Expand table"}).evaluate(el=>getComputedStyle(el).opacity),"1");
   await right.press("Enter");
   assert.ok(await region.evaluate(wrapper=>wrapper.scrollLeft>0));
+  assert.ok(await region.evaluate(wrapper=>{
+    const [key,...columns]=wrapper.querySelector("thead tr").cells;
+    return columns.some(cell=>Math.abs(cell.getBoundingClientRect().left-key.getBoundingClientRect().right)<1.1);
+  }),"Paging aligns a complete column beside the pinned key");
   await page.waitForFunction(text=>{
     const scroller=document.querySelector("#chat .reply-table[data-more-left]");
     return scroller && scroller.querySelector(".table-range").textContent!==text;

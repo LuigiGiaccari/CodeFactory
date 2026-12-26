@@ -33,6 +33,10 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
   assert.ok(await rows.first().evaluate(row=>row.clientHeight<=parseFloat(getComputedStyle(row).lineHeight)+1),
     "Collapsed chat results use one line of context");
   const mark=rows.first().locator("mark").first();
+  assert.ok(await mark.evaluate(node=>{
+    const row=node.closest(".side-match"), box=node.getBoundingClientRect();
+    return row.querySelector(".side-match-role svg") && box.right<=row.getBoundingClientRect().right;
+  }),"The speaker icon leaves room for the complete first match");
   assert.ok(await mark.evaluate(node=>["rgb(217, 180, 105)","rgb(255, 223, 141)"].includes(getComputedStyle(node).backgroundColor)),
     "Chat matches share Find in files' amber highlight");
   const disclosure=page.locator("#sideSessionList button[aria-label='4 matches in Materials comparison']");
@@ -59,12 +63,12 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
   await filter.fill("CHANGE IN DENSITY");
   await page.getByText("2 matches in 1 chat",{exact:true}).waitFor();
   await filter.press("ArrowDown");
-  assert.equal(await page.locator(".side-match:focus .side-match-role").textContent(),"CodeFactory");
+  assert.equal(await page.locator(".side-match:focus .side-speaker-label").textContent(),"CodeFactory");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await rows.nth(1).waitFor();
   await page.keyboard.press("ArrowDown");
-  assert.equal(await page.locator(".side-match:focus .side-match-role").textContent(),"You");
+  assert.equal(await page.locator(".side-match:focus .side-speaker-label").textContent(),"You");
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowUp");
   const [workspaceKey] = await Promise.all([

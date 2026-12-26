@@ -40,8 +40,9 @@ async function verify({app,page,root,calls,waitIdle}) {
   await pick([files[2]]);
   const stack=page.getByRole("button",{name:"3 files",exact:true});
   await stack.waitFor();
-  assert.equal(await stack.locator("#draftExtraFiles").innerText(),"+2");
-  assert.match(await stack.locator("#draftFirstFile").innerText(),/sample\.txt$/);
+  assert.equal(await stack.locator("#draftItemsCount").innerText(),"3 files");
+  assert.equal(await stack.locator("#draftFileNames").innerText(),[names[0],names[2]].join(" · "));
+  assert.ok(await stack.locator("#draftLargestFile").isHidden());
   await stack.click();
   await page.getByRole("button",{name:"Remove "+names[2],exact:true}).click();
   await page.getByRole("button",{name:"Preview sample.txt",exact:true}).waitFor();
@@ -65,6 +66,8 @@ async function verify({app,page,root,calls,waitIdle}) {
   }
   await page.locator("#prompt").fill(prompt);
   await page.locator("#attachment .attachment-tokens:visible").nth(3).waitFor();
+  await page.locator("#draftLargestFile").filter({hasText:/Largest · /}).waitFor();
+  assert.ok(await page.locator("#draftFileNames").isHidden());
   await page.locator("#openInsights").click();
   const sources=page.locator("#draftTokenSources");
   for (const summary of ["Tokens, context and models","Estimated tokens by source"]) {

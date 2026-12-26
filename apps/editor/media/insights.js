@@ -428,7 +428,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     for (const row of rows) {
       const {input,label}=row;
       const coverage=coverageOf(row);
-      label.hidden=!row.path.textContent.toLowerCase().includes(query) || !!stage.value && stage.value!==row.scope ||
+      label.hidden=!row.fullPath.toLowerCase().includes(query) || !!stage.value && stage.value!==row.scope ||
         (filter.value==="deferred" ? !input.checked || !!row.hunks : filter.value==="selected" ? !input.checked :
           !!filter.value && filter.value!==coverage);
       if (label.hidden) { if (input.checked) hiddenSelected++; continue; }
@@ -447,7 +447,8 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     confirmPanel.hidden=true;
     visibleOnly.hidden=!hiddenSelected;
     visibleOnly.disabled=!canClear || !lastPreview;
-    if (!editing) run.textContent=hiddenSelected ? "Review all selected ("+selected().length+")" : "Run review";
+    if (!editing) run.textContent=desktop && lastPreview ? "Review "+lastPreview.coverage.reviewed+" included" :
+      hiddenSelected ? "Review all selected ("+selected().length+")" : "Run review";
   }
   visibleOnly.onclick=()=>{
     const ids=rows.filter(row=>row.input.checked && !row.label.hidden).map(row=>row.id);
@@ -567,7 +568,13 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     const {parts,toggle}=row;
     const open=expandFile===row.id && !!item.parts;
     toggle.hidden=!item.available && !(item.reason==="review limit" && item.available===undefined && !item.resetHunks);
-    toggle.textContent=open ? "Hide hunks" : "Choose hunks";
+    if (desktop) {
+      const count=item.available ? (item.hunks<item.available ? item.hunks+" of " : "")+
+        item.available+(item.available===1 ? " hunk" : " hunks") : "Hunks";
+      toggle.textContent=count;
+      toggle.title=(open ? "Hide hunks" : "Choose hunks")+" for "+item.path;
+      toggle.setAttribute("aria-label",count+" · "+toggle.title);
+    } else toggle.textContent=open ? "Hide hunks" : "Choose hunks";
     toggle.setAttribute("aria-expanded",String(open));
     parts.hidden=!open;
     if (!open) {parts.remove?.();parts.replaceChildren();return;}
@@ -672,7 +679,15 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       row.reason=item.reason;
       row.hunks=item.hunks;
       row.partial=!!(item.hunks && item.reason);
-      row.path.textContent=item.path;
+      row.fullPath=item.path;
+      if (desktop) {
+        const start=item.path.lastIndexOf("/")+1;
+        const parent=document.createElement("small");
+        parent.textContent=item.path.slice(0,start);
+        row.path.className="git-file-name";
+        row.path.title=item.path;
+        row.path.replaceChildren(item.path.slice(start),parent);
+      } else row.path.textContent=item.path;
       if (update) row.label.dataset.update=update.toLowerCase();
       else delete row.label.dataset.update;
       if (!same) files.append(row.label);
@@ -686,7 +701,9 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       const reason=item.limitReason || item.reason;
       const state=reason ? (item.hunks ? count+" · partial"+(desktop ? " · "+reason : "") : reason) :
         item.selected ? count : row.done ? "Reviewed" : "Not selected";
-      row.state.textContent=update ? update+" · "+state : state;
+      const detail=desktop && !row.toggle.hidden ?
+        (row.partial ? "Partial · "+reason : reason || "") : state;
+      row.state.textContent=[update,detail].filter(Boolean).join(" · ");
       row.state.className=item.reason ? "git-exclusion" : "";
       row.state.title=item.reason || "";
       return row;
@@ -700,7 +717,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     if (added) notices.push(added+" new (unchecked)");
     if (changed) notices.push(changed+" changed");
     if (existing.size) {
-      const missing=Array.from(existing.values(),row=>row.kind.textContent+" "+row.path.textContent);
+      const missing=Array.from(existing.values(),row=>row.kind.textContent+" "+row.fullPath);
       notices.push(missing.length+" removed ("+missing[0]+(missing.length>1 ? " and "+(missing.length-1)+" more" : "")+")");
       updates.title=missing.join("\n");
     }
@@ -713,17 +730,18 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     const blocked=rows.length-m.selected-unchecked;
     deferred.textContent=skipped+" deferred";
     deferred.disabled=!skipped;
+    deferred.hidden=desktop && !skipped;
     const limits=by("gitReviewLimits");
-    const estimate=m.selected+" selected · "+c.hunks+(c.hunks===1 ? " hunk" : " hunks")+" · ~"+m.tokens.toLocaleString()+" input tokens";
+    const estimate=c.hunks+(c.hunks===1 ? " hunk" : " hunks")+" · ~"+m.tokens.toLocaleString()+" input tokens";
     const help="Estimated input for the initial review. Verifying potential findings can use another call.";
     const bounds=" · Up to 40 changes and 32 hunks"+(m.resolved ? " · Commit "+m.resolved.slice(0,12) : "");
-    by("gitReviewOther").textContent=" · "+unchecked+" unchecked"+(blocked ? " · "+blocked+" unavailable" : "")+
+    by("gitReviewOther").textContent=(!desktop || unchecked ? " · "+unchecked+" unchecked" : "")+(blocked ? " · "+blocked+" unavailable" : "")+
       (!desktop && c.partial ? " · "+c.partial+" partial" : "")+(extra ? " · "+extra+" beyond preview limit" : "")+bounds;
     if (desktop) {
       // Engine skipped totals also include unchecked paths and paths beyond the preview limit.
       // Only link counts that can actually be found with the corresponding filter.
       const excluded=rows.filter(row=>coverageOf(row)==="excluded").length;
-      summary.textContent=c.reviewed+" included";
+      summary.textContent=c.reviewed+" of "+m.selected+" selected "+(c.reviewed===1 ? "fits" : "fit");
       for (const [kind,count] of [["partial",c.partial],["excluded",excluded]]) {
         if (!count) continue;
         const show=document.createElement("button");
@@ -740,10 +758,10 @@ function gitReviewControls(by,post,appendFinding,desktop) {
         };
         summary.append(" · ",show);
       }
-      by("gitReviewIncluded").textContent=estimate+" · ";
+      by("gitReviewIncluded").textContent=estimate+(skipped ? " · " : "");
       limits.title=[help,m.resolved].filter(Boolean).join(" ");
     } else {
-      summary.textContent=estimate;
+      summary.textContent=m.selected+" selected · "+estimate;
       summary.title=help;
       by("gitReviewIncluded").textContent=c.reviewed+" of "+m.selected+" selected included · ";
       limits.title=m.resolved || "";
@@ -766,7 +784,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       !c.hunks ? "No selected text changes fit. Check the limits beside each file or choose smaller hunks." : "";
     if (priorityId && prior) {
       const moved=rows.filter(row=>prior.parts.get(row.id)>row.hunks);
-      status.textContent ||= moved.length ? "Moved to a later batch · "+moved.map(row=>row.scope+" "+row.path.textContent).join(", ") :
+      status.textContent ||= moved.length ? "Moved to a later batch · "+moved.map(row=>row.scope+" "+row.fullPath).join(", ") :
         "Priority preview. No other changes moved to a later batch.";
     }
     run.disabled=!c.hunks;
@@ -1199,10 +1217,13 @@ function inferenceHistory(by,desktop) {
     if (failureLink) {
       const failures=cost?.failedCalls ?? 0;
       failureLink.hidden=!failures;
-      by("usageFailureCount").textContent=number(failures)+" failed";
-      failureLink.setAttribute("aria-label","Show "+number(failures)+(failures===1 ? " failed call" : " failed calls")+" across all models");
+      const label="View "+number(failures)+(failures===1 ? " failed call" : " failed calls");
+      by("usageFailureCount").textContent=label;
+      failureLink.setAttribute("aria-label",label+" across all models");
     }
-    failed.textContent="Failed calls ("+number(failedCount)+")";
+    failed.textContent=desktop && failedOnly ? (selector.value ? "All statuses" : "All calls") : "Failed calls ("+number(failedCount)+")";
+    if (desktop) failed.setAttribute("aria-description",failedOnly ? "Return to the list without the failed-only filter." :
+      "Show only failed calls for the selected model and inspect the most recent failure.");
     failed.disabled=!failedOnly && !failedCount;
     failed.setAttribute("aria-pressed",String(failedOnly));
     const sample=row?.cacheSample;

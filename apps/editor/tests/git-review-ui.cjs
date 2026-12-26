@@ -26,14 +26,14 @@ exports.verify=async (frame,expected)=>{
   assert.ok(await file.isChecked());
   assert.match(await frame.locator("#gitReviewLimits").textContent(),/Commit [0-9a-f]{12}/);
   await frame.locator("#gitReviewClear").click();
-  const estimate=frame.locator("#gitReviewSummary, #gitReviewIncluded").filter({hasText:"input tokens"});
+  const estimate=frame.locator("#gitReviewCoverage").filter({hasText:"input tokens"});
   await estimate.filter({hasText:"0 selected"}).waitFor();
   assert.equal(await frame.locator("#runGitReview").isEnabled(),false);
   await frame.locator("#gitReviewRefresh").click();
   await frame.locator("#gitReviewUpdates").filter({hasText:"Selection kept"}).waitFor();
   assert.equal(await file.isChecked(),false);
   await file.check();
-  await estimate.filter({hasText:/1 selected.*input tokens/}).waitFor();
+  await estimate.filter({hasText:"1 selected"}).waitFor();
   await frame.locator("#gitReviewRefresh").click();
   await frame.locator("#gitReviewUpdates").filter({hasText:"Selection kept"}).waitFor();
   assert.equal(await frame.locator("#gitReviewFiles input:checked").count(),1);

@@ -58,11 +58,11 @@ body > header {
 #modelList { position:relative }
 #modelList, #modelColumns { scrollbar-gutter:stable }
 #modelColumns:not([hidden]) {
-  display:grid; grid-template-columns:var(--model-columns); gap:.75rem; overflow:hidden;
+  display:grid; grid-template-columns:var(--model-columns); gap:.75rem; overflow:hidden; align-items:end;
   padding-inline:calc(.65rem + 3px) calc(2.5rem + .65rem + 1px); margin-bottom:-.35rem;
   color:var(--secondary); font:600 var(--type-meta) var(--ui); text-align:end;
 }
-#modelColumns span:first-child { text-align:start }
+#modelColumns .model-name-heading { text-align:start }
 #modelDialog .model-row { grid-template-columns:minmax(0,1fr) 2.25rem; padding-block:0 }
 #modelDialog .model-choice {
   grid-template-columns:var(--model-columns); align-items:center;
@@ -80,8 +80,8 @@ body > header {
 .model-choice:focus .model-id { display:block }
 .model-choice > .model-price, .model-capacity { text-align:end }
 .model-choice > .model-price { font-size:.9em; color:var(--secondary); font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
-.model-rate-tier { margin-inline-end:.4em }
-.model-rate-tier.compact-only { display:none }
+.model-rate { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; text-align:end; font-variant-numeric:tabular-nums }
+.model-rate-tier { display:block; font-size:var(--type-meta) }
 .model-rate-units { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
 .model-choice > .model-price[data-tier=free] { color:var(--model-accent); font-weight:600 }
 .model-limit .model-unit { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
@@ -112,8 +112,8 @@ body > header {
 @media (max-width:430px) {
   #modelDialog { --model-columns:minmax(0,1fr) minmax(0,6rem) }
   #modelColumns:not([hidden]) { row-gap:0 }
-  #modelColumns span:nth-child(2), .model-choice > .model-price { grid-column:1; text-align:start }
-  #modelColumns span:last-child, .model-capacity { grid-column:2; grid-row:1 / span 2; align-self:center }
+  #modelColumns .model-prices, .model-choice > .model-price { grid-column:1; text-align:start }
+  #modelColumns .model-context, .model-capacity { grid-column:2; grid-row:1 / span 2; align-self:center }
 }
 #restartDialog {
   --restore-added:#91dfae; --restore-removed:#ffaba9;
@@ -138,7 +138,16 @@ body > header {
 #renameChatTitle { display:block; min-height:36px; border:1px solid var(--border); border-radius:6px; background:var(--field); color:var(--text); padding:6px 9px; font-weight:400 }
 #renameChatTitle:focus { outline:2px solid var(--focus); outline-offset:0; border-color:transparent }
 #scheduleDialog .decision-body { display:grid; gap:10px; grid-template-columns:minmax(0,1fr) }
-#scheduleHeading { overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+#scheduleDialog .decision-heading { align-items:flex-start }
+#scheduleDialog #closeSchedule { flex:none }
+.schedule-title { min-width:0 }
+.schedule-title > div:first-child { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px }
+#scheduleDestination { margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--secondary); font:400 var(--type-control) var(--ui) }
+#scheduleDialog :is(#scheduleDraftStatus,#scheduleSavedState) {
+  margin:0; border-radius:4px; background:var(--side-selected); padding:3px 7px;
+  color:var(--accent); font:500 var(--type-meta) var(--ui);
+}
+#scheduleDialog:has(#scheduleForm[hidden]) #scheduleDraftStatus { display:none }
 #scheduleDialog p { margin:0; color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
 #scheduleDialog p:empty, #scheduleDialog .schedule-existing:has(#editSchedule[hidden]), #scheduleForm:has(#cancelScheduleEdit:not([hidden])) #dismissSchedule { display:none }
 .schedule-message { display:flex; flex-wrap:wrap; gap:4px 8px; justify-content:space-between; align-items:baseline }
@@ -229,10 +238,50 @@ body > header {
 
 #gitReviewDialog { border-radius:10px; border:1px solid var(--side-edge) }
 #gitReviewDialog .checkout-heading h2 { font:600 var(--type-heading) var(--ui) }
-#gitReviewDialog .git-review-controls { gap:8px; padding:14px 16px }
+#gitReviewDialog .git-review-controls { gap:8px; padding:10px 16px }
 #gitReviewDialog .git-review-controls label { flex:1 1 11rem; min-width:0 }
 #gitReviewDialog .git-review-controls :is(input,select) { width:100%; min-width:0; height:36px; border:1px solid var(--border); border-radius:5px; background:var(--field); color:var(--text); padding:5px 8px }
-#runGitReview { margin-inline-start:auto; min-height:36px }
+#gitReviewDialog[open]:has(#gitReviewCoverage:not([hidden])) {
+  height:min(90dvh,48rem); scroll-padding-bottom:6rem; scrollbar-gutter:stable;
+}
+.git-review-runbar {
+  position:sticky; bottom:0; flex:none; margin-top:auto; display:flex; align-items:center;
+  flex-wrap:wrap; justify-content:flex-end; gap:6px; padding:8px 16px;
+  border-top:1px solid var(--side-edge); background:var(--surface);
+}
+.git-review-runbar button { padding:5px 9px; min-height:34px; font-size:var(--type-control) }
+#gitReviewNextBatch { margin-inline-end:auto }
+#runGitReview { min-width:9rem; font-variant-numeric:tabular-nums }
+#gitReviewDialog #gitReviewCoverage { padding-top:6px; margin-bottom:8px }
+#gitReviewFiles .git-change {
+  grid-template-columns:auto 5em minmax(0,1fr) auto auto;
+  padding:4px 8px; min-height:36px; gap:2px 6px;
+}
+#gitReviewFiles .git-file-name {
+  grid-column:3; grid-row:1; display:flex; align-items:baseline; gap:0 6px;
+  flex-wrap:wrap; min-width:0; font-weight:550;
+}
+#gitReviewFiles .git-file-name small { color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
+#gitReviewFiles .git-change > span:last-of-type { grid-column:4; grid-row:1 }
+#gitReviewFiles .git-parts-toggle {
+  grid-column:5; grid-row:1; color:var(--accent); background:transparent;
+  border:0; padding:4px; white-space:nowrap; font-variant-numeric:tabular-nums;
+}
+#gitReviewFiles .git-parts-toggle::after { content:"▾" / ""; margin-inline-start:5px }
+#gitReviewFiles .git-parts-toggle[aria-expanded=true]::after { content:"▴" / "" }
+#gitReviewFiles .git-parts-toggle:is(:hover,:focus-visible,[aria-expanded=true]) { background:var(--hover) }
+@media(max-width:680px) {
+  #gitReviewFiles .git-change { grid-template-columns:auto 5em minmax(0,1fr) auto }
+  #gitReviewFiles .git-change > span:last-of-type { grid-column:3/-1; grid-row:2; max-width:none }
+  #gitReviewFiles .git-change > span:last-of-type:empty { display:none }
+  #gitReviewFiles .git-parts-toggle { grid-column:4 }
+}
+@media(max-width:480px) {
+  #gitReviewFiles .git-change { grid-template-columns:auto minmax(0,1fr) auto }
+  #gitReviewFiles .git-file-name { grid-column:2/-1; grid-row:2 }
+  #gitReviewFiles .git-change > span:last-of-type { grid-column:2/-1; grid-row:3 }
+  #gitReviewFiles .git-parts-toggle { grid-column:3 }
+}
 #gitReviewSummary { font:600 var(--type-body) var(--ui); font-variant-numeric:tabular-nums }
 #gitReviewSummary button {
   background:transparent; color:var(--accent); padding:3px 1px; border:0;
@@ -1020,7 +1069,7 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #attachmentFind #matchContext { width:4.5em; border:1px solid var(--side-edge); border-radius:4px; background:var(--field); color:var(--text); padding:3px }
 #swapFile label { margin:5px 9px; display:flex; gap:8px; align-items:center }
 #draftFileCost { font:400 var(--type-meta) var(--ui); color:var(--secondary); overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
-#draftFileCost[hidden] { display:none }
+#draftFileCost:empty { display:none }
 #attachmentExcerpt { padding:7px; border-inline-start:3px solid var(--accent); max-height:12vh; overflow:auto;
   white-space:pre; margin:6px 0; background:var(--field); color:var(--text); font:normal var(--type-meta) var(--mono) }
 #applyAttachmentLines { margin-inline-end:6px }
@@ -1232,7 +1281,9 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
   color:var(--review-error); font:600 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums;
 }
 #usageFailureLink .ui-icon { width:14px; height:14px }
-#usageFailureLink:hover { text-decoration:underline }
+#usageFailureLink::after { content:"›" / ""; font:600 1rem/1 var(--ui) }
+#usageFailureLink:is(:hover,:focus-visible) { text-decoration:underline; background:color-mix(in srgb,var(--review-error) 18%,transparent) }
+#usageFailureLink:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
 #usageInferenceDetails[open] + #usageFailureLink, #usageFailureLink[hidden] { display:none }
 #insightsDialog :is(.usage-section,#inferenceHistoryFull) > dl { margin:.4rem 0 .85rem; gap:.3rem 1rem }
 #insightsDialog #singleInference dl { grid-template-columns:repeat(auto-fit,minmax(min(8rem,100%),1fr)); margin:2px 0 8px; overflow-wrap:anywhere }
@@ -1362,7 +1413,7 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #inferenceMissing p { margin:.3rem 0 }
 @container (max-width:440px) {
   #insightsDialog #usageFilters { display:block; flex:1 1 11rem; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
-  #usageFilters[aria-expanded=false] ~ :is(#inferenceOrder,#inferenceModel,#failedInferences),
+  #usageFilters[aria-expanded=false] ~ :is(#inferenceOrder,#inferenceModel,#failedInferences[aria-pressed=false]),
   #insightsDialog .summary-header:has(#usageFilters) #inferenceHeading { display:none }
   #insightsDialog #usageFilters[aria-expanded=true] { flex:0 0 auto }
   #inferenceChart[data-ranked=true][data-layout=rows] { max-height:none; overflow:visible; scrollbar-gutter:auto }
@@ -1617,10 +1668,12 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #pasteReferencePreview { color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #pasteReferencePreview:empty, #draftItemsToggle[aria-expanded=true] #pasteReferencePreview { display:none }
 #composer:has(#promptRecall:not([hidden])) #draftItemsToggle { display:none }
-#draftFirstFile, #draftExtraFiles { white-space:nowrap }
-#draftFirstFile { min-width:0; overflow:hidden; text-overflow:ellipsis }
-#draftExtraFiles { flex:none; color:var(--accent); font-weight:600 }
-#draftFirstFile:empty, #draftExtraFiles:empty { display:none }
+#draftFileNames, #draftLargestFile {
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font:400 var(--type-meta) var(--ui); color:var(--secondary);
+}
+#draftFileNames { flex-shrink:8; border-inline-start:1px solid var(--side-edge); padding-inline-start:9px }
+#draftFileNames:empty, #draftLargestFile:empty, #draftItemsToggle[aria-expanded=false] #draftLargestFile { display:none }
 #draftItemsToggle[aria-expanded="true"] .ui-icon { transform:rotate(180deg) }
 .draft-items-header:has(#draftItemsToggle:not([hidden])) + #draftItems { max-height:min(12rem,24vh); overflow:auto; margin-block-start:4px }
 .draft-items-header:has(#draftItemsToggle:not([hidden])) + #draftItems :is(#attachment,#pastedText) { max-height:none; overflow:visible }
@@ -1686,7 +1739,7 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
    the model. Only wrap usage if even a compact model wouldn't fit. */
 .composer-settings { flex:1; flex-wrap:wrap; gap:5px }
 .composer-options { flex:1 1 17rem; gap:0 }
-@container composer-toolbar (width > 34rem) {
+@container composer-toolbar (width > 25rem) {
   .composer-options:has(#actPermissions[hidden]) { flex-basis:13rem }
   .composer-settings { align-self:flex-start; padding-top:1px }
   #composerInfo { flex:none; max-width:100% }
@@ -1873,6 +1926,12 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   z-index:1; color:var(--accent); background:var(--side-selected); border-color:currentColor; font-weight:600;
 }
 #toolPlacement label:has(:focus-visible) { z-index:2; outline:2px solid var(--focus); outline-offset:1px }
+#toolPlacement label::before, #modelDialog #modelFilters button::before {
+  content:""; display:inline-block; box-sizing:border-box; width:6px; height:10px; margin:0 7px 1px 1px;
+  border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); visibility:hidden;
+}
+#toolPlacement label:has(:checked)::before, #modelDialog #modelFilters button[aria-pressed=true]::before { visibility:visible }
+#modelDialog #modelFilters button { padding-inline:.55rem; white-space:nowrap }
 @media (forced-colors:active) { #toolPlacement label:has(:checked) { border:2px solid Highlight } }
 .theme-choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
 .theme-choices label { position:relative; display:grid; gap:0; cursor:pointer; padding:4px; background:var(--field); border:1px solid var(--side-edge); border-radius:8px }
@@ -1963,7 +2022,13 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   #expandPrompt { font-size:0; gap:0; padding:4px 5px }
   #expandPrompt::before { font-size:1.2rem }
 }
-@container composer-toolbar (max-width:34rem) {
+@container composer-toolbar (25rem < width <= 34rem) {
+  /* Use Auto and the shield before putting usage on a line of its own.
+     The flex basis reserves room for mode, permission and compact model. */
+  .composer-options { flex-basis:12.5rem; container:composer-options / inline-size }
+  .composer-options:has(#actPermissions[hidden]) { flex-basis:10.5rem }
+}
+@container composer-toolbar (max-width:25rem) {
   .composer-settings { display:contents }
   .composer-options { flex:1; container:composer-options / inline-size }
   #composerInfo { order:1; flex-basis:100% }
@@ -1978,7 +2043,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   #writingTools::before { content:"⋯" / ""; font:600 1.1rem/1 var(--ui) }
   #send, #cancel { min-width:48px; padding-inline:7px }
 }
-@container composer-toolbar (34rem < width <= 50rem) {
+@container composer-toolbar (25rem < width <= 50rem) {
   #composerInfo .composer-usage button { padding-inline:3px }
 }
 @container composer-options (max-width:20rem) {
@@ -2161,7 +2226,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 /* Spend spare width on titles after allowing room for the current tab,
    another background tab, and the strip controls. */
 #openConversationTabs > span {
-  position:relative; min-width:7rem; max-width:max(13rem,100cqi - 31rem);
+  position:relative; min-width:7rem; max-width:max(16rem,100cqi - 31rem);
   border-bottom:2px solid transparent;
 }
 /* Reserve a file tab in a split strip, but still let chat titles use spare room. */
@@ -2175,7 +2240,10 @@ body #actPermissions[data-automatic="true"]::before { content:none }
    drops the active tab's minimum from the intrinsic width and clips its neighbors. */
 #conversationTabBar:has(+ #sideFileTabs:not(:empty)) { --active-chat-min:min(34cqi,14rem) }
 #openConversationTabs > span:has([aria-selected="true"]):has(.close-conversation-tab:not([hidden])) {
-  min-width:var(--active-chat-min,14rem); max-width:22.5rem; flex-shrink:.5;
+  /* Preserve long active titles first, but don't reserve unused space
+     between a short title and its close button. */
+  min-width:calc-size(max-content, min(size, var(--active-chat-min,14rem)));
+  max-width:22.5rem; flex-shrink:.5;
 }
 #openConversationTabs > span:has([aria-selected="true"]) { border-bottom-color:var(--accent); background:var(--side-selected) }
 #openConversationTabs [role="tab"] { display:inline-flex; flex:1 1 auto; align-items:center; gap:6px; padding-inline:10px 5px; min-width:0 }

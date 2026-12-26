@@ -300,6 +300,36 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   const states = new Map(), sections = new Map();
   const sectionGroups = by("sideSectionGroups");
   const recent = by("sideRecents");
+  const compact = matchMedia("(max-height:680px)");
+  const newSection = by("sideNewSection"), sectionHeading = newSection.parentElement;
+  function placeSectionAction() {
+    const focused = document.activeElement === newSection;
+    if (compact.matches) by("sideProjectsPane").moveBefore(newSection,by("projectList"));
+    else sectionHeading.moveBefore(newSection,null);
+    newSection.textContent = compact.matches ? "+ New custom section" : "+";
+    if (focused && !newSection.offsetHeight) by("sideProjects").focus();
+  }
+  placeSectionAction();
+  compact.addEventListener("change",placeSectionAction);
+
+  // Reveal the current chat when it changes or the window shrinks. Status
+  // refreshes, searches and deliberate scrolling keep their own positions.
+  let lastCurrent, lastTop = 0;
+  function revealCurrent(resized = false) {
+    if (filter || hierarchy.hidden || !by("sideProjectsPane").hidden) return;
+    const row = hierarchy.querySelector(":is(#sideGroups,#sidePins,#sideSectionGroups) .side-session-list button[aria-current]");
+    if (!row) return;
+    const key = row.dataset.sessionId || row.parentElement.dataset.key;
+    if (key === lastCurrent && (!resized || hierarchy.scrollTop !== lastTop)) return;
+    if (!row.offsetHeight || !hierarchy.clientHeight) return;
+    lastCurrent = key;
+    const area = hierarchy.getBoundingClientRect(), box = row.getBoundingClientRect();
+    const margin = compact.matches ? Math.min(70,(area.height - box.height)/2) : 0;
+    if (box.top < area.top + margin || box.bottom > area.bottom - margin)
+      hierarchy.scrollTop += box.top - area.top - (area.height - box.height)/2;
+    lastTop = hierarchy.scrollTop;
+  }
+  new ResizeObserver(() => revealCurrent(true)).observe(by("workspaceSidebar"));
   for (const section of [by("sidePins"),recent,by("workspaceFilters")]) {
     const key = "codefactory.sidebar.expanded."+section.id;
     const stored = localStorage.getItem(key);
@@ -1084,6 +1114,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     }
     const sortRows = rows => rows.sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned) || (b.updatedAt || "").localeCompare(a.updatedAt || ""));
     recent.hidden = !!filter;
+    recent.toggleAttribute("data-empty",!conversations.some(row=>row.sessionId && !row.pinned));
     if (!filter && recent.open) {
       const latest = sortRows(conversations.filter(row=>row.sessionId && !row.pinned)).slice(0,8);
       updateRows(by("sideRecentChats"),latest,"recent");
@@ -1115,7 +1146,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
           localStorage.removeItem(sectionPrefix+section);
           namedSections.delete(section);
           onSnapshot();
-          by("sideNewSection").focus();
+          (newSection.offsetHeight ? newSection : by("sideProjects")).focus();
         };
         state.header.append(remove);
         state.remove = remove;
@@ -1169,6 +1200,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const noPins = !pins.length && !by("sidePinnedList").childElementCount;
     by("sidePinsEmpty").hidden = !noPins;
     by("sidePins").hidden = !!filter && noPins;
+    revealCurrent();
   }
   return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,resumeReview,previewResult,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,createSection,
     showAll() { if (filter) setFilter(); },

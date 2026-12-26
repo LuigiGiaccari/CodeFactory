@@ -333,10 +333,38 @@ function createDesktopTranscript(chat, openRestart) {
       step.append(sidebarGlyph(sign < 0 ? "icon-back" : "icon-forward"));
       step.title = "Scroll table " + (sign < 0 ? "left" : "right");
       step.setAttribute("aria-label",step.title);
-      step.onclick = () => wrapper.scrollBy(sign * Math.max(1,wrapper.clientWidth - columns[0].offsetWidth - 24),0);
+      step.onclick = () => pageColumns(sign);
       bar.append(step);
       return step;
     });
+
+    // Measure relative to the table, since the first cell itself is sticky.
+    // Leave enough space after the last column to align the final page.
+    // A native scrollbar or trackpad can still pan inside an oversized cell.
+    function columnStops() {
+      const bounds=grid.getBoundingClientRect(), pinned=columns[0].getBoundingClientRect().width;
+      const available=wrapper.clientWidth-pinned;
+      const overflow=Math.max(0,bounds.width-wrapper.clientWidth);
+      const stops=[0];
+      if (available>0 && overflow>1) {
+        for (let i=2;i<columns.length;i++) {
+          const x=columns[i].getBoundingClientRect().left-bounds.left-pinned;
+          stops.push(x);
+          if (x>=overflow-1) break;
+        }
+        if (stops.at(-1)<overflow-1) stops.push(overflow);
+      }
+      grid.style.marginInlineEnd=Math.max(0,stops.at(-1)-overflow)+"px";
+      return {stops,available};
+    }
+    function pageColumns(sign) {
+      const {stops,available}=columnStops(), start=wrapper.scrollLeft;
+      const step=sign>0 ? stops.findLast(x=>x>start+1 && x<=start+available+1) :
+        stops.find(x=>x<start-1 && x>=start-available-1);
+      const edge=sign>0 ? stops.find(x=>x>start+1) : stops.findLast(x=>x<start-1);
+      if (edge===undefined) return;
+      wrapper.scrollLeft=step ?? start + sign*Math.min(Math.abs(edge-start),Math.max(1,available-24));
+    }
 
     // The first column stays pinned, even when columns in the middle scroll out.
     function showColumns() {
@@ -367,6 +395,7 @@ function createDesktopTranscript(chat, openRestart) {
       // Percentage sticky insets alone would drift by its thickness.
       for (const entry of entries) if (entry.target===wrapper)
         wrapper.style.setProperty("--table-height",entry.borderBoxSize[0].blockSize+"px");
+      columnStops();
       showColumns();
     });
     sizes.observe(wrapper,{box:"border-box"});
@@ -397,10 +426,12 @@ function createDesktopTranscript(chat, openRestart) {
         spacer.replaceWith(wrapper);
         dialog.remove();
         expand.focus({preventScroll:true});
+        columnStops();
         wrapper.scrollTo(scrollLeft,scrollTop);
       };
       dialog.showModal();
       dialog.dispatchEvent(new Event("restore-view"));
+      columnStops();
       wrapper.scrollTo(view.left ?? scrollLeft,view.top ?? scrollTop);
       if (!view.open) wrapper.focus({preventScroll:true});
     };
@@ -584,7 +615,7 @@ function createDesktopTranscript(chat, openRestart) {
     }};
   }
 
-  function deliverySection(commands) {
+  function deliverySection(commands,links) {
     const group = element("section","delivery-evidence");
     const tests = commands.filter(({command,args}) => {
       const executable = command.split(/[\\/]/).at(-1).toLowerCase().replace(/\.(exe|cmd)$/,"");
@@ -608,7 +639,8 @@ function createDesktopTranscript(chat, openRestart) {
       await refreshDesktopBranchChecks(refresh,remote);
       action.textContent = "Refresh PR status";
     };
-    group.append(refresh,remote);
+    links.append(refresh);
+    group.append(links,remote);
     return group;
   }
 
@@ -631,6 +663,9 @@ function createDesktopTranscript(chat, openRestart) {
     panel.append(summary);
     const body=element("div","work-body");
     const outputs=[],failures=[];
+    const links=element("div","work-links");
+    // Files must stay searchable even before delivery evidence is requested.
+    body.append(links);
     for (const file of files) {
       const path = element("button","work-file");
       path.append(fileGlyph(file.path),element("span","",file.path));
@@ -638,7 +673,7 @@ function createDesktopTranscript(chat, openRestart) {
       path.setAttribute("aria-controls","sideTurnReview");
       path.title = "View recorded change in Files";
       path.onclick = () => path.dispatchEvent(new CustomEvent("open-turn-file",{bubbles:true,detail:file}));
-      body.append(path);
+      links.append(path);
     }
     for (const command of commands) {
       // Commands are launched without a shell. Quote empty or ambiguous
@@ -701,7 +736,7 @@ function createDesktopTranscript(chat, openRestart) {
       jump.type="button";
       jump.title="Jump to the first failed command and its recorded output";
       jump.setAttribute("aria-controls",target.id);
-      function revealFailure() {
+      function alignFailure() {
         if (!panel.open) return;
         const viewport=chat.getBoundingClientRect();
         const start=target.getBoundingClientRect().top;
@@ -709,6 +744,16 @@ function createDesktopTranscript(chat, openRestart) {
         // Stop at the command after the first diagnostic. If both won't fit,
         // keep the start of the failure in view instead of skipping the error.
         chat.scrollTop+=Math.min(start-viewport.top,Math.max(0,end+6-viewport.bottom));
+      }
+      function revealFailure() {
+        const height=chat.clientHeight;
+        alignFailure();
+        // Scrolling can reveal Jump to latest, reducing the reading area.
+        // Account for that resize before leaving the command at the fold.
+        const top=chat.scrollTop;
+        requestAnimationFrame(()=>{
+          if (chat.clientHeight<height && chat.scrollTop===top) alignFailure();
+        });
       }
       // Only a deliberate opening should move the reader. Search, restored
       // panels and incoming output manage their own reading positions.
@@ -730,7 +775,7 @@ function createDesktopTranscript(chat, openRestart) {
       if (!panel.open) return;
       panel.removeEventListener("toggle",populateOutputs);
       panel.removeEventListener("reveal-work",populateOutputs);
-      const delivery=deliverySection(commands);
+      const delivery=deliverySection(commands,links);
       if (failures.length) failures[0].after(delivery);
       else body.prepend(delivery);
       for (const [output,text,offset] of outputs) {
@@ -823,6 +868,8 @@ function createDesktopTranscript(chat, openRestart) {
 
   function showUserTurn(article,text,attachments,promptLength) {
     const displayed = renderPrompt(article,text,attachments);
+    article.classList.toggle("short-prompt",!!displayed && displayed.length<=64 &&
+      !/[\n\r]/.test(displayed) && !article.querySelector(".sent-attachment"));
     const prompt = Number.isSafeInteger(promptLength) && promptLength >= 0 ? displayed.slice(0,promptLength) : displayed;
     const author = article.querySelector(".turn-author");
     author.querySelector(".prompt-actions")?.remove();
@@ -843,7 +890,7 @@ function createDesktopTranscript(chat, openRestart) {
     if (Number.isSafeInteger(index)) article.dataset.messageIndex = String(index);
     const body = element("div", "turn-body");
     const author = element("b", "turn-author", label);
-    if (!user && brandmark) author.prepend(brandmark.cloneNode(true));
+    if (!user && brandmark) author.replaceChildren(brandmark.cloneNode(true),element("span","turn-speaker",label));
     article.append(author, body);
     let writer;
     if (user) {

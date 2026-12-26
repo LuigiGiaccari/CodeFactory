@@ -22,7 +22,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await page.locator("#chat").getByText("Compare the recorded calls.",{exact:true}).waitFor();
   await page.locator("#openInsights").click();
   const section=page.locator("#usageInferenceDetails");
-  const shortcut=page.getByRole("button",{name:"Show 2 failed calls across all models"});
+  const shortcut=page.getByRole("button",{name:"View 2 failed calls across all models"});
   await shortcut.waitFor();
   if (await section.getAttribute("open")===null) await section.locator(":scope > summary").click();
   assert.ok(await shortcut.isHidden());
@@ -177,7 +177,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.deepEqual([debug.index,debug.model,debug.status],[201,"early","failed"]);
   assert.equal(await bars.count(),1);
   assert.ok(await earlier.isHidden());
-  await failed.click();
+  await section.getByRole("button",{name:"All statuses",exact:true}).click();
   await waitSelected(209);
   await section.locator(":scope > summary").click();
   await shortcut.press("Enter");
@@ -189,7 +189,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await bars.last().press("ArrowUp");
   await waitSelected(201);
   assert.equal(JSON.parse(await section.locator("#inferenceJson").textContent()).index,201);
-  await section.getByRole("button",{name:"Failed calls (2)",exact:true}).click();
+  await section.getByRole("button",{name:"All calls",exact:true}).click();
   await section.locator('#inferenceChart [data-index="369"]').waitFor();
   assert.equal(await bars.count(),100);
   await page.locator("#closeInsights").click();

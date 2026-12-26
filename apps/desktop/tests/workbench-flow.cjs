@@ -18,6 +18,19 @@ module.exports = async function verifyWorkbench(app, page) {
   await cost.filter({hasText:/Est\. < \$0[.,]001 \/ \$5/}).waitFor();
   assert.match(await cost.getAttribute("aria-description"),/USD 0[.,]000632 estimated/);
   assert.match(await cost.getAttribute("title"),/USD 0[.,]000632 estimated/);
+  assert.ok(await page.locator(".composer-actions").evaluate(toolbar=>{
+    const budget=toolbar.querySelector("#editConversationBudget"), context=toolbar.querySelector("#usageContextLabel");
+    const saved=[toolbar.style.width,budget.textContent,context.textContent];
+    try {
+      toolbar.style.width="504px";
+      budget.textContent="$0.805 / $5";
+      context.textContent="~4%";
+      const controls=["#mode","#models","#openInsights","#editConversationBudget","#send"]
+        .map(id=>toolbar.querySelector(id).getBoundingClientRect());
+      return toolbar.offsetHeight<=41 && controls.every((rect,i)=>rect.width>0 &&
+        (!i || controls[i-1].right<=rect.left+1) && Math.abs(rect.y+rect.height/2-controls[0].y-controls[0].height/2)<2);
+    } finally { [toolbar.style.width,budget.textContent,context.textContent]=saved; }
+  }),"A 504 px toolbar keeps the model, usage and exact budget beside Send");
   for (const [width, height] of [[1280,800], [1180,720], [760,560], [440,480]]) {
     await app.evaluate(({BrowserWindow}, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width,height]);
     await page.waitForFunction(width => innerWidth === width, width);
@@ -136,13 +149,14 @@ module.exports = async function verifyWorkbench(app, page) {
   await page.waitForFunction(()=>innerWidth===740 && document.querySelector("#openConversationTabs").dataset.current==="13");
   const strip=page.locator("#openConversationTabs");
   assert.ok(await strip.evaluate(bar=>{
-    const [first,second,active]=bar.children;
+    const active=bar.lastElementChild;
     const text=active.querySelector(".tab-title > :last-child");
     const close=active.querySelector(".close-conversation-tab").getBoundingClientRect();
-    return active.offsetWidth>Math.max(first.offsetWidth,second.offsetWidth) &&
+    return active.offsetWidth<14*parseFloat(getComputedStyle(document.documentElement).fontSize) &&
+      close.left-text.getBoundingClientRect().right<=10 &&
       text.clientWidth>=text.scrollWidth && text.getBoundingClientRect().right<=close.left &&
       close.right<=bar.getBoundingClientRect().right+1 && bar.scrollWidth<=bar.clientWidth;
-  }),"At 740px the selected tab has priority and its full short title fits beside Close");
+  }),"At 740px the selected tab fits its full title without reserving extra space before Close");
   const widths=await tabs.evaluateAll(items=>items.map(tab=>tab.offsetWidth));
   await tabs.first().hover();
   await strip.locator(".close-background-tab").first().waitFor();

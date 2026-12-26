@@ -395,10 +395,10 @@
       </div>
       <div class="draft-items-header">
         <button id="draftItemsToggle" type="button" aria-labelledby="draftItemsCount" aria-controls="draftItems" aria-expanded="false" hidden>
-          <span id="draftFirstFile" aria-hidden="true"></span>
-          <span id="draftExtraFiles" aria-hidden="true"></span>
           <span id="draftItemsCount" aria-live="polite"></span>
-          <span id="draftFileCost" hidden></span>
+          <span id="draftFileCost"></span>
+          <span id="draftFileNames"></span>
+          <span id="draftLargestFile"></span>
           <span id="pasteReferencePreview" role="status"></span>
           <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg>
         </button>
@@ -568,6 +568,10 @@
 </template>
 <template id="desktopScheduleLayout">
   <div class="decision-heading">
+    <div class="schedule-title">
+      <div><span id="scheduleSavedState" hidden></span></div>
+      <div id="scheduleDestination"></div>
+    </div>
     <button id="closeSchedule" type="button" class="dialog-close" aria-label="Close scheduled follow-up" title="Close scheduled follow-up"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
   <div class="decision-body">

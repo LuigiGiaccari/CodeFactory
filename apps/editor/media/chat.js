@@ -743,7 +743,12 @@ function conversationCitation(label,target) {
     by("scheduledDetails").hidden=!!editingSchedule;
     const recurrence = item?.cron ? " · cron "+item.cron+" (local time)" : item?.remaining>1 ? " · every "+item.intervalMinutes+" min" : "";
     by("scheduledDetails").textContent = item ? item.prompt+" — "+summary+recurrence : "";
-    if (!editor) by("manageSchedule").dataset.hasSchedule=String(!!item);
+    if (!editor) {
+      by("manageSchedule").dataset.hasSchedule=String(!!item);
+      const state=by("scheduleSavedState");
+      state.hidden=!item || !!editingSchedule;
+      state.textContent=item?.paused ? "Paused" : "Scheduled";
+    }
     actionLabel(by("manageSchedule")).textContent = summary ? "Scheduled follow-up · "+summary : "Scheduled follow-up";
   }
   by("runDueFollowup").onclick = () => {
@@ -754,8 +759,10 @@ function conversationCitation(label,target) {
     prompt.focus();
   };
   by("manageSchedule").onclick = () => {
-    if (!editor && by("conversationTitle")?.textContent)
-      by("scheduleHeading").textContent="Scheduled follow-up · "+by("conversationTitle").textContent;
+    if (!editor) {
+      const destination=by("scheduleDestination");
+      destination.textContent=destination.title=by("conversationTitle").textContent;
+    }
     by("scheduleStatus").textContent = "";
     const edit=savedScheduleForm(draftKey,".scheduleEdit");
     editingSchedule=edit?.expected;

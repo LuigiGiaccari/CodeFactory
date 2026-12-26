@@ -54,6 +54,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
   const heading = by("quickOpenPreviewPath"), content = by("quickOpenPreviewText"), notice = by("quickOpenPreviewStatus");
   const actions=by("quickOpenRangeActions"), lastLine=by("quickOpenLast"), whole=by("quickOpenFile");
   const add=by("quickOpenAttach"), reference=by("quickOpenCopy");
+  const wrap=by("quickOpenWrap");
   let generation = 0, timer, pending, selected = -1, line, column, endLine, acceptFirst = false;
   let recent = [];
   let awaitingWorkspace = false;
@@ -62,11 +63,26 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
   function centerTarget() {
     const active=content.querySelector(".quick-line-target");
     if (!active || !content.clientHeight) return;
-    content.scrollTop=Math.max(0,active.offsetTop-(content.clientHeight-active.offsetHeight)/2);
     const marker=active.querySelector("mark");
-    if (marker) content.scrollLeft=Math.max(0,marker.offsetLeft-content.clientWidth/2);
+    // Keep the requested column visible even when its line wraps many times.
+    // Round to a visual line boundary so the preview never opens mid-glyph.
+    const height=parseFloat(getComputedStyle(content).lineHeight);
+    const markedLine=marker && wrap.getAttribute("aria-pressed")==="true"
+      ? Math.floor(marker.offsetTop/height) : 0;
+    const target=active.offsetTop+markedLine*height;
+    const ideal=target-(content.clientHeight-height)/2;
+    const first=content.firstElementChild.offsetTop;
+    const max=content.scrollHeight-content.clientHeight;
+    const steps=Math.min(Math.round((ideal-first)/height),Math.floor((max-first)/height));
+    content.scrollTop=Math.max(0,first+steps*height);
+    if (target+height>content.scrollTop+content.clientHeight) content.scrollTop=max;
+    content.scrollLeft=marker ? Math.max(0,marker.offsetLeft-content.clientWidth/2) : 0;
   }
   new ResizeObserver(centerTarget).observe(content);
+  wrap.onclick=()=>{
+    wrap.setAttribute("aria-pressed",String(wrap.getAttribute("aria-pressed")!=="true"));
+    centerTarget();
+  };
 
   function referenceFor(start,end=start) {
     const {path,repositoryLabel}=results.children[selected].dataset;
@@ -150,6 +166,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
       rows.push(row);
     }
     content.replaceChildren(...rows);
+    content.style.setProperty("--line-digits",Math.max(4,String(to).length)+"ch");
     content.scrollTop=content.scrollLeft=0;
     centerTarget();
     notice.textContent=(from===to ? "Line "+from : "Lines "+from+"–"+to)+" · Read only"+columnNotice;

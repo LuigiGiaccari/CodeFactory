@@ -87,6 +87,9 @@ module.exports = async function verifyPasteAndFilters(page) {
   await match.getByRole("button",{name:"Favorite Quick edit",pressed:true}).waitFor();
   const filter = name => filters.getByRole("button",{name,exact:true});
   for (const name of ["Free","Favorites","Fits this draft"]) await filter(name).click();
+  assert.ok(await filters.evaluate(group=>[...group.querySelectorAll("button[data-filter]")].every(button=>
+    (getComputedStyle(button,"::before").visibility==="visible")===(button.getAttribute("aria-pressed")==="true")
+  )),"Every selected model filter has a visible check");
   for (const name of ["Free","Favorites","Fits this draft"]) assert.equal(await filter(name).getAttribute("aria-pressed"),"true");
   const ids = () => page.locator("#modelList li").evaluateAll(rows=>rows.map(row=>row.dataset.model));
   assert.deepEqual(await ids(),["quick-edit"]);
