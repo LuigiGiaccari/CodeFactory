@@ -70,13 +70,20 @@ module.exports = async function verifyBackgroundTabs(executablePath) {
       await page.getByRole("tab",{name:title+" · Reviewed",exact:true}).waitFor();
     await page.getByRole("tab",{name:/^Equipment .*Unsent draft/}).waitFor();
     await page.locator("#switchConversationTab").click();
+    await query.fill("Pier survey");
+    await page.locator("#closeFinishedTabs").click();
+    const selectable=page.locator("#finishedTabsList input");
+    assert.equal(await selectable.count(),1);
+    await selectable.uncheck();
+    assert.ok(await page.locator("#confirmCloseFinishedTabs").isDisabled());
+    await page.keyboard.press("Escape");
+    await query.fill("");
     await page.locator("#closeFinishedTabs").click();
     const closing = page.locator("#finishedTabsList [data-closing]");
     await closing.nth(1).waitFor();
-    assert.deepEqual(await closing.allTextContents(),["Tide tablesClose","Pier surveyClose"]);
-    const list = await page.locator("#finishedTabsList").textContent();
-    for (const expected of ["ScheduleKeep · Current tab","Review notesKeep · Needs review","EquipmentKeep · Unsent draft"])
-      assert.ok(list.includes(expected),list);
+    assert.deepEqual(await closing.locator(".finished-title").evaluateAll(rows=>rows.map(row=>row.firstChild.textContent)),["Tide tables","Pier survey"]);
+    for (const [title,reason] of [["Schedule","Current tab"],["Review notes","Needs review"],["Equipment","Unsent draft"]])
+      assert.equal(await page.locator("#finishedTabsList li").filter({hasText:title}).locator(":scope > small").textContent(),"Keep · "+reason);
     await page.keyboard.press("Escape");
     assert.equal(await page.locator("#openConversationTabs [role=tab]").count(),5);
     await page.locator("#closeFinishedTabs").click();

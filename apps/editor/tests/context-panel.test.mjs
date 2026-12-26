@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import fs from "node:fs/promises";
 import os from "node:os";
+import {selection} from "../../../packages/engine/attachments.js";
 import {draftAttachmentStore} from "../../../packages/engine/draft-attachments.js";
 import {replacementDiff} from "../../../packages/engine/review-diff.js";
+import {attachmentSource} from "../../desktop/workspace-files.cjs";
 import {contextPanel} from "../context-panel.mjs";
 import {createChatHost} from "../host.mjs";
 
@@ -140,6 +142,92 @@ test("attachment preview compares lines only on request, preserving exact ending
   assert.equal(posts.at(-1).resolvedId,undefined);
   assert.match(posts.at(-1).comparison.notice,/40,000/);
   assert.equal(panel.values()[0].text,"a\r\nb\nc");
+});
+
+test("shortening a workspace file preserves its nested source through reload and refuses stale ranges",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-trim-source-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true}));
+  const root=path.join(tmp,"workspace"), file=path.join(root,"src","totals.txt"), draftKey="ws.saved", posts=[];
+  await fs.mkdir(path.dirname(file),{recursive:true});
+  await fs.writeFile(file,"heading\r\none\r\ntwo\nfooter");
+  const reopen=async()=>{
+    const panel=contextPanel({draftAttachments:draftAttachmentStore(path.join(tmp,"data")),readAttachmentSource:attachmentSource},
+      async()=>({selection}),(type,message)=>posts.push({type,...message}));
+    await panel.selectDraft(draftKey,undefined,false,root);
+    return panel;
+  };
+  let panel=await reopen();
+  await panel.addFiles([file]);
+  const original=panel.references();
+  const trim={type:"applyAttachmentLines",draftKey,id:original[0].id,startLine:2,endLine:3};
+  await panel.handle({...trim,text:"untrusted",path:"other.txt"},root);
+  const [{id,label}]=panel.references();
+  assert.notEqual(id,trim.id);
+  assert.equal(label,"totals.txt · lines 2–3");
+  assert.throws(()=>panel.values(original),/unavailable/);
+  panel=await reopen();
+  const [item]=panel.values();
+  assert.equal(item.text,"one\r\ntwo\n");
+  assert.equal(item.sourcePath,"src/totals.txt");
+  assert.deepEqual(item.sourceRange,{path:item.sourcePath,startColumn:0,includeBreak:true});
+  await panel.checkSources({draftKey,request:1});
+  assert.equal(posts.at(-1).status,"current");
+  await panel.handle({...trim,id,startLine:1},root);
+  assert.equal(posts.at(-1).type,"attachmentRangeError");
+  await fs.writeFile(file,"heading\r\nedited\r\ntwo\nfooter");
+  await panel.handle({...trim,id,endLine:2},root);
+  assert.equal(posts.at(-1).type,"attachmentRangeError");
+  assert.match(posts.at(-1).message,/source changed/);
+  assert.equal(panel.references()[0].id,id);
+  assert.deepEqual((await reopen()).values(),[item]);
+});
+
+test("an external file trims the attached snapshot only and undo restores its original position and identity",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-trim-snapshot-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true}));
+  const root=path.join(tmp,"workspace"), file=path.join(tmp,"external.txt"), draftKey="ws.new", posts=[];
+  await fs.mkdir(root);
+  await fs.writeFile(file,"a\rb\r\nc");
+  const panel=contextPanel({readAttachmentSource:attachmentSource},async()=>({selection}),
+    (type,message)=>posts.push({type,...message}));
+  await panel.selectDraft(draftKey,undefined,false,root);
+  await panel.add({name:"first",text:"first"});
+  await panel.addFiles([file]);
+  await panel.add({name:"last",text:"last"});
+  const refs=panel.references(), id=refs[1].id;
+  await fs.unlink(file);
+  const trim={type:"applyAttachmentLines",draftKey,id,startLine:2,endLine:3};
+  await panel.handle({...trim,draftKey:"ws.other"},root);
+  assert.deepEqual(panel.references(),refs);
+  await panel.handle(trim,root);
+  assert.deepEqual(panel.values()[1],selection("external.txt",2,3,"b\r\nc"));
+  assert.deepEqual(posts.at(-1).undoRemoval,{id,label:"external.txt",trimmed:true});
+  const replacement=panel.references()[1].id;
+  await panel.handle({type:"undoAttachmentRemoval",draftKey,id},root);
+  assert.equal(posts.at(-1).replacedId,replacement);
+  assert.deepEqual(panel.references(),refs);
+  assert.deepEqual(panel.values().map(item=>item.text),["first","a\rb\r\nc","last"]);
+});
+
+test("retry keeps trim undo only while the shortened attachment remains in the draft",async()=>{
+  const draftKey="ws.saved", posts=[];
+  const panel=contextPanel({},async()=>({selection}),(type,message)=>posts.push({type,...message}));
+  await panel.selectDraft(draftKey);
+  await panel.addAll([{name:"notes",text:"first\nlast"},{name:"other",text:"other"}]);
+  const [{id}]=panel.references();
+  const trim={type:"applyAttachmentLines",draftKey,id,startLine:2,endLine:2};
+  const undo={type:"undoAttachmentRemoval",draftKey,id};
+  await panel.handle(trim);
+  const [shortened,other]=panel.references();
+  await panel.sentRetry([shortened,other],[shortened.id]);
+  assert.equal(posts.at(-1).undoRemoval.id,id);
+  await panel.handle(undo);
+  assert.deepEqual(panel.values().map(item=>item.text),["first\nlast"]);
+  await panel.handle(trim);
+  await panel.sentRetry(panel.references());
+  assert.equal(posts.at(-1).undoRemoval,undefined);
+  await panel.handle(undo);
+  assert.deepEqual(panel.values(),[]);
 });
 
 test("Git attachments persist scoped source metadata and accept only a reviewed revision",async t=>{

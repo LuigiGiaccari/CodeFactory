@@ -478,9 +478,10 @@ function conversationCitation(label,target) {
     const {state,original}=recall.prompts[index];
     displayRecall(state ?? {text:original});
   }
-  function requestOlderPrompts() {
+  function requestOlderPrompts(scan) {
     recall.ticket=++recallTicket;
-    post("promptHistory",{conversationKey:reportingKey,ticket:recall.ticket,before:recall.before});
+    post("promptHistory",{conversationKey:reportingKey,ticket:recall.ticket,before:scan ? scan.before : recall.before,
+      ...(scan && {replyQuery:scan.query})});
   }
   function parkForRecall() {
     recall ??= {prompts:[],index:-1};
@@ -1612,6 +1613,7 @@ function conversationCitation(label,target) {
         else status.textContent=m.error;
         return;
       }
+      if (m.replySnippets) return historyPicker?.receiveReplyPage(m);
       recall.before=m.before;
       recall.prompts.push(...m.prompts.map((text,i)=>({original:text.replace(/\r\n?/g,"\n"),messageIndex:m.messageIndexes?.[i]})));
       if (historyPicker?.isOpen()) historyPicker.refresh();

@@ -136,6 +136,11 @@
         </select></label>
       </div>
       <button id="sideQueueFilter" type="button" aria-controls="sideSessionList" hidden></button>
+      <details id="sideRecentSearches" hidden>
+        <summary>Recent searches</summary>
+        <div id="sideRecentRows"></div>
+        <button type="button" class="side-small" id="sideClearRecent">Clear recent searches</button>
+      </details>
       <p id="sideSessionEmpty" class="side-muted" role="status" hidden></p>
     </div>
     <div id="sideHierarchy">
@@ -318,7 +323,12 @@
       <button id="diffNextIncomplete" type="button" class="side-small" title="Go to the next incomplete or unavailable diff" hidden>Next incomplete</button>
       <div class="diff-review-actions">
         <button id="diffMarkReviewed" class="side-small" type="button" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reviewed"/></svg>Reviewed</button>
+        <button id="diffReviewedNext" class="side-small" type="button" title="Mark this patch reviewed and open the next unreviewed change">Reviewed &amp; next</button>
         <button id="diffNextUnreviewed" class="side-small" type="button">Next unreviewed<svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
+      </div>
+      <div id="diffReviewUndo" hidden>
+        <span id="diffReviewSaved" role="status"></span>
+        <button id="diffUndoReviewedNext" class="side-small" type="button" title="Undo the review mark and return to that patch">Undo</button>
       </div>
     </div>
     <p id="projectDiffRecall" class="side-muted" hidden>Return to your draft to attach a change.</p>
@@ -398,8 +408,10 @@
       </div>
     </div>
     <section id="sidePreviewPane" role="tabpanel" aria-labelledby="sideFileTitle" hidden>
+      <button id="backToGitReview" class="side-small" type="button" aria-controls="gitReviewDialog" aria-haspopup="dialog" hidden>← Back to findings</button>
       <div class="reader-location">
       <div id="sidePreviewStatus" class="side-muted" role="status"></div>
+      <button id="backToComparison" class="side-small" type="button" aria-haspopup="dialog" hidden>Back to comparison</button>
       <div id="matchNavigation" class="side-actions" role="group" aria-label="File search matches" hidden>
         <button id="previousMatch" type="button" class="side-small" aria-label="Previous match" aria-keyshortcuts="Shift+F3" title="Previous match (Shift+F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <span id="matchPosition" role="status"></span>
@@ -532,7 +544,30 @@
     <div><strong>− Before</strong><span id="fileCompareBefore"></span></div>
     <div><strong>+ After</strong><span id="fileCompareAfter"></span></div>
   </div>
+  <details id="fileCompareRanges">
+    <summary>Compare line ranges</summary>
+    <form id="fileCompareRangeForm">
+      <div>Before <input id="fileCompareBeforeStart" type="number" aria-label="Before first line" min="1" placeholder="First">–<input id="fileCompareBeforeEnd" type="number" aria-label="Before last line" min="1" placeholder="Last"></div>
+      <div>After <input id="fileCompareAfterStart" type="number" aria-label="After first line" min="1" placeholder="First">–<input id="fileCompareAfterEnd" type="number" aria-label="After last line" min="1" placeholder="Last"></div>
+      <button id="fileCompareApply" type="submit">Compare ranges</button>
+      <button id="fileCompareReset" type="button">Whole files</button>
+    </form>
+    <small>Up to 256 lines per side. Leave both fields blank for a whole file up to 64 KiB.</small>
+  </details>
   <div id="fileCompareStatus" role="status"></div>
+  <div id="fileCompareNavigation" hidden>
+    <input id="fileCompareQuery" type="search" aria-label="Find in both files" aria-keyshortcuts="Control+F" placeholder="Find in both files (Ctrl+F)" maxlength="512" spellcheck="false">
+    <div>
+      <span id="fileCompareMatches" role="status"></span>
+      <button id="fileComparePreviousMatch" type="button" aria-label="Previous matching line" title="Previous matching line (Shift+Enter)">↑</button>
+      <button id="fileCompareNextMatch" type="button" aria-label="Next matching line" title="Next matching line (Enter)">↓</button>
+    </div>
+    <div>
+      <span id="fileCompareChange" role="status"></span>
+      <button id="fileComparePreviousChange" type="button" aria-label="Previous difference" title="Previous difference (Alt+Up)">↑ Previous</button>
+      <button id="fileCompareNextChange" type="button" aria-label="Next difference" title="Next difference (Alt+Down)">Next ↓</button>
+    </div>
+  </div>
   <div id="fileCompareDiff" role="region" aria-label="Read-only file comparison" tabindex="0"></div>
   <div id="fileComparePages" hidden>
     <button id="fileComparePrevious" type="button">Previous</button>
@@ -596,6 +631,11 @@
   </div>
   <h2 id="reviewPreviewTitle"></h2>
   <p class="side-muted"><span id="reviewPreviewContext"></span><span id="reviewPreviewFiles"></span></p>
+  <div id="reviewPreviewNavigation" role="group" aria-label="Review queue">
+    <button type="button" class="side-small" id="reviewPreviewPrevious">← Previous</button>
+    <span id="reviewPreviewPosition" role="status"></span>
+    <button type="button" class="side-small" id="reviewPreviewNext">Next →</button>
+  </div>
   <section id="reviewPreviewBody" tabindex="0" aria-label="Latest reply" aria-live="polite">
     <div id="reviewPreviewReply"></div>
     <div id="reviewPreviewFailure" hidden>
@@ -606,6 +646,7 @@
   <div class="review-preview-actions">
     <button type="button" id="reviewPreviewOpen">Open chat</button>
     <button type="button" id="reviewPreviewMark" disabled>Mark reviewed</button>
+    <button type="button" id="reviewPreviewAdvance" disabled>Mark reviewed &amp; preview next</button>
   </div>
 </dialog>
 <dialog id="sideShareDialog" aria-labelledby="sideShareTitle">

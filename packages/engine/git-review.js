@@ -205,7 +205,7 @@ const patchSalt=randomUUID();
 
 // Use the very same excerpts and token accounting for the local preview and
 // the paid review. Never trust paths or diff contents from a view.
-export async function reviewChanges({root,target,ref,config,model,clean,trackedCall,signal,preview=false,selection,revision}) {
+export async function reviewChanges({root,target,ref,config,model,clean,trackedCall,signal,preview=false,selection,revision,reviewedHunks}) {
   checkedTarget(target,ref);
   if (selection!==undefined && (!Array.isArray(selection) || selection.length>checklistLimit ||
       selection.some(id=>typeof id!=="string" || !/^[a-f0-9]{64}$/.test(id)) ||
@@ -262,11 +262,17 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
       if (preview || pending) {
         const digest=fingerprint(diff);
         inputs.push([file.id,digest]);
-        if (preview) file.stamp=fingerprint([patchSalt,file.id,digest]);
+        if (preview || reviewedHunks) file.stamp=fingerprint([patchSalt,file.id,digest]);
       }
       const pieces=validText(diff) ? diff.match(/^@@ .*?(?=^@@ |(?![\s\S]))/gms) ?? [] : [];
-      for (const piece of pieces) {
+      // Only a completed review of this exact patch can cover a hunk. A
+      // changed file starts fresh, even if the hunk has the same line range.
+      const previous=reviewedHunks?.get(file.id);
+      const covered=previous?.stamp===file.stamp ? previous?.indexes : undefined;
+      const available=pieces.length-(covered?.size || 0);
+      for (const [part,piece] of pieces.entries()) {
         if (hunks.length>=32) break;
+        if (covered?.has(part)) continue;
         const range=/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(piece);
         if (!range) continue;
         const deleted=range[4]==="0";
@@ -274,10 +280,12 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
         const hunk={id:hunks.length,scope:file.scope,path:file.path,side:deleted?"before":"after",first,last:first+count-1,diff:clean(piece)};
         if (estimateTokens(messages(instructions,[...hunks,hunk]))>limit-256) continue;
         hunks.push(hunk);file.hunks++;
+        if (preview) (file.includedParts ??= []).push(part);
       }
       if (file.hunks) reviewed++;
-      if (file.hunks && file.hunks<pieces.length) partial++;
-      if (!file.hunks || file.hunks<pieces.length) file.reason=pieces.length ? "context or hunk limit" : "no reviewable text hunk";
+      if (file.hunks && file.hunks<available) partial++;
+      if (!file.hunks || file.hunks<available) file.reason=!pieces.length ? "no reviewable text hunk" :
+        !available ? "already reviewed" : "context or hunk limit";
     }
   }
   for (const {file} of selected.slice(cursor)) file.reason="review limit";

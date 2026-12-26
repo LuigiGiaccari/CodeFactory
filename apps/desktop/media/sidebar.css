@@ -187,6 +187,17 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-row-status { display:inline-flex; align-items:center; gap:6px; min-width:0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 .side-review-marker { display:inline-flex; align-items:center; color:var(--accent); flex:none }
 .side-review-marker .ui-icon { width:15px; height:15px }
+.side-review-marker[data-outcome] { gap:3px; color:var(--secondary) }
+.side-review-marker[data-outcome=failed] { color:light-dark(#ad3d36,#ffa69f) }
+.side-review-marker[data-outcome]::after { content:"Needs review" }
+.side-chat-meta:has(.side-review-marker[data-outcome]) time { display:none }
+.side-group-activity { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; font:500 var(--type-meta) var(--ui); color:var(--secondary) }
+#workspaceSidebar .side-group-toggle:has(.side-group-activity:not(:empty))[aria-expanded=false] { flex-wrap:wrap }
+.side-group-toggle[aria-expanded=true] .side-group-activity,.side-group-activity:empty { display:none }
+.side-group-toggle[aria-expanded=false] .side-group-activity:not(:empty) { flex:1 0 100%; padding-inline-start:17px }
+.side-group-activity [data-kind=unread] { color:var(--accent) }
+.side-group-activity [data-kind=failed] { color:light-dark(#ad3d36,#ffa69f) }
+.side-group-activity [data-kind=waiting] { color:light-dark(#865600,#f0c67b) }
 .side-status-icon { width:15px; height:15px; color:var(--secondary) }
 .side-chat-pin { width:14px; height:14px; flex:none; color:var(--accent) }
 .side-status-icon:is([data-status="running"],[data-status="open"]) { color:var(--accent) }
@@ -231,6 +242,23 @@ body.side-collapsed #workspaceSidebar { display:none }
 .file-compare-tools, #fileComparePages:not([hidden]) { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
 .file-compare-tools label, #fileCompareStatus, #fileComparePages { color:var(--secondary); font:500 var(--type-meta) var(--ui) }
 #fileCompareStatus { overflow-wrap:anywhere; flex:none }
+#fileCompareRanges { color:var(--secondary); font:500 var(--type-meta) var(--ui); flex:none }
+#fileCompareRanges summary { color:var(--accent); cursor:pointer; width:fit-content }
+#fileCompareRangeForm, #fileCompareNavigation:not([hidden]), #fileCompareDialog :is(form,#fileCompareNavigation) > div {
+  display:flex; flex-wrap:wrap; gap:6px; align-items:center;
+}
+#fileCompareRangeForm { margin:6px 0 }
+#fileCompareRanges input { width:7em; max-width:32% }
+#fileCompareNavigation { font:500 var(--type-meta) var(--ui); color:var(--secondary); font-variant-numeric:tabular-nums }
+#fileCompareNavigation > div:last-child { margin-inline-start:auto }
+#fileCompareDialog input { padding:5px 8px; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); color:var(--text); min-height:32px }
+#fileCompareDialog #fileCompareQuery { flex:1 1 184px; width:100%; min-width:0 }
+#fileCompareDiff [data-active] { box-shadow:inset 3px 0 var(--accent) }
+#fileCompareDiff [data-match] { outline:1px solid var(--accent); outline-offset:-1px }
+#fileCompareDiff mark { background:var(--accent); color:var(--surface) }
+#fileCompareDialog #fileCompareDiff [data-kind=gap] button { width:100%; text-align:center; color:var(--accent); background:var(--hover); padding:3px }
+#fileCompareDialog #fileCompareDiff [data-kind=gap] button:hover { background:var(--side-selected) }
+#backToComparison { flex:none; color:var(--accent) }
 #fileComparePages { justify-content:center }
 #fileCompareBase { min-width:0; flex:1 1 200px; text-overflow:ellipsis }
 .file-compare-paths { border-radius:6px; overflow:auto; max-height:24dvh; flex:none }
@@ -577,6 +605,12 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-search-filters { display:grid; gap:5px 8px; margin:5px 0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 .side-search-filters label { display:grid; grid-template-columns:4.5em minmax(0,1fr); align-items:center; gap:4px }
 .side-search-filters select { min-width:0; font:500 var(--type-control) var(--ui) }
+#sideRecentSearches { color:var(--secondary); font:500 var(--type-meta) var(--ui); margin:6px 0 }
+#sideRecentSearches summary { cursor:pointer; padding:3px 0 }
+#sideRecentRows { max-height:30vh; overflow:auto }
+#workspaceSidebar #sideRecentRows button { width:100%; display:block; text-align:left; overflow-wrap:anywhere; margin:4px 0; background:var(--field); color:var(--text); padding:6px 8px }
+#workspaceSidebar #sideRecentRows button:hover { background:var(--hover) }
+#sideRecentRows small { display:block; margin-top:3px; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 @container conversation-pane (min-width:340px) {
   .side-search-filters { grid-template-columns:0.9fr 1.1fr }
   .side-search-filters label { grid-template-columns:minmax(0,1fr) }
@@ -702,6 +736,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 #reviewPreviewDialog:modal { display:flex; flex-direction:column; gap:10px; max-height:85dvh }
 #reviewPreviewDialog :is(h2,form) { margin:0; overflow-wrap:anywhere }
 #reviewPreviewTitle { font:600 var(--type-heading) var(--ui) }
+#reviewPreviewNavigation:not([hidden]) { display:flex; gap:10px; align-items:center; justify-content:space-between }
+#reviewPreviewPosition { font:500 var(--type-meta) var(--ui); color:var(--secondary); font-variant-numeric:tabular-nums }
+#reviewPreviewDialog :is(.side-muted,#reviewPreviewPosition) { overflow-wrap:anywhere; margin-block:0 }
+#reviewPreviewAdvance:enabled { background:var(--accent); color:var(--on-accent) }
 #reviewPreviewClose { color:var(--secondary); background:transparent; padding:3px 8px }
 #reviewPreviewBody { overflow:auto; overflow-wrap:anywhere; padding:14px; border-radius:8px; background:var(--field); line-height:1.55; user-select:text }
 #reviewPreviewReply { white-space:pre-wrap }
@@ -1012,7 +1050,7 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #fileReader .side-code-preview { align-self:stretch; flex:1 0 8rem }
 #fileReader #sideFilePreview { height:100%; min-height:0; max-height:none; field-sizing:fixed }
 #fileReader .reader-location, #fileReader .side-selection-actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px 9px; align-self:stretch }
-#fileReader .reader-location:has(#sidePreviewStatus:empty):has(#matchNavigation[hidden]) { display:none }
+#fileReader .reader-location:has(#sidePreviewStatus:empty):has(#matchNavigation[hidden]):has(#backToComparison[hidden]) { display:none }
 #fileReader .reader-location:has(#matchNavigation:not([hidden])), #fileReader .side-selection-actions { padding:3px 6px; border-radius:5px; background:var(--field) }
 #fileReader #matchNavigation { margin:0 0 0 auto; gap:2px }
 #fileReader #matchPosition { color:var(--secondary); font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums }
@@ -1167,6 +1205,9 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #diffMarkReviewed[aria-pressed=false] use { visibility:hidden }
 #projectToolDrawer #diffProgress button[aria-pressed=true] { color:var(--accent); background:var(--side-selected) }
 #projectToolDrawer #diffNextUnreviewed { margin-inline-start:auto; border:1px solid var(--side-edge) }
+#projectToolDrawer #diffReviewedNext, #projectToolDrawer #diffUndoReviewedNext { color:var(--accent) }
+#diffReviewUndo:not([hidden]) { display:flex; align-items:center; gap:6px; flex-basis:100%; min-width:0; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
+#diffReviewSaved { text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
 @media (forced-colors:active) { #diffReviewMeter { appearance:auto } }
 #projectDiffList button:focus-visible > span { white-space:normal }
 #projectDiffList button:focus-visible > span[data-directory]::after { content:attr(data-directory); display:block; color:var(--secondary); font:400 var(--type-meta) var(--ui) }

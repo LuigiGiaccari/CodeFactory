@@ -50,6 +50,38 @@ test("Git coverage distinguishes stages and only reviews selected, current chang
   assert.equal(requests.length,1);
 });
 
+test("a second Git batch skips only previously reviewed hunks in the identical patch",async t=>{
+  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"cf-review-batches-")));
+  t.after(()=>fs.rm(root,{recursive:true,force:true,maxRetries:4}));
+  const file=path.join(root,"readings.txt");
+  const lines=Array.from({length:350},(_,i)=>"Sensor "+i);
+  await git(root,["init","-q"]);
+  await fs.writeFile(file,lines.join("\n"));
+  await git(root,["add","readings.txt"]);
+  await fs.writeFile(file,lines.map((line,i)=>i%10 ? line : "Changed "+i).join("\n"));
+  const options={root,target:"uncommitted",model:"fixture",config:{models:[{id:"fixture"}]},clean:x=>x};
+  const initial=await reviewChanges({...options,preview:true});
+  const {id,stamp,includedParts}=initial.files.find(file=>file.scope==="unstaged");
+  const input={...options,selection:[id],reviewedHunks:new Map([[id,{stamp,indexes:new Set(includedParts)}]])};
+  const next=await reviewChanges({...input,preview:true});
+  assert.equal(next.coverage.hunks,35-includedParts.length);
+  assert.equal(next.coverage.partial,0);
+  let calls=0;
+  await reviewChanges({...input,revision:next.revision,trackedCall:async (_type,request)=>{
+    calls++;
+    const parts=JSON.parse(request.messages[1].content);
+    assert.equal(parts.length,next.coverage.hunks);
+    assert.equal(estimateTokens(request.messages),next.tokens);
+    assert.ok(parts.every(item=>item.diff.includes("Changed ") && item.first>300));
+    return {text:'{"findings":[]}'};
+  }});
+  assert.equal(calls,1);
+  await fs.appendFile(file,"\nnew reading");
+  const changed=await reviewChanges({...input,preview:true});
+  assert.equal(changed.coverage.partial,1);
+  assert.equal(changed.files.find(file=>file.id===id).includedParts[0],0);
+});
+
 test("refresh preserves selected stages, detects edits and leaves new and restaged entries unchecked",async t=>{
   const tmp=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"cf-review-refresh-")));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));

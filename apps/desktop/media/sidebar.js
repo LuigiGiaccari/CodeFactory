@@ -1555,7 +1555,49 @@
     filter.oninput();
     filter.focus();
   };
+  // Keep search text only in this tab, within the current workspace.
+  const recentSearches=by("sideRecentSearches");
+  let recentQueries=[];
+  function rememberSearch() {
+    const query=filter.value.trim();
+    if (!query || search.hidden) return;
+    const saved={query,scope:chatScope.value,match:chatMatch.value,queue:searchQueue?.label};
+    recentQueries=[saved,...recentQueries.filter(item=>item.query!==query || item.scope!==saved.scope ||
+      item.match!==saved.match || item.queue!==saved.queue)].slice(0,8);
+  }
+  function renderRecentSearches() {
+    recentSearches.open=false;
+    const queue=hierarchy.searchQueue()?.label;
+    const items=recentQueries.filter(item=>!item.queue || item.queue===queue);
+    recentSearches.hidden=!items.length;
+    const label=(field,value)=>[...field.options].find(option=>option.value===value)?.textContent;
+    by("sideRecentRows").replaceChildren(...items.map(item=>{
+      const button=document.createElement("button"), detail=document.createElement("small");
+      button.type="button";
+      button.dataset.query="";
+      detail.textContent=[label(chatScope,item.scope),label(chatMatch,item.match),item.queue].filter(Boolean).join(" · ");
+      button.append(item.query,detail);
+      button.onclick=()=>{
+        recentSearches.open=false;
+        chatScope.value=item.scope;
+        chatMatch.value=item.match;
+        removedQueue=item.queue ? undefined : hierarchy.searchQueue()?.label;
+        filter.value=item.query;
+        filter.oninput();
+        filter.focus();
+        filter.select();
+      };
+      return button;
+    }));
+  }
+  by("sideClearRecent").onclick=()=>{
+    recentQueries=[];
+    renderRecentSearches();
+    filter.focus();
+  };
   function closeFilter() {
+    rememberSearch();
+    recentSearches.open=false;
     openFirst = undefined;
     searchQueue = removedQueue = undefined;
     clearSearchHit();
@@ -1573,6 +1615,7 @@
     updateLayout();
     if (search.hidden && !filter.value.trim() && hierarchy.searchQueue()) chatScope.value = "all";
     search.hidden = false;
+    renderRecentSearches();
     filterToggle.setAttribute("aria-expanded", "true");
     renderSessions();
     filter.focus();
@@ -1786,7 +1829,7 @@
   for (const event of ["pointerdown","focusin"]) {
     document.addEventListener(event, e => {
       if (e.target === filePreview) selectionCleared = false;
-      else if (lineNumbers.contains(e.target) || by("fileCompareDialog").contains(e.target)) return;
+      else if (lineNumbers.contains(e.target) || by("fileCompareDialog").contains(e.target) || e.target===by("backToComparison")) return;
       else if (!fileReader.hidden && e.target !== addSelection && e.target !== askSelection && e.target !== copyReference && !by("sidePinFile").contains(e.target) &&
           !backToChat.contains(e.target) && !viewToggle.contains(e.target) && !viewActions.contains(e.target) &&
           e.target !== by("fileTreeDivider") &&
@@ -2930,6 +2973,7 @@
       updateDraft(textDrafts,m.draftKey,false);
       updateDraft(attachmentDrafts,m.draftKey,false);
     } else if (m.type === "location" && (m.workspaceChanged || workspaceKey !== m.workspaceKey)) {
+      fileComparison.close();
       workspaceKey = m.workspaceKey;
       for (const button of [railButtons.diffs, railButtons.files, by("railTerminal")]) button.disabled = !m.hasWorkspace;
       if (!m.hasWorkspace && (projectTool === "files" || projectTool === "diffs")) closeProjectTool();
@@ -2954,6 +2998,8 @@
       activeId = undefined;
       changedFiles.setScope(workspaceKey,undefined);
       closeFilter();
+      recentQueries=[];
+      renderRecentSearches();
       ++treeGeneration;
       closePreview();
       fileTabs.scope(workspaceKey);

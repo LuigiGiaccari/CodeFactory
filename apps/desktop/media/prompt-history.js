@@ -7,7 +7,8 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
   const show=by("showExchange"), view=by("historyExchange"), back=by("backToHistory");
   const reply=by("exchangeReply"), notice=by("exchangeNotice");
   let ticket=0, previousScroll=0;
-  let selected, limit, remainingPages;
+  const replies=by("historyReplies");
+  let selected, limit, remainingPages, scan, timer;
   const textOf=item=>item.state?.text ?? item.original;
   const total=session=>session.prompts.length+(session.before===null ? "" : "+");
   const position=session=>(session.index+1)+" of "+total(session);
@@ -16,7 +17,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
   function fitPreview() {
     const snippet=list.querySelector('[aria-selected="true"] span');
     const text=preview.textContent;
-    preview.hidden=!snippet || (!/[\r\n\t]| {2}/.test(text) &&
+    preview.hidden=!snippet || (!scan && !/[\r\n\t]| {2}/.test(text) &&
       snippet.textContent.endsWith(text) && snippet.scrollWidth<=snippet.clientWidth);
   }
   const resize=new ResizeObserver(fitPreview);
@@ -83,6 +84,25 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
     list.scrollTop=previousScroll;
     show.focus({preventScroll:true});
   };
+  function receiveReplyPage(message) {
+    const session=read();
+    if (!dialog.open || !session) return;
+    if (!scan || scan.query!==message.replyQuery || scan.before!==message.replyBefore) return refresh();
+    // Keep edits and the parked draft. Append only prompts not already loaded
+    // by arrow navigation or a previous query in this recall session.
+    for (let i=0;i<message.prompts.length;i++) {
+      const original=message.prompts[i].replace(/\r\n?/g,"\n"), messageIndex=message.messageIndexes[i];
+      const loaded=session.prompts[scan.snippets.length];
+      if (loaded && (loaded.messageIndex!==messageIndex || loaded.original!==original)) {
+        return refresh("The conversation changed. Reopen prompt history.");
+      }
+      if (!loaded) session.prompts.push({original,messageIndex});
+      scan.snippets.push(message.replySnippets[i]);
+    }
+    scan.before=message.before;
+    if (session.prompts.length===scan.snippets.length) session.before=message.before;
+    refresh();
+  }
   function refresh(error) {
     const session=read();
     if (!dialog.open || !session) return;
@@ -90,7 +110,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
     const rows=[];
     let matches=0;
     session.prompts.forEach((item,index)=>{
-      const text=textOf(item);
+      const text=scan ? scan.snippets[index] || "" : textOf(item);
       const at=term ? text.toLowerCase().indexOf(term) : 0;
       if (at<0 || ++matches>limit) return;
       const row=document.createElement("div"), number=document.createElement("small"), snippet=document.createElement("span");
@@ -100,7 +120,8 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
       row.setAttribute("aria-selected","false");
       number.textContent=String(index+1);
       const begin=Math.max(0,at-32);
-      if (text!==item.original) snippet.append("Edited · ");
+      if (scan) snippet.append("Reply · ");
+      else if (text!==item.original) snippet.append("Edited · ");
       if (begin) snippet.append("…");
       snippet.append(text.slice(begin,at));
       if (term) {
@@ -119,19 +140,27 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
     list.scrollTop=top;
     select(rows.some(r=>+r.dataset.index===selected) ? selected : rows.length ? +rows[0].dataset.index : undefined,true);
     // Keep requests serial and stop after ten pages even for a sparse query.
-    const older=session.before!==null;
-    if (!error && older && !session.ticket && remainingPages>0 && matches<limit) {
+    const older=(scan || session).before!==null;
+    if (!error && older && !timer && !session.ticket && remainingPages>0 && matches<limit) {
       remainingPages--;
-      load();
+      load(scan);
     }
     more.hidden=!older && matches<=limit;
-    more.disabled=!!session.ticket;
-    more.textContent=session.ticket ? "Loading…" : error ? "Try again" : "Load older prompts";
+    more.disabled=!!(session.ticket || timer);
+    more.textContent=more.disabled ? "Loading…" : error ? "Try again" : scan ? "Search older replies" : "Load older prompts";
+    if (scan) {
+      count.textContent=error || (matches ? rows.length+" matching "+(rows.length===1 ? "reply" : "replies")+" · Prompt preview below" :
+        more.disabled ? "Searching replies…" : older ? "No matching replies so far." : "No matching replies.");
+      return;
+    }
     const single=matches===1 && !older && session.prompts.length===1;
     count.textContent=error || (single ? "1 prompt" : matches ? rows.length+" of "+total(session)+" prompts · Newest first" :
       session.ticket ? "Searching…" : older ? "No matches in the prompts loaded so far." : "No matching prompts.");
   }
   function reset() {
+    clearTimeout(timer);
+    scan=replies.checked && query.value.trim() ? {query:query.value.trim(),snippets:[]} : undefined;
+    timer=scan && setTimeout(()=>{timer=undefined;refresh();},150);
     selected=undefined;
     remainingPages=10;
     limit=40;
@@ -142,6 +171,8 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
     if (!start()) return;
     dialog.showModal();
     query.value="";
+    replies.checked=false;
+    updateSearchLabel();
     query.focus();
     selected=read().index;
     limit=Math.max(40,selected+1);
@@ -149,6 +180,8 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
     refresh();
   }
   function dismiss() {
+    clearTimeout(timer);
+    timer=scan=undefined;
     if (dialog.open) dialog.close();
     hideExchange();
     list.replaceChildren();
@@ -159,6 +192,11 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
   by("closePromptHistory").onclick=()=>close();
   dialog.oncancel=event=>{event.preventDefault();if (!view.hidden) back.click();else close();};
   dialog.onclose=()=>{if (!dialog.open) dismiss();};
+  function updateSearchLabel() {
+    query.placeholder=replies.checked ? "Search saved replies in this chat" : "Search your prompts in this chat";
+    query.setAttribute("aria-label",query.placeholder);
+  }
+  replies.onchange=()=>{updateSearchLabel();reset();query.focus();};
   query.oninput=reset;
   more.onclick=()=>{limit+=40;remainingPages=10;refresh();};
   edit.onclick=()=>close(selected);
@@ -182,5 +220,5 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
     const next=event.key==="ArrowDown" ? row?.nextElementSibling : row?.previousElementSibling;
     if (next) select(+next.dataset.index,true);
   });
-  return {isOpen:()=>dialog.open,refresh,position,dismiss,receiveExchange};
+  return {isOpen:()=>dialog.open,refresh,position,dismiss,receiveExchange,receiveReplyPage};
 }

@@ -28,6 +28,14 @@ body > header {
   gap:8px; padding:0 16px 12px; border-radius:12px; overflow:auto;
 }
 #modelDialog .model-top { margin-inline:-16px }
+.model-search-row { display:flex; align-items:center; gap:8px; position:relative }
+.model-search-row #modelSearch { min-width:0; flex:1; padding-inline-end:32px }
+#modelSearch::-webkit-search-cancel-button { display:none }
+.model-search-row #modelClearSearch { margin-inline-start:-39px; width:30px; padding:2px; min-height:28px; border:none; background:none }
+#modelSort { max-width:42%; font-size:var(--type-meta); text-overflow:ellipsis }
+#modelAutomatic[data-match="true"] { outline:2px solid var(--model-accent); outline-offset:2px }
+.model-draft-cost, .model-room { display:block; font-size:var(--type-meta); color:var(--text); font-weight:500; overflow-wrap:anywhere }
+@media (max-width:560px) { .model-draft-cost { display:inline; margin-inline-start:6px } }
 #modelDialog .model-routing { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; padding:1px 0 }
 #modelDialog .model-routing:not(:has(> :not([hidden]))),
 #modelDialog:has(.model-row[data-expected=true]) .model-routing:has(#modelRouteAction[hidden]) { display:none }
@@ -937,6 +945,9 @@ body > main {
 #attachmentSavings div { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:6px 0 }
 #attachmentSavings input { width:6em; max-width:100%; padding:4px; background:var(--field); border:1px solid var(--side-edge); border-radius:5px }
 #attachmentSavings small { color:var(--secondary); font-size:inherit }
+#attachmentExcerpt { padding:7px; border-inline-start:3px solid var(--accent); max-height:12vh; overflow:auto;
+  white-space:pre; margin:6px 0; background:var(--field); color:var(--text); font:normal var(--type-meta) var(--mono) }
+#applyAttachmentLines { margin-inline-end:6px }
 .attachment-tokens { flex:none; white-space:nowrap; font:400 var(--type-meta) var(--ui); color:var(--secondary); font-variant-numeric:tabular-nums }
 .attachment-review-layout { display:grid; grid-template-columns:minmax(0,30%) minmax(0,1fr) }
 #attachmentReviewHeading { flex:1; min-width:0; overflow-wrap:anywhere }
@@ -1115,6 +1126,10 @@ body > main {
 #insightsDialog .inference-section .summary-header { justify-content:flex-start; gap:6px 8px; margin:4px 0 }
 #inferenceHeading { margin:0 auto 0 0; font:600 var(--type-control) var(--ui) }
 #inferenceOrder { max-width:100% }
+#exportCallOptions:not([hidden]) { display:flex; flex-wrap:wrap; gap:5px 8px; align-items:center;
+  padding:8px; background:var(--field); border-radius:6px; font-size:var(--type-meta); overflow-wrap:anywhere }
+#exportCallScope { flex:1 1 200px; font-weight:600 }
+#exportCallOptions small { flex:1 0 100%; color:var(--secondary); font-size:inherit }
 @container (max-width:610px) {
   #inferenceHeading { flex-basis:100% }
   #insightsDialog .inference-section .summary-header :is(select,button) {
@@ -1865,6 +1880,9 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #historyPosition { color:var(--secondary); font-variant-numeric:tabular-nums }
 #promptHistoryDialog[open] { width:min(660px,calc(100vw - 24px)); max-width:calc(100vw - 24px); display:flex; flex-direction:column; gap:10px; max-height:92vh; overflow:auto }
 #promptHistoryDialog .checkout-heading { flex:none }
+.history-search { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.history-search label { display:flex; align-items:center; gap:5px; cursor:pointer }
+.history-search #historyQuery { min-width:0; flex:1 1 190px }
 #historyQuery { width:100%; min-height:36px; border:1px solid var(--border); border-radius:6px; background:var(--field); color:var(--text); padding:6px 10px }
 #historyCount, .history-actions span { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #historyMatches { overflow:auto; min-height:0; max-height:34vh }
@@ -1932,8 +1950,12 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #finishedTabsHelp { color:var(--secondary) }
 #finishedTabsList { list-style:none; padding:0; max-height:48dvh; overflow:auto }
 #finishedTabsList li { display:flex; align-items:center; gap:1rem; justify-content:space-between; padding:7px 0; border-top:1px solid var(--side-edge); overflow-wrap:anywhere }
-#finishedTabsList small { flex:none; max-width:42%; text-align:right }
-#finishedTabsList [data-closing] small { color:var(--accent); font-weight:600 }
+#finishedTabsList li > small { flex:none; max-width:42%; text-align:right }
+#finishedTabsList [data-closing] > small { color:var(--accent); font-weight:600 }
+#finishedTabsList label { display:flex; flex:1; align-items:center; gap:9px; cursor:pointer }
+#finishedTabsList input { margin:0; flex:none; accent-color:var(--accent) }
+#finishedTabsList .finished-title small { display:block; margin-top:3px }
+#finishedTabsScope { overflow-wrap:anywhere; color:var(--accent); font:500 var(--type-control) var(--ui) }
 #conversationTabTip { position:fixed; inset:auto; margin:0; max-width:min(32rem,calc(100vw - 12px)); padding:5px 9px;
   border:1px solid var(--side-edge); border-radius:4px; background:var(--surface); color:var(--fg); overflow-wrap:anywhere; pointer-events:none }
 #conversationTabBar button { min-height:28px; border:0; background:transparent; color:var(--secondary); border-radius:4px }

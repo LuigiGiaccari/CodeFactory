@@ -22,38 +22,71 @@ function tokenCount(cost,key) {
   const coverage=Number.isFinite(reporting) && reporting<cost.calls ? " ("+reporting+"/"+cost.calls+" calls)" : "";
   return count(value)+coverage+(cost.partialHistory ? " (partial history)" : "");
 }
-export function usageMarkdown({startedAt,budget,cost,inferences},context={}) {
+export function usageMarkdown({startedAt,budget,cost,inferences},context={},filter) {
   const {tokenMix} = cost;
-  const lines = ["# Conversation usage","",
+  const lines = [filter ? "# Matching calls" : "# Conversation usage","",
     "Started: "+(startedAt || "Unavailable"),
     "Provider calls: "+count(cost.calls)+(cost.partialHistory || cost.importedTotals ? " recorded" : ""),
     "Recorded cost: "+costText(cost),
-    "Spending threshold: "+(budget ? money(budget.currency,budget.amount) : "Unlimited"),
+    ...(!filter ? ["Spending threshold: "+(budget ? money(budget.currency,budget.amount) : "Unlimited")] : []),
     "Total tokens: "+tokenCount(cost,"totalTokens"),
     "Input (including cache): "+tokenCount(cost,"inputTokens"),
     "Cache read: "+tokenCount(cost,"cachedInputTokens"),
     "Cache write: "+tokenCount(cost,"cacheWriteTokens"),
     "Known uncached input: "+(tokenMix?.inputReported ? count(tokenMix.input) : "Unreported"),
     "Output: "+tokenCount(cost,"outputTokens"),
-    "Cache hit rate: "+rate(cost.cacheSample),"",
+    "Cache hit rate: "+rate(cost.cacheSample),
+    ...(filter ? ["Scope: "+field(exportScope(filter)),"Includes recorded calls across all matching pages."] : ["",
     "Context model: "+field(typeof context?.model==="string" ? context.model : "Unavailable"),
     "Estimated context tokens: "+count(context?.estimatedTokens),
     "Model context window: "+count(context?.contextWindow),
-    "Auto-compact threshold: "+count(context?.compactAt)].map((line,i)=>i>1 && line ? "- "+line : line);
+    "Auto-compact threshold: "+count(context?.compactAt)])].map((line,i)=>i>1 && line ? "- "+line : line);
   if (cost.partialHistory || cost.importedTotals)
     lines.push("Earlier aggregate usage can include calls without per-inference records.");
   lines.push("","## Models","","| Model | Calls | Total tokens | Cache hit rate | Cost |","| --- | ---: | ---: | --- | --- |");
   for (const model of cost.models ?? [])
     lines.push("| "+[field(model.model),model.calls,tokenCount(model,"totalTokens"),rate(model.cacheSample),costText(model)].join(" | ")+" |");
-  lines.push("","## Inferences","","| Call | Model | Operation | Status | Cache read | Cache write | Uncached input | Output | Unclassified | Cost |",
-    "| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |");
+  lines.push("","## Inferences","","| Call | Model | Operation | Status | Cache read | Cache write | Uncached input | Output | Unclassified | Cost |"+
+    (filter ? " Duration (ms) | Total tokens |" : ""),
+    "| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |"+(filter ? " ---: | ---: |" : ""));
   for (const call of inferences) {
     const mix = call.tokenMix;
     lines.push("| "+[call.index,field(call.model),field(call.kind),field(call.status),
       count(call.usage?.cachedInputTokens),count(call.usage?.cacheWriteTokens),mix?.inputReported ? count(mix.input) : "Unreported",
       count(call.usage?.outputTokens),count(mix?.unclassified),call.cost?.amount != null ?
-        money(call.cost.currency,call.cost.amount)+" ("+field(call.cost.source)+")" : "Unpriced"].join(" | ")+" |");
+        money(call.cost.currency,call.cost.amount)+" ("+field(call.cost.source)+")" : "Unpriced",
+      ...(filter ? [count(call.durationMs),count(totalTokens(call.usage))] : [])].join(" | ")+" |");
   }
   if (!inferences.length) lines.push("","No individual calls recorded.");
   return lines.join("\n")+"\n";
+}
+
+function totalTokens(usage) {
+  return usage?.totalTokens ?? (Number.isFinite(usage?.inputTokens) && Number.isFinite(usage.outputTokens)
+    ? usage.inputTokens+usage.outputTokens : undefined);
+}
+function exportScope({model,failures,order}) {
+  const sort=({tokens:"Most tokens",duration:"Slowest"})[order] || (order ? "Highest "+order.slice(5)+" cost" : "Chronological");
+  return [model===undefined ? "All models" : model ?? "Unattributed",failures ? "Failed only" : "All statuses",sort].join(" · ");
+}
+
+// Keep untrusted model labels as text when opened by a spreadsheet.
+function csvCell(value) {
+  if (value==null) return "";
+  if (typeof value==="number") return String(value);
+  const text=String(value).replace(/[\r\n]+/g," ");
+  return '"'+(/^\s*[=+@-]/.test(text) ? "'" : "")+text.replaceAll('"','""')+'"';
+}
+export function callsCsv({inferences,cost},filter) {
+  const rows=[["Call","Model","Operation","Status","Duration (ms)","Input","Cache read","Cache write","Output","Total tokens","Currency","Cost","Source"]];
+  for (const call of inferences) {
+    const usage=call.usage || {};
+    rows.push([call.index,call.model ?? "Unattributed",call.kind,call.status,call.durationMs,usage.inputTokens,
+      usage.cachedInputTokens,usage.cacheWriteTokens,usage.outputTokens,totalTokens(usage),call.cost?.currency,call.cost?.amount,call.cost?.source]);
+  }
+  rows.push([],["Scope",exportScope(filter)],["Matching calls",inferences.length],
+    ["Input",cost.tokens?.inputTokens],["Output",cost.tokens?.outputTokens],["Total tokens",cost.tokens?.totalTokens],
+    ["Unpriced calls",cost.unknownCalls]);
+  for (const group of cost.currencies || []) rows.push(["Total cost",group.currency,group.total]);
+  return "\uFEFF"+rows.map(row=>row.map(csvCell).join(",")).join("\r\n")+"\r\n";
 }
