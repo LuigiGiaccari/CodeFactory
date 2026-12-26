@@ -114,12 +114,18 @@ export function createChatHost(api) {
       if (!workspace || typeof message.prompt !== "string" || message.prompt.length > 200000 ||
           (!message.contextOnly && !message.prompt.trim() && !context.hasImage(message.retryAttachments))) return;
       const instance = await getEngine();
+      const refs = message.recalled ? [] : context.references(message.retryAttachments);
       const estimate = await instance.estimateContext({workspace,sessionId,mode,prompt:message.prompt.trim(),
         responseDetail,customizations:draftCustomizations,sideQuestion:message.sideQuestion === true,contextOnly:message.contextOnly === true,
         model:message.model || undefined,profile:message.profile || undefined,attachments:message.recalled ? [] : context.values(message.retryAttachments),
         editorTools:api.editorContext?.tools,signal:controller.signal});
       if (key === conversationKey && !controller.signal.aborted) {
-        post("contextEstimate",{ticket:message.ticket,...estimate});
+        // Keep local display paths and preview handles out of model requests.
+        const breakdown = estimate.breakdown?.map(row=>{
+          const ref=refs[row.attachmentIndex];
+          return ref ? {...row,attachmentId:ref.id,label:"Attachment "+(row.attachmentIndex+1)+" · "+ref.label} : row;
+        });
+        post("contextEstimate",{ticket:message.ticket,...estimate,breakdown});
       }
     } catch (error) {
       if (key === conversationKey && !controller.signal.aborted) post("contextEstimate",{ticket:message.ticket,unavailable:true,

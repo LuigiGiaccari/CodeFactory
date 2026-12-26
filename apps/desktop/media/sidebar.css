@@ -206,7 +206,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 .side-actions { display:flex; align-items:center; gap:3px }
 :is(#workspaceSidebar,#projectToolDrawer) .file-history-button { min-width:28px; min-height:28px; padding:2px 6px; font-size:1rem }
-#quickOpenDialog, #fileTextDialog, #commandPalette, #tabSwitcher, #draftsDialog, #draftPreview {
+#quickOpenDialog, #fileTextDialog, #commandPalette, #tabSwitcher, #draftsDialog, #draftPreview, #reviewPreviewDialog, #fileCompareDialog {
   width:min(620px,calc(100vw - 32px)); max-width:calc(100vw - 32px); max-height:calc(100dvh - 32px);
   padding:clamp(12px,3vw,20px); border:1px solid var(--side-edge); border-radius:12px; box-shadow:0 12px 36px #0003;
 }
@@ -217,6 +217,41 @@ body.side-collapsed #workspaceSidebar { display:none }
   min-width:0; min-height:34px; padding:6px 10px; border:1px solid var(--border); border-radius:6px;
   background:var(--field); color:var(--text); font:400 var(--type-control) var(--ui);
 }
+#fileCompareDialog[open] {
+  display:flex; flex-direction:column; gap:12px; width:min(940px,calc(100vw - 32px)); color:var(--text); background:var(--surface);
+}
+#fileCompareTitle { margin:0; font:600 var(--type-heading) var(--ui) }
+#fileCompareDialog .side-heading { flex:none; flex-wrap:wrap }
+#fileCompareDialog :is(button,select) {
+  border:1px solid var(--side-edge); border-radius:6px; padding:5px 10px; min-height:32px;
+  background:var(--field); color:var(--text); font:500 var(--type-control) var(--ui);
+}
+#fileCompareDialog button:enabled:hover { background:var(--side-selected); color:var(--accent) }
+#fileCompareDialog #fileCompareBack { background:transparent; color:var(--accent) }
+.file-compare-tools, #fileComparePages:not([hidden]) { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+.file-compare-tools label, #fileCompareStatus, #fileComparePages { color:var(--secondary); font:500 var(--type-meta) var(--ui) }
+#fileCompareStatus { overflow-wrap:anywhere; flex:none }
+#fileComparePages { justify-content:center }
+#fileCompareBase { min-width:0; flex:1 1 200px; text-overflow:ellipsis }
+.file-compare-paths { border-radius:6px; overflow:auto; max-height:24dvh; flex:none }
+.file-compare-paths > div { display:grid; grid-template-columns:6em 1fr; gap:8px; padding:6px 10px; font:var(--type-code) var(--mono); overflow-wrap:anywhere }
+.file-compare-paths > :first-child, #fileCompareDiff [data-kind=remove] { background:var(--patch-removed) }
+.file-compare-paths > :last-child, #fileCompareDiff [data-kind=add] { background:var(--patch-added) }
+#fileCompareDiff {
+  overflow:auto; min-height:min(110px,22dvh); border:1px solid var(--side-edge); border-radius:6px;
+  background:var(--field); font:var(--type-code)/1.7 var(--mono); user-select:text;
+}
+#fileCompareDiff:empty { display:none }
+#fileCompareDiff > div {
+  display:grid; grid-template-columns:6ch 6ch 2ch minmax(0,1fr); align-items:start; padding:0 10px 0 0;
+}
+#fileCompareDiff [data-kind=gap] { display:block; text-align:center; color:var(--secondary); font:var(--type-meta)/1.8 var(--ui) }
+#fileCompareDiff code { white-space:pre-wrap; overflow-wrap:anywhere; tab-size:4; font:inherit }
+#fileCompareDiff code small { margin-left:12px; font:var(--type-meta) var(--ui); color:var(--secondary); user-select:none }
+#fileCompareDialog #fileCompareDiff button {
+  background:transparent; color:var(--secondary); min-height:0; border:0; padding:0 1ch 0 0; text-align:right; font:inherit;
+}
+#fileCompareDialog #fileCompareDiff button:is(:hover,:focus-visible) { text-decoration:underline; color:var(--accent) }
 #quickOpenInput, #fileTextInput, #commandInput, #tabQuery { display:block; box-sizing:border-box; width:100%; margin:0 }
 #tabChoices { padding:0; margin:8px 0 0; max-height:50dvh; overflow:auto }
 #tabChoices li { list-style:none; overflow-wrap:anywhere }
@@ -664,6 +699,15 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-match-group { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; margin:4px 0; padding-block:2px 6px }
 .side-match-group[aria-current] { border-radius:4px; background:var(--side-selected); box-shadow:inset 2px 0 var(--accent) }
 .side-match-group + .side-match-group { border-block-start:1px solid var(--side-edge); padding-top:5px }
+#reviewPreviewDialog:modal { display:flex; flex-direction:column; gap:10px; max-height:85dvh }
+#reviewPreviewDialog :is(h2,form) { margin:0; overflow-wrap:anywhere }
+#reviewPreviewTitle { font:600 var(--type-heading) var(--ui) }
+#reviewPreviewClose { color:var(--secondary); background:transparent; padding:3px 8px }
+#reviewPreviewBody { overflow:auto; overflow-wrap:anywhere; padding:14px; border-radius:8px; background:var(--field); line-height:1.55; user-select:text }
+#reviewPreviewReply { white-space:pre-wrap }
+#reviewPreviewFailure { border-top:1px solid var(--side-edge); padding-top:10px; margin-top:12px; font:var(--type-control) var(--ui) }
+#reviewPreviewFailure code { display:block; white-space:pre-wrap; margin-top:6px; font-family:var(--mono) }
+.review-preview-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:4px }
 #archiveReader { width:min(48rem,calc(100vw - 32px)); max-height:85dvh; overflow:auto }
 #archiveReaderTitle { margin-inline-end:auto; min-width:0; overflow-wrap:anywhere }
 #archiveReader .side-heading form { margin:0 }
@@ -1163,7 +1207,19 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #projectToolDrawer #projectDiffExpand[aria-pressed="true"] { color:var(--accent); background:var(--side-selected) }
 #projectToolDrawer #projectDiffRawToggle[aria-expanded="true"] { color:var(--accent); background:var(--side-selected) }
 #diffHunks:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; gap:4px; font-size:var(--type-meta); flex:none }
-#diffHunkPosition { margin-right:auto; font-variant-numeric:tabular-nums; color:var(--secondary) }
+#projectToolDrawer #diffHunkPosition { margin-right:auto; font-variant-numeric:tabular-nums; color:var(--text); border:1px solid var(--side-edge) }
+#diffHunkPosition::after { content:"⌄"; margin-inline-start:5px }
+#diffJumpDialog:modal { display:flex; flex-direction:column; gap:9px; width:min(580px,calc(100vw - 32px)); max-height:80dvh; padding:16px; border:1px solid var(--side-edge); border-radius:12px }
+#diffJumpDialog :is(form,h2) { margin:0 }
+#diffJumpHeading { font:600 var(--type-heading) var(--ui) }
+#diffJumpClose { padding:4px 8px; background:transparent; color:var(--secondary) }
+#diffJumpQuery { padding:8px; border:1px solid var(--border); border-radius:6px; background:var(--field); color:var(--text); font:var(--type-control) var(--ui) }
+#diffJumpResults { overflow:auto; max-height:50dvh; padding:3px }
+#diffJumpResults button { width:100%; display:block; text-align:start; padding:10px; white-space:normal; overflow-wrap:anywhere; background:transparent; color:var(--text) }
+#diffJumpResults button[aria-current] { background:var(--side-selected); box-shadow:inset 3px 0 var(--accent) }
+#diffJumpResults button:is(:hover,:focus-visible) { background:color-mix(in srgb,var(--accent) 15%,var(--field)) }
+#diffJumpResults button[data-attached] span { color:var(--accent) }
+#diffJumpResults code { display:block; margin-top:5px; font:var(--type-control) var(--mono); white-space:pre; text-overflow:ellipsis; overflow:hidden; color:var(--secondary) }
 #projectDiffReview .diff-section[data-current] .diff-columns { box-shadow:inset 3px 0 var(--accent) }
 #projectDiffRaw::highlight(diff-heading) { background:var(--side-selected); color:var(--accent) }
 #projectDiffPatch {

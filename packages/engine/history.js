@@ -517,6 +517,31 @@ export function terminalTurnsByIndex(manifest) {
   return terminalTurns;
 }
 
+// Read the saved result in place. Never return a prompt, an earlier turn's
+// work, or the (potentially large) stdout and stderr attached to commands.
+export async function reviewResultPreview(home,manifest,updatedAt) {
+  if (!["complete","cancelled","failed"].includes(manifest.outcome) ||
+      !updatedAt || (manifest.attentionAt ?? manifest.updatedAt) !== updatedAt)
+    throw Error("This conversation changed. Review the latest result.");
+  const turns=terminalTurnsByIndex(manifest);
+  for await (const entry of visibleMessages(home,manifest,undefined,undefined,turns)) {
+    if (entry.sideQuestion) continue;
+    const ref=turns.get(entry.index)?.work;
+    const [work]=ref ? await readPart(home,ref.part) : [];
+    const text=entry.role==="assistant" && !entry.thinking ? entry.text : "";
+    const preview={reply:text.slice(0,12000),truncated:text.length>12000,fileCount:work?.files.length ?? 0};
+    const failed=work?.commands.find(cmd=>!cmd.cancelled && (cmd.timedOut || cmd.terminationSignal ||
+      (Number.isInteger(cmd.exitCode) && cmd.exitCode!==0)));
+    if (failed) {
+      const command=[failed.command,...failed.args].map(arg=>/^[\w./:@=+-]+$/.test(arg) ? arg : JSON.stringify(arg)).join(" ");
+      preview.failure={command:command.length>1000 ? command.slice(0,1000)+"…" : command,
+        reason:failed.timedOut ? "Timed out" : failed.terminationSignal ? "Signal "+failed.terminationSignal : "Exit "+failed.exitCode};
+    }
+    return preview;
+  }
+  return {reply:"",truncated:false,fileCount:0};
+}
+
 export async function historyPage(home,manifest,{before,limit=50}) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) throw Error("Choose a valid history cursor and a limit between 1 and 200.");
   const entries = [];

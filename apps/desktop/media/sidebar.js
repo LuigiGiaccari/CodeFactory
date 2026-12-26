@@ -174,12 +174,18 @@
   const turnReview = by("sideTurnReview");
   const turnDiff = by("sideTurnDiff");
   const fileHistory = createFileHistory(by("sideFileBack"),by("sideFileForward"),restoreFileLocation);
+  const fileComparison=createFileComparison(by,
+    (before,after)=>api.files({action:"compare",workspaceKey,sessionId:fileSessionId,before,after}),
+    ({path,repository,repositoryLabel},line,comparisonSource)=>{
+      changedFiles.cancelOpen();
+      void preview(path,{repository,repositoryLabel,line,focus:true,comparisonSource});
+    },errorText);
   const fileTabs = createFileTabs(by,draftStorage,location=>{
     setDocked(false);
     changedFiles.cancelOpen();
     changedFiles.all();
     void preview(location.path,{saved:location,fromTab:true});
-  });
+  },fileComparison);
   let selectedRepository="", selectedRepositoryLabel="", previewRoots=new Set();
   let chatEdits = new Set(), gitEdits = new Map(), filesVisible = false, changeGeneration = 0;
   const changedFiles = createChangedFiles(by,request=>api.files(request),closePreview,showRecordedFile,
@@ -1780,7 +1786,7 @@
   for (const event of ["pointerdown","focusin"]) {
     document.addEventListener(event, e => {
       if (e.target === filePreview) selectionCleared = false;
-      else if (lineNumbers.contains(e.target)) return;
+      else if (lineNumbers.contains(e.target) || by("fileCompareDialog").contains(e.target)) return;
       else if (!fileReader.hidden && e.target !== addSelection && e.target !== askSelection && e.target !== copyReference && !by("sidePinFile").contains(e.target) &&
           !backToChat.contains(e.target) && !viewToggle.contains(e.target) && !viewActions.contains(e.target) &&
           e.target !== by("fileTreeDivider") &&
@@ -2120,7 +2126,7 @@
     changePage(first,prior?.revision === filePage.revision ? prior.lastLine : first+127);
   };
   async function preview(path, {diff, line, column, endLine, match, focus = false, refresh = false, page, saved,fromTab=false,highlightRange=false,
-    fromHistory=false,diffSource,repository=saved?.repository || "",repositoryLabel=saved?.repositoryLabel || ""} = {}) {
+    fromHistory=false,diffSource,comparisonSource,repository=saved?.repository || "",repositoryLabel=saved?.repositoryLabel || ""} = {}) {
     if (!backToDiff.hidden && diffSource===undefined && !refresh && !page) {
       backToDiff.hidden=true;
       projectDiffs.discardReturn();
@@ -2240,7 +2246,10 @@
             const start = lines.slice(0,index).reduce((sum,text) => sum + text.length + 1,0);
             range = {start,end:start + lines[index].length,line:index+1};
             status.textContent = "Line " + line + (result.truncated ? " · Partial preview" : "");
-            if (diffSource!==undefined && lines[index]!==diffSource) {
+            if (comparisonSource!==undefined && lines[index]!==comparisonSource) {
+              range=undefined;
+              status.textContent="The line changed. Compare the files again.";
+            } else if (diffSource!==undefined && lines[index]!==diffSource) {
               range=undefined;
               status.textContent="The working line changed. Return to the diff and refresh it.";
             } else if (column !== undefined) {
@@ -2886,6 +2895,7 @@
       for (const id of m.savedTabTextDrafts || []) textDrafts.add(id);
       attachmentDrafts = new Set(m.attachmentDrafts);
       if (conversationKey !== m.conversationKey) {
+        fileComparison.close();
         pickerOrigin=undefined;
         clearHighlight();
       }

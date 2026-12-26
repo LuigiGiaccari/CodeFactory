@@ -243,9 +243,23 @@ function conversationInsights(by,post,estimateDraft,desktop) {
     by("insightThreshold").textContent = estimate?.compactAt != null ? format(estimate.compactAt)+" estimated input tokens" : "Unavailable";
     const sources = by("draftTokenSources");
     sources.replaceChildren();
-    for (const {label,tokens} of estimate?.breakdown ?? []) {
+    for (const {label,tokens,attachmentId} of estimate?.breakdown ?? []) {
       const row = document.createElement("li");
-      row.textContent = label + " · " + format(tokens) + " tokens";
+      const caption = label + " · " + format(tokens) + " tokens";
+      if (desktop && attachmentId) {
+        const preview=document.createElement("button");
+        preview.type="button";
+        preview.textContent=caption;
+        preview.title="Preview this attachment";
+        preview.setAttribute("aria-haspopup","dialog");
+        preview.onclick=()=>{
+          const chip=[...by("attachment").children].find(item=>item.dataset.id===attachmentId);
+          if (!chip || chip.dataset.kind==="missing") return;
+          dialog.close();
+          chip.querySelector(".attachment-open").click();
+        };
+        row.append(preview);
+      } else row.textContent = caption;
       sources.append(row);
     }
     by("insightCompact").textContent = compact ? format(compact.beforeTokens)+" → "+format(compact.afterTokens)+" estimated history tokens" : "None recorded";

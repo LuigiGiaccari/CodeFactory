@@ -77,6 +77,7 @@ test("the read-only draft estimate includes the context used to route and send e
   const large = {kind:"text",name:"diagnostics.log",text:"error\t404\r\n".repeat(3000)};
   const expanded = await engine.estimateContext({...input,attachments:[...input.attachments,large]});
   assert.equal(expanded.breakdown[0].label,"Attachment 2 · diagnostics.log");
+  assert.equal(expanded.breakdown[0].attachmentIndex,1,"Sorted cost rows retain their position in the draft");
   assert.equal(expanded.breakdown.reduce((sum,row) => sum + row.tokens,0),expanded.estimatedTokens);
   assert.equal(expanded.overBudget,true);
   assert.deepEqual((await engine.estimateContext(input)).breakdown,preview.breakdown);

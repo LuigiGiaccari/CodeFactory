@@ -111,8 +111,8 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await review.locator(".attention-review").nth(1).waitFor();
     assert.deepEqual(await review.locator(".attention-workspace").allTextContents(),[path.basename(workspace)]);
     assert.equal(await review.locator(".attention-open small").count(),0);
-    assert.equal(await review.locator('.attention-open[aria-keyshortcuts="Control+Enter"]').count(),2,
-      "Each grouped reply keeps its own open-in-tab shortcut");
+    assert.equal(await review.locator('.attention-open[aria-keyshortcuts~="Control+Enter"][aria-keyshortcuts~="Space"]').count(),2,
+      "Each grouped reply offers both open in tab and preview");
     const unreadReview=review.locator(".attention-open[data-unread]");
     await unreadReview.waitFor();
     assert.match(await unreadReview.getAttribute("aria-description"),/Unread reply · Ready for review/);
@@ -128,6 +128,13 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     assert.match(await reviewDraft.getAttribute("aria-description"),/Ready for review · Unsent draft/);
     assert.ok(await reviewDraft.evaluate(row=>row.parentElement.querySelector(".attention-review") &&
       !row.hasAttribute("data-unread")),"A read reply can have both a draft and a review action");
+    await unreadReview.press("Space");
+    await page.locator("#reviewPreviewMark:enabled").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("#reviewPreviewDialog").waitFor({state:"hidden"});
+    await unreadReview.and(page.locator(":focus")).waitFor();
+    assert.equal(await page.locator("#prompt").inputValue(),"Check this response before sending.");
+    assert.equal(await reviewDraft.getAttribute("aria-current"),"true");
     await page.locator("#prompt").fill("");
     await reviewDraft.waitFor({state:"detached"});
     const unreadFilter = page.locator("#sideUnreadFilter");

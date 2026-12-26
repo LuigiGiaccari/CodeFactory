@@ -288,9 +288,23 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.ok(await advance.isHidden());
     await activity.selectOption("complete");
     const mark=page.getByRole("button",{name:"Mark reviewed: Updated harbor smoke tests",exact:true});
-    await mark.press("Enter");
+    await current.press("Space");
+    await page.locator("#reviewPreviewMark:enabled").waitFor();
+    assert.equal(await page.locator("#reviewPreviewReply").textContent(),"The check failed.");
+    assert.match(await page.locator("#reviewPreviewFiles").textContent(),/1 file changed/);
+    assert.equal(await page.locator("#reviewPreviewFailure code").textContent(),"check-release --target harbor-nightly");
+    await page.keyboard.press("Escape");
+    await current.and(page.locator(":focus")).waitFor();
+    assert.equal(await page.locator("#prompt").inputValue(),"Keep my unsent draft");
+    await current.click({button:"right"});
+    await page.locator("#sidePreviewResultAction").click();
+    await page.locator("#reviewPreviewMark").click();
     await page.locator("#sideAttentionRows .attention-open:focus").filter({hasText:archiveTitle}).waitFor();
     assert.equal(await page.locator("#sessions").inputValue(),active);
+    await page.locator("#undoReview").click();
+    await advance.waitFor();
+    await mark.press("Enter");
+    await page.locator("#sideAttentionRows .attention-open:focus").filter({hasText:archiveTitle}).waitFor();
     await page.locator("#undoReview").click();
     await advance.waitFor();
     await advance.press("Enter");
@@ -304,6 +318,12 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await page.locator("#undoReview").click();
     await mark.waitFor();
     assert.equal(await page.locator("#sideAttentionRows .attention-review").count(),2);
+    await page.locator("#sideAttentionRows .attention-open").filter({hasText:"Updated harbor smoke tests"}).press("Space");
+    await page.locator("#reviewPreviewMark:enabled").waitFor();
+    assert.equal(await page.locator("#sessions").inputValue(),archived);
+    await page.locator("#reviewPreviewOpen").click();
+    await page.waitForFunction(id=>document.getElementById("sessions").value===id,active);
+    assert.equal(await page.locator("#prompt").inputValue(),"Keep my unsent draft");
     console.log("Search filtered titles, prompts and replies. Review advanced across projects, kept its filter and supported Undo without marking the destination.");
   } finally {
     if (app) await app.close();

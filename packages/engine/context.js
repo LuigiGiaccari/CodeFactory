@@ -16,6 +16,7 @@ export function estimateTokens(messages) {
 // framing to its source and round cumulative bytes so the rows sum to the meter.
 export function draftTokenBreakdown(messages, {draft, changeNotice, sections, attachments, images, rules, customizations, appMemory, memory, lessons, toolTokens}) {
   const groups = new Map();
+  const attachmentIndexes = new Map();
   const add = (label, bytes) => groups.set(label, (groups.get(label) ?? 0) + bytes);
   const textBytes = text => Buffer.byteLength(JSON.stringify(text)) - 2;
   add("Request framing", 2 + Math.max(0, messages.length - 1));
@@ -33,7 +34,9 @@ export function draftTokenBreakdown(messages, {draft, changeNotice, sections, at
         bytes -= contentBytes;
         const item = attachments[index];
         const pixels = item.kind === "image" ? images[nextImage++].tokens : 0;
-        add("Attachment " + (index + 1) + " · " + item.name, contentBytes + 4 * pixels);
+        const label = "Attachment " + (index + 1) + " · " + item.name;
+        attachmentIndexes.set(label,index);
+        add(label, contentBytes + 4 * pixels);
       }
       add("Draft message", bytes);
     } else if (message.role === "tool") {
@@ -56,7 +59,7 @@ export function draftTokenBreakdown(messages, {draft, changeNotice, sections, at
     const before = Math.ceil(bytes / 4);
     bytes += size;
     const tokens = Math.ceil(bytes / 4) - before;
-    if (tokens) rows.push({label, tokens});
+    if (tokens) rows.push({label, tokens, ...(attachmentIndexes.has(label) && {attachmentIndex:attachmentIndexes.get(label)})});
   }
   if (toolTokens) rows.push({label:"Tool definitions", tokens:toolTokens});
   return rows.sort((a,b) => b.tokens - a.tokens);

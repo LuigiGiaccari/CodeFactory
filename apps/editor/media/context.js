@@ -428,5 +428,5 @@ function attachmentControls(by,post,draft) {
       showResult();
     } else if (m.type==="contextAttached" && by("editorContextDialog").open) by("editorContextDialog").close();
   }
-  return Object.assign(receive,{links});
+  return Object.assign(receive,{links,attachmentCosts:chips?.attachmentCosts});
 }

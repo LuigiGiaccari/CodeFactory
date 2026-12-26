@@ -9,7 +9,37 @@ import { summarizeCosts } from "../packages/engine/accounting.js";
 import { restartActions } from "../packages/engine/restart.js";
 import { compactContext, estimateTokens, projected } from "../packages/engine/context.js";
 import { secondaryText, suggest } from "../packages/engine/suggestions.js";
-import { expandJournal, historyPage, inferencePage, openingPrompt, packJournal, promptExchange, promptHistory, saveTurnWork } from "../packages/engine/history.js";
+import { expandJournal, historyPage, inferencePage, openingPrompt, packJournal, promptExchange, promptHistory, reviewResultPreview, saveTurnWork } from "../packages/engine/history.js";
+
+test("review previews read only the current result and its first failed command",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-review-preview-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"project"),home=path.join(tmp,"data");
+  await fs.mkdir(workspace);
+  const id=await withSession(home,workspace,undefined,async(session,root,save)=>{
+    session.outcome="failed";
+    session.messages=[{role:"user",content:"Run tests"},{role:"assistant",content:"<think>private</think>One test failed."}];
+    session.restartTurns=[{start:0,endIndex:1}];
+    await saveTurnWork(home,root,session,{files:[{path:"a"},{path:"b"}],commands:[
+      {command:"prepare",args:[],exitCode:0},{command:"watch",args:[],cancelled:true,exitCode:9},
+      {command:"test",args:["a b"],exitCode:1,stdout:"private",stderr:"details"},
+      {command:"retry",args:[],timedOut:true}
+    ]});
+    await save();
+    return session.sessionId;
+  });
+  const manifest=await readManifest(home,workspace,id);
+  const revision=manifest.attentionAt;
+  manifest.updatedAt="later metadata change";
+  assert.deepEqual(await reviewResultPreview(home,manifest,revision),{
+    reply:"One test failed.",fileCount:2,truncated:false,failure:{command:'test "a b"',reason:"Exit 1"}});
+  await assert.rejects(reviewResultPreview(home,manifest,"stale"),/conversation changed/);
+  await assert.rejects(reviewResultPreview(home,{...manifest,outcome:"in_progress"},revision),/conversation changed/);
+  manifest.messages.push({role:"user",content:"Retry"},{role:"assistant",content:"private",tool_calls:[{}]});
+  assert.deepEqual(await reviewResultPreview(home,manifest,revision),{reply:"",fileCount:0,truncated:false});
+  manifest.messages.push({role:"assistant",content:"a".repeat(12001)});
+  assert.deepEqual(await reviewResultPreview(home,manifest,revision),{reply:"a".repeat(12000),fileCount:0,truncated:true});
+});
 
 test("original exchanges use journal positions across parts and omit attachments, tool output and thinking",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-exchange-"));

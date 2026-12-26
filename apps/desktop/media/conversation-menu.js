@@ -107,6 +107,7 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     current.reviewed = !!result?.reviewed;
     current.reviewRevision = result && (!result.status || result.status === "Open") &&
       ["complete","cancelled","failed"].includes(result.outcome) ? result.updatedAt : undefined;
+    by("sidePreviewResultAction").hidden = current.source !== "attention" || !!session.windowId || !current.reviewRevision;
     by("sideReviewAction").hidden = !current.reviewRevision;
     by("sideReviewAction").querySelector("span").textContent = current.reviewed ? "Return to review" : "Mark reviewed";
     by("sidePinAction").querySelector("span").textContent = session.pinned ? "Unpin" : "Pin";
@@ -132,7 +133,7 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     if (menu.matches(":popover-open")) menu.hidePopover();
     const row = trigger.closest(".side-match-group") || trigger.closest("li");
     const openInTab = source?.closest("button")?.openInTab ||
-      row?.querySelector('button[aria-keyshortcuts="Control+Enter"]')?.openInTab;
+      row?.querySelector('button[aria-keyshortcuts~="Control+Enter"]')?.openInTab;
     current = {...trigger.chatAction,point,openInTab};
     by("sideTabAction").hidden = !openInTab;
     current.status.textContent = "";
@@ -212,6 +213,11 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     current.openInTab();
   };
   by("sideReadAction").onclick = () => run(current.session.unread ? "markRead" : "markUnread");
+  by("sidePreviewResultAction").onclick = () => {
+    const {session}=current;
+    close();
+    void hierarchy().previewResult(session);
+  };
   by("sideReviewAction").onclick = async () => {
     const {target,status,session,reviewRevision,reviewed}=current;
     close();

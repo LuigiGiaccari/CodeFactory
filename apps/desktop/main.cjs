@@ -8,6 +8,7 @@ const {createCrashStore} = require("./crash-records.cjs");
 const {monitorChatWindow, reviewPendingCrashes} = require("./crash-monitor.cjs");
 const {clipboardMenuItems} = require("./browser.cjs");
 const {openProjectTerminal} = require("./terminal.cjs");
+const {closeOptions,backgroundTargets} = require("./conversation-tabs.cjs");
 
 app.on("web-contents-created", (_event, contents) => {
   contents.on("context-menu", (event, params) => {
@@ -174,23 +175,31 @@ async function initialize() {
         .map(chat=>chat.refreshHistory()));
     });
   }
+  function describeTab(chat,openKeys) {
+    const sessionId = chat.host.activeSession({includeRunning:true});
+    const location = chatLocation(chat), projectId = chat.projectId();
+    const key = replyKey(projectId,location,sessionId);
+    if (sessionId) openKeys?.add(key);
+    const result = chat.tabResult?.key === key ? chat.tabResult : undefined;
+    const state = settings.unreadReplies?.[key];
+    const savedTitle = chat.title || chat.attention?.title;
+    const tab = {id:chat.contents.id, title:savedTitle || chat.draftTitle || "New conversation",draft:chat.hasDraft,
+      outcome:result?.outcome,reviewed:result?.reviewed,closeToken:chat.closeToken,
+      status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),sessionId,
+      windowId:chat.win.id,project:settings.projects?.find(item=>item.id===projectId)?.name,
+      folder:location.folder,tree:location.treeLabel,
+      unreadIndex:Number.isSafeInteger(state) ? state : undefined,markedUnread:state === "manual"};
+    return {...tab,...closeOptions(tab,{
+      current:activeByWindow.get(chat.win) === chat,
+      updating:chat.initialSession || chat.closingSavedTab || chat.tabSessionId !== sessionId,
+      queued:chat.queued || [...pendingPrompts.values()].some(item=>item.owner===chat),
+      editing:chat.editing || chat.firstDraft
+    })};
+  }
   function publishTabs() {
     const openKeys = new Set();
-    const all = [...conversations.values()].filter(chat=>activeByWindow.has(chat.win) && !chat.contents.isDestroyed()).map(chat=>{
-      const sessionId = chat.host.activeSession({includeRunning:true});
-      const location = chatLocation(chat), projectId = chat.projectId();
-      const key = replyKey(projectId,location,sessionId);
-      if (sessionId) openKeys.add(key);
-      const state = settings.unreadReplies?.[key];
-      const result = chat.tabResult?.key === key ? chat.tabResult : undefined;
-      const savedTitle = chat.title || chat.attention?.title;
-      return {id:chat.contents.id, title:savedTitle || chat.draftTitle || "New conversation",draft:chat.hasDraft,
-        outcome:result?.outcome,reviewed:result?.reviewed,
-        status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),sessionId,
-        windowId:chat.win.id,project:settings.projects?.find(item=>item.id===projectId)?.name,
-        folder:location.folder,tree:location.treeLabel,
-        unreadIndex:Number.isSafeInteger(state) ? state : undefined,markedUnread:state === "manual"};
-    });
+    const all = [...conversations.values()].filter(chat=>activeByWindow.has(chat.win) && !chat.contents.isDestroyed())
+      .map(chat=>describeTab(chat,openKeys));
     for (const [win,active] of activeByWindow) {
       const members = tabsIn(win);
       const tabs = all.filter(tab=>tab.windowId===win.id);
@@ -597,6 +606,11 @@ async function initialize() {
       await openConversation(folder,true,projectId ?? undefined,{treeId,sessionId});
       return;
     }
+    if (request.action === "previewResult") {
+      const manifest = await readManifest(home,workspace,request.sessionId);
+      const result = await reviewResultPreview(home,manifest,request.updatedAt);
+      return {...result,reply:replySearchBlocks(result.reply).join("\n\n")};
+    }
     if (request.action === "readArchive") {
       const page = await readHistoryPage(home,{workspace,sessionId:request.sessionId,before:request.before});
       return {before:page.before,entries:page.entries.map(({index,role,text})=>({index,role,text:role === "assistant" ? replySearchBlocks(text).join("\n\n") : text}))};
@@ -866,6 +880,14 @@ async function initialize() {
         if (chat.fileSearch === controller) chat.fileSearch = undefined;
       }
     }
+    if (request.action === "compare") {
+      const folders=await permittedRepositories(chat,workspace,request,true);
+      const result=await require("./workspace-files.cjs").compareFiles(request,folders,checkReadRoot,replacementDiff);
+      const current=await permittedRepositories(chat,workspace,request,true);
+      if (request.workspaceKey!==chat.workspaceKey || current.length!==folders.length ||
+          current.some((item,index)=>item.root!==folders[index].root)) throw Error("A chat folder changed. Compare again.");
+      return result;
+    }
     if (!["list","preview","peek"].includes(request.action) || typeof request.path !== "string") throw Error("Invalid file request.");
     // Quick Open reads the same bounded page without replacing the editor's
     // attachment target, even when the editor has a pending read.
@@ -991,8 +1013,13 @@ async function initialize() {
       if (delivery?.owner === chat) delivery.finish(msg.queued === true ? undefined : "The recipient could not queue the prompt. Check the chat and its queue.");
     } else if (msg?.type === "draftTabTitle") {
       if (msg.conversationKey === chat.tabLocation && typeof msg.title === "string" && msg.title.length <= 160 &&
-          typeof msg.hasDraft === "boolean" && (msg.title !== chat.draftTitle || msg.hasDraft !== chat.hasDraft)) {
+          typeof msg.hasDraft === "boolean" && typeof msg.queued === "boolean" && typeof msg.editing === "boolean" &&
+          (!chat.closeToken || msg.title !== chat.draftTitle || msg.hasDraft !== chat.hasDraft ||
+            msg.queued !== chat.queued || msg.editing !== chat.editing)) {
         const draftChanged = !!chat.hasDraft !== msg.hasDraft;
+        chat.closeToken = randomUUID();
+        chat.queued = msg.queued;
+        chat.editing = msg.editing;
         chat.draftTitle = msg.title;
         chat.hasDraft = msg.hasDraft;
         publishTabs();
@@ -1052,6 +1079,15 @@ async function initialize() {
       chat.closingSavedTab=true;
       void trackAction("closeSavedConversationTab",finish(),chat.win).catch(error=>
         chat.send({type:"closeTabFailed",message:error.message})).finally(()=>{chat.closingSavedTab=false;});
+    } else if (msg?.type === "closeBackgroundTabs") {
+      if (chat !== activeByWindow.get(chat.win)) return;
+      const targets = backgroundTargets(tabsIn(chat.win),msg,describeTab);
+      if (!targets.length) {
+        publishTabs();
+        chat.send({type:"backgroundCloseFailed"});
+        return;
+      }
+      for (const target of targets) closeTab(target,target.tabSessionId,false,targets.length);
     } else if (msg?.type === "closeConversationTab") {
       if (chat === activeByWindow.get(chat.win) && !chat.host.isRunning() && tabsIn(chat.win).length > 1) closeTab(chat);
     } else if (msg?.sessionId && ["resume","openProject","openSidebarConversation"].includes(msg.type)) {
@@ -1135,7 +1171,7 @@ async function initialize() {
   const {listProjectDiffs,listProjectDiffGroups,readProjectDiff,projectDiffHunks,matchProjectHunk} =
     await import(pathToFileURL(path.join(__dirname,"engine/git-review.js")).href);
   const {changedFilesInChat,recordedFileAtTurn} = await import(pathToFileURL(path.join(__dirname,"engine/history.js")).href);
-  const {conversationDialogue} = await import(pathToFileURL(path.join(__dirname,"engine/history.js")).href);
+  const {conversationDialogue,reviewResultPreview} = await import(pathToFileURL(path.join(__dirname,"engine/history.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   const { attachmentNames } = await import(pathToFileURL(path.join(__dirname, "context-panel.mjs")).href);
   const workspaceMentions = await import(pathToFileURL(path.join(__dirname,"engine/workspace-mentions.js")).href);
@@ -1490,17 +1526,19 @@ async function initialize() {
     chat.send({type:"showConversationTab"});
     void chat.refreshHistory();
   }
-  function closeTab(chat,sessionId=chat.tabSessionId,discarded=false) {
+  function closeTab(chat,sessionId=chat.tabSessionId,discarded=false,batchSize=1) {
     const location = chatLocation(chat), projectId = chat.projectId();
     if (location.folder && (sessionId || (!chat.secondary && chat.hasDraft))) {
       const key = replyKey(projectId,location,sessionId);
       const history = (closedTabs.get(chat.win) || []).filter(entry=>entry.key!==key);
       if (!discarded) history.push({key,projectId,folder:location.folder,treeId:location.treeId,sessionId,primary:!chat.secondary,
         id:randomUUID(),tree:location.treeLabel,title:chat.title || chat.draftTitle || (sessionId ? "Untitled conversation" : "Unsent draft")});
-      closedTabs.set(chat.win,history.slice(-12));
+      closedTabs.set(chat.win,history.slice(-Math.max(12,batchSize)));
     }
-    const tabs = tabsIn(chat.win), index = tabs.indexOf(chat);
-    focusChat(tabs[index+1] || tabs[index-1]);
+    if (chat === activeByWindow.get(chat.win)) {
+      const tabs = tabsIn(chat.win), index = tabs.indexOf(chat);
+      focusChat(tabs[index+1] || tabs[index-1]);
+    }
     chat.dispose();
     if (chat.view) chat.contents.close();
     else void chat.contents.loadURL("about:blank").catch(() => {});
@@ -1745,6 +1783,7 @@ async function initialize() {
     const send = msg => {
       if (msg.type === "location" && msg.conversationKey !== chat.tabLocation) {
         chat.tabLocation = msg.conversationKey;
+        chat.closeToken = undefined;
         chat.draftTitle = "";
         chat.hasDraft = false;
       }

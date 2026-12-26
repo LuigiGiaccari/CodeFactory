@@ -35,7 +35,7 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
   assert.ok(await rows.evaluateAll(items=>{
     const [first,second]=items.map(item=>item.getBoundingClientRect());
     return first.top===second.top && first.right<second.left && items.every(item=>{
-      const end=item.querySelector(".attachment-open").lastElementChild.getBoundingClientRect().right;
+      const end=item.querySelector(".attachment-open").getBoundingClientRect().right;
       return item.querySelector(".attachment-remove").getBoundingClientRect().left-end<10;
     });
   }),"Short filenames share one row with Remove beside each name or line range");
@@ -141,6 +141,13 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     await selectPath(app,page,"#attach",markdown);
     await selectPath(app,page,"#attach",notes);
     await page.getByRole("button",{name:"Preview release-notes.md",exact:true}).click();
+    await review.locator("#attachmentSavings summary").click();
+    await review.locator("#attachmentEnd").fill("2");
+    assert.match(await review.locator("#attachmentProjection").textContent(),/save ≈ [1-9]/);
+    await review.locator("#attachmentEnd").fill("0");
+    assert.match(await review.locator("#attachmentProjection").textContent(),/within lines/);
+    await review.locator("#attachmentSavings summary").click();
+    assert.equal(await review.locator("#attachmentText").textContent(),body);
     const rendered=review.locator("#attachmentMarkdown");
     await rendered.getByRole("heading",{name:"Release notes"}).waitFor();
     assert.equal(await rendered.getByRole("listitem").textContent(),"Review totals");

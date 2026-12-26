@@ -428,6 +428,21 @@ async function previewFile(workspace, ref, atLine, readTextPage, page) {
   } catch (error) { throw readableError(error, "This file no longer exists in the workspace."); }
 }
 
+// Compare complete UTF-8 previews only. Neither input replaces the attachment
+// target, and a shared prefix of two large files can never be reported as equal.
+async function compareFiles(request,folders,checkRoot,replacementDiff) {
+  async function read(source) {
+    const entry=folders.find(folder=>folder.repository===source?.repository);
+    if (!entry || typeof source?.path!=="string") throw Error("Choose a file in this conversation.");
+    if (entry.repository) await checkRoot(entry.root);
+    const preview=await previewFile(entry.root,source.path);
+    if (preview.truncated) throw Error(source.path+" exceeds the 64 KiB limit for file comparison.");
+    return preview.text;
+  }
+  const [before,after]=await Promise.all([read(request.before),read(request.after)]);
+  return replacementDiff(before,after);
+}
+
 // Re-read full lines through the same bounded, alias-safe preview used by Files.
 // Never use a search snippet or renderer-provided text as attachment content.
 async function searchExcerpt(root,range,readTextPage,selectionFromPreview,repositoryLabel) {
@@ -536,5 +551,5 @@ async function attachmentSource(workspace,item,readTextPage,readImage) {
   return {text};
 }
 
-module.exports = {treeOperation,listDirectory, previewFile, findFiles, findText, resolveLocations, searchRepositories,findInRepositories,searchExcerpt,
+module.exports = {treeOperation,listDirectory, previewFile, compareFiles, findFiles, findText, resolveLocations, searchRepositories,findInRepositories,searchExcerpt,
   attachmentRange,attachmentSource,discoverDiffRepositories,diffRepositoryRoot};
