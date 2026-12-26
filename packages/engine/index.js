@@ -34,7 +34,7 @@ import { captureEdit, captureEdits, inspectExternalChanges, restartActions, turn
 import { collectRules, focusOn, instructionsChanged, privateRuleFilter, privateToolArguments, rulePaths } from "./rules.js";
 import fs from "node:fs/promises";
 import { mailActions, pendingMail } from "./mail.js";
-import { attachmentLayout, readSelection, readImage, readWorkspaceImage, turnAttachments, viewImageTool } from "./attachments.js";
+import { attachmentLayout, selection, readSelection, readImage, readWorkspaceImage, turnAttachments, viewImageTool } from "./attachments.js";
 import { trackTurn, turnTimeline } from "./turn-activity.js";
 import { visibleReplyText } from "./visible-reply.js";
 import { runSideQuestion } from "./side-question.js";
@@ -50,7 +50,7 @@ import { adoTools, adoToolText } from "./ado.js";
 import { listConnections, saveConnection, testConnection } from "./ado-connections.js";
 import { mcpProfileSettings } from "./mcp-settings.js";
 import { webSearchTool, webSearchProposal, searchWeb } from "./web-search.js";
-import { expandJournal, inferencePage, lastMessageIndex, openingPrompt, promptExchange, promptHistory, saveSubagent, saveTurnWork, subagentConversation } from "./history.js";
+import { expandJournal, inferenceMetric, inferencePage, lastMessageIndex, openingPrompt, promptExchange, promptHistory, saveSubagent, saveTurnWork, subagentConversation } from "./history.js";
 import { trackSubagents } from "./subagents.js";
 export { readSelection, readImage };
 
@@ -1496,7 +1496,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     return withRouterPriorities(active,orders);
   }
   return {
-    readSelection, readImage, listWorkflows, expandWorkflow, appMemoryGuide,
+    selection, readSelection, readImage, listWorkflows, expandWorkflow, appMemoryGuide,
     async reviewGit(input) {
       if (input.toolsEnabled===false) throw Error("Workspace tools are disabled for Git review.");
       return withWorktreeRun(home,input.workspace,()=>withActiveSession(home,input.workspace,input.sessionId,async (session,root,save)=>{
@@ -1516,7 +1516,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
           onUsageChanged:input.onUsageChanged,previewFilter:()=>clean});
         try {
           const result=await reviewChanges({root,target:input.target,ref:input.ref,config:active,model,clean,trackedCall,signal:input.signal,
-            preview:input.preview,selection:input.selection,revision:input.revision});
+            preview:input.preview,selection:input.selection,revision:input.revision,reviewedHunks:input.reviewedHunks});
           if (input.preview) return result;
           await save();
           return {...result,sessionId:session.sessionId,cost:conversationCost(session)};
@@ -1539,15 +1539,23 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         startedAt:session.startedAt ?? null,...await inferencePage(home,session,before,failures,model,order),
         ...(accounting && {cost:conversationCost(accounting,true)})};
     },
-    async conversationUsageSummary({workspace,sessionId}) {
+    async conversationUsageSummary({workspace,sessionId,filter}) {
       const session = sessionId
         ? await expandJournal(home,await readManifest(home,workspace,sessionId),["ledger"])
         : {ledger:[],spendingBudget:{...DEFAULT_CONVERSATION_BUDGET}};
-      const inferences = [];
-      for (const [index,entry] of (session.ledger ?? []).entries())
-        if (entry.kind !== "import-total") inferences.push(inferenceUsage(entry,index+1));
+      const inferences = [], matching=[];
+      const score=filter?.order && inferenceMetric(filter.order);
+      for (const [index,entry] of (session.ledger ?? []).entries()) {
+        if (entry.kind === "import-total") continue;
+        const call=inferenceUsage(entry,index+1);
+        if (filter?.model!==undefined && filter.model!==call.model || filter?.failures && call.status!=="failed" ||
+            score && !Number.isFinite(score(call))) continue;
+        inferences.push(call);
+        if (filter) matching.push(entry);
+      }
+      if (score) inferences.sort((a,b)=>score(b)-score(a) || b.index-a.index);
       return {startedAt:session.startedAt ?? null,budget:session.spendingBudget ?? null,
-        cost:conversationCost(session,true),inferences};
+        cost:conversationCost(filter ? {ledger:matching} : session,true),inferences};
     },
     async setConversationBudget({workspace,sessionId,budget,previousBudget,mode,actPermissions}) {
       const next=checkedBudget(budget);
@@ -1796,7 +1804,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     },
     sessions: (workspace,includeDraftId) => listSessions(home,workspace,undefined,false,includeDraftId),
     originalPrompt: async ({workspace,sessionId}) => openingPrompt(home,await readManifest(home,workspace,sessionId)),
-    promptHistory: async ({workspace,sessionId,before}) => promptHistory(home,await readManifest(home,workspace,sessionId),before),
+    promptHistory: async ({workspace,sessionId,before,replyQuery}) => promptHistory(home,await readManifest(home,workspace,sessionId),before,replyQuery),
     promptExchange: async ({workspace,sessionId,index}) => promptExchange(home,await readManifest(home,workspace,sessionId),index),
     subagentConversation: async ({workspace,sessionId,start,id}) =>
       subagentConversation(home,await readManifest(home,workspace,sessionId),start,id),

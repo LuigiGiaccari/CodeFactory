@@ -4,7 +4,23 @@ import test from "node:test";
 import vm from "node:vm";
 import { randomUUID } from "node:crypto";
 import { summarizeCosts } from "../../../packages/engine/accounting.js";
-import { usageMarkdown } from "../usage-summary.mjs";
+import { callsCsv, usageMarkdown } from "../usage-summary.mjs";
+
+test("filtered call reports retain ranking and scope, and exclude request data",()=>{
+  const filter={model:'=1+2,"test"',failures:true,order:"tokens"};
+  const snapshot={cost:{calls:1,tokens:{totalTokens:7},unknownCalls:1},inferences:[
+    {index:109,model:filter.model,status:"failed",kind:"completion",durationMs:345,usage:{inputTokens:5,outputTokens:2},
+      request:"private text",response:"private text"}
+  ]};
+  const csv=callsCsv(snapshot,filter), markdown=usageMarkdown(snapshot,{},filter);
+  assert.ok(csv.includes('109,"\'=1+2,""test""","completion","failed",345,5,,,2,7,'));
+  assert.ok(csv.includes('"Matching calls",1'));
+  assert.match(markdown,/\| 109 \|.*\| 345 \| 7 \|/);
+  for (const text of [csv,markdown]) {
+    assert.match(text,/Failed only · Most tokens/);
+    assert.doesNotMatch(text,/private text/);
+  }
+});
 
 const script = (await Promise.all(["context.js","actions.js","model-picker.js","act-permissions.js","mcp-settings.js","router-settings.js","insights.js","subagents.js","chat.js"].map(name=>fs.readFile(new URL("../media/"+name,import.meta.url),"utf8")))).join("\n");
 const desktopPaste = await fs.readFile(new URL("../../desktop/media/compact-paste.js",import.meta.url),"utf8");
@@ -43,7 +59,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
     getState:()=>saved.get("state"),setState:state=>saved.set("state",state)};
   const window = {codefactory:transport,addEventListener:(_event,fn)=>{receive=data=>fn({data});}};
   const document = {getElementById:get,querySelector:get,dispatchEvent(){},createElement:()=>({
-    dataset:{},children:[],style:{}, closest(){return null;}, focus(){document.activeElement=this;}, hidePopover(){},
+    dataset:{},children:[],style:{},classList:new Set(), closest(){return null;}, focus(){document.activeElement=this;}, hidePopover(){},
     getBoundingClientRect:()=>({top:0,bottom:0}), setAttribute(name,value){this[name]=value;},
     setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end;},
     replaceChildren(...children){this.children=children;},
@@ -134,6 +150,96 @@ for (const client of ["desktop","editor"]) test(client+" keeps Git review choice
   assert.equal(ui.sent.at(-1).selection,undefined);
   show([keep]);
   assert.equal(updates.textContent,"");
+});
+
+for (const client of ["desktop","editor"]) test(client+" reopens a scoped Git checklist and only edits visible rows",()=>{
+  const ui=view(client), scope=ui.get("gitReviewScope"), path=ui.get("gitReviewPath"), stage=ui.get("gitReviewStage");
+  function show(selected) {
+    const files=["one","two","three"].map((id,index)=>({
+      id,scope:index===0?"staged":"unstaged",path:index<2?"src/file.js":"notes.md",
+      selected:selected.includes(id),hunks:selected.includes(id)?1:0
+    }));
+    ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,selected:selected.length,tokens:450,files,
+      coverage:{reviewed:selected.length,changes:3,hunks:selected.length,partial:0,skipped:3-selected.length}});
+  }
+  scope.value="uncommitted";
+  ui.click("gitReview");
+  show(["one","two","three"]);
+  path.value="src/";
+  stage.value="unstaged";
+  stage.onchange();
+  assert.match(ui.get("gitReviewMatchCount").textContent,/1 of 3 visible · 2 selected hidden/);
+  ui.click("gitReviewClear");
+  assert.deepEqual([...ui.sent.at(-1).selection],["one","three"]);
+  show(["one","three"]);
+  ui.click("closeGitReview");
+  ui.click("gitReview");
+  assert.deepEqual([...ui.sent.at(-1).selection],["one","three"]);
+  show(["one","three"]);
+  assert.equal(path.value,"src/");
+  assert.equal(stage.value,"unstaged");
+  ui.click("runGitReview");
+  ui.receive({type:"gitReviewResult",ticket:ui.sent.at(-1).ticket,model:"fixture",findings:[],
+    coverage:{reviewed:2,changes:3,hunks:2,partial:0,details:[]}});
+  ui.click("gitReviewNextBatch");
+  const batch=ui.sent.at(-1);
+  assert.equal(batch.type,"gitReviewPreview");
+  assert.equal(batch.remaining,true);
+  assert.deepEqual([...batch.selection],["two"]);
+  show(["two"]);
+  assert.equal(ui.get("gitReviewNextBatch").hidden,true);
+  assert.equal(path.value,"");
+});
+
+test("Git suggests a second batch for a single partial file only after review",()=>{
+  const ui=view("desktop"), next=ui.get("gitReviewNextBatch");
+  ui.get("gitReviewScope").value="uncommitted";
+  ui.click("gitReview");
+  const coverage={reviewed:1,changes:1,hunks:32,partial:1,skipped:0,details:[]};
+  ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,selected:1,tokens:300,coverage,
+    files:[{id:"large",scope:"unstaged",path:"large.txt",selected:true,hunks:32,reason:"context or hunk limit"}]});
+  assert.equal(next.hidden,true);
+  ui.click("runGitReview");
+  ui.receive({type:"gitReviewResult",ticket:ui.sent.at(-1).ticket,model:"fixture",coverage,findings:[]});
+  assert.equal(next.hidden,false);
+  ui.click("gitReviewNextBatch");
+  assert.equal(ui.sent.at(-1).remaining,true);
+  assert.deepEqual([...ui.sent.at(-1).selection],["large"]);
+});
+
+test("desktop returns to a Git finding without a request and keeps only the checklist across chats",()=>{
+  const ui=view("desktop"), results=ui.get("gitReviewResults");
+  const locate=id=>ui.receive({type:"location",workspaceKey:"project",draftKey:"project."+id,conversationKey:id});
+  const coverage={reviewed:1,changes:1,hunks:1,partial:0,skipped:0,details:[]};
+  locate("first");
+  ui.click("gitReview");
+  ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,selected:1,tokens:300,coverage,
+    files:[{id:"change",scope:"unstaged",path:"test.txt",selected:true,hunks:1,stamp:"current"}]});
+  ui.click("runGitReview");
+  const ticket=ui.sent.at(-1).ticket;
+  ui.receive({type:"gitReviewResult",ticket,model:"fixture",coverage,
+    findings:[{message:"Verify this line",path:"test.txt",line:2,diff:"+line",scope:"unstaged",side:"after"}]});
+  const link=results.children[0].querySelector(".git-review-meta").children[0];
+  results.scrollTop=42;
+  link.onclick({preventDefault(){}});
+  assert.equal(ui.sent.at(-1).type,"openGitReviewLine");
+  ui.receive({type:"gitReviewLocation",ticket,index:0});
+  assert.equal(ui.get("gitReviewDialog").open,false);
+  const count=ui.sent.length;
+  results.scrollTop=0;
+  ui.click("backToGitReview");
+  assert.equal(ui.active(),"gitReviewDialog");
+  assert.equal(ui.sent.length,count);
+  assert.equal(results.scrollTop,42);
+  locate("second");
+  assert.equal(ui.get("backToGitReview").hidden,true);
+  assert.equal(results.children.length,0);
+  ui.click("gitReview");
+  assert.equal(ui.sent.at(-1).selection,undefined);
+  locate("first");
+  ui.click("gitReview");
+  assert.deepEqual([...ui.sent.at(-1).selection],["change"]);
+  assert.equal(results.children.length,0);
 });
 
 test("editor shows only the current context query error and clears it on retry",()=>{

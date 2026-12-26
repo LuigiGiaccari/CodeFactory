@@ -98,12 +98,17 @@ module.exports = async function verifyPasteAndFilters(page) {
   assert.deepEqual(await ids(),["quick-edit"]);
   await page.locator("#modelSearch").fill("no matching model");
   await clear.click();
+  assert.equal(await page.locator("#modelSearch").inputValue(),"no matching model");
+  await page.locator("#modelClearSearch").click();
   assert.ok((await ids()).length>1);
   assert.equal(await page.locator("#modelMatchCount").textContent(),(await ids()).length+" models");
   assert.equal(await filter("Favorites").getAttribute("aria-pressed"),"false");
   assert.equal(await filter("Fits this draft").getAttribute("aria-pressed"),"false");
   await match.getByRole("button",{name:"Favorite Quick edit",pressed:true}).click();
   await match.getByRole("button",{name:"Favorite Quick edit",pressed:false}).waitFor();
+  await page.locator("#modelSearch").fill("router");
+  await page.locator("#modelSearch").press("ArrowDown");
+  assert.ok(await page.locator("#modelAutomatic:focus").count());
   await page.locator("#closeModels").click();
   await prompt.fill("");
   console.log("PASS Combined model price, favorites and fit filters, switched price independently and cleared search and filters.");

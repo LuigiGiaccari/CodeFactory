@@ -133,6 +133,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await choices.locator(".model-limit").textContent(),capacity+" tokens");
     assert.equal((await choices.locator(".model-unit").boundingBox()).width,1);
     assert.equal(await choices.locator(".model-fit").count(),0);
+    assert.match(await choices.locator(".model-room").textContent(),/left$/);
     assert.deepEqual(await page.locator("#modelColumns span").allTextContents(),["Model","Input / output per 1M","Context (tokens)"]);
     const choice = choices.locator(".model-choice");
     assert.equal(await choice.getAttribute("aria-description"),"quick-edit");
@@ -147,6 +148,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await page.locator('[data-model="unpriced"] .model-fit').filter({hasText:"Draft too large"}).waitFor();
     const priced = page.locator('[data-model="sample"] .model-choice');
     assert.equal(await priced.locator(".model-price").getAttribute("title"),"USD 1 / 2 input / output per million tokens");
+    assert.match(await priced.locator(".model-draft-cost").textContent(),/USD .+ input/);
     for (const size of [[460,480],[1180,720]]) {
       await resize(size);
       assert.ok(await page.locator("#modelDialog").evaluate(dialog=>

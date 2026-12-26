@@ -1,6 +1,12 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {filterConversationRows,conversationSearchTargets} = require("../media/conversation-hierarchy.js");
+const {filterConversationRows,conversationSearchTargets,groupActivity} = require("../media/conversation-hierarchy.js");
+
+test("collapsed project counts separate pending approvals and answers from running or already reviewed failures",()=>{
+  assert.deepEqual(groupActivity([{status:"Approval needed",running:true},{status:"Answer needed"},
+    {status:"Running",unread:true,outcome:"failed"},{outcome:"failed",reviewed:true},{outcome:"failed",unread:"manual"}]),
+    [["waiting",2],["running",1],["unread",2],["failed",1]]);
+});
 
 test("search follows the selected queue and review subfilter, preserving original locations",()=>{
   const north={projectId:"north",folder:"repo",treeId:"a",sessionId:"same"};

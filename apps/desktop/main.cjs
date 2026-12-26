@@ -882,7 +882,7 @@ async function initialize() {
     }
     if (request.action === "compare") {
       const folders=await permittedRepositories(chat,workspace,request,true);
-      const result=await require("./workspace-files.cjs").compareFiles(request,folders,checkReadRoot,replacementDiff);
+      const result=await require("./workspace-files.cjs").compareFiles(request,folders,checkReadRoot,replacementDiff,readTextPage);
       const current=await permittedRepositories(chat,workspace,request,true);
       if (request.workspaceKey!==chat.workspaceKey || current.length!==folders.length ||
           current.some((item,index)=>item.root!==folders[index].root)) throw Error("A chat folder changed. Compare again.");
@@ -1944,13 +1944,13 @@ async function initialize() {
         // The conversation host reports a missing or inaccessible workspace.
       }
     }
-    async function saveMarkdown(markdown, title, defaultPath) {
+    async function saveReport(content, title, defaultPath, csv=false) {
       const {canceled,filePath} = await dialog.showSaveDialog(win,{title,defaultPath,
-        filters:[{name:"Markdown",extensions:["md"]}]});
+        filters:[csv ? {name:"CSV",extensions:["csv"]} : {name:"Markdown",extensions:["md"]}]});
       if (canceled || !filePath) return;
       const temporary = path.join(path.dirname(filePath),".codefactory-"+randomUUID()+".tmp");
       try {
-        await fs.writeFile(temporary,markdown,{flag:"wx",mode:0o600});
+        await fs.writeFile(temporary,content,{flag:"wx",mode:0o600});
         await fs.rename(temporary,filePath);
       } finally { await fs.rm(temporary,{force:true}); }
       return path.basename(filePath);
@@ -2212,7 +2212,8 @@ async function initialize() {
             throw Error("Close this conversation in the other tab before "+(action === "archive" ? "archiving" : "deleting")+" it.");
         }
       },
-      saveUsageSummary: markdown => saveMarkdown(markdown,"Save conversation usage summary","Conversation usage.md"),
+      saveUsageSummary: markdown => saveReport(markdown,"Save conversation usage summary","Conversation usage.md"),
+      saveCallReport: (content,csv) => saveReport(content,"Export matching calls","Matching calls."+(csv ? "csv" : "md"),csv),
       copyUsageSummary: markdown => clipboard.writeText(markdown),
       confirmAction: async (message,detail) => (await dialog.showMessageBox(win,{type:"question",message,detail,buttons:["Cancel","Confirm"],defaultId:0,cancelId:0})).response===1,
       chooseProfile: async () => {
@@ -2310,7 +2311,7 @@ async function initialize() {
     const crashMonitor = monitorChatWindow(contents, crashStore);
     const chat = {win,view,contents,conversationTitle,host,browser,reviews,crashMonitor,initialSession,secondary,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,
       newDraftIds:new Map(),hasProfile:()=>!!activeProfile,workspace:()=>currentWorkspace,workspaceKey:undefined,
-      saveTranscript:markdown => saveMarkdown(markdown,"Save conversation as Markdown","Conversation.md"),
+      saveTranscript:markdown => saveReport(markdown,"Save conversation as Markdown","Conversation.md"),
       settingsFile(kind) {
         if (kind === "profile") return path.resolve(activeProfile?.file || settings.profile || process.env.CODEFACTORY_PROFILE || defaultProfilePath());
         const workspace = publishedWorkspace(chat);

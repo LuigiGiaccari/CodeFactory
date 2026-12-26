@@ -56,6 +56,10 @@ test("original exchanges use journal positions across parts and omit attachments
   ],restartTurns:[{start:0,attachments:{promptLength:prompt.content.length}}]});
   const {messageIndexes}=await promptHistory(home,manifest);
   assert.deepEqual(messageIndexes,[260,259,0]);
+  const search=async(query,before)=>(await promptHistory(home,manifest,before,query)).replySnippets;
+  assert.deepEqual(await search("ANSWER"),["Third answer","","First answer"]);
+  assert.deepEqual(await search("answer",260),["","First answer"]);
+  for (const query of ["private","raw data","Working"]) assert.deepEqual(await search(query),["","",""]);
   assert.deepEqual(await promptExchange(home,manifest,0),{prompt:prompt.content,reply:"First answer",truncated:false});
   assert.deepEqual(await promptExchange(home,manifest,259),{prompt:prompt.content});
   assert.equal((await promptExchange(home,manifest,260)).reply,"Third answer");
@@ -160,6 +164,14 @@ test("usage insights page archived calls and export full accounting without tran
   assert.equal(exported.cost.importedTotals,true);
   assert.equal(exported.cost.calls,212);
   assert.equal(exported.cost.currencies[0].measuredCalls,212);
+  const filtered=await engine.conversationUsageSummary({...scope,filter:{model:"b",order:"tokens"}});
+  assert.deepEqual(filtered.inferences,[...b.inferences,...olderB.inferences].sort((a,b)=>b.index-a.index));
+  assert.equal(filtered.cost.calls,106);
+  assert.equal(filtered.cost.failedCalls,36);
+  const errors=await engine.conversationUsageSummary({...scope,filter:{model:"b",failures:true}});
+  assert.deepEqual(errors.inferences,failed.inferences);
+  assert.equal(errors.cost.calls,36);
+  assert.doesNotMatch(JSON.stringify(filtered),/personal prompt/);
   assert.doesNotMatch(JSON.stringify(exported),/personal prompt/);
   await assert.rejects(engine.requestInsights({...scope,before:214}),/valid inference history cursor/);
   await withSession(home,workspace,sessionId,async(session,_root,save)=>{delete session.startedAt; await save();});

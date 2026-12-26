@@ -406,6 +406,9 @@ function attachmentControls(by,post,draft) {
       chips?.checked(m);
     } else if (m.type==="attachmentThumbnail") {
       chips?.thumbnail(m);
+    } else if (m.type==="attachmentRangeError" && by("attachmentsDialog").open && m.id===by("pendingAttachments").value) {
+      by("attachmentProjection").textContent=m.message;
+      by("applyAttachmentLines").disabled=false;
     } else if (m.type==="attachmentSource" && by("attachmentsDialog").open && m.id===by("pendingAttachments").value && m.request===previewRequest) {
       chips?.showSourceStatus(m);
     } else if (m.type==="attachmentPreview" && by("attachmentsDialog").open && m.id===by("pendingAttachments").value) {
@@ -415,7 +418,7 @@ function attachmentControls(by,post,draft) {
         by("attachmentText").textContent=m.caption || "";
       } else {
         by("attachmentText").textContent=m.text;
-        chips?.textPreview(m.format,m.sourceLocation);
+        chips?.textPreview(m.format,m.sourceLocation,m.canTrim);
       }
     } else if (m.type==="contextResults" && pendingQuery && m.request===pendingQuery && by("editorContextDialog").open) {
       pendingQuery=undefined;
