@@ -1737,11 +1737,16 @@ body.compact-diff #workspaceSidebar { display:none }
   #sideUnreadFilter { justify-self:start }
   @container conversation-pane (max-width:205px) {
     /* Date and full title remain available on hover and keyboard focus. */
-    /* A shared prefix is already hidden here, so sibling titles can stay one row high. */
-    #workspaceSidebar .side-session-list button.side-chat-compact[aria-current="true"]:has(> .side-chat-meta):not(:has(.side-title-prefix)) {
-      grid-template-columns:minmax(0,1fr) 24px; min-height:52px; padding-inline-end:3px;
+    /* Reuse the status slot for Pin on hover. Keep the title clickable between both controls. */
+    #workspaceSidebar .side-session-list button.side-chat-compact[aria-current="true"]:has(> .side-chat-meta) {
+      grid-template-columns:minmax(0,1fr) 24px; padding-inline-end:3px;
+      &:has(.side-title-prefix) .side-title > span { white-space:nowrap; text-overflow:ellipsis }
     }
-    .side-session-row:has(> .side-chat-compact[aria-current]):not(:has(.side-title-prefix)) > .side-row-tools { flex-direction:column }
+    #workspaceSidebar .side-session-row:has(> .side-chat-compact[aria-current]) > .side-row-tools {
+      inset-inline-start:2px; justify-content:space-between; background:transparent; pointer-events:none;
+      & button { pointer-events:auto; background:var(--side-selected) }
+      & button:hover { background:var(--hover) }
+    }
     .side-session-row:not(:hover,:focus-within,:has([aria-expanded="true"])) > .side-chat-compact[aria-current="true"] time { display:none }
   }
   #sideFilePreview { min-height:min(100px,24vh) }
