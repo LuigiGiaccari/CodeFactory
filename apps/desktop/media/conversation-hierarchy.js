@@ -517,7 +517,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   function outputControls(output,failures,key) {
     const field=by("reviewLogQuery"), count=by("reviewLogCount"), copy=by("reviewLogCopy");
     const back=by("reviewLogPrev"), next=by("reviewLogNext"), picker=by("reviewCommandPicker"), scope=by("reviewLogScope");
-    output.onscroll=null;
+    const body=by("reviewPreviewBody");
+    body.onscroll=output.onscroll=null;
     output.replaceChildren();
     field.value=count.textContent="";
     copy.textContent="Copy output";
@@ -535,7 +536,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     scope.value=saved.scope;
     let at=saved.at, offsets=[], total=0, state;
     const render=(reveal=true)=>{
-      output.onscroll=null;
+      body.onscroll=output.onscroll=null;
       saved.at=at;
       picker.value=String(at);
       const entry=failures[at], failure=by("reviewPreviewFailure");
@@ -551,8 +552,20 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       count.textContent=!field.value ? "" : total ? (state.index+1)+" of "+total : "No matches";
       back.disabled=next.disabled=total<2;
       if (hit && reveal) hit.scrollIntoView({block:"nearest"});
-      else output.scrollTop=state.top;
-      output.onscroll=()=>{if (output.clientHeight) state.top=output.scrollTop;};
+      else {
+        output.scrollTop=state.top;
+        if (!reveal && state.outer!==undefined) body.scrollTop=state.outer;
+      }
+      // The reply and the command log scroll independently. Preserve both
+      // offsets so a restored hit stays in the visible part of the dialog.
+      const remember=()=>{
+        if (output.clientHeight) {
+          state.top=output.scrollTop;
+          state.outer=body.scrollTop;
+        }
+      };
+      body.onscroll=output.onscroll=remember;
+      remember();
     };
     function search(restore=false) {
       const id=scope.value==="all" ? "all" : at;
