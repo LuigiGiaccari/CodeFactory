@@ -3,7 +3,7 @@ const fs = require("node:fs/promises");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
-const {openTab} = require("./conversation-tab.cjs");
+const {openTab,clickAndWaitForTabClose} = require("./conversation-tab.cjs");
 const launchCandidate = require("./launch-candidate.cjs");
 
 module.exports = async function verifyFirstMessageDraft(executablePath) {
@@ -154,7 +154,7 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     await dialog.getByText("First draft storage unavailable").waitFor();
     assert.equal(await prompt.inputValue(),display);
     assert.deepEqual(await listSessions(home,workspace),[]);
-    await Promise.all([peer.waitForEvent("close"),save.click()]);
+    await clickAndWaitForTabClose(peer,save);
     const [session]=await listSessions(home,workspace);
     assert.equal(session.title,title);
     assert.equal(session.firstDraft,true);
@@ -168,7 +168,7 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     assert.equal(await restored.locator("#prompt").inputValue(),display);
     assert.equal(await restored.locator("#sessions").inputValue(),session.sessionId);
     await restored.getByRole("button",{name:"Close conversation tab",exact:true}).click();
-    await Promise.all([restored.waitForEvent("close"),restored.getByRole("button",{name:"Save draft and close"}).click()]);
+    await clickAndWaitForTabClose(restored,restored.getByRole("button",{name:"Save draft and close"}));
     assert.equal(requests.length,0);
     await app.close();
     app=await launch();
@@ -209,7 +209,7 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
         await tab.getByRole("button",{name:"Preview release.txt"}).waitFor();
       }
       await tab.getByRole("button",{name:"Close conversation tab",exact:true}).click();
-      await Promise.all([tab.waitForEvent("close"),tab.getByRole("button",{name:"Save draft and close"}).click()]);
+      await clickAndWaitForTabClose(tab,tab.getByRole("button",{name:"Save draft and close"}));
       const button=page.locator("#sideSessionList button[data-session-id]").filter({hasText:text});
       await button.getByText("Draft",{exact:true}).waitFor();
       return '#sideSessionList button[data-session-id="'+(await button.getAttribute("data-session-id"))+'"]';
@@ -219,7 +219,7 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     await reopened.locator(discardRow).click();
     await reopened.waitForFunction(()=>document.querySelector("#prompt").value==="Discard this first draft.");
     await reopened.getByRole("button",{name:"Close conversation tab",exact:true}).click();
-    await Promise.all([reopened.waitForEvent("close"),reopened.getByRole("button",{name:"Discard and close"}).click()]);
+    await clickAndWaitForTabClose(reopened,reopened.getByRole("button",{name:"Discard and close"}));
     await page.locator(discardRow).waitFor({state:"detached"});
     await page.waitForFunction(()=>document.querySelector("#reopenConversationTab").hidden);
     const clearRow=await saveAnother("Clear this first draft.",true);

@@ -38,6 +38,23 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   assert.equal(await frequency.inputValue(),"once");
   assert.match(await preview.innerText(),/ · Once/);
   assert.ok(await preview.getAttribute("title"),"Exact time remains available");
+  const guidance=page.locator("#scheduleForm .schedule-guidance");
+  assert.ok(await guidance.locator("p").isHidden());
+  await guidance.locator("summary").click();
+  assert.match(await guidance.locator("p").innerText(),/one overdue follow-up/);
+  await guidance.locator("summary").click();
+  for (const suffix of [":27",""]) {
+    await time.fill(initialTime.slice(0,16)+suffix);
+    assert.ok(await preview.evaluate(el=>{
+      const date=new Date(document.querySelector("#scheduleAt").value);
+      const formatter=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",
+        second:date.getSeconds() ? "2-digit" : undefined});
+      const [when,model]=el.textContent.split("\n");
+      return when.includes(formatter.format(date)+" · "+formatter.resolvedOptions().timeZone+" · Once") &&
+        /^(Automatic|Model)/.test(model);
+    }),"The local time matches the field and the model has its own line");
+  }
+  await time.fill(initialTime);
   assert.ok(await page.locator("#scheduleDialog .decision-heading #closeSchedule").isVisible());
   assert.equal(await page.locator("#scheduleHeading").textContent(),"Scheduled follow-up");
   assert.equal(await page.locator("#scheduleDestination").textContent(),await page.locator("#conversationTitle").textContent());
@@ -65,7 +82,8 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   const finalRun=await page.evaluate(()=>{
     const at=new Date(document.querySelector("#scheduleAt").value).getTime()+8*86400000;
     return new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",year:"numeric"}).format(at)+
-      " · "+new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",...(new Date(at).getSeconds() && {second:"2-digit"})}).format(at);
+      " · "+new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",
+        second:new Date(at).getSeconds() ? "2-digit" : undefined}).format(at);
   });
   assert.match(await preview.innerText(),/ · 5 runs/);
   assert.ok((await preview.textContent()).includes("Final run · "+finalRun));
@@ -82,7 +100,8 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   assert.equal(await interval.inputValue(),"45");
   const localRuns=await page.evaluate(()=>{
     const at=new Date(document.querySelector("#scheduleAt").value).getTime();
-    const short=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",...(new Date(at).getSeconds() && {second:"2-digit"})});
+    const short=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",
+      second:new Date(at).getSeconds() ? "2-digit" : undefined});
     const exact=new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"numeric",
       minute:"2-digit",second:"2-digit",timeZoneName:"short"});
     return Array.from({length:3},(_,i)=>[short.format(at+i*45*60000),exact.format(at+i*45*60000)]);

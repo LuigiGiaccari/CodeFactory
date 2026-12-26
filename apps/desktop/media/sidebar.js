@@ -189,6 +189,7 @@
   },fileComparison);
   let selectedRepository="", selectedRepositoryLabel="", previewRoots=new Set();
   let chatEdits = new Set(), gitEdits = new Map(), filesVisible = false, changeGeneration = 0;
+  let gitPending = false;
   const changedFiles = createChangedFiles(by,request=>api.files(request),closePreview,showRecordedFile,
     ()=>isPaneVisible("files"), files=>{
       chatEdits = new Set(files.map(file=>file.path));
@@ -986,9 +987,10 @@
       // and its direction when a result gets focus or is expanded.
       const before = document.createElement("span"), text = document.createElement("bdi");
       before.className = "side-snippet-before";
-      text.textContent = snippet.prefix;
+      // Keep the gap on the reading side of the RTL ellipsis box.
+      text.textContent = snippet.prefix.trimEnd();
       before.append(text);
-      container.append(before);
+      container.append(before,snippet.prefix.slice(text.textContent.length));
     } else container.append(snippet.prefix);
     container.append(mark);
     if (!snippet.occurrences) {
@@ -1372,10 +1374,7 @@
         }
         const snippet = document.createElement("span");
         snippet.className = "side-snippet";
-        const excerpt=hit.snippet;
-        if (chatScope.value==="archived" && excerpt.prefix.length>18) {
-          matchText(snippet,{...excerpt,prefix:"…"+excerpt.prefix.slice(-18).replace(/^\S*\s+/,"")});
-        } else matchText(snippet,excerpt);
+        matchText(snippet,hit.snippet);
         row.append(role,snippet);
         return row;
       }
@@ -2621,17 +2620,20 @@
   async function refreshFileChanges() {
     void changedFiles.refresh();
     const generation = ++changeGeneration, scope = workspaceKey, repository=treeRepository;
+    gitPending = true;
     let changes;
     try {
       changes = await api.files({action:"treeChanges",workspaceKey:scope,repository,sessionId:fileSessionId});
     } catch { /* Non-Git folders still show edits recorded in the chat. */ }
     if (generation !== changeGeneration || scope !== workspaceKey || treeRepository!==repository) return;
+    gitPending = false;
     gitEdits = new Map();
     for (const {path,kind} of changes?.files || []) {
       if (!gitEdits.has(path)) gitEdits.set(path,[]);
       gitEdits.get(path).push(kind);
     }
     markEditedRows();
+    treeMenu.finishChanges(gitEdits);
   }
   const treeMenu = createTreeMenu(by);
   let treeClipboard;
@@ -2793,19 +2795,21 @@
     let groups;
     if (directory) {
       groups = [[attach,...explore],paths];
+      if (!ref) {
+        const history = [];
+        if (by("sideFileBack").disabled) history.push(["back","Back in Files","back",{disabled:true}]);
+        if (by("sideFileForward").disabled) history.push(["forward","Forward in Files","forward",{disabled:true}]);
+        if (history.length) groups.push(history);
+      }
       if (!repository) {
         groups.unshift(ref ? create : [...create,paste]);
         if (ref) groups.push(editItems,remove);
       }
     } else {
-      const changes = gitEdits.get(ref), primary = [attach];
-      if (changes?.includes("staged")) primary.push(["stageDiff","View staged changes","staged"]);
-      if (changes?.includes("unstaged")) primary.push(["workDiff","View unstaged changes","rename"]);
-      if (changes?.includes("untracked")) primary.push(["newDiff","View new file diff","new-file"]);
-      groups = [primary,[...explore,["paths","Copy path","link",{children:paths}]]];
+      groups = [[attach],[...explore,["paths","Copy path","link",{children:paths}]]];
       if (!repository) groups.push([...editItems,["create","New","new-folder",{children:create}]],remove);
     }
-    treeMenu.open(trigger,point,ref || treeWorkspace.textContent,directory,groups,run);
+    treeMenu.open(trigger,point,ref || treeWorkspace.textContent,directory,groups,run,gitPending ? null : gitEdits.get(ref));
   }
   by("treeRootActions").onclick=event=>{
     event.preventDefault();
@@ -2929,6 +2933,7 @@
   function changeTreeRepository(repository) {
     treeMenu.close();
     ++changeGeneration;
+    gitPending = false;
     gitEdits.clear();
     treeRepository = treePicker.value = diffPicker.value = repository;
     projectDiffs.setScope(workspaceKey,treeRepository,fileSessionId);
@@ -3315,6 +3320,7 @@
       quickOpen.changeScope();
       gitEdits.clear();
       ++changeGeneration;
+      gitPending = false;
       fileTree.replaceChildren();
       treeNotice.hidden = true;
       delete fileTree.dataset.cursor;

@@ -18,11 +18,11 @@ module.exports = async function verifyWorkbench(app, page) {
   await cost.filter({hasText:/Est\. < \$0[.,]001 \/ \$5/}).waitFor();
   assert.match(await cost.getAttribute("aria-description"),/USD 0[.,]000632 estimated/);
   assert.match(await cost.getAttribute("title"),/USD 0[.,]000632 estimated/);
-  assert.ok(await page.locator(".composer-actions").evaluate(toolbar=>{
+  for (const width of [504,416]) assert.ok(await page.locator(".composer-actions").evaluate((toolbar,width)=>{
     const budget=toolbar.querySelector("#editConversationBudget"), context=toolbar.querySelector("#usageContextLabel");
     const saved=[toolbar.style.width,budget.textContent,context.textContent];
     try {
-      toolbar.style.width="504px";
+      toolbar.style.width=width+"px";
       budget.textContent="$0.805 / $5";
       context.textContent="~4%";
       const controls=["#mode","#models","#openInsights","#editConversationBudget","#send"]
@@ -30,7 +30,7 @@ module.exports = async function verifyWorkbench(app, page) {
       return toolbar.offsetHeight<=41 && controls.every((rect,i)=>rect.width>0 &&
         (!i || controls[i-1].right<=rect.left+1) && Math.abs(rect.y+rect.height/2-controls[0].y-controls[0].height/2)<2);
     } finally { [toolbar.style.width,budget.textContent,context.textContent]=saved; }
-  }),"A 504 px toolbar keeps the model, usage and exact budget beside Send");
+  },width),"A "+width+" px toolbar keeps the model, usage and exact budget beside Send");
   for (const [width, height] of [[1280,800], [1180,720], [760,560], [440,480]]) {
     await app.evaluate(({BrowserWindow}, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width,height]);
     await page.waitForFunction(width => innerWidth === width, width);

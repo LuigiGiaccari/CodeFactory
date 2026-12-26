@@ -1,16 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const {openTab} = require("./conversation-tab.cjs");
-
-async function clickAndWaitForTabClose(page,button) {
-  // Electron may destroy the view before Playwright receives the mouse-up
-  // acknowledgement. The surviving tab must still restore the expected draft.
-  await button.click({trial:true});
-  await Promise.all([page.waitForEvent("close"),button.click().catch(error=>{
-    if (!page.isClosed() || !error.message.includes("Target page, context or browser has been closed")) throw error;
-  })]);
-}
+const {openTab,clickAndWaitForTabClose} = require("./conversation-tab.cjs");
 
 module.exports = async function verify({app,page,home,selectPath,pass,images,before=false}) {
   // Minimize after the New tab click, before the host attaches and sizes its view.

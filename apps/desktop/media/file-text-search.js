@@ -17,6 +17,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   let selectedPath, selectedRepository;
   const batch=by("fileTextBatch"), context=by("fileTextContext"), add=by("fileTextAdd");
   const preview=by("fileTextPreview"), contents=by("fileTextExcerpts"), body=dialog.querySelector(".file-text-body");
+  const undo=by("fileTextUndo");
   const notice=by("fileTextBatchNotice"), retry=by("fileTextRetry"), clear=by("fileTextClearSelection");
   const picked=new Map(), tray=by("fileTextSelectedLines"), batches=by("excerptBatches");
   const fileKey=item=>JSON.stringify([item.repository || "",item.path]);
@@ -104,18 +105,23 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   function showExcerpts(show) {
     const source=selectedPath ? "Find in " +
       (selectedRepository ? [...repository.options].find(option=>option.value===selectedRepository)?.text + " · " : "") + selectedPath : "Find in files";
-    by("fileTextHeading").textContent=show ? "Preview · "+excerptCount() : (editing ? "Edit selection · " : "")+source;
+    const excluded=show ? picked.size-ranges.reduce((total,range)=>total+range.lines.length,0) : 0;
+    by("fileTextHeading").textContent=show ? "Preview · "+excerptCount()+(excluded ? " · "+excluded+" excluded" : "") :
+      (editing ? "Edit selection · " : "")+source;
     dialog.querySelector(".file-text-query").hidden=show;
     body.hidden=show;
     contents.hidden=!show;
     preview.setAttribute("aria-expanded",String(show));
     preview.textContent=show ? "Back to results" : "Preview";
+    if (!editing) add.textContent=show ? "Add selected" : "Add "+excerptCount();
     preview.title=show ? "Return to the matching lines" : "Read the full excerpts before attaching them";
     if (!show) contents.replaceChildren();
   }
   function updateBatch() {
     ++selectionVersion;
     showExcerpts(false);
+    undo.hidden=true;
+    undo.onclick=null;
     retry.hidden=true;
     notice.textContent="";
     ranges=[];
@@ -242,7 +248,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     // The attach call both validates and publishes snapshots. Keep the
     // visible selection stable until the host commits or rejects the batch.
     if (attach) dialog.inert=true;
-    reading=preview.disabled=add.disabled=true;
+    reading=preview.disabled=add.disabled=undo.disabled=true;
     retry.hidden=true;
     notice.textContent="Checking selected files…";
     try {
@@ -280,28 +286,44 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
             contents.append(button);
           }
         }
+        let previousFile;
         for (const [i,item] of selections.entries()) {
-          const label=document.createElement("strong"), code=document.createElement("pre");
+          const code=document.createElement("pre");
           const range=request[i], header=document.createElement("div");
+          if (previousFile!==fileKey(range)) {
+            const name=document.createElement("strong");
+            name.textContent=item.name;
+            contents.append(name);
+            previousFile=fileKey(range);
+          }
           header.className="excerpt-header";
-          label.textContent=item.name+" · "+(item.startLine===item.endLine ? "line "+item.startLine : "lines "+item.startLine+"–"+item.endLine);
+          const label=item.name+" · "+(item.startLine===item.endLine ? "line "+item.startLine : "lines "+item.startLine+"–"+item.endLine);
           const include=document.createElement("label"), check=document.createElement("input");
           check.type="checkbox";
           const chosen=range.lines.map(line=>picked.get(lineKey({...range,line})));
           check.checked=chosen.every(hit=>!hit.excluded);
           check.indeterminate=!check.checked && chosen.some(hit=>!hit.excluded);
-          function setIncluded(hits,enabled) {
-            for (const hit of hits) {
-              hit.excluded=!enabled;
-              const row=groups.get(fileKey(hit))?.lines.get(hit.line);
-              if (row && row.match.revision===hit.revision) row.check.checked=enabled;
-            }
-            refreshBatch();
+          function updateHit(hit,enabled) {
+            hit.excluded=!enabled;
+            const row=groups.get(fileKey(hit))?.lines.get(hit.line);
+            if (row && row.match.revision===hit.revision) row.check.checked=enabled;
           }
-          check.setAttribute("aria-label","Include "+label.textContent);
+          function setIncluded(hits,enabled) {
+            // A mixed range needs the previous state of each line for Undo.
+            const before=hits.map(hit=>[hit,!hit.excluded]);
+            for (const hit of hits) updateHit(hit,enabled);
+            refreshBatch();
+            undo.hidden=false;
+            undo.title="Restore selection in "+label;
+            undo.onclick=()=>{
+              for (const [hit,included] of before) updateHit(hit,included);
+              refreshBatch();
+            };
+          }
+          check.setAttribute("aria-label","Include "+label);
           check.onchange=()=>setIncluded(chosen,check.checked);
           include.append(check,"Include");
-          header.append(label,include);
+          header.append(include);
           // Keep the original line endings and keep gutter numbers out of copied text.
           let n=item.startLine;
           for (const text of item.text.split(/(?<=\n)/)) {
@@ -341,7 +363,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       retry.hidden=false;
     } finally {
       dialog.inert=false;
-      reading=false;
+      reading=undo.disabled=false;
       if (version!==selectionVersion) updateBatch();
       else {
         preview.disabled=false;
@@ -421,6 +443,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   function invalidate() {
     fileScan=undefined;
     fileNav.hidden=true;
+    if (nextFile.parentElement!==fileNav) fileNav.moveBefore(nextFile,null);
     fileIndex.replaceChildren();
     generation++;
     clearTimeout(timer);
@@ -536,8 +559,10 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     for (const {group,badge,occurrences,lines} of groups.values()) {
       // A later search page can turn a single row back into a file group.
       group.toggleAttribute("data-single",occurrences===1);
-      badge.hidden = groups.size===1 && occurrences===lines.size;
-      badge.textContent = occurrences + (occurrences === 1 ? " hit" : " hits") +
+      badge.hidden = occurrences===1;
+      badge.textContent = groups.size===1 && occurrences>1 && occurrences===lines.size ?
+        occurrences+" matches"+(found.continuation ? " loaded" : "") :
+        occurrences + (occurrences === 1 ? " hit" : " hits") +
         (occurrences===lines.size ? "" : " · " + lines.size + (lines.size === 1 ? " line" : " lines"));
     }
     const count = matches.length, fileCount = groups.size;
@@ -545,9 +570,10 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     updateFileIndex();
     more.hidden = !continuation;
     more.textContent = "Load more matches";
-    status.textContent = count ? lineCount + " matching line" + (lineCount === 1 ? "" : "s") +
+    const summarized = fileCount===1 && count>1 && count===lineCount;
+    status.textContent = summarized ? "" : count ? lineCount + " matching line" + (lineCount === 1 ? "" : "s") +
       " in " + fileCount + " file" + (fileCount === 1 ? "." : "s.") : "No matching lines.";
-    if (continuation) status.textContent += count===lineCount ? " More available." : " Showing the first " + count + " occurrences.";
+    if (continuation && !summarized) status.textContent += count===lineCount ? " More available." : " Showing the first " + count + " occurrences.";
     else if (count > lineCount) status.textContent += " " + count + " occurrences.";
     if (found.limitReason === "entry") status.textContent += " Workspace scan stopped at the 20,000-entry limit.";
     else if (found.limitReason === "bytes") status.textContent += " Workspace scan stopped at the 32 MiB read limit.";
@@ -658,7 +684,10 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   more.onclick = () => loadMore(false);
   function updateFileIndex() {
     const index=Math.max(0,fileIndex.selectedIndex);
-    fileNav.hidden=groups.size<2 && !continuation;
+    // Keep the cancellable scan available without repeating the only filename.
+    const host=groups.size===1 && continuation && !selectedPath ? more.parentElement : fileNav;
+    if (nextFile.parentElement!==host) host.moveBefore(nextFile,null);
+    fileNav.hidden=groups.size<2;
     fileIndex.replaceChildren(...[...groups.values()].map(({fullPath,occurrences})=>
       new Option(fullPath+" · "+occurrences+(occurrences===1 ? " hit" : " hits")+(continuation ? " loaded" : ""))));
     fileIndex.selectedIndex=index;
@@ -677,7 +706,8 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     nextFile.setAttribute("aria-label","Next matching file");
     prevFile.disabled=fileIndex.selectedIndex<=0;
     nextFile.disabled=fileIndex.selectedIndex+1>=groups.size && !continuation;
-    nextFile.textContent=fileIndex.selectedIndex+1>=groups.size && continuation ? "Load more files" : "↓ Next file";
+    nextFile.textContent=nextFile.parentElement!==fileNav ? "Skip to next file" :
+      fileIndex.selectedIndex+1>=groups.size && continuation ? "Load more files" : "↓ Next file";
   }
   async function jumpFile(index) {
     if (fileScan) { fileScan.cancel=true; return; }

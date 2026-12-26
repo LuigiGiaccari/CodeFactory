@@ -714,6 +714,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
             current.type="button";
             current.title="Open "+sourcePath()+" at working line "+target;
             current.setAttribute("aria-label",current.title);
+            current.setAttribute("aria-description","Old "+(old.textContent || "—")+" · New "+current.textContent);
             current.onclick=()=>{
               returnPoint={button:current,top:patch.scrollTop,left:patch.scrollLeft,listTop:list.scrollTop};
               openFile(sourcePath(),target,line.slice(1));

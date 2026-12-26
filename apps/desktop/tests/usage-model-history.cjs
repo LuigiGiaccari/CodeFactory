@@ -106,6 +106,14 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await model.selectOption({label:subset});
   await waitSelected(252);
   const number=section.locator("#callNumber");
+  const previousCall=section.locator("#previousCall"), nextCall=section.locator("#nextCall");
+  assert.equal(await number.inputValue(),"252");
+  assert.ok(await nextCall.isDisabled());
+  await previousCall.click();
+  await waitSelected(251);
+  assert.equal(await number.inputValue(),"251");
+  await nextCall.click();
+  await waitSelected(252);
   await number.fill("3");
   await number.press("Enter");
   await section.locator("#callNotice").filter({hasText:"excluded by model"}).waitFor();
@@ -122,6 +130,11 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await model.getAttribute("title"),subset);
   await exportCalls.click();
   assert.equal(await section.locator("#exportCallScope").textContent(),subset+" · All statuses · Chronological");
+  await section.locator("#exportCallOptions").evaluate(node=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  assert.ok(await section.locator("#exportCallOptions").evaluate(node=>{
+    const box=node.getBoundingClientRect(), dialog=node.closest("dialog").getBoundingClientRect();
+    return box.top>=dialog.top+7 && box.bottom<=dialog.bottom-7 && box.left>=dialog.left+7 && box.right<=dialog.right-7;
+  }),"Export options stay within the usage dialog");
   for (const format of ["CSV","Markdown"])
     assert.ok(await section.getByRole("button",{name:"Save matching calls as "+format,exact:true}).isVisible());
   await exportCalls.click();
@@ -141,6 +154,10 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.ok(await chart.evaluate(node=>node.scrollHeight>node.clientHeight && getComputedStyle(node).overflowY==="auto"),
     "Ranked rows scroll within the chart, keeping details below them visible");
   await earlier.click();
+  await waitSelected(361);
+  await previousCall.click();
+  await bars.last().and(section.locator('[aria-pressed=true]')).waitFor();
+  await nextCall.click();
   await waitSelected(361);
   await bars.nth(1).click();
   const remembered=await bars.nth(1).getAttribute("data-index");

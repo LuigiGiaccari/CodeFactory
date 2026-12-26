@@ -67,6 +67,7 @@ async function verify({app,page,root,calls,waitIdle}) {
   await page.locator("#prompt").fill(prompt);
   await page.locator("#attachment .attachment-tokens:visible").nth(3).waitFor();
   await page.locator("#draftLargestFile").filter({hasText:/Largest · /}).waitFor();
+  assert.doesNotMatch(await page.locator("#draftLargestFile").innerText(),/tokens/,"The estimate appears once on its chip");
   assert.ok(await page.locator("#draftFileNames").isHidden());
   await page.locator("#openInsights").click();
   const sources=page.locator("#draftTokenSources");

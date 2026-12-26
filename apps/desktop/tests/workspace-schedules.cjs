@@ -91,6 +91,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     await filter.selectOption("all");
     await rows.nth(1).waitFor();
     assert.match(await first.locator(".agenda-readiness").innerText(),/^Overdue · (Ready|Busy|Chat closed)$/);
+    assert.ok(await first.locator(".agenda-readiness").evaluate(el=>getComputedStyle(el,"::before").content.includes("⚠")));
     assert.equal(await rows.last().locator(".agenda-readiness").innerText(),"Ready");
     const days=manager.locator("#workspaceScheduleList h3");
     assert.equal(await days.count(),2,"Overdue and upcoming schedules have separate local date groups");
@@ -99,6 +100,12 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.ok(await rows.last().locator("time").evaluate(time=>
       !time.textContent.includes("\n") && time.ariaLabel.endsWith(time.title)));
     assert.equal(await rows.last().locator(".agenda-meta small").count(),2);
+    assert.ok(await rows.evaluateAll(items=>items.every(row=>{
+      const bounds=selector=>row.querySelector(selector).getBoundingClientRect();
+      const left=bounds(".agenda-details strong").left;
+      return bounds(".agenda-readiness").top>=bounds("time").bottom &&
+        left===bounds(".schedule-prompt").left && left===bounds(".agenda-meta small").left;
+    })),"Readiness sits under the time and the title, message and project line up");
     const query=manager.locator("#workspaceScheduleQuery"), readiness=manager.locator("#workspaceScheduleReadiness");
     await query.fill("delivery release");
     assert.equal(await rows.count(),1);

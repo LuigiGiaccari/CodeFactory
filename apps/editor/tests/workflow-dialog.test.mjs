@@ -132,7 +132,7 @@ for (const client of ["editor","desktop"]) test(client+" keeps reopened Git revi
   assert.equal(run.disabled,false);
 });
 
-test("Desktop separates partial, deferred and unavailable rows in the Git review preview",()=>{
+test("Desktop distinguishes deferred, unavailable and partial Git changes in the preview",()=>{
   const ui=view("desktop");
   ui.get("gitReviewScope").value="uncommitted";
   ui.click("gitReview");
@@ -157,13 +157,14 @@ test("Desktop separates partial, deferred and unavailable rows in the Git review
   assert.equal(ui.get("runGitReview").textContent,"Review batch (1 file)");
   assert.equal(ui.get("gitReviewVisible").hidden,false);
   const links=summary.children.filter(node=>node.onclick);
-  assert.deepEqual(links.map(node=>node.textContent),["1 partial","1 unavailable"]);
+  assert.deepEqual(links.map(node=>node.textContent),["1 deferred","1 partial","1 unavailable"]);
   ui.get("gitReviewPath").value="a.txt";
-  links[1].onclick();
+  links[2].onclick();
   assert.equal(ui.get("gitReviewFilter").value,"excluded");
   assert.deepEqual(rows.map(row=>row.hidden),[true,true,true,false]);
-  assert.match(rows[2].children[3].textContent,/review limit/);
-  links[0].onclick();
+  assert.equal(rows[2].children[3].textContent,"Deferred · review limit");
+  assert.equal(rows[2].children[3].className,"git-deferred");
+  links[1].onclick();
   assert.deepEqual(rows.map(row=>row.hidden),[false,true,true,true]);
   assert.match(rows[0].children[3].textContent,/context or hunk limit/);
   assert.deepEqual(rows.map(row=>row.children[0].checked),[true,false,true,false]);

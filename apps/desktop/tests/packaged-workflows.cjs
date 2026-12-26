@@ -418,6 +418,7 @@ async function main() {
     await page.waitForFunction(()=>document.querySelector("#sessions").value==="" && !!document.querySelector("#suggestionText").textContent);
     await page.getByText("Suggested first message",{exact:true}).waitFor();
     assert.ok(await page.getByRole("button",{name:"Use suggested first message in draft"}).isVisible());
+    assert.ok(await page.locator("#suggestionRow .suggestion-symbol").isVisible());
     assert.ok(await page.locator("main").evaluate(main=>{
       const previous=main.style.width;
       try {

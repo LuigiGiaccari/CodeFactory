@@ -607,6 +607,7 @@
   <div id="fileTextBatch" hidden>
     <div id="fileTextSelectedLines" role="group" aria-label="Selected lines from all searches"></div>
     <span id="fileTextSelection" role="status"></span>
+    <button id="fileTextUndo" type="button" hidden>Undo</button>
     <button id="fileTextClearSelection" type="button" title="Uncheck all selected lines">Clear</button>
     <label title="Include this many lines before and after each match. Overlapping ranges are combined.">Context
       <select id="fileTextContext" aria-label="Surrounding lines" title="Include lines above and below each match">
@@ -705,7 +706,8 @@
     <pre id="quickOpenPreviewText" aria-label="Read-only file contents" tabindex="0"></pre>
   </section>
 </dialog>
-<div id="sideRowMenu" class="workbench-menu" popover="auto" role="menu" aria-label="Conversation actions">
+<div id="sideRowMenu" class="workbench-menu" popover="auto" role="menu" aria-label="Conversation actions" aria-describedby="sideMenuTarget">
+  <div id="sideMenuTarget"></div>
   <div id="sideMenuRoot" role="group">
     <button id="sidePinAction" data-icon="pin" aria-keyshortcuts="P" role="menuitem">Pin</button>
     <button id="sideNameAction" data-icon="rename" aria-keyshortcuts="R" role="menuitem">Rename</button>

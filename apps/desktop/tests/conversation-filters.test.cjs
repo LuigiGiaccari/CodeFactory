@@ -1,6 +1,20 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {filterConversationRows,conversationSearchTargets,groupActivity} = require("../media/conversation-hierarchy.js");
+const {workspaceJumpEntries} = require("../media/workspace-navigation.js");
+
+test("jump captions distinguish folders with a shared leaf and retain full paths for lookup",()=>{
+  const folder = "D:\\work\\north\\pier";
+  const entries = workspaceJumpEntries({projects:[{name:"Harbor",sessions:[
+    {folder,title:"Logs"},{folder,title:"Follow up",treeLabel:"Release"},
+    {folder:"D:\\work\\south\\pier",title:"Inventory"}
+  ]}],unassigned:[{folder:"/tools/ship"}],archived:[{folder,projectName:"Harbor"}]});
+  assert.deepEqual(entries.map(row=>row.caption),["Project","north\\pier","north\\pier · Release",
+    "south\\pier","ship","Archived chat · north\\pier"]);
+  assert.equal(entries[1].group,"Harbor");
+  assert.ok(entries[1].search.includes(folder.toLowerCase()));
+  assert.ok(entries[1].detail.includes(folder));
+});
 
 test("collapsed project counts separate pending approvals and answers from running or already reviewed failures",()=>{
   assert.deepEqual(groupActivity([{status:"Approval needed",running:true},{status:"Answer needed"},

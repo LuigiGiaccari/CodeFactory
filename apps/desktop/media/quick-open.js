@@ -132,7 +132,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
     actions.hidden=add.hidden=reference.hidden=false;
     const full=by("attachment").childElementCount>=8;
     add.disabled=full;
-    add.textContent=full ? "No free slots" : column ? "Add line "+start+" to draft" : "Add to draft";
+    add.textContent=full ? "No free slots" : "Add "+(start===end ? "line "+start : "lines "+start+"–"+end)+" to draft";
     add.title=full ? "Remove an attachment to make room." : "Attach these lines without sending your draft";
     reference.title="Copy "+location;
     reference.onclick=async()=>{
@@ -171,6 +171,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
     }
     // Keep the result list responsive even for generated files with long lines.
     const from=Math.max(first,start-10), to=Math.min(last,Math.max(end,start+19));
+    const language=results.children[selected].dataset.path.split(".").at(-1);
     let columnNotice="";
     const rows=[];
     for (let n=from;n<=to;n++) {
@@ -185,7 +186,8 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
         mark.textContent=text[at] ?? " ";
         row.append(text.slice(left,at),mark,text.slice(at+1,left+1024));
       } else {
-        row.append(text.slice(0,1024));
+        const snippet=text.slice(0,1024);
+        if (!desktopSyntax.paint(row,snippet,language)) row.append(snippet);
         if (at>text.length) columnNotice=" · Column "+column+" is outside this line.";
       }
       if (text.length>left+1024) row.append("…");

@@ -124,18 +124,38 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
       } else {
         button.prepend(by("projectFolderGlyph").content.cloneNode(true));
       }
+      const actions = document.createElement("button"), menu = document.createElement("div");
+      actions.type = "button";
+      actions.className = "project-folder-actions";
+      actions.textContent = "…";
+      actions.dataset.folderActions = path;
+      actions.title = "Folder actions for " + folderLabel(path);
+      actions.setAttribute("aria-label",actions.title);
+      menu.className = "workbench-menu project-folder-menu";
+      menu.popover = "auto";
+      menu.dataset.dismissOnEscape = "";
+      actions.popoverTargetElement = menu;
+      menu.onkeydown = event => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        menu.hidePopover();
+        actions.focus({preventScroll:true});
+      };
       const remove = document.createElement("button");
       remove.type = "button";
-      remove.className = "project-remove-folder";
-      remove.textContent = "Remove";
+      remove.autofocus = true;
+      remove.textContent = "Remove from project";
       remove.dataset.removeFolder = path;
       remove.disabled = running;
       remove.setAttribute("aria-label","Remove " + folderLabel(path) + " from project");
       remove.setAttribute("aria-description","Remove this folder from the project. Its files and saved chats stay on disk. Add the folder back to reopen its chats.");
       remove.onclick = () => api.postMessage({type:"removeProjectFolder",id:project.id,folder:path});
-      button.parentElement.append(remove);
+      menu.append(remove);
+      button.parentElement.append(actions,menu);
+      if (path === focused.folderActions) actions.focus({preventScroll:true});
       if (path === focused.key || (undoFocused && path === previousRemoval)) button.focus({preventScroll:true});
-      if (path === focused.removeFolder) remove.focus({preventScroll:true});
+      if (path === focused.removeFolder) menu.showPopover();
     }
     const removed = project?.removedFolder;
     undoFolder.hidden = !removed;

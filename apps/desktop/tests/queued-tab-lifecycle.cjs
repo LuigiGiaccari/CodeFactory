@@ -2,7 +2,7 @@ const assert=require("node:assert/strict");
 const {createHash}=require("node:crypto");
 const fs=require("node:fs/promises");
 const path=require("node:path");
-const {openTab}=require("./conversation-tab.cjs");
+const {openTab,clickAndWaitForTabClose}=require("./conversation-tab.cjs");
 
 module.exports=async function verifyQueuedTab({app,page,root,receipt,choose,finishTurn}) {
   const peer=await openTab(app,()=>page.locator("#newConversationTab").click());
@@ -31,7 +31,7 @@ module.exports=async function verifyQueuedTab({app,page,root,receipt,choose,fini
   assert.equal(await input.inputValue(),"");
   await close.click();
   const dialog=peer.locator("#closeConversationTabDialog[open]");
-  await Promise.all([peer.waitForEvent("close"),dialog.getByRole("button",{name:"Save draft and close"}).click()]);
+  await clickAndWaitForTabClose(peer,dialog.getByRole("button",{name:"Save draft and close"}));
   const saved=page.locator('[data-session-id="'+session+'"]').first();
   await saved.locator('.side-status-icon[data-status="draft"]').waitFor();
   await saved.click();

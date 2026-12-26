@@ -864,8 +864,8 @@ function createAttachmentChips(by, post, review) {
       const text=by("draftFileCost"), detail=by("draftLargestFile");
       if (known && known===list.childElementCount) {
         text.textContent="· ≈"+total.toLocaleString()+" tokens";
-        detail.textContent="Largest · "+largest+" (≈"+max.toLocaleString()+" tokens)";
-        detail.title=detail.textContent;
+        detail.textContent="Largest · "+largest;
+        detail.title=detail.textContent+" (≈"+max.toLocaleString()+" tokens)";
       } else text.textContent=detail.textContent="";
     },
     textPreview(format,location,canTrim) {
@@ -1018,7 +1018,8 @@ function setupScheduleLayout(by) {
   by("schedulePrompt").autofocus = true;
   message.after(by("schedulePrompt"));
   body.querySelector(".schedule-time").append(by("scheduleAt").closest("label"),by("scheduleFrequency").closest("label"));
-  const guidance = dialog.querySelector(":scope > p");
+  const guidance = body.querySelector(".schedule-guidance");
+  guidance.append(dialog.querySelector(":scope > p"));
   body.append(by("scheduleRecurrence"),by("schedulePreview"),guidance,by("scheduleAttachmentNote"));
   actions.prepend(by("discardScheduleDraft"),by("cancelScheduleEdit"));
   actions.append(by("saveSchedule"));
@@ -1085,6 +1086,19 @@ function setupWorkflowDialogs(by) {
   rules.querySelector(".rule-lookup").append(by("rulesPath").closest("label"),by("lookupRules"));
   rules.append(by("ruleSources"),by("rulesDialog").querySelector("[role=status]"));
   by("rulesDialog").append(rules);
+}
+
+function alignJumpLatest(by) {
+  const jump=by("jumpLatest"), actions=jump.parentElement, suggestions=by("suggestionRow");
+  const followup=by("useFollowup"), back=by("readingReturn");
+  // Share the suggestion row only while it is actually on screen. The return
+  // control still needs a row of its own for navigating back to a passage.
+  const observer=new ResizeObserver(()=>{
+    const parent=followup.offsetHeight && !back.offsetHeight ? suggestions : actions;
+    if (jump.parentElement!==parent) parent.moveBefore(jump,parent===actions ? back : null);
+  });
+  observer.observe(followup);
+  observer.observe(back);
 }
 
 function alignComposerUsage(by) {
@@ -1159,12 +1173,14 @@ function setupPermissionLayout(by) {
   setupPermissionLayout(by);
   setupConversationDialogs(by);
   alignComposerUsage(by);
+  alignJumpLatest(by);
   const titleButton = by("conversationTitle"), rename = by("renameChat");
   titleButton.onclick = () => rename.click();
   const syncTitle = () => { titleButton.disabled = rename.hidden || rename.disabled; };
   syncTitle();
   new MutationObserver(syncTitle).observe(rename,{attributes:true,attributeFilter:["hidden","disabled"]});
   // Keep the primary review action anchored when the visible selection changes.
+  by("gitReviewFilter").querySelector('[value="excluded"]').textContent="Unavailable";
   const reviewBar=document.createElement("div");
   reviewBar.className="git-review-runbar";
   reviewBar.append(by("gitReviewNextBatch"),by("gitReviewRestore"),by("gitReviewVisible"),by("runGitReview"));
@@ -1319,15 +1335,25 @@ function setupPermissionLayout(by) {
   const historyHeader=by("exportCalls").closest(".summary-header");
   historyHeader.before(by("callNavigation"));
   historyHeader.after(by("matchingUsage"),by("exportCallOptions"));
-  // Reveal the chart after the shared export handler opens the scope controls.
-  by("exportCalls").addEventListener("click",()=>requestAnimationFrame(()=>{
-    const chart=by("inferenceChart");
-    if (!usageDialog.open || !by("exportCallOptions").matches(":popover-open") || chart.dataset.layout!=="chart") return;
-    const body=usageDialog.querySelector(".insights-body"), bounds=body.getBoundingClientRect();
-    const room=by("exportCalls").getBoundingClientRect().top-bounds.top;
-    const clipped=chart.getBoundingClientRect().bottom-bounds.bottom;
-    if (room>0 && clipped>0) body.scrollTop+=Math.min(room,clipped);
-  }));
+  const exportOptions=by("exportCallOptions"), usageBody=usageDialog.querySelector(".insights-body");
+  function positionExport() {
+    if (!usageDialog.open || !exportOptions.matches(":popover-open")) return;
+    const bounds=usageDialog.getBoundingClientRect(), trigger=by("exportCalls").getBoundingClientRect();
+    const top=bounds.top+8, bottom=bounds.bottom-8;
+    const above=trigger.top-6-top, below=bottom-trigger.bottom-6;
+    const style=exportOptions.style;
+    style.maxWidth=bounds.width-16+"px";
+    const placeAbove=above>=exportOptions.scrollHeight+2 || above>=below;
+    style.maxHeight=Math.min(bottom-top,Math.max(above,below))+"px";
+    const box=exportOptions.getBoundingClientRect();
+    const y=placeAbove ? trigger.top-6-box.height : trigger.bottom+6;
+    style.top=Math.max(top,Math.min(y,bottom-box.height))+"px";
+    style.left=Math.max(bounds.left+8,Math.min(trigger.right,bounds.right-8)-box.width)+"px";
+  }
+  exportOptions.addEventListener("toggle",positionExport);
+  usageBody.addEventListener("scroll",positionExport);
+  window.addEventListener("resize",positionExport);
+  new ResizeObserver(positionExport).observe(exportOptions);
   by("newerInferences").after(by("latestInference"));
   historyStats.append(by("insightStart").closest("dl"),by("inferenceTotals"),by("inferenceMix"));
   by("inferenceHistoryFull").after(historyStats);

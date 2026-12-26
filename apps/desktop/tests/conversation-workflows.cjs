@@ -295,7 +295,8 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   pass("Closing and switching notes preserve drafts, save all pending notes, and discard only uncommitted changes");
   await clickTool(page,"#memory");
   for (const [scope,text] of [["user",fixture.userNote],["workspace",fixture.workspaceNote]]) {
-    await page.locator("#memoryNew").click();
+    await page.locator("#memoryFields:not(:disabled)").waitFor();
+    if (scope==="workspace") await page.locator("#memoryNew").click();
     await page.locator("#memoryScope").selectOption(scope);
     await page.locator("#memoryApplyMode").selectOption("always");
     await page.locator("#memoryText").fill(text);

@@ -31,4 +31,13 @@ async function closeTab(page) {
   if (!page.isClosed() && await confirm.isVisible().catch(() => false)) await confirm.click();
 }
 
-module.exports = {openTab,focusTab,closeTab};
+async function clickAndWaitForTabClose(page,button) {
+  // Electron may destroy the view before Playwright receives the mouse-up
+  // acknowledgement. The surviving tab must still restore the expected draft.
+  await button.click({trial:true});
+  await Promise.all([page.waitForEvent("close"),button.click().catch(error=>{
+    if (!page.isClosed() || !error.message.includes("Target page, context or browser has been closed")) throw error;
+  })]);
+}
+
+module.exports = {openTab,focusTab,closeTab,clickAndWaitForTabClose};

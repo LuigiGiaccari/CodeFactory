@@ -288,7 +288,20 @@ module.exports=async function diffLinesAndJobs(executablePath) {
       const tops=[...header.querySelectorAll("span,h3")].map(node=>node.getBoundingClientRect().top);
       return tops.length===3 && Math.max(...tops)-Math.min(...tops)<2;
     });
-    assert.ok(await alignedHeadings(),"Docked Old, New and line range share a baseline");
+    assert.ok(await jump.evaluate(button=>{
+      const sign=button.nextElementSibling;
+      return !button.previousElementSibling.getClientRects().length &&
+        sign.getBoundingClientRect().left>button.getBoundingClientRect().right &&
+        button.getAttribute("aria-description").endsWith(" · New 111");
+    }),"Docked diff keeps the new location and sign, with both locations on focus");
+    const drawer=page.locator("#projectToolDrawer");
+    const sideWidth=(await drawer.boundingBox()).width;
+    await page.getByRole("button",{name:"Expand diff",exact:true}).click();
+    assert.ok((await drawer.boundingBox()).width > sideWidth+100);
+    const split=page.getByRole("separator",{name:"Changed files width"});
+    await split.waitFor();
+    assert.ok(await dockedName.isHidden());
+    assert.ok(await alignedHeadings(),"Expanded diff headings stay aligned");
     assert.ok(await jump.evaluate(button=>{
       const number=button.getBoundingClientRect(), sign=button.nextElementSibling.getBoundingClientRect();
       const code=button.nextElementSibling.nextElementSibling.getBoundingClientRect();
@@ -303,14 +316,6 @@ module.exports=async function diffLinesAndJobs(executablePath) {
       return Math.abs(old.getBoundingClientRect().width-button.getBoundingClientRect().width)<1 &&
         getComputedStyle(button).textDecorationLine==="none" && getComputedStyle(button).color!==getComputedStyle(old).color;
     }),"Equal-width line numbers use a distinct tint for links");
-    const drawer=page.locator("#projectToolDrawer");
-    const sideWidth=(await drawer.boundingBox()).width;
-    await page.getByRole("button",{name:"Expand diff",exact:true}).click();
-    assert.ok((await drawer.boundingBox()).width > sideWidth+100);
-    const split=page.getByRole("separator",{name:"Changed files width"});
-    await split.waitFor();
-    assert.ok(await dockedName.isHidden());
-    assert.ok(await alignedHeadings(),"Expanded diff headings stay aligned");
     assert.ok(await page.locator("#projectDiffRepository").isHidden());
     assert.ok(await page.locator("#projectDiffRoot").isVisible());
     assert.match(await page.locator("#projectDiffPath").textContent(),/checklist/);

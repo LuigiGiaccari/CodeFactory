@@ -546,6 +546,11 @@ module.exports = async function verifyProjects(app,page,home) {
   assert.equal(await chats.locator("button[data-chat]").count(),0);
   console.log("Locate folder restored the draft, mode and saved chat at the moved path, and kept the other project's missing folder separate.");
   const undoFolder = page.getByRole("button",{name:"Undo removal",exact:true});
+  const calibrationMenu = folders.getByRole("button",{name:"Folder actions for calibration",exact:true});
+  await calibrationMenu.press("Enter");
+  await folders.getByRole("button",{name:"Remove calibration from project",exact:true}).press("Escape");
+  assert.ok(await calibrationMenu.evaluate(button=>button === document.activeElement));
+  await calibrationMenu.press("Enter");
   await folders.getByRole("button",{name:"Remove calibration from project",exact:true}).press("Enter");
   await page.getByText(/Add a folder to start a conversation/).waitFor();
   assert.ok(await page.locator("#projectNewChat").isDisabled());
@@ -555,6 +560,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await folders.getByTitle(second,{exact:true}).click();
   await folders.locator('[aria-current="true"]').filter({hasText:"measurements"}).waitFor();
   const savedSelection = await page.locator("#sessions").inputValue();
+  await folders.getByRole("button",{name:"Folder actions for measurements",exact:true}).press("Enter");
   await folders.getByRole("button",{name:"Remove measurements from project",exact:true}).press("Enter");
   await folders.locator('[aria-current="true"]').filter({hasText:"calibration-renamed"}).waitFor();
   await chats.getByText("Review the measurements",{exact:true}).waitFor({state:"detached"});

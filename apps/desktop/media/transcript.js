@@ -837,9 +837,10 @@ function createDesktopTranscript(chat, openRestart) {
         if (!panel.open) return;
         const viewport=chat.getBoundingClientRect();
         const start=target.getBoundingClientRect().top;
-        const end=target.querySelector(".work-invocation").getBoundingClientRect().bottom;
-        // Stop at the command after the first diagnostic. If both won't fit,
-        // keep the start of the failure in view instead of skipping the error.
+        const command=target.querySelector(".work-invocation").getBoundingClientRect().bottom;
+        const files=links.getBoundingClientRect().bottom;
+        // Include related files if they fit. Never scroll past the diagnostic.
+        const end=files>command && files-start+6<=viewport.height ? files : command;
         chat.scrollTop+=Math.min(start-viewport.top,Math.max(0,end+6-viewport.bottom));
       }
       function revealFailure() {
