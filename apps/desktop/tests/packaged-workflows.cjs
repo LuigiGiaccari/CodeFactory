@@ -188,7 +188,7 @@ async function main() {
     await page.waitForFunction(()=>document.documentElement.dataset.theme==="light");
     assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).theme,"light");
     await page.locator("#sideConversations").click();
-    const conversationDivider=page.getByRole("separator",{name:"Conversations pane width"});
+    const conversationDivider=page.getByRole("separator",{name:"Workspace pane width"});
     await conversationDivider.press("Home");
     await conversationDivider.press("ArrowRight");
     const conversationWidth=Number(await conversationDivider.getAttribute("aria-valuenow"));
@@ -374,6 +374,12 @@ async function main() {
     if (await peer.locator("#sideToggle").getAttribute("aria-expanded")==="false") await peer.locator("#sideToggle").click();
     await peer.locator("#sideConversations").click();
     const attention = peer.locator("#sideAttentionReview");
+    const savedFilters = peer.locator("#workspaceFilters");
+    if (!await savedFilters.evaluate(node=>node.open)) await savedFilters.locator("summary").click();
+    await savedFilters.getByRole("button",{name:"Waiting for my approval",exact:true}).click();
+    await peer.locator("#workspaceFilterChats li").waitFor();
+    assert.equal(await peer.locator("#workspaceFilterChats li").count(),1);
+    await peer.locator("#workspaceFilterBack").click();
     await clickTool(peer,"#reviewActivity");
     await attention.locator("#sideAttentionLabel").getByText("Waiting for you",{exact:true}).waitFor();
     assert.equal(await attention.locator("#sideAttentionCount").textContent(),"1");

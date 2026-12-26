@@ -132,10 +132,9 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
     status = document.createElement("span");
     status.className = "side-row-status";
     status.setAttribute("aria-hidden","true");
-    button.append(status);
+    button.prepend(status);
   }
   const quiet = ["saved","open","complete"].includes(symbol) && !row.unread;
-  status.hidden = quiet;
   const existing = status.firstElementChild;
   if (existing?.dataset.status !== symbol) {
     const icon = sidebarStatusGlyph(symbol);
@@ -159,9 +158,15 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
   button.classList.toggle("side-chat-compact",!!compact);
   const needsReview = !row.status && !row.reviewed && !!reviewLabels[row.outcome];
   const reviewHint=needsReview && (row.outcome==="complete" ? reviewLabels.complete : reviewLabels[row.outcome]+" · Needs review");
-  const signature = JSON.stringify([symbol,label,reviewHint,!!draftHelp,marker?.textContent,row.replyModel,location,row.lineChanges,compact,time,updated]);
-  if (meta.dataset.signature !== signature || !meta.contains(status) || (marker && !meta.contains(marker))) {
-    const parts = [status];
+  const signature = JSON.stringify([symbol,label,quiet,reviewHint,!!draftHelp,marker?.textContent,row.replyModel,location,row.lineChanges,compact,time,updated]);
+  if (meta.dataset.signature !== signature || (marker && !meta.contains(marker))) {
+    const parts = [];
+    if (!quiet && status.dataset.label) {
+      const stateLabel = document.createElement("span");
+      stateLabel.className = "side-state-label";
+      stateLabel.textContent = status.dataset.label;
+      parts.push(stateLabel);
+    }
     if (marker) parts.push(marker);
     if (needsReview) {
       const badge = document.createElement("span");
@@ -266,6 +271,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   let filter;
   const scrollPositions = new Map();
   function setFilter(mode) {
+    if (mode && !by("sideProjectsPane").hidden) by("sideProjects").click();
     scrollPositions.set(filter,hierarchy.scrollTop);
     filter = mode;
     if (mode!=="review" && tabKeys) {
@@ -288,10 +294,44 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     activityFilter.focus();
   };
   let workspaceKey, projectId = null, projects = [], snapshot = {active:[],projects:[]};
+  const savedFilters = createWorkspaceFilters(by,()=>projects,setFilter,()=>filter);
   let visible = false, loading, dirty = true;
   let localStatuses = new Map();
   const states = new Map(), sections = new Map();
   const sectionGroups = by("sideSectionGroups");
+  const recent = by("sideRecents");
+  for (const section of [by("sidePins"),recent,by("workspaceFilters")]) {
+    const key = "codefactory.sidebar.expanded."+section.id;
+    const stored = localStorage.getItem(key);
+    if (stored !== null) section.open = stored === "true";
+    section.ontoggle = () => {
+      localStorage.setItem(key,String(section.open));
+      if (section === recent) onSnapshot();
+    };
+  }
+  // Independent keys let two windows create different empty sections concurrently.
+  const sectionPrefix = "codefactory.sidebar.section.";
+  const namedSections = new Set();
+  function loadSectionNames() {
+    namedSections.clear();
+    for (let i=0;i<localStorage.length;i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(sectionPrefix)) namedSections.add(key.slice(sectionPrefix.length));
+    }
+  }
+  loadSectionNames();
+  window.addEventListener("storage",event => {
+    if (event.storageArea !== localStorage || (event.key !== null && !event.key.startsWith(sectionPrefix))) return;
+    loadSectionNames();
+    onSnapshot();
+  });
+  function createSection(name,fromChat=false) {
+    if (!name || name.length > 100 || /[\p{Cc}]/u.test(name)) throw Error("Enter a section name of up to 100 characters.");
+    if (!fromChat && destinations().sections.includes(name)) throw Error("A section with that name already exists.");
+    localStorage.setItem(sectionPrefix+name,"1");
+    namedSections.add(name);
+    onSnapshot();
+  }
   const attentionList = by("sideAttentionRows");
   const activityFilter = by("sideAttentionFilter"), nextDecision = by("sideNextDecision");
   const reviewNext = by("sideReviewNext");
@@ -368,6 +408,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   };
   function searchQueue() {
     if (!filter) return;
+    const rule = savedFilters.get(filter);
+    if (rule) return {label:rule.name,targets:matchingRows(rule).filter(row=>row.sessionId).map(reviewTarget)};
     const label = filter === "unread" ? "Unread" :
       activityFilter.value === "all" ? "Review" : "Review · "+activityLabels[activityFilter.selectedIndex];
     return {label,targets:conversationSearchTargets(savedRows(),snapshot.active,filter,activityFilter.value,row=>matchesActivity(row,activityFilter.value))};
@@ -414,13 +456,15 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     try {
       if (windowId) await api.focusSidebarConversation(windowId);
       else api.postMessage({type:projectId ? "openProject" : "openSidebarConversation",id:projectId,folder,treeId,sessionId,
-        openInTab,focusUnread:filter === "unread",reviewAdvance});
+        openInTab,focusUnread:filter === "unread" || savedFilters.get(filter)?.status === "unread",reviewAdvance});
       if (!openInTab) closeDrawer();
     } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
   }
-  function activityLocation(row) {
+  function activityLocation(row,compact=false) {
     const project=projects.find(item=>item.id===row.projectId);
-    return [project?.name || row.projectName,row.folder?.split(/[\\/]/).filter(Boolean).at(-1),row.treeLabel].filter(Boolean).join(" / ");
+    const name=project?.name || row.projectName, folder=row.folder?.split(/[\\/]/).filter(Boolean).at(-1);
+    const showFolder=!compact || (folder!==name && project?.folders?.length!==1);
+    return [name,showFolder && folder,row.treeLabel].filter(Boolean).join(" / ");
   }
   function activityKey({projectId,folder,treeId,sessionId,windowId}) {
     return JSON.stringify([projectId,folder,treeId,sessionId,windowId]);
@@ -881,7 +925,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     }
     return {group,header,button,add,name,children,list,notice,showRows};
   }
-  function updateRows(list,rows) {
+  function updateRows(list,rows,source="group") {
     // Keep controls connected during background refreshes so keyboard focus
     // and a pointer-down on a conversation survive metadata updates.
     const existing = new Map([...list.children].map(item=>[item.dataset.key,item]));
@@ -907,12 +951,12 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       open.setAttribute("aria-label",title);
       if (row.currentWindow) open.setAttribute("aria-current","true");
       else open.removeAttribute("aria-current");
-      showSidebarStatus(open,row,"",pinLocation(row,row.projectId));
+      showSidebarStatus(open,row,"",["recent","filter"].includes(source) ? activityLocation(row,true) : pinLocation(row,row.projectId));
       if (row.sessionId) {
         const actionState = JSON.stringify([row.projectId,row.folder,row.treeId,row.sessionId,title,row.pinned,
           row.updatedAt,row.reviewed,row.outcome,row.status,row.unread,row.section,row.sidebarProjectId]);
         if (item.dataset.actionState !== actionState) {
-          setRowControl(item,actionsButton(row,activeList ? "active" : "group"));
+          setRowControl(item,actionsButton(row,source));
           item.dataset.actionState = actionState;
         }
       } else {
@@ -943,26 +987,43 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   function savedRows() {
     return [...(snapshot.unassigned || []),...snapshot.projects.flatMap(project=>project.sessions)];
   }
+  function matchingRows(rule) {
+    const rows = rule.status === "unread" ? savedRows().filter(row=>row.unread) :
+      reviewRows(savedRows(),snapshot.active).filter(row=>reviewKind(row) === rule.status);
+    return rows.filter(row=>!rule.projectId || filingProject(row,row.projectId) === rule.projectId)
+      .sort((a,b)=>(b.updatedAt || "").localeCompare(a.updatedAt || "") || (a.title || "").localeCompare(b.title || ""));
+  }
   function destinations() {
-    return {projectId,projects,sections:[...new Set(savedRows().map(row=>row.section).filter(Boolean))].sort((a,b)=>a.localeCompare(b))};
+    return {projectId,projects,sections:[...new Set([...namedSections,...savedRows().map(row=>row.section).filter(Boolean)])].sort((a,b)=>a.localeCompare(b))};
   }
   function render(filtered,localCount) {
     hierarchy.hidden = filtered;
-    if (!filtered) by("sideHistoryHeading").textContent = filter === "review" ? "Review activity" : filter === "unread" ? "Unread chats" : "All chats";
+    const rule = savedFilters.get(filter);
+    if (!filtered) by("sideHistoryHeading").textContent = rule?.name || (filter === "review" ? "Review activity" : filter === "unread" ? "Unread chats" : "All chats");
     const {rows:conversations,unreadCount,next} = filterConversationRows(savedRows(),snapshot.active,filter);
     unreadFilter.hidden = filtered || (filter !== "unread" && !unreadCount);
     if (filtered) { attachLocal(by("sideFilteredHistory")); return; }
     hierarchy.toggleAttribute("data-filtered",!!filter);
     by("sideAttentionReview").hidden = filter !== "review";
-    by("sideSavedViews").hidden = filter === "review";
+    by("sideSavedViews").hidden = !!rule || filter === "review";
+    by("workspaceFilters").hidden = !!filter;
+    by("workspaceFilterResults").hidden = !rule;
+    if (rule) {
+      attachLocal(by("sideSavedViews"));
+      const rows = matchingRows(rule);
+      updateRows(by("workspaceFilterChats"),rows,"filter");
+      by("workspaceFilterEmpty").hidden = !!rows.length;
+      return;
+    }
+    by("workspaceFilterChats").replaceChildren();
     by("sideUnreadCount").textContent = String(unreadCount);
     by("sideUnreadEmpty").hidden = filter !== "unread" || !!unreadCount;
     nextUnread.hidden = filter !== "unread" || !next;
     nextUnread.onclick = next ? () => openActivity(next) : null;
     const projectRows = new Map(snapshot.projects.map(project=>[project.id,project]));
-    const all = [{id:null,name:"Standalone chats",sessions:snapshot.unassigned},...projects.map(project=>({
+    const all = [...projects.map(project=>({
       ...projectRows.get(project.id),id:project.id,name:project.name
-    }))];
+    })),{id:null,name:"Standalone chats",sessions:snapshot.unassigned}];
     const byProject = new Map(), bySection = new Map();
     const pins = [];
     for (const row of conversations) {
@@ -976,6 +1037,15 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       groups.get(key).push(row);
     }
     const sortRows = rows => rows.sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned) || (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+    recent.hidden = !!filter;
+    if (!filter && recent.open) {
+      const latest = sortRows(conversations.filter(row=>row.sessionId && !row.pinned)).slice(0,8);
+      updateRows(by("sideRecentChats"),latest,"recent");
+      by("sideRecentsEmpty").hidden = !!latest.length;
+    } else by("sideRecentChats").replaceChildren();
+    by("sideNewSection").hidden = !!filter;
+    const assigned = new Set(conversations.map(row=>row.section).filter(Boolean));
+    if (!filter) for (const name of [...namedSections,...assigned]) if (!bySection.has(name)) bySection.set(name,[]);
     for (const [index,section] of [...bySection.keys()].sort((a,b)=>a.localeCompare(b)).entries()) {
       const state = sections.get(section) || createGroup(section,true);
       sections.set(section,state);
@@ -987,14 +1057,33 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         if (state.group.isConnected) sectionGroups.moveBefore(state.group,next);
         else sectionGroups.insertBefore(state.group,next);
       }
-      state.showRows(false,bySection.get(section));
-      updateRows(state.list,sortRows(bySection.get(section)));
+      const rows = bySection.get(section);
+      if (!state.remove) {
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "side-small";
+        remove.title = "Remove empty section";
+        remove.setAttribute("aria-label","Remove empty section "+section);
+        remove.append(sidebarGlyph("icon-delete"));
+        remove.onclick = () => {
+          localStorage.removeItem(sectionPrefix+section);
+          namedSections.delete(section);
+          onSnapshot();
+          by("sideNewSection").focus();
+        };
+        state.header.append(remove);
+        state.remove = remove;
+      }
+      state.remove.hidden = !!filter || assigned.has(section);
+      state.notice.textContent = rows.length ? "" : assigned.has(section) ? "See these chats in Pinned." : "Use a chat’s menu to move it here.";
+      state.showRows(false,rows);
+      updateRows(state.list,sortRows(rows));
     }
     for (const [name,state] of sections) if (!bySection.has(name)) {
       if (filter) state.group.hidden = true;
       else { state.group.remove(); sections.delete(name); }
     }
-    by("sideSections").hidden = !bySection.size;
+    by("sideSections").hidden = !!filter && !bySection.size;
     for (const [index,project] of all.entries()) {
       const state = states.get(project.id) || createGroup(project.id);
       states.set(project.id,state);
@@ -1031,8 +1120,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const ids = new Set(all.map(project=>project.id));
     for (const [id,state] of states) if (!ids.has(id)) { state.group.remove(); states.delete(id); }
     updateRows(by("sideScopedPins"),sortRows(pins));
-    by("sidePins").hidden = !pins.length && !by("sidePinnedList").childElementCount;
+    const noPins = !pins.length && !by("sidePinnedList").childElementCount;
+    by("sidePinsEmpty").hidden = !noPins;
+    by("sidePins").hidden = !!filter && noPins;
   }
-  return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,resumeReview,previewResult,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,
-    get unreadOnly() { return filter === "unread"; }};
+  return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,resumeReview,previewResult,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,createSection,
+    showAll() { if (filter) setFilter(); },
+    get unreadOnly() { return filter === "unread" || savedFilters.get(filter)?.status === "unread"; }};
 }

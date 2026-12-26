@@ -33,10 +33,8 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
   await pencil.waitFor();
   assert.match(await row.getAttribute("aria-label"),/ · Unsent$/);
   const badgeBox=await pencil.boundingBox(), titleBox=await row.locator(".side-title").boundingBox();
-  const metaBox=await row.locator(".side-chat-meta").boundingBox();
-  assert.ok((badgeBox.y >= titleBox.y+titleBox.height-1 || badgeBox.x >= titleBox.x+titleBox.width-1) &&
-    badgeBox.x >= metaBox.x && badgeBox.x+badgeBox.width <= metaBox.x+metaBox.width+1,
-    "The draft pencil stays visible without covering the title");
+  assert.ok(badgeBox.x >= (await row.boundingBox()).x && badgeBox.x+badgeBox.width <= titleBox.x,
+    "The draft pencil has a visible column before the title");
   // Exercise an unread reply while the selected chat also has an unsent draft.
   const sample = await row.evaluateHandle(button => {
     const list = document.createElement("ul");

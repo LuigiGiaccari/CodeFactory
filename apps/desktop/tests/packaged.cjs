@@ -34,7 +34,7 @@ async function checkComposerLayout(app, page) {
         assert.ok(await page.locator("#railFiles").isVisible());
         assert.ok(await page.locator("#railBrowser").isVisible());
         const header = await page.locator(".side-brand").boundingBox();
-        for (const id of ["sideConversations","sideProjects","settingsToggle"]) {
+        for (const id of ["sideConversations","settingsToggle"]) {
           const box = await page.locator("#"+id).boundingBox();
           assert.ok(box && box.y >= header.y && box.y+box.height <= header.y+header.height, id+" fits in the header");
         }
