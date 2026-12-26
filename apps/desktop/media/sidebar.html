@@ -295,7 +295,8 @@
         <div class="project-diff-filters">
           <div class="diff-path-filter">
             <input id="projectDiffFilter" type="search" aria-label="Filter changes by path" placeholder="Filter by path" aria-controls="projectDiffList">
-            <button type="button" class="side-small" id="projectDiffFiltersToggle" aria-label="Diff filters" title="Diff filters" popovertarget="projectDiffFilters">
+            <span id="projectDiffFilterSummary" hidden></span>
+            <button type="button" class="side-small" id="projectDiffFiltersToggle" aria-label="Diff filters" aria-describedby="projectDiffFilterSummary" title="Diff filters" popovertarget="projectDiffFilters">
               <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4h16l-6.5 7v4l-3 1.5V11z"/></svg>
               <span id="projectDiffFilterCount" aria-hidden="true"></span>
             </button>

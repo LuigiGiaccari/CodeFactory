@@ -112,8 +112,10 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
       await type.selectOption("untracked");
       await page.keyboard.press("Escape");
       await type.waitFor({state:"hidden"});
-      // Focus returns to the filter button after Escape, with updated help.
-      await page.locator(".context-help:popover-open").filter({hasText:"2 active"}).waitFor();
+      assert.ok(await filters.evaluate(button=>document.activeElement===button));
+      assert.match(await filters.evaluate(button=>document.getElementById(button.getAttribute("aria-describedby")).textContent),
+        /^2 active .*RAIL .*Untracked/);
+      assert.equal(await page.locator(".context-help:popover-open").count(),0);
       await page.locator("#projectDiffPatch .diff-add").filter({hasText:"untracked version"}).waitFor();
       await filter.fill("absent-rail-file");
       await page.getByText("No changes match these filters.",{exact:true}).waitFor();

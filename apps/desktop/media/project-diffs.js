@@ -87,7 +87,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (reviewFilter.value!=="all") active.push(reviewLabels.get(reviewFilter.value));
     by("projectDiffFilterCount").textContent=active.length || "";
     filtersToggle.title=["Diff filters",...active].join(" · ");
-    filtersToggle.setAttribute("aria-description",active.length ? active.length+" active · "+active.join(" · ") : "No active filters");
+    // Keep the summary accessible without opening a tooltip over the first file on Escape.
+    by("projectDiffFilterSummary").textContent=active.length ? active.length+" active · "+active.join(" · ") : "No active filters";
     clearFilters.disabled=!active.length;
     const count=reviewScope.reduce((n,item)=>n+Number(reviewed.has(reviewKey(item))),0);
     const blocked=reviewScope.reduce((n,item)=>n+Number(incomplete.has(reviewKey(item))),0);
