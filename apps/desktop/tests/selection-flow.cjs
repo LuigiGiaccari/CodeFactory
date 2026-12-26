@@ -10,7 +10,7 @@ const removed = "REMOVE_THIS_FRAGMENT";
 const fileMarker = "UNSELECTED_SOURCE_SENTINEL", pageMarker = "UNSELECTED_PAGE_SENTINEL";
 const prompt = "Discuss these two selections.";
 
-async function attachCode(page, excerpt, action = "#sideAddSelection") {
+async function attachCode(page, excerpt, action = "#sideAddSelection", changed = false) {
   const preview=page.locator("#sideFilePreview");
   if (!await preview.isVisible()) await page.locator('#sideFileTabs [data-path="src/selections.js"]').click();
   await page.locator("#sideSearchCurrentFile").waitFor();
@@ -21,6 +21,12 @@ async function attachCode(page, excerpt, action = "#sideAddSelection") {
     element.setSelectionRange(start,start+text.length,"backward");
   },excerpt.replaceAll("\r\n","\n"));
   await page.locator(action).click();
+  if (changed) {
+    const warning=page.locator("#sideSelectionStatus");
+    await warning.getByRole("button",{name:"Reload and reselect"}).waitFor();
+    assert.equal(await page.locator("#attachment .attachment-open").count(),0);
+    await warning.getByRole("button",{name:"Attach saved snapshot"}).click();
+  }
   await page.locator("#attachment .attachment-open").waitFor();
 }
 
@@ -117,7 +123,7 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
     return offset>0 && Math.abs(offset-document.querySelector("#sideLineNumbers").scrollTop)<1;
   });
   await fs.writeFile(file,"NEW_DISK_CONTENT");
-  await attachCode(page,removed);
+  await attachCode(page,removed,"#sideAddSelection",true);
   assert.equal(await page.locator("#prompt").inputValue(),"");
   await page.locator("#attachment .attachment-open").click();
   await page.waitForFunction(text=>document.querySelector("#attachmentText").textContent===text,removed);
