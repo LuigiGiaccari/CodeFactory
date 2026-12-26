@@ -2105,9 +2105,9 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #openConversationTabs > span:not(:has([aria-selected=true])) + span:not(:has([aria-selected=true]))::before {
   content:""; position:absolute; inset-inline-start:0; height:18px; border-inline-start:1px solid var(--side-edge);
 }
-/* Use the strip's full width for long titles. In a split strip the current
-   chat must also fit alongside the file tabs and their controls. */
-#conversationTabBar:has(+ #sideFileTabs:not(:empty)) { --active-chat-min:min(100%,14rem) }
+/* Resolve against the whole strip. A percentage of the auto-sized chat bar
+   drops the active tab's minimum from the intrinsic width and clips its neighbors. */
+#conversationTabBar:has(+ #sideFileTabs:not(:empty)) { --active-chat-min:min(34cqi,14rem) }
 #openConversationTabs > span:has([aria-selected="true"]):has(.close-conversation-tab:not([hidden])) {
   min-width:var(--active-chat-min,14rem); max-width:22.5rem; flex-shrink:.5;
 }
