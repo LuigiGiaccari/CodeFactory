@@ -418,7 +418,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
   }
   function coverageOf(row) {
     return row.input.disabled ? "excluded" : !row.input.checked ? "unchecked" :
-      row.partial ? "partial" : row.hunks ? "included" : "excluded";
+      row.partial ? "partial" : row.hunks ? "included" : desktop ? "deferred" : "excluded";
   }
   function applyFilters() {
     broaden.hidden=true;
@@ -461,6 +461,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     resetFilters();
     filter.value="deferred";
     applyFilters();
+    files.scrollTop=0;
     filter.focus();
   };
   reset.onclick=()=>{resetFilters();applyFilters();pathFilter.focus();};
@@ -703,9 +704,10 @@ function gitReviewControls(by,post,appendFinding,desktop) {
         item.selected ? count : row.done ? "Reviewed" : "Not selected";
       const detail=desktop && !row.toggle.hidden ?
         (row.partial ? "Partial · "+reason : reason || "") : state;
-      row.state.textContent=[update,detail].filter(Boolean).join(" · ");
-      row.state.className=item.reason ? "git-exclusion" : "";
-      row.state.title=item.reason || "";
+      const postponed=desktop && coverageOf(row)==="deferred";
+      row.state.textContent=[update,postponed && "Deferred",postponed ? reason : detail].filter(Boolean).join(" · ");
+      row.state.className=postponed ? "git-deferred" : item.reason ? "git-exclusion" : "";
+      row.state.title=postponed ? "Selected but outside this batch" : item.reason || "";
       return row;
     });
     const notices=[];
@@ -735,19 +737,19 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     const estimate=c.hunks+(c.hunks===1 ? " hunk" : " hunks")+" · ~"+m.tokens.toLocaleString()+" input tokens";
     const help="Estimated input for the initial review. Verifying potential findings can use another call.";
     const bounds=" · Up to 40 changes and 32 hunks"+(m.resolved ? " · Commit "+m.resolved.slice(0,12) : "");
-    by("gitReviewOther").textContent=(!desktop || unchecked ? " · "+unchecked+" unchecked" : "")+(blocked ? " · "+blocked+" unavailable" : "")+
+    by("gitReviewOther").textContent=(!desktop || unchecked ? " · "+unchecked+" unchecked" : "")+(!desktop && blocked ? " · "+blocked+" unavailable" : "")+
       (!desktop && c.partial ? " · "+c.partial+" partial" : "")+(extra ? " · "+extra+" beyond preview limit" : "")+bounds;
     if (desktop) {
       // Engine skipped totals also include unchecked paths and paths beyond the preview limit.
       // Only link counts that can actually be found with the corresponding filter.
-      const excluded=rows.filter(row=>coverageOf(row)==="excluded").length;
-      summary.textContent=c.reviewed+" of "+m.selected+" selected "+(c.reviewed===1 ? "fits" : "fit");
-      for (const [kind,count] of [["partial",c.partial],["excluded",excluded]]) {
+      summary.textContent=c.reviewed+" included";
+      if (skipped) summary.append(" · ",deferred);
+      for (const [kind,count,name] of [["partial",c.partial,"partial"],["excluded",blocked,"unavailable"]]) {
         if (!count) continue;
         const show=document.createElement("button");
         show.type="button";
-        show.textContent=count+" "+kind;
-        show.title="Show "+kind+" changes and reasons";
+        show.textContent=count+" "+name;
+        show.title="Show "+name+" changes and reasons";
         show.setAttribute("aria-controls","gitReviewFiles");
         show.onclick=()=>{
           resetFilters();
@@ -758,7 +760,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
         };
         summary.append(" · ",show);
       }
-      by("gitReviewIncluded").textContent=estimate+(skipped ? " · " : "");
+      by("gitReviewIncluded").textContent=estimate;
       limits.title=[help,m.resolved].filter(Boolean).join(" ");
     } else {
       summary.textContent=m.selected+" selected · "+estimate;
@@ -1182,6 +1184,15 @@ function inferenceHistory(by,desktop) {
     const mix=breakdown(call?.usage,call?.tokenMix,true);
     if (desktop) {
       by("currentCall").textContent=call ? "Selected #"+call.index : "";
+      const position=page.indexOf(call), ranked=!!order.value;
+      const input=by("callNumber");
+      if (document.activeElement!==input || by("findCall").hidden || input.valueAsNumber===selected) {
+        input.value=selected ?? "";
+        by("findCall").hidden=true;
+      }
+      by("callTotal").textContent=cost?.calls ? "of "+number(cost.calls) : "";
+      by("previousCall").disabled=!call || (position===0 && (ranked ? !back.length : earlier==null));
+      by("nextCall").disabled=!call || (position===page.length-1 && (ranked ? earlier==null : !back.length));
       const fields=by("selectedInference");
       fields.hidden=!call || !single.hidden || chart.dataset.layout==="rows";
       const label=call && ["Call "+call.index,call.kind].filter(Boolean).join(" · ");
@@ -1365,6 +1376,7 @@ function inferenceHistory(by,desktop) {
       if (desktop) {
         const input=by("callNumber");
         input.oninput=()=>{
+          by("findCall").hidden=input.valueAsNumber===selected;
           by("revealCall").hidden=true;
           by("callNotice").textContent="";
           lookup=undefined;
@@ -1372,6 +1384,19 @@ function inferenceHistory(by,desktop) {
         input.onkeydown=event=>{
           if (event.key==="Enter") { event.preventDefault(); by("findCall").click(); }
         };
+        function step(delta) {
+          const index=page.findIndex(call=>call.index===selected);
+          if (index<0) return;
+          input.oninput();
+          const adjacent=page[index+delta];
+          if (adjacent) {
+            select(adjacent);
+            chart.querySelector('[aria-pressed=true]')?.scrollIntoView({block:"nearest",inline:"nearest"});
+          } else if (order.value ? delta>0 : delta<0) fetchPage(earlier,"stepOlder");
+          else fetchPage(back.at(-1),"stepNewer");
+        }
+        by("previousCall").onclick=()=>step(-1);
+        by("nextCall").onclick=()=>step(1);
         by("findCall").onclick=()=>{
           const id=input.valueAsNumber;
           input.oninput();
@@ -1452,6 +1477,8 @@ function inferenceHistory(by,desktop) {
     },
     show(m,direction) {
       loadingFilter=false;
+      const stepping=direction==="stepOlder" || direction==="stepNewer";
+      if (stepping) direction=direction==="stepOlder" ? "older" : "newer";
       if (direction==="older") back.push(cursor);
       else if (direction==="newer") back.pop();
       else if (direction!=="restore") back=[];
@@ -1467,7 +1494,13 @@ function inferenceHistory(by,desktop) {
       if (view && direction==="restore") restore(view);
       restoring=undefined;
       const previous=selected;
-      cursor=m.requestedBefore; earlier=m.before;page=m.inferences ?? [];draw();
+      cursor=m.requestedBefore; earlier=m.before;page=m.inferences ?? [];
+      if (stepping) {
+        const forward=order.value ? direction==="older" : direction==="newer";
+        selected=page.at(forward ? 0 : -1)?.index;
+      }
+      draw();
+      if (stepping) chart.querySelector('[aria-pressed=true]')?.scrollIntoView({block:"nearest",inline:"nearest"});
       if (direction==="restore") {
         if (previous!=null && previous!==selected)
           by("inferencePage").textContent+=" · Previous call unavailable.";
@@ -1759,7 +1792,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     // Navigating the chart must leave edits and search results elsewhere in
     // the dialog intact. A filter chosen during the initial load still needs
     // the first complete snapshot to populate the remaining sections.
-    if (navigation==="older" || navigation==="newer" || (navigation==="filter" && loaded)) {
+    if (["older","newer","stepOlder","stepNewer"].includes(navigation) || (navigation==="filter" && loaded)) {
       refreshBudget();
       by("saveBudget").disabled=running || !loaded;
       updateLive();

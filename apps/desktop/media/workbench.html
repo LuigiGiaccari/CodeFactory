@@ -188,7 +188,7 @@
         <button id="bookmarkPassage" type="button" aria-haspopup="dialog" aria-controls="bookmarksDialog" title="Save this passage locally in this conversation">Bookmark passage</button>
       </div>
       <div class="reading-actions">
-        <button id="jumpLatest" type="button" aria-label="Jump to latest" aria-controls="chat" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg><span>Jump to latest</span></button>
+        <button id="jumpLatest" type="button" aria-label="Jump to latest" title="Jump to latest" aria-controls="chat" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg><span>Jump to latest</span></button>
         <div id="readingReturn" hidden>
           <button id="backToReading" type="button" aria-controls="chat" title="Return to the passage you were reading"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg>Back to reading position</button>
           <button id="dismissReadingReturn" type="button" aria-label="Dismiss reading position" title="Dismiss reading position"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
@@ -258,8 +258,11 @@
       <button id="exportCalls" type="button" aria-controls="exportCallOptions" aria-expanded="false">Export calls…</button>
       <div id="callNavigation">
         <span id="currentCall" aria-live="polite"></span>
-        <label>Go to call <input type="number" id="callNumber" min="1" step="1" placeholder="#" aria-label="Call number"></label>
-        <button type="button" id="findCall">Go</button>
+        <button type="button" id="previousCall" aria-label="Previous call" title="Previous call">‹</button>
+        <label>Call <input type="number" id="callNumber" min="1" step="1" placeholder="#" aria-label="Call number" title="Enter a call number and press Enter"></label>
+        <span id="callTotal"></span>
+        <button type="button" id="nextCall" aria-label="Next call" title="Next call">›</button>
+        <button type="button" id="findCall" hidden>Go</button>
         <button type="button" id="returnToCalls" hidden>Back to results</button>
         <span role="status" id="callNotice"></span>
         <button type="button" id="revealCall" hidden>Show temporarily</button>
@@ -271,7 +274,7 @@
         <span id="exportCallScope"></span><span id="exportCallSelection"></span>
         <button id="exportCallsCsv" type="button" aria-label="Save matching calls as CSV">CSV</button>
         <button id="exportCallsMarkdown" type="button" aria-label="Save matching calls as Markdown">Markdown</button>
-        <small>All matching pages. Excludes prompts and replies.</small>
+        <small>All pages · No prompts or replies</small>
         <span id="exportCallStatus" role="status"></span>
       </div>
       <details id="inferenceHistoryStats"><summary>History details</summary></details>
@@ -352,6 +355,9 @@
       <div id="suggestionRow" role="group" aria-label="Prompt suggestions">
         <span id="promptHint" role="status"></span>
         <span id="suggestionKeys" hidden></span>
+        <svg class="suggestion-symbol" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <path d="M8 14c0-3-3.5-3-3.5-7a5.5 5.5 0 0 1 11 0c0 4-3.5 4-3.5 7zM8 17h4"/>
+        </svg>
         <button id="useFollowup" type="button" aria-label="Use suggested follow-up in draft" aria-describedby="suggestionText" aria-keyshortcuts="Tab" title="Use in draft (Tab)" hidden>
           <span id="suggestionCaption">Suggested first message</span>
           <span id="suggestionText"></span>
@@ -577,6 +583,7 @@
   <div class="decision-body">
     <div class="schedule-message"><label for="schedulePrompt">Message</label></div>
     <div class="schedule-time"></div>
+    <details class="schedule-guidance"><summary>When the chat is closed or a run is missed</summary></details>
   </div>
   <div class="tools">
     <button type="button" id="dismissSchedule">Close</button>

@@ -335,6 +335,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const stored = localStorage.getItem(key);
     if (stored !== null) section.open = stored === "true";
     section.ontoggle = () => {
+      if (section.id === "sidePins" && section.hasAttribute("data-empty")) return;
       localStorage.setItem(key,String(section.open));
       if (section === recent) onSnapshot();
     };
@@ -1198,8 +1199,14 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     for (const [id,state] of states) if (!ids.has(id)) { state.group.remove(); states.delete(id); }
     updateRows(by("sideScopedPins"),sortRows(pins));
     const noPins = !pins.length && !by("sidePinnedList").childElementCount;
+    const pinnedSection = by("sidePins");
+    // Let the empty hint open on demand without changing the saved list preference.
+    if (pinnedSection.hasAttribute("data-empty") !== noPins) {
+      pinnedSection.toggleAttribute("data-empty",noPins);
+      pinnedSection.open = !noPins && localStorage.getItem("codefactory.sidebar.expanded.sidePins") !== "false";
+    }
     by("sidePinsEmpty").hidden = !noPins;
-    by("sidePins").hidden = !!filter && noPins;
+    pinnedSection.hidden = !!filter && noPins;
     revealCurrent();
   }
   return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,resumeReview,previewResult,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,createSection,

@@ -4,6 +4,7 @@ function createTreeMenu(by) {
   const menu = by("treeActions"), title = by("treeTarget"), commands = by("treeCommands");
   const root = by("treeRootActions");
   let trigger, point, prefix = "", typedAt = 0;
+  let resolveChanges;
   const gap = 6;
   const clamp = (v,limit) => Math.max(gap,Math.min(v,limit-gap));
 
@@ -17,6 +18,7 @@ function createTreeMenu(by) {
     trigger?.classList.remove("tree-target");
     root.setAttribute("aria-expanded","false");
     trigger = point = undefined;
+    resolveChanges = undefined;
     prefix = "";
   });
 
@@ -59,7 +61,14 @@ function createTreeMenu(by) {
   menu.addEventListener("scroll",positionSubmenu);
   by("sideTree").addEventListener("scroll",() => { if (trigger && trigger !== root) close(); });
 
-  function open(source,location,path,directory,groups,run) {
+  function gitActions(kinds=[]) {
+    const items = [];
+    if (kinds.includes("staged")) items.push(["stageDiff","View staged changes","staged"]);
+    if (kinds.includes("unstaged")) items.push(["workDiff","View unstaged changes","rename"]);
+    if (kinds.includes("untracked")) items.push(["newDiff","View new file diff","new-file"]);
+    return items;
+  }
+  function open(source,location,path,directory,groups,run,changes) {
     close();
     trigger = source;
     point = location;
@@ -124,9 +133,32 @@ function createTreeMenu(by) {
         };
       }
     }
-    for (const group of groups) {
+    for (const [index,group] of groups.entries()) {
       if (commands.childElementCount) commands.append(document.createElement("hr"));
       appendItems(commands,group);
+      if (directory || index) continue;
+      if (changes !== null) {
+        appendItems(commands,gitActions(changes));
+        continue;
+      }
+      // Reserve two rows until Git replies. Never rebuild a focused command
+      // or move another action under the pointer while the menu is open.
+      const loading = document.createElement("div");
+      loading.className = "tree-git-loading";
+      loading.setAttribute("role","status");
+      loading.textContent = "Checking Git status…";
+      commands.append(loading);
+      resolveChanges = map => {
+        const items = gitActions(map.get(path));
+        if (!items.length) { loading.textContent = "No Git actions available"; return; }
+        const fragment = document.createDocumentFragment();
+        appendItems(fragment,items);
+        if (items.length===1) {
+          loading.textContent = "Git changes";
+          loading.classList.add("single");
+          loading.after(fragment);
+        } else loading.replaceWith(fragment);
+      };
     }
     trigger.classList.add("tree-target");
     if (trigger === root) root.setAttribute("aria-expanded","true");
@@ -163,5 +195,8 @@ function createTreeMenu(by) {
     } else return;
     event.preventDefault();
   });
-  return {open,close};
+  return {open,close,finishChanges(map) {
+    resolveChanges?.(map);
+    resolveChanges = undefined;
+  }};
 }

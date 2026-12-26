@@ -4,6 +4,7 @@
 }
 
 body > header {
+  container:conversation-header / inline-size;
   grid-area: top;
   min-width: 0;
   max-width: none;
@@ -162,7 +163,9 @@ body > header {
 #scheduleDialog #schedulePreview::first-line, #workspaceSchedulePreview::first-line { color:var(--accent); font-weight:600 }
 #scheduleDialog #scheduledDetails { white-space:pre-wrap; overflow:auto; padding:14px 16px; font:400 var(--type-control) var(--ui); color:var(--text) }
 #scheduleDialog #scheduleStatus { padding:6px 16px; overflow:auto; max-height:18vh; color:var(--text) }
-#scheduleDialog .schedule-existing p { flex-basis:100% }
+#scheduleDialog .schedule-guidance { flex-basis:100%; font:400 var(--type-meta) var(--ui); color:var(--secondary) }
+#scheduleDialog .schedule-guidance summary { cursor:pointer; font-weight:500; color:var(--text) }
+#scheduleDialog .schedule-guidance p { margin-top:5px }
 #discardScheduleDraft { margin-inline-end:auto }
 @media (max-width:460px) {
   .schedule-time,#scheduleRecurrence { grid-template-columns:minmax(0,1fr) }
@@ -263,6 +266,13 @@ body > header {
 }
 #gitReviewFiles .git-file-name small { color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
 #gitReviewFiles .git-change > span:last-of-type { grid-column:4; grid-row:1 }
+#gitReviewFiles .git-change > span:first-of-type { color:var(--secondary) }
+#gitReviewFiles .git-change .git-deferred, #gitReviewSummary #gitReviewDeferred {
+  color:light-dark(#8a4904,#ffc16a); font-weight:550;
+}
+#gitReviewFiles .git-change .git-deferred::before {
+  content:"◷" / ""; margin-inline-end:.35em; font-size:1.15em;
+}
 #gitReviewFiles .git-parts-toggle {
   grid-column:5; grid-row:1; color:var(--accent); background:transparent;
   border:0; padding:4px; white-space:nowrap; font-variant-numeric:tabular-nums;
@@ -571,7 +581,7 @@ body > header {
 #conversationActionsToggle { height:32px; anchor-name:--conversation-actions; color:var(--secondary); border-color:transparent; background:transparent }
 #conversationActionsToggle:hover:enabled { color:var(--text); background:var(--hover) }
 :is(#conversationActionsToggle,#toolsToggle) > .ui-icon { display:none }
-@media (max-width:620px) {
+@container conversation-header (max-width:620px) {
   #conversationActionsToggle,#toolsToggle { flex:none; width:32px; padding:0 }
   :is(#conversationActionsToggle,#toolsToggle) > span { display:none }
   :is(#conversationActionsToggle,#toolsToggle) > .ui-icon { display:block; width:18px; height:18px }
@@ -1028,12 +1038,21 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #memoryEditor,.memory-editor-body { display:flex; flex-direction:column }
 .memory-editor-body { flex:1 1 auto; gap:10px }
 #memoryEditor #memoryText { flex:1; min-height:9rem; width:100%; margin:0; resize:vertical; font:400 var(--type-body) var(--ui); padding:10px }
-#memoryScopeField select { margin-inline-start:6px }
+.memory-editor-body > label { display:grid; grid-template-columns:6rem minmax(0,13rem); gap:8px; align-items:center }
+.memory-editor-body > label select { min-width:0 }
+#memoryOpenFile { align-self:flex-start; border:0; background:transparent; color:var(--secondary); padding:3px 0; text-decoration:underline; text-underline-offset:3px }
+#memoryOpenFile:hover { color:var(--accent) }
 .memory-actions { flex:none; padding:10px 16px; border-top:1px solid var(--side-edge); flex-wrap:wrap }
 #memorySave:enabled { color:var(--on-accent); border-color:var(--accent); background:var(--accent) }
 #memoryRemove { margin-inline-start:auto; color:var(--secondary) }
 #memoryStatus { flex:none; max-height:16dvh; overflow:auto; margin:0; padding:8px 16px; border-top:1px solid var(--side-edge) }
 #memoryStatus:empty,#memoryBack { display:none }
+@media (width > 700px) {
+  .memory-layout:has(#memoryIntro:not([hidden])):has(#memoryRemoval[hidden]) {
+    grid-template-columns:minmax(0,1fr);
+    & #memoryBrowser { display:none }
+  }
+}
 @media (max-width:700px) {
   .memory-layout { grid-template-columns:minmax(0,1fr) }
   #memoryBrowser { border-inline-end:0 }
@@ -1299,20 +1318,27 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #inferenceOrder { field-sizing:content; max-width:100% }
 #inferenceModel { flex:1 1 6rem; min-width:0; text-overflow:ellipsis }
 #callNavigation { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:3px 0; font-size:var(--type-meta) }
-#currentCall { color:var(--accent); margin-right:auto; font-weight:600 }
-#callNavigation #callNumber { width:5.5em; padding:4px; min-height:24px; margin:0 }
+#currentCall { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+#callNavigation label { display:flex; align-items:center; gap:6px; font-weight:600 }
+#callNavigation #callNumber { appearance:textfield; width:6.5ch; padding:3px; min-height:26px; margin:0;
+  background:var(--field); color:var(--text); border:1px solid var(--side-edge); border-radius:5px;
+  font:inherit; font-variant-numeric:tabular-nums; text-align:center }
+#callNavigation #callNumber::-webkit-inner-spin-button { appearance:none }
+#callNavigation #callNumber:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
 #callNavigation button { font:inherit; min-height:26px; padding:3px 8px }
+#callNavigation :is(#previousCall,#nextCall) { font:500 19px/1 var(--ui); padding:0; width:26px }
+#callNavigation button:disabled { opacity:.45 }
+#callTotal { color:var(--secondary); font-variant-numeric:tabular-nums }
 #proposedThreshold, #draftReduction { padding:8px; color:var(--text); border-inline-start:3px solid var(--accent); background:var(--field); font-size:var(--type-control) }
-#exportCalls { anchor-name:--export-calls }
-#exportCallOptions:popover-open { position-anchor:--export-calls; inset:auto; margin:3px 0;
-  position-area:block-end span-inline-start; position-try-fallbacks:flip-block, flip-inline, flip-block flip-inline;
-  width:min(19rem,85vw); color:var(--text); box-shadow:0 6px 24px #0005; display:flex; flex-wrap:wrap; gap:5px 8px; align-items:center;
-  padding:8px; background:var(--field); border-radius:6px; font-size:var(--type-meta); overflow-wrap:anywhere }
-#exportCallScope { flex:1 1 100%; font-weight:600 }
-#exportCallSelection { flex-basis:100%; color:var(--accent) }
-#exportCallOptions:popover-open { background:var(--surface); border:1px solid var(--side-edge); border-radius:8px; padding:10px }
-#exportCallOptions button { font:500 var(--type-meta) var(--ui); min-height:28px; padding:3px 8px }
-#exportCallOptions small { flex:1 0 100%; color:var(--secondary); font-size:inherit }
+#exportCallOptions:popover-open { position:fixed; inset:auto; margin:0; overflow:auto; box-sizing:border-box;
+  width:19rem; color:var(--text); box-shadow:0 6px 24px #0005; display:grid; gap:5px;
+  background:var(--surface); border:1px solid var(--side-edge); border-radius:8px; padding:10px;
+  font-size:var(--type-meta); overflow-wrap:anywhere }
+#exportCallScope { font-weight:600 }
+#exportCallSelection { color:var(--accent) }
+#exportCallOptions button { font:500 var(--type-meta) var(--ui); text-align:left; min-height:28px; padding:3px 8px }
+#exportCallOptions small { color:var(--secondary); font-size:inherit }
+#exportCallStatus:empty { display:none }
 @container (max-width:610px) {
   #inferenceHeading { flex-basis:100% }
   #insightsDialog .inference-section .summary-header :is(select,button) {
@@ -1417,8 +1443,6 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
   #insightsDialog .summary-header:has(#usageFilters) #inferenceHeading { display:none }
   #insightsDialog #usageFilters[aria-expanded=true] { flex:0 0 auto }
   #inferenceChart[data-ranked=true][data-layout=rows] { max-height:none; overflow:visible; scrollbar-gutter:auto }
-  #exportCallOptions:not([hidden]) { gap:3px 6px; padding:4px }
-  #insightsDialog:has(#usageFilters[aria-expanded=true]) #exportCallScope { display:none }
   #inferenceChart[data-layout=rows] button span:nth-child(n+3) { font:400 var(--type-meta) var(--ui) }
   #inferenceRowHead:not([hidden]) { display:none }
   #inferenceChart[data-layout=rows] button { grid-template-columns:1fr .9fr 1.65fr; gap:0 6px; padding:4px 6px; border-bottom:1px solid var(--side-edge) }
@@ -1624,9 +1648,15 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   color:var(--secondary); background:transparent; font:500 var(--type-control) var(--ui);
 }
 #suggestionRow { margin-bottom:5px }
+.suggestion-symbol { display:none }
 #suggestionRow:has(#suggestionText:not(:empty)) {
-  border-radius:7px; background:color-mix(in srgb,var(--accent) 5%,var(--surface)); padding-inline-end:7px;
+  border-radius:7px; background:light-dark(#f4f6f7,#202a32); padding-inline-end:7px;
+  border-inline-start:2px solid light-dark(#8598a7,#708697);
+  & .suggestion-symbol { display:block; flex:none; width:15px; height:15px; margin-inline-start:8px }
 }
+#suggestionRow #jumpLatest { color:var(--accent); margin-inline-start:4px; background:var(--surface); border:1px solid var(--side-edge) }
+#suggestionRow #jumpLatest span { display:none }
+#suggestionRow #jumpLatest:hover { background:var(--hover) }
 #starter #useFollowup {
   flex:1; min-width:0; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 8px; align-items:center;
   padding:7px 10px; border-radius:7px; text-align:start; white-space:normal; max-height:min(35vh,16rem); overflow:auto;
@@ -1678,6 +1708,16 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 .draft-items-header:has(#draftItemsToggle:not([hidden])) + #draftItems { max-height:min(12rem,24vh); overflow:auto; margin-block-start:4px }
 .draft-items-header:has(#draftItemsToggle:not([hidden])) + #draftItems :is(#attachment,#pastedText) { max-height:none; overflow:visible }
 #attachmentChips { margin: 3px 0; padding: 0; border: 0; min-width: 0; max-width: 100%; font-size:.8rem }
+@container (min-width:34rem) {
+  .draft-items-header:has(#draftItemsToggle[aria-expanded=true]:not([hidden])) + #draftItems {
+    & #attachmentChips { margin-block:0 }
+    & #attachment:has(> :nth-child(2)) {
+      display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+      & .attachment-open { flex:1 }
+      & .attachment-tokens { margin-inline-start:auto }
+    }
+  }
+}
 #excerptBatches:not(:empty) { max-height:min(96px,16vh); overflow:auto; margin:4px 0; font:400 var(--type-meta) var(--ui) }
 #excerptBatches > div { display:flex; align-items:center; flex-wrap:wrap; gap:4px; min-height:28px; color:var(--secondary) }
 #excerptBatches span { flex:1 1 7rem; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
@@ -2025,8 +2065,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 @container composer-toolbar (25rem < width <= 34rem) {
   /* Use Auto and the shield before putting usage on a line of its own.
      The flex basis reserves room for mode, permission and compact model. */
-  .composer-options { flex-basis:12.5rem; container:composer-options / inline-size }
-  .composer-options:has(#actPermissions[hidden]) { flex-basis:10.5rem }
+  .composer-options { flex-basis:9.5rem; container:composer-options / inline-size }
+  .composer-options:has(#actPermissions[hidden]) { flex-basis:8rem }
 }
 @container composer-toolbar (max-width:25rem) {
   .composer-settings { display:contents }
@@ -2058,6 +2098,10 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   .composer-options #actPermissions { justify-content:center; width:30px }
   .composer-options #actPermissions .ui-icon { display:block }
   #actPermissions .permission-summary { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+}
+@container composer-options (max-width:12rem) {
+  .composer-options #models { width:auto; flex:1; padding-inline:3px; gap:2px }
+  .composer-options #mode { padding-inline:3px }
 }
 @media (max-width:620px) and (max-height:520px) {
   .conversation-heading { flex-basis:4rem }
@@ -2143,19 +2187,19 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 .history-search #historyQuery { min-width:0; flex:1 1 190px }
 #historyQuery { width:100%; min-height:36px; border:1px solid var(--border); border-radius:6px; background:var(--field); color:var(--text); padding:6px 10px }
 #historyCount, .history-actions span { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
-#historyMatches { overflow:auto; min-height:0; max-height:34vh }
-#historyMatches:not(:empty) { min-height:2.75rem }
-#historyMatches [role=option] { display:flex; align-items:center; gap:10px; cursor:pointer; padding:9px; border-radius:5px; border-left:3px solid transparent }
+#historyMatches { overflow:auto; min-height:0; max-height:round(down,34vh,2.25rem) }
+#historyMatches:not(:empty) { min-height:2.25rem }
+#historyMatches [role=option] { display:flex; align-items:center; gap:10px; cursor:pointer; padding:.375rem 9px; line-height:1.5rem; border-radius:5px; border-left:3px solid transparent }
 #historyMatches [role=option]:hover { background:var(--field) }
 #historyMatches [aria-selected=true] { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent) }
-#historyMatches small { flex:none; color:var(--secondary); font-variant-numeric:tabular-nums; min-width:2ch }
-#historyMatches span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; user-select:text }
+#historyMatches small { flex:none; color:var(--secondary); font-variant-numeric:tabular-nums; min-width:3ch; text-align:end }
+#historyMatches span { min-width:0; overflow-wrap:anywhere; user-select:text }
 #historyMatches mark, #exchangeReply mark { color:inherit; font-weight:650; background:color-mix(in srgb,var(--accent) 24%,transparent) }
 #historyMatches .history-origin { display:block; font-size:var(--type-meta); color:var(--secondary); margin-bottom:3px }
 .exchange-actions { display:flex; flex-wrap:wrap; gap:5px; align-items:center }
 .exchange-actions button { padding:5px 8px; font-size:var(--type-control) }
 #historyPreview { border-top:1px solid var(--border); padding:10px 4px; white-space:pre-wrap; overflow:auto; min-height:3rem; max-height:18vh; overflow-wrap:anywhere; user-select:text }
-.history-actions { display:flex; flex:none; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px }
+.history-actions { display:flex; flex:none; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; border-block-start:1px solid var(--side-edge); padding-top:8px }
 .history-actions span { flex:1 1 11rem }
 @media (max-width:640px) {
   .history-actions span { flex-basis:100% }
@@ -2197,7 +2241,16 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #conversationTabBar,#openConversationTabs,#openConversationTabs > span { display:flex; align-items:center; flex:0 1 auto; min-width:0 }
 #conversationTabBar { min-width:min(9rem,65%) }
 #openConversationTabs { overflow-x:auto; scrollbar-width:thin }
-#switchConversationTab:not([hidden]) { display:grid; place-items:center; flex:none; width:28px; height:30px }
+#conversationTabBar:has(+ #sideFileTabs:empty) { flex-grow:1 }
+#conversationTabBar:has(+ #sideFileTabs:empty) #openConversationTabs { margin-inline-end:auto }
+#switchConversationTab:not([hidden]), #newConversationTab:not([hidden]) {
+  display:grid; place-items:center; flex:none; width:30px; height:30px; padding:0;
+}
+#conversationTabBar #switchConversationTab { position:relative; margin-inline:12px 3px }
+#conversationTabBar #switchConversationTab::before {
+  content:""; position:absolute; inset-inline-start:-7px; height:19px; border-inline-start:1px solid var(--side-edge);
+}
+:is(#switchConversationTab,#newConversationTab):focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
 #reopenConversationTab:not([hidden]) {
   display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%;
   margin-top:12px; padding:8px; border:0; border-radius:5px; background:var(--side-selected); color:var(--text);

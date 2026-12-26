@@ -84,6 +84,19 @@ module.exports = async function verifyRepositoryReview(executablePath) {
       await action(name).click();
     };
     await page.locator('#sideTree [data-path="count.txt"][data-change="New"]').waitFor();
+    // Reopen Files and request the menu in one renderer task, before Git can reply.
+    const revealTop=await item.evaluate(row=>{
+      document.getElementById("sideConversations").click();
+      document.getElementById("sideFiles").click();
+      row.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true}));
+      const commands=document.getElementById("treeCommands");
+      if (!commands.querySelector(".tree-git-loading")) throw new Error("Missing Git placeholder");
+      return commands.querySelector('[data-command="reveal"]').getBoundingClientRect().top;
+    });
+    await action("View new file diff").waitFor();
+    assert.ok(await action("Add to chat").evaluate(row=>row===document.activeElement));
+    assert.equal((await action("Reveal in File Explorer").boundingBox()).y,revealTop);
+    await page.keyboard.press("Escape");
     await item.press("Shift+F10");
     await menu.waitFor();
     assert.equal(await menu.locator("#treeTarget").textContent(),"count.txt");
@@ -133,7 +146,11 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     const rootActions=page.locator("#treeRootActions");
     await rootActions.click();
     await action("New folder…").waitFor();
-    assert.equal(await menu.getByRole("menuitem").count(),9);
+    assert.equal(await menu.getByRole("menuitem").count(),11);
+    assert.ok(await action("Back in Files").isDisabled());
+    assert.ok(await action("Forward in Files").isDisabled());
+    assert.ok(await page.locator("#sideFileBack").isHidden());
+    assert.ok(await page.locator("#sideFileForward").isHidden());
     assert.ok(await action("Add folder path to chat").isVisible());
     await rootActions.click();
     await menu.waitFor({state:"hidden"});

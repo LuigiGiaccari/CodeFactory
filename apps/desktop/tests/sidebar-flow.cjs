@@ -299,6 +299,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await page.locator(".side-match-heading mark").filter({hasText:"Invoice"}).waitFor();
     assert.equal(await currentMatch.count(),0,"A different open tab is not the selected chat");
     await page.locator(".side-match-heading").click({button:"right"});
+    assert.equal(await page.locator("#sideMenuTarget").textContent(),invoiceTitle);
     await page.getByRole("menuitem",{name:"Unpin"}).click();
     await peer.locator("#sidePinnedList").waitFor({state:"hidden"});
     await page.locator("#sideSessionFilter").press("Escape");

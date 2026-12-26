@@ -51,6 +51,8 @@
     minute:"2-digit",second:"2-digit",timeZoneName:"short"});
   const dayFormat=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",year:"numeric"});
   const timeFormat=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit"});
+  const secondFormat=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",second:"2-digit"});
+  const clockLabel=date=>(date.getSeconds() ? secondFormat : timeFormat).format(date);
   const previewTokens=new WeakMap();
   function fieldIssue(field,message) {
     let hint=by(field.id+"Issue");
@@ -88,8 +90,8 @@
     const {nextAt,remaining,intervalMinutes,cron}=item;
     const count=remaining ?? 3;
     const route=item.model ? "Model · "+item.model : "Automatic"+(item.profile ? " · "+item.profile : "");
-    const summary=[route,Intl.DateTimeFormat().resolvedOptions().timeZone,item.paused ? "Paused" : "",
-      cron ? "Cron "+cron+(remaining===null ? " · until cancelled" : "") : ""].filter(Boolean).join(" · ");
+    const summary=[route,item.paused ? "Paused" : "",
+      cron ? "Cron "+cron+(remaining===null ? " · until cancelled" : "") : ""].filter(Boolean).join("\n");
     output.textContent=summary;
     output.removeAttribute("title");
     if (invalidSchedule(output===preview,nextAt)) return;
@@ -105,9 +107,10 @@
         const date=new Date(at);
         const day=date.toDateString()===today.toDateString() ? "Today" :
           date.toDateString()===tomorrow.toDateString() ? "Tomorrow" : dayFormat.format(date);
-        return day+" · "+timeFormat.format(date);
+        return day+" · "+clockLabel(date);
       });
-      const first=local[0]+" · "+(remaining===null ? "Repeating" : count===1 ? "Once" : count+" runs");
+      const first=local[0]+" · "+timeFormat.resolvedOptions().timeZone+" · "+
+        (remaining===null ? "Repeating" : count===1 ? "Once" : count+" runs");
       const labels=local.slice(1,3).map((text,index)=>
         (index+2===remaining ? "Final run · " : "Run "+(index+2)+" · ")+text);
       if (remaining>3) labels.push("Final run · "+local.at(-1));
@@ -146,7 +149,7 @@
         time.textContent=minutes<1 ? "Due now" : delay+" late";
         label=minutes<1 ? "Due now" : "Overdue by "+delay;
       } else {
-        time.textContent=timeFormat.format(due);
+        time.textContent=clockLabel(due);
       }
       time.setAttribute("aria-label",(label || time.textContent.replace("\n"," "))+" · "+time.title);
       const state=row.dataset.readiness, badge=row.querySelector(".agenda-readiness");
@@ -339,15 +342,18 @@
     const count=row.remaining===null ? "Until cancelled" : row.remaining+" run"+(row.remaining===1 ? "" : "s")+" remaining";
     const readiness=node("span","");
     readiness.className="agenda-readiness";
+    const timing=document.createElement("div");
+    timing.className="agenda-timing";
+    timing.append(next,readiness);
     const meta=document.createElement("div");
     meta.className="agenda-meta";
     meta.append(location,node("small",count+repeat));
-    details.append(readiness,title,prompt,toggle,meta);
+    details.append(title,prompt,toggle,meta);
     if (row.heldForReview) details.append(node("small","Held for inspection. Run now sends one follow-up."));
     if (row.cron) {
-      const timing=recurrence(row.cron);
-      timing.open=!!previous?.querySelector(".agenda-cron[open]");
-      details.append(timing);
+      const rule=recurrence(row.cron);
+      rule.open=!!previous?.querySelector(".agenda-cron[open]");
+      details.append(rule);
     }
     const editButton=node("button",row.paused ? "Resume" : "Edit");
     if (!row.paused) editButton.setAttribute("aria-label","Edit follow-up");
@@ -422,7 +428,7 @@
     const actions=document.createElement("div");
     actions.className="agenda-actions";
     actions.append(open,run,...snoozeControls(row),editButton,more,menu);
-    li.append(next,details,actions);
+    li.append(timing,details,actions);
     return li;
   }
   let latest;

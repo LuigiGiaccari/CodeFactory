@@ -231,10 +231,15 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.locator("#sideFindText").click();
   await input.fill("overflowTest");
   const checks=results.locator('.file-text-match:has(button[data-path="overflow.txt"]) input');
+  await results.locator("summary small").filter({hasText:"17 matches"}).waitFor();
+  assert.ok(await page.locator("#fileTextNavigation").isHidden());
   for (let i=0;i<17;i++) await checks.nth(i).check();
   await page.locator("#fileTextContext").selectOption("0");
   await page.locator("#fileTextPreview").click();
   await excerpts.locator("section").nth(15).waitFor();
+  assert.equal(await excerpts.locator("strong").count(),1);
+  assert.ok(await page.locator("#fileTextSelectedLines").isHidden());
+  assert.equal(await page.locator("#fileTextAdd").innerText(),"Add selected");
   assert.equal(await page.locator("#fileTextAdd").isDisabled(),true);
   await excerpts.getByText("Next excerpts").click();
   const last=excerpts.getByRole("checkbox",{name:"Include overflow.txt · line 33"});

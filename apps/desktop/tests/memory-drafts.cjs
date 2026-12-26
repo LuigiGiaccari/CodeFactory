@@ -20,12 +20,16 @@ module.exports = async function memoryDrafts(page,app) {
 
   await open();
   await dialog.locator("#memoryFields:not(:disabled)").waitFor();
-  assert.ok(await dialog.locator("#memoryIntro").isVisible() && await newNote.isVisible());
+  assert.ok(await newNote.isHidden() && await text.isVisible(),"A wide empty memory opens directly in the first note");
+  assert.ok(await dialog.evaluate(el=>{
+    const bounds=id=>el.querySelector(id).getBoundingClientRect();
+    return bounds("#memoryScope").left===bounds("#memoryApplyMode").left &&
+      bounds("#memoryOpenFile").width<bounds("#memoryText").width;
+  }),"Scope and apply controls align and the Markdown action is compact");
   assert.ok(await dialog.locator("#memoryQuery").isHidden() && await dialog.locator("#memoryFilter").isHidden());
   assert.ok(await origin.isHidden());
   if (await dialog.locator("#memoryLevels").isHidden()) await dialog.locator("#memorySettings > summary").click();
   await require("../../editor/tests/memory-levels.cjs")(page);
-  await newNote.click();
   await text.fill(original);
   await dialog.locator("#memorySave").click();
   const id=await findNote(original.slice(0,80));

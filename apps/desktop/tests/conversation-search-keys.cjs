@@ -48,6 +48,9 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
   await rows.nth(3).waitFor();
   assert.equal(await disclosure.getAttribute("aria-expanded"),"true");
   assert.equal(await rows.count(),4);
+  const question=rows.filter({hasText:"Which density unit"}).locator(".side-snippet");
+  assert.equal(await question.textContent(),"Which density unit should we use?");
+  assert.equal(await question.locator("mark").evaluate(node=>node.previousSibling.textContent)," ");
   assert.equal(await rows.nth(2).locator(".side-snippet").innerText(),"Density units Use kilograms per cubic metre.");
   await page.keyboard.press("ArrowDown");
   assert.ok(await rows.nth(1).evaluate(el=>el===document.activeElement));

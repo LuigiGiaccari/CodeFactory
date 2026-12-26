@@ -98,11 +98,13 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     } else if (item.getAttribute("aria-haspopup") === "menu") {
       item.setAttribute("aria-controls",choices.id);
       item.setAttribute("aria-expanded","false");
-      item.append(sidebarGlyph("icon-forward"));
+      item.append(sidebarGlyph("icon-chevron-down"));
     }
   }
   function updateMenu() {
     const {session,target} = current;
+    const heading = by("sideMenuTarget");
+    heading.textContent = heading.title = session.title || "Untitled conversation";
     const result = target.workspaceKey ? hierarchy().status(session.sessionId) : session;
     current.reviewed = !!result?.reviewed;
     current.reviewRevision = result && (!result.status || result.status === "Open") &&

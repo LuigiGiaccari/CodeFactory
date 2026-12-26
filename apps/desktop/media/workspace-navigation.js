@@ -1,11 +1,20 @@
 function workspaceJumpEntries(snapshot) {
   const entries = [];
-  function add(kind,title,detail,row) {
-    entries.push({kind,title,detail,row,search:[title,detail].join(" ").toLowerCase()});
+  const suffixes = new Map(), counts = new Map();
+  function add(kind,title,detail,row,group) {
+    entries.push({kind,title,detail,row,group,search:[title,detail].join(" ").toLowerCase()});
   }
   function addChat(row,project,archived=false) {
+    // Count each physical folder once, however many chats it contains.
+    if (row.folder && !suffixes.has(row.folder)) {
+      const path = row.folder.replace(/[\\/]+$/,"");
+      const parts = [row.folder];
+      for (const match of path.matchAll(/[\\/]+/g)) parts.unshift(path.slice(match.index+match[0].length));
+      suffixes.set(row.folder,parts);
+      for (const part of parts) counts.set(part,(counts.get(part) || 0)+1);
+    }
     const detail = [archived ? "Archived chat" : "Chat",project || "Standalone",row.folder,row.treeLabel].filter(Boolean).join(" · ");
-    add(archived ? "archive" : "chat",row.title || "Untitled conversation",detail,row);
+    add(archived ? "archive" : "chat",row.title || "Untitled conversation",detail,row,project || "Standalone");
   }
   for (const project of snapshot.projects) {
     add("project",project.name,"Project",project);
@@ -13,13 +22,21 @@ function workspaceJumpEntries(snapshot) {
   }
   for (const row of snapshot.unassigned) addChat(row);
   for (const row of snapshot.archived) addChat(row,row.projectName,true);
+  for (const entry of entries) {
+    const {folder,treeLabel} = entry.row;
+    const short = suffixes.get(folder)?.find(part=>counts.get(part)===1) || folder;
+    entry.caption = entry.kind==="project" ? "Project" :
+      [entry.kind==="archive" && "Archived chat",short,treeLabel].filter(Boolean).join(" · ") || "Chat";
+  }
   return entries;
 }
+
+if (typeof module !== "undefined") module.exports = {workspaceJumpEntries};
 
 function createWorkspaceJump(by,api,openResult) {
   const dialog = by("workspaceJumpDialog"), input = by("workspaceJumpInput"), list = by("workspaceJumpList");
   const status = by("workspaceJumpStatus");
-  let entries = [], matches = [], selected = 0, request = 0, loaded = false;
+  let entries = [], matches = [], selected = 0, request = 0, loaded = false, highlight;
   function select(index,scroll) {
     if (!matches.length) return;
     list.children[selected]?.setAttribute("aria-selected","false");
@@ -28,6 +45,8 @@ function createWorkspaceJump(by,api,openResult) {
     const item = list.children[selected];
     item.setAttribute("aria-selected","true");
     input.setAttribute("aria-activedescendant",item.id);
+    const folder = matches[selected].row.folder;
+    status.textContent = matches.length+" results"+(folder ? " · "+folder : "");
     if (scroll) item.scrollIntoView({block:"nearest"});
   }
   function choose(index) {
@@ -46,8 +65,18 @@ function createWorkspaceJump(by,api,openResult) {
       item.setAttribute("aria-posinset",String(index+1));
       item.setAttribute("aria-setsize",String(matches.length));
       const title = document.createElement("strong"), detail = document.createElement("small");
-      title.textContent = entry.title;
-      detail.textContent = entry.detail;
+      item.title = entry.detail;
+      item.setAttribute("aria-label",entry.title+" · "+entry.detail);
+      if (entry.group && entry.group !== matches[index-1]?.group) item.dataset.group = entry.group;
+      let end = 0;
+      if (highlight) for (const hit of entry.title.matchAll(highlight)) {
+        const mark = document.createElement("mark");
+        mark.textContent = hit[0];
+        title.append(entry.title.slice(end,hit.index),mark);
+        end = hit.index+hit[0].length;
+      }
+      title.append(entry.title.slice(end));
+      detail.textContent = entry.caption;
       item.append(sidebarGlyph(entry.kind === "project" ? "icon-projects" : "icon-conversations"),title,detail);
       item.onclick = () => choose(index);
       list.append(item);
@@ -55,6 +84,7 @@ function createWorkspaceJump(by,api,openResult) {
   }
   function filter() {
     const query = input.value.trim().toLowerCase(), parts = query.split(/\s+/);
+    highlight = query ? new RegExp(parts.map(RegExp.escape).join("|"),"giu") : undefined;
     const rank = entry => {
       const title = entry.title.toLowerCase();
       return title === query ? 0 : title.startsWith(query) ? 1 : title.includes(query) ? 2 : 3;
@@ -67,7 +97,7 @@ function createWorkspaceJump(by,api,openResult) {
     input.removeAttribute("aria-activedescendant");
     appendPage();
     select(0,false);
-    if (loaded) status.textContent = matches.length ? matches.length+" results" : "No matching projects or chats.";
+    if (loaded && !matches.length) status.textContent = "No matching projects or chats.";
   }
   list.onscroll = () => {
     if (matches.length > list.childElementCount && list.scrollTop+list.clientHeight >= list.scrollHeight-20) appendPage();
