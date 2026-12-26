@@ -177,10 +177,13 @@ module.exports = async function verifySearchNavigation(executablePath) {
     const first=results.locator("details").filter({has:page.locator('summary[title="a.txt"]')});
     const toggle=first.locator("summary");
     await toggle.getByText("50 hits · 1 line",{exact:true}).waitFor();
+    assert.ok(await page.locator("#fileTextNavigation").isHidden());
+    await page.locator(".file-text-page #fileTextNextFile").filter({hasText:"Skip to next file"}).waitFor();
     await toggle.press("Enter");
     assert.ok(await first.locator("button").isHidden());
     await page.getByRole("button",{name:"Load more matches"}).click();
     await toggle.getByText("55 hits · 1 line",{exact:true}).waitFor();
+    await page.locator("#fileTextNavigation #fileTextNextFile").waitFor();
     assert.ok(await first.locator("button").isHidden());
     assert.ok(await toggle.evaluate(el=>el===document.activeElement));
     const second=results.locator("details").filter({has:page.locator('summary[title="b.txt"]')});

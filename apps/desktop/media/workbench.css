@@ -1695,8 +1695,10 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #suggestionRow button:hover:not(:disabled) { color:var(--text); background:var(--hover) }
 @container (max-width:580px) {
   #starter #useFollowup { gap:2px 6px; padding-inline:2px 0 }
-  #suggestionRow .suggestion-symbol { margin-inline-start:4px }
-  #starter #suggestionRow { padding-inline-end:4px }
+  #suggestionRow:has(#suggestionText:not(:empty)) {
+    padding-inline-end:4px;
+    & .suggestion-symbol { margin-inline-start:4px }
+  }
   #suggestionCaption { overflow-wrap:anywhere }
   .new-conversation .suggestion-key { grid-row:1 }
   .new-conversation #suggestionText { grid-column:1 / -1 }

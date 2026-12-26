@@ -443,6 +443,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   function invalidate() {
     fileScan=undefined;
     fileNav.hidden=true;
+    if (nextFile.parentElement!==fileNav) fileNav.moveBefore(nextFile,null);
     fileIndex.replaceChildren();
     generation++;
     clearTimeout(timer);
@@ -683,6 +684,9 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   more.onclick = () => loadMore(false);
   function updateFileIndex() {
     const index=Math.max(0,fileIndex.selectedIndex);
+    // Keep the cancellable scan available without repeating the only filename.
+    const host=groups.size===1 && continuation && !selectedPath ? more.parentElement : fileNav;
+    if (nextFile.parentElement!==host) host.moveBefore(nextFile,null);
     fileNav.hidden=groups.size<2;
     fileIndex.replaceChildren(...[...groups.values()].map(({fullPath,occurrences})=>
       new Option(fullPath+" · "+occurrences+(occurrences===1 ? " hit" : " hits")+(continuation ? " loaded" : ""))));
@@ -702,7 +706,8 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     nextFile.setAttribute("aria-label","Next matching file");
     prevFile.disabled=fileIndex.selectedIndex<=0;
     nextFile.disabled=fileIndex.selectedIndex+1>=groups.size && !continuation;
-    nextFile.textContent=fileIndex.selectedIndex+1>=groups.size && continuation ? "Load more files" : "↓ Next file";
+    nextFile.textContent=nextFile.parentElement!==fileNav ? "Skip to next file" :
+      fileIndex.selectedIndex+1>=groups.size && continuation ? "Load more files" : "↓ Next file";
   }
   async function jumpFile(index) {
     if (fileScan) { fileScan.cancel=true; return; }
