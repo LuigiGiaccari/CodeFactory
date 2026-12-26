@@ -133,6 +133,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
       actions.setAttribute("aria-label",actions.title);
       menu.className = "workbench-menu project-folder-menu";
       menu.popover = "auto";
+      menu.dataset.dismissOnEscape = "";
       actions.popoverTargetElement = menu;
       menu.onkeydown = event => {
         if (event.key !== "Escape") return;

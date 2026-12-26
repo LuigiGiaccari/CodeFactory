@@ -102,7 +102,7 @@
   document.addEventListener("pointerdown", event => { if (event.target !== tip) close(); }, true);
   window.addEventListener("keydown", event => {
     if (event.key !== "Escape") return;
-    if (owner && !owner.closest("dialog[data-dismiss-on-escape][open]")) {
+    if (owner && !owner.closest("dialog[data-dismiss-on-escape][open], [data-dismiss-on-escape]:popover-open")) {
       event.preventDefault();
       event.stopImmediatePropagation();
     }
