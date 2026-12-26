@@ -40,8 +40,19 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   await history.waitFor({state:"hidden"});
   await unassigned.getByRole("button",{name:"Standalone chats",exact:true}).press("Enter");
   await history.waitFor();
-  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].focus());
-  await page.locator('#chat article[data-role="assistant"]').last().scrollIntoViewIfNeeded();
+  const readingWindow = await app.browserWindow(page);
+  try {
+    // The renderer can retain DOM focus while the native window is in the
+    // background. Only a reply visible in the foreground may be marked read.
+    await readingWindow.evaluate(win=>{
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+      win.webContents.focus();
+    });
+    await page.locator('#chat article[data-role="assistant"] .turn-body').last().click();
+    assert.ok(await readingWindow.evaluate(win=>win.isFocused()),"The native chat window must be focused to read a reply");
+  } finally { await readingWindow.dispose(); }
   await page.waitForFunction(()=>document.hasFocus() && document.querySelector('#sideSessionList [aria-current="true"]:not([data-unread])'));
   assert.equal(await history.locator(".side-status-icon").count(),1);
   assert.ok(await history.locator(".side-open-here .side-status-icon").isVisible());
