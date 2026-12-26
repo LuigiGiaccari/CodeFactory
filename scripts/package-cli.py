@@ -14,6 +14,7 @@ engine_files = sorted((root / "packages" / "engine").glob("*.js"))
 engine_files = [file for file in engine_files if not file.name.endswith(".test.js")]
 engine_files.append(root / "packages" / "engine" / "APP_MEMORY.md")
 engine_files.append(root / "packages" / "engine" / "ado-windows.ps1")
+engine_files.extend(sorted((root / "packages" / "engine" / "skills").glob("*/SKILL.md")))
 validator = root / "apps" / "cli" / "vendor" / "schemasafe"
 validator_files = [validator / name for name in ("package.json", "LICENSE", "ORIGIN.md")]
 validator_files.extend(sorted((validator / "src").glob("*.js")))

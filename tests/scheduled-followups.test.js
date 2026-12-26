@@ -30,6 +30,36 @@ async function fixture(t, responder) {
   return {open,engine,scope,calls,home};
 }
 
+test("the built-in scheduling guide explains setup before an explicitly requested cron job is created",async t=>{
+  const how="How do I set up a weekday cron job in CodeFactory?";
+  const apply="Schedule a build check at 9 each weekday.";
+  const call=(name,args)=>({tool_calls:[{id:"fixture-"+name,type:"function",function:{name,arguments:JSON.stringify(args)}}]});
+  const {engine,scope}=await fixture(t,request=>{
+    const last=request.messages.at(-1);
+    if (last.content===how || last.content===apply) {
+      assert.ok(!request.messages[0].content.includes("five numeric fields"));
+      return call("load_app_skill",{name:"scheduled-followups"});
+    }
+    if (last.tool_call_id==="fixture-load_app_skill") {
+      const {instructions}=JSON.parse(last.content);
+      assert.match(instructions,/0 9 \* \* 1-5/);
+      if (request.messages.findLast(row=>row.role==="user").content===apply)
+        return call("cron_job",{action:"schedule",cron:"0 9 * * 1-5",prompt:"Check build status"});
+      return {content:"Open Scheduled follow-up and choose the next local run time."};
+    }
+    if (last.tool_call_id==="fixture-cron_job") assert.equal(JSON.parse(last.content).status,"scheduled");
+    return {content:"Done."};
+  });
+  const guide=await engine.run({...scope,prompt:how});
+  assert.deepEqual(guide.loadedSkills.map(item=>item.name),["Scheduled follow-ups"]);
+  assert.equal(await engine.scheduledFollowup(scope),null);
+  await engine.run({...scope,prompt:apply});
+  const saved=await engine.scheduledFollowup(scope);
+  assert.equal(saved.cron,"0 9 * * 1-5");
+  assert.equal(saved.prompt,"Check build status");
+  assert.equal(saved.remaining,null);
+});
+
 test("resume skips missed times and keeps interval, weekday and local daily boundaries",()=>{
   const local=(month,day,hour,minute=0)=>+new Date(2026,month-1,day,hour,minute);
   const daily={nextAt:local(3,5,8),remaining:4,intervalMinutes:1440};
