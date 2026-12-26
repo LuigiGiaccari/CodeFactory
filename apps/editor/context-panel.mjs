@@ -184,7 +184,8 @@ export function contextPanel(api,getEngine,post) {
     post("attached",{draftKey,name:items.map(item=>item.label).join(", "),items,...change,
       ...(api.savedTabDrafts && paths.some(Boolean) && {draftPaths:paths}),
       ...(diffKeys.length && {diffKeys}),
-      ...(removedAttachment && {undoRemoval:{id:removedAttachment.id,label:removedAttachment.label}})});
+      ...(removedAttachment && {undoRemoval:{id:removedAttachment.id,label:removedAttachment.label,
+        trimmed:!!removedAttachment.replacementId}})});
   }
   async function replace(next,removed,change) {
     if (store && draftKey) await store.save(draftKey,draftWorkspace,next,attachments);
@@ -263,6 +264,34 @@ export function contextPanel(api,getEngine,post) {
     if (api.compareAttachment && !current.bytes && !item.bytes)
       data.comparison=api.compareAttachment(item.text,current.text);
     send({status,revision,changedAgain:action,...data});
+  }
+  async function applyLines({id,draftKey:key,startLine,endLine}) {
+    const item=attachments.get(id);
+    if (!key || key!==draftKey || !item || item.kind==="image" || item.kind==="missing" || isDiff(item)) return;
+    const first=item.startLine ?? 1;
+    const lines=item.text.match(/[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$/g) || [];
+    if (!Number.isSafeInteger(startLine) || !Number.isSafeInteger(endLine) ||
+        startLine<first || endLine>=first+lines.length || startLine>endLine) throw Error("Choose lines within this attachment.");
+    if (canCheck(item) && (await compareSource(item)).status!=="current")
+      throw Error("The source changed or is unavailable. Review the attachment before shortening it.");
+    // Slice only the immutable snapshot. The renderer cannot provide a path or replacement text.
+    const text=lines.slice(startLine-first,endLine-first+1).join("");
+    const replacement=(await getEngine()).selection(item.name,startLine,endLine,text);
+    if (key!==draftKey || attachments.get(id)!==item || text===item.text) return;
+    const range=item.sourceRange;
+    if (item.sourcePath) replacement.sourcePath=item.sourcePath;
+    if (range || item.sourcePath) replacement.sourceRange={
+      path:range?.path || item.sourcePath,repository:range?.repository,
+      startColumn:startLine===first ? range?.startColumn ?? 0 : 0,
+      endColumn:endLine===item.endLine ? range?.endColumn : undefined,includeBreak:/[\r\n]$/.test(text)
+    };
+    const replacementId=randomUUID(), next=new Map();
+    for (const [key,value] of attachments) {
+      if (key===id) next.set(replacementId,replacement);
+      else next.set(key,value);
+    }
+    const label=attachmentNames(attachments)[Array.from(attachments.keys()).indexOf(id)];
+    await replace(next,{id,label,previous:attachments,replacementId},{replacedId:id,replacementId,updatedSource:true});
   }
   function append(next,item) {
     if (next.size>=8) throw Error("Remove an attachment before adding another (maximum eight).");
@@ -432,7 +461,8 @@ export function contextPanel(api,getEngine,post) {
       if (!consumed.size) return;
       const remaining=items=>new Map([...items].filter(([id])=>!consumed.has(id)));
       // Undoing a different chip removal must not bring a consumed snapshot back.
-      const undo=removedAttachment && {...removedAttachment,previous:remaining(removedAttachment.previous)};
+      const undo=removedAttachment && !consumed.has(removedAttachment.replacementId)
+        ? {...removedAttachment,previous:remaining(removedAttachment.previous)} : undefined;
       await replace(remaining(attachments),undo);
     },
     async handle(message,workspace) {
@@ -511,9 +541,17 @@ export function contextPanel(api,getEngine,post) {
           }
           break;
         }
+        case "applyAttachmentLines": {
+          try { await applyLines(message); }
+          catch (error) { post("attachmentRangeError",{id:message.id,message:error.message}); }
+          break;
+        }
         case "undoAttachmentRemoval": {
-          if (removedAttachment && message.draftKey===draftKey && message.id===removedAttachment.id)
-            await replace(removedAttachment.previous,undefined,{restoredId:message.id});
+          if (removedAttachment && message.draftKey===draftKey && message.id===removedAttachment.id) {
+            const replacedId=removedAttachment.replacementId;
+            await replace(removedAttachment.previous,undefined,replacedId ?
+              {replacedId,replacementId:message.id,updatedSource:true} : {restoredId:message.id});
+          }
           break;
         }
         case "reattach": {
@@ -553,7 +591,7 @@ export function contextPanel(api,getEngine,post) {
               ? {path:item.sourceRange?.path ?? item.sourcePath,repository:item.sourceRange?.repository,
                   startLine:item.startLine ?? 1,endLine:item.endLine} : undefined;
             post("attachmentPreview",{id:message.id,name,format:markdown ? "markdown" : prose ? "prose" : "source",
-              ...(sourceLocation && {sourceLocation}),
+              ...(sourceLocation && {sourceLocation}), canTrim:item.kind!=="missing" && !isDiff(item),
               text:item.kind==="missing" ? "This saved attachment is unavailable. Reattach it from the composer or remove it." : item.text});
           }
           if (message.type==="attachmentPreview") await reviewSource(message,item);

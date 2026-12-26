@@ -104,7 +104,7 @@ export function draftAttachmentStore(home) {
       const sourcePath=draftSourcePath(entry);
       if (sourcePath) item.sourcePath=sourcePath;
       const range=entry.sourceRange;
-      if (kind==="selection" && typeof range?.path==="string" && (range.path===name || name.endsWith("/"+range.path)) &&
+      if (kind==="selection" && typeof range?.path==="string" && (range.path===name || range.path===sourcePath || name.endsWith("/"+range.path)) &&
           (range.repository===undefined || typeof range.repository==="string") &&
           Number.isSafeInteger(range.startColumn) && range.startColumn>=0 &&
           (range.endColumn===undefined || Number.isSafeInteger(range.endColumn) && range.endColumn>=0))

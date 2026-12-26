@@ -74,7 +74,11 @@ async function verify({app,page,root,calls,waitIdle}) {
   for (const name of names) await sources.locator("button").filter({hasText:name}).waitFor();
   await sources.locator("button").filter({hasText:names[2]}).click();
   assert.equal(await page.locator("#pendingAttachments option:checked").textContent(),names[2]);
-  await page.locator("#closeAttachments").click();
+  await page.locator("#backToUsage").click();
+  const restored=sources.locator("button").filter({hasText:names[2]});
+  await restored.waitFor();
+  assert.ok(await restored.evaluate(el=>el===document.activeElement));
+  await page.locator("#closeInsights").click();
   assert.equal(await page.locator("#prompt").inputValue(),prompt);
   await page.locator("#send").click();
   await page.getByText("Compared all four samples.",{exact:true}).waitFor();

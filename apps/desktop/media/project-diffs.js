@@ -48,6 +48,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   let returnPoint, workingMap;
   let browsing = false;
   const progress=by("diffProgress"), mark=by("diffMarkReviewed"), nextPending=by("diffNextUnreviewed");
+  const advanceReview=by("diffReviewedNext"), undoReview=by("diffUndoReviewedNext");
+  let lastReview;
   const loadRemaining=by("diffLoadRemaining"), nextIncomplete=by("diffNextIncomplete");
   const reviewed=new Set(), incomplete=new Map(), expandedRevisions=new Map();
   const meter=by("diffReviewMeter");
@@ -96,6 +98,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     for (const option of reviewFilter.options)
       option.textContent=reviewLabels.get(option.value)+" ("+counts[option.value]+")";
     progress.hidden=!groups || !reviewScope.length;
+    by("diffReviewUndo").hidden=!lastReview || !reviewed.has(lastReview.key);
     if (progress.hidden) return;
     const done=selected && reviewed.has(reviewKey(selected));
     by("diffReviewedCount").textContent=count+" of "+reviewScope.length+" reviewed"+
@@ -109,6 +112,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     mark.title=done ? "Mark this patch unreviewed" : revision ? "Remember this exact patch on this device without changing Git" :
       "Review requires a complete text diff";
     nextPending.disabled=!nextReviewStep(false);
+    advanceReview.hidden=!!done || reviewFilter.value==="reviewed";
+    advanceReview.disabled=!revision || nextPending.disabled;
     for (const button of list.querySelectorAll("button")) {
       const key=reviewKey(button.dataset), checked=reviewed.has(key), reason=incomplete.get(key);
       button.toggleAttribute("data-reviewed",checked);
@@ -118,20 +123,53 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         (checked ? " · Reviewed" : reason ? " · Needs full review" : ""));
     }
   }
-  mark.onclick=()=>{
+  function toggleReview(advance) {
     if (!revision || !selected || !groups) return;
     const key=reviewKey(selected), marks=readMarks(groups.storage);
+    const step=advance && !reviewed.has(key) ? nextReviewStep(false) : 0;
+    const target=step && matches[selectedIndex()+step];
+    if (advance && !target) return;
+    lastReview=advance ? {key,revision} : undefined;
+    if (advance) {
+      const label=by("diffReviewSaved");
+      label.textContent=label.title="Reviewed "+labels[selected.kind].toLowerCase()+" · "+selected.path;
+      undoReview.hidden=false;
+    }
     if (reviewed.delete(key)) marks.delete(key);
     else {
       reviewed.add(key);
       marks.set(key,revision);
     }
     writeMarks(groups.storage,marks);
-    if (inReviewFilter(selected)) updateProgress();
+    if (advance && inReviewFilter(selected)) stepFile(step);
+    else if (advance) {
+      collapsed.delete(target.kind);
+      filterChanges(true,undefined,false,target);
+    } else if (inReviewFilter(selected)) updateProgress();
     else {
       filterChanges(false,undefined,true);
       if (!matches.length) filtersToggle.focus({preventScroll:true});
     }
+  }
+  mark.onclick=()=>toggleReview(false);
+  advanceReview.onclick=()=>toggleReview(true);
+  undoReview.onclick=()=>{
+    if (!groups || !lastReview) return;
+    const {key,revision:expected}=lastReview;
+    lastReview=undefined;
+    const marks=readMarks(groups.storage);
+    const item=reviewScope.find(row=>reviewKey(row)===key);
+    if (!item || marks.get(key)!==expected) {
+      updateProgress();
+      report("Review progress changed. Refresh to see the latest marks.");
+      return;
+    }
+    marks.delete(key);
+    writeMarks(groups.storage,marks);
+    reviewed.delete(key);
+    collapsed.delete(item.kind);
+    filterChanges(true,undefined,false,item);
+    advanceReview.focus({preventScroll:true});
   };
   nextPending.onclick=()=>stepFile(nextReviewStep(false));
   nextIncomplete.onclick=()=>stepFile(nextReviewStep(true));
@@ -788,6 +826,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     groupBar.replaceChildren();
     showDiff("");
     groups = undefined;
+    lastReview=undefined;
     reviewed.clear();
     incomplete.clear();
     // Incomplete previews are discovered on open, not persisted across refreshes.
@@ -939,7 +978,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     }
   }
 
-  function filterChanges(reloadPatch = false,saved,advance=false) {
+  function filterChanges(reloadPatch = false,saved,advance=false,target) {
     if (!groups) return;
     const query = filter.value.toLowerCase();
     const oldIndex=selectedIndex();
@@ -964,7 +1003,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       }
     }
     kindFilter.options[0].textContent = "All changes (" + total + ")";
-    let current=matches[selectedIndex()];
+    let current=target ? matches.find(item=>reviewKey(item)===reviewKey(target)) : matches[selectedIndex()];
     const moved=advance && !current && matches.length;
     if (moved) {
       current=matches[oldIndex] || matches[0];
@@ -974,9 +1013,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     offset=pageStart(listed.indexOf(current));
     find.refilter();
     showPage(reloadPatch || moved,saved,current);
-    if (moved) list.querySelector('[aria-current]')?.scrollIntoView({block:"nearest"});
+    if (moved || target) list.querySelector('[aria-current]')?.scrollIntoView({block:"nearest"});
   }
   function applyFilters() {
+    lastReview=undefined;
     browsing = shortWindow.matches;
     collapsed.clear();
     filterChanges();

@@ -1,4 +1,4 @@
-import { usageMarkdown } from "./usage-summary.mjs";
+import { callsCsv, usageMarkdown } from "./usage-summary.mjs";
 import { contextPanel, queuedAttachmentPanels } from "./context-panel.mjs";
 import { basename, relative } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -10,6 +10,7 @@ export function createChatHost(api) {
   let sessionId, activeJobSession, activeUsageSession;
   let firstDraft=false;
   let gitReviewEvidence,gitReviewPlan;
+  const reviewedHunks=new Map();
   // Improving a New draft can create a metered session before its first turn.
   // Keep that draft reachable when another conversation becomes selected.
   let promptDrafts = {...api.promptDrafts};
@@ -32,7 +33,7 @@ export function createChatHost(api) {
   let runningTurn;
   let restartReview, restartOrigin, restartTrail = [];
   const lifetime=new AbortController();
-  const usageReads=new Set(["copyUsageSummary","saveUsageSummary","getRequestInsights"]);
+  const usageReads=new Set(["copyUsageSummary","saveUsageSummary","getRequestInsights","exportInferenceCalls"]);
   const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule","editSchedule","runDueFollowup"]);
   const post = (type, data = {}) => api.post({ type, ...data });
   const openQueueFiles=queuedAttachmentPanels(api,getEngine);
@@ -137,6 +138,7 @@ export function createChatHost(api) {
     draftCustomizations=undefined;
     gitReviewEvidence=undefined;
     gitReviewPlan=undefined;
+    reviewedHunks.clear();
     clearTimeout(scheduleTimer);
     estimation?.abort();
     suggestionRequest?.controller.abort();
@@ -521,7 +523,7 @@ export function createChatHost(api) {
           post("subagentConversation",{conversationKey:key,id:message.id,error:"Could not load this conversation. Reopen it to try again."});
         }
       } else if (message.type === "promptHistory" || message.type === "promptExchange") {
-        const key=conversationKey, scope={workspace,sessionId,before:message.before,index:message.index};
+        const key=conversationKey, scope={workspace,sessionId,before:message.before,index:message.index,replyQuery:message.replyQuery};
         if (!sessionId || message.conversationKey!==key) return;
         const result={conversationKey:key,ticket:message.ticket};
         try {
@@ -706,6 +708,21 @@ export function createChatHost(api) {
         const text = message.type === "readPlan" ? await instance.readPlan({workspace,sessionId})
           : await instance.savePlan({workspace,sessionId,text:message.text,previousText:message.previousText});
         post("plan",{ticket:message.ticket,text});
+      } else if (message.type==="exportInferenceCalls" && api.saveCallReport) {
+        const key=message.conversationKey;
+        if (!workspace || key!==conversationKey) return;
+        const filter={model:message.model,failures:message.failures===true,order:message.order};
+        let text="";
+        try {
+          const instance=await getEngine();
+          const snapshot=await instance.conversationUsageSummary({workspace,sessionId:activeUsageSession || sessionId,filter});
+          if (key!==conversationKey || lifetime.signal.aborted) return;
+          const csv=message.format==="csv";
+          const report=csv ? callsCsv(snapshot,filter) : usageMarkdown(snapshot,message.context,filter);
+          const file=await api.saveCallReport(report,csv);
+          if (file) text="Saved "+snapshot.inferences.length+" calls to "+file+".";
+        } catch (error) {text=error.message;}
+        if (key===conversationKey) post("callExportStatus",{conversationKey:key,text});
       } else if (message.type==="copyUsageSummary" || message.type==="saveUsageSummary") {
         const key=message.conversationKey;
         if (!workspace || key!==conversationKey) return;
@@ -755,17 +772,28 @@ export function createChatHost(api) {
           if (!preview && (!plan || plan.key!==key || plan.ticket!==message.previewTicket || plan.instance!==instance ||
               plan.target!==message.target || plan.ref!==message.ref || !plan.selection.length))
             throw Error("Refresh the Git preview before running a review.");
+          const remaining=preview ? message.remaining===true : plan.remaining;
           const result=await instance.reviewGit({workspace,sessionId,target:message.target,ref:message.ref,
             preview,selection:preview ? message.selection : plan.selection,revision:preview ? undefined : plan.revision,
+            reviewedHunks:remaining ? reviewedHunks : undefined,
             mode,actPermissions:await permissionsForNewTurn(instance),model:message.model || undefined,profile:message.profile || undefined,
             approveRead:proposal=>api.confirmAction("Allow reading this Git change set?",[workspace,proposal.arguments.target,proposal.arguments.ref].filter(Boolean).join("\n")),
             approveBudget,onUsageChanged,signal:lifetime.signal});
+          if (key!==conversationKey) return;
           if (preview) {
             const {revision,...view}=result;
             const selection=result.files.filter(file=>file.selected).map(file=>file.id);
-            if (result.coverage.hunks) gitReviewPlan={key,instance,revision,selection,target:message.target,ref:message.ref,ticket:message.ticket};
+            const included=result.files.filter(file=>file.includedParts);
+            if (result.coverage.hunks) gitReviewPlan={key,instance,revision,selection,remaining,included,target:message.target,ref:message.ref,ticket:message.ticket};
             post("gitReviewPreviewResult",{ticket:message.ticket,...view});
             return;
+          }
+          for (const file of plan.included) {
+            const prior=reviewedHunks.get(file.id);
+            const indexes=prior?.stamp===file.stamp ? prior.indexes : new Set();
+            for (const part of file.includedParts) indexes.add(part);
+            reviewedHunks.set(file.id,{stamp:file.stamp,indexes});
+            if (reviewedHunks.size>2000) reviewedHunks.delete(reviewedHunks.keys().next().value);
           }
           if (!sessionId) await refreshSession(result.sessionId);
           gitReviewEvidence={key:conversationKey,ticket:message.ticket,findings:result.findings};

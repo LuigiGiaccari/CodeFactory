@@ -99,6 +99,7 @@
 <dialog id="finishedTabsDialog" aria-labelledby="finishedTabsHeading" aria-describedby="finishedTabsHelp">
   <h2 id="finishedTabsHeading">Close finished tabs?</h2>
   <p id="finishedTabsHelp">Only reviewed, completed chats in this window will close. Reopen them from Recently closed.</p>
+  <p id="finishedTabsScope" hidden></p>
   <ul id="finishedTabsList"></ul>
   <form method="dialog" class="tab-close-tools">
     <button autofocus>Cancel</button><button type="button" id="confirmCloseFinishedTabs">Close tabs</button>
@@ -243,6 +244,14 @@
         <option value="duration">Slowest</option>
         <option value="tokens">Most tokens</option>
       </select>
+      <button id="exportCalls" type="button" aria-controls="exportCallOptions" aria-expanded="false">Export calls…</button>
+      <div id="exportCallOptions" hidden>
+        <span id="exportCallScope"></span>
+        <button id="exportCallsCsv" type="button">Save CSV</button>
+        <button id="exportCallsMarkdown" type="button">Save Markdown</button>
+        <small>All matching pages. Excludes prompts and replies.</small>
+        <span id="exportCallStatus" role="status"></span>
+      </div>
       <details id="inferenceHistoryStats"><summary>History details</summary></details>
       <div id="inferenceViewport" hidden>
         <button id="earlierFailure" type="button" aria-controls="inferenceChart" hidden></button>
@@ -582,7 +591,10 @@
     <h2 id="historyHeading">Prompt history</h2>
     <button id="closePromptHistory" type="button" class="dialog-close" aria-label="Close prompt history" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
-  <input id="historyQuery" type="search" autocomplete="off" placeholder="Search your prompts in this chat" aria-label="Search prompts in this chat" maxlength="512">
+  <div class="history-search">
+    <input id="historyQuery" type="search" autocomplete="off" placeholder="Search your prompts in this chat" aria-label="Search prompts in this chat" maxlength="512">
+    <label title="Find the prompt that led to a saved reply. Edit and Insert still use your prompt."><input id="historyReplies" type="checkbox">Search replies</label>
+  </div>
   <div id="historyCount" role="status"></div>
   <div id="historyMatches" role="listbox" aria-label="Sent prompts, newest first" tabindex="0"></div>
   <button type="button" id="historyMore" hidden>Load older prompts</button>
@@ -607,6 +619,7 @@
   <div class="attachment-review-header">
     <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file"/></svg>
     <h2 id="attachmentReviewHeading">Attachments for the next message</h2>
+    <button id="backToUsage" type="button" class="side-small" hidden>Back to Usage</button>
     <button id="closeAttachments" type="button" class="dialog-close" aria-label="Close attachment preview" title="Close attachment preview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
   <div class="attachment-review-layout">
@@ -642,7 +655,9 @@
           <label>To line <input id="attachmentEnd" type="number" step="1"></label>
           <output id="attachmentProjection" for="attachmentStart attachmentEnd"></output>
         </div>
-        <small>Preview only. Your draft keeps the full attachment.</small>
+        <button id="applyAttachmentLines" type="button" disabled>Apply selected lines</button>
+        <small>Updates this draft only. You can undo it in the composer.</small>
+        <pre id="attachmentExcerpt" aria-label="Selected lines" hidden></pre>
       </details>
       <div id="attachmentFind" role="search" aria-label="Find in attachment" hidden>
         <div class="reader-query">
@@ -706,6 +721,12 @@
   <details id="routerSuggestions"><summary>Suggestion model</summary></details>
 </template>
 <template id="desktopModelLayout">
+  <div class="model-search-row"><button type="button" id="modelClearSearch" aria-label="Clear model search" title="Clear search" hidden>×</button></div>
+  <select id="modelSort" aria-label="Sort models" title="Sort models" hidden>
+    <option value="">Favorites first</option>
+    <option value="cost">Input cost by currency</option>
+    <option value="room">Most room left</option>
+  </select>
   <div class="model-filter-row"></div>
   <div class="model-routing">
     <span id="expectedModel" hidden></span>

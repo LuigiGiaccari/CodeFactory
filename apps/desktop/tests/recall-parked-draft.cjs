@@ -113,6 +113,11 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await historyQuery.waitFor();
     assert.equal(await historyQuery.inputValue(),"only the estimates");
     assert.equal(await page.locator("#historyPreview").textContent(),edited);
+    await page.locator("#historyReplies").check();
+    await historyQuery.fill("Report reviewed.");
+    await page.locator("#historyMatches mark").filter({hasText:"Report reviewed."}).first().waitFor();
+    assert.equal(await page.locator("#historyPreview").textContent(),edited);
+    await page.locator("#historyReplies").uncheck();
     await historyQuery.fill("not in these prompts");
     assert.ok(await page.locator("#historyInsert").isDisabled());
     assert.ok(await page.locator("#showExchange").isDisabled());

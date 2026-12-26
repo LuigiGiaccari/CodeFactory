@@ -118,7 +118,7 @@ export async function recordedFileAtTurn(home,manifest,start,path) {
 
 const partCount = parts => parts.reduce((count,part) => count + part.count,0);
 
-function inferenceMetric(order) {
+export function inferenceMetric(order) {
   if (order === "duration") return call => call.durationMs;
   if (order === "tokens") return call => call.usage?.totalTokens ?? call.usage?.inputTokens + call.usage?.outputTokens;
   if (/^cost:[A-Z]{3}$/.test(order)) {
@@ -215,21 +215,33 @@ export async function conversationDialogue(home,manifest,before,signal) {
 
 // Page through sent prompts independently of the visible transcript. Bound both
 // the number of entries and the text transferred from long conversations.
-export async function promptHistory(home,manifest,before) {
+export async function promptHistory(home,manifest,before,replyQuery) {
   const turns=new Map((manifest.restartTurns ?? []).map(turn=>[turn.start,turn]));
   const prompts=[], messageIndexes=[];
-  let length=0, cursor;
+  const term=typeof replyQuery==="string" && replyQuery.length<=512 ? replyQuery.trim().toLowerCase() : "";
+  const replySnippets=[];
+  const page=cursor=>({prompts,messageIndexes,before:cursor,...(term && {replyQuery,replySnippets,replyBefore:before})});
+  let length=0, cursor, reply="";
   for await (const entry of visibleMessages(home,manifest,before)) {
-    if (entry.role!=="user") continue;
+    if (entry.role!=="user") {
+      // Reverse traversal leaves the first visible answer after this prompt.
+      if (term && !entry.thinking) reply=entry.text;
+      continue;
+    }
     const text=savedPrompt(entry,turns.get(entry.index));
-    if (!text.trim() || text.length>200000) continue;
-    if (prompts.length===20 || prompts.length && length+text.length>200000) return {prompts,messageIndexes,before:cursor};
+    if (!text.trim() || text.length>200000) { reply=""; continue; }
+    if (prompts.length===20 || prompts.length && length+text.length>200000) return page(cursor);
+    if (term) {
+      const at=reply.toLowerCase().indexOf(term);
+      replySnippets.push(at<0 ? "" : reply.slice(Math.max(0,at-32),at+term.length+160));
+      reply="";
+    }
     prompts.push(text);
     messageIndexes.push(entry.index);
     length+=text.length;
     cursor=entry.index;
   }
-  return {prompts,messageIndexes,before:null};
+  return page(null);
 }
 
 // Use the original journal position, even for identical prompts. Read forward

@@ -146,6 +146,7 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     assert.match(await review.locator("#attachmentProjection").textContent(),/save ≈ [1-9]/);
     await review.locator("#attachmentEnd").fill("0");
     assert.match(await review.locator("#attachmentProjection").textContent(),/within lines/);
+    assert.ok(await review.locator("#applyAttachmentLines").isDisabled());
     await review.locator("#attachmentSavings summary").click();
     assert.equal(await review.locator("#attachmentText").textContent(),body);
     const rendered=review.locator("#attachmentMarkdown");
@@ -233,7 +234,7 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
   assert.equal(await page.locator("#modelList [data-model=words]").count(),0);
   assert.equal(await page.locator("#modelList [data-model=pixels]").count(),1);
   await page.locator("#modelSearch").fill("missing");
-  await page.locator("#modelClearFilters").click();
+  await page.locator("#modelClearSearch").click();
   assert.equal(await page.locator("#modelMatchCount").textContent(),"1 model");
   await page.locator("#closeModels").click();
   await page.locator("#models").click();

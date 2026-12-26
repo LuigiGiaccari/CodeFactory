@@ -158,17 +158,26 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
   const compact = time && quiet && !location && !row.lineChanges;
   button.classList.toggle("side-chat-compact",!!compact);
   const needsReview = !row.status && !row.reviewed && !!reviewLabels[row.outcome];
-  const signature = JSON.stringify([symbol,label,needsReview,!!draftHelp,marker?.textContent,row.replyModel,location,row.lineChanges,compact,time,updated]);
+  const reviewHint=needsReview && (row.outcome==="complete" ? reviewLabels.complete : reviewLabels[row.outcome]+" · Needs review");
+  const signature = JSON.stringify([symbol,label,reviewHint,!!draftHelp,marker?.textContent,row.replyModel,location,row.lineChanges,compact,time,updated]);
   if (meta.dataset.signature !== signature || !meta.contains(status) || (marker && !meta.contains(marker))) {
     const parts = [status];
     if (marker) parts.push(marker);
     if (needsReview) {
       const badge = document.createElement("span");
       badge.className = "side-review-marker";
-      badge.title = "Ready for review";
+      badge.title = reviewHint;
+      if (row.outcome!=="complete") badge.dataset.outcome=row.outcome;
       badge.setAttribute("aria-hidden","true");
       badge.append(sidebarGlyph("icon-review"));
       parts.push(badge);
+      if (badge.dataset.outcome) {
+        const hint = document.createElement("span");
+        hint.className = "side-review-label";
+        hint.setAttribute("aria-hidden","true");
+        hint.textContent = "Needs review";
+        parts.push(hint);
+      }
     }
     if (location) {
       const field = document.createElement("span");
@@ -200,7 +209,8 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
     meta.dataset.signature = signature;
   }
   const description = draftHelp && symbol !== "draft" ? label+" · "+draftHelp : draftHelp || label;
-  button.setAttribute("aria-description",[description,needsReview && "Ready for review",location,row.replyModel,row.lineChanges && (row.lineChanges.added+" lines added, "+row.lineChanges.removed+" removed across recorded edits"),updated && "Updated "+updated].filter(Boolean).join(" · "));
+  const reviewDescription=needsReview && (description===reviewLabels[row.outcome] ? "Needs review" : reviewHint);
+  button.setAttribute("aria-description",[description,reviewDescription,location,row.replyModel,row.lineChanges && (row.lineChanges.added+" lines added, "+row.lineChanges.removed+" removed across recorded edits"),updated && "Updated "+updated].filter(Boolean).join(" · "));
   if (draftHelp) button.removeAttribute("title");
   else button.title = [button.getAttribute("aria-label"),label,unreadDescription(row.unread),row.folder,row.treeLabel].filter(Boolean).join(" · ");
   showSidebarUnread(button,row.unread);
@@ -229,6 +239,16 @@ function reviewRows(saved,active) {
 function reviewKind(row) {
   return ({"Approval needed":"approval","Answer needed":"answer",Running:"running"})[row.status] || row.outcome;
 }
+function groupActivity(rows) {
+  const counts={waiting:0,running:0,unread:0,failed:0};
+  for (const row of rows) {
+    if (row.unread) counts.unread++;
+    if (row.status==="Approval needed" || row.status==="Answer needed") counts.waiting++;
+    else if (row.status==="Running" || row.running) counts.running++;
+    else if (row.outcome==="failed" && !row.reviewed) counts.failed++;
+  }
+  return Object.entries(counts).filter(([,n])=>n);
+}
 function conversationSearchTargets(saved,active,filter,selection) {
   const rows = filter === "review" ? reviewRows(saved,active).filter(row=>selection==="all" || reviewKind(row)===selection) :
     filterConversationRows(saved,active,filter).rows;
@@ -237,7 +257,7 @@ function conversationSearchTargets(saved,active,filter,selection) {
   return rows.filter(row=>row.sessionId).map(({projectId,folder,treeId,sessionId})=>({projectId,folder,treeId,sessionId}));
 }
 
-if (typeof module !== "undefined") module.exports = {filterConversationRows,conversationSearchTargets};
+if (typeof module !== "undefined") module.exports = {filterConversationRows,conversationSearchTargets,groupActivity};
 
 function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapshot,closeDrawer,openArchive) {
   const groups = by("sideGroups"), local = by("sideLocalHistory");
@@ -367,7 +387,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
   }
   function activityLocation(row) {
-    return [row.folder?.split(/[\\/]/).filter(Boolean).at(-1),row.treeLabel].filter(Boolean).join(" / ");
+    const project=projects.find(item=>item.id===row.projectId);
+    return [project?.name || row.projectName,row.folder?.split(/[\\/]/).filter(Boolean).at(-1),row.treeLabel].filter(Boolean).join(" / ");
   }
   function activityKey({projectId,folder,treeId,sessionId,windowId}) {
     return JSON.stringify([projectId,folder,treeId,sessionId,windowId]);
@@ -375,19 +396,32 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   function reviewTarget({projectId,folder,treeId,sessionId,updatedAt}) {
     return {projectId,folder,treeId,sessionId,updatedAt};
   }
-  let previewRequest=0;
+  let previewRequest=0, previewRows=[];
   async function previewResult(row) {
     const dialog=by("reviewPreviewDialog"), reply=by("reviewPreviewReply"), files=by("reviewPreviewFiles");
     const failure=by("reviewPreviewFailure"), mark=by("reviewPreviewMark");
-    if (dialog.open) return;
+    const previous=by("reviewPreviewPrevious"), next=by("reviewPreviewNext"), advance=by("reviewPreviewAdvance");
     const target=reviewTarget(row), key=activityKey(row);
+    const index=previewRows.findIndex(item=>activityKey(item)===key);
+    const other=step=>previewRows[(index+step+previewRows.length)%previewRows.length];
+    const multiple=index>=0 && previewRows.length>1;
+    by("reviewPreviewNavigation").hidden=advance.hidden=!multiple;
+    by("reviewPreviewPosition").textContent=(index+1)+" of "+previewRows.length;
+    if (multiple) {
+      const before=other(-1), after=other(1);
+      previous.title=before.title;
+      next.title=advance.title=after.title;
+      previous.onclick=()=>void previewResult(before);
+      next.onclick=()=>void previewResult(after);
+    }
     const findRow=()=>[...attentionList.querySelectorAll("li")].find(item=>item.dataset.key===key);
     by("reviewPreviewTitle").textContent=row.title || "Untitled conversation";
     by("reviewPreviewContext").textContent=[reviewLabels[row.outcome],activityLocation(row)].filter(Boolean).join(" · ");
     files.textContent="";
     reply.textContent="Loading latest reply…";
     failure.hidden=true;
-    mark.disabled=true;
+    previous.disabled=next.disabled=false;
+    mark.disabled=advance.disabled=true;
     dialog.returnValue="";
     by("reviewPreviewOpen").onclick=()=>{
       dialog.close("open");
@@ -404,10 +438,30 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       if (dialog.open || dialog.returnValue) return;
       (findRow()?.querySelector(".attention-open") || activityFilter).focus({preventScroll:true});
     };
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
     by("reviewPreviewBody").scrollTop=0;
     const request=++previewRequest;
     const active=()=>dialog.open && request===previewRequest;
+    advance.onclick=async()=>{
+      const upcoming=[...previewRows.slice(index+1),...previewRows.slice(0,index)].map(activityKey);
+      mark.disabled=advance.disabled=previous.disabled=next.disabled=true;
+      try {
+        await setReviewed(target,row.title,true);
+        if (!active()) return;
+        previewRows=previewRows.filter(item=>activityKey(item)!==key);
+        const remaining=new Map(previewRows.map(item=>[activityKey(item),item]));
+        const destination=upcoming.find(candidate=>remaining.has(candidate));
+        if (destination) {
+          await previewResult(remaining.get(destination));
+          if (dialog.open && advance.hidden) by("reviewPreviewClose").focus();
+        } else dialog.close();
+      } catch(error) {
+        if (active()) {
+          by("reviewPreviewPosition").textContent=error.message;
+          previous.disabled=next.disabled=false;
+        }
+      }
+    };
     try {
       const result=await api.organizeConversation({...target,action:"previewResult"});
       if (!active()) return;
@@ -418,7 +472,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         failure.querySelector("code").textContent=result.failure.command;
         failure.hidden=false;
       }
-      mark.disabled=false;
+      mark.disabled=advance.disabled=false;
     } catch (error) {
       if (active()) reply.textContent=error.message;
     }
@@ -491,6 +545,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const focused = document.activeElement;
     const focusKey = attentionList.contains(focused) && focused.closest("li")?.dataset.key;
     const reviewable=visible.flatMap(group=>group.rows).filter(row=>!row.windowId);
+    previewRows=reviewable;
     const oldIndex=focused?.classList.contains("attention-review") ?
       [...attentionList.querySelectorAll(".attention-review")].indexOf(focused) : -1;
     setReviewNext(reviewable,selection);
@@ -509,7 +564,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       open.title = title;
       if (row.currentWindow) open.setAttribute("aria-current","true");
       open.setAttribute("aria-label",title);
-      open.setAttribute("aria-description",[status,draft && "Unsent draft",folder,row.treeLabel].filter(Boolean).join(" · "));
+      open.setAttribute("aria-description",[status,draft && "Unsent draft",activityLocation(row),folder].filter(Boolean).join(" · "));
       showSidebarUnread(open,row.unread);
       const heading = document.createElement("span");
       heading.className = "attention-title";
@@ -654,6 +709,10 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     button.className = "side-group-toggle";
     name.className = "side-title";
     button.append(sidebarGlyph("icon-chevron-down"),sidebarGlyph(id && !section ? "icon-projects" : "icon-conversations"),name);
+    const activity=document.createElement("span");
+    activity.className="side-group-activity";
+    activity.setAttribute("aria-hidden","true");
+    button.append(activity);
     header.append(button);
     const add = id && !section && newProjectConversationButton(id,() => { closeDrawer(); by("prompt").focus(); });
     if (add) header.append(add);
@@ -680,7 +739,20 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       else historyExpanded = children.hidden;
       setExpanded(children.hidden);
     };
-    function showRows(empty) {
+    function showRows(empty,rows) {
+      const counts=groupActivity(rows);
+      const summary=counts.map(([kind,count])=>count+" "+kind).join(" · ");
+      if (summary!==activity.dataset.summary) {
+        activity.dataset.summary=summary;
+        activity.replaceChildren(...counts.map(([kind,count])=>{
+          const label=document.createElement("span");
+          label.dataset.kind=kind;
+          label.textContent=count+" "+kind;
+          return label;
+        }));
+        if (summary) button.setAttribute("aria-description",summary);
+        else button.removeAttribute("aria-description");
+      }
       if (!filter && empty !== wasEmpty) {
         wasEmpty = empty;
         historyExpanded = !empty;
@@ -795,7 +867,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         if (state.group.isConnected) sectionGroups.moveBefore(state.group,next);
         else sectionGroups.insertBefore(state.group,next);
       }
-      state.showRows(false);
+      state.showRows(false,bySection.get(section));
       updateRows(state.list,sortRows(bySection.get(section)));
     }
     for (const [name,state] of sections) if (!bySection.has(name)) {
@@ -831,7 +903,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         const empty = !rows.length && !(isCurrent && localCount) && !project.missing?.length;
         // Keep the user's choice on refresh. Reconsider the default only when
         // the group gains its first conversation or loses its last one.
-        state.showRows(empty);
+        state.showRows(empty,filed);
       }
       state.notice.textContent = project.missing?.length ? "Reconnect missing folders in Projects." :
         rows.length || (isCurrent && localCount) ? "" : project.sessions ? "No saved conversations." : "Loading…";

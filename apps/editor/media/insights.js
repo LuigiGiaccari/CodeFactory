@@ -255,7 +255,21 @@ function conversationInsights(by,post,estimateDraft,desktop) {
         preview.onclick=()=>{
           const chip=[...by("attachment").children].find(item=>item.dataset.id===attachmentId);
           if (!chip || chip.dataset.kind==="missing") return;
+          const back=by("backToUsage"), attachment=by("attachmentsDialog");
+          const body=dialog.querySelector(".insights-body"), top=body.scrollTop;
+          const expanded=Array.from(body.querySelectorAll("details[open]"));
+          const sourceIndex=Array.from(sources.querySelectorAll("button")).indexOf(preview);
           dialog.close();
+          back.hidden=false;
+          back.onclick=()=>{
+            attachment.close();
+            dialog.showModal();
+            for (const section of expanded) section.open=true;
+            render();
+            body.scrollTop=top;
+            sources.querySelectorAll("button")[sourceIndex]?.focus({preventScroll:true});
+          };
+          attachment.addEventListener("close",()=>{back.hidden=true;back.onclick=null;},{once:true});
           chip.querySelector(".attachment-open").click();
         };
         row.append(preview);
@@ -301,13 +315,84 @@ function gitReviewControls(by,post) {
   const panel=by("gitReviewCoverage"),files=by("gitReviewFiles"),summary=by("gitReviewSummary");
   const all=by("gitReviewSelectAll"),clear=by("gitReviewClear"),refresh=by("gitReviewRefresh");
   const updates=by("gitReviewUpdates");
+  const pathFilter=by("gitReviewPath"),stage=by("gitReviewStage"),filter=by("gitReviewFilter"),reset=by("gitReviewResetFilters");
+  const next=by("gitReviewNextBatch"),remaining=by("gitReviewRemaining"),batch=by("gitReviewBatch"),back=by("backToGitReview");
+  const saved=new Map();
   let ticket=0,conversationKey,timer,rows=[],editing=false;
-  let loaded=false,refreshTicket;
+  let loaded=false,refreshTicket,draftKey,restored,returnLink,returnScroll;
   const request=()=>({ticket,conversationKey,target:scope.value,ref:scope.value==="uncommitted"?undefined:ref.value.trim(),
     model:by("models").value,profile:by("presets").value});
+  function resetFilters() {
+    pathFilter.value=stage.value=filter.value="";
+  }
+  // Session-local only. Retain the checklist, never patches or model output.
+  function switchChat(m) {
+    if (m.draftKey===draftKey) return;
+    if (m.adoptFrom && draftKey===m.adoptFrom) {draftKey=m.draftKey;return;}
+    if (loaded && draftKey && !draftKey.endsWith(".new")) {
+      saved.set(draftKey,{target:scope.value,revision:ref.value,path:pathFilter.value,stage:stage.value,filter:filter.value,
+        ids:selected(),stamps:new Map(rows.map(row=>[row.id,row.stamp]))});
+      if (saved.size>12) saved.delete(saved.keys().next().value);
+    }
+    draftKey=m.draftKey;
+    ticket++;
+    if (dialog.open) dialog.close();
+    if (back) back.hidden=true;
+    returnLink=restored=undefined;
+    rows=[];
+    loaded=false;
+    files.replaceChildren();
+    results.replaceChildren();
+    panel.hidden=batch.hidden=true;
+    remaining.checked=false;
+    scope.value="uncommitted";
+    ref.value="";
+    by("gitReviewRefLabel").hidden=true;
+    resetFilters();
+  }
+  function applyFilters() {
+    const query=pathFilter.value.trim().toLowerCase();
+    const active=!!(query || stage.value || filter.value);
+    let visible=0,hiddenSelected=0,canSelect=false,canClear=false;
+    for (const row of rows) {
+      const {input,label}=row;
+      const coverage=input.disabled ? "excluded" : !input.checked ? "unchecked" :
+        row.partial ? "partial" : row.hunks ? "included" : "excluded";
+      label.hidden=!row.path.textContent.toLowerCase().includes(query) || !!stage.value && stage.value!==row.scope ||
+        !!filter.value && filter.value!==coverage;
+      if (label.hidden) { if (input.checked) hiddenSelected++; continue; }
+      visible++;
+      if (!input.disabled && !input.checked) canSelect=true;
+      if (input.checked) canClear=true;
+    }
+    all.textContent=active ? "Select visible" : "Select all";
+    clear.textContent=active ? "Clear visible" : "Clear";
+    all.disabled=!canSelect;
+    clear.disabled=!canClear;
+    reset.hidden=!active;
+    by("gitReviewMatchCount").textContent=active ? visible+" of "+rows.length+" visible · "+hiddenSelected+" selected hidden" : "";
+  }
+  pathFilter.oninput=stage.onchange=filter.onchange=applyFilters;
+  reset.onclick=()=>{resetFilters();applyFilters();pathFilter.focus();};
+  function candidates() {
+    return rows.filter(row=>!row.input.disabled && !row.done &&
+      (!row.input.checked || row.partial || row.reason==="review limit" || row.reason==="context or hunk limit"));
+  }
+  next.onclick=()=>{
+    const ids=candidates().slice(0,40).map(row=>row.id);
+    if (!ids.length) return;
+    resetFilters();
+    remaining.checked=true;
+    batch.hidden=false;
+    preview(ids);
+  };
+  remaining.onchange=()=>preview(selected());
   function preview(selection,delay=0) {
     const current=++ticket;
     clearTimeout(timer);
+    next.hidden=true;
+    if (back) back.hidden=true;
+    returnLink=undefined;
     run.disabled=true;
     editing=false;
     run.textContent="Run review";
@@ -319,6 +404,10 @@ function gitReviewControls(by,post) {
       files.replaceChildren();
       rows=[];
       loaded=false;
+      restored=undefined;
+      batch.hidden=true;
+      remaining.checked=false;
+      resetFilters();
     }
     if (scope.value!=="uncommitted" && !ref.value.trim()) {
       status.textContent="Enter a Git revision to preview changes.";
@@ -327,7 +416,7 @@ function gitReviewControls(by,post) {
     if (panel.hidden) status.textContent="Checking local changes…";
     else summary.textContent="Updating coverage…";
     const send=()=>{
-      if (dialog.open && current===ticket) post("gitReviewPreview",{...request(),selection});
+      if (dialog.open && current===ticket) post("gitReviewPreview",{...request(),selection,remaining:remaining.checked});
     };
     if (delay) timer=setTimeout(send,delay);
     else send();
@@ -348,7 +437,7 @@ function gitReviewControls(by,post) {
       let row=existing.get(item.id);
       let update="";
       if (!row) {
-        if (loaded) { update="New"; added++; }
+        if (loaded && !restored?.stamps.has(item.id)) { update="New"; added++; }
         const label=document.createElement("label"),input=document.createElement("input");
         const kind=document.createElement("span"),path=document.createElement("span"),state=document.createElement("span");
         label.className="git-change";
@@ -357,11 +446,16 @@ function gitReviewControls(by,post) {
         kind.textContent=item.scope[0].toUpperCase()+item.scope.slice(1);
         label.append(input,kind,path,state);
         row={id:item.id,input,label,state,path,kind};
+        row.stamp=restored?.stamps.get(item.id);
       } else {
         existing.delete(item.id);
-        if (item.stamp && row.stamp && item.stamp!==row.stamp) { update="Changed"; changed++; }
       }
+      if (item.stamp && row.stamp && item.stamp!==row.stamp) { update="Changed"; changed++; row.done=false; }
       if (item.stamp) row.stamp=item.stamp;
+      row.scope=item.scope;
+      row.reason=item.reason;
+      row.hunks=item.hunks;
+      row.partial=!!(item.hunks && item.reason);
       row.path.textContent=item.path;
       if (update) row.label.dataset.update=update.toLowerCase();
       else delete row.label.dataset.update;
@@ -369,13 +463,18 @@ function gitReviewControls(by,post) {
       row.input.checked=item.selected;
       row.input.disabled=item.blocked;
       const count=item.hunks+(item.hunks===1 ? " hunk" : " hunks");
-      const state=item.reason ? (item.hunks ? count+" · partial" : item.reason) : item.selected ? count : "Not selected";
+      const state=item.reason ? (item.hunks ? count+" · partial" : item.reason) : item.selected ? count : row.done ? "Reviewed" : "Not selected";
       row.state.textContent=update ? update+" · "+state : state;
       row.state.className=item.reason ? "git-exclusion" : "";
       row.state.title=item.reason || "";
       return row;
     });
     const notices=[];
+    if (restored) {
+      const missing=restored.stamps.size-rows.length+added;
+      if (missing>0) notices.push(missing+" removed");
+      restored=undefined;
+    }
     if (added) notices.push(added+" new (unchecked)");
     if (changed) notices.push(changed+" changed");
     if (existing.size) {
@@ -392,22 +491,42 @@ function gitReviewControls(by,post) {
     by("gitReviewLimits").textContent=c.reviewed+" of "+c.changes+(c.changes===1 ? " change" : " changes")+" included · "+
       c.partial+" partial · "+c.skipped+" excluded"+(extra ? " · Showing the first "+rows.length+" changes" : "")+
       " · Up to 40 changes and 32 hunks";
-    all.disabled=!rows.some(row=>!row.input.disabled && !row.input.checked);
-    clear.disabled=!m.selected;
+    stage.hidden=scope.value!=="uncommitted";
+    applyFilters();
+    const pending=candidates().slice(0,40);
+    // A partial preview is not a completed review. Do not offer the same
+    // selection again until the first batch has actually succeeded.
+    next.hidden=!pending.length || pending.length===m.selected && pending.every(row=>row.input.checked);
     panel.hidden=false;
     status.textContent=!c.changes ? "No changes in this scope." : rows.every(row=>row.input.disabled) ?
       "All changes are private or unsupported." : !m.selected ? "Select changes to include in the review." :
       !c.hunks ? "No selected text changes fit this review." : "";
     run.disabled=!c.hunks;
+    if (!batch.hidden) {
+      status.textContent ||= "Batch preview only. Check the selection and estimate before running.";
+      files.querySelector("input:checked")?.scrollIntoView?.({block:"nearest"});
+    }
   }
   for (const button of [all,clear]) button.onclick=()=>{
-    for (const row of rows) if (!row.input.disabled) row.input.checked=button===all;
+    for (const row of rows) if (!row.input.disabled && !row.label.hidden) row.input.checked=button===all;
     preview(selected());
   };
   by("gitReview").onclick=()=>{
     scope.disabled=ref.disabled=refresh.disabled=false;
     dialog.showModal();
-    preview();
+    if (loaded && !restored) return reload();
+    restored=saved.get(draftKey);
+    if (restored) {
+      scope.value=restored.target;
+      ref.value=restored.revision;
+      by("gitReviewRefLabel").hidden=scope.value==="uncommitted";
+      pathFilter.value=restored.path;
+      stage.value=restored.stage;
+      filter.value=restored.filter;
+      loaded=true;
+      refreshTicket=ticket+1;
+    }
+    preview(restored?.ids);
   };
   scope.onchange=()=>{
     by("gitReviewRefLabel").hidden=scope.value==="uncommitted";
@@ -421,14 +540,21 @@ function gitReviewControls(by,post) {
     if (run.disabled) return;
     if (editing) return preview(selected());
     scope.disabled=ref.disabled=refresh.disabled=run.disabled=true;
-    panel.hidden=true;
+    panel.hidden=next.hidden=true;
     results.replaceChildren();
     status.textContent="Reviewing Git changes…";
     const previewTicket=ticket;
     ticket++;
     post("gitReview",{...request(),previewTicket});
   };
+  if (back) back.onclick=()=>{
+    if (!returnLink || dialog.open || by("gitReview").disabled) return;
+    dialog.showModal();
+    results.scrollTop=returnScroll;
+    returnLink.focus({preventScroll:true});
+  };
   return m=>{
+    if (m.type==="location") switchChat(m);
     if (["location","ready","running"].includes(m.type)) {
       conversationKey=m.conversationKey;
       by("gitReview").disabled=m.type==="running" || !conversationKey;
@@ -446,6 +572,10 @@ function gitReviewControls(by,post) {
         if (toggle?.getAttribute("aria-expanded")==="false") toggle.click();
         return;
       }
+      if (back && !m.native) {
+        returnScroll=results.scrollTop;
+        back.hidden=false;
+      }
       dialog.close();
       if (!m.native) document.dispatchEvent(new CustomEvent("open-source-location",{detail:m}));
       return;
@@ -455,9 +585,12 @@ function gitReviewControls(by,post) {
     editing=true;
     run.textContent="Edit selection";
     if (m.error) {status.textContent=m.error;return;}
+    for (const row of rows) if (row.input.checked && row.hunks) row.done=!row.partial;
+    next.hidden=!candidates().length;
     const c=m.coverage;
     status.textContent=c.reviewed+" of "+c.changes+" file changes reviewed · "+c.hunks+" hunks · "+c.partial+" partial · "+m.model;
     if (c.hunks && !m.findings.length) status.textContent+=" · No verified findings.";
+    if (m.findings.length) status.textContent+=" · Review snapshot. Current files may differ.";
     for (const [i,f] of m.findings.entries()) {
       const item=document.createElement("section"),summary=document.createElement("h3"),meta=document.createElement("div");
       const link=document.createElement("a"),scopeLabel=document.createElement("span"),toggle=document.createElement("button");
@@ -499,7 +632,7 @@ function gitReviewControls(by,post) {
       link.href="#"+source.id;
       link.title="Open current file at line "+f.line;
       link.textContent=f.path+":"+f.line;
-      link.onclick=event=>{event.preventDefault();post("openGitReviewLine",{ticket,index:i});};
+      link.onclick=event=>{event.preventDefault();returnLink=link;post("openGitReviewLine",{ticket,index:i});};
       scopeLabel.textContent=f.scope+" · "+f.side;
       meta.className="git-review-meta";
       meta.append(link,scopeLabel,toggle);
@@ -642,6 +775,7 @@ function inferenceHistory(by,desktop) {
       selector.replaceChildren(new Option("All models",""),...(currentModels || []).map(m=>new Option(m.model || "Unattributed",modelKey(m.model))));
       if (currentModels?.some(m=>modelKey(m.model)===previous)) selector.value=previous;
     }
+    if (desktop) selector.title=selector.selectedOptions?.[0]?.textContent || "All models";
     const row=currentModels?.find(m=>modelKey(m.model)===selector.value) ?? cost;
     singleCall(cost?.calls===1 && page.length===1 && earlier==null && cursor==null && !failedOnly && !selector.value ? page[0] : null);
     const failedCount=row?.failedCalls ?? 0;
@@ -876,6 +1010,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     if (direction==="saveBudget" && pending) return;
     if (!conversationKey || (nav && nav!=="filter" && (!loaded || pending))) return;
     direction=nav; pending=true;
+    if (desktop && nav==="filter") describeExport();
     post("getRequestInsights",{conversationKey,before,ticket:++ticket,...history.filter()});
   }
   function updateLive() {
@@ -884,6 +1019,27 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     page(undefined,history.latest() ? undefined : "totals");
   }
   history.connect(page);
+  function describeExport() {
+    const {failures}=history.filter();
+    by("exportCallScope").textContent=[by("inferenceModel").selectedOptions?.[0]?.textContent || "All models",
+      failures ? "Failed only" : "All statuses",by("inferenceOrder").selectedOptions?.[0]?.textContent || "Chronological"].join(" · ");
+    by("exportCallStatus").textContent="";
+  }
+  if (desktop) {
+    const toggle=by("exportCalls"), options=by("exportCallOptions");
+    toggle.onclick=()=>{
+      options.hidden=!options.hidden;
+      toggle.setAttribute("aria-expanded",String(!options.hidden));
+      describeExport();
+    };
+    for (const [id,format] of [["exportCallsCsv","csv"],["exportCallsMarkdown","md"]]) {
+      by(id).onclick=()=>{
+        if (!loaded || !conversationKey) return;
+        by("exportCallStatus").textContent="Preparing export…";
+        post("exportInferenceCalls",{conversationKey,format,...history.filter()});
+      };
+    }
+  }
   for (const [id,type] of [["copySummary","copyUsageSummary"],["saveSummary","saveUsageSummary"]]) {
     by(id).onclick=()=>{ if (loaded && conversationKey) {
       by("summaryStatus").textContent=id==="copySummary" ? "Copying…" : "Exporting…";
@@ -969,6 +1125,11 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
   return {open,receive(m) {
     if (m.type==="clear") {
       ticket++; pending=changed=false; cost=undefined; history.reset(); by("inferenceDebug").open=false;
+      if (desktop) {
+        by("exportCallOptions").hidden=true;
+        by("exportCalls").setAttribute("aria-expanded","false");
+        by("exportCallStatus").textContent="";
+      }
       by("insightStart").textContent=by("insightBudget").textContent="Unavailable";
       by("summaryStatus").textContent="";
       by("copySummary").disabled=by("saveSummary").disabled=true;
@@ -990,6 +1151,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     if (!conversationKey || m.conversationKey!==conversationKey) return;
     if (m.type==="usageChanged") { changed=true;updateLive(); }
     if (m.type==="usageSummaryStatus") by("summaryStatus").textContent=m.text;
+    if (desktop && m.type==="callExportStatus") by("exportCallStatus").textContent=m.text;
     if (m.ticket!=null && m.ticket!==ticket) return;
     if (m.type==="requestInsightsError") {
       if (direction==="filter") history.filterError(m.message);

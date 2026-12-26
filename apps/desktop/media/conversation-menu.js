@@ -142,7 +142,8 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     trigger.setAttribute("aria-expanded","true");
     menu.showPopover({source:trigger});
     position();
-    by("sidePinAction").focus({preventScroll:true});
+    const preview=by("sidePreviewResultAction");
+    (preview.hidden ? by("sidePinAction") : preview).focus({preventScroll:true});
   }
   function close() {
     menu.hidePopover();
@@ -272,9 +273,10 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
       const step = event.key === "ArrowDown" ? 1 : -1;
       items[(index+step+items.length)%items.length].focus();
     } else {
-      const shortcut = items.find(item => item.getAttribute("aria-keyshortcuts") === event.key.toUpperCase());
-      if (!shortcut || event.repeat) return;
-      shortcut.click();
+      const key=event.key===" " ? "Space" : event.key.toUpperCase();
+      const shortcut = items.find(item => item.getAttribute("aria-keyshortcuts") === key);
+      if (!shortcut) return;
+      if (!event.repeat) shortcut.click();
     }
     event.preventDefault();
     event.stopPropagation();

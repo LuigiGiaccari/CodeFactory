@@ -315,13 +315,17 @@ function attachmentSavings(by) {
   // compare the text. Reattaching as a selection may change the heading.
   const encoder=new TextEncoder();
   const tokens=text=>Math.ceil((encoder.encode(JSON.stringify(text)).length-2)/4);
-  return (format,location)=>{
+  const excerpt=by("attachmentExcerpt"), apply=by("applyAttachmentLines");
+  return (format,location,canTrim)=>{
     panel.hidden=true;
     panel.open=false;
+    apply.hidden=!canTrim;
+    excerpt.hidden=true;
+    excerpt.textContent="";
     start.oninput=end.oninput=null;
-    if (!format) return;
+    if (!format || !canTrim) return;
     const text=by("attachmentText").textContent;
-    const lines=text.match(/[^\n]*\n|[^\n]+$/g) || [];
+    const lines=text.match(/[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$/g) || [];
     if (lines.length<2) return;
     const first=location?.startLine ?? 1, last=first+lines.length-1;
     start.value=start.min=end.min=first;
@@ -329,12 +333,20 @@ function attachmentSavings(by) {
     const full=tokens(text);
     start.oninput=end.oninput=()=>{
       const a=start.valueAsNumber, b=end.valueAsNumber;
+      apply.disabled=true;
+      excerpt.hidden=true;
       if (!Number.isInteger(a) || !Number.isInteger(b) || a<first || b>last || a>b) {
         output.textContent="Choose a range within lines "+first+"–"+last+".";
         return;
       }
-      const kept=tokens(lines.slice(a-first,b-first+1).join(""));
+      const selected=lines.slice(a-first,b-first+1).join("");
+      const kept=tokens(selected);
       output.textContent="Text ≈ "+kept.toLocaleString()+" tokens · save ≈ "+(full-kept).toLocaleString()+" tokens";
+      if (selected===text) return;
+      if (b-a>=256) { output.textContent+=" · Select up to 256 lines."; return; }
+      excerpt.textContent=selected;
+      excerpt.hidden=false;
+      apply.disabled=false;
     };
     start.oninput();
     panel.hidden=false;
@@ -350,6 +362,11 @@ function createAttachmentChips(by, post, review) {
   const heading=by("attachmentReviewHeading"), defaultHeading=heading.textContent;
   const actions=dialog.querySelector(".attachment-preview-header"), sourceBar=by("attachmentSourceReview");
   const picker = by("pendingAttachments");
+  by("applyAttachmentLines").onclick=()=>{
+    by("applyAttachmentLines").disabled=true;
+    post("applyAttachmentLines",{id:picker.value,draftKey:sourceDraft,
+      startLine:by("attachmentStart").valueAsNumber,endLine:by("attachmentEnd").valueAsNumber});
+  };
   const choices = by("attachmentChoices");
   const warnings=by("attachmentWarnings"), reviewChanges=by("reviewAttachmentChanges");
   const nextFile=by("nextAffectedAttachment");
@@ -635,7 +652,7 @@ function createAttachmentChips(by, post, review) {
   function update(items,undo,draftKey,resolvedId) {
     const undoFocused = document.activeElement===by("undoAttachmentRemoval");
     removal=undo && {id:undo.id,draftKey};
-    by("removedAttachmentName").textContent=undo ? "Removed "+undo.label+"." : "";
+    by("removedAttachmentName").textContent=undo ? (undo.trimmed ? "Shortened " : "Removed ")+undo.label+"." : "";
     by("removedAttachment").hidden=!undo;
     const pending = new Map(items.map(item => [item.id,item]));
     const previous = [...list.children];
@@ -693,9 +710,9 @@ function createAttachmentChips(by, post, review) {
         cost.textContent=cost.hidden ? "" : "≈ "+tokens.toLocaleString()+" tokens";
       }
     },
-    textPreview(format,location) {
+    textPreview(format,location,canTrim) {
       search.close();
-      savings(format,location);
+      savings(format,location,canTrim);
       textPreview(format);
       search.setLocation(location);
       search.update();
@@ -1025,7 +1042,10 @@ function setupPermissionLayout(by) {
   routerEditor.after(suggestionSettings);
   const modelLayout = by("desktopModelLayout").content;
   const routing = modelLayout.querySelector(".model-routing"), footer = modelLayout.querySelector(".model-footer");
-  modelDialog.querySelector(".model-top").after(by("modelSearch"));
+  const searchRow=modelLayout.querySelector(".model-search-row");
+  modelDialog.querySelector(".model-top").after(searchRow);
+  searchRow.prepend(by("modelSearch"));
+  searchRow.append(modelLayout.querySelector("#modelSort"));
   const filterRow = modelLayout.querySelector(".model-filter-row");
   by("modelFilters").before(filterRow);
   filterRow.append(by("modelFilters"),modelDialog.querySelector(".model-results"));
@@ -1090,6 +1110,8 @@ function setupPermissionLayout(by) {
   by("usageTokenDetails").querySelector("summary").after(by("usageMix"));
   const historyStats=by("inferenceHistoryStats");
   by("inferenceModel").before(by("inferenceOrder"));
+  by("failedInferences").after(by("exportCalls"));
+  by("exportCalls").closest(".summary-header").after(by("exportCallOptions"));
   historyStats.append(by("insightStart").closest("dl"),by("inferenceTotals"),by("inferenceMix"));
   by("inferenceHistoryFull").after(historyStats);
   const callDetails=document.createElement("div");
@@ -1394,30 +1416,76 @@ function setupPermissionLayout(by) {
     closeBackground(selectedTab());
     query.focus();
   };
-  let previewTokens;
+  let previewTokens, skipped;
   document.getElementById("closeFinishedTabs").onclick = () => {
-    previewTokens = new Set(localTabs.filter(tab=>!tab.finishedBlock).map(tab=>tab.closeToken));
+    // Freeze the matching local tabs at preview time. A later update may
+    // invalidate a selection, but must never add another tab to the batch.
+    const matches=localTabs.filter(tab=>choices.querySelector("#tabChoice-"+tab.id));
+    previewTokens = new Set(matches.filter(tab=>!tab.finishedBlock).map(tab=>tab.closeToken));
+    skipped=new Set();
+    const note=document.getElementById("finishedTabsScope");
+    note.hidden=!query.value.trim();
+    note.textContent="Matching “"+query.value.trim()+"” · "+matches.length+" of "+localTabs.length+" tabs in this window";
     renderFinished();
     finished.showModal();
   };
+  function selectedTokens() {
+    return localTabs.filter(tab=>!tab.finishedBlock && previewTokens.has(tab.closeToken) &&
+      !skipped.has(tab.closeToken) && choices.querySelector("#tabChoice-"+tab.id)).map(tab=>tab.closeToken);
+  }
+  function updateConfirmation() {
+    const count=selectedTokens().length;
+    confirmFinished.disabled = !count;
+    confirmFinished.textContent = count ? "Close "+count+(count===1 ? " tab" : " tabs") : "No tabs to close";
+  }
   function renderFinished() {
+    const focused=document.activeElement;
+    const focusId=finishedList.contains(focused) && focused.id;
+    const scroll=finishedList.scrollTop;
     finishedList.replaceChildren();
     const closing = [], kept = [];
     for (const tab of localTabs) {
+      if (!choices.querySelector("#tabChoice-"+tab.id)) continue;
       const block = tab.finishedBlock || (!previewTokens.has(tab.closeToken) && "Changed since preview");
       const row = document.createElement("li"), status = document.createElement("small");
       row.title = [tab.title,tab.project,tab.tree,tab.folder].filter(Boolean).join(" · ");
-      status.textContent = block ? "Keep · "+block : "Close";
-      if (!block) row.dataset.closing = "";
-      row.append(tab.title,status);
+      const title=document.createElement("span"), location=document.createElement("small");
+      title.textContent=tab.title;
+      title.className="finished-title";
+      location.textContent=[tab.project || "Standalone chats",tab.folder?.split(/[\\/]/).filter(Boolean).at(-1),tab.tree].filter(Boolean).join(" · ");
+      title.append(location);
+      if (!block) {
+        const toggle=document.createElement("input"), label=document.createElement("label");
+        toggle.type="checkbox";
+        toggle.checked=!skipped.has(tab.closeToken);
+        toggle.id="finishTab-"+tab.id;
+        label.append(toggle,title);
+        row.append(label);
+        function sync() {
+          row.toggleAttribute("data-closing",toggle.checked);
+          status.textContent=toggle.checked ? "Close" : "Keep";
+        }
+        toggle.onchange=()=>{
+          if (toggle.checked) skipped.delete(tab.closeToken);
+          else skipped.add(tab.closeToken);
+          sync();
+          updateConfirmation();
+        };
+        sync();
+      } else {
+        row.append(title);
+        status.textContent="Keep · "+block;
+      }
+      row.append(status);
       (block ? kept : closing).push(row);
     }
     finishedList.append(...closing,...kept);
-    confirmFinished.disabled = !closing.length;
-    confirmFinished.textContent = closing.length ? "Close "+closing.length+(closing.length===1 ? " tab" : " tabs") : "No tabs to close";
+    finishedList.scrollTop=scroll;
+    if (focusId) document.getElementById(focusId)?.focus({preventScroll:true});
+    updateConfirmation();
   }
   confirmFinished.onclick = () => {
-    const tokens = localTabs.filter(tab=>!tab.finishedBlock && previewTokens.has(tab.closeToken)).map(tab=>tab.closeToken);
+    const tokens = selectedTokens();
     finished.close();
     query.focus();
     if (tokens.length) api.postMessage({type:"closeBackgroundTabs",finished:true,tokens});
