@@ -7,7 +7,7 @@
   // Dispatch to the original controls so their current locks and review flows apply.
   const groups = {
     Workspace: [
-      ["workspaceJump","Jump to project or chat","switch search saved archived conversations folders",undefined,"Control+K"],
+      ["workspaceJump","Jump to project or chat","switch search archived conversations folders",undefined,"Control+K"],
       ["chooseWorkspace","Open folder","workspace directory browse"],
       ["newProject","New project","group folders"],
       ["workspaceSchedules","Manage scheduled follow-ups","workspace schedules overdue reminders reschedule cancel"],
