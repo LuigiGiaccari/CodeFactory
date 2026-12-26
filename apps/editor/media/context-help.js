@@ -40,7 +40,7 @@
       return;
     }
     // Keep neighboring chat rows clickable while a status tooltip is open.
-    if (owner.matches(".side-session-list button[data-session-id]") &&
+    if (owner.matches(".side-session-list button[data-session-id], .attention-open") &&
         box.right + gap + tip.offsetWidth <= innerWidth - edge) {
       tip.style.left = box.right + gap + "px";
       tip.style.top = Math.max(edge,Math.min(box.top,innerHeight - edge - tip.offsetHeight)) + "px";
@@ -76,6 +76,7 @@
     if (event.pointerType === "touch") return;
     if (event.target === tip) return clearTimeout(timer);
     const target = helpTarget(event.target);
+    if (owner && owner!==target && event.target.closest("button,input,select,textarea,a,summary")) close();
     if (!target || target === helpTarget(event.relatedTarget)) return;
     clearTimeout(timer);
     timer = setTimeout(() => show(target), 350);

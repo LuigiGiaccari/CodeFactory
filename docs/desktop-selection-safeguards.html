@@ -1,0 +1,652 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Factory 0.2.35 | 72 desktop improvements</title>
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:6rem;color-scheme:dark;--base:#10171d;--paper:#1a242c;--soft:#27353d;--line:#374952;--ink:#edf5f8;--muted:#b4c5cf;--teal:#9ce3d6;--warm:#f6cb90}
+body{margin:0;color:var(--ink);background:var(--base);font:16px/1.53 "Segoe UI",sans-serif}main,header,.filters{width:min(1580px,96%);margin:auto;padding-inline:2%}
+header{padding-block:46px 24px}h1,h2{line-height:1.13;letter-spacing:-.03em;margin:10px 0 16px}h1{font-size:clamp(34px,4.2vw,64px)}h2{font-size:clamp(23px,2.4vw,36px)}p{max-width:90ch;margin:0 0 10px;color:var(--muted)}
+b,small,strong{color:var(--teal);font-weight:650}b{letter-spacing:.1em;text-transform:uppercase;font-size:13px}
+nav{position:sticky;top:0;z-index:2;background:var(--base);border-block:1px solid var(--line)}
+.filters{display:flex;gap:12px;padding-block:12px;align-items:center;flex-wrap:wrap}
+button,input,select{font:inherit;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-width:0;max-width:100%}input{flex:1 1 14rem}select{flex:1 1 10rem}button,select{cursor:pointer}button:enabled:hover{border-color:var(--teal);background:var(--soft)}button:disabled{opacity:.5}
+:focus-visible{outline:3px solid var(--teal);outline-offset:3px}a{color:var(--teal);text-decoration:none}a:hover{text-decoration:underline}
+section{margin:26px auto 42px;border:1px solid var(--line);border-radius:18px;padding:clamp(14px,2.2vw,32px);background:var(--paper)}
+section>a{float:right}section>small{float:right;margin-inline-end:18px}section:target{border-color:var(--teal)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:24px}figure{margin:0;min-width:0;display:flex;flex-direction:column;gap:10px}
+figcaption{color:var(--warm);font-size:14px;font-weight:650}figure+figure figcaption{color:var(--teal)}
+figure p{margin:0;min-height:4.6em;color:var(--ink);font-size:16px}figure:first-child p{color:var(--muted)}
+.gallery{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap}.gallery button{padding:0;position:relative;overflow:hidden;flex:1 1 45%;background:#0d1218;cursor:zoom-in}
+.gallery button:only-child{flex-basis:100%}.gallery img{display:block;width:100%;height:auto;max-height:68vh;object-fit:contain}
+.gallery span{display:block;padding:7px 10px;color:var(--muted);font-size:14px;text-align:left;background:var(--base)}
+dialog{background:var(--base);color:inherit;border:1px solid var(--line);max-width:98vw;width:fit-content;padding:10px;border-radius:12px;max-height:98dvh}
+dialog::backdrop{background:#040b10e8}dialog header{padding:0 0 10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%}dialog strong{flex:1;min-width:12rem}dialog div{overflow:auto;max-height:77dvh}dialog img{max-height:76dvh;max-width:94vw;display:block;margin:auto;cursor:zoom-in}dialog img.full{max-width:none;max-height:none;cursor:zoom-out}
+#empty{margin:30px auto}body:has(dialog[open]){overflow:hidden}
+@media(max-width:750px){html{scroll-padding-top:11rem}.filters{gap:6px;padding-block:6px}.filters input{flex-basis:100%}select{flex-basis:9rem}nav button,nav output,nav select,nav input{font-size:14px;padding:6px}.grid{grid-template-columns:1fr}section>small{display:none}.gallery button{flex-basis:100%}}
+@media print{html{color-scheme:light;--base:white;--paper:white;--ink:#122;--muted:#334;--teal:#06584e;--warm:#843816;--line:#aaa}section{break-inside:avoid}nav,section>a{display:none}}
+</style></head>
+<body id="top"><header><b>Code Factory &nbsp; / &nbsp; Windows desktop &nbsp; / &nbsp; 0.2.35</b>
+<h1>72 changes, side by side</h1>
+<p>Compare the original 0.2.33 scan with the candidate 0.2.35 desktop. Version 0.2.34 shipped between the scan and this update. The images use disposable sample chats and local projects.</p>
+<p>Select any screenshot to enlarge it. Use the arrow keys to compare views, click for full size and press Esc to return.</p></header>
+<nav aria-label="Filter comparisons"><div class="filters"><input type="search" aria-label="Search comparisons" placeholder="Find an improvement by number or keyword"><select aria-label="Area"><option value="">All areas</option><option>Attachments</option><option>Drafts and tabs</option><option>Prompt editing</option><option>Git and worktrees</option><option>Skills and agents</option><option>Usage and exports</option><option>Schedules</option><option>Search and navigation</option><option>Files and Quick Open</option><option>Review activity</option><option>Reply tables</option><option>Browser and settings</option></select><button id="reset">Reset</button><output aria-live="polite">72 of 72</output></div></nav>
+<main><p id="empty" hidden>No matches. Clear a filter or try a shorter search.</p>
+<section id="change-01" data-area="Attachments"><a href="#change-01" aria-label="Link to change 01">#01</a><small>First 10</small><b>Attachments</b><h2>Keep unchecked lines out of draft attachments</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>With one line of context, I selected lines 2–6 and unchecked line 4. Preview said “1 excluded”. The actual attachment still contained evaluate(&#x27;storm&#x27;) from line 4.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/01-before.png" alt="01 · Keep unchecked lines out of draft attachments · Before · 0.2.33 · Preview with line 4 unchecked"><span>Preview with line 4 unchecked</span></button>
+<button><img src="images/desktop-selection-safeguards/01-before-2.png" alt="01 · Keep unchecked lines out of draft attachments · Before · 0.2.33 · Draft attachment with line 4 included"><span>Draft attachment with line 4 included</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Unchecked lines stop surrounding context. Check the separate ranges and attachment count before adding them.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/01-after.png" alt="01 · Keep unchecked lines out of draft attachments · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-02" data-area="Drafts and tabs"><a href="#change-02" aria-label="Link to change 02">#02</a><small>First 10</small><b>Drafts and tabs</b><h2>Keep Ctrl+Delete from closing a chat during search</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I typed “September report” in the tab switcher and placed the caret before “report”. Ctrl+Delete closed the matching chat and left the query intact. The chat moved to Recently closed.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/02-before.png" alt="02 · Keep Ctrl+Delete from closing a chat during search · Before · 0.2.33 · Cursor in the tab query"><span>Cursor in the tab query</span></button>
+<button><img src="images/desktop-selection-safeguards/02-before-2.png" alt="02 · Keep Ctrl+Delete from closing a chat during search · Before · 0.2.33 · The match moves to Recently closed"><span>The match moves to Recently closed</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Ctrl+Delete edits the search field. Use Ctrl+Shift+Delete to close the selected tab.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/02-after.png" alt="02 · Keep Ctrl+Delete from closing a chat during search · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-03" data-area="Prompt editing"><a href="#change-03" aria-label="Link to change 03">#03</a><small>First 10</small><b>Prompt editing</b><h2>Preserve skipped matches after a single replacement</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I unchecked line 2 of four PORT hits, then replaced line 1. The preview rechecked line 2, highlighted it next and changed to “0 skipped”.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/03-before.png" alt="03 · Preserve skipped matches after a single replacement · Before · 0.2.33 · Line 2 skipped"><span>Line 2 skipped</span></button>
+<button><img src="images/desktop-selection-safeguards/03-before-2.png" alt="03 · Preserve skipped matches after a single replacement · Before · 0.2.33 · Line 2 reselected"><span>Line 2 reselected</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Skipping a match survives a different-length replacement. Undo restores the previous choices.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/03-after.png" alt="03 · Preserve skipped matches after a single replacement · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-04" data-area="Git and worktrees"><a href="#change-04" aria-label="Link to change 04">#04</a><small>First 10</small><b>Git and worktrees</b><h2>Preview visible Git changes without losing the selection</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I filtered 29 selected changes to forecast.js and clicked Review visible. The path filter cleared, 27 changes became unchecked and the two selected changes scrolled out of view.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/04-before.png" alt="04 · Preview visible Git changes without losing the selection · Before · 0.2.33 · Filtered hunk selection"><span>Filtered hunk selection</span></button>
+<button><img src="images/desktop-selection-safeguards/04-before-2.png" alt="04 · Preview visible Git changes without losing the selection · Before · 0.2.33 · After Review visible"><span>After Review visible</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Preview the visible patches without losing your saved selection. Changing the selection is a separate action.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/04-after.png" alt="04 · Preview visible Git changes without losing the selection · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-05" data-area="Skills and agents"><a href="#change-05" aria-label="Link to change 05">#05</a><small>First 10</small><b>Skills and agents</b><h2>Protect workspace-wide skill changes</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>Clearing Enable all immediately switched off all 17 skills, including five built-ins, and deactivated two pending chat choices. There was no undo.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/05-before.png" alt="05 · Protect workspace-wide skill changes · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Review which switches a bulk change will affect. Undo restores their previous states.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/05-after.png" alt="05 · Protect workspace-wide skill changes · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-06" data-area="Usage and exports"><a href="#change-06" aria-label="Link to change 06">#06</a><small>First 10</small><b>Usage and exports</b><h2>Keep the selected export scope</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I chose Selected call only for call 32. After Escape and reopening Export calls, call 32 was still selected but the export had expanded from 1 row to all 180 calls.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/06-before.png" alt="06 · Keep the selected export scope · Before · 0.2.33 · One call selected for export"><span>One call selected for export</span></button>
+<button><img src="images/desktop-selection-safeguards/06-before-2.png" alt="06 · Keep the selected export scope · Before · 0.2.33 · Scope after reopening"><span>Scope after reopening</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Reopen Export in the same conversation to reuse the chosen scope. Each format shows its row count. If the selection is unavailable, choose a scope to continue.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/06-after.png" alt="06 · Keep the selected export scope · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-07" data-area="Schedules"><a href="#change-07" aria-label="Link to change 07">#07</a><small>First 10</small><b>Schedules</b><h2>Separate rescheduling one run from moving the series</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>In Edit follow-up, I moved a weekday run to Sunday at 6:17 PM. The preview moved the first occurrence and kept the remaining ones at 8:30 AM. The recurring rule was read-only.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/07-before.png" alt="07 · Separate rescheduling one run from moving the series · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Choose between moving only the next run and changing a supported recurring time. Check the dates before saving.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/07-after.png" alt="07 · Separate rescheduling one run from moving the series · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-08" data-area="Drafts and tabs"><a href="#change-08" aria-label="Link to change 08">#08</a><small>First 10</small><b>Drafts and tabs</b><h2>Include parked drafts in the tab filter</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I switched away from a private draft within a secondary tab. The tab switcher labeled that tab “Unsent draft”, but choosing Drafts (0) hid it.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/08-before.png" alt="08 · Include parked drafts in the tab filter · Before · 0.2.33 · Tab with unsent work"><span>Tab with unsent work</span></button>
+<button><img src="images/desktop-selection-safeguards/08-before-2.png" alt="08 · Include parked drafts in the tab filter · Before · 0.2.33 · Drafts filter"><span>Drafts filter</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>The draft filter includes parked work. Open a tab’s parked drafts from its result.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/08-after.png" alt="08 · Include parked drafts in the tab filter · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-09" data-area="Drafts and tabs"><a href="#change-09" aria-label="Link to change 09">#09</a><small>First 10</small><b>Drafts and tabs</b><h2>Resume at a search hit inside a folded paste</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>Drafts found “59. Check sensor” in an untouched 98-line paste. Resume reported “The draft changed. The selected text could not be found.”</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/09-before.png" alt="09 · Resume at a search hit inside a folded paste · Before · 0.2.33 · Search hit inside a paste"><span>Search hit inside a paste</span></button>
+<button><img src="images/desktop-selection-safeguards/09-before-2.png" alt="09 · Resume at a search hit inside a folded paste · Before · 0.2.33 · Resume warning"><span>Resume warning</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Follow a match into the folded paste and read the matching line in context.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/09-after.png" alt="09 · Resume at a search hit inside a folded paste · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-10" data-area="Attachments"><a href="#change-10" aria-label="Link to change 10">#10</a><small>First 10</small><b>Attachments</b><h2>Confirm before attaching an outdated file selection</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I highlighted lines 3–5 in Files, replaced the file on disk with one line, then clicked Add to message. The app returned to chat with the old text attached and a source warning.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/10-before.png" alt="10 · Confirm before attaching an outdated file selection · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>If the file changed on disk, choose between reloading it and explicitly attaching the saved selection.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/10-after.png" alt="10 · Confirm before attaching an outdated file selection · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-11" data-area="Drafts and tabs"><a href="#change-11" aria-label="Link to change 11">#11</a><small>Next</small><b>Drafts and tabs</b><h2>Show a saved draft once across tabs</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I saved “Check this second chart too” from a secondary tab. Searching all open tabs for “chart” counted the same saved draft twice, once under each tab.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/11-before.png" alt="11 · Show a saved draft once across tabs · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Identical saved drafts appear together. Pick where to resume, while independent edits stay separate.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/11-after.png" alt="11 · Show a saved draft once across tabs · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-12" data-area="Prompt editing"><a href="#change-12" aria-label="Link to change 12">#12</a><small>Next</small><b>Prompt editing</b><h2>Include folded text in prompt Find</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>The prompt’s Find reported “No matches” for PORT while the visible paste label contained PORT. Drafts could find that word throughout the same paste.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/12-before.png" alt="12 · Include folded text in prompt Find · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Find lists matches in folded pastes separately. Open a match to inspect or edit the paste.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/12-after.png" alt="12 · Include folded text in prompt Find · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-13" data-area="Search and navigation"><a href="#change-13" aria-label="Link to change 13">#13</a><small>Next</small><b>Search and navigation</b><h2>Find exact identifiers across conversations</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>Searching chats for “sensor 1” returned 11 hits. Sensor 19 appeared first and the exact message was below the visible list.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/13-before.png" alt="13 · Find exact identifiers across conversations · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Use Match case and Whole word to distinguish similar identifiers in chat search.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/13-after.png" alt="13 · Find exact identifiers across conversations · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-14" data-area="Search and navigation"><a href="#change-14" aria-label="Link to change 14">#14</a><small>Next</small><b>Search and navigation</b><h2>Preserve folder choices when switching the writable root</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I checked Depot as a read folder, switched the writable folder to Depot, then switched back to Harbor. The previously checked Depot was gone from the selection.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/14-before.png" alt="14 · Preserve folder choices when switching the writable root · Before · 0.2.33 · Depot selected for reading"><span>Depot selected for reading</span></button>
+<button><img src="images/desktop-selection-safeguards/14-before-2.png" alt="14 · Preserve folder choices when switching the writable root · Before · 0.2.33 · After switching back to Harbor"><span>After switching back to Harbor</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Switch the writable folder and back. Previously checked folders return when eligible. Read and write scopes appear together before creation.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/14-after.png" alt="14 · Preserve folder choices when switching the writable root · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-15" data-area="Search and navigation"><a href="#change-15" aria-label="Link to change 15">#15</a><small>Next</small><b>Search and navigation</b><h2>Fit the conversation search to a short window</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>At 550 × 585, the open results drawer, return bar and composer filled the window. No transcript text was visible to check the selected match.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/15-before.png" alt="15 · Fit the conversation search to a short window · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Choose One row to follow the current hit alongside the conversation. All rows brings the list back without clearing the query.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/15-after.png" alt="15 · Fit the conversation search to a short window · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-16" data-area="Attachments"><a href="#change-16" aria-label="Link to change 16">#16</a><small>Next</small><b>Attachments</b><h2>Keep the selected attachment range in view after Find closes</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>After finding gauge091 and adjusting the selection to lines 90–101, Escape closed Find and scrolled the file to line 1. The inputs still showed 90–101.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/16-before.png" alt="16 · Keep the selected attachment range in view after Find closes · Before · 0.2.33 · Selected lines"><span>Selected lines</span></button>
+<button><img src="images/desktop-selection-safeguards/16-before-2.png" alt="16 · Keep the selected attachment range in view after Find closes · Before · 0.2.33 · After closing Find"><span>After closing Find</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Closing Find leaves the selected lines in view. Use the range shortcut to return to them.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/16-after.png" alt="16 · Keep the selected attachment range in view after Find closes · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-17" data-area="Attachments"><a href="#change-17" aria-label="Link to change 17">#17</a><small>Next</small><b>Attachments</b><h2>Resolve excerpt capacity without abandoning ranges</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>With eight files attached, I kept lines 8–12 and selected 96–100. The inspector reported that two slots were needed and disabled all three range actions.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/17-before.png" alt="17 · Resolve excerpt capacity without abandoning ranges · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Combine passages into one labeled excerpt when there are too few attachment slots. Inspect the size before applying.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/17-after.png" alt="17 · Resolve excerpt capacity without abandoning ranges · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-18" data-area="Files and Quick Open"><a href="#change-18" aria-label="Link to change 18">#18</a><small>Next</small><b>Files and Quick Open</b><h2>Reload stale Quick Open previews in place</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I changed inspection.js after previewing lines 6–15. Add to draft rejected it and told me to search again, leaving the old preview and the same Add button.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/18-before.png" alt="18 · Reload stale Quick Open previews in place · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Refresh a changed preview in Quick Open. Check the same range against the updated file before attaching it.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/18-after.png" alt="18 · Reload stale Quick Open previews in place · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-19" data-area="Files and Quick Open"><a href="#change-19" aria-label="Link to change 19">#19</a><small>Next</small><b>Files and Quick Open</b><h2>Keep both parts of a long range accessible</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>Quick Open split lines 9–340 into two choices. Selecting 9–264 replaced the original query and removed the shortcut to 265–340.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/19-before.png" alt="19 · Keep both parts of a long range accessible · Before · 0.2.33 · Two possible ranges"><span>Two possible ranges</span></button>
+<button><img src="images/desktop-selection-safeguards/19-before-2.png" alt="19 · Keep both parts of a long range accessible · Before · 0.2.33 · After picking the first part"><span>After picking the first part</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Use the range navigator to inspect each part of a long selection. Attach both when space allows.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/19-after.png" alt="19 · Keep both parts of a long range accessible · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-20" data-area="Git and worktrees"><a href="#change-20" aria-label="Link to change 20">#20</a><small>Next</small><b>Git and worktrees</b><h2>Synchronize Find with the change I jumped to</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I searched for 3.14 and jumped to change 4 at line 77. Find still showed 1 of 5. Next moved backward to line 27.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/20-before.png" alt="20 · Synchronize Find with the change I jumped to · Before · 0.2.33 · Jump to line 77"><span>Jump to line 77</span></button>
+<button><img src="images/desktop-selection-safeguards/20-before-2.png" alt="20 · Synchronize Find with the change I jumped to · Before · 0.2.33 · Next match moves backward"><span>Next match moves backward</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Jump to a matching change. Find now continues from that match instead of the previous location.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/20-after.png" alt="20 · Synchronize Find with the change I jumped to · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-21" data-area="Git and worktrees"><a href="#change-21" aria-label="Link to change 21">#21</a><small>Next</small><b>Git and worktrees</b><h2>Keep Matching patches only through a zero-result search</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I limited the 148 gauge matches to two patches, enabled Whole word and got no matches. Switching to 3.14 brought back one matching file, but the filter was unchecked and all 29 patches were visible.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/21-before.png" alt="21 · Keep Matching patches only through a zero-result search · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Matching patches stays on when the query returns zero results. Clear the restriction explicitly to see everything.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/21-after.png" alt="21 · Keep Matching patches only through a zero-result search · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-22" data-area="Git and worktrees"><a href="#change-22" aria-label="Link to change 22">#22</a><small>Next</small><b>Git and worktrees</b><h2>Make the scope of an empty Git filter unmistakable</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>The pattern gauge-0[13579] produced a blank list and zero visible changes. Review batch (28 files) remained the primary action.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/22-before.png" alt="22 · Make the scope of an empty Git filter unmistakable · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>An empty path filter explains literal matching and distinguishes selected changes outside the filter.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/22-after.png" alt="22 · Make the scope of an empty Git filter unmistakable · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-23" data-area="Review activity"><a href="#change-23" aria-label="Link to change 23">#23</a><small>Next</small><b>Review activity</b><h2>Inspect every failure without leaving review</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>The result preview showed only the first of three failed commands. Searching for “valve” found nothing, even though the second command reported a bad valve.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/23-before.png" alt="23 · Inspect every failure without leaving review · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Choose a failed command by name and exit code. Search just that log or step across failures.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/23-after.png" alt="23 · Inspect every failure without leaving review · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-24" data-area="Review activity"><a href="#change-24" aria-label="Link to change 24">#24</a><small>Next</small><b>Review activity</b><h2>Keep tooltips clear of the next action</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>After I backed out of the preview, the focused chat’s tooltip covered the Failed command button and intercepted attempts to click it. Keyboard activation still worked.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/24-before.png" alt="24 · Keep tooltips clear of the next action · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Move from a row toward its controls. Plain help stays out of the way of clicks.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/24-after.png" alt="24 · Keep tooltips clear of the next action · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-25" data-area="Usage and exports"><a href="#change-25" aria-label="Link to change 25">#25</a><small>Next</small><b>Usage and exports</b><h2>Identify a comparison outside the active filter</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I pinned successful call 180 and filtered to four failures. The comparison still showed 180 beside failed call 156 without either call’s status.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/25-before.png" alt="25 · Identify a comparison outside the active filter · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>See both outcomes, inspect a pinned call outside the current filter and return to the same results.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/25-after.png" alt="25 · Identify a comparison outside the active filter · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-26" data-area="Reply tables"><a href="#change-26" aria-label="Link to change 26">#26</a><small>Next</small><b>Reply tables</b><h2>Make a cleared table search truly clear</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I cleared an unsuccessful Exact cell search in Channel, then searched for 70214. The number was visible in the Sensor column, but Find still said “No matches”.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/26-before.png" alt="26 · Make a cleared table search truly clear · Before · 0.2.33 · After Clear search"><span>After Clear search</span></button>
+<button><img src="images/desktop-selection-safeguards/26-before-2.png" alt="26 · Make a cleared table search truly clear · Before · 0.2.33 · After Reset view"><span>After Reset view</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Clear search resets the column and match mode while preserving sort and copy choices. The field’s × clears just the query.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/26-after.png" alt="26 · Make a cleared table search truly clear · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-27" data-area="Reply tables"><a href="#change-27" aria-label="Link to change 27">#27</a><small>Next</small><b>Reply tables</b><h2>Honor column choices in the row reader</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>With two columns selected for copying, Read row still showed all nine fields and offered a single Copy record action. Its scope was unclear.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/27-before.png" alt="27 · Honor column choices in the row reader · Before · 0.2.33 · Two columns selected"><span>Two columns selected</span></button>
+<button><img src="images/desktop-selection-safeguards/27-before-2.png" alt="27 · Honor column choices in the row reader · Before · 0.2.33 · Reader still shows all fields"><span>Reader still shows all fields</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Choose between the selected fields and the entire record. Both actions show their field counts.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/27-after.png" alt="27 · Honor column choices in the row reader · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-28" data-area="Schedules"><a href="#change-28" aria-label="Link to change 28">#28</a><small>Next</small><b>Schedules</b><h2>Keep the weekday label after saving</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I saved a Monday to Friday follow-up. The confirmation replaced the readable cadence with “cron 30 8 * * 1-5 (local time)” and the dates disappeared.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/28-before.png" alt="28 · Keep the weekday label after saving · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Read the weekday schedule and upcoming dates after saving. Expand details to inspect the expression.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/28-after.png" alt="28 · Keep the weekday label after saving · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-29" data-area="Skills and agents"><a href="#change-29" aria-label="Link to change 29">#29</a><small>Next</small><b>Skills and agents</b><h2>Keep skill rows usable in a small window</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>At 550 × 530, filtering with pending and inactive choices left just a section heading and the top edge of the first matching skill visible.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/29-before.png" alt="29 · Keep skill rows usable in a small window · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>A compact summary leaves more space for switches and Apply in a short window.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/29-after.png" alt="29 · Keep skill rows usable in a small window · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-30" data-area="Skills and agents"><a href="#change-30" aria-label="Link to change 30">#30</a><small>Next</small><b>Skills and agents</b><h2>Identify same-name skills even after scrolling</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I created personal and workspace copies of release-audit. Scrolling hid the personal heading while its selected row remained visible. Both copies had identical control names.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/30-before.png" alt="30 · Identify same-name skills even after scrolling · Before · 0.2.33 · Matching names in two scopes"><span>Matching names in two scopes</span></button>
+<button><img src="images/desktop-selection-safeguards/30-before-2.png" alt="30 · Identify same-name skills even after scrolling · Before · 0.2.33 · After scrolling"><span>After scrolling</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Scope labels distinguish same-name entries even after the section heading scrolls away.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/30-after.png" alt="30 · Identify same-name skills even after scrolling · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-31" data-area="Skills and agents"><a href="#change-31" aria-label="Link to change 31">#31</a><small>Next</small><b>Skills and agents</b><h2>Identify the selected rescan preview</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I modified two copies of release-audit and clicked the first Read instructions button. Both buttons looked identical and one unlabeled body appeared beneath the second item.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/31-before.png" alt="31 · Identify the selected rescan preview · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>The active rescan entry is highlighted. Its preview identifies the selected item and source.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/31-after.png" alt="31 · Identify the selected rescan preview · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-32" data-area="Skills and agents"><a href="#change-32" aria-label="Link to change 32">#32</a><small>Next</small><b>Skills and agents</b><h2>Remember different filters for Skills and Agents</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>After selecting two skills and switching to Agents, the old release-audit query was still active and the empty tab reported “2 selected · 2 active”.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/32-before.png" alt="32 · Remember different filters for Skills and Agents · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Switch between Skills and Agents to recover each tab’s own filter and clear it independently.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/32-after.png" alt="32 · Remember different filters for Skills and Agents · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-33" data-area="Browser and settings"><a href="#change-33" aria-label="Link to change 33">#33</a><small>Next</small><b>Browser and settings</b><h2>Refresh browser search after navigation</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I found two Harbor matches on a local page and followed a link to Departure log. The query stayed visible with a blank match count. Back behaved the same way.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/33-before.png" alt="33 · Refresh browser search after navigation · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Navigate while Find is open. The browser searches the new page and replaces the previous count.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/33-after.png" alt="33 · Refresh browser search after navigation · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-34" data-area="Browser and settings"><a href="#change-34" aria-label="Link to change 34">#34</a><small>Next</small><b>Browser and settings</b><h2>Let Escape cancel an address edit</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I typed a replacement URL without pressing Go. Escape closed the browser pane instead of restoring the currently loaded address. A previous invalid-address message also stayed visible while typing.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/34-before.png" alt="34 · Let Escape cancel an address edit · Before · 0.2.33 · Unsubmitted address"><span>Unsubmitted address</span></button>
+<button><img src="images/desktop-selection-safeguards/34-before-2.png" alt="34 · Let Escape cancel an address edit · Before · 0.2.33 · After Escape"><span>After Escape</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Escape discards an unsubmitted URL and restores the loaded address. Editing clears the old validation message.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/34-after.png" alt="34 · Let Escape cancel an address edit · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-35" data-area="Drafts and tabs"><a href="#change-35" aria-label="Link to change 35">#35</a><small>Further improvements</small><b>Drafts and tabs</b><h2>Show how many tabs match a search</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I searched five open tabs for “September”. The switcher showed one row, but both dropdowns still read (5). The 1-of-5 summary appeared only when opening the close dialog.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/35-before.png" alt="35 · Show how many tabs match a search · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Tab results distinguish open and recently closed matches and update counts as the query changes.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/35-after.png" alt="35 · Show how many tabs match a search · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-36" data-area="Prompt editing"><a href="#change-36" aria-label="Link to change 36">#36</a><small>Further improvements</small><b>Prompt editing</b><h2>Count only replacements that change the draft</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>With PORT in both fields, the preview showed four PORT → PORT edits and enabled Replace all (4).</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/36-before.png" alt="36 · Count only replacements that change the draft · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Identical replacements are excluded from the change count. Changes in capitalization still count.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/36-after.png" alt="36 · Count only replacements that change the draft · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-37" data-area="Prompt editing"><a href="#change-37" aria-label="Link to change 37">#37</a><small>Further improvements</small><b>Prompt editing</b><h2>Confirm how many replacements ran</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>Deleting PORT from five selected lines immediately showed “No matches” beside Undo. The only confirmation was manually inspecting the edited lines.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/37-before.png" alt="37 · Confirm how many replacements ran · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>The result beside Undo reports the number of replacements or removals and where they happened.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/37-after.png" alt="37 · Confirm how many replacements ran · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-38" data-area="Search and navigation"><a href="#change-38" aria-label="Link to change 38">#38</a><small>Further improvements</small><b>Search and navigation</b><h2>Find titles using separate keywords</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>Searching for “pier inventory” returned no conversations while “Review the east pier instrument inventory” was open in the same window.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/38-before.png" alt="38 · Find titles using separate keywords · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Search for separate words in a title or keep the phrase together.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/38-after.png" alt="38 · Find titles using separate keywords · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-39" data-area="Search and navigation"><a href="#change-39" aria-label="Link to change 39">#39</a><small>Further improvements</small><b>Search and navigation</b><h2>Distinguish a search hit’s chat and turn</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>Opening Checkpoint 7 from 20 hits in the September report showed “Match 15 of 21”. The navigation bar gave no indication of which chat or turn the next jump would open.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/39-before.png" alt="39 · Distinguish a search hit’s chat and turn · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>See the hit position within the current chat and the full result set. Restrict navigation to the current chat when useful.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/39-after.png" alt="39 · Distinguish a search hit’s chat and turn · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-40" data-area="Search and navigation"><a href="#change-40" aria-label="Link to change 40">#40</a><small>Further improvements</small><b>Search and navigation</b><h2>Group repeated project search results by chat</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>A project search for “sensor” produced a long column of identical September report titles. Other conversations fell below these individual message hits.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/40-before.png" alt="40 · Group repeated project search results by chat · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Expand the match count beneath a conversation to see further excerpts without losing the folder scope.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/40-after.png" alt="40 · Group repeated project search results by chat · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-41" data-area="Search and navigation"><a href="#change-41" aria-label="Link to change 41">#41</a><small>Further improvements</small><b>Search and navigation</b><h2>Find commands by keyboard shortcut</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>The action palette returned “No matching actions” for Ctrl+H, even though the prompt editor uses this shortcut.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/41-before.png" alt="41 · Find commands by keyboard shortcut · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Search for Ctrl+H or Control H to see where Find and replace works. Open the shortcut reference for the matching keys.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/41-after.png" alt="41 · Find commands by keyboard shortcut · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-42" data-area="Search and navigation"><a href="#change-42" aria-label="Link to change 42">#42</a><small>Further improvements</small><b>Search and navigation</b><h2>Explain which search options rule out a hit</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>With Match case and Whole word checked, “Calibrat” returned two separate “No matches” notices even while “calibration” was visible in the reply.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/42-before.png" alt="42 · Explain which search options rule out a hit · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>When filters exclude all hits, review the count for a less restrictive search. The query stays unchanged until you choose an option.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/42-after.png" alt="42 · Explain which search options rule out a hit · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-43" data-area="Attachments"><a href="#change-43" aria-label="Link to change 43">#43</a><small>Further improvements</small><b>Attachments</b><h2>Offer a direct fix for reversed line numbers</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>From 110 to 104 produced “Choose a range within lines 1–110” even though both endpoints were inside that range.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/43-before.png" alt="43 · Offer a direct fix for reversed line numbers · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Swap reversed line numbers or correct an endpoint that falls beyond the file.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/43-after.png" alt="43 · Offer a direct fix for reversed line numbers · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-44" data-area="Attachments"><a href="#change-44" aria-label="Link to change 44">#44</a><small>Further improvements</small><b>Attachments</b><h2>Replace multiple attachments in one review</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>With eight slots used and two files skipped, I chose one attachment to replace. The second incoming checkbox stayed disabled and there was only one replacement selector.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/44-before.png" alt="44 · Replace multiple attachments in one review · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Review replacement pairs together and apply or undo the set in one step.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/44-after.png" alt="44 · Replace multiple attachments in one review · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-45" data-area="Attachments"><a href="#change-45" aria-label="Link to change 45">#45</a><small>Further improvements</small><b>Attachments</b><h2>Search across all attached files</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>In a seven-file draft, searching “gauge” reported 110 matches in forecast.js. The inspector offered no way to search the remaining files together.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/45-before.png" alt="45 · Search across all attached files · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Switch Find to all attachments. See file-specific counts and move to the next matching file.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/45-after.png" alt="45 · Search across all attached files · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-46" data-area="Files and Quick Open"><a href="#change-46" aria-label="Link to change 46">#46</a><small>Further improvements</small><b>Files and Quick Open</b><h2>Offer recovery actions for a missing file</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>In Changed in this chat, I opened the Turn 2 patch for docs/shiplist.md. Open current file reported that the file no longer exists, but remained the only action.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/46-before.png" alt="46 · Offer recovery actions for a missing file · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Keep the recorded patch open while looking for the missing file by name, retrying the path or copying the patch.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/46-after.png" alt="46 · Offer recovery actions for a missing file · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-47" data-area="Files and Quick Open"><a href="#change-47" aria-label="Link to change 47">#47</a><small>Further improvements</small><b>Files and Quick Open</b><h2>Open long excerpts at the matching text</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>Find in files showed “tide warning” in a long log line. Preview opened at its first character with the highlighted phrase several screens below.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/47-before.png" alt="47 · Open long excerpts at the matching text · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Navigate highlighted matches inside a long excerpt without moving the selected range.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/47-after.png" alt="47 · Open long excerpts at the matching text · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-48" data-area="Files and Quick Open"><a href="#change-48" aria-label="Link to change 48">#48</a><small>Further improvements</small><b>Files and Quick Open</b><h2>Accept line links copied from code reviews</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>Quick Open found inspection.js:9:4 but reported “No matching files” for inspection.js#L42-L46.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/48-before.png" alt="48 · Accept line links copied from code reviews · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Paste a local path with #L42 or #L42-L46 to preview those lines.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/48-after.png" alt="48 · Accept line links copied from code reviews · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-49" data-area="Files and Quick Open"><a href="#change-49" aria-label="Link to change 49">#49</a><small>Further improvements</small><b>Files and Quick Open</b><h2>Keep the valid part of a range past the end of a file</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>Requesting lines 299–390 of a 350-line file offered Go to last line and Open file. The valid start at 299 had no direct recovery.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/49-before.png" alt="49 · Keep the valid part of a range past the end of a file · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Use the valid part of a range ending beyond the last line. Check the corrected endpoint before adding.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/49-after.png" alt="49 · Keep the valid part of a range past the end of a file · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-50" data-area="Git and worktrees"><a href="#change-50" aria-label="Link to change 50">#50</a><small>Further improvements</small><b>Git and worktrees</b><h2>Distinguish line numbers from numeric code in Jump</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>In Jump to a change, typing 26 showed a replacement at line 27 because the old value was 1.26. The requested line was absent from the result preview.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/50-before.png" alt="50 · Distinguish line numbers from numeric code in Jump · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Choose text or a line number in Jump. Select the old or new line numbering for the patch.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/50-after.png" alt="50 · Distinguish line numbers from numeric code in Jump · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-51" data-area="Git and worktrees"><a href="#change-51" aria-label="Link to change 51">#51</a><small>Further improvements</small><b>Git and worktrees</b><h2>Reuse a diff search in Jump to a change</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I opened Jump while searching all changes for the whole word 3.14. The jump input was empty and Whole word was off.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/51-before.png" alt="51 · Reuse a diff search in Jump to a change · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Bring the current diff query and matching options into Jump or begin a fresh search.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/51-after.png" alt="51 · Reuse a diff search in Jump to a change · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-52" data-area="Git and worktrees"><a href="#change-52" aria-label="Link to change 52">#52</a><small>Further improvements</small><b>Git and worktrees</b><h2>Explain which Git hunks were deliberately omitted</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>After I unchecked one hunk, the same panel showed “4 of 5 hunks” and “Alone · 4 of 4 selected”. I had to inspect the checkboxes to reconcile them.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/52-before.png" alt="52 · Explain which Git hunks were deliberately omitted · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Review separately how many hunks you excluded and how many selected hunks exceed the limit.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/52-after.png" alt="52 · Explain which Git hunks were deliberately omitted · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-53" data-area="Git and worktrees"><a href="#change-53" aria-label="Link to change 53">#53</a><small>Further improvements</small><b>Git and worktrees</b><h2>Count distinct paths separately from staged and unstaged patches</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>Filtering Git review to forecast.js showed two entries for the same file. Reviewing those entries produced a button labeled “Review batch (2 files)”.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/53-before.png" alt="53 · Count distinct paths separately from staged and unstaged patches · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>The summary counts patches and distinct files. Staged and unstaged entries remain independent.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/53-after.png" alt="53 · Count distinct paths separately from staged and unstaged patches · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-54" data-area="Git and worktrees"><a href="#change-54" aria-label="Link to change 54">#54</a><small>Further improvements</small><b>Git and worktrees</b><h2>Validate the worktree base before creation</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>New worktree accepted a partial base name, statio, with no suggestions, resolved revision or validity indicator. The test repository had no first commit.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/54-before.png" alt="54 · Validate the worktree base before creation · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Choose a local branch or validate a typed starting point before creating the worktree.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/54-after.png" alt="54 · Validate the worktree base before creation · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-55" data-area="Git and worktrees"><a href="#change-55" aria-label="Link to change 55">#55</a><small>Further improvements</small><b>Git and worktrees</b><h2>Explain what the new worktree will contain</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>Task worktrees showed the branch and path while the same checkout had staged, unstaged and untracked changes. The form did not say what would carry over.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/55-before.png" alt="55 · Explain what the new worktree will contain · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Review the source commit and how uncommitted changes are handled before creating the checkout.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/55-after.png" alt="55 · Explain what the new worktree will contain · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-56" data-area="Review activity"><a href="#change-56" aria-label="Link to change 56">#56</a><small>Further improvements</small><b>Review activity</b><h2>Keep the failed-command count unambiguous</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>One sample chat had three failed commands. Review activity showed “Failed commands (1)” and “1 failed”, while the chat correctly showed three.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/56-before.png" alt="56 · Keep the failed-command count unambiguous · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>The review queue reports both the number of chats and the number of failed commands.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/56-after.png" alt="56 · Keep the failed-command count unambiguous · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-57" data-area="Review activity"><a href="#change-57" aria-label="Link to change 57">#57</a><small>Further improvements</small><b>Review activity</b><h2>Resume a command log at the last hit</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I went to match 8 of 8 for “calibration” in a 48-line sample log. Reopening its result preview cleared the query and match count.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/57-before.png" alt="57 · Resume a command log at the last hit · Before · 0.2.33 · Last match selected"><span>Last match selected</span></button>
+<button><img src="images/desktop-selection-safeguards/57-before-2.png" alt="57 · Resume a command log at the last hit · Before · 0.2.33 · After reopening"><span>After reopening</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Switch between commands and return to your search, active match and reading position for unchanged output.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/57-after.png" alt="57 · Resume a command log at the last hit · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-58" data-area="Review activity"><a href="#change-58" aria-label="Link to change 58">#58</a><small>Further improvements</small><b>Review activity</b><h2>Search the contents of recorded changes</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>The word “calibration” was visible on an added line. Filtering Recorded changes by it hid both files because the filter searches paths only.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/58-before.png" alt="58 · Search the contents of recorded changes · Before · 0.2.33 · Change text visible"><span>Change text visible</span></button>
+<button><img src="images/desktop-selection-safeguards/58-before-2.png" alt="58 · Search the contents of recorded changes · Before · 0.2.33 · Path filter applied"><span>Path filter applied</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Choose Patch text to search recorded changes. Follow matches to the relevant files and lines.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/58-after.png" alt="58 · Search the contents of recorded changes · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-59" data-area="Usage and exports"><a href="#change-59" aria-label="Link to change 59">#59</a><small>Further improvements</small><b>Usage and exports</b><h2>Use one time unit for the entire comparison</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>The duration row compared 7.26 s with 1.34 s, then showed the change as −5,920 ms. I had to convert the difference to check the result.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/59-before.png" alt="59 · Use one time unit for the entire comparison · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Durations and the difference share one unit. Hover to inspect the exact millisecond values.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/59-after.png" alt="59 · Use one time unit for the entire comparison · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-60" data-area="Usage and exports"><a href="#change-60" aria-label="Link to change 60">#60</a><small>Further improvements</small><b>Usage and exports</b><h2>Export the two calls being compared</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>The comparison for calls 180 and 32 was on screen, but the menu let me export either the selected call or the whole result set.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/60-before.png" alt="60 · Export the two calls being compared · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Choose Compared calls in Export. CSV and Markdown include the two calls in comparison order, outcomes and metric changes, with missing values identified.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/60-after.png" alt="60 · Export the two calls being compared · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-61" data-area="Reply tables"><a href="#change-61" aria-label="Link to change 61">#61</a><small>Further improvements</small><b>Reply tables</b><h2>Keep the source row number visible after filtering</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>Filtering 12 rows to four and stepping to the second record showed “Row 2 of 4”. That record was row 10 in the reply.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/61-before.png" alt="61 · Keep the source row number visible after filtering · Before · 0.2.33 · Filtered row position"><span>Filtered row position</span></button>
+<button><img src="images/desktop-selection-safeguards/61-before-2.png" alt="61 · Keep the source row number visible after filtering · Before · 0.2.33 · Record in the table"><span>Record in the table</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>The row reader shows the filtered position and original row. Select Source row to return to the original order at that row.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/61-after.png" alt="61 · Keep the source row number visible after filtering · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-62" data-area="Reply tables"><a href="#change-62" aria-label="Link to change 62">#62</a><small>Further improvements</small><b>Reply tables</b><h2>Show the selected columns on the copy button</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I chose Sensor and Channel from nine columns. Closing the menu left a button labeled “Copy 12 matching rows”, with no indication that only two columns would be copied.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/62-before.png" alt="62 · Show the selected columns on the copy button · Before · 0.2.33 · Two columns selected"><span>Two columns selected</span></button>
+<button><img src="images/desktop-selection-safeguards/62-before-2.png" alt="62 · Show the selected columns on the copy button · Before · 0.2.33 · Collapsed copy menu"><span>Collapsed copy menu</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>The copy button shows the selected dimensions. Hover for column names or reset the column selection in the menu.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/62-after.png" alt="62 · Show the selected columns on the copy button · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-63" data-area="Reply tables"><a href="#change-63" aria-label="Link to change 63">#63</a><small>Further improvements</small><b>Reply tables</b><h2>Simplify the table copy menu when all rows match</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>When every row matched “online”, the narrow menu offered both Copy 12 matching rows and Copy all 12 rows, twice for different formats.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/63-before.png" alt="63 · Simplify the table copy menu when all rows match · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>When every row matches, the copy menu offers a single set of format choices and room to choose columns.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/63-after.png" alt="63 · Simplify the table copy menu when all rows match · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-64" data-area="Schedules"><a href="#change-64" aria-label="Link to change 64">#64</a><small>Further improvements</small><b>Schedules</b><h2>Keep converted intervals readable</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I entered 17 minutes and switched the unit to Days. The interval field clipped the repeating decimal 0.01180555… even though the next runs still fell 17 minutes apart.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/64-before.png" alt="64 · Keep converted intervals readable · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Unit conversions retain whole minutes and show the precise duration alongside rounded values.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/64-after.png" alt="64 · Keep converted intervals readable · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-65" data-area="Schedules"><a href="#change-65" aria-label="Link to change 65">#65</a><small>Further improvements</small><b>Schedules</b><h2>Suggest a valid interval when a fraction fails</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>Entering 0.001 days left Schedule looking active and showed a message about whole minutes. It gave no way to tell which nearby values would work.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/65-before.png" alt="65 · Suggest a valid interval when a fraction fails · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Choose a valid neighboring minute value when a fractional interval cannot be saved.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/65-after.png" alt="65 · Suggest a valid interval when a fraction fails · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-66" data-area="Schedules"><a href="#change-66" aria-label="Link to change 66">#66</a><small>Further improvements</small><b>Schedules</b><h2>Call out simultaneous follow-ups</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I scheduled four active chats and one paused chat for the same second. The agenda showed identical timestamps without flagging the four potential simultaneous sends.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/66-before.png" alt="66 · Call out simultaneous follow-ups · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Review coincident future starts and preview staggered times before applying. Paused chats stay unchanged.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/66-after.png" alt="66 · Call out simultaneous follow-ups · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-67" data-area="Skills and agents"><a href="#change-67" aria-label="Link to change 67">#67</a><small>Further improvements</small><b>Skills and agents</b><h2>Read instructions before selecting a skill</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>Expanding release-audit showed its description and relative path. I could read the actual instructions only after modifying the file and rescanning.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/67-before.png" alt="67 · Read instructions before selecting a skill · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Read the instructions for a skill or agent without changing its selection or clearing filters.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/67-after.png" alt="67 · Read instructions before selecting a skill · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-68" data-area="Browser and settings"><a href="#change-68" aria-label="Link to change 68">#68</a><small>Further improvements</small><b>Browser and settings</b><h2>Disable navigation when page search finds nothing</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>Searching the local page for moonlight showed No matches, but both match arrows were enabled.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/68-before.png" alt="68 · Disable navigation when page search finds nothing · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>When Find has no results, Previous and Next are unavailable. They return when the page has matches.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/68-after.png" alt="68 · Disable navigation when page search finds nothing · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-69" data-area="Browser and settings"><a href="#change-69" aria-label="Link to change 69">#69</a><small>Further improvements</small><b>Browser and settings</b><h2>Show the effective routing profile in Settings</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>Settings displayed “Default routing profile”. Opening Router settings revealed the active profile was named standard.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/69-before.png" alt="69 · Show the effective routing profile in Settings · Before · 0.2.33 · Settings"><span>Settings</span></button>
+<button><img src="images/desktop-selection-safeguards/69-before-2.png" alt="69 · Show the effective routing profile in Settings · Before · 0.2.33 · Router settings"><span>Router settings</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>The default routing choice identifies its resolved profile. You can still pin a specific profile.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/69-after.png" alt="69 · Show the effective routing profile in Settings · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-70" data-area="Browser and settings"><a href="#change-70" aria-label="Link to change 70">#70</a><small>Further improvements</small><b>Browser and settings</b><h2>Explain why only one model is available for routing</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>Custom order offered one model and disabled all four reorder controls. The suggestion model list for the same provider offered five models.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/70-before.png" alt="70 · Explain why only one model is available for routing · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>A single-model pool explains why there is only one choice and where to change it.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/70-after.png" alt="70 · Explain why only one model is available for routing · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-71" data-area="Browser and settings"><a href="#change-71" aria-label="Link to change 71">#71</a><small>Further improvements</small><b>Browser and settings</b><h2>Help split a pasted MCP command into arguments</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>I pasted an executable path with spaces and two arguments into Executable. The form left everything in that field, with no guidance for separating the options.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/71-before.png" alt="71 · Help split a pasted MCP command into arguments · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Preview an executable and its arguments, including quoted paths, before filling the server fields. The preview runs no command.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/71-after.png" alt="71 · Help split a pasted MCP command into arguments · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+<section id="change-72" data-area="Browser and settings"><a href="#change-72" aria-label="Link to change 72">#72</a><small>Further improvements</small><b>Browser and settings</b><h2>Name the affected profile in MCP setup</h2><div class="grid">
+<figure><figcaption>Before · 0.2.33</figcaption><p>MCP servers said that enabled servers apply to “this profile”. Add server opened with Enabled checked but no visible provider profile name.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/72-before.png" alt="72 · Name the affected profile in MCP setup · Before · 0.2.33 · Installed desktop app"><span>Installed desktop app</span></button>
+</div></figure>
+<figure><figcaption>After · Desktop preview 0.2.35</figcaption><p>Check the provider file and affected conversations before saving an MCP server.</p><div class="gallery">
+<button><img src="images/desktop-selection-safeguards/72-after.png" alt="72 · Name the affected profile in MCP setup · After · Desktop preview 0.2.35 · Updated view"><span>Updated view</span></button>
+</div></figure>
+</div></section>
+</main>
+<dialog aria-labelledby="caption"><header><strong id="caption"></strong><button id="prev" aria-label="Previous screenshot">←</button><button id="next" aria-label="Next screenshot">→</button><button id="close">Close</button></header><div><img alt=""></div></dialog>
+<script>
+const find=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],items=all("section"),q=find("input"),area=find("select"),viewer=find("dialog"),big=find("dialog img");
+function filter(){
+const words=q.value.toLowerCase().trim().split(/\s+/);
+for(const item of items)item.hidden=!!area.value&&item.dataset.area!==area.value||words.some(w=>!item.textContent.toLowerCase().includes(w));
+const n=items.filter(i=>!i.hidden).length;
+find("output").value=n+" of 72";find("#empty").hidden=n>0;
+window.scrollTo(0,0);
+}
+q.oninput=area.onchange=filter;find("#reset").onclick=()=>{q.value=area.value="";filter();q.focus()};
+let images,index;
+function show(i){
+index=i;const image=images[i];big.src=image.src;big.alt=image.alt;big.className="";find("#caption").textContent=big.alt;
+find("#prev").disabled=i===0;find("#next").disabled=i===images.length-1;
+if(!viewer.open)viewer.showModal();
+}
+for(const button of all(".gallery button"))button.onclick=()=>{images=all("section:not([hidden]) figure img");show(images.indexOf(button.querySelector("img")))};
+big.onclick=()=>big.classList.toggle("full");find("#close").onclick=()=>viewer.close();
+find("#prev").onclick=()=>show(index-1);find("#next").onclick=()=>show(index+1);
+viewer.onkeydown=e=>{if(e.key==="ArrowLeft")find("#prev").click();if(e.key==="ArrowRight")find("#next").click()};
+viewer.onclose=()=>big.removeAttribute("src");
+</script></body></html>

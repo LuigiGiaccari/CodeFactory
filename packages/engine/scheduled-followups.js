@@ -61,7 +61,17 @@ export async function editScheduledFollowup(home, input) {
         code:"SCHEDULE_CHANGED", latest:current ?? null
       });
     // A replacement gets a new ID so any timer already offering the old run cannot claim it.
-    return data.schedule={...scheduleFields({...input,cron:current.cron,model:current.model,profile:current.profile},
+    let cron=current.cron;
+    if (input.changeRecurringTime===true) {
+      // Derive the new time from the reviewed local instant. The caller cannot
+      // replace the day rule or convert an interval into a calendar schedule.
+      const fields=cron?.trim().split(/\s+/);
+      if (!fields || !fields.slice(0,2).every(value=>/^\d+$/.test(value)))
+        throw Error("The schedule needs a fixed time of day to update the series.");
+      const at=new Date(input.nextAt);
+      cron=[at.getMinutes(),at.getHours(),...fields.slice(2)].join(" ");
+    }
+    return data.schedule={...scheduleFields({...input,cron,model:current.model,profile:current.profile},
       current.paused ? current.nextAt : undefined),
       seriesId:current.seriesId ?? current.id,...(current.paused && {paused:true})};
   },"Scheduled follow-up",1000));

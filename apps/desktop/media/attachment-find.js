@@ -1,6 +1,6 @@
 // Search the literal attachment snapshot. Preserve the comparison's <ins> and
 // <del> elements, and keep line numbers out of copied text.
-function createAttachmentFind(by,dialog) {
+function createAttachmentFind(by,dialog,requestCounts) {
   const panel=by("attachmentFind"), toggle=by("attachmentFindToggle");
   const input=by("attachmentQuery"), scope=by("attachmentFindScope"), status=by("attachmentMatchCount");
   const previous=by("attachmentFindPrevious"), next=by("attachmentFindNext"), source=by("attachmentSource");
@@ -8,6 +8,48 @@ function createAttachmentFind(by,dialog) {
   const attached=by("attachmentText"), current=by("attachmentCurrentText");
   const gutter=document.createElement("span");
   const savings=by("attachmentSavings");
+  const picker=by("pendingAttachments"), all=by("findAllAttachments");
+  const files=by("attachmentFileHits"), forward=by("attachmentNextFile");
+  let ticket=0, timer, jump;
+  function refreshCounts() {
+    clearTimeout(timer);
+    const request=++ticket;
+    files.hidden=forward.hidden=true;
+    if (all.checked && input.value && !panel.hidden)
+      timer=setTimeout(()=>requestCounts(request,input.value),140);
+  }
+  function counts({request,results}) {
+    if (request!==ticket || panel.hidden || !all.checked) return;
+    const selected=picker.value;
+    files.replaceChildren(...results.map(({id,count,name})=>{
+      const option=new Option(name+" ("+(count===null ? "unavailable" : count)+")",id);
+      option.disabled=!count;
+      return option;
+    }));
+    files.value=selected;
+    files.title=files.selectedOptions[0]?.text || "";
+    files.hidden=forward.hidden=false;
+    forward.disabled=!results.some(item=>item.count && item.id!==selected);
+  }
+  function visit(id) {
+    if (!id || id===picker.value) return;
+    jump={id,query:input.value};
+    picker.value=id;
+    picker.dispatchEvent(new Event("change"));
+  }
+  files.onchange=()=>visit(files.value);
+  forward.onclick=()=>{
+    for (let i=1;i<files.length;i++) {
+      const file=files.options[(files.selectedIndex+i)%files.length];
+      if (!file.disabled) return visit(file.value);
+    }
+  };
+  all.onchange=()=>{
+    scope.disabled=all.checked;
+    if (all.checked && scope.value!=="attached") {scope.value="attached";choose();}
+    else refreshCounts();
+  };
+  dialog.addEventListener("close",()=>{jump=undefined;});
   gutter.className="attachment-line-numbers";
   gutter.setAttribute("aria-hidden","true");
   let markdown, sourceDisabled, group, index, pre, position;
@@ -86,6 +128,7 @@ function createAttachmentFind(by,dialog) {
   }
   function search() {
     clearQuery.hidden=!input.value;
+    refreshCounts();
     clear();
     if (input.value) {
       [group]=renderedTextMatches(pre,literalFindPattern(input.value),"pre");
@@ -142,12 +185,17 @@ function createAttachmentFind(by,dialog) {
     panel.hidden=true;
     toggle.setAttribute("aria-expanded","false");
     input.value="";
+    all.checked=scope.disabled=false;
+    refreshCounts();
     restore();
     pointTo();
     source.disabled=sourceDisabled;
     by("matchExcerpt").hidden=true;
     syncSource();
-    if (focus) toggle.focus();
+    if (focus) {
+      toggle.focus({preventScroll:true});
+      if (savings.open && !by("jumpAttachmentRange").hidden) by("jumpAttachmentRange").click();
+    }
   }
   function open() {
     if (toggle.hidden) return;
@@ -161,6 +209,7 @@ function createAttachmentFind(by,dialog) {
       scope.hidden=by("attachmentOnDisk").hidden || current.hidden;
       scope.options[1].textContent=by("attachmentCurrentHeading").textContent;
       scope.value="attached";
+      by("allAttachmentFind").hidden=picker.options.length<2;
       panel.hidden=false;
       toggle.setAttribute("aria-expanded","true");
       choose();
@@ -189,8 +238,15 @@ function createAttachmentFind(by,dialog) {
     event.preventDefault();
     event.stopPropagation();
   });
-  return {close,setLocation(value) {location=value;markdown=undefined;syncSource();pointTo();},update() {
+  return {close,counts,setLocation(value) {location=value;markdown=undefined;syncSource();pointTo();},update(previewReady=false) {
     toggle.hidden=!attached.textContent || !by("attachmentImage").hidden;
     if (panel.hidden) pointTo();
+    if (previewReady && jump && !toggle.hidden && jump.id===picker.value && dialog.open) {
+      const {query}=jump;
+      jump=undefined;
+      all.checked=scope.disabled=true;
+      input.value=query;
+      open();
+    }
   }};
 }

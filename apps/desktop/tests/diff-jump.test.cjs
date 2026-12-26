@@ -1,6 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {diffJumpPair,diffPattern}=require("../media/project-diffs.js");
+const {diffJumpPair,diffJumpLine,diffPattern}=require("../media/project-diffs.js");
 
 test("diff and jump searches match literal whole words on either side",()=>{
   const text=" -gauge GauGE gaugeA gauge01 αgauge gauge_01 gauge";
@@ -19,6 +19,16 @@ test("jump results preserve old and new numbers and pair matching replacements",
   assert.deepEqual(diffJumpPair(hunk,"3.14"),expected);
   assert.deepEqual(diffJumpPair(hunk,"extra"),[{side:"+",number:33,text:"extra"}]);
   assert.deepEqual(diffJumpPair(hunk,"after"),[{side:" ",number:34,text:"after"}]);
+});
+
+test("jump to an exact line distinguishes both sides, context and numeric source text",()=>{
+  const hunk=["@@ -24,3 +30,4 @@"," before 31","-old 24","+new 25","+insert"," after"];
+  assert.deepEqual(diffJumpLine(hunk,31,false),{side:"+",number:31,text:"new 25"});
+  assert.deepEqual(diffJumpLine(hunk,25,true),{side:"-",number:25,text:"old 24"});
+  assert.deepEqual(diffJumpLine(hunk,26,true),{side:" ",number:26,text:"after"});
+  assert.deepEqual(diffJumpLine(hunk,33,false),{side:" ",number:33,text:"after"});
+  assert.equal(diffJumpLine(hunk,30,true),undefined);
+  assert.equal(diffJumpPair(hunk,"31")[0].text,"before 31");
 });
 
 test("jump results never invent a replacement from a separate block",()=>{

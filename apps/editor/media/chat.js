@@ -62,13 +62,19 @@ function customizationControls(by,post,estimateDraft,desktop) {
   let key, enabled=false, locked=false, loaded=false, saving=false, kind="skill", catalog=[];
   let chosenAgent="", chosenSkills=new Set(), restoreFocus;
   let scan=0, preserveChoices=false, rescanSummary="", originalChoices, changes=[], previewId;
+  const tabFilters=new Map();
+  let restoreSwitches, nextUndo;
   const snapshot=()=>JSON.stringify([chosenAgent,...[...chosenSkills].sort()]);
   const pending=()=>originalChoices!==undefined && originalChoices!==snapshot();
-  function reviewResources(title,entries,action,accept) {
+  function reviewResources(title,entries,action,accept,impact="") {
     const review=by("resourceReview"), list=by("resourceReviewList"), button=by("resourceAccept");
     by("resourceReviewHeading").textContent=title;
     previewId=undefined;
-    by("resourcePreview").hidden=true;
+    by("resourcePreview").hidden=by("resourcePreviewName").hidden=true;
+    by("resourceImpact").hidden=!impact;
+    by("resourceImpact").textContent=impact;
+    let activeButton;
+    list.hidden=!accept && entries.length===1 && !entries[0].change;
     list.replaceChildren();
     for (const {item,change} of entries) {
       const row=document.createElement("div"), name=document.createElement(isSelected(item) ? "strong" : "span");
@@ -79,6 +85,11 @@ function customizationControls(by,post,estimateDraft,desktop) {
         open.type="button";
         open.textContent="Read instructions";
         open.onclick=()=>{
+          activeButton?.setAttribute("aria-pressed","false");
+          activeButton=open;
+          open.setAttribute("aria-pressed","true");
+          by("resourcePreviewName").hidden=false;
+          by("resourcePreviewName").textContent=[item.name,item.scope,item.source].join(" · ");
           previewId=item.id;
           const pre=by("resourcePreview");
           pre.hidden=false; pre.textContent="Loading…";
@@ -92,6 +103,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
     button.textContent=action || "";
     button.onclick=()=>{review.close(); accept?.();};
     review.showModal();
+    if (!accept && entries.length===1 && !entries[0].item.missing) list.querySelector("button")?.click();
   }
   function showAvailability(matches,enabled) {
     const button=by(enabled ? "resourceEnable" : "resourceDisable");
@@ -99,8 +111,17 @@ function customizationControls(by,post,estimateDraft,desktop) {
     button.hidden=!affected.length;
     const label=(enabled ? "Enable" : "Disable")+" matching ("+affected.length+")";
     button.textContent=label;
-    button.onclick=()=>reviewResources(label+" in this workspace?",affected.map(item=>({item})),
-      enabled ? "Enable" : "Disable",()=>setAvailability(enabled,undefined,affected.map(item=>item.id)));
+    button.onclick=()=>confirmSwitches(label,affected,enabled);
+  }
+  function confirmSwitches(label,affected,enabled) {
+    const ids=affected.map(item=>item.id);
+    const impact=["workspace","personal","builtin"].map(scope=>{
+      const count=affected.filter(item=>item.scope===scope).length;
+      return count ? count+" "+(scope==="builtin" ? "built-in" : scope) : "";
+    }).filter(Boolean);
+    impact.push(affected.filter(isSelected).length+" selected in this chat");
+    reviewResources(label+" in this workspace?",affected.map(item=>({item})),enabled ? "Enable" : "Disable",
+      ()=>setAvailability(enabled,undefined,ids,true),impact.join(" · ")+". Only listed switches change.");
   }
   const available=item=>!item.disabled && item.enabled!==false;
   const tokens=item=>Number.isFinite(item.tokens) ? "~"+item.tokens.toLocaleString()+" tokens" : "Token estimate unavailable";
@@ -142,6 +163,19 @@ function customizationControls(by,post,estimateDraft,desktop) {
     rescanSummary="";
     originalChoices=undefined; changes=[];
     if (desktop) {
+      tabFilters.clear();
+      restoreSwitches=nextUndo=undefined;
+      by("resourceUndo").hidden=true;
+      by("resourceClear").onclick=()=>{
+        query.value="";
+        filter.value="all";
+        by("resourceSearchScope").value="name";
+        by("resourceSearchScope").onchange();
+        query.focus();
+      };
+      by("resourceUndo").onclick=()=>{
+        if (restoreSwitches?.kind===kind) setAvailability(!restoreSwitches.enabled,undefined,restoreSwitches.ids);
+      };
       by("resourceSearchScope").value="name";
       by("resourceSearchScope").onchange=()=>{
         query.placeholder=by("resourceSearchScope").value==="name" ? "Filter by name" : "Search instructions";
@@ -154,9 +188,10 @@ function customizationControls(by,post,estimateDraft,desktop) {
       by("resourceInactive").onclick=()=>{
         const first=catalog.find(item=>isSelected(item) && !available(item));
         if (!first) return;
+        kinds[first.kind].click();
         query.value="";
         filter.value="inactive";
-        kinds[first.kind].click();
+        filterChanged();
       };
       by("resourceKeep").onclick=()=>by("resourceLeave").close();
       by("resourceDiscard").onclick=()=>{by("resourceLeave").close();dialog.close();};
@@ -180,13 +215,20 @@ function customizationControls(by,post,estimateDraft,desktop) {
     scanning(true);
     post("setCustomizations",{conversationKey:key,selection:{agent:chosenAgent,skills:[...chosenSkills]}});
   };
-  function setAvailability(checked,id,ids) {
+  function setAvailability(checked,id,ids,remember=false) {
     if (!loaded || locked || saving) return;
+    nextUndo=remember ? {kind,ids,enabled:checked} : undefined;
     restoreFocus=id ?? "all";
     status.textContent="Saving workspace availability…";
     catalogRequest("setCustomizationEnabled",{kind,enabled:checked,...(id && {id}),...(ids && {ids})});
   }
-  bulk.onchange=()=>setAvailability(bulk.checked);
+  bulk.onchange=()=>{
+    if (!desktop) return setAvailability(bulk.checked);
+    const enabled=bulk.checked;
+    const affected=catalog.filter(item=>item.kind===kind && !item.disabled && available(item)!==enabled);
+    render(); // Keep the switch in its saved state until the user confirms.
+    if (affected.length) confirmSwitches((enabled ? "Enable" : "Disable")+" all "+kind+"s",affected,enabled);
+  };
   function checkChoices() {
     const invalid=catalog.filter(item=>item.disabled && (item.id===chosenAgent || chosenSkills.has(item.id)));
     apply.disabled=saving || !loaded || invalid.length>0;
@@ -195,7 +237,8 @@ function customizationControls(by,post,estimateDraft,desktop) {
       // Disabled selections are remembered but do not load into the conversation.
       const selected=catalog.filter(item=>isSelected(item) && available(item));
       by("resourceSelected").dataset.active=String(selected.length>0);
-      by("resourceActive").textContent=" · "+selected.length+" active";
+      const breakdown=chosenSkills.size+" skill"+(chosenSkills.size===1 ? "" : "s")+" · "+Number(!!chosenAgent)+" agent"+(chosenAgent ? "" : "s");
+      by("resourceActive").textContent=" · "+selected.length+" active · "+breakdown;
       by("resourcePending").hidden=!pending();
       const inactive=catalog.filter(item=>isSelected(item) && !available(item));
       by("resourceInactive").hidden=!inactive.length;
@@ -234,6 +277,16 @@ function customizationControls(by,post,estimateDraft,desktop) {
     }
   }
   for (const [type,tab] of Object.entries(kinds)) tab.onclick=()=>{
+    if (desktop && type!==kind) {
+      const field=by("resourceSearchScope");
+      tabFilters.set(kind,{query:query.value,status:filter.value,field:field.value});
+      const saved=tabFilters.get(type);
+      query.value=saved?.query || "";
+      filter.value=saved?.status || "all";
+      field.value=saved?.field || "name";
+      query.placeholder=field.value==="name" ? "Filter by name" : "Search instructions";
+      query.setAttribute("aria-label",query.placeholder);
+    }
     kind=type;
     for (const [name,control] of Object.entries(kinds)) control.setAttribute("aria-pressed",String(name===type));
     rows.scrollTop=0;
@@ -254,12 +307,19 @@ function customizationControls(by,post,estimateDraft,desktop) {
       filter.focus();
     }
   }
-  function rowFor(item) {
+  function rowFor(item,origin) {
     const row=document.createElement("div"), details=document.createElement("details"), title=document.createElement("summary");
     row.className="resource-row";
     const size=document.createElement("small");
     size.className="resource-meta";
     title.append(item.name);
+    const label=origin ? item.name+" ("+origin+")" : item.name;
+    if (origin) {
+      const badge=document.createElement("small");
+      badge.className="resource-origin";
+      badge.textContent=origin;
+      title.append(badge);
+    }
     if (desktop) {
       if (!available(item)) {
         const state=document.createElement("small");
@@ -282,6 +342,13 @@ function customizationControls(by,post,estimateDraft,desktop) {
     source.className="resource-meta";
     source.textContent=item.source;
     details.append(title,description,source);
+    if (desktop && !item.missing && item.revision) {
+      const read=document.createElement("button");
+      read.type="button";
+      read.textContent="Read instructions";
+      read.onclick=()=>reviewResources("Instructions",[{item}]);
+      details.append(read);
+    }
     if (desktop && query.value.trim() && by("resourceSearchScope").value!=="name") {
       const needle=query.value.trim(), value=item.summary || item.description || "";
       if (!item.problem) description.textContent=[value,restriction].filter(Boolean).join(" ");
@@ -301,7 +368,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
     if (kind==="agent") pick.name="conversationAgent";
     pick.checked=isSelected(item);
     pick.disabled=!available(item) && (kind==="agent" || !pick.checked);
-    pick.setAttribute("aria-label","Use "+item.name+" in this chat");
+    pick.setAttribute("aria-label","Use "+label+" in this chat");
     pick.onchange=()=>{
       if (kind==="agent") chosenAgent=item.id;
       else if (pick.checked) chosenSkills.add(item.id);
@@ -312,7 +379,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
     toggle.type="checkbox";
     toggle.className="resource-switch";
     toggle.setAttribute("role","switch");
-    toggle.setAttribute("aria-label","Enable "+item.name+" in this workspace");
+    toggle.setAttribute("aria-label","Enable "+label+" in this workspace");
     toggle.checked=available(item);
     toggle.disabled=Boolean(item.disabled);
     toggle.onchange=()=>setAvailability(toggle.checked,item.id);
@@ -345,6 +412,9 @@ function customizationControls(by,post,estimateDraft,desktop) {
       (filter.value==="selected" ? isSelected(item) : filter.value==="disabled" ? !available(item) :
         filter.value==="inactive" ? isSelected(item) && !available(item) : true));
     if (desktop) {
+      by("resourceClear").hidden=!filtered;
+      by("resourceUndo").hidden=restoreSwitches?.kind!==kind;
+      by("resourceUndo").textContent="Undo switches ("+(restoreSwitches?.ids.length || 0)+")";
       by("resourceChanges").textContent="Review changes ("+changes.length+")";
       by("resourceChanges").hidden=!changes.length;
       showAvailability(filtered ? shown : [],true);
@@ -370,17 +440,27 @@ function customizationControls(by,post,estimateDraft,desktop) {
       row.append(label,pick);
       rows.append(row);
     }
+    const names=new Map(),origins=new Map();
+    for (const item of items) {
+      names.set(item.name,(names.get(item.name) || 0)+1);
+      const key=item.scope+":"+item.name;
+      origins.set(key,(origins.get(key) || 0)+1);
+    }
     for (const [scope,name] of [["workspace","Workspace"],["personal","Personal"],["builtin","Built-in"],[undefined,"Unavailable"]]) {
       const group=shown.filter(item=>item.scope===scope);
       if (!group.length) continue;
       const heading=document.createElement("h3");
       heading.textContent=name+" "+kind+"s";
       rows.append(heading);
-      group.forEach(rowFor);
+      for (const item of group) {
+        const origin=desktop && names.get(item.name)>1 ? name+
+          (origins.get(scope+":"+item.name)>1 ? " · "+item.source : "") : "";
+        rowFor(item,origin);
+      }
     }
     if (!shown.length && (!showGeneric || (!items.length && !filtered))) {
       const empty=document.createElement("p");
-      empty.textContent=filtered ? "No "+kind+"s match these filters." : kind==="skill" ? "No skills found. Add .codefactory/skills/<name>/SKILL.md in this workspace." :
+      empty.textContent=filtered && items.length ? "No "+kind+"s match these filters." : kind==="skill" ? "No skills found. Add .codefactory/skills/<name>/SKILL.md in this workspace." :
         "No custom agents found. Add .codefactory/agents/<name>.md in this workspace.";
       rows.append(empty);
     }
@@ -406,7 +486,11 @@ function customizationControls(by,post,estimateDraft,desktop) {
       } else if (key && key===message.conversationKey) {
         if (message.scan!==undefined && message.scan!==scan) return;
         if (message.type==="customizations") {
-          if (message.availabilityChanged) estimateDraft();
+          if (message.availabilityChanged) {
+            restoreSwitches=nextUndo;
+            nextUndo=undefined;
+            estimateDraft();
+          } else restoreSwitches=undefined;
           if (!dialog.open) return;
           if (!message.availabilityChanged && !preserveChoices) {
             chosenAgent=message.selection?.agent || "";
@@ -720,7 +804,7 @@ function conversationCitation(label,target) {
     });
   }
   const adoSettings = adoControls(by,post);
-  const mcpSettings = mcpServerControls(by, post, estimateDraft, confirmDiscard);
+  const mcpSettings = mcpServerControls(by, post, estimateDraft, confirmDiscard, !editor);
   const routerSettings = routerSettingsControls(by, post, estimateDraft, confirmDiscard, !editor);
   let before;
   by("earlier").onclick=()=>{by("earlier").disabled=true;post("historyPage",{before,conversationKey:reportingKey});};
@@ -728,7 +812,7 @@ function conversationCitation(label,target) {
     status = by("status");
   if (editor) chat.addEventListener("open-chat-link",event=>post("openConversationLink",event.detail));
   let selectedPreset = "", missingPreset = false, savingPreset = false;
-  let presetLabels = new Map();
+  let presetLabels = new Map(), defaultRoutingProfile;
   const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
   const transcriptFind = editor ? undefined : window.createTranscriptFind?.(chat,{pastes,links:context.links,readingAnchor,offerReturn});
   const fileReference = transcript?.fileReference || ((label,destination,implicit) => {
@@ -740,7 +824,7 @@ function conversationCitation(label,target) {
     post("subagentConversation",{conversationKey:reportingKey,start,id}),fileReference);
   let schedule, reservedSchedule;
   let scheduleDraft = "", editingSchedule, savingScheduleEdit=false, scheduleFormRevision;
-  const scheduleFields=["schedulePrompt","scheduleAt","scheduleFrequency","scheduleCount","scheduleInterval","scheduleUnit"];
+  const scheduleFields=["schedulePrompt","scheduleAt","scheduleFrequency","scheduleCount","scheduleInterval","scheduleUnit","scheduleTimeScope"];
   const scheduleSuffix=()=>editingSchedule ? ".scheduleEdit" : ".scheduleNew";
   function savedScheduleForm(key,suffix) {
     if (!key) return;
@@ -758,6 +842,8 @@ function conversationCitation(label,target) {
   function keepScheduleForm() {
     if (!draftKey) return;
     const values=Object.fromEntries(scheduleFields.map(id=>[id,by(id).value]));
+    if (!editor && by("scheduleInterval").dataset.exactMinutes)
+      values.exactMinutes=by("scheduleInterval").dataset.exactMinutes;
     scheduleFormRevision=crypto.randomUUID();
     saveDraft(draftKey+scheduleSuffix(),JSON.stringify({values,expected:editingSchedule,revision:scheduleFormRevision}),true);
     showScheduleDraft(true);
@@ -771,8 +857,10 @@ function conversationCitation(label,target) {
       : text.length.toLocaleString() + " of 8,000 characters";
     by("schedulePrompt").setAttribute("aria-invalid",String(excess > 0));
     by("saveSchedule").disabled = excess > 0 || !text.trim() || savingScheduleEdit ||
+      (!editor && by("saveSchedule").dataset.invalidInterval==="true") ||
       Boolean(editingSchedule && !matchesSchedule(editingSchedule,schedule));
   }
+  if (!editor) window.syncScheduleSave=()=>updateScheduleDraft(by("schedulePrompt").value);
   by("schedulePrompt").oninput = event => { updateScheduleDraft(event.target.value); keepScheduleForm(); };
   function matchesSchedule(previous,item) {
     return !!item && previous.id===item.id && previous.remaining===item.remaining && previous.nextAt===item.nextAt;
@@ -824,11 +912,14 @@ function conversationCitation(label,target) {
     const minutes=repeat ? Number(by("scheduleInterval").value)*unit : 0;
     const start=scheduleInstant();
     if (!editor && window.desktopSchedulePreview) {
+      const scope=by("scheduleTimeScope");
+      scope.parentElement.hidden=!(repeat || open) || !window.canRetimeSeries(editingSchedule?.cron);
       window.desktopSchedulePreview(by("schedulePreview"),{
+        changeRecurringTime:!scope.parentElement.hidden && scope.value==="series",
         model:editingSchedule ? editingSchedule.model : by("models").value,
         profile:editingSchedule ? editingSchedule.profile : by("presets").value,
         cron:preset?.cron || editingSchedule?.cron,remaining:open ? null : count,hint:preset?.hint,
-        intervalMinutes:Math.round(minutes),nextAt:preset?.start ?? start,paused:editingSchedule?.paused,
+        intervalMinutes:window.scheduleMinutes(by("scheduleInterval"),by("scheduleUnit")),nextAt:preset?.start ?? start,paused:editingSchedule?.paused,
       });
       return;
     }
@@ -843,6 +934,7 @@ function conversationCitation(label,target) {
   }
   const changeScheduleTime=()=>{drawSchedulePreview();keepScheduleForm();};
   by("scheduleFrequency").onchange=changeScheduleTime;
+  by("scheduleTimeScope").onchange=changeScheduleTime;
   by("scheduleUnit").onchange=changeScheduleTime;
   for (const id of ["scheduleCount","scheduleAt","scheduleInterval"]) by(id).oninput=changeScheduleTime;
   function fillScheduleForm(item,draft) {
@@ -851,8 +943,10 @@ function conversationCitation(label,target) {
     by("schedulePrompt").value=scheduleDraft;
     by("scheduleAt").value=localScheduleTime(item?.nextAt ?? Date.now()+20*60000);
     by("scheduleUntilCancelled").hidden=by("scheduleUntilCancelled").disabled=!item?.cron;
+    by("scheduleTimeScope").value="next";
     by("scheduleFrequency").value=item?.remaining===null ? "open" : item?.remaining>1 ? "repeat" : "once";
     by("scheduleCount").value=item?.remaining>1 ? item.remaining : 2;
+    delete by("scheduleInterval").dataset.exactMinutes;
     by("scheduleInterval").value=item?.intervalMinutes ?? 20;
     by("scheduleUnit").value="1";
     if (!editor && window.desktopSchedulePreview) {
@@ -862,6 +956,8 @@ function conversationCitation(label,target) {
     }
     if (draft) {
       for (const id of scheduleFields) if (draft.values[id]!==undefined) by(id).value=draft.values[id];
+      delete by("scheduleInterval").dataset.exactMinutes;
+      if (draft.values.exactMinutes) by("scheduleInterval").dataset.exactMinutes=draft.values.exactMinutes;
       updateScheduleDraft(by("schedulePrompt").value);
     }
     showScheduleDraft(!!draft);
@@ -891,6 +987,8 @@ function conversationCitation(label,target) {
       " · every "+(!editor && window.scheduleDuration ? window.scheduleDuration(item.intervalMinutes) : item.intervalMinutes+" min") : "";
     by("scheduledDetails").textContent = item ? item.prompt+" — "+summary+recurrence : "";
     if (!editor) {
+      if (item?.cron && !editingSchedule && window.showCalendarSummary)
+        window.showCalendarSummary(by("scheduledDetails"),item,item.prompt+" — "+summary);
       by("manageSchedule").dataset.hasSchedule=String(!!item);
       const state=by("scheduleSavedState");
       state.hidden=!item || !!editingSchedule;
@@ -968,7 +1066,8 @@ function conversationCitation(label,target) {
       by("scheduleForm").inert=true;
       by("saveSchedule").disabled=true;
       by("cancelScheduleEdit").disabled=true;
-      post("editSchedule",{...fields,expected:{id,nextAt,remaining}});
+      const recurring=!editor && editingSchedule.cron && by("scheduleTimeScope").value==="series" && fields.remaining!==1;
+      post("editSchedule",{...fields,...(recurring && {changeRecurringTime:true}),expected:{id,nextAt,remaining}});
     } else {
       by("scheduleForm").inert=true;
       post("createSchedule",{...fields,model:by("models").value,profile:by("presets").value});
@@ -1563,7 +1662,10 @@ function conversationCitation(label,target) {
     savingPreset = false;
     missingPreset = !!selected && !presets.includes(selected);
     const picker = by("presets"), notice = by("routingPresetNotice");
-    picker.replaceChildren(new Option("Default routing profile",""));
+    const resolved=!editor && defaultRoutingProfile && presets.includes(defaultRoutingProfile);
+    const defaultLabel=resolved ? "Default · "+(presetLabels.get(defaultRoutingProfile) || defaultRoutingProfile) : "Default routing profile";
+    picker.replaceChildren(new Option(defaultLabel,""));
+    picker.title=resolved ? (selected ? "Pinned to "+selected : "Follows the provider default · "+defaultRoutingProfile) : "";
     for (const id of presets) picker.add(new Option(presetLabels.get(id) || id,id));
     if (missingPreset) {
       const option = new Option(selected+" (unavailable)",selected);
@@ -2004,6 +2106,7 @@ function conversationCitation(label,target) {
       // Resuming can render user messages before the restart scope is ready.
       transcript?.syncRestart();
       presetLabels = new Map(Object.entries(m.presetLabels ?? {}));
+      defaultRoutingProfile=m.defaultRoutingProfile;
       showPresets(m.presets,m.selectedPreset ?? "");
       imageRoutes = m.imageRoutes;
       by("report").hidden = !m.sessionId;
@@ -2859,6 +2962,33 @@ function workflowUI(by,post) {
   click("importChat",()=>post("importChat"));
   const treeActions=["treeUse","treeApply","treeRemove","treePublish"];
   let actionWorkspace,trees=[],activeTree;
+  let baseTicket=0,baseTimer,expectedBase,baseLoaded=false;
+  function checkBase(delay=0) {
+    clearTimeout(baseTimer);
+    const ticket=++baseTicket;
+    expectedBase=undefined;
+    by("treeCreate").disabled=true;
+    by("treeBase").removeAttribute("aria-invalid");
+    by("treeSource").textContent="Checking base commit…";
+    if (!by("treeCreateForm").open || !by("treesDialog").open) return;
+    const send=()=>post("treeBase",{ticket,baseRef:by("treeBase").value.trim(),details:!baseLoaded});
+    if (delay) baseTimer=setTimeout(send,delay);
+    else send();
+  }
+  by("treeCreateForm").ontoggle=()=>{
+    baseLoaded=false;
+    by("treeChanges").textContent="";
+    by("treeBases").replaceChildren();
+    by("treeBases").hidden=true;
+    checkBase();
+  };
+  by("treeBases").onchange=()=>{
+    if (!by("treeBases").value) return;
+    by("treeBase").value=by("treeBases").value;
+    checkBase();
+  };
+  by("treeBase").oninput=()=>{by("treeBases").value="";checkBase(250);};
+  by("treeBase").onchange=()=>{if (!expectedBase) checkBase();};
   function showSelectedWorktree() {
     const selected=trees.find(item=>item.id===by("treeList").value);
     by("treeSelectedPath").textContent=selected?.workspace || selected?.path || (trees.length ? "" : "No task worktrees");
@@ -2871,6 +3001,7 @@ function workflowUI(by,post) {
     showSelectedWorktree();
   };
   click("trees",()=>{
+    by("treeCreate").disabled=true;
     by("projectActions").hidden=true;
     by("treeList").replaceChildren();
     by("treeCurrentBranch").textContent=by("projectActionWorkspace").textContent=by("treeSelectedPath").textContent="";
@@ -2901,7 +3032,7 @@ function workflowUI(by,post) {
     post("startProjectAction",{name:by("projectActionName").value,workspace:actionWorkspace,conversationKey});
   });
   for (const id of ["treeCreate","treeUse","treePrimary","treeApply","treeRemove","treePublish"])
-    click(id,()=>post(id,{id:by("treeList").value,title:by(id==="treePublish" ? "treePublishTitle" : "treeTitle").value,baseRef:by("treeBase").value.trim()}));
+    click(id,()=>post(id,{id:by("treeList").value,title:by(id==="treePublish" ? "treePublishTitle" : "treeTitle").value,baseRef:by("treeBase").value.trim(),expectedBase:id==="treeCreate" ? expectedBase : undefined}));
   click("importChoice",()=>{const task=by("importList").value;by("importDialog").close();post("importChoice",{task,speaker:by("importSpeaker").value});});
   click("cancelImport",()=>by("importDialog").close());
   return m=>{
@@ -2925,11 +3056,31 @@ function workflowUI(by,post) {
         return item;
       }));
       by("rulesDialog").querySelector("[role=status]").textContent=m.truncated?"Instruction budget reached.":m.sources.length?"":"No instructions apply to this path.";
+    } else if (m.type==="treeBaseResult") {
+      if (!by("treesDialog").open || !by("treeCreateForm").open || m.ticket!==baseTicket) return;
+      if (m.branches) {
+        baseLoaded=true;
+        const branches=by("treeBases");
+        branches.hidden=!m.branches.length;
+        branches.replaceChildren(new Option("Choose a local branch…",""),
+          ...m.branches.map(({name,sha,subject})=>new Option(name+" · "+sha+" · "+subject,name)));
+        branches.value=m.branches.some(item=>item.name===m.baseRef) ? m.baseRef : "";
+        by("treeChanges").textContent="Primary checkout · "+(m.staged || m.unstaged || m.untracked ?
+          m.staged+" staged · "+m.unstaged+" unstaged · "+m.untracked+" untracked" : "Clean");
+      }
+      expectedBase=m.error ? undefined : m.base;
+      by("treeCreate").disabled=!expectedBase;
+      by("treeBase").setAttribute("aria-invalid",String(!!m.error));
+      by("treeSource").textContent=m.error || "Start from "+m.baseRef+" · "+m.base.slice(0,12)+" · "+m.subject;
     } else if (m.type==="worktreeProgress") {
       if (by("treesDialog").open && by("treeList").value===m.id)
         by("treesDialog").querySelector("[role=status]").textContent=m.text;
     } else if (m.type==="worktrees") {
       if (!by("treesDialog").open) return;
+      if (by("treeCreateForm").open) {
+        baseLoaded=false;
+        checkBase();
+      }
       const previousSelection=by("treeList").value;
       trees=m.items;
       activeTree=m.active;

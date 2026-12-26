@@ -448,6 +448,9 @@ test("the first Git review exports each paid inference while verification is pen
   assert.equal(preview.coverage.hunks,1);
   assert.equal(selected,undefined);
   assert.doesNotMatch(JSON.stringify(preview),/Test fixture|revision/);
+  // A read-only visible estimate must leave the original plan runnable.
+  await host.handle({type:"gitReviewPreview",...target,selection:[preview.files[0].id],ticket:-1,estimateOnly:true});
+  assert.equal(events.findLast(event=>event.type==="gitReviewPreviewResult").coverage.hunks,1);
   const review=host.handle({type:"gitReview",...target,previewTicket:2,ticket:3});
   try {
     await Promise.race([started.promise,review.then(()=>{throw Error("Review ended before verification: "+JSON.stringify(events.at(-1)));})]);

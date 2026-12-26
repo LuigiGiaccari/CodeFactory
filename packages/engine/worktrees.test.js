@@ -33,6 +33,29 @@ async function project(t) {
   return {root,sub,home,api:worktreeActions({home,config:{worktrees:{branchPrefix:"reviewer"}}})};
 }
 
+test("worktree source preview validates typed references and rejects a moved base",async t=>{
+  const {root,sub,api}=await project(t);
+  await fs.writeFile(path.join(root,"new.txt"),"add");
+  await git(root,"add","new.txt");
+  await fs.writeFile(path.join(sub,"value.txt"),"changed");
+  await fs.writeFile(path.join(root,"pending.txt"),"keep");
+  const preview=await api.worktreeBase({workspace:sub,details:true});
+  assert.equal(preview.base,await git(root,"rev-parse","HEAD"));
+  assert.equal(preview.subject,"Initial fixture");
+  assert.deepEqual([preview.staged,preview.unstaged,preview.untracked],[1,1,1]);
+  assert.equal(preview.branches[0].name,"main");
+  assert.equal(preview.branches[0].subject,"Initial fixture");
+  const invalid=await api.worktreeBase({workspace:root,baseRef:"main-missing"});
+  assert.match(invalid.error,/no local commit/);
+  await git(root,"commit","-m","Newer source");
+  await assert.rejects(api.createWorktree({workspace:root,expectedBase:preview.base}),/base commit changed/);
+  assert.equal((await api.worktrees({workspace:root})).length,0);
+  const empty=path.join(root,"empty");
+  await fs.mkdir(empty);
+  await git(empty,"init","-b","main");
+  assert.match((await api.worktreeBase({workspace:empty,details:true})).error,/initial commit/);
+});
+
 test("isolated task follows the selected subfolder and applies committed, pending and untracked changes",async t=>{
   const {root,sub,api}=await project(t);
   await fs.writeFile(path.join(root,"unrelated.txt"),"keep");

@@ -45,7 +45,12 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     const order = visibleOrder(), index = order.indexOf(id);
     const name = displayName(id) || "model";
     if (desktop) {
-      by("routerMoves").hidden = index < 0;
+      by("routerMoves").hidden = index < 0 || modelGroup().pool.length===1;
+      const pool=by("routerPool");
+      pool.hidden=modelGroup().pool.length!==1;
+      if (!pool.hidden) pool.textContent="Only "+displayName(modelGroup().pool[0])+" is eligible for "+
+        (editingSubagents() ? "subagents" : "conversations")+" in "+preset.value+
+        ". To change this list, edit the model pool in Settings → Files → Provider profile file.";
       const label = by("routerSelectedName");
       label.textContent = name;
       label.title = id && id !== name ? name + " · " + id : name;

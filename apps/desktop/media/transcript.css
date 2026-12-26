@@ -78,9 +78,8 @@
   #transcriptMatchPanel .transcript-match-tools { position:static }
 }
 @media (max-width:760px) {
-  #transcriptMatchPanel:not([hidden]) { flex:1 1 0; min-height:0; max-height:none; width:calc(100% - 16px) }
+  #transcriptMatchPanel:not([hidden]) { min-height:0; max-height:min(39%,15rem); width:calc(100% - 16px) }
   #transcriptMatchPanel .transcript-match-tools { position:sticky; z-index:1 }
-  #transcriptMatchPanel:not([hidden]) ~ #chat { flex:0 0 0; visibility:hidden; padding-block:0 }
   #transcriptFind:not([hidden]) { flex-wrap:nowrap }
   #transcriptFind #transcriptQuery { min-width:1.75rem }
   #transcriptFind #transcriptShowMatches { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
@@ -94,6 +93,9 @@
   display:flex; flex:1 0 100%; gap:4px; flex-wrap:wrap; align-items:center;
   padding-top:3px; border-top:1px solid var(--side-edge);
 }
+#promptFolded:not([hidden]), #promptReplaceStatus:not([hidden]) { display:flex; gap:5px; flex-wrap:wrap; flex:1 0 100%; align-items:center; font-size:var(--type-meta); color:var(--secondary) }
+#promptFind #promptFolded button { width:auto; padding-inline:5px; color:var(--accent); font:400 var(--type-control) var(--ui) }
+::highlight(folded-current) { background:Highlight; color:HighlightText }
 #promptReplaceRow > input { margin-inline-start:19px }
 .prompt-match-options, #promptChanges { flex:1 0 100%; min-width:0 }
 .prompt-match-options { display:flex; gap:1em }
@@ -107,6 +109,13 @@
 .prompt-match-options { flex-wrap:wrap }
 #promptFind .prompt-match-options label[hidden] { display:none }
 .transcript-match-tools label { display:flex; gap:4px; align-items:center }
+.transcript-match-tools abbr { display:none }
+@media (max-width:760px) {
+  #transcriptRole { field-sizing:content; max-width:9em }
+  .transcript-match-tools label span { display:none }
+  .transcript-match-tools abbr { display:inline }
+  #transcriptMatchPanel { scroll-padding-block-start:42px }
+}
 #transcriptResults .repeat-hits { color:var(--accent); grid-column:2; font-size:var(--type-meta) }
 #transcriptResults > div[hidden],#transcriptResults button[hidden] {display:none}
 #promptChanges label { padding:4px; cursor:pointer }
@@ -434,7 +443,9 @@
 #chat .table-copy-menu .copy-columns { padding:6px; max-width:18rem; white-space:normal; overflow-wrap:anywhere }
 #chat .copy-columns :is(label,summary) { padding:4px; cursor:pointer }
 #chat .copy-columns label { display:flex; gap:5px }
+#chat .table-copy-menu strong { padding:5px 8px; color:var(--secondary); font-size:var(--type-meta) }
 #chat .table-copy-menu {
+  max-height:min(65vh,28rem); overflow:auto;
   position-area: block-end span-inline-end;
   position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
 }
@@ -650,3 +661,10 @@
   white-space: inherit;
   cursor: pointer;
 }
+
+#transcriptMatchPanel.one-line #transcriptResults :is(div:not(:has([aria-current])),strong,button:not([aria-current])),
+#transcriptMatchPanel.one-line :is(#transcriptResultPage,#transcriptPageBack,#transcriptPageNext) { display:none }
+#transcriptMatchPanel.one-line #transcriptResults > div { grid-template-columns:minmax(0,1fr) }
+#transcriptMatchPanel.one-line #transcriptResults button[aria-current] { grid-column:1 }
+#transcriptResults:empty { display:none }
+#transcriptResults button.relax-find { color:var(--accent); display:inline-flex; width:auto; padding:5px 8px }

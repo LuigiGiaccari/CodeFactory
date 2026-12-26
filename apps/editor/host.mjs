@@ -265,6 +265,7 @@ export function createChatHost(api) {
       favoriteModels: await instance.favoriteModels({workspace}).catch(() => []),
       actPermissions: await permissionsFor(instance),
       presets,
+      defaultRoutingProfile:instance.defaultRoutingProfile,
       presetLabels: instance.presetLabels?.(),
       sessions,
       sessionId:hidden ? undefined : sessionId,
@@ -620,7 +621,7 @@ export function createChatHost(api) {
             await instance.scheduleFollowup({...scope,prompt,nextAt,remaining,intervalMinutes,model,profile,...(message.cron && {cron:message.cron})});
           } else if (message.type === "editSchedule") {
             const {prompt,nextAt,remaining,intervalMinutes,expected} = message;
-            const item=await instance.editScheduledFollowup({...scope,prompt,nextAt,remaining,intervalMinutes,expected});
+            const item=await instance.editScheduledFollowup({...scope,prompt,nextAt,remaining,intervalMinutes,expected,changeRecurringTime:message.changeRecurringTime===true});
             if (key===conversationKey) post("scheduleEdited",{conversationKey:key,expected,item});
           } else if (message.type === "cancelSchedule") {
             await instance.cancelScheduledFollowup({...scope,id:message.id});
@@ -715,7 +716,12 @@ export function createChatHost(api) {
         const key=message.conversationKey;
         if (!workspace || key!==conversationKey) return;
         const filter={model:message.model,failures:message.failures===true,order:message.order};
-        if (message.callIndex!==undefined) {
+        if (message.comparedCalls!==undefined) {
+          const pair=message.comparedCalls;
+          if (!Array.isArray(pair) || pair.length!==2 || pair[0]===pair[1] ||
+              !pair.every(n=>Number.isSafeInteger(n) && n>0)) return;
+          filter.comparedCalls=pair;
+        } else if (message.callIndex!==undefined) {
           if (!Number.isSafeInteger(message.callIndex) || message.callIndex<1) return;
           filter.callIndex=message.callIndex;
         }
@@ -724,6 +730,7 @@ export function createChatHost(api) {
           const instance=await getEngine();
           const snapshot=await instance.conversationUsageSummary({workspace,sessionId:activeUsageSession || sessionId,filter});
           if (key!==conversationKey || lifetime.signal.aborted) return;
+          if (filter.comparedCalls && snapshot.inferences.length!==2) throw Error("A compared call is no longer available.");
           if (filter.callIndex && snapshot.inferences.length!==1) throw Error("The selected call is no longer available.");
           const csv=message.format==="csv";
           const report=csv ? callsCsv(snapshot,filter) : usageMarkdown(snapshot,message.context,filter);
@@ -773,7 +780,8 @@ export function createChatHost(api) {
         if (key!==message.conversationKey) return;
         const preview=message.type==="gitReviewPreview";
         const plan=gitReviewPlan;
-        gitReviewPlan=undefined;
+        const estimateOnly=preview && message.estimateOnly===true;
+        if (!estimateOnly) gitReviewPlan=undefined;
         try {
           if (!workspace) throw Error("Choose a Git workspace before reviewing changes.");
           const instance=await getEngine();
@@ -801,7 +809,7 @@ export function createChatHost(api) {
             const {revision,...view}=result;
             const selection=result.files.filter(file=>file.selected).map(file=>file.id);
             const included=result.files.filter(file=>file.includedParts).map(({id,stamp,includedParts})=>({id,stamp,includedParts}));
-            if (result.coverage.hunks && !result.files.some(file=>file.resetHunks))
+            if (!estimateOnly && result.coverage.hunks && !result.files.some(file=>file.resetHunks))
               gitReviewPlan={key,instance,revision,selection,remaining,included,hunkSelection,priorityId,target:message.target,ref:message.ref,ticket:message.ticket};
             post("gitReviewPreviewResult",{ticket:message.ticket,...view});
             return;
@@ -1042,12 +1050,19 @@ export function createChatHost(api) {
           if (!sessionId) await refreshSession(result.sessionId);
           post("projectActionResult",{workspace,id:result.job.id});
         } catch (error) { post("projectActionResult",{workspace,error:error.message}); }
+      } else if (message.type==="treeBase") {
+        try {
+          if (!baseWorkspace) throw Error("Choose a Git workspace first.");
+          const instance=await getEngine();
+          const info=await instance.worktreeBase({workspace:baseWorkspace,baseRef:message.baseRef||undefined,details:message.details===true});
+          post("treeBaseResult",{ticket:message.ticket,...info});
+        } catch (error) { post("treeBaseResult",{ticket:message.ticket,error:error.message}); }
       } else if (["trees","treeCreate","treeUse","treePrimary","treeApply","treeRemove","treePublish"].includes(message.type)) {
         if (!baseWorkspace) throw Error("Choose a Git workspace first.");
         const instance=await getEngine();
         let notice;
         const fields={workspace:baseWorkspace,id:message.id};
-        if (message.type==="treeCreate") await selectTree(await instance.createWorktree({workspace:baseWorkspace,title:message.title,baseRef:message.baseRef||undefined}));
+        if (message.type==="treeCreate") await selectTree(await instance.createWorktree({workspace:baseWorkspace,title:message.title,baseRef:message.baseRef||undefined,expectedBase:message.expectedBase}));
         if (message.type==="treePrimary") await selectTree(undefined);
         if (message.type==="treeUse") {
           const selected=(await instance.worktrees(fields)).find(t=>t.id===message.id);
@@ -1532,7 +1547,7 @@ export function createChatHost(api) {
     if (message.type === "checkAttachmentSources") return context.checkSources(message);
     // Reading the source of a Git snapshot can outlive its preview. Keep
     // subsequent previews and typing responsive, serializing only mutations.
-    if (message.type === "attachmentThumbnail" || message.type === "attachmentPreview") return dispatch(message);
+    if (message.type === "searchAttachments" || message.type === "attachmentThumbnail" || message.type === "attachmentPreview") return dispatch(message);
     if (["subagentConversation","promptHistory","promptExchange"].includes(message.type)) return dispatch(message);
     if (message.type === "testMcpConnection") return testMcpConnection(message);
     if (message.type === "cancelMcpConnectionTest") {

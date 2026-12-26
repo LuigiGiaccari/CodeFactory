@@ -135,6 +135,9 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
     const box=node.getBoundingClientRect(), dialog=node.closest("dialog").getBoundingClientRect();
     return box.top>=dialog.top+7 && box.bottom<=dialog.bottom-7 && box.left>=dialog.left+7 && box.right<=dialog.right-7;
   }),"Export options stay within the usage dialog");
+  assert.ok(await section.locator("#exportCallsCsv").isDisabled());
+  assert.match(await section.locator("#exportCallRows").textContent(),/Selection changed/);
+  await section.locator("#matchingCallExport").check();
   for (const format of ["CSV","Markdown"])
     assert.ok(await section.getByRole("button",{name:"Save matching calls as "+format,exact:true}).isVisible());
   await exportCalls.click();

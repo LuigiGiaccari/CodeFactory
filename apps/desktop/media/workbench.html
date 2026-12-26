@@ -91,11 +91,13 @@
     <select id="tabStatusFilter" aria-label="Tab status"></select>
     <button id="previousActiveChat" type="button" aria-keyshortcuts="Control+Shift+F6" title="Previous active chat (Ctrl+Shift+F6)">Previous active</button>
   </div>
+  <div id="tabMatchSummary" role="status"></div>
   <ul id="tabChoices" role="listbox" aria-label="Open and recently closed tabs"></ul>
   <div id="tabChoicePath" hidden></div>
   <span id="tabEmpty" role="status" hidden>No matching tabs.</span>
   <div class="tab-close-tools">
-    <button id="closeSelectedTab" type="button" aria-keyshortcuts="Control+Delete" aria-describedby="tabCloseReason">Close selected <kbd>Ctrl+Delete</kbd></button>
+    <button id="tabParked" type="button" hidden>Open drafts</button>
+    <button id="closeSelectedTab" type="button" aria-keyshortcuts="Control+Shift+Delete" aria-describedby="tabCloseReason">Close selected <kbd>Ctrl+Shift+Delete</kbd></button>
     <button id="closeFinishedTabs" type="button" aria-haspopup="dialog">Close finished tabs…</button>
     <button id="reviewMatchedTabs" type="button" hidden>Review matching tabs</button>
   </div>
@@ -159,6 +161,8 @@
       <nav id="chatSearchNavigation" aria-label="Conversation search results" hidden>
         <button id="backToChatSearch" type="button">Back to search</button>
         <span id="chatSearchPosition" role="status"></span>
+        <span id="chatSearchWithin" role="status"></span>
+        <label id="chatLocalOption"><input id="chatSearchLocal" type="checkbox"> This chat only</label>
         <button id="previousChatHit" type="button" aria-label="Previous search match" title="Previous search match">Previous</button>
         <button id="nextChatHit" type="button" aria-label="Next search match" title="Next search match">Next</button>
       </nav>
@@ -179,9 +183,10 @@
             <option value="assistant">Replies</option>
             <option value="work">Commands and files</option>
           </select>
-          <label><input type="checkbox" id="transcriptCase"> Match case</label>
-          <label><input type="checkbox" id="transcriptWord"> Whole word</label>
+          <label title="Match case"><input type="checkbox" id="transcriptCase" aria-label="Match case"><span>Match case</span><abbr>Aa</abbr></label>
+          <label title="Whole word"><input type="checkbox" id="transcriptWord" aria-label="Whole word"><span>Whole word</span><abbr>Word</abbr></label>
           <button type="button" id="transcriptLoadPage" hidden>Search earlier</button>
+          <button type="button" id="transcriptCompact" aria-pressed="false" hidden>One row</button>
           <span id="transcriptResultPage"></span>
           <button type="button" id="transcriptPageBack" aria-label="Previous results page" hidden>←</button>
           <button type="button" id="transcriptPageNext" aria-label="Next results page" hidden>→</button>
@@ -284,7 +289,12 @@
         <span id="exportCallScope"></span><span id="exportCallSelection"></span>
         <button id="exportCallsCsv" type="button" aria-label="Save matching calls as CSV">CSV</button>
         <button id="exportCallsMarkdown" type="button" aria-label="Save matching calls as Markdown">Markdown</button>
-        <label id="singleCallLabel"><input id="singleCallExport" type="checkbox"> Selected call only</label>
+        <fieldset id="callExportScope">
+          <legend>Rows to save</legend>
+          <label><input id="matchingCallExport" name="callScope" type="radio" checked> All matching pages</label>
+          <label id="singleCallLabel"><input id="singleCallExport" name="callScope" type="radio"> Selected call only</label>
+          <label id="comparedCallLabel"><input id="comparedCallExport" name="callScope" type="radio"> Compared calls</label>
+        </fieldset>
         <small id="exportCallRows"></small>
         <small>Excludes prompts and replies.</small>
         <span id="exportCallStatus" role="status"></span>
@@ -392,12 +402,20 @@
         <label><input id="promptWord" type="checkbox"> Whole word</label>
         <label hidden><input id="promptSelection" type="checkbox"><span id="promptScope"></span></label>
       </div>
+      <div id="promptFolded" hidden>
+        <span id="promptFoldedCount" role="status"></span>
+        <button id="promptFoldedPrevious" type="button" aria-label="Previous folded match">↑</button>
+        <button id="promptFoldedNext" type="button" aria-label="Next folded match">↓</button>
+        <button id="promptFoldedShow" type="button">Show match</button>
+        <button id="promptFoldedEdit" type="button">Edit paste…</button>
+      </div>
       <div id="promptReplaceRow" hidden>
         <input id="promptReplacement" type="text" placeholder="Replace with" aria-label="Replace with" aria-controls="prompt" autocomplete="off" maxlength="200000">
         <button id="promptReplace" type="button" title="Replace this match (Enter in replacement field)">Replace</button>
         <button id="promptPreview" type="button" aria-controls="promptChanges" aria-expanded="false">Preview</button>
         <button id="promptReplaceAll" type="button">Replace all</button>
         <button id="promptUndoReplace" type="button" title="Undo the last replacement (Ctrl+Z)" hidden>Undo</button>
+        <span id="promptReplaceStatus" role="status" hidden></span>
         <button type="button" id="promptReviewChanges" hidden>Search changed. Review which matches to replace</button>
         <div id="promptIncludeTools" hidden>
           <button type="button" id="promptIncludeAll">Select all matches</button>
@@ -728,6 +746,8 @@
   <div id="batchFiles"></div>
   <label>Replace an existing attachment <select id="batchTarget"></select></label>
   <label hidden>Replace it with <select id="batchIncoming"></select></label>
+  <div id="batchSwaps"></div>
+  <button type="button" id="batchAddSwap" hidden>Replace another file</button>
   <p id="batchPlan" role="status"></p>
   <div class="batch-actions">
     <button class="side-small" type="button" id="cancelBatch">Cancel</button>
@@ -780,6 +800,9 @@
         </div>
         <div id="rangeActions">
           <button id="applyAttachmentLines" type="button" disabled title="Update only this draft. Undo here or in the composer.">Apply selected lines</button>
+          <button type="button" id="repairAttachmentRange" hidden></button>
+          <button type="button" id="jumpAttachmentRange" hidden>Show range</button>
+          <label id="combineRangesLabel" hidden><input type="checkbox" id="combineRanges"> Combine as one text excerpt</label>
           <button id="keepAttachmentRange" type="button" title="Keep this range, then select another using Find or the line numbers">Keep range</button>
           <button id="useAttachmentSelection" type="button" hidden>Use selection</button>
           <button id="toggleAttachmentExcerpt" type="button" aria-expanded="false" aria-controls="attachmentExcerpt" disabled>Excerpt</button>
@@ -798,6 +821,11 @@
         <button id="attachmentFindPrevious" type="button" class="side-small" aria-label="Previous attachment match" title="Previous match (Shift+Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <button id="attachmentFindNext" type="button" class="side-small" aria-label="Next attachment match" title="Next match (Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <button id="attachmentFindClose" type="button" class="side-small" aria-label="Close attachment search" title="Close search (Esc)">Close</button>
+        <div id="allAttachmentFind" hidden>
+          <label><input id="findAllAttachments" type="checkbox"> All attachments</label>
+          <select id="attachmentFileHits" aria-label="Matches per attachment" hidden></select>
+          <button type="button" class="side-small" id="attachmentNextFile" hidden>Next file</button>
+        </div>
         <div id="matchExcerpt" hidden>
           <button id="useAttachmentMatch" type="button" class="side-small">Use match</button>
           <label>± <input id="matchContext" type="number" value="4" min="0" max="127" step="1" aria-label="Lines around match"> lines</label>
@@ -846,7 +874,9 @@
 </dialog>
 <dialog id="resourceReview" aria-labelledby="resourceReviewHeading">
   <h2 id="resourceReviewHeading"></h2>
+  <p id="resourceImpact" hidden></p>
   <div id="resourceReviewList"></div>
+  <p id="resourcePreviewName" role="status" hidden></p>
   <pre id="resourcePreview" hidden></pre>
   <form method="dialog"><button id="resourceDone">Close</button>
     <button id="resourceAccept" type="button" hidden></button></form>
@@ -857,6 +887,8 @@
     <option value="description">Description</option><option value="source">Path</option>
   </select>
   <div class="resource-tools">
+    <button id="resourceUndo" type="button" hidden>Undo switches</button>
+    <button id="resourceClear" type="button" hidden>Clear filters</button>
     <button id="resourceChanges" type="button" hidden></button>
     <button id="resourceInactive" type="button" hidden></button>
     <button id="resourceEnable" type="button" hidden></button>

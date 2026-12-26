@@ -13,7 +13,8 @@
   const prompt=by("workspaceSchedulePrompt"), runs=by("workspaceScheduleRuns"), interval=by("workspaceScheduleInterval");
   const fields=by("workspaceScheduleFields"), conflicts=by("workspaceScheduleConflicts");
   const unsaved=by("scheduleUnsaved"), apply=by("scheduleApply");
-  const editValues=()=>[prompt.value,time.value,runs.value,interval.value,unit.value];
+  const scope=by("workspaceScheduleTimeScope");
+  const editValues=()=>[prompt.value,time.value,runs.value,interval.value,unit.value,scope.value];
   let originalValues, closeAfterSave=false, lastField;
   fields.addEventListener("focusin",event=>{ lastField=event.target; });
   const labels={prompt:"Message",nextAt:"Next run",remaining:"Runs remaining",intervalMinutes:"Interval (minutes)"};
@@ -24,28 +25,80 @@
     const unit=unitFor(minutes), amount=minutes/unit;
     return amount+" "+unitNames[unit]+(amount===1 ? "" : "s");
   };
+  function displayMinutes(input,minutes,scale) {
+    // Keep an exact value while showing a short approximation. An actual edit
+    // invalidates this association, including a paste of the displayed digits.
+    delete input.dataset.exactMinutes;
+    if (!Number.isFinite(minutes)) {input.value="";return;}
+    const amount=minutes/scale;
+    input.value=Number.isInteger(minutes) ? String(+amount.toPrecision(7)) : String(amount);
+    if (Number.isInteger(minutes) && Math.abs(input.valueAsNumber*scale-minutes)>1e-8)
+      input.dataset.exactMinutes=String(minutes);
+  }
   window.setScheduleDuration=(input,select,minutes)=>{
     const unit=unitFor(minutes);
     select.value=String(unit);
-    input.value=minutes ? minutes/unit : "";
+    displayMinutes(input,minutes,unit);
   };
   window.scheduleMinutes=(input,select)=>{
-    const minutes=input.valueAsNumber*Number(select.value);
+    const minutes=Number(input.dataset.exactMinutes ?? input.valueAsNumber*Number(select.value));
     return Math.abs(minutes-Math.round(minutes))<1e-8 ? Math.round(minutes) : NaN;
   };
   for (const [amount,units] of [[interval,unit],[by("scheduleInterval"),by("scheduleUnit")]]) {
     amount.step="any";
+    amount.addEventListener("input",()=>{delete amount.dataset.exactMinutes;},true);
     // A unit change is a conversion. Keep e.g. 90 minutes as 1.5 hours.
     units.addEventListener("input",()=>{
       const before=Number(units.dataset.previousUnit || 1);
-      if (Number.isFinite(amount.valueAsNumber)) amount.value=amount.valueAsNumber*before/Number(units.value);
+      if (Number.isFinite(amount.valueAsNumber))
+        displayMinutes(amount,Number(amount.dataset.exactMinutes ?? amount.valueAsNumber*before),Number(units.value));
     });
+  }
+  function intervalHelp(amount,units,minutes,bad) {
+    const id=amount.id+"Conversion";
+    let hint=by(id);
+    if (!hint) {
+      hint=node("div","");
+      hint.id=id;
+      hint.className="interval-conversion";
+      hint.setAttribute("role","status");
+      amount.closest("label").parentElement.after(hint);
+    }
+    hint.hidden=true;
+    hint.replaceChildren();
+    if (amount.disabled || !Number.isFinite(amount.valueAsNumber)) return;
+    const raw=amount.valueAsNumber*Number(units.value);
+    const offer=n=>{
+      const button=node("button",n+" minute"+(n===1 ? "" : "s"));
+      button.type="button";
+      button.onclick=()=>{
+        units.value=units.dataset.previousUnit="1";
+        amount.value=String(n);
+        amount.dispatchEvent(new Event("input",{bubbles:true}));
+        amount.focus();
+      };
+      hint.append(button);
+    };
+    if (amount.dataset.exactMinutes && !bad) {
+      hint.hidden=false;
+      hint.append("Approximate display · Exact interval "+window.scheduleDuration(minutes)+". Switch to ");
+      offer(minutes);
+    } else if (bad && raw>0 && raw<43200 && !Number.isInteger(raw)) {
+      hint.hidden=false;
+      hint.append("This equals "+Number(raw.toPrecision(8))+" minutes. Choose ");
+      if (raw>=1) offer(Math.floor(raw));
+      offer(Math.ceil(raw));
+    }
   }
   function updatePreview() {
     interval.disabled=unit.disabled=runs.valueAsNumber<=1 || !!selected?.cron || action==="resume";
     interval.max=String(43200/Number(unit.value));
     if (action==="cancel") return;
     const draft=readDraft();
+    if (selected?.cron) {
+      const rule=effectiveRule(selected.cron,draft.nextAt,draft.changeRecurringTime);
+      cron.replaceChildren("Following runs",recurrence(rule));
+    }
     if (action==="resume") by("workspaceProposedTime").textContent=Number.isSafeInteger(draft.nextAt) ? localFormat.format(draft.nextAt) : "Choose a time";
     window.desktopSchedulePreview(preview,{...selected,...draft,paused:action!=="resume" && selected.paused});
   }
@@ -107,22 +160,69 @@
       !keptTime && nextAt<=Date.now() ? "Choose a future time." : "");
     const badCount=fieldIssue(count,invalid(count) ? "Enter "+count.min+"–"+count.max+" runs." : "");
     units.dataset.previousUnit=units.value;
-    amount.min=String(1/Number(units.value));
+    amount.min="0";
     const label=unitNames[units.value]+(amount.valueAsNumber===1 ? "" : "s");
     units.selectedOptions[0].textContent=label[0].toUpperCase()+label.slice(1);
     const minutes=window.scheduleMinutes(amount,units);
     const badAmount=fieldIssue(amount,amount.willValidate && (!Number.isInteger(minutes) || minutes<1 || minutes>43200) ?
       "Enter 1–"+amount.max+" "+unitNames[units.value]+"s, or a fraction equal to whole minutes." : "");
+    intervalHelp(amount,units,minutes,badAmount);
+    if (agendaEditor) {
+      if (!saving && conflicts.hidden && action==="edit") save.disabled=badAmount;
+    } else {
+      by("saveSchedule").dataset.invalidInterval=String(badAmount);
+      window.syncScheduleSave?.();
+    }
     return badDate || badCount || badAmount;
   }
+  window.canRetimeSeries=expression=>!!expression && /^\d+\s+\d+\s+/.test(expression.trim());
+  function effectiveRule(expression,nextAt,changeTime) {
+    if (!changeTime || !Number.isSafeInteger(nextAt) || !window.canRetimeSeries(expression)) return expression;
+    const at=new Date(nextAt);
+    return [at.getMinutes(),at.getHours(),...expression.trim().split(/\s+/).slice(2)].join(" ");
+  }
+  function seriesException(expression,nextAt) {
+    if (!expression) return "";
+    const [,,day,month,days]=expression.trim().split(/\s+/);
+    if (day!=="*" || month!=="*") return "";
+    const weekday=new Date(nextAt).getDay();
+    const outside=days==="1-5" ? weekday===0 || weekday===6 :
+      /^\d(?:,\d)*$/.test(days) && !days.split(",").some(d=>Number(d)%7===weekday);
+    return outside ? "One-off date outside the usual days. The following runs keep their weekday rule." : "";
+  }
+  async function plannedDates(cron,nextAt,remaining,intervalMinutes) {
+    const count=remaining ?? 3;
+    return cron && count>1 ? api.workspaceSchedules({action:"previewCron",cron,nextAt,remaining}) :
+      Array.from({length:count},(_,i)=>nextAt+i*(intervalMinutes || 0)*60000);
+  }
+  function appendUpcoming(output,times,remaining,expanded) {
+    if (times.length<2) return;
+    const dates=node("details",""), list=node("ol","");
+    dates.open=!!expanded;
+    dates.append(node("summary",remaining===null ? "Show upcoming dates" : "Show all "+times.length+" dates"),list);
+    for (const at of times) list.append(node("li",expandedDate.format(at)));
+    output.append(dates);
+  }
+  window.showCalendarSummary=async(output,item,summary)=>{
+    output.textContent=summary;
+    output.append(recurrence(item.cron));
+    const marker=node("div","");
+    output.append(marker);
+    try {
+      const times=await plannedDates(item.cron,item.nextAt,item.remaining);
+      appendUpcoming(marker,times,item.remaining,false);
+    } catch {marker.textContent="Could not preview dates.";}
+  };
   window.desktopSchedulePreview=async (output,item)=>{
     const token={};
     previewTokens.set(output,token);
-    const {nextAt,remaining,intervalMinutes,cron}=item;
+    const {nextAt,remaining,intervalMinutes}=item;
+    const cron=effectiveRule(item.cron,nextAt,item.changeRecurringTime);
     const count=remaining ?? 3;
     const route=item.model ? "Model · "+item.model : "Automatic"+(item.profile ? " · "+item.profile : "");
     const summary=[route,item.paused ? "Paused" : "",
-      cron ? "Cron "+cron+(remaining===null ? " · until cancelled" : "") : ""].filter(Boolean).join("\n");
+      cron && !item.hint ? cronLabel(cron)+(remaining===null ? " · until cancelled" : "") : "",
+      seriesException(cron,nextAt)].filter(Boolean).join("\n");
     const expanded=output.querySelector("details")?.open;
     output.textContent=summary;
     output.removeAttribute("title");
@@ -130,8 +230,7 @@
     if (!Number.isSafeInteger(nextAt) || !Number.isInteger(count) || count<1 || count>10 ||
         (!cron && count>1 && (!Number.isInteger(intervalMinutes) || intervalMinutes<1 || intervalMinutes>43200))) return;
     try {
-      const times=cron && count>1 ? await api.workspaceSchedules({action:"previewCron",cron,nextAt,remaining}) :
-        Array.from({length:count},(_,i)=>nextAt+i*(intervalMinutes || 0)*60000);
+      const times=await plannedDates(cron,nextAt,remaining,intervalMinutes);
       if (previewTokens.get(output)!==token) return;
       const today=new Date(), tomorrow=new Date(today);
       tomorrow.setDate(today.getDate()+1);
@@ -151,13 +250,7 @@
       const timing=shift ? "Clock change during this series. "+(cron ? "Calendar times follow the local clock." :
         "The fixed interval may change the local hour.") : "";
       output.textContent=[item.paused ? "Saved time · "+first : first,summary,...labels,item.hint,timing].filter(Boolean).join("\n");
-      if (times.length>1) {
-        const dates=node("details",""), list=node("ol","");
-        dates.open=!!expanded;
-        dates.append(node("summary",remaining===null ? "Show upcoming dates" : "Show all "+times.length+" dates"),list);
-        for (const at of times) list.append(node("li",expandedDate.format(at)));
-        output.append(dates);
-      }
+      appendUpcoming(output,times,remaining,expanded);
     } catch {
       if (previewTokens.get(output)===token) output.textContent=summary+"\nCould not preview these calendar dates.";
     }
@@ -252,7 +345,8 @@
     window.setScheduleDuration(interval,unit,draft.intervalMinutes);
     unit.parentElement.hidden=interval.parentElement.hidden=!!selected?.cron;
     cron.hidden=!selected?.cron;
-    if (selected?.cron) cron.replaceChildren("Following runs",recurrence(selected.cron));
+    scope.parentElement.hidden=action!=="edit" || !window.canRetimeSeries(selected?.cron);
+    scope.value=draft.changeRecurringTime ? "series" : "next";
     const date=new Date(draft.nextAt);
     time.value=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,19);
     time.defaultValue=time.value;
@@ -264,6 +358,7 @@
     const valid=date.getTime()-date.getTimezoneOffset()*60000===Date.parse(time.value+"Z");
     return {prompt:prompt.value,nextAt:time.value===time.defaultValue ? displayedTime : valid ? date.getTime() : NaN,
       remaining:selected?.cron && !runs.value ? null : runs.valueAsNumber,
+      changeRecurringTime:!scope.parentElement.hidden && scope.value==="series",
       intervalMinutes:selected?.cron ? undefined : window.scheduleMinutes(interval,unit)};
   }
   function loadSaved(row) {
@@ -478,6 +573,57 @@
     li.append(timing,details,actions);
     return li;
   }
+  const second=at=>Math.floor(at/1000);
+  function planStagger(group,active) {
+    const review=by("scheduleStagger"), plan=by("staggerPlan"), gap=by("staggerGap"), apply=by("staggerApply");
+    const occupied=new Set(active.map(row=>second(row.nextAt)));
+    let updates;
+    function draw() {
+      const interval=Number(gap.value)*60000;
+      let nextAt=group[0].nextAt;
+      plan.replaceChildren();
+      updates=group.map((row,index)=>{
+        if (index) {
+          do {nextAt+=interval;} while (occupied.has(second(nextAt)));
+        }
+        const li=node("li",row.title || row.label || "Untitled conversation");
+        const location=node("small",row.label);
+        location.title=row.location;
+        li.append(location,node("strong",localFormat.format(nextAt)+(index ? "" : " · unchanged")));
+        plan.append(li);
+        return {row,nextAt};
+      });
+      apply.textContent="Move "+(group.length-1)+" follow-up"+(group.length>2 ? "s" : "");
+    }
+    gap.onchange=draw;
+    review.oncancel=event=>{if(saving) event.preventDefault();};
+    apply.onclick=async()=>{
+      if (saving) return;
+      review.inert=saving=true;
+      let completed=0, message;
+      try {
+        const {rows}=await api.workspaceSchedules({action:"list"});
+        const current=new Map(rows.filter(item=>!item.paused).map(item=>[item.id,item.nextAt]));
+        const taken=new Set(Array.from(current.values(),second));
+        if (updates.some(({row,nextAt},index)=>current.get(row.id)!==row.nextAt || row.nextAt<=Date.now() ||
+            (index && taken.has(second(nextAt))))) throw Error("The agenda changed. Review the times again.");
+        for (const {row,nextAt:proposed} of updates.slice(1)) {
+          const {id,nextAt,remaining,sessionId,projectId,folder,treeId}=row;
+          await api.workspaceSchedules({action:"reschedule",sessionId,projectId,folder,treeId,
+            expected:{id,nextAt,remaining},nextAt:proposed});
+          completed++;
+        }
+        message="Staggered starts. "+completed+" moved.";
+      } catch (error) {
+        message="Moved "+completed+" of "+(group.length-1)+". "+readableError(error);
+      } finally {review.inert=saving=false;}
+      review.close();
+      refresh.focus();
+      await load(message);
+    };
+    draw();
+    review.showModal();
+  }
   let latest;
   function renderRows(message="",focusId,focusAction) {
       if (!latest || !dialog.open || selected) return;
@@ -511,6 +657,13 @@
       const kind=focusAction ?? (focused.closest(".agenda-menu") ? "more" : focused.dataset.action);
       const previous=new Map(Array.from(list.querySelectorAll("li"),li=>[li.dataset.scheduleId,li]));
       const sections=document.createDocumentFragment();
+      const byStart=new Map();
+      for (const row of shown) {
+        if (row.paused || row.nextAt<=now) continue;
+        const key=second(row.nextAt);
+        if (!byStart.has(key)) byStart.set(key,[]);
+        byStart.get(key).push(row);
+      }
       let group, entries;
       for (const row of shown) {
         // Differentiate today's overdue and upcoming runs, even on the same local date.
@@ -524,7 +677,16 @@
           section.append(heading,entries);
           sections.append(section);
         }
-        entries.append(makeRow(row,previous.get(row.id)));
+        const li=makeRow(row,previous.get(row.id));
+        const simultaneous=byStart.get(second(row.nextAt));
+        if (simultaneous?.length>1 && simultaneous[0]===row) {
+          const stagger=node("button",simultaneous.length+" at the same time · Preview staggered starts");
+          stagger.className="agenda-stagger";
+          stagger.type="button";
+          stagger.onclick=()=>planStagger(simultaneous,active);
+          li.prepend(stagger);
+        }
+        entries.append(li);
       }
       list.replaceChildren(sections);
       by("workspaceScheduleHelp").textContent=shown.some(row=>!row.paused && row.nextAt<=now) ?
@@ -575,6 +737,11 @@
     selected=undefined;
   }
   function reconcile(latest,draft) {
+    if (latest && latest.cron!==selected.cron && draft.changeRecurringTime) {
+      status.textContent="The recurring rule changed elsewhere. Review the latest schedule before moving the series.";
+      save.disabled=true;
+      return false;
+    }
     if (latest && !!latest.paused!==!!selected.paused) {
       status.textContent="The pause status changed elsewhere. Copy your edits, then reopen the updated schedule.";
       save.disabled=true;

@@ -76,6 +76,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
     showComposer();
     if (!match?.text) return;
     const prompt=by("prompt");
+    if (!prompt.dispatchEvent(new CustomEvent("reveal-folded-match",{detail:match,cancelable:true}))) return;
     const {text}=match;
     let start=match.start;
     if (prompt.value.slice(start,start+text.length)!==text) {
@@ -117,15 +118,15 @@ function createDraftBrowser(by,api,storage,showComposer) {
     return Object.fromEntries(["text","pastes","mentions","model","pending","queuePaused","queueEdit"].map(name=>[name,value(name)]));
   }
   function signature(key) {return JSON.stringify([composer(key),privateFiles.get(key)]);}
-  function isSaved(key) {return savedCopies.has(key) && savedCopies.get(key)===signature(key);}
+  function isSaved(key) {return savedCopies.has(key) && savedCopies.get(key).signature===signature(key);}
   async function save(key) {
     const draft=composer(key);
     if (!key.endsWith(".new") && (localStorage.getItem(prefix+key)?.trim() || localStorage.getItem(prefix+key+".pending")))
       throw Error("The main tab already has a draft. Keep editing to preserve both drafts.");
     const before=signature(key);
-    const savedKey=await api.savePrivateDraft(key,draft);
+    const {draftKey:savedKey,revision}=await api.savePrivateDraft(key,draft);
     if (signature(key)!==before) throw Error("The draft changed while saving. Review it before closing.");
-    if (savedKey===key) savedCopies.set(key,before);
+    if (savedKey===key) savedCopies.set(key,{signature:before,revision});
     else {
       for (const field of Object.keys(draft)) storage.removeItem(prefix+key+(field==="text" ? "" : "."+field));
       privateFiles.delete(key);
@@ -153,7 +154,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
   function localDraft(key) {
     const queue=storage.getItem(prefix+key+".pending");
     const files=privateFiles.get(key)?.map(({name,path})=>({name,path}));
-    return {text:storage.getItem(prefix+key) || "",files,saved:isSaved(key),queued:!!queue && queue!=="[]",
+    const saved=isSaved(key);
+    return {text:storage.getItem(prefix+key) || "",files,saved,revision:saved ? savedCopies.get(key).revision : undefined,queued:!!queue && queue!=="[]",
       edited:Number(storage.getItem(prefix+key+".edited")) || 0};
   }
   function remember(key,hasDraft) {
@@ -164,6 +166,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
   }
   document.addEventListener("draft-input",({detail})=>remember(detail.draftKey,detail.hasText || privateFiles.has(detail.draftKey)));
   api.onMessage(message=>{
+    if (message.type==="reviewParkedDrafts") return by("reviewTabDrafts").click();
     if (message.type==="requestTabDrafts") {
       // Only unsent text and attachment labels leave this renderer. Pasted
       // content, attachment bytes and editing state remain in their own tab.
@@ -199,7 +202,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
       if (restoring && key===currentKey) {
         // Location is followed by the attachment list. Mark only an intact restore as saved.
         if (Object.entries(composer(key)).every(([name,value])=>value===(restoring[name] || "")))
-          savedCopies.set(key,signature(key));
+          savedCopies.set(key,{signature:signature(key),revision:restoring.id});
         restoring=undefined;
       }
       if ((old || names.length) && JSON.stringify(old)!==JSON.stringify(names))
@@ -239,7 +242,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
       if (!previous || projectKey(row)!==projectKey(previous) || row.folder!==previous.folder || row.treeLabel!==previous.treeLabel)
         li.dataset.location=location(row);
       previous=row;
-      const tab=row.tab ? "Tab "+row.tab+(row.remote ? "" : " (this tab)") : "";
+      let target=row;
+      const tab=row.targets ? row.targets.length+" tabs" : row.tab ? "Tab "+row.tab+(row.remote ? "" : " (this tab)") : "";
       const description=[tab,location(row),row.folder].filter(Boolean).join(" · ");
       button.setAttribute("aria-describedby","draftsDetail");
       const stamp=document.createElement("time");
@@ -289,11 +293,11 @@ function createDraftBrowser(by,api,storage,showComposer) {
           const hit=preview.open ? (row.text ? textMatch : undefined) :
             index>=0 && needle ? {start:index,text:row.text.slice(index,index+needle.length)} : undefined;
           // A different tab can open Drafts before this tab gets a close event.
-          if (row.remote) await rememberView();
-          await api.resumeDraft(row.targetId,hit);
+          if (target.remote) await rememberView();
+          await api.resumeDraft(target.targetId,hit);
           if (preview.open) preview.close();
           dialog.close();
-          if (!row.remote) resumeComposer(hit);
+          if (!target.remote) resumeComposer(hit);
         } catch (error) {(preview.open ? by("draftPreviewStatus") : status).textContent=error.message;}
         finally {opening=false;}
       };
@@ -310,7 +314,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
         by("draftPreviewText").textContent=row.text || (row.queued ? "Queued follow-up. Resume to review the queue." : "Attachments only");
         by("draftPreviewFiles").replaceChildren(...row.files.map(file=>text("li",file.path || file.name)));
         by("draftPreviewStatus").textContent="Preview only. Resuming opens the draft without sending it.";
-        resume.textContent=row.remote ? "Switch to tab "+row.tab : "Resume in chat";
+        resume.textContent=target.remote ? "Switch to tab "+target.tab : "Resume in chat";
         resume.onclick=open;
         find.value=query.value.trim();
         matches.hidden=!find.value;
@@ -319,6 +323,15 @@ function createDraftBrowser(by,api,storage,showComposer) {
         findMatches();
       };
       const actions=document.createElement("div");
+      if (row.targets) {
+        const destination=document.createElement("select");
+        destination.setAttribute("aria-label","Resume "+title+" in tab");
+        for (const item of row.targets) destination.add(new Option("Tab "+item.tab+(item.remote ? "" : " (here)")));
+        destination.selectedIndex=Math.max(0,row.targets.findIndex(item=>!item.remote));
+        destination.onchange=()=>{target=row.targets[destination.selectedIndex];};
+        destination.onchange();
+        actions.append(destination);
+      }
       actions.append(inspect);
       if (row.private && !row.remote) {
         const first=row.key===currentKey && !row.sessionId;
@@ -369,9 +382,22 @@ function createDraftBrowser(by,api,storage,showComposer) {
         // Two tabs may have the exact same key, especially for a first draft.
         if (row.remote) return row;
         const local=localDraft(row.key);
-        return {...row,private:row.private && !local.saved,queued:local.queued || row.queued,
+        return {...row,revision:local.revision || (!local.text && !local.files && row.revision),
+          private:row.private && !local.saved,queued:local.queued || row.queued,
           text:local.text || row.text,files:local.files || row.files,edited:Math.max(local.edited,row.edited)};
       }).filter(row=>row.text.trim() || row.files.length || row.queued).sort((a,b)=>b.edited-a.edited);
+      if (all) {
+        // Only group durable handoffs by their save ID. Equal names, text or
+        // attachment labels alone cannot distinguish independent private edits.
+        const seen=new Map();
+        rows=rows.filter(row=>{
+          if (!row.revision || row.private) return true;
+          const original=seen.get(row.revision);
+          if (!original) {seen.set(row.revision,row);return true;}
+          (original.targets??=[{...original}]).push(row);
+          return false;
+        });
+      }
       const names=new Map(rows.map(row=>[projectKey(row),row.projectName || "Standalone chats"]));
       for (const [key,label] of names) project.add(new Option(label,key));
       if (names.has(view?.project)) project.value=view.project;
@@ -412,6 +438,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
     else first?.focus();
   };
   list.onkeydown=event=>{
+    if (event.target.tagName==="SELECT") return;
     if (!["ArrowDown","ArrowUp"].includes(event.key)) return;
     event.preventDefault();
     const item=event.target.closest("li");

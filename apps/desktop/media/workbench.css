@@ -165,6 +165,8 @@ body > header {
 #scheduleRecurrence { grid-template-columns:repeat(3,minmax(0,1fr)); align-items:end }
 #scheduleRecurrence:has(input[aria-invalid=true]),.schedule-recurrence:has(input[aria-invalid=true]) { align-items:start }
 #scheduleForm :is(select,input) { display:block; min-width:0; width:100%; height:36px; margin-top:4px; padding:5px 8px; border:1px solid var(--border); border-radius:5px }
+.interval-conversion { font-size:var(--type-meta); color:var(--secondary) }
+.interval-conversion button {padding:3px 6px; margin:2px; font-size:inherit}
 #scheduleDialog #schedulePreview { color:var(--secondary); white-space:pre-line; overflow-wrap:anywhere }
 #scheduleDialog #schedulePreview::first-line, #workspaceSchedulePreview::first-line { color:var(--accent); font-weight:600 }
 #scheduleDialog #scheduledDetails { white-space:pre-wrap; overflow:auto; padding:14px 16px; font:400 var(--type-control) var(--ui); color:var(--text) }
@@ -213,6 +215,10 @@ body > header {
 #mcpFields { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px 14px; align-items:center }
 #mcpForm #mcpFields > * { margin:0; min-width:0 }
 #mcpFields > * { grid-column:1 / -1 }
+#mcpScope,#routerPool,#mcpSplitStatus { color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
+#mcpReview { padding:8px; border:1px solid var(--side-edge); border-radius:6px; margin-top:5px }
+#mcpPreview { white-space:pre-wrap; overflow-wrap:anywhere; max-height:16vh; overflow:auto }
+#mcpProgram button { font:500 var(--type-meta) var(--ui); padding:4px 8px }
 #mcpFields > label:has(#mcpTimeout) { grid-column:1; display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px }
 #mcpFields > label > #mcpTimeout { margin:0; width:5rem }
 #mcpFields > .mcp-enabled { grid-column:2; white-space:nowrap }
@@ -1172,6 +1178,13 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 .attachment-preview-header h3 { margin-inline-end:auto }
 #attachmentSource[aria-pressed=true] { background:var(--side-selected); color:var(--text); border-color:var(--accent) }
 #attachmentFindToggle[aria-expanded=true] { background:var(--side-selected); color:var(--accent) }
+#allAttachmentFind:not([hidden]) { display:flex; flex:1 0 100%; align-items:center; flex-wrap:wrap; gap:4px; min-width:0 }
+#allAttachmentFind label, #attachmentSavings #combineRangesLabel:not([hidden]) { display:flex; gap:4px; align-items:center; font:var(--type-meta) var(--ui) }
+#attachmentSavings #combineRangesLabel[hidden] { display:none }
+#attachmentSavings #combineRanges, #attachmentFind #findAllAttachments { width:1em; flex:none }
+#attachmentFind #attachmentFileHits { flex:1 0 7rem; width:8rem }
+#batchSwaps > div { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-block:7px }
+#batchSwaps select { min-width:0; flex:1; max-width:100% }
 #attachmentFind:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin:0 0 8px }
 :is(#attachmentFind,#archiveMatches) :is(input,select) { width:auto; min-width:0; max-width:100%; margin:0; padding:6px; font:var(--type-control) var(--ui) }
 .reader-query {
@@ -1346,7 +1359,10 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #callNavigation #callNumber::-webkit-inner-spin-button { appearance:none }
 #callNavigation #callNumber:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
 #callComparison:not([hidden]) { display:grid;  grid-template-columns:auto repeat(3,minmax(0,1fr)); align-items:baseline; gap:3px 8px; padding:7px; background:var(--field); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; border-left:3px solid var(--accent) }
-#singleCallLabel:not([hidden]) { display:flex; flex:1 1 100%; align-items:center; gap:6px; order:-1 }
+#callExportScope { margin:0; border:0; padding:0; min-width:0; order:-1 }
+#callExportScope label { display:flex; gap:6px; align-items:center; min-height:25px }
+#callExportScope label:has(:disabled) { color:var(--secondary) }
+#callComparison button { grid-column:1/-1; justify-self:start; white-space:normal; color:var(--accent) }
 #callNavigation button { font:inherit; min-height:26px; padding:3px 8px }
 #callNavigation :is(#previousCall,#nextCall) { font:500 19px/1 var(--ui); padding:0; width:26px }
 #callNavigation button:disabled { opacity:.45 }
@@ -2288,8 +2304,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 .tab-close-tools { display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; margin-top:12px }
 .tab-close-tools button:not(#confirmCloseFinishedTabs) { background:var(--side-selected); color:var(--text); border:1px solid var(--side-edge) }
 .tab-close-tools button:enabled:hover { outline:1px solid var(--accent) }
-#closeSelectedTab kbd,#tabCloseReason,#finishedTabsList small { font:var(--type-meta) var(--ui); color:var(--secondary) }
-#tabCloseReason { margin-top:5px; overflow-wrap:anywhere }
+#tabMatchSummary,#closeSelectedTab kbd,#tabCloseReason,#finishedTabsList small { font:var(--type-meta) var(--ui); color:var(--secondary) }
+#tabMatchSummary,#tabCloseReason { margin-top:5px; overflow-wrap:anywhere }
 #finishedTabsDialog { width:min(32rem,calc(100vw - 32px)); max-height:calc(100dvh - 32px); padding:18px; border:1px solid var(--side-edge); border-radius:12px }
 #finishedTabsDialog h2 { font:600 var(--type-heading) var(--ui); margin:0 }
 #finishedTabsHelp { color:var(--secondary) }
@@ -2360,8 +2376,23 @@ body > main:has(> .center-file[open]) { position:relative }
 #resourceReview form,.resource-tools { display:flex; gap:5px; flex-wrap:wrap; margin-top:5px }
 .resource-tools:not(:has(button:not([hidden]))) { display:none }
 .resource-tools button,#resourceReviewList button { font-size:var(--type-meta); padding:3px 7px }
+#resourceReviewList { max-height:36vh; overflow:auto }
 #resourceReviewList > div { margin-block:8px; overflow-wrap:anywhere }
 #resourceReviewList strong,#resourcePending { color:var(--accent) }
+#resourceReviewList [aria-pressed=true] { color:var(--on-accent);background:var(--accent) }
+#resourcePreviewName { font-weight:600; overflow-wrap:anywhere }
+.resource-row summary .resource-origin { white-space:normal; overflow-wrap:anywhere; color:var(--secondary) }
+@media (max-height:620px) {
+  #customizationsDialog .resource-note, #customizationsDialog .resource-bulk, #customizationsDialog .resource-summary strong:first-child {display:none}
+  #customizationsDialog .resource-totals {display:block}
+  #customizationsDialog .resource-summary {padding:3px 4px}
+  #customizationsDialog .resource-summary :is(#resourcePending,#resourceChatTokens) {display:inline;margin-left:4px}
+  #customizationsDialog .resource-tabs button {padding-block:3px}
+  #customizationsDialog .resource-row {padding-block:3px}
+  #customizationsDialog .resource-tools {max-height:65px; overflow:auto}
+  #customizationsDialog .resource-tools button {flex:none}
+  #customizationsDialog #resourceRows h3 {margin-block:3px}
+}
 #resourcePreview { white-space:pre-wrap; overflow-wrap:anywhere; max-height:38vh; overflow:auto; background:var(--field); padding:8px }
 #resourceActive { font-size:var(--type-meta) }
 #resourcePending { margin:2px 0 0 }
@@ -2373,5 +2404,5 @@ body > main:has(> .center-file[open]) { position:relative }
 #keptAttachmentRanges::before { content:"Also keep"; align-self:center }
 #attachmentSavings #rangeActions { flex-wrap:wrap }
 
-:is(#schedulePreview,#workspaceSchedulePreview) summary {cursor:pointer;color:var(--accent)}
-:is(#schedulePreview,#workspaceSchedulePreview) ol {max-height:23vh; overflow:auto; margin:4px 0; padding-left:28px}
+:is(#schedulePreview,#workspaceSchedulePreview,#scheduledDetails) summary {cursor:pointer;color:var(--accent)}
+:is(#schedulePreview,#workspaceSchedulePreview,#scheduledDetails) ol {max-height:23vh; overflow:auto; margin:4px 0; padding-left:28px}

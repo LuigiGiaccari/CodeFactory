@@ -27,6 +27,22 @@ test("filtered call reports retain ranking and scope, and exclude request data",
   }
 });
 
+test("compared calls retain outcomes and label missing data and incompatible currencies",()=>{
+  const snapshot={cost:{calls:2,tokens:{},unknownCalls:0},inferences:[
+    {index:180,status:"failed",durationMs:7000,cost:{amount:4,currency:"EUR"},request:"private prompt"},
+    {index:32,status:"completed",durationMs:1080,cost:{amount:1,currency:"USD"},response:"private reply"}
+  ]};
+  const filter={comparedCalls:[180,32]};
+  for (const text of [callsCsv(snapshot,filter),usageMarkdown(snapshot,{},filter)]) {
+    assert.match(text,/Compared calls #180 to #32/);
+    assert.match(text,/Duration change.*-5920/);
+    assert.match(text,/Token change.*Unknown/);
+    assert.match(text,/Cost change.*Different currencies/);
+    assert.match(text,/failed[\s\S]*completed/);
+    assert.doesNotMatch(text,/private/);
+  }
+});
+
 const script = (await Promise.all(["context.js","actions.js","model-picker.js","act-permissions.js","mcp-settings.js","router-settings.js","insights.js","subagents.js","chat.js"].map(name=>fs.readFile(new URL("../media/"+name,import.meta.url),"utf8")))).join("\n");
 const desktopPaste = await fs.readFile(new URL("../../desktop/media/compact-paste.js",import.meta.url),"utf8");
 const queueScript = await fs.readFile(new URL("../../desktop/media/followup-queue.js",import.meta.url),"utf8");
@@ -130,6 +146,70 @@ for (const client of ["editor","desktop"]) test(client+" keeps reopened Git revi
     coverage:{reviewed:1,changes:1,hunks:1,partial:0,details:[]}});
   assert.match(status.textContent,/1 of 1 file changes reviewed/);
   assert.equal(run.disabled,false);
+});
+
+test("Desktop distinguishes omitted Git hunks from deferred selected hunks",async()=>{
+  const ui=view("desktop"), files=ui.get("gitReviewFiles");
+  ui.get("gitReviewScope").value="uncommitted";
+  ui.click("gitReview");
+  const parts=Array.from({length:5},(_,index)=>({index,text:"change "+index}));
+  function show(hunks) {
+    ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,selected:1,tokens:450,
+      files:[{id:"file",scope:"unstaged",path:"file.js",selected:true,hunks,available:5,parts,
+        stamp:"current",aloneHunks:5,aloneTokens:350,includedParts:[0,1,2,3,4].slice(0,hunks)}],
+      coverage:{reviewed:1,changes:1,hunks,partial:0,skipped:0}});
+  }
+  show(5);
+  const label=files.children[0];
+  let viewParts;
+  label.after=parts=>{viewParts=parts;parts.contains=()=>false;};
+  label.children[4].onclick();
+  show(5);
+  const last=viewParts.children.at(-1).children[0];
+  last.checked=false;
+  last.onchange();
+  await new Promise(resolve=>setTimeout(resolve,200));
+  show(4);
+  const breakdown=()=>viewParts.children[0].children[0].textContent;
+  assert.match(breakdown(),/4 of 5 selected · all 4 fit · 1 omitted/);
+  show(3);
+  assert.match(breakdown(),/4 of 5 selected · 3 fit · 1 deferred · 1 omitted/);
+  ui.click("closeGitReview");
+});
+
+test("Desktop estimates filtered Git patches without replacing the checklist or its runnable plan",()=>{
+  const ui=view("desktop"), path=ui.get("gitReviewPath"),run=ui.get("runGitReview");
+  ui.get("gitReviewScope").value="uncommitted";
+  ui.click("gitReview");
+  const show=ids=>{
+    const files=["one","two","three"].map((id,i)=>({
+      id,scope:i===0?"staged":"unstaged",path:i<2?"src/file.js":"notes.md",selected:ids.includes(id),hunks:ids.includes(id)?1:0
+    }));
+    ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,selected:ids.length,tokens:450,files,
+      coverage:{reviewed:ids.length,changes:3,hunks:ids.length,partial:0,skipped:3-ids.length}});
+  };
+  show(["one","two","three"]);
+  assert.match(run.textContent,/3 patches in 2 files/);
+  path.value="src/*";
+  path.oninput();
+  assert.match(ui.get("gitReviewMatchCount").textContent,/literal text/);
+  assert.match(run.textContent,/hidden selection/);
+  path.value="src/";
+  path.oninput();
+  ui.click("gitReviewVisible");
+  assert.equal(ui.sent.at(-1).estimateOnly,true);
+  assert.deepEqual([...ui.sent.at(-1).selection],["one","two"]);
+  show(["one","two"]);
+  assert.match(ui.get("gitReviewSubsetText").textContent,/2 patches in 1 file/);
+  assert.equal(path.value,"src/");
+  assert.ok(ui.get("gitReviewFiles").children.every(row=>row.children[0].checked));
+  ui.click("gitReviewUseVisible");
+  assert.deepEqual([...ui.sent.at(-1).selection],["one","two"]);
+  show(["one","two"]);
+  assert.equal(run.textContent,"Review batch (2 patches in 1 file)");
+  ui.click("gitReviewRestore");
+  assert.deepEqual([...ui.sent.at(-1).selection],["one","two","three"]);
+  assert.equal(path.value,"src/");
 });
 
 test("Desktop distinguishes deferred, unavailable and partial Git changes in the preview",()=>{
@@ -458,6 +538,12 @@ for (const client of ["desktop","editor"]) test(client+" manages workspace avail
   change(controls("Audit")[1],true);
   if (client==="desktop") assert.equal(ui.get("resourceChatTokens").textContent,"~321 tokens in chat");
   change(bulk,true);
+  if (client==="desktop") {
+    assert.ok(ui.get("resourceReview").open);
+    assert.equal(ui.sent.at(-1).type,"getCustomizations");
+    ui.click("resourceAccept");
+    assert.deepEqual([...ui.sent.at(-1).ids],["l"]);
+  }
   assert.equal(ui.get("resourceFields").disabled,true);
   const command=ui.sent.at(-1);
   assert.deepEqual([command.type,command.kind,command.enabled,command.id],["setCustomizationEnabled","skill",true,undefined]);
@@ -501,6 +587,7 @@ for (const client of ["desktop","editor"]) test(client+" manages workspace avail
   assert.equal(controls("Reviewer")[2].checked,false);
   if (client==="desktop") assert.equal(ui.get("resourceChatTokens").textContent,"~321 tokens in chat");
   change(bulk,true);
+  if (client==="desktop") ui.click("resourceAccept");
   assert.equal(ui.sent.at(-1).kind,"agent");
   items[0].enabled=true;
   ui.receive({type:"customizations",conversationKey:key,items,availabilityChanged:true});
@@ -1871,6 +1958,10 @@ for (const client of ["editor","desktop"]) {
       profiles:[{id:"active",pool:["chat"],defaultOrder:["chat"],priority:[]}]};
     ui.receive({...payload,ticket:ui.sent.at(-1).ticket,suggestionModel:""});
     const selector=ui.get("suggestionModel");
+    if (client==="desktop") {
+      assert.equal(ui.get("routerMoves").hidden,true);
+      assert.match(ui.get("routerPool").textContent,/Only .* eligible.*Provider profile file/);
+    }
     assert.deepEqual(selector.children.map(option=>option.value),["","chat","expert"]);
     selector.value="expert";
     selector.onchange();
@@ -1885,9 +1976,9 @@ for (const client of ["editor","desktop"]) {
     const ui=view(client), conversationKey="scope";
     const catalog=[{id:"a",displayName:"Alpha",priceTier:"paid",inputCapacity:64000,
       pricing:{currency:"EUR",inputPerMillion:2,outputPerMillion:8}},{id:"b",displayName:"Beta"}];
-    ui.receive({type:"ready",sessions:[],modelCatalog:catalog,presets:["fast","smart"],presetLabels:{smart:"Project review"},favoriteModels:[],conversationKey});
+    ui.receive({type:"ready",sessions:[],modelCatalog:catalog,presets:["fast","smart"],defaultRoutingProfile:"smart",presetLabels:{smart:"Project review"},favoriteModels:[],conversationKey});
     assert.deepEqual(Array.from(ui.get("presets").children,option=>[option.text,option.value]),
-      [["Default routing profile",""],["fast","fast"],["Project review","smart"]]);
+      [[client==="desktop" ? "Default · Project review" : "Default routing profile",""],["fast","fast"],["Project review","smart"]]);
     ui.get("presets").value="smart";
     const profiles=[{id:"fast",pool:["a"],priority:[],defaultOrder:["a"]},
       {id:"smart",pool:["a","b"],priority:[],defaultOrder:["a","b"]}];
@@ -2121,6 +2212,25 @@ for (const client of ["editor","desktop"]) {
     ui.receive({type:"error",ticket:switching,message:"Old error"});
     assert.equal(ui.get("mcpTestStatus").textContent,"");
   });
+  if (client==="desktop") test("desktop previews executable and quoted arguments without saving or starting an MCP server",()=>{
+    const ui=view(client), conversationKey="scope";
+    ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],conversationKey});
+    ui.get("activeProfile").textContent="demo.json";
+    ui.click("mcpSettings");
+    ui.receive({type:"mcpSettings",conversationKey,revision:"v1",servers:[],ticket:ui.sent.at(-1).ticket});
+    ui.click("mcpAdd");
+    assert.match(ui.get("mcpScope").textContent,/demo\.json/);
+    const command=ui.get("mcpCommand");
+    command.value='C:/Program Files/tools/runner.exe --name "project notes"';
+    command.oninput();
+    ui.click("mcpSplit");
+    assert.match(ui.get("mcpPreview").textContent,/Argument 2 · project notes/);
+    assert.equal(ui.get("mcpArgs").children.length,0);
+    ui.click("mcpApplySplit");
+    assert.equal(command.value,"C:/Program Files/tools/runner.exe");
+    assert.deepEqual(Array.from(ui.get("mcpArgs").children,row=>row.firstElementChild.value),["--name","project notes"]);
+    assert.equal(ui.sent.at(-1).type,"getMcpSettings");
+  });
   test(client+" edits a server without returning its saved environment value and keeps a conflicting draft",()=>{
     const ui=view(client), conversationKey="scope";
     const data={type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],conversationKey};
@@ -2141,6 +2251,12 @@ for (const client of ["editor","desktop"]) {
     ui.get("mcpCommand").value="other program";
     ui.receive(data);
     ui.get("mcpForm").onsubmit({preventDefault(){}});
+    if (client==="desktop") {
+      assert.equal(ui.get("mcpReview").hidden,false);
+      assert.equal(ui.sent.at(-1).type,"getMcpSettings");
+      ui.click("mcpKeepCommand");
+      ui.get("mcpForm").onsubmit({preventDefault(){}});
+    }
     const update=ui.sent.at(-1);
     assert.equal(update.type,"saveMcpServer");
     assert.equal(update.originalName,"docs");

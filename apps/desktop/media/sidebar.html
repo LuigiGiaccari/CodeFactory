@@ -100,6 +100,11 @@
           <option value="user">My messages</option>
           <option value="assistant">CodeFactory replies</option>
         </select></label>
+        <div id="sideMatchRules">
+          <label><input id="sideMatchCase" type="checkbox"> Match case</label>
+          <label><input id="sideWholeWord" type="checkbox"> Whole word</label>
+          <label title="Find titles containing every word in any order. Messages still match the exact phrase."><input id="sideMatchWords" type="checkbox"> All words in title</label>
+        </div>
       </div>
       <div class="side-search-applied" role="group" aria-label="Applied chat filters">
         <button id="sideQueueFilter" type="button" aria-controls="sideSessionList" hidden></button>
@@ -112,6 +117,7 @@
         <button type="button" class="side-small" id="sideClearRecent">Clear recent searches</button>
       </details>
       <p id="sideSessionEmpty" class="side-muted" role="status" hidden></p>
+      <button id="sideTryWords" type="button" class="side-small" hidden>Try all words in titles</button>
     </div>
     <div id="sideHierarchy">
       <div id="sideAttentionReview" hidden>
@@ -436,6 +442,7 @@
         <label><input id="projectDiffCase" type="checkbox">Match case</label>
         <label><input id="projectDiffWord" type="checkbox">Whole word</label>
         <label id="projectDiffMatchedLabel" hidden><input type="checkbox" id="projectDiffMatchedOnly"> Matching patches only</label>
+        <button id="projectShowAllPatches" type="button" class="side-small" hidden>Show all patches</button>
       </div>
       <details class="side-muted" id="projectDiffSkipped" hidden>
         <summary></summary>
@@ -553,7 +560,7 @@
     <fieldset id="projectReadFolders"><legend>Additional folders to read and search</legend></fieldset>
   </div>
   <footer class="scope-actions">
-    <span id="projectScopeCount" role="status"></span>
+    <div><span id="projectScopeCount" role="status"></span><small id="projectScopePreview"></small></div>
     <button type="submit" value="cancel">Cancel</button>
     <button id="startMultiChat" type="submit" value="start" disabled>Create conversation</button>
   </footer>
@@ -698,6 +705,9 @@
       <button id="quickOpenWrap" type="button" class="side-small" aria-pressed="true" aria-controls="quickOpenPreviewText" title="Wrap long lines in this preview">Wrap</button>
     </div>
     <div id="quickOpenRangeActions" hidden>
+      <span id="quickParts" hidden></span>
+      <button type="button" class="side-small" id="quickRefresh" hidden>Refresh preview</button>
+      <button type="button" class="side-small" id="quickClamp" hidden></button>
       <button id="quickOpenLast" class="side-small" type="button" hidden>Go to last line</button>
       <button id="quickOpenFile" class="side-small" type="button" hidden>Open file</button>
       <button id="quickOpenCopy" class="side-small" type="button" hidden>Copy reference</button>
@@ -738,6 +748,11 @@
   <p id="diffJumpPath" class="side-muted"></p>
   <input id="diffJumpQuery" type="search" aria-label="Search changes by line or text" placeholder="Search by line number or text" aria-controls="diffJumpResults" autocomplete="off" autofocus>
   <div class="diff-match-controls">
+    <select id="diffJumpMode" aria-label="Jump search mode">
+      <option value="auto">Line or text</option><option value="text">Text only</option>
+      <option value="new">New line</option><option value="old">Old line</option>
+    </select>
+    <button id="diffJumpReuse" type="button" class="side-small" hidden>Use current search</button>
     <label><input id="diffJumpCase" type="checkbox">Match case</label>
     <label><input id="diffJumpWord" type="checkbox">Whole word</label>
   </div>
@@ -760,10 +775,12 @@
   <section id="reviewPreviewBody" tabindex="0" aria-label="Latest reply" aria-live="polite">
     <div id="reviewPreviewReply" class="reply-markdown"></div>
     <div id="reviewPreviewFailure" hidden>
-      <strong>First failed command</strong> · <span></span>
+      <strong id="reviewFailureLabel">Failed command</strong> · <span></span>
       <code></code>
       <details id="reviewPreviewEvidence"><summary>Command output</summary>
         <div class="review-search">
+          <select id="reviewCommandPicker" aria-label="Failed command" hidden></select>
+          <select id="reviewLogScope" aria-label="Search command outputs" hidden><option value="one">This output</option><option value="all">All failures</option></select>
           <input type="search" id="reviewLogQuery" aria-label="Find in command output" placeholder="Find in output">
           <span id="reviewLogCount" role="status"></span>
           <button type="button" class="side-small" id="reviewLogPrev" aria-label="Previous output match">↑</button>
@@ -785,6 +802,9 @@
   <h2 id="reviewFilesTitle">Recorded changes</h2>
   <p class="side-muted">Read only · Saved with this result</p>
   <div class="review-search">
+    <select id="reviewSearchMode" aria-label="Search recorded changes"><option value="path">Path</option><option value="text">Patch text</option></select>
+    <button type="button" class="side-small" id="reviewHitBack" aria-label="Previous patch match" hidden>↑</button>
+    <button type="button" class="side-small" id="reviewHitNext" aria-label="Next patch match" hidden>↓</button>
     <input type="search" id="reviewFileQuery" aria-label="Filter recorded changes by path" placeholder="Filter by path">
     <button type="button" class="side-small" id="reviewExpand">Expand visible</button>
     <button type="button" class="side-small" id="reviewCollapse">Collapse visible</button>
@@ -874,6 +894,13 @@
   </div>
   <p id="draftPreviewStatus" role="status" class="side-muted"></p>
 </dialog>
+<dialog id="scheduleStagger" aria-labelledby="staggerTitle">
+  <h2 id="staggerTitle">Stagger upcoming follow-ups</h2>
+  <p>Keep the first start. Move only the other listed next runs. Paused chats are excluded.</p>
+  <label>Minimum spacing <select id="staggerGap"><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select></label>
+  <ol id="staggerPlan"></ol>
+  <form method="dialog"><button autofocus>Cancel</button><button type="button" id="staggerApply">Apply new times</button></form>
+</dialog>
 <dialog id="workspaceSchedulesDialog" aria-labelledby="workspaceSchedulesHeading">
   <div class="side-heading"><h2 id="workspaceSchedulesHeading">Scheduled follow-ups</h2>
     <select id="workspaceScheduleFilter" aria-label="Show scheduled follow-ups" aria-controls="workspaceScheduleList">
@@ -915,6 +942,7 @@
     <fieldset id="workspaceScheduleFields" aria-label="Follow-up details">
       <label>Message <textarea id="workspaceSchedulePrompt" rows="3" maxlength="8000" required></textarea></label>
       <label>Next run (local time) <input type="datetime-local" step="1" id="workspaceScheduleAt" required></label>
+      <label hidden>Apply time change to<select id="workspaceScheduleTimeScope"><option value="next">Next run only</option><option value="series">Change recurring time</option></select></label>
       <div class="schedule-recurrence">
         <label>Runs remaining <input type="number" id="workspaceScheduleRuns" min="1" max="10" required></label>
         <label>Interval <input type="number" id="workspaceScheduleInterval" min="1" max="43200" required></label>

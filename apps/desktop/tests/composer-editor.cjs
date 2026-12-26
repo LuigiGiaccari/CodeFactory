@@ -230,6 +230,9 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await page.locator("#promptQuery").inputValue(),"port");
     await page.locator("#promptWord").check();
     await page.locator("#promptCase").check();
+    await page.locator("#promptReplacement").fill("port");
+    assert.equal(await page.locator("#promptReplaceAll").innerText(),"No changes");
+    assert.ok(await page.locator("#promptReplaceAll").isDisabled());
     await page.locator("#promptReplacement").fill("socket");
     await page.locator("#promptPreview").click();
     assert.equal(await page.locator("#promptChanges input").count(),2);
@@ -242,7 +245,9 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await page.locator("#promptSkipped").click();
     await page.locator("#promptReplaceAll").click();
     assert.equal(await prompt.inputValue(),"port PORT transport socket report");
+    assert.match(await page.locator("#promptReplaceStatus").innerText(),/1 occurrence.*1 skipped/);
     await page.locator("#promptUndoReplace").click();
+    assert.ok(!await page.locator("#promptChanges input").first().isChecked());
     await page.keyboard.press("Escape");
     assert.equal(await expand.getAttribute("aria-expanded"),"false");
     assert.deepEqual(await prompt.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd]),[ports,0,4]);
@@ -254,6 +259,20 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await page.locator("#promptUndoReplace").click();
     await page.keyboard.press("Escape");
     assert.deepEqual(await prompt.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd]),[ports,0,4]);
+    await prompt.fill("port port port");
+    await prompt.press("Control+h");
+    await page.locator("#promptQuery").fill("port");
+    await page.locator("#promptReplacement").fill("socket");
+    if (await page.locator("#promptChanges").isHidden()) await page.locator("#promptPreview").click();
+    const changes=page.locator("#promptChanges input");
+    await changes.nth(1).uncheck();
+    await page.locator("#promptReplace").click();
+    assert.equal(await prompt.inputValue(),"socket port port");
+    assert.equal(await page.locator("#promptMatchCount").innerText(),"2 of 2");
+    assert.ok(!await changes.first().isChecked());
+    await page.locator("#promptUndoReplace").click();
+    assert.ok(!await changes.nth(1).isChecked());
+    await page.keyboard.press("Escape");
     await prompt.fill(sample);
     for (const [width,height] of [[1180,720],[460,480]]) {
       await resize([width,height]);

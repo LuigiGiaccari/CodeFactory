@@ -41,9 +41,9 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     context.value=String(items[0].padding);
     editing=replacing;
     picked.clear();
-    for (const {path,repository,revision,name,lines} of items) {
-      for (const line of lines) {
-        const item={path,repository,revision,line,name};
+    for (const {path,repository,revision,name,lines,excluded=[]} of items) {
+      for (const line of [...excluded,...lines]) {
+        const item={path,repository,revision,line,name,excluded:!lines.includes(line)};
         picked.set(lineKey(item),{...item,...saved?.hits.get(lineKey(item))});
       }
     }
@@ -146,13 +146,19 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     }
     // Merge in source order even across several different queries.
     for (const lines of files.values()) {
+      const excluded=new Set(lines.filter(item=>item.excluded).map(item=>item.line));
+      const firstRange=ranges.length;
       for (const item of lines.sort((a,b)=>a.line-b.line)) {
         const {line,name}=item;
         const startLine=Math.max(1,line-padding), endLine=line+padding;
         extend(previewRanges,item,startLine,endLine);
         if (item.excluded) continue;
         count++;
-        extend(ranges,item,startLine,endLine);
+        // Explicit exclusions cut through context, even when both neighbours are selected.
+        let first=line, last=line;
+        while (first>startLine && !excluded.has(first-1)) first--;
+        while (last<endLine && !excluded.has(last+1)) last++;
+        extend(ranges,item,first,last);
         const chip=document.createElement("span"), source=document.createElement("button");
         const remove=document.createElement("button"), label=document.createElement("span");
         chip.className="excerpt-chip";
@@ -167,12 +173,17 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         remove.setAttribute("aria-label",remove.title);
         remove.onclick=()=>{
           const index=[...tray.children].indexOf(chip);
-          unselect(item);
+          unselect(item,true);
           refreshBatch();
           (tray.children[index]?.lastElementChild || tray.lastElementChild?.lastElementChild || input).focus();
         };
         chip.append(source,remove);
         tray.append(chip);
+      }
+      // Preserve nearby boundaries when the draft is edited after reopening.
+      for (const range of ranges.slice(firstRange)) {
+        const nearby=[...excluded].filter(line=>line>=range.startLine-5 && line<=range.endLine+5);
+        if (nearby.length) range.excluded=nearby;
       }
     }
     batch.hidden=!picked.size && !editing;
@@ -190,8 +201,17 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     preview.disabled=reading || !picked.size;
     add.disabled=reading || !count || !!notice.textContent;
   }
-  function unselect(item) {
-    picked.delete(lineKey(item));
+  function unselect(item,keepBoundary=false) {
+    // Removing a chip or unchecking a result is also an explicit exclusion.
+    // Keep that boundary while its neighbours can still require context.
+    if (keepBoundary) {
+      item.excluded=true;
+      for (const other of picked.values()) {
+        if (!other.excluded || fileKey(other)!==fileKey(item)) continue;
+        if (![...picked.values()].some(hit=>!hit.excluded && hit.revision===other.revision &&
+            fileKey(hit)===fileKey(other) && Math.abs(hit.line-other.line)<=5)) picked.delete(lineKey(other));
+      }
+    } else picked.delete(lineKey(item));
     const row=groups.get(fileKey(item))?.lines.get(item.line);
     if (row) row.check.checked=false;
   }
@@ -324,6 +344,17 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
           check.onchange=()=>setIncluded(chosen,check.checked);
           include.append(check,"Include");
           header.append(include);
+          if (!source && chosen.some(hit=>hit.excluded)) {
+            const kept=ranges.filter(part=>fileKey(part)===fileKey(range) && part.revision===range.revision &&
+              part.startLine<=item.endLine && part.endLine>=item.startLine);
+            const summary=document.createElement("small");
+            summary.className="excerpt-kept";
+            summary.textContent=kept.length ? "Attaching lines "+kept.map(part=>{
+              const last=Math.min(item.endLine,part.endLine);
+              return part.startLine===last ? String(last) : part.startLine+"–"+last;
+            }).join(", ")+" · "+ranges.length+" of "+remaining()+" slots" : "Excluded";
+            header.append(summary);
+          }
           // Keep the original line endings and keep gutter numbers out of copied text.
           let n=item.startLine;
           for (const text of item.text.split(/(?<=\n)/)) {
@@ -355,6 +386,34 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         notice.textContent=warning;
         contents.focus();
         contents.scrollTop=top;
+        const marks=[...contents.querySelectorAll("mark")];
+        if (marks.length) {
+          const nav=document.createElement("div"), position=document.createElement("span");
+          nav.className="excerpt-find";
+          let current=0;
+          function reveal(step) {
+            marks[current].removeAttribute("aria-current");
+            current=(current+step+marks.length)%marks.length;
+            const mark=marks[current];
+            mark.setAttribute("aria-current","true");
+            position.textContent=(current+1)+" of "+marks.length+" matches on page";
+            mark.scrollIntoView({block:"center",inline:"nearest"});
+          }
+          if (marks.length>1) {
+            position.setAttribute("role","status");
+            nav.append(position);
+            for (const [label,step] of [["Previous match",-1],["Next match",1]]) {
+              const button=document.createElement("button");
+              button.type="button";
+              button.textContent=label;
+              button.onclick=()=>reveal(step);
+              nav.append(button);
+            }
+            contents.prepend(nav);
+          }
+          if (!top) reveal(0);
+          else position.textContent=marks.length+" matches on page";
+        }
       }
     } catch (error) {
       if (version!==selectionVersion || !dialog.open) return;
@@ -526,7 +585,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
             const {path,repository,revision,line}=match;
             const hits=matches.filter(item=>item.row===row).map(({match})=>({column:match.column,length:query.length}));
             picked.set(key,{path,repository,revision,line,name:fullPath,hits});
-          } else picked.delete(key);
+          } else if (picked.has(key)) unselect(picked.get(key),true);
           updateBatch();
         };
         wrap.append(check,row);

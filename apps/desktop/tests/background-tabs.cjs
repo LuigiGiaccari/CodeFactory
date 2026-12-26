@@ -54,7 +54,13 @@ module.exports = async function verifyBackgroundTabs(executablePath) {
     await page.keyboard.press("Control+Shift+a");
     const query = page.locator("#tabQuery");
     await query.fill("Invoice");
-    await Promise.all([reopened.waitForEvent("close"),query.press("Control+Delete")]);
+    await query.press("Home");
+    await query.press("Control+Delete");
+    assert.equal(await query.inputValue(),"");
+    assert.ok(!reopened.isClosed());
+    await query.fill("Invoice");
+    assert.match(await page.locator("#tabMatchSummary").textContent(),/^1 open/);
+    await Promise.all([reopened.waitForEvent("close"),query.press("Control+Shift+Delete")]);
     await page.locator("#tabChoices [data-closed]").waitFor();
     // Escape in a nonempty search field clears the filter before dismissing the dialog.
     await page.getByRole("button",{name:"Close tab search"}).click();

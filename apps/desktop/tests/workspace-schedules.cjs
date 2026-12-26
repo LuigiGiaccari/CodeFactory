@@ -365,8 +365,14 @@ module.exports = async function workspaceSchedules(executablePath) {
     await page.locator("#scheduleDialog").press("Escape");
     const later=await seed(projectHome,projectFolder,"Tomorrow's review","Check the next build. ".repeat(20),null,"0 9 * * 1-5");
     const custom="*/7 * 1,15 * 1-3";
-    await seed(projectHome,projectFolder,"Custom calendar","Check the rollout",2,custom);
+    const coincident=await seed(projectHome,projectFolder,"Custom calendar","Check the rollout",2,custom);
+    await fs.writeFile(coincident.stem+".schedule",JSON.stringify({schedule:{...coincident.schedule,nextAt:later.schedule.nextAt}}));
     await launch.click();
+    await manager.locator(".agenda-stagger").click();
+    const stagger=page.locator("#scheduleStagger");
+    assert.equal(await stagger.locator("#staggerPlan li").count(),2);
+    await stagger.getByRole("button",{name:"Cancel"}).click();
+    assert.equal((await scheduledFollowup(projectHome,coincident.owner)).nextAt,later.schedule.nextAt);
     const future=rows.filter({hasText:"Tomorrow's review"});
     const preview=future.locator(".schedule-prompt");
     await future.locator(".agenda-readiness").filter({hasText:"Chat closed"}).waitFor();
@@ -383,6 +389,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     await future.getByText(later.schedule.cron,{exact:true}).waitFor();
     await future.getByRole("button",{name:"Edit follow-up"}).click();
     assert.ok(await interval.isHidden());
+    assert.equal(await manager.locator("#workspaceScheduleTimeScope").inputValue(),"next");
     await manager.locator("#workspaceScheduleCron").getByText(weekdays,{exact:true}).press("Enter");
     await manager.locator("#workspaceScheduleCron").getByText(later.schedule.cron,{exact:true}).waitFor();
     await manager.getByRole("button",{name:"Back",exact:true}).click();

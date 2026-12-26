@@ -26,6 +26,11 @@ module.exports = async function searchNavigationPalette(page,workspace) {
     }
     await page.keyboard.press("Escape");
   }
+  await findAction("Control H");
+  await page.getByRole("option",{name:/Find and replace · Prompt editor/}).waitFor();
+  await commands.press("Enter");
+  await page.locator("#shortcutList").getByText("Find and replace",{exact:true}).waitFor();
+  await page.locator("#shortcutDialog").getByRole("button",{name:"Done"}).click();
   await findAction("shortcuts");
   await commands.press("Enter");
   await page.locator("#shortcutSearch").fill("tabs");

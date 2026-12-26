@@ -8,6 +8,13 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
   const search = by("projectChatSearch");
   const searchScope = by("projectSearchScope"), more = by("projectSearchMore");
   const pane = by("sideHierarchy");
+  const resultGroups=new Map();
+  function revealResult(index) {
+    const target=chats.querySelector('button[data-result="'+index+'"]');
+    const details=target?.closest("details");
+    if (details) details.open=true;
+    return target;
+  }
   let continuation, pages=0, results=[], restore, setup, sourceProject;
   let project, workspace, sessionId, historyRequest = 0, visible = false, running = false;
   let searchTimer, pendingSearch, openFirst = false;
@@ -72,7 +79,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
   }
   function focusResult(context) {
     const index=results.findIndex(row=>row.index===context.index && navigation.searchGroupKey(row)===context.group);
-    const target=chats.children[index]?.firstElementChild || search;
+    const target=revealResult(index) || search;
     pane.scrollTop=context.top;
     target.focus({preventScroll:true});
     target.scrollIntoView({block:"nearest"});
@@ -170,7 +177,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
       const available=project.folders.filter(path=>!missing.has(path));
       const shown=Array.from(primary.options,option=>option.value);
       if (available.length!==shown.length || available.some((path,i)=>path!==shown[i]))
-        setFolderChoices(available,primary.value,readFolders());
+        setFolderChoices(available,primary.value);
     }
   }
   more.onclick = () => {
@@ -211,9 +218,9 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
         renderFolders();
       }
       const focused = chats.contains(document.activeElement) && document.activeElement.dataset;
-      const nextIndex = append ? chats.childElementCount : 0;
+      const nextIndex = append ? results.length : 0;
       const focusNext = append && document.activeElement === more;
-      if (!append) { chats.replaceChildren(); results=[]; }
+      if (!append) { chats.replaceChildren(); results=[]; resultGroups.clear(); }
       pages=loaded;
       const prefixes = !query && conversationTitlePrefixes(sessions.map(chat=>chat.title || "Untitled conversation"));
       // The Folders section above already identifies a project's only location.
@@ -222,6 +229,8 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
         const title = chat.title || "Untitled conversation";
         const owner = chat.projectId === undefined ? project.id : chat.projectId;
         const hit={...chat,projectId:owner};
+        const groupKey=query && navigation.searchGroupKey(hit);
+        const group=query && resultGroups.get(groupKey);
         if (query) results.push(hit);
         const button = row(chats,title,null,owner === project.id && chat.sessionId === sessionId && chat.folder === workspace);
         bindConversationLink(button,tab=>openHit(hit,0,tab));
@@ -233,6 +242,26 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
         button.dataset.chat = chat.sessionId;
         button.dataset.key = JSON.stringify([owner,chat.folder,chat.treeId,chat.sessionId,chat.index]);
         button.title = title + "\n" + chat.folder;
+        if (query) button.dataset.result=String(results.length-1);
+        if (group) {
+          if (!group.details) {
+            group.details=document.createElement("details");
+            group.caption=document.createElement("summary");
+            group.details.append(group.caption);
+            group.item.classList.add("project-match-group");
+            group.item.append(group.details);
+          }
+          group.count+=chat.snippet.occurrences || 1;
+          group.caption.textContent=group.count+" matches · "+(++group.extra)+" more";
+          button.parentElement.remove();
+          button.firstChild.replaceChildren();
+          button.firstChild.className="project-snippet";
+          navigation.matchText(button.firstChild,chat.snippet);
+          group.details.append(button);
+          if (focused?.key===button.dataset.key) revealResult(results.length-1).focus({preventScroll:true});
+          continue;
+        }
+        if (query) resultGroups.set(groupKey,{item:button.parentElement,count:chat.snippet.occurrences || 1,extra:0});
         if (chat.folder !== sharedFolder || chat.treeId) {
           const folder = document.createElement("small");
           folder.textContent = locationLabel(chat);
@@ -261,7 +290,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
       }
       continuation = result.continuation;
       more.hidden = !continuation;
-      if (focusNext) chats.children[nextIndex]?.firstElementChild?.focus({preventScroll:true});
+      if (focusNext) revealResult(nextIndex)?.focus({preventScroll:true});
       const count = query ? navigation.matchCount(results) : chats.childElementCount;
       if (!count && (scope ? missing.has(scope.folder) : missing.size)) status.textContent = "Reconnect an unavailable folder to see its conversations.";
       else if (!query) status.textContent = sessions.length ? "" : scope ? "No conversations in this location." : "No conversations in this project yet.";
@@ -313,7 +342,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
   };
   by("projectContents").addEventListener("keydown",event => {
     if (event.isComposing || !search.value.trim() || (event.target !== search && event.target !== more && !chats.contains(event.target))) return;
-    const buttons = [...chats.querySelectorAll("button[data-chat]:enabled")];
+    const buttons = [...chats.querySelectorAll("button[data-chat]:enabled")].filter(button=>!button.closest("details:not([open])"));
     if (!more.hidden) buttons.push(more);
     const index = buttons.indexOf(event.target);
     if (event.key === "Enter" && event.target === search) {
@@ -394,7 +423,8 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     startProjectDraft({id:project.id,folder:workspace},openChat);
   };
 
-  function showReadFolders(selected) {
+  const explicitReads=new Set();
+  function showReadFolders() {
     by("projectPrimaryParent").textContent=parentPath(primary.value);
     primary.title=primary.value;
     for (const label of choices.querySelectorAll("label")) label.remove();
@@ -402,7 +432,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
       const label = document.createElement("label"), input = document.createElement("input");
       input.type = "checkbox";
       input.value = path;
-      input.checked=selected.includes(path);
+      input.checked=explicitReads.has(path);
       input.setAttribute("aria-label",path);
       label.title=path;
       const name=document.createElement("strong"), parent=document.createElement("small");
@@ -415,31 +445,38 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     choices.onchange();
   }
   const readFolders=()=>Array.from(choices.querySelectorAll(":checked"),input=>input.value);
-  choices.onchange=()=>{
-    const count=readFolders().length;
+  choices.onchange=event=>{
+    if (event) {
+      const input=event.target;
+      if (input.checked) explicitReads.add(input.value);
+      else explicitReads.delete(input.value);
+    }
+    const reads=readFolders(), count=reads.length;
+    by("projectScopePreview").textContent="Write · "+folderLabel(primary.value)+"   /   Read · "+(reads.map(folderLabel).join(", ") || "None");
     by("projectScopeCount").textContent=count+" read folder"+(count===1 ? "" : "s")+" selected";
     by("startMultiChat").disabled=!primary.value || !count;
   };
-  primary.onchange=()=>showReadFolders(readFolders());
+  primary.onchange=showReadFolders;
   function parentPath(path) {
     const base=path.replace(/[\\/]+$/,"");
     const end=Math.max(base.lastIndexOf("/"),base.lastIndexOf("\\"));
     if (end<0) return "";
     return end===2 && /^[A-Za-z]:/.test(base) ? base.slice(0,3) : base.slice(0,end) || base[0];
   }
-  function setFolderChoices(available,selected,reads) {
+  function setFolderChoices(available,selected) {
     primary.replaceChildren(...available.map(path=>{
       const name=folderName(path);
       const duplicate=available.some(other=>other!==path && folderName(other)===name);
       return new Option(duplicate ? name+" · "+parentPath(path) : name,path);
     }));
     primary.value=selected;
-    showReadFolders(reads);
+    showReadFolders();
   }
   by("projectMultiChat").onclick = () => {
     if (!project) return;
     const available=project.folders.filter(path=>!missing.has(path));
-    setFolderChoices(available,available.includes(workspace) ? workspace : available[0],[]);
+    explicitReads.clear();
+    setFolderChoices(available,available.includes(workspace) ? workspace : available[0]);
     multiDialog.returnValue = "";
     multiDialog.showModal();
   };

@@ -124,6 +124,9 @@ module.exports=async function usageEditsAndProjectScope(executablePath) {
     assert.equal(await dialog.getByRole("checkbox",{name:folders[1],exact:true}).count(),0);
     assert.ok(await dialog.getByLabel(folders[2],{exact:true}).isChecked());
     assert.ok(!await dialog.getByLabel(folders[0],{exact:true}).isChecked());
+    await primary.selectOption(folders[0]);
+    assert.ok(await dialog.getByLabel(folders[1],{exact:true}).isChecked());
+    await primary.selectOption(folders[1]);
     await dialog.getByLabel(folders[2],{exact:true}).uncheck();
     assert.ok(await start.isDisabled());
     await dialog.getByLabel(folders[0],{exact:true}).check();

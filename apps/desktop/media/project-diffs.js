@@ -34,7 +34,18 @@ function diffJumpPair(source,query,pattern=diffPattern(query)) {
   }
   return context ? [context] : first || [];
 }
-if (typeof module!=="undefined") module.exports={diffJumpPair,diffPattern};
+// Line searches count context on both sides and skip the other side of a replacement.
+function diffJumpLine(source,number,old) {
+  const match=/^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(source[0]);
+  if (!match || !Number.isSafeInteger(number) || number<1) return;
+  let index=Number(match[old ? 1 : 2]);
+  for (const row of source.slice(1)) {
+    const side=row[0];
+    if (side!==" " && side!==(old ? "-" : "+")) continue;
+    if (index++===number) return {side,number,text:row.slice(1)};
+  }
+}
+if (typeof module!=="undefined") module.exports={diffJumpPair,diffPattern,diffJumpLine};
 
 function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const list = by("projectDiffList"), patch = by("projectDiffPatch"), status = by("projectDiffStatus");
@@ -370,8 +381,12 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const hunkBar=by("diffHunks"), prevHunk=by("diffHunkPrevious"), nextHunk=by("diffHunkNext");
   let hunks=[], activeHunk=-1, trackedTop=0;
   const jump=by("diffJumpDialog"), jumpQuery=by("diffJumpQuery"), jumpResults=by("diffJumpResults"), more=by("diffJumpMore");
+  const mode=by("diffJumpMode"), reuse=by("diffJumpReuse");
   function showJumpResults() {
     const query=jumpQuery.value.trim();
+    const byLine=mode.value==="old" || mode.value==="new";
+    by("diffJumpCase").disabled=by("diffJumpWord").disabled=byLine;
+    jumpQuery.placeholder=byLine ? "Enter a line number" : mode.value==="text" ? "Search patch text" : "Search by line number or text";
     const pattern=diffPattern(query,by("diffJumpCase").checked,by("diffJumpWord").checked);
     const line=/^\d+$/.test(query) ? Number(query) : undefined;
     jumpResults.replaceChildren();
@@ -381,24 +396,25 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       const added=attached.has(key);
       const label="Change "+(index+1)+" · "+location+(added ? " · Added to draft" : "");
       const hit=query && source.find((text,i)=>i && pattern.test(text.slice(1)));
-      if (!hit && !pattern.test(label) && !(line>=first && line<first+count)) continue;
-      matches.push({index,label,added,source});
+      const requested=byLine && query ? diffJumpLine(source,line,mode.value==="old") : undefined;
+      if (query && (byLine ? !requested : !hit && (mode.value==="text" || !pattern.test(label) && !(line>=first && line<first+count)))) continue;
+      matches.push({index,label,added,source,requested});
     }
     // Raw-only patches can contain thousands of hunks. Search all of them,
     // but only create the next page of buttons as needed.
     function appendPage(focus) {
       const start=jumpResults.childElementCount;
-      for (const {index,label,added,source} of matches.slice(start,start+100)) {
+      for (const {index,label,added,source,requested} of matches.slice(start,start+100)) {
         const row=document.createElement("button"), name=document.createElement("span");
         row.type="button";
         if (index===activeHunk) row.setAttribute("aria-current","true");
         row.toggleAttribute("data-attached",added);
         name.textContent=label;
         row.append(name);
-        for (const {side,number,text} of diffJumpPair(source,query,pattern)) {
+        for (const {side,number,text} of requested ? [requested] : diffJumpPair(source,query,pattern)) {
           const code=document.createElement("code");
           code.dataset.side=side;
-          const hit=query ? text.search(pattern) : -1;
+          const hit=query && !requested ? text.search(pattern) : -1;
           const offset=hit>32 ? hit-20 : 0;
           code.append((side==="-" ? "−" : side)+" "+number+"  "+(offset ? "…" : ""));
           if (hit<0) code.append(text.slice(0,240));
@@ -412,6 +428,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         row.onclick=()=>{
           jump.close();
           seek(index);
+          if (!requested) find.selectHunkMatch(index);
           patch.focus({preventScroll:true});
         };
         jumpResults.append(row);
@@ -426,9 +443,17 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     jumpResults.scrollTop=0;
     if (!query) jumpResults.querySelector("[aria-current]")?.scrollIntoView({block:"nearest"});
   }
-  jumpQuery.oninput=by("diffJumpCase").onchange=by("diffJumpWord").onchange=showJumpResults;
+  reuse.onclick=()=>{
+    mode.value="text";
+    jumpQuery.value=by("projectDiffQuery").value;
+    by("diffJumpCase").checked=by("projectDiffCase").checked;
+    by("diffJumpWord").checked=by("projectDiffWord").checked;
+    showJumpResults();
+    jumpQuery.focus();
+  };
+  mode.onchange=jumpQuery.oninput=by("diffJumpCase").onchange=by("diffJumpWord").onchange=showJumpResults;
   jump.onkeydown=event=>{
-    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.target===mode || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.target===jumpQuery && event.key==="Enter") {
       event.preventDefault();
       jumpResults.firstElementChild?.click();
@@ -445,6 +470,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (hunkBar.hidden || !selected || jump.open) return;
     by("diffJumpPath").textContent=labels[selected.kind]+" · "+selected.path;
     jumpQuery.value="";
+    mode.value="auto";
+    reuse.hidden=by("projectDiffFind").hidden || !by("projectDiffQuery").value;
     jump.showModal();
     showJumpResults();
   };
@@ -949,20 +976,23 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     button.setAttribute("aria-description",badge.textContent);
     button.append(badge);
   }
-  function showHits(rows) {
+  const showAll=by("projectShowAllPatches");
+  showAll.onclick=()=>{only.checked=false;restrictList();only.focus();};
+  function showHits(rows,clear=false) {
     hitCounts.clear();
     for (const row of rows) if (row.count) hitCounts.set(reviewKey(row),row.count);
-    by("projectDiffMatchedLabel").hidden=!hitCounts.size;
+    if (clear) only.checked=false;
+    by("projectDiffMatchedLabel").hidden=!hitCounts.size && !only.checked;
     if (unfiltered) {
-      only.checked=false;
       restrictList();
     } else for (const button of list.querySelectorAll("button")) showBadge(button);
   }
   function restrictList() {
+    showAll.hidden=!only.checked;
     if (only.checked) {
-      unfiltered={rows:matches,offset,top:list.scrollTop,collapsed:[...collapsed]};
+      unfiltered ??={rows:matches,offset,top:list.scrollTop,collapsed:[...collapsed]};
       collapsed.clear();
-      matches=matches.filter(item=>hitCounts.has(reviewKey(item)));
+      matches=unfiltered.rows.filter(item=>hitCounts.has(reviewKey(item)));
       offset=pageStart(selectedIndex());
     } else if (unfiltered) {
       matches=unfiltered.rows;
@@ -1071,7 +1101,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       showDiff("");
       const empty={remaining:"All matching changes reviewed.",reviewed:"No matching changes reviewed yet.",
         incomplete:"No matching previews need full review. Open changes in Remaining to check them."};
-      report(reviewScope.length ? empty[reviewFilter.value] :
+      report(only.checked ? "No patches match this search." : reviewScope.length ? empty[reviewFilter.value] :
         filter.value || kindFilter.value !== "all" ? "No changes match these filters." : "No working tree or staged changes.");
     } else if (target && !reloadPatch) {
       active?.setAttribute("aria-current","true");
@@ -1086,6 +1116,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (!groups) return;
     unfiltered=undefined;
     only.checked=false;
+    showAll.hidden=true;
     const query = filter.value.toLowerCase();
     const oldIndex=selectedIndex();
     let total = 0;

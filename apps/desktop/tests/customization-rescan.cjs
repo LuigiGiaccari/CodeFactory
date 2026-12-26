@@ -81,6 +81,16 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     assert.equal(await check("fixture-gone").count(),0);
     await statusFilter.selectOption("all");
     await filter.fill("FIXTURE-GONE");
+    await showAgents();
+    assert.equal(await filter.inputValue(),"");
+    await showSkills();
+    assert.equal(await filter.inputValue(),"FIXTURE-GONE");
+    const result=dialog.locator("#resourceRows details");
+    await result.locator("summary").click();
+    await result.getByRole("button",{name:"Read instructions"}).click();
+    await page.locator("#resourcePreview").filter({hasText:"Inspect the fixture."}).waitFor();
+    await page.locator("#resourceDone").click();
+    assert.equal(await filter.inputValue(),"FIXTURE-GONE");
     assert.equal(await check("fixture-keep").count(),0);
     await check("fixture-gone").check();
     await filter.fill("");

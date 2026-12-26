@@ -124,7 +124,7 @@ function createDesktopTranscript(chat, openRestart) {
     return [copy,feedback];
   }
 
-  function readTableRow(grid, initial, returnTo) {
+  function readTableRow(grid, initial, returnTo, selectedColumns, filtered) {
     const rows=Array.from(grid.tBodies[0].rows).filter(row=>!row.hidden);
     if (!rows.length) return;
     let position=Math.max(0,rows.indexOf(initial));
@@ -139,13 +139,22 @@ function createDesktopTranscript(chat, openRestart) {
     const previous=action("Previous row",()=>show(position-1)), next=action("Next row",()=>show(position+1));
     const nav=element("div","expanded-table-tools");
     const {write,feedback}=clipboardFeedback();
-    const record=action("Copy record",()=>write(Array.from(grid.tHead.rows[0].cells,header=>
-      (header.textContent || "Column "+(header.cellIndex+1))+": "+(rows[position].cells[header.cellIndex]?.textContent || "")).join("\n")));
-    nav.append(previous,heading,next,record,action("Close row",()=>details.close()),feedback);
+    const headers=Array.from(grid.tHead.rows[0].cells), chosen=selectedColumns();
+    const copyFields=indices=>write(indices.map(i=>
+      (headers[i].textContent || "Column "+(i+1))+": "+(rows[position].cells[i]?.textContent || "")).join("\n"));
+    const record=action("Copy full record ("+headers.length+" fields)",()=>copyFields(headers.map(h=>h.cellIndex)));
+    const part=action("Copy selected fields ("+chosen.length+")",()=>copyFields(chosen));
+    part.hidden=chosen.length===headers.length;
+    part.disabled=!chosen.length;
+    part.title=chosen.map(i=>headers[i].textContent).join(", ");
+    const source=action("",()=>details.close("source"));
+    source.title="Clear search and restore source order at this row";
+    nav.append(previous,heading,next,source,part,record,action("Close row",()=>details.close()),feedback);
     heading.setAttribute("role","status");
     function show(i) {
       position=i;
-      heading.textContent="Row "+(i+1)+" of "+rows.length;
+      heading.textContent=(filtered ? "Match " : "Row ")+(i+1)+" of "+rows.length;
+      source.textContent="Source row "+(Number(rows[i].dataset.sourceRow ?? rows[i].sectionRowIndex)+1);
       previous.disabled=i===0;
       next.disabled=i===rows.length-1;
       fields.replaceChildren();
@@ -160,12 +169,12 @@ function createDesktopTranscript(chat, openRestart) {
     }
     show(position);
     details.append(nav,fields);
-    details.onclose=()=>{details.remove();returnTo(rows[position]);};
+    details.onclose=()=>{details.remove();returnTo(rows[position],details.returnValue==="source");};
     grid.closest("dialog").append(details);
     details.showModal();
   }
 
-  function tableSearch(dialog, grid, wrapper, close, setCopyRows, view, resetColumns) {
+  function tableSearch(dialog, grid, wrapper, close, setCopyRows, view, resetColumns, selectedColumns) {
     const toolbar=element("div","expanded-table-tools");
     const button=(label,title,action)=>{
       const control=element("button","side-small",label);
@@ -196,7 +205,7 @@ function createDesktopTranscript(chat, openRestart) {
     mode.add(new Option("Contains","contains"));
     mode.add(new Option("Exact cell","exact"));
     const reset=button("Clear search","Clear table search",()=>{
-      query.value=""; only.checked=false; index=0; refresh(); query.focus();
+      query.value=column.value=""; mode.value="contains"; only.checked=false; index=0; refresh(); query.focus();
     });
     only.type="checkbox";
     filter.append(only,"Matching rows only");
@@ -212,7 +221,14 @@ function createDesktopTranscript(chat, openRestart) {
     });
     useHeader.hidden=true;
     panel.append(useHeader);
-    function returnTo(row) {
+    function readRecord(row) {
+      readTableRow(grid,row,returnTo,selectedColumns,only.checked && !!query.value);
+    }
+    function returnTo(row,original) {
+      if (original && dialog.open) {
+        hide();
+        sortRows(-1,"none");
+      }
       if (!dialog.open || row.hidden || !row.isConnected) return;
       const group=groups.find(g=>g.block.closest("tr")===row);
       if (group) {
@@ -227,7 +243,7 @@ function createDesktopTranscript(chat, openRestart) {
       row.tabIndex=-1;
       row.focus({preventScroll:true});
     }
-    const read=button("Read row","Read row",()=>readTableRow(grid,activeRow,returnTo));
+    const read=button("Read row","Read row",()=>readRecord(activeRow));
     const resetView=button("Reset view","Reset table view",()=>{
       hide();
       sortRows(-1,"none");
@@ -236,7 +252,7 @@ function createDesktopTranscript(chat, openRestart) {
     });
     function inspect(event) {
       const row=event.target.closest("tbody tr");
-      if (row && !event.target.closest("a,button")) readTableRow(grid,row,returnTo);
+      if (row && !event.target.closest("a,button")) readRecord(row);
     }
     grid.addEventListener("dblclick",inspect);
     read.title="Read the active or first visible row. Double-click any row for details.";
@@ -288,7 +304,7 @@ function createDesktopTranscript(chat, openRestart) {
       }
       index=Math.min(index,Math.max(0,total-1));
       filterRows();
-      reset.hidden=!(only.checked && query.value && !total);
+      reset.hidden=!query.value && !column.value && mode.value==="contains" && !only.checked;
       CSS.highlights.set("table-results",transcriptHighlights(groups,query.value.length));
       move(0);
       useHeader.hidden=!(heading && only.checked && total===0);
@@ -514,7 +530,7 @@ function createDesktopTranscript(chat, openRestart) {
       const {scrollTop,scrollLeft} = wrapper;
       wrapper.replaceWith(spacer);
       spacer.after(dialog);
-      dialog.append(tableSearch(dialog,grid,wrapper,close,setCopyRows,view,resetColumns),wrapper);
+      dialog.append(tableSearch(dialog,grid,wrapper,close,setCopyRows,view,resetColumns,selectedColumns),wrapper);
       expand.hidden = true;
       dialog.onclose = () => {
         expand.hidden = false;
@@ -590,28 +606,36 @@ function createDesktopTranscript(chat, openRestart) {
       for (const check of choices) check.checked=selectAll.checked;
       setCopyRows(filtered);
     };
-    menu.append(picker);
+    const matchedLabel=element("strong"), allLabel=element("strong"), resetCopy=element("button",null,"Reset columns");
+    resetCopy.type="button";
+    resetCopy.onclick=resetColumns;
+    menu.replaceChildren(matchedLabel,sheet,source,allLabel,allSheet,allSource,picker,resetCopy);
     function setCopyRows(rows) {
       filtered=rows;
-      const label=rows ? "Copy "+rows.length+(rows.length===1 ? " row" : " rows") : "Copy table";
-      trigger.firstChild.data=rows?.length===0 ? "Copy all "+grid.tBodies[0].rows.length+" rows" : label;
-      trigger.title=rows ? "Copy matching rows with headers or choose all rows" : "Choose a format";
-      sheet.hidden=source.hidden=!rows;
-      const count=selectedColumns().length;
-      caption.textContent=count===columns.length ? "All columns" : count+" of "+columns.length+" columns";
-      selectAll.checked=count===columns.length;
-      selectAll.indeterminate=count>0 && !selectAll.checked;
+      const total=grid.tBodies[0].rows.length, distinct=!!rows && rows.length!==total;
+      const chosen=selectedColumns(), count=chosen.length, partial=count!==columns.length;
+      const quantity=n=>n+(n===1 ? " row" : " rows");
+      const label=distinct ? "Copy "+rows.length+(grid.querySelector("tbody tr[hidden]") ? "" : " matching")+
+        (rows.length===1 ? " row" : " rows") : "Copy table";
+      trigger.firstChild.data=partial || rows && !distinct ?
+        (rows?.length===0 ? "Copy all " : "Copy ")+quantity(rows?.length || total)+" × "+count+(count===1 ? " column" : " columns") :
+        rows?.length===0 ? "Copy all "+quantity(total) : label;
+      trigger.title=chosen.map(i=>columns[i].textContent.trim() || "Column "+(i+1)).join(", ") || "Select columns to copy";
+      matchedLabel.hidden=sheet.hidden=source.hidden=!distinct;
+      matchedLabel.textContent=distinct ? "Matching · "+quantity(rows.length) : "";
+      allLabel.hidden=!rows;
+      allLabel.textContent="All "+quantity(total);
+      resetCopy.hidden=!partial;
+      caption.textContent=!partial ? "All columns" : count+" of "+columns.length+" columns";
+      selectAll.checked=!partial;
+      selectAll.indeterminate=count>0 && partial;
       sheet.disabled=source.disabled=!rows?.length || !count;
       allSheet.disabled=allSource.disabled=!count;
-      sheet.textContent=label+" for spreadsheet";
-      source.textContent=label+" as Markdown";
-      const scope=rows ? "Copy all "+grid.tBodies[0].rows.length+" rows" : "Copy";
-      allSheet.textContent=scope+" for spreadsheet";
-      allSource.textContent=scope+" as Markdown";
-      if (rows && !grid.querySelector("tbody tr[hidden]")) {
-        trigger.firstChild.data=rows.length ? "Copy "+rows.length+" matching"+(rows.length===1 ? " row" : " rows") : scope;
-        sheet.textContent=trigger.firstChild.data+" for spreadsheet";
-        source.textContent=trigger.firstChild.data+" as Markdown";
+      for (const [format,matching,all,verb] of [["Spreadsheet",sheet,allSheet," for spreadsheet"],["Markdown",source,allSource," as Markdown"]]) {
+        matching.textContent=format;
+        matching.setAttribute("aria-label",label+verb);
+        all.textContent=rows ? format : "Copy"+verb;
+        all.setAttribute("aria-label",(rows ? "Copy all "+quantity(total) : "Copy")+verb);
       }
     }
     setCopyRows();

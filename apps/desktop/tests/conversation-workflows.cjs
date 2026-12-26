@@ -351,6 +351,12 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   assert.ok(await page.locator("#treeCreateForm .tree-empty").isVisible());
   await page.locator("#treeCreateForm summary").press("Enter");
   await page.locator("#treeTitle").fill("Workflow isolation");
+  await page.locator("#treeBase").fill("absent-branch-for-workflow-test");
+  await page.locator("#treeSource").filter({hasText:"no local commit"}).waitFor();
+  assert.ok(await page.locator("#treeCreate").isDisabled());
+  await page.locator("#treeBase").fill("");
+  await page.locator("#treeSource").filter({hasText:"Start from HEAD"}).waitFor();
+  assert.match(await page.locator("#treeChanges").textContent(),/Primary checkout/);
   await page.locator("#treeCreate").click();
   await page.waitForFunction(()=>Boolean(document.querySelector("#treeList").value));
   assert.ok(await page.locator("#treeList").isVisible());

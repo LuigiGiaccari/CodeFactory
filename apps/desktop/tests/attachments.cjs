@@ -171,6 +171,10 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     await review.locator("#matchContext").fill("1");
     await review.locator("#useAttachmentMatch").click();
     assert.equal(await review.locator(".attachment-line-numbers").count(),1);
+    await review.locator("#attachmentStart").fill("9");
+    await review.locator("#attachmentEnd").fill("7");
+    assert.ok(await review.locator("#applyAttachmentLines").isDisabled());
+    await review.locator("#repairAttachmentRange").click();
     assert.equal(await review.locator("#attachmentStart").inputValue(),"7");
     assert.equal(await review.locator("#attachmentEnd").inputValue(),"9");
     assert.equal(await review.locator("#attachmentExcerpt").textContent(),"```js\n  const cents = 12;\n```");

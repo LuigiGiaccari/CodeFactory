@@ -39,10 +39,34 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   await page.locator("#quickOpenLast").filter({hasText:"last column"}).click();
   await target.locator("mark").waitFor();
   assert.equal(await input.inputValue(),"examples/"+name+":9:"+(("Line 9 in examples/"+name).length+1));
+  await input.fill("examples/"+name+"#L42-L46");
+  await target.filter({hasText:"Line 46 in examples/"+name}).waitFor();
+  assert.equal(await target.count(),5);
+  await input.fill("examples/"+name+":8097-8123");
+  await page.locator("#quickClamp").click();
+  await target.filter({hasText:"Line 8100 in examples/"+name}).waitFor();
+  assert.equal(await input.inputValue(),"examples/"+name+":8097-8100");
+  assert.equal(await target.count(),4);
+  const staleFile=path.join(workspace,"examples",name), staleContents=await fs.readFile(staleFile);
+  await fs.appendFile(staleFile," changed");
+  try {
+    await page.locator("#quickOpenAttach").click();
+    await page.locator("#quickRefresh").waitFor();
+    assert.ok(await page.locator("#quickOpenAttach").isDisabled());
+    await page.locator("#quickRefresh").click();
+    await target.filter({hasText:"Line 8100 in examples/"+name+" changed"}).waitFor();
+    assert.equal(await input.inputValue(),"examples/"+name+":8097-8100");
+    assert.ok(await page.locator("#quickOpenAttach").isEnabled());
+  } finally { await fs.writeFile(staleFile,staleContents); }
   await input.fill("examples/"+name+":9-290");
   await page.locator(".quick-repair button").last().click();
   await page.locator('#quickOpenPreviewText [data-line="290"].quick-line-target').waitFor();
   assert.equal(await input.inputValue(),"examples/"+name+":265-290");
+  const parts=page.locator("#quickParts button");
+  assert.equal(await parts.last().innerText(),"Add both");
+  await parts.first().click();
+  await target.filter({hasText:"Line 264 in examples/"+name}).waitFor();
+  assert.equal(await input.inputValue(),"examples/"+name+":9-264");
   await input.fill("examples/"+name+":9000");
   await page.locator("#quickOpenPreviewStatus").filter({hasText:"Available lines 1–8100"}).waitFor();
   assert.ok(await page.locator("#quickOpenFile").isVisible());

@@ -1,4 +1,23 @@
-function mcpServerControls(by, post, estimateDraft, confirmDiscard) {
+// Preview ordinary executable + argv pastes. Never invoke a shell or expand variables.
+// Preserve Windows backslashes and require a review before moving anything.
+function mcpCommandParts(text) {
+  const value=text.trim(), parts=[];
+  let rest=value;
+  const executable=/^([^"']+?\.(?:exe|com|bat|cmd))(?=\s|$)/i.exec(value);
+  if (executable) {
+    parts.push(executable[1]);
+    rest=value.slice(executable[1].length).trimStart();
+  }
+  while (rest) {
+    const token=/^(?:"([^"]*)"|'([^']*)'|([^\s"']+))(?=\s|$)/.exec(rest);
+    if (!token) return;
+    parts.push(token[1] ?? token[2] ?? token[3]);
+    rest=rest.slice(token[0].length).trimStart();
+  }
+  if (parts.length>1 && parts[0]) return parts;
+}
+
+function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
   const trigger = by("mcpSettings"), dialog = by("mcpDialog"), list = by("mcpList");
   const overview = by("mcpOverview"), form = by("mcpForm"), fields = by("mcpFields");
   const args = by("mcpArgs"), env = by("mcpEnv"), status = by("mcpStatus"), reload = by("mcpReload");
@@ -208,6 +227,51 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard) {
     env.append(row);
     return key;
   }
+  const program=by("mcpCommand"), review=by("mcpReview"), split=by("mcpSplit");
+  let acceptedCommand;
+  function refreshProgram() {
+    review.hidden=true;
+    by("mcpPreview").textContent="";
+    split.hidden=!mcpCommandParts(program.value);
+  }
+  if (desktop) {
+    by("mcpBrowse").onclick=async()=>{
+      const snapshot=program.value;
+      try {
+        const path=await window.codefactory.chooseMcpProgram();
+        if (!path || pending || !dialog.open || form.hidden || snapshot!==program.value) return;
+        acceptedCommand=program.value=path;
+        refreshProgram();
+        showDirty();
+        program.focus();
+      } catch (error) {status.textContent=error.message;}
+    };
+    program.oninput=refreshProgram;
+    split.onclick=()=>{
+      const parts=mcpCommandParts(program.value);
+      if (!parts) return;
+      by("mcpSplitStatus").textContent="Check the executable and argument boundaries. Existing arguments stay at the end. Nothing will run.";
+      by("mcpPreview").textContent=parts.map((part,i)=>(i ? "Argument "+i : "Executable")+" · "+part).join("\n");
+      review.hidden=false;
+      by("mcpApplySplit").focus();
+    };
+    by("mcpApplySplit").onclick=()=>{
+      const parts=mcpCommandParts(program.value);
+      if (!parts) return;
+      const previous=[...args.children];
+      acceptedCommand=program.value=parts.shift();
+      for (const arg of parts) addArgument(arg);
+      for (const row of previous) args.append(row);
+      refreshProgram();
+      showDirty();
+      program.focus();
+    };
+    by("mcpKeepCommand").onclick=()=>{
+      acceptedCommand=program.value;
+      refreshProgram();
+      program.focus();
+    };
+  }
   function editServer(server) {
     if (pending) return;
     clearTest();
@@ -215,7 +279,13 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard) {
     editingName = server?.name;
     by("mcpEditHeading").textContent = server ? "Edit server" : "Add server";
     by("mcpName").value = server?.name ?? "";
-    by("mcpCommand").value = server?.command ?? "";
+    acceptedCommand=program.value=server?.command ?? "";
+    if (desktop) {
+      by("mcpProgram").hidden=by("mcpScope").hidden=false;
+      by("mcpScope").textContent=(by("activeProfile").textContent || "Current provider profile")+
+        " · All conversations using this profile can use enabled servers in Act after saving.";
+      refreshProgram();
+    }
     by("mcpTimeout").value = (server?.timeoutMs ?? 30000) / 1000;
     by("mcpEnabled").checked = server?.enabled ?? true;
     for (const arg of server?.args ?? []) addArgument(arg);
@@ -263,6 +333,10 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard) {
   form.onsubmit = event => {
     event.preventDefault();
     if (pending) return;
+    if (desktop && program.value!==acceptedCommand && mcpCommandParts(program.value)) {
+      split.onclick();
+      return;
+    }
     const literals = Object.create(null), references = Object.create(null);
     for (const row of env.children) {
       const [key, kind, value] = variableFields(row);

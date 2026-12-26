@@ -131,6 +131,15 @@ test("filing a chat under another project preserves its owner in the destination
   const ownerHome = projectHome(home,owner);
   const {sessionId} = await insertImportedSession(ownerHome,folder,"import",record);
   await insertImportedSession(projectHome(home,destination),folder,"import",record);
+  const filter=async(query,options)=>(await searchSessions(ownerHome,folder,query,undefined,options)).groups;
+  assert.equal((await filter("discussion Benchmark")).length,0);
+  assert.equal((await filter("discussion Benchmark",{titleWords:true}))[0].sessionId,sessionId);
+  assert.equal((await filter("discussion bench",{titleWords:true,matchCase:true})).length,0);
+  assert.equal((await filter("discussion bench",{titleWords:true,wholeWord:true})).length,0);
+  assert.equal((await filter("through")).length,1);
+  assert.equal((await filter("through",{wholeWord:true})).length,0);
+  assert.equal((await filter("measure",{matchCase:true})).length,0);
+  assert.equal((await filter("Measure",{matchCase:true,wholeWord:true})).length,1);
   await organizeSession(ownerHome,folder,{sessionId,action:"moveProject",destinationProjectId:destination.id});
   const locations = [{folder,workspace:folder,physical:folder}];
   const groups = await Promise.all([owner,destination].map(async project=>{

@@ -99,7 +99,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     if (disposed || win.isDestroyed()) return;
     const contents = view?.webContents;
     const history = contents?.navigationHistory;
-    notify({url, title, error, notice, popup, findCount,
+    notify({url, title, error, notice, popup, findCount,findText,
       retry:failedUrl && webAddress(typed,true)===failedUrl ? httpRetry(typed) : undefined, loading: !!contents?.isLoadingMainFrame(),
       canAnnotate:localPreview(contents?.getURL()) && !failedUrl && !contents.isLoadingMainFrame(),
       canGoBack: !!history?.canGoBack(), canGoForward: !!history?.canGoForward()});
@@ -206,18 +206,26 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
       invalidateSelection();
       const target = event.isMainFrame && webAddress(event.url);
       if (target) {
-        if (findText) clearFind();
+        // Preserve the open query, invalidate responses from the previous page.
+        findId=undefined;
+        findCount="";
         stopped=false;
         popup=undefined;
         url = target; error = notice = ""; failedUrl = undefined; report();
       }
     });
+    const refreshFind=()=>{
+      if (!findText || stopped || failedUrl || disposed) return;
+      findCount="";
+      findId=contents.findInPage(findText,{forward:true,findNext:true});
+    };
+    contents.on("did-finish-load",refreshFind);
     contents.on("did-navigate", (_event, target) => {
       if (webAddress(target)) {url = target; title = contents.getTitle(); report();}
     });
     contents.on("did-navigate-in-page", (_event, target, main) => {
       invalidateSelection();
-      if (main && webAddress(target)) {url = target; report();}
+      if (main && webAddress(target)) {url = target; refreshFind(); report();}
     });
     contents.on("page-title-updated", (_event, value) => {title = value.slice(0, 256); report();});
     contents.on("did-start-loading", report);
@@ -270,6 +278,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
       case "find":
         if (!mounted || typeof message.text!=="string" || message.text.length>512) break;
         if (!message.text) {clearFind(); report(); break;}
+        if (findText!==message.text) findCount="";
         findId=contents.findInPage(message.text,{forward:message.forward!==false,findNext:message.text!==findText});
         findText=message.text;
         break;

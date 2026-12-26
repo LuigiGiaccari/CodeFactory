@@ -512,46 +512,92 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   }
   let previewRequest=0, previewRows=[];
   const fileViews=new Map();
-  function outputControls(output,text) {
+  // Store positions only for this result revision. Output stays in the saved journal.
+  const logViews=new Map();
+  function outputControls(output,failures,key) {
     const field=by("reviewLogQuery"), count=by("reviewLogCount"), copy=by("reviewLogCopy");
-    const back=by("reviewLogPrev"), next=by("reviewLogNext");
-    let hits=[], current=-1;
+    const back=by("reviewLogPrev"), next=by("reviewLogNext"), picker=by("reviewCommandPicker"), scope=by("reviewLogScope");
+    output.onscroll=null;
+    output.replaceChildren();
     field.value=count.textContent="";
-    output.textContent=text;
-    field.disabled=copy.disabled=!text;
     copy.textContent="Copy output";
-    back.disabled=next.disabled=true;
-    const move=step=>{
-      if (!hits.length) return;
-      hits[current]?.removeAttribute("aria-current");
-      current=(current+step+hits.length)%hits.length;
-      count.textContent=(current+1)+" of "+hits.length;
-      hits[current].setAttribute("aria-current","true");
-      hits[current].scrollIntoView({block:"nearest"});
-    };
-    field.oninput=()=>{
+    picker.replaceChildren(...failures.map((entry,i)=>new Option((i+1)+" · "+entry.command+" · "+entry.reason,String(i))));
+    picker.hidden=scope.hidden=failures.length<2;
+    field.disabled=copy.disabled=back.disabled=next.disabled=true;
+    if (!failures.length) {
+      field.oninput=field.onkeydown=back.onclick=next.onclick=copy.onclick=scope.onchange=picker.onchange=null;
+      return;
+    }
+    field.disabled=copy.disabled=false;
+    const saved=logViews.get(key) || {at:0,scope:"one",views:new Map()};
+    logViews.set(key,saved);
+    if (logViews.size>20) logViews.delete(logViews.keys().next().value);
+    scope.value=saved.scope;
+    let at=saved.at, offsets=[], total=0, state;
+    const render=(reveal=true)=>{
+      output.onscroll=null;
+      saved.at=at;
+      picker.value=String(at);
+      const entry=failures[at], failure=by("reviewPreviewFailure");
+      failure.querySelector("span").textContent=entry.reason;
+      failure.querySelector("code").textContent=entry.command;
+      by("reviewFailureLabel").textContent=failures.length===1 ? "Failed command" : "Failure "+(at+1)+" of "+failures.length;
+      copy.textContent="Copy output";
+      copy.title="Copy only the displayed command output";
       output.replaceChildren();
-      if (field.value) appendSearchHighlights(output,text,field.value);
-      else output.textContent=text;
-      hits=output.querySelectorAll("mark");
-      current=-1;
-      back.disabled=next.disabled=hits.length<2;
-      count.textContent=field.value ? "No matches" : "";
-      move(1);
+      appendSearchHighlights(output,entry.output,field.value);
+      const hit=output.querySelectorAll("mark")[state.index-offsets[at]];
+      if (hit) hit.setAttribute("aria-current","true");
+      count.textContent=!field.value ? "" : total ? (state.index+1)+" of "+total : "No matches";
+      back.disabled=next.disabled=total<2;
+      if (hit && reveal) hit.scrollIntoView({block:"nearest"});
+      else output.scrollTop=state.top;
+      output.onscroll=()=>{if (output.clientHeight) state.top=output.scrollTop;};
     };
+    function search(restore=false) {
+      const id=scope.value==="all" ? "all" : at;
+      state=restore && saved.views.get(id) || {query:field.value,index:0,top:0};
+      saved.views.set(id,state);
+      field.value=state.query;
+      total=0;
+      const pattern=field.value && new RegExp(RegExp.escape(field.value),"giu");
+      offsets=failures.map(({output},i)=>{
+        const offset=total;
+        if (pattern && (id==="all" || id===i)) for (const _ of output.matchAll(pattern)) total++;
+        return offset;
+      });
+      if (total) at=offsets.findLastIndex(offset=>offset<=state.index);
+      render(!restore);
+    }
+    function move(step) {
+      if (!total) return;
+      state.index=(state.index+step+total)%total;
+      at=offsets.findLastIndex(offset=>offset<=state.index);
+      render();
+    }
+    field.oninput=()=>search();
     field.onkeydown=event=>{
       if (event.key==="Enter") {event.preventDefault();move(event.shiftKey ? -1 : 1);}
     };
     back.onclick=()=>move(-1);
     next.onclick=()=>move(1);
+    scope.onchange=()=>{saved.scope=scope.value;search();};
+    picker.onchange=()=>{
+      at=Number(picker.value);
+      scope.value=saved.scope="one";
+      field.value="";
+      search(true);
+    };
     const copyText=copy.onclick=async()=>{
+      const index=at;
       try {
-        await api.copyText(text);
-        if (copy.onclick===copyText) copy.textContent="Copied";
+        await api.copyText(failures[at].output);
+        if (copy.onclick===copyText && index===at) copy.textContent="Copied";
       } catch {
-        if (copy.onclick===copyText) copy.textContent="Select output to copy";
+        if (copy.onclick===copyText && index===at) copy.textContent="Select output to copy";
       }
     };
+    search(true);
   }
   async function inspectFiles(target,title) {
     const dialog=by("reviewFilesDialog"), list=by("reviewFilesList");
@@ -582,25 +628,61 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         return details;
       }));
       const entries=[...list.children];
+      const mode=by("reviewSearchMode"), back=by("reviewHitBack"), next=by("reviewHitNext");
+      mode.value=view?.mode || "path";
+      let hits=[], index=0, shown=0;
+      const move=step=>{
+        hits[index]?.removeAttribute("aria-current");
+        if (hits.length) {
+          index=(index+step+hits.length)%hits.length;
+          const hit=hits[index];
+          hit.closest("details").open=true;
+          hit.setAttribute("aria-current","true");
+          hit.scrollIntoView({block:"nearest",inline:"nearest"});
+        }
+        by("reviewFilesCount").textContent=shown+" of "+entries.length+" files"+
+          (mode.value==="text" && field.value ? " · "+(hits.length ? (index+1)+" of "+hits.length+" hits" : "No hits") : "");
+      };
       const filter=()=>{
-        let shown=0;
+        const patch=mode.value==="text", needle=field.value.trim();
+        field.placeholder=patch ? "Find in patches" : "Filter by path";
+        field.setAttribute("aria-label",field.placeholder);
+        shown=0;
+        index=0;
+        hits=[];
         for (const item of entries) {
-          item.hidden=!item.firstChild.textContent.toLowerCase().includes(field.value.trim().toLowerCase());
+          for (const line of item.querySelectorAll("pre span")) {
+            if (!patch && !line.querySelector("mark")) continue;
+            const text=line.textContent;
+            line.replaceChildren();
+            appendSearchHighlights(line,text,patch ? needle : "");
+          }
+          item.hidden=!!needle && (patch ? !item.querySelector("mark") :
+            !item.firstChild.textContent.toLowerCase().includes(needle.toLowerCase()));
           if (!item.hidden) shown++;
         }
-        by("reviewFilesCount").textContent=shown+" of "+entries.length+" files";
+        hits=[...list.querySelectorAll("mark")];
+        back.hidden=next.hidden=!patch;
+        back.disabled=next.disabled=hits.length<2;
         by("reviewExpand").disabled=by("reviewCollapse").disabled=!shown;
+        move(0);
       };
-      field.oninput=filter;
+      field.oninput=mode.onchange=filter;
+      field.onkeydown=event=>{
+        if (mode.value==="text" && event.key==="Enter") {event.preventDefault();move(event.shiftKey ? -1 : 1);}
+      };
+      back.onclick=()=>move(-1);
+      next.onclick=()=>move(1);
       for (const id of ["reviewExpand","reviewCollapse"]) by(id).onclick=()=>{
         for (const item of entries) if (!item.hidden) item.open=id==="reviewExpand";
       };
       filter();
-      list.scrollTop=view?.top || 0;
+      if (view?.index && view.index<hits.length) move(view.index);
+      if (view) list.scrollTop=view.top;
       let top=list.scrollTop;
       list.onscroll=()=>{if (dialog.open) top=list.scrollTop;};
       dialog.onclose=()=>{
-        fileViews.set(key,{query:field.value,top,expanded:new Set(entries.filter(el=>el.open).map(el=>el.firstChild.textContent))});
+        fileViews.set(key,{query:field.value,mode:mode.value,index,top,expanded:new Set(entries.filter(el=>el.open).map(el=>el.firstChild.textContent))});
         if (fileViews.size>20) fileViews.delete(fileViews.keys().next().value);
       };
     } catch (error) {
@@ -646,7 +728,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const evidence=by("reviewPreviewEvidence"), output=by("reviewPreviewOutput");
     const keepExpanded=dialog.open && evidence.open;
     evidence.open=false;
-    outputControls(output,"");
+    outputControls(output,[]);
     previous.disabled=next.disabled=false;
     mark.disabled=advance.disabled=true;
     dialog.returnValue="";
@@ -673,8 +755,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       if (!active() || !evidence.open || output.textContent) return;
       output.textContent="Loading output…";
       try {
-        const text=await api.organizeConversation({...target,action:"reviewCommandOutput"});
-        if (active()) outputControls(output,text || "No output was recorded.");
+        const failures=await api.organizeConversation({...target,action:"reviewCommandOutput"});
+        if (active()) outputControls(output,failures,JSON.stringify(target));
       } catch(error) {
         if (active()) output.textContent=error.message;
       }
@@ -709,6 +791,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       files.disabled=!result.fileCount;
       files.onclick=()=>void inspectFiles(target,row.title);
       if (result.failure) {
+        by("reviewFailureLabel").textContent=result.failureCount>1 ? "Failure 1 of "+result.failureCount : "Failed command";
         failure.querySelector("span").textContent=result.failure.reason;
         failure.querySelector("code").textContent=result.failure.command;
         failure.hidden=false;
@@ -807,7 +890,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       const state=commandStates.get(activityKey(row));
       if (!state || state.revision!==row.updatedAt) unchecked.push(row);
       else if (state.failed===null) unavailable++;
-      else if (state.failed) row.commandFailed=true;
+      else if (state.failed) row.commandFailed=state.failed;
     }
     if (!checkingCommands && unchecked.length) void checkCommands(unchecked);
     by("sideWaiting").hidden = !decisions.length;
@@ -825,8 +908,12 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const scanned=all.filter(row=>!row.windowId).length-unchecked.length-unavailable;
     const retry=by("retryUnavailable");
     by("reviewScan").hidden=selection!=="commands" && !unavailable;
-    by("reviewScanCounts").textContent=scanned+" checked · "+all.filter(row=>row.commandFailed).length+
-      " failed · "+unavailable+" unavailable"+(unchecked.length ? " · "+unchecked.length+" pending" : "");
+    const failures=all.filter(row=>row.commandFailed);
+    const commands=failures.reduce((sum,row)=>sum+row.commandFailed,0);
+    activityFilter.querySelector('[value="commands"]').textContent="Failed commands ("+commands+")";
+    by("reviewScanCounts").textContent=scanned+" checked · "+failures.length+(failures.length===1 ? " chat" : " chats")+
+      " · "+commands+(commands===1 ? " failed command" : " failed commands")+" · "+unavailable+" unavailable"+
+      (unchecked.length ? " · "+unchecked.length+" pending" : "");
     retry.hidden=!unavailable;
     retry.disabled=checkingCommands;
     retry.onclick=()=>{
@@ -914,7 +1001,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
           evidence.className="command-failure";
           evidence.type="button";
           evidence.title="Preview the failed command and output";
-          evidence.append(sidebarStatusGlyph("failed"),"Failed command");
+          evidence.append(sidebarStatusGlyph("failed"),row.commandFailed===1 ? "Failed command" : row.commandFailed+" failed commands");
           evidence.onclick=()=>void previewResult(row,true);
           item.append(evidence);
         }

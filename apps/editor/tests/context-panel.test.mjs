@@ -203,10 +203,49 @@ test("overflow choices are tied to the original draft and Undo restores all eigh
   await panel.handle({type:"undoAttachmentRemoval",draftKey,id:before[3].id},root);
   assert.deepEqual(panel.references(),before);
   await panel.addFiles(files.slice(8));
+  const swap={type:"acceptBatch",token:posts.at(-1).token,indices:[1,0],replacements:[before[1].id,before[4].id]};
+  await panel.handle(swap,root);
+  assert.deepEqual(panel.values().map(item=>item.text),["0","2","3","5","6","7","9","8"]);
+  await panel.handle({type:"undoAttachmentRemoval",draftKey,id:before[1].id},root);
+  assert.deepEqual(panel.references(),before);
+  await panel.addFiles(files.slice(8));
+  await fs.unlink(files[8]);
+  await assert.rejects(panel.handle({...swap,token:posts.at(-1).token},root));
+  assert.deepEqual(panel.references(),before);
+  await panel.addFiles(files.slice(8));
   const stale=posts.at(-1).token;
   await panel.selectDraft("ws.other",undefined,false,root);
   await panel.handle({type:"acceptBatch",token:stale,indices:[0]},root);
   assert.equal(panel.references().length,0);
+});
+
+test("search counts stay scoped to the draft and disjoint excerpts can share one slot",async()=>{
+  const posts=[], draftKey="ws.test", root=os.tmpdir();
+  const panel=contextPanel({},async()=>({selection}),(type,message)=>posts.push({type,...message}));
+  await panel.selectDraft(draftKey,undefined,false,root);
+  await panel.add({name:"ship.txt",text:"port\nconfidential\nPORT\nlast"});
+  await panel.addAll(Array.from({length:7},(_,i)=>({name:i+".txt",text:i ? "report." : "nothing"})));
+  const before=panel.references(), id=before[0].id;
+  const search={type:"searchAttachments",draftKey,request:12,query:"port"};
+  await panel.handle({...search,draftKey:"ws.other"},root);
+  assert.notEqual(posts.at(-1).type,"attachmentCounts");
+  await panel.handle(search,root);
+  const hits=posts.at(-1);
+  assert.equal(hits.type,"attachmentCounts");
+  assert.equal(hits.request,12);
+  assert.deepEqual(hits.results.map(item=>item.count),[2,0,1,1,1,1,1,1]);
+  assert.ok(!JSON.stringify(hits).includes("confidential"));
+  await panel.handle({...search,query:"."},root);
+  assert.equal(posts.at(-1).results[0].count,0);
+  const trim={type:"applyAttachmentLines",draftKey,id,ranges:[[1,1],[3,3]]};
+  await panel.handle(trim,root);
+  assert.equal(posts.at(-1).type,"attachmentRangeError");
+  await panel.handle({...trim,combine:true},root);
+  assert.equal(panel.values().length,8);
+  assert.equal(panel.values()[0].text,"Lines 1–1\nport\n\nLines 3–3\nPORT\n");
+  assert.equal(panel.values()[0].sourceRange,undefined);
+  await panel.handle({type:"undoAttachmentRemoval",draftKey,id},root);
+  assert.deepEqual(panel.references(),before);
 });
 
 test("an external file trims the attached snapshot only and undo restores its original position and identity",async t=>{

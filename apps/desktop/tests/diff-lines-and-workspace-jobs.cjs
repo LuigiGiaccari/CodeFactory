@@ -160,7 +160,16 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await onlyHits.check();
     assert.equal(await page.locator("#projectDiffList button").count(),1);
     assert.equal(await page.locator("#projectDiffList .diff-hit-badge").innerText(),"1 hit");
-    await onlyHits.uncheck();
+    await find.fill("no guide matches this");
+    await expectCount("No matches");
+    assert.ok(await onlyHits.isChecked());
+    assert.equal(await page.locator("#projectDiffList button").count(),0);
+    await find.fill("east");
+    await expectCount("1 of 1 · 1 file");
+    assert.ok(await onlyHits.isChecked());
+    assert.equal(await page.locator("#projectDiffList button").count(),1);
+    await page.locator("#projectShowAllPatches").click();
+    assert.ok(!(await onlyHits.isChecked()));
     assert.equal(await page.locator("#projectDiffList button").count(),2);
     assert.equal(await currentText(),"east");
     await find.fill("guide");

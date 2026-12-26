@@ -253,8 +253,17 @@
   <form id="mcpForm" autocomplete="off" hidden>
     <fieldset id="mcpFields"><legend id="mcpEditHeading"></legend>
       <p class="settings-unsaved" id="mcpUnsaved" aria-live="polite" hidden>Unsaved changes</p>
+      <p id="mcpScope" hidden></p>
       <label>Server name<input id="mcpName" required maxlength="64" pattern="[A-Za-z0-9_\-][A-Za-z0-9_.\-]{0,63}" spellcheck="false"></label>
       <label>Executable<input id="mcpCommand" required maxlength="8192" spellcheck="false" placeholder="Program name or full path"></label>
+      <div id="mcpProgram" hidden>
+        <button id="mcpBrowse" type="button">Choose executable…</button>
+        <button id="mcpSplit" type="button" hidden>Preview arguments</button>
+        <div id="mcpReview" hidden><p id="mcpSplitStatus" role="status"></p><pre id="mcpPreview"></pre>
+          <button type="button" id="mcpApplySplit">Use these fields</button>
+          <button type="button" id="mcpKeepCommand">Keep as typed</button>
+        </div>
+      </div>
       <div class="mcp-group"><h3>Arguments</h3><div id="mcpArgs"></div><button id="mcpAddArg" type="button">Add argument</button></div>
       <label>Timeout (seconds)<input id="mcpTimeout" type="number" min=".001" max="300" step=".001" required></label>
       <div class="mcp-group"><h3>Environment variables</h3><div id="mcpEnv"></div><button id="mcpAddEnv" type="button">Add variable</button></div>
@@ -285,6 +294,7 @@
         <button id="routerFirst" type="button">Move to first</button><button id="routerUp" type="button">Move up</button><button id="routerDown" type="button">Move down</button><button id="routerRemove" type="button">Remove</button>
       </div>
     </div>
+    <p id="routerPool" hidden></p>
     <ol id="routerOrder" aria-label="Model order"></ol>
     <div id="routerAddRow" class="tools"><select id="routerCandidate" aria-label="Model to add"></select><button id="routerAdd" type="button">Add model</button></div>
   </section>
@@ -365,6 +375,7 @@
     <div class="tools" id="scheduleRecurrence" hidden><label>Remaining runs <input id="scheduleCount" type="number" min="2" max="10" value="2" required disabled></label>
       <label>Interval <input id="scheduleInterval" type="number" min="1" max="43200" value="20" required disabled></label>
       <label>Unit <select id="scheduleUnit" disabled><option value="1">Minutes</option><option value="60">Hours</option><option value="1440">Days</option></select></label></div>
+    <label hidden>Apply time change to<select id="scheduleTimeScope"><option value="next">Next run only</option><option value="series">Change recurring time</option></select></label>
     <p id="schedulePreview" role="status"></p>
     <p id="scheduleAttachmentNote" role="status" hidden></p>
     <button id="saveSchedule" type="submit" aria-description="Schedule only the message text shown here. Attachments stay in your draft.">Schedule</button>
@@ -481,6 +492,11 @@
     <button id="gitReviewExpand" type="button">Preview unchecked files</button>
     <button id="gitReviewStay" type="button">Cancel</button>
   </div>
+  <div id="gitReviewSubset" hidden>
+    <span id="gitReviewSubsetText" role="status"></span>
+    <button id="gitReviewUseVisible" type="button" disabled>Replace selection</button>
+    <button id="gitReviewDismiss" type="button">Dismiss preview</button>
+  </div>
   <div id="gitReviewConfirmPanel" hidden>
     <span id="gitReviewConfirmText"></span>
     <button id="gitReviewConfirm" type="button">Confirm review</button>
@@ -586,8 +602,14 @@
     </section>
     <details id="treeCreateForm"><summary>New worktree</summary>
       <div class="tree-create-fields"><label>Title <input id="treeTitle" aria-label="Worktree title" maxlength="160"></label>
-        <label>Base branch <input id="treeBase" placeholder="Current commit"></label></div>
-      <button id="treeCreate">Create worktree</button>
+        <label>Base branch or commit <input id="treeBase" autocomplete="off" placeholder="Current commit" aria-describedby="treeSource"></label></div>
+      <select id="treeBases" aria-label="Choose a local branch by latest commit" hidden></select>
+      <div class="tree-preview">
+        <strong id="treeSource" aria-live="polite"></strong>
+        <span id="treeChanges"></span>
+        <span>The new worktree starts at the selected commit. Uncommitted changes stay in the primary checkout.</span>
+      </div>
+      <button id="treeCreate" disabled>Create worktree</button>
     </details>
     <p role="status"></p>
   </div>

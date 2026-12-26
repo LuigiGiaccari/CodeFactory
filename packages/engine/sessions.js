@@ -126,12 +126,23 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
   return items.filter(Boolean).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false,includeSession,replyBlocks,matchIn="all"}={}) {
+export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false,includeSession,replyBlocks,matchIn="all",matchCase=false,wholeWord=false,titleWords=false}={}) {
   if (typeof query !== "string" || query.length > 256) throw Error("Enter up to 256 characters to search.");
   const groups = [];
   query = query.trim();
   if (!query) return {groups,truncated:false};
-  const literal = new RegExp(query.replace(/[.*+?^\$\{\}()|[\]\\]/g,"\\$&"),"iu");
+  function pattern(value) {
+    const term=value.replace(/[.*+?^\$\{\}()|[\]\\]/g,"\\$&");
+    const word="[\\p{L}\\p{M}\\p{N}_]";
+    return new RegExp(wholeWord ? "(?<!"+word+")"+term+"(?!"+word+")" : term,matchCase ? "u" : "iu");
+  }
+  const literal=pattern(query), words=titleWords && query.split(/\s+/).map(pattern);
+  function matchTitle(title) {
+    if (!words) return match(title);
+    if (!words.every(term=>term.test(title))) return;
+    const first=words[0].exec(title);
+    return snippetAt(title,first.index,first[0]);
+  }
   function snippetAt(text,index,value) {
     const start = Math.max(0,index - 34);
     const end = index + value.length;
@@ -142,7 +153,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     const found=literal.exec(text);
     if (found) return snippetAt(text,found.index,found[0]);
   }
-  const occurrences = new RegExp(literal.source,"giu");
+  const occurrences = new RegExp(literal.source,"g"+literal.flags);
   function matchMessage(role,text) {
     if (!replyBlocks) return match(text);
     const blocks = role === "assistant" ? replyBlocks(text) : [text];
@@ -180,7 +191,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     }) : session;
     if (!display || (current && includeSession && !includeSession({sessionId,...display}))) continue;
     const {title,pinned,section,sidebarProjectId} = display;
-    const titleMatch = before === undefined && !evidenceFor && (matchIn==="all" || matchIn==="title") && match(title || "");
+    const titleMatch = before === undefined && !evidenceFor && (matchIn==="all" || matchIn==="title") && matchTitle(title || "");
     const group = {sessionId,title,...(pinned && {pinned}),...(section && {section}),
       ...(sidebarProjectId !== undefined && {sidebarProjectId}),titleMatch,matches:[]};
     if (titleMatch) {
