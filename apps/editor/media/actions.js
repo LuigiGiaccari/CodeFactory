@@ -482,7 +482,7 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
         "Insert at the cursor without sending.")+"\n"+ghost);
     }
     // Desktop keeps suggestions in a separate control above the editable draft.
-    prompt.placeholder=available && !preview ? ghost : defaultHint;
+    prompt.placeholder=available && !preview ? ghost : by("attachmentMessageHint")?.textContent || defaultHint;
     useFollowup.hidden=!available || (!preview && !modelFollowup);
     regenerate.hidden=blocked || !enabled || !sessionId || !Number.isSafeInteger(eligible) || !!prompt.value;
     regenerate.disabled=!!request;
@@ -1034,6 +1034,11 @@ function conversationActions(by,post,mailStore) {
     const relative=components.filter(part=>part && part!==".").join(separator);
     by("jobDirectory").textContent=invalid ? field.validationMessage : !jobWorkspace ? "" :
       relative ? jobWorkspace.replace(/[\\/]$/,"")+separator+relative : jobWorkspace;
+    const label=by("jobDirectoryLabel");
+    if (label) {
+      label.textContent=invalid ? "Invalid folder" : relative || "Workspace root";
+      if (invalid) label.closest("details").open=true;
+    }
     const program=by("jobCommand").value;
     by("jobCommandPreview").textContent=program ? formatJobCommand({command:program,args:jobArguments()}) : "Enter a program.";
     jobControls(jobPending);

@@ -7,7 +7,7 @@ import { createEngine } from "../packages/engine/index.js";
 import { estimateTokens } from "../packages/engine/context.js";
 import { readManifest, readSession, withSession } from "../packages/engine/sessions.js";
 
-test("a reopened investigation retains compacted evidence for rewrites and limits automatic suggestions to visible dialogue",async t=>{
+test("a reopened investigation keeps rewrites draft-only and bases follow-ups on visible dialogue",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-continuity-stress-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
   const workspace=path.join(tmp,"project"),home=path.join(tmp,"data"),profilePath=path.join(tmp,"profile.json");
@@ -84,14 +84,11 @@ test("a reopened investigation retains compacted evidence for rewrites and limit
   assert.ok(segmentReads<10,"Suggestion previews expanded the old archive");
   assert.equal(packets.length,callsBefore+2);
   const previews=packets.slice(callsBefore);
-  for (const packet of previews) {
-    const data=JSON.parse(packet.messages.at(-1).content);
-    assert.ok(data.history.some(entry=>entry.text===pending && entry.message===before.messages.length));
-    assert.ok(!packet.tools?.length);
-  }
+  assert.ok(previews.every(packet=>!packet.tools?.length));
   const [rewrite,automatic]=previews.map(packet=>JSON.parse(packet.messages.at(-1).content));
-  assert.match(rewrite.summary,/three-column/);
-  assert.ok(rewrite.summary.includes(diagnostic));
+  assert.deepEqual(Object.keys(rewrite),["draft"]);
+  assert.ok(rewrite.draft.startsWith("Verify it."));
+  assert.ok(automatic.history.some(entry=>entry.text===pending && entry.message===before.messages.length));
   assert.equal(automatic.draft,"");
   assert.equal(automatic.summary,"");
   assert.ok(!JSON.stringify(previews[1]).includes(diagnostic));

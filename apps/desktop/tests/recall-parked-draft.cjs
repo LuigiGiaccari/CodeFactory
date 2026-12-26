@@ -63,6 +63,9 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await folded.waitFor();
     const parked=await prompt.inputValue();
     await recall(page,history);
+    const sendFill=()=>page.locator("#send").evaluate(button=>getComputedStyle(button).backgroundColor);
+    const insertFill=()=>page.locator("#insertRecalledPrompt").evaluate(button=>getComputedStyle(button).backgroundColor);
+    assert.notEqual(await sendFill(),await insertFill(),"Insert and Send must have different emphasis during recall");
     const evidence=process.env.CODEFACTORY_QA_SCREENSHOT_DIR;
     if (evidence) {
       await fs.mkdir(evidence,{recursive:true});
@@ -85,7 +88,9 @@ module.exports=async function verifyParkedDraft(executablePath) {
       field.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
     });
     await page.locator("#status").filter({hasText:"Return to your draft to attach images."}).waitFor();
+    const primary=await insertFill();
     await page.getByRole("button",{name:"Return to draft"}).click();
+    assert.equal(await sendFill(),primary,"Returning to the draft restores Send as the primary action");
     assert.equal(await prompt.inputValue(),parked);
     await folded.waitFor();
     await chip.waitFor();
@@ -99,8 +104,21 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await historyQuery.fill("only the estimates");
     await page.locator("#historyMatches [role=option]").filter({hasText:"Edited"}).waitFor();
     assert.equal(await page.locator("#historyPreview").textContent(),edited);
+    await page.locator("#showExchange").click();
+    await page.locator("#exchangeReply").getByText("Report reviewed.",{exact:true}).waitFor();
+    assert.equal(await page.locator("#exchangePrompt").textContent(),history);
+    await page.keyboard.press("Escape");
+    await historyQuery.waitFor();
+    assert.equal(await historyQuery.inputValue(),"only the estimates");
+    assert.equal(await page.locator("#historyPreview").textContent(),edited);
+    await page.locator("#historyReplies").check();
+    await historyQuery.fill("Report reviewed.");
+    await page.locator("#historyMatches mark").filter({hasText:"Report reviewed."}).first().waitFor();
+    assert.equal(await page.locator("#historyPreview").textContent(),edited);
+    await page.locator("#historyReplies").uncheck();
     await historyQuery.fill("not in these prompts");
     assert.ok(await page.locator("#historyInsert").isDisabled());
+    assert.ok(await page.locator("#showExchange").isDisabled());
     await historyQuery.press("Escape");
     await page.locator("#promptHistoryDialog").waitFor({state:"hidden"});
     assert.equal(await prompt.inputValue(),edited);
@@ -135,6 +153,20 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await page.locator("#browsePrompts").click();
     await historyQuery.fill("NORTH");
     await page.locator("#historyMatches [role=option]").filter({hasText:history}).waitFor();
+    const original=await page.evaluate(()=>[innerWidth,innerHeight]);
+    const resize=async size=>{
+      await app.evaluate(({BrowserWindow},s)=>BrowserWindow.getAllWindows()[0].setContentSize(...s),size);
+      await page.waitForFunction(([w,h])=>innerWidth===w && innerHeight===h,size);
+    };
+    try {
+      await resize([520,590]);
+      assert.ok(await page.locator("#historyPreview").isHidden());
+      assert.ok(await page.locator(".history-actions button").evaluateAll(buttons=>{
+        const boxes=buttons.map(button=>button.getBoundingClientRect());
+        return boxes.length===3 && boxes.every(box=>Math.abs(box.y-boxes[0].y)<1) &&
+          Math.abs(boxes.at(-1).right-buttons[0].parentElement.getBoundingClientRect().right)<1;
+      }));
+    } finally { await resize(original); }
     await historyQuery.press("Control+Enter");
     assert.ok((await prompt.inputValue()).includes(history));
     await page.locator("#undoRecallInsert").click();

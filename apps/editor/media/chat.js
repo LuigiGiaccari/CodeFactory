@@ -172,6 +172,12 @@ function customizationControls(by,post,estimateDraft,desktop) {
     size.className="resource-meta";
     title.append(item.name);
     if (desktop) {
+      if (!available(item)) {
+        const state=document.createElement("small");
+        state.className="resource-off";
+        state.textContent="Off";
+        title.append(state);
+      }
       size.className+=" resource-tokens";
       size.textContent=Number.isFinite(item.tokens) ? "~"+item.tokens.toLocaleString() : "—";
       size.title=tokens(item);
@@ -208,8 +214,9 @@ function customizationControls(by,post,estimateDraft,desktop) {
     toggle.checked=available(item);
     toggle.disabled=Boolean(item.disabled);
     toggle.onchange=()=>setAvailability(toggle.checked,item.id);
-    row.append(details,pick,toggle);
-    if (desktop) row.append(size);
+    // On desktop, keep the tab order aligned with Workspace then This chat.
+    if (desktop) row.append(details,size,toggle,pick);
+    else row.append(details,pick,toggle);
     rows.append(row);
     if (restoreFocus===item.id) toggle.focus();
   }
@@ -471,9 +478,10 @@ function conversationCitation(label,target) {
     const {state,original}=recall.prompts[index];
     displayRecall(state ?? {text:original});
   }
-  function requestOlderPrompts() {
+  function requestOlderPrompts(scan) {
     recall.ticket=++recallTicket;
-    post("promptHistory",{conversationKey:reportingKey,ticket:recall.ticket,before:recall.before});
+    post("promptHistory",{conversationKey:reportingKey,ticket:recall.ticket,before:scan ? scan.before : recall.before,
+      ...(scan && {replyQuery:scan.query})});
   }
   function parkForRecall() {
     recall ??= {prompts:[],index:-1};
@@ -494,6 +502,7 @@ function conversationCitation(label,target) {
       return true;
     },
     read:()=>recall, load:requestOlderPrompts,
+    exchange(index,ticket) { post("promptExchange",{conversationKey:reportingKey,index,ticket}); },
     finish(index,insert) {
       if (!recall) return;
       recall.ticket=undefined;
@@ -892,7 +901,7 @@ function conversationCitation(label,target) {
     sendItem(item);
   }
   function sendItem(item,queueFiles) {
-    if (submit(item.text,false,{queued:true,queueFiles})) {
+    if (submit(item.text,false,{queued:true,queueFiles,forwardedPrompt:item.forwardedPrompt})) {
       activeFollowup = item;
       waiting.shift();
       held = false;
@@ -991,7 +1000,6 @@ function conversationCitation(label,target) {
     const requested = needsEstimate && imageEstimate?.requestedModel;
     const blocked = draftBlocked(requested);
     by("executePlan").disabled = locked || peerConversationRunning || missingPreset || savingPreset;
-    suggestions.updateButtons(blocked);
     const checking = needsEstimate && !imageEstimate;
     const unknown = needsEstimate && imageEstimate?.unavailable;
     const model = requested || by("models").value;
@@ -1018,6 +1026,7 @@ function conversationCitation(label,target) {
       hint.hidden = !needsAttachmentMessage || locked;
       hint.textContent = hint.hidden ? "" : "Add a message to send the attached text.";
     }
+    suggestions.updateButtons(blocked);
     by("send").disabled = blocked || needsAttachmentMessage || draftFiles && (context.links?.blocked() || hasMissingAttachments) ||
       !!imagePastePending?.() || incompatible || !!checking || !!unknown || (hasImages && !imageRoutes);
     if (retry) {
@@ -1220,6 +1229,7 @@ function conversationCitation(label,target) {
     readingReturn.hidden=false;
   }
   function dismissReturn() {
+    bookmarks?.clearHighlight();
     readingReturns.delete(draftKey);
     readingReturn.hidden=true;
     chat.focus({preventScroll:true});
@@ -1232,12 +1242,13 @@ function conversationCitation(label,target) {
     if (anchor.promptOpen) article.querySelector('.prompt-disclosure[aria-expanded="false"]')?.click();
     const target=thinking && !thinking.open ? thinking : article;
     chat.scrollTop+=target.getBoundingClientRect().top-chat.getBoundingClientRect().top-anchor.offset;
+    anchor.onReveal?.(article);
     return true;
   }
   function goToReadingPosition(anchor,returning=false) {
     if (restoreReadingPosition(anchor)) {
       if (returning) dismissReturn();
-      return;
+      return true;
     }
     // Load only one bounded page around the saved message, even if it is
     // thousands of messages away or inside a previously unloaded gap.
@@ -1256,19 +1267,24 @@ function conversationCitation(label,target) {
     pendingReadingPage={anchor,cursor,gapAfter,returning,top:chat.scrollTop};
     by("earlier").disabled=true;
     post("historyPage",{conversationKey:reportingKey,before:Math.min(cursor,anchor.index+24),readingIndex:anchor.index});
+    return true;
   }
   const showLatest = () => {
     chat.scrollTop = chat.scrollHeight;
     jumpLatest.hidden = true;
   };
   chat.onscroll = () => { jumpLatest.hidden = !awayFromLatest(); };
+  function showPassage(index,onReveal) {
+    transcriptFind?.close(false);
+    bookmarks?.clearHighlight();
+    const previous=readingAnchor();
+    if (goToReadingPosition({index,offset:12,thinkingOpen:true,onReveal})) offerReturn(previous);
+    else status.textContent=locked ? "Open earlier messages when the turn finishes." : "This passage is unavailable. Try again after loading finishes.";
+    chat.focus({preventScroll:true});
+  }
+  const bookmarks=transcript && window.createPassageBookmarks?.({by,chat,status,goTo:showPassage});
   if (transcript) {
-    pastes?.enableQuotes(chat,index=>{
-      transcriptFind?.close(false);
-      offerReturn(readingAnchor());
-      goToReadingPosition({index,offset:12,thinkingOpen:true});
-      chat.focus({preventScroll:true});
-    });
+    pastes?.enableQuotes(chat,showPassage,bookmarks);
     chat.addEventListener("scrollend",rememberReadingPosition);
     window.addEventListener("pagehide",rememberReadingPosition);
     by("dismissReadingReturn").onclick=dismissReturn;
@@ -1330,7 +1346,7 @@ function conversationCitation(label,target) {
     const visible = !blocked && !locked && !contextOnly && !by("retryDialog").open;
     showDraftEstimate(visible);
     estimateControl.setAttribute("aria-busy",String(visible));
-    if (blocked) { insights.estimate(undefined); return; }
+    if (blocked) { insights.estimate(undefined); context.attachmentCosts?.(); return; }
     if (locked) return;
     estimateTimer = setTimeout(() => post("estimateContext",{ticket:current,prompt:draftText(),sideQuestion:retry ? failedSide : by("sideQuestion").checked,
       ...(retry ? {retryAttachments:retryFiles()} : isRecalling() && {recalled:true}),
@@ -1585,6 +1601,10 @@ function conversationCitation(label,target) {
       runFileScope=m.queueFileScope;
       drawWaiting();
     }
+    if (m.type==="promptExchange") {
+      if (m.conversationKey===reportingKey) historyPicker?.receiveExchange(m);
+      return;
+    }
     if (m.type==="promptHistory") {
       if (!recall?.ticket || m.ticket!==recall.ticket || m.conversationKey!==reportingKey) return;
       recall.ticket=undefined;
@@ -1593,8 +1613,9 @@ function conversationCitation(label,target) {
         else status.textContent=m.error;
         return;
       }
+      if (m.replySnippets) return historyPicker?.receiveReplyPage(m);
       recall.before=m.before;
-      recall.prompts.push(...m.prompts.map(text=>({original:text.replace(/\r\n?/g,"\n")})));
+      recall.prompts.push(...m.prompts.map((text,i)=>({original:text.replace(/\r\n?/g,"\n"),messageIndex:m.messageIndexes?.[i]})));
       if (historyPicker?.isOpen()) historyPicker.refresh();
       else if (m.prompts.length) showRecalledPrompt(recall.index+1);
       else if (recall.index<0) recall=undefined;
@@ -1636,6 +1657,24 @@ function conversationCitation(label,target) {
       const firstLocation = !reportingKey && m.type === "location";
       reportingKey = m.conversationKey;
       if (firstLocation && by("reportDialog").open) loadDiagnostics();
+    }
+    if (!editor && m.type === "peerPrompt") {
+      const accept = (m.draftKey === draftKey && savedSession || runningKey && m.draftKey === runFileScope) &&
+        Date.now() < m.expires && waiting.length < 20 && !exceedsMessageLimit(m.prompt);
+      if (!accept) { post("peerPromptResult",{id:m.id,queued:false}); return; }
+      const previousHeld = held;
+      waiting.push({id:m.id,kind:"queue",text:m.prompt,forwardedPrompt:true});
+      if (waiting.length === 1) held = false;
+      try { writeWaiting(); }
+      catch {
+        waiting.pop();
+        held = previousHeld;
+        post("peerPromptResult",{id:m.id,queued:false});
+        return;
+      }
+      post("peerPromptResult",{id:m.id,queued:true});
+      startNext(false);
+      return;
     }
     if (m.type === "scheduleDue" && m.conversationKey === reportingKey && savedSession && !runningKey && !composerUnavailable() && !by("renameChatDialog").open &&
         !by("rewriteDialog").open && !by("reportDialog").open && !by("issueDialog").open) {
@@ -1719,6 +1758,7 @@ function conversationCitation(label,target) {
     if (["workflowState","attached","memories"].includes(m.type)) estimateDraft();
     if (m.type === "contextEstimate" && m.ticket===ticket && !locked) {
       imageEstimate = m;
+      context.attachmentCosts?.(m.breakdown);
       updateSend();
       insights.estimate(m);
       estimateControl.setAttribute("aria-busy","false");
@@ -1748,6 +1788,7 @@ function conversationCitation(label,target) {
       updateSend();
     } else if (m.type === "ready") {
       savedSession = !!m.sessionId;
+      bookmarks?.select(savedSession ? draftKey : undefined);
       const firstDraft=!editor && !transport.secondary && m.sessions.find(row=>row.sessionId===m.sessionId && row.firstDraft);
       firstDraftKey=firstDraft ? draftKey : undefined;
       firstDraftVisible=firstDraft && !firstDraft.firstDraftEmpty;
@@ -1942,6 +1983,7 @@ function conversationCitation(label,target) {
       estimateDraft();
       if (chat.childElementCount>120) post("historyPage");
     } else if (m.type === "deletedChatDraft") {
+      bookmarks?.removeChat(m.draftKey);
       readingPositions.delete(m.draftKey);
       readingReturns.delete(m.draftKey);
       // The clear event follows deletion and must not resave the old position.
@@ -1951,6 +1993,7 @@ function conversationCitation(label,target) {
         if (!editor && transport.secondary) localStorage.removeItem("codefactory.draft."+m.draftKey+suffix);
       }
     } else if (m.type === "clear") {
+      bookmarks?.select();
       transcriptFind?.close(false);
       agents.reset();
       submittedDraft=undefined;
@@ -2408,7 +2451,7 @@ function conversationCitation(label,target) {
     if (!editor && draftKey) document.dispatchEvent(new CustomEvent("draft-input",{detail:{draftKey,hasText:!!prompt.value.trim()}}));
     estimateDraft();
   };
-  function submit(text,clearComposer,{queued=false,queueFiles,resumeFailedTurn,retryAttachments}={}) {
+  function submit(text,clearComposer,{queued=false,queueFiles,forwardedPrompt,resumeFailedTurn,retryAttachments}={}) {
     const retry=retryAttachments!==undefined;
     const useDraft = !queued && resumeFailedTurn === undefined && !retry;
     const recalled=useDraft && isRecalling();
@@ -2442,7 +2485,7 @@ function conversationCitation(label,target) {
       submittedDraft=draft;
     }
     lock(true);
-    post("run", { prompt: text, conversationKey:reportingKey, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}),
+    post("run", { prompt: text, conversationKey:reportingKey, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}),...(forwardedPrompt && {forwardedPrompt:true}),
       ...(recalled && {recalled}),...(queueFiles && {queueFiles}),...(retry && {retryAttachments,keepDraftAttachmentIds:context.links?.attachmentIds() || []}),...(resumeFailedTurn !== undefined && {resumeFailedTurn}) });
     return true;
   }

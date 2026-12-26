@@ -1,0 +1,101 @@
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const fs=require("node:fs/promises");
+const os=require("node:os");
+const path=require("node:path");
+const {compareFiles}=require("../workspace-files.cjs");
+const {fileComparisonRows}=require("../media/file-compare.js");
+
+test("comparison links retain each side's line numbers across insertions and gaps",async()=>{
+  const {replacementDiff}=await import("../../../packages/engine/review-diff.js");
+  const original=Array.from({length:20},(_,i)=>"row "+(i+1)+"\n");
+  const edit=["new\n",...original];
+  edit[10]="replacement\r\n";
+  edit.pop();
+  const result=replacementDiff(original.join(""),edit.join(""));
+  const {rows,added,removed}=fileComparisonRows(result);
+  assert.equal(added,2);
+  assert.equal(removed,2);
+  assert.deepEqual(rows.filter(row=>row.kind==="gap").map(row=>row.text),["5 unchanged lines","5 unchanged lines"]);
+  for (const row of rows) {
+    if (row.before) assert.equal(original[row.before-1],row.text);
+    if (row.after) assert.equal(edit[row.after-1],row.text);
+  }
+  assert.deepEqual(rows.filter(row=>row.kind==="remove").map(row=>row.before),[10,20]);
+  assert.deepEqual(rows.filter(row=>row.kind==="add").map(row=>row.after),[1,11]);
+  assert.deepEqual(fileComparisonRows(replacementDiff("","")).rows,[]);
+  assert.deepEqual(fileComparisonRows(replacementDiff("","<img>")).rows,[{kind:"add",text:"<img>",after:1}]);
+  assert.deepEqual(fileComparisonRows(replacementDiff("a\r\n","a\n")).rows.map(row=>row.text),["a\r\n","a\n"]);
+});
+
+test("comparison search includes hidden context and follows each side's absolute line numbers",async()=>{
+  const {replacementDiff}=await import("../../../packages/engine/review-diff.js");
+  const lines=Array.from({length:500},(_,i)=>"station "+i+"\n");
+  const edited=lines.slice();
+  edited[0]="start\n";
+  edited[499]="finish\n";
+  const result={...replacementDiff(lines.join(""),edited.join("")),beforeRange:{startLine:100},afterRange:{startLine:200}};
+  const compact=fileComparisonRows(result);
+  assert.equal(compact.differences.length,2);
+  const gap=compact.rows.find(row=>row.kind==="gap");
+  const expanded=fileComparisonRows(result,new Set([gap.start]));
+  assert.equal(expanded.rows.filter(row=>row.kind==="context").length,498);
+  const found=fileComparisonRows(result,new Set(),"station 309");
+  assert.equal(found.matches.length,1);
+  assert.deepEqual(found.rows[found.matches[0]],{kind:"context",text:"station 309\n",before:409,after:509,match:0});
+  assert.ok(found.differences[1]>found.matches[0]);
+  assert.equal(found.rows[found.differences[1]].before,599);
+});
+
+test("line range comparison reads bounded whole lines on either side of the preview limit",async t=>{
+  const {replacementDiff}=await import("../../../packages/engine/review-diff.js");
+  const {readTextPage}=await import("../../../packages/engine/text-file.js");
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-compare-ranges-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const entry={root,repository:""};
+  const before={repository:"",path:"small.txt",range:{startLine:2,endLine:3}};
+  const after={repository:"",path:"large.txt",range:{startLine:5001,endLine:5003}};
+  const compare=(range=after.range)=>compareFiles({before,after:{...after,range}},[entry],null,replacementDiff,readTextPage);
+  await fs.writeFile(path.join(root,before.path),"skip\r\nold\r\ncommon\nrest");
+  await fs.writeFile(path.join(root,after.path),"large text row\n".repeat(5000)+"new\r\ncommon\n");
+  const result=await compare();
+  assert.deepEqual(result.before,["old\r\n","common\n"]);
+  assert.deepEqual(result.after,["new\r\n","common\n"]);
+  assert.deepEqual(result.afterRange,{startLine:5001,endLine:5002});
+  const {rows}=fileComparisonRows(result);
+  assert.equal(rows[1].after,5001);
+  assert.equal(rows[2].before,3);
+  await assert.rejects(compare({startLine:1,endLine:257}),/256 lines/);
+  await assert.rejects(compare({startLine:0,endLine:1}),/256 lines/);
+  await assert.rejects(compare({startLine:5003,endLine:5010}),/beyond/);
+  await fs.writeFile(path.join(root,after.path),"line\n"+"x".repeat(512*1024));
+  await assert.rejects(compare({startLine:1,endLine:2}),/512 KiB/);
+});
+
+test("comparison reads only permitted repository files, rejecting incomplete or binary input",async t=>{
+  const {replacementDiff}=await import("../../../packages/engine/review-diff.js");
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-compare-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const east=path.join(root,"east"), west=path.join(root,"west");
+  await fs.mkdir(east);
+  await fs.mkdir(west);
+  const folders=[{root:east,repository:""},{root:west,repository:west}];
+  const before={repository:west,path:"config.json"}, after={repository:"",path:"config.json"};
+  const checked=[];
+  const compare=(source=before)=>compareFiles({before:source,after},folders,root=>checked.push(root),replacementDiff);
+  await fs.writeFile(path.join(east,after.path),"after\n");
+  const file=path.join(west,before.path);
+  await fs.writeFile(file,"before\n");
+  const result=await compare();
+  assert.deepEqual(result.before,["before\n"]);
+  assert.deepEqual(result.after,["after\n"]);
+  assert.deepEqual(checked,[west]);
+  await assert.rejects(compare({...before,repository:root}),/conversation/);
+  await assert.rejects(compare({...before,path:"../east/config.json"}),/inside the current workspace/);
+  await fs.writeFile(file,"x".repeat(65537));
+  await assert.rejects(compare(),/64 KiB/);
+  await fs.writeFile(file,"\u0000binary");
+  await assert.rejects(compare(),/UTF-8/);
+  await fs.unlink(file);
+  await assert.rejects(compare(),/no longer exists/);
+});

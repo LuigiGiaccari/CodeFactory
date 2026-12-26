@@ -15,6 +15,7 @@
   <symbol id="cf-icon-bookmark" viewBox="0 0 20 20"><path d="M5 17.5V4a1.5 1.5 0 0 1 1.5-1.5h7A1.5 1.5 0 0 1 15 4v13.5L10 14z"/></symbol>
   <symbol id="cf-icon-compact" viewBox="0 0 20 20"><path d="M2 5h16M2 15h16M2 10h5m-2.5-2.5L7 10l-2.5 2.5M18 10h-5m2.5-2.5L13 10l2.5 2.5"/></symbol>
   <symbol id="cf-icon-restart" viewBox="0 0 20 20"><path d="M3 3v5h5M3 8a7.2 7.2 0 1 1 .6 5"/></symbol>
+  <symbol id="cf-icon-wand" viewBox="0 0 20 20"><path d="m3 15 9-9 2 2-9 9z M9.5 8.5l2 2 M15 1.5v4m-2-2h4 M4.5 4v3m-1.5-1.5h3 M16 11.5v3m-1.5-1.5h3"/></symbol>
   <symbol id="cf-icon-suggestion" viewBox="0 0 20 20"><path d="M8 3.5Q9 10 14.5 11 9 12 8 18 7 12 1.5 11 7 10 8 3.5zM15 2v5m-2.5-2.5h5"/></symbol>
   <symbol id="cf-icon-folder" viewBox="0 0 20 20"><path d="M2.5 5h5.3l1.7 2H17v8.5H2.5z"/></symbol>
   <symbol id="cf-icon-globe" viewBox="0 0 20 20"><path d="M10 2.2a7.8 7.8 0 1 1-.01 0 M2.5 10h15 M10 2.5c-4.1 3.4-4.1 11.6 0 15 M10 2.5c4.1 3.4 4.1 11.6 0 15"/></symbol>
@@ -29,6 +30,7 @@
   <symbol id="cf-icon-branch" viewBox="0 0 20 20"><circle cx="5" cy="4" r="2"/><circle cx="5" cy="16" r="2"/><circle cx="15" cy="5" r="2"/><path d="M5 6v8 M15 7v1a4 4 0 0 1-4 4H9a4 4 0 0 0-4 3"/></symbol>
   <symbol id="cf-icon-pin" viewBox="0 0 20 20"><path d="M6 3.5h8l-1.6 2.1v3.2l2.6 3H5l2.6-3V5.6z M10 12.2v4.6"/></symbol>
   <symbol id="cf-icon-archive" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="4" rx="1"/><path d="M4 8v8h12V8 M8 10.5h4"/></symbol>
+  <symbol id="cf-icon-review" viewBox="0 0 20 20"><path d="M2 10s3-5.5 8-5.5 8 5.5 8 5.5-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2"/></symbol>
   <symbol id="cf-icon-reviewed" viewBox="0 0 20 20"><path d="m3.5 10 4 4 9-9"/></symbol>
   <symbol id="cf-icon-expand" viewBox="0 0 20 20"><path d="M11 3h6v6 M17 3l-5.5 5.5 M9 17H3v-6 M3 17l5.5-5.5"/></symbol>
   <symbol id="cf-icon-sidebar" viewBox="0 0 20 20"><path d="M4 3.5h12a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 15V5A1.5 1.5 0 0 1 4 3.5z M7.5 4v12"/></symbol>
@@ -116,7 +118,7 @@
   <section id="sideConversationPane" class="side-pane" aria-label="Workspace conversations">
     <button id="new" type="button" aria-label="New chat" title="Start a standalone chat">New chat</button>
     <div class="side-heading side-history-heading">
-      <h2 id="sideHistoryHeading">Chats</h2>
+      <h2 id="sideHistoryHeading">All chats</h2>
       <div class="side-actions">
         <button id="sideUnreadFilter" type="button" aria-pressed="false" aria-controls="sideHierarchy" title="Show unread replies and chats marked unread across all projects" hidden>Unread <span id="sideUnreadCount"></span></button>
         <button id="sideFilterToggle" type="button" aria-label="Search conversations" title="Search conversations (Ctrl+Shift+F)" aria-keyshortcuts="Control+Shift+F" aria-controls="sideSearch" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
@@ -134,15 +136,16 @@
         </select></label>
       </div>
       <button id="sideQueueFilter" type="button" aria-controls="sideSessionList" hidden></button>
+      <details id="sideRecentSearches" hidden>
+        <summary>Recent searches</summary>
+        <div id="sideRecentRows"></div>
+        <button type="button" class="side-small" id="sideClearRecent">Clear recent searches</button>
+      </details>
       <p id="sideSessionEmpty" class="side-muted" role="status" hidden></p>
-    </div>
-    <div id="sideChatViews" role="group" aria-label="Conversation views">
-      <button id="sideAllChatsFilter" type="button" aria-pressed="true" aria-controls="sideHierarchy" title="Show all conversations">All chats</button>
-      <button id="sideActiveFilter" type="button" aria-pressed="false" aria-controls="sideHierarchy" title="Show only open conversations">Open <span id="sideActiveCount">0</span></button>
-      <button id="sideReviewFilter" type="button" aria-pressed="false" aria-controls="sideAttentionReview" title="Review conversation activity">Review <span id="sideReviewCount">0</span></button>
     </div>
     <div id="sideHierarchy">
       <div id="sideAttentionReview" hidden>
+        <button id="sideAllChatsFilter" type="button" class="side-small" aria-controls="sideHierarchy" title="Return to all chats">Back to all chats</button>
         <div id="sideWaiting" hidden><span id="sideAttentionLabel">Waiting for you</span> <span id="sideAttentionCount"></span></div>
         <div class="attention-controls">
           <select id="sideAttentionFilter" aria-label="Filter conversation activity" aria-controls="sideAttentionRows">
@@ -161,7 +164,6 @@
         <p id="sideAttentionEmpty" class="side-muted" role="status" hidden></p>
       </div>
       <div id="sideSavedViews">
-      <p id="sideActiveEmpty" class="side-muted" role="status" hidden>No open conversations.</p>
       <button id="sideNextUnread" type="button" class="side-small" title="Go to the next unread reply or manually marked chat across all projects" hidden>Next unread</button>
       <p id="sideUnreadEmpty" class="side-muted" role="status" hidden>All caught up. Select Unread again to see all chats.</p>
       <details id="sidePins" open hidden>
@@ -321,12 +323,17 @@
       <button id="diffNextIncomplete" type="button" class="side-small" title="Go to the next incomplete or unavailable diff" hidden>Next incomplete</button>
       <div class="diff-review-actions">
         <button id="diffMarkReviewed" class="side-small" type="button" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reviewed"/></svg>Reviewed</button>
+        <button id="diffReviewedNext" class="side-small" type="button" title="Mark this patch reviewed and open the next unreviewed change">Reviewed &amp; next</button>
         <button id="diffNextUnreviewed" class="side-small" type="button">Next unreviewed<svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
+      </div>
+      <div id="diffReviewUndo" hidden>
+        <span id="diffReviewSaved" role="status"></span>
+        <button id="diffUndoReviewedNext" class="side-small" type="button" title="Undo the review mark and return to that patch">Undo</button>
       </div>
     </div>
     <p id="projectDiffRecall" class="side-muted" hidden>Return to your draft to attach a change.</p>
     <div id="diffHunks" role="group" aria-label="Changes in selected file" hidden>
-      <span id="diffHunkPosition" role="status"></span>
+      <button id="diffHunkPosition" type="button" class="side-small" aria-haspopup="dialog" aria-controls="diffJumpDialog" aria-keyshortcuts="Alt+J" title="Jump to a change (Alt+J)" aria-live="polite"></button>
       <button id="diffHunkPrevious" type="button" class="side-small" aria-label="Previous change" title="Previous change (Alt+Up)" aria-keyshortcuts="Alt+ArrowUp" aria-controls="projectDiffPatch">↑ Previous</button>
       <button id="diffHunkNext" type="button" class="side-small" aria-label="Next change" title="Next change (Alt+Down)" aria-keyshortcuts="Alt+ArrowDown" aria-controls="projectDiffPatch">Next ↓</button>
     </div>
@@ -383,21 +390,28 @@
         <div id="sideViewActions" role="group" aria-label="View options">
         <button id="focusFile" type="button" aria-label="Focus file" aria-pressed="false" title="Focus file" aria-controls="workspaceSidebar projectToolDrawer"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-expand"/></svg></button>
         <button id="toggleFileDock" type="button" aria-label="Preview below tree" title="Preview below tree" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M3 9h14"/></svg></button>
-        <div class="preview-location" role="group" aria-labelledby="previewLocationHeading">
+        <div class="preview-location" role="radiogroup" aria-labelledby="previewLocationHeading">
           <div id="previewLocationHeading">Preview location</div>
-          <button type="button" id="previewCenter" aria-pressed="true">Center</button>
-          <button type="button" id="previewBelow" aria-pressed="false">Below tree</button>
+          <button type="button" id="previewCenter" role="radio" aria-checked="true">
+            <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="1.5"/><path d="M13 3v14"/><rect x="4" y="5" width="7" height="10" rx=".8" fill="currentColor" stroke="none"/></svg>Center
+          </button>
+          <button type="button" id="previewBelow" role="radio" aria-checked="false">
+            <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="1.5"/><path d="M2 9h16"/><rect x="4" y="11" width="12" height="4" rx=".8" fill="currentColor" stroke="none"/></svg>Below tree
+          </button>
         </div>
-        <button id="sideWrapLines" type="button" aria-label="Wrap lines" title="Wrap lines" aria-pressed="false" aria-controls="sideFilePreview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 4.5h15 M2.5 9h11.3a3 3 0 0 1 0 6H9m2.5-2.5L9 15l2.5 2.5 M2.5 14.5h3"/></svg></button>
+        <button id="sideWrapLines" type="button" aria-label="Wrap lines" title="Wrap lines" role="checkbox" aria-checked="false" aria-controls="sideFilePreview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 4.5h15 M2.5 9h11.3a3 3 0 0 1 0 6H9m2.5-2.5L9 15l2.5 2.5 M2.5 14.5h3"/></svg></button>
         <button id="sideRevealFile" type="button" aria-label="Reveal in Files" title="Reveal in Files" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file-tree"/></svg></button>
+        <button id="sideCompareFile" type="button" aria-label="Compare with pinned file" aria-haspopup="dialog" aria-controls="fileCompareDialog" title="Compare with pinned file" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-diff"/></svg></button>
         </div>
         <button id="sidePinFile" type="button" aria-label="Pin file preview" aria-pressed="false" title="Pin this file preview" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></button>
         <button id="sideCloseFile" type="button" aria-label="Close file preview" title="Close file preview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
       </div>
     </div>
     <section id="sidePreviewPane" role="tabpanel" aria-labelledby="sideFileTitle" hidden>
+      <button id="backToGitReview" class="side-small" type="button" aria-controls="gitReviewDialog" aria-haspopup="dialog" hidden>← Back to findings</button>
       <div class="reader-location">
       <div id="sidePreviewStatus" class="side-muted" role="status"></div>
+      <button id="backToComparison" class="side-small" type="button" aria-haspopup="dialog" hidden>Back to comparison</button>
       <div id="matchNavigation" class="side-actions" role="group" aria-label="File search matches" hidden>
         <button id="previousMatch" type="button" class="side-small" aria-label="Previous match" aria-keyshortcuts="Shift+F3" title="Previous match (Shift+F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <span id="matchPosition" role="status"></span>
@@ -517,14 +531,64 @@
     <button id="cancelAnnotation" type="button">Cancel</button>
   </form>
 </dialog>
+<dialog id="fileCompareDialog" aria-labelledby="fileCompareTitle">
+  <div class="side-heading"><h2 id="fileCompareTitle">Compare files</h2>
+    <button id="fileCompareBack" type="button">Back to files</button>
+  </div>
+  <div class="file-compare-tools">
+    <label for="fileCompareBase">Pinned file</label><select id="fileCompareBase"></select>
+    <button id="fileCompareSwap" type="button">Swap sides</button>
+    <button id="fileCompareRefresh" type="button" title="Read both files from disk again">Refresh</button>
+  </div>
+  <div class="file-compare-paths">
+    <div><strong>− Before</strong><span id="fileCompareBefore"></span></div>
+    <div><strong>+ After</strong><span id="fileCompareAfter"></span></div>
+  </div>
+  <details id="fileCompareRanges">
+    <summary>Compare line ranges</summary>
+    <form id="fileCompareRangeForm">
+      <div>Before <input id="fileCompareBeforeStart" type="number" aria-label="Before first line" min="1" placeholder="First">–<input id="fileCompareBeforeEnd" type="number" aria-label="Before last line" min="1" placeholder="Last"></div>
+      <div>After <input id="fileCompareAfterStart" type="number" aria-label="After first line" min="1" placeholder="First">–<input id="fileCompareAfterEnd" type="number" aria-label="After last line" min="1" placeholder="Last"></div>
+      <button id="fileCompareApply" type="submit">Compare ranges</button>
+      <button id="fileCompareReset" type="button">Whole files</button>
+    </form>
+    <small>Up to 256 lines per side. Leave both fields blank for a whole file up to 64 KiB.</small>
+  </details>
+  <div id="fileCompareStatus" role="status"></div>
+  <div id="fileCompareNavigation" hidden>
+    <input id="fileCompareQuery" type="search" aria-label="Find in both files" aria-keyshortcuts="Control+F" placeholder="Find in both files (Ctrl+F)" maxlength="512" spellcheck="false">
+    <div>
+      <span id="fileCompareMatches" role="status"></span>
+      <button id="fileComparePreviousMatch" type="button" aria-label="Previous matching line" title="Previous matching line (Shift+Enter)">↑</button>
+      <button id="fileCompareNextMatch" type="button" aria-label="Next matching line" title="Next matching line (Enter)">↓</button>
+    </div>
+    <div>
+      <span id="fileCompareChange" role="status"></span>
+      <button id="fileComparePreviousChange" type="button" aria-label="Previous difference" title="Previous difference (Alt+Up)">↑ Previous</button>
+      <button id="fileCompareNextChange" type="button" aria-label="Next difference" title="Next difference (Alt+Down)">Next ↓</button>
+    </div>
+  </div>
+  <div id="fileCompareDiff" role="region" aria-label="Read-only file comparison" tabindex="0"></div>
+  <div id="fileComparePages" hidden>
+    <button id="fileComparePrevious" type="button">Previous</button>
+    <span id="fileComparePage" role="status"></span>
+    <button id="fileCompareNext" type="button">Next</button>
+  </div>
+</dialog>
 <dialog id="quickOpenDialog" aria-labelledby="quickOpenHeading">
   <div class="side-heading"><h2 id="quickOpenHeading">Quick Open</h2>
+    <button id="quickOpenPreviewToggle" type="button" class="side-small" aria-expanded="false" aria-controls="quickOpenPreview" aria-keyshortcuts="Alt+P" title="Preview the selected file without opening it (Alt+P)">Preview <kbd>Alt+P</kbd></button>
     <form method="dialog"><button class="side-small" aria-label="Close Quick Open" title="Close">×</button></form>
   </div>
   <input id="quickOpenInput" role="combobox" aria-label="Filename or path with optional line, column or line range" aria-autocomplete="list" aria-expanded="false" aria-controls="quickOpenResults" placeholder="Filename, path:line:column or path:13-14" maxlength="32768" autocomplete="off" spellcheck="false">
   <label class="file-repository" hidden>Search in<select id="quickOpenRepository"></select></label>
   <ul id="quickOpenResults" role="listbox" aria-label="Matching files"></ul>
   <p id="quickOpenStatus" class="side-muted" role="status"></p>
+  <section id="quickOpenPreview" hidden aria-label="File preview">
+    <div id="quickOpenPreviewPath"></div>
+    <div id="quickOpenPreviewStatus" role="status"></div>
+    <pre id="quickOpenPreviewText" aria-label="Read-only file contents" tabindex="0"></pre>
+  </section>
 </dialog>
 <div id="sideRowMenu" class="workbench-menu" popover="auto" role="menu" aria-label="Conversation actions">
   <div id="sideMenuRoot" role="group">
@@ -534,6 +598,7 @@
     <button id="sideCopyAction" data-icon="copy" aria-haspopup="menu" role="menuitem">Copy</button>
     <hr>
     <button id="sideReadAction" data-icon="conversations" aria-keyshortcuts="U" role="menuitem">Mark as unread</button>
+    <button id="sidePreviewResultAction" data-icon="review" aria-haspopup="dialog" aria-keyshortcuts="Space" role="menuitem" hidden>Preview result</button>
     <button id="sideReviewAction" data-icon="reviewed" role="menuitem" hidden>Mark reviewed</button>
     <button id="sideProjectAction" data-icon="folder" aria-haspopup="menu" role="menuitem">Move to project</button>
     <button id="sideSectionAction" data-icon="file-tree" aria-haspopup="menu" role="menuitem">Move to section</button>
@@ -549,6 +614,41 @@
   </div>
   <div id="sideMenuChoices" role="group" hidden></div>
 </div>
+<dialog id="diffJumpDialog" aria-labelledby="diffJumpHeading" aria-describedby="diffJumpPath">
+  <div class="side-heading"><h2 id="diffJumpHeading">Jump to a change</h2>
+    <form method="dialog"><button id="diffJumpClose">Close</button></form>
+  </div>
+  <p id="diffJumpPath" class="side-muted"></p>
+  <input id="diffJumpQuery" type="search" aria-label="Search changes by line or text" placeholder="Search by line number or text" aria-controls="diffJumpResults" autocomplete="off" autofocus>
+  <p id="diffJumpCount" role="status" class="side-muted"></p>
+  <div id="diffJumpResults" role="group" aria-label="Changes in this patch"></div>
+  <button id="diffJumpMore" type="button" hidden>Show more changes</button>
+</dialog>
+<dialog id="reviewPreviewDialog" aria-labelledby="reviewPreviewHeading reviewPreviewTitle">
+  <div class="side-heading">
+    <span id="reviewPreviewHeading" class="side-muted">Result preview · Read only</span>
+    <form method="dialog"><button id="reviewPreviewClose" class="side-small" autofocus>Close</button></form>
+  </div>
+  <h2 id="reviewPreviewTitle"></h2>
+  <p class="side-muted"><span id="reviewPreviewContext"></span><span id="reviewPreviewFiles"></span></p>
+  <div id="reviewPreviewNavigation" role="group" aria-label="Review queue">
+    <button type="button" class="side-small" id="reviewPreviewPrevious">← Previous</button>
+    <span id="reviewPreviewPosition" role="status"></span>
+    <button type="button" class="side-small" id="reviewPreviewNext">Next →</button>
+  </div>
+  <section id="reviewPreviewBody" tabindex="0" aria-label="Latest reply" aria-live="polite">
+    <div id="reviewPreviewReply"></div>
+    <div id="reviewPreviewFailure" hidden>
+      <strong>First failed command</strong> · <span></span>
+      <code></code>
+    </div>
+  </section>
+  <div class="review-preview-actions">
+    <button type="button" id="reviewPreviewOpen">Open chat</button>
+    <button type="button" id="reviewPreviewMark" disabled>Mark reviewed</button>
+    <button type="button" id="reviewPreviewAdvance" disabled>Mark reviewed &amp; preview next</button>
+  </div>
+</dialog>
 <dialog id="sideShareDialog" aria-labelledby="sideShareTitle">
   <h2 id="sideShareTitle">Share conversation</h2>
   <p id="sideShareName"></p>
@@ -562,13 +662,17 @@
     <button id="archiveFindToggle" type="button" class="side-small" aria-label="Find in archived conversation" title="Find in this conversation (Ctrl+F)" aria-keyshortcuts="Control+F" aria-expanded="false" aria-controls="archiveQuery">Find</button>
     <form method="dialog"><button class="side-small" aria-label="Close archived conversation">Close</button></form>
   </div>
-  <p id="archiveReaderLocation" class="side-muted"></p>
+  <details id="archivePath"><summary id="archiveReaderLocation"></summary><code></code></details>
   <div id="archiveMatches" role="group" aria-label="Archived conversation matches" hidden>
-    <input id="archiveQuery" type="search" aria-label="Find in archived conversation" aria-controls="archiveReaderMessages" placeholder="Find in this conversation" maxlength="512" autocomplete="off" hidden>
+    <div class="reader-query">
+      <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>
+      <input id="archiveQuery" type="search" aria-label="Find in archived conversation" aria-controls="archiveReaderMessages" placeholder="Find in archive" maxlength="512" autocomplete="off" hidden>
+      <button id="archiveClear" type="button" aria-label="Clear archive search" title="Clear search" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+    </div>
     <span id="archiveMatchPosition" role="status"></span>
-    <button type="button" class="side-small" id="archivePreviousMatch" aria-label="Previous archived match" title="Previous match (Shift+F3)">Previous</button>
-    <button type="button" class="side-small" id="archiveNextMatch" aria-label="Next archived match" title="Next match (F3)">Next</button>
-    <button type="button" class="side-small" id="archiveFindClose" aria-label="Close archive search" title="Close search and return to reading position (Esc)" hidden>×</button>
+    <button type="button" class="side-small" id="archivePreviousMatch" aria-label="Previous archived match" title="Previous match (Shift+F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
+    <button type="button" class="side-small" id="archiveNextMatch" aria-label="Next archived match" title="Next match (F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
+    <button type="button" class="side-small" id="archiveFindClose" aria-label="Close archive search" title="Return to reading position (Esc)" hidden>Done</button>
   </div>
   <div id="archiveReaderMessages" tabindex="0" aria-label="Archived conversation messages"></div>
   <p id="archiveReaderStatus" role="status"></p>

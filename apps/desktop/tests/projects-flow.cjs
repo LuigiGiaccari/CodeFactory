@@ -1,3 +1,4 @@
+const {clickTool} = require("../../editor/tests/conversation-tools.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -346,7 +347,7 @@ module.exports = async function verifyProjects(app,page,home) {
   const drawing = page.locator("#sideSessionList").getByRole("button",{name:"Compare the drawing specification",exact:true});
   await drawing.locator('[data-label="Reply read"]').waitFor({state:"attached"});
   const attention = page.locator("#sideAttentionReview");
-  await page.locator("#sideReviewFilter").press("Enter");
+  await clickTool(page,"#reviewActivity");
   await page.locator("#sideAttentionFilter").selectOption("complete");
   assert.equal(await attention.locator("#sideNextDecision").isVisible(),false);
   assert.ok(await attention.locator("#sideWaiting").isHidden());
@@ -367,10 +368,10 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#sideSessionList .side-match-group").first().waitFor();
   await queueQuery.press("Escape");
   await page.locator("#sideAttentionFilter").selectOption("complete");
-  await page.locator("#sideActiveFilter").click();
+  await page.locator("#sideAllChatsFilter").click();
   await drawing.waitFor();
   assert.ok(await attention.isHidden());
-  await page.locator("#sideReviewFilter").click();
+  await clickTool(page,"#reviewActivity");
   assert.equal(await page.locator("#sideAttentionFilter").inputValue(),"complete");
   const mark = attention.getByRole("button",{name:"Mark reviewed: Compare the drawing specification",exact:true});
   await mark.locator("svg").waitFor();
@@ -378,7 +379,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await mark.press("Enter");
   await mark.waitFor({state:"detached"});
   const undoReview=page.locator("#undoReview"), reviewMenu=page.locator("#sideReviewAction");
-  const allChats=page.locator("#sideAllChatsFilter"), reviewChats=page.locator("#sideReviewFilter");
+  const allChats=page.locator("#sideAllChatsFilter");
   await undoReview.click();
   await mark.waitFor();
   await mark.click();
@@ -389,14 +390,14 @@ module.exports = async function verifyProjects(app,page,home) {
   await reviewMenu.filter({hasText:"Return to review"}).click();
   await drawing.locator('[data-label="Reply read"]').waitFor({state:"attached"});
   assert.ok(await undoReview.isHidden());
-  await reviewChats.click();
+  await clickTool(page,"#reviewActivity");
   await mark.waitFor();
   await allChats.click();
   await drawing.click({button:"right"});
   assert.match(await page.locator("#sideReadAction").innerText(),/Mark as unread/);
   await reviewMenu.filter({hasText:"Mark reviewed"}).click();
   await drawing.locator('[data-label="Reviewed"]').waitFor({state:"attached"});
-  await reviewChats.click();
+  await clickTool(page,"#reviewActivity");
   await page.locator("#sideAttentionFilter").selectOption("all");
   assert.equal(await mark.count(),0);
   await allChats.press("Enter");
@@ -482,7 +483,6 @@ module.exports = async function verifyProjects(app,page,home) {
       [...document.querySelectorAll('#chat article[data-role="assistant"] .turn-body')].at(-1)?.textContent === "sample answer",prompt);
     assert.equal(await target.locator("#chat").getByText("pending",{exact:true}).count(),0);
     assert.equal(await page.locator("#chat").getByText(prompt,{exact:true}).count(),0);
-    await target.locator("#sideActiveFilter").click();
     const live = target.locator("#sideGroups").getByRole("button",{name:"Compare the drawing specification",exact:true});
     await live.locator('[data-status="running"]').waitFor();
     assert.match(await live.getAttribute("aria-description"),/^Running\b/);

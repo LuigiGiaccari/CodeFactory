@@ -48,6 +48,17 @@ async function checkComposerLayout(app, page) {
         assert.ok(await page.locator("#sideViewPicker").isVisible());
         assert.ok(await page.locator(".side-nav").isHidden());
       }
+      if (size[0]>=900) {
+        await page.waitForFunction(()=>Math.abs(
+          document.querySelector(".side-brand").getBoundingClientRect().bottom-
+          document.querySelector("body > header").getBoundingClientRect().bottom
+        )<1);
+        assert.ok(await page.locator(".side-brand-name").evaluate(name=>name.scrollWidth<=name.clientWidth+1),
+          "The sidebar brand fits at "+size[0]);
+        assert.equal(await page.locator("#sideHistoryHeading").textContent(),"All chats");
+        assert.ok(await page.locator(".side-history-heading").evaluate(row=>row.scrollWidth<=row.clientWidth+1),
+          "The chat heading and actions fit at "+size[0]);
+      }
       const checkHeaderControl = async id => {
         const control = page.locator("#"+id);
         const hit = await control.evaluate(element => {
@@ -83,7 +94,7 @@ async function checkComposerLayout(app, page) {
       const skills = page.locator("#customizations");
       assert.equal(await toolbar.locator("#writingMenu > #customizations").count(),1);
       assert.ok(await skills.isHidden());
-      const centers = await toolbar.locator("#attachToggle,#mode,#actPermissions:visible,#models,#writingTools,#send")
+      const centers = await toolbar.locator("#attachToggle,#mode,#actPermissions:visible,#models,#improve,#writingTools,#send")
         .evaluateAll(controls=>controls.map(control=>{
           const rect=control.getBoundingClientRect();
           return rect.y+rect.height/2;
@@ -351,6 +362,7 @@ async function runUi() {
   await require("./recall-parked-draft.cjs")(path.resolve(process.argv[2]));
   await require("./workflow-picker.cjs")(path.resolve(process.argv[2]));
   await require("./archived-work-search.cjs")(path.resolve(process.argv[2]));
+  await require("./background-tabs.cjs")(path.resolve(process.argv[2]));
   await require("./workspace-schedules.cjs")(path.resolve(process.argv[2]));
   await require("./close-during-turn.cjs")(path.resolve(process.argv[2]));
   await require("./diff-lines-and-workspace-jobs.cjs")(path.resolve(process.argv[2]));

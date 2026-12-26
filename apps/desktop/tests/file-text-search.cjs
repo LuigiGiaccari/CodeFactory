@@ -184,6 +184,15 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   const actions=page.locator("#excerptBatches");
   await actions.getByText("Edit selection").waitFor();
   await page.locator("#draftItemsCount").filter({hasText:"batch-a.txt · 3 excerpts"}).waitFor();
+  const draftToggle=page.locator("#draftItemsToggle");
+  assert.equal(await draftToggle.getAttribute("aria-expanded"),"false");
+  assert.ok(await actions.locator("span").isHidden(),"A folded single batch shows only its summary and actions");
+  assert.ok(await page.locator("#status .attachment-confirmation").isHidden());
+  await draftToggle.press("Enter");
+  await actions.locator("span").filter({hasText:"batch-a.txt · lines 1, 3, 5"}).waitFor();
+  assert.equal(await chips.locator(".attachment-range:visible").count(),3);
+  await draftToggle.press("Space");
+  assert.ok(await page.locator("#draftItems").isHidden());
   const ids=()=>chips.evaluateAll(nodes=>nodes.map(node=>node.dataset.id));
   const original=await ids();
   await actions.getByText("Edit selection").click();

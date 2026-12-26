@@ -4,8 +4,10 @@ function desktopModelRates(model) {
   const {currency, inputPerMillion, outputPerMillion} = model.pricing || {};
   if (!currency || !Number.isFinite(inputPerMillion) || !Number.isFinite(outputPerMillion)) return;
   const rate = value => value.toLocaleString(undefined, {maximumSignificantDigits:15});
+  const input = rate(inputPerMillion), output = rate(outputPerMillion);
   return {
-    rates:currency + " " + rate(inputPerMillion) + " / " + rate(outputPerMillion),
+    rates:currency + " " + input + " / " + output,
+    labeled:currency + " " + input + " in · " + output + " out",
     cacheOnly:!inputPerMillion && !outputPerMillion
   };
 }
@@ -15,6 +17,7 @@ function modelPicker(by, post, onSelect, desktop) {
   const labelNode = desktop ? by("modelLabel") : trigger;
   const filters = by("modelFilters"), list = by("modelList");
   const automatic = by("modelAutomatic"), search = by("modelSearch");
+  const sort = desktop && by("modelSort"), clearSearch = desktop && by("modelClearSearch");
   const fitFilter = by("modelFitFilter"), draftEstimate = by("modelDraftEstimate");
   const labels = {free: "Free", paid: "Paid", unknown: "Price unknown"};
   let catalog = [], favoriteModels = [], price = "all", favoritesOnly = false, fitsOnly = false;
@@ -35,6 +38,19 @@ function modelPicker(by, post, onSelect, desktop) {
   function fits(model) {
     const limit = inputLimit(model);
     return limit !== null && limit >= draft.tokens && supportsImages(model);
+  }
+  function inputCost(model) {
+    if (model.priceTier === "free") return {currency:"",amount:0};
+    const {currency,inputPerMillion}=model.pricing || {};
+    if (currency && Number.isFinite(inputPerMillion))
+      return {currency,amount:draft.tokens*inputPerMillion/1e6};
+  }
+  function compareDraft(a,b) {
+    if (!draft || !sort?.value) return 0;
+    if (sort.value==="room") return (inputLimit(b) ?? -1)-(inputLimit(a) ?? -1);
+    const left=inputCost(a), right=inputCost(b);
+    if (!left || !right) return Number(!left)-Number(!right);
+    return left.currency.localeCompare(right.currency) || left.amount-right.amount;
   }
 
   function showSelection(keepMissing = false) {
@@ -132,7 +148,8 @@ function modelPicker(by, post, onSelect, desktop) {
     if (draft) {
       let fit = "";
       if (!supportsImages(model)) fit = "No image support";
-      else if (limit !== null && limit < draft.tokens) fit = "Draft too large";
+      else if (limit !== null && limit < draft.tokens) fit = "Draft too large · "+(draft.tokens-limit).toLocaleString()+" short";
+      else if (limit !== null) capacity.append(span("model-room",(limit-draft.tokens).toLocaleString()+" left"));
       if (fit) {
         capacity.append(span("model-fit", fit));
       }
@@ -146,12 +163,19 @@ function modelPicker(by, post, onSelect, desktop) {
         // A cache-only charge still makes this a paid model.
         const tier = span("model-rate-tier", "Paid");
         if (!cacheOnly) tier.className += " compact-only";
-        const detail = span("model-rate", rates);
-        detail.append(span("model-rate-units", " input / output per 1M tokens"));
+        const detail = span("model-rate", pricing.labeled);
+        detail.append(span("model-rate-units", " / 1M tokens"));
         price.title = rates + " input / output per million tokens";
         price.textContent = "";
         price.append(tier, detail);
       } else price.textContent = "Paid · rates unknown";
+    }
+    if (draft && model.priceTier!=="free") {
+      const estimate=inputCost(model);
+      const cost=span("model-draft-cost",estimate ? "≈ "+estimate.currency+" "+
+        estimate.amount.toLocaleString(undefined,{maximumSignificantDigits:4})+" input" : "Input cost unknown");
+      cost.title="Estimate for this draft at the full uncached input rate. Excludes output and cache charges.";
+      price.append(cost);
     }
     choice.append(identity, price, capacity);
   }
@@ -195,16 +219,26 @@ function modelPicker(by, post, onSelect, desktop) {
       return inFilter && terms.every(term=>description.includes(term));
     });
     const exactName = model => query === model.id.toLowerCase() || query === model.displayName?.toLowerCase();
-    visible.sort((a, b) => Number(exactName(b)) - Number(exactName(a)) ||
+    visible.sort((a, b) => Number(exactName(b)) - Number(exactName(a)) || compareDraft(a,b) ||
       (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size));
     const rows = visible.map(model => rowFor(model, ranks.has(model.id)));
     list.replaceChildren(...rows);
     const filterCount = imageChoices ? 0 : Number(price !== "all") + Number(favoritesOnly) + Number(fitsOnly);
     by("modelMatchCount").textContent = rows.length + (rows.length === 1 ? " model" : " models");
-    by("modelClearFilters").hidden = !query && !filterCount;
+    by("modelClearFilters").hidden = !filterCount && (desktop || !query);
+    let autoMatch=false;
+    if (desktop) {
+      clearSearch.hidden=!search.value;
+      sort.hidden=!draft;
+      autoMatch = !automatic.hidden && !visible.some(exactName) &&
+        terms.some(term => ["auto", "automatic", "router", "routing"].includes(term)) &&
+        terms.every(term => ["auto", "automatic", "model", "router", "routing", "profile"].includes(term));
+      automatic.dataset.match = String(autoMatch);
+      if (autoMatch) by("modelMatchCount").textContent="Enter chooses Automatic"+(rows.length ? " · "+rows.length+" models" : "");
+    }
     if (desktop) by("modelColumns").hidden = !rows.length;
     const empty = by("modelEmpty");
-    empty.hidden = rows.length > 0;
+    empty.hidden = rows.length > 0 || autoMatch;
     empty.textContent = query ? "No matching models in this view." : filterCount > 1 ? "No models match these filters." :
       imageChoices ? "No image-capable models are configured." : favoritesOnly ? "Star a model to see it here." :
       fitsOnly ? "No model has a known limit that fits this draft." :
@@ -254,20 +288,23 @@ function modelPicker(by, post, onSelect, desktop) {
       return;
     }
     const fromSearch = event.target === search;
+    const autoMatch = desktop && automatic.dataset.match === "true";
+    const firstChoice=()=>autoMatch ? automatic : list.querySelector(".model-choice");
     if (desktop && fromSearch && event.key === "Tab" && search.value.trim()) {
-      const match = list.querySelector(".model-choice");
+      const match = firstChoice();
       if (match) { event.preventDefault(); match.focus(); }
       return;
     }
-    if (!fromSearch && !event.target.matches(".model-choice")) return;
+    if (!fromSearch && !(autoMatch && event.target===automatic) && !event.target.matches(".model-choice")) return;
     if (event.key === "Enter" && fromSearch) {
       event.preventDefault();
-      list.querySelector(".model-choice")?.click();
+      firstChoice()?.click();
       return;
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
     const choices = Array.from(list.querySelectorAll(".model-choice"));
+    if (autoMatch) choices.unshift(automatic);
     if (!choices.length) return;
     const step = event.key === "ArrowDown" ? 1 : -1;
     const index = fromSearch ? (step === 1 ? 0 : choices.length - 1) :
@@ -275,13 +312,21 @@ function modelPicker(by, post, onSelect, desktop) {
     choices[index].focus();
   };
   search.oninput = render;
+  if (desktop) {
+    sort.onchange=render;
+    clearSearch.onclick=()=>{
+      search.value="";
+      render();
+      search.focus();
+    };
+  }
   by("modelClearFilters").onclick = () => {
     if (!imageChoices) {
       price = "all";
       favoritesOnly = fitsOnly = false;
       updateFilters();
     }
-    search.value = "";
+    if (!desktop) search.value = "";
     render();
     search.focus();
   };

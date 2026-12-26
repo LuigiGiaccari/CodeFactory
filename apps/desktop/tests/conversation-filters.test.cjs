@@ -1,6 +1,12 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {filterConversationRows,conversationSearchTargets} = require("../media/conversation-hierarchy.js");
+const {filterConversationRows,conversationSearchTargets,groupActivity} = require("../media/conversation-hierarchy.js");
+
+test("collapsed project counts separate pending approvals and answers from running or already reviewed failures",()=>{
+  assert.deepEqual(groupActivity([{status:"Approval needed",running:true},{status:"Answer needed"},
+    {status:"Running",unread:true,outcome:"failed"},{outcome:"failed",reviewed:true},{outcome:"failed",unread:"manual"}]),
+    [["waiting",2],["running",1],["unread",2],["failed",1]]);
+});
 
 test("search follows the selected queue and review subfilter, preserving original locations",()=>{
   const north={projectId:"north",folder:"repo",treeId:"a",sessionId:"same"};
@@ -9,7 +15,6 @@ test("search follows the selected queue and review subfilter, preserving origina
     {...retry,status:"Approval needed",outcome:"complete"},{...north,sessionId:"seen",outcome:"complete",reviewed:true}];
   const active=[{...north,status:"Open"},{status:"Running"},saved[2]];
   const targets=(filter,selection)=>conversationSearchTargets(saved,active,filter,selection);
-  assert.deepEqual(targets("open"),[north,retry]);
   assert.deepEqual(targets("unread"),[south]);
   assert.deepEqual(targets("review","all"),[retry,north,south]);
   assert.deepEqual(targets("review","approval"),[retry]);
@@ -24,7 +29,6 @@ test("Unread includes manually marked and reviewed chats without double-counting
   const saved = [manual,reply,{sessionId:"read",outcome:"complete"}];
   const active = [{...reply,windowId:3},{status:"Approval needed",windowId:4}];
   assert.deepEqual(filterConversationRows(saved,active,"unread"),{rows:[manual,reply],unreadCount:2,next:manual});
-  assert.deepEqual(filterConversationRows(saved,active,"open").rows,active);
   assert.deepEqual(filterConversationRows(saved,active).rows,[...saved,active[1]]);
 });
 

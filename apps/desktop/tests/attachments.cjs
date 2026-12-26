@@ -31,6 +31,14 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
   const review=page.locator("#attachmentsDialog[open]");
   await page.locator("#attachment .attachment-thumbnail").waitFor();
   assert.equal(await page.locator("#attachment .attachment-chip").count(),2);
+  const rows=page.locator("#attachment .attachment-chip");
+  assert.ok(await rows.evaluateAll(items=>{
+    const [first,second]=items.map(item=>item.getBoundingClientRect());
+    return first.top===second.top && first.right<second.left && items.every(item=>{
+      const end=item.querySelector(".attachment-open").getBoundingClientRect().right;
+      return item.querySelector(".attachment-remove").getBoundingClientRect().left-end<10;
+    });
+  }),"Short filenames share one row with Remove beside each name or line range");
   const size=await app.evaluate(({BrowserWindow})=>{
     const window=BrowserWindow.getAllWindows()[0], previous=window.getContentSize();
     window.setContentSize(460,550);
@@ -75,11 +83,11 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     await disclosure.press("Enter");
     assert.equal(await disclosure.getAttribute("aria-expanded"),"true");
     assert.deepEqual(await page.locator("#pastedText pre").allTextContents(),evidence);
-    const rows=page.locator("#attachment .attachment-chip");
-    assert.ok(await rows.evaluateAll(items=>[".attachment-name",".attachment-remove"].every(selector=>{
-      const lefts=items.map(item=>item.querySelector(selector).getBoundingClientRect().left);
-      return lefts.length===2 && Math.abs(lefts[0]-lefts[1])<1;
-    })),"Names and Remove controls stay aligned across attachment types");
+    assert.ok(await rows.evaluateAll(items=>items.every(item=>{
+      const row=item.getBoundingClientRect(), remove=item.querySelector(".attachment-remove").getBoundingClientRect();
+      const label=item.querySelector(".attachment-name").getBoundingClientRect();
+      return label.width>0 && label.right<=remove.left && remove.right<=row.right && row.width<=item.parentElement.clientWidth;
+    })),"Narrow drafts keep the name and its Remove control inside the same chip");
     const selected=page.getByRole("button",{name:"Preview swatch.js · lines 2–2",exact:true});
     assert.equal(await selected.locator(".attachment-symbol").getAttribute("data-type"),"JS");
     const sourceHint=()=>selected.evaluate(button=>getComputedStyle(button,"::before").content);
@@ -133,6 +141,14 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     await selectPath(app,page,"#attach",markdown);
     await selectPath(app,page,"#attach",notes);
     await page.getByRole("button",{name:"Preview release-notes.md",exact:true}).click();
+    await review.locator("#attachmentSavings summary").click();
+    await review.locator("#attachmentEnd").fill("2");
+    assert.match(await review.locator("#attachmentProjection").textContent(),/save ≈ [1-9]/);
+    await review.locator("#attachmentEnd").fill("0");
+    assert.match(await review.locator("#attachmentProjection").textContent(),/within lines/);
+    assert.ok(await review.locator("#applyAttachmentLines").isDisabled());
+    await review.locator("#attachmentSavings summary").click();
+    assert.equal(await review.locator("#attachmentText").textContent(),body);
     const rendered=review.locator("#attachmentMarkdown");
     await rendered.getByRole("heading",{name:"Release notes"}).waitFor();
     assert.equal(await rendered.getByRole("listitem").textContent(),"Review totals");
@@ -218,7 +234,7 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
   assert.equal(await page.locator("#modelList [data-model=words]").count(),0);
   assert.equal(await page.locator("#modelList [data-model=pixels]").count(),1);
   await page.locator("#modelSearch").fill("missing");
-  await page.locator("#modelClearFilters").click();
+  await page.locator("#modelClearSearch").click();
   assert.equal(await page.locator("#modelMatchCount").textContent(),"1 model");
   await page.locator("#closeModels").click();
   await page.locator("#models").click();
@@ -267,14 +283,18 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
   await page.getByRole("button",{name:"Preview checkout-checks.txt"}).waitFor();
   const attachmentHint=page.getByText("Add a message to send the attached text.",{exact:true});
   await attachmentHint.waitFor();
+  assert.equal(await prompt.getAttribute("placeholder"),await attachmentHint.textContent());
+  assert.equal(await attachmentHint.evaluate(hint=>getComputedStyle(hint).position),"absolute");
   assert.ok(await submit.isDisabled());
   await prompt.fill("  \n ");
   await prompt.press("Control+Enter");
   assert.ok(await attachmentHint.isVisible());
+  assert.notEqual(await attachmentHint.evaluate(hint=>getComputedStyle(hint).position),"absolute");
   assert.ok(await submit.isDisabled());
   assert.equal(calls.length,before+2);
   await prompt.fill("Review the checkout checklist");
   assert.ok(await attachmentHint.isHidden());
+  assert.equal(await prompt.getAttribute("placeholder"),"Ask a question or describe a change");
   assert.ok(await submit.isEnabled());
   await submit.click();
   await waitIdle(page);

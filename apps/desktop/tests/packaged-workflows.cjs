@@ -54,6 +54,13 @@ function provider() {
       let message;
       if (last.role === "tool") {
         message = {role:"assistant",content:last.content};
+      } else if (/^(read|send) peer fixture [a-f0-9-]+$/.test(prompt)) {
+        const [action,,,conversation] = prompt.split(" ");
+        const reading = action === "read";
+        const name = reading ? "read_conversation" : "send_conversation_prompt";
+        assert.ok(body.tools.some(tool=>tool.function.name===name));
+        message = {role:"assistant",content:null,tool_calls:[{id:"peer-call",type:"function",function:{
+          name,arguments:JSON.stringify({conversation,...(!reading && {prompt:"Verify the installer fixture."})})}}]};
       } else if (prompt === "invoke fixture MCP echo") {
         message = {role:"assistant",content:null,tool_calls:[{id:"fixture-echo",type:"function",function:{
           name:"use_mcp_tool",arguments:JSON.stringify({server:"local",tool:"echo",arguments:{message:"Desktop MCP response"}})}}]};
@@ -360,13 +367,13 @@ async function main() {
     await waiting.waitFor({state:"attached"});
     const nativeReview = await app.browserWindow(refused);
     await refused.getByRole("button",{name:"Review later"}).click();
-    const {openTab,closeTab} = require("./conversation-tab.cjs");
+    const {openTab,focusTab,closeTab} = require("./conversation-tab.cjs");
     const peer = await openTab(app,() => page.locator("#newConversationTab").click());
     await peer.getByRole("tab",{name:/Approval needed/}).waitFor();
     if (await peer.locator("#sideToggle").getAttribute("aria-expanded")==="false") await peer.locator("#sideToggle").click();
     await peer.locator("#sideConversations").click();
     const attention = peer.locator("#sideAttentionReview");
-    await peer.locator("#sideReviewFilter[data-waiting]").click();
+    await clickTool(peer,"#reviewActivity");
     await attention.locator("#sideAttentionLabel").getByText("Waiting for you",{exact:true}).waitFor();
     assert.equal(await attention.locator("#sideAttentionCount").textContent(),"1");
     await attention.locator("select").selectOption("approval");
@@ -461,7 +468,14 @@ async function main() {
     assert.equal(await timeline.locator(".activity-command .activity-error").count(),1);
     await work.locator("summary").getByText("1 file changed · 2 commands",{exact:true}).waitFor();
     const jumpFailure=work.getByRole("button",{name:"1 failed command",exact:true});
+    await work.evaluate(node=>node.style.width="min(100%, 400px)");
+    assert.ok(await work.locator(".work-heading").evaluate(row=>{
+      const children=Array.from(row.children,node=>node.getBoundingClientRect());
+      return row.scrollWidth<=row.clientWidth+1 &&
+        Math.max(...children.map(box=>box.top)) < Math.min(...children.map(box=>box.bottom));
+    }),"Work counts and failure jump share a row in compact panes");
     await jumpFailure.press("Enter");
+    await work.evaluate(node=>node.style.removeProperty("width"));
     assert.equal(await work.evaluate(details=>details.open),true);
     assert.equal(await work.locator(".work-command[data-failed]:focus .work-exit").textContent(),"Exit 1");
     assert.equal(await work.locator(".work-command[data-failed]").count(),1);
@@ -616,6 +630,35 @@ async function main() {
     await require("../../../tests/ado-settings-fixture.cjs").verify(page,true);
     await subagents.verify(page,{send,waitIdle,model});
     pass("Parallel sub-agents show their running count and model, and each transcript reopens under its caller");
+    const recipient = page;
+    const recipientId = await recipient.locator("#sessions").inputValue();
+    await recipient.locator("#prompt").fill("Keep this recipient draft.");
+    const sender = await openTab(app,()=>recipient.locator("#newConversationTab").click());
+    await sender.locator("#modelList [data-model]").first().waitFor({state:"attached"});
+    await sender.locator("#mode").selectOption("act");
+    const peerRead = await openReview(app,()=>send(sender,"read peer fixture "+recipientId));
+    await peerRead.getByRole("button",{name:"Allow once"}).waitFor();
+    assert.equal(JSON.parse(await peerRead.locator("#tool-details").textContent()).sessionId,recipientId);
+    await peerRead.getByRole("button",{name:"Allow once"}).click();
+    await waitIdle(sender);
+    const dialogue = JSON.parse(calls.findLast(packet=>packet.messages.at(-1).role==="tool").messages.at(-1).content);
+    assert.ok(dialogue.messages.some(row=>row.role==="assistant"));
+    assert.ok(!JSON.stringify(dialogue).includes("Keep this recipient draft."));
+    const decline = await openReview(app,()=>send(sender,"send peer fixture "+recipientId));
+    await decline.getByRole("button",{name:"Decline"}).click();
+    await waitIdle(sender);
+    assert.equal(await recipient.locator("#chat").getByText("Verify the installer fixture.",{exact:true}).count(),0);
+    const forward = await openReview(app,()=>send(sender,"send peer fixture "+recipientId));
+    await forward.getByRole("button",{name:"Allow once"}).waitFor();
+    assert.equal(JSON.parse(await forward.locator("#tool-details").textContent()).prompt,"Verify the installer fixture.");
+    await forward.getByRole("button",{name:"Allow once"}).click();
+    await recipient.locator('#chat article[data-role="user"]').getByText("Verify the installer fixture.",{exact:true}).waitFor();
+    await waitIdle(recipient);
+    assert.equal(await recipient.locator("#prompt").inputValue(),"Keep this recipient draft.");
+    await focusTab(app,sender);
+    await waitIdle(sender);
+    await closeTab(sender);
+    pass("Read a saved conversation, declined and approved a prompt delivery, and preserved the recipient draft");
     if(process.env.CODEFACTORY_QA_RECEIPT) await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT,JSON.stringify({passed},null,2));
   } finally {
     if(app) await app.close();

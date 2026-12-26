@@ -39,6 +39,53 @@ module.exports = async function verifyTranscriptFind(app,page,workspace) {
   assert.deepEqual(await hit(),["61","COPPER COMPASS"]);
   await field.press("Enter");
   await count.getByText("1 of 3",{exact:true}).waitFor();
+  const toggle=page.locator("#transcriptShowMatches"), list=page.locator("#transcriptResults");
+  const filter=page.locator("#transcriptRole");
+  await toggle.click();
+  assert.equal(await list.locator('[role="group"]').count(),2);
+  assert.deepEqual(await list.locator("mark").allTextContents(),["copper compass","copper compass","COPPER COMPASS"]);
+  await list.locator("button").nth(1).click();
+  assert.deepEqual(await hit(),["17","copper compass"]);
+  assert.equal(await page.evaluate(()=>[...CSS.highlights.get("transcript-current")][0].startContainer.parentElement.tagName),"P");
+  await list.locator("button").last().click();
+  assert.deepEqual(await hit(),["61","COPPER COMPASS"]);
+  await filter.selectOption("user");
+  assert.equal(await count.textContent(),"No matches");
+  await filter.selectOption("assistant");
+  assert.equal(await count.textContent(),"1 of 3");
+  const original=await page.evaluate(()=>[innerWidth,innerHeight]);
+  async function resize(size) {
+    await app.evaluate(({BrowserWindow},s)=>BrowserWindow.getAllWindows()[0].setContentSize(...s),size);
+    await page.waitForFunction(([w,h])=>innerWidth===w && innerHeight===h,size);
+  }
+  try {
+    await resize([500,540]);
+    const height=await chat.evaluate(el=>el.clientHeight);
+    await list.locator("button").first().press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await list.waitFor({state:"hidden"});
+    assert.equal(await toggle.getAttribute("aria-expanded"),"false");
+    assert.match(await toggle.innerText(),/Replies/);
+    assert.ok(await chat.evaluate(el=>el.clientHeight)>height);
+    assert.ok(await field.evaluate(el=>document.activeElement===el));
+    assert.equal(await count.textContent(),"2 of 3");
+    await field.press("Enter");
+    assert.deepEqual(await hit(),["61","COPPER COMPASS"]);
+    await toggle.click();
+    assert.equal(await filter.inputValue(),"assistant");
+    assert.equal(await list.locator("[aria-current=true]").getAttribute("data-index"),"2");
+  } finally { await resize(original); }
+  await filter.selectOption("all");
+  await field.fill("Entry ");
+  await list.locator('button[data-index="39"]').waitFor();
+  assert.equal(await list.locator("button").count(),40);
+  await page.locator("#transcriptPageNext").click();
+  await list.locator('button[data-index="40"]').click();
+  assert.deepEqual(await hit(),["41","Entry "]);
+  await toggle.click();
+  assert.deepEqual(await hit(),["41","Entry "]);
+  assert.equal(await field.inputValue(),"Entry ");
+  assert.ok(await page.locator("#backToReading").isVisible());
   const disclosure=chat.locator('[data-message-index="149"] .code-disclosure');
   assert.equal(await disclosure.getAttribute("aria-expanded"),"false");
   await field.fill("Show all 24 lines");

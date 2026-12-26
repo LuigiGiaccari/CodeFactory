@@ -9,7 +9,62 @@ import { summarizeCosts } from "../packages/engine/accounting.js";
 import { restartActions } from "../packages/engine/restart.js";
 import { compactContext, estimateTokens, projected } from "../packages/engine/context.js";
 import { secondaryText, suggest } from "../packages/engine/suggestions.js";
-import { expandJournal, historyPage, inferencePage, openingPrompt, packJournal, promptHistory, saveTurnWork } from "../packages/engine/history.js";
+import { expandJournal, historyPage, inferencePage, openingPrompt, packJournal, promptExchange, promptHistory, reviewResultPreview, saveTurnWork } from "../packages/engine/history.js";
+
+test("review previews read only the current result and its first failed command",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-review-preview-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"project"),home=path.join(tmp,"data");
+  await fs.mkdir(workspace);
+  const id=await withSession(home,workspace,undefined,async(session,root,save)=>{
+    session.outcome="failed";
+    session.messages=[{role:"user",content:"Run tests"},{role:"assistant",content:"<think>private</think>One test failed."}];
+    session.restartTurns=[{start:0,endIndex:1}];
+    await saveTurnWork(home,root,session,{files:[{path:"a"},{path:"b"}],commands:[
+      {command:"prepare",args:[],exitCode:0},{command:"watch",args:[],cancelled:true,exitCode:9},
+      {command:"test",args:["a b"],exitCode:1,stdout:"private",stderr:"details"},
+      {command:"retry",args:[],timedOut:true}
+    ]});
+    await save();
+    return session.sessionId;
+  });
+  const manifest=await readManifest(home,workspace,id);
+  const revision=manifest.attentionAt;
+  manifest.updatedAt="later metadata change";
+  assert.deepEqual(await reviewResultPreview(home,manifest,revision),{
+    reply:"One test failed.",fileCount:2,truncated:false,failure:{command:'test "a b"',reason:"Exit 1"}});
+  await assert.rejects(reviewResultPreview(home,manifest,"stale"),/conversation changed/);
+  await assert.rejects(reviewResultPreview(home,{...manifest,outcome:"in_progress"},revision),/conversation changed/);
+  manifest.messages.push({role:"user",content:"Retry"},{role:"assistant",content:"private",tool_calls:[{}]});
+  assert.deepEqual(await reviewResultPreview(home,manifest,revision),{reply:"",fileCount:0,truncated:false});
+  manifest.messages.push({role:"assistant",content:"a".repeat(12001)});
+  assert.deepEqual(await reviewResultPreview(home,manifest,revision),{reply:"a".repeat(12000),fileCount:0,truncated:true});
+});
+
+test("original exchanges use journal positions across parts and omit attachments, tool output and thinking",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-exchange-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"workspace"),home=path.join(tmp,"data");
+  await fs.mkdir(workspace);
+  const prompt={role:"user",content:"Same question"};
+  const manifest=await packJournal(home,workspace,{messages:[
+    {...prompt,content:prompt.content+"\nPrivate attachment"},
+    {role:"assistant",content:"Working",tool_calls:[{}]},
+    ...Array.from({length:256},()=>({role:"tool",content:"raw data"})),
+    {role:"assistant",content:"<think>private</think>First answer"},prompt,prompt,
+    {role:"assistant",content:"Third answer"},
+  ],restartTurns:[{start:0,attachments:{promptLength:prompt.content.length}}]});
+  const {messageIndexes}=await promptHistory(home,manifest);
+  assert.deepEqual(messageIndexes,[260,259,0]);
+  const search=async(query,before)=>(await promptHistory(home,manifest,before,query)).replySnippets;
+  assert.deepEqual(await search("ANSWER"),["Third answer","","First answer"]);
+  assert.deepEqual(await search("answer",260),["","First answer"]);
+  for (const query of ["private","raw data","Working"]) assert.deepEqual(await search(query),["","",""]);
+  assert.deepEqual(await promptExchange(home,manifest,0),{prompt:prompt.content,reply:"First answer",truncated:false});
+  assert.deepEqual(await promptExchange(home,manifest,259),{prompt:prompt.content});
+  assert.equal((await promptExchange(home,manifest,260)).reply,"Third answer");
+  for (const index of [-1,1,100,262]) await assert.rejects(promptExchange(home,manifest,index),/saved prompt/);
+});
 
 test("copy recovers the first main prompt from archived and legacy conversations",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-opening-prompt-"));
@@ -30,7 +85,7 @@ test("copy recovers the first main prompt from archived and legacy conversations
   const recent=await promptHistory(home,manifest);
   assert.deepEqual(recent.prompts,Array(20).fill("Later turn"));
   const older=await promptHistory(home,manifest,131);
-  assert.deepEqual(older,{prompts:[prompt,"Steering","Aside"],before:null});
+  assert.deepEqual(older,{prompts:[prompt,"Steering","Aside"],messageIndexes:[130,129,128],before:null});
   assert.equal((await promptHistory(home,manifest,recent.before)).before,recent.before-20);
   assert.equal(await openingPrompt(home,{messages:[{role:"user",content:"Legacy prompt"}]}),"Legacy prompt");
   assert.equal(await openingPrompt(home,{messages:[{role:"user",content:"Prompt + private mail"}],
@@ -109,6 +164,14 @@ test("usage insights page archived calls and export full accounting without tran
   assert.equal(exported.cost.importedTotals,true);
   assert.equal(exported.cost.calls,212);
   assert.equal(exported.cost.currencies[0].measuredCalls,212);
+  const filtered=await engine.conversationUsageSummary({...scope,filter:{model:"b",order:"tokens"}});
+  assert.deepEqual(filtered.inferences,[...b.inferences,...olderB.inferences].sort((a,b)=>b.index-a.index));
+  assert.equal(filtered.cost.calls,106);
+  assert.equal(filtered.cost.failedCalls,36);
+  const errors=await engine.conversationUsageSummary({...scope,filter:{model:"b",failures:true}});
+  assert.deepEqual(errors.inferences,failed.inferences);
+  assert.equal(errors.cost.calls,36);
+  assert.doesNotMatch(JSON.stringify(filtered),/personal prompt/);
   assert.doesNotMatch(JSON.stringify(exported),/personal prompt/);
   await assert.rejects(engine.requestInsights({...scope,before:214}),/valid inference history cursor/);
   await withSession(home,workspace,sessionId,async(session,_root,save)=>{delete session.startedAt; await save();});

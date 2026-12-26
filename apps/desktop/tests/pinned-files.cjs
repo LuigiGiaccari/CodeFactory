@@ -25,7 +25,9 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   assert.ok(await reader.getByRole("heading",{level:1,name:"pinned-ledger.js",exact:true}).isVisible());
   const folder=reader.locator("#readerFolder"), fullPath=reader.locator("#readerFullPath");
   assert.ok(await page.locator("#conversationTitle").isHidden());
-  assert.ok((await folder.boundingBox()).y < (await reader.locator("#readerFilename").boundingBox()).y);
+  const folderBox=await folder.boundingBox(), nameBox=await reader.locator("#readerFilename").boundingBox();
+  assert.ok(folderBox.x+folderBox.width<nameBox.x && Math.abs(folderBox.y-nameBox.y)<5,
+    "The centered preview fits the folder and filename on one breadcrumb line");
   assert.ok((await folder.innerText()).endsWith(" / src"));
   assert.ok((await fullPath.textContent()).endsWith(" / "+ledger));
   await reader.locator("#backToChat").press("Shift+Tab");
@@ -45,11 +47,15 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   const place=async below=>{
     const target=reader.locator(below?"#previewBelow":"#previewCenter");
     await option(await view.isVisible()?target:reader.locator("#toggleFileDock"));
-    assert.equal(await target.getAttribute("aria-pressed"),"true");
-    assert.ok(await page.locator((below?"#sidePreviewActions":"#centralTabs")+" #sideCloseFile").isVisible());
+    assert.equal(await target.getAttribute("aria-checked"),"true");
+    const tools=page.locator(below?"#sidePreviewActions":'#sideFileTabs > span:has([aria-selected="true"])');
+    assert.ok(await tools.locator("#sideCloseFile").isVisible());
+    assert.ok(await tools.locator("#sidePinFile").isVisible());
   };
-  assert.ok(await page.locator("#centralTabs #sideCloseFile").isVisible());
-  assert.equal(await wrap.getAttribute("aria-pressed"),"false");
+  const activeFile=page.locator('#sideFileTabs > span:has([aria-selected="true"])');
+  assert.ok(await activeFile.locator("#sideCloseFile").isVisible());
+  assert.ok(await activeFile.locator("#sidePinFile").isVisible());
+  assert.equal(await wrap.getAttribute("aria-checked"),"false");
   const source=await preview.inputValue();
   await option(wrap);
   assert.equal(await preview.getAttribute("wrap"),"soft");
@@ -70,11 +76,15 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   await treeDivider.waitFor();
   assert.ok(await page.locator("#sideFilesPane #fileReader").isVisible());
   assert.ok(await page.locator("#conversationTitle").isVisible(),"Docking restores the conversation heading");
-  assert.equal(await wrap.getAttribute("aria-pressed"),"true");
+  assert.equal(await wrap.getAttribute("aria-checked"),"true");
   await view.press("Enter");
   await reader.locator("#previewCenter:focus").waitFor();
+  const placement=reader.getByRole("radiogroup",{name:"Preview location"});
+  assert.equal(await placement.getByRole("radio",{checked:true}).count(),1);
+  assert.equal(await placement.locator("button > svg").count(),2);
+  assert.ok(await reader.getByRole("checkbox",{name:"Wrap lines"}).isChecked());
   await page.keyboard.press("ArrowDown");
-  await reader.locator('#previewBelow[aria-pressed="true"]:focus').waitFor();
+  await reader.locator('#previewBelow[aria-checked="true"]:focus').waitFor();
   await page.keyboard.press("ArrowDown");
   assert.ok(await wrap.evaluate(el=>document.activeElement===el));
   await page.keyboard.press("Escape");
@@ -120,7 +130,7 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   await option(wrap);
   assert.equal(await preview.getAttribute("wrap"),"off");
   await place(true);
-  assert.equal(await wrap.getAttribute("aria-pressed"),"false","The dock retains its previous wrap choice");
+  assert.equal(await wrap.getAttribute("aria-checked"),"false","The dock retains its previous wrap choice");
   await option(wrap);
   await place(false);
   assert.equal(await preview.getAttribute("wrap"),"off");
@@ -168,7 +178,8 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   assert.equal(await tab(ledger).getAttribute("aria-selected"),"true");
   assert.deepEqual(await preview.evaluate(node=>[node.selectionStart,node.selectionEnd,node.selectionDirection,node.scrollTop]),
     [location.start,location.start+14,"backward",location.top]);
-  await pin.click();
+  await pin.press("Enter");
+  assert.ok(await pin.evaluate(button=>document.activeElement===button),"Pinning keeps the keyboard on the file tab action");
   await row(example).click();
   await page.waitForFunction(()=>document.getElementById("sideFilePreview").value.includes("sidebarFixture"));
   await row(receipt).click();
@@ -292,6 +303,42 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   await page.locator("#sideFileForward").click();
   await waitText(ledgerText);
   await checkLocation(moved);
+  // Comparing does not replace either tab or its highlighted text. Only
+  // following a source line should navigate away from the active preview.
+  await tab(receipt).click();
+  await waitText(receiptText);
+  await selectWord("receipt");
+  const compare=reader.locator("#sideCompareFile"), comparison=page.locator("#fileCompareDialog");
+  const removed=comparison.locator('[data-kind="remove"]');
+  await option(compare);
+  await removed.filter({hasText:"updated"}).waitFor();
+  assert.ok((await comparison.locator("#fileCompareBefore").textContent()).endsWith(" / "+moved));
+  assert.ok((await comparison.locator("#fileCompareAfter").textContent()).endsWith(" / "+receipt));
+  await comparison.locator("#fileCompareSwap").click();
+  await removed.filter({hasText:"receipt"}).waitFor();
+  await comparison.locator("#fileCompareBack").click();
+  assert.equal(await selectedText(),"receipt");
+  await tab(moved).click();
+  await waitText(ledgerText);
+  await checkLocation(moved);
+  await tab(receipt).click();
+  await waitText(receiptText);
+  assert.equal(await selectedText(),"receipt");
+  await option(compare);
+  await removed.locator('button[data-line="1"]').waitFor();
+  await page.keyboard.press("Control+f");
+  await comparison.locator("#fileCompareQuery:focus").fill("receipt");
+  await comparison.locator("#fileCompareDiff mark").first().waitFor();
+  await removed.locator('button[data-line="1"]').click();
+  await comparison.waitFor({state:"hidden"});
+  await waitText(ledgerText);
+  assert.equal(await selectedText(),ledgerText.trim());
+  assert.equal(await tab(moved).getAttribute("data-pinned"),"true");
+  await reader.locator("#backToComparison").click();
+  await comparison.waitFor();
+  assert.equal(await comparison.locator("#fileCompareQuery").inputValue(),"receipt");
+  assert.ok(await removed.locator('button[data-line="1"]:focus').isVisible());
+  await comparison.locator("#fileCompareBack").click();
   await page.locator("#sideCloseFile").click();
   await waitText(receiptText);
   await page.locator("#sideCloseFile").click();

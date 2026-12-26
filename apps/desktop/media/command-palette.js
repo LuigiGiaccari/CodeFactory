@@ -17,6 +17,8 @@
       ["railBrowser","Web browser","address url open browser on right"],
       ["railTerminal","","console shell working directory",workspace],
       ["trees","Worktrees","isolated workspace branch"],
+      ["gitReview","Review Git changes","code review uncommitted changes branch commit compare patch",workspace],
+      ["checkBranchPR","Check PR status","pull request checks CI branch",workspace],
       ["rules","Instructions","workspace rules"],
     ],
     Conversation: [
@@ -25,11 +27,17 @@
       ["browsePrompts","Prompt history","sent prompts search recall reuse",conversation],
       ["sideFilterToggle","Search conversations","find chat titles messages",undefined,"Control+Shift+F"],
       ["findInConversation","Find in this conversation","search transcript current chat messages"],
+      ["renameChat","Rename conversation…","edit chat title",conversation],
+      ["copyPrompt","Copy original prompt","first request clipboard",conversation],
+      ["sideLabel","Side question","toggle read-only aside",conversation],
       ["expandPrompt","","expand collapse prompt composer editor"],
       ["attach","Attach files…","attachment upload text file document browse"],
       ["attachImage","Attach image…","attachment upload image picture photo screenshot"],
       ["attachSelection","Choose file and lines…","attach code excerpt browse source file picker range",workspace],
       ["attachHighlighted","Attach highlighted lines","attachment selected lines snippet excerpt file preview","Select lines in a file first."],
+      ["queueWithFiles","","queue follow-up attachments","Available while a turn is running."],
+      ["queueWithImage","","queue follow-up picture","Available while a turn is running."],
+      ["queueWithLines","","queue follow-up excerpt","Available while a turn is running."],
       ["manageSchedule","Scheduled follow-up","schedule later reminder",conversation],
       ["newConversationTab","New conversation tab","open concurrent chat"],
       ["switchConversationTab","Search open tabs","switch conversation running approval draft ctrl+tab","Open a second conversation tab."],
@@ -45,15 +53,19 @@
       ["memory","Memory","notes"],
       ["showPlan","View plan","saved plan","Save a plan in this conversation."],
       ["executePlan","Execute plan","run saved plan","Save a plan in this conversation."],
+      ["showBookmarks","Bookmarks","saved passages saved messages favorites starred",conversation],
       ["jobs","Background jobs","command monitor workspace output",workspace],
+      ["reviewActivity","Review activity","waiting approval running completed conversations"],
       ["mail","Conversation messages","inbox mail",conversation],
       ["restart","Restart or summarize from a message","fork undo turn summarize through",conversation],
       ["compact","Compact context","summarize",conversation],
       ["report","Report conversation","problem diagnostics",conversation],
+      ["troubleshoot","Report a bug…","troubleshoot issue diagnostic report"],
       ["exportChat","Save conversation as Markdown…","export transcript handoff",conversation],
       ["showReport","Open report file","open report","Create a conversation report."],
       ["openIssue","Open GitHub issue","report issue","Available after an automatic failure report."],
       ["toggleSuggestions","","inline follow-up suggestions"],
+      ["deleteChat","Delete conversation…","remove chat",conversation],
     ],
     Settings: [
       ["settingsToggle","Settings","appearance theme"],
@@ -72,15 +84,16 @@
     new:"conversations", draftsToggle:"rename", sideFilterToggle:"search", findInConversation:"search", expandPrompt:"expand",
     attach:"file", attachImage:"image", attachSelection:"search-file", attachHighlighted:"copy",
     manageSchedule:"clock", newConversationTab:"conversations", switchConversationTab:"search", reopenConversationTab:"restart", importChat:"share",
-    models:"settings", writingTools:"rename", customizations:"settings", improve:"rename", browsePrompts:"clock",
+    models:"settings", writingTools:"rename", customizations:"settings", improve:"wand", browsePrompts:"clock",
     improveWithPastes:"rename", responseDetail:"settings", openInsights:"usage", memory:"bookmark",
     showPlan:"file", executePlan:"play", jobs:"terminal", mail:"conversations", restart:"restart",
     compact:"compact", report:"bug", exportChat:"export", showReport:"file", openIssue:"bug",
     toggleSuggestions:"suggestion", settingsToggle:"settings", routerSettings:"branch", mcpSettings:"terminal",
     actPermissions:"reviewed", "desktop-update":"reload",
+    showBookmarks:"bookmark", checkBranchPR:"branch", renameChat:"rename", copyPrompt:"copy", troubleshoot:"bug", deleteChat:"delete",
     openCommandPalette:"search", gitReview:"diff", queueWithFiles:"file", queueWithImage:"image",
     queueWithLines:"search-file", editorContext:"terminal", usageFromWritingTools:"usage",
-    sideLabel:"conversations",
+    reviewActivity:"reviewed", sideLabel:"conversations",
   };
   // Use the same symbols for commands in the palette and their menu entries.
   for (const row of document.querySelectorAll(":is(#toolsMenu, #attachMenu, #writingMenu) :is(button, label)")) {
@@ -97,6 +110,7 @@
   }
 
   function unavailable({target,requirement}) {
+    if (target.id==="sideLabel" && by("sideQuestion").disabled) return "Wait for the current turn to finish.";
     if (!by("promptRecall").hidden && ["attach","attachImage","attachSelection","attachHighlighted"].includes(target.id))
       return "Return to your draft to attach files.";
     if (target.hidden) return requirement || "Unavailable in this view.";
@@ -203,7 +217,7 @@
   }
   function render(keepSelection = false) {
     const previous = keepSelection && runnable[selected];
-    const phrase = input.value.toLowerCase().replace(/\bcontrol\b/g,"ctrl").replace(/\s*\+\s*/g,"+").trim();
+    const phrase = input.value.toLowerCase().replace(/\bcontrol\b/g,"ctrl").replace(/\s*\+\s*/g,"+").trim().replace(/(?:…|\.{3})$/,"");
     const terms = phrase ? phrase.split(/\s+/) : [];
     CSS.highlights.set("action-match",new Highlight());
     const blocked = new Map();
@@ -211,7 +225,11 @@
     for (const action of actions) {
       const label = actionName(action).toLowerCase();
       const visible = label + " " + shortcutText(action).toLowerCase();
-      const text = visible + " " + action.aliases + " " + action.scope.toLowerCase();
+      // Include the menu wording when the palette adds context to a short label.
+      const menuText = action.target.matches(".workbench-menu button") ?
+        (action.target.querySelector(".action-label") || action.target).textContent : "";
+      const text = visible + " " + action.aliases + " " + action.scope.toLowerCase() + " " +
+        (menuText+" "+(action.target.getAttribute("aria-label") || "")).toLowerCase();
       if (!terms.every(term => text.includes(term))) continue;
       const reason = unavailable(action);
       if (reason) {

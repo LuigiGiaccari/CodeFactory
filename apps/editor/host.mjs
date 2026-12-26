@@ -1,4 +1,4 @@
-import { usageMarkdown } from "./usage-summary.mjs";
+import { callsCsv, usageMarkdown } from "./usage-summary.mjs";
 import { contextPanel, queuedAttachmentPanels } from "./context-panel.mjs";
 import { basename, relative } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -10,6 +10,7 @@ export function createChatHost(api) {
   let sessionId, activeJobSession, activeUsageSession;
   let firstDraft=false;
   let gitReviewEvidence,gitReviewPlan;
+  const reviewedHunks=new Map();
   // Improving a New draft can create a metered session before its first turn.
   // Keep that draft reachable when another conversation becomes selected.
   let promptDrafts = {...api.promptDrafts};
@@ -28,9 +29,11 @@ export function createChatHost(api) {
   let cleanupTimer;
   let scheduleTimer, offeredSchedule, scheduleRead = 0;
   const scheduledTrigger = Symbol("scheduled occurrence");
+  const desktopContinuation = Symbol("desktop continuation");
+  let runningTurn;
   let restartReview, restartOrigin, restartTrail = [];
   const lifetime=new AbortController();
-  const usageReads=new Set(["copyUsageSummary","saveUsageSummary","getRequestInsights"]);
+  const usageReads=new Set(["copyUsageSummary","saveUsageSummary","getRequestInsights","exportInferenceCalls"]);
   const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule","editSchedule","runDueFollowup",
     "memory","memoryRemove","memorySave","memorySetting","memoryApprovePreference","lessonList","lessonCorrect","lessonForget"]);
   const post = (type, data = {}) => api.post({ type, ...data });
@@ -113,12 +116,18 @@ export function createChatHost(api) {
       if (!workspace || typeof message.prompt !== "string" || message.prompt.length > 200000 ||
           (!message.contextOnly && !message.prompt.trim() && !context.hasImage(message.retryAttachments))) return;
       const instance = await getEngine();
+      const refs = message.recalled ? [] : context.references(message.retryAttachments);
       const estimate = await instance.estimateContext({workspace,sessionId,mode,prompt:message.prompt.trim(),
         responseDetail,customizations:draftCustomizations,sideQuestion:message.sideQuestion === true,contextOnly:message.contextOnly === true,
         model:message.model || undefined,profile:message.profile || undefined,attachments:message.recalled ? [] : context.values(message.retryAttachments),
         editorTools:api.editorContext?.tools,signal:controller.signal});
       if (key === conversationKey && !controller.signal.aborted) {
-        post("contextEstimate",{ticket:message.ticket,...estimate});
+        // Keep local display paths and preview handles out of model requests.
+        const breakdown = estimate.breakdown?.map(row=>{
+          const ref=refs[row.attachmentIndex];
+          return ref ? {...row,attachmentId:ref.id,label:"Attachment "+(row.attachmentIndex+1)+" · "+ref.label} : row;
+        });
+        post("contextEstimate",{ticket:message.ticket,...estimate,breakdown});
       }
     } catch (error) {
       if (key === conversationKey && !controller.signal.aborted) post("contextEstimate",{ticket:message.ticket,unavailable:true,
@@ -130,6 +139,7 @@ export function createChatHost(api) {
     draftCustomizations=undefined;
     gitReviewEvidence=undefined;
     gitReviewPlan=undefined;
+    reviewedHunks.clear();
     clearTimeout(scheduleTimer);
     estimation?.abort();
     suggestionRequest?.controller.abort();
@@ -513,16 +523,16 @@ export function createChatHost(api) {
         } catch {
           post("subagentConversation",{conversationKey:key,id:message.id,error:"Could not load this conversation. Reopen it to try again."});
         }
-      } else if (message.type === "promptHistory") {
-        const key=conversationKey, scope={workspace,sessionId,before:message.before};
+      } else if (message.type === "promptHistory" || message.type === "promptExchange") {
+        const key=conversationKey, scope={workspace,sessionId,before:message.before,index:message.index,replyQuery:message.replyQuery};
         if (!sessionId || message.conversationKey!==key) return;
         const result={conversationKey:key,ticket:message.ticket};
         try {
-          Object.assign(result,await (await getEngine()).promptHistory(scope));
+          Object.assign(result,await (await getEngine())[message.type](scope));
         } catch (error) {
-          result.error="Could not load previous prompts. "+error.message;
+          result.error=(message.type==="promptExchange" ? "Could not load the exchange. " : "Could not load previous prompts. ")+error.message;
         }
-        if (key===conversationKey) post("promptHistory",result);
+        if (key===conversationKey) post(message.type,result);
       } else if (message.type === "historyPage") {
         const key=conversationKey, scope={workspace,sessionId,before:message.before};
         if (message.conversationKey!==undefined && message.conversationKey!==key) return;
@@ -699,6 +709,21 @@ export function createChatHost(api) {
         const text = message.type === "readPlan" ? await instance.readPlan({workspace,sessionId})
           : await instance.savePlan({workspace,sessionId,text:message.text,previousText:message.previousText});
         post("plan",{ticket:message.ticket,text});
+      } else if (message.type==="exportInferenceCalls" && api.saveCallReport) {
+        const key=message.conversationKey;
+        if (!workspace || key!==conversationKey) return;
+        const filter={model:message.model,failures:message.failures===true,order:message.order};
+        let text="";
+        try {
+          const instance=await getEngine();
+          const snapshot=await instance.conversationUsageSummary({workspace,sessionId:activeUsageSession || sessionId,filter});
+          if (key!==conversationKey || lifetime.signal.aborted) return;
+          const csv=message.format==="csv";
+          const report=csv ? callsCsv(snapshot,filter) : usageMarkdown(snapshot,message.context,filter);
+          const file=await api.saveCallReport(report,csv);
+          if (file) text="Saved "+snapshot.inferences.length+" calls to "+file+".";
+        } catch (error) {text=error.message;}
+        if (key===conversationKey) post("callExportStatus",{conversationKey:key,text});
       } else if (message.type==="copyUsageSummary" || message.type==="saveUsageSummary") {
         const key=message.conversationKey;
         if (!workspace || key!==conversationKey) return;
@@ -748,17 +773,28 @@ export function createChatHost(api) {
           if (!preview && (!plan || plan.key!==key || plan.ticket!==message.previewTicket || plan.instance!==instance ||
               plan.target!==message.target || plan.ref!==message.ref || !plan.selection.length))
             throw Error("Refresh the Git preview before running a review.");
+          const remaining=preview ? message.remaining===true : plan.remaining;
           const result=await instance.reviewGit({workspace,sessionId,target:message.target,ref:message.ref,
             preview,selection:preview ? message.selection : plan.selection,revision:preview ? undefined : plan.revision,
+            reviewedHunks:remaining ? reviewedHunks : undefined,
             mode,actPermissions:await permissionsForNewTurn(instance),model:message.model || undefined,profile:message.profile || undefined,
             approveRead:proposal=>api.confirmAction("Allow reading this Git change set?",[workspace,proposal.arguments.target,proposal.arguments.ref].filter(Boolean).join("\n")),
             approveBudget,onUsageChanged,signal:lifetime.signal});
+          if (key!==conversationKey) return;
           if (preview) {
             const {revision,...view}=result;
             const selection=result.files.filter(file=>file.selected).map(file=>file.id);
-            if (result.coverage.hunks) gitReviewPlan={key,instance,revision,selection,target:message.target,ref:message.ref,ticket:message.ticket};
+            const included=result.files.filter(file=>file.includedParts);
+            if (result.coverage.hunks) gitReviewPlan={key,instance,revision,selection,remaining,included,target:message.target,ref:message.ref,ticket:message.ticket};
             post("gitReviewPreviewResult",{ticket:message.ticket,...view});
             return;
+          }
+          for (const file of plan.included) {
+            const prior=reviewedHunks.get(file.id);
+            const indexes=prior?.stamp===file.stamp ? prior.indexes : new Set();
+            for (const part of file.includedParts) indexes.add(part);
+            reviewedHunks.set(file.id,{stamp:file.stamp,indexes});
+            if (reviewedHunks.size>2000) reviewedHunks.delete(reviewedHunks.keys().next().value);
           }
           if (!sessionId) await refreshSession(result.sessionId);
           gitReviewEvidence={key:conversationKey,ticket:message.ticket,findings:result.findings};
@@ -1130,7 +1166,7 @@ export function createChatHost(api) {
         await resume(instance,message.sessionId,message.focusIndex,message.focusText);
       } else if (message.type === "run" || message.type==="executePlan") {
         const scheduledId = message[scheduledTrigger];
-        const usesAttachments = message.type === "run" && !message.queued && !message.recalled && message.resumeFailedTurn === undefined;
+        const usesAttachments = message.type === "run" && !message.queued && !message.recalled && message.resumeFailedTurn === undefined && !message[desktopContinuation];
         const retryAttachments=message.retryAttachments;
         const attemptedAttachments=usesAttachments ? retryAttachments ?? context.references() : [];
         if (scheduledId && (message.conversationKey !== conversationKey || lifetime.signal.aborted)) return;
@@ -1181,6 +1217,11 @@ export function createChatHost(api) {
             allowTurnMemory:api.canManageProfile?.()!==false,
             prompt: message.prompt,
             resumeFailedTurn: message.resumeFailedTurn,
+            interruptedTurn: message[desktopContinuation],
+            onTurnSaved(route) {
+              runningTurn.route = route;
+              if (runningTurn.suspending) controller.abort();
+            },
             customizations:draftCustomizations,
             scheduledId,onScheduledStart:start,
             onScheduleChanged:owner=>api.scheduleChanged?.(api.getEngineScope?.(),workspace,owner),
@@ -1201,7 +1242,7 @@ export function createChatHost(api) {
             attachments: queuedFiles ? queuedFiles.values(refs) : usesAttachments ? context.values(retryAttachments) : [],
             attachmentHeadings: queuedFiles ? queuedFiles.receiptHeadings(refs) : usesAttachments ? context.receiptHeadings(retryAttachments) : undefined,
             editorTools: api.editorContext?.tools,
-            rememberModel:typeof message.model === "string",
+            rememberModel:typeof message.model === "string" && !message[desktopContinuation],
             model: message.model || undefined,
             profile: message.profile || undefined,
             signal: controller.signal,
@@ -1230,6 +1271,8 @@ export function createChatHost(api) {
             },
             approveEdit: (change,compare) => approval(() => api.approve({...change,workspace},controller.signal,compare),true),
             approveCommand: command => approval(() => api.approveCommand?.(command,controller.signal)),
+            peerConversation:api.peerConversation && !message.forwardedPrompt && ((request,signal) =>
+              api.peerConversation(request,signal,toolApproval)),
             allowAdo: () => api.canManageProfile?.() === true,
             approveAdo: proposal => toolApproval("Allow this Azure DevOps operation?",proposal),
             approveRead: proposal => toolApproval("Allow this read?",proposal),
@@ -1257,6 +1300,11 @@ export function createChatHost(api) {
           if (result.memoryUpdates?.length) post("memoryCollected",{conversationKey,notes:result.memoryUpdates});
           if (result.memoryWarning) post("notice",{text:result.memoryWarning});
         } catch (error) {
+          if (runningTurn.suspending && controller.signal.aborted && error.sessionId && Number.isSafeInteger(error.userMessageIndex) &&
+              error.lastTurn?.outcome === "cancelled") {
+            runningTurn.interrupted = {sessionId:error.sessionId,start:error.userMessageIndex,endedAt:error.lastTurn.endedAt,
+              ...runningTurn.route,sideQuestion:message.sideQuestion === true,forwardedPrompt:message.forwardedPrompt === true};
+          }
           if (error.providerReportUnavailable) post("notice",{text:"Could not save the local provider failure report."});
           if (scheduledId && !started) {
             if (error.code !== "SESSION_BUSY" && !lifetime.signal.aborted)
@@ -1437,7 +1485,7 @@ export function createChatHost(api) {
     // Reading the source of a Git snapshot can outlive its preview. Keep
     // subsequent previews and typing responsive, serializing only mutations.
     if (message.type === "attachmentThumbnail" || message.type === "attachmentPreview") return dispatch(message);
-    if (message.type === "subagentConversation" || message.type === "promptHistory") return dispatch(message);
+    if (["subagentConversation","promptHistory","promptExchange"].includes(message.type)) return dispatch(message);
     if (message.type === "testMcpConnection") return testMcpConnection(message);
     if (message.type === "cancelMcpConnectionTest") {
       if (message.conversationKey === connectionTest?.key && message.ticket === connectionTest?.ticket)
@@ -1473,6 +1521,7 @@ export function createChatHost(api) {
       steering = [];
       runRequested = true;
       busy = new AbortController();
+      runningTurn = {};
     }
     const foreground = !["ready","historyPage","jobList","inbox",...usageReads].includes(message.type);
     const changesContext = startsRun ||
@@ -1492,8 +1541,9 @@ export function createChatHost(api) {
       }
       return dispatch(message);
     });
-    if (startsRun) return result.finally(() => {
+    if (startsRun) return runningTurn.done = result.finally(() => {
       runRequested = false;
+      runningTurn = undefined;
       activeUsageSession = undefined;
       activeJobSession = undefined;
       busy = undefined;
@@ -1558,6 +1608,24 @@ export function createChatHost(api) {
     });
   }
   return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, closeSavedTab, discardAttachmentDraft:context.discardParked,
+    async suspendForShutdown() {
+      const turn = runningTurn;
+      if (!turn) return;
+      // Stop after the first journal save even if the user closed the app
+      // immediately after Send. A prior manual Stop remains a cancellation.
+      if (busy && !busy.signal.aborted) {
+        turn.suspending = true;
+        if (turn.route) busy.abort();
+      }
+      await turn.done;
+      return turn.interrupted;
+    },
+    continueAfterShutdown(turn) {
+      if (turn.sessionId !== sessionId || !selectionTarget()) return;
+      return handle({type:"run",conversationKey,model:turn.model,profile:turn.profile,
+        sideQuestion:turn.sideQuestion,forwardedPrompt:turn.forwardedPrompt,[desktopContinuation]:turn,
+        prompt:"Continue the task interrupted by Desktop shutdown from its saved progress. Use the existing tool results and completed changes. Check the current state before retrying an action with an uncertain outcome."});
+    },
     async queueFiles(request) {
       if (lifetime.signal.aborted) throw Error("The conversation is closed.");
       if (request.action==="commit" || request.action==="abandon") {

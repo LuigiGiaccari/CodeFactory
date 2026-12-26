@@ -9,6 +9,9 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
   assert.ok((await manage.boundingBox()).width<=36,"Projects has a compact action beside the brand");
   const prompt=page.locator("#prompt"),expand=page.locator("#expandPrompt"),model=page.locator("#models");
   const starters=page.locator("#starterActions");
+  await starters.waitFor();
+  assert.equal(await page.locator("#starterHeading > strong").textContent(),"What would you like to work on?");
+  assert.equal(await starters.locator("button svg[aria-hidden=true]").count(),3);
   const countBefore=requests.length;
   for (const title of ["Explain project","Review changes","Find tests"]) {
     const button=starters.getByRole("button",{name:title,exact:true});
@@ -110,6 +113,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await page.locator("#usageContextMeter").evaluate(el=>el.value),1);
     assert.ok(await page.locator("#conversationSpending #usageEditThreshold").isVisible());
     assert.match(await page.locator("#conversationOverview").innerText(),/tokens across 0 calls/);
+    assert.ok(await page.locator("#conversationOverview #copySummary").isVisible());
     const meterTops = () => page.locator("#usageMeters dl").evaluateAll(items=>items.map(item=>item.getBoundingClientRect().top));
     const wide = await meterTops();
     assert.equal(wide[0],wide[1]);
@@ -129,6 +133,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await choices.locator(".model-limit").textContent(),capacity+" tokens");
     assert.equal((await choices.locator(".model-unit").boundingBox()).width,1);
     assert.equal(await choices.locator(".model-fit").count(),0);
+    assert.match(await choices.locator(".model-room").textContent(),/left$/);
     assert.deepEqual(await page.locator("#modelColumns span").allTextContents(),["Model","Input / output per 1M","Context (tokens)"]);
     const choice = choices.locator(".model-choice");
     assert.equal(await choice.getAttribute("aria-description"),"quick-edit");
@@ -143,16 +148,32 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await page.locator('[data-model="unpriced"] .model-fit').filter({hasText:"Draft too large"}).waitFor();
     const priced = page.locator('[data-model="sample"] .model-choice');
     assert.equal(await priced.locator(".model-price").getAttribute("title"),"USD 1 / 2 input / output per million tokens");
+    assert.match(await priced.locator(".model-draft-cost").textContent(),/USD .+ input/);
     for (const size of [[460,480],[1180,720]]) {
       await resize(size);
+      assert.ok(await page.locator("#modelDialog").evaluate(dialog=>
+        dialog.scrollHeight===dialog.clientHeight && dialog.querySelector(".model-footer").getBoundingClientRect().bottom<=dialog.getBoundingClientRect().bottom),
+      "Only the model list scrolls, keeping the footer visible");
       if (size[0] < 520) {
-        assert.ok(await page.locator("#modelColumns").isHidden());
-        assert.ok((await page.locator('[data-model="quick-edit"] .model-unit').boundingBox()).width>1);
+        assert.deepEqual(await page.locator("#modelColumns span:visible").allTextContents(),["Model","Context (tokens)"]);
+        const capacityEdge=await page.locator("#modelColumns span").last().evaluate(node=>node.getBoundingClientRect().right);
+        const priceEdge=await page.locator("#modelColumns span").first().evaluate(node=>node.getBoundingClientRect().left);
+        const aligned=await choices.evaluateAll(rows=>rows.map(row=>[
+          row.querySelector(".model-price").getBoundingClientRect().left,
+          row.querySelector(".model-limit").getBoundingClientRect().right,
+        ]));
+        assert.ok(aligned.every(([left,right])=>Math.abs(left-priceEdge)<=1 && Math.abs(right-capacityEdge)<=1),
+          "Compact prices start under the model name and capacities line up on the right");
+        assert.ok(await choices.evaluateAll(rows=>rows.every(row=>{
+          const name=row.querySelector(".model-name").getBoundingClientRect();
+          const capacity=row.querySelector(".model-limit").getBoundingClientRect();
+          return capacity.top<name.bottom && name.top<capacity.bottom;
+        })),"The capacity appears beside the name, above the price");
         const first=choices.first();
         await page.locator("#modelSearch").focus();
         assert.ok(await first.locator(".model-description").isHidden());
         assert.ok((await priced.locator(".model-rate").boundingBox()).width>40,"Rates are legible before focusing a model");
-        assert.match(await page.locator("#modelList").evaluate(list=>getComputedStyle(list,"::before").content),/per 1M tokens/);
+        assert.equal(await priced.locator(".model-rate").innerText(),"USD 1 in · 2 out / 1M tokens");
         await priced.focus();
         assert.ok((await priced.locator(".model-rate-units").boundingBox()).width>1);
         assert.ok(await page.locator('[data-model="sample"] .model-star').isVisible());

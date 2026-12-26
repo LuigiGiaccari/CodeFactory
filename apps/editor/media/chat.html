@@ -467,7 +467,8 @@
   <div class="git-review-controls">
     <label>Changes to review <select id="gitReviewScope"><option value="uncommitted">Uncommitted changes</option><option value="base">Branch against base</option><option value="commit">Selected commit</option></select></label>
     <label id="gitReviewRefLabel" hidden>Git revision <input id="gitReviewRef" maxlength="240"></label>
-    <button id="gitReviewRefresh" type="button" title="Reload changes and reset the selection">Refresh</button>
+    <button id="gitReviewRefresh" type="button" title="Keep your choices for this comparison. New changes start unchecked.">Refresh</button>
+    <button id="gitReviewNextBatch" type="button" hidden title="Preview the next group of unchecked or uncovered changes without calling a model">Prepare next batch</button>
     <button id="runGitReview" type="button" disabled>Run review</button>
   </div>
   <div id="gitReviewCoverage" hidden>
@@ -477,6 +478,19 @@
       <button id="gitReviewClear" type="button">Clear</button>
     </div>
     <div id="gitReviewLimits"></div>
+    <div class="git-review-filters">
+      <input id="gitReviewPath" type="search" aria-label="Filter changes by path" placeholder="Filter by path" autocomplete="off" spellcheck="false">
+      <select id="gitReviewStage" aria-label="Filter changes by stage">
+        <option value="">All stages</option><option value="staged">Staged</option><option value="unstaged">Unstaged</option><option value="untracked">Untracked</option>
+      </select>
+      <select id="gitReviewFilter" aria-label="Filter by review coverage">
+        <option value="">All changes</option><option value="included">Included</option><option value="partial">Partial</option><option value="excluded">Excluded</option><option value="unchecked">Unchecked</option>
+      </select>
+      <button id="gitReviewResetFilters" type="button" hidden>Reset filters</button>
+    </div>
+    <div id="gitReviewMatchCount" role="status"></div>
+    <label id="gitReviewBatch" hidden><input type="checkbox" id="gitReviewRemaining"> Skip hunks already reviewed in this comparison</label>
+    <div id="gitReviewUpdates" role="status"></div>
     <div id="gitReviewFiles" role="group" aria-label="Select changes for review"></div>
   </div>
   <p id="gitReviewStatus" role="status"></p><div id="gitReviewResults"></div>

@@ -1,5 +1,4 @@
 const assert = require("node:assert/strict");
-const {openWritingTools} = require("../apps/editor/tests/conversation-tools.cjs");
 const draft = "Check cache accounting in the usage fixture.";
 const improved = "Compare cache reads and writes for each request.";
 
@@ -25,7 +24,6 @@ async function verify(frame,verifyFiles) {
   await frame.locator("#prompt").fill(draft);
   await frame.locator("#models").click();
   await frame.locator('[data-model="sample"] .model-choice').click();
-  await openWritingTools(frame);
   await frame.locator("#improve").click();
   await frame.locator("#rewriteDialog[open] #rewriteDiff").waitFor();
   assert.equal(await frame.locator("#rewrittenPrompt").textContent(),improved);
@@ -114,7 +112,10 @@ async function verify(frame,verifyFiles) {
   assert.ok(await dialog.getByRole("button",{name:"Next request match"}).isDisabled());
   await search.fill("");
   assert.equal(await matches.count(),0);
-  await expand("usageBudgetDetails");
+  const editThreshold=dialog.locator("#usageEditThreshold");
+  if (await editThreshold.isVisible()) {
+    if (await dialog.locator("#usageBudgetDetails").getAttribute("open")===null) await editThreshold.click();
+  } else await expand("usageBudgetDetails");
   await dialog.locator("#budgetCurrency").fill("USD");
   await dialog.locator("#budgetAmount").fill("5.25");
   await dialog.getByRole("button",{name:"Save threshold"}).click();

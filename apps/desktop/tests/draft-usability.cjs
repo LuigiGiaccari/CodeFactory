@@ -49,6 +49,23 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   await page.locator("#jobCommand").fill("node");
   await page.locator("#addJobArg").click();
   await page.locator("#jobArgs input").first().fill("--version");
+  const preview=page.locator("#jobPreview");
+  const folder=preview.locator("summary"), pathDisplay=preview.locator("#jobDirectory");
+  assert.ok(await pathDisplay.isHidden());
+  assert.match(await preview.locator("#jobCommandPreview").innerText(),/node --version/);
+  assert.ok((await preview.locator("#jobCommandPreview").boundingBox()).y < (await folder.boundingBox()).y);
+  await folder.press("Enter");
+  assert.ok(await pathDisplay.isVisible());
+  await folder.press("Space");
+  const argument=page.locator("#jobArgs input").first();
+  const command=preview.locator("#jobCommandPreview");
+  const singleLine=(await command.boundingBox()).height;
+  await argument.fill("long argument ".repeat(20));
+  await preview.getByRole("button",{name:"Show full command"}).click();
+  assert.ok((await command.boundingBox()).height>singleLine);
+  await preview.getByRole("button",{name:"Collapse command"}).press("Enter");
+  await argument.fill("--version");
+  await preview.getByRole("button",{name:"Show full command"}).waitFor({state:"hidden"});
   const jobSize=await page.evaluate(()=>[innerWidth,innerHeight]);
   await resize([760,560]);
   assert.ok(await page.locator("#jobStart").evaluate(button=>{
@@ -109,8 +126,7 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   await require("./rewrite-with-pastes.cjs")(page,calls);
   pass("Improve a short instruction beside a folded log over 24,000 characters, opt in to rewrite a paste, and undo both with exact content");
   await prompt.fill(original);
-  await page.locator("#writingTools").click();
-  await page.locator("#improve").click();
+  await page.getByRole("button",{name:"Improve prompt",exact:true}).click();
   const rewrite=page.locator("#rewriteDialog[open]");
   await rewrite.locator("#rewriteDiff del").first().waitFor();
   await rewrite.locator("#rewriteVersions summary").click();
@@ -174,7 +190,7 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
     updated:button.querySelector("time").title
   }));
   assert.equal(row.description,["Open here",...(row.unread ? ["Unread reply"] : []),
-    "Unsent attachments. Open to review them.",model,"Updated "+row.updated].join(" · "));
+    "Unsent attachments. Open to review them.","Ready for review",model,"Updated "+row.updated].join(" · "));
   await page.locator("#draftsToggle").click();
   assert.equal(await query.inputValue(),"unfinished next message");
   await query.fill("CONTEXT.TXT");

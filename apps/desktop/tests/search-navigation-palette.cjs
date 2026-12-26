@@ -45,6 +45,20 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   assert.equal(await page.locator("#command-sideFindFile kbd").textContent(),"Ctrl+P");
   await commands.press("Enter");
   await page.locator("#quickOpenInput").press("Escape");
+  await findAction("Review Git changes");
+  assert.equal(await commands.getAttribute("aria-activedescendant"),"command-gitReview");
+  await commands.press("Enter");
+  await page.locator("#gitReviewDialog[open]").waitFor();
+  await page.locator("#closeGitReview").click();
+  await findAction("saved passages");
+  assert.equal(await page.locator("#command-showBookmarks").count(),1);
+  for (const [label,id] of [["Check PR status","checkBranchPR"],["Rename…","renameChat"],["Copy original prompt","copyPrompt"],
+      ["Export as Markdown…","exportChat"],["Report a bug…","troubleshoot"],["Delete conversation…","deleteChat"],
+      ["Side question","sideLabel"],["Queue follow-up with files…","queueWithFiles"]]) {
+    await commands.fill(label);
+    assert.equal(await list.locator("#command-"+id).count(),1,label);
+  }
+  await commands.press("Escape");
   for (const [name,id] of [["File diffs","railDiffs"],["File browser","railFiles"],["Web browser","railBrowser"]]) {
     await findAction(name);
     await list.getByRole("option",{name,exact:true}).waitFor();

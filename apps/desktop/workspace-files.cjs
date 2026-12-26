@@ -428,6 +428,34 @@ async function previewFile(workspace, ref, atLine, readTextPage, page) {
   } catch (error) { throw readableError(error, "This file no longer exists in the workspace."); }
 }
 
+// A partial preview is never a full file comparison. Read a requested range
+// through the same bounded reader as Files, retaining its absolute line numbers.
+async function compareFiles(request,folders,checkRoot,replacementDiff,readTextPage) {
+  async function read(source) {
+    const entry=folders.find(folder=>folder.repository===source?.repository);
+    if (!entry || typeof source?.path!=="string") throw Error("Choose a file in this conversation.");
+    if (entry.repository) await checkRoot(entry.root);
+    const range=source.range;
+    const page=range && {startLine:range.startLine,endLine:range.endLine};
+    const preview=await previewFile(entry.root,source.path,undefined,page ? readTextPage : undefined,page);
+    if (!page) {
+      if (preview.truncated) throw Error(source.path+" exceeds 64 KiB. Choose line ranges to compare.");
+      return {text:preview.text,revision:preview.revision};
+    }
+    if (preview.truncated && (!preview.firstLine || preview.hasNext && preview.lastLine<page.endLine))
+      throw Error("Choose fewer lines in "+source.path+" to fit the 512 KiB preview limit.");
+    const lines=preview.text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) || [];
+    const first=page.startLine-(preview.firstLine || 1);
+    const selected=lines.slice(first,first+page.endLine-page.startLine+1);
+    if (!selected.length) throw Error("The range starts beyond the end of "+source.path+".");
+    return {text:selected.join(""),revision:preview.revision,
+      range:{startLine:page.startLine,endLine:page.startLine+selected.length-1}};
+  }
+  const [before,after]=await Promise.all([read(request.before),read(request.after)]);
+  return {...replacementDiff(before.text,after.text),beforeRange:before.range,afterRange:after.range,
+    revisions:[before.revision,after.revision]};
+}
+
 // Re-read full lines through the same bounded, alias-safe preview used by Files.
 // Never use a search snippet or renderer-provided text as attachment content.
 async function searchExcerpt(root,range,readTextPage,selectionFromPreview,repositoryLabel) {
@@ -536,5 +564,5 @@ async function attachmentSource(workspace,item,readTextPage,readImage) {
   return {text};
 }
 
-module.exports = {treeOperation,listDirectory, previewFile, findFiles, findText, resolveLocations, searchRepositories,findInRepositories,searchExcerpt,
+module.exports = {treeOperation,listDirectory, previewFile, compareFiles, findFiles, findText, resolveLocations, searchRepositories,findInRepositories,searchExcerpt,
   attachmentRange,attachmentSource,discoverDiffRepositories,diffRepositoryRoot};

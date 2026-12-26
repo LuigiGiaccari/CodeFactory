@@ -30,6 +30,11 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     const workspaceSummary=await dialog.locator(".resource-bulk").boundingBox();
     const chatSummary=await dialog.locator(".resource-summary").boundingBox();
     assert.ok(chatSummary.x>=workspaceSummary.x+workspaceSummary.width && chatSummary.y===workspaceSummary.y);
+    assert.deepEqual(await dialog.locator(".resource-columns span").allTextContents(),["Instructions","Tokens","Enabled","In chat"]);
+    assert.ok(await check("fixture-keep").evaluate(input=>{
+      const enable=input.previousElementSibling;
+      return enable.matches('[role="switch"]') && enable.getBoundingClientRect().right<input.getBoundingClientRect().left;
+    }),"Workspace enablement precedes the chat selection visually and by keyboard");
     assert.ok(await check("fixture-keep").evaluate(input=>
       getComputedStyle(input.closest(".resource-row")).boxShadow!=="none"));
     const column = await dialog.locator(".resource-columns .resource-tokens").boundingBox();
@@ -67,6 +72,7 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     await filter.fill("");
     assert.ok(await check("fixture-keep").isChecked());
     await showAgents();
+    assert.equal(await generic.evaluate(input=>getComputedStyle(input).gridColumnStart),"4");
     await agent.check();
     assert.equal(await dialog.locator("#resourceSelected").textContent(),"3 selected");
     await fs.writeFile(fresh,"Inspect a new fixture.",{flag:"wx"});
@@ -85,6 +91,9 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     assert.match(warning,/fixture-reviewer/);
     assert.match(warning,/0 added, 2 removed/);
     assert.ok(await check("fixture-keep").isChecked());
+    const disabledRow=dialog.locator(".resource-row").filter({has:page.getByRole("checkbox",{name:"Use fixture-gone in this chat"})});
+    assert.equal(await disabledRow.locator(".resource-off").innerText(),"Off");
+    assert.ok(await check("fixture-gone").isChecked(),"Unavailable choices remain selected until explicitly cleared");
     assert.ok(await apply.isDisabled());
     await check("fixture-gone").uncheck();
     assert.ok(await apply.isDisabled());

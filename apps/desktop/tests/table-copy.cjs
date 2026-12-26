@@ -43,6 +43,29 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   const menu = first.getByRole("group",{name:"Copy table format"});
   assert.ok(await menu.isHidden());
   assert.equal(await readClipboard(),markdown+"\n");
+  await first.getByRole("button",{name:"Expand table"}).click();
+  const expanded=page.locator("dialog.expanded-table");
+  await expanded.getByRole("button",{name:"Find in table"}).click();
+  const filter=expanded.getByRole("searchbox");
+  await filter.fill("Flag");
+  await expanded.getByLabel("Matching rows only").check();
+  const filtered=expanded.getByRole("button",{name:"Copy 1 row",exact:true});
+  await filtered.click();
+  await expanded.getByText("Copy 1 row as Markdown",{exact:true}).click();
+  assert.equal(await readClipboard(),markdown.split("\r\n").slice(0,3).join("\r\n")+"\r\n");
+  await filter.fill("Guide");
+  await filtered.click();
+  await expanded.getByText("Copy 1 row for spreadsheet",{exact:true}).click();
+  assert.equal(await readClipboard(),sheet.split("\r\n").filter((_,i)=>i!==1).join("\r\n"));
+  await filter.fill("missing");
+  assert.equal(await expanded.locator("tbody tr:visible").count(),0);
+  await expanded.getByRole("button",{name:"Copy all",exact:true}).click();
+  assert.ok(await expanded.getByText("Copy 0 rows as Markdown",{exact:true}).isDisabled());
+  await expanded.getByText("Copy all as Markdown",{exact:true}).click();
+  assert.equal(await readClipboard(),markdown+"\n");
+  await expanded.getByRole("button",{name:"Close table",exact:true}).click();
+  await expanded.waitFor({state:"detached"});
+  assert.equal(await first.locator("tbody tr:visible").count(),2);
 
   const second = tables.nth(1);
   await second.getByRole("button",{name:"Copy table",exact:true}).press("Space");
@@ -86,6 +109,8 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await emit({type:"clear"},{type:"running"},{type:"delta",text:
     ["| Ledger | From | To | Amount | Date |","| --- | --- | --- | ---: | --- |",...many].join("\n")},{type:"finished"});
   await region.locator("tbody tr").nth(49).waitFor();
+  assert.ok(await region.evaluate(el=>el.scrollHeight<=el.clientHeight+1),
+    "The transcript owns vertical scrolling until Expand is used");
   const expand=region.getByRole("button",{name:"Expand table"});
   await expand.click();
   const dialog=page.getByRole("dialog",{name:"Expanded table"});

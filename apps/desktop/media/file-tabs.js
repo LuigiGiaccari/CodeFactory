@@ -15,7 +15,7 @@ function fileGlyph(path) {
   return icon;
 }
 
-function createFileTabs(by,storage,open) {
+function createFileTabs(by,storage,open,comparison) {
   const strip=by("sideFileTabs"), pin=by("sidePinFile");
   const pinGlyph=by("sideTabPin");
   const keyOf=location=>JSON.stringify([location.repository || "",location.path]);
@@ -75,7 +75,7 @@ function createFileTabs(by,storage,open) {
   }
   function revealTab(tab) {
     if (!tab || !strip.clientWidth || strip.scrollWidth <= strip.clientWidth) return;
-    const bounds=tab.getBoundingClientRect(), viewport=strip.getBoundingClientRect();
+    const bounds=tab.parentElement.getBoundingClientRect(), viewport=strip.getBoundingClientRect();
     if (bounds.right > viewport.right) strip.scrollLeft+=bounds.right-viewport.right;
     else if (bounds.left < viewport.left) strip.scrollLeft+=bounds.left-viewport.left;
   }
@@ -124,7 +124,22 @@ function createFileTabs(by,storage,open) {
       node.onclick=()=>open(location);
       return node;
     });
-    strip.replaceChildren(...nodes);
+    // Connect the new groups before moving controls, so keyboard focus
+    // survives pinning and the measured tab includes both action buttons.
+    const previous=[...strip.children];
+    let tools=by("sidePreviewActions");
+    for (const node of nodes) {
+      const group=document.createElement("span");
+      group.setAttribute("role","presentation");
+      group.append(node);
+      strip.append(group);
+      if (visible && node.dataset.key===active) tools=group;
+    }
+    if (pin.parentElement!==tools) {
+      tools.moveBefore(pin,null);
+      tools.moveBefore(by("sideCloseFile"),null);
+    }
+    for (const group of previous) group.remove();
     strip.hidden=!nodes.length;
     const visibleTab=nodes.find(node=>node.dataset.key===focusKey);
     if (focused) visibleTab?.focus({preventScroll:true});
@@ -133,6 +148,8 @@ function createFileTabs(by,storage,open) {
     pin.title=pinned ? "Unpin this file preview" : "Pin this file preview";
     pin.setAttribute("aria-pressed",String(pinned));
     pin.disabled=!current || (!pinned && !current.revision);
+    comparison?.update(current?.revision && allowed(current) ? current : undefined,
+      list.filter(item=>keyOf(item)!==active && pins.has(keyOf(item))));
   }
   function unpin(key) {
     if (!pins.delete(key)) return;
@@ -148,7 +165,7 @@ function createFileTabs(by,storage,open) {
     flush(); render();
   };
   strip.onkeydown=event=>{
-    const nodes=[...strip.children], index=nodes.indexOf(event.target);
+    const nodes=[...strip.querySelectorAll('[role="tab"]')], index=nodes.indexOf(event.target);
     if (index<0 || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key==="Delete" && pins.has(event.target.dataset.key)) {
       event.preventDefault(); unpin(event.target.dataset.key); return;

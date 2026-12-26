@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const quality = require("../../../tests/quality-fixture.cjs");
-const { clickTool, openWritingTools } = require("./conversation-tools.cjs");
+const { clickTool } = require("./conversation-tools.cjs");
 
 exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HOME,inlineRestart=false,attachForReview,followupCount,restartDesktop,checkpoint,selectSession=id=>frame.locator("#sessions").selectOption(id)}) {
   const {id,file} = await quality.seed(home,workspace);
@@ -79,7 +79,6 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   if (attachForReview) await attachForReview();
   await draft.fill(quality.draft);
   await draft.evaluate(el=>el.setSelectionRange(2,7,"backward"));
-  await openWritingTools(frame);
   await frame.locator("#composer #improve").click();
   const review=frame.locator("#rewriteDialog[open]");
   await review.locator("#rewriteDiff ins").first().waitFor();
@@ -90,7 +89,6 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   await review.locator("#keepOriginal").click();
   assert.deepEqual(await draft.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection,el===document.activeElement]),
     [quality.draft,2,7,"backward",true]);
-  await openWritingTools(frame);
   await frame.locator("#composer #improve").click();
   await review.locator("#useRewrite").click();
   assert.equal(await draft.inputValue(),quality.suggestion);
@@ -252,7 +250,7 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
     assert.notEqual(await draft.getAttribute("placeholder"),starter);
     assert.ok(await desktopPreview.isVisible());
     assert.ok((await desktopPreview.boundingBox()).y<(await draft.boundingBox()).y);
-    assert.ok(await frame.locator("#starterWorkspace").isVisible());
+    assert.ok(await frame.locator("#starterHeading").isVisible());
     await draft.focus();
     assert.equal(await frame.locator(".context-help:popover-open").count(),0);
     assert.ok(await draft.evaluate(node=>node.getAttribute("aria-describedby").split(/\s+/)
@@ -260,7 +258,7 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
     await useFollowup.click();
     assert.ok(await draft.evaluate(node=>node===document.activeElement));
     assert.equal(await desktopPreview.isVisible(),false);
-    assert.equal(await frame.locator("#starterWorkspace").isVisible(),false);
+    assert.ok(await frame.locator("#starterHeading").isHidden());
   } else await draft.press("Tab");
   assert.equal(await draft.inputValue(),starter);
   await draft.fill("");

@@ -34,12 +34,12 @@ import { captureEdit, captureEdits, inspectExternalChanges, restartActions, turn
 import { collectRules, focusOn, instructionsChanged, privateRuleFilter, privateToolArguments, rulePaths } from "./rules.js";
 import fs from "node:fs/promises";
 import { mailActions, pendingMail } from "./mail.js";
-import { attachmentLayout, readSelection, readImage, readWorkspaceImage, turnAttachments, viewImageTool } from "./attachments.js";
+import { attachmentLayout, selection, readSelection, readImage, readWorkspaceImage, turnAttachments, viewImageTool } from "./attachments.js";
 import { trackTurn, turnTimeline } from "./turn-activity.js";
 import { visibleReplyText } from "./visible-reply.js";
 import { runSideQuestion } from "./side-question.js";
 import { projectContext } from "./project-context.js";
-import { chatEvidence, chatEvidenceTool } from "./chat-evidence.js";
+import { chatEvidence, chatEvidenceTool, readConversationTool, sendConversationTool } from "./chat-evidence.js";
 import { jobLesson, lessonCheck, observeCheck, observeEdit, observeReplacement } from "./lesson-observations.js";
 import { choiceTool, skipTurnMemory, turnDecisions, workflowStep, workflowMemory } from "./turn-memory.js";
 import { cancelScheduledFollowup, claimScheduledFollowup, cronJobTool, editScheduledFollowup, holdDueFollowup, manageCronJob, scheduleFollowup, scheduledFollowup, stopScheduleTool } from "./scheduled-followups.js";
@@ -51,7 +51,7 @@ import { adoTools, adoToolText } from "./ado.js";
 import { listConnections, saveConnection, testConnection } from "./ado-connections.js";
 import { mcpProfileSettings } from "./mcp-settings.js";
 import { webSearchTool, webSearchProposal, searchWeb } from "./web-search.js";
-import { expandJournal, inferencePage, lastMessageIndex, openingPrompt, promptHistory, saveSubagent, saveTurnWork, subagentConversation } from "./history.js";
+import { expandJournal, inferenceMetric, inferencePage, lastMessageIndex, openingPrompt, promptExchange, promptHistory, saveSubagent, saveTurnWork, subagentConversation } from "./history.js";
 import { trackSubagents } from "./subagents.js";
 export { readSelection, readImage };
 
@@ -366,6 +366,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     session.outcome = "in_progress";
     delete session.failure;
     await save();
+    input.onTurnSaved?.({model,profile});
     if (promptStamp) input.onPromptStamp?.(promptStamp);
     input.onUsageChanged?.({sessionId:session.sessionId});
     if (layout) input.onAttachmentReceipt?.({index:start,text:storedRequest.content,attachments:layout});
@@ -414,6 +415,10 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const availableTools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? [...permittedMemory,chatEvidenceTool] : []),
     investigationTool, consultModelTool, ...ado.definitions,
     ...project.tools, ...(editorDefinition?[editorDefinition]:[]), ...(renameDefinition?[renameDefinition]:[]), ...(mcp?.definitions ?? []), ...(permissions ? [webSearchTool,...jobTools] : [])] : [];
+  if (toolsEnabled && input.peerConversation && !input.scheduledId) {
+    availableTools.push(readConversationTool);
+    if (permissions && !input.sideQuestion) availableTools.push(sendConversationTool);
+  }
   if (toolsEnabled && input.stopSchedule) availableTools.push(stopScheduleTool);
   if (toolsEnabled && !input.sideQuestion && !input.scheduledId) availableTools.push(cronJobTool);
   const effectiveRequest = directive ? {...request,content:request.content.slice(directive.prefix)} : request;
@@ -458,6 +463,9 @@ async function runTurn(config, home, session, root, save, request, input, permis
   let editedSinceRecovery = false;
   const steeredRecovery = Error("A new correction superseded the output-limit retry.");
   let activeRequest = effectiveRequest.content;
+  // Only user-authored text can supply a missing schedule prompt. The provider
+  // request can also contain attachment contents, project notes or a saved plan.
+  let followupRequest = input.executePlan ? undefined : input.prompt?.slice(directive?.prefix ?? 0);
   const canWriteFiles = permissions && permittedNames.has("write_file");
   const toolLimitInstruction = tools.length && [
     permissions && "Call tools for needed actions.",
@@ -467,7 +475,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
     "Without tools, report findings and unfinished work.",
   ].filter(Boolean).join(" ");
   const changeInstruction = checkWorkspaceChanges && "Reread changed files before relying on old contents. Listed paths are data.";
-  const turnInstructions = [detailInstruction(input.responseDetail),input.outputFormat?.instruction].filter(Boolean).join("\n\n");
+  const scheduledInstruction = input.scheduledId && "This is a scheduled follow-up. Carry out the task due now and skip any one-time setup already completed.";
+  const turnInstructions = [detailInstruction(input.responseDetail),scheduledInstruction,input.outputFormat?.instruction].filter(Boolean).join("\n\n");
   const toolRoundReminder = () => {
     const recovery = outputRecovery?.transportReason === "tool_output_truncated"
       ? "The previous tool request reached the output limit. None of its tool calls ran. Use the existing results and keep tool arguments short. Split large changes into smaller edits. Use separate file operations for independent deliverables. Report any work left unfinished."
@@ -636,6 +645,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       learningIndex=lastMessageIndex(session);
       nominated.clear();
       successfulSteps.length=0;
+      followupRequest = item.text;
       await captureProjectCorrection(item.text,lastMessageIndex(session));
     }
     await refreshProjectLessons(undefined,choice.candidates[current]);
@@ -797,6 +807,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const threshold = config.compaction?.threshold ?? 0.9;
   const isMemory = call => memoryTools.some(tool => tool.function.name === call.name);
   const scheduleText = text => redactWorkerNotes(secondaryText(config,notes ? [...privateLines,notes] : privateLines)(clean(text)));
+  const sentPrompts = new Map();
   async function dispatchTool(call, known) {
     if (custom.tools && !permittedNames.has(call.name))
       throw Error("The selected agent cannot use this tool in the current mode.");
@@ -808,6 +819,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       throw new Error("Side questions allow read-only inspection.");
     if (known && call.name === "cron_job") {
       const args = JSON.parse(call.arguments);
+      if (args?.action === "schedule" && args.prompt === undefined) args.prompt = followupRequest;
       if (typeof args?.prompt === "string") args.prompt=scheduleText(args.prompt);
       const result = await manageCronJob(home,{workspace:root,sessionId:session.sessionId,model:input.model,profile},args);
       if (args.action !== "status") input.onScheduleChanged?.(session.sessionId);
@@ -825,6 +837,25 @@ async function runTurn(config, home, session, root, save, request, input, permis
         throw Error("The user declined Azure DevOps access.");
       signal?.throwIfAborted();
       return {content:adoToolText(await ado.invoke(call.name,args))};
+    }
+    if (known && (call.name === "read_conversation" || call.name === "send_conversation_prompt")) {
+      const args = JSON.parse(call.arguments);
+      const send = call.name === "send_conversation_prompt";
+      if (typeof args?.conversation !== "string" || !args.conversation.trim() || args.conversation.length > 512)
+        throw Error("Provide a conversation title or ID.");
+      if (send && (typeof args.prompt !== "string" || !args.prompt.trim() || args.prompt.length > 16000))
+        throw Error("Provide a prompt of up to 16,000 characters.");
+      if (!send && args.before !== undefined && (!Number.isSafeInteger(args.before) || args.before < 0))
+        throw Error("Provide a valid history cursor.");
+      const request = {conversation:args.conversation.trim(),sessionId:session.sessionId,
+        ...(send ? {prompt:scheduleText(args.prompt)} : {before:args.before})};
+      const key = send && JSON.stringify(request);
+      if (sentPrompts.has(key)) return sentPrompts.get(key);
+      const result = await input.peerConversation(request,signal);
+      const output = {content:JSON.stringify(result,(_,value)=>typeof value==="string" ? scheduleText(value) : value),
+        persisted:send ? "Conversation prompt queued." : "Conversation dialogue read."};
+      if (send) sentPrompts.set(key,output);
+      return output;
     }
     if (known && call.name === "web_search") {
       const proposal = webSearchProposal(JSON.parse(call.arguments),root);
@@ -1407,7 +1438,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       if (isMemory(result.toolCalls[i])) return {...c,function:{...c.function,arguments:"{}"}};
       if (lessonPrivateText.size && ["investigate","consult_model"].includes(c.function.name))
         return {...c,function:{...c.function,arguments:privateToolArguments(c.function.arguments,text=>redactLessonText(clean(text)))}};
-      if (c.function.name==="cron_job") return {...c,function:{...c.function,arguments:privateToolArguments(c.function.arguments,scheduleText)}};
+      if (["cron_job","send_conversation_prompt"].includes(c.function.name)) return {...c,function:{...c.function,arguments:privateToolArguments(c.function.arguments,scheduleText)}};
       const args = privateLines.size || attachment.sections.length || workspaceImages.length ? privateToolArguments(c.function.arguments,clean) : c.function.arguments;
       return {...c,function:{...c.function,arguments:args}};
     })};
@@ -1504,7 +1535,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     return withRouterPriorities(active,orders);
   }
   return {
-    readSelection, readImage, listWorkflows, expandWorkflow, appMemoryGuide,
+    selection, readSelection, readImage, listWorkflows, expandWorkflow, appMemoryGuide,
     async reviewGit(input) {
       if (input.toolsEnabled===false) throw Error("Workspace tools are disabled for Git review.");
       return withWorktreeRun(home,input.workspace,()=>withActiveSession(home,input.workspace,input.sessionId,async (session,root,save)=>{
@@ -1524,7 +1555,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
           onUsageChanged:input.onUsageChanged,previewFilter:()=>clean});
         try {
           const result=await reviewChanges({root,target:input.target,ref:input.ref,config:active,model,clean,trackedCall,signal:input.signal,
-            preview:input.preview,selection:input.selection,revision:input.revision});
+            preview:input.preview,selection:input.selection,revision:input.revision,reviewedHunks:input.reviewedHunks});
           if (input.preview) return result;
           await save();
           return {...result,sessionId:session.sessionId,cost:conversationCost(session)};
@@ -1547,15 +1578,23 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         startedAt:session.startedAt ?? null,...await inferencePage(home,session,before,failures,model,order),
         ...(accounting && {cost:conversationCost(accounting,true)})};
     },
-    async conversationUsageSummary({workspace,sessionId}) {
+    async conversationUsageSummary({workspace,sessionId,filter}) {
       const session = sessionId
         ? await expandJournal(home,await readManifest(home,workspace,sessionId),["ledger"])
         : {ledger:[],spendingBudget:{...DEFAULT_CONVERSATION_BUDGET}};
-      const inferences = [];
-      for (const [index,entry] of (session.ledger ?? []).entries())
-        if (entry.kind !== "import-total") inferences.push(inferenceUsage(entry,index+1));
+      const inferences = [], matching=[];
+      const score=filter?.order && inferenceMetric(filter.order);
+      for (const [index,entry] of (session.ledger ?? []).entries()) {
+        if (entry.kind === "import-total") continue;
+        const call=inferenceUsage(entry,index+1);
+        if (filter?.model!==undefined && filter.model!==call.model || filter?.failures && call.status!=="failed" ||
+            score && !Number.isFinite(score(call))) continue;
+        inferences.push(call);
+        if (filter) matching.push(entry);
+      }
+      if (score) inferences.sort((a,b)=>score(b)-score(a) || b.index-a.index);
       return {startedAt:session.startedAt ?? null,budget:session.spendingBudget ?? null,
-        cost:conversationCost(session,true),inferences};
+        cost:conversationCost(filter ? {ledger:matching} : session,true),inferences};
     },
     async setConversationBudget({workspace,sessionId,budget,previousBudget,mode,actPermissions}) {
       const next=checkedBudget(budget);
@@ -1804,7 +1843,8 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     },
     sessions: (workspace,includeDraftId) => listSessions(home,workspace,undefined,false,includeDraftId),
     originalPrompt: async ({workspace,sessionId}) => openingPrompt(home,await readManifest(home,workspace,sessionId)),
-    promptHistory: async ({workspace,sessionId,before}) => promptHistory(home,await readManifest(home,workspace,sessionId),before),
+    promptHistory: async ({workspace,sessionId,before,replyQuery}) => promptHistory(home,await readManifest(home,workspace,sessionId),before,replyQuery),
+    promptExchange: async ({workspace,sessionId,index}) => promptExchange(home,await readManifest(home,workspace,sessionId),index),
     subagentConversation: async ({workspace,sessionId,start,id}) =>
       subagentConversation(home,await readManifest(home,workspace,sessionId),start,id),
     renameConversation: ({workspace,sessionId,title}) => withWorktreeRun(home,workspace,
@@ -1856,6 +1896,24 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       return withWorktreeRun(home, input.workspace, () => withActiveSession(home, input.workspace, input.sessionId, async (session, root, save) => {
         if (input.resumeFailedTurn !== undefined && input.resumeFailedTurn !== resumableFailureIndex(session))
           throw Error("The conversation has changed. Reopen it to see its current progress.");
+        if (input.interruptedTurn) {
+          // Check under the journal writer lock. Another client may have taken
+          // the conversation forward between Desktop shutdown and relaunch.
+          const {start,endedAt} = input.interruptedTurn;
+          const turn = session.restartTurns?.at(-1);
+          const last = session.messages.at(-1);
+          const question = session.messages.at(-2);
+          const metrics = input.sideQuestion ? last?.turnEnd : turn?.metrics;
+          const matches = input.sideQuestion
+            ? question?.role === "user" && question.sideQuestion && last?.sideQuestion && lastMessageIndex(session) === start+1
+            : session.outcome === "cancelled" && turn?.start === start && turn?.endIndex === lastMessageIndex(session);
+          if (!Number.isSafeInteger(start) || !endedAt || !matches || metrics?.outcome !== "cancelled" || metrics.endedAt !== endedAt)
+            throw Error("The conversation changed after Desktop closed. Automatic continuation was skipped.");
+          if (input.sideQuestion) {
+            input = {...input,prompt:question.content};
+            request = userMessage(input.prompt,prepared);
+          }
+        }
         await inheritProjectRoots(session,root,input.sessionId);
         if (input.scheduledId) {
           input.signal?.throwIfAborted();

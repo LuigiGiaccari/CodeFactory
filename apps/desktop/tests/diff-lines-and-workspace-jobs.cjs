@@ -73,6 +73,11 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     const totals=page.locator("#projectDiffGroups button");
     const staged=page.locator("#diffGroup-staged"), unstaged=page.locator("#diffGroup-unstaged");
     await staged.waitFor();
+    assert.ok(await page.locator(".project-diff-filters").evaluate(filters=>{
+      const controls=[...filters.children];
+      return filters.scrollWidth<=filters.clientWidth+1 &&
+        controls.every(control=>control.offsetTop===controls[0].offsetTop && control.clientWidth>60);
+    }),"The docked path and change filters fit one row at 1280px");
     assert.deepEqual(await totals.allTextContents(),["Staged (101)","Unstaged (1)","Untracked (2)"]);
     assert.equal(await page.locator("#projectDiffPage").textContent(),"1–100 of 104");
     assert.equal(await page.locator('#projectDiffList [data-kind="unstaged"]').count(),0);
@@ -168,6 +173,12 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await reviewButton.getAttribute("aria-pressed"),"false");
     assert.equal(await progress.innerText(),"0 of 2 reviewed");
     assert.ok(await find.isHidden());
+    await page.locator("#diffReviewedNext").click();
+    await page.locator('#projectDiffList [aria-current][data-path="east/guide.md"]').waitFor();
+    assert.equal(await progress.innerText(),"1 of 2 reviewed");
+    await page.locator("#diffUndoReviewedNext").click();
+    await page.locator('#projectDiffList [aria-current][data-path="west/guide.md"]').waitFor();
+    assert.equal(await progress.innerText(),"0 of 2 reviewed");
     await gitFilter.selectOption("untracked");
     await queue.selectOption("remaining");
     await reviewButton.click();
@@ -240,6 +251,15 @@ module.exports=async function diffLinesAndJobs(executablePath) {
       return tops.length===3 && Math.max(...tops)-Math.min(...tops)<2;
     });
     assert.ok(await alignedHeadings(),"Docked Old, New and line range share a baseline");
+    assert.ok(await jump.evaluate(button=>{
+      const number=button.getBoundingClientRect(), sign=button.nextElementSibling.getBoundingClientRect();
+      const code=button.nextElementSibling.nextElementSibling.getBoundingClientRect();
+      const [oldLabel,newLabel,actions]=button.closest(".diff-section").querySelector(".diff-columns").children;
+      return sign.left-number.right>=6 && code.left-sign.right>=6 &&
+        Math.abs(newLabel.getBoundingClientRect().right-number.right)<1 &&
+        Math.abs(oldLabel.getBoundingClientRect().right-button.previousElementSibling.getBoundingClientRect().right)<1 &&
+        Math.abs(actions.getBoundingClientRect().left-code.left)<1;
+    }),"Diff signs have a dedicated gutter and the line range starts at the code column");
     assert.ok(await jump.evaluate(button=>{
       const old=button.previousElementSibling;
       return Math.abs(old.getBoundingClientRect().width-button.getBoundingClientRect().width)<1 &&

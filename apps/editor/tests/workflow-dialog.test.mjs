@@ -4,7 +4,23 @@ import test from "node:test";
 import vm from "node:vm";
 import { randomUUID } from "node:crypto";
 import { summarizeCosts } from "../../../packages/engine/accounting.js";
-import { usageMarkdown } from "../usage-summary.mjs";
+import { callsCsv, usageMarkdown } from "../usage-summary.mjs";
+
+test("filtered call reports retain ranking and scope, and exclude request data",()=>{
+  const filter={model:'=1+2,"test"',failures:true,order:"tokens"};
+  const snapshot={cost:{calls:1,tokens:{totalTokens:7},unknownCalls:1},inferences:[
+    {index:109,model:filter.model,status:"failed",kind:"completion",durationMs:345,usage:{inputTokens:5,outputTokens:2},
+      request:"private text",response:"private text"}
+  ]};
+  const csv=callsCsv(snapshot,filter), markdown=usageMarkdown(snapshot,{},filter);
+  assert.ok(csv.includes('109,"\'=1+2,""test""","completion","failed",345,5,,,2,7,'));
+  assert.ok(csv.includes('"Matching calls",1'));
+  assert.match(markdown,/\| 109 \|.*\| 345 \| 7 \|/);
+  for (const text of [csv,markdown]) {
+    assert.match(text,/Failed only · Most tokens/);
+    assert.doesNotMatch(text,/private text/);
+  }
+});
 
 const script = (await Promise.all(["context.js","actions.js","model-picker.js","act-permissions.js","mcp-settings.js","router-settings.js","insights.js","subagents.js","chat.js"].map(name=>fs.readFile(new URL("../media/"+name,import.meta.url),"utf8")))).join("\n");
 const desktopPaste = await fs.readFile(new URL("../../desktop/media/compact-paste.js",import.meta.url),"utf8");
@@ -43,7 +59,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
     getState:()=>saved.get("state"),setState:state=>saved.set("state",state)};
   const window = {codefactory:transport,addEventListener:(_event,fn)=>{receive=data=>fn({data});}};
   const document = {getElementById:get,querySelector:get,dispatchEvent(){},createElement:()=>({
-    dataset:{},children:[],style:{}, closest(){return null;}, focus(){document.activeElement=this;}, hidePopover(){},
+    dataset:{},children:[],style:{},classList:new Set(), closest(){return null;}, focus(){document.activeElement=this;}, hidePopover(){},
     getBoundingClientRect:()=>({top:0,bottom:0}), setAttribute(name,value){this[name]=value;},
     setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end;},
     replaceChildren(...children){this.children=children;},
@@ -99,6 +115,131 @@ for (const client of ["editor","desktop"]) test(client+" keeps reopened Git revi
     coverage:{reviewed:1,changes:1,hunks:1,partial:0,details:[]}});
   assert.match(status.textContent,/1 of 1 file changes reviewed/);
   assert.equal(run.disabled,false);
+});
+
+for (const client of ["desktop","editor"]) test(client+" keeps Git review choices on refresh and calls out changed rows",()=>{
+  const ui=view(client), scope=ui.get("gitReviewScope"), updates=ui.get("gitReviewUpdates");
+  function show(files) {
+    const request=ui.sent.at(-1),selected=files.filter(file=>file.selected).length;
+    ui.receive({type:"gitReviewPreviewResult",ticket:request.ticket,selected,tokens:450,files,
+      coverage:{reviewed:selected,changes:files.length,hunks:selected,partial:0,skipped:files.length-selected}});
+  }
+  const keep={id:"keep",scope:"unstaged",path:"a.txt",selected:true,hunks:1,stamp:"initial"};
+  const other={id:"other",scope:"staged",path:"a.txt",selected:false,hunks:0};
+  const gone={...keep,id:"gone",path:"b.txt"};
+  scope.value="uncommitted";
+  ui.click("gitReview");
+  show([other,keep,gone]);
+  ui.click("gitReviewRefresh");
+  assert.deepEqual([...ui.sent.at(-1).selection],["keep","gone"]);
+  show([other,{...keep,stamp:"changed"},{...other,id:"new",path:"c.txt"}]);
+  const rows=ui.get("gitReviewFiles").children;
+  assert.deepEqual(rows.map(row=>row.children[0].checked),[false,true,false]);
+  assert.deepEqual(rows.map(row=>row.dataset.update),[undefined,"changed","new"]);
+  assert.match(updates.textContent,/1 new .*1 changed.*1 removed.*b\.txt/);
+  ui.click("gitReviewRefresh");
+  assert.deepEqual([...ui.sent.at(-1).selection],["keep"]);
+  show([]);
+  ui.click("gitReviewRefresh");
+  assert.deepEqual([...ui.sent.at(-1).selection],[]);
+  show([{...keep,selected:false}]);
+  assert.equal(ui.get("runGitReview").disabled,true);
+  scope.value="commit";
+  ui.get("gitReviewRef").value="HEAD";
+  scope.onchange();
+  assert.equal(ui.sent.at(-1).selection,undefined);
+  show([keep]);
+  assert.equal(updates.textContent,"");
+});
+
+for (const client of ["desktop","editor"]) test(client+" reopens a scoped Git checklist and only edits visible rows",()=>{
+  const ui=view(client), scope=ui.get("gitReviewScope"), path=ui.get("gitReviewPath"), stage=ui.get("gitReviewStage");
+  function show(selected) {
+    const files=["one","two","three"].map((id,index)=>({
+      id,scope:index===0?"staged":"unstaged",path:index<2?"src/file.js":"notes.md",
+      selected:selected.includes(id),hunks:selected.includes(id)?1:0
+    }));
+    ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,selected:selected.length,tokens:450,files,
+      coverage:{reviewed:selected.length,changes:3,hunks:selected.length,partial:0,skipped:3-selected.length}});
+  }
+  scope.value="uncommitted";
+  ui.click("gitReview");
+  show(["one","two","three"]);
+  path.value="src/";
+  stage.value="unstaged";
+  stage.onchange();
+  assert.match(ui.get("gitReviewMatchCount").textContent,/1 of 3 visible · 2 selected hidden/);
+  ui.click("gitReviewClear");
+  assert.deepEqual([...ui.sent.at(-1).selection],["one","three"]);
+  show(["one","three"]);
+  ui.click("closeGitReview");
+  ui.click("gitReview");
+  assert.deepEqual([...ui.sent.at(-1).selection],["one","three"]);
+  show(["one","three"]);
+  assert.equal(path.value,"src/");
+  assert.equal(stage.value,"unstaged");
+  ui.click("runGitReview");
+  ui.receive({type:"gitReviewResult",ticket:ui.sent.at(-1).ticket,model:"fixture",findings:[],
+    coverage:{reviewed:2,changes:3,hunks:2,partial:0,details:[]}});
+  ui.click("gitReviewNextBatch");
+  const batch=ui.sent.at(-1);
+  assert.equal(batch.type,"gitReviewPreview");
+  assert.equal(batch.remaining,true);
+  assert.deepEqual([...batch.selection],["two"]);
+  show(["two"]);
+  assert.equal(ui.get("gitReviewNextBatch").hidden,true);
+  assert.equal(path.value,"");
+});
+
+test("Git suggests a second batch for a single partial file only after review",()=>{
+  const ui=view("desktop"), next=ui.get("gitReviewNextBatch");
+  ui.get("gitReviewScope").value="uncommitted";
+  ui.click("gitReview");
+  const coverage={reviewed:1,changes:1,hunks:32,partial:1,skipped:0,details:[]};
+  ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,selected:1,tokens:300,coverage,
+    files:[{id:"large",scope:"unstaged",path:"large.txt",selected:true,hunks:32,reason:"context or hunk limit"}]});
+  assert.equal(next.hidden,true);
+  ui.click("runGitReview");
+  ui.receive({type:"gitReviewResult",ticket:ui.sent.at(-1).ticket,model:"fixture",coverage,findings:[]});
+  assert.equal(next.hidden,false);
+  ui.click("gitReviewNextBatch");
+  assert.equal(ui.sent.at(-1).remaining,true);
+  assert.deepEqual([...ui.sent.at(-1).selection],["large"]);
+});
+
+test("desktop returns to a Git finding without a request and keeps only the checklist across chats",()=>{
+  const ui=view("desktop"), results=ui.get("gitReviewResults");
+  const locate=id=>ui.receive({type:"location",workspaceKey:"project",draftKey:"project."+id,conversationKey:id});
+  const coverage={reviewed:1,changes:1,hunks:1,partial:0,skipped:0,details:[]};
+  locate("first");
+  ui.click("gitReview");
+  ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,selected:1,tokens:300,coverage,
+    files:[{id:"change",scope:"unstaged",path:"test.txt",selected:true,hunks:1,stamp:"current"}]});
+  ui.click("runGitReview");
+  const ticket=ui.sent.at(-1).ticket;
+  ui.receive({type:"gitReviewResult",ticket,model:"fixture",coverage,
+    findings:[{message:"Verify this line",path:"test.txt",line:2,diff:"+line",scope:"unstaged",side:"after"}]});
+  const link=results.children[0].querySelector(".git-review-meta").children[0];
+  results.scrollTop=42;
+  link.onclick({preventDefault(){}});
+  assert.equal(ui.sent.at(-1).type,"openGitReviewLine");
+  ui.receive({type:"gitReviewLocation",ticket,index:0});
+  assert.equal(ui.get("gitReviewDialog").open,false);
+  const count=ui.sent.length;
+  results.scrollTop=0;
+  ui.click("backToGitReview");
+  assert.equal(ui.active(),"gitReviewDialog");
+  assert.equal(ui.sent.length,count);
+  assert.equal(results.scrollTop,42);
+  locate("second");
+  assert.equal(ui.get("backToGitReview").hidden,true);
+  assert.equal(results.children.length,0);
+  ui.click("gitReview");
+  assert.equal(ui.sent.at(-1).selection,undefined);
+  locate("first");
+  ui.click("gitReview");
+  assert.deepEqual([...ui.sent.at(-1).selection],["change"]);
+  assert.equal(results.children.length,0);
 });
 
 test("editor shows only the current context query error and clears it on retry",()=>{
@@ -174,7 +315,12 @@ test("editor scopes context queries and pending results to the displayed convers
 
 for (const client of ["desktop","editor"]) test(client+" manages workspace availability and chooses instructions for this chat",()=>{
   const ui=view(client), key="chat", rows=ui.get("resourceRows"), bulk=ui.get("toggleResourceGroup");
-  const controls=name=>rows.children.find(row=>row.children.some(node=>node["aria-label"]==="Use "+name+" in this chat")).children;
+  const controls=name=>{
+    const role="Use "+name+" in this chat";
+    const cells=rows.children.find(row=>row.children.some(node=>node["aria-label"]===role)).children;
+    return [cells[0],cells.find(node=>node["aria-label"]===role),cells.find(node=>node.role==="switch"),
+      cells.find(node=>node.className?.includes("resource-tokens"))];
+  };
   const change=(input,checked)=>{assert.ok(!input.disabled);input.checked=checked;input.onchange();};
   ui.receive({type:"location",workspaceKey:"project",draftKey:"project.chat",conversationKey:key});
   ui.receive({type:"ready",sessions:[],conversationKey:key,modelCatalog:[],presets:[],favoriteModels:[],canChooseCustomizations:true});
@@ -1227,7 +1373,10 @@ test("desktop meters recorded spending only in the threshold currency and keeps 
   const eur={cost:{source:"estimated",amount:12,currency:"EUR"}};
   const unknown={cost:{source:"unknown"}};
   update([usd]);
-  assert.equal(ui.get("insightCost").textContent,"USD 0.805 of USD 5 · 16.1%");
+  assert.equal(ui.get("insightCost").textContent,"USD 0.805 of USD 5");
+  assert.equal(ui.get("usageSpendingShare").textContent,"16.1%");
+  assert.equal(ui.get("usageSpendingShare").hidden,false);
+  assert.equal(meter["aria-valuetext"],"USD 0.805 of USD 5 · 16.1%");
   assert.equal(meter.value,.161);
   assert.equal(meter.dataset.reached,"false");
   assert.equal(ui.get("usageCostDetails").hidden,true);
@@ -1238,13 +1387,16 @@ test("desktop meters recorded spending only in the threshold currency and keeps 
   update([eur],{currency:"EUR",amount:10});
   assert.equal(meter.value,1);
   assert.equal(meter.dataset.reached,"true");
+  assert.equal(ui.get("usageSpendingShare").textContent,"120%");
   assert.match(meter["aria-valuetext"],/~EUR 12 of EUR 10 · 120%/);
   update([unknown]);
   assert.equal(ui.get("usageSpendingTrack").hidden,true);
   assert.match(ui.get("insightCost").textContent,/Unknown of USD 5/);
+  assert.equal(ui.get("usageSpendingShare").hidden,true);
   update([usd],null);
   assert.equal(ui.get("usageSpendingTrack").hidden,true);
   assert.equal(ui.get("insightCost").textContent,"USD 0.805 reported · Unlimited");
+  assert.equal(ui.get("usageSpendingShare").hidden,true);
 });
 
 test("desktop keeps ordinary model choices compact without suppressing special capabilities or search terms",()=>{
@@ -1298,6 +1450,26 @@ test("VS Code filters models using only the current draft estimate",t=>{
   assert.deepEqual(rows(),["small","large"]);
 });
 
+test("desktop history shortcut finds failures across models and clears for a fresh conversation",()=>{
+  const ui=view("desktop"), conversationKey="failed-history";
+  ui.receive({type:"ready",sessions:[],conversationKey,modelCatalog:[],presets:[],favoriteModels:[]});
+  ui.receive({type:"cost",cost:{calls:1,failedCalls:0}});
+  assert.equal(ui.get("usageFailureLink").hidden,true);
+  ui.receive({type:"cost",cost:{calls:2,failedCalls:1}});
+  assert.equal(ui.get("usageFailureLink").hidden,false);
+  assert.equal(ui.get("usageFailureCount").textContent,"1 failed");
+  ui.get("inferenceModel").value="model:other";
+  ui.get("inferenceOrder").value="duration";
+  ui.click("usageFailureLink");
+  assert.equal(ui.get("usageInferenceDetails").open,true);
+  assert.equal(ui.get("inferenceDebug").open,true);
+  assert.equal(ui.sent.at(-1).failures,true);
+  assert.equal(ui.sent.at(-1).model,undefined);
+  assert.equal(ui.sent.at(-1).order,undefined);
+  ui.receive({type:"clear"});
+  assert.equal(ui.get("usageFailureLink").hidden,true);
+});
+
 test("desktop shows configured model rates with currency and distinguishes free from missing prices",()=>{
   const ui=view("desktop"), modelCatalog=[
     {id:"priced",priceTier:"paid",pricing:{currency:"EUR",inputPerMillion:0.0015,outputPerMillion:2}},
@@ -1306,6 +1478,7 @@ test("desktop shows configured model rates with currency and distinguishes free 
   ui.receive({type:"ready",sessions:[],modelCatalog,presets:[],favoriteModels:[]});
   const [priced,free,legacy,unknown]=ui.get("modelList").children.map(row=>row.children[0].children[1]);
   assert.equal(priced.title,"EUR "+(0.0015).toLocaleString(undefined,{maximumSignificantDigits:15})+" / 2 input / output per million tokens");
+  assert.match(priced.children[1].textContent,/^EUR .+ in · 2 out/);
   assert.equal(free.textContent,"Free");
   assert.equal(legacy.textContent,"Paid · rates unknown");
   assert.equal(unknown.textContent,"Price unknown");

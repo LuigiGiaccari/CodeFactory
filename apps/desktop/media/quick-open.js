@@ -44,20 +44,109 @@ function renderDesktopMention(row,item,query) {
   row.title=[row.getAttribute("aria-label"),item.detail].filter(Boolean).join("\n");
 }
 
-function createQuickOpen(by, search, openFile, recentFiles) {
+function createQuickOpen(by, search, openFile, recentFiles, peek) {
   const dialog = by("quickOpenDialog");
   const input = by("quickOpenInput");
   const results = by("quickOpenResults");
   const status = by("quickOpenStatus");
   const repository = by("quickOpenRepository");
+  const toggle = by("quickOpenPreviewToggle"), preview = by("quickOpenPreview");
+  const heading = by("quickOpenPreviewPath"), content = by("quickOpenPreviewText"), notice = by("quickOpenPreviewStatus");
   let generation = 0, timer, pending, selected = -1, line, column, endLine, acceptFirst = false;
   let recent = [];
   let awaitingWorkspace = false;
+  let previewTimer, previewVersion = 0;
+
+  function centerTarget() {
+    const active=content.querySelector(".quick-line-target");
+    if (!active || !content.clientHeight) return;
+    content.scrollTop=Math.max(0,active.offsetTop-(content.clientHeight-active.offsetHeight)/2);
+    const marker=active.querySelector("mark");
+    if (marker) content.scrollLeft=Math.max(0,marker.offsetLeft-content.clientWidth/2);
+  }
+  new ResizeObserver(centerTarget).observe(content);
+
+  function showExcerpt(file,target) {
+    if (!file.text) { notice.textContent="Empty file."; return; }
+    const lines=file.text.split(/\r\n?|\n/);
+    if (!lines.at(-1)) lines.pop();
+    const first=file.firstLine ?? 1, last=file.lastLine ?? first+lines.length-1-Number(file.truncated);
+    const start=target ?? first, end=endLine ?? start;
+    if (start<first || end>last) {
+      notice.textContent=(endLine ? "Lines "+start+"–"+end+" are" : "Line "+start+" is")+
+        (file.truncated && file.hasNext!==false ? " outside this preview." : " outside this file.");
+      return;
+    }
+    // Keep the result list responsive even for generated files with long lines.
+    const from=Math.max(first,start-3), to=Math.min(last,Math.max(end,start+16));
+    let columnNotice="";
+    const rows=[];
+    for (let n=from;n<=to;n++) {
+      const row=document.createElement("span"), text=lines[n-first];
+      row.dataset.line=n;
+      if (target && n>=start && n<=end) row.className="quick-line-target";
+      const at=n===target && column ? column-1 : -1;
+      const left=at>=0 && at<=text.length ? Math.max(0,at-45) : 0;
+      if (left) row.append("…");
+      if (at>=0 && at<=text.length) {
+        const mark=document.createElement("mark");
+        mark.textContent=text[at] ?? " ";
+        row.append(text.slice(left,at),mark,text.slice(at+1,left+1024));
+      } else {
+        row.append(text.slice(0,1024));
+        if (at>text.length) columnNotice=" · Column "+column+" is outside this line.";
+      }
+      if (text.length>left+1024) row.append("…");
+      rows.push(row);
+    }
+    content.replaceChildren(...rows);
+    content.scrollTop=content.scrollLeft=0;
+    centerTarget();
+    notice.textContent=(from===to ? "Line "+from : "Lines "+from+"–"+to)+" · Read only"+columnNotice;
+  }
+  function updatePreview(option) {
+    const ticket=++previewVersion;
+    clearTimeout(previewTimer);
+    heading.textContent=heading.title="";
+    content.replaceChildren();
+    notice.textContent="";
+    if (preview.hidden || !option) return;
+    heading.textContent=heading.title=option.title;
+    notice.textContent="Loading preview…";
+    const target=line ?? recent[selected]?.atLine;
+    previewTimer=setTimeout(async()=>{
+      try {
+        const file=await peek(option.dataset.path,option.dataset.repository,target,endLine);
+        if (ticket===previewVersion && dialog.open) showExcerpt(file,target);
+      } catch (error) {
+        if (ticket===previewVersion && dialog.open)
+          notice.textContent=error.message.replace(/^Error invoking remote method 'codefactory:files': Error: /,"");
+      }
+    },100);
+  }
+  function setPreview(enabled) {
+    preview.hidden=!enabled;
+    toggle.setAttribute("aria-expanded",String(enabled));
+    updatePreview(results.children[selected]);
+    if (dialog.open) {
+      input.focus({preventScroll:true});
+      results.children[selected]?.scrollIntoView({block:"nearest"});
+    }
+  }
+  toggle.onclick=()=>setPreview(preview.hidden);
+  dialog.addEventListener("keydown",event=>{
+    if (event.isComposing || event.defaultPrevented) return;
+    if (event.key==="Escape" && !preview.hidden) setPreview(false);
+    else if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase()==="p") setPreview(preview.hidden);
+    else return;
+    event.preventDefault();
+  });
 
   function select(index) {
     results.children[selected]?.setAttribute("aria-selected","false");
     const option = results.children[index];
     selected = option ? index : -1;
+    updatePreview(option);
     if (!option) { input.removeAttribute("aria-activedescendant"); return; }
     option.setAttribute("aria-selected","true");
     input.setAttribute("aria-activedescendant",option.id);
@@ -119,6 +208,9 @@ function createQuickOpen(by, search, openFile, recentFiles) {
       else appendPickerMatch(parent,path,start,split+1,hits);
       option.setAttribute("aria-label",option.title);
       option.append(fileGlyph(path),name,parent);
+      option.onpointermove=event=>{
+        if (!preview.hidden && event.pointerType==="mouse" && selected!==i) select(i);
+      };
       option.onclick = () => choose(i);
       results.append(option);
     }
@@ -176,7 +268,7 @@ function createQuickOpen(by, search, openFile, recentFiles) {
     else return;
     event.preventDefault();
   };
-  dialog.addEventListener("close",() => { if (!dialog.open) reset(); });
+  dialog.addEventListener("close",() => { if (!dialog.open) {setPreview(false);reset();} });
   function open() {
     if (dialog.open || by("sideFindFile").disabled || document.querySelector("dialog[open]")) return;
     input.value = "";

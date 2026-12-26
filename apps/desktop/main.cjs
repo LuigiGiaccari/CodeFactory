@@ -8,6 +8,7 @@ const {createCrashStore} = require("./crash-records.cjs");
 const {monitorChatWindow, reviewPendingCrashes} = require("./crash-monitor.cjs");
 const {clipboardMenuItems} = require("./browser.cjs");
 const {openProjectTerminal} = require("./terminal.cjs");
+const {closeOptions,backgroundTargets} = require("./conversation-tabs.cjs");
 
 app.on("web-contents-created", (_event, contents) => {
   contents.on("context-menu", (event, params) => {
@@ -174,23 +175,31 @@ async function initialize() {
         .map(chat=>chat.refreshHistory()));
     });
   }
+  function describeTab(chat,openKeys) {
+    const sessionId = chat.host.activeSession({includeRunning:true});
+    const location = chatLocation(chat), projectId = chat.projectId();
+    const key = replyKey(projectId,location,sessionId);
+    if (sessionId) openKeys?.add(key);
+    const result = chat.tabResult?.key === key ? chat.tabResult : undefined;
+    const state = settings.unreadReplies?.[key];
+    const savedTitle = chat.title || chat.attention?.title;
+    const tab = {id:chat.contents.id, title:savedTitle || chat.draftTitle || "New conversation",draft:chat.hasDraft,
+      outcome:result?.outcome,reviewed:result?.reviewed,closeToken:chat.closeToken,
+      status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),sessionId,
+      windowId:chat.win.id,project:settings.projects?.find(item=>item.id===projectId)?.name,
+      folder:location.folder,tree:location.treeLabel,
+      unreadIndex:Number.isSafeInteger(state) ? state : undefined,markedUnread:state === "manual"};
+    return {...tab,...closeOptions(tab,{
+      current:activeByWindow.get(chat.win) === chat,
+      updating:chat.initialSession || chat.closingSavedTab || chat.tabSessionId !== sessionId,
+      queued:chat.queued || [...pendingPrompts.values()].some(item=>item.owner===chat),
+      editing:chat.editing || chat.firstDraft
+    })};
+  }
   function publishTabs() {
     const openKeys = new Set();
-    const all = [...conversations.values()].filter(chat=>activeByWindow.has(chat.win) && !chat.contents.isDestroyed()).map(chat=>{
-      const sessionId = chat.host.activeSession({includeRunning:true});
-      const location = chatLocation(chat), projectId = chat.projectId();
-      const key = replyKey(projectId,location,sessionId);
-      if (sessionId) openKeys.add(key);
-      const state = settings.unreadReplies?.[key];
-      const result = chat.tabResult?.key === key ? chat.tabResult : undefined;
-      const savedTitle = chat.title || chat.attention?.title;
-      return {id:chat.contents.id, title:savedTitle || chat.draftTitle || "New conversation",draft:chat.hasDraft,
-        outcome:result?.outcome,reviewed:result?.reviewed,
-        status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),sessionId,
-        windowId:chat.win.id,project:settings.projects?.find(item=>item.id===projectId)?.name,
-        folder:location.folder,tree:location.treeLabel,
-        unreadIndex:Number.isSafeInteger(state) ? state : undefined,markedUnread:state === "manual"};
-    });
+    const all = [...conversations.values()].filter(chat=>activeByWindow.has(chat.win) && !chat.contents.isDestroyed())
+      .map(chat=>describeTab(chat,openKeys));
     for (const [win,active] of activeByWindow) {
       const members = tabsIn(win);
       const tabs = all.filter(tab=>tab.windowId===win.id);
@@ -223,6 +232,32 @@ async function initialize() {
   const {createDesktopActivity,createDesktopUpdater,checkRestartBlocker,hasUpdateWorker} = require("./updates.cjs");
   const activity = createDesktopActivity();
   const trackAction = activity.track;
+  let preparingShutdown, suspended = [];
+  function prepareShutdown(event, finish) {
+    if (preparingShutdown) { event.preventDefault(); return; }
+    const running = [...conversations.values()].filter(chat => chat.host.isRunning());
+    if (!running.length && !suspended.length) return;
+    event.preventDefault();
+    preparingShutdown = (async () => {
+      await Promise.all(running.map(async chat => {
+        const location = {projectId:chat.projectId(),...chatLocation(chat),primary:!chat.secondary};
+        const turn = await chat.host.suspendForShutdown();
+        if (turn) suspended.push({...location,...turn,id:randomUUID()});
+      }));
+      if (suspended.length) {
+        await save(current => ({interruptedTurns:[...(current.interruptedTurns || []),...suspended]}));
+        suspended = [];
+      }
+    })().then(() => {
+      preparingShutdown = undefined;
+      finish();
+    },error => {
+      preparingShutdown = undefined;
+      updater.cancelRestart();
+      dialog.showErrorBox("Could not save conversations for restart",error.message);
+    });
+  }
+  app.on("before-quit",event => prepareShutdown(event,() => app.quit()));
   async function restartBlocker() {
     await writing;
     return checkRestartBlocker(conversations, activity.pending, () => hasUpdateWorker(path.dirname(process.execPath)));
@@ -251,6 +286,7 @@ async function initialize() {
     const chat = fromChat(event);
     if (!chat) return;
     if (action === "check") return updater.check();
+    if (action === "cancelRestart" && updater.getState().phase === "waiting") return updater.cancelRestart();
     if (action !== "install" || !packagedWindows) return;
     return updater.act();
   });
@@ -570,6 +606,11 @@ async function initialize() {
       await openConversation(folder,true,projectId ?? undefined,{treeId,sessionId});
       return;
     }
+    if (request.action === "previewResult") {
+      const manifest = await readManifest(home,workspace,request.sessionId);
+      const result = await reviewResultPreview(home,manifest,request.updatedAt);
+      return {...result,reply:replySearchBlocks(result.reply).join("\n\n")};
+    }
     if (request.action === "readArchive") {
       const page = await readHistoryPage(home,{workspace,sessionId:request.sessionId,before:request.before});
       return {before:page.before,entries:page.entries.map(({index,role,text})=>({index,role,text:role === "assistant" ? replySearchBlocks(text).join("\n\n") : text}))};
@@ -839,7 +880,17 @@ async function initialize() {
         if (chat.fileSearch === controller) chat.fileSearch = undefined;
       }
     }
-    if (!["list","preview"].includes(request.action) || typeof request.path !== "string") throw Error("Invalid file request.");
+    if (request.action === "compare") {
+      const folders=await permittedRepositories(chat,workspace,request,true);
+      const result=await require("./workspace-files.cjs").compareFiles(request,folders,checkReadRoot,replacementDiff,readTextPage);
+      const current=await permittedRepositories(chat,workspace,request,true);
+      if (request.workspaceKey!==chat.workspaceKey || current.length!==folders.length ||
+          current.some((item,index)=>item.root!==folders[index].root)) throw Error("A chat folder changed. Compare again.");
+      return result;
+    }
+    if (!["list","preview","peek"].includes(request.action) || typeof request.path !== "string") throw Error("Invalid file request.");
+    // Quick Open reads the same bounded page without replacing the editor's
+    // attachment target, even when the editor has a pending read.
     const previewId = request.action === "preview" ? randomUUID() : undefined;
     if (previewId) {
       chat.pendingPreview = previewId;
@@ -850,7 +901,7 @@ async function initialize() {
     if (request.repository || request.qualifyRepository) {
       entry = await readRepository(chat,workspace,request);
     }
-    const result = previewId ? await previewFile(entry?.root || workspace,request.path,request.atLine,readTextPage,request.page) :
+    const result = request.action !== "list" ? await previewFile(entry?.root || workspace,request.path,request.atLine,readTextPage,request.page) :
       await listDirectory(entry?.root || workspace,request.path,request.cursor);
     if (entry) {
       await readRepository(chat,workspace,request);
@@ -951,16 +1002,24 @@ async function initialize() {
   });
   ipcMain.on("codefactory:request", (event,msg) => {
     const chat = fromChat(event);
-    if (!chat || updater.getState().phase === "restarting") return;
+    if (!chat || preparingShutdown || updater.getState().phase === "restarting") return;
     if (msg?.type === "ready") {
       chat.crashMonitor.ready();
       if (chat.initialSession) msg = {...msg,focusIndex:chat.initialSession.focusIndex,focusText:chat.initialSession.focusText};
     }
     if (msg?.type === "ready") publishTabs();
-    if (msg?.type === "draftTabTitle") {
+    if (msg?.type === "peerPromptResult") {
+      const delivery = pendingPrompts.get(msg.id);
+      if (delivery?.owner === chat) delivery.finish(msg.queued === true ? undefined : "The recipient could not queue the prompt. Check the chat and its queue.");
+    } else if (msg?.type === "draftTabTitle") {
       if (msg.conversationKey === chat.tabLocation && typeof msg.title === "string" && msg.title.length <= 160 &&
-          typeof msg.hasDraft === "boolean" && (msg.title !== chat.draftTitle || msg.hasDraft !== chat.hasDraft)) {
+          typeof msg.hasDraft === "boolean" && typeof msg.queued === "boolean" && typeof msg.editing === "boolean" &&
+          (!chat.closeToken || msg.title !== chat.draftTitle || msg.hasDraft !== chat.hasDraft ||
+            msg.queued !== chat.queued || msg.editing !== chat.editing)) {
         const draftChanged = !!chat.hasDraft !== msg.hasDraft;
+        chat.closeToken = randomUUID();
+        chat.queued = msg.queued;
+        chat.editing = msg.editing;
         chat.draftTitle = msg.title;
         chat.hasDraft = msg.hasDraft;
         publishTabs();
@@ -1020,6 +1079,15 @@ async function initialize() {
       chat.closingSavedTab=true;
       void trackAction("closeSavedConversationTab",finish(),chat.win).catch(error=>
         chat.send({type:"closeTabFailed",message:error.message})).finally(()=>{chat.closingSavedTab=false;});
+    } else if (msg?.type === "closeBackgroundTabs") {
+      if (chat !== activeByWindow.get(chat.win)) return;
+      const targets = backgroundTargets(tabsIn(chat.win),msg,describeTab);
+      if (!targets.length) {
+        publishTabs();
+        chat.send({type:"backgroundCloseFailed"});
+        return;
+      }
+      for (const target of targets) closeTab(target,target.tabSessionId,false,targets.length);
     } else if (msg?.type === "closeConversationTab") {
       if (chat === activeByWindow.get(chat.win) && !chat.host.isRunning() && tabsIn(chat.win).length > 1) closeTab(chat);
     } else if (msg?.sessionId && ["resume","openProject","openSidebarConversation"].includes(msg.type)) {
@@ -1103,6 +1171,7 @@ async function initialize() {
   const {listProjectDiffs,listProjectDiffGroups,readProjectDiff,projectDiffHunks,matchProjectHunk} =
     await import(pathToFileURL(path.join(__dirname,"engine/git-review.js")).href);
   const {changedFilesInChat,recordedFileAtTurn} = await import(pathToFileURL(path.join(__dirname,"engine/history.js")).href);
+  const {conversationDialogue,reviewResultPreview} = await import(pathToFileURL(path.join(__dirname,"engine/history.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   const { attachmentNames } = await import(pathToFileURL(path.join(__dirname, "context-panel.mjs")).href);
   const workspaceMentions = await import(pathToFileURL(path.join(__dirname,"engine/workspace-mentions.js")).href);
@@ -1294,6 +1363,70 @@ async function initialize() {
       owner.send({type:"requestTabDrafts",ticket});
     });
   }
+  const pendingPrompts = new Map();
+  function offerPeerPrompt(delivery) {
+    const {owner,row,signal} = delivery;
+    if (delivery.offered || owner.initialSession || signal.aborted) return;
+    if (owner.closingSavedTab || owner.host.activeSession({includeRunning:true}) !== row.sessionId ||
+        owner.sessionHome() !== row.home || owner.projectId() !== (row.projectId ?? undefined) ||
+        !sameFolder(owner.workspace(),row.folder) || owner.host.activeTree()?.id !== row.treeId) {
+      delivery.finish("The recipient conversation changed before delivery.");
+      return;
+    }
+    delivery.offered = true;
+    owner.send({type:"peerPrompt",id:delivery.id,draftKey:owner.workspaceKey+"."+row.sessionId,
+      prompt:delivery.prompt,expires:delivery.expires});
+  }
+  async function queuePeerPrompt(origin,row,prompt,signal) {
+    const owner = await navigateSavedConversation(origin,{type:row.projectId ? "openProject" : "openSidebarConversation",
+      id:row.projectId,folder:row.folder,treeId:row.treeId,sessionId:row.sessionId,openInTab:true});
+    signal.throwIfAborted();
+    if (!owner || owner.contents.isDestroyed()) throw Error("The recipient tab has closed.");
+    return new Promise((resolve,reject)=>{
+      const id = randomUUID(), expires = Date.now()+30000;
+      const timer = setTimeout(()=>finish("Delivery was not confirmed. Check the recipient chat before trying again."),30000);
+      const closed = ()=>finish("The recipient tab closed before confirming delivery.");
+      const aborted = ()=>finish("Delivery was interrupted. Check the recipient chat.");
+      function finish(error) {
+        clearTimeout(timer);
+        signal.removeEventListener("abort",aborted);
+        owner.contents.removeListener("destroyed",closed);
+        pendingPrompts.delete(id);
+        if (error) reject(Error(error));
+        else resolve({queued:true,conversation:row.title});
+      }
+      const delivery = {id,owner,row,prompt,signal,expires,finish};
+      pendingPrompts.set(id,delivery);
+      signal.addEventListener("abort",aborted,{once:true});
+      owner.contents.once("destroyed",closed);
+      offerPeerPrompt(delivery);
+    });
+  }
+  async function peerConversation(origin,request,signal,approve) {
+    const {conversation,sessionId,prompt,before} = request;
+    const groups = await sidebarGroups();
+    const rows = groups.flatMap(group=>group.sessions.filter(row=>!row.archived && !row.firstDraft && !row.promptDraft)
+      .map(row=>({...row,home:group.home,projectId:group.id,project:group.name})));
+    const needle = conversation.toLowerCase();
+    const exact = rows.filter(row=>row.sessionId === conversation || row.title.toLowerCase() === needle);
+    const matches = exact.length ? exact : rows.filter(row=>row.title.toLowerCase().includes(needle));
+    if (matches.length !== 1) throw Error(matches.length ? "Multiple chats match. Ask for the exact title or conversation ID." : "No saved chat matches that title or ID.");
+    const row = matches[0];
+    if (row.home === origin.sessionHome() && row.sessionId === sessionId) throw Error("Choose a different conversation.");
+    signal.throwIfAborted();
+    const target = {conversation:row.title,project:row.project,folder:row.folder,worktree:row.treeLabel,sessionId:row.sessionId};
+    const approved = await approve(prompt === undefined ? "Read messages from this conversation?" : "Send this prompt to the conversation?",
+      {...target,...(prompt === undefined ? {before} : {prompt})});
+    signal.throwIfAborted();
+    if (!approved) throw Error("The user declined the conversation request.");
+    const {home,workspace} = await sidebarConversationLocation(row);
+    if (home !== row.home || !sameFolder(await fs.realpath(workspace),row.physical) ||
+        !(await listSessions(home,workspace,signal)).some(item=>item.sessionId===row.sessionId && !item.firstDraft))
+      throw Error("The recipient conversation changed. Select it again.");
+    signal.throwIfAborted();
+    if (prompt !== undefined) return queuePeerPrompt(origin,row,prompt,signal);
+    return {conversation:row.title,...await conversationDialogue(home,await readManifest(home,workspace,row.sessionId),before,signal)};
+  }
   function draftCandidates(chat,groups) {
     const candidates = new Map();
     for (const group of groups) {
@@ -1393,17 +1526,19 @@ async function initialize() {
     chat.send({type:"showConversationTab"});
     void chat.refreshHistory();
   }
-  function closeTab(chat,sessionId=chat.tabSessionId,discarded=false) {
+  function closeTab(chat,sessionId=chat.tabSessionId,discarded=false,batchSize=1) {
     const location = chatLocation(chat), projectId = chat.projectId();
     if (location.folder && (sessionId || (!chat.secondary && chat.hasDraft))) {
       const key = replyKey(projectId,location,sessionId);
       const history = (closedTabs.get(chat.win) || []).filter(entry=>entry.key!==key);
       if (!discarded) history.push({key,projectId,folder:location.folder,treeId:location.treeId,sessionId,primary:!chat.secondary,
         id:randomUUID(),tree:location.treeLabel,title:chat.title || chat.draftTitle || (sessionId ? "Untitled conversation" : "Unsent draft")});
-      closedTabs.set(chat.win,history.slice(-12));
+      closedTabs.set(chat.win,history.slice(-Math.max(12,batchSize)));
     }
-    const tabs = tabsIn(chat.win), index = tabs.indexOf(chat);
-    focusChat(tabs[index+1] || tabs[index-1]);
+    if (chat === activeByWindow.get(chat.win)) {
+      const tabs = tabsIn(chat.win), index = tabs.indexOf(chat);
+      focusChat(tabs[index+1] || tabs[index-1]);
+    }
     chat.dispose();
     if (chat.view) chat.contents.close();
     else void chat.contents.loadURL("about:blank").catch(() => {});
@@ -1545,7 +1680,29 @@ async function initialize() {
   const initialProject = settings.projects?.find(item => item.id === settings.projectId);
   const initialWorkspace = initialProject ?
     await availableFolder({...initialProject,lastFolder:settings.workspace}) : settings.workspace;
-  await openConversation(initialWorkspace,false,initialProject?.id);
+  const interrupted = settings.interruptedTurns || [];
+  let primary;
+  const forgetInterrupted = id => save(current => ({interruptedTurns:current.interruptedTurns.filter(turn=>turn.id!==id)}));
+  const openInitial = async () => primary ??= await openConversation(initialWorkspace,false,initialProject?.id);
+  const restoreProblems = [];
+  for (const turn of [...interrupted].sort((a,b)=>Number(!!b.primary)-Number(!!a.primary))) {
+    try {
+      const {home,workspace} = await sidebarConversationLocation(turn);
+      if (!(await fs.stat(workspace)).isDirectory()) throw Error("The workspace is unavailable.");
+      if (!(await listSessions(home,workspace)).some(row=>row.sessionId===turn.sessionId)) {
+        await forgetInterrupted(turn.id);
+        continue;
+      }
+      if (!turn.primary) await openInitial();
+      const chat = await openConversation(turn.folder,!!primary,turn.projectId,{...turn,interrupted:turn},primary?.win);
+      primary ??= chat;
+    } catch (error) {
+      restoreProblems.push(turn.folder + " — " + error.message);
+    }
+  }
+  await openInitial();
+  if (restoreProblems.length) void dialog.showMessageBox(primary.win,{type:"warning",message:"Some interrupted conversations could not reopen.",
+    detail:restoreProblems.join("\n")});
   if (packagedWindows) {
     void updater.start();
     const checks = setInterval(() => { void updater.check(true); }, 4*60*60*1000);
@@ -1598,6 +1755,10 @@ async function initialize() {
       win.on("close", event => activity.willCloseWindow(event, () => {
         if (!win.isDestroyed()) win.close();
       }, () => {
+        if (activeByWindow.size === 1) {
+          prepareShutdown(event,() => { if (!win.isDestroyed()) win.close(); });
+          if (event.defaultPrevented) return;
+        }
         for (const tab of tabsIn(win)) tab.crashMonitor.stop();
       },win));
       win.once("closed",() => {
@@ -1622,6 +1783,7 @@ async function initialize() {
     const send = msg => {
       if (msg.type === "location" && msg.conversationKey !== chat.tabLocation) {
         chat.tabLocation = msg.conversationKey;
+        chat.closeToken = undefined;
         chat.draftTitle = "";
         chat.hasDraft = false;
       }
@@ -1782,13 +1944,13 @@ async function initialize() {
         // The conversation host reports a missing or inaccessible workspace.
       }
     }
-    async function saveMarkdown(markdown, title, defaultPath) {
+    async function saveReport(content, title, defaultPath, csv=false) {
       const {canceled,filePath} = await dialog.showSaveDialog(win,{title,defaultPath,
-        filters:[{name:"Markdown",extensions:["md"]}]});
+        filters:[csv ? {name:"CSV",extensions:["csv"]} : {name:"Markdown",extensions:["md"]}]});
       if (canceled || !filePath) return;
       const temporary = path.join(path.dirname(filePath),".codefactory-"+randomUUID()+".tmp");
       try {
-        await fs.writeFile(temporary,markdown,{flag:"wx",mode:0o600});
+        await fs.writeFile(temporary,content,{flag:"wx",mode:0o600});
         await fs.rename(temporary,filePath);
       } finally { await fs.rm(temporary,{force:true}); }
       return path.basename(filePath);
@@ -1857,6 +2019,7 @@ async function initialize() {
       throw Error("Choose a file inside this conversation’s workspace or one of its additional read folders.");
     }
     const host = createChatHost({
+      peerConversation:(request,signal,approve)=>peerConversation(chat,request,signal,approve),
       scheduleChanged: (home,workspace,id) => notifyScheduleChange(home,workspace,id,chat),
       themedChatRemoval:true,
       workspaceMentions,
@@ -1900,6 +2063,7 @@ async function initialize() {
       },
       post: (msg) => {
         const rowAction = msg.type === "ready" && chat.initialSession?.rowAction;
+        const continuation = msg.type === "ready" && chat.initialSession?.interrupted;
         if (msg.type === "workflowState") {
           chat.fileScope = {workspace:host.activeWorkspace(),sessionId:msg.sessionId,home:sessionHome(),roots:msg.state?.projectRoots || []};
           if (chat.fileScope.roots.length) msg.fileRepositories = searchRepositories(chat.fileScope.workspace,chat.fileScope.roots);
@@ -1979,6 +2143,14 @@ async function initialize() {
           }
         }
         send(msg);
+        if (continuation && msg.sessionId === continuation.sessionId && !preparingShutdown) {
+          const action = host.continueAfterShutdown(continuation);
+          if (action) void trackAction("run",action.then(()=>forgetInterrupted(continuation.id)))
+            .catch(error=>send({type:"error",background:true,message:error.message}));
+        }
+        if (msg.type === "ready") {
+          for (const delivery of pendingPrompts.values()) if (delivery.owner === chat) offerPeerPrompt(delivery);
+        }
         if (rowAction) {
           try { showRowAction(chat,rowAction); }
           catch (error) { send({type:"notice",text:error.message}); }
@@ -2040,7 +2212,8 @@ async function initialize() {
             throw Error("Close this conversation in the other tab before "+(action === "archive" ? "archiving" : "deleting")+" it.");
         }
       },
-      saveUsageSummary: markdown => saveMarkdown(markdown,"Save conversation usage summary","Conversation usage.md"),
+      saveUsageSummary: markdown => saveReport(markdown,"Save conversation usage summary","Conversation usage.md"),
+      saveCallReport: (content,csv) => saveReport(content,"Export matching calls","Matching calls."+(csv ? "csv" : "md"),csv),
       copyUsageSummary: markdown => clipboard.writeText(markdown),
       confirmAction: async (message,detail) => (await dialog.showMessageBox(win,{type:"question",message,detail,buttons:["Cancel","Confirm"],defaultId:0,cancelId:0})).response===1,
       chooseProfile: async () => {
@@ -2138,7 +2311,7 @@ async function initialize() {
     const crashMonitor = monitorChatWindow(contents, crashStore);
     const chat = {win,view,contents,conversationTitle,host,browser,reviews,crashMonitor,initialSession,secondary,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,
       newDraftIds:new Map(),hasProfile:()=>!!activeProfile,workspace:()=>currentWorkspace,workspaceKey:undefined,
-      saveTranscript:markdown => saveMarkdown(markdown,"Save conversation as Markdown","Conversation.md"),
+      saveTranscript:markdown => saveReport(markdown,"Save conversation as Markdown","Conversation.md"),
       settingsFile(kind) {
         if (kind === "profile") return path.resolve(activeProfile?.file || settings.profile || process.env.CODEFACTORY_PROFILE || defaultProfilePath());
         const workspace = publishedWorkspace(chat);

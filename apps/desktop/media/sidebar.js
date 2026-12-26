@@ -7,6 +7,11 @@
   const heading = by("conversationTitle");
   const selectResizablePane = createPaneResizer(updateBrowserBounds);
   header.prepend(toggle);
+  // Match the divider even when a wrapped title or a file tab changes the top row.
+  new ResizeObserver(([entry])=>{
+    const height=entry.borderBoxSize[0].blockSize;
+    if (height) by("workspaceSidebar").style.setProperty("--sidebar-header",height+"px");
+  }).observe(header,{box:"border-box"});
 
   const views = {
     projects: [by("sideProjects"), by("sideProjectsPane")],
@@ -142,6 +147,10 @@
     if (viewActions.matches(":popover-open")) viewActions.hidePopover();
     viewToggle.hidden=!compact;
     viewActions.popover=compact ? "auto" : null;
+    // In the vertical toolbar arrows move focus. Space or Enter commits a location.
+    viewActions.setAttribute("role",compact ? "toolbar" : "group");
+    if (compact) viewActions.setAttribute("aria-orientation","vertical");
+    else viewActions.removeAttribute("aria-orientation");
     viewActions.classList.toggle("workbench-menu",compact);
     if (compact && viewActions.contains(focused)) viewToggle.focus({preventScroll:true});
     if (!compact && focused===viewToggle) wrapButton.focus({preventScroll:true});
@@ -165,12 +174,18 @@
   const turnReview = by("sideTurnReview");
   const turnDiff = by("sideTurnDiff");
   const fileHistory = createFileHistory(by("sideFileBack"),by("sideFileForward"),restoreFileLocation);
+  const fileComparison=createFileComparison(by,
+    (before,after)=>api.files({action:"compare",workspaceKey,sessionId:fileSessionId,before,after}),
+    ({path,repository,repositoryLabel},line,comparisonSource)=>{
+      changedFiles.cancelOpen();
+      void preview(path,{repository,repositoryLabel,line,focus:true,comparisonSource});
+    },errorText);
   const fileTabs = createFileTabs(by,draftStorage,location=>{
     setDocked(false);
     changedFiles.cancelOpen();
     changedFiles.all();
     void preview(location.path,{saved:location,fromTab:true});
-  });
+  },fileComparison);
   let selectedRepository="", selectedRepositoryLabel="", previewRoots=new Set();
   let chatEdits = new Set(), gitEdits = new Map(), filesVisible = false, changeGeneration = 0;
   const changedFiles = createChangedFiles(by,request=>api.files(request),closePreview,showRecordedFile,
@@ -340,7 +355,10 @@
     for (const stamp of by("sideConversationPane").querySelectorAll(".side-chat-meta time")) {
       const time = sidebarTime(stamp.dateTime);
       const label = time === "Just now" && stamp.closest(".side-chat-compact") ? "Now" : time;
-      if (label && stamp.textContent !== label) stamp.textContent = label;
+      if (label && stamp.textContent !== label) {
+        stamp.textContent = label;
+        stamp.toggleAttribute("data-now",time==="Just now");
+      }
     }
   },60000);
   function showWorkspaceFiles() {
@@ -399,7 +417,9 @@
     (query,repo) => api.files({action:"find",query,workspaceKey,...searchScope(repo)}),
     (path,line,column,saved,repository,repositoryLabel,endLine) => openWorkspaceFile(path,line,column,{
       saved:saved && {...saved,changed:false},repository,repositoryLabel,endLine}),
-    fileHistory.recent);
+    fileHistory.recent,
+    (path,repository,atLine,endLine) => api.files({action:"peek",path,workspaceKey,atLine,
+      page:endLine ? {startLine:atLine,endLine} : undefined,...searchScope(repository || "")}));
   by("chat").addEventListener("open-chat-file",async event => {
     const key = workspaceKey;
     try {
@@ -423,7 +443,8 @@
     count => {
       if (!fileReader.hidden) setReader(false);
       if (narrow.matches) returnToChat();
-      by("status").textContent=count===0 ? "Excerpt batch removed." : count===1 ? "One excerpt attached." : count+" excerpts attached.";
+      if (!count) by("status").textContent="Excerpt batch removed.";
+      else showDesktopConfirmation(by("status"),count===1 ? "One excerpt attached." : count+" excerpts attached.",true);
       by("prompt").focus({preventScroll:true});
     });
   document.addEventListener("open-source-location",event => {
@@ -995,7 +1016,14 @@
         status.textContent=errorText(error);
       }
     }
+    const clear=by("archiveClear");
+    clear.onclick=()=>{
+      input.value="";
+      input.oninput();
+      input.focus();
+    };
     input.oninput=()=>{
+      clear.hidden=!input.value;
       const ticket=++generation;
       clearTimeout(timer);
       matches=[];
@@ -1073,7 +1101,7 @@
         by("sideOrganizeStatus").textContent="Restored "+(group.title || "conversation")+".";
         if (current()) {
           dialog.close();
-          (query ? filter : by("sideAllChatsFilter")).focus({preventScroll:true});
+          (query ? filter : by("sideFilterToggle")).focus({preventScroll:true});
         }
         if (query) updateSearch();
         else await hierarchy.refresh();
@@ -1093,7 +1121,11 @@
       messages.replaceChildren();
     };
     by("archiveReaderTitle").textContent = group.title || "Untitled conversation";
-    by("archiveReaderLocation").textContent = ["Archived",group.projectName,group.folder,group.treeLabel].filter(Boolean).join(" · ");
+    const path=by("archivePath"), location=by("archiveReaderLocation");
+    path.open=false;
+    const folder=group.folderLabel || group.folder?.split(/[\\/]/).filter(Boolean).at(-1) || group.folder;
+    location.textContent=["Archived",group.projectName,folder,group.treeLabel].filter(Boolean).join(" · ");
+    location.title=path.querySelector("code").textContent=group.folder || "";
     messages.replaceChildren();
     earlier.hidden = newer.hidden = true;
     dialog.showModal();
@@ -1495,7 +1527,7 @@
     }
     const hasPins = !!pinnedList.childElementCount;
     pinnedList.hidden = !hasPins;
-    by("sideHistoryHeading").textContent = query ? "Search results" : "Chats";
+    if (query) by("sideHistoryHeading").textContent = "Search results";
     list.setAttribute("aria-label",query ? "Matching conversations" : "Saved conversations");
     hierarchy.render(!!query,list.childElementCount);
     conversationMenu.reconcile();
@@ -1523,7 +1555,49 @@
     filter.oninput();
     filter.focus();
   };
+  // Keep search text only in this tab, within the current workspace.
+  const recentSearches=by("sideRecentSearches");
+  let recentQueries=[];
+  function rememberSearch() {
+    const query=filter.value.trim();
+    if (!query || search.hidden) return;
+    const saved={query,scope:chatScope.value,match:chatMatch.value,queue:searchQueue?.label};
+    recentQueries=[saved,...recentQueries.filter(item=>item.query!==query || item.scope!==saved.scope ||
+      item.match!==saved.match || item.queue!==saved.queue)].slice(0,8);
+  }
+  function renderRecentSearches() {
+    recentSearches.open=false;
+    const queue=hierarchy.searchQueue()?.label;
+    const items=recentQueries.filter(item=>!item.queue || item.queue===queue);
+    recentSearches.hidden=!items.length;
+    const label=(field,value)=>[...field.options].find(option=>option.value===value)?.textContent;
+    by("sideRecentRows").replaceChildren(...items.map(item=>{
+      const button=document.createElement("button"), detail=document.createElement("small");
+      button.type="button";
+      button.dataset.query="";
+      detail.textContent=[label(chatScope,item.scope),label(chatMatch,item.match),item.queue].filter(Boolean).join(" · ");
+      button.append(item.query,detail);
+      button.onclick=()=>{
+        recentSearches.open=false;
+        chatScope.value=item.scope;
+        chatMatch.value=item.match;
+        removedQueue=item.queue ? undefined : hierarchy.searchQueue()?.label;
+        filter.value=item.query;
+        filter.oninput();
+        filter.focus();
+        filter.select();
+      };
+      return button;
+    }));
+  }
+  by("sideClearRecent").onclick=()=>{
+    recentQueries=[];
+    renderRecentSearches();
+    filter.focus();
+  };
   function closeFilter() {
+    rememberSearch();
+    recentSearches.open=false;
     openFirst = undefined;
     searchQueue = removedQueue = undefined;
     clearSearchHit();
@@ -1541,6 +1615,7 @@
     updateLayout();
     if (search.hidden && !filter.value.trim() && hierarchy.searchQueue()) chatScope.value = "all";
     search.hidden = false;
+    renderRecentSearches();
     filterToggle.setAttribute("aria-expanded", "true");
     renderSessions();
     filter.focus();
@@ -1754,7 +1829,7 @@
   for (const event of ["pointerdown","focusin"]) {
     document.addEventListener(event, e => {
       if (e.target === filePreview) selectionCleared = false;
-      else if (lineNumbers.contains(e.target)) return;
+      else if (lineNumbers.contains(e.target) || by("fileCompareDialog").contains(e.target) || e.target===by("backToComparison")) return;
       else if (!fileReader.hidden && e.target !== addSelection && e.target !== askSelection && e.target !== copyReference && !by("sidePinFile").contains(e.target) &&
           !backToChat.contains(e.target) && !viewToggle.contains(e.target) && !viewActions.contains(e.target) &&
           e.target !== by("fileTreeDivider") &&
@@ -1947,7 +2022,7 @@
   function applyWrap(docked) {
     const preference = draftStorage.getItem(wrapPreference(docked));
     const wrap = preference === null ? docked : preference === "on";
-    wrapButton.setAttribute("aria-pressed",String(wrap));
+    wrapButton.setAttribute("aria-checked",String(wrap));
     if ((filePreview.wrap === "soft") === wrap) return;
     // Keep the first visible source line in view when preceding lines reflow.
     let first = 0, end = previewLines?.lineCount || 0;
@@ -2005,8 +2080,8 @@
     applyWrap(docked);
     const button = by("toggleFileDock");
     button.setAttribute("aria-pressed",String(docked));
-    by("previewCenter").setAttribute("aria-pressed",String(!docked));
-    by("previewBelow").setAttribute("aria-pressed",String(docked));
+    by("previewCenter").setAttribute("aria-checked",String(!docked));
+    by("previewBelow").setAttribute("aria-checked",String(docked));
     label(button,docked ? "Return preview to center" : "Preview below tree");
     fileTabs.setVisible(!fileReader.hidden && !docked);
   }
@@ -2094,7 +2169,7 @@
     changePage(first,prior?.revision === filePage.revision ? prior.lastLine : first+127);
   };
   async function preview(path, {diff, line, column, endLine, match, focus = false, refresh = false, page, saved,fromTab=false,highlightRange=false,
-    fromHistory=false,diffSource,repository=saved?.repository || "",repositoryLabel=saved?.repositoryLabel || ""} = {}) {
+    fromHistory=false,diffSource,comparisonSource,repository=saved?.repository || "",repositoryLabel=saved?.repositoryLabel || ""} = {}) {
     if (!backToDiff.hidden && diffSource===undefined && !refresh && !page) {
       backToDiff.hidden=true;
       projectDiffs.discardReturn();
@@ -2214,7 +2289,10 @@
             const start = lines.slice(0,index).reduce((sum,text) => sum + text.length + 1,0);
             range = {start,end:start + lines[index].length,line:index+1};
             status.textContent = "Line " + line + (result.truncated ? " · Partial preview" : "");
-            if (diffSource!==undefined && lines[index]!==diffSource) {
+            if (comparisonSource!==undefined && lines[index]!==comparisonSource) {
+              range=undefined;
+              status.textContent="The line changed. Compare the files again.";
+            } else if (diffSource!==undefined && lines[index]!==diffSource) {
               range=undefined;
               status.textContent="The working line changed. Return to the diff and refresh it.";
             } else if (column !== undefined) {
@@ -2342,14 +2420,12 @@
     if (row.dataset.change !== change) {
       row.querySelector(".tree-change")?.remove();
       const marker = document.createElement("span");
-      if (change === "Both") {
-        const full = document.createElement("span"), short = document.createElement("span");
-        full.className = "full-change";
-        full.textContent = "Staged + unstaged";
-        short.className = "short-change";
-        short.textContent = "✓✎";
-        marker.append(full,short);
-      } else marker.textContent = change;
+      if (change==="New") marker.append(sidebarGlyph("icon-new-file"));
+      else if (change==="Chat") marker.append(sidebarGlyph("icon-conversations"));
+      else {
+        if (staged) marker.append(sidebarGlyph("icon-reviewed"));
+        if (unstaged) marker.append(sidebarGlyph("icon-rename"));
+      }
       marker.setAttribute("aria-hidden","true");
       marker.classList.add("tree-change");
       row.append(marker);
@@ -2357,7 +2433,8 @@
     }
     // The shared help popover reads the same description on hover and keyboard focus.
     row.removeAttribute("title");
-    row.setAttribute("aria-description",[change==="Both" ? "Staged and unstaged" : change,details,inChat && "changed in this chat",path].filter(Boolean).join(" · "));
+    row.setAttribute("aria-description",[change==="Both" ? "Staged and unstaged" : change,
+      details.toLowerCase()!==change.toLowerCase() && details,inChat && "changed in this chat",path].filter(Boolean).join(" · "));
   }
   function markEditedRows() {
     for (const row of fileTree.querySelectorAll("button[data-path]:not([aria-expanded])")) markEdited(row);
@@ -2861,6 +2938,7 @@
       for (const id of m.savedTabTextDrafts || []) textDrafts.add(id);
       attachmentDrafts = new Set(m.attachmentDrafts);
       if (conversationKey !== m.conversationKey) {
+        fileComparison.close();
         pickerOrigin=undefined;
         clearHighlight();
       }
@@ -2895,6 +2973,7 @@
       updateDraft(textDrafts,m.draftKey,false);
       updateDraft(attachmentDrafts,m.draftKey,false);
     } else if (m.type === "location" && (m.workspaceChanged || workspaceKey !== m.workspaceKey)) {
+      fileComparison.close();
       workspaceKey = m.workspaceKey;
       for (const button of [railButtons.diffs, railButtons.files, by("railTerminal")]) button.disabled = !m.hasWorkspace;
       if (!m.hasWorkspace && (projectTool === "files" || projectTool === "diffs")) closeProjectTool();
@@ -2919,6 +2998,8 @@
       activeId = undefined;
       changedFiles.setScope(workspaceKey,undefined);
       closeFilter();
+      recentQueries=[];
+      renderRecentSearches();
       ++treeGeneration;
       closePreview();
       fileTabs.scope(workspaceKey);

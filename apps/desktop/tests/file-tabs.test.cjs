@@ -5,20 +5,27 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(require.resolve("../media/file-tabs.js"),"utf8");
 
-function openWindow(storage) {
+function openWindow(storage,comparison) {
   const document = {createElement:()=>({
     dataset:{}, children:[], setAttribute(name,value) { this[name]=value; },
-    append(child) { this.children.push(child); this.textContent=(this.textContent || "")+(child.textContent || ""); },
-    replaceChildren(...children) { this.children=children; },
-    contains(node) { return this.children.includes(node); },
+    append(child) { child.parentElement=this; this.children.push(child); this.textContent=(this.textContent || "")+(child.textContent || ""); },
+    moveBefore(child) { child.remove(); this.append(child); },
+    remove() {
+      const siblings=this.parentElement?.children;
+      if (siblings) siblings.splice(siblings.indexOf(this),1);
+      this.parentElement=null;
+    },
+    contains(node) { return this===node || this.children.some(child=>child.contains?.(node)); },
     focus() { document.activeElement=this; }
   })};
   const strip=document.createElement(), pin=document.createElement(), opened=[];
+  Object.defineProperty(strip,"tabs",{get:()=>strip.children.map(group=>group.children[0])});
   const readerFilename=document.createElement(), readerFolder=document.createElement();
   const readerIdentity=document.createElement(), readerFullPath=document.createElement();
   readerFolder.parentElement={clientWidth:100,get scrollWidth() { return readerFolder.textContent.length; }};
   const glyph={content:{cloneNode:()=>({})}};
   const controls={sideFileTabs:strip,sidePinFile:pin,sideTabPin:glyph,
+    sidePreviewActions:document.createElement(),sideCloseFile:document.createElement(),
     sideFileWorkspace:{dataset:{primaryLabel:"ledger"},textContent:"secondary tree"},readerFilename,readerFolder,
     readerIdentity,readerFullPath,sidePreviewHeader:document.createElement()};
   class ResizeObserver {
@@ -29,7 +36,7 @@ function openWindow(storage) {
   const createFileTabs=vm.runInNewContext(source+"\ncreateFileTabs",{document,clearTimeout,setTimeout,ResizeObserver,sidebarGlyph});
   const tabs=createFileTabs(id=>controls[id],{
     getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)
-  },location=>opened.push(location));
+  },location=>opened.push(location),comparison);
   return {tabs,strip,pin,opened,readerFilename,readerFolder,readerIdentity,readerFullPath};
 }
 
@@ -43,7 +50,7 @@ test("file icons use the filename, preserve test suffixes and fall back to a pla
     ["CONTRIBUTING","docs"],["docs/notes.xyz","file"],[".gitignore","file"]
   ]) {
     tabs.show({path});
-    const icon=strip.children[0].children[0];
+    const icon=strip.tabs[0].children[0];
     assert.equal(icon.dataset.fileIcon,kind,path);
     assert.equal(icon.symbol,kind==="file" ? "icon-file" : "icon-file-"+kind);
   }
@@ -73,22 +80,22 @@ test("pins reopen in their own workspace with selection and page metadata, readi
   assert.equal(first.readerFilename.textContent,"keep.js");
   assert.equal(first.readerFolder.textContent,"ledger / src");
   first.tabs.setVisible(false);
-  assert.equal(first.strip.children[0]["aria-selected"],"false");
+  assert.equal(first.strip.tabs[0]["aria-selected"],"false");
   assert.equal(first.strip.hidden,false);
   first.tabs.setVisible(true);
-  assert.equal(first.strip.children[0]["aria-selected"],"true");
+  assert.equal(first.strip.tabs[0]["aria-selected"],"true");
   first.pin.onclick();
   first.tabs.show({path:"scratch.txt",revision:"2"});
   first.tabs.show({path:"another.txt",revision:"3"});
-  assert.deepEqual(first.strip.children.map(tab=>tab.dataset.path),["src/keep.js","another.txt"]);
+  assert.deepEqual(first.strip.tabs.map(tab=>tab.dataset.path),["src/keep.js","another.txt"]);
   first.tabs.scope("other");
   assert.equal(first.strip.hidden,true);
   assert.ok(![...storage.values()].join("").includes(location.text));
   const restored=openWindow(storage);
   restored.tabs.scope("main");
   assert.equal(restored.opened.length,0);
-  assert.deepEqual(restored.strip.children.map(tab=>tab.dataset.path),["src/keep.js"]);
-  restored.strip.children[0].onclick();
+  assert.deepEqual(restored.strip.tabs.map(tab=>tab.dataset.path),["src/keep.js"]);
+  restored.strip.tabs[0].onclick();
   const saved=restored.opened[0];
   assert.equal(saved.page.startLine,129);
   assert.equal(saved.pagePositions.get(1).top,75);
@@ -107,14 +114,14 @@ test("pins with the same relative path respect each chat's repository selection"
     assert.equal(readerFolder.textContent,file.repositoryLabel);
     pin.onclick();
   }
-  assert.deepEqual(strip.children.map(tab=>tab.textContent),["app / README.md","library / README.md"]);
+  assert.deepEqual(strip.tabs.map(tab=>tab.textContent),["app / README.md","library / README.md"]);
   tabs.show(undefined);
   tabs.roots([]);
-  assert.equal(strip.children.length,1);
-  strip.children[0].onclick();
+  assert.equal(strip.tabs.length,1);
+  strip.tabs[0].onclick();
   assert.equal(opened.at(-1),primary);
   tabs.roots(["other"]);
-  strip.children[1].onclick();
+  strip.tabs[1].onclick();
   assert.equal(opened.at(-1),secondary);
   tabs.show(primary);
   pin.onclick();
@@ -125,19 +132,43 @@ test("pins with the same relative path respect each chat's repository selection"
   assert.equal(strip.hidden,true);
 });
 
+test("comparison offers only other pinned files within the current chat's read scope",()=>{
+  let active,pins;
+  const {tabs,pin}=openWindow(new Map(),{update(file,available) { active=file; pins=[...available]; }});
+  tabs.scope("workspace");
+  tabs.roots(["other"]);
+  const primary={path:"config.json",revision:"a"};
+  const secondary={path:primary.path,repository:"other",revision:"b"};
+  tabs.show(primary);
+  pin.onclick();
+  assert.deepEqual(pins,[]);
+  tabs.show(secondary);
+  assert.equal(active,secondary);
+  assert.deepEqual(pins,[primary]);
+  pin.onclick();
+  tabs.show(primary);
+  assert.deepEqual(pins,[secondary]);
+  tabs.roots([]);
+  assert.deepEqual(pins,[]);
+  tabs.show({path:"loading.txt"});
+  assert.equal(active,undefined);
+  tabs.scope("another");
+  assert.deepEqual(pins,[]);
+});
+
 test("file tabs keep compound extensions separate from the shrinking stem",()=>{
   const {tabs,strip}=openWindow(new Map());
   tabs.scope("workspace");
   for (const ending of [".ts",".test.ts",".spec.js",".d.ts",".tar.gz"]) {
     const path="src/reconcile-invoices"+ending;
     tabs.show({path});
-    const tab=strip.children[0];
+    const tab=strip.tabs[0];
     assert.deepEqual(tab.children.at(-1).children.map(node=>node.textContent),["reconcile-invoices",ending]);
     assert.equal(tab["aria-label"],"Preview · "+path);
     assert.equal(tab.title,path+" (preview)");
   }
   tabs.show({path:".env"});
-  assert.equal(strip.children[0].textContent,".env");
+  assert.equal(strip.tabs[0].textContent,".env");
 });
 
 test("duplicate file tabs start with their shortest distinguishing parent suffix",()=>{
@@ -148,8 +179,8 @@ test("duplicate file tabs start with their shortest distinguishing parent suffix
     tabs.show({path:base+folder+"/reconciliation.ts",revision:"1"});
     pin.onclick();
   }
-  assert.deepEqual(strip.children.map(tab=>tab.textContent),[
+  assert.deepEqual(strip.tabs.map(tab=>tab.textContent),[
     "stripe / common / reconciliation.ts","adyen / common / reconciliation.ts","checkout / reconciliation.ts",
   ]);
-  for (const tab of strip.children) assert.equal(tab["aria-label"],"Pinned · "+tab.dataset.path);
+  for (const tab of strip.tabs) assert.equal(tab["aria-label"],"Pinned · "+tab.dataset.path);
 });

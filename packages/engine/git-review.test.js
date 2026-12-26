@@ -50,6 +50,73 @@ test("Git coverage distinguishes stages and only reviews selected, current chang
   assert.equal(requests.length,1);
 });
 
+test("a second Git batch skips only previously reviewed hunks in the identical patch",async t=>{
+  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"cf-review-batches-")));
+  t.after(()=>fs.rm(root,{recursive:true,force:true,maxRetries:4}));
+  const file=path.join(root,"readings.txt");
+  const lines=Array.from({length:350},(_,i)=>"Sensor "+i);
+  await git(root,["init","-q"]);
+  await fs.writeFile(file,lines.join("\n"));
+  await git(root,["add","readings.txt"]);
+  await fs.writeFile(file,lines.map((line,i)=>i%10 ? line : "Changed "+i).join("\n"));
+  const options={root,target:"uncommitted",model:"fixture",config:{models:[{id:"fixture"}]},clean:x=>x};
+  const initial=await reviewChanges({...options,preview:true});
+  const {id,stamp,includedParts}=initial.files.find(file=>file.scope==="unstaged");
+  const input={...options,selection:[id],reviewedHunks:new Map([[id,{stamp,indexes:new Set(includedParts)}]])};
+  const next=await reviewChanges({...input,preview:true});
+  assert.equal(next.coverage.hunks,35-includedParts.length);
+  assert.equal(next.coverage.partial,0);
+  let calls=0;
+  await reviewChanges({...input,revision:next.revision,trackedCall:async (_type,request)=>{
+    calls++;
+    const parts=JSON.parse(request.messages[1].content);
+    assert.equal(parts.length,next.coverage.hunks);
+    assert.equal(estimateTokens(request.messages),next.tokens);
+    assert.ok(parts.every(item=>item.diff.includes("Changed ") && item.first>300));
+    return {text:'{"findings":[]}'};
+  }});
+  assert.equal(calls,1);
+  await fs.appendFile(file,"\nnew reading");
+  const changed=await reviewChanges({...input,preview:true});
+  assert.equal(changed.coverage.partial,1);
+  assert.equal(changed.files.find(file=>file.id===id).includedParts[0],0);
+});
+
+test("refresh preserves selected stages, detects edits and leaves new and restaged entries unchecked",async t=>{
+  const tmp=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"cf-review-refresh-")));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const root=path.join(tmp,"repo"),other=path.join(tmp,"other");
+  for (const dir of [root,other]) {
+    await fs.mkdir(dir);
+    await git(dir,["init","-q"]);
+    await fs.writeFile(path.join(dir,"both.txt"),"staged\n");
+    await git(dir,["add","both.txt"]);
+    await fs.writeFile(path.join(dir,"both.txt"),"unstaged\n");
+    await fs.writeFile(path.join(dir,"move.txt"),"untracked\n");
+  }
+  const input={root,target:"uncommitted",model:"fixture",config:{models:[{id:"fixture"}]},clean:x=>x,
+    trackedCall:()=>assert.fail("Refresh cannot start a review")};
+  const first=await reviewChanges({...input,preview:true});
+  const selection=first.files.slice(1).map(file=>file.id);
+  const chosen=await reviewChanges({...input,preview:true,selection});
+  assert.equal(chosen.selected,2);
+  assert.equal(chosen.files[1].stamp,first.files[1].stamp);
+  assert.equal((await reviewChanges({...input,preview:true,selection,root:other})).selected,0);
+  await fs.writeFile(path.join(root,"both.txt"),"edited\n");
+  await git(root,["add","move.txt"]);
+  await fs.writeFile(path.join(root,"new.txt"),"new\n");
+  const refreshed=await reviewChanges({...input,preview:true,selection});
+  assert.deepEqual(refreshed.files.map(file=>[file.scope,file.path,file.selected]),[
+    ["staged","both.txt",false],["staged","move.txt",false],["unstaged","both.txt",true],["untracked","new.txt",false]
+  ]);
+  assert.equal(refreshed.files[2].id,selection[0]);
+  assert.notEqual(refreshed.files[2].stamp,chosen.files[1].stamp);
+  assert.equal(refreshed.coverage.reviewed,1);
+  assert.equal((await reviewChanges({...input,preview:true,selection:[]})).selected,0);
+  await assert.rejects(reviewChanges({...input,selection,revision:refreshed.revision}),/Refresh/);
+  await assert.rejects(reviewChanges({...input,selection,revision:chosen.revision}),/Refresh/);
+});
+
 test("branch preview shows partial coverage, oversized hunks and resolved revisions",async t=>{
   const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"cf-review-branch-")));
   t.after(()=>fs.rm(root,{recursive:true,force:true,maxRetries:4}));
@@ -74,6 +141,8 @@ test("branch preview shows partial coverage, oversized hunks and resolved revisi
   assert.equal(none.files[0].scope,"commit");
   assert.equal(none.tokens,0);
   assert.equal(none.coverage.hunks,0);
+  const otherRef=await reviewChanges({...input,target:"base",ref:"HEAD~1",selection:[preview.files[0].id]});
+  assert.equal(otherRef.selected,0);
 });
 
 test("Git attachment refresh keeps the original range and context, refusing ambiguous or incomplete changes",()=>{

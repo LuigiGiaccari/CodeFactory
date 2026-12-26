@@ -118,7 +118,7 @@ export async function recordedFileAtTurn(home,manifest,start,path) {
 
 const partCount = parts => parts.reduce((count,part) => count + part.count,0);
 
-function inferenceMetric(order) {
+export function inferenceMetric(order) {
   if (order === "duration") return call => call.durationMs;
   if (order === "tokens") return call => call.usage?.totalTokens ?? call.usage?.inputTokens + call.usage?.outputTokens;
   if (/^cost:[A-Z]{3}$/.test(order)) {
@@ -200,22 +200,77 @@ function savedPrompt(entry,turn) {
   return Number.isSafeInteger(length) && length>=0 ? text.slice(0,length) : text;
 }
 
+export async function conversationDialogue(home,manifest,before,signal) {
+  const turns = new Map((manifest.restartTurns ?? []).map(turn=>[turn.start,turn]));
+  const messages = [];
+  let cursor = null;
+  for await (const entry of visibleMessages(home,manifest,before,signal)) {
+    if (entry.thinking || entry.sideQuestion) continue;
+    if (messages.length === 8) { cursor = messages.at(-1).index; break; }
+    const value = entry.role === "user" ? savedPrompt(entry,turns.get(entry.index)) : entry.text;
+    messages.push({index:entry.index,role:entry.role,text:value.slice(0,2400),...(value.length>2400 && {truncated:true})});
+  }
+  return {messages:messages.reverse(),before:cursor};
+}
+
 // Page through sent prompts independently of the visible transcript. Bound both
 // the number of entries and the text transferred from long conversations.
-export async function promptHistory(home,manifest,before) {
+export async function promptHistory(home,manifest,before,replyQuery) {
   const turns=new Map((manifest.restartTurns ?? []).map(turn=>[turn.start,turn]));
-  const prompts=[];
-  let length=0, cursor;
+  const prompts=[], messageIndexes=[];
+  const term=typeof replyQuery==="string" && replyQuery.length<=512 ? replyQuery.trim().toLowerCase() : "";
+  const replySnippets=[];
+  const page=cursor=>({prompts,messageIndexes,before:cursor,...(term && {replyQuery,replySnippets,replyBefore:before})});
+  let length=0, cursor, reply="";
   for await (const entry of visibleMessages(home,manifest,before)) {
-    if (entry.role!=="user") continue;
+    if (entry.role!=="user") {
+      // Reverse traversal leaves the first visible answer after this prompt.
+      if (term && !entry.thinking) reply=entry.text;
+      continue;
+    }
     const text=savedPrompt(entry,turns.get(entry.index));
-    if (!text.trim() || text.length>200000) continue;
-    if (prompts.length===20 || prompts.length && length+text.length>200000) return {prompts,before:cursor};
+    if (!text.trim() || text.length>200000) { reply=""; continue; }
+    if (prompts.length===20 || prompts.length && length+text.length>200000) return page(cursor);
+    if (term) {
+      const at=reply.toLowerCase().indexOf(term);
+      replySnippets.push(at<0 ? "" : reply.slice(Math.max(0,at-32),at+term.length+160));
+      reply="";
+    }
     prompts.push(text);
+    messageIndexes.push(entry.index);
     length+=text.length;
     cursor=entry.index;
   }
-  return {prompts,before:null};
+  return page(null);
+}
+
+// Use the original journal position, even for identical prompts. Read forward
+// across sealed parts only until the reply or the next question.
+export async function promptExchange(home,manifest,index) {
+  if (!Number.isSafeInteger(index) || index<0) throw Error("Choose a saved prompt.");
+  let end=0, prompt;
+  for (const part of [...descriptors(manifest,"messages"),null]) {
+    const start=end;
+    end+=part?.count ?? manifest.messages.length;
+    if (end<=index || part?.hasVisibleText===false) continue;
+    const rows=part ? await readPart(home,part) : manifest.messages;
+    for (let i=Math.max(start,index);i<end;i++) {
+      const row=rows[i-start];
+      if (i===index && row.role==="user" && visibleText(row)) {
+        const turn=manifest.restartTurns?.find(mark=>mark.start===index);
+        prompt=savedPrompt({text:row.content,attachments:row.sideQuestion && row.attachments},turn);
+        if (!prompt.trim() || prompt.length>200000) throw Error("Choose a saved prompt.");
+        continue;
+      }
+      if (!prompt) throw Error("Choose a saved prompt.");
+      if (row.role==="user") return {prompt};
+      if (row.role!=="assistant" || row.tool_calls?.length || !visibleText(row)) continue;
+      const reply=visibleReplyText(row.content);
+      if (reply) return {prompt,reply:reply.slice(0,200000),truncated:reply.length>200000};
+    }
+  }
+  if (!prompt) throw Error("Choose a saved prompt.");
+  return {prompt};
 }
 
 // Read the opening prompt even when it has scrolled out of the loaded history.
@@ -472,6 +527,31 @@ export function terminalTurnsByIndex(manifest) {
       terminalTurns.set(turn.endIndex ?? turn.work?.index ?? turn.start,turn);
   }
   return terminalTurns;
+}
+
+// Read the saved result in place. Never return a prompt, an earlier turn's
+// work, or the (potentially large) stdout and stderr attached to commands.
+export async function reviewResultPreview(home,manifest,updatedAt) {
+  if (!["complete","cancelled","failed"].includes(manifest.outcome) ||
+      !updatedAt || (manifest.attentionAt ?? manifest.updatedAt) !== updatedAt)
+    throw Error("This conversation changed. Review the latest result.");
+  const turns=terminalTurnsByIndex(manifest);
+  for await (const entry of visibleMessages(home,manifest,undefined,undefined,turns)) {
+    if (entry.sideQuestion) continue;
+    const ref=turns.get(entry.index)?.work;
+    const [work]=ref ? await readPart(home,ref.part) : [];
+    const text=entry.role==="assistant" && !entry.thinking ? entry.text : "";
+    const preview={reply:text.slice(0,12000),truncated:text.length>12000,fileCount:work?.files.length ?? 0};
+    const failed=work?.commands.find(cmd=>!cmd.cancelled && (cmd.timedOut || cmd.terminationSignal ||
+      (Number.isInteger(cmd.exitCode) && cmd.exitCode!==0)));
+    if (failed) {
+      const command=[failed.command,...failed.args].map(arg=>/^[\w./:@=+-]+$/.test(arg) ? arg : JSON.stringify(arg)).join(" ");
+      preview.failure={command:command.length>1000 ? command.slice(0,1000)+"…" : command,
+        reason:failed.timedOut ? "Timed out" : failed.terminationSignal ? "Signal "+failed.terminationSignal : "Exit "+failed.exitCode};
+    }
+    return preview;
+  }
+  return {reply:"",truncated:false,fileCount:0};
 }
 
 export async function historyPage(home,manifest,{before,limit=50}) {

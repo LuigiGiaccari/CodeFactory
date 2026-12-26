@@ -135,14 +135,13 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   const newRow=page.locator('#sideTree [data-path="rail draft.txt"]');
   assert.equal(await newRow.getAttribute("data-change"),"New");
   assert.match(await newRow.getAttribute("aria-description"),/^New · untracked/);
-  for (const [row,status] of [[changedRow,"Staged + unstaged"],[newRow,"New"]]) {
+  for (const [row,icons] of [[changedRow,["reviewed","rename"]],[newRow,["new-file"]]]) {
     const marker=row.locator(".tree-change");
     assert.ok(await marker.isVisible());
     assert.equal(await marker.getAttribute("aria-hidden"),"true");
-    if (row===changedRow) {
-      const narrow=await row.evaluate(el=>el.closest("#sideTree").clientWidth<=21*parseFloat(getComputedStyle(document.documentElement).fontSize));
-      assert.equal(await marker.innerText(),narrow ? "✓✎" : status);
-    } else assert.equal(await marker.innerText(),status);
+    assert.deepEqual(await marker.locator("svg use").evaluateAll(nodes=>nodes.map(node=>node.getAttribute("href"))),
+      icons.map(icon=>"#cf-icon-"+icon));
+    assert.ok((await marker.boundingBox()).width<=36,"Two Git markers fit without a long status label");
     assert.ok(await marker.evaluate(icon=>icon.parentElement.lastElementChild===icon));
   }
   const treePreview=page.locator("#sideFilePreview");
@@ -226,7 +225,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await command.fill("save");
   const choices = page.locator('#commandList [role="option"]:not([aria-disabled])');
   assert.deepEqual(await choices.evaluateAll(rows=>rows.map(row=>row.id)),
-    ["command-exportChat","command-showPlan","command-executePlan"]);
+    ["command-exportChat","command-showPlan","command-executePlan","command-showBookmarks"]);
   assert.equal(await command.getAttribute("aria-activedescendant"),"command-exportChat");
   await command.press("ArrowDown");
   assert.equal(await command.getAttribute("aria-activedescendant"),"command-showPlan");

@@ -41,6 +41,42 @@
 :is(#transcriptFind,#promptFind) button:hover:enabled { color:var(--text); background:var(--hover) }
 :is(#transcriptFind,#promptFind) .ui-icon { flex:none; width:15px; height:15px }
 #transcriptPrevious svg,#promptPrevious svg { transform:rotate(180deg) }
+#transcriptFind:not([hidden]) { width:min(36rem,calc(100% - 16px)); flex-wrap:wrap }
+#transcriptFind #transcriptQuery { min-width:5rem; outline:none }
+#transcriptFind:has(#transcriptQuery:focus) { outline:2px solid var(--focus); outline-offset:-1px }
+#transcriptFind #transcriptShowMatches, #transcriptMatchPanel .transcript-match-tools button {
+  color:var(--accent); width:auto; padding-inline:6px; font:500 var(--type-meta) var(--ui);
+}
+#transcriptFind #transcriptShowMatches[aria-expanded="true"] { background:var(--side-selected) }
+#transcriptMatchPanel:not([hidden]) {
+  margin:4px 8px; align-self:flex-end; width:min(36rem,calc(100% - 16px));
+  flex:none; max-height:min(44%,22rem); overflow:auto; overscroll-behavior:contain;
+  box-sizing:border-box; border-radius:6px; border:1px solid var(--side-edge);
+  color:var(--text); background:var(--surface); font:400 var(--type-control) var(--ui);
+}
+.transcript-match-tools {
+  display:flex; flex-wrap:wrap; gap:4px; align-items:center; padding:5px 8px;
+  position:sticky; top:0; background:var(--surface); border-bottom:1px solid var(--side-edge);
+}
+#transcriptRole { max-width:100%; padding:3px; font:500 var(--type-control) var(--ui); color:var(--text); background:var(--field) }
+#transcriptMatchPanel button { background:transparent; border:0; margin:0; text-align:left }
+#transcriptMatchPanel button:enabled:hover { background:var(--hover) }
+#transcriptResultPage { margin-left:auto; color:var(--secondary); font-size:var(--type-meta) }
+#transcriptResults { padding:2px 6px 6px; min-height:2em; color:var(--secondary) }
+#transcriptResults > div { display:grid; grid-template-columns:5.5em minmax(0,1fr); align-items:baseline; margin-top:4px }
+#transcriptResults strong { padding-inline:4px; font:500 var(--type-meta) var(--ui) }
+#transcriptResults button {
+  grid-column:2; width:100%; display:flex; gap:8px; align-items:baseline; min-width:0;
+  color:var(--text); font:400 var(--type-control) var(--ui); padding:6px; border-radius:4px;
+}
+#transcriptResults small { flex:none; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
+#transcriptResults span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#transcriptResults button[aria-current] { background:var(--side-selected); box-shadow:inset 3px 0 var(--accent) }
+#transcriptResults mark { color:var(--accent); background:transparent; font-weight:650; text-decoration:underline }
+@container (max-width:480px) {
+  #transcriptResults > div { display:block }
+  #transcriptMatchPanel .transcript-match-tools { position:static }
+}
 #promptFind:not([hidden]) { margin:0 0 6px; width:min(35rem,100%); flex-wrap:wrap }
 #promptFind input { min-width:6rem }
 #promptFind :is(#promptEditMatch,#promptReplaceToggle,#promptReplaceRow button) {
@@ -107,7 +143,8 @@
   flex-wrap:wrap;
   align-items:start;
   align-content:start;
-  max-height:60dvh;
+  /* In the inline view the chat owns vertical scrolling. Only the expanded
+     dialog needs its own height limit. */
   scroll-padding-block-start:4rem;
   column-gap:.5rem;
   margin-bottom:0;
@@ -134,7 +171,12 @@
   display:flex; flex-wrap:wrap; align-items:center; gap:4px; justify-content:space-between;
 }
 #chat .expanded-table-tools { flex:none }
-#chat .table-search input { font:var(--type-control) var(--ui); width:clamp(8rem,22vw,22rem); padding:6px }
+#chat .table-search input[type=search] { font:var(--type-control) var(--ui); width:clamp(8rem,22vw,22rem); padding:6px }
+#chat .table-filter { display:flex; gap:5px; align-items:center; font:var(--type-control) var(--ui); cursor:pointer }
+#chat .table-filter input { accent-color:var(--accent); margin:0 0 0 6px }
+#chat .table-row-count { margin-inline:4px; white-space:nowrap }
+#chat .table-row-count:empty { display:none }
+#chat .expanded-table .table-toolbar .transcript-copy { opacity:1 }
 #chat .table-search span { font:var(--type-meta) var(--ui); color:var(--secondary); font-variant-numeric:tabular-nums }
 #chat .table-search button { min-width:30px; padding:4px; font-size:var(--type-body) }
 #chat .expanded-table ::highlight(table-results) { color:var(--text); background:color-mix(in srgb,var(--accent) 32%,var(--canvas)) }
@@ -379,6 +421,7 @@
   overflow: hidden;
 }
 #chat .turn-work summary {
+  container: work-summary / inline-size;
   padding: .5rem .75rem;
   font: var(--type-control) var(--ui);
   cursor: pointer;
@@ -395,6 +438,16 @@
   margin-inline-start: auto; max-width: 100%; padding: 3px 8px; border: 1px solid currentColor;
   border-radius: 6px; color: var(--review-error); background: color-mix(in srgb, currentColor 8%, var(--field));
   font: 600 var(--type-meta) var(--ui); cursor: pointer; white-space: normal;
+}
+/* Keep the expanded wording for assistive technology even in a tight pane. */
+@container work-summary (max-width: 29rem) {
+  #chat .work-heading { gap:.25rem .5rem }
+  #chat .work-detail { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+}
+@container work-summary (max-width: 22rem) {
+  #chat .work-heading { font-size:var(--type-meta) }
+  #chat .work-title-detail { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  #chat .work-failures { padding:3px 5px }
 }
 #chat .work-failures:hover { background: color-mix(in srgb, currentColor 16%, var(--field)) }
 #chat .work-failures:focus-visible, #chat .work-command[data-failed]:focus-visible {

@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 
-module.exports = async function verifyQuickOpen(page,workspace) {
+module.exports = async function verifyQuickOpen(page,workspace,app) {
   const name = "invoice-total.cjs";
   await fs.mkdir(path.join(workspace,"examples"));
   const files = ["examples/"+name,"src/"+name];
@@ -29,6 +29,26 @@ module.exports = async function verifyQuickOpen(page,workspace) {
   assert.equal(await page.locator('#sideFileTitle svg[data-file-icon="code"]').count(),1);
   assert.deepEqual((await options.locator("span").allTextContents()).sort(),["examples/","src/"]);
   assert.deepEqual(await options.locator("strong mark").allTextContents(),[name,name]);
+  const target=page.locator("#quickOpenPreviewText .quick-line-target");
+  await input.press("Alt+p");
+  await target.filter({hasText:"Line 8000 in "+await options.first().getAttribute("data-path")}).waitFor();
+  assert.match(await target.evaluate(el=>getComputedStyle(el).fontFamily),/monospace/i);
+  const originalWindowSize=await page.evaluate(()=>[innerWidth,innerHeight]);
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(760,560));
+  await page.waitForFunction(()=>{
+    const row=document.querySelector("#quickOpenPreviewText .quick-line-target");
+    const box=row.getBoundingClientRect(), preview=row.parentElement.getBoundingClientRect();
+    return innerHeight===560 && Math.abs((box.top+box.bottom-preview.top-preview.bottom)/2)<2;
+  });
+  await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),originalWindowSize);
+  await page.waitForFunction(([w,h])=>innerWidth===w && innerHeight===h,originalWindowSize);
+  await input.press("ArrowDown");
+  await target.filter({hasText:"Line 8000 in "+await options.last().getAttribute("data-path")}).waitFor();
+  assert.equal(await page.locator("#sideFileTitle").getAttribute("data-path"),files[0]);
+  await input.press("Escape");
+  assert.ok(await page.locator("#quickOpenPreview").isHidden());
+  assert.equal(await input.inputValue(),name+":8000");
+  assert.equal(await options.last().getAttribute("aria-selected"),"true");
   await input.fill("EXAMPLES/"+name+":8000");
   await options.locator("span mark").waitFor();
   assert.equal(await options.locator("span mark").textContent(),"examples/");
@@ -43,6 +63,16 @@ module.exports = async function verifyQuickOpen(page,workspace) {
     const field = document.getElementById("sideFilePreview");
     return field.value.slice(field.selectionStart,field.selectionEnd) === text && document.activeElement === field;
   },selected);
+  // Peeking at the other file must not invalidate the editor's attachment target.
+  await page.keyboard.press("Control+p");
+  const other=files.find(file=>file!==chosen);
+  await input.fill(other+":2-3");
+  await page.locator("#quickOpenPreviewToggle").click();
+  await target.nth(1).waitFor();
+  assert.deepEqual(await target.allTextContents(),["Line 2 in "+other,"Line 3 in "+other]);
+  await input.press("Escape");
+  await input.press("Escape");
+  await input.waitFor({state:"hidden"});
   await page.locator("#sideAddSelection").click();
   const chip = page.getByRole("button",{name:"Preview "+chosen+" · lines 8000–8000",exact:true});
   await chip.click();

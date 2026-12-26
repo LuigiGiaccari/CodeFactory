@@ -162,6 +162,7 @@ module.exports = async function verifyWorkbench(app, page) {
   assert.ok(Math.max(...starts)-Math.min(...starts)<1,"Selected and sibling conversations have aligned titles");
   const rows=page.locator("#sideSessionList button[data-session-id]");
   assert.equal(await rows.locator("time").count(),4);
+  assert.ok(await rows.nth(1).locator("time").isHidden(),"Avoid repeating Now across consecutive chats");
   assert.ok(await rows.first().evaluate(row=>{
     const stamp=row.querySelector("time"), title=row.querySelector(".side-title").getBoundingClientRect();
     const box=stamp.getBoundingClientRect();
