@@ -84,20 +84,19 @@ body > header {
 #modelDialog .model-star { justify-self:center; padding:4px; width:100% }
 @media (max-width:560px) {
   #modelDialog[open] { max-height:calc(100dvh - 24px); gap:6px; padding-bottom:8px }
-  #modelDialog { --model-columns:minmax(0,1.3fr) minmax(0,1fr) }
+  #modelDialog { --model-columns:minmax(0,1fr) minmax(0,7.5rem) }
   #modelColumns:not([hidden]) { gap:8px; padding-inline:11px calc(2.5rem + 9px); align-items:end }
-  #modelColumns span:first-child { display:none }
-  #modelColumns span:nth-child(2) { text-align:start }
+  #modelColumns span:nth-child(2) { display:none }
   #modelDialog .model-row { padding-block:1px }
   #modelDialog .model-choice { align-items:baseline; gap:1px 8px; padding:4px 8px }
-  .model-identity { grid-column:1 / -1; display:flex; flex-wrap:wrap; align-items:baseline; gap:0 6px }
+  .model-identity { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 6px }
   .model-identity .model-description { display:none }
   .model-choice:focus .model-description { display:block; flex-basis:100% }
   .model-choice:focus .model-id { flex-basis:100% }
   .model-identity .model-name { max-width:100% }
-  .model-choice > .model-price { text-align:start; font-weight:500 }
-  .model-choice:focus .model-rate-units { position:static; clip-path:none; width:auto; height:auto }
-  .model-capacity { overflow-wrap:anywhere }
+  .model-choice > .model-price { grid-column:1 / -1; text-align:start; font-weight:500 }
+  .model-rate-units { position:static; clip-path:none; width:auto; height:auto }
+  .model-capacity { grid-column:2; grid-row:1; overflow-wrap:anywhere }
   #modelDialog .model-footer { gap:2px 8px; padding-top:4px; align-items:baseline }
   #modelDialog .model-footer p { font:400 var(--type-meta) var(--ui) }
 }
@@ -247,6 +246,12 @@ body > header {
   color:var(--accent); font-weight:600;
 }
 #customizationsDialog .resource-row > input:not(.resource-switch) { accent-color:var(--accent); width:16px; height:16px }
+#customizationsDialog .resource-row:has(.resource-off) :is(summary,.resource-tokens) { color:var(--secondary) }
+#customizationsDialog .resource-off {
+  display:inline-block; margin-inline-start:.5rem; padding:0 5px;
+  background:var(--field); border:1px solid var(--side-edge); border-radius:4px;
+  color:var(--secondary); font:500 var(--type-meta) var(--ui);
+}
 #saveCustomizations { margin-inline-start:auto }
 #toggleResourceGroup { grid-column:2; grid-row:1 / 3; width:1.2em; border-radius:4px; background:transparent }
 #toggleResourceGroup::before { display:none }
@@ -1085,7 +1090,21 @@ body > main {
 #insightsDialog .usage-section > summary { padding:10px 2px; font:600 var(--type-control) var(--ui) }
 #insightsDialog .usage-section > summary::marker { color:var(--secondary) }
 #insightsDialog .usage-section > summary:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; border-radius:4px }
-#insightBudget { margin-inline-start:.5rem }
+#usageMeters #usageBudgetDetails { grid-column:1 / -1; padding:10px 12px; background:var(--field); border:0; border-radius:6px }
+#usageMeters #usageBudgetDetails:not([open]) { display:none }
+#usageBudgetDetails :is(#thresholdSpending,#budgetStatus) { margin:0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+#usageBudgetDetails #budgetForm { margin:8px 0 }
+#usageBudgetDetails #budgetForm input { max-width:100% }
+#usageHistoryEntry { display:flex; align-items:center; gap:4px; border-top:1px solid var(--side-edge) }
+#usageHistoryEntry #usageInferenceDetails { flex:1; min-width:0; border:0 }
+#usageFailureLink {
+  display:inline-flex; align-items:center; gap:4px; padding:4px 8px; border:0; border-radius:5px;
+  background:color-mix(in srgb,var(--review-error) 10%,transparent);
+  color:var(--review-error); font:600 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums;
+}
+#usageFailureLink .ui-icon { width:14px; height:14px }
+#usageFailureLink:hover { text-decoration:underline }
+#usageInferenceDetails[open] + #usageFailureLink, #usageFailureLink[hidden] { display:none }
 #insightsDialog :is(.usage-section,#inferenceHistoryFull) > dl { margin:.4rem 0 .85rem; gap:.3rem 1rem }
 #insightsDialog #singleInference dl { grid-template-columns:repeat(auto-fit,minmax(min(8rem,100%),1fr)); margin:2px 0 8px; overflow-wrap:anywhere }
 #singleInference { padding-bottom:10px; font-variant-numeric:tabular-nums }
@@ -1220,25 +1239,24 @@ body > main {
 #composer:has(#prompt:focus-visible) { border-color: var(--focus) }
 .prompt-editor { position:relative; display:flex; align-items:flex-start; gap:6px; min-height:0 }
 .prompt-tools { display:flex; align-items:center; gap:5px }
-.starter-heading { display:none }
+#starterHeading { display:none }
 main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
-  .composer-dock:has(#prompt:placeholder-shown):has(#expandPrompt[aria-expanded="false"]) .starter-heading:has(#starterWorkspace:not(:empty)) {
-  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:9px 6px; margin:0 4px 12px;
-  color:var(--secondary); font:400 var(--type-control) var(--ui);
+  .composer-dock:has(#prompt:placeholder-shown):has(#expandPrompt[aria-expanded="false"]):not(
+    :has(#attachmentChips:not([hidden]), #pastedText:not([hidden]), #prompt:disabled, #prompt:read-only)
+  ) #starterHeading:not([hidden]) {
+  display:grid; gap:8px; margin:0 4px 10px;
 }
-.starter-heading .ui-icon { width:16px; height:16px; color:var(--accent) }
-#starterWorkspace { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.starter-heading strong { grid-column:1/-1; color:var(--text); font:600 var(--type-title) var(--ui); letter-spacing:-.02em }
-#starterActions { grid-column:1/-1; display:flex; gap:6px; flex-wrap:wrap }
+#starterHeading strong { color:var(--text); font:600 var(--type-title) var(--ui); letter-spacing:-.02em }
+#starterActions { display:flex; gap:4px 10px; flex-wrap:wrap; margin-inline-start:-6px }
 #starterActions button {
-  color:var(--text); background:var(--surface); padding:5px 10px; min-height:30px;
-  border:1px solid var(--side-edge); border-radius:6px; font:500 var(--type-control) var(--ui);
+  display:inline-flex; align-items:center; gap:5px; background:transparent; color:var(--secondary);
+  border:0; border-radius:5px; padding:4px 6px; min-height:30px; font:500 var(--type-control) var(--ui);
 }
-#starterActions button:hover { color:var(--accent); background:var(--side-selected) }
-.composer-dock:has(#attachmentChips:not([hidden]), #pastedText:not([hidden]), #prompt:disabled, #prompt:read-only) .starter-heading :is(strong,#starterActions) { display:none }
+#starterActions .ui-icon { width:15px; height:15px; color:var(--accent) }
+#starterActions button:hover { color:var(--text); background:var(--side-selected) }
 @media (max-height:520px) {
-  .starter-heading strong { display:none }
-  #starterActions button { padding-inline:6px; font-size:var(--type-meta) }
+  #starterHeading strong { display:none }
+  #starterActions button { font-size:var(--type-meta) }
 }
 #expandPrompt, #insertFollowup {
   display:inline-flex; align-items:center; gap:5px; background:transparent; color:var(--secondary);
@@ -1496,8 +1514,8 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 @container composer-toolbar (width > 39rem) {
   .composer-settings { align-self:flex-start; padding-top:1px }
   #composerInfo { flex:none; max-width:100% }
-  #attachToggle, #writingTools, #send, #cancel { align-self:flex-start }
-  #attachToggle, #writingTools { margin-top:2px }
+  #attachToggle, #improve, #writingTools, #send, #cancel { align-self:flex-start }
+  #attachToggle, #improve, #writingTools { margin-top:2px }
 }
 .composer-options :is(select,button), #attachToggle {
   color:var(--secondary); background:transparent; border:1px solid transparent;
@@ -1795,21 +1813,34 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   display:grid; grid-template-columns:minmax(0,1fr); gap:10px; width:min(580px,calc(100vw - 24px));
   max-width:calc(100vw - 24px); max-height:90dvh; overflow:auto;
 }
-#bookmarksDialog .checkout-heading, #bookmarkForm > div { display:flex; align-items:center; justify-content:space-between; gap:8px }
-#bookmarksDialog :is(h2,p) { margin:0 }
+:is(#bookmarksDialog,#promptHistoryDialog) .checkout-heading { padding:0; border:0 }
+:is(#bookmarksDialog,#promptHistoryDialog) h2 { margin:0; font:600 var(--type-heading) var(--ui) }
+:is(#bookmarksDialog,#promptHistoryDialog) .dialog-close { display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; background:transparent; color:var(--secondary) }
+:is(#bookmarksDialog,#promptHistoryDialog) .dialog-close:hover { background:var(--hover); color:var(--text) }
+#bookmarksHeading { display:flex; align-items:center; gap:8px }
+#bookmarksHeading svg { color:var(--accent) }
+#bookmarksDialog p { margin:0 }
 #bookmarksDialog p { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #bookmarksDialog p:empty, #bookmarkList:empty { display:none }
 #bookmarkForm { display:grid; gap:8px; grid-template-columns:minmax(0,1fr) }
-#bookmarkForm > div { justify-content:flex-end }
+#bookmarkForm > div { display:flex; align-items:center; justify-content:flex-end; gap:8px }
 #bookmarkPreview { margin:4px 0; padding:8px 12px; border-left:3px solid var(--accent); background:var(--field); white-space:pre-wrap; overflow-wrap:anywhere; max-height:24dvh; overflow:auto }
 #bookmarkLabel { width:100%; min-height:36px; border:1px solid var(--border); border-radius:6px; background:var(--field); color:var(--text); padding:6px 10px }
 #saveBookmark { background:var(--accent); color:var(--on-accent,#122328) }
 #bookmarkList { margin:0; padding:0; list-style:none; overflow:auto; max-height:56dvh }
-#bookmarkList li { display:flex; flex-wrap:wrap; gap:6px; border-top:1px solid var(--side-edge); padding:8px 0; align-items:center }
+#bookmarkList li { display:flex; flex-wrap:wrap; gap:6px; border-top:1px solid var(--side-edge); padding:6px 0; align-items:center; justify-content:flex-end }
 #bookmarkList button { background:transparent; border:0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
-#bookmarkList .bookmark-jump { flex:1 1 14rem; text-align:left; min-width:0; white-space:normal; overflow-wrap:anywhere; padding:8px; font-size:var(--type-control) }
-#bookmarkList .bookmark-jump strong { display:block; color:var(--text); margin-bottom:4px }
-#bookmarkList .bookmark-jump span { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
+#bookmarkList .bookmark-jump {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px;
+  flex:1 1 14rem; text-align:left; min-width:0; white-space:normal; overflow-wrap:anywhere; padding:8px 4px 8px 0;
+  font:400 var(--type-control) var(--ui);
+}
+#bookmarkList .bookmark-jump strong { color:var(--text) }
+#bookmarkList .bookmark-jump span:not(.bookmark-action) { grid-column:1; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
+#bookmarkList .bookmark-action {
+  grid-area:1 / 2 / 3; align-self:center; display:flex; align-items:center; gap:4px;
+  font:600 var(--type-meta) var(--ui); color:var(--accent);
+}
 #bookmarkList button:hover { color:var(--text); background:var(--hover) }
 #bookmarkList button:focus-visible { outline-offset:-2px }
 ::highlight(bookmark-passage) { background:light-dark(#ffe085,#8ce5cd); color:#172f39 }
@@ -1833,20 +1864,23 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #undoRecallInsert { color:var(--accent); border-color:var(--accent); padding:4px 8px }
 #historyPosition { color:var(--secondary); font-variant-numeric:tabular-nums }
 #promptHistoryDialog[open] { width:min(660px,calc(100vw - 24px)); max-width:calc(100vw - 24px); display:flex; flex-direction:column; gap:10px; max-height:92vh; overflow:auto }
-#promptHistoryDialog .checkout-heading { display:flex; justify-content:space-between; align-items:center }
-#historyHeading { margin:0 }
+#promptHistoryDialog .checkout-heading { flex:none }
 #historyQuery { width:100%; min-height:36px; border:1px solid var(--border); border-radius:6px; background:var(--field); color:var(--text); padding:6px 10px }
 #historyCount, .history-actions span { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
-#historyMatches { overflow:auto; min-height:4rem; max-height:34vh }
+#historyMatches { overflow:auto; min-height:0; max-height:34vh }
+#historyMatches:not(:empty) { min-height:2.75rem }
 #historyMatches [role=option] { display:flex; align-items:center; gap:10px; cursor:pointer; padding:9px; border-radius:5px; border-left:3px solid transparent }
 #historyMatches [role=option]:hover { background:var(--field) }
 #historyMatches [aria-selected=true] { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent) }
 #historyMatches small { flex:none; color:var(--secondary); font-variant-numeric:tabular-nums; min-width:2ch }
-#historyMatches span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#historyMatches span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; user-select:text }
 #historyMatches mark { color:inherit; font-weight:650; background:color-mix(in srgb,var(--accent) 24%,transparent) }
 #historyPreview { border-top:1px solid var(--border); padding:10px 4px; white-space:pre-wrap; overflow:auto; min-height:3rem; max-height:18vh; overflow-wrap:anywhere; user-select:text }
-.history-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
+.history-actions { display:flex; flex:none; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px }
 .history-actions span { flex:1 1 11rem }
+@media (max-width:640px) {
+  .history-actions span { flex-basis:100% }
+}
 #promptHistoryDialog:has(#historyExchange:not([hidden])) > :not(.checkout-heading,#historyExchange) { display:none }
 #historyExchange:not([hidden]) { display:flex; flex-direction:column; gap:8px; min-height:0 }
 #backToHistory { align-self:flex-start }

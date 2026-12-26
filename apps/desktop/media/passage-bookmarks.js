@@ -97,7 +97,10 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     const title=document.createElement("strong"), excerpt=document.createElement("span");
     title.textContent=item.label || "Message "+(item.index+1);
     excerpt.textContent=item.text;
-    jump.append(title,excerpt);
+    const cue=document.createElement("span");
+    cue.className="bookmark-action";
+    cue.append("Jump",sidebarGlyph("icon-forward"));
+    jump.append(title,excerpt,cue);
     action("Edit","edit",()=>edit(item));
     action("Remove","remove",()=>{
       if (!change(items=>items.filter(entry=>!samePassage(entry,item)))) return;

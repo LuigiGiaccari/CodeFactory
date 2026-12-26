@@ -9,7 +9,7 @@ function conversationInsights(by,post,estimateDraft,desktop) {
   let cost, compact, estimate;
   const gitReview=gitReviewControls(by,post);
   const history=inferenceHistory(by,desktop);
-  const requests=requestUsage(by,post,history,()=>estimate);
+  const requests=requestUsage(by,post,history,()=>estimate,desktop);
   const mixModel = by("usageMixModel");
   let mixModels;
   const classes = [
@@ -517,6 +517,7 @@ function gitReviewControls(by,post) {
 function inferenceHistory(by,desktop) {
   const selector=by("inferenceModel"), chart=by("inferenceChart"), failed=by("failedInferences");
   const order=desktop ? by("inferenceOrder") : null;
+  const failureLink=desktop ? by("usageFailureLink") : null;
   let rankStart,rankedCount,currencyList;
   function updateOrders() {
     if (!order?.options) return;
@@ -644,6 +645,12 @@ function inferenceHistory(by,desktop) {
     const row=currentModels?.find(m=>modelKey(m.model)===selector.value) ?? cost;
     singleCall(cost?.calls===1 && page.length===1 && earlier==null && cursor==null && !failedOnly && !selector.value ? page[0] : null);
     const failedCount=row?.failedCalls ?? 0;
+    if (failureLink) {
+      const failures=cost?.failedCalls ?? 0;
+      failureLink.hidden=!failures;
+      by("usageFailureCount").textContent=number(failures)+" failed";
+      failureLink.setAttribute("aria-label","Show "+number(failures)+(failures===1 ? " failed call" : " failed calls")+" across all models");
+    }
     failed.textContent="Failed calls ("+number(failedCount)+")";
     failed.disabled=!failedOnly && !failedCount;
     failed.setAttribute("aria-pressed",String(failedOnly));
@@ -746,6 +753,15 @@ function inferenceHistory(by,desktop) {
         if (failedOnly) by("inferenceDebug").open=true;
         reloadFilter();
       };
+      if (failureLink) failureLink.onclick=()=>{
+        // The collapsed count covers every model, regardless of earlier filters.
+        selector.value=order.value="";
+        failedOnly=true;
+        by("usageInferenceDetails").open=true;
+        by("inferenceDebug").open=true;
+        reloadFilter();
+        failed.focus();
+      };
       selector.onchange=reloadFilter;
       if (order) order.onchange=reloadFilter;
       by("olderInferences").onclick=()=>fetchPage(earlier,"older");
@@ -777,7 +793,7 @@ function inferenceHistory(by,desktop) {
   };
 }
 
-function requestUsage(by,post,history,displayedEstimate) {
+function requestUsage(by,post,history,displayedEstimate,desktop) {
   const dialog=by("insightsDialog"), output=by("requestPreviews"), search=by("requestSearch");
   const count=by("requestMatchCount"), previous=by("previousRequestMatch"), next=by("nextRequestMatch");
   const currency=by("budgetCurrency"), amount=by("budgetAmount"), discard=by("discardBudgetEdit");
@@ -824,6 +840,7 @@ function requestUsage(by,post,history,displayedEstimate) {
     const saving=direction==="saveBudget";
     const order=by("inferenceOrder");
     if (order) order.disabled=saving;
+    if (desktop) by("usageFailureLink").disabled=saving;
     currency.disabled=amount.disabled=saving || (!loaded && !editing);
     discard.hidden=!editing;
     discard.disabled=saving;
@@ -897,8 +914,15 @@ function requestUsage(by,post,history,displayedEstimate) {
     if (!output.childElementCount) output.textContent=query && requests.length ? "No matching sections." : "No request previews in memory.";
     select(0,true);
   }
-  const budgetSection=by("usageBudgetDetails"), budgetSummary=budgetSection.querySelector("summary");
+  const budgetSection=by("usageBudgetDetails"), editThreshold=desktop ? by("usageEditThreshold") : null;
+  const budgetSummary=editThreshold ?? budgetSection.querySelector("summary");
   let focusBudget=false;
+  if (editThreshold) editThreshold.onclick=()=>{
+    const expand=!budgetSection.open;
+    budgetSection.open=expand;
+    focusBudget=expand && amount.disabled;
+    (expand && !focusBudget ? amount : editThreshold).focus();
+  };
   function open(editBudget=false) {
     loaded=false;
     by("copySummary").disabled=by("saveSummary").disabled=true;

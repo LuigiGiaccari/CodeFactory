@@ -172,6 +172,12 @@ function customizationControls(by,post,estimateDraft,desktop) {
     size.className="resource-meta";
     title.append(item.name);
     if (desktop) {
+      if (!available(item)) {
+        const state=document.createElement("small");
+        state.className="resource-off";
+        state.textContent="Off";
+        title.append(state);
+      }
       size.className+=" resource-tokens";
       size.textContent=Number.isFinite(item.tokens) ? "~"+item.tokens.toLocaleString() : "—";
       size.title=tokens(item);

@@ -1058,11 +1058,20 @@ function setupPermissionLayout(by) {
   usageDialog.querySelector(".usage-overview").replaceWith(by("usageMeters"),usageOverview);
   usageOverview.prepend(by("insightOverviewHeading"));
   usageOverview.append(usageDialog.querySelector(".usage-exports"));
-  by("usageEditThreshold").onclick = () => {
-    const section = by("usageBudgetDetails");
-    section.open = true;
-    (by("budgetAmount").disabled ? section.querySelector("summary") : by("budgetAmount")).focus();
+  const budgetSection=by("usageBudgetDetails"), editThreshold=by("usageEditThreshold");
+  by("usageMeters").append(budgetSection);
+  budgetSection.querySelector("summary").hidden=true;
+  budgetSection.ontoggle=()=>{
+    const expanded=budgetSection.open;
+    editThreshold.setAttribute("aria-expanded",String(expanded));
+    editThreshold.title=expanded ? "Close budget editor" : "Edit threshold";
+    editThreshold.setAttribute("aria-label",editThreshold.title);
+    editThreshold.querySelector("use").setAttribute("href",expanded ? "#cf-icon-close" : "#cf-icon-rename");
   };
+  // Keep the failure shortcut outside the native disclosure's click target.
+  const historyEntry=by("usageHistoryEntry"), historyDetails=by("usageInferenceDetails");
+  historyDetails.before(historyEntry);
+  historyEntry.prepend(historyDetails);
   usageOverview.after(by("providerBudgetInline"));
   by("usageTokenDetails").querySelector("summary").after(by("usageMix"));
   const historyStats=by("inferenceHistoryStats");
@@ -1219,9 +1228,7 @@ function setupPermissionLayout(by) {
     start.textContent = letters.join("");
     projectLabel.replaceChildren(start,tail);
     const folder = message.recentWorkspaces.find(dir => dir.path === message.activePath);
-    by("starterWorkspace").textContent = message.profileName && message.workspace ?
-      folder?.name || message.activePath?.split(/[\\/]/).pop() || "" : "";
-    by("starterWorkspace").title = message.activePath || "";
+    by("starterHeading").hidden = !message.profileName || !message.workspace;
     const projectName = project && comparableName(project.name);
     by("location").hidden = !!(projectName && project.folders.length === 1 && folder &&
       project.folders[0] === folder.path && comparableName(folder.name) === projectName);

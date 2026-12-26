@@ -380,12 +380,16 @@
         <div id="sideViewActions" role="group" aria-label="View options">
         <button id="focusFile" type="button" aria-label="Focus file" aria-pressed="false" title="Focus file" aria-controls="workspaceSidebar projectToolDrawer"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-expand"/></svg></button>
         <button id="toggleFileDock" type="button" aria-label="Preview below tree" title="Preview below tree" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M3 9h14"/></svg></button>
-        <div class="preview-location" role="group" aria-labelledby="previewLocationHeading">
+        <div class="preview-location" role="radiogroup" aria-labelledby="previewLocationHeading">
           <div id="previewLocationHeading">Preview location</div>
-          <button type="button" id="previewCenter" aria-pressed="true">Center</button>
-          <button type="button" id="previewBelow" aria-pressed="false">Below tree</button>
+          <button type="button" id="previewCenter" role="radio" aria-checked="true">
+            <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="1.5"/><path d="M13 3v14"/><rect x="4" y="5" width="7" height="10" rx=".8" fill="currentColor" stroke="none"/></svg>Center
+          </button>
+          <button type="button" id="previewBelow" role="radio" aria-checked="false">
+            <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="1.5"/><path d="M2 9h16"/><rect x="4" y="11" width="12" height="4" rx=".8" fill="currentColor" stroke="none"/></svg>Below tree
+          </button>
         </div>
-        <button id="sideWrapLines" type="button" aria-label="Wrap lines" title="Wrap lines" aria-pressed="false" aria-controls="sideFilePreview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 4.5h15 M2.5 9h11.3a3 3 0 0 1 0 6H9m2.5-2.5L9 15l2.5 2.5 M2.5 14.5h3"/></svg></button>
+        <button id="sideWrapLines" type="button" aria-label="Wrap lines" title="Wrap lines" role="checkbox" aria-checked="false" aria-controls="sideFilePreview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 4.5h15 M2.5 9h11.3a3 3 0 0 1 0 6H9m2.5-2.5L9 15l2.5 2.5 M2.5 14.5h3"/></svg></button>
         <button id="sideRevealFile" type="button" aria-label="Reveal in Files" title="Reveal in Files" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file-tree"/></svg></button>
         <button id="sideCompareFile" type="button" aria-label="Compare with pinned file" aria-haspopup="dialog" aria-controls="fileCompareDialog" title="Compare with pinned file" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-diff"/></svg></button>
         </div>

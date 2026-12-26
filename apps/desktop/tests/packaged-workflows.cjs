@@ -468,7 +468,14 @@ async function main() {
     assert.equal(await timeline.locator(".activity-command .activity-error").count(),1);
     await work.locator("summary").getByText("1 file changed · 2 commands",{exact:true}).waitFor();
     const jumpFailure=work.getByRole("button",{name:"1 failed command",exact:true});
+    await work.evaluate(node=>node.style.width="min(100%, 400px)");
+    assert.ok(await work.locator(".work-heading").evaluate(row=>{
+      const children=Array.from(row.children,node=>node.getBoundingClientRect());
+      return row.scrollWidth<=row.clientWidth+1 &&
+        Math.max(...children.map(box=>box.top)) < Math.min(...children.map(box=>box.bottom));
+    }),"Work counts and failure jump share a row in compact panes");
     await jumpFailure.press("Enter");
+    await work.evaluate(node=>node.style.removeProperty("width"));
     assert.equal(await work.evaluate(details=>details.open),true);
     assert.equal(await work.locator(".work-command[data-failed]:focus .work-exit").textContent(),"Exit 1");
     assert.equal(await work.locator(".work-command[data-failed]").count(),1);

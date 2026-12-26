@@ -4,8 +4,10 @@ function desktopModelRates(model) {
   const {currency, inputPerMillion, outputPerMillion} = model.pricing || {};
   if (!currency || !Number.isFinite(inputPerMillion) || !Number.isFinite(outputPerMillion)) return;
   const rate = value => value.toLocaleString(undefined, {maximumSignificantDigits:15});
+  const input = rate(inputPerMillion), output = rate(outputPerMillion);
   return {
-    rates:currency + " " + rate(inputPerMillion) + " / " + rate(outputPerMillion),
+    rates:currency + " " + input + " / " + output,
+    labeled:currency + " " + input + " in · " + output + " out",
     cacheOnly:!inputPerMillion && !outputPerMillion
   };
 }
@@ -146,8 +148,8 @@ function modelPicker(by, post, onSelect, desktop) {
         // A cache-only charge still makes this a paid model.
         const tier = span("model-rate-tier", "Paid");
         if (!cacheOnly) tier.className += " compact-only";
-        const detail = span("model-rate", rates);
-        detail.append(span("model-rate-units", " input / output per 1M tokens"));
+        const detail = span("model-rate", pricing.labeled);
+        detail.append(span("model-rate-units", " / 1M tokens"));
         price.title = rates + " input / output per million tokens";
         price.textContent = "";
         price.append(tier, detail);
