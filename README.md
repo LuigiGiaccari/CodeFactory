@@ -16,6 +16,8 @@ Download your package from [CodeFactory Releases](https://github.com/LuigiGiacca
 
 Updates use the public GitHub release and verify the downloaded package's size and SHA-256 digest. Your provider profile and conversations remain in their external data directories.
 
+Closing Desktop pauses running conversations. On the next launch, Desktop reopens each interrupted chat in its project and worktree and continues from its saved progress. Selecting **Stop** ends that turn. **Restart to update** uses the same recovery. If a detached background job is using the Windows installation, Desktop stays open and restarts automatically when the job finishes. Select **Cancel scheduled restart** to keep Desktop open.
+
 The desktop window title shows the version, project and active folder. Open **Settings** to check for updates or change the appearance. **Help → About CodeFactory** shows the running version, source commit, platform, executable, desktop data folder and provider profile path. **Copy build info** copies these details, including the full commit.
 
 To upgrade from Desktop 0.1.1–0.1.4, use **Check for updates**, approve the update, close all CodeFactory windows, and reopen Desktop after installation. Future releases use the restart action.

@@ -223,6 +223,32 @@ async function initialize() {
   const {createDesktopActivity,createDesktopUpdater,checkRestartBlocker,hasUpdateWorker} = require("./updates.cjs");
   const activity = createDesktopActivity();
   const trackAction = activity.track;
+  let preparingShutdown, suspended = [];
+  function prepareShutdown(event, finish) {
+    if (preparingShutdown) { event.preventDefault(); return; }
+    const running = [...conversations.values()].filter(chat => chat.host.isRunning());
+    if (!running.length && !suspended.length) return;
+    event.preventDefault();
+    preparingShutdown = (async () => {
+      await Promise.all(running.map(async chat => {
+        const location = {projectId:chat.projectId(),...chatLocation(chat),primary:!chat.secondary};
+        const turn = await chat.host.suspendForShutdown();
+        if (turn) suspended.push({...location,...turn,id:randomUUID()});
+      }));
+      if (suspended.length) {
+        await save(current => ({interruptedTurns:[...(current.interruptedTurns || []),...suspended]}));
+        suspended = [];
+      }
+    })().then(() => {
+      preparingShutdown = undefined;
+      finish();
+    },error => {
+      preparingShutdown = undefined;
+      updater.cancelRestart();
+      dialog.showErrorBox("Could not save conversations for restart",error.message);
+    });
+  }
+  app.on("before-quit",event => prepareShutdown(event,() => app.quit()));
   async function restartBlocker() {
     await writing;
     return checkRestartBlocker(conversations, activity.pending, () => hasUpdateWorker(path.dirname(process.execPath)));
@@ -251,6 +277,7 @@ async function initialize() {
     const chat = fromChat(event);
     if (!chat) return;
     if (action === "check") return updater.check();
+    if (action === "cancelRestart" && updater.getState().phase === "waiting") return updater.cancelRestart();
     if (action !== "install" || !packagedWindows) return;
     return updater.act();
   });
@@ -953,7 +980,7 @@ async function initialize() {
   });
   ipcMain.on("codefactory:request", (event,msg) => {
     const chat = fromChat(event);
-    if (!chat || updater.getState().phase === "restarting") return;
+    if (!chat || preparingShutdown || updater.getState().phase === "restarting") return;
     if (msg?.type === "ready") {
       chat.crashMonitor.ready();
       if (chat.initialSession) msg = {...msg,focusIndex:chat.initialSession.focusIndex,focusText:chat.initialSession.focusText};
@@ -1615,7 +1642,29 @@ async function initialize() {
   const initialProject = settings.projects?.find(item => item.id === settings.projectId);
   const initialWorkspace = initialProject ?
     await availableFolder({...initialProject,lastFolder:settings.workspace}) : settings.workspace;
-  await openConversation(initialWorkspace,false,initialProject?.id);
+  const interrupted = settings.interruptedTurns || [];
+  let primary;
+  const forgetInterrupted = id => save(current => ({interruptedTurns:current.interruptedTurns.filter(turn=>turn.id!==id)}));
+  const openInitial = async () => primary ??= await openConversation(initialWorkspace,false,initialProject?.id);
+  const restoreProblems = [];
+  for (const turn of [...interrupted].sort((a,b)=>Number(!!b.primary)-Number(!!a.primary))) {
+    try {
+      const {home,workspace} = await sidebarConversationLocation(turn);
+      if (!(await fs.stat(workspace)).isDirectory()) throw Error("The workspace is unavailable.");
+      if (!(await listSessions(home,workspace)).some(row=>row.sessionId===turn.sessionId)) {
+        await forgetInterrupted(turn.id);
+        continue;
+      }
+      if (!turn.primary) await openInitial();
+      const chat = await openConversation(turn.folder,!!primary,turn.projectId,{...turn,interrupted:turn},primary?.win);
+      primary ??= chat;
+    } catch (error) {
+      restoreProblems.push(turn.folder + " — " + error.message);
+    }
+  }
+  await openInitial();
+  if (restoreProblems.length) void dialog.showMessageBox(primary.win,{type:"warning",message:"Some interrupted conversations could not reopen.",
+    detail:restoreProblems.join("\n")});
   if (packagedWindows) {
     void updater.start();
     const checks = setInterval(() => { void updater.check(true); }, 4*60*60*1000);
@@ -1668,6 +1717,10 @@ async function initialize() {
       win.on("close", event => activity.willCloseWindow(event, () => {
         if (!win.isDestroyed()) win.close();
       }, () => {
+        if (activeByWindow.size === 1) {
+          prepareShutdown(event,() => { if (!win.isDestroyed()) win.close(); });
+          if (event.defaultPrevented) return;
+        }
         for (const tab of tabsIn(win)) tab.crashMonitor.stop();
       },win));
       win.once("closed",() => {
@@ -1971,6 +2024,7 @@ async function initialize() {
       },
       post: (msg) => {
         const rowAction = msg.type === "ready" && chat.initialSession?.rowAction;
+        const continuation = msg.type === "ready" && chat.initialSession?.interrupted;
         if (msg.type === "workflowState") {
           chat.fileScope = {workspace:host.activeWorkspace(),sessionId:msg.sessionId,home:sessionHome(),roots:msg.state?.projectRoots || []};
           if (chat.fileScope.roots.length) msg.fileRepositories = searchRepositories(chat.fileScope.workspace,chat.fileScope.roots);
@@ -2050,6 +2104,11 @@ async function initialize() {
           }
         }
         send(msg);
+        if (continuation && msg.sessionId === continuation.sessionId && !preparingShutdown) {
+          const action = host.continueAfterShutdown(continuation);
+          if (action) void trackAction("run",action.then(()=>forgetInterrupted(continuation.id)))
+            .catch(error=>send({type:"error",background:true,message:error.message}));
+        }
         if (msg.type === "ready") {
           for (const delivery of pendingPrompts.values()) if (delivery.owner === chat) offerPeerPrompt(delivery);
         }

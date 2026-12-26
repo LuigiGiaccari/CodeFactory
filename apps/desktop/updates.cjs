@@ -41,11 +41,16 @@ async function hasUpdateWorker(destination) {
   throw Error("Windows could not determine whether a CodeFactory job is running.");
 }
 
-// This function runs in the chat renderer. Only the dialog's visible name crosses into the main process.
-function openDialogName() {
+// Inspect tab-local state in its renderer. Draft content stays in that tab.
+function rendererRestartBlocker() {
   const dialog = document.activeElement?.closest("dialog[open]") || document.querySelector("dialog[open]");
-  if (!dialog) return null;
-  return dialog.getAttribute("aria-label") || dialog.querySelector("h1, h2")?.textContent.trim() || "";
+  if (dialog) {
+    const name = dialog.getAttribute("aria-label") || dialog.querySelector("h1, h2")?.textContent.trim();
+    return `Close ${name ? `the “${name}” dialog` : "the open dialog in the conversation window"}, then retry the update.`;
+  }
+  if (globalThis.codefactory?.secondary && Object.keys(sessionStorage).some(key =>
+    /^codefactory\.draft\.[a-f0-9]{64}\.[^.]+(?:\.pending|\.queueEdit)?$/.test(key) && sessionStorage.getItem(key)?.trim()))
+    return "Save the draft or queued follow-up in its conversation tab before restarting.";
 }
 
 const turns = new Set(["run", "executePlan", "takeScheduled"]);
@@ -118,43 +123,44 @@ function pendingActionMessage(type) {
 }
 
 async function checkRestartBlocker(conversations, pendingActions, checkWorker) {
-  const chat = conversations.values().next().value;
+  const tabs = [...conversations.values()];
   function windowBlocker() {
-    if (!chat || chat.win.isDestroyed())
+    if (!tabs.length || tabs.some(tab=>tab.win.isDestroyed()))
       return "The main conversation window is closed. Close the remaining Desktop windows to install on exit.";
-    for (const tab of conversations.values()) {
-      if (tab.host.isRunning()) return pendingActionMessage("run");
+    if (tabs.length !== conversations.size || tabs.some(tab=>![...conversations.values()].includes(tab)))
+      return "The open conversation tabs changed. Retry the update.";
+    if (tabs.some(tab=>tab.secondary && tab.hasDraft)) return "Save the draft in its conversation tab before restarting.";
+    for (const win of new Set(tabs.map(tab=>tab.win))) {
+      const child = win.getChildWindows().find(child => !tabs.some(tab=>tab.host.isRunning() && tab.reviews?.has(child)));
+      if (child) return `Finish or close the “${child.getTitle()}” window, then retry the update.`;
+      if (!win.isEnabled()) return "A system dialog is open in CodeFactory. Complete or cancel it, then retry the update.";
     }
-    const others = conversations.size - 1;
-    if (others) {
-      const tabs = others === 1 ? "the other conversation tab" : `the ${others} other conversation tabs`;
-      return `Close ${tabs}, then retry the update.`;
+    for (const type of pendingActions.values()) {
+      if (!turns.has(type) && !["jobList","inbox","estimateContext","ready","getSchedule","jobStart"].includes(type))
+        return pendingActionMessage(type);
     }
-    const [child] = chat.win.getChildWindows();
-    if (child) return `Finish or close the “${child.getTitle()}” window, then retry the update.`;
-    if (!chat.win.isEnabled()) return "A system dialog is open in CodeFactory. Complete or cancel it, then retry the update.";
-    if (pendingActions.size) return pendingActionMessage(pendingActions.values().next().value);
   }
   let blocker = windowBlocker();
   if (blocker) return blocker;
-  if (await checkWorker())
-    return "A background job is running. Wait for it to finish or cancel it in Background jobs, then retry the update.";
+  if ([...pendingActions.values()].includes("jobStart") || await checkWorker()) return {waitingForJobs:true};
   // Both the worker probe and the renderer round trip can race with opening a window or starting a turn.
   blocker = windowBlocker();
   if (blocker) return blocker;
-  const contents = chat.contents || chat.win.webContents;
-  const name = await contents.executeJavaScript(`(${openDialogName})()`);
+  const renderers = tabs.map(tab=>tab.contents || tab.win.webContents);
+  const messages = await Promise.all(renderers.map(contents=>contents.executeJavaScript(`(${rendererRestartBlocker})()`)));
   blocker = windowBlocker();
   if (blocker) return blocker;
-  if (name !== null) return `Close ${name ? `the “${name}” dialog` : "the open dialog in the conversation window"}, then retry the update.`;
-  contents.session.flushStorageData();
+  const message = messages.find(Boolean);
+  if (message) return message;
+  for (const session of new Set(renderers.map(contents=>contents.session))) session.flushStorageData();
 }
 
 function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, downloadUpdate, publish,
-  restartBlocker, jobRevision = () => 0, quit, schedule = prepareInstaller }) {
+  restartBlocker, jobRevision = () => 0, quit, schedule = prepareInstaller, retryMs = 5000 }) {
   const resultFile = path.join(data, "update-result.json");
   let state = { phase: "idle", message: "", canInstall: Boolean(destination) };
   let onExit, pending, restarting = false;
+  let retryTimer, restartRequest = 0;
   const set = (phase, message) => { state = { ...state, phase, message }; publish(state); };
   const problem = error => set("error", error.message.includes("contact your administrator") ? error.message :
     `Update failed. ${error.message} Retry the update or contact your administrator.`);
@@ -202,16 +208,29 @@ function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, 
     }
     await check(true);
   }
-  function act() {
+  function cancelRestart() {
+    clearTimeout(retryTimer);
+    restartRequest++;
+    restarting = false;
+    if (onExit) set("staged","The update is ready. Restart when convenient.");
+  }
+  function act(automatic = false) {
+    if (!automatic && state.phase === "waiting") return;
     if (pending || restarting) return pending;
     if (!onExit) return check();
     return run(async () => {
       try {
-        const revision = jobRevision();
+        const request = restartRequest, revision = jobRevision();
         const blocker = await restartBlocker();
+        if (request !== restartRequest) return;
+        if (blocker?.waitingForJobs || revision !== jobRevision() || (automatic && blocker)) {
+          set("waiting",typeof blocker === "string" ? "Restart is scheduled. " + blocker.replace(/, then retry the update\.$| Retry the update when it finishes\.$/,".") :
+            "Desktop will restart automatically when background jobs finish. You can keep working.");
+          retryTimer = setTimeout(()=>act(true),retryMs);
+          retryTimer.unref();
+          return;
+        }
         if (blocker) return set("staged", blocker);
-        if (revision !== jobRevision())
-          return set("staged", "A conversation or background job started during the update check. Retry the update.");
         restarting = true;
         set("restarting", "Restarting CodeFactory to install the update…");
         quit();
@@ -221,6 +240,6 @@ function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, 
       }
     });
   }
-  return { start, check, act, getState: () => state, exiting: () => onExit?.(restarting) };
+  return { start, check, act, cancelRestart, getState: () => state, exiting: () => {clearTimeout(retryTimer); onExit?.(restarting);} };
 }
 module.exports = { createDesktopActivity, createDesktopUpdater, prepareInstaller, hasUpdateWorker, checkRestartBlocker };

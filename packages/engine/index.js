@@ -365,6 +365,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     session.outcome = "in_progress";
     delete session.failure;
     await save();
+    input.onTurnSaved?.({model,profile});
     if (promptStamp) input.onPromptStamp?.(promptStamp);
     input.onUsageChanged?.({sessionId:session.sessionId});
     if (layout) input.onAttachmentReceipt?.({index:start,text:storedRequest.content,attachments:layout});
@@ -1842,6 +1843,24 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       return withWorktreeRun(home, input.workspace, () => withActiveSession(home, input.workspace, input.sessionId, async (session, root, save) => {
         if (input.resumeFailedTurn !== undefined && input.resumeFailedTurn !== resumableFailureIndex(session))
           throw Error("The conversation has changed. Reopen it to see its current progress.");
+        if (input.interruptedTurn) {
+          // Check under the journal writer lock. Another client may have taken
+          // the conversation forward between Desktop shutdown and relaunch.
+          const {start,endedAt} = input.interruptedTurn;
+          const turn = session.restartTurns?.at(-1);
+          const last = session.messages.at(-1);
+          const question = session.messages.at(-2);
+          const metrics = input.sideQuestion ? last?.turnEnd : turn?.metrics;
+          const matches = input.sideQuestion
+            ? question?.role === "user" && question.sideQuestion && last?.sideQuestion && lastMessageIndex(session) === start+1
+            : session.outcome === "cancelled" && turn?.start === start && turn?.endIndex === lastMessageIndex(session);
+          if (!Number.isSafeInteger(start) || !endedAt || !matches || metrics?.outcome !== "cancelled" || metrics.endedAt !== endedAt)
+            throw Error("The conversation changed after Desktop closed. Automatic continuation was skipped.");
+          if (input.sideQuestion) {
+            input = {...input,prompt:question.content};
+            request = userMessage(input.prompt,prepared);
+          }
+        }
         await inheritProjectRoots(session,root,input.sessionId);
         if (input.scheduledId) {
           input.signal?.throwIfAborted();
