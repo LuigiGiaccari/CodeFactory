@@ -99,7 +99,10 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   const right=region.getByRole("button",{name:"Scroll table right"});
   await right.waitFor();
   const range=region.locator(".table-range");
-  await range.filter({hasText:/Cols 1.* of 5/}).waitFor();
+  // The pinned first column also appears at the far right ("Cols 1, 5 of 5").
+  // Wait for the scroll event to report the left edge before testing navigation.
+  await region.locator(":scope[data-more-right]:not([data-more-left]) .table-range")
+    .filter({hasText:/^Cols 1(?:–\d+)? of 5$/}).waitFor();
   assert.notEqual(await region.getAttribute("data-more-right"),null);
   const firstRange=await range.innerText();
   assert.equal(await region.getByRole("button",{name:"Expand table"}).evaluate(el=>getComputedStyle(el).opacity),"1");
