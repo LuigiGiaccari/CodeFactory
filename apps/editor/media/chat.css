@@ -539,3 +539,6 @@ input.resource-switch:checked { background:var(--accent,var(--vscode-button-back
 .subagent-tree pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:22rem; overflow:auto; margin:.2em 0 .7em }
 #subagentCount { cursor:pointer; font:inherit; justify-self:start }
 #rewriteDialog pre { max-height:none; overflow:visible }
+#memoryNotices { max-height:6rem; overflow:auto; overflow-wrap:anywhere; font-size:.9em }
+#memoryNotices > div { padding:.25em 0 }
+#memoryNotices button { margin-inline-start:.35em }

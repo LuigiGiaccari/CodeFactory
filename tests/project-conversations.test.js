@@ -97,7 +97,7 @@ test("project defaults share notes across primary folders, freeze saved roots, a
   const project = await createEngine({...settings,defaultProjectRoots:async root => [root===a ? b : a]});
   await project.addMemory({workspace:a,scope:"project",text:"The spindle tolerance is 11 mm."});
   assert.equal(await project.memoryFilePath({workspace:b,scope:"project"}),
-    await fs.realpath(path.join(settings.home,"memory","project.json")));
+    await fs.realpath(path.join(settings.home,"memory","project.md")));
   assert.notEqual(await project.memoryFilePath({workspace:a,scope:"workspace"}),await project.memoryFilePath({workspace:b,scope:"workspace"}));
   assert.deepEqual((await project.listMemory({workspace:b})).map(note=>note.scope),["project"]);
   const first = await project.run({workspace:b,prompt:"Report the tolerance."});

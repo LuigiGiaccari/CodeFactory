@@ -18,6 +18,17 @@ test("packaged CLI manages app guidance, project corrections and the learning se
   assert.match((await memory(["app"])).text,/Ask supports inspection/);
   assert.equal((await memory(["learn-off"])).learnFromProjectErrors,false);
   assert.equal((await memory(["learn-on"])).learnFromProjectErrors,true);
+  assert.equal((await memory(["collect-off"])).learnFromTurns,false);
+  assert.equal((await memory(["collect-on"])).learnFromTurns,true);
+  const learn=root=>json(["run","--workspace",root,"--prompt",fixture.prompts.preference]);
+  const [first]=(await learn(folder)).memoryUpdates;
+  assert.equal((await memory(["view","--id",first.id])).text,fixture.prompts.preference);
+  assert.equal(first.scope,"user");
+  assert.equal((await memory(["view","--id",first.id],other)).text,fixture.prompts.preference);
+  const file=await memory(["path","--scope","user"]);
+  assert.match(file,/personal\.md$/);
+  await fs.unlink(file);
+  assert.equal((await learn(other)).memoryUpdates,undefined);
   const note=await memory(["add","--scope","project","--text","Use the fixture configuration"]);
   assert.equal((await memory(["list","--scope","workspace"]))[0].id,note.id);
   const lesson=await memory(["correct","--target","lint","--symptom","Configuration missing","--remedy","Restore fixture"]);

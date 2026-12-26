@@ -301,11 +301,11 @@ async function initialize() {
     try {
       const file = await fs.realpath(target);
       if (!(await fs.stat(file)).isFile()) throw Error("Choose a settings file.");
-      const canOpen = path.extname(file).toLowerCase() === ".json";
+      const canOpen = path.extname(file).toLowerCase() === (kind==="profile" ? ".json" : ".md");
       if (openFile !== undefined) {
         if (!canOpen || openFile !== file) throw Error("The file selection changed. Open the file again.");
         const error = await shell.openPath(file);
-        if (error) throw Error("Could not open the default JSON app. "+error);
+        if (error) throw Error("Could not open the default app. "+error);
         return;
       }
       return {file,text:await fs.readFile(file,"utf8"),canOpen};
@@ -2307,6 +2307,11 @@ async function initialize() {
         if (host.selectionTarget()===key) return preview;
       },
       manualReportIssues: false,
+      openMemoryFile: async filename => {
+        if (path.extname(filename).toLowerCase()!==".md") throw Error("Choose a Markdown memory file.");
+        const error=await shell.openPath(filename);
+        if (error) throw Error(error);
+      },
       showReport: async filename => {
         if (!(await fs.lstat(filename)).isFile() || path.extname(filename).toLowerCase() !== ".json")
           throw Error("The saved report must be a JSON file.");

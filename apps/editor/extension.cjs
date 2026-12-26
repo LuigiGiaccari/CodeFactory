@@ -185,6 +185,7 @@ exports.activate = (context) => {
             openLabel: "Attach text file",
           })
         )?.[0]?.fsPath,
+      openMemoryFile: async filename => vscode.window.showTextDocument(await vscode.workspace.openTextDocument(filename)),
       showReport: async (filename) =>
         vscode.window.showTextDocument(await vscode.workspace.openTextDocument(filename)),
       issueAttachmentAction: vscode.env.remoteName ? "Save to computer…" : "Show in folder",

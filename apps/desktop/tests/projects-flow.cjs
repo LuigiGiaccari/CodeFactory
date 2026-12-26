@@ -99,8 +99,8 @@ module.exports = async function verifyProjects(app,page,home) {
   const projectPreview=page.locator("#settingsFileDialog");
   await projectPreview.locator("#openSettingsFileExternally").waitFor();
   assert.equal(await projectPreview.locator("#settingsFilePath").textContent(),
-    await fs.realpath(path.join(projectHome(home,{id}),"memory","project.json")));
-  assert.deepEqual(JSON.parse(await projectPreview.locator("#settingsFileContents").textContent()),[projectNote]);
+    await fs.realpath(path.join(projectHome(home,{id}),"memory","project.md")));
+  assert.ok((await projectPreview.locator("#settingsFileContents").textContent()).includes(projectNote.text));
   await projectPreview.getByRole("button",{name:"Done"}).click();
   await page.locator("#closeSettings").click();
   await memory.removeMemory({workspace:second,scope:"project",id:projectNote.id});

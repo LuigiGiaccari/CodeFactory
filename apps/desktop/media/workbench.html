@@ -244,6 +244,7 @@
     </div>
     <button id="subagentCount" type="button" aria-live="polite" hidden></button>
     <div id="turnActivity" role="status" aria-label="Turn activity"></div>
+    <div id="memoryNotices" aria-live="polite" hidden></div>
     <button id="turnJobsHint" type="button" hidden aria-controls="jobMonitorPanel"></button>
     <details id="loadedSkills" hidden><summary><span id="loadedSkillsSummary" role="status"></span></summary><ul id="loadedSkillsList"></ul></details>
     <div id="desktopUsageDetails" hidden>
@@ -586,6 +587,8 @@
           <label id="memoryScopeField">Scope <select id="memoryScope" aria-label="Memory scope"></select></label>
           <label>Apply note <select id="memoryApplyMode" aria-label="Apply note"><option value="relevant">When relevant</option><option value="always">Always apply</option></select></label>
           <textarea id="memoryText" aria-label="Note" rows="7" maxlength="8000"></textarea>
+          <button type="button" id="memoryOpenFile">Open Markdown file</button>
+          <button type="button" id="memoryOrigin" hidden>Open source turn</button>
         </div>
         <div class="memory-actions"><button type="button" id="memorySave">Save note</button><button type="button" id="memoryRemove">Remove note</button></div>
       </section>
