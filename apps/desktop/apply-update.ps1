@@ -33,12 +33,14 @@ try {
     if (!(Test-Path -LiteralPath $handoff -PathType Leaf)) { throw 'Desktop exited before confirming a normal shutdown.' }
     $restart = [IO.File]::ReadAllText($handoff) -eq 'restart'
     $metadata = 'resources/app/package.json'
-    $current = Get-Content -LiteralPath (Join-Path $Destination $metadata) -Raw | ConvertFrom-Json
-    if ($current.name -ne 'codefactory-desktop' -or $current.version -ne $CurrentVersion) { throw 'The installed application changed. Recheck for updates.' }
-    if ((& (Join-Path $directory 'update-worker.ps1') -Destination $Destination) -eq 'active') {
+    while ((& (Join-Path $directory 'update-worker.ps1') -Destination $Destination) -eq 'active') {
+        # A turn can launch a worker between the last Desktop probe and quit.
+        if ($restart) { Start-Sleep -Seconds 2; continue }
         $result = @{ ok = $false; deferred = $true; version = $Version; message = 'Update deferred while a background job is running.' }
         return
     }
+    $current = Get-Content -LiteralPath (Join-Path $Destination $metadata) -Raw | ConvertFrom-Json
+    if ($current.name -ne 'codefactory-desktop' -or $current.version -ne $CurrentVersion) { throw 'The installed application changed. Recheck for updates.' }
     $expanded = Join-Path $directory 'unpacked'
     [IO.Compression.ZipFile]::ExtractToDirectory($Archive, $expanded)
     $source = Join-Path $expanded 'application'

@@ -28,14 +28,11 @@ test("restart identifies the blocking window, dialog, job, or action and recheck
   const conversations = new Map([[1, {win, host}]]);
   const pending = new Map();
   const check = () => checkRestartBlocker(conversations, pending, () => worker);
-  conversations.set(2, {secondary: true, host});
-  assert.match(await check(), /other conversation tab/);
-  conversations.delete(2);
+  conversations.set(2, {win, host});
   running = true;
-  assert.match(await check(), /reply or select Stop/);
+  assert.equal(await check(), undefined);
+  assert.equal(flushed,1);
   running = false;
-  conversations.set(2, {secondary:true,host:{isRunning:()=>true}});
-  assert.match(await check(), /reply or select Stop/);
   conversations.delete(2);
   enabled = false;
   child = {getTitle: () => "Review file change"};
@@ -46,26 +43,26 @@ test("restart identifies the blocking window, dialog, job, or action and recheck
   pending.set(1, "attachJobOutput");
   assert.match(await check(), /“Attach job output”/);
   pending.set(1, "run");
-  assert.match(await check(), /reply or select Stop/);
+  assert.equal(await check(), undefined);
   pending.clear();
   worker = true;
-  assert.match(await check(), /cancel it in Background jobs/);
+  assert.deepEqual(await check(), {waitingForJobs:true});
   worker = false;
   dialog = {getAttribute: () => null, querySelector: () => ({textContent: "Saved plan"})};
   assert.match(await check(), /Close the “Saved plan” dialog/);
   dialog = null;
   assert.match(await checkRestartBlocker(conversations, pending, async () => {
-    conversations.set(2, {secondary: true, host});
+    conversations.set(2, {win, host});
     return false;
-  }), /other conversation tab/);
+  }), /tabs changed/);
   conversations.delete(2);
-  onDialogCheck = () => pending.set(1, "run");
-  assert.match(await check(), /select Stop/);
-  assert.equal(flushed, 0);
+  onDialogCheck = () => pending.set(1, "attachFiles");
+  assert.match(await check(), /Attach files/);
+  assert.equal(flushed, 2);
   pending.clear();
   onDialogCheck = () => {};
   assert.equal(await check(), undefined);
-  assert.equal(flushed, 1);
+  assert.equal(flushed, 3);
 });
 
 test("normal quit drains turn writes across tabs and arms install-on-exit only after cleanup", async () => {
@@ -194,17 +191,24 @@ test("restart rechecks work that began and settled during the native activity pr
   const paths = await fixture(t);
   const activity = createDesktopActivity();
   let duringCheck = true, quits = 0;
-  const updater = createDesktopUpdater({...paths,currentVersion:"1.0.0",publish(){},jobRevision:activity.jobRevision,
+  const restarted = Promise.withResolvers();
+  const updater = createDesktopUpdater({...paths,currentVersion:"1.0.0",publish(){},jobRevision:activity.jobRevision,retryMs:10,
     checkUpdate:async () => ({available:true,version:"1.0.1"}),downloadUpdate:async () => "verified.zip",
-    schedule:async () => () => {},quit:() => quits++,
+    schedule:async () => () => {},quit:() => { quits++; restarted.resolve(); },
     async restartBlocker() { if (duringCheck) await activity.track("jobStart", Promise.resolve()); },
   });
   await updater.check();
   await updater.act();
   assert.equal(quits,0);
-  assert.match(updater.getState().message,/background job started/);
-  duringCheck = false;
+  assert.equal(updater.getState().phase,"waiting");
+  updater.cancelRestart();
+  await delay(25);
+  assert.equal(updater.getState().phase,"staged");
+  assert.equal(quits,0);
   await updater.act();
+  assert.equal(updater.getState().phase,"waiting");
+  duringCheck = false;
+  await Promise.race([restarted.promise,delay(500).then(()=>{throw Error("Automatic restart timed out");})]);
   assert.equal(quits,1);
 });
 
@@ -312,17 +316,17 @@ test("Windows installer retries the backup rename while a file handle closes", {
   } finally { changes.close(); holder.stdin.end(); await closed; }
 });
 
-for (const mode of ["exit","restart","background job"]) test("Windows update handoff on " + mode, {
+for (const mode of ["exit","restart","background job","restart with late job"]) test("Windows update handoff on " + mode, {
   skip: process.platform !== "win32", timeout: 60_000,
 }, async t => {
   const { root, data, destination } = await fixture(t);
-  const restart = mode === "restart";
+  const restart = mode.startsWith("restart");
   const app = path.join(destination, "resources/app");
   await fs.mkdir(app, { recursive: true });
   await fs.writeFile(path.join(app, "package.json"), JSON.stringify({ name: "codefactory-desktop", version: "1.0.0" }));
   const executable = path.join(destination,"CodeFactory.exe");
   let worker, workerExit;
-  if (mode === "background job") {
+  if (mode === "background job" || mode === "restart with late job") {
     await fs.copyFile(process.execPath,executable);
     await fs.mkdir(path.join(app,"engine"));
     const script = path.join(app,"engine/job-worker.js");
@@ -385,6 +389,13 @@ for (const mode of ["exit","restart","background job"]) test("Windows update han
     if (!worker) assert.equal(await fs.readFile(executable, "utf8"), "old application");
     owner.stdin.end(restart ? "restart" : "exit");
     assert.equal((await closed)[0], 0);
+    if (worker && restart) {
+      await delay(2500);
+      assert.equal(worker.exitCode,null);
+      await assert.rejects(fs.access(resultFile),{code:"ENOENT"});
+      worker.stdin.end();
+      await workerExit;
+    }
     let result;
     // The installer can wait 15 seconds for Electron children before publishing the receipt.
     const receiptDeadline = performance.now() + 30_000;
@@ -393,7 +404,7 @@ for (const mode of ["exit","restart","background job"]) test("Windows update han
       catch (error) { if (error.code !== "ENOENT") throw error; }
       await delay(50);
     }
-    if (worker) {
+    if (worker && !restart) {
       assert.equal(result?.deferred,true,result?.message);
       assert.equal(worker.exitCode,null);
       assert.equal(JSON.parse(await fs.readFile(path.join(app,"package.json"),"utf8")).version,"1.0.0");
@@ -419,7 +430,8 @@ for (const mode of ["exit","restart","background job"]) test("Windows update han
     else await assert.rejects(fs.access(reopened), {code:"ENOENT"});
     assert.equal(await fs.readFile(path.join(data, "settings.json"), "utf8"), "private settings");
     const backup = (await fs.readdir(root)).find(name => name.startsWith("install.previous-"));
-    assert.equal(await fs.readFile(path.join(root, backup, "CodeFactory.exe"), "utf8"), "old application");
+    if (worker) assert.deepEqual(await fs.readFile(path.join(root,backup,"CodeFactory.exe")),await fs.readFile(process.execPath));
+    else assert.equal(await fs.readFile(path.join(root, backup, "CodeFactory.exe"), "utf8"), "old application");
   } finally {
     owner.stdin.destroy();
     if (worker) { worker.stdin.end(); await workerExit; }
