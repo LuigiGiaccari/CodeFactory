@@ -492,11 +492,16 @@ async function main() {
     assert.ok(await work.locator(".work-checks .ui-icon").isVisible());
     assert.ok(await work.locator(".work-file [data-file-icon]").first().isVisible());
     assert.ok(await work.evaluate(panel=>{
+      // Recorded commands put the summary inside the padded activity timeline.
+      const parent=panel.parentElement, style=getComputedStyle(parent);
+      const available=parent.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+      return Math.abs(panel.getBoundingClientRect().width-available)<=1;
+    }),"The summary fills the timeline's content width");
+    assert.ok(await work.evaluate(panel=>{
       const file=panel.querySelector(".work-links .work-file").getBoundingClientRect();
       const status=panel.querySelector(".work-links .work-checks").getBoundingClientRect();
-      return Math.abs(panel.offsetWidth-panel.parentElement.clientWidth)<=1 &&
-        file.right<=status.left && Math.abs(file.top-status.top)<=2;
-    }),"The summary spans the reply with the changed file and PR status on one row");
+      return file.right<=status.left && Math.abs(file.top-status.top)<=2;
+    }),"The changed file and PR status share a row");
     await work.getByRole("button",{name:"Check PR status"}).click();
     await work.getByRole("button",{name:"Refresh PR status"}).waitFor();
     assert.match(await work.locator(".delivery-remote").textContent(),/checkout unavailable|no GitHub HTTPS origin|Select a branch/);
