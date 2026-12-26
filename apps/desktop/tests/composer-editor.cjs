@@ -120,7 +120,14 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await resize([460,480]);
     const narrow = await meterTops();
     assert.ok(narrow[0]<narrow[1]);
+    const summary=page.locator("#summaryToggle");
+    assert.ok(await page.locator("#copySummary").isHidden());
+    await summary.press("Enter");
+    await page.locator("#summaryMenu #copySummary").waitFor();
+    await page.keyboard.press("Escape");
+    assert.ok(await summary.isVisible() && await page.locator("#copySummary").isHidden());
     await resize([1180,720]);
+    await page.locator("#conversationOverview > .usage-exports #copySummary").waitFor();
     await page.locator("#closeInsights").click();
     assert.ok(await usage.evaluate(button=>button===document.activeElement));
     await model.click();
@@ -154,38 +161,28 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
       assert.ok(await page.locator("#modelDialog").evaluate(dialog=>
         dialog.scrollHeight===dialog.clientHeight && dialog.querySelector(".model-footer").getBoundingClientRect().bottom<=dialog.getBoundingClientRect().bottom),
       "Only the model list scrolls, keeping the footer visible");
+      const edges = await page.locator("#modelColumns span").evaluateAll(cells=>cells.slice(1).map(cell=>cell.getBoundingClientRect().right));
+      const positions = await choices.evaluateAll(rows=>rows.map(row=>
+        [".model-price",".model-capacity"].map(selector=>row.querySelector(selector).getBoundingClientRect().right)));
+      for (const columns of positions) columns.forEach((value,i)=>assert.ok(Math.abs(value-edges[i])<=1,"Model columns must align with their headings"));
       if (size[0] < 520) {
-        assert.deepEqual(await page.locator("#modelColumns span:visible").allTextContents(),["Model","Context (tokens)"]);
-        const capacityEdge=await page.locator("#modelColumns span").last().evaluate(node=>node.getBoundingClientRect().right);
-        const priceEdge=await page.locator("#modelColumns span").first().evaluate(node=>node.getBoundingClientRect().left);
-        const aligned=await choices.evaluateAll(rows=>rows.map(row=>[
-          row.querySelector(".model-price").getBoundingClientRect().left,
-          row.querySelector(".model-limit").getBoundingClientRect().right,
-        ]));
-        assert.ok(aligned.every(([left,right])=>Math.abs(left-priceEdge)<=1 && Math.abs(right-capacityEdge)<=1),
-          "Compact prices start under the model name and capacities line up on the right");
+        assert.deepEqual(await page.locator("#modelColumns span:visible").allTextContents(),["Model","Input / output per 1M","Context (tokens)"]);
         assert.ok(await choices.evaluateAll(rows=>rows.every(row=>{
-          const name=row.querySelector(".model-name").getBoundingClientRect();
-          const capacity=row.querySelector(".model-limit").getBoundingClientRect();
-          return capacity.top<name.bottom && name.top<capacity.bottom;
-        })),"The capacity appears beside the name, above the price");
+          const columns=Array.from(row.querySelector(".model-choice").children,cell=>cell.getBoundingClientRect());
+          return columns.every((cell,i)=>!i || columns[i-1].right<=cell.left) &&
+            Math.max(...columns.map(c=>c.top)) < Math.min(...columns.map(c=>c.bottom));
+        })),"Model, price and capacity share a row without overlapping");
         const first=choices.first();
         await page.locator("#modelSearch").focus();
         assert.ok(await first.locator(".model-description").isHidden());
         assert.ok((await priced.locator(".model-rate").boundingBox()).width>40,"Rates are legible before focusing a model");
-        assert.equal(await priced.locator(".model-rate").innerText(),"USD 1 in · 2 out / 1M tokens");
+        assert.equal(await priced.locator(".model-rate").textContent(),"USD 1 in · 2 out / 1M tokens");
         await priced.focus();
-        assert.ok((await priced.locator(".model-rate-units").boundingBox()).width>1);
+        assert.equal((await priced.locator(".model-rate-units").boundingBox()).width,1,"Rate units remain accessible but appear only in the heading");
         assert.ok(await page.locator('[data-model="sample"] .model-star').isVisible());
         await first.locator(".model-choice").focus();
         assert.ok(await first.locator(".model-description").isVisible());
-        assert.ok(await choices.first().evaluate(row=>row.querySelector(".model-price").getBoundingClientRect().top >=
-          row.querySelector(".model-identity").getBoundingClientRect().bottom));
-      } else {
-        const edges = await page.locator("#modelColumns span").evaluateAll(cells=>cells.slice(1).map(cell=>cell.getBoundingClientRect().right));
-        const positions = await choices.evaluateAll(rows=>rows.map(row=>
-          [".model-price",".model-capacity"].map(selector=>row.querySelector(selector).getBoundingClientRect().right)));
-        for (const columns of positions) columns.forEach((value,i)=>assert.ok(Math.abs(value-edges[i])<=1,"Model columns must align with their headings"));
+        assert.ok(await choices.evaluateAll(rows=>rows.every(row=>row.scrollWidth<=row.clientWidth+1)));
       }
     }
     await fit.click();

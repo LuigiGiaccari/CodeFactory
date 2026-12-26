@@ -31,16 +31,23 @@ function actPermissionControls(by, post) {
     trigger.setAttribute("aria-description",help+" Open to change approval rules.");
   }
   function updateChecks() {
-    const count = categories.filter(([, input]) => input.checked).length;
+    const automatic = categories.filter(([, input]) => input.checked);
+    const count = automatic.length;
     full.checked = count === categories.length;
     full.indeterminate = !segmented && count > 0 && !full.checked;
     if (segmented) {
       for (const [, input] of categories) by(input.id+"Ask").checked = !input.checked;
     }
     apply.disabled = !previous || !categories.some(([key, input]) => input.checked !== previous[key]);
-    by("permissionSummary").textContent = segmented ? count+" of "+categories.length+" automatic" :
-      count === 0 ? "Ask every time" : full.checked ? "All allowed" :
-      "Custom · " + count + " of " + categories.length + " allowed";
+    const summary=by("permissionSummary");
+    if (segmented) {
+      const actions=new Intl.ListFormat("en").format(automatic.map(([, , , action])=>action));
+      summary.textContent=!count ? "Ask every time" : full.checked ? "Full Automatic · All five actions" :
+        "Act can "+actions+" without asking.";
+    } else {
+      summary.textContent=!count ? "Ask every time" : full.checked ? "All allowed" :
+        "Custom · " + count + " of " + categories.length + " allowed";
+    }
     status.textContent = "";
   }
   function showScope() {

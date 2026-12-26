@@ -34,12 +34,19 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   await target.filter({hasText:"Line 8000 in "+await options.first().getAttribute("data-path")}).waitFor();
   assert.match(await target.evaluate(el=>getComputedStyle(el).fontFamily),/monospace/i);
   const originalWindowSize=await page.evaluate(()=>[innerWidth,innerHeight]);
-  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(760,560));
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(620,560));
   await page.waitForFunction(()=>{
     const row=document.querySelector("#quickOpenPreviewText .quick-line-target");
     const box=row.getBoundingClientRect(), preview=row.parentElement.getBoundingClientRect();
-    return innerHeight===560 && Math.abs((box.top+box.bottom-preview.top-preview.bottom)/2)<2;
+    return innerWidth===620 && innerHeight===560 && Math.abs((box.top+box.bottom-preview.top-preview.bottom)/2)<2;
   });
+  assert.ok(await target.evaluate(el=>{
+    const pre=el.parentElement, top=pre.getBoundingClientRect().top+pre.clientTop;
+    return [...pre.children].filter(line=>{
+      const bounds=line.getBoundingClientRect();
+      return bounds.top>=top && bounds.bottom<=top+pre.clientHeight;
+    }).length>=7;
+  }),"A compact preview has room for seven complete lines around the requested line");
   await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),originalWindowSize);
   await page.waitForFunction(([w,h])=>innerWidth===w && innerHeight===h,originalWindowSize);
   await input.press("ArrowDown");

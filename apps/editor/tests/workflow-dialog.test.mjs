@@ -93,7 +93,8 @@ for (const client of ["editor","desktop"]) test(client+" keeps reopened Git revi
       files:[{id:"change",scope:"unstaged",path:"test.txt",selected:true,hunks:1}],
       coverage:{reviewed:1,changes:1,hunks:1,partial:0,skipped:0}});
     assert.equal(run.disabled,false);
-    assert.match(ui.get("gitReviewSummary").textContent,/1 selected.*450 input tokens/);
+    if (client==="desktop") assert.equal(ui.get("gitReviewSummary").textContent,"1 included");
+    assert.match(ui.get(client==="desktop" ? "gitReviewLimits" : "gitReviewSummary").textContent,/1 selected.*450 input tokens/);
   }
   ui.get("gitReviewScope").value="uncommitted";
   ui.click("gitReview");
@@ -115,6 +116,34 @@ for (const client of ["editor","desktop"]) test(client+" keeps reopened Git revi
     coverage:{reviewed:1,changes:1,hunks:1,partial:0,details:[]}});
   assert.match(status.textContent,/1 of 1 file changes reviewed/);
   assert.equal(run.disabled,false);
+});
+
+test("Desktop links only the partial and excluded rows in the Git review preview",()=>{
+  const ui=view("desktop");
+  ui.get("gitReviewScope").value="uncommitted";
+  ui.click("gitReview");
+  ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,selected:2,tokens:450,
+    files:[
+      {id:"partial",scope:"unstaged",path:"a.txt",selected:true,hunks:1,reason:"context or hunk limit"},
+      {id:"unchecked",scope:"staged",path:"b.txt",selected:false,hunks:0},
+      {id:"outside",scope:"staged",path:"c.txt",selected:true,hunks:0,reason:"review limit"},
+      {id:"blocked",scope:"staged",path:"d.txt",selected:false,blocked:true,hunks:0,reason:"private or unsupported path"}
+    ],coverage:{reviewed:1,changes:5,hunks:1,partial:1,skipped:4}});
+  const summary=ui.get("gitReviewSummary"), rows=ui.get("gitReviewFiles").children;
+  assert.equal(summary.textContent,"1 included");
+  assert.match(ui.get("gitReviewLimits").textContent,/2 selected.*1 beyond preview limit/);
+  const links=summary.children.filter(node=>node.onclick);
+  assert.deepEqual(links.map(node=>node.textContent),["1 partial","2 excluded"]);
+  ui.get("gitReviewPath").value="a.txt";
+  links[1].onclick();
+  assert.equal(ui.get("gitReviewFilter").value,"excluded");
+  assert.deepEqual(rows.map(row=>row.hidden),[true,true,false,false]);
+  assert.match(rows[2].children[3].textContent,/review limit/);
+  links[0].onclick();
+  assert.deepEqual(rows.map(row=>row.hidden),[false,true,true,true]);
+  assert.match(rows[0].children[3].textContent,/context or hunk limit/);
+  assert.deepEqual(rows.map(row=>row.children[0].checked),[true,false,true,false]);
+  assert.equal(ui.sent.at(-1).type,"gitReviewPreview");
 });
 
 for (const client of ["desktop","editor"]) test(client+" keeps Git review choices on refresh and calls out changed rows",()=>{
@@ -768,15 +797,15 @@ for (const client of ["desktop","editor"]) test(client+" shows the conversation 
   ui.receive({type:"ready",sessions:[],conversationKey,modelCatalog:[],presets:[],favoriteModels:[],canEditConversationBudget:true});
   const budget={currency:"USD",amount:5};
   ui.receive({type:"cost",cost:{calls:0,budget}});
-  assert.equal(button.textContent,"Cost USD 0 / USD 5");
+  assert.equal(button.textContent,client==="desktop" ? "$0 / $5" : "Cost USD 0 / USD 5");
   assert.equal(button.disabled,false);
   const tiny=summarizeCosts([{cost:{source:"estimated",amount:0.000632,currency:"USD"}}]);
   ui.receive({type:"cost",cost:{...tiny,budget}});
-  assert.equal(button.textContent,client==="desktop" ? "Est. < USD 0.001 / USD 5" : "Cost ~USD 0.000632 / USD 5");
+  assert.equal(button.textContent,client==="desktop" ? "Est. < $0.001 / $5" : "Cost ~USD 0.000632 / USD 5");
   if (client==="desktop") assert.match(button["aria-description"],/USD 0\.000632 estimated/);
   ui.receive({type:"cost",cost:{...tiny,budget:{currency:"USD",amount:0.0008}}});
-  assert.equal(button.textContent,"Cost ~USD 0.000632 / USD 0.0008");
-  assert.equal(button["aria-description"],undefined);
+  assert.equal(button.textContent,client==="desktop" ? "~$0.000632 / $0.0008" : "Cost ~USD 0.000632 / USD 0.0008");
+  if (client==="desktop") assert.match(button["aria-description"],/Spending limit USD 0\.0008/);
   const cost=summarizeCosts([
     {cost:{source:"estimated",amount:0.0123,currency:"USD"}},
     {cost:{source:"measured",amount:0.2,currency:"EUR"}},
@@ -784,6 +813,7 @@ for (const client of ["desktop","editor"]) test(client+" shows the conversation 
   ]);
   ui.receive({type:"cost",cost:{...cost,budget}});
   assert.equal(button.textContent,"Cost ~USD 0.0123 / USD 5 · EUR 0.2 · partial cost");
+  assert.equal(button["aria-description"],undefined);
   ui.click("editConversationBudget");
   assert.equal(ui.active(),"insightsDialog");
   assert.equal(ui.get("usageBudgetDetails").open,true);
@@ -1537,12 +1567,12 @@ test("desktop separates the next-request share from exact input and conversation
     ui.receive({type:"contextEstimate",ticket:ui.sent.at(-1).ticket,...estimate});
   }
   report({estimatedTokens:1845,inputLimit:64000});
-  assert.equal(summary.textContent,"~3% context");
+  assert.equal(summary.textContent,"~3%");
   assert.match(button["aria-label"],/~3% of context.*View conversation usage/);
   assert.equal(ui.get("insightContext").textContent,"1,845 estimated input tokens of 64,000 usable");
   assert.equal(ui.get("insightCost").textContent,"No charges recorded");
   report({estimatedTokens:5,inputLimit:10000});
-  assert.equal(summary.textContent,"<1% context");
+  assert.equal(summary.textContent,"<1%");
   report({estimatedTokens:1200,inputLimit:null});
   assert.equal(summary.textContent,"~1,200 tokens");
   assert.match(ui.get("insightContext").textContent,/limit unknown/);
@@ -1617,7 +1647,7 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("send").disabled,false);
     assert.equal(ui.get("usageContextMeter").value,.25);
     if (client==="desktop") assert.equal(ui.get("usageContextShare").textContent,"~25% of context");
-    assert.equal(ui.get("usageContextLabel").textContent,client==="desktop" ? "~25% context" : "200 estimated input tokens of 800 usable");
+    assert.equal(ui.get("usageContextLabel").textContent,client==="desktop" ? "~25%" : "200 estimated input tokens of 800 usable");
     ui.get("models").value="camera";
     const second=estimate("/model text review.");
     reply(first,"camera");
@@ -2380,14 +2410,14 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("permissionRead").checked,false);
     const desktop=client==="desktop";
     assert.equal(ui.get("permissionFull").indeterminate,!desktop);
-    assert.equal(ui.get("permissionSummary").textContent,desktop ? "1 of 5 automatic" : "Custom · 1 of 5 allowed");
+    assert.equal(ui.get("permissionSummary").textContent,desktop ? "Act can edit files without asking." : "Custom · 1 of 5 allowed");
     if (desktop) {
       assert.equal(ui.get("permissionEditAsk").checked,false);
       assert.equal(ui.get("permissionReadAsk").checked,true);
     }
     assert.equal(ui.get("savePermissions").textContent,"Apply to this chat");
     toggle("permissionEdit",false);
-    assert.equal(ui.get("permissionSummary").textContent,desktop ? "0 of 5 automatic" : "Ask every time");
+    assert.equal(ui.get("permissionSummary").textContent,"Ask every time");
     if (desktop) assert.equal(ui.get("permissionEditAsk").checked,true);
     ui.click("cancelPermissions");
     ui.click("actPermissions");
@@ -2401,7 +2431,7 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("permissionWeb").checked,true);
     if (desktop) {
       assert.equal(ui.get("permissionWebAsk").checked,false);
-      assert.equal(ui.get("permissionSummary").textContent,"5 of 5 automatic");
+      assert.equal(ui.get("permissionSummary").textContent,"Full Automatic · All five actions");
     }
     ui.click("savePermissions");
     const sent=ui.sent.at(-1);

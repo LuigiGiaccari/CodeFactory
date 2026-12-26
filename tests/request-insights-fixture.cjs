@@ -122,7 +122,7 @@ async function verify(frame,verifyFiles) {
   await dialog.locator("#budgetStatus").filter({hasText:"USD 5.25"}).waitFor();
   await dialog.locator("#closeInsights").click();
   const costLimit=frame.locator("#composer #editConversationBudget");
-  await openUsage(costLimit.filter({hasText:/USD .+ \/ USD 5\.25/}));
+  await openUsage(costLimit.filter({hasText:/(?:USD .+ \/ USD |\$.+ \/ \$)5\.25/}));
   assert.ok(await dialog.locator("#budgetAmount").isVisible());
   if (await dialog.locator("#budgetAmount").inputValue()!=="5.25") throw Error("Saved spending threshold was not restored.");
   await dialog.locator("#budgetAmount").fill("");

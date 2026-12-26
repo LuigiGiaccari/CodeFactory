@@ -483,7 +483,8 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
       actionLabel(improve).textContent=folded ? "Improve instruction only" : "Improve prompt";
     }
     toggle.setAttribute("aria-pressed",String(enabled));
-    actionLabel(toggle).textContent=enabled ? "Inline suggestions: on" : "Inline suggestions: off";
+    // Desktop draws a switch from aria-pressed. Keep its accessible name stable.
+    if (!preview) actionLabel(toggle).textContent=enabled ? "Inline suggestions: on" : "Inline suggestions: off";
     if (available) {
       const label=catalog.get(ghostModel) || ghostModel;
       if (preview) useFollowup.title="Use in draft (Tab)"+(label ? " · Suggested by "+label : "");

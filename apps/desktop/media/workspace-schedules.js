@@ -56,17 +56,27 @@
     const summary=[route,Intl.DateTimeFormat().resolvedOptions().timeZone,item.paused ? "Paused" : "",
       cron ? "Cron "+cron+(remaining===null ? " · until cancelled" : "") : ""].filter(Boolean).join(" · ");
     output.textContent=summary;
+    output.removeAttribute("title");
     if (!Number.isSafeInteger(nextAt) || !Number.isInteger(count) || count<1 || count>10 ||
         (!cron && count>1 && (!Number.isInteger(intervalMinutes) || intervalMinutes<1 || intervalMinutes>43200))) return;
     try {
       const times=cron && count>1 ? await api.workspaceSchedules({action:"previewCron",cron,nextAt,remaining}) :
         Array.from({length:count},(_,i)=>nextAt+i*(intervalMinutes || 0)*60000);
       if (previewTokens.get(output)!==token) return;
-      const local=times.map(at=>new Date(at).toLocaleString());
-      const labels=local.slice(0,3).map((text,index)=>
-        (remaining>1 && index===remaining-1 ? "Final run · " : (index+1)+". ")+text);
+      const today=new Date(), tomorrow=new Date(today);
+      tomorrow.setDate(today.getDate()+1);
+      const local=times.map(at=>{
+        const date=new Date(at);
+        const day=date.toDateString()===today.toDateString() ? "Today" :
+          date.toDateString()===tomorrow.toDateString() ? "Tomorrow" : dayFormat.format(date);
+        return day+" · "+timeFormat.format(date);
+      });
+      const first=local[0]+" · "+(remaining===null ? "Repeating" : count===1 ? "Once" : count+" runs");
+      const labels=local.slice(1,3).map((text,index)=>
+        (index+2===remaining ? "Final run · " : "Run "+(index+2)+" · ")+text);
       if (remaining>3) labels.push("Final run · "+local.at(-1));
-      output.textContent=[summary,item.paused ? "Planned times if resumed" : "Planned local runs",...labels].join("\n");
+      output.title=times.map(at=>localFormat.format(at)).join("\n");
+      output.textContent=[item.paused ? "If resumed · "+first : first,summary,...labels].join("\n");
     } catch {
       if (previewTokens.get(output)===token) output.textContent=summary+"\nCould not preview these calendar dates.";
     }

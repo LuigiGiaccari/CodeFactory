@@ -34,6 +34,8 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.ok((await latest.getAttribute("title")).includes("Duration: "+seconds));
   assert.equal(await latest.getAttribute("aria-label"),await latest.getAttribute("title"));
   assert.equal(await section.locator("#selectedInferenceModel").innerText(),"recent");
+  assert.equal(await section.locator(".call-heading #selectedInferenceStatus").innerText(),"failed");
+  assert.equal(await section.locator("#selectedInference dl > div").count(),3);
   assert.equal(await section.locator("#selectedInferenceDuration").innerText(),seconds);
   assert.equal(await section.locator("#selectedInferenceCostLabel").innerText(),"Cost · measured");
   assert.equal(await section.locator("#selectedInferenceCost").innerText(),"USD "+(0.02).toLocaleString());
@@ -44,6 +46,8 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await range.filter({hasText:/–370 in view/}).waitFor();
   assert.equal(await section.locator("#inferencePage").textContent(),"100 of 370 calls loaded");
   assert.ok(await section.locator("#inferenceScale").isVisible());
+  const scaleHeight=(await section.locator("#inferenceScale").boundingBox()).height;
+  assert.ok(scaleHeight>60 && scaleHeight===(await latest.boundingBox()).height,"Axis and taller bars share the same scale");
   assert.equal(await section.locator("#inferencePeak").textContent(),"20");
   assert.equal(await section.locator("#inferenceMidpoint").textContent(),"10");
   const labels=section.locator("#inferenceLabels");
@@ -100,6 +104,8 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await model.getAttribute("title"),subset);
   await exportCalls.click();
   assert.equal(await section.locator("#exportCallScope").textContent(),subset+" · All statuses · Chronological");
+  for (const format of ["CSV","Markdown"])
+    assert.ok(await section.getByRole("button",{name:"Save matching calls as "+format,exact:true}).isVisible());
   await exportCalls.click();
   await model.selectOption({label:"All models"});
   await waitSelected(370);
