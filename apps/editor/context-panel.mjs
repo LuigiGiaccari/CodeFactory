@@ -149,12 +149,13 @@ export function contextPanel(api,getEngine,post) {
       if (!controller.signal.aborted) post("mentionResults",{items:[],error:error.message,draftKey,request:message.request});
     }
   }
-  function references() {
+  function references(refs) {
     const names=attachmentNames(attachments);
-    return Array.from(attachments,([id,a],i)=>({
+    const all=Array.from(attachments,([id,a],i)=>({
       id,kind:a.kind || "text",name:names[i],
       label:a.kind==="selection"?names[i]+" · lines "+a.startLine+"–"+a.endLine:names[i],
     }));
+    return refs===undefined ? all : Array.from(selected(refs).keys(),id=>all.find(item=>item.id===id));
   }
   function selected(refs) {
     if (refs===undefined) return attachments;

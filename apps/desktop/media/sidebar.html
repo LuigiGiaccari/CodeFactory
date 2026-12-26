@@ -323,7 +323,7 @@
     </div>
     <p id="projectDiffRecall" class="side-muted" hidden>Return to your draft to attach a change.</p>
     <div id="diffHunks" role="group" aria-label="Changes in selected file" hidden>
-      <span id="diffHunkPosition" role="status"></span>
+      <button id="diffHunkPosition" type="button" class="side-small" aria-haspopup="dialog" aria-controls="diffJumpDialog" aria-keyshortcuts="Alt+J" title="Jump to a change (Alt+J)" aria-live="polite"></button>
       <button id="diffHunkPrevious" type="button" class="side-small" aria-label="Previous change" title="Previous change (Alt+Up)" aria-keyshortcuts="Alt+ArrowUp" aria-controls="projectDiffPatch">↑ Previous</button>
       <button id="diffHunkNext" type="button" class="side-small" aria-label="Next change" title="Next change (Alt+Down)" aria-keyshortcuts="Alt+ArrowDown" aria-controls="projectDiffPatch">Next ↓</button>
     </div>
@@ -387,6 +387,7 @@
         </div>
         <button id="sideWrapLines" type="button" aria-label="Wrap lines" title="Wrap lines" aria-pressed="false" aria-controls="sideFilePreview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 4.5h15 M2.5 9h11.3a3 3 0 0 1 0 6H9m2.5-2.5L9 15l2.5 2.5 M2.5 14.5h3"/></svg></button>
         <button id="sideRevealFile" type="button" aria-label="Reveal in Files" title="Reveal in Files" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file-tree"/></svg></button>
+        <button id="sideCompareFile" type="button" aria-label="Compare with pinned file" aria-haspopup="dialog" aria-controls="fileCompareDialog" title="Compare with pinned file" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-diff"/></svg></button>
         </div>
         <button id="sidePinFile" type="button" aria-label="Pin file preview" aria-pressed="false" title="Pin this file preview" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></button>
         <button id="sideCloseFile" type="button" aria-label="Close file preview" title="Close file preview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
@@ -514,6 +515,27 @@
     <button id="cancelAnnotation" type="button">Cancel</button>
   </form>
 </dialog>
+<dialog id="fileCompareDialog" aria-labelledby="fileCompareTitle">
+  <div class="side-heading"><h2 id="fileCompareTitle">Compare files</h2>
+    <button id="fileCompareBack" type="button">Back to files</button>
+  </div>
+  <div class="file-compare-tools">
+    <label for="fileCompareBase">Pinned file</label><select id="fileCompareBase"></select>
+    <button id="fileCompareSwap" type="button">Swap sides</button>
+    <button id="fileCompareRefresh" type="button" title="Read both files from disk again">Refresh</button>
+  </div>
+  <div class="file-compare-paths">
+    <div><strong>− Before</strong><span id="fileCompareBefore"></span></div>
+    <div><strong>+ After</strong><span id="fileCompareAfter"></span></div>
+  </div>
+  <div id="fileCompareStatus" role="status"></div>
+  <div id="fileCompareDiff" role="region" aria-label="Read-only file comparison" tabindex="0"></div>
+  <div id="fileComparePages" hidden>
+    <button id="fileComparePrevious" type="button">Previous</button>
+    <span id="fileComparePage" role="status"></span>
+    <button id="fileCompareNext" type="button">Next</button>
+  </div>
+</dialog>
 <dialog id="quickOpenDialog" aria-labelledby="quickOpenHeading">
   <div class="side-heading"><h2 id="quickOpenHeading">Quick Open</h2>
     <button id="quickOpenPreviewToggle" type="button" class="side-small" aria-expanded="false" aria-controls="quickOpenPreview" aria-keyshortcuts="Alt+P" title="Preview the selected file without opening it (Alt+P)">Preview <kbd>Alt+P</kbd></button>
@@ -537,6 +559,7 @@
     <button id="sideCopyAction" data-icon="copy" aria-haspopup="menu" role="menuitem">Copy</button>
     <hr>
     <button id="sideReadAction" data-icon="conversations" aria-keyshortcuts="U" role="menuitem">Mark as unread</button>
+    <button id="sidePreviewResultAction" data-icon="review" aria-haspopup="dialog" aria-keyshortcuts="Space" role="menuitem" hidden>Preview result</button>
     <button id="sideReviewAction" data-icon="reviewed" role="menuitem" hidden>Mark reviewed</button>
     <button id="sideProjectAction" data-icon="folder" aria-haspopup="menu" role="menuitem">Move to project</button>
     <button id="sideSectionAction" data-icon="file-tree" aria-haspopup="menu" role="menuitem">Move to section</button>
@@ -552,6 +575,35 @@
   </div>
   <div id="sideMenuChoices" role="group" hidden></div>
 </div>
+<dialog id="diffJumpDialog" aria-labelledby="diffJumpHeading" aria-describedby="diffJumpPath">
+  <div class="side-heading"><h2 id="diffJumpHeading">Jump to a change</h2>
+    <form method="dialog"><button id="diffJumpClose">Close</button></form>
+  </div>
+  <p id="diffJumpPath" class="side-muted"></p>
+  <input id="diffJumpQuery" type="search" aria-label="Search changes by line or text" placeholder="Search by line number or text" aria-controls="diffJumpResults" autocomplete="off" autofocus>
+  <p id="diffJumpCount" role="status" class="side-muted"></p>
+  <div id="diffJumpResults" role="group" aria-label="Changes in this patch"></div>
+  <button id="diffJumpMore" type="button" hidden>Show more changes</button>
+</dialog>
+<dialog id="reviewPreviewDialog" aria-labelledby="reviewPreviewHeading reviewPreviewTitle">
+  <div class="side-heading">
+    <span id="reviewPreviewHeading" class="side-muted">Result preview · Read only</span>
+    <form method="dialog"><button id="reviewPreviewClose" class="side-small" autofocus>Close</button></form>
+  </div>
+  <h2 id="reviewPreviewTitle"></h2>
+  <p class="side-muted"><span id="reviewPreviewContext"></span><span id="reviewPreviewFiles"></span></p>
+  <section id="reviewPreviewBody" tabindex="0" aria-label="Latest reply" aria-live="polite">
+    <div id="reviewPreviewReply"></div>
+    <div id="reviewPreviewFailure" hidden>
+      <strong>First failed command</strong> · <span></span>
+      <code></code>
+    </div>
+  </section>
+  <div class="review-preview-actions">
+    <button type="button" id="reviewPreviewOpen">Open chat</button>
+    <button type="button" id="reviewPreviewMark" disabled>Mark reviewed</button>
+  </div>
+</dialog>
 <dialog id="sideShareDialog" aria-labelledby="sideShareTitle">
   <h2 id="sideShareTitle">Share conversation</h2>
   <p id="sideShareName"></p>

@@ -15,7 +15,7 @@ function fileGlyph(path) {
   return icon;
 }
 
-function createFileTabs(by,storage,open) {
+function createFileTabs(by,storage,open,comparison) {
   const strip=by("sideFileTabs"), pin=by("sidePinFile");
   const pinGlyph=by("sideTabPin");
   const keyOf=location=>JSON.stringify([location.repository || "",location.path]);
@@ -148,6 +148,8 @@ function createFileTabs(by,storage,open) {
     pin.title=pinned ? "Unpin this file preview" : "Pin this file preview";
     pin.setAttribute("aria-pressed",String(pinned));
     pin.disabled=!current || (!pinned && !current.revision);
+    comparison?.update(current?.revision && allowed(current) ? current : undefined,
+      list.filter(item=>keyOf(item)!==active && pins.has(keyOf(item))));
   }
   function unpin(key) {
     if (!pins.delete(key)) return;

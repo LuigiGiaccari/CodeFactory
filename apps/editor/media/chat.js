@@ -1339,7 +1339,7 @@ function conversationCitation(label,target) {
     const visible = !blocked && !locked && !contextOnly && !by("retryDialog").open;
     showDraftEstimate(visible);
     estimateControl.setAttribute("aria-busy",String(visible));
-    if (blocked) { insights.estimate(undefined); return; }
+    if (blocked) { insights.estimate(undefined); context.attachmentCosts?.(); return; }
     if (locked) return;
     estimateTimer = setTimeout(() => post("estimateContext",{ticket:current,prompt:draftText(),sideQuestion:retry ? failedSide : by("sideQuestion").checked,
       ...(retry ? {retryAttachments:retryFiles()} : isRecalling() && {recalled:true}),
@@ -1750,6 +1750,7 @@ function conversationCitation(label,target) {
     if (["workflowState","attached","memories"].includes(m.type)) estimateDraft();
     if (m.type === "contextEstimate" && m.ticket===ticket && !locked) {
       imageEstimate = m;
+      context.attachmentCosts?.(m.breakdown);
       updateSend();
       insights.estimate(m);
       estimateControl.setAttribute("aria-busy","false");

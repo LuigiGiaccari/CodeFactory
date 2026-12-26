@@ -376,6 +376,54 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   function reviewTarget({projectId,folder,treeId,sessionId,updatedAt}) {
     return {projectId,folder,treeId,sessionId,updatedAt};
   }
+  let previewRequest=0;
+  async function previewResult(row) {
+    const dialog=by("reviewPreviewDialog"), reply=by("reviewPreviewReply"), files=by("reviewPreviewFiles");
+    const failure=by("reviewPreviewFailure"), mark=by("reviewPreviewMark");
+    if (dialog.open) return;
+    const target=reviewTarget(row), key=activityKey(row);
+    const findRow=()=>[...attentionList.querySelectorAll("li")].find(item=>item.dataset.key===key);
+    by("reviewPreviewTitle").textContent=row.title || "Untitled conversation";
+    by("reviewPreviewContext").textContent=[reviewLabels[row.outcome],activityLocation(row)].filter(Boolean).join(" · ");
+    files.textContent="";
+    reply.textContent="Loading latest reply…";
+    failure.hidden=true;
+    mark.disabled=true;
+    dialog.returnValue="";
+    by("reviewPreviewOpen").onclick=()=>{
+      dialog.close("open");
+      void openActivity(row);
+    };
+    mark.onclick=async()=>{
+      dialog.close("reviewed");
+      // Reuse the queue's next-row focus handling and revision-checked Undo.
+      (findRow()?.querySelector(".attention-review") || activityFilter).focus({preventScroll:true});
+      try { await setReviewed(target,row.title,true); }
+      catch (error) { by("sideHierarchyStatus").textContent=error.message; }
+    };
+    dialog.onclose=()=>{
+      if (dialog.open || dialog.returnValue) return;
+      (findRow()?.querySelector(".attention-open") || activityFilter).focus({preventScroll:true});
+    };
+    dialog.showModal();
+    by("reviewPreviewBody").scrollTop=0;
+    const request=++previewRequest;
+    const active=()=>dialog.open && request===previewRequest;
+    try {
+      const result=await api.organizeConversation({...target,action:"previewResult"});
+      if (!active()) return;
+      reply.textContent=(result.reply || "No final reply was saved.")+(result.truncated ? "\n\n… Open chat for the full reply." : "");
+      files.textContent=" · "+result.fileCount+(result.fileCount===1 ? " file changed" : " files changed");
+      if (result.failure) {
+        failure.querySelector("span").textContent=result.failure.reason;
+        failure.querySelector("code").textContent=result.failure.command;
+        failure.hidden=false;
+      }
+      mark.disabled=false;
+    } catch (error) {
+      if (active()) reply.textContent=error.message;
+    }
+  }
   function setReviewNext(rows,selection) {
     // Review only saved outcomes, in the same order as the filtered list.
     // Running chats, approvals and questions have their own navigation.
@@ -478,6 +526,13 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       item.append(open);
       if (sessionId) item.append(actionsButton(row,"attention"));
       if (!row.windowId) {
+        open.title+=" · Space to preview result";
+        open.setAttribute("aria-keyshortcuts","Control+Enter Space");
+        open.addEventListener("keydown",event=>{
+          if (event.key!==" " || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          event.preventDefault();
+          if (!event.repeat) void previewResult(row);
+        });
         const review = document.createElement("button");
         review.type = "button";
         review.className = "attention-review";
@@ -787,6 +842,6 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     updateRows(by("sideScopedPins"),sortRows(pins));
     by("sidePins").hidden = !pins.length && !by("sidePinnedList").childElementCount;
   }
-  return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,resumeReview,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,
+  return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,resumeReview,previewResult,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,
     get unreadOnly() { return filter === "unread"; }};
 }

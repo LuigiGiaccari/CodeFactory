@@ -60,6 +60,18 @@ async function verify({app,page,root,calls,waitIdle}) {
     await page.locator("#closeAttachments").click();
   }
   await page.locator("#prompt").fill(prompt);
+  await page.locator("#attachment .attachment-tokens:visible").nth(3).waitFor();
+  await page.locator("#openInsights").click();
+  const sources=page.locator("#draftTokenSources");
+  for (const summary of ["Tokens, context and models","Estimated tokens by source"]) {
+    const toggle=page.locator("#insightsDialog summary").filter({hasText:summary});
+    if (!await toggle.evaluate(el=>el.parentElement.open)) await toggle.click();
+  }
+  for (const name of names) await sources.locator("button").filter({hasText:name}).waitFor();
+  await sources.locator("button").filter({hasText:names[2]}).click();
+  assert.equal(await page.locator("#pendingAttachments option:checked").textContent(),names[2]);
+  await page.locator("#closeAttachments").click();
+  assert.equal(await page.locator("#prompt").inputValue(),prompt);
   await page.locator("#send").click();
   await page.getByText("Compared all four samples.",{exact:true}).waitFor();
   await waitIdle(page);

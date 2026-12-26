@@ -276,6 +276,73 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
 
   const hunkBar=by("diffHunks"), prevHunk=by("diffHunkPrevious"), nextHunk=by("diffHunkNext");
   let hunks=[], activeHunk=-1, trackedTop=0;
+  const jump=by("diffJumpDialog"), jumpQuery=by("diffJumpQuery"), jumpResults=by("diffJumpResults"), more=by("diffJumpMore");
+  function showJumpResults() {
+    const query=jumpQuery.value.trim().toLowerCase();
+    const line=/^\d+$/.test(query) ? Number(query) : undefined;
+    jumpResults.replaceChildren();
+    const matches=[];
+    for (const [index,item] of hunks.entries()) {
+      const {first,count,key,location,source}=item;
+      const added=attached.has(key);
+      const label="Change "+(index+1)+" · "+location+(added ? " · Added to draft" : "");
+      const hit=query && source.find((text,i)=>i && text.toLowerCase().includes(query));
+      if (!hit && !label.toLowerCase().includes(query) && !(line>=first && line<first+count)) continue;
+      const excerpt=hit || source.find(text=>text.startsWith("+")) || source.find(text=>text.startsWith("-")) || source[0];
+      matches.push({index,label,added,excerpt});
+    }
+    // Raw-only patches can contain thousands of hunks. Search all of them,
+    // but only create the next page of buttons as needed.
+    function appendPage(focus) {
+      const start=jumpResults.childElementCount;
+      for (const {index,label,added,excerpt} of matches.slice(start,start+100)) {
+        const row=document.createElement("button"), name=document.createElement("span"), code=document.createElement("code");
+        row.type="button";
+        if (index===activeHunk) row.setAttribute("aria-current","true");
+        row.toggleAttribute("data-attached",added);
+        name.textContent=label;
+        const offset=query ? Math.max(0,excerpt.toLowerCase().indexOf(query)-20) : 0;
+        code.textContent=(offset ? "…" : "")+excerpt.slice(offset,offset+240);
+        row.append(name,code);
+        row.onclick=()=>{
+          jump.close();
+          seek(index);
+          patch.focus({preventScroll:true});
+        };
+        jumpResults.append(row);
+      }
+      more.hidden=jumpResults.childElementCount===matches.length;
+      if (focus) jumpResults.children[start]?.focus();
+    }
+    more.onclick=()=>appendPage(true);
+    appendPage(false);
+    by("diffJumpCount").textContent=matches.length ? matches.length+(matches.length===1 ? " change" : " changes")+
+      " · ↑ ↓ to select · Enter to jump" : "No matching changes in this patch.";
+    jumpResults.scrollTop=0;
+    if (!query) jumpResults.querySelector("[aria-current]")?.scrollIntoView({block:"nearest"});
+  }
+  jumpQuery.oninput=showJumpResults;
+  jump.onkeydown=event=>{
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.target===jumpQuery && event.key==="Enter") {
+      event.preventDefault();
+      jumpResults.firstElementChild?.click();
+    } else if (event.key==="ArrowDown" || event.key==="ArrowUp") {
+      event.preventDefault();
+      const next=event.key==="ArrowDown";
+      if (event.target===jumpQuery) (next ? jumpResults.firstElementChild : jumpResults.lastElementChild)?.focus();
+      else if (jumpResults.contains(event.target))
+        (next ? event.target.nextElementSibling || (more.hidden ? jumpQuery : more) : event.target.previousElementSibling || jumpQuery).focus();
+      else if (event.target===more && !next) jumpResults.lastElementChild?.focus();
+    }
+  };
+  by("diffHunkPosition").onclick=()=>{
+    if (hunkBar.hidden || !selected || jump.open) return;
+    by("diffJumpPath").textContent=labels[selected.kind]+" · "+selected.path;
+    jumpQuery.value="";
+    jump.showModal();
+    showJumpResults();
+  };
   // Keep the most recent review positions in this conversation only.
   const positions=new Map();
   const positionKey=({subfolder,path,kind})=>JSON.stringify([subfolder,path,kind]);
@@ -358,9 +425,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   nextHunk.onclick=()=>seek(activeHunk+1);
   pane.addEventListener("keydown",event=>{
     if (hunkBar.hidden || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
-        event.target.closest("input,select") || !["ArrowUp","ArrowDown"].includes(event.key)) return;
+        event.target.closest("input,select") || !["ArrowUp","ArrowDown","j"].includes(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
+    if (event.key==="j") return by("diffHunkPosition").click();
     seek(activeHunk+(event.key==="ArrowUp" ? -1 : 1));
   });
   function setRaw(expanded) {
@@ -439,6 +507,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   }
 
   function showDiff(diff,workingChanges=[],truncated=false,hunkKeys=[]) {
+    if (jump.open) jump.close();
     workingMap=workingChanges;
     const lines = diff.replace(/\r?\n$/,"").split(/\r?\n/);
     // Keep the DOM bounded for patches with tens of thousands of short lines.
@@ -475,16 +544,18 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         replacement = 0;
         const deletion = range[4] === "0";
         const first = Number(range[deletion ? 1 : 3]), count = Number(range[deletion ? 2 : 4] ?? 1);
+        const label = count === 1 ? "Line" : "Lines";
+        const numbers = count === 1 ? String(first) : first + "–" + (first + count - 1);
+        const location = (deletion ? "Removed " + label.toLowerCase() : label) + " " + numbers;
+        const details={first,count,location,key:hunkKeys[hunkIndex++],subfolder:child.value};
         if (rawOnly) {
           hunk=[line];
-          hunks.push({first,source:hunk,subfolder:child.value});
+          hunks.push({...details,source:hunk});
           continue;
         }
         const heading = document.createElement("h3");
         heading.className = "diff-hunk";
-        const label = count === 1 ? "Line" : "Lines";
-        const numbers = count === 1 ? String(first) : first + "–" + (first + count - 1);
-        heading.textContent = (deletion ? "Removed " + label.toLowerCase() : label) + " " + numbers;
+        heading.textContent = location;
         const header = document.createElement("div");
         header.className = "diff-columns";
         const old = document.createElement("span"), current = document.createElement("span");
@@ -497,7 +568,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         hunk = source;
         add = document.createElement("button");
         add.type = "button";
-        add.dataset.hunkKey = hunkKeys[hunkIndex++];
+        add.dataset.hunkKey = details.key;
         add.textContent = "Add change to message";
         add.onclick = async event=>{
           const button = event.currentTarget;
@@ -514,7 +585,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         header.append(old,current,actions);
         section = document.createElement("div");
         section.className = "diff-section";
-        hunks.push({section,first,source,subfolder:child.value});
+        hunks.push({...details,section,source});
         section.append(header);
         rows.append(section);
       } else if (line.startsWith("diff --git ")) {
@@ -919,6 +990,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     },
     setVisible(value,target) {
       if (visible === value && !target) return;
+      if (jump.open) jump.close();
       if (!value) savePosition();
       visible = value;
       if (target) {
@@ -952,6 +1024,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     },
     setScope(key,folder,session) {
       if (workspaceKey === key && repository === folder && sessionId === session) return;
+      if (jump.open) jump.close();
       positions.clear();
       collapsed.clear();
       find.close();

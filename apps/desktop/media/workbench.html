@@ -89,7 +89,20 @@
   <ul id="tabChoices" role="listbox" aria-label="Open and recently closed tabs"></ul>
   <div id="tabChoicePath" hidden></div>
   <span id="tabEmpty" role="status" hidden>No matching tabs.</span>
+  <div class="tab-close-tools">
+    <button id="closeSelectedTab" type="button" aria-keyshortcuts="Control+Delete" aria-describedby="tabCloseReason">Close selected <kbd>Ctrl+Delete</kbd></button>
+    <button id="closeFinishedTabs" type="button" aria-haspopup="dialog">Close finished tabs…</button>
+  </div>
+  <div id="tabCloseReason" role="status"></div>
   <button id="reopenConversationTab" type="button" aria-keyshortcuts="Control+Shift+T" hidden>Reopen closed chat <kbd aria-hidden="true">Ctrl+Shift+T</kbd></button>
+</dialog>
+<dialog id="finishedTabsDialog" aria-labelledby="finishedTabsHeading" aria-describedby="finishedTabsHelp">
+  <h2 id="finishedTabsHeading">Close finished tabs?</h2>
+  <p id="finishedTabsHelp">Only reviewed, completed chats in this window will close. Reopen them from Recently closed.</p>
+  <ul id="finishedTabsList"></ul>
+  <form method="dialog" class="tab-close-tools">
+    <button autofocus>Cancel</button><button type="button" id="confirmCloseFinishedTabs">Close tabs</button>
+  </form>
 </dialog>
 <dialog id="editPasteDialog" aria-labelledby="editPasteHeading">
   <h2 id="editPasteHeading">Edit paste</h2>
@@ -610,6 +623,15 @@
         <button id="updateAttachment" type="button" class="side-small">Update</button>
         <button id="reselectDiff" type="button" class="side-small" hidden>Open File diffs</button>
       </div>
+      <details id="attachmentSavings" hidden>
+        <summary>Estimate savings from fewer lines</summary>
+        <div>
+          <label>From line <input id="attachmentStart" type="number" step="1"></label>
+          <label>To line <input id="attachmentEnd" type="number" step="1"></label>
+          <output id="attachmentProjection" for="attachmentStart attachmentEnd"></output>
+        </div>
+        <small>Preview only. Your draft keeps the full attachment.</small>
+      </details>
       <div id="attachmentFind" role="search" aria-label="Find in attachment" hidden>
         <div class="reader-query">
           <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>

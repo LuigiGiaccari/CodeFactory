@@ -5,7 +5,7 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(require.resolve("../media/file-tabs.js"),"utf8");
 
-function openWindow(storage) {
+function openWindow(storage,comparison) {
   const document = {createElement:()=>({
     dataset:{}, children:[], setAttribute(name,value) { this[name]=value; },
     append(child) { child.parentElement=this; this.children.push(child); this.textContent=(this.textContent || "")+(child.textContent || ""); },
@@ -36,7 +36,7 @@ function openWindow(storage) {
   const createFileTabs=vm.runInNewContext(source+"\ncreateFileTabs",{document,clearTimeout,setTimeout,ResizeObserver,sidebarGlyph});
   const tabs=createFileTabs(id=>controls[id],{
     getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)
-  },location=>opened.push(location));
+  },location=>opened.push(location),comparison);
   return {tabs,strip,pin,opened,readerFilename,readerFolder,readerIdentity,readerFullPath};
 }
 
@@ -130,6 +130,30 @@ test("pins with the same relative path respect each chat's repository selection"
   tabs.show(primary);
   assert.equal(tabs.close(),undefined);
   assert.equal(strip.hidden,true);
+});
+
+test("comparison offers only other pinned files within the current chat's read scope",()=>{
+  let active,pins;
+  const {tabs,pin}=openWindow(new Map(),{update(file,available) { active=file; pins=[...available]; }});
+  tabs.scope("workspace");
+  tabs.roots(["other"]);
+  const primary={path:"config.json",revision:"a"};
+  const secondary={path:primary.path,repository:"other",revision:"b"};
+  tabs.show(primary);
+  pin.onclick();
+  assert.deepEqual(pins,[]);
+  tabs.show(secondary);
+  assert.equal(active,secondary);
+  assert.deepEqual(pins,[primary]);
+  pin.onclick();
+  tabs.show(primary);
+  assert.deepEqual(pins,[secondary]);
+  tabs.roots([]);
+  assert.deepEqual(pins,[]);
+  tabs.show({path:"loading.txt"});
+  assert.equal(active,undefined);
+  tabs.scope("another");
+  assert.deepEqual(pins,[]);
 });
 
 test("file tabs keep compound extensions separate from the shrinking stem",()=>{

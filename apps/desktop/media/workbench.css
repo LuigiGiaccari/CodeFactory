@@ -923,6 +923,16 @@ body > main {
   box-sizing:border-box; width:min(820px,calc(100vw - 32px)); max-width:calc(100vw - 32px);
   max-height:calc(100dvh - 32px); padding:0; overflow:auto; border:1px solid var(--side-edge); border-radius:12px;
 }
+#draftTokenSources button {
+  display:inline; text-align:left; color:var(--accent); overflow-wrap:anywhere; text-decoration:underline;
+  background:none; border:none; font:inherit; padding:2px 0; min-height:0;
+}
+#attachmentSavings { margin:4px 0 10px; font:500 var(--type-meta) var(--ui) }
+#attachmentSavings summary { cursor:pointer; color:var(--accent) }
+#attachmentSavings div { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:6px 0 }
+#attachmentSavings input { width:6em; max-width:100%; padding:4px; background:var(--field); border:1px solid var(--side-edge); border-radius:5px }
+#attachmentSavings small { color:var(--secondary); font-size:inherit }
+.attachment-tokens { flex:none; white-space:nowrap; font:400 var(--type-meta) var(--ui); color:var(--secondary); font-variant-numeric:tabular-nums }
 .attachment-review-layout { display:grid; grid-template-columns:minmax(0,30%) minmax(0,1fr) }
 #attachmentReviewHeading { flex:1; min-width:0; overflow-wrap:anywhere }
 #attachmentsDialog:not([data-single]) .attachment-review-header > .ui-icon,
@@ -1878,10 +1888,22 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 }
 #reopenConversationTab kbd { font:var(--type-meta) var(--ui); color:var(--secondary) }
 #reopenConversationTab:hover { background:var(--hover) }
+.tab-close-tools { display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; margin-top:12px }
+.tab-close-tools button:not(#confirmCloseFinishedTabs) { background:var(--side-selected); color:var(--text); border:1px solid var(--side-edge) }
+.tab-close-tools button:enabled:hover { outline:1px solid var(--accent) }
+#closeSelectedTab kbd,#tabCloseReason,#finishedTabsList small { font:var(--type-meta) var(--ui); color:var(--secondary) }
+#tabCloseReason { margin-top:5px; overflow-wrap:anywhere }
+#finishedTabsDialog { width:min(32rem,calc(100vw - 32px)); max-height:calc(100dvh - 32px); padding:18px; border:1px solid var(--side-edge); border-radius:12px }
+#finishedTabsDialog h2 { font:600 var(--type-heading) var(--ui); margin:0 }
+#finishedTabsHelp { color:var(--secondary) }
+#finishedTabsList { list-style:none; padding:0; max-height:48dvh; overflow:auto }
+#finishedTabsList li { display:flex; align-items:center; gap:1rem; justify-content:space-between; padding:7px 0; border-top:1px solid var(--side-edge); overflow-wrap:anywhere }
+#finishedTabsList small { flex:none; max-width:42%; text-align:right }
+#finishedTabsList [data-closing] small { color:var(--accent); font-weight:600 }
 #conversationTabTip { position:fixed; inset:auto; margin:0; max-width:min(32rem,calc(100vw - 12px)); padding:5px 9px;
   border:1px solid var(--side-edge); border-radius:4px; background:var(--surface); color:var(--fg); overflow-wrap:anywhere; pointer-events:none }
 #conversationTabBar button { min-height:28px; border:0; background:transparent; color:var(--secondary); border-radius:4px }
-#openConversationTabs > span { min-width:6rem; border-bottom:2px solid transparent }
+#openConversationTabs > span { position:relative; min-width:6rem; border-bottom:2px solid transparent }
 #openConversationTabs > span:has([aria-selected="true"]):has(.close-conversation-tab:not([hidden])) { min-width:8rem; flex-shrink:.75 }
 #openConversationTabs > span:has([aria-selected="true"]) { border-bottom-color:var(--accent); background:var(--side-selected) }
 #openConversationTabs [role="tab"] { display:inline-flex; align-items:center; gap:5px; padding-inline:5px; min-width:0; max-width:22.5rem }
@@ -1897,7 +1919,10 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #openConversationTabs .side-status-icon:is([data-status="complete"],[data-status="saved"],[data-status="open"]) { display:none }
 #openConversationTabs .unread .tab-title { font-weight:700 }
 #conversationTabBar button:hover { color:var(--fg); background:var(--hover) }
-#openConversationTabs .close-conversation-tab { padding-inline:6px; font-size:1rem }
+#openConversationTabs :is(.close-conversation-tab,.close-background-tab) { padding-inline:6px; font-size:1rem }
+#openConversationTabs .close-background-tab { position:absolute; inset-inline-end:0; background:var(--surface) }
+#openConversationTabs > span:not(:hover,:focus-within) .close-background-tab { visibility:hidden }
+#openConversationTabs .close-background-tab:disabled { cursor:help }
 #newConversationTab { flex:none; width:30px; padding:0; font-size:1.15rem }
 .conversation-title-row:has(> #newConversationTab) { flex-wrap:nowrap }
 .conversation-title-row > :is(#newConversationTab,#switchConversationTab) { min-height:28px; color:var(--secondary); background:transparent; border:0; border-radius:4px }

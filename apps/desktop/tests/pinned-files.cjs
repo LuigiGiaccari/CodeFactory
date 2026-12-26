@@ -297,6 +297,33 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   await page.locator("#sideFileForward").click();
   await waitText(ledgerText);
   await checkLocation(moved);
+  // Comparing does not replace either tab or its highlighted text. Only
+  // following a source line should navigate away from the active preview.
+  await tab(receipt).click();
+  await waitText(receiptText);
+  await selectWord("receipt");
+  const compare=reader.locator("#sideCompareFile"), comparison=page.locator("#fileCompareDialog");
+  const removed=comparison.locator('[data-kind="remove"]');
+  await option(compare);
+  await removed.filter({hasText:"updated"}).waitFor();
+  assert.ok((await comparison.locator("#fileCompareBefore").textContent()).endsWith(" / "+moved));
+  assert.ok((await comparison.locator("#fileCompareAfter").textContent()).endsWith(" / "+receipt));
+  await comparison.locator("#fileCompareSwap").click();
+  await removed.filter({hasText:"receipt"}).waitFor();
+  await comparison.locator("#fileCompareBack").click();
+  assert.equal(await selectedText(),"receipt");
+  await tab(moved).click();
+  await waitText(ledgerText);
+  await checkLocation(moved);
+  await tab(receipt).click();
+  await waitText(receiptText);
+  assert.equal(await selectedText(),"receipt");
+  await option(compare);
+  await removed.locator('button[data-line="1"]').click();
+  await comparison.waitFor({state:"hidden"});
+  await waitText(ledgerText);
+  assert.equal(await selectedText(),ledgerText.trim());
+  assert.equal(await tab(moved).getAttribute("data-pinned"),"true");
   await page.locator("#sideCloseFile").click();
   await waitText(receiptText);
   await page.locator("#sideCloseFile").click();
