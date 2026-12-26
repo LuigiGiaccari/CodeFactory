@@ -170,7 +170,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     collapsed.delete(item.kind);
     filterChanges(true,position,false,item);
     undoReview.hidden=true;
-    reviewFilter.focus({preventScroll:true});
+    (filtersToggle.getClientRects().length ? filtersToggle : fileToggle).focus({preventScroll:true});
   };
   nextPending.onclick=()=>stepFile(nextReviewStep(false));
   nextIncomplete.onclick=()=>stepFile(nextReviewStep(true));

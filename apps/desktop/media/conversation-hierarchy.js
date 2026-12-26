@@ -519,7 +519,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       const result=await api.organizeConversation({...target,action:"previewResult"});
       if (!active()) return;
       reply.replaceChildren();
-      markdownReply(reply,{interactiveLinks:false}).append(result.reply || "No final reply was saved.",true);
+      markdownReply(reply,{interactiveLinks:false,headingOffset:2,decorateCell:decorateDesktopVerdict}).append(result.reply || "No final reply was saved.",true);
       if (result.truncated) reply.append("… Open chat for the full reply.");
       files.textContent=" · "+result.fileCount+(result.fileCount===1 ? " file changed" : " files changed");
       if (result.failure) {

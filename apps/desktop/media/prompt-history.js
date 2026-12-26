@@ -248,7 +248,14 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
   edit.onclick=()=>close(selected);
   insert.onclick=()=>close(selected,true);
   dialog.addEventListener("keydown",event=>{
-    if (event.isComposing || event.defaultPrevented || ![query,list].includes(event.target)) return;
+    if (event.isComposing || event.defaultPrevented) return;
+    if (event.key==="Escape" && !view.hidden) {
+      event.preventDefault();
+      event.stopPropagation();
+      back.click();
+      return;
+    }
+    if (![query,list].includes(event.target)) return;
     if (event.key==="Escape") {
       event.preventDefault();
       event.stopPropagation();
