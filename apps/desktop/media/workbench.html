@@ -372,7 +372,8 @@
       </div>
       <div class="draft-items-header">
         <button id="draftItemsToggle" type="button" aria-labelledby="draftItemsCount" aria-controls="draftItems" aria-expanded="false" hidden>
-          <span class="attachment-icon" aria-hidden="true"></span>
+          <span id="draftFirstFile" aria-hidden="true"></span>
+          <span id="draftExtraFiles" aria-hidden="true"></span>
           <span id="draftItemsCount" aria-live="polite"></span>
           <span id="draftFileCost" hidden></span>
           <span id="pasteReferencePreview" role="status"></span>
@@ -607,7 +608,9 @@
   <ul id="bookmarkList" aria-label="Saved passages"></ul>
 </dialog>
 <dialog id="promptHistoryDialog" aria-labelledby="historyHeading">
-  <div class="checkout-heading"><h2 id="historyHeading">Prompt history</h2>
+  <div class="checkout-heading">
+    <button id="backToHistory" type="button" class="dialog-close" aria-label="Back to history" title="Back to history (Esc)" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
+    <h2 id="historyHeading">Prompt history</h2>
     <button id="closePromptHistory" type="button" class="dialog-close" aria-label="Close prompt history" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
   <div class="history-search">
@@ -620,7 +623,6 @@
   <div id="historyPreview" tabindex="0" aria-label="Prompt preview"></div>
   <div id="historyExchange" hidden>
     <div class="exchange-actions">
-      <button id="backToHistory" type="button" title="Return to your search (Esc)">← Back to history</button>
       <button id="exchangePrevious" type="button" hidden>Previous match</button>
       <button id="exchangeNext" type="button" hidden>Next match</button>
       <button id="exchangeCopy" type="button" disabled>Copy reply</button>
@@ -741,6 +743,7 @@
   <div class="decision-heading"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></div>
   <span class="resource-tokens">Tokens</span>
   <div class="resource-totals">
+    <span class="resource-bulk"><span>Workspace · </span></span>
     <span class="resource-summary" role="status"><strong>This chat</strong><span id="resourceChatTokens"></span></span>
   </div>
 </template>

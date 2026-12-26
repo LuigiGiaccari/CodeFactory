@@ -20,6 +20,15 @@ async function refreshDesktopBranchChecks(button, result) {
   finally { button.disabled = false; }
 }
 
+// Decorate only literal verdicts. Leave links, code, prose and the text
+// used by search and both clipboard formats untouched.
+function decorateDesktopVerdict(cell, heading) {
+  if (cell.childElementCount || !/^(?:result|status)$/i.test(heading.textContent.trim())) return;
+  const value = cell.textContent.trim().toLowerCase();
+  if (["pass","passed","review","fail","failed"].includes(value))
+    cell.dataset.verdict = value === "review" ? value : value.startsWith("p") ? "pass" : "fail";
+}
+
 function createDesktopTranscript(chat, openRestart) {
   const brandmark = document.querySelector("#workspaceSidebar .side-brandmark");
   function element(tag, className, text) {
@@ -241,35 +250,56 @@ function createDesktopTranscript(chat, openRestart) {
     return toolbar;
   }
 
-  // Decorate only literal verdicts. Leave links, code, prose and the text
-  // used by search and both clipboard formats untouched.
-  function decorateCell(cell, heading) {
-    if (cell.childElementCount || !/^(?:result|status)$/i.test(heading.textContent.trim())) return;
-    const value = cell.textContent.trim().toLowerCase();
-    if (["pass","passed","review","fail","failed"].includes(value))
-      cell.dataset.verdict = value === "review" ? value : value.startsWith("p") ? "pass" : "fail";
-  }
-
   function tableControls(grid, markdown) {
     const bar = element("div","table-toolbar");
-    for (const [direction,arrow,sign] of [["left","←",-1],["right","→",1]]) {
-      const step = element("button","table-step",arrow);
+    const wrapper = grid.parentElement;
+    const columns = grid.rows[0].cells;
+    const range = element("span","table-range");
+    bar.append(range);
+    const steps = [-1,1].map(sign => {
+      const step = element("button","table-step");
       step.type = "button";
-      step.title = "Scroll table " + direction;
+      step.append(sidebarGlyph(sign < 0 ? "icon-back" : "icon-forward"));
+      step.title = "Scroll table " + (sign < 0 ? "left" : "right");
       step.setAttribute("aria-label",step.title);
-      step.onclick = () => {
-        const wrapper = grid.parentElement;
-        const pinned = grid.rows[0].cells[0].offsetWidth;
-        wrapper.scrollBy(sign * Math.max(1,wrapper.clientWidth - pinned - 24),0);
-      };
+      step.onclick = () => wrapper.scrollBy(sign * Math.max(1,wrapper.clientWidth - columns[0].offsetWidth - 24),0);
       bar.append(step);
+      return step;
+    });
+
+    // The first column stays pinned, even when columns in the middle scroll out.
+    function showColumns() {
+      const left = wrapper.scrollLeft > 1;
+      const right = wrapper.scrollWidth - wrapper.clientWidth - wrapper.scrollLeft > 1;
+      wrapper.toggleAttribute("data-more-left",left);
+      wrapper.toggleAttribute("data-more-right",right);
+      steps[0].setAttribute("aria-disabled",String(!left));
+      steps[1].setAttribute("aria-disabled",String(!right));
+      if (!left && !right) return;
+      const start = columns[0].getBoundingClientRect().right;
+      const end = wrapper.getBoundingClientRect().left+wrapper.clientWidth;
+      let first, last;
+      for (let i=1;i<columns.length;i++) {
+        const bounds=columns[i].getBoundingClientRect();
+        if (bounds.left>=end) break;
+        // Don't count a sliver of the next heading as a visible column.
+        if (Math.min(bounds.right,end)-Math.max(bounds.left,start) < Math.min(bounds.width,end-start)/2) continue;
+        first ??= i+1;
+        last = i+1;
+      }
+      const visible = !first ? "1" : first===2 ? "1–"+last : "1, "+first+(last>first ? "–"+last : "");
+      const text = "Cols "+visible+" of "+columns.length;
+      if (range.textContent!==text) range.textContent=text;
     }
+    const sizes = new ResizeObserver(showColumns);
+    sizes.observe(wrapper);
+    sizes.observe(grid);
+    wrapper.addEventListener("scroll",showColumns);
     const expand = element("button","transcript-copy","Expand");
     expand.type = "button";
     expand.setAttribute("aria-label","Expand table");
     expand.setAttribute("aria-haspopup","dialog");
     expand.onclick = () => {
-      const wrapper = grid.parentElement;
       const dialog = element("dialog","expanded-table");
       dialog.setAttribute("aria-label","Expanded table");
       const close = element("button","side-small","Close table");
@@ -447,13 +477,15 @@ function createDesktopTranscript(chat, openRestart) {
     const observed = tests.map(test => test.timedOut ? "timed out" : test.cancelled ? "cancelled" :
       Number.isInteger(test.exitCode) ? "exit "+test.exitCode : "exit unconfirmed");
     if (tests.length) group.append(element("h4","","Delivery evidence"),element("p","delivery-tests","Test command results in order: "+observed.join(", ")));
-    const refresh = element("button","work-path","Check branch PR and checks");
+    const refresh = element("button","work-checks");
+    const action = element("span","","Check PR status");
+    refresh.append(sidebarGlyph("icon-branch"),action);
     refresh.type = "button";
     const remote = element("div","delivery-remote");
     remote.setAttribute("role","status");
     refresh.onclick = async () => {
       await refreshDesktopBranchChecks(refresh,remote);
-      refresh.textContent = "Refresh branch PR and checks";
+      action.textContent = "Refresh PR status";
     };
     group.append(refresh,remote);
     return group;
@@ -479,7 +511,8 @@ function createDesktopTranscript(chat, openRestart) {
     const body=element("div","work-body");
     const outputs=[],failures=[];
     for (const file of files) {
-      const path = element("button","work-path",file.path);
+      const path = element("button","work-file");
+      path.append(fileGlyph(file.path),element("span","",file.path));
       path.type = "button";
       path.setAttribute("aria-controls","sideTurnReview");
       path.title = "View recorded change in Files";
@@ -685,7 +718,7 @@ function createDesktopTranscript(chat, openRestart) {
     } else {
       body.classList.add("reply-markdown");
       const markdown = markdownReply(body, {
-        fileReference, codeBlock, tableControls, decorateCell, headingOffset:2,
+        fileReference, codeBlock, tableControls, decorateCell:decorateDesktopVerdict, headingOffset:2,
       });
       // The rendered DOM drops Markdown delimiters and contains UI labels.
       // Preserve the original stream, including its line endings, for copying.

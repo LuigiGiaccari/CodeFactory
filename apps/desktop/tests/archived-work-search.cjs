@@ -195,16 +195,24 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await page.keyboard.press("Control+Shift+f");
     const query=page.locator("#sideSessionFilter"),scope=page.locator("#sideChatScope"),results=page.locator("#sideSessionList");
     const source=page.getByRole("combobox",{name:"Match in",exact:true});
+    const filters=page.locator("#sideSearchFilters");
+    assert.ok(await scope.isHidden());
+    await filters.press("Enter");
     const summary=page.locator("#sideSessionEmpty");
     await scope.selectOption("all");
     await source.selectOption("title");
     await query.fill(archiveTitle);
     await page.locator("#sideSessionEmpty").getByText("No matching conversations.",{exact:true}).waitFor();
     await scope.selectOption("archived");
+    await filters.click();
+    assert.ok(await scope.isHidden());
+    await page.getByRole("button",{name:"Remove Archived chats filter"}).waitFor();
+    await page.getByRole("button",{name:"Remove Titles filter"}).waitFor();
     await results.getByRole("button",{name:archiveTitle,exact:true}).click();
     await reader.getByText("Archived entry 111",{exact:true}).waitFor();
     assert.match(await reader.locator("#archiveReaderLocation").textContent(),/Delivery/);
     await reader.press("Escape");
+    await filters.click();
     await source.selectOption("user");
     await query.fill("Archived entry");
     await summary.getByText("56 matches in 1 chat",{exact:true}).waitFor();
@@ -218,7 +226,11 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await source.selectOption("assistant");
     await summary.getByText("55 matches in 1 chat",{exact:true}).waitFor();
     assert.equal(await results.locator(".side-match-role").textContent(),"CodeFactory");
-    await source.selectOption("all");
+    await page.getByRole("button",{name:"Remove CodeFactory replies filter"}).click();
+    assert.equal(await source.inputValue(),"all");
+    assert.equal(await scope.inputValue(),"archived");
+    assert.equal(await query.inputValue(),"Archived entry");
+    assert.ok(await query.evaluate(input=>input===document.activeElement));
     // The main window refreshes live session metadata whenever it regains focus.
     // Keep an archived hit from page two available through that refresh.
     await page.locator("#sideSearchMore").waitFor();

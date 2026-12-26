@@ -171,6 +171,7 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   assert.ok(await page.locator("#fileTextDialog").evaluate(dialog=>
     Math.abs(dialog.offsetWidth-Math.min(900,innerWidth-32))<=1));
   assert.equal(await page.locator("#fileTextResults summary").first().evaluate(header=>getComputedStyle(header).position),"sticky");
+  assert.equal(await page.locator('#fileTextResults summary[title$="navigation-a.txt"] small').innerText(),"42 hits");
   const filters = page.getByRole("button",{name:"Filters",exact:true});
   assert.equal(await filters.getAttribute("aria-expanded"),"false");
   assert.equal(await page.locator("#fileTextFolder").isVisible(),false);

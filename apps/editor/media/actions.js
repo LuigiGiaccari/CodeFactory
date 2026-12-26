@@ -764,7 +764,8 @@ function conversationActions(by,post,mailStore) {
   const jobScope=by("jobScope");
   const workspaceJobs=window.codefactory?.workspaceJobs;
   const desktopJobs=!!workspaceJobs;
-  let editingJob=false, launchTicket;
+  // Until the first explicit toggle, only an empty chat starts with the form open.
+  let editingJob, launchTicket;
   if (desktopJobs) {
     by("jobReuse").textContent="Edit and rerun";
     click("jobConfigure",()=>{
@@ -945,10 +946,9 @@ function conversationActions(by,post,mailStore) {
     by("jobFindInOutput").disabled=pending;
     if (desktopJobs) {
       const launch=by("jobLaunch"), configure=by("jobConfigure");
-      launch.hidden=!!selectedJob && !editingJob;
-      configure.hidden=!selectedJob;
+      launch.hidden=!(editingJob ?? !selectedJob);
+      configure.hidden=false;
       configure.disabled=pending;
-      configure.textContent=launch.hidden ? "New job" : "Show output";
       configure.setAttribute("aria-expanded",String(!launch.hidden));
       by("jobListLabel").hidden=by("jobList").options.length<2;
       by("jobResultCommand").hidden=!selectedJob;
@@ -1046,7 +1046,7 @@ function conversationActions(by,post,mailStore) {
     by("jobOutput").textContent="";
   }
   function openJobs(id,reuse=false) {
-    editingJob=false;
+    editingJob=undefined;
     launchTicket=undefined;
     delete by("jobs").dataset.inspectedJob;
     const requested=id || by("jobList").value;
@@ -1293,7 +1293,7 @@ function conversationActions(by,post,mailStore) {
       }));
       if (m.id) by("jobList").value=m.id;
       selectedJob=m.output || m.items.find(j=>j.id===m.id);
-      if (m.ticket===launchTicket) editingJob=false;
+      if (m.ticket===launchTicket) editingJob=undefined;
       by("jobState").textContent=selectedJob?.state || "";
       if (desktopJobs && selectedJob) {
         by("jobResultCommand").textContent=formatJobCommand(selectedJob);

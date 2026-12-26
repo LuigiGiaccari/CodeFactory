@@ -159,7 +159,7 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
   const primaryResult = groups.locator("summary");
   assert.equal(await primaryResult.getAttribute("title"),file);
   assert.equal(await primaryResult.locator("strong").textContent(),"currency.ts");
-  assert.equal(await primaryResult.locator("small").textContent(),"1 hit · 1 line");
+  assert.equal(await primaryResult.locator("small").textContent(),"1 hit");
   await page.locator("#fileTextInput").press("Escape");
   await page.locator("#sideProjects").click();
   await page.locator("#projectChats").getByText("Compare the drawing specification",{exact:true}).click();
@@ -210,6 +210,7 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   assert.equal(await hits.count(),73);
   await page.keyboard.press("Control+Shift+f");
   const globalInput = page.locator("#sideSessionFilter"), globalScope = page.locator("#sideChatScope");
+  await page.locator("#sideSearchFilters").click();
   await globalInput.fill("pressure-boundary");
   for (const scope of ["all","project"]) {
     await globalScope.selectOption(scope);

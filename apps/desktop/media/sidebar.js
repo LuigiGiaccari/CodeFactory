@@ -87,6 +87,8 @@
   const filter = by("sideSessionFilter");
   const chatScope = by("sideChatScope");
   const chatMatch = by("sideChatMatch");
+  const searchFilters = by("sideSearchFilters"), searchOptions = by("sideSearchOptions");
+  const appliedFilters = [[chatScope,by("sideClearScope")],[chatMatch,by("sideClearMatch")]];
   const queueFilter = by("sideQueueFilter");
   let searchQueue, removedQueue;
   const search = by("sideSearch");
@@ -444,7 +446,7 @@
       if (!fileReader.hidden) setReader(false);
       if (narrow.matches) returnToChat();
       if (!count) by("status").textContent="Excerpt batch removed.";
-      else showDesktopConfirmation(by("status"),count===1 ? "One excerpt attached." : count+" excerpts attached.",true);
+      else showDesktopConfirmation(by("status"),count===1 ? "One excerpt attached." : count+" excerpts attached.","attachment");
       by("prompt").focus({preventScroll:true});
     });
   document.addEventListener("open-source-location",event => {
@@ -1507,6 +1509,14 @@
     const oldAction = document.activeElement?.dataset.actionKey;
     const query = search.hidden ? "" : filter.value.trim();
     if (!search.hidden && !query) syncSearchQueue();
+    for (const [select,chip] of appliedFilters) {
+      chip.hidden = select.value === "all";
+      if (!chip.hidden) {
+        const label = select.selectedOptions[0].textContent;
+        chip.textContent = label+" ×";
+        chip.setAttribute("aria-label","Remove "+label+" filter");
+      }
+    }
     queueFilter.hidden = !searchQueue;
     if (searchQueue) {
       queueFilter.textContent = searchQueue.label+" ×";
@@ -1554,6 +1564,16 @@
   }
   filter.oninput = () => { openFirst = undefined; expandedSearchGroups.clear(); clearSearchHit(); syncSearchQueue(); updateSearch(); };
   chatScope.onchange = chatMatch.onchange = filter.oninput;
+  function showSearchFilters(show) {
+    searchOptions.hidden = !show;
+    searchFilters.setAttribute("aria-expanded",String(show));
+  }
+  searchFilters.onclick = () => showSearchFilters(searchOptions.hidden);
+  for (const [select,chip] of appliedFilters) chip.onclick = () => {
+    select.value = "all";
+    filter.oninput();
+    filter.focus();
+  };
   queueFilter.onclick = () => {
     removedQueue = searchQueue.label;
     chatScope.value = "all";
@@ -1607,6 +1627,7 @@
     searchQueue = removedQueue = undefined;
     clearSearchHit();
     search.hidden = true;
+    showSearchFilters(false);
     filterToggle.setAttribute("aria-expanded", "false");
     filter.value = "";
     chatMatch.value = "all";
@@ -1662,6 +1683,11 @@
     if (event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
+    if (!searchOptions.hidden && (event.target === searchFilters || searchOptions.contains(event.target))) {
+      showSearchFilters(false);
+      searchFilters.focus();
+      return;
+    }
     closeFilter();
     filterToggle.focus();
   });
@@ -2927,7 +2953,7 @@
     } else if (m.type === "batchAttached") {
       const status=by("status");
       if (m.skippedCount) status.textContent=m.summary;
-      else showDesktopConfirmation(status,m.summary,true);
+      else showDesktopConfirmation(status,m.summary,"attachment");
       for (const target of m.previews || []) {
         if (target.conversationKey!==conversationKey) continue;
         const button=document.createElement("button");

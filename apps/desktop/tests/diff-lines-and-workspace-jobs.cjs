@@ -73,11 +73,29 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     const totals=page.locator("#projectDiffGroups button");
     const staged=page.locator("#diffGroup-staged"), unstaged=page.locator("#diffGroup-unstaged");
     await staged.waitFor();
-    assert.ok(await page.locator(".project-diff-filters").evaluate(filters=>{
-      const controls=[...filters.children];
-      return filters.scrollWidth<=filters.clientWidth+1 &&
-        controls.every(control=>control.offsetTop===controls[0].offsetTop && control.clientWidth>60);
-    }),"The docked path and change filters fit one row at 1280px");
+    const filtersToggle=page.locator("#projectDiffFiltersToggle"), filters=page.locator("#projectDiffFilters");
+    const filterCount=page.locator("#projectDiffFilterCount");
+    const setFilters=async ({kind,review})=>{
+      await filtersToggle.press("Enter");
+      await filters.waitFor();
+      if (kind) await page.locator("#projectDiffKind").selectOption(kind);
+      if (review) await page.locator("#projectDiffReviewFilter").selectOption(review);
+      await page.keyboard.press("Escape");
+      await filters.waitFor({state:"hidden"});
+    };
+    assert.ok(await filters.isHidden());
+    assert.ok(await filterCount.isHidden());
+    assert.ok(await page.locator(".project-diff-filters").evaluate(bar=>{
+      const path=bar.querySelector("input"), toggle=bar.querySelector("button");
+      return bar.scrollWidth<=bar.clientWidth+1 && path.offsetTop===toggle.offsetTop && path.clientWidth>80;
+    }),"The path and filter control fit one row with three change groups");
+    await setFilters({kind:"staged"});
+    assert.equal(await filterCount.innerText(),"1");
+    assert.equal(await totals.count(),1);
+    await filtersToggle.click();
+    await page.locator("#projectDiffClearFilters").click();
+    assert.ok(await filters.isHidden());
+    assert.ok(await filterCount.isHidden());
     assert.deepEqual(await totals.allTextContents(),["Staged (101)","Unstaged (1)","Untracked (2)"]);
     assert.equal(await page.locator("#projectDiffPage").textContent(),"1–100 of 104");
     assert.equal(await page.locator('#projectDiffList [data-kind="unstaged"]').count(),0);
@@ -99,6 +117,9 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.ok((await page.locator("#projectDiffPatch").boundingBox()).height > originalPatch.height);
     await page.locator("#projectDiffFilter").fill("checklist");
     await listed.nth(1).waitFor();
+    assert.ok(await staged.evaluate(group=>group.getBoundingClientRect().top <
+      document.getElementById("projectDiffFilter").getBoundingClientRect().bottom),
+      "Staged and unstaged share the path toolbar in a docked diff");
     assert.equal(await listed.locator('svg[data-file-icon="docs"]').count(),2);
     assert.deepEqual(await listed.locator(".diff-counts span").allTextContents(),["+135","+2","−1"]);
     assert.equal(await listed.nth(1).getAttribute("aria-description"),"2 added, 1 removed");
@@ -161,7 +182,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await find.press("Escape");
     assert.equal(await range.inputValue(),"current");
     const reviewButton=page.locator("#diffMarkReviewed"), progress=page.locator("#diffReviewedCount");
-    const queue=page.locator("#projectDiffReviewFilter"), gitFilter=page.locator("#projectDiffKind");
+    const queue=page.locator("#projectDiffReviewFilter");
     // Returning without Find must also invalidate the old reviewed revision.
     await reviewButton.click();
     assert.equal(await reviewButton.getAttribute("aria-pressed"),"true");
@@ -179,8 +200,8 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await page.locator("#diffUndoReviewedNext").click();
     await page.locator('#projectDiffList [aria-current][data-path="west/guide.md"]').waitFor();
     assert.equal(await progress.innerText(),"0 of 2 reviewed");
-    await gitFilter.selectOption("untracked");
-    await queue.selectOption("remaining");
+    await setFilters({kind:"untracked",review:"remaining"});
+    assert.equal(await filterCount.innerText(),"3","Path, change type and review status are active");
     await reviewButton.click();
     await page.locator('#projectDiffList [aria-current][data-path="east/guide.md"]').waitFor();
     assert.equal(await progress.innerText(),"1 of 2 reviewed");
@@ -194,13 +215,12 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await page.locator("#projectDiffStatus").filter({hasText:"All matching changes reviewed."}).waitFor();
     assert.equal(await progress.innerText(),"2 of 2 reviewed");
     assert.ok(await reviewButton.isDisabled());
-    await queue.selectOption("reviewed");
+    await setFilters({review:"reviewed"});
     await reviewButton.click();
     assert.equal(await page.locator("#projectDiffList [data-reviewed]").count(),1);
     await reviewButton.click();
     assert.equal(await progress.innerText(),"0 of 2 reviewed");
-    await queue.selectOption("all");
-    await gitFilter.selectOption("all");
+    await setFilters({review:"all",kind:"all"});
     await page.locator("#projectDiffFilter").fill("checklist");
     await listed.locator(".diff-row-position").filter({hasText:"File 1 of 2"}).waitFor();
     await page.locator("#projectDiffFindToggle").click();
@@ -213,11 +233,11 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await find.press("Enter");
     await expectCount("2 of 2 · 2 patches");
     assert.equal(await currentText(),"Item 22");
-    await gitFilter.selectOption("staged");
+    await setFilters({kind:"staged"});
     await expectCount("1 of 1 · 1 file");
     assert.equal(await page.locator("#projectDiffList [aria-current]").getAttribute("data-kind"),"staged");
     await find.press("Escape");
-    await gitFilter.selectOption("all");
+    await setFilters({kind:"all"});
     await reviewButton.click();
     assert.equal(await progress.innerText(),"1 of 2 reviewed");
     assert.equal(await reviewButton.getAttribute("aria-pressed"),"true");
@@ -241,7 +261,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await progress.innerText(),"1 of 2 reviewed");
     assert.equal(await reviewButton.getAttribute("aria-pressed"),"false");
     await fs.writeFile(file,"Release checklist\n"+text.replace("Item 22\n","Revised\n"));
-    await page.locator("#projectDiffKind").selectOption("staged");
+    await setFilters({kind:"staged"});
     const jump=page.locator("#projectDiffReview button").filter({hasText:/^111$/});
     await jump.waitFor();
     assert.equal(await page.locator("#projectDiffReview").evaluate(el=>el.style.getPropertyValue("--number-width")),"3ch");
@@ -310,7 +330,8 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.ok(await changes.isHidden());
     await switcher.press("Enter");
     assert.equal(await page.locator("#projectDiffFilter").inputValue(),"checklist");
-    await page.locator("#projectDiffKind").selectOption("all");
+    await setFilters({kind:"all"});
+    assert.ok(await changes.isVisible(),"Escape dismisses the filter menu without closing the short-window picker");
     assert.deepEqual(await totals.allTextContents(),["Staged (1)","Unstaged (1)"]);
     assert.deepEqual(await changes.locator("button > span").allTextContents(),["checklist.md","checklist.md"]);
     await changes.locator('[data-kind="staged"]').press("Enter");
@@ -326,7 +347,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.ok(await patch.isHidden());
     assert.ok(await switcher.isHidden());
     await page.locator("#projectDiffFilter").fill("checklist");
-    await page.locator("#projectDiffKind").selectOption("staged");
+    await setFilters({kind:"staged"});
     assert.deepEqual(await totals.allTextContents(),["Staged (1)"]);
     await changes.locator('[data-kind="staged"]').click();
     await resize(1280,800);
@@ -366,7 +387,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await fs.writeFile(path.join(workspace,"long-b.txt"),"entry\n".repeat(6100)+"last entry\n");
     await page.locator("#projectDiffRefresh").click();
     await jump.waitFor();
-    await page.locator("#projectDiffKind").selectOption("untracked");
+    await setFilters({kind:"untracked"});
     await page.locator("#projectDiffFilter").fill("long-");
     const load=page.locator("#diffLoadRemaining"), pending=page.locator("#diffNextUnreviewed");
     const status=page.locator("#projectDiffStatus");
@@ -376,7 +397,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await status.filter({hasText:"6102 patch lines"}).waitFor();
     assert.ok(await pending.isDisabled(),"Next unreviewed does not cycle through two incomplete entries");
     assert.equal(await progress.textContent(),"0 of 2 reviewed · Needs full review: 2");
-    await queue.selectOption("incomplete");
+    await setFilters({review:"incomplete"});
     assert.equal(await changes.locator("[data-incomplete]").count(),2);
     await page.locator("#diffNextIncomplete").click();
     await status.filter({hasText:"2101 patch lines"}).waitFor();
@@ -390,7 +411,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await load.click();
     await hits.getByText("1 of 1",{exact:true}).waitFor();
     assert.equal(await queue.inputValue(),"remaining");
-    await queue.selectOption("all");
+    await setFilters({review:"all"});
     await reviewButton.click();
     await page.locator("#diffNextIncomplete").click();
     await status.filter({hasText:"6102 patch lines"}).waitFor();

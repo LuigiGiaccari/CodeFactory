@@ -51,7 +51,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
   }
   function hideExchange() {
     ++ticket;
-    view.hidden=true;
+    view.hidden=back.hidden=true;
     by("historyHeading").textContent="Prompt history";
     by("exchangePrompt").textContent=notice.textContent="";
     reply.replaceChildren();
@@ -70,7 +70,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
     by("historyHeading").textContent="Original exchange";
     by("exchangePrompt").textContent=item.original;
     notice.textContent="Loading reply…";
-    view.hidden=false;
+    view.hidden=back.hidden=false;
     by("exchangeContent").scrollTop=0;
     if (!view.contains(document.activeElement) || document.activeElement?.disabled) back.focus();
     exchange(item.messageIndex,++ticket);
@@ -94,7 +94,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
       notice.textContent="No saved reply for this prompt.";
       return;
     }
-    markdownReply(reply,{interactiveLinks:false}).append(message.reply,true);
+    markdownReply(reply,{interactiveLinks:false,headingOffset:2,decorateCell:decorateDesktopVerdict}).append(message.reply,true);
     notice.textContent=message.truncated ? "Preview limited to the first 200,000 characters." : "";
     if (scan) {
       const walker=document.createTreeWalker(reply,NodeFilter.SHOW_TEXT);

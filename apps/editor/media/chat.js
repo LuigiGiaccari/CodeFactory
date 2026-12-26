@@ -87,7 +87,10 @@ function customizationControls(by,post,estimateDraft,desktop) {
     rows.replaceChildren();
     by("resourceCount").textContent="";
     by("resourceSelected").textContent="";
-    if (desktop) by("resourceChatTokens").textContent="";
+    if (desktop) {
+      by("resourceChatTokens").textContent="";
+      delete by("resourceSelected").dataset.active;
+    }
     status.textContent="Scanning for skills and agents…";
     catalogRequest("getCustomizations");
   }
@@ -120,6 +123,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
     if (desktop) {
       // Disabled selections are remembered but do not load into the conversation.
       const selected=catalog.filter(item=>isSelected(item) && available(item));
+      by("resourceSelected").dataset.active=String(selected.length>0);
       const total=selected.reduce((sum,item)=>sum+item.tokens,0);
       by("resourceChatTokens").textContent=Number.isFinite(total)
         ? (total ? "~"+total.toLocaleString() : "0")+" tokens in chat"
@@ -2079,7 +2083,7 @@ function conversationCitation(label,target) {
       showLatest();
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
       const selected = "Conversation selected. The next message will continue it.";
-      if (window.showDesktopConfirmation) window.showDesktopConfirmation(status, selected);
+      if (window.showDesktopConfirmation) window.showDesktopConfirmation(status, selected, "resume");
       else status.textContent = selected;
       if (Number.isSafeInteger(m.focusIndex)) focusHistoryMessage(m.focusIndex,m.gapBefore,m.sessionId,m.sourceTurn);
       else {
