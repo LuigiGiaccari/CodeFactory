@@ -92,11 +92,12 @@
   document.addEventListener("focusin", event => {
     const target = helpTarget(event.target);
     if (!target?.matches(":focus-visible")) return close();
-    // A closing popover restores focus synchronously. Chromium disallows
-    // opening the help popover until that operation has finished.
-    queueMicrotask(() => {
+    // Native Escape restores focus while Chromium is still closing a popover.
+    // Even microtasks can run inside that operation. Wait for the next task.
+    clearTimeout(timer);
+    timer = setTimeout(() => {
       if (target.matches(":focus-visible")) show(target);
-    });
+    }, 0);
   });
   document.addEventListener("focusout", close);
   document.addEventListener("pointerdown", event => { if (event.target !== tip) close(); }, true);

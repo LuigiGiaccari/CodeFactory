@@ -101,18 +101,28 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
       const type = page.getByRole("combobox",{name:"Filter by change type"});
       await browseChanges();
       await filter.fill("RAIL ");
+      const filters = page.getByRole("button",{name:"Diff filters"});
+      await filters.click();
+      await type.waitFor();
       assert.deepEqual(await type.locator("option").allTextContents(),["All changes (4)","Staged (2)","Unstaged (1)","Untracked (1)"]);
       await type.selectOption("staged");
       assert.equal(await diffList.locator("button").count(),2);
       assert.equal(await diffList.locator('[aria-current=true]').getAttribute("data-path"),file);
       assert.ok(await page.locator("#projectDiffRaw").isVisible());
       await type.selectOption("untracked");
+      await page.keyboard.press("Escape");
+      await type.waitFor({state:"hidden"});
+      // Focus returns to the filter button after Escape, with updated help.
+      await page.locator(".context-help:popover-open").filter({hasText:"2 active"}).waitFor();
       await page.locator("#projectDiffPatch .diff-add").filter({hasText:"untracked version"}).waitFor();
       await filter.fill("absent-rail-file");
       await page.getByText("No changes match these filters.",{exact:true}).waitFor();
       assert.ok(await page.locator("#projectDiffPatch").isHidden());
       await filter.fill("");
+      await filters.click();
       await type.selectOption("all");
+      await page.keyboard.press("Escape");
+      await type.waitFor({state:"hidden"});
     }
   }
   assert.ok(await page.locator("#projectDiffPatch").evaluate(patch => patch.scrollWidth === patch.clientWidth));
