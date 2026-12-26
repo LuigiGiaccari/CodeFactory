@@ -58,6 +58,20 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat}) {
     reply.replaceChildren();
     copy.onclick=null;
   }
+  let occurrence=0;
+  function showHit(change) {
+    const hits=view.querySelectorAll("mark");
+    by("exchangeHits").hidden=!hits.length;
+    if (!hits.length) return;
+    view.querySelector("mark[aria-current]")?.removeAttribute("aria-current");
+    occurrence=change ? (occurrence+change+hits.length)%hits.length : 0;
+    by("exchangeHitNumber").textContent=(occurrence+1)+" of "+hits.length+" in this exchange";
+    by("exchangeHitBack").disabled=by("exchangeHitForward").disabled=hits.length===1;
+    hits[occurrence].setAttribute("aria-current","true");
+    hits[occurrence].scrollIntoView({block:"nearest"});
+  }
+  by("exchangeHitBack").onclick=()=>showHit(-1);
+  by("exchangeHitForward").onclick=()=>showHit(1);
   function showExchange() {
     const item=read().prompts[selected];
     if (view.hidden) previousScroll=list.scrollTop;
@@ -77,6 +91,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat}) {
     notice.textContent="Loading reply…";
     view.hidden=back.hidden=false;
     by("exchangeContent").scrollTop=0;
+    showHit(0);
     if (!view.contains(document.activeElement) || document.activeElement?.disabled) back.focus();
     exchange(item.messageIndex,++ticket);
   }
@@ -145,7 +160,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat}) {
         appendSearchHighlights(marked,text.data,scan.query);
         if (marked.childElementCount) text.replaceWith(marked);
       }
-      reply.querySelector("mark")?.scrollIntoView({block:"center"});
+      showHit(0);
     }
     copy.disabled=false;
     copy.textContent=message.truncated ? "Copy preview" : "Copy reply";

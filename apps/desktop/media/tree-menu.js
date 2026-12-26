@@ -76,12 +76,13 @@ function createTreeMenu(by) {
     title.append(name);
     commands.replaceChildren();
     function appendItems(container,items) {
-      for (const [command,label,icon,{shortcut,disabled,children} = {}] of items) {
+      for (const [command,label,icon,{shortcut,disabled,children,tooltip} = {}] of items) {
         const button = document.createElement("button");
         button.type = "button";
         button.tabIndex = -1;
         button.setAttribute("role","menuitem");
         button.dataset.command = command;
+        if (tooltip) button.title=tooltip;
         button.disabled = !!disabled;
         const caption = document.createElement("span");
         caption.textContent = label;

@@ -61,7 +61,47 @@ function customizationControls(by,post,estimateDraft,desktop) {
   const kinds={skill:by("showSkills"),agent:by("showAgents")};
   let key, enabled=false, locked=false, loaded=false, saving=false, kind="skill", catalog=[];
   let chosenAgent="", chosenSkills=new Set(), restoreFocus;
-  let scan=0, preserveChoices=false, rescanSummary="";
+  let scan=0, preserveChoices=false, rescanSummary="", originalChoices, changes=[], previewId;
+  const snapshot=()=>JSON.stringify([chosenAgent,...[...chosenSkills].sort()]);
+  const pending=()=>originalChoices!==undefined && originalChoices!==snapshot();
+  function reviewResources(title,entries,action,accept) {
+    const review=by("resourceReview"), list=by("resourceReviewList"), button=by("resourceAccept");
+    by("resourceReviewHeading").textContent=title;
+    previewId=undefined;
+    by("resourcePreview").hidden=true;
+    list.replaceChildren();
+    for (const {item,change} of entries) {
+      const row=document.createElement("div"), name=document.createElement(isSelected(item) ? "strong" : "span");
+      name.textContent=[change,item.name,item.onDemand ? "Built-in · On demand" : item.scope,item.source].filter(Boolean).join(" · ");
+      row.append(name);
+      if (!accept && !item.missing) {
+        const open=document.createElement("button");
+        open.type="button";
+        open.textContent="Read instructions";
+        open.onclick=()=>{
+          previewId=item.id;
+          const pre=by("resourcePreview");
+          pre.hidden=false; pre.textContent="Loading…";
+          post("previewCustomization",{conversationKey:key,scan:++scan,id:item.id,kind:item.kind,revision:item.revision});
+        };
+        row.append(" ",open);
+      }
+      list.append(row);
+    }
+    button.hidden=!accept;
+    button.textContent=action || "";
+    button.onclick=()=>{review.close(); accept?.();};
+    review.showModal();
+  }
+  function showAvailability(matches,enabled) {
+    const button=by(enabled ? "resourceEnable" : "resourceDisable");
+    const affected=matches.filter(item=>!item.disabled && available(item)!==enabled);
+    button.hidden=!affected.length;
+    const label=(enabled ? "Enable" : "Disable")+" matching ("+affected.length+")";
+    button.textContent=label;
+    button.onclick=()=>reviewResources(label+" in this workspace?",affected.map(item=>({item})),
+      enabled ? "Enable" : "Disable",()=>setAvailability(enabled,undefined,affected.map(item=>item.id)));
+  }
   const available=item=>!item.disabled && item.enabled!==false;
   const tokens=item=>Number.isFinite(item.tokens) ? "~"+item.tokens.toLocaleString()+" tokens" : "Token estimate unavailable";
   function summarize(selection) {
@@ -78,7 +118,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
   function catalogRequest(type,extra={}) {
     scanning(true);
     post(type,{conversationKey:key,scan:++scan,model:by("models").value,profile:by("presets").value,
-      sideQuestion:by("sideQuestion").checked,...extra});
+      sideQuestion:by("sideQuestion").checked,includeSummary:desktop,...extra});
   }
   function request(preserve) {
     preserveChoices=preserve;
@@ -100,20 +140,51 @@ function customizationControls(by,post,estimateDraft,desktop) {
     query.value="";
     filter.value="all";
     rescanSummary="";
+    originalChoices=undefined; changes=[];
+    if (desktop) {
+      by("resourceSearchScope").value="name";
+      by("resourceSearchScope").onchange=()=>{
+        query.placeholder=by("resourceSearchScope").value==="name" ? "Filter by name" : "Search instructions";
+        query.setAttribute("aria-label",query.placeholder);
+        filterChanged();
+      };
+      query.placeholder="Filter by name";
+      query.setAttribute("aria-label",query.placeholder);
+      by("resourceChanges").onclick=()=>reviewResources("Changes since last scan",changes);
+      by("resourceInactive").onclick=()=>{
+        const first=catalog.find(item=>isSelected(item) && !available(item));
+        if (!first) return;
+        query.value="";
+        filter.value="inactive";
+        kinds[first.kind].click();
+      };
+      by("resourceKeep").onclick=()=>by("resourceLeave").close();
+      by("resourceDiscard").onclick=()=>{by("resourceLeave").close();dialog.close();};
+      by("resourceApply").onclick=()=>{by("resourceLeave").close();apply.click();};
+    }
     request(false);
   };
   refresh.onclick=()=>request(loaded || preserveChoices);
-  by("cancelCustomizations").onclick=()=>dialog.close();
+  function leave() {
+    if (!desktop || !pending()) return dialog.close();
+    by("resourceApply").disabled=apply.disabled;
+    by("resourceLeave").showModal();
+  }
+  by("cancelCustomizations").onclick=leave;
+  if (desktop) {
+    dialog.oncancel=event=>{event.preventDefault();leave();};
+    dialog.onclose=()=>{by("resourceLeave").close();by("resourceReview").close();};
+  }
   apply.onclick=()=>{
     if (!loaded || locked || apply.disabled) return;
     scanning(true);
     post("setCustomizations",{conversationKey:key,selection:{agent:chosenAgent,skills:[...chosenSkills]}});
   };
-  function setAvailability(checked,id) {
+  function setAvailability(checked,id,ids) {
     if (!loaded || locked || saving) return;
     restoreFocus=id ?? "all";
     status.textContent="Saving workspace availability…";
-    catalogRequest("setCustomizationEnabled",{kind,enabled:checked,...(id && {id})});
+    catalogRequest("setCustomizationEnabled",{kind,enabled:checked,...(id && {id}),...(ids && {ids})});
   }
   bulk.onchange=()=>setAvailability(bulk.checked);
   function checkChoices() {
@@ -124,6 +195,11 @@ function customizationControls(by,post,estimateDraft,desktop) {
       // Disabled selections are remembered but do not load into the conversation.
       const selected=catalog.filter(item=>isSelected(item) && available(item));
       by("resourceSelected").dataset.active=String(selected.length>0);
+      by("resourceActive").textContent=" · "+selected.length+" active";
+      by("resourcePending").hidden=!pending();
+      const inactive=catalog.filter(item=>isSelected(item) && !available(item));
+      by("resourceInactive").hidden=!inactive.length;
+      by("resourceInactive").textContent=inactive.length+" inactive · Review";
       const total=selected.reduce((sum,item)=>sum+item.tokens,0);
       by("resourceChatTokens").textContent=Number.isFinite(total)
         ? (total ? "~"+total.toLocaleString() : "0")+" tokens in chat"
@@ -138,7 +214,16 @@ function customizationControls(by,post,estimateDraft,desktop) {
     if (reportChanges) {
       const added=items.filter(item=>!previous.has(item.id) || previous.get(item.id).missing).length;
       const removed=catalog.filter(item=>!item.missing && !next.has(item.id)).length;
-      rescanSummary="Rescan complete. "+added+" added, "+removed+" removed.";
+      changes=[];
+      for (const item of items) {
+        const old=previous.get(item.id);
+        if (!old || old.missing) changes.push({item,change:"Added"});
+        else if (item.revision!==old.revision || item.description!==old.description || item.tokens!==old.tokens)
+          changes.push({item,change:"Modified · "+tokens(old)+" → "+tokens(item)});
+      }
+      for (const old of previous.values()) if (!old.missing && !next.has(old.id))
+        changes.push({item:{...old,missing:true},change:"Removed"});
+      rescanSummary="Rescan complete. "+added+" added, "+removed+" removed, "+(changes.length-added-removed)+" modified.";
     }
     catalog=[...items];
     for (const id of [chosenAgent,...chosenSkills]) {
@@ -161,10 +246,10 @@ function customizationControls(by,post,estimateDraft,desktop) {
     if (loaded) render();
   }
   query.oninput=filter.onchange=filterChanged;
-  const isSelected=item=>item.kind==="agent" ? chosenAgent===item.id : chosenSkills.has(item.id);
+  const isSelected=item=>!item.onDemand && (item.kind==="agent" ? chosenAgent===item.id : chosenSkills.has(item.id));
   function selectionChanged() {
     checkChoices();
-    if (filter.value==="selected") {
+    if (filter.value==="selected" || filter.value==="inactive") {
       render();
       filter.focus();
     }
@@ -197,6 +282,19 @@ function customizationControls(by,post,estimateDraft,desktop) {
     source.className="resource-meta";
     source.textContent=item.source;
     details.append(title,description,source);
+    if (desktop && query.value.trim() && by("resourceSearchScope").value!=="name") {
+      const needle=query.value.trim(), value=item.summary || item.description || "";
+      if (!item.problem) description.textContent=[value,restriction].filter(Boolean).join(" ");
+      const parts=by("resourceSearchScope").value;
+      for (const el of [description,source]) {
+        if ((parts==="source" && el===description) || (parts==="description" && el===source)) continue;
+        if (!el.textContent.toLocaleLowerCase().includes(needle.toLocaleLowerCase())) continue;
+        const text=el.textContent;
+        el.replaceChildren();
+        appendSearchHighlights(el,text,needle);
+        details.open=true;
+      }
+    }
 
     const pick=document.createElement("input"), toggle=document.createElement("input");
     pick.type=kind==="skill" ? "checkbox" : "radio";
@@ -220,7 +318,11 @@ function customizationControls(by,post,estimateDraft,desktop) {
     toggle.onchange=()=>setAvailability(toggle.checked,item.id);
     // On desktop, keep the tab order aligned with Workspace then This chat.
     const usage=item.onDemand ? document.createElement("small") : pick;
-    if (item.onDemand) usage.textContent="On demand";
+    if (item.onDemand) {
+      usage.textContent="On demand";
+      usage.title=available(item) ? "Loaded only when needed. This skill does not count toward your chat selections." :
+        "Enable this built-in skill in the workspace to make it available on demand.";
+    }
     if (desktop) row.append(details,size,toggle,usage);
     else row.append(details,usage,toggle);
     rows.append(row);
@@ -236,8 +338,18 @@ function customizationControls(by,post,estimateDraft,desktop) {
       (Number.isFinite(total) ? " · ~"+total.toLocaleString()+" tokens available" : "");
     const nameQuery=query.value.trim().toLocaleLowerCase();
     const filtered=!!nameQuery || filter.value!=="all";
-    const shown=items.filter(item=>item.name.toLocaleLowerCase().includes(nameQuery) &&
-      (filter.value==="selected" ? isSelected(item) : filter.value==="disabled" ? !available(item) : true));
+    const field=desktop ? by("resourceSearchScope").value : "name";
+    const matches=item=>Object.entries({name:item.name,source:item.source,description:item.summary || item.description})
+      .some(([key,value])=>(field==="all" || field===key) && (value || "").toLocaleLowerCase().includes(nameQuery));
+    const shown=items.filter(item=>matches(item) &&
+      (filter.value==="selected" ? isSelected(item) : filter.value==="disabled" ? !available(item) :
+        filter.value==="inactive" ? isSelected(item) && !available(item) : true));
+    if (desktop) {
+      by("resourceChanges").textContent="Review changes ("+changes.length+")";
+      by("resourceChanges").hidden=!changes.length;
+      showAvailability(filtered ? shown : [],true);
+      showAvailability(filtered ? shown : [],false);
+    }
     bulk.disabled=usable.length===0 || filtered;
     bulk.title=filtered ? "Clear the filters to change availability for all "+kind+"s." : "";
     bulk.checked=active.length>0 && active.length===usable.length;
@@ -246,7 +358,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
     const scroll=rows.scrollTop;
     rows.replaceChildren();
     const showGeneric=kind==="agent" && "generic agent".includes(nameQuery) &&
-      (filter.value==="all" || (filter.value==="selected" && !chosenAgent));
+      (filter.value==="all" || (filter.value==="selected" && !chosenAgent || filter.value==="inactive" && !!chosenAgent));
     if (showGeneric) {
       const row=document.createElement("label"), pick=document.createElement("input"), label=document.createElement("span");
       row.className="resource-row";
@@ -299,12 +411,18 @@ function customizationControls(by,post,estimateDraft,desktop) {
           if (!message.availabilityChanged && !preserveChoices) {
             chosenAgent=message.selection?.agent || "";
             chosenSkills=new Set(message.selection?.skills || []);
+            originalChoices=snapshot();
           }
           updateCatalog(message.items,preserveChoices && !message.availabilityChanged);
           loaded=true;
           scanning(false);
           render();
           checkChoices();
+        } else if (desktop && by("resourceReview").open && previewId &&
+                   ["customizationPreview","customizationsError"].includes(message.type)) {
+          const pre=by("resourcePreview");
+          pre.textContent=message.error || message.text || "No instructions available.";
+          pre.scrollTop=0; pre.scrollIntoView({block:"nearest"});
         } else if (message.type==="customizationsSaved") {
           summarize(message.selection);
           if (dialog.open) dialog.close();
@@ -672,12 +790,33 @@ function conversationCitation(label,target) {
     const wallTime=date.getTime()-date.getTimezoneOffset()*60000;
     return wallTime===Date.parse(at+"Z") ? date.getTime() : NaN;
   }
+  function calendarSchedule() {
+    const frequency=by("scheduleFrequency").value;
+    if (editor || editingSchedule || !["weekdays","weekly"].includes(frequency)) return;
+    const date=new Date(scheduleInstant());
+    if (!Number.isFinite(date.getTime())) return;
+    const weekly=frequency==="weekly", weekday=date.getDay();
+    if (!weekly && (weekday===0 || weekday===6)) date.setDate(date.getDate()+(weekday===6 ? 2 : 1));
+    return {start:date.getTime(),cron:date.getMinutes()+" "+date.getHours()+" * * "+(weekly ? weekday : "1-5"),
+      hint:(weekly ? "Every "+date.toLocaleDateString(undefined,{weekday:"long"}) : "Monday to Friday")+
+        " at "+date.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"})+" local time."+
+        (date.getTime()!==scheduleInstant() ? " First run moves to Monday." : "")+
+        (date.getSeconds() ? " Following runs start on the minute." : "")};
+  }
+  if (!editor && window.desktopSchedulePreview) {
+    for (const [value,name] of [["weekdays","Weekdays"],["weekly","Weekly on selected day"]])
+      by("scheduleFrequency").add(new Option(name,value));
+  }
   function drawSchedulePreview() {
-    const repeat=by("scheduleFrequency").value==="repeat";
+    const preset=calendarSchedule();
+    const repeat=by("scheduleFrequency").value==="repeat" || !!preset;
     const open=by("scheduleFrequency").value==="open" && !!editingSchedule?.cron;
     by("scheduleRecurrence").hidden=!repeat;
     by("scheduleCount").disabled=!repeat;
-    by("scheduleInterval").disabled=!repeat || !!editingSchedule?.cron;
+    by("scheduleInterval").disabled=!repeat || !!editingSchedule?.cron || !!preset;
+    if (!editor && window.desktopSchedulePreview) {
+      for (const name of ["scheduleInterval","scheduleUnit"]) by(name).closest("label").hidden=!!preset;
+    }
     const unit=Number(by("scheduleUnit").value)||1;
     by("scheduleUnit").disabled=by("scheduleInterval").disabled;
     by("scheduleInterval").max=String(43200/unit);
@@ -688,8 +827,8 @@ function conversationCitation(label,target) {
       window.desktopSchedulePreview(by("schedulePreview"),{
         model:editingSchedule ? editingSchedule.model : by("models").value,
         profile:editingSchedule ? editingSchedule.profile : by("presets").value,
-        cron:editingSchedule?.cron,remaining:open ? null : count,
-        intervalMinutes:minutes,nextAt:start,paused:editingSchedule?.paused,
+        cron:preset?.cron || editingSchedule?.cron,remaining:open ? null : count,hint:preset?.hint,
+        intervalMinutes:Math.round(minutes),nextAt:preset?.start ?? start,paused:editingSchedule?.paused,
       });
       return;
     }
@@ -716,6 +855,11 @@ function conversationCitation(label,target) {
     by("scheduleCount").value=item?.remaining>1 ? item.remaining : 2;
     by("scheduleInterval").value=item?.intervalMinutes ?? 20;
     by("scheduleUnit").value="1";
+    if (!editor && window.desktopSchedulePreview) {
+      for (const option of by("scheduleFrequency").options) if (["weekdays","weekly"].includes(option.value))
+        option.hidden=option.disabled=!!item;
+      if (item?.intervalMinutes) window.setScheduleDuration(by("scheduleInterval"),by("scheduleUnit"),item.intervalMinutes);
+    }
     if (draft) {
       for (const id of scheduleFields) if (draft.values[id]!==undefined) by(id).value=draft.values[id];
       updateScheduleDraft(by("schedulePrompt").value);
@@ -743,7 +887,8 @@ function conversationCitation(label,target) {
     }
     const summary = item ? (item.paused ? "Paused · " : "")+new Date(item.nextAt).toLocaleString()+" · "+(item.remaining===null ? "until cancelled" : item.remaining+" remaining") : "";
     by("scheduledDetails").hidden=!!editingSchedule;
-    const recurrence = item?.cron ? " · cron "+item.cron+" (local time)" : item?.remaining>1 ? " · every "+item.intervalMinutes+" min" : "";
+    const recurrence = item?.cron ? " · cron "+item.cron+" (local time)" : item?.remaining>1 ?
+      " · every "+(!editor && window.scheduleDuration ? window.scheduleDuration(item.intervalMinutes) : item.intervalMinutes+" min") : "";
     by("scheduledDetails").textContent = item ? item.prompt+" — "+summary+recurrence : "";
     if (!editor) {
       by("manageSchedule").dataset.hasSchedule=String(!!item);
@@ -804,15 +949,19 @@ function conversationCitation(label,target) {
     }
     by("scheduleStatus").textContent = "";
     const repeat=by("scheduleFrequency").value==="repeat";
-    const nextAt=scheduleInstant();
+    const preset=calendarSchedule();
+    const nextAt=preset?.start ?? scheduleInstant();
     if (!Number.isFinite(nextAt)) {
       by("scheduleStatus").textContent="Choose a valid local time. That time is unavailable in your time zone.";
       by("scheduleAt").focus();
       return;
     }
     const fields={conversationKey:reportingKey,draftRevision:scheduleFormRevision,
-      prompt:scheduleDraft,remaining:by("scheduleFrequency").value==="open" && editingSchedule?.cron ? null : repeat ? Number(by("scheduleCount").value) : 1,
-      ...(repeat && !editingSchedule?.cron && {intervalMinutes:Number(by("scheduleInterval").value)*(Number(by("scheduleUnit").value)||1)}),nextAt};
+      prompt:scheduleDraft,remaining:by("scheduleFrequency").value==="open" && editingSchedule?.cron ? null : (repeat || preset) ? Number(by("scheduleCount").value) : 1,
+      ...(preset && {cron:preset.cron}),
+      ...(repeat && !editingSchedule?.cron && {intervalMinutes:!editor && window.scheduleMinutes ?
+        window.scheduleMinutes(by("scheduleInterval"),by("scheduleUnit")) :
+        Number(by("scheduleInterval").value)*(Number(by("scheduleUnit").value)||1)}),nextAt};
     if (editingSchedule) {
       const {id,nextAt,remaining}=editingSchedule;
       savingScheduleEdit=true;
@@ -1130,14 +1279,14 @@ function conversationCitation(label,target) {
     closeTabDialog.oncancel=pending ? event=>event.preventDefault() : null;
   }
   if (closeTabDialog) {
-    const requestClose=save=>{
+    const requestClose=async save=>{
       const sessionId=by("sessions").value;
       if (!save && !sessionId) {closeTabDialog.close();post("closeConversationTab");return;}
       if (save && imagePastePending?.()) {
         by("closeConversationTabStatus").textContent="Wait for the pasted image to finish attaching.";
         return;
       }
-      if (save && sessionId && (readDraft(draftKey,true).trim() || readDraft(draftKey+".pending",true))) {
+      if (save && closeTabDialog.dataset.active==="true" && sessionId && (readDraft(draftKey,true).trim() || readDraft(draftKey+".pending",true))) {
         by("closeConversationTabStatus").textContent="This conversation already has a draft in the main tab. Keep editing to preserve both drafts.";
         return;
       }
@@ -1147,6 +1296,21 @@ function conversationCitation(label,target) {
         queueEdit:readDraft(draftKey+".queueEdit")} : undefined;
       setTabClosing(true);
       by("closeConversationTabStatus").textContent=save ? "Saving draft…" : "Closing…";
+      if (save) {
+        try {
+          const key=draftKey;
+          for (const parked of privateDraftGuard.keys()) await privateDraftGuard.save(parked);
+          if (key!==draftKey || privateDraftGuard.keys().length) throw Error("The drafts changed. Review them before closing.");
+          if (closeTabDialog.dataset.active==="false") {
+            post("closeConversationTab");
+            return;
+          }
+        } catch (error) {
+          setTabClosing(false);
+          by("closeConversationTabStatus").textContent=error.message;
+          return;
+        }
+      }
       post("closeSavedConversationTab",{sessionId,conversationKey:currentLocation,composer,
         discardQueue:save ? undefined : waiting.filter(item=>item.attachments?.length).map(item=>item.id)});
     };

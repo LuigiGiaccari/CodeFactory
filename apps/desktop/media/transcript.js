@@ -124,7 +124,7 @@ function createDesktopTranscript(chat, openRestart) {
     return [copy,feedback];
   }
 
-  function readTableRow(grid, initial) {
+  function readTableRow(grid, initial, returnTo) {
     const rows=Array.from(grid.tBodies[0].rows).filter(row=>!row.hidden);
     if (!rows.length) return;
     let position=Math.max(0,rows.indexOf(initial));
@@ -138,7 +138,10 @@ function createDesktopTranscript(chat, openRestart) {
     }
     const previous=action("Previous row",()=>show(position-1)), next=action("Next row",()=>show(position+1));
     const nav=element("div","expanded-table-tools");
-    nav.append(previous,heading,next,action("Close row",()=>details.close()));
+    const {write,feedback}=clipboardFeedback();
+    const record=action("Copy record",()=>write(Array.from(grid.tHead.rows[0].cells,header=>
+      (header.textContent || "Column "+(header.cellIndex+1))+": "+(rows[position].cells[header.cellIndex]?.textContent || "")).join("\n")));
+    nav.append(previous,heading,next,record,action("Close row",()=>details.close()),feedback);
     heading.setAttribute("role","status");
     function show(i) {
       position=i;
@@ -148,13 +151,16 @@ function createDesktopTranscript(chat, openRestart) {
       fields.replaceChildren();
       for (const header of grid.tHead.rows[0].cells) {
         const value=rows[i].cells[header.cellIndex]?.textContent;
-        fields.append(element("dt",null,header.textContent || "Column "+(header.cellIndex+1)),element("dd",null,value || "—"));
+        const label=header.textContent || "Column "+(header.cellIndex+1);
+        const copy=action("Copy value",()=>write(value || ""));
+        copy.setAttribute("aria-label","Copy value for "+label);
+        fields.append(element("dt",null,label),element("dd",null,value || "—"),copy);
       }
       fields.scrollTop=0;
     }
     show(position);
     details.append(nav,fields);
-    details.onclose=()=>details.remove();
+    details.onclose=()=>{details.remove();returnTo(rows[position]);};
     grid.closest("dialog").append(details);
     details.showModal();
   }
@@ -196,15 +202,41 @@ function createDesktopTranscript(chat, openRestart) {
     filter.append(only,"Matching rows only");
     panel.append(query,count,previous,next,column,mode,filter,summary,reset,button("×","Close table search",hide));
     panel.hidden=true;
-    const read=button("Read row","Read row",()=>readTableRow(grid,activeRow));
+    const useHeader=button("Search column","Search the matched column",()=>{
+      column.value=useHeader.dataset.column;
+      query.value="";
+      only.checked=false;
+      index=0;
+      refresh();
+      query.focus();
+    });
+    useHeader.hidden=true;
+    panel.append(useHeader);
+    function returnTo(row) {
+      if (!dialog.open || row.hidden || !row.isConnected) return;
+      const group=groups.find(g=>g.block.closest("tr")===row);
+      if (group) {
+        if (row!==activeRow) index=group.first;
+        move(0);
+      } else {
+        activeRow?.removeAttribute("data-table-match");
+        activeRow=row;
+        activeRow.setAttribute("data-table-match","");
+        row.scrollIntoView({block:"center",inline:"nearest"});
+      }
+      row.tabIndex=-1;
+      row.focus({preventScroll:true});
+    }
+    const read=button("Read row","Read row",()=>readTableRow(grid,activeRow,returnTo));
     const resetView=button("Reset view","Reset table view",()=>{
       hide();
+      sortRows(-1,"none");
       resetColumns();
       wrapper.scrollTo(0,0);
     });
     function inspect(event) {
       const row=event.target.closest("tbody tr");
-      if (row && !event.target.closest("a,button")) readTableRow(grid,row);
+      if (row && !event.target.closest("a,button")) readTableRow(grid,row,returnTo);
     }
     grid.addEventListener("dblclick",inspect);
     read.title="Read the active or first visible row. Double-click any row for details.";
@@ -245,8 +277,10 @@ function createDesktopTranscript(chat, openRestart) {
     function refresh() {
       const literal=RegExp.escape(query.value);
       const pattern=query.value && new RegExp(mode.value==="exact" ? "^"+literal+"$" : literal,"giu");
-      groups=pattern ? renderedTextMatches(only.checked ? grid.tBodies[0] : grid,pattern,"td,th") : [];
+      groups=pattern ? renderedTextMatches(grid,pattern,"td,th") : [];
       if (column.value) groups=groups.filter(group=>group.block.closest("td,th").cellIndex===Number(column.value));
+      const heading=groups.find(group=>group.block.closest("th"))?.block.closest("th");
+      if (only.checked) groups=groups.filter(group=>group.block.closest("td"));
       total=0;
       for (const group of groups) {
         group.first=total;
@@ -257,6 +291,55 @@ function createDesktopTranscript(chat, openRestart) {
       reset.hidden=!(only.checked && query.value && !total);
       CSS.highlights.set("table-results",transcriptHighlights(groups,query.value.length));
       move(0);
+      useHeader.hidden=!(heading && only.checked && total===0);
+      if (!useHeader.hidden) {
+        count.textContent="Column heading matched · 0 data rows";
+        useHeader.dataset.column=heading.cellIndex;
+        useHeader.title="Search in "+heading.textContent;
+      }
+    }
+    // Keep source indices stable for lossless Markdown copy and restore the
+    // original reply order when the expanded view closes.
+    const headers=Array.from(grid.tHead.rows[0].cells), body=grid.tBodies[0];
+    const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:"base"});
+    const sortStatus=element("span","table-sort-order");
+    sortStatus.setAttribute("role","status");
+    toolbar.insertBefore(sortStatus,panel);
+    function sortRows(col,order) {
+      const current=Array.from(body.rows);
+      const dir=order==="ascending" ? 1 : -1;
+      const text=row=>row.cells[col]?.textContent.trim() || "";
+      for (const row of current) row.dataset.sourceRow ??=String(row.sectionRowIndex);
+      const arranged=current.slice().sort((a,b)=>{
+        const original=Number(a.dataset.sourceRow)-Number(b.dataset.sourceRow);
+        if (order==="none") return original;
+        const x=text(a), y=text(b);
+        const delta=x && y && Number.isFinite(Number(x)) && Number.isFinite(Number(y)) ?
+          Number(x)-Number(y) : collator.compare(x,y);
+        return dir*delta || original;
+      });
+      for (const cell of headers) cell.setAttribute("aria-sort",cell.cellIndex===col ? order : "none");
+      sortStatus.textContent=order==="none" ? "" : "Copy order · "+headers[col].textContent+" · "+order;
+      if (current.some((row,i)=>arranged[i]!==row)) {
+        const fragment=document.createDocumentFragment();
+        for (const row of arranged) fragment.append(row);
+        body.append(fragment);
+      }
+      if (!panel.hidden && dialog.open) { index=0; refresh(); }
+    }
+    function sort(event) {
+      if (event.target.closest("a,button")) return;
+      if (event.type==="keydown" && !["Enter"," "].includes(event.key)) return;
+      event.preventDefault();
+      const cell=event.currentTarget,prev=cell.getAttribute("aria-sort");
+      sortRows(cell.cellIndex,prev==="ascending" ? "descending" : prev==="descending" ? "none" : "ascending");
+    }
+    for (const cell of headers) {
+      cell.tabIndex=0;
+      cell.title="Sort ascending, descending or restore original order";
+      cell.setAttribute("aria-sort","none");
+      cell.addEventListener("click",sort);
+      cell.addEventListener("keydown",sort);
     }
     // Cells can arrive while a reply is streaming, or change as file links resolve.
     const observer=new MutationObserver(refresh);
@@ -295,12 +378,24 @@ function createDesktopTranscript(chat, openRestart) {
     close.addEventListener("click",rememberPosition,{capture:true});
     dialog.addEventListener("close",()=>{
       wrapper.removeEventListener("scroll",rememberPosition);
+      const sorted=headers.find(cell=>cell.getAttribute("aria-sort")!=="none");
+      view.sorted=sorted?.cellIndex;
+      view.order=sorted?.getAttribute("aria-sort");
+      if (sorted) sortRows(-1,"none");
+      for (const cell of headers) {
+        cell.removeAttribute("aria-sort");
+        cell.removeAttribute("tabindex");
+        cell.removeAttribute("title");
+        cell.removeEventListener("click",sort);
+        cell.removeEventListener("keydown",sort);
+      }
       Object.assign(view,{open:!panel.hidden,query:query.value,column:column.value,mode:mode.value,only:only.checked,
         index,signature:grid.textContent,rows:grid.rows.length});
       grid.removeEventListener("dblclick",inspect);
       clear();
     },{once:true});
     dialog.addEventListener("restore-view",()=>{
+      if (view.sorted!==undefined) sortRows(view.sorted,view.order);
       if (!view.open) return;
       query.value=view.query;
       column.value=view.column;
@@ -459,7 +554,9 @@ function createDesktopTranscript(chat, openRestart) {
         menu.hidePopover();
         trigger.focus({preventScroll:true});
         const chosen=selectedColumns();
-        void write(read(subset ? filtered : undefined,chosen.length===columns.length ? undefined : chosen));
+        const sorted=grid.querySelector('th[aria-sort]:not([aria-sort="none"])');
+        const rows=subset ? filtered : sorted ? Array.from(grid.tBodies[0].rows) : undefined;
+        void write(read(rows,chosen.length===columns.length ? undefined : chosen));
       };
       menu.append(option);
       return option;

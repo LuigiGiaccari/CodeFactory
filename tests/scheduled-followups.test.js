@@ -330,7 +330,11 @@ test("pause invalidates timers across hosts, survives edits and skips missed occ
   await assert.rejects(holdDueFollowup(home,scope,paused,false),/changed/);
   for (const scheduledId of [original.id,paused.id])
     assert.equal((await other.run({...scope,scheduledId})).skippedSchedule,true);
-  const edited=await other.editScheduledFollowup({...scope,...paused,expected:paused,prompt:"Watch again",nextAt:now+60000});
+  await assert.rejects(other.editScheduledFollowup({...scope,...paused,expected:paused,nextAt:now-60000}),/future/);
+  const revised=await other.editScheduledFollowup({...scope,...paused,expected:paused,prompt:"Watch again"});
+  assert.equal(revised.paused,true);
+  assert.equal(revised.nextAt,paused.nextAt);
+  const edited=await other.editScheduledFollowup({...scope,...revised,expected:revised,nextAt:now+60000});
   assert.equal(edited.paused,true);
   await assert.rejects(setFollowupPaused(home,scope,paused,false,now+60000),/changed/);
   await assert.rejects(setFollowupPaused(home,scope,edited,false,now),/future/);

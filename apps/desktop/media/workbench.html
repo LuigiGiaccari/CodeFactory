@@ -86,6 +86,11 @@
     <form method="dialog"><button aria-label="Close tab search">×</button></form>
   </div>
   <input id="tabQuery" type="search" role="combobox" aria-label="Search open and recently closed tabs" aria-expanded="true" aria-controls="tabChoices" aria-autocomplete="list" placeholder="Search by title, project, folder, worktree or status" autocomplete="off" autofocus>
+  <div class="tab-close-tools">
+    <select id="tabLocationFilter" aria-label="Tab location"></select>
+    <select id="tabStatusFilter" aria-label="Tab status"></select>
+    <button id="previousActiveChat" type="button" aria-keyshortcuts="Control+Shift+F6" title="Previous active chat (Ctrl+Shift+F6)">Previous active</button>
+  </div>
   <ul id="tabChoices" role="listbox" aria-label="Open and recently closed tabs"></ul>
   <div id="tabChoicePath" hidden></div>
   <span id="tabEmpty" role="status" hidden>No matching tabs.</span>
@@ -101,6 +106,7 @@
   <h2 id="finishedTabsHeading">Close finished tabs?</h2>
   <p id="finishedTabsHelp">Only reviewed, completed chats in this window will close. Reopen them from Recently closed.</p>
   <p id="finishedTabsScope" hidden></p>
+  <div class="tab-close-tools"><button id="keepFinished" type="button">Keep all</button><button id="selectFinished" type="button">Select eligible</button></div>
   <ul id="finishedTabsList"></ul>
   <form method="dialog" class="tab-close-tools">
     <button autofocus>Cancel</button><button type="button" id="confirmCloseFinishedTabs">Close tabs</button>
@@ -115,7 +121,7 @@
 <dialog id="closeConversationTabDialog" aria-labelledby="closeConversationTabHeading">
   <h2 id="closeConversationTabHeading">Close this tab with an unsent draft?</h2>
   <p id="closeConversationTabStatus" role="status"></p>
-  <form method="dialog"><button autofocus>Keep editing</button><button type="button" id="saveCloseConversationTab" hidden>Save draft and close</button><button type="button" id="confirmCloseConversationTab">Discard and close</button></form>
+  <form method="dialog"><button autofocus>Keep editing</button><button type="button" id="reviewTabDrafts" hidden>Review drafts</button><button type="button" id="saveCloseConversationTab" hidden>Save draft and close</button><button type="button" id="confirmCloseConversationTab">Discard and close</button></form>
 </dialog>
 <dialog id="chatRemovalDialog" aria-labelledby="chatRemovalHeading" aria-describedby="chatRemovalTitle chatRemovalHelp">
   <h2 id="chatRemovalHeading">Archive or delete this conversation?</h2>
@@ -173,6 +179,8 @@
             <option value="assistant">Replies</option>
             <option value="work">Commands and files</option>
           </select>
+          <label><input type="checkbox" id="transcriptCase"> Match case</label>
+          <label><input type="checkbox" id="transcriptWord"> Whole word</label>
           <button type="button" id="transcriptLoadPage" hidden>Search earlier</button>
           <span id="transcriptResultPage"></span>
           <button type="button" id="transcriptPageBack" aria-label="Previous results page" hidden>←</button>
@@ -258,6 +266,8 @@
       <button id="exportCalls" type="button" aria-controls="exportCallOptions" aria-expanded="false">Export calls…</button>
       <div id="callNavigation">
         <span id="currentCall" aria-live="polite"></span>
+        <button type="button" id="pinCall" title="Pin this call as a baseline for comparison">Pin call</button>
+        <div id="callComparison" role="status" hidden></div>
         <label>Go to call <input type="number" id="callNumber" min="1" step="1" placeholder="#" aria-label="Call number"></label>
         <button type="button" id="findCall">Go</button>
         <button type="button" id="returnToCalls" hidden>Back to results</button>
@@ -271,7 +281,9 @@
         <span id="exportCallScope"></span><span id="exportCallSelection"></span>
         <button id="exportCallsCsv" type="button" aria-label="Save matching calls as CSV">CSV</button>
         <button id="exportCallsMarkdown" type="button" aria-label="Save matching calls as Markdown">Markdown</button>
-        <small>All matching pages. Excludes prompts and replies.</small>
+        <label id="singleCallLabel"><input id="singleCallExport" type="checkbox"> Selected call only</label>
+        <small id="exportCallRows"></small>
+        <small>Excludes prompts and replies.</small>
         <span id="exportCallStatus" role="status"></span>
       </div>
       <details id="inferenceHistoryStats"><summary>History details</summary></details>
@@ -372,6 +384,7 @@
       <div class="prompt-match-options">
         <label><input id="promptCase" type="checkbox"> Match case</label>
         <label><input id="promptWord" type="checkbox"> Whole word</label>
+        <label hidden><input id="promptSelection" type="checkbox"><span id="promptScope"></span></label>
       </div>
       <div id="promptReplaceRow" hidden>
         <input id="promptReplacement" type="text" placeholder="Replace with" aria-label="Replace with" aria-controls="prompt" autocomplete="off" maxlength="200000">
@@ -379,6 +392,13 @@
         <button id="promptPreview" type="button" aria-controls="promptChanges" aria-expanded="false">Preview</button>
         <button id="promptReplaceAll" type="button">Replace all</button>
         <button id="promptUndoReplace" type="button" title="Undo the last replacement (Ctrl+Z)" hidden>Undo</button>
+        <button type="button" id="promptReviewChanges" hidden>Search changed. Review which matches to replace</button>
+        <div id="promptIncludeTools" hidden>
+          <button type="button" id="promptIncludeAll">Select all matches</button>
+          <button type="button" id="promptExcludeAll" title="Exclude every match across all pages">Select none</button>
+          <button type="button" id="promptSkipped" aria-pressed="false"></button>
+          <span>Shift-click a range</span>
+        </div>
         <div id="promptChanges" role="group" aria-label="Changes to include" hidden></div>
       </div>
     </div>
@@ -474,6 +494,7 @@
         <button id="attachToggle" type="button" popovertarget="attachMenu" aria-label="Attach" title="Attach"><span class="attachment-icon" aria-hidden="true"></span><span class="toolbar-label">Attach</span></button>
         <div id="attachMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="attachToggle">
           <small id="attachmentCapacity" hidden></small>
+          <button type="button" id="retrySkippedFiles" hidden>Review skipped files…</button>
           <div id="swapFile" hidden>
             <label>Replace <select id="swapTarget" aria-label="Attachment to replace"></select></label>
             <button type="button" id="swapChoose">Choose replacement…</button>
@@ -669,10 +690,15 @@
   <div id="historyPreview" tabindex="0" aria-label="Prompt preview"></div>
   <div id="historyExchange" hidden>
     <div class="exchange-actions">
-      <button id="exchangePrevious" type="button" hidden>Previous match</button>
-      <button id="exchangeNext" type="button" hidden>Next match</button>
+      <button id="exchangePrevious" type="button" hidden>Previous exchange</button>
+      <button id="exchangeNext" type="button" hidden>Next exchange</button>
       <button id="exchangeCopy" type="button" disabled>Copy reply</button>
       <button id="exchangeInChat" type="button">Show in conversation</button>
+    </div>
+    <div id="exchangeHits" class="exchange-actions" hidden>
+      <button type="button" id="exchangeHitBack" aria-label="Previous occurrence">↑</button>
+      <span id="exchangeHitNumber" role="status"></span>
+      <button type="button" id="exchangeHitForward" aria-label="Next occurrence">↓</button>
     </div>
     <div id="exchangeContent" tabindex="0" role="region" aria-label="Original exchange">
       <h3>Sent prompt</h3>
@@ -693,7 +719,9 @@
   <h2 id="batchTitle">Choose files to attach</h2>
   <p id="batchRoom" role="status"></p>
   <div id="batchFiles"></div>
-  <label>Replace existing with first selected file <select id="batchTarget"></select></label>
+  <label>Replace an existing attachment <select id="batchTarget"></select></label>
+  <label hidden>Replace it with <select id="batchIncoming"></select></label>
+  <p id="batchPlan" role="status"></p>
   <div class="batch-actions">
     <button class="side-small" type="button" id="cancelBatch">Cancel</button>
     <button type="button" id="acceptBatch">Attach selected</button>
@@ -745,9 +773,11 @@
         </div>
         <div id="rangeActions">
           <button id="applyAttachmentLines" type="button" disabled title="Update only this draft. Undo here or in the composer.">Apply selected lines</button>
+          <button id="keepAttachmentRange" type="button" title="Keep this range, then select another using Find or the line numbers">Keep range</button>
           <button id="useAttachmentSelection" type="button" hidden>Use selection</button>
           <button id="toggleAttachmentExcerpt" type="button" aria-expanded="false" aria-controls="attachmentExcerpt" disabled>Excerpt</button>
         </div>
+        <div id="keptAttachmentRanges" hidden></div>
         <pre id="attachmentExcerpt" aria-label="Selected lines" hidden></pre>
       </details>
       <div id="attachmentFind" role="search" aria-label="Find in attachment" hidden>
@@ -800,7 +830,32 @@
   <p class="restart-summary-hint">Summarize through the selected turn. Later messages stay in context. Workspace files stay unchanged.</p>
   <button type="button" id="cancelRestart">Cancel</button>
 </template>
+<dialog id="resourceLeave" aria-labelledby="resourceLeaveHeading">
+  <h2 id="resourceLeaveHeading">Apply pending chat choices?</h2>
+  <p>Workspace switches are saved separately. Discarding only changes this chat’s pending choices.</p>
+  <button type="button" id="resourceKeep" autofocus>Keep editing</button>
+  <button type="button" id="resourceDiscard">Discard</button>
+  <button type="button" id="resourceApply">Apply to chat</button>
+</dialog>
+<dialog id="resourceReview" aria-labelledby="resourceReviewHeading">
+  <h2 id="resourceReviewHeading"></h2>
+  <div id="resourceReviewList"></div>
+  <pre id="resourcePreview" hidden></pre>
+  <form method="dialog"><button id="resourceDone">Close</button>
+    <button id="resourceAccept" type="button" hidden></button></form>
+</dialog>
 <template id="desktopResourceLayout">
+  <select id="resourceSearchScope" aria-label="Search fields">
+    <option value="name">Name only</option><option value="all">All fields</option>
+    <option value="description">Description</option><option value="source">Path</option>
+  </select>
+  <div class="resource-tools">
+    <button id="resourceChanges" type="button" hidden></button>
+    <button id="resourceInactive" type="button" hidden></button>
+    <button id="resourceEnable" type="button" hidden></button>
+    <button id="resourceDisable" type="button" hidden></button>
+  </div>
+  <span id="resourceActive"></span><strong id="resourcePending" hidden>Pending</strong>
   <div class="decision-heading"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></div>
   <span class="resource-tokens">Tokens</span>
   <div class="resource-totals">
@@ -828,7 +883,12 @@
     <span id="expectedModel" hidden></span>
     <button id="modelRouteAction" type="button" hidden></button>
   </div>
-  <div class="model-footer"></div>
+  <div class="model-footer">
+    <label id="replyEstimateLabel" hidden>Estimate reply
+      <input id="replyEstimate" type="number" min="0" max="10000000" step="1" placeholder="Optional" title="Estimated reply tokens for comparing costs only. Does not change the response limit.">
+      tokens
+    </label>
+  </div>
 </template>
 <dialog id="settingsDialog" aria-labelledby="settingsHeading">
   <div class="settings-header">
@@ -852,6 +912,9 @@
   </section>
   <section id="settingsFiles" class="settings-group" aria-labelledby="settingsFilesHeading" hidden>
     <h3 id="settingsFilesHeading">Files</h3>
+    <label id="terminalSetting" class="settings-row" hidden><span>Open terminal in<small id="terminalSettingStatus" role="status">Used by the project shortcut and file tree</small></span>
+      <select id="terminalChoice" aria-label="Terminal application"></select>
+    </label>
     <button class="settings-row settings-link" data-settings-file="profile" type="button" aria-haspopup="dialog"><span>Provider profile file<small id="settingsProfile">Current provider profile</small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
     <button class="settings-row settings-link" data-settings-file="user" type="button" aria-haspopup="dialog"><span>User memory file<small>Personal notes across projects</small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
     <button class="settings-row settings-link" data-settings-file="project" type="button" aria-haspopup="dialog" hidden><span>Project notes · all folders<small id="memoryProject"></small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
@@ -900,6 +963,9 @@
   </section>
   <section id="settingsUpdates" class="settings-group" aria-labelledby="settingsUpdatesHeading" hidden>
     <h3 id="settingsUpdatesHeading">Updates</h3>
+    <div class="settings-row"><button type="button" id="installedNotes"></button>
+      <button type="button" id="offeredNotes" hidden></button></div>
+    <span id="notesError" role="status"></span>
     <div class="settings-row"><span>Installed version <strong id="desktop-version"></strong></span>
       <button id="desktop-update" type="button" aria-describedby="desktop-version">Check for updates</button>
       <button id="settings-install" type="button" hidden>Restart to update</button>

@@ -86,9 +86,25 @@ document.addEventListener("DOMContentLoaded", () => {
   version.textContent = "v" + window.codefactory.currentVersion;
   const updateStatus = document.getElementById("desktop-update-status");
   const restartStatus = document.getElementById("desktop-restart-status");
+  function notesLink(id,version) {
+    const button=document.getElementById(id);
+    button.hidden=!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version);
+    if (button.hidden) return;
+    const url="https://github.com/LuigiGiaccari/CodeFactory/releases/tag/v"+version;
+    button.title=url;
+    button.textContent="What’s new in "+version;
+    button.onclick=async()=>{
+      const error=document.getElementById("notesError");
+      error.textContent="";
+      try { await window.codefactory.openConversationLink({url}); }
+      catch {error.textContent="Could not open "+url;}
+    };
+  }
+  notesLink("installedNotes",window.codefactory.currentVersion);
   let waitingForRestart = false;
   function renderUpdate(state) {
     if (!state) return;
+    notesLink("offeredNotes",["available","staged","downloading","waiting"].includes(state.phase) && state.offeredVersion);
     const waiting = state.phase === "waiting";
     waitingForRestart = waiting;
     if (waiting) restartStatus.textContent = state.message;

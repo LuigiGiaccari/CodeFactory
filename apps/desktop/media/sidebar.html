@@ -132,6 +132,8 @@
           <button type="button" class="side-small" id="sideNextDecision" aria-description="Focus the next chat waiting for an approval or an answer. You decide how to respond.">Next decision</button>
           <button type="button" class="side-small" id="sideReviewNext" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reviewed"/></svg>Mark reviewed &amp; next<svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
         </div>
+        <div id="reviewScan" hidden><span id="reviewScanCounts" role="status" class="side-muted"></span>
+          <button type="button" class="side-small" id="retryUnavailable" hidden>Retry unavailable</button></div>
         <div id="sideAttentionRows"></div>
         <p id="sideAttentionEmpty" class="side-muted" role="status" hidden></p>
         <div id="reviewAlternatives" hidden>
@@ -284,12 +286,27 @@
         <button id="sideBack" type="button" aria-label="Back" title="Back" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
         <button id="sideForward" type="button" aria-label="Forward" title="Forward" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
         <button id="sideReload" type="button" aria-label="Reload" title="Reload" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg></button>
-        <button id="annotatePreview" type="button" title="Comment on an area of the local preview" disabled>Annotate</button>
+        <button id="sidePageFindOpen" type="button" aria-label="Find on page" title="Find on page (Ctrl+F)" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
+      <button id="annotatePreview" type="button" title="Comment on an area of the local preview" disabled>Annotate</button>
       </div>
     </div>
     <form id="sideAddressForm"><input id="sideAddress" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-label="Web address" placeholder="Enter a web address"><button id="sideGo" type="submit">Go</button></form>
     <span id="sidePageTitle"></span>
     <p id="sideBrowserStatus" class="side-muted" role="status"></p>
+    <button id="sideRetryHttp" type="button" class="side-small" hidden>Try HTTP</button>
+    <div id="sidePopup" hidden>
+      <div id="sidePopupLink"></div>
+      <button id="sideOpenLink" type="button">Open here</button>
+      <button id="sideCopyLink" type="button">Copy link</button>
+      <button id="sideHideLink" type="button" aria-label="Dismiss link">×</button>
+    </div>
+    <div id="sidePageFind" role="search" hidden>
+      <input id="sidePageQuery" type="search" aria-label="Find on page" placeholder="Find on page" maxlength="512">
+      <span id="sidePageMatches" role="status"></span>
+      <button type="button" id="sidePagePrevious" aria-label="Previous page match">↑</button>
+      <button type="button" id="sidePageNext" aria-label="Next page match">↓</button>
+      <button type="button" id="sidePageClose" aria-label="Close page search">×</button>
+    </div>
     <p id="sideBrowserSelectionHint" class="side-muted" hidden>Right-click highlighted page text to add it to the conversation.</p>
     <div id="sideViewport" aria-label="Web page"><span id="sideBrowserHint">Enter an address to open a page.</span></div>
   </section>
@@ -415,8 +432,16 @@
           <select id="projectDiffFindFiles" aria-label="Matching changes" aria-describedby="projectDiffFileCount" title="Jump to the first match in a patch. Staged and unstaged edits are counted separately." hidden></select>
         </div>
       </div>
-      <label id="projectDiffMatchedLabel" hidden><input type="checkbox" id="projectDiffMatchedOnly"> Matching patches only</label>
-      <span class="side-muted" id="projectDiffSkipped" role="status" hidden></span>
+      <div class="diff-match-controls">
+        <label><input id="projectDiffCase" type="checkbox">Match case</label>
+        <label><input id="projectDiffWord" type="checkbox">Whole word</label>
+        <label id="projectDiffMatchedLabel" hidden><input type="checkbox" id="projectDiffMatchedOnly"> Matching patches only</label>
+      </div>
+      <details class="side-muted" id="projectDiffSkipped" hidden>
+        <summary></summary>
+        <button id="diffRetry" type="button" class="side-small">Retry unavailable</button>
+        <ul></ul>
+      </details>
     </div>
     <div id="projectDiffPatch" role="region" aria-label="Selected file diff" tabindex="0" hidden>
       <div id="projectDiffReview"></div>
@@ -592,7 +617,7 @@
     <button id="fileTextPreview" type="button" aria-controls="fileTextExcerpts" aria-expanded="false" title="Read the full excerpts before attaching them">Preview</button>
     <button id="fileTextAdd" type="button" title="Attach these lines to the current draft without sending (Ctrl+Enter)">Add excerpts</button>
     <p id="fileTextBatchNotice" role="alert"></p>
-    <button id="fileTextRetry" type="button" title="Repeat the search and clear old selections" hidden>Refresh results</button>
+    <button id="fileTextRetry" type="button" title="Repeat the search and keep unchanged selections" hidden>Refresh results</button>
   </div>
 </dialog>
 <dialog id="annotationDialog" aria-labelledby="annotationHeading">
@@ -710,6 +735,10 @@
   </div>
   <p id="diffJumpPath" class="side-muted"></p>
   <input id="diffJumpQuery" type="search" aria-label="Search changes by line or text" placeholder="Search by line number or text" aria-controls="diffJumpResults" autocomplete="off" autofocus>
+  <div class="diff-match-controls">
+    <label><input id="diffJumpCase" type="checkbox">Match case</label>
+    <label><input id="diffJumpWord" type="checkbox">Whole word</label>
+  </div>
   <p id="diffJumpCount" role="status" class="side-muted"></p>
   <div id="diffJumpResults" role="group" aria-label="Changes in this patch"></div>
   <button id="diffJumpMore" type="button" hidden>Show more changes</button>
@@ -732,6 +761,13 @@
       <strong>First failed command</strong> · <span></span>
       <code></code>
       <details id="reviewPreviewEvidence"><summary>Command output</summary>
+        <div class="review-search">
+          <input type="search" id="reviewLogQuery" aria-label="Find in command output" placeholder="Find in output">
+          <span id="reviewLogCount" role="status"></span>
+          <button type="button" class="side-small" id="reviewLogPrev" aria-label="Previous output match">↑</button>
+          <button type="button" class="side-small" id="reviewLogNext" aria-label="Next output match">↓</button>
+          <button type="button" class="side-small" id="reviewLogCopy">Copy output</button>
+        </div>
         <pre id="reviewPreviewOutput"></pre>
       </details>
     </div>
@@ -746,6 +782,12 @@
   <form method="dialog"><button class="side-small" autofocus>← Back to result</button></form>
   <h2 id="reviewFilesTitle">Recorded changes</h2>
   <p class="side-muted">Read only · Saved with this result</p>
+  <div class="review-search">
+    <input type="search" id="reviewFileQuery" aria-label="Filter recorded changes by path" placeholder="Filter by path">
+    <button type="button" class="side-small" id="reviewExpand">Expand visible</button>
+    <button type="button" class="side-small" id="reviewCollapse">Collapse visible</button>
+    <span id="reviewFilesCount" role="status"></span>
+  </div>
   <div id="reviewFilesList" aria-live="polite"></div>
 </dialog>
 <dialog id="sideShareDialog" aria-labelledby="sideShareTitle">
@@ -813,6 +855,7 @@
 <dialog id="draftPreview" aria-labelledby="draftPreviewTitle">
   <div class="side-heading">
     <form method="dialog"><button class="side-small" autofocus>← Back to drafts</button></form>
+    <button id="draftPreviewFind" type="button" aria-controls="draftPreviewMatches" title="Find in draft (Ctrl+F)">Find</button>
     <button id="draftResume" type="button">Resume in chat</button>
   </div>
   <h2 id="draftPreviewTitle"></h2>

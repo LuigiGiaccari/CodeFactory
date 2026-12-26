@@ -513,6 +513,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #quickOpenPreview:has(#quickOpenPreviewText:empty) #quickOpenWrap { display:none }
 #quickOpenPreviewPath { flex:1 1 11rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:600 var(--type-control) var(--ui) }
 #quickOpenPreviewStatus { color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
+.quick-repair { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px }
 #quickOpenRangeActions:not([hidden]) { display:flex; gap:5px; flex-wrap:wrap; flex:none }
 #quickOpenRangeActions #quickOpenAttach { background:var(--accent); color:var(--on-accent) }
 #quickOpenPreviewText:empty { display:none }
@@ -675,6 +676,9 @@ body.side-collapsed #workspaceSidebar { display:none }
   background:color-mix(in srgb,var(--accent) 7%,var(--field));
 }
 #fileTextExcerpts pre span { display:block; position:relative; padding:0 10px 0 9ch; min-height:1lh }
+#fileTextExcerpts pre input { position:absolute; inset-inline-start:5px; top:0; margin:1px 0; accent-color:var(--accent) }
+#fileTextExcerpts pre span:has(input:not(:checked)) { opacity:.62 }
+#fileTextExcerpts section:has(.excerpt-header input:not(:checked):not(:indeterminate)) pre { background:var(--field) }
 #fileTextExcerpts pre span::before {
   content:attr(data-line) / ""; position:absolute; inset:0 auto 0 0; width:7ch; padding-right:1ch;
   color:var(--secondary); border-right:1px solid var(--side-edge); text-align:right; user-select:none;
@@ -862,6 +866,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 #reviewFilesDialog { width:min(48rem,calc(100vw - 24px)); max-height:85dvh }
 #reviewFilesDialog form { margin:0 }
 #reviewFilesDialog h2 { font:600 var(--type-heading) var(--ui); overflow-wrap:anywhere }
+.review-search { display:flex; align-items:center; flex-wrap:wrap; gap:5px; margin-block:7px; font-size:var(--type-meta) }
+.review-search input { min-width:8rem; flex:1; padding:6px; margin:0 }
+#reviewScan { margin:5px 0; overflow-wrap:anywhere; font-size:var(--type-meta) }
+#reviewPreviewOutput mark[aria-current] { color:HighlightText; background:Highlight }
 #reviewFilesList { overflow:auto; max-height:53dvh; user-select:text }
 #reviewFilesList details { border-block:1px solid var(--side-edge); padding:10px 0 }
 #reviewFilesList summary { cursor:pointer; font:500 var(--type-control) var(--mono); overflow-wrap:anywhere }
@@ -1427,7 +1435,13 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #projectDiffMatchCount { color:var(--secondary); font:500 var(--type-control) var(--ui); font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
 #projectDiffMatchCount:not(:empty) { margin-inline-start:6px }
 :is(#projectDiffFindPrevious,#projectDiffFindNext) svg { transform:rotate(90deg) }
-.diff-find-filters,#projectDiffSkipped { grid-column:1/-1 }
+.diff-match-controls { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:var(--type-meta) }
+.diff-match-controls label:not([hidden]) { display:flex; align-items:center; gap:4px }
+#projectDiffFind .diff-match-controls input { width:auto; margin:0 }
+#projectDiffSkipped { max-height:16vh; overflow:auto; overflow-wrap:anywhere; font-size:var(--type-meta) }
+#projectDiffSkipped summary { cursor:pointer; color:var(--accent) }
+#projectDiffSkipped ul { margin:5px 0; padding-inline-start:16px }
+.diff-match-controls,.diff-find-filters,#projectDiffSkipped { grid-column:1/-1 }
 .diff-find-filters { display:flex; gap:4px }
 #projectDiffFind select { flex:auto; min-width:0; max-width:100% }
 .diff-find-picker:has([hidden]) { display:none }
@@ -1740,6 +1754,8 @@ body.compact-diff #workspaceSidebar { display:none }
   content:attr(data-location) / ""; grid-column:1/-1; padding:7px 8px; overflow-wrap:anywhere;
   background:color-mix(in srgb,var(--text) 5%,var(--surface)); color:var(--secondary); font:600 var(--type-meta) var(--ui);
 }
+#draftsList .draft-storage { grid-column:1/-1; color:var(--secondary) }
+#draftsList .draft-save { display:block; font-size:var(--type-meta); color:var(--accent); padding:5px 8px }
 #draftsList .draft-preview { color:var(--accent); display:block; font:500 var(--type-meta) var(--ui); padding:5px 8px }
 #draftPreview:modal { display:flex; flex-direction:column; gap:10px; max-height:85dvh }
 #draftPreview :is(form,p,h2,ul) { margin:0; overflow-wrap:anywhere }
@@ -1773,3 +1789,10 @@ body.compact-diff #workspaceSidebar { display:none }
   #draftsDialog:has(#draftsFilters[aria-expanded="false"]) .draft-filters { display:none }
   #draftsDialog { padding-inline:12px }
 }
+
+#sidePopup,#sidePageFind,#sideRetryHttp { font-size:var(--type-meta) }
+#sidePopupLink { overflow-wrap:anywhere; user-select:text; max-height:5lh; overflow:auto }
+#sidePageFind {display:flex; align-items:center; gap:4px; flex-wrap:wrap}
+#sidePageQuery {flex:1; min-width:70px; padding:4px}
+#sidePageFind button,#sidePopup button {padding:3px 6px}
+@container browser-pane (max-width:330px) { #sideBrowserPane > .side-heading { flex-wrap:wrap } }

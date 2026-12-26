@@ -416,23 +416,58 @@ function attachmentSavings(by) {
     const first=location?.startLine ?? 1, last=first+lines.length-1;
     start.value=start.min=end.min=first;
     end.value=end.max=start.max=last;
-    const full=tokens(text);
+    const full=tokens(text), keep=by("keepAttachmentRange"), tray=by("keptAttachmentRanges");
+    let keptRanges=[];
+    function displayKept(ranges) {
+      keptRanges=ranges;
+      tray.hidden=!ranges.length;
+      tray.replaceChildren(...ranges.map(([a,b],i)=>{
+        const remove=document.createElement("button");
+        remove.type="button";
+        remove.className="side-small";
+        remove.textContent=a+"–"+b+" ×";
+        remove.title="Stop keeping lines "+a+"–"+b;
+        remove.onclick=()=>{displayKept(ranges.filter((_,n)=>n!==i));start.oninput();};
+        return remove;
+      }));
+    }
+    displayKept([]);
+    keep.onclick=()=>{
+      displayKept(JSON.parse(panel.dataset.ranges));
+      start.oninput();
+      (by("attachmentFind").hidden ? start : by("attachmentQuery")).select();
+    };
     start.oninput=end.oninput=()=>{
       const a=start.valueAsNumber, b=end.valueAsNumber;
-      toggle.disabled=apply.disabled=true;
+      toggle.disabled=apply.disabled=keep.disabled=true;
       box.style.removeProperty("--kept-lines");
       excerpt.hidden=true;
       if (!Number.isInteger(a) || !Number.isInteger(b) || a<first || b>last || a>b) {
         output.textContent="Choose a range within lines "+first+"–"+last+".";
         return;
       }
-      const selected=lines.slice(a-first,b-first+1).join("");
-      const kept=tokens(selected);
+      // Overlaps and touching intervals consume one slot, keeping original line numbers.
+      const ranges=[];
+      for (const [lo,hi] of [...keptRanges,[a,b]].sort((x,y)=>x[0]-y[0])) {
+        const lastRange=ranges.at(-1);
+        if (lastRange && lo<=lastRange[1]+1) lastRange[1]=Math.max(lastRange[1],hi);
+        else ranges.push([lo,hi]);
+      }
+      panel.dataset.ranges=JSON.stringify(ranges);
+      const parts=ranges.map(([lo,hi])=>lines.slice(lo-first,hi-first+1).join(""));
+      const kept=parts.reduce((sum,part)=>sum+tokens(part),0);
       panel.dataset.saved=String(full-kept);
-      output.textContent="Text ≈ "+kept.toLocaleString()+" tokens · save ≈ "+(full-kept).toLocaleString()+" tokens";
-      if (selected===text) return;
-      if (b-a>=256) { output.textContent+=" · Select up to 256 lines."; return; }
-      excerpt.textContent=selected;
+      output.textContent="Text ≈ "+kept.toLocaleString()+" tokens · save ≈ "+(full-kept).toLocaleString()+" tokens"+
+        (ranges.length>1 ? " · "+ranges.length+" slots" : "");
+      if (parts[0]===text) return;
+      if (ranges.some(([lo,hi])=>hi-lo>=256)) { output.textContent+=" · Select up to 256 lines per range."; return; }
+      if (ranges.length+by("pendingAttachments").options.length>9) {
+        output.textContent+=" · Too many ranges for the eight attachment slots.";
+        return;
+      }
+      keep.disabled=JSON.stringify(keptRanges)===panel.dataset.ranges;
+      excerpt.textContent=parts.length===1 ? parts[0] :
+        parts.map((part,i)=>"Lines "+ranges[i].join("–")+"\n"+part).join("\n");
       excerpt.hidden=toggle.getAttribute("aria-expanded")!=="true";
       toggle.disabled=apply.disabled=false;
       box.style.setProperty("--first-kept",a-first);
@@ -462,10 +497,11 @@ function createAttachmentChips(by, post, review) {
   by("applyAttachmentLines").onclick=()=>{
     by("applyAttachmentLines").disabled=true;
     trim={id:picker.value,from:by("attachmentStart").value,to:by("attachmentEnd").value,
+      ranges:JSON.parse(by("attachmentSavings").dataset.ranges),
       saved:by("attachmentSavings").dataset.saved,top:trimBox.scrollTop,left:trimBox.scrollLeft,
       lines:by("attachmentEnd").max-by("attachmentStart").min+1};
     post("applyAttachmentLines",{id:picker.value,draftKey:sourceDraft,
-      startLine:by("attachmentStart").valueAsNumber,endLine:by("attachmentEnd").valueAsNumber});
+      startLine:by("attachmentStart").valueAsNumber,endLine:by("attachmentEnd").valueAsNumber,ranges:trim.ranges});
   };
   const choices = by("attachmentChoices");
   const warnings=by("attachmentWarnings"), reviewChanges=by("reviewAttachmentChanges");
@@ -840,8 +876,8 @@ function createAttachmentChips(by, post, review) {
       search.update();
       by("savedTrim").hidden=true;
       if (format && trim?.current && removal?.id===trim.id && picker.value===trim.current) {
-        const removed=trim.lines-(trim.to-trim.from+1);
-        by("savedTrimSummary").textContent="Saved lines "+trim.from+"–"+trim.to+" · "+removed+
+        const removed=trim.lines-trim.ranges.reduce((n,[a,b])=>n+b-a+1,0);
+        by("savedTrimSummary").textContent="Saved lines "+trim.ranges.map(pair=>pair.join("–")).join(", ")+" · "+removed+
           " lines removed · ≈ "+Number(trim.saved).toLocaleString()+" tokens saved";
         by("savedTrim").hidden=false;
       } else if (format && trim?.current && !removal && picker.value===trim.id) {
@@ -1158,7 +1194,13 @@ function setupPermissionLayout(by) {
   columns.removeAttribute("aria-hidden");
   columns.replaceChildren(name,resourceLayout.querySelector(".resource-tokens"),bulk,inChat);
   by("resourceSelected").removeAttribute("role");
-  by("resourceChatTokens").before(by("resourceSelected"));
+  by("resourceChatTokens").before(by("resourceSelected"),resourceLayout.querySelector("#resourceActive"));
+  by("resourceChatTokens").after(resourceLayout.querySelector("#resourcePending"));
+  by("resourceFilter").after(resourceLayout.querySelector("#resourceSearchScope"));
+  by("resourceStatusFilter").append(new Option("Inactive choices","inactive"));
+  by("resourceFilter").parentNode.after(resourceLayout.querySelector(".resource-tools"));
+  by("customizationsDialog").querySelector(".resource-note").textContent=
+    "Workspace switches save immediately. Apply to chat saves your selections for this conversation.";
   const router = by("routerDialog"), routerEditor = by("routerEditor");
   const routerLayout = by("desktopRouterLayout").content;
   const selectors = routerLayout.querySelector(".router-selectors");
@@ -1345,7 +1387,34 @@ function setupPermissionLayout(by) {
       const item=document.createElement("article"), label=document.createElement("small"), text=document.createElement("p");
       label.textContent=[scope,memoryOriginLabel(note.origin),note.applyMode==="always" ? "Always apply" : "When relevant"].join(" · ");
       text.textContent=note.text;
-      item.append(label,text);
+      const edit=document.createElement("button");
+      edit.type="button";
+      edit.textContent="Edit";
+      edit.className="side-small";
+      edit.style.float="right";
+      edit.title="Edit this note in Memory";
+      edit.onclick=()=>{
+        const memory=by("memory"), editor=by("memoryDialog"), request=selectedFile;
+        if (memory.disabled) {fileStatus.textContent="Finish the current turn to edit this note.";return;}
+        const position=notesView.scrollTop;
+        editor.dataset.returnNote=memory.dataset.editId=note.id;
+        memory.click();
+        delete memory.dataset.editId;
+        if (!editor.open) {delete editor.dataset.returnNote;return;}
+        editor.addEventListener("close", async ()=>{
+          delete editor.dataset.returnNote;
+          try {
+            const result=await api.settingsFile(kind);
+            if (selectedFile!==request || !fileDialog.open || result.file!==request.path) return;
+            fileContents.textContent=result.text || "";
+            displayNotes(result.notes || [],kind);
+            notesView.scrollTop=position;
+            const i=result.notes?.findIndex(current=>current.id===note.id);
+            notesView.children[i]?.querySelector("button")?.focus({preventScroll:true});
+          } catch (error) {if (selectedFile===request) fileStatus.textContent=error.message;}
+        },{once:true});
+      };
+      item.append(edit,label,text);
       return item;
     }));
     if (!notes.length) notesView.textContent="No notes saved in this file.";
@@ -1702,6 +1771,12 @@ function setupPermissionLayout(by) {
     if (focusId) document.getElementById(focusId)?.focus({preventScroll:true});
     updateConfirmation();
   }
+  for (const [id,keep] of [["keepFinished",true],["selectFinished",false]]) {
+    document.getElementById(id).onclick=()=>{
+      skipped=keep ? new Set(previewTokens) : new Set();
+      renderFinished();
+    };
+  }
   confirmFinished.onclick = () => {
     const tokens = selectedTokens();
     finished.close();
@@ -1722,6 +1797,23 @@ function setupPermissionLayout(by) {
     choice.scrollIntoView({block:"nearest"});
   }
   let localTabs = [], otherTabs = [], recentTabs = [];
+  const windows=document.getElementById("tabLocationFilter"), states=document.getElementById("tabStatusFilter");
+  const alternate=document.getElementById("previousActiveChat");
+  const activity=[];
+  alternate.onclick=()=>{
+    if (alternate.disabled) return;
+    if (switcher.open) switcher.close();
+    api.postMessage({type:"selectConversationTab",id:activity[1]});
+  };
+  function options(select,values) {
+    const current=select.value;
+    select.replaceChildren(...values.map(([value,label,count])=>new Option(label+" ("+count+")",value)));
+    if (current) select.value=current;
+  }
+  const needsReview=tab=>tab.sessionId && !tab.running && !tab.status && !tab.reviewed && ["complete","failed","cancelled"].includes(tab.outcome);
+  const statuses=[["","All statuses",()=>true],["review","Needs review",needsReview],["running","Running",tab=>tab.running],
+    ["draft","Drafts",tab=>tab.draft],["failed","Failed",tab=>tab.outcome==="failed"],
+    ["unread","Unread",tab=>tab.markedUnread || Number.isSafeInteger(tab.unreadIndex)],["finished","Ready to close",tab=>!tab.finishedBlock]];
   function tabStatus(tab) {
     const unread = tab.markedUnread ? "manual" : Number.isSafeInteger(tab.unreadIndex);
     const [symbol,label] = conversationStatus({...tab,unread,open:!!tab.sessionId},tab.draft && !tab.outcome);
@@ -1735,7 +1827,16 @@ function setupPermissionLayout(by) {
     const terms = query.value.toLowerCase().trim().split(/\s+/);
     choices.replaceChildren();
     const matches = [];
-    for (const tab of [...localTabs,...otherTabs]) {
+    const all=[...localTabs,...otherTabs];
+    options(windows,[["","All locations",all.length+recentTabs.length],["local","This window",localTabs.length],
+      ["other","Other windows",otherTabs.length],["closed","Recently closed",recentTabs.length]]);
+    const inScope=windows.value==="local" ? localTabs : windows.value==="other" ? otherTabs : windows.value==="closed" ? [] : all;
+    states.disabled=windows.value==="closed";
+    if (states.disabled) states.value="";
+    options(states,statuses.map(([value,title,test])=>[value,title,inScope.filter(test).length]));
+    const test=statuses.find(([value])=>value===states.value)[2];
+    for (const tab of inScope) {
+      if (!test(tab)) continue;
       const current = String(tab.id) === bar.dataset.current;
       const remote = tab.windowId !== localTabs[0]?.windowId;
       const state = tabStatus(tab);
@@ -1753,8 +1854,7 @@ function setupPermissionLayout(by) {
     const eligible=local.filter(({tab})=>!tab.finishedBlock).length;
     cleanup.textContent="Close finished tabs ("+eligible+")…";
     cleanup.disabled=!eligible;
-    const reviewable=local.filter(({tab})=>tab.sessionId && !tab.running && !tab.status &&
-      !tab.reviewed && ["complete","failed","cancelled"].includes(tab.outcome));
+    const reviewable=local.filter(({tab})=>needsReview(tab));
     reviewMatches.hidden=eligible>0 || !reviewable.length;
     reviewMatches.textContent="Review matching tabs ("+reviewable.length+")";
     reviewMatches.onclick=()=>{
@@ -1812,6 +1912,7 @@ function setupPermissionLayout(by) {
     }
     let firstClosed = true;
     for (const tab of recentTabs) {
+      if (states.value || windows.value && windows.value!=="closed") break;
       const location = [tab.project || "Standalone chats",tab.folder?.split(/[\\/]/).filter(Boolean).at(-1),tab.tree].filter(Boolean).join(" · ");
       const text = ["Recently closed",tab.title,location,tab.folder].join(" ").toLowerCase();
       if (!terms.every(term=>text.includes(term))) continue;
@@ -1845,7 +1946,9 @@ function setupPermissionLayout(by) {
     document.getElementById("tabEmpty").hidden = !!choices.childElementCount;
     highlight((previous && document.getElementById(previous)) || choices.querySelector('[aria-current=true]') || choices.firstElementChild);
   }
+  windows.onchange=states.onchange=renderChoices;
   showTabs.onclick = () => {
+    windows.value=states.value="";
     query.value = "";
     query.removeAttribute("aria-activedescendant");
     switcher.showModal();
@@ -1868,6 +1971,11 @@ function setupPermissionLayout(by) {
   document.addEventListener("keydown",event=>{
     if (!event.ctrlKey || event.altKey || event.metaKey || event.isComposing || showTabs.hidden ||
         document.querySelector("dialog[open]:not(#tabSwitcher), :popover-open:not([popover=manual])")) return;
+    if (event.shiftKey && event.key==="F6" && !alternate.disabled) {
+      event.preventDefault();
+      if (!event.repeat) alternate.click();
+      return;
+    }
     if (event.shiftKey && event.key.toLowerCase()==="t" && !reopen.hidden) {
       event.preventDefault();
       if (!event.repeat) reopen.click();
@@ -2023,6 +2131,10 @@ function setupPermissionLayout(by) {
     }
     const {tabs,current} = message;
     localTabs = tabs;
+    for (let i=activity.length-1;i>=0;i--)
+      if (activity[i]===message.active || !tabs.some(tab=>tab.id===activity[i])) activity.splice(i,1);
+    activity.unshift(message.active);
+    alternate.disabled=activity.length<2;
     otherTabs = message.otherTabs || [];
     recentTabs = message.recent || [];
     unreadTab = current === message.active && tabs.find(tab => tab.id === current && Number.isSafeInteger(tab.unreadIndex));
@@ -2054,12 +2166,19 @@ function setupPermissionLayout(by) {
         dismiss.onclick = () => {
           if (!selected) return closeBackground(localTabs.find(item=>item.id===tab.id));
           const recalling=!document.getElementById("promptRecall").hidden;
-          if (api.secondary && (recalling || document.getElementById("prompt").value.trim() ||
-              document.querySelector("#attachment button, #pastedText summary, #pendingTurns li"))) {
+          const parked=api.secondary ? privateDraftGuard.keys() : [];
+          const active=recalling || !!document.getElementById("prompt").value.trim() ||
+            !!document.querySelector("#attachment button, #pastedText summary, #pendingTurns li");
+          if (api.secondary && (parked.length || active)) {
+            document.getElementById("reviewTabDrafts").hidden=!parked.length;
+            document.getElementById("saveCloseConversationTab").textContent=parked.length ? "Save drafts and close" : "Save draft and close";
+            confirmClose.dataset.active=String(active);
             const saved=!!document.getElementById("sessions").value;
             const workspace=!!document.getElementById("welcomeWorkspace").hidden;
             document.getElementById("saveCloseConversationTab").hidden=!workspace;
-            document.getElementById("closeConversationTabStatus").textContent=recalling
+            document.getElementById("closeConversationTabStatus").textContent=parked.length
+              ? parked.length+" other chat"+(parked.length===1 ? " has" : "s have")+" private drafts or queued work. Discard removes all private drafts in this tab."
+              : recalling
               ? "Save the parked draft to reopen it in Chats." : saved
               ? "Save to continue this draft when you reopen the conversation." : workspace
                 ? "Save this first message as a draft in Chats." : "Choose a workspace to save this draft in Chats.";

@@ -163,6 +163,12 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     const priced = page.locator('[data-model="sample"] .model-choice');
     assert.equal(await priced.locator(".model-price").getAttribute("title"),"USD 1 / 2 input / output per million tokens");
     assert.match(await priced.locator(".model-draft-cost").textContent(),/USD .+ input/);
+    const replyEstimate=page.locator("#replyEstimate");
+    await replyEstimate.fill("1000");
+    assert.match(await priced.locator(".model-total-cost").innerText(),/USD 0[.,]002 output .* total/);
+    assert.match(await page.locator('[data-model="unpriced"] .model-total-cost').innerText(),/unknown/);
+    await replyEstimate.fill("");
+    assert.equal(await priced.locator(".model-total-cost").count(),0);
     for (const size of [[460,480],[1180,720]]) {
       await resize(size);
       assert.ok(await page.locator("#modelDialog").evaluate(dialog=>
@@ -228,11 +234,25 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await page.locator("#promptPreview").click();
     assert.equal(await page.locator("#promptChanges input").count(),2);
     await page.locator("#promptChanges input").first().uncheck();
+    await page.locator("#promptCase").uncheck();
+    await page.locator("#promptCase").check();
+    await page.locator("#promptSkipped").click();
+    assert.equal(await page.locator("#promptChanges input").count(),1);
+    assert.ok(!await page.locator("#promptChanges input").first().isChecked());
+    await page.locator("#promptSkipped").click();
     await page.locator("#promptReplaceAll").click();
     assert.equal(await prompt.inputValue(),"port PORT transport socket report");
     await page.locator("#promptUndoReplace").click();
     await page.keyboard.press("Escape");
     assert.equal(await expand.getAttribute("aria-expanded"),"false");
+    assert.deepEqual(await prompt.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd]),[ports,0,4]);
+    await prompt.press("Control+h");
+    await page.locator("#promptSelection").check();
+    await page.locator("#promptReplacement").fill("socket");
+    await page.locator("#promptReplaceAll").click();
+    assert.equal(await prompt.inputValue(),"socket PORT transport port report");
+    await page.locator("#promptUndoReplace").click();
+    await page.keyboard.press("Escape");
     assert.deepEqual(await prompt.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd]),[ports,0,4]);
     await prompt.fill(sample);
     for (const [width,height] of [[1180,720],[460,480]]) {

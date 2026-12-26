@@ -90,7 +90,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.deepEqual(calls,[]);
     await filter.selectOption("all");
     await rows.nth(1).waitFor();
-    assert.equal(await first.locator(".agenda-readiness").innerText(),"Overdue");
+    assert.match(await first.locator(".agenda-readiness").innerText(),/^Overdue · (Ready|Busy|Chat closed)$/);
     assert.equal(await rows.last().locator(".agenda-readiness").innerText(),"Ready");
     const days=manager.locator("#workspaceScheduleList h3");
     assert.equal(await days.count(),2,"Overdue and upcoming schedules have separate local date groups");
