@@ -1,3 +1,4 @@
+const openProjectSettings = require("./open-project-settings.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
@@ -6,7 +7,7 @@ const {createProject,projectHome} = require("../projects.cjs");
 const launchCandidate = require("./launch-candidate.cjs");
 
 module.exports = async function verifyConversationFiling(executablePath) {
-  const {insertImportedSession,preferenceStem} = await import("../../../packages/engine/sessions.js");
+  const {insertImportedSession,organizeSession,preferenceStem} = await import("../../../packages/engine/sessions.js");
   const root = await fs.mkdtemp(path.join(os.tmpdir(),"cf-project-filing-"));
   const home = path.join(root,"home"), desktop = path.join(home,"desktop");
   const folder = path.join(root,"calibration"), other = path.join(root,"delivery");
@@ -31,11 +32,17 @@ module.exports = async function verifyConversationFiling(executablePath) {
       models:[{id:"fixture"}],profiles:[{id:"default",pool:["fixture"],rules:[]}],defaultProfile:"default"}));
     const {sessionId} = await insertImportedSession(projectHome(home,owner),folder,"calibration",
       {title,messages:[{role:"user",content:title}],ledger:[]});
+    const otherTitle = "Prepare delivery notes";
+    await insertImportedSession(projectHome(home,destination),other,"delivery",
+      {title:otherTitle,messages:[{role:"user",content:otherTitle}],ledger:[]});
+    const archived = await insertImportedSession(projectHome(home,destination),other,"handoff",
+      {title:"Archived handoff",messages:[{role:"user",content:"The handoff is complete."}],ledger:[]});
+    await organizeSession(projectHome(home,destination),other,{sessionId:archived.sessionId,action:"archive"});
     const stem = await preferenceStem(projectHome(home,owner),folder,sessionId);
     const damaged = path.join(path.dirname(stem),"abcdef01-0000-4000-8000-000000000001.json");
     const zeros = Buffer.alloc(171999);
     await fs.writeFile(damaged,zeros);
-    await exerciseFiling(await launch(),{title,sessionId,owner,destination,relaunch:launch});
+    await exerciseFiling(await launch(),{title,otherTitle,sessionId,owner,destination,relaunch:launch});
     assert.deepEqual(await fs.readFile(damaged),zeros);
   } finally {
     await app?.close();
@@ -43,7 +50,7 @@ module.exports = async function verifyConversationFiling(executablePath) {
   }
 };
 
-async function exerciseFiling(page,{title,sessionId,owner,destination,relaunch}) {
+async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination,relaunch}) {
   const sectionName = "Follow up this week";
   const projectRow = project => page.locator('#sideGroups [data-project="'+project.id+'"]').getByRole("button",{name:title,exact:true});
   const sectionRow = () => page.locator("#sideSections").getByRole("button",{name:title,exact:true});
@@ -60,6 +67,24 @@ async function exerciseFiling(page,{title,sessionId,owner,destination,relaunch})
   }
   await page.locator("#sideConversations").click();
   await page.getByText("One saved conversation could not be read.",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Create custom section"}).click();
+  await page.getByLabel("Section name",{exact:true}).fill("Release queue");
+  await page.locator("#sideNameSave").click();
+  const recent = () => page.locator("#sideRecentChats");
+  await page.locator("#sideRecents summary").click();
+  const recentChat = name => recent().getByRole("button",{name,exact:true});
+  await recentChat(otherTitle).waitFor();
+  assert.deepEqual(await recent().locator(".side-title").allTextContents(),[otherTitle,title]);
+  assert.match(await recentChat(title).getAttribute("aria-description"),/Research/);
+  await action(recentChat(otherTitle),"Pin");
+  await page.locator("#sidePins").getByRole("button",{name:otherTitle,exact:true}).waitFor();
+  await recentChat(otherTitle).waitFor({state:"detached"});
+  await action(recentChat(title),"Move to section");
+  await menu().getByRole("menuitemradio",{name:"Release queue",exact:true}).click();
+  await sectionRow().waitFor();
+  await action(sectionRow(),"Move to section");
+  await menu().getByRole("menuitemradio",{name:"No section",exact:true}).click();
+  await page.locator("#sideRecents summary").click();
   await move(projectRow(owner),destination);
   assert.equal(await projectRow(owner).count(),0);
   await action(projectRow(destination),"Move to section");
@@ -69,9 +94,28 @@ async function exerciseFiling(page,{title,sessionId,owner,destination,relaunch})
   await sectionRow().waitFor();
   await action(sectionRow(),"Mark as unread");
   await sectionRow().and(page.locator("[data-unread]")).waitFor();
+  await page.locator("#workspaceFilters summary").click();
+  await page.getByRole("button",{name:"Waiting for my approval",exact:true}).click();
+  await page.locator("#workspaceFilterEmpty").waitFor();
+  await page.locator("#workspaceFilterBack").click();
+  await page.locator("#workspaceFilterCreate").click();
+  await page.locator("#workspaceFilterProject").selectOption(destination.id);
+  assert.equal(await page.locator("#workspaceFilterName").inputValue(),"Unread in Delivery");
+  await page.getByRole("button",{name:"Save filter",exact:true}).click();
+  const filteredChat = () => page.locator("#workspaceFilterChats").getByRole("button",{name:title,exact:true});
+  await filteredChat().waitFor();
   page = await relaunch();
   await page.locator("#sideConversations").click();
+  await page.getByRole("button",{name:"Unread in Delivery",exact:true}).click();
+  await action(filteredChat(),"Mark as read");
+  await page.locator("#workspaceFilterEmpty").waitFor();
+  await page.locator("#workspaceFilterBack").click();
+  await page.getByRole("button",{name:"Delete filter Unread in Delivery",exact:true}).click();
+  await page.getByRole("button",{name:"Unread in Delivery",exact:true}).waitFor({state:"detached"});
+  await action(sectionRow(),"Mark as unread");
   await sectionRow().and(page.locator("[data-unread]")).waitFor();
+  await page.getByRole("button",{name:"Remove empty section Release queue",exact:true}).click();
+  await page.locator('[data-section="Release queue"]').waitFor({state:"detached"});
   await action(sectionRow(),"Mark as read");
   await sectionRow().and(page.locator(":not([data-unread])")).waitFor();
   await action(sectionRow(),"Mark as unread");
@@ -87,7 +131,7 @@ async function exerciseFiling(page,{title,sessionId,owner,destination,relaunch})
   await sectionRow().waitFor();
   await action(sectionRow(),"Mark as unread");
   await sectionRow().and(page.locator("[data-unread]")).waitFor();
-  await page.locator("#sideProjects").click();
+  await openProjectSettings(page);
   await page.locator("#projectList").getByRole("button",{name:destination.name,exact:true}).click();
   await inProject(page).waitFor();
   await page.locator("#projectChatSearch").fill(title);
@@ -106,9 +150,29 @@ async function exerciseFiling(page,{title,sessionId,owner,destination,relaunch})
   await menu().getByRole("menuitemradio",{name:"No section",exact:true}).click();
   await projectRow(destination).waitFor();
   await move(projectRow(destination),owner);
-  await page.locator("#sideProjects").click();
+  await openProjectSettings(page);
   await page.locator("#projectList").getByRole("button",{name:destination.name,exact:true}).click();
   await inProject(page).waitFor({state:"detached"});
   await page.locator("#sideConversations").click();
-  console.log("Right-click filing, read state, destination project search and original workspace navigation passed.");
+  await page.locator("#sideToggle[aria-expanded=true]").click();
+  await page.keyboard.press("Control+k");
+  const input = page.getByRole("combobox",{name:"Find a project or saved chat"});
+  await input.fill("Delivery");
+  await page.locator("#workspaceJumpList [aria-selected=true]").filter({hasText:"Project"}).waitFor();
+  await input.press("Enter");
+  await page.waitForFunction(()=>document.querySelector("#activeProjectName").textContent === "Delivery");
+  await page.keyboard.press("Control+k");
+  await input.fill("Research");
+  await page.getByRole("option",{name:new RegExp(title)}).waitFor();
+  await input.press("ArrowDown");
+  await page.locator("#workspaceJumpList [aria-selected=true]").filter({hasText:title}).waitFor();
+  await input.press("Enter");
+  await page.waitForFunction(id=>document.querySelector("#sessions").value === id,sessionId);
+  await page.keyboard.press("Control+k");
+  await input.fill("Archived handoff");
+  await page.getByRole("option",{name:/Archived handoff.*Archived chat/}).waitFor();
+  await input.press("Enter");
+  await page.locator("#archiveReaderMessages").getByText("The handoff is complete.",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Close archived conversation"}).click();
+  console.log("Conversation filing, live saved filters, persistence and keyboard project/chat navigation passed.");
 }

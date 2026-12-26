@@ -22,6 +22,7 @@ function installApplicationMenu(conversationContents, reportBlankWindow) {
       { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" },
     ] },
     { label: "&View", submenu: [
+      command("workspaceJump", "Jump to Project or Chat…", "CmdOrCtrl+K"),
       command("openCommandPalette", "Find an Action…", "CmdOrCtrl+Shift+P"),
       command("sideToggle", "Toggle Sidebar", "CmdOrCtrl+B"),
       { type: "separator" },
