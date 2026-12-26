@@ -104,6 +104,12 @@ module.exports=async function verifyParkedDraft(executablePath) {
     const historyQuery=page.locator("#historyQuery");
     await historyQuery.fill("only the estimates");
     await page.locator("#historyMatches [role=option]").filter({hasText:"Edited"}).waitFor();
+    assert.ok(await page.locator("#historyMatches").evaluate(list=>{
+      const selected=list.querySelector("[aria-selected=true]");
+      const box=selected.getBoundingClientRect(), viewport=list.getBoundingClientRect();
+      return box.top>=viewport.top-1 && box.bottom<=viewport.bottom+1 &&
+        selected.scrollWidth<=selected.clientWidth && getComputedStyle(selected.querySelector("span")).whiteSpace!=="nowrap";
+    }),"The focused prompt is fully visible and can wrap");
     assert.equal(await page.locator("#historyPreview").textContent(),edited);
     await page.locator("#showExchange").click();
     await page.locator("#exchangeReply").getByText("Report reviewed.",{exact:true}).waitFor();

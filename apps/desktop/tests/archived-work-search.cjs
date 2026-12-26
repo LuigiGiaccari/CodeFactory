@@ -80,6 +80,12 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.equal(await work.locator(".work-output").first().innerText(),"Build incomplete");
     const command=work.locator(".work-body > .work-command:first-child .work-invocation");
     assert.equal(await command.getAttribute("aria-expanded"),"false");
+    assert.ok(await work.evaluate(panel=>{
+      const viewport=panel.closest("#chat").getBoundingClientRect();
+      const failed=panel.querySelector(".work-command[data-failed]").getBoundingClientRect();
+      const links=panel.querySelector(".work-links").getBoundingClientRect();
+      return failed.top>=viewport.top-1 && links.bottom<=viewport.bottom+1;
+    }),"The first diagnostic, command and related files fit in the restored viewport");
     assert.ok(await command.evaluate(button=>button.previousElementSibling.matches("pre.work-output")));
     await command.press("Enter");
     assert.equal(await command.getAttribute("aria-expanded"),"true");
