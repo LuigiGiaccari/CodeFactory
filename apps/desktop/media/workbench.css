@@ -1823,7 +1823,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #bookmarkList .bookmark-jump {
   display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px;
   flex:1 1 14rem; text-align:left; min-width:0; white-space:normal; overflow-wrap:anywhere; padding:8px 4px 8px 0;
-  font:400 var(--type-control)/1.4 var(--ui);
+  font:400 var(--type-control) var(--ui);
 }
 #bookmarkList .bookmark-jump strong { color:var(--text) }
 #bookmarkList .bookmark-jump span:not(.bookmark-action) { grid-column:1; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }

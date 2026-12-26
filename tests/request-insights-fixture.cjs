@@ -112,7 +112,10 @@ async function verify(frame,verifyFiles) {
   assert.ok(await dialog.getByRole("button",{name:"Next request match"}).isDisabled());
   await search.fill("");
   assert.equal(await matches.count(),0);
-  await expand("usageBudgetDetails");
+  const editThreshold=dialog.locator("#usageEditThreshold");
+  if (await editThreshold.isVisible()) {
+    if (await dialog.locator("#usageBudgetDetails").getAttribute("open")===null) await editThreshold.click();
+  } else await expand("usageBudgetDetails");
   await dialog.locator("#budgetCurrency").fill("USD");
   await dialog.locator("#budgetAmount").fill("5.25");
   await dialog.getByRole("button",{name:"Save threshold"}).click();
