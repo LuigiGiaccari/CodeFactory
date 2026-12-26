@@ -500,7 +500,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       // A later search page can turn a single row back into a file group.
       group.toggleAttribute("data-single",occurrences===1);
       badge.hidden = occurrences===1;
-      badge.textContent = groups.size===1 && occurrences===lines.size ?
+      badge.textContent = groups.size===1 && occurrences>1 && occurrences===lines.size ?
         occurrences+" matches"+(found.continuation ? " loaded" : "") :
         occurrences + (occurrences === 1 ? " hit" : " hits") +
         (occurrences===lines.size ? "" : " · " + lines.size + (lines.size === 1 ? " line" : " lines"));
