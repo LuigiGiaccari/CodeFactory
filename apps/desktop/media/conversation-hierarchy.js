@@ -154,8 +154,7 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
   const updated = time ? new Date(row.updatedAt).toLocaleString() : "";
   const marker = button.querySelector(".side-draft-marker");
   // Model and precise time remain available on focus and hover via aria-description.
-  const compact = time && (quiet || (symbol === "draft" && !button.hasAttribute("aria-current"))) && !location && !row.lineChanges;
-  if (compact && symbol === "draft" && !marker) status.dataset.label = "Draft";
+  const compact = time && quiet && !location && !row.lineChanges;
   button.classList.toggle("side-chat-compact",!!compact);
   const needsReview = !row.status && !row.reviewed && !!reviewLabels[row.outcome];
   const reviewHint=needsReview && (row.outcome==="complete" ? reviewLabels.complete : reviewLabels[row.outcome]+" · Needs review");
@@ -177,6 +176,13 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
       badge.setAttribute("aria-hidden","true");
       badge.append(sidebarGlyph("icon-review"));
       parts.push(badge);
+      if (badge.dataset.outcome) {
+        const hint = document.createElement("span");
+        hint.className = "side-review-label";
+        hint.setAttribute("aria-hidden","true");
+        hint.textContent = "Needs review";
+        parts.push(hint);
+      }
     }
     if (location) {
       const field = document.createElement("span");

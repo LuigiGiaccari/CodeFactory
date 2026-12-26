@@ -18,7 +18,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   assert.deepEqual((await results.locator("summary").evaluateAll(items=>items.map(item=>item.title))).sort(),["examples/diagnostics.txt",file]);
   const disclosure = results.locator('summary[title="src/reconcile.js"]');
   assert.equal(await disclosure.locator("small").textContent(),"2 hits · 1 line");
-  assert.equal(await results.locator('summary[title="examples/diagnostics.txt"] small').textContent(),"1 hit · 1 line");
+  assert.equal(await results.locator('summary[title="examples/diagnostics.txt"] small').textContent(),"1 hit");
   const single=results.locator('button[data-path="examples/diagnostics.txt"]');
   assert.equal(await single.locator(".file-text-path").innerText(),"examples/diagnostics.txt");
   assert.ok(await single.evaluate(button=>{
@@ -230,6 +230,11 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await caseOption.uncheck();
   const more = page.getByRole("button",{name:"Load more matches",exact:true});
   await more.waitFor();
+  assert.ok(await results.evaluate(list=>{
+    const footer=document.getElementById("fileTextMore").parentElement;
+    return getComputedStyle(footer).borderTopWidth!=="0px" &&
+      list.getBoundingClientRect().bottom<=footer.getBoundingClientRect().top;
+  }),"Pagination has a separate footer below the scrollable results");
   assert.equal(await results.locator("mark").count(),50);
   assert.equal(await results.locator("mark").first().innerText(),upper);
   await more.press("Enter");
@@ -249,6 +254,10 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   assert.equal(await page.locator("#fileTextFolder").inputValue(),"examples");
   assert.equal(await results.locator("mark").count(),100);
   assert.equal(await results.locator("mark").last().getAttribute("aria-current"),"true");
+  assert.ok(await results.locator("mark").last().evaluate(mark=>{
+    const first=mark.closest("button").querySelector("mark");
+    return getComputedStyle(mark).backgroundColor!==getComputedStyle(first).backgroundColor;
+  }),"The current occurrence stands out among matches on the same line");
   assert.ok(await results.locator("button").last().evaluate(row=>row===document.activeElement));
   await page.keyboard.press("Enter");
   await atPosition("100 of 100+");

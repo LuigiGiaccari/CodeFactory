@@ -18,6 +18,7 @@
   <symbol id="cf-icon-wand" viewBox="0 0 20 20"><path d="m3 15 9-9 2 2-9 9z M9.5 8.5l2 2 M15 1.5v4m-2-2h4 M4.5 4v3m-1.5-1.5h3 M16 11.5v3m-1.5-1.5h3"/></symbol>
   <symbol id="cf-icon-suggestion" viewBox="0 0 20 20"><path d="M8 3.5Q9 10 14.5 11 9 12 8 18 7 12 1.5 11 7 10 8 3.5zM15 2v5m-2.5-2.5h5"/></symbol>
   <symbol id="cf-icon-folder" viewBox="0 0 20 20"><path d="M2.5 5h5.3l1.7 2H17v8.5H2.5z"/></symbol>
+  <symbol id="cf-icon-folder-open" viewBox="0 0 20 20"><path d="M2 15.5V4.5h5.5l2 2H16V9M2 15.5 5 9h13.5l-3 6.5z"/></symbol>
   <symbol id="cf-icon-globe" viewBox="0 0 20 20"><path d="M10 2.2a7.8 7.8 0 1 1-.01 0 M2.5 10h15 M10 2.5c-4.1 3.4-4.1 11.6 0 15 M10 2.5c4.1 3.4 4.1 11.6 0 15"/></symbol>
   <symbol id="cf-icon-bug" viewBox="0 0 20 20"><path d="M7 6.5 5 4 M13 6.5l2-2 M6 8.5h8v4a4 4 0 0 1-8 0z M6 10H3 M14 10h3 M6 14l-2.5 2 M14 14l2.5 2 M8 8V7a2 2 0 0 1 4 0v1 M10 10v5"/></symbol>
   <symbol id="cf-icon-copy" viewBox="0 0 20 20"><rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M4.5 13H4a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 4 2.5h7.5A1.5 1.5 0 0 1 13 4v.5"/></symbol>
@@ -86,8 +87,11 @@
       </div>
     </div>
     <div id="sideSearch" hidden>
-      <label class="side-search"><input id="sideSessionFilter" aria-label="Search titles and messages" type="search" placeholder="Search titles and messages" maxlength="256"></label>
-      <div class="side-search-filters">
+      <div class="side-search">
+        <input id="sideSessionFilter" aria-label="Search titles and messages" type="search" placeholder="Search chats" maxlength="256">
+        <button id="sideSearchFilters" type="button" aria-expanded="false" aria-controls="sideSearchOptions">Filters</button>
+      </div>
+      <div id="sideSearchOptions" class="side-search-filters" hidden>
         <label>Search in <select id="sideChatScope" aria-label="Search in chats" title="Choose which chats to search"><option value="all">All chats</option><option value="project" disabled>This project</option><option value="folder">Current folder</option><option value="archived">Archived chats</option></select></label>
         <label>Match in <select id="sideChatMatch" aria-controls="sideSessionList" title="Limit matches to chat titles, your messages or CodeFactory replies within the selected chats">
           <option value="all">Everything</option>
@@ -96,7 +100,11 @@
           <option value="assistant">CodeFactory replies</option>
         </select></label>
       </div>
-      <button id="sideQueueFilter" type="button" aria-controls="sideSessionList" hidden></button>
+      <div class="side-search-applied" role="group" aria-label="Applied chat filters">
+        <button id="sideQueueFilter" type="button" aria-controls="sideSessionList" hidden></button>
+        <button id="sideClearScope" type="button" aria-controls="sideSessionList" hidden></button>
+        <button id="sideClearMatch" type="button" aria-controls="sideSessionList" hidden></button>
+      </div>
       <details id="sideRecentSearches" hidden>
         <summary>Recent searches</summary>
         <div id="sideRecentRows"></div>
@@ -227,7 +235,10 @@
     </div>
     <p id="sideChangedStatus" class="side-muted" role="status" hidden></p>
     <ul id="sideChangedList" aria-label="Files changed in this conversation" hidden></ul>
-    <template id="sideDirectoryGlyph"><svg class="ui-icon tree-disclosure" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg></template>
+    <template id="sideDirectoryGlyph">
+      <svg class="ui-icon tree-disclosure" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg>
+      <svg class="ui-icon tree-folder" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/><use href="#cf-icon-folder-open"/></svg>
+    </template>
     <label class="file-repository" id="sideTreeScope" hidden>Browse folder<select id="sideTreeRepository"></select></label>
     <p id="sideTreeNotice" class="side-muted" role="status" hidden></p>
     <div id="treeActions" class="workbench-menu" popover="auto" role="menu" aria-labelledby="treeTarget">
@@ -299,15 +310,29 @@
         <label class="file-repository">Repository<select id="projectDiffRepository" aria-controls="projectDiffList"></select></label>
         <label class="file-repository" hidden>Git repository in this folder<select id="projectDiffSubfolder" aria-controls="projectDiffList"></select></label>
         <div class="project-diff-filters">
-          <input id="projectDiffFilter" type="search" aria-label="Filter changes by path" placeholder="Filter by path" aria-controls="projectDiffList">
-          <select id="projectDiffKind" aria-label="Filter by change type" aria-controls="projectDiffList">
-            <option value="all">All changes</option><option value="staged">Staged</option><option value="unstaged">Unstaged</option><option value="untracked">Untracked</option>
-          </select>
-          <select id="projectDiffReviewFilter" aria-label="Filter by review status" aria-controls="projectDiffList" title="Remaining includes changes that need a full review. Mark a change reviewed to advance.">
-            <option value="all">All reviews</option><option value="remaining">Remaining</option><option value="incomplete">Needs full review</option><option value="reviewed">Reviewed</option>
-          </select>
+          <div class="diff-path-filter">
+            <input id="projectDiffFilter" type="search" aria-label="Filter changes by path" placeholder="Filter by path" aria-controls="projectDiffList">
+            <span id="projectDiffFilterSummary" hidden></span>
+            <button type="button" class="side-small" id="projectDiffFiltersToggle" aria-label="Diff filters" aria-describedby="projectDiffFilterSummary" title="Diff filters" popovertarget="projectDiffFilters">
+              <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4h16l-6.5 7v4l-3 1.5V11z"/></svg>
+              <span id="projectDiffFilterCount" aria-hidden="true"></span>
+            </button>
+            <div id="projectDiffFilters" popover="auto" role="group" aria-label="Diff filters">
+              <label>Change type
+                <select id="projectDiffKind" aria-label="Filter by change type" aria-controls="projectDiffList" autofocus>
+                  <option value="all">All changes</option><option value="staged">Staged</option><option value="unstaged">Unstaged</option><option value="untracked">Untracked</option>
+                </select>
+              </label>
+              <label>Review status
+                <select id="projectDiffReviewFilter" aria-label="Filter by review status" aria-controls="projectDiffList" title="Remaining includes changes that need a full review. Mark a change reviewed to advance.">
+                  <option value="all">All reviews</option><option value="remaining">Remaining</option><option value="incomplete">Needs full review</option><option value="reviewed">Reviewed</option>
+                </select>
+              </label>
+              <button id="projectDiffClearFilters" class="side-small" type="button">Clear all filters</button>
+            </div>
+          </div>
+          <div id="projectDiffGroups" role="group" aria-label="Show changed files by type"></div>
         </div>
-        <div id="projectDiffGroups" role="group" aria-label="Show changed files by type"></div>
         <ul id="projectDiffList" aria-label="Changed files"></ul>
         <div id="projectDiffPages" hidden>
           <button id="projectDiffPrevious" type="button" class="side-small" aria-label="Previous page of changes">Previous</button>
@@ -318,6 +343,7 @@
     </div>
     <div id="projectDiffDivider" role="separator" aria-label="Changed files width" aria-controls="projectDiffPicker" aria-orientation="vertical" tabindex="0" hidden></div>
     <div class="project-diff-content">
+    <div class="diff-review-strip">
     <div id="projectDiffPathBar" hidden>
       <span id="projectDiffPath"></span>
       <span id="projectDiffName"></span>
@@ -325,7 +351,6 @@
       <button id="projectDiffBack" type="button" class="side-small" aria-label="Previous changed file" title="Previous changed file"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
       <button id="projectDiffForward" type="button" class="side-small" aria-label="Next changed file" title="Next changed file"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
     </div>
-    <p id="projectDiffStatus" class="side-muted" role="status"></p>
     <div id="diffProgress" role="group" aria-label="File review progress" hidden>
       <div class="diff-completion">
         <span id="diffReviewedCount" role="status"></span>
@@ -343,6 +368,8 @@
         <button id="diffUndoReviewedNext" class="side-small" type="button" title="Undo the review mark and return to that patch">Undo</button>
       </div>
     </div>
+    </div>
+    <p id="projectDiffStatus" class="side-muted" role="status"></p>
     <p id="projectDiffRecall" class="side-muted" hidden>Return to your draft to attach a change.</p>
     <div id="diffHunks" role="group" aria-label="Changes in selected file" hidden>
       <button id="diffHunkPosition" type="button" class="side-small" aria-haspopup="dialog" aria-controls="diffJumpDialog" aria-keyshortcuts="Alt+J" title="Jump to a change (Alt+J)" aria-live="polite"></button>
@@ -506,7 +533,7 @@
     </div>
     <button id="fileTextClearPaths" type="button" hidden>Clear path filters</button>
     <div id="fileTextResults"></div>
-    <button id="fileTextMore" type="button" class="side-small" hidden>Load more matches</button>
+    <div class="file-text-page"><button id="fileTextMore" type="button" class="side-small" hidden>Load more matches</button></div>
     <div id="fileTextSkipped" hidden>
       <select id="fileTextFile" aria-label="Skipped large file"></select>
       <button id="fileTextSearchFile" type="button" class="side-small">Search this file</button>

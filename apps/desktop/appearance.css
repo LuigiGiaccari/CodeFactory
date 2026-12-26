@@ -72,7 +72,7 @@ button:disabled, select:disabled { color: var(--secondary); background: var(--su
 button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
   outline: 2px solid var(--focus); outline-offset: 2px;
 }
-dialog { color: var(--text); background: var(--surface); box-shadow: 0 12px 40px rgb(0 0 0 / 16%); }
+dialog { color: var(--text); background: var(--surface); box-shadow: 0 10px 32px light-dark(rgb(22 35 42 / 11%), rgb(0 0 0 / 18%)); }
 dialog::backdrop { background: var(--modal-backdrop); }
 #reportDialog p, #issueDialog p { color: var(--secondary); }
 .review { display:grid; grid-template-rows:minmax(0,1fr) auto; height:100vh; margin:0; font:var(--type-body) var(--ui); }

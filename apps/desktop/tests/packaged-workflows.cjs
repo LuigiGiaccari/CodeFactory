@@ -482,8 +482,10 @@ async function main() {
     await work.getByText(repair.source,{exact:true}).waitFor();
     assert.deepEqual(await work.locator(".work-command code").allTextContents(),["node --test total.test.cjs","node --test total.test.cjs"]);
     assert.equal(await work.locator(".delivery-tests").textContent(),"Test command results in order: exit 1, exit 0");
-    await work.getByRole("button",{name:"Check branch PR and checks"}).click();
-    await work.getByRole("button",{name:"Refresh branch PR and checks"}).waitFor();
+    assert.ok(await work.locator(".work-checks .ui-icon").isVisible());
+    assert.ok(await work.locator(".work-file [data-file-icon]").first().isVisible());
+    await work.getByRole("button",{name:"Check PR status"}).click();
+    await work.getByRole("button",{name:"Refresh PR status"}).waitFor();
     assert.match(await work.locator(".delivery-remote").textContent(),/checkout unavailable|no GitHub HTTPS origin|Select a branch/);
     await page.locator("#conversationActionsToggle").click();
     await page.locator("#checkBranchPR").press("Enter");

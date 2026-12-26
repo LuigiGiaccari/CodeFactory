@@ -123,6 +123,31 @@ module.exports = async function verifyWorkbench(app, page) {
   assert.match(await tabs.nth(3).getAttribute("aria-label"),/Reviewed$/);
   await showTabs();
   await statusTabs.first().waitFor({state:"detached"});
+  await app.evaluate(({BrowserWindow})=>{
+    const target=BrowserWindow.getAllWindows().find(win=>win.webContents.getURL().endsWith("/index.html"));
+    target.setContentSize(740,570);
+    const tabs=[
+      {id:11,title:"Review the east pier instrument inventory",draft:true},
+      {id:12,title:"Verify pier maintenance records"},
+      {id:13,title:"New conversation"}
+    ];
+    target.webContents.send("codefactory:response",{type:"conversationTabs",tabs,current:13,active:13});
+  });
+  await page.waitForFunction(()=>innerWidth===740 && document.querySelector("#openConversationTabs").dataset.current==="13");
+  const strip=page.locator("#openConversationTabs");
+  assert.ok(await strip.evaluate(bar=>{
+    const [first,second,active]=bar.children;
+    const text=active.querySelector(".tab-title > :last-child");
+    const close=active.querySelector(".close-conversation-tab").getBoundingClientRect();
+    return active.offsetWidth>Math.max(first.offsetWidth,second.offsetWidth) &&
+      text.clientWidth>=text.scrollWidth && text.getBoundingClientRect().right<=close.left &&
+      close.right<=bar.getBoundingClientRect().right+1 && bar.scrollWidth<=bar.clientWidth;
+  }),"At 740px the selected tab has priority and its full short title fits beside Close");
+  const widths=await tabs.evaluateAll(items=>items.map(tab=>tab.offsetWidth));
+  await tabs.first().hover();
+  await strip.locator(".close-background-tab").first().waitFor();
+  assert.deepEqual(await tabs.evaluateAll(items=>items.map(tab=>tab.offsetWidth)),widths,
+    "Revealing the background close button must not shift tab labels");
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(960,720));
   await page.waitForFunction(()=>innerWidth===960);
   await page.keyboard.press("Control+Shift+f");
@@ -173,6 +198,25 @@ module.exports = async function verifyWorkbench(app, page) {
     "Selecting a chat must not change its row height");
   assert.equal(await rows.locator(".side-title-prefix:visible").count(),0,
     "The compact sidebar keeps the distinctive title visible on every row");
+  assert.ok(await rows.evaluateAll(items=>{
+    const states=[{outcome:"complete"},{outcome:"failed"},{outcome:"cancelled"},{outcome:"complete",hasDraft:true}];
+    const eyes=states.map((state,i)=>{
+      const row=items[i];
+      showSidebarStatus(row,{...state,updatedAt:new Date().toISOString()});
+      const eye=row.querySelector(".side-review-marker").getBoundingClientRect();
+      const title=row.querySelector(".side-title").getBoundingClientRect();
+      const status=row.querySelector(".side-row-status").getBoundingClientRect();
+      if (!eye.width || title.right>eye.left || !status.width || status.right>title.left) return NaN;
+      const stateLabel=row.querySelector(".side-state-label");
+      if (i && (!stateLabel || stateLabel.getBoundingClientRect().top<title.bottom-1)) return NaN;
+      if (state.outcome!=="complete") {
+        const label=row.querySelector(".side-review-label");
+        if (label.textContent!=="Needs review" || label.getBoundingClientRect().top<title.bottom-1) return NaN;
+      }
+      return eye.left;
+    });
+    return Math.max(...eyes)-Math.min(...eyes)<1;
+  }),"Review icons align while failed, stopped and unsent labels sit below the title");
   await page.reload();
   console.log("The transcript scrolls independently, the composer stays visible, and all four menus fit at desktop and narrow window sizes.");
 };

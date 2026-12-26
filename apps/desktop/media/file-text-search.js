@@ -416,8 +416,9 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     for (const {group,badge,occurrences,lines} of groups.values()) {
       // A later search page can turn a single row back into a file group.
       group.toggleAttribute("data-single",occurrences===1);
+      badge.hidden = groups.size===1 && occurrences===lines.size;
       badge.textContent = occurrences + (occurrences === 1 ? " hit" : " hits") +
-        " · " + lines.size + (lines.size === 1 ? " line" : " lines");
+        (occurrences===lines.size ? "" : " · " + lines.size + (lines.size === 1 ? " line" : " lines"));
     }
     const count = matches.length, fileCount = groups.size;
     continuation = found.continuation;
@@ -425,7 +426,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     more.textContent = "Load more matches";
     status.textContent = count ? lineCount + " matching line" + (lineCount === 1 ? "" : "s") +
       " in " + fileCount + " file" + (fileCount === 1 ? "." : "s.") : "No matching lines.";
-    if (continuation) status.textContent += " Showing the first " + count + " occurrences.";
+    if (continuation) status.textContent += count===lineCount ? " More available." : " Showing the first " + count + " occurrences.";
     else if (count > lineCount) status.textContent += " " + count + " occurrences.";
     if (found.limitReason === "entry") status.textContent += " Workspace scan stopped at the 20,000-entry limit.";
     else if (found.limitReason === "bytes") status.textContent += " Workspace scan stopped at the 32 MiB read limit.";
