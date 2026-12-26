@@ -727,7 +727,7 @@ function createAttachmentChips(by, post, review) {
     by("attachToggle").title=items.length ? "Attach · "+items.length+" of 8" : "Attach";
     by("attachToggle").querySelector(".toolbar-label").textContent=items.length===8 ? "8 of 8" : "Attach";
     by("swapFile").hidden=items.length!==8;
-    by("swapTarget").replaceChildren(...items.map(item=>new Option(item.label,item.id)));
+    by("swapTarget").replaceChildren(...(items.length===8 ? items.map(item=>new Option(item.label,item.id)) : []));
     by("draftFileCost").hidden=true;
     updateDisclosure(draftKey,items);
     for (const name of list.querySelectorAll(".attachment-name")) {
