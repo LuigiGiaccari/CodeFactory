@@ -21,6 +21,12 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   const panel=page.getByRole("tabpanel",{name:"Preview · "+ledger,exact:true});
   assert.ok(await panel.isVisible());
   assert.ok(await reader.isVisible());
+  assert.ok(await row("src").evaluate(folder=>{
+    const active=folder.nextElementSibling;
+    const closed=folder.querySelector('use[href="#cf-icon-folder"]'), open=folder.querySelector('use[href="#cf-icon-folder-open"]');
+    return getComputedStyle(closed).display==="none" && getComputedStyle(open).display!=="none" &&
+      active.querySelector('[aria-current=true]') && getComputedStyle(active).borderLeftColor!==getComputedStyle(active).getPropertyValue("--side-edge");
+  }),"The open folder glyph and guide follow the selected file");
   assert.equal(await page.locator("#sideFilesPane #sideFilePreview").count(),0);
   assert.ok(await reader.getByRole("heading",{level:1,name:"pinned-ledger.js",exact:true}).isVisible());
   const folder=reader.locator("#readerFolder"), fullPath=reader.locator("#readerFullPath");

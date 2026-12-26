@@ -18,7 +18,17 @@ exports.start = async function start(page,review,root,browse) {
     await fs.writeFile(path.join(cwd,folder,"stack-entry.cjs"),"// "+comment+"\n  failedBuild();\n");
   }
   await clickTool(page,"#jobs");
+  await page.getByText("No background jobs.",{exact:true}).waitFor();
+  const configure=page.locator("#jobScopeControls #jobConfigure");
+  assert.ok(await page.locator("#jobScopeControls #jobRefresh").isVisible());
+  assert.equal(await configure.getAttribute("aria-expanded"),"true");
   await page.locator("#jobCommand").fill("node");
+  await configure.press("Enter");
+  assert.ok(await page.locator("#jobLaunch").isHidden());
+  assert.ok(await page.locator("#jobStart").isHidden());
+  await configure.press("Space");
+  assert.equal(await page.locator("#jobCommand").inputValue(),"node");
+  assert.ok(await page.locator("#jobCommand").evaluate(input=>document.activeElement===input));
   await page.getByLabel("Working folder in workspace").fill("../outside");
   assert.ok(await page.locator("#jobStart").isDisabled());
   await browse(cwd);
@@ -49,6 +59,7 @@ exports.restore = async function restore(page,review,root,id) {
   await page.locator("#jobReuse").waitFor();
   assert.equal(await page.locator("#jobCommand").inputValue(),"");
   assert.ok(await page.locator("#jobLaunch").isHidden());
+  assert.equal(await page.locator("#jobConfigure").getAttribute("aria-expanded"),"false");
   await page.getByRole("button",{name:"Edit and rerun"}).press("Enter");
   assert.equal(await page.locator("#jobCommand").inputValue(),"node");
   assert.deepEqual(await page.locator("#jobArgs input").evaluateAll(inputs=>inputs.map(input=>input.value)),args);

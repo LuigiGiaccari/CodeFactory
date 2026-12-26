@@ -2,11 +2,11 @@
   --side-width:clamp(204px,19vw,240px);
   --project-rail-width:44px;
   --side-bg:#1e252a;
-  --side-edge:#374047;
+  --side-edge:#333c42;
   --side-rail:#172025;
   --side-selected:color-mix(in srgb,var(--accent) 11%,var(--side-bg));
 }
-:root[data-theme="light"] { --side-bg:#f3f6f6; --side-edge:#d6dfe0; --side-rail:#eaf0ef }
+:root[data-theme="light"] { --side-bg:#f3f6f6; --side-edge:#ccd7d9; --side-rail:#eaf0ef }
 body {
   height:100dvh; min-height:0; overflow:hidden;
   display:grid; grid-template-columns:var(--left-track,var(--side-width)) minmax(0,1fr) auto var(--project-rail-width);
@@ -187,9 +187,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-row-status { display:inline-flex; align-items:center; gap:6px; min-width:0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 .side-review-marker { display:inline-flex; align-items:center; color:var(--accent); flex:none }
 .side-review-marker .ui-icon { width:15px; height:15px }
-.side-review-marker[data-outcome] { gap:3px; color:var(--secondary) }
-.side-review-marker[data-outcome=failed] { color:light-dark(#ad3d36,#ffa69f) }
-.side-review-marker[data-outcome]::after { content:"Needs review" }
+.side-review-marker[data-outcome] { color:var(--secondary) }
+.side-review-marker[data-outcome=failed], .side-review-marker[data-outcome=failed] + .side-review-label { color:light-dark(#ad3d36,#ffa69f) }
+.side-review-label { min-width:0; overflow:hidden; text-overflow:ellipsis }
 .side-chat-meta:has(.side-review-marker[data-outcome]) time { display:none }
 .side-group-activity { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; font:500 var(--type-meta) var(--ui); color:var(--secondary) }
 #workspaceSidebar .side-group-toggle:has(.side-group-activity:not(:empty))[aria-expanded=false] { flex-wrap:wrap }
@@ -219,7 +219,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 :is(#workspaceSidebar,#projectToolDrawer) .file-history-button { min-width:28px; min-height:28px; padding:2px 6px; font-size:1rem }
 #quickOpenDialog, #fileTextDialog, #commandPalette, #tabSwitcher, #draftsDialog, #draftPreview, #reviewPreviewDialog, #fileCompareDialog {
   width:min(620px,calc(100vw - 32px)); max-width:calc(100vw - 32px); max-height:calc(100dvh - 32px);
-  padding:clamp(12px,3vw,20px); border:1px solid var(--side-edge); border-radius:12px; box-shadow:0 12px 36px #0003;
+  padding:clamp(12px,3vw,20px); border:1px solid var(--side-edge); border-radius:12px;
 }
 :is(#quickOpenDialog,#fileTextDialog,#commandPalette,#tabSwitcher,#draftsDialog) h2 { font:600 var(--type-heading) var(--ui); overflow-wrap:anywhere }
 :is(#quickOpenDialog,#fileTextDialog,#commandPalette,#tabSwitcher,#draftsDialog) .side-heading { margin-bottom:10px }
@@ -492,6 +492,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 .file-text-body > :not(#fileTextResults) { flex:none }
 .file-text-body > button { align-self:start }
 #fileTextResults { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scroll-padding-top:2rem }
+.file-text-page:has(#fileTextMore[hidden]) { display:none }
+.file-text-page { padding-top:7px; border-top:1px solid var(--side-edge) }
+#fileTextDialog #fileTextMore { padding:5px 9px; min-height:28px; font:500 var(--type-control) var(--ui) }
 #fileTextDialog[data-empty] #fileTextStatus { flex-basis:100%; margin-top:10px; padding:16px 0 8px; border-top:1px solid var(--side-edge); color:var(--text); font-size:var(--type-control) }
 #fileTextClearPaths { color:var(--accent); background:var(--field) }
 @media (max-height:440px), (max-width:440px) and (max-height:600px) {
@@ -571,7 +574,7 @@ body.side-collapsed #workspaceSidebar { display:none }
   color:var(--secondary); border-right:1px solid var(--side-edge); text-align:right; user-select:none;
 }
 #fileTextResults button { min-height:28px; gap:10px; padding:4px 6px; border:0; border-radius:4px }
-#fileTextResults button[aria-current="true"] { background:var(--side-selected) }
+#fileTextResults button[aria-current="true"] { background:var(--side-selected); box-shadow:inset 3px 0 var(--accent) }
 #fileTextResults button:focus-visible { background:var(--hover); outline:2px solid var(--focus); outline-offset:-2px }
 #fileTextResults button small { width:7ch; font:400 var(--type-meta) var(--mono); border-inline-end:1px solid var(--side-edge); padding-inline-end:9px }
 @media (max-width:800px) {
@@ -582,7 +585,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 :is(#fileTextResults,#sideSessionList,#projectChats,#draftsList,#memoryRows,#chat) { --match-bg:#d9b469; --match-ink:#272010 }
 :root[data-theme="light"] :is(#fileTextResults,#sideSessionList,#projectChats,#draftsList,#memoryRows,#chat) { --match-bg:#ffdf8d; --match-ink:#462f02 }
 :is(#fileTextResults,#sideSessionList,#projectChats,#draftsList,#memoryRows) mark { background:var(--match-bg); color:var(--match-ink); border-radius:2px; font-weight:600 }
-#fileTextResults mark[aria-current="true"] { outline:2px solid currentColor; outline-offset:1px }
+#fileTextResults mark[aria-current="true"] { background:var(--accent); color:var(--on-accent); outline:1px solid var(--accent); outline-offset:1px }
 #fileTextStatus, #quickOpenStatus { font:500 var(--type-meta) var(--ui) }
 #fileTextStatus:not(:empty) { margin-inline-start:auto; font-variant-numeric:tabular-nums }
 @media (forced-colors:active) {
@@ -600,8 +603,12 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSidebar #sideFilterToggle { display:grid; place-items:center; width:28px; color:var(--secondary) }
 #workspaceSidebar :is(#new,#sideFilterToggle,#sideUnreadFilter):not(:disabled):hover,
 #workspaceSidebar #sideFilterToggle[aria-expanded="true"] { background:var(--hover) }
-.side-search { display:flex; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); padding:0 6px; margin:2px 0 }
-.side-search input { font:inherit; font-size:.79rem; flex:1; min-width:0; border:0; background:transparent; padding:7px 3px }
+.side-search { display:flex; align-items:center; gap:6px; margin:2px 0 4px }
+.side-search input { font:400 var(--type-control) var(--ui); flex:1; min-width:0; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); padding:6px 8px }
+#workspaceSidebar #sideSearchFilters { display:flex; align-items:center; gap:7px; padding:6px 8px; border:1px solid var(--side-edge); border-radius:6px; background:transparent; font:500 var(--type-control) var(--ui) }
+#sideSearchFilters::after { content:""; width:5px; height:5px; border:solid currentColor; border-width:0 1px 1px 0; transform:translateY(-1px) rotate(45deg) }
+#sideSearchFilters[aria-expanded=true]::after { transform:translateY(2px) rotate(225deg) }
+#workspaceSidebar #sideSearchFilters[aria-expanded=true] { color:var(--accent); background:var(--side-selected) }
 .side-search-filters { display:grid; gap:5px 8px; margin:5px 0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 .side-search-filters label { display:grid; grid-template-columns:4.5em minmax(0,1fr); align-items:center; gap:4px }
 .side-search-filters select { min-width:0; font:500 var(--type-control) var(--ui) }
@@ -615,8 +622,10 @@ body.side-collapsed #workspaceSidebar { display:none }
   .side-search-filters { grid-template-columns:0.9fr 1.1fr }
   .side-search-filters label { grid-template-columns:minmax(0,1fr) }
 }
-#workspaceSidebar #sideQueueFilter { max-width:100%; margin:0 0 4px; padding:3px 8px; border-radius:12px; color:var(--accent); background:var(--side-selected); font:600 var(--type-meta) var(--ui); white-space:normal }
-#workspaceSidebar #sideQueueFilter:hover { background:var(--hover) }
+.side-search-applied { display:flex; flex-wrap:wrap; gap:0 4px }
+.side-search-applied:not(:has(button:not([hidden]))) { display:none }
+#workspaceSidebar .side-search-applied button { max-width:100%; margin:0 0 4px; padding:4px 8px; border-radius:12px; color:var(--accent); background:var(--side-selected); font:600 var(--type-meta) var(--ui); white-space:normal }
+#workspaceSidebar :is(.side-search-applied button,#sideSearchFilters):hover { background:var(--hover) }
 .side-match-location { margin:8px 0 0; padding:3px 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--secondary); font:600 var(--type-meta) var(--ui) }
 .side-session-list,#sideTree,#sideTree ul { padding:0; margin:0; list-style:none }
 .side-session-list,#sideTree { min-height:0; overflow:auto }
@@ -626,8 +635,14 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSidebar .side-session-list button:has(> .side-chat-meta) {
   display:block; min-width:0; min-height:35px; position:relative; padding:5px 8px; color:var(--text);
 }
-#workspaceSidebar .side-chat-meta { display:flex; align-items:center; gap:0 6px; min-width:0; color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow:hidden; white-space:nowrap }
-.side-chat-meta > :not([hidden]) ~ :not([hidden])::before { content:"·"; margin-inline-end:6px; color:var(--secondary) }
+#workspaceSidebar .side-chat-meta { display:flex; align-items:center; gap:0 5px; min-width:0; color:var(--secondary); font:400 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums; overflow:hidden; white-space:nowrap }
+.side-chat-meta > :not([hidden],.side-review-marker) ~ :not([hidden],.side-review-marker)::before { content:"·"; margin-inline-end:5px; color:var(--secondary) }
+.side-chat-meta .side-row-status { gap:4px }
+.side-chat-meta .side-status-icon { width:13px; height:13px }
+/* Keep the review eye in one trailing column, independent of status and date. */
+#workspaceSidebar .side-session-list button:has(> .side-chat-meta .side-review-marker) { padding-inline-end:30px }
+.side-session-list .side-review-marker { position:absolute; inset-inline-end:8px; top:10px }
+.side-session-list .side-chat-compact .side-review-marker { top:50%; transform:translateY(-50%) }
 .side-chat-meta .side-row-status:not([hidden])[data-label]::after { content:attr(data-label) }
 .side-chat-meta > .side-row-status:has([data-status="draft"]) + .side-draft-marker::before { content:none }
 .side-chat-meta .side-row-status[hidden] { display:none }
@@ -648,10 +663,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSidebar .side-session-list button.side-chat-compact {
   display:grid; grid-template-columns:minmax(0,1fr) max-content; align-items:center; gap:6px;
 }
-#workspaceSidebar .side-chat-compact .side-chat-meta { font-variant-numeric:tabular-nums }
 .side-chat-compact .side-chat-meta time::before { content:none }
-.side-chat-compact .side-chat-meta :is(.side-draft-marker,.side-row-status:has([data-status="draft"])) { color:var(--accent) }
-.side-chat-compact .side-chat-meta .side-row-status + .side-unsent { margin-inline-start:-3px }
 #sideProjectsPane #projectChats button[aria-current="true"],
 #workspaceSidebar .side-session-list button[aria-current="true"] { border-radius:4px; box-shadow:inset 2px 0 var(--accent); background:var(--side-selected); color:var(--text); font-weight:600 }
 #workspaceSidebar .side-session-list button:focus-visible { outline-offset:-2px }
@@ -838,7 +850,6 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 @container conversation-pane (max-width:205px) {
   .side-chat-meta > .side-row-status:has([data-status="draft"]) + .side-unsent { display:none }
-  .side-chat-compact .side-row-status:has([data-status="draft"])::after { display:none }
 }
 .side-draft-marker { font:500 var(--type-meta) var(--ui); color:var(--accent); white-space:nowrap }
 .side-footer { flex:none; display:flex; flex-wrap:wrap; gap:5px; margin-top:auto; padding-top:8px }
@@ -879,6 +890,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideTurnDiff .work-remove { background:color-mix(in srgb,#cd6365 18%,transparent) }
 #fileReader #sideOpenCurrent { align-self:flex-start; margin:9px 0 3px; padding:5px 9px; font-size:.8rem; color:var(--accent); background:var(--side-selected) }
 #sideTree ul { margin-left:9px; padding-left:6px; border-left:1px solid var(--side-edge) }
+#sideTree ul:has([aria-current="true"]) { border-left-color:color-mix(in srgb,var(--accent) 60%,var(--side-edge)) }
+#sideTree li:has(> ul [aria-current="true"]) > button .tree-folder { color:var(--accent) }
+#sideTree [aria-expanded="false"] .tree-folder use:last-child,
+#sideTree [aria-expanded="true"] .tree-folder use:first-child { display:none }
 :is(#workspaceSidebar,#projectToolDrawer) #sideTree button { width:100%; min-height:29px; display:flex; align-items:center; gap:9px; padding:4px 8px; background:transparent; text-align:left; font:400 var(--type-control) var(--ui); overflow-wrap:anywhere }
 :is(#workspaceSidebar,#projectToolDrawer) #sideTree button[aria-current="true"] { background:var(--side-selected) }
 #sideTree .side-muted { padding:3px 6px }
@@ -896,9 +911,9 @@ body.side-collapsed #workspaceSidebar { display:none }
   grid-column:2; color:light-dark(#854b0a,#f6cb86);
 }
 #sideTree :is([data-change="Chat"],[data-change="New"]) .tree-change .ui-icon { grid-column:2 }
-#sideTree .tree-disclosure { width:11px; height:11px }
+#sideTree .tree-disclosure { width:13px; height:13px; stroke-width:2 }
 :is(#workspaceSidebar,#projectToolDrawer) #sideTree button[data-path] { gap:5px }
-#sideTree button[data-path]:not([aria-expanded])::before { content:""; flex:0 0 11px }
+#sideTree button[data-path]:not([aria-expanded])::before { content:""; flex:0 0 13px }
 #sideTree [aria-expanded="false"] .tree-disclosure { transform:rotate(-90deg) }
 #sideFindFile,#sideFindText { display:inline-flex; align-items:center; gap:5px }
 #sideFindFile .ui-icon,#sideFindText .ui-icon,.side-browser-tools .ui-icon,.file-history-button .ui-icon { width:15px; height:15px }
@@ -1106,9 +1121,6 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 }
 #projectDiffPane[data-split] > .side-heading { grid-column:1/-1 }
 #projectDiffPane[data-split] :is(#projectDiffPicker,.project-diff-content) { display:flex; flex-direction:column; gap:8px; min-width:0; overflow:auto }
-#projectDiffPane[data-split] .project-diff-filters { margin:0; gap:6px }
-#projectDiffPane[data-split] .project-diff-filters input { flex-basis:100% }
-#projectDiffPane[data-split] .project-diff-filters select { flex-grow:1 }
 #projectDiffPane[data-split] #projectDiffList { flex:1 0 5rem; max-height:none }
 #projectDiffPath, #projectDiffName { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font:600 var(--type-control) var(--ui) }
 #projectDiffPosition { color:var(--secondary); font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums }
@@ -1119,8 +1131,8 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #projectDiffDivider::before { content:""; width:4px; height:26px; border-radius:3px; background:var(--secondary) }
 #projectDiffDivider:is(:hover,:focus-visible)::before { background:var(--accent) }
 #projectDiffGroups {
-  display:flex; flex:none; flex-wrap:wrap; gap:3px; border-block:1px solid var(--side-edge);
-  padding-block:3px; font-variant-numeric:tabular-nums;
+  display:flex; flex:1 1 max-content; flex-wrap:wrap; gap:3px;
+  font-variant-numeric:tabular-nums;
 }
 #projectDiffGroups:empty { display:none }
 #projectToolDrawer #projectDiffGroups button {
@@ -1134,7 +1146,7 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #projectDiffList:empty { display:none }
 #projectDiffList ul { list-style:none; padding:0; margin:0 }
 #projectDiffList > li + li { margin-top:5px; border-top:1px solid var(--side-edge) }
-#projectDiffGroups:not(:has([aria-expanded=true] ~ [aria-expanded=true])) + #projectDiffList h3 { display:none }
+#projectDiffPicker:not(:has(#projectDiffGroups [aria-expanded=true] ~ [aria-expanded=true])) #projectDiffList h3 { display:none }
 #projectDiffList h3 {
   position:sticky; top:0; margin:0; padding:5px 8px; z-index:1; background:var(--side-bg);
   color:var(--secondary); font:600 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums;
@@ -1155,27 +1167,47 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
   overflow:auto; padding:10px; border:1px solid var(--border); border-radius:8px;
   background:var(--surface); box-shadow:0 6px 20px #0003;
 }
-.project-diff-switcher:has(#projectDiffFileBar:not([hidden])) #projectDiffGroups:not(:empty) {
-  position:sticky; top:-10px; z-index:2; background:var(--surface);
+.project-diff-switcher:has(#projectDiffFileBar:not([hidden])) .project-diff-filters {
+  position:sticky; top:-10px; z-index:2; background:var(--surface); padding-block:6px;
 }
 .project-diff-switcher:has(#projectDiffFileBar:not([hidden])) #projectDiffList { max-height:none; overflow:visible }
 .project-diff-switcher:has(#projectDiffFileBar:not([hidden])) #projectDiffList h3 { position:static }
 #projectDiffPane[data-file-collapsed] .project-diff-switcher #projectDiffPicker { display:none }
-.project-diff-filters { display:flex; flex-wrap:wrap; gap:4px; margin-block:6px }
+.project-diff-filters { display:flex; flex:none; flex-wrap:wrap; gap:4px 6px }
+.diff-path-filter { display:flex; gap:4px; flex:1 1 9rem; min-width:0 }
 .project-diff-filters input {
-  flex:1 1 11ch; min-width:0; border:1px solid var(--border); border-radius:6px; padding:5px 8px;
-  background:var(--field); color:var(--text); font:400 var(--type-control) var(--ui);
+  flex:1; min-width:0; border:1px solid var(--border); border-radius:6px; padding:4px 6px;
+  background:var(--field); color:var(--text); font:400 var(--type-meta) var(--ui); min-height:30px;
 }
-.project-diff-filters select { flex:1 1 auto; max-width:100%; min-width:0 }
-/* Keep every filter reachable when the review shares space with the chat.
-   Wrap only when the selected filter labels no longer fit side by side. */
+#projectToolDrawer #projectDiffFiltersToggle {
+  anchor-name:--diff-filters; display:flex; align-items:center; justify-content:center; min-width:30px;
+  gap:3px; border:1px solid var(--side-edge); font-variant-numeric:tabular-nums;
+}
+#projectDiffFiltersToggle .ui-icon { width:16px; height:16px }
+#projectDiffFilterCount:empty { display:none }
+#projectToolDrawer #projectDiffFiltersToggle:has(#projectDiffFilterCount:not(:empty),+ :popover-open) {
+  color:var(--accent); background:var(--side-selected);
+}
+#projectDiffFilters {
+  position:fixed; margin:0; inset:auto; position-anchor:--diff-filters; top:calc(anchor(bottom) + 4px); right:anchor(right);
+  position-try-fallbacks:flip-inline,flip-block,flip-block flip-inline;
+  width:min(15rem,calc(100vw - 24px)); padding:12px; color:var(--text); background:var(--surface);
+  border:1px solid var(--side-edge); border-radius:8px; box-shadow:0 6px 20px #0003;
+}
+#projectDiffFilters:popover-open { display:grid; gap:10px }
+#projectDiffFilters label { display:grid; gap:4px; font:500 var(--type-meta) var(--ui); color:var(--secondary) }
+#projectDiffFilters select { min-width:0; width:100%; min-height:32px; font:400 var(--type-control) var(--ui) }
+#projectToolDrawer #projectDiffClearFilters { justify-self:end; color:var(--accent) }
+.diff-review-strip { display:flex; flex:none; flex-wrap:wrap; align-items:center; gap:2px 12px }
+.diff-review-strip:has(#projectDiffPathBar[hidden]):has(#diffProgress[hidden]) { display:none }
+#projectDiffPane .diff-review-strip #projectDiffPathBar { flex:1 1 19rem }
+#projectDiffPane .diff-review-strip #diffProgress { flex:1 1 23rem; min-width:0 }
+#projectDiffPane[data-split] .diff-review-strip {
+  padding-bottom:4px; border-bottom:1px solid var(--side-edge);
+}
 #projectDiffPane:not([data-split]) {
-  gap:6px;
+  gap:4px;
   & > .side-heading { container:diff-heading / inline-size }
-  & .project-diff-filters { flex:none; margin:0 }
-  & .project-diff-filters :is(input,select) { font:var(--type-meta) var(--ui); padding:4px 6px; min-height:30px }
-  & .project-diff-filters input { flex:2 1 6rem }
-  & .project-diff-filters select { field-sizing:content }
   & #diffProgress .diff-completion { flex-basis:9rem }
   & #diffProgress .diff-review-actions { flex-basis:auto }
 }
