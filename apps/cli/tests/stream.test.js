@@ -103,7 +103,11 @@ test("installed CLI lists, toggles, selects and reports loaded resources",async 
     await fs.writeFile(file,body);
   }
   const scope=["--workspace",root], args=["run",...scope,"--prompt","Check figures"];
-  const [entry]=await json(["skills","list",...scope]);
+  const skills=await json(["skills","list",...scope]);
+  const entry=skills.find(item=>item.id===skill);
+  assert.deepEqual(skills.filter(item=>item.scope==="builtin" && item.onDemand).map(item=>item.name).sort(),
+    ["Find a past decision","Manage background jobs","Scheduled follow-ups","Trace a memory"]);
+  assert.match((await run(["skills","list",...scope])).out,/Trace a memory.*on demand/);
   assert.equal(entry.id,skill);
   assert.equal(entry.enabled,true);
   assert.equal(entry.tokens,6);
@@ -117,7 +121,7 @@ test("installed CLI lists, toggles, selects and reports loaded resources",async 
   assert.match(requests.at(-1).messages[0].content,/Review all figures/);
   const resume=[...args,"--session",first.at(-1).sessionId];
   await json(["skills","off","--id",skill,...scope]);
-  assert.equal((await json(["skills","list",...scope]))[0].enabled,false);
+  assert.equal((await json(["skills","list",...scope])).find(item=>item.id===skill).enabled,false);
   assert.deepEqual((await json(resume)).loadedSkills,[]);
   assert.doesNotMatch(requests.at(-1).messages[0].content,/Check the color palette/);
   await json(["skills","on","--all",...scope]);
