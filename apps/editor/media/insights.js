@@ -7,7 +7,7 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding) {
     return currency + " " + value.toLocaleString(undefined,{maximumSignificantDigits:6});
   }
   let cost, compact, estimate;
-  const gitReview=gitReviewControls(by,post,appendFinding);
+  const gitReview=gitReviewControls(by,post,appendFinding,desktop);
   const history=inferenceHistory(by,desktop);
   const requests=requestUsage(by,post,history,()=>estimate,desktop);
   const mixModel = by("usageMixModel");
@@ -97,11 +97,17 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding) {
     // Never round a nonzero cost to zero or obscure a tiny threshold or mixed currencies.
     const tiny = desktop && counted?.total>0 && counted.total<.001 &&
       (cost.budget ? cost.budget.amount>=.001 : cost.currencies.length===1);
-    const amount = tiny ? (spent.startsWith("~") ? "Est. " : "")+"< "+charge(counted.currency,.001) : "Cost "+spent;
-    budgetButton.textContent = [amount+" / "+limit,...other,...(partial && spent!=="Unknown" ? ["partial cost"] : [])].join(" · ");
+    const amount = tiny ? (spent.startsWith("~") ? "Est. " : "")+"< "+charge(counted.currency,.001) : spent;
+    // Keep currency codes for mixed or incomplete histories. The compact
+    // desktop pair uses the same precision and exposes full details on focus.
+    const usd = desktop && !partial && !other.length && (cost.budget?.currency ?? counted?.currency)==="USD" &&
+      (cost.currencies?.length ?? 0)<=1;
+    const pair = usd ? amount.replace("USD ","$")+" / "+limit.replace("USD ","$") :
+      (tiny ? "" : "Cost ")+amount+" / "+limit;
+    budgetButton.textContent = [pair,...other,...(partial && spent!=="Unknown" ? ["partial cost"] : [])].join(" · ");
     budgetButton.title = costText(cost,true)+". "+(cost.budget ? "Spending limit "+limit+"." : "No spending limit.")+
       (budgetButton.disabled ? " Choose a workspace to edit." : " Edit conversation spending limit.");
-    if (tiny) budgetButton.setAttribute("aria-description",budgetButton.title);
+    if (tiny || usd) budgetButton.setAttribute("aria-description",budgetButton.title);
   }
   function renderSpending(summary) {
     const label = by("insightCost"), details = by("usageCostDetails"), meter = by("usageSpendingMeter");
@@ -174,7 +180,7 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding) {
       else if (share) summary = share;
       else if (known) summary = "~"+format(estimatedTokens)+" tokens";
       if (overLimit) label.textContent = summary;
-      else if (share) label.textContent = contextPercent+" context";
+      else if (share) label.textContent = contextPercent;
       else label.textContent = known ? summary : "Context —";
       openButton.dataset.overBudget = String(overLimit);
       openButton.setAttribute("aria-label","Next request · "+summary+". View conversation usage");
@@ -326,7 +332,7 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding) {
   };
 }
 
-function gitReviewControls(by,post,appendFinding) {
+function gitReviewControls(by,post,appendFinding,desktop) {
   const dialog=by("gitReviewDialog"),scope=by("gitReviewScope"),ref=by("gitReviewRef"),run=by("runGitReview");
   const results=by("gitReviewResults"),status=by("gitReviewStatus");
   const panel=by("gitReviewCoverage"),files=by("gitReviewFiles"),summary=by("gitReviewSummary");
@@ -382,14 +388,17 @@ function gitReviewControls(by,post,appendFinding) {
     history.replaceChildren();
     visibleOnly.hidden=confirmPanel.hidden=true;
   }
+  function coverageOf(row) {
+    return row.input.disabled ? "excluded" : !row.input.checked ? "unchecked" :
+      row.partial ? "partial" : row.hunks ? "included" : "excluded";
+  }
   function applyFilters() {
     const query=pathFilter.value.trim().toLowerCase();
     const active=!!(query || stage.value || filter.value);
     let visible=0,hiddenSelected=0,canSelect=false,canClear=false;
     for (const row of rows) {
       const {input,label}=row;
-      const coverage=input.disabled ? "excluded" : !input.checked ? "unchecked" :
-        row.partial ? "partial" : row.hunks ? "included" : "excluded";
+      const coverage=coverageOf(row);
       label.hidden=!row.path.textContent.toLowerCase().includes(query) || !!stage.value && stage.value!==row.scope ||
         !!filter.value && filter.value!==coverage;
       if (label.hidden) { if (input.checked) hiddenSelected++; continue; }
@@ -468,7 +477,10 @@ function gitReviewControls(by,post,appendFinding) {
       return;
     }
     if (panel.hidden) status.textContent="Checking local changes…";
-    else summary.textContent="Updating coverage…";
+    else {
+      summary.textContent="Updating coverage…";
+      if (desktop) by("gitReviewLimits").textContent="";
+    }
     const send=()=>{
       if (dialog.open && current===ticket) {
         const hunkSelection=Object.fromEntries([...omissions].filter(([id])=>selection?.includes(id)));
@@ -576,7 +588,7 @@ function gitReviewControls(by,post,appendFinding) {
       renderParts(row,item);
       row.input.disabled=item.blocked;
       const count=item.hunks+(item.hunks===1 ? " hunk" : " hunks");
-      const state=item.reason ? (item.hunks ? count+" · partial" : item.reason) : item.selected ? count : row.done ? "Reviewed" : "Not selected";
+      const state=item.reason ? (item.hunks ? count+" · partial"+(desktop ? " · "+item.reason : "") : item.reason) : item.selected ? count : row.done ? "Reviewed" : "Not selected";
       row.state.textContent=update ? update+" · "+state : state;
       row.state.className=item.reason ? "git-exclusion" : "";
       row.state.title=item.reason || "";
@@ -599,12 +611,40 @@ function gitReviewControls(by,post,appendFinding) {
     else if (loaded && refreshTicket===ticket) updates.textContent="Selection kept.";
     loaded=true;
     const c=m.coverage,extra=c.changes-rows.length;
-    summary.textContent=m.selected+" selected · "+c.hunks+(c.hunks===1 ? " hunk" : " hunks")+" · ~"+m.tokens.toLocaleString()+" input tokens";
-    summary.title="Estimated input for the initial review. Verifying potential findings can use another call.";
-    by("gitReviewLimits").textContent=c.reviewed+" of "+c.changes+(c.changes===1 ? " change" : " changes")+" included · "+
-      c.partial+" partial · "+c.skipped+" excluded"+(extra ? " · Showing the first "+rows.length+" changes" : "")+
-      " · Up to 40 changes and 32 hunks"+(m.resolved ? " · Commit "+m.resolved.slice(0,12) : "");
-    by("gitReviewLimits").title=m.resolved || "";
+    const limits=by("gitReviewLimits");
+    const estimate=m.selected+" selected · "+c.hunks+(c.hunks===1 ? " hunk" : " hunks")+" · ~"+m.tokens.toLocaleString()+" input tokens";
+    const help="Estimated input for the initial review. Verifying potential findings can use another call.";
+    const bounds=" · Up to 40 changes and 32 hunks"+(m.resolved ? " · Commit "+m.resolved.slice(0,12) : "");
+    if (desktop) {
+      // Engine skipped totals also include unchecked paths and paths beyond the preview limit.
+      // Only link counts that can actually be found with the corresponding filter.
+      const excluded=rows.filter(row=>coverageOf(row)==="excluded").length;
+      summary.textContent=c.reviewed+" included";
+      for (const [kind,count] of [["partial",c.partial],["excluded",excluded]]) {
+        if (!count) continue;
+        const show=document.createElement("button");
+        show.type="button";
+        show.textContent=count+" "+kind;
+        show.title="Show "+kind+" changes and reasons";
+        show.setAttribute("aria-controls","gitReviewFiles");
+        show.onclick=()=>{
+          resetFilters();
+          filter.value=kind;
+          applyFilters();
+          files.scrollTop=0;
+          filter.focus();
+        };
+        summary.append(" · ",show);
+      }
+      limits.textContent=estimate+(extra ? " · "+extra+" beyond preview limit" : "")+bounds;
+      limits.title=[help,m.resolved].filter(Boolean).join(" ");
+    } else {
+      summary.textContent=estimate;
+      summary.title=help;
+      limits.textContent=c.reviewed+" of "+c.changes+(c.changes===1 ? " change" : " changes")+" included · "+
+        c.partial+" partial · "+c.skipped+" excluded"+(extra ? " · Showing the first "+rows.length+" changes" : "")+bounds;
+      limits.title=m.resolved || "";
+    }
     for (const result of batches) {
       if (result.resolved && (result.resolved!==m.resolved || result.head!==m.head) ||
           [...result.stamps].some(([id,stamp])=>!rows.some(row=>row.id===id && (!row.stamp || row.stamp===stamp)))) result.stale=true;

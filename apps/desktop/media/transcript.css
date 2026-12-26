@@ -190,6 +190,19 @@
 :is(#chat,#exchangeReply) .reply-table :is(td,th) { overflow-wrap:normal; border-width:0 0 1px }
 :is(#chat,#exchangeReply) .reply-table tbody tr:not(:last-child) td { border-bottom-color:color-mix(in srgb,var(--side-edge) 65%,transparent) }
 :is(#chat,#exchangeReply) .reply-table th { position:sticky; top:0; z-index:2; background:color-mix(in srgb,var(--text) 5%,var(--canvas)); font-weight:600 }
+/* The horizontal scroller is the sticky containing block. As it crosses the
+   top of the chat, advance the inset by exactly the distance scrolled. The
+   table still bounds its own headings and owns horizontal positioning. */
+#chat .turn-body > .reply-table { view-timeline:--inline-table block }
+#chat .turn-body > .reply-table th {
+  animation:pin-table-heading linear both;
+  animation-timeline:--inline-table;
+  animation-range:exit-crossing 0% exit-crossing 100%;
+}
+@keyframes pin-table-heading {
+  from { top:0 }
+  to { top:var(--table-height,100%) }
+}
 #chat .reply-table :is(td,th):first-child {
   position:sticky; inset-inline-start:0; z-index:1;
   max-width:min(24ch,36cqi); min-width:min(9ch,25cqi); overflow-wrap:anywhere;
@@ -277,6 +290,12 @@
   background: light-dark(#f1f5f8,#141c20);
 }
 #chat .code-block pre code { font-size:.875rem; line-height:1.55 }
+/* Let long source lines use the same extra space as wide tables. Short
+   snippets stay aligned with the rest of the answer. */
+#chat .turn-body > .code-block:not(.single-line-code) {
+  width:max-content; min-width:100%; justify-self:unsafe center;
+  max-width:max(100%,calc(100cqi - 2 * var(--workbench-gutter)));
+}
 #chat .code-toolbar {
   display: flex;
   align-items: center;

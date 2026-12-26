@@ -291,8 +291,14 @@ function createDesktopTranscript(chat, openRestart) {
       const text = "Cols "+visible+" of "+columns.length;
       if (range.textContent!==text) range.textContent=text;
     }
-    const sizes = new ResizeObserver(showColumns);
-    sizes.observe(wrapper);
+    const sizes = new ResizeObserver(entries=>{
+      // The view timeline includes any non-overlay horizontal scrollbar.
+      // Percentage sticky insets alone would drift by its thickness.
+      for (const entry of entries) if (entry.target===wrapper)
+        wrapper.style.setProperty("--table-height",entry.borderBoxSize[0].blockSize+"px");
+      showColumns();
+    });
+    sizes.observe(wrapper,{box:"border-box"});
     sizes.observe(grid);
     wrapper.addEventListener("scroll",showColumns);
     const expand = element("button","transcript-copy","Expand");
@@ -580,13 +586,27 @@ function createDesktopTranscript(chat, openRestart) {
       jump.type="button";
       jump.title="Jump to the first failed command and its recorded output";
       jump.setAttribute("aria-controls",target.id);
+      function revealFailure() {
+        if (!panel.open) return;
+        const viewport=chat.getBoundingClientRect();
+        const start=target.getBoundingClientRect().top;
+        const end=target.querySelector(".work-invocation").getBoundingClientRect().bottom;
+        // Stop at the command after the first diagnostic. If both won't fit,
+        // keep the start of the failure in view instead of skipping the error.
+        chat.scrollTop+=Math.min(start-viewport.top,Math.max(0,end+6-viewport.bottom));
+      }
+      // Only a deliberate opening should move the reader. Search, restored
+      // panels and incoming output manage their own reading positions.
+      summary.onclick=()=>{
+        if (!panel.open) panel.addEventListener("toggle",revealFailure,{once:true});
+      };
       jump.onclick=event=>{
         event.preventDefault();
         event.stopPropagation();
         panel.open=true;
         panel.dispatchEvent(new Event("reveal-work"));
         target.focus({preventScroll:true});
-        target.scrollIntoView({block:"start",inline:"nearest"});
+        revealFailure();
       };
       label.append(jump);
     }
