@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld("codefactory", {
   updateState: () => ipcRenderer.invoke("codefactory:update-state"),
   checkForUpdates: () => ipcRenderer.invoke("codefactory:update", "check"),
   installUpdate: () => ipcRenderer.invoke("codefactory:update", "install"),
+  cancelUpdateRestart: () => ipcRenderer.invoke("codefactory:update", "cancelRestart"),
   onUpdateState: fn => ipcRenderer.on("codefactory:update-state", (_event, state) => fn(state)),
   files: request => ipcRenderer.invoke("codefactory:files", request),
   searchConversations: request => ipcRenderer.invoke("codefactory:search-conversations", request),

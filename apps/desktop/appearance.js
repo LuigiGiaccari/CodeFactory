@@ -86,11 +86,16 @@ document.addEventListener("DOMContentLoaded", () => {
   version.textContent = "v" + window.codefactory.currentVersion;
   const updateStatus = document.getElementById("desktop-update-status");
   const restartStatus = document.getElementById("desktop-restart-status");
+  let waitingForRestart = false;
   function renderUpdate(state) {
     if (!state) return;
-    if (state.phase !== "staged") restartStatus.textContent = "";
-    updateButton.disabled = ["checking", "downloading", "staged", "restarting"].includes(state.phase);
-    installButton.hidden = !state.canInstall || state.phase !== "staged";
+    const waiting = state.phase === "waiting";
+    waitingForRestart = waiting;
+    if (waiting) restartStatus.textContent = state.message;
+    else if (state.phase !== "staged") restartStatus.textContent = "";
+    updateButton.disabled = ["checking", "downloading", "staged", "waiting", "restarting"].includes(state.phase);
+    installButton.textContent = settingsInstall.textContent = waiting ? "Cancel scheduled restart" : "Restart to update";
+    installButton.hidden = !state.canInstall || (state.phase !== "staged" && !waiting);
     settingsInstall.hidden = installButton.hidden;
     updateButton.hidden = !settingsInstall.hidden;
     notice.hidden = state.phase !== "available" && state.phase !== "error";
@@ -133,7 +138,7 @@ document.addEventListener("DOMContentLoaded", () => {
   for (const button of [installButton, settingsInstall]) button.addEventListener("click", async () => {
     if (button === settingsInstall) settings.close();
     restartStatus.textContent = "";
-    const state = await runUpdate(window.codefactory.installUpdate);
+    const state = await runUpdate(waitingForRestart ? window.codefactory.cancelUpdateRestart : window.codefactory.installUpdate);
     if (state?.phase !== "restarting") restartStatus.textContent = updateStatus.textContent;
   });
 });

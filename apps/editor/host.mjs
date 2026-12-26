@@ -28,6 +28,8 @@ export function createChatHost(api) {
   let cleanupTimer;
   let scheduleTimer, offeredSchedule, scheduleRead = 0;
   const scheduledTrigger = Symbol("scheduled occurrence");
+  const desktopContinuation = Symbol("desktop continuation");
+  let runningTurn;
   let restartReview, restartOrigin, restartTrail = [];
   const lifetime=new AbortController();
   const usageReads=new Set(["copyUsageSummary","saveUsageSummary","getRequestInsights"]);
@@ -1131,7 +1133,7 @@ export function createChatHost(api) {
         await resume(instance,message.sessionId,message.focusIndex,message.focusText);
       } else if (message.type === "run" || message.type==="executePlan") {
         const scheduledId = message[scheduledTrigger];
-        const usesAttachments = message.type === "run" && !message.queued && !message.recalled && message.resumeFailedTurn === undefined;
+        const usesAttachments = message.type === "run" && !message.queued && !message.recalled && message.resumeFailedTurn === undefined && !message[desktopContinuation];
         const retryAttachments=message.retryAttachments;
         const attemptedAttachments=usesAttachments ? retryAttachments ?? context.references() : [];
         if (scheduledId && (message.conversationKey !== conversationKey || lifetime.signal.aborted)) return;
@@ -1181,6 +1183,11 @@ export function createChatHost(api) {
             sessionId,
             prompt: message.prompt,
             resumeFailedTurn: message.resumeFailedTurn,
+            interruptedTurn: message[desktopContinuation],
+            onTurnSaved(route) {
+              runningTurn.route = route;
+              if (runningTurn.suspending) controller.abort();
+            },
             customizations:draftCustomizations,
             scheduledId,onScheduledStart:start,
             onScheduleChanged:owner=>api.scheduleChanged?.(api.getEngineScope?.(),workspace,owner),
@@ -1201,7 +1208,7 @@ export function createChatHost(api) {
             attachments: queuedFiles ? queuedFiles.values(refs) : usesAttachments ? context.values(retryAttachments) : [],
             attachmentHeadings: queuedFiles ? queuedFiles.receiptHeadings(refs) : usesAttachments ? context.receiptHeadings(retryAttachments) : undefined,
             editorTools: api.editorContext?.tools,
-            rememberModel:typeof message.model === "string",
+            rememberModel:typeof message.model === "string" && !message[desktopContinuation],
             model: message.model || undefined,
             profile: message.profile || undefined,
             signal: controller.signal,
@@ -1257,6 +1264,11 @@ export function createChatHost(api) {
           if (queuedFiles) await queuedFiles.reset();
           await refreshSession(result.sessionId);
         } catch (error) {
+          if (runningTurn.suspending && controller.signal.aborted && error.sessionId && Number.isSafeInteger(error.userMessageIndex) &&
+              error.lastTurn?.outcome === "cancelled") {
+            runningTurn.interrupted = {sessionId:error.sessionId,start:error.userMessageIndex,endedAt:error.lastTurn.endedAt,
+              ...runningTurn.route,sideQuestion:message.sideQuestion === true,forwardedPrompt:message.forwardedPrompt === true};
+          }
           if (error.providerReportUnavailable) post("notice",{text:"Could not save the local provider failure report."});
           if (scheduledId && !started) {
             if (error.code !== "SESSION_BUSY" && !lifetime.signal.aborted)
@@ -1473,6 +1485,7 @@ export function createChatHost(api) {
       steering = [];
       runRequested = true;
       busy = new AbortController();
+      runningTurn = {};
     }
     const foreground = !["ready","historyPage","jobList","inbox",...usageReads].includes(message.type);
     const changesContext = startsRun ||
@@ -1492,8 +1505,9 @@ export function createChatHost(api) {
       }
       return dispatch(message);
     });
-    if (startsRun) return result.finally(() => {
+    if (startsRun) return runningTurn.done = result.finally(() => {
       runRequested = false;
+      runningTurn = undefined;
       activeUsageSession = undefined;
       activeJobSession = undefined;
       busy = undefined;
@@ -1558,6 +1572,24 @@ export function createChatHost(api) {
     });
   }
   return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, closeSavedTab, discardAttachmentDraft:context.discardParked,
+    async suspendForShutdown() {
+      const turn = runningTurn;
+      if (!turn) return;
+      // Stop after the first journal save even if the user closed the app
+      // immediately after Send. A prior manual Stop remains a cancellation.
+      if (busy && !busy.signal.aborted) {
+        turn.suspending = true;
+        if (turn.route) busy.abort();
+      }
+      await turn.done;
+      return turn.interrupted;
+    },
+    continueAfterShutdown(turn) {
+      if (turn.sessionId !== sessionId || !selectionTarget()) return;
+      return handle({type:"run",conversationKey,model:turn.model,profile:turn.profile,
+        sideQuestion:turn.sideQuestion,forwardedPrompt:turn.forwardedPrompt,[desktopContinuation]:turn,
+        prompt:"Continue the task interrupted by Desktop shutdown from its saved progress. Use the existing tool results and completed changes. Check the current state before retrying an action with an uncertain outcome."});
+    },
     async queueFiles(request) {
       if (lifetime.signal.aborted) throw Error("The conversation is closed.");
       if (request.action==="commit" || request.action==="abandon") {
