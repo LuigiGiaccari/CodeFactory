@@ -14,8 +14,7 @@ export async function manage(engine,command,action,v,signal) {
   if (command==="memory") {
     // CLI conversations use the current repository as their project.
     const args={...context,id:v.id,scope:v.scope==="project" ? "workspace" : v.scope,text:v.text,applyMode:v.apply};
-    if (action==="suggestions") return engine.memorySuggestions(context);
-    if (action==="approve") return engine.approvePreference(args);
+    if (action==="path") return engine.memoryFilePath({...args,scope:args.scope ?? "user"});
     if (action==="collect-on" || action==="collect-off")
       return engine.memorySettings({...context,learnFromTurns:action==="collect-on"});
     if (action==="lessons") return engine.listProjectLessons(context);

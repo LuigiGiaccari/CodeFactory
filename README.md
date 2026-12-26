@@ -387,13 +387,13 @@ Target: Installed CLI template test
 Confirmed fix: Add the template to the packaging manifest.
 ```
 
-After a completed interactive turn with tools enabled, CodeFactory automatically saves explicit project decisions and working preferences in your own words. It also learns supported foreground build, test, packaging and generation commands that actually passed. A named project shares decisions across its folders and recalls workflows in the folder where they ran. Standalone chats use workspace memory. Collection runs as part of the existing turn.
+With memory enabled, CodeFactory learns during interactive turns. It saves project decisions and supported commands that actually passed. A named project shares decisions across its folders and recalls workflows in the folder where they ran. Standalone chats use workspace memory.
 
-Desktop and VS Code show the saved text beside the composer. **View** opens the note with a link to its source turn. **Undo** removes it from future recall and keeps the same observation from being collected again. Open **Memory** to review earlier notes or clear **Learn project decisions, preferences, and successful workflows**. The CLI reports saved notes and their management commands after a turn.
+**Global memory is automatic.** A portable preference such as “I prefer metric units” can reach another project's next relevant turn after a single conversation. The model can also distill a reusable lesson into a short global or project note using evidence from the conversation. Notes are committed after the turn completes. No approval or separate extraction request is needed.
 
-**User memory** holds personal notes across projects that use the same CodeFactory data directory. A working preference observed in two distinct projects becomes a global suggestion. Choose **Use globally** beside the suggestion or in **Memory** to approve it. The resulting global note also offers **View** and **Undo**. The CLI equivalents are `codefactory memory suggestions` and `codefactory memory approve --id <note-id>`.
+Desktop and VS Code show the saved text with **View** and **Undo**. In **Memory**, select a note or scope and choose **Open Markdown file** to edit it directly. Desktop also lists the files in **Settings → Files**. The CLI prints the path with `codefactory memory path --scope user` or `codefactory memory path --scope workspace --workspace <dir>`. Global notes live in `memory/personal.md`, named-project notes in `memory/project.md` under that project’s private data directory, and workspace files in `memory/<workspace-key>.md`.
 
-In Desktop, open **Settings → Files** to read the active provider profile, global memory, or the displayed workspace’s memory. A named project also has its own memory file shared across its folders. The viewer shows the file path. Choose **Open in default app** to edit an existing JSON file in its associated application.
+Edit the note text beneath its HTML comment, or delete the note. Each turn reads the current Markdown from disk. Existing JSON notes migrate automatically with their IDs and apply modes. A private index retains fingerprints so deleting an automatic note or its entire Markdown file keeps the same observation from being learned again. You can pause collection in **Memory** while retaining recall.
 
 Open **Memory** to add, edit, search, or remove manual notes. In a Desktop project, choose the project-wide scope to share a note across its folders. Closing the dialog with unsaved edits lets you save them, discard them, or keep editing.
 

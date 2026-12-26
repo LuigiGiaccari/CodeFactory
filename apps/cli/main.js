@@ -45,8 +45,8 @@ const help = `CodeFactory CLI ${version}
   codefactory memory app
   codefactory memory list|view|add|edit|remove|on|off|settings [--scope user|project|workspace] [--text <note>] [--id <id>] [--apply relevant|always]
   codefactory memory lessons|learn-on|learn-off [--workspace <dir>]
-  codefactory memory suggestions|collect-on|collect-off [--workspace <dir>]
-  codefactory memory approve --id <suggested-note-id> [--workspace <dir>]
+  codefactory memory path [--scope user|workspace] [--workspace <dir>]
+  codefactory memory collect-on|collect-off [--workspace <dir>]
   codefactory memory correct (--id <id> | --target <check> --symptom <error>) --remedy <confirmed fix>
   codefactory memory forget --id <lesson-id> [--workspace <dir>]
   codefactory worktree create|list|inspect|apply|remove|preview|publish [--id <id>] [--base <ref>] [--title <title>] [--confirm <id>]
@@ -397,7 +397,6 @@ async function main() {
   const access = reviewAccess(reader, questionOptions);
   const approveBudget = async pause => !!reader && (await reader.question(pause.display + "\nRaise this conversation budget to " +
     pause.currency + " " + pause.next + " and continue [y/N] ", questionOptions)).toLowerCase() === "y";
-  const approveMemory = async ({scope,text})=>!!reader && (await reader.question("Save private "+scope+" note "+JSON.stringify(text)+"? [y/N] ",questionOptions)).toLowerCase()==="y";
   if (command==="review") {
     try {
       const selected=["uncommitted","base","commit"].filter(key=>values[key]!==undefined && values[key]!==false);
@@ -421,7 +420,7 @@ async function main() {
     const collect = artifactOutput ? await trackArtifacts(values.workspace,values["artifacts-dir"]) : undefined;
     let pendingText="";
     const result = await engine.run({ prompt:executePlan?undefined:prompt, sessionId, sideQuestion:values["side-question"],
-      mode:executePlan?"act":mode,executePlan,approveMemory,approveBudget,profile: values.profile, model: values.model,
+      mode:executePlan?"act":mode,executePlan,approveBudget,profile: values.profile, model: values.model,
       outputFormat, reviewModel:values["review-model"], customizations,
       workspace: values.workspace, paths: values.path, attachments, signal: controller.signal, approveEdit, approveCommand, ...access,
       allowAutoCommand: approvalFile ? approveCommand : undefined, toolsEnabled: !values["no-tools"],
@@ -453,9 +452,8 @@ async function main() {
     if (result.memoryWarning) process.stderr.write(result.memoryWarning+"\n");
     if (!values.json && !streaming && !artifactOutput) for (const note of result.memoryUpdates ?? []) {
       process.stderr.write("Memory in "+terminalValue(path.resolve(values.workspace || "."))+"\n");
-      if (!note.suggestionOnly) process.stderr.write("Saved to project memory: "+terminalValue(note.text)+"\n"+
+      process.stderr.write("Saved to "+(note.scope==="user" ? "global" : "project")+" memory: "+terminalValue(note.text)+"\n"+
         "View: codefactory memory view --id "+note.id+"  |  Undo: codefactory memory remove --scope "+note.scope+" --id "+note.id+"\n");
-      if (note.suggestGlobal) process.stderr.write("Recurring preference: "+terminalValue(note.text)+"\nApprove: codefactory memory approve --id "+note.id+"\n");
     }
     if (result.providerReportUnavailable) process.stderr.write("Could not save the local provider failure report.\n");
     else if (result.lastProviderReportId && !values.json && !streaming)

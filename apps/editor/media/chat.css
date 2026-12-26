@@ -527,5 +527,5 @@ input.resource-switch:checked { background:var(--accent,var(--vscode-button-back
 #subagentCount { cursor:pointer; font:inherit; justify-self:start }
 #rewriteDialog pre { max-height:none; overflow:visible }
 #memoryNotices { max-height:6rem; overflow:auto; overflow-wrap:anywhere; font-size:.9em }
-#memoryNotices > div,#memorySuggestions > div { padding:.25em 0 }
-#memoryNotices button,#memorySuggestions button { margin-inline-start:.35em }
+#memoryNotices > div { padding:.25em 0 }
+#memoryNotices button { margin-inline-start:.35em }

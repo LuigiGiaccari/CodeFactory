@@ -292,21 +292,25 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.locator("#new").click();
   await complete(fixture.prompts.remember,[fixture.userNote,fixture.workspaceNote].join(" "));
   await complete(fixture.prompts.preference,"Understood.");
-  const learned=page.locator("#memoryNotices > div").filter({hasText:fixture.prompts.preference});
-  await learned.filter({hasText:"Saved to project memory"}).waitFor();
-  assert.equal(await learned.getByRole("button",{name:"Use globally"}).count(),0);
-  await choose(second);
-  await complete(fixture.prompts.remember,fixture.userNote);
-  await complete(fixture.prompts.preference,"Understood.");
-  await learned.getByRole("button",{name:"Use globally"}).click();
   const globalNote=page.locator("#memoryNotices > div").filter({hasText:"Saved to global memory"});
   await globalNote.getByRole("button",{name:"View"}).click();
   await page.waitForFunction(expected=>document.querySelector("#memoryText").value===expected &&
     document.querySelector("#memoryScope").value==="user",fixture.prompts.preference);
+  await app.evaluate(({shell})=>{
+    const open=shell.openPath;
+    shell.openPath=async file=>{ shell.openPath=open; globalThis.openedMemoryFile=file; return ""; };
+  });
+  await page.getByRole("button",{name:"Open Markdown file"}).click();
+  await page.locator("#memoryFields:not(:disabled)").waitFor();
+  const markdown=await app.evaluate(()=>globalThis.openedMemoryFile);
+  assert.equal(path.basename(markdown),"personal.md");
+  assert.ok((await fs.readFile(markdown,"utf8")).includes(fixture.prompts.preference));
   await page.locator("#closeMemory").click();
   await globalNote.getByRole("button",{name:"Undo"}).click();
   await globalNote.waitFor({state:"detached"});
-  pass("A preference repeated across two projects offered one-click global approval, View and Undo");
+  pass("Desktop automatically saved a global preference, opened the note and undid the save");
+  await choose(second);
+  await complete(fixture.prompts.remember,fixture.userNote);
   await choose(project);
   pass("Personal notes carried across workspaces while project notes stayed scoped");
 

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
-import { readJson, updateFile } from "./private-json.js";
+import { changeNotes } from "./markdown-memory.js";
 
 const hash = text => createHash("sha256").update(text).digest("hex");
 const normalize = text => text.normalize("NFKC").toLowerCase().replace(/[.!]+$/u,"").replace(/\s+/gu," ").trim();
@@ -9,10 +9,16 @@ const decision = /^(?:decision\s*:|(?:we(?:'ve| have)?|i(?:'ve| have)?) (?:decid
 const temporary = /\b(?:just (?:this once|for (?:now|today|this run))|for (?:this (?:run|turn|session) only|now)|temporarily|as an example)\b/i;
 const sensitive = /(?:\b(?:password|passwd|secret|credential|bearer|token|api[_ -]?key|private[_ -]?key)s?\b|https?:\/\/\S*[?@]|-----BEGIN |(?:gh[pousr]_|github_pat_|sk-|AKIA)[\w-]{8,}|[\w.+-]+@[\w.-]+\.[a-z]{2,}|[A-Za-z0-9+/=_-]{40,}|\[(?:redacted|private)|[\p{Cc}\p{Cf}])/iu;
 
-export const choiceTool={type:"function",function:{name:"observe_project_choice",
-  description:"Recognize a durable project decision or working preference in the user's own words, in any language. Quote a complete sentence from their current message. Omit questions, examples, temporary requests and secrets. CodeFactory collects it only after this turn succeeds.",
-  parameters:{type:"object",properties:{kind:{type:"string",enum:["decision","preference"]},quote:{type:"string"}},
-    required:["kind","quote"],additionalProperties:false}}};
+const projectBound = /\b(?:this|current|our|the) (?:repo(?:sitory)?|codebase|project|folder|module|client)\b|(?:^|\s)(?:\.{0,2}[/\\]|[a-z]:\\)|\b[\w.-]+\.(?:json|py|js|ts|cs|cpp|md|yaml|toml)\b/i;
+
+export function portable(text) {
+  return !projectBound.test(text);
+}
+
+export function safeSummary(text,clean) {
+  return typeof text==="string" && text===text.trim() && text.length>=5 && text.length<=280 &&
+    !sensitive.test(text) && !temporary.test(text) && clean(text)===text;
+}
 
 export const skipTurnMemory=prompt=>/\b(?:don['’]t|do not|never) (?:save|store|remember|record|learn)\b/i.test(prompt ?? "");
 
@@ -31,10 +37,11 @@ export function turnDecisions(prompt,clean,choices=new Map()) {
       const match=preference.exec(sentence);
       const nominated=choices.get(sentence);
       if (!nominated && !match && !decision.test(sentence) && !/^(?:use|keep|choose|adopt) .+ (?:instead of|rather than) .+/i.test(sentence)) continue;
-      const kind=match ? "preference" : nominated ?? "decision";
+      const global=portable(sentence) && (nominated ? nominated.scope==="user" && portable(nominated.text) : Boolean(match));
+      const kind=match ? "preference" : global ? "guidance" : "decision";
       const subject=match ? match[1].replace(/^(?:using|use)\s+/i,"") : sentence;
       if (subject.trim().split(/\s+/).length<2 && !match) continue;
-      found.push({kind,text:sentence,key:hash(kind+" "+normalize(subject))});
+      found.push({kind,global,quote:sentence,text:nominated?.text ?? sentence,key:hash(kind+" "+normalize(subject))});
       if (found.length===3) return found;
     }
   }
@@ -70,25 +77,12 @@ export function workflowMemory(steps,prompt,clean) {
 // A suppressed fingerprint prevents a removed automatic note from reappearing on replay.
 // Manual notes keep their existing IDs and edit semantics.
 export function storeLearnedNote(file,scope,item,origin) {
-  return updateFile(file,[],entries=>{
-    if (entries.some(note=>note.suppressed===item.key || note.origin?.key===item.key ||
+  return changeNotes(file,(entries,seen)=>{
+    if (seen.has(item.key) || entries.some(note=>note.suppressed===item.key || note.origin?.key===item.key ||
         (note.text && normalize(note.text)===normalize(item.text)))) return;
     if (entries.filter(note=>!note.suppressed).length>=1000) return;
     const note={id:randomUUID(),scope,text:item.text,applyMode:"relevant",origin:{...origin,kind:item.kind,key:item.key}};
     entries.push(note);
     return note;
-  },"Memory",3000);
-}
-
-// Each project can have one learned note per preference key. Keep just its opaque ID in
-// the shared index so editing or undoing it can also withdraw that project's observation.
-export async function observePreference(file,key,id,present) {
-  const prior=(await readJson(file,{}))[key] ?? [];
-  if (prior.includes(id)===present) return;
-  await updateFile(file,{},signals=>{
-    const ids=new Set(signals[key]);
-    if (present) ids.add(id); else ids.delete(id);
-    if (signals[key]===undefined && Object.keys(signals).length>=2000) delete signals[Object.keys(signals)[0]];
-    if (ids.size) signals[key]=[...ids]; else delete signals[key];
-  },"Preference observations",3000);
+  });
 }

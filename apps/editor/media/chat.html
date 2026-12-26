@@ -520,8 +520,7 @@
   <details id="memoryApp"><summary>App memory · CodeFactory guide</summary><pre id="memoryGuide"></pre></details>
   <label><input id="memoryEnabled" type="checkbox"> Use project and user memory in conversations</label>
   <label><input id="memoryLearning" type="checkbox"> Automatically learn from project errors</label>
-  <label><input id="memoryTurnLearning" type="checkbox"> Learn project decisions, preferences, and successful workflows</label>
-  <div id="memorySuggestions"></div>
+  <label><input id="memoryTurnLearning" type="checkbox"> Learn project decisions, successful workflows, and global preferences</label>
   <button type="button" id="memoryLessons">Project lessons</button>
 </div>
 <p class="memory-filters"><label>Search notes <input id="memoryQuery" type="search" placeholder="Search full note text"></label>
@@ -530,6 +529,7 @@
 <label>Scope <select id="memoryScope" aria-label="Memory scope"></select></label>
 <label>Apply note <select id="memoryApplyMode" aria-label="Apply note"><option value="relevant">When relevant</option><option value="always">Always apply</option></select></label>
 <p><label>Note<textarea id="memoryText" rows="4" maxlength="8000"></textarea></label></p>
+<button type="button" id="memoryOpenFile">Open Markdown file</button>
 <button type="button" id="memoryOrigin" hidden>Open source turn</button>
 <button id="memorySave">Save note</button> <button id="memoryRemove">Remove note</button>
 </fieldset><button id="closeMemory" aria-label="Close memory">Close</button><p id="memoryStatus" role="status"></p></dialog>

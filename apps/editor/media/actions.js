@@ -205,18 +205,14 @@ function memoryControls(by,post) {
     control.type="button"; control.textContent=label; control.onclick=action;
     return control;
   }
-  function approve(note) {
-    request("memoryApprovePreference",note.id,{scope:note.scope,id:note.id,previousText:note.text});
-  }
   function renderNotices() {
     notices.replaceChildren();
     for (const note of receiptNotes.values()) {
       const row=document.createElement("div");
-      const label=note.suggestionOnly ? "Recurring project preference" : note.scope==="user" ? "Saved to global memory" : "Saved to project memory";
+      const label=note.scope==="user" ? "Saved to global memory" : "Saved to project memory";
       row.append(label+" · "+note.text+" ",button("View",()=>openMemory(note.id)));
-      if (!note.suggestionOnly) row.append(button("Undo",()=>request("memoryRemove",note.id,
+      row.append(button("Undo",()=>request("memoryRemove",note.id,
         {scope:note.scope,id:note.id,previousText:note.text,previousApplyMode:note.applyMode})));
-      if (note.suggestGlobal) row.append(button("Use globally",()=>approve(note)));
       notices.append(row);
     }
     notices.hidden=!receiptNotes.size;
@@ -358,6 +354,7 @@ function memoryControls(by,post) {
   by("memoryEnabled").onchange=()=>request("memorySetting",list.value,{enabled:by("memoryEnabled").checked});
   by("memoryLearning").onchange=()=>request("memorySetting",list.value,{learnFromProjectErrors:by("memoryLearning").checked});
   by("memoryTurnLearning").onchange=()=>request("memorySetting",list.value,{learnFromTurns:by("memoryTurnLearning").checked});
+  by("memoryOpenFile").onclick=()=>request("memoryOpenFile",list.value,{scope:scope.value});
   by("memorySave").onclick=()=>save(list.value);
   by("memoryRemove").onclick=()=>{
     const note=noteFor(list.value);
@@ -406,21 +403,7 @@ function memoryControls(by,post) {
     entries=new Map(message.entries.map(note=>[note.id,note]));
     location=message.location;
     if (action==="memoryRemove") receiptNotes.delete(id);
-    if (action==="memoryApprovePreference" && entries.has(message.savedId)) {
-      const prior=receiptNotes.get(id);
-      if (prior) receiptNotes.delete(id);
-      receiptNotes.set(message.savedId,entries.get(message.savedId));
-    }
     renderNotices();
-    const suggestions=by("memorySuggestions");
-    suggestions.replaceChildren();
-    for (const key of message.suggestions ?? []) {
-      const note=entries.get(key);
-      if (!note) continue;
-      const row=document.createElement("div");
-      row.append("Suggested for global memory · "+note.text+" ",button("Use globally",()=>approve(note)));
-      suggestions.append(row);
-    }
     const scopes=message.scopes || ["user","workspace"];
     const previousFilter=filter.value;
     const options=()=>["user","project","workspace"].filter(name=>scopes.includes(name)).map(name=>new Option(scopeNames[name],name));
