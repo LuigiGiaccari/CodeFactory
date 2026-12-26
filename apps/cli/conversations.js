@@ -14,6 +14,9 @@ export async function manage(engine,command,action,v,signal) {
   if (command==="memory") {
     // CLI conversations use the current repository as their project.
     const args={...context,id:v.id,scope:v.scope==="project" ? "workspace" : v.scope,text:v.text,applyMode:v.apply};
+    if (action==="path") return engine.memoryFilePath({...args,scope:args.scope ?? "user"});
+    if (action==="collect-on" || action==="collect-off")
+      return engine.memorySettings({...context,learnFromTurns:action==="collect-on"});
     if (action==="lessons") return engine.listProjectLessons(context);
     if (action==="correct") {
       if (!v.remedy?.trim() || (!v.id && (!v.target?.trim() || !v.symptom?.trim())))
@@ -27,6 +30,11 @@ export async function manage(engine,command,action,v,signal) {
     if (action==="learn-on" || action==="learn-off")
       return engine.memorySettings({...context,learnFromProjectErrors:action==="learn-on"});
     if (action==="list") return engine.listMemory(args);
+    if (action==="view") {
+      const note=(await engine.listMemory(args)).find(entry=>entry.id===args.id);
+      if (!note) throw Error("Choose a saved memory note with --id.");
+      return note;
+    }
     if (action==="add") return engine.addMemory(args);
     if (action==="edit") return engine.updateMemory(args);
     if (action==="remove") return engine.removeMemory(args);

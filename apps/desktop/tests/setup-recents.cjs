@@ -115,13 +115,13 @@ module.exports = async function setupRecents({app,page,home,one,profile,settings
     await preview.getByText(/does not exist yet/).waitFor();
     const file = await preview.locator("#settingsFilePath").textContent();
     assert.equal(path.dirname(file),path.join(await fs.realpath(home),"memory"));
-    assert.match(path.basename(file),kind === "user" ? /^personal\.json$/ : /^[0-9a-f]{64}\.json$/);
+    assert.match(path.basename(file),kind === "user" ? /^personal\.md$/ : /^[0-9a-f]{64}\.md$/);
     await assert.rejects(fs.stat(file),{code:"ENOENT"});
     const note = await memory.addMemory({workspace:one,scope:kind,text:"Example "+kind+" note"});
     await switchFile(kind);
     await preview.locator("#openSettingsFileExternally").waitFor();
     assert.equal(await preview.locator("#settingsFilePath").textContent(),file);
-    assert.deepEqual(JSON.parse(await preview.locator("#settingsFileContents").textContent()),[note]);
+    assert.ok((await preview.locator("#settingsFileContents").textContent()).includes(note.text));
     await memory.removeMemory({workspace:one,scope:kind,id:note.id});
   }
   await preview.getByRole("button",{name:"Done"}).click();
