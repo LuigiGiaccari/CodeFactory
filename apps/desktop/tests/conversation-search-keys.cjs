@@ -63,12 +63,12 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
   await filter.fill("CHANGE IN DENSITY");
   await page.getByText("2 matches in 1 chat",{exact:true}).waitFor();
   await filter.press("ArrowDown");
-  assert.equal(await page.locator(".side-match:focus .side-match-role").textContent(),"CodeFactory");
+  assert.equal(await page.locator(".side-match:focus .side-speaker-label").textContent(),"CodeFactory");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await rows.nth(1).waitFor();
   await page.keyboard.press("ArrowDown");
-  assert.equal(await page.locator(".side-match:focus .side-match-role").textContent(),"You");
+  assert.equal(await page.locator(".side-match:focus .side-speaker-label").textContent(),"You");
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowUp");
   const [workspaceKey] = await Promise.all([

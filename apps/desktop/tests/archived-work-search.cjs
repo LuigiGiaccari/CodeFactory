@@ -249,7 +249,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.equal(await source.inputValue(),"user");
     await source.selectOption("assistant");
     await summary.getByText("55 matches in 1 chat",{exact:true}).waitFor();
-    assert.equal(await results.locator(".side-match-role").textContent(),"CodeFactory");
+    assert.equal(await results.locator(".side-speaker-label").textContent(),"CodeFactory");
     await page.getByRole("button",{name:"Remove CodeFactory replies filter"}).click();
     assert.equal(await source.inputValue(),"all");
     assert.equal(await scope.inputValue(),"archived");

@@ -59,11 +59,11 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
     return pre.scrollWidth===pre.clientWidth && Math.abs(first.getBoundingClientRect().top-top)<=1 &&
       pre.querySelector('[data-line="8015"]').offsetHeight>first.offsetHeight;
   }),"The wrapped preview starts at a complete visual line");
-  const original=await excerpt.textContent();
+  const previewText=await excerpt.textContent();
   await wrap.click();
   assert.equal(await wrap.getAttribute("aria-pressed"),"false");
   assert.ok(await excerpt.evaluate(pre=>pre.scrollWidth>pre.clientWidth));
-  assert.equal(await excerpt.textContent(),original);
+  assert.equal(await excerpt.textContent(),previewText);
   await wrap.click();
   await input.focus();
   assert.ok(await target.evaluate(el=>{
