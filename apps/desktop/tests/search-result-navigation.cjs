@@ -184,7 +184,7 @@ module.exports = async function verifySearchNavigation(executablePath) {
     assert.ok(await first.locator("button").isHidden());
     assert.ok(await toggle.evaluate(el=>el===document.activeElement));
     const second=results.locator("details").filter({has:page.locator('summary[title="b.txt"]')});
-    assert.equal(await second.locator("summary small").textContent(),"1 hit · 1 line");
+    assert.equal(await second.locator("summary small").textContent(),"1 hit");
     assert.ok(await second.locator("summary").isHidden());
     await second.locator("button .file-text-path").getByText("b.txt",{exact:true}).waitFor();
     await second.locator("button").press("Enter");

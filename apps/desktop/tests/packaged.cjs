@@ -115,6 +115,16 @@ async function checkComposerLayout(app, page) {
         await page.keyboard.press("Escape");
         assert.ok(await options.evaluate(node=>node===document.activeElement));
       }
+      assert.ok(await page.evaluate(()=>{
+        const chat=document.getElementById("chat"), status=document.getElementById("status");
+        const saved=[...status.childNodes];
+        status.replaceChildren();
+        const height=chat.clientHeight;
+        showDesktopConfirmation(status,"Conversation selected.","resume");
+        const stable=chat.clientHeight===height && status.textContent==="Conversation selected.";
+        status.replaceChildren(...saved);
+        return stable;
+      }),"A chat selection notice must not resize the transcript");
       const clipped = await page.locator(".composer-options button:visible").evaluateAll(buttons =>
         buttons.filter(button => button.scrollWidth > button.clientWidth || button.scrollHeight > button.clientHeight)
           .map(button => button.textContent));

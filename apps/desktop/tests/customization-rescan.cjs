@@ -25,12 +25,21 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     await open();
     await showSkills();
     await require("./find-diff-and-customizations.cjs").filterSkills(dialog);
+    const summaryTone=()=>dialog.locator(".resource-summary").evaluate(node=>getComputedStyle(node).backgroundColor);
+    const emptyTone=await summaryTone();
     await check("fixture-keep").check();
+    assert.notEqual(await summaryTone(),emptyTone,"Only active chat selections highlight the chat summary");
     assert.match(await dialog.locator("#resourceChatTokens").textContent(),/~[\d,]+ tokens in chat/);
     const workspaceSummary=await dialog.locator(".resource-bulk").boundingBox();
     const chatSummary=await dialog.locator(".resource-summary").boundingBox();
     assert.ok(chatSummary.x>=workspaceSummary.x+workspaceSummary.width && chatSummary.y===workspaceSummary.y);
-    assert.deepEqual(await dialog.locator(".resource-columns span").allTextContents(),["Instructions","Tokens","Enabled","In chat"]);
+    assert.deepEqual(await dialog.locator(".resource-columns > *").allTextContents(),["Instructions","Tokens","Enable all","In chat"]);
+    const bulk=dialog.getByRole("checkbox",{name:"Enable all skills in this workspace"});
+    const aligned=async()=>{
+      const all=await bulk.boundingBox(), individual=await dialog.locator("#resourceRows [role=switch]").first().boundingBox();
+      assert.ok(Math.abs((all.x+all.width/2)-(individual.x+individual.width/2))<1,"Bulk checkbox aligns with switches");
+    };
+    await aligned();
     assert.ok(await check("fixture-keep").evaluate(input=>{
       const enable=input.previousElementSibling;
       return enable.matches('[role="switch"]') && enable.getBoundingClientRect().right<input.getBoundingClientRect().left;
@@ -53,6 +62,7 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
           return {rowsHeight:rows.height,rowsBottom:rows.bottom,footerTop:footer.top,footerBottom:footer.bottom,dialogBottom:dialog.getBoundingClientRect().bottom};
         });
         const before=await bounds();
+        await aligned();
         assert.ok(before.rowsHeight>0 && before.rowsBottom<=before.footerTop && before.footerBottom<=before.dialogBottom,JSON.stringify(before));
         assert.ok(await dialog.locator("#resourceRows").evaluate(rows=>{rows.scrollTop=rows.scrollHeight;return rows.scrollTop>0;}));
         assert.deepEqual(await bounds(),before);

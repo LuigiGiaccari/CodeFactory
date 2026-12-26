@@ -671,12 +671,12 @@ for (const client of ["desktop","editor"]) test(client+" inspects, filters and p
   assert.ok(ui.sent.at(-1).ticket>firstTicket);
   page([3,4,5],2,{cost:{...summary,calls:5}});
   assert.equal(ui.get("insightCalls").textContent,"5 calls");
-  assert.match(ui.get("inferencePage").textContent,/3–5/);
+  assert.match(ui.get("inferencePage").textContent,client==="desktop" ? /^3 of 5 calls loaded$/ : /3–5/);
   ui.click("olderInferences");
   page([1,2],null,{requestedBefore:2});
   ui.receive({type:"usageChanged",conversationKey});
   page([4,5,6],3,{cost:{...summary,calls:6}});
-  assert.match(ui.get("inferencePage").textContent,/1–2/);
+  assert.match(ui.get("inferencePage").textContent,client==="desktop" ? /^2 of 6 calls loaded$/ : /1–2/);
   assert.equal(ui.get("insightCalls").textContent,"6 calls");
   ui.receive({type:"clear"});
   assert.equal(ui.get("inferenceChart").childElementCount,0);
