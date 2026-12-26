@@ -123,7 +123,14 @@ module.exports=async function verifyReadingPosition(executablePath) {
     assert.equal(await page.locator("#bookmarkPreview").textContent(),passage);
     await page.locator("#bookmarkLabel").fill("Cross-check the log");
     await page.locator("#saveBookmark").click();
-    await page.locator("#bookmarkList .bookmark-jump").waitFor();
+    const jump=page.locator("#bookmarkList .bookmark-jump");
+    await jump.getByText("Jump",{exact:true}).waitFor();
+    assert.ok(await page.locator("#bookmarksHeading svg").isVisible());
+    assert.ok(await jump.evaluate(button=>{
+      const start=id=>document.querySelector(id).getBoundingClientRect().left;
+      return Math.abs(start("#bookmarksHeading")-start("#bookmarkNotice"))<1 &&
+        Math.abs(start("#bookmarkNotice")-button.querySelector("strong").getBoundingClientRect().left)<1;
+    }));
     await page.locator("#closeBookmarks").click();
     // Move again, then quit directly without navigating to a different chat.
     // The restart must read this updated position from the disposable profile.

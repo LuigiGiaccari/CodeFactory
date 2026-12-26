@@ -57,6 +57,15 @@ function createQuickOpen(by, search, openFile, recentFiles, peek) {
   let awaitingWorkspace = false;
   let previewTimer, previewVersion = 0;
 
+  function centerTarget() {
+    const active=content.querySelector(".quick-line-target");
+    if (!active || !content.clientHeight) return;
+    content.scrollTop=Math.max(0,active.offsetTop-(content.clientHeight-active.offsetHeight)/2);
+    const marker=active.querySelector("mark");
+    if (marker) content.scrollLeft=Math.max(0,marker.offsetLeft-content.clientWidth/2);
+  }
+  new ResizeObserver(centerTarget).observe(content);
+
   function showExcerpt(file,target) {
     if (!file.text) { notice.textContent="Empty file."; return; }
     const lines=file.text.split(/\r\n?|\n/);
@@ -91,11 +100,8 @@ function createQuickOpen(by, search, openFile, recentFiles, peek) {
       rows.push(row);
     }
     content.replaceChildren(...rows);
-    content.scrollLeft=0;
-    const active=content.querySelector(".quick-line-target");
-    content.scrollTop=active ? Math.max(0,active.offsetTop-(content.clientHeight-active.offsetHeight)/2) : 0;
-    const marker=content.querySelector("mark");
-    if (marker) content.scrollLeft=Math.max(0,marker.offsetLeft-content.clientWidth/2);
+    content.scrollTop=content.scrollLeft=0;
+    centerTarget();
     notice.textContent=(from===to ? "Line "+from : "Lines "+from+"–"+to)+" · Read only"+columnNotice;
   }
   function updatePreview(option) {

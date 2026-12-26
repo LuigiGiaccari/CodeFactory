@@ -53,6 +53,28 @@ module.exports = async function verifyTranscriptFind(app,page,workspace) {
   assert.equal(await count.textContent(),"No matches");
   await filter.selectOption("assistant");
   assert.equal(await count.textContent(),"1 of 3");
+  const original=await page.evaluate(()=>[innerWidth,innerHeight]);
+  async function resize(size) {
+    await app.evaluate(({BrowserWindow},s)=>BrowserWindow.getAllWindows()[0].setContentSize(...s),size);
+    await page.waitForFunction(([w,h])=>innerWidth===w && innerHeight===h,size);
+  }
+  try {
+    await resize([500,540]);
+    const height=await chat.evaluate(el=>el.clientHeight);
+    await list.locator("button").first().press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await list.waitFor({state:"hidden"});
+    assert.equal(await toggle.getAttribute("aria-expanded"),"false");
+    assert.match(await toggle.innerText(),/Replies/);
+    assert.ok(await chat.evaluate(el=>el.clientHeight)>height);
+    assert.ok(await field.evaluate(el=>document.activeElement===el));
+    assert.equal(await count.textContent(),"2 of 3");
+    await field.press("Enter");
+    assert.deepEqual(await hit(),["61","COPPER COMPASS"]);
+    await toggle.click();
+    assert.equal(await filter.inputValue(),"assistant");
+    assert.equal(await list.locator("[aria-current=true]").getAttribute("data-index"),"2");
+  } finally { await resize(original); }
   await filter.selectOption("all");
   await field.fill("Entry ");
   await list.locator('button[data-index="39"]').waitFor();

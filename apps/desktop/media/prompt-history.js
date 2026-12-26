@@ -11,6 +11,15 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
   const textOf=item=>item.state?.text ?? item.original;
   const total=session=>session.prompts.length+(session.before===null ? "" : "+");
   const position=session=>(session.index+1)+" of "+total(session);
+  // Keep the full text available whenever a snippet omits text or wraps
+  // whitespace. A shorter prompt only needs its selected row.
+  function fitPreview() {
+    const snippet=list.querySelector('[aria-selected="true"] span');
+    const text=preview.textContent;
+    preview.hidden=!snippet || (!/[\r\n\t]| {2}/.test(text) &&
+      snippet.textContent.endsWith(text) && snippet.scrollWidth<=snippet.clientWidth);
+  }
+  const resize=new ResizeObserver(fitPreview);
   function select(index,scroll) {
     selected=index;
     const active=list.querySelector('[aria-selected="true"]');
@@ -22,12 +31,16 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
     insert.disabled=!text.trim();
     preview.textContent=text;
     preview.scrollTop=0;
+    resize.disconnect();
     if (!row) {
+      preview.hidden=true;
       list.removeAttribute("aria-activedescendant");
       return;
     }
     row.setAttribute("aria-selected","true");
     list.setAttribute("aria-activedescendant",row.id);
+    fitPreview();
+    resize.observe(row.querySelector("span"));
     if (scroll) row.scrollIntoView({block:"nearest"});
   }
   function close(index,insertText=false) {
@@ -114,7 +127,8 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
     more.hidden=!older && matches<=limit;
     more.disabled=!!session.ticket;
     more.textContent=session.ticket ? "Loading…" : error ? "Try again" : "Load older prompts";
-    count.textContent=error || (matches ? rows.length+" of "+total(session)+" prompts · Newest first" :
+    const single=matches===1 && !older && session.prompts.length===1;
+    count.textContent=error || (single ? "1 prompt" : matches ? rows.length+" of "+total(session)+" prompts · Newest first" :
       session.ticket ? "Searching…" : older ? "No matches in the prompts loaded so far." : "No matching prompts.");
   }
   function reset() {
@@ -138,6 +152,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange}) {
     if (dialog.open) dialog.close();
     hideExchange();
     list.replaceChildren();
+    resize.disconnect();
     query.value=preview.textContent=count.textContent="";
   }
   by("openPromptHistory").onclick=by("browsePrompts").onclick=open;

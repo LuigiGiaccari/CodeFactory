@@ -91,6 +91,9 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     assert.match(warning,/fixture-reviewer/);
     assert.match(warning,/0 added, 2 removed/);
     assert.ok(await check("fixture-keep").isChecked());
+    const disabledRow=dialog.locator(".resource-row").filter({has:page.getByRole("checkbox",{name:"Use fixture-gone in this chat"})});
+    assert.equal(await disabledRow.locator(".resource-off").innerText(),"Off");
+    assert.ok(await check("fixture-gone").isChecked(),"Unavailable choices remain selected until explicitly cleared");
     assert.ok(await apply.isDisabled());
     await check("fixture-gone").uncheck();
     assert.ok(await apply.isDisabled());

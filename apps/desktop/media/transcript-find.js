@@ -230,13 +230,21 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
         row.onclick=()=>{
           if (!group.block.isConnected) return;
           step=0;
+          let target=index;
           if (timer!==undefined) {
             clearTimeout(timer);
             refresh();
             const current=groups.find(item=>item.block===group.block && item.offsets.includes(offset));
             if (!current) return;
-            show(current.first+current.offsets.indexOf(offset),true);
-          } else show(index,true);
+            target=current.first+current.offsets.indexOf(offset);
+          }
+          // Reclaim the space before revealing the range so the hit lands in
+          // the resized transcript. Leave Enter and Shift+Enter on the query.
+          if (window.matchMedia("(max-width:760px)").matches) {
+            setDrawer(false);
+            input.focus({preventScroll:true});
+          }
+          show(target,true);
           update();
         };
         container.append(row);
@@ -356,8 +364,8 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     draft.close(restoreFocus);
     if (panel.hidden) return;
     panel.hidden=true; observer.disconnect(); clearTimeout(timer);
-    drawer.hidden=true; list.replaceChildren(); role.value="all";
-    toggle.setAttribute("aria-expanded","false"); toggle.textContent="Show matches";
+    role.value="all";
+    setDrawer(false);
     cache=new WeakMap(); input.value=error=""; groups=[]; total=step=0; selected=-1;
     CSS.highlights.delete("transcript-results"); CSS.highlights.delete("transcript-current");
     if (restoreFocus) (opener?.isConnected ? opener : chat).focus({preventScroll:true});
@@ -386,14 +394,15 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     status.textContent=input.value ? "Searching…" : "";
     queueRefresh(120);
   };
-  function showList(open) {
+  function setDrawer(open) {
     drawer.hidden=!open;
     toggle.setAttribute("aria-expanded",String(open));
-    toggle.textContent=open ? "Hide matches" : "Show matches";
-    if (!open) {
-      list.replaceChildren();
-      role.value="all";
-    }
+    const filter=role.value==="all" ? "" : " · "+role.selectedOptions[0].textContent;
+    toggle.textContent=open ? "Hide matches" : "Show matches"+filter;
+    if (!open) list.replaceChildren();
+  }
+  function showList(open) {
+    setDrawer(open);
     clearTimeout(timer);
     step=0;
     refresh();

@@ -246,6 +246,15 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     });
     assert.ok(await alignedHeadings(),"Docked Old, New and line range share a baseline");
     assert.ok(await jump.evaluate(button=>{
+      const number=button.getBoundingClientRect(), sign=button.nextElementSibling.getBoundingClientRect();
+      const code=button.nextElementSibling.nextElementSibling.getBoundingClientRect();
+      const [oldLabel,newLabel,actions]=button.closest(".diff-section").querySelector(".diff-columns").children;
+      return sign.left-number.right>=6 && code.left-sign.right>=6 &&
+        Math.abs(newLabel.getBoundingClientRect().right-number.right)<1 &&
+        Math.abs(oldLabel.getBoundingClientRect().right-button.previousElementSibling.getBoundingClientRect().right)<1 &&
+        Math.abs(actions.getBoundingClientRect().left-code.left)<1;
+    }),"Diff signs have a dedicated gutter and the line range starts at the code column");
+    assert.ok(await jump.evaluate(button=>{
       const old=button.previousElementSibling;
       return Math.abs(old.getBoundingClientRect().width-button.getBoundingClientRect().width)<1 &&
         getComputedStyle(button).textDecorationLine==="none" && getComputedStyle(button).color!==getComputedStyle(old).color;

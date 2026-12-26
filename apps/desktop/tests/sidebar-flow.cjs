@@ -353,7 +353,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   await page.waitForFunction(expected=>document.querySelector("#sideFilePreview").textContent===expected,code);
   await require("./files-refresh.cjs")(page,workspace);
   await require("./pinned-files.cjs")(page,workspace);
-  await require("./quick-open.cjs")(page,workspace);
+  await require("./quick-open.cjs")(page,workspace,app);
   await require("./file-text-search.cjs")(page,workspace);
   await require("./search-navigation-palette.cjs")(page,workspace);
   await require("./conversation-search-keys.cjs")(app,page,workspace);

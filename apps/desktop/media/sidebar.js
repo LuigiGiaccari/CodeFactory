@@ -7,6 +7,11 @@
   const heading = by("conversationTitle");
   const selectResizablePane = createPaneResizer(updateBrowserBounds);
   header.prepend(toggle);
+  // Match the divider even when a wrapped title or a file tab changes the top row.
+  new ResizeObserver(([entry])=>{
+    const height=entry.borderBoxSize[0].blockSize;
+    if (height) by("workspaceSidebar").style.setProperty("--sidebar-header",height+"px");
+  }).observe(header,{box:"border-box"});
 
   const views = {
     projects: [by("sideProjects"), by("sideProjectsPane")],
@@ -142,6 +147,10 @@
     if (viewActions.matches(":popover-open")) viewActions.hidePopover();
     viewToggle.hidden=!compact;
     viewActions.popover=compact ? "auto" : null;
+    // In the vertical toolbar arrows move focus. Space or Enter commits a location.
+    viewActions.setAttribute("role",compact ? "toolbar" : "group");
+    if (compact) viewActions.setAttribute("aria-orientation","vertical");
+    else viewActions.removeAttribute("aria-orientation");
     viewActions.classList.toggle("workbench-menu",compact);
     if (compact && viewActions.contains(focused)) viewToggle.focus({preventScroll:true});
     if (!compact && focused===viewToggle) wrapButton.focus({preventScroll:true});
@@ -1964,7 +1973,7 @@
   function applyWrap(docked) {
     const preference = draftStorage.getItem(wrapPreference(docked));
     const wrap = preference === null ? docked : preference === "on";
-    wrapButton.setAttribute("aria-pressed",String(wrap));
+    wrapButton.setAttribute("aria-checked",String(wrap));
     if ((filePreview.wrap === "soft") === wrap) return;
     // Keep the first visible source line in view when preceding lines reflow.
     let first = 0, end = previewLines?.lineCount || 0;
@@ -2022,8 +2031,8 @@
     applyWrap(docked);
     const button = by("toggleFileDock");
     button.setAttribute("aria-pressed",String(docked));
-    by("previewCenter").setAttribute("aria-pressed",String(!docked));
-    by("previewBelow").setAttribute("aria-pressed",String(docked));
+    by("previewCenter").setAttribute("aria-checked",String(!docked));
+    by("previewBelow").setAttribute("aria-checked",String(docked));
     label(button,docked ? "Return preview to center" : "Preview below tree");
     fileTabs.setVisible(!fileReader.hidden && !docked);
   }
@@ -2359,14 +2368,12 @@
     if (row.dataset.change !== change) {
       row.querySelector(".tree-change")?.remove();
       const marker = document.createElement("span");
-      if (change === "Both") {
-        const full = document.createElement("span"), short = document.createElement("span");
-        full.className = "full-change";
-        full.textContent = "Staged + unstaged";
-        short.className = "short-change";
-        short.textContent = "✓✎";
-        marker.append(full,short);
-      } else marker.textContent = change;
+      if (change==="New") marker.append(sidebarGlyph("icon-new-file"));
+      else if (change==="Chat") marker.append(sidebarGlyph("icon-conversations"));
+      else {
+        if (staged) marker.append(sidebarGlyph("icon-reviewed"));
+        if (unstaged) marker.append(sidebarGlyph("icon-rename"));
+      }
       marker.setAttribute("aria-hidden","true");
       marker.classList.add("tree-change");
       row.append(marker);
@@ -2374,7 +2381,8 @@
     }
     // The shared help popover reads the same description on hover and keyboard focus.
     row.removeAttribute("title");
-    row.setAttribute("aria-description",[change==="Both" ? "Staged and unstaged" : change,details,inChat && "changed in this chat",path].filter(Boolean).join(" · "));
+    row.setAttribute("aria-description",[change==="Both" ? "Staged and unstaged" : change,
+      details.toLowerCase()!==change.toLowerCase() && details,inChat && "changed in this chat",path].filter(Boolean).join(" · "));
   }
   function markEditedRows() {
     for (const row of fileTree.querySelectorAll("button[data-path]:not([aria-expanded])")) markEdited(row);

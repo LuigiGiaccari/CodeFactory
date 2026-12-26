@@ -21,7 +21,10 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await page.locator("#chat").getByText("Compare the recorded calls.",{exact:true}).waitFor();
   await page.locator("#openInsights").click();
   const section=page.locator("#usageInferenceDetails");
+  const shortcut=page.getByRole("button",{name:"Show 2 failed calls across all models"});
+  await shortcut.waitFor();
   if (await section.getAttribute("open")===null) await section.locator(":scope > summary").click();
+  assert.ok(await shortcut.isHidden());
   const bars=section.locator("#inferenceChart button");
   await section.locator('#inferenceChart [data-index="370"][aria-pressed="true"]').waitFor();
   assert.equal(await bars.count(),100);
@@ -104,7 +107,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await order.selectOption({label:"Chronological"});
   await waitSelected(370);
   const budget=page.locator("#usageBudgetDetails");
-  if (await budget.getAttribute("open")===null) await budget.locator(":scope > summary").click();
+  if (await budget.getAttribute("open")===null) await page.locator("#usageEditThreshold").click();
   await budget.locator("#budgetCurrency").fill("EUR");
   await budget.locator("#budgetAmount").fill("123.45");
   await model.selectOption({label:"early"});
@@ -137,8 +140,11 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.deepEqual([debug.index,debug.model,debug.status],[201,"early","failed"]);
   assert.equal(await bars.count(),1);
   assert.ok(await earlier.isHidden());
-  await model.selectOption({label:"All models"});
+  await section.locator(":scope > summary").click();
+  await shortcut.press("Enter");
   await waitSelected(370);
+  assert.equal(await model.inputValue(),"");
+  assert.ok(await section.locator("#inferenceDebug[open]").isVisible());
   assert.equal(await bars.count(),2);
   await bars.last().focus();
   await bars.last().press("ArrowUp");

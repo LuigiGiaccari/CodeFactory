@@ -49,6 +49,10 @@ async function checkComposerLayout(app, page) {
         assert.ok(await page.locator(".side-nav").isHidden());
       }
       if (size[0]>=900) {
+        await page.waitForFunction(()=>Math.abs(
+          document.querySelector(".side-brand").getBoundingClientRect().bottom-
+          document.querySelector("body > header").getBoundingClientRect().bottom
+        )<1);
         assert.ok(await page.locator(".side-brand-name").evaluate(name=>name.scrollWidth<=name.clientWidth+1),
           "The sidebar brand fits at "+size[0]);
         assert.equal(await page.locator("#sideHistoryHeading").textContent(),"All chats");
@@ -90,7 +94,7 @@ async function checkComposerLayout(app, page) {
       const skills = page.locator("#customizations");
       assert.equal(await toolbar.locator("#writingMenu > #customizations").count(),1);
       assert.ok(await skills.isHidden());
-      const centers = await toolbar.locator("#attachToggle,#mode,#actPermissions:visible,#models,#writingTools,#send")
+      const centers = await toolbar.locator("#attachToggle,#mode,#actPermissions:visible,#models,#improve,#writingTools,#send")
         .evaluateAll(controls=>controls.map(control=>{
           const rect=control.getBoundingClientRect();
           return rect.y+rect.height/2;
