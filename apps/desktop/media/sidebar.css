@@ -690,7 +690,6 @@ body.side-collapsed #workspaceSidebar { display:none }
   .side-scoped-row { position:relative }
   .side-scoped-row > .side-row-tools { position:absolute; inset-inline-end:2px; top:3px; border-radius:4px; background:var(--side-bg); pointer-events:none }
   .side-scoped-row:is(:hover,:focus-within) > .side-row-tools { pointer-events:auto }
-  #workspaceSidebar .side-scoped-row:is(:hover,:focus-within) > button:first-child { padding-inline-end:52px }
   #projectChats li { position:relative }
   #projectChats li > .side-row-tools { position:absolute; inset-inline-end:0; border-radius:4px; background:var(--side-bg); pointer-events:none }
   #projectChats li:is(:hover,:focus-within,:has([aria-expanded="true"])) > .side-row-tools { pointer-events:auto }
