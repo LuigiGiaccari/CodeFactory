@@ -172,6 +172,10 @@
         </div>
         <div id="sideAttentionRows"></div>
         <p id="sideAttentionEmpty" class="side-muted" role="status" hidden></p>
+        <div id="reviewAlternatives" hidden>
+          <button type="button" class="side-small" id="reviewRemaining"></button>
+          <button type="button" class="side-small" id="reviewCommands" hidden>Review failed commands</button>
+        </div>
       </div>
       <div id="sideSavedViews">
       <button id="sideNextUnread" type="button" class="side-small" title="Go to the next unread reply or manually marked chat across all projects" hidden>Next unread</button>
@@ -388,6 +392,7 @@
           <select id="projectDiffFindFiles" aria-label="Matching changes" aria-describedby="projectDiffFileCount" title="Jump to the first match in a patch. Staged and unstaged edits are counted separately." hidden></select>
         </div>
       </div>
+      <label id="projectDiffMatchedLabel" hidden><input type="checkbox" id="projectDiffMatchedOnly"> Matching patches only</label>
       <span class="side-muted" id="projectDiffSkipped" role="status" hidden></span>
     </div>
     <div id="projectDiffPatch" role="region" aria-label="Selected file diff" tabindex="0" hidden>
@@ -522,6 +527,11 @@
       <label>Filename pattern<input id="fileTextPattern" placeholder="All files (e.g. *.ts)" maxlength="256" autocomplete="off" spellcheck="false"></label>
     </div>
     <button id="fileTextClearPaths" type="button" hidden>Clear path filters</button>
+    <div id="fileTextNavigation" hidden>
+      <select id="fileTextFileIndex" aria-label="Files with matches"></select>
+      <button type="button" class="side-small" id="fileTextPreviousFile" aria-label="Previous matching file">↑ Previous file</button>
+      <button type="button" class="side-small" id="fileTextNextFile" aria-label="Next matching file">↓ Next file</button>
+    </div>
     <div id="fileTextResults"></div>
     <div class="file-text-page"><button id="fileTextMore" type="button" class="side-small" hidden>Load more matches</button></div>
     <div id="fileTextSkipped" hidden>
@@ -620,6 +630,12 @@
   <section id="quickOpenPreview" hidden aria-label="File preview">
     <div id="quickOpenPreviewPath"></div>
     <div id="quickOpenPreviewStatus" role="status"></div>
+    <div id="quickOpenRangeActions" hidden>
+      <button id="quickOpenLast" class="side-small" type="button" hidden>Go to last line</button>
+      <button id="quickOpenFile" class="side-small" type="button" hidden>Open file</button>
+      <button id="quickOpenCopy" class="side-small" type="button" hidden>Copy reference</button>
+      <button id="quickOpenAttach" class="side-small" type="button" hidden title="Attach these lines without sending your draft">Add to draft</button>
+    </div>
     <pre id="quickOpenPreviewText" aria-label="Read-only file contents" tabindex="0"></pre>
   </section>
 </dialog>
@@ -663,7 +679,7 @@
     <form method="dialog"><button id="reviewPreviewClose" class="side-small" autofocus>Close</button></form>
   </div>
   <h2 id="reviewPreviewTitle"></h2>
-  <p class="side-muted"><span id="reviewPreviewContext"></span><span id="reviewPreviewFiles"></span></p>
+  <p class="side-muted"><span id="reviewPreviewContext"></span> · <button type="button" id="reviewPreviewFiles" aria-haspopup="dialog"></button></p>
   <div id="reviewPreviewNavigation" role="group" aria-label="Review queue">
     <button type="button" class="side-small" id="reviewPreviewPrevious">← Previous</button>
     <span id="reviewPreviewPosition" role="status"></span>
@@ -684,6 +700,12 @@
     <button type="button" id="reviewPreviewMark" disabled>Mark reviewed</button>
     <button type="button" id="reviewPreviewAdvance" disabled>Mark reviewed &amp; preview next</button>
   </div>
+</dialog>
+<dialog id="reviewFilesDialog" aria-labelledby="reviewFilesTitle">
+  <form method="dialog"><button class="side-small" autofocus>← Back to result</button></form>
+  <h2 id="reviewFilesTitle">Recorded changes</h2>
+  <p class="side-muted">Read only · Saved with this result</p>
+  <div id="reviewFilesList" aria-live="polite"></div>
 </dialog>
 <dialog id="sideShareDialog" aria-labelledby="sideShareTitle">
   <h2 id="sideShareTitle">Share conversation</h2>
@@ -706,6 +728,7 @@
       <button id="archiveClear" type="button" aria-label="Clear archive search" title="Clear search" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
     </div>
     <span id="archiveMatchPosition" role="status"></span>
+    <span id="archiveWrap" role="status" class="side-muted"></span>
     <button type="button" class="side-small" id="archivePreviousMatch" aria-label="Previous archived match" title="Previous match (Shift+F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
     <button type="button" class="side-small" id="archiveNextMatch" aria-label="Next archived match" title="Next match (F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
     <button type="button" class="side-small" id="archiveFindClose" aria-label="Close archive search" title="Return to reading position (Esc)" hidden>Done</button>
@@ -741,7 +764,9 @@
     <select id="draftsFolder" aria-label="Filter drafts by folder"></select>
   </div>
   <p id="draftsStatus" role="status" class="side-muted"></p>
+  <button id="draftsSearchTabs" type="button" hidden>Search all open tabs</button>
   <ul id="draftsList" aria-label="Unsent drafts"></ul>
+  <p id="draftsDetail" class="side-muted" role="status"></p>
   <p id="draftsScope" class="side-muted"></p>
 </dialog>
 <dialog id="draftPreview" aria-labelledby="draftPreviewTitle">
@@ -780,6 +805,10 @@
         <option value="busy">Busy</option><option value="paused">Paused</option>
       </select>
     </div>
+    <div id="workspaceScheduleConflict" hidden>
+      <span role="status"></span>
+      <button type="button" id="workspaceScheduleClearTime">Clear time filter</button>
+    </div>
     <div class="agenda-start">
       <button id="workspaceScheduleNew" type="button" class="side-small">New follow-up</button>
       <span class="side-muted" id="workspaceScheduleTarget"></span>
@@ -790,6 +819,13 @@
   </div>
   <form id="workspaceScheduleForm" hidden>
     <h3 id="workspaceScheduleSelection"></h3>
+    <div id="workspaceScheduleSummary" hidden>
+      <strong></strong><p></p><span></span>
+    </div>
+    <div id="workspaceResumeTimes" hidden>
+      <div>Saved time<strong id="workspaceSavedTime"></strong></div>
+      <div>Next run<strong id="workspaceProposedTime"></strong></div>
+    </div>
     <fieldset id="workspaceScheduleFields" aria-label="Follow-up details">
       <label>Message <textarea id="workspaceSchedulePrompt" rows="3" maxlength="8000" required></textarea></label>
       <label>Next run (local time) <input type="datetime-local" step="1" id="workspaceScheduleAt" required></label>
@@ -803,6 +839,7 @@
     <p class="side-muted" id="workspaceSchedulePreview" role="status"></p>
     <div id="workspaceScheduleConflicts" hidden></div>
     <button type="submit" id="workspaceScheduleSave">Save changes</button>
+    <button type="submit" id="workspaceSchedulePauseInstead" hidden>Pause instead</button>
     <button type="button" id="workspaceScheduleBack">Back</button>
   </form>
   <p role="status" id="workspaceScheduleStatus"></p>

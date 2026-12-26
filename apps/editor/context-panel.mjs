@@ -71,7 +71,7 @@ export function queuedAttachmentPanels(api,getEngine) {
     const owner=key+".followup."+id;
     let response={};
     const panel=contextPanel({...api,draftAttachments:store,savedTabDrafts:undefined,editorContext:undefined,
-      chooseSelectionPreview:undefined,skippedFilePreview:undefined,readAttachmentSource:undefined,
+      chooseBatchOverflow:false,chooseSelectionPreview:undefined,skippedFilePreview:undefined,readAttachmentSource:undefined,
       chooseAttachmentFiles:images=>api.chooseAttachmentFiles(images,true)},getEngine,(type,data)=>{
       if (type==="batchAttached") response.summary=data.summary;
       if (type==="attachmentPreview") response.preview=data;
@@ -127,7 +127,7 @@ export function contextPanel(api,getEngine,post) {
   const savedTabs=api.savedTabDrafts;
   const restoredTabs=new Map();
   let draftKey, draftWorkspace, source, result, setupAttachments;
-  let removedAttachment;
+  let removedAttachment, pendingBatch;
   let mentionSearch, mentionResults;
   function clearMentions() {
     mentionSearch?.abort();
@@ -186,6 +186,7 @@ export function contextPanel(api,getEngine,post) {
       ...(diffKeys.length && {diffKeys}),
       ...(removedAttachment && {undoRemoval:{id:removedAttachment.id,label:removedAttachment.label,
         trimmed:!!removedAttachment.replacementId && !removedAttachment.swap,
+        ...(removedAttachment.batch && {batch:true}),
         ...(removedAttachment.swap && {swapped:true})}})});
   }
   async function replace(next,removed,change) {
@@ -336,15 +337,27 @@ export function contextPanel(api,getEngine,post) {
     }
     await replace(next);
   }
-  async function addFiles(files,imagesOnly=false) {
+  async function addFiles(files,imagesOnly=false,choice) {
     if (!files.length) return;
+    if (!choice && api.chooseBatchOverflow && files.length>8-attachments.size) {
+      // Only a one-use token and display names leave the host. A delayed
+      // answer cannot replace a different draft or supply arbitrary paths.
+      const token=randomUUID();
+      pendingBatch={files,imagesOnly,token,draftKey,attachments};
+      post("chooseBatch",{token,files:files.map(file=>path.basename(file)),items:references(),room:8-attachments.size});
+      return;
+    }
     const next=new Map(attachments), skipped=[], previews=[];
+    const replacing=choice?.replacing;
+    if (replacing) next.delete(replacing);
+    let firstAdded;
     for (const file of files) {
       try {
         if (next.size>=8) throw Error("The draft already has eight attachments.");
         const image=imagesOnly || /\.(png|jpe?g|webp)$/i.test(file);
         const item=image ? await api.readAttachmentImage(file) : await textFile(file);
-        append(next,withSource(item,file,draftWorkspace));
+        const id=append(next,withSource(item,file,draftWorkspace));
+        firstAdded ??= id;
       } catch (error) {
         skipped.push(path.basename(file)+" — "+error.message);
         if (error instanceof OversizedAttachment && draftWorkspace && api.skippedFilePreview) {
@@ -353,7 +366,18 @@ export function contextPanel(api,getEngine,post) {
         }
       }
     }
-    const count=next.size-attachments.size;
+    const count=next.size-attachments.size+(replacing ? 1 : 0);
+    if (choice) {
+      const omitted=[...choice.omitted,...skipped];
+      if (count) {
+        const first=next.get(firstAdded);
+        const change=replacing && {replacedId:replacing,replacementId:firstAdded,reference:"@"+(first.sourcePath || first.name),swap:true};
+        await replace(next,{id:replacing || firstAdded,label:count+(count===1 ? " file" : " files"),batch:true,previous:attachments,
+          ...(replacing && {swap:true,replacementId:firstAdded})},change);
+      }
+      post("batchAttached",{summary:count+" attached · "+omitted.length+" skipped",skippedCount:omitted.length,omitted,previews});
+      return;
+    }
     if (count) await replace(next);
     const status=count+" "+(count===1?"file":"files")+" attached.";
     post("batchAttached",{summary:status+(skipped.length ? " Skipped: "+skipped.join("; ") : ""),skippedCount:skipped.length,previews});
@@ -408,6 +432,7 @@ export function contextPanel(api,getEngine,post) {
     },
     invalidateSelection() {source=result=undefined;clearMentions();},
     async selectDraft(key,adoptFrom,firstWorkspace,workspace) {
+      pendingBatch=undefined;
       if (key===draftKey) {draftWorkspace=workspace;return;}
       let composer;
       clearMentions();
@@ -513,6 +538,21 @@ export function contextPanel(api,getEngine,post) {
           const next=new Map([...previous].map(pair=>pair[0]===id ? [replacementId,item] : pair));
           await replace(next,{id,label,previous,replacementId,swap:true},
             {replacedId:id,replacementId,reference:"@"+(item.sourcePath || item.name),swap:true});
+          break;
+        }
+        case "acceptBatch": {
+          const batch=pendingBatch;
+          if (!batch || message.token!==batch.token) break;
+          pendingBatch=undefined;
+          const {indices,replacing}=message;
+          if (!indices) break;
+          if (batch.attachments!==attachments || batch.draftKey!==draftKey)
+            throw Error("The draft changed. Choose files again.");
+          if (!Array.isArray(indices) || !indices.length || indices.length>8-attachments.size+(replacing ? 1 : 0) ||
+              replacing && !attachments.has(replacing) || new Set(indices).size!==indices.length ||
+              indices.some(i=>!Number.isInteger(i) || i<0 || i>=batch.files.length)) throw Error("Choose files that fit.");
+          const omitted=batch.files.filter((_,i)=>!indices.includes(i)).map(file=>path.basename(file));
+          await addFiles(indices.map(i=>batch.files[i]),batch.imagesOnly,{replacing,omitted});
           break;
         }
         case "attach": {

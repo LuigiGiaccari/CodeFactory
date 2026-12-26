@@ -469,11 +469,17 @@
     <label>Changes to review <select id="gitReviewScope"><option value="uncommitted">Uncommitted changes</option><option value="base">Branch against base</option><option value="commit">Selected commit</option></select></label>
     <label id="gitReviewRefLabel" hidden>Git revision <input id="gitReviewRef" maxlength="240" placeholder="Branch, tag or commit"></label>
     <button id="gitReviewRefresh" type="button" title="Keep your choices for this comparison. New changes start unchecked.">Refresh</button>
-    <button id="gitReviewNextBatch" type="button" hidden title="Preview the next group of unchecked or uncovered changes without calling a model">Prepare next batch</button>
+    <button id="gitReviewNextBatch" type="button" hidden title="Preview deferred changes from your selection. No model request yet.">Prepare next batch</button>
+    <button id="gitReviewRestore" type="button" hidden>Restore selection</button>
     <button id="gitReviewVisible" type="button" hidden title="Preview just the visible checked changes. No model request yet.">Review visible</button>
     <button id="runGitReview" type="button" disabled>Run review</button>
     <select id="gitReviewRevisions" aria-label="Local branches and recent commits" hidden></select>
     <select id="gitReviewHistory" aria-label="View a previous Git review batch in this chat" hidden></select>
+  </div>
+  <div id="gitReviewExpandPanel" hidden>
+    <span id="gitReviewExpandText"></span>
+    <button id="gitReviewExpand" type="button">Preview unchecked files</button>
+    <button id="gitReviewStay" type="button">Cancel</button>
   </div>
   <div id="gitReviewConfirmPanel" hidden>
     <span id="gitReviewConfirmText"></span>
@@ -486,7 +492,7 @@
       <button id="gitReviewSelectAll" type="button">Select all</button>
       <button id="gitReviewClear" type="button">Clear</button>
     </div>
-    <div id="gitReviewLimits"></div>
+    <div id="gitReviewLimits"><span id="gitReviewIncluded"></span><button type="button" id="gitReviewDeferred" title="Show selected files that could not be included"></button><span id="gitReviewOther"></span></div>
     <div class="git-review-filters">
       <input id="gitReviewPath" type="search" aria-label="Filter changes by path" placeholder="Filter by path" autocomplete="off" spellcheck="false">
       <select id="gitReviewStage" aria-label="Filter changes by stage">
@@ -494,6 +500,8 @@
       </select>
       <select id="gitReviewFilter" aria-label="Filter by review coverage">
         <option value="">All changes</option><option value="included">Included</option><option value="partial">Partial</option><option value="excluded">Excluded</option><option value="unchecked">Unchecked</option>
+        <option value="deferred">Deferred</option>
+        <option value="selected">Selected</option>
       </select>
       <button id="gitReviewResetFilters" type="button" hidden>Reset filters</button>
     </div>

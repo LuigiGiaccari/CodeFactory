@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
 import { acknowledgeAttention, listSessions, listSessionSchedules, organizeSession, preferenceStem, withSession } from "../packages/engine/sessions.js";
-import { cancelScheduledFollowup, holdDueFollowup, manageCronJob, setFollowupPaused } from "../packages/engine/scheduled-followups.js";
+import { cancelScheduledFollowup, holdDueFollowup, manageCronJob, setFollowupPaused, nextResumeTime } from "../packages/engine/scheduled-followups.js";
 import { nextCronTime } from "../packages/engine/cron.js";
 import { createChatHost } from "../apps/editor/host.mjs";
 
@@ -29,6 +29,17 @@ async function fixture(t, responder) {
   const scope = {workspace,sessionId};
   return {open,engine,scope,calls,home};
 }
+
+test("resume skips missed times and keeps interval, weekday and local daily boundaries",()=>{
+  const local=(month,day,hour,minute=0)=>+new Date(2026,month-1,day,hour,minute);
+  const daily={nextAt:local(3,5,8),remaining:4,intervalMinutes:1440};
+  assert.equal(nextResumeTime(daily,local(3,5,7)),daily.nextAt);
+  assert.equal(nextResumeTime(daily,local(4,5,8)),local(4,6,8));
+  assert.equal(nextResumeTime({...daily,remaining:1},local(4,5,8)),local(4,6,8));
+  assert.equal(nextResumeTime(daily,local(11,7,7)),local(11,7,8));
+  assert.equal(nextResumeTime({...daily,intervalMinutes:30},local(3,5,10,5)),local(3,5,10,30));
+  assert.equal(nextResumeTime({...daily,cron:"0 9 * * 1-5",remaining:null},local(12,25,10)),local(12,28,9));
+});
 
 test("cron matches local calendar dates, weekdays, lists, ranges and steps",()=>{
   const local=(year,month,day,hour=0,minute=0)=>new Date(year,month-1,day,hour,minute).getTime();

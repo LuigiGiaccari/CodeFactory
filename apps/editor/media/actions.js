@@ -196,6 +196,13 @@ function memoryControls(by,post) {
   const list=by("memoryList"), text=by("memoryText"), scope=by("memoryScope");
   const status=by("memoryStatus"), applyMode=by("memoryApplyMode");
   const scopeNames={user:"User",workspace:"Project · current folder",project:"Project · all folders"};
+  const originFilter=browser && by("memoryOriginFilter");
+  let projectName,folderName;
+  const destination=name=>name==="project" ? "Project · "+(projectName || "all folders") :
+    name==="workspace" ? "Folder · "+(folderName || "current folder") : "User · all projects";
+  function showDestination() {
+    if (browser) by("memoryDestination").textContent=destination(scope.value);
+  }
   let conversationKey,settings;
   let location,viewId;
   const notices=by("memoryNotices");
@@ -235,8 +242,10 @@ function memoryControls(by,post) {
     }
     const snippet=(start?"…":"")+body.slice(start,Math.max(start+80,match+term.length));
     const noteScope=note?.scope ?? drafts.get(id)?.scope;
+    const lines=body.trimStart().split(/\r?\n/);
     return {scope:scopeNames[noteScope] ?? noteScope,applyMode:drafts.get(id)?.applyMode ?? note?.applyMode,
-      snippet,preview:term ? snippet : body.trimStart().split(/\r?\n/,1)[0].slice(0,160),dirty:drafts.has(id)};
+      snippet,preview:term ? snippet : lines[0].slice(0,160),dirty:drafts.has(id),origin:note?.origin,
+      excerpt:term ? "" : lines.slice(1).find(line=>line.trim())?.trim().slice(0,120)};
   }
   function optionLabel(id) {
     const {scope,snippet,dirty}=noteDescription(id);
@@ -248,9 +257,10 @@ function memoryControls(by,post) {
     const ids=[...new Set([...entries.keys(),...drafts.keys()])].filter(id=>{
       if (!id) return false;
       const note=drafts.get(id) ?? noteFor(id);
+      if (originFilter?.value && originFilter.value!==(noteFor(id)?.origin ? "learned" : "manual")) return false;
       return (!filter.value || note.scope===filter.value) && note.text.toLowerCase().includes(term);
     });
-    const active=!!(term || filter.value);
+    const active=!!(term || filter.value || originFilter?.value);
     list.replaceChildren(new Option(optionLabel(""),""),...ids.map(id=>new Option(optionLabel(id),id)));
     const firstResult=active || preferred===null ? ids[0] : "";
     list.value=ids.includes(preferred) ? preferred : firstResult || "";
@@ -264,15 +274,20 @@ function memoryControls(by,post) {
     const id=list.value;
     const value=drafts.get(id) || noteFor(id);
     text.value=value?.text ?? "";
-    scope.value=value?.scope || "user";
+    scope.value=value?.scope || filter.value || "user";
+    showDestination();
     applyMode.value=value?.applyMode ?? "relevant";
     const origin=noteFor(id)?.origin, source=by("memoryOrigin");
     source.hidden=!origin;
     if (origin) {
-      source.textContent=origin.kind+" · "+origin.folder+" · Source turn";
-      source.disabled=origin.location!==location || drafts.size>0;
-      source.title=origin.location===location ? "Open the conversation at this note’s source" : "Open Memory in the originating project folder to visit this turn";
+      const crossFolder=browser && origin.location!==location;
+      source.textContent=crossFolder ? "Open source in "+origin.folder+" · separate tab" : origin.kind+" · "+origin.folder+" · Source turn";
+      updateSource(origin);
       source.onclick=()=>{
+        if (crossFolder) {
+          request("memorySource",id,{id,scope:noteFor(id).scope,location:origin.location});
+          return;
+        }
         dialog.close();
         by("chat").dispatchEvent(new CustomEvent("open-chat-citation",{detail:{sessionId:origin.sessionId,focusIndex:origin.index}}));
       };
@@ -284,6 +299,13 @@ function memoryControls(by,post) {
     browser?.select();
     browser?.draft();
   }
+  function updateSource(origin) {
+    const source=by("memoryOrigin"), remote=origin.location!==location;
+    source.disabled=remote ? !browser : drafts.size>0;
+    source.title=remote ? (browser ? "Open the original conversation without leaving this note." :
+      "Open Memory in the originating project folder to visit this turn") :
+      drafts.size ? "Save or discard your unsaved edits before opening this turn." : "Open the conversation at this note’s source";
+  }
   function updateDraft() {
     const id=list.value;
     preferredNote=id;
@@ -293,7 +315,8 @@ function memoryControls(by,post) {
     if (text.value!==previousText || changedMode)
       drafts.set(id,{text:text.value,scope:scope.value,applyMode:applyMode.value,previousText,previousApplyMode});
     else drafts.delete(id);
-    if (noteFor(id)?.origin) by("memoryOrigin").disabled=noteFor(id).origin.location!==location || drafts.size>0;
+    showDestination();
+    if (noteFor(id)?.origin) updateSource(noteFor(id).origin);
     list.selectedOptions[0].text=optionLabel(id);
     by("memorySave").disabled=!drafts.has(id) || !text.value.trim();
     by("memoryRemove").disabled=!id || drafts.has(id);
@@ -312,6 +335,7 @@ function memoryControls(by,post) {
     // Save-all may include a note hidden by the current search.
     if (![...list.options].some(option=>option.value===id)) {
       query.value=filter.value="";
+      if (browser) originFilter.value="";
       filterNotes(id);
     }
     list.value=id;
@@ -336,6 +360,10 @@ function memoryControls(by,post) {
     entries.clear();
     preferredNote="";
     query.value=filter.value="";
+    if (browser) {
+      originFilter.value="";
+      by("memoryRemoval").hidden=true;
+    }
     by("memoryGuide").textContent="";
     by("memoryApp").open=false;
     matches.hidden=true;
@@ -351,6 +379,7 @@ function memoryControls(by,post) {
   text.oninput=scope.onchange=applyMode.onchange=updateDraft;
   list.onchange=()=>{preferredNote=list.value;showSelected();};
   query.oninput=filter.onchange=()=>filterNotes();
+  if (browser) originFilter.onchange=()=>filterNotes();
   by("memoryEnabled").onchange=()=>request("memorySetting",list.value,{enabled:by("memoryEnabled").checked});
   by("memoryLearning").onchange=()=>request("memorySetting",list.value,{learnFromProjectErrors:by("memoryLearning").checked});
   by("memoryTurnLearning").onchange=()=>request("memorySetting",list.value,{learnFromTurns:by("memoryTurnLearning").checked});
@@ -382,11 +411,15 @@ function memoryControls(by,post) {
       return true;
     }
     if (lessons(message)) return true;
-    if (!pending || message.ticket!==pending.ticket || !["memories","error"].includes(message.type)) return false;
+    if (!pending || message.ticket!==pending.ticket || !["memories","memorySourceOpened","error"].includes(message.type)) return false;
     const {id,action,newScope}=pending;
     pending=undefined;
     by("closeMemory").disabled=false;
     by("memoryFields").disabled=false;
+    if (message.type==="memorySourceOpened") {
+      status.textContent="Opened the source turn in a separate tab.";
+      return true;
+    }
     if (message.type==="error") {
       saveAndClose=false;
       by("memoryFields").disabled=action==="memory";
@@ -400,6 +433,18 @@ function memoryControls(by,post) {
       return true;
     }
     if (action==="memorySave") drafts.delete(id);
+    if (browser) {
+      projectName=message.project;
+      folderName=message.folder;
+      const undo=by("memoryRemoval");
+      undo.hidden=!message.undoId;
+      if (message.undoId && action==="memoryRemove") {
+        const label=undo.querySelector("span");
+        label.textContent="Removed “"+(noteDescription(id).preview || "note")+"”";
+        label.title=label.textContent;
+        by("memoryUndoRemove").onclick=()=>request("memoryRestore",message.undoId,{id:message.undoId});
+      }
+    }
     entries=new Map(message.entries.map(note=>[note.id,note]));
     location=message.location;
     if (action==="memoryRemove") receiptNotes.delete(id);
@@ -421,6 +466,14 @@ function memoryControls(by,post) {
     by("memoryLearning").disabled=!message.folder || !settings.enabled;
     const pickFirst=browser && (action==="memory" || action==="memoryRemove");
     filterNotes(viewId || (pickFirst ? null : (browser && message.savedId) || id));
+    if (browser && message.savedId && entries.has(message.savedId)) {
+      if (list.value!==message.savedId) {
+        query.value=filter.value=originFilter.value="";
+        filterNotes(message.savedId);
+      }
+      if (action==="memoryRestore") browser.choose(message.savedId);
+      status.textContent=(action==="memoryRestore" ? "Restored to " : "Saved to ")+destination(entries.get(message.savedId).scope)+".";
+    }
     if (viewId) {
       if (entries.has(viewId)) browser?.choose(viewId);
       else status.textContent="This note has been removed.";
@@ -431,9 +484,13 @@ function memoryControls(by,post) {
       if (scopes.includes(newScope)) {
         by("memoryNew").click();
         scope.value=newScope;
+        showDestination();
       } else status.textContent="That note scope is no longer available. Check the active folder.";
     }
-    if (browser && action==="memoryRemove") browser.browse(true);
+    if (browser && action==="memoryRemove") {
+      browser.browse(true);
+      if (message.undoId) by("memoryUndoRemove").focus();
+    }
     if (saveAndClose) {
       if (drafts.size) save(drafts.keys().next().value);
       else {saveAndClose=false;close();}

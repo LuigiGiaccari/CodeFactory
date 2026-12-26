@@ -2,11 +2,13 @@ function createDraftBrowser(by,api,storage,showComposer) {
   const dialog=by("draftsDialog"), query=by("draftsQuery"), status=by("draftsStatus");
   const project=by("draftsProject"), folder=by("draftsFolder"), list=by("draftsList");
   const filters=by("draftsFilters"), tabs=by("draftsTabs");
+  const searchTabs=by("draftsSearchTabs"), detail=by("draftsDetail");
   const preview=by("draftPreview"), resume=by("draftResume");
   const content=by("draftPreviewContent"), matches=by("draftPreviewMatches"), find=by("draftPreviewNeedle");
   const previous=by("draftPreviewPrevious"), next=by("draftPreviewNext"), count=by("draftPreviewMatchCount");
-  let groups=[], total=0, current=0;
+  let groups=[], total=0, current=0, textMatch;
   function move(step) {
+    textMatch=undefined;
     CSS.highlights.delete("draft-current");
     previous.disabled=next.disabled=total<2;
     if (!total) {
@@ -17,6 +19,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
     count.textContent=(current+1)+" of "+total;
     const group=groups.find(g=>current<g.first+g.offsets.length);
     const range=renderedTextRange(group,group.offsets[current-group.first],find.value.length);
+    if (group.block===by("draftPreviewText")) textMatch={start:range.startOffset,text:range.toString()};
     const highlight=new Highlight(range);
     highlight.priority=2;
     CSS.highlights.set("draft-current",highlight);
@@ -55,6 +58,33 @@ function createDraftBrowser(by,api,storage,showComposer) {
     event.preventDefault();
     event.stopPropagation();
   };
+  // Select only a text match. A match in a title or a filename should not
+  // move the caret in the message. The owning tab may have edited the text.
+  function resumeComposer(match) {
+    showComposer();
+    if (!match?.text) return;
+    const prompt=by("prompt");
+    const {text}=match;
+    let start=match.start;
+    if (prompt.value.slice(start,start+text.length)!==text) {
+      start=prompt.value.indexOf(text);
+      if (start<0) {
+        by("status").textContent="The draft changed. The selected text could not be found.";
+        return;
+      }
+    }
+    prompt.setSelectionRange(start,start+text.length);
+    // Measure with the same wrapping and font as the actual textarea.
+    const mirror=document.createElement("div"), mark=document.createElement("span");
+    mirror.className="draft-match-measure";
+    mirror.style.width=prompt.clientWidth+"px";
+    mark.textContent=text;
+    mirror.append(prompt.value.slice(0,start),mark);
+    prompt.after(mirror);
+    const top=mark.offsetTop-(prompt.clientHeight-mark.offsetHeight)/2;
+    mirror.remove();
+    prompt.scrollTop=top;
+  }
   let saved;
   preview.onclose=()=>{
     if (preview.open) return;
@@ -103,7 +133,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
     if (message.type==="focusDraft") {
       if (preview.open) preview.close();
       if (dialog.open) dialog.close();
-      showComposer();
+      resumeComposer(message.match);
       return;
     }
     const key=message.draftKey;
@@ -133,6 +163,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
     return node;
   }
   function render() {
+    detail.textContent="";
     const needle=query.value.trim().toLowerCase();
     const active=Number(!!project.value)+Number(!!folder.value);
     filters.textContent=active ? "Filters ("+active+")" : "Filters";
@@ -154,14 +185,14 @@ function createDraftBrowser(by,api,storage,showComposer) {
       previous=row;
       const tab=row.tab ? "Tab "+row.tab+(row.remote ? "" : " (this tab)") : "";
       const description=[tab,location(row),row.folder].filter(Boolean).join(" · ");
-      button.setAttribute("aria-description",description);
+      button.setAttribute("aria-describedby","draftsDetail");
       const stamp=document.createElement("time");
       if (row.edited) {
         const edited=new Date(row.edited);
         stamp.dateTime=edited.toISOString();
         stamp.title="Last edited "+edited.toLocaleString();
         stamp.setAttribute("aria-label",stamp.title);
-        stamp.append(text("bdi",(edited.toDateString()===today ? time : date).format(edited)),text("bdi",edited.toLocaleString()));
+        stamp.textContent=(edited.toDateString()===today ? time : date).format(edited);
       } else stamp.textContent="Earlier draft";
       const heading=text("strong",title,needle);
       if (tab) {
@@ -170,7 +201,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
         heading.prepend(owner);
       }
       button.append(heading,stamp);
-      button.title=row.folder;
+      li.addEventListener("focusin",()=>{detail.textContent=description+" · "+(stamp.title || stamp.textContent);});
+      li.addEventListener("focusout",()=>{detail.textContent="";});
       if (row.text) {
         let start=Math.max(0,index-24);
         while (start && start<index && !/\s/.test(row.text[start-1])) start++;
@@ -194,10 +226,14 @@ function createDraftBrowser(by,api,storage,showComposer) {
         if (opening) return;
         opening=true;
         try {
-          await api.resumeDraft(row.targetId);
+          const hit=preview.open ? (row.text ? textMatch : undefined) :
+            index>=0 && needle ? {start:index,text:row.text.slice(index,index+needle.length)} : undefined;
+          // A different tab can open Drafts before this tab gets a close event.
+          if (row.remote) await rememberView();
+          await api.resumeDraft(row.targetId,hit);
           if (preview.open) preview.close();
           dialog.close();
-          if (!row.remote) showComposer();
+          if (!row.remote) resumeComposer(hit);
         } catch (error) {(preview.open ? by("draftPreviewStatus") : status).textContent=error.message;}
         finally {opening=false;}
       };
@@ -205,6 +241,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
       const inspect=text("button","Preview");
       inspect.type="button";
       inspect.className="draft-preview";
+      inspect.setAttribute("aria-describedby","draftsDetail");
       inspect.setAttribute("aria-label","Preview draft: "+title+(tab ? " · "+tab : ""));
       inspect.setAttribute("aria-haspopup","dialog");
       inspect.onclick=()=>{
@@ -225,6 +262,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
       list.append(li);
     }
     const count=list.childElementCount;
+    searchTabs.hidden=!!count || tabs.value==="all";
     status.textContent=count ? count+" draft"+(count===1?"":"s")+" · Most recent first"
       : rows.length ? "No matching drafts. Try a different search or filter." : "No unsent drafts here.";
   }
@@ -232,6 +270,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
     const ticket=++generation;
     const all=tabs.value==="all";
     status.textContent="Finding drafts…";
+    detail.textContent="";
+    searchTabs.hidden=true;
     rows=[];
     project.replaceChildren(new Option("All projects",""));
     folders();
@@ -258,9 +298,11 @@ function createDraftBrowser(by,api,storage,showComposer) {
       if (document.activeElement===query) query.select();
     } catch (error) {if (ticket===generation) status.textContent=error.message;}
   }
-  by("draftsToggle").onclick=()=>{
-    tabs.value="current";
-    query.value=saved?.query || "";
+  by("draftsToggle").onclick=async()=>{
+    const view=await api.draftView();
+    if (dialog.open) return;
+    tabs.value=view?.all ? "all" : "current";
+    query.value=view?.query || "";
     filters.ariaExpanded=saved?.expanded || "false";
     filters.textContent="Filters";
     dialog.showModal();
@@ -268,6 +310,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
     void load(saved);
   };
   tabs.onchange=()=>void load({project:project.value,folder:folder.value});
+  searchTabs.onclick=()=>{ tabs.value="all";query.focus();tabs.onchange(); };
   query.oninput=folder.onchange=render;
   project.onchange=()=>{folders();render();};
   query.onkeydown=event=>{
@@ -284,9 +327,10 @@ function createDraftBrowser(by,api,storage,showComposer) {
     if (event.key==="ArrowDown") item.nextElementSibling?.firstChild.focus();
     else (item.previousElementSibling?.firstChild || query).focus();
   };
+  function rememberView() {return api.draftView({query:query.value,all:tabs.value==="all"});}
   dialog.onclose=()=>{
-    if (tabs.value==="current")
-      saved={query:query.value,project:project.value,folder:folder.value,expanded:filters.ariaExpanded,top:list.scrollTop};
+    saved={project:project.value,folder:folder.value,expanded:filters.ariaExpanded,top:list.scrollTop};
+    void rememberView();
     ++generation;
     rows=[];
     list.replaceChildren();

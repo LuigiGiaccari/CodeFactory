@@ -106,6 +106,11 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     const overBudgetDraft = "Review the draft. ".repeat(4000);
     await prompt.fill(overBudgetDraft);
     await model.filter({hasText:"Model context exceeded"}).waitFor();
+    await page.locator("#sendLabel").filter({hasText:"Resolve limit"}).waitFor();
+    await prompt.press("Control+Enter");
+    await page.locator("#insightsDialog[open] #draftReduction").waitFor();
+    assert.equal(await prompt.inputValue(),overBudgetDraft);
+    await page.locator("#closeInsights").click();
     const usage = page.getByRole("button",{name:"Next request · Over context limit. View conversation usage"});
     await usage.press("Enter");
     await page.locator("#insightsDialog[open] #insightContext").filter({hasText:/estimated input tokens of .+ usable/}).waitFor();
@@ -127,6 +132,8 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await page.getByRole("button",{name:"Show models that fit"}).click();
     const fit = page.getByRole("button",{name:"Fits this draft",exact:true});
     assert.equal(await fit.getAttribute("aria-pressed"),"true");
+    assert.ok(await page.locator("#modelRouteAction").isHidden());
+    assert.match(await page.locator("#expectedModel").textContent(),/usable input/);
     const choices = page.locator("#modelList .model-row");
     assert.deepEqual(await choices.evaluateAll(rows=>rows.map(row=>row.dataset.model)),["quick-edit"]);
     const capacity = await page.evaluate(()=>new Intl.NumberFormat().format(28672));
@@ -206,6 +213,23 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await model.click();
     await page.getByRole("button",{name:"Edit model in prompt"}).click();
     assert.equal(await prompt.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),"quick-edit");
+    const ports="port PORT transport port report";
+    await prompt.fill(ports);
+    await prompt.evaluate(el=>el.setSelectionRange(0,4));
+    await prompt.press("Control+h");
+    assert.equal(await page.locator("#promptQuery").inputValue(),"port");
+    await page.locator("#promptWord").check();
+    await page.locator("#promptCase").check();
+    await page.locator("#promptReplacement").fill("socket");
+    await page.locator("#promptPreview").click();
+    assert.equal(await page.locator("#promptChanges input").count(),2);
+    await page.locator("#promptChanges input").first().uncheck();
+    await page.locator("#promptReplaceAll").click();
+    assert.equal(await prompt.inputValue(),"port PORT transport socket report");
+    await page.locator("#promptUndoReplace").click();
+    await page.keyboard.press("Escape");
+    assert.equal(await expand.getAttribute("aria-expanded"),"false");
+    assert.deepEqual(await prompt.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd]),[ports,0,4]);
     await prompt.fill(sample);
     for (const [width,height] of [[1180,720],[460,480]]) {
       await resize([width,height]);

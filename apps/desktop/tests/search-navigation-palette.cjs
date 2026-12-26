@@ -20,7 +20,12 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await findAction("shortcuts");
   await commands.press("Enter");
   await page.locator("#shortcutSearch").fill("tabs");
-  await page.locator("#shortcutList").getByText("Search open tabs").waitFor();
+  await page.locator("#shortcutList span").filter({hasText:"Search open tabs"}).waitFor();
+  for (const [query,match] of [["Control + H",/Prompt editor/],["table",/Ctrl\+F/],
+    ["Transcript",/Shift\+Enter/],["Review preview",/Previous or next result/]]) {
+    await page.locator("#shortcutSearch").fill(query);
+    assert.match(await page.locator("#shortcutList").innerText(),match);
+  }
   await page.locator("#shortcutDialog").getByRole("button",{name:"Done"}).click();
   await findAction("");
   const list = page.getByRole("listbox",{name:"Matching actions"});

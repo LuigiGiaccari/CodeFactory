@@ -192,6 +192,9 @@ for (const client of ["desktop","editor"]) test(client+" reopens a scoped Git ch
   ui.receive({type:"gitReviewResult",ticket:ui.sent.at(-1).ticket,model:"fixture",findings:[],
     coverage:{reviewed:2,changes:3,hunks:2,partial:0,details:[]}});
   ui.click("gitReviewNextBatch");
+  assert.equal(ui.sent.at(-1).type,"gitReview");
+  assert.equal(ui.get("gitReviewExpandPanel").hidden,false);
+  ui.click("gitReviewExpand");
   const batch=ui.sent.at(-1);
   assert.equal(batch.type,"gitReviewPreview");
   assert.equal(batch.remaining,true);
@@ -229,6 +232,26 @@ test("refresh checks prior review evidence and keeps outdated findings available
   result.querySelector(".git-review-meta").children[0].onclick({preventDefault(){}});
   assert.equal(ui.sent.at(-1).batch,ticket);
   assert.equal(ui.sent.filter(m=>m.type==="gitReview").length,1);
+});
+
+test("Git batches prioritize deferred files, retain explicit exclusions and restore the original selection",()=>{
+  const ui=view("desktop");
+  ui.get("gitReviewScope").value="uncommitted";
+  ui.click("gitReview");
+  ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,selected:2,tokens:300,
+    coverage:{changes:3,reviewed:1,hunks:1,skipped:2,partial:0},files:[
+      {id:"a",scope:"unstaged",path:"a.js",selected:true,hunks:1},
+      {id:"b",scope:"unstaged",path:"b.js",selected:true,hunks:0,reason:"context or hunk limit"},
+      {id:"c",scope:"unstaged",path:"c.js",selected:false,hunks:0}
+    ]});
+  ui.click("gitReviewDeferred");
+  assert.equal(ui.get("gitReviewDeferred").textContent,"1 deferred");
+  assert.deepEqual(ui.get("gitReviewFiles").children.map(item=>item.hidden),[true,false,true]);
+  ui.click("gitReviewNextBatch");
+  assert.deepEqual([...ui.sent.at(-1).selection],["b"]);
+  ui.click("gitReviewRestore");
+  assert.deepEqual([...ui.sent.at(-1).selection],["a","b"]);
+  assert.equal(ui.get("gitReviewFilter").value,"deferred");
 });
 
 test("Git suggests a second batch for a single partial file only after review",()=>{

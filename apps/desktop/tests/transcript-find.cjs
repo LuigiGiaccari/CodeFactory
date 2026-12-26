@@ -79,6 +79,20 @@ module.exports = async function verifyTranscriptFind(app,page,workspace) {
   await field.fill("Entry ");
   await list.locator('button[data-index="39"]').waitFor();
   assert.equal(await list.locator("button").count(),40);
+  try {
+    await resize([540,505]);
+    const drawer=page.locator("#transcriptMatchPanel");
+    assert.ok(await drawer.evaluate(panel=>panel.clientHeight>document.querySelector("#chat").clientHeight));
+    const target=list.locator('button[data-index="18"]');
+    await target.scrollIntoViewIfNeeded();
+    const top=await drawer.evaluate(panel=>panel.scrollTop);
+    assert.ok(top>0);
+    await target.click();
+    await drawer.waitFor({state:"hidden"});
+    await toggle.click();
+    assert.equal(await list.locator("[aria-current=true]").getAttribute("data-index"),"18");
+    assert.ok(Math.abs((await drawer.evaluate(panel=>panel.scrollTop))-top)<4);
+  } finally { await resize(original); }
   await page.locator("#transcriptPageNext").click();
   await list.locator('button[data-index="40"]').click();
   assert.deepEqual(await hit(),["41","Entry "]);

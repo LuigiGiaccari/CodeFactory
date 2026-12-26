@@ -114,7 +114,13 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await historyQuery.waitFor();
     assert.equal(await historyQuery.inputValue(),"only the estimates");
     assert.equal(await page.locator("#historyPreview").textContent(),edited);
-    await page.locator("#historyReplies").check();
+    const scope=page.locator("#historyScope");
+    const turnLabel=await page.locator("#historyMatches small").first().innerText();
+    await scope.selectOption("both");
+    await historyQuery.fill("report");
+    await page.locator("#historyMatches [role=option]").filter({has:page.locator("mark").nth(1)}).first().waitFor();
+    assert.equal(await page.locator("#historyMatches small").first().innerText(),turnLabel);
+    await scope.selectOption("replies");
     await historyQuery.fill("Report reviewed.");
     await page.locator("#historyMatches mark").filter({hasText:"Report reviewed."}).first().waitFor();
     await page.locator("#historyMatches .history-origin").filter({hasText:history}).first().waitFor();
@@ -124,6 +130,10 @@ module.exports=async function verifyParkedDraft(executablePath) {
       await page.locator("#exchangeCopy").click();
       await page.locator("#exchangeCopy").filter({hasText:"Copied"}).waitFor();
     }),"Report reviewed.");
+    await page.locator("#exchangeInChat").click();
+    await page.locator("#chat article.history-target").waitFor();
+    await page.locator("#returnToHistory").click();
+    await page.locator("#exchangeReply mark").filter({hasText:"Report reviewed."}).waitFor();
     assert.equal(await prompt.inputValue(),edited);
     await page.keyboard.press("Escape");
     await historyQuery.waitFor();
@@ -132,7 +142,7 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await page.keyboard.press("Escape");
     await historyQuery.waitFor();
     assert.equal(await page.locator("#historyPreview").textContent(),edited);
-    await page.locator("#historyReplies").uncheck();
+    await scope.selectOption("prompts");
     await historyQuery.fill("not in these prompts");
     assert.ok(await page.locator("#historyInsert").isDisabled());
     assert.ok(await page.locator("#showExchange").isDisabled());

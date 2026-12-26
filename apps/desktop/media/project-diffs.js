@@ -1,3 +1,34 @@
+// Pair the same ordinal removal and insertion within one replacement block.
+// Never imply a correspondence across unchanged context or a different hunk.
+function diffJumpPair(source,query) {
+  const range=/^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(source[0]);
+  if (!range) return [];
+  let old=Number(range[1]), current=Number(range[2]), first, context;
+  for (let i=1;i<source.length;) {
+    const text=source[i];
+    if (!/^[+-]/.test(text)) {
+      if (text.startsWith(" ")) {
+        if (query && text.toLowerCase().includes(query)) context ??= {side:" ",number:current,text:text.slice(1)};
+        old++;current++;
+      }
+      i++;
+      continue;
+    }
+    const minus=[], plus=[];
+    while (i<source.length && /^[+\-\\]/.test(source[i])) {
+      const line=source[i++], side=line[0];
+      if (side!=="\\") (side==="+" ? plus : minus).push({side,number:side==="+" ? current++ : old++,text:line.slice(1)});
+    }
+    for (let j=0;j<Math.max(minus.length,plus.length);j++) {
+      const pair=[minus[j],plus[j]].filter(Boolean);
+      first ??= pair;
+      if (!query || pair.some(row=>(row.side+row.text).toLowerCase().includes(query))) return pair;
+    }
+  }
+  return context ? [context] : first || [];
+}
+if (typeof module!=="undefined") module.exports={diffJumpPair};
+
 function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const list = by("projectDiffList"), patch = by("projectDiffPatch"), status = by("projectDiffStatus");
   const refresh = by("projectDiffRefresh");
@@ -12,13 +43,17 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const pages = by("projectDiffPages"), previous = by("projectDiffPrevious"), next = by("projectDiffNext");
   const pane = by("projectDiffPane"), fileBar = by("projectDiffFileBar"), fileToggle = by("projectDiffFileToggle");
   const previousFile = by("projectDiffFilePrevious"), nextFile = by("projectDiffFileNext");
+  const only=by("projectDiffMatchedOnly"),hitCounts=new Map();
+  let unfiltered;
+  const searchRows=()=>unfiltered?.rows || matches;
   const find = createDiffFind(by,pane,patch,review,raw,()=>hunks,{
-    rows:()=>matches,
-    current:selectedIndex,
+    rows:searchRows,
+    current:()=>unfiltered && selected ? searchRows().findIndex(item=>reviewKey(item)===reviewKey(selected)) : selectedIndex(),
     revision:()=>revision,
     labels,
+    hits:showHits,
     read:items=>request({action:"projectDiffSearch",workspaceKey,repository,sessionId,subfolder:child.value,items}),
-    jump:index=>stepFile(index-selectedIndex())
+    jump:index=>stepFile(matches.indexOf(searchRows()[index])-selectedIndex())
   });
   const shortWindow = matchMedia("(max-height:680px)");
   createDiffSplit(pane,by("projectDiffDivider"),shortWindow);
@@ -337,22 +372,33 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       const label="Change "+(index+1)+" · "+location+(added ? " · Added to draft" : "");
       const hit=query && source.find((text,i)=>i && text.toLowerCase().includes(query));
       if (!hit && !label.toLowerCase().includes(query) && !(line>=first && line<first+count)) continue;
-      const excerpt=hit || source.find(text=>text.startsWith("+")) || source.find(text=>text.startsWith("-")) || source[0];
-      matches.push({index,label,added,excerpt});
+      matches.push({index,label,added,source});
     }
     // Raw-only patches can contain thousands of hunks. Search all of them,
     // but only create the next page of buttons as needed.
     function appendPage(focus) {
       const start=jumpResults.childElementCount;
-      for (const {index,label,added,excerpt} of matches.slice(start,start+100)) {
-        const row=document.createElement("button"), name=document.createElement("span"), code=document.createElement("code");
+      for (const {index,label,added,source} of matches.slice(start,start+100)) {
+        const row=document.createElement("button"), name=document.createElement("span");
         row.type="button";
         if (index===activeHunk) row.setAttribute("aria-current","true");
         row.toggleAttribute("data-attached",added);
         name.textContent=label;
-        const offset=query ? Math.max(0,excerpt.toLowerCase().indexOf(query)-20) : 0;
-        code.textContent=(offset ? "…" : "")+excerpt.slice(offset,offset+240);
-        row.append(name,code);
+        row.append(name);
+        for (const {side,number,text} of diffJumpPair(source,query)) {
+          const code=document.createElement("code");
+          code.dataset.side=side;
+          const hit=query ? text.toLowerCase().indexOf(query) : -1;
+          const offset=hit>32 ? hit-20 : 0;
+          code.append((side==="-" ? "−" : side)+" "+number+"  "+(offset ? "…" : ""));
+          if (hit<0) code.append(text.slice(0,240));
+          else {
+            const mark=document.createElement("mark");
+            mark.textContent=text.slice(hit,hit+query.length);
+            code.append(text.slice(offset,hit),mark,text.slice(hit+query.length,hit+query.length+200));
+          }
+          row.append(code);
+        }
         row.onclick=()=>{
           jump.close();
           seek(index);
@@ -881,6 +927,50 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   function pageStart(index) {
     return Math.floor(Math.max(0,index)/pageSize)*pageSize;
   }
+  function showBadge(button) {
+    const count=hitCounts.get(reviewKey(button.dataset));
+    button.querySelector(".diff-hit-badge")?.remove();
+    button.removeAttribute("aria-description");
+    if (!count) return;
+    const badge=document.createElement("small");
+    badge.className="diff-hit-badge";
+    badge.textContent=count+(count===1 ? " hit" : " hits");
+    button.setAttribute("aria-description",badge.textContent);
+    button.append(badge);
+  }
+  function showHits(rows) {
+    hitCounts.clear();
+    for (const row of rows) if (row.count) hitCounts.set(reviewKey(row),row.count);
+    by("projectDiffMatchedLabel").hidden=!hitCounts.size;
+    if (unfiltered) {
+      only.checked=false;
+      restrictList();
+    } else for (const button of list.querySelectorAll("button")) showBadge(button);
+  }
+  function restrictList() {
+    if (only.checked) {
+      unfiltered={rows:matches,offset,top:list.scrollTop,collapsed:[...collapsed]};
+      collapsed.clear();
+      matches=matches.filter(item=>hitCounts.has(reviewKey(item)));
+      offset=pageStart(selectedIndex());
+    } else if (unfiltered) {
+      matches=unfiltered.rows;
+      collapsed.clear();
+      for (const kind of unfiltered.collapsed) collapsed.add(kind);
+      offset=unfiltered.offset;
+    } else return;
+    for (const button of groupBar.children) {
+      const kind=button.dataset.kind, count=matches.filter(row=>row.kind===kind).length;
+      button.hidden=only.checked && !count;
+      button.lastChild.textContent=labels[kind]+" ("+count+")";
+    }
+    const top=only.checked ? 0 : unfiltered.top;
+    if (!only.checked) unfiltered=undefined;
+    updateListed();
+    showPage();
+    list.scrollTop=top;
+  }
+  only.onchange=restrictList;
   function updateListed() {
     listed=collapsed.size ? matches.filter(item=>!collapsed.has(item.kind)) : matches;
     for (const button of groupBar.children)
@@ -929,6 +1019,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       button.setAttribute("aria-controls",patch.id);
       button.title = path;
       button.append(fileGlyph(path),filename);
+      showBadge(button);
       const counts=groups.lineCounts?.[kind]?.[path];
       if (counts?.added || counts?.removed) {
         const stats=document.createElement("small");
@@ -981,6 +1072,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
 
   function filterChanges(reloadPatch = false,saved,advance=false,target) {
     if (!groups) return;
+    unfiltered=undefined;
+    only.checked=false;
     const query = filter.value.toLowerCase();
     const oldIndex=selectedIndex();
     let total = 0;

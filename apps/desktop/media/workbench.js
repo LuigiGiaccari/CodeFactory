@@ -106,6 +106,11 @@ function createDesktopPlanReader(source) {
   };
 }
 
+function memoryOriginLabel(origin) {
+  if (!origin) return "Handwritten";
+  return ["Learned "+(origin.kind || "note"),origin.folder,origin.edited && "Edited"].filter(Boolean).join(" · ");
+}
+
 function createDesktopMemoryBrowser(by, describeNote) {
   const dialog = by("memoryDialog");
   const levels = by("memoryLevels");
@@ -120,6 +125,7 @@ function createDesktopMemoryBrowser(by, describeNote) {
   short.addEventListener("change", fitSettings);
   const picker = by("memoryList"), rows = by("memoryRows"), newNote = by("memoryNew");
   const buttons = new Map(), compact = matchMedia("(max-width: 700px)");
+  const headings = new Map();
   function choose(id) {
     picker.value = id;
     picker.dispatchEvent(new Event("change"));
@@ -141,9 +147,13 @@ function createDesktopMemoryBrowser(by, describeNote) {
     const preview = button.firstElementChild;
     preview.replaceChildren();
     appendSearchHighlights(preview,note.preview,by("memoryQuery").value.trim());
+    const excerpt=button.children[1];
+    excerpt.hidden=!note.excerpt || headings.get(note.preview)<2;
+    excerpt.textContent=excerpt.hidden ? "" : note.excerpt;
     const mode = document.createElement("b");
     mode.textContent = note.applyMode === "always" ? "Always" : "When relevant";
-    button.lastElementChild.replaceChildren(note.scope+" · ",mode,note.dirty ? " · Unsaved" : "");
+    button.lastElementChild.replaceChildren(note.scope+" · ",mode,note.dirty ? " · Unsaved" : "",
+      document.createElement("br"),memoryOriginLabel(note.origin));
   }
   function render() {
     const enabled = by("memoryEnabled").checked, learning = by("memoryLearning");
@@ -151,12 +161,18 @@ function createDesktopMemoryBrowser(by, describeNote) {
       "Memory on · Turn learning "+(by("memoryTurnLearning").checked ? "on" : "off")+" · Error learning "+(learning.checked ? "on" : "off");
     rows.replaceChildren();
     buttons.clear();
+    headings.clear();
+    for (const option of picker.options) {
+      if (!option.value) continue;
+      const {preview}=describeNote(option.value);
+      headings.set(preview,(headings.get(preview) || 0)+1);
+    }
     for (const option of picker.options) {
       if (!option.value) continue;
       const id = option.value, item = document.createElement("li"), button = document.createElement("button");
       button.type = "button";
       button.dataset.noteId = id;
-      button.append(document.createElement("span"), document.createElement("small"));
+      button.append(document.createElement("span"), document.createElement("small"),document.createElement("small"));
       updateRow(button, id);
       button.onclick = () => choose(id);
       item.append(button);
@@ -356,7 +372,11 @@ function attachmentSavings(by) {
     end.value=Math.min(Number(end.max),line+extra);
     panel.open=true;
     start.oninput();
-    requestAnimationFrame(()=>box.scrollIntoView({block:"nearest"}));
+    requestAnimationFrame(()=>{
+      const [hit]=CSS.highlights.get("attachment-current") || [];
+      if (hit) box.scrollTop+=hit.getBoundingClientRect().top-box.getBoundingClientRect().top-
+        (box.clientHeight-hit.getBoundingClientRect().height)/2;
+    });
   };
   return (format,location,canTrim)=>{
     box.classList.remove("trimming");
@@ -388,6 +408,7 @@ function attachmentSavings(by) {
       }
       const selected=lines.slice(a-first,b-first+1).join("");
       const kept=tokens(selected);
+      panel.dataset.saved=String(full-kept);
       output.textContent="Text ≈ "+kept.toLocaleString()+" tokens · save ≈ "+(full-kept).toLocaleString()+" tokens";
       if (selected===text) return;
       if (b-a>=256) { output.textContent+=" · Select up to 256 lines."; return; }
@@ -415,8 +436,14 @@ function createAttachmentChips(by, post, review) {
   const actions=dialog.querySelector(".attachment-preview-header"), sourceBar=by("attachmentSourceReview");
   const picker = by("pendingAttachments");
   by("swapChoose").onclick=()=>post("replaceDraftFile",{id:by("swapTarget").value,draftKey:sourceDraft});
+  let trim;
+  const trimBox=by("attachmentText").parentElement;
+  by("undoTrim").onclick=()=>by("undoAttachmentRemoval").click();
   by("applyAttachmentLines").onclick=()=>{
     by("applyAttachmentLines").disabled=true;
+    trim={id:picker.value,from:by("attachmentStart").value,to:by("attachmentEnd").value,
+      saved:by("attachmentSavings").dataset.saved,top:trimBox.scrollTop,left:trimBox.scrollLeft,
+      lines:by("attachmentEnd").max-by("attachmentStart").min+1};
     post("applyAttachmentLines",{id:picker.value,draftKey:sourceDraft,
       startLine:by("attachmentStart").valueAsNumber,endLine:by("attachmentEnd").valueAsNumber});
   };
@@ -705,7 +732,11 @@ function createAttachmentChips(by, post, review) {
   function update(items,undo,draftKey,resolvedId) {
     const undoFocused = document.activeElement===by("undoAttachmentRemoval");
     removal=undo && {id:undo.id,draftKey};
-    by("removedAttachmentName").textContent=undo ? (undo.trimmed ? "Shortened " : undo.swapped ? "Replaced " : "Removed ")+undo.label+"." : "";
+    if (trim && undo?.trimmed && undo.id===trim.id)
+      trim.current=items[Array.from(picker.options).findIndex(option=>option.value===trim.id)]?.id ?? trim.current;
+    else if (trim && (!trim.current || !items.some(item=>item.id===trim.id) || sourceDraft!==draftKey)) trim=undefined;
+    by("savedTrim").hidden=true;
+    by("removedAttachmentName").textContent=undo ? (undo.batch ? "Attached " : undo.trimmed ? "Shortened " : undo.swapped ? "Replaced " : "Removed ")+undo.label+"." : "";
     by("removedAttachment").hidden=!undo;
     const pending = new Map(items.map(item => [item.id,item]));
     const previous = [...list.children];
@@ -788,6 +819,22 @@ function createAttachmentChips(by, post, review) {
       textPreview(format);
       search.setLocation(location);
       search.update();
+      by("savedTrim").hidden=true;
+      if (format && trim?.current && removal?.id===trim.id && picker.value===trim.current) {
+        const removed=trim.lines-(trim.to-trim.from+1);
+        by("savedTrimSummary").textContent="Saved lines "+trim.from+"–"+trim.to+" · "+removed+
+          " lines removed · ≈ "+Number(trim.saved).toLocaleString()+" tokens saved";
+        by("savedTrim").hidden=false;
+      } else if (format && trim?.current && !removal && picker.value===trim.id) {
+        const saved=trim;
+        trim=undefined;
+        by("attachmentSavings").open=true;
+        by("attachmentStart").value=saved.from;
+        by("attachmentEnd").value=saved.to;
+        by("attachmentStart").oninput?.();
+        by("attachmentStart").focus({preventScroll:true});
+        requestAnimationFrame(()=>{ if (picker.value===saved.id) trimBox.scrollTo(saved.left,saved.top); });
+      }
     }};
 }
 
@@ -1182,12 +1229,18 @@ function setupPermissionLayout(by) {
   usageOverview.after(by("providerBudgetInline"));
   by("usageTokenDetails").querySelector("summary").after(by("usageMix"));
   const historyStats=by("inferenceHistoryStats");
+  by("budgetForm").after(by("proposedThreshold"));
   by("inferenceModel").before(by("inferenceOrder"));
   const filters=by("usageFilters");
   by("inferenceOrder").before(filters);
-  filters.onclick=()=>filters.setAttribute("aria-expanded",String(filters.getAttribute("aria-expanded")!=="true"));
+  filters.onclick=()=>{
+    filters.setAttribute("aria-expanded",String(filters.getAttribute("aria-expanded")!=="true"));
+    filters.textContent=filters.getAttribute("aria-expanded")==="true" ? "Done" : filters.dataset.scope;
+  };
   by("failedInferences").after(by("exportCalls"));
-  by("exportCalls").closest(".summary-header").after(by("matchingUsage"),by("exportCallOptions"));
+  const historyHeader=by("exportCalls").closest(".summary-header");
+  historyHeader.before(by("callNavigation"));
+  historyHeader.after(by("matchingUsage"),by("exportCallOptions"));
   by("newerInferences").after(by("latestInference"));
   historyStats.append(by("insightStart").closest("dl"),by("inferenceTotals"),by("inferenceMix"));
   by("inferenceHistoryFull").after(historyStats);
@@ -1234,11 +1287,33 @@ function setupPermissionLayout(by) {
     delete memory.dataset.newScope;
   };
   const filePath = by("settingsFilePath"), fileContents = by("settingsFileContents"), fileStatus = by("settingsFileStatus");
+  const rawMemory=by("settingsRawMemory"), notesView=by("settingsMemoryNotes");
+  function showMemoryFile(raw) {
+    fileContents.hidden=!raw;
+    notesView.hidden=raw;
+    rawMemory.textContent=raw ? "Readable notes" : "Raw Markdown";
+  }
+  rawMemory.onclick=()=>showMemoryFile(fileContents.hidden);
+  function displayNotes(notes,kind) {
+    const scope={user:"User · all projects",workspace:"Project · current folder",project:"Project · all folders"}[kind];
+    notesView.replaceChildren(...notes.map(note=>{
+      const item=document.createElement("article"), label=document.createElement("small"), text=document.createElement("p");
+      label.textContent=[scope,memoryOriginLabel(note.origin),note.applyMode==="always" ? "Always apply" : "When relevant"].join(" · ");
+      text.textContent=note.text;
+      item.append(label,text);
+      return item;
+    }));
+    if (!notes.length) notesView.textContent="No notes saved in this file.";
+    rawMemory.hidden=false;
+    showMemoryFile(false);
+  }
   let selectedFile;
   document.addEventListener("preview-chat-file",event => {
     const {file,text,line,firstLine,truncated} = event.detail;
     selectedFile = undefined;
     externalFile.hidden = true;
+    fileContents.hidden=false;
+    notesView.hidden=rawMemory.hidden=createNote.hidden=true;
     by("settingsFileHeading").textContent = "File preview";
     filePath.textContent = file;
     fileContents.textContent = text;
@@ -1261,6 +1336,9 @@ function setupPermissionLayout(by) {
     selectedFile = undefined;
     fileDialog.classList.remove("center-file");
     createNote.hidden = true;
+    notesView.hidden=rawMemory.hidden=true;
+    notesView.replaceChildren();
+    fileContents.hidden=false;
 
     fileContents.textContent = filePath.textContent = fileStatus.textContent = "";
     externalFile.hidden = true;
@@ -1286,6 +1364,7 @@ function setupPermissionLayout(by) {
         if (selectedFile !== request) return;
         filePath.textContent = request.path = result.file;
         fileContents.textContent = result.text || "";
+        if (result.notes) displayNotes(result.notes,request.kind);
         fileStatus.textContent = result.missing ? (request.kind === "profile"
           ? "This profile file does not exist. Use Choose profile in Settings to select a file."
           : "This memory file does not exist yet. Save a note for this scope in Memory to create it.") : "";

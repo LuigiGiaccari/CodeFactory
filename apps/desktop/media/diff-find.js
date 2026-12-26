@@ -98,6 +98,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
   function cancelSearch() {
     clearTimeout(delay);
     search=undefined;
+    changes.hits([]);
     files.hidden=skipped.hidden=true;
     files.replaceChildren();
   }
@@ -117,6 +118,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     by("projectDiffFileCount").textContent=options.length!==paths.size ? options.length+" patches" :
       paths.size+" "+(paths.size===1 ? "file" : "files");
     search.ready=true;
+    changes.hits(search.rows);
     const placeholder=new Option("Choose a matching change…","");
     placeholder.disabled=true;
     files.replaceChildren(placeholder,...options);

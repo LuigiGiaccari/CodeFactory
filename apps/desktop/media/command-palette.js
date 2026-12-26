@@ -128,21 +128,38 @@
 
   const shortcutSearch = by("shortcutSearch");
   function showShortcuts() {
-    const query = shortcutSearch.value.toLowerCase().replace(/\bcontrol\b/g,"ctrl").trim().split(/\s+/);
+    const query = shortcutSearch.value.toLowerCase().replace(/\bcontrol\b/g,"ctrl").replace(/\s*\+\s*/g,"+").trim().split(/\s+/);
     const rows = [
-      ["Find an action",shortcutText({target:by("openCommandPalette")})],
-      ["Send prompt",shortcutText({target:by("send")})],
-      ["Next conversation tab","Ctrl+Tab"], ["Previous conversation tab","Ctrl+Shift+Tab"],
-      ["Use suggested follow-up","Tab"],
-      ...actions.filter(action => shortcutText(action)).map(action => [actionName(action),shortcutText(action)]),
+      ["Find an action",shortcutText({target:by("openCommandPalette")}),"Main window"],
+      ["Send prompt",shortcutText({target:by("send")}),"Prompt editor"],
+      ["Use suggested follow-up","Tab","Prompt editor with a suggestion"],
+      ["Find and replace","Ctrl+H","Prompt editor · compact or expanded"],
+      ["Find in draft","Ctrl+F","Expanded prompt editor"],
+      ["Edit this match","Alt+Enter","Find in draft · search field"],
+      ["Next or previous match","F3 / Shift+F3","Find in draft or attachment preview"],
+      ["Replace current match","Enter","Draft replacement field"],
+      ["Next or previous match","Enter / Shift+Enter","Transcript or table search field"],
+      ["Find in table","Ctrl+F","Expanded table dialog"],
+      ["Preview result","Space","Review queue · focused conversation"],
+      ["Previous or next result","← / →","Review preview with multiple results"],
+      ["Jump to change","Alt+J","Git diff review"],
+      ["Previous or next change","Alt+Up / Alt+Down","Git diff review or file comparison"],
+      ["Next conversation tab","Ctrl+Tab","Main window"], ["Previous conversation tab","Ctrl+Shift+Tab","Main window"],
+      ["Close selected tab","Ctrl+Delete","Search open tabs"],
+      ...actions.filter(action => shortcutText(action)).map(action => [actionName(action),shortcutText(action),
+        action.target.id==="findInConversation" ? "Transcript · prompt editor collapsed" : action.scope]),
     ];
     const list = by("shortcutList");
     list.replaceChildren();
-    for (const [label,keys] of rows) {
-      if (!query.every(term => (label+" "+keys).toLowerCase().includes(term))) continue;
+    for (const [label,keys,context] of rows) {
+      if (!query.every(term => (label+" "+keys+" "+context).toLowerCase().includes(term))) continue;
       const item = document.createElement("li"), shortcut = document.createElement("kbd");
+      const description=document.createElement("div"), name=document.createElement("span"), detail=document.createElement("small");
+      name.textContent=label;
+      detail.textContent=context;
+      description.append(name,detail);
       shortcut.textContent = keys;
-      item.append(label,shortcut);
+      item.append(description,shortcut);
       list.append(item);
     }
     by("shortcutEmpty").hidden = !!list.childElementCount;
