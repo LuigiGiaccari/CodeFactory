@@ -84,6 +84,53 @@ test("chat cron tool schedules, queues a run immediately and resumes the local c
   assert.equal((await reopened.scheduledFollowup(scope)).nextAt,now+300000);
 });
 
+test("a chat request to check PRs every five minutes survives a missing cron tool prompt",async t=>{
+  const prompt = "Check my PRs at http://localhost every 5 minutes.";
+  const savedPrompt = "Check my PRs at [redacted] every 5 minutes.";
+  const cron = "*/5 * * * *";
+  const {engine,scope,open,calls} = await fixture(t,async request=>{
+    const last = request.messages.at(-1);
+    if (last.role === "user" && last.content.startsWith(prompt))
+      return {tool_calls:[{id:"pr-check",type:"function",function:{
+        name:"cron_job",arguments:JSON.stringify({action:"schedule",cron})
+      }}]};
+    return {content:"Done."};
+  });
+  let now = new Date(2026,11,22,10,3).getTime();
+  t.mock.method(Date,"now",()=>now);
+  await engine.run({...scope,mode:"act",prompt:"/model sample "+prompt,
+    attachments:[{name:"notes.txt",text:"Context for this turn only."}]});
+
+  const reopened = await open();
+  const saved = await reopened.scheduledFollowup(scope);
+  assert.ok(saved,"The timing-only tool call should create a schedule");
+  assert.equal(saved.prompt,savedPrompt);
+  assert.equal(saved.cron,cron);
+  assert.equal(saved.remaining,null);
+  assert.equal(saved.nextAt,new Date(2026,11,22,10,5).getTime());
+
+  now = saved.nextAt;
+  await reopened.run({...scope,scheduledId:saved.id});
+  assert.equal(calls.at(-1).messages.at(-1).content,savedPrompt);
+  assert.equal((await reopened.scheduledFollowup(scope)).nextAt,now+5*60000);
+});
+
+test("a missing schedule prompt follows the user's correction during a turn",async t=>{
+  const correction = "Check my PRs in five minutes.";
+  let pending = [];
+  const {engine,scope} = await fixture(t,async request=>{
+    const last = request.messages.at(-1);
+    if (last.content === "Look at the build.") pending = [{id:"update",text:correction}];
+    if (last.content === correction) return {tool_calls:[{id:"check",type:"function",function:{
+      name:"cron_job",arguments:JSON.stringify({action:"schedule",delayMinutes:5})
+    }}]};
+    return {content:"Done."};
+  });
+  await engine.run({...scope,prompt:"Look at the build.",mode:"act",
+    steering:{pending:()=>pending,received(){pending=[];}}});
+  assert.equal((await engine.scheduledFollowup(scope))?.prompt,correction);
+});
+
 test("open-ended cron remains in Plan mode, excludes side questions and can stop on a scheduled turn",async t=>{
   let stop=false;
   const {engine,scope,home}=await fixture(t,async request=>{

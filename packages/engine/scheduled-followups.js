@@ -7,11 +7,11 @@ export const cronJobTool = {type:"function",function:{name:"cron_job",
   description:"Manage this conversation's scheduled follow-up when the user asks to schedule or run a cron job. A job sends its prompt as a new turn with normal permissions while its Desktop or VS Code chat is open. One overdue run is delivered on reopening. Use run_now to queue the next occurrence of the existing schedule after this turn.",
   parameters:{type:"object",additionalProperties:false,required:["action"],properties:{
     action:{type:"string",enum:["schedule","run_now","status","cancel"]},
-    prompt:{type:"string",description:"Message to send to this chat for each occurrence."},
+    prompt:{type:"string",description:"For schedule, describe the task to perform once per occurrence. If omitted, the current user request supplies the message."},
     cron:{type:"string",description:"Five numeric cron fields in host local time. Use this or delayMinutes."},
     delayMinutes:{type:"integer",minimum:1,maximum:43200,description:"Minutes from now to the first occurrence."},
     intervalMinutes:{type:"integer",minimum:1,maximum:43200,description:"Minutes between repeats for a delay-based schedule."},
-    runs:{type:"integer",minimum:1,maximum:10,description:"Total occurrence count. Omit for calendar cron that repeats until cancelled. Required for repeated delay-based runs."}
+    runs:{type:"integer",minimum:1,maximum:10,description:"Total occurrence count. For cron, omit unless the user asks for a finite count. Required for repeated delay-based runs."}
   }}}};
 
 export const stopScheduleTool = {type:"function",function:{name:"finish_scheduled_followups",
