@@ -36,6 +36,8 @@ test("the built-in conversation skill loads on use and obeys workspace availabil
   });
   const options={workspace,listOpenConversations,mode:"ask",prompt:"Which chats are open?"};
   const items=await engine.customizationCatalog(options);
+  assert.deepEqual(items.filter(item=>item.scope==="builtin" && item.onDemand && item.enabled).map(item=>item.name).sort(),
+    ["Find a past decision","Manage background jobs","Open conversations","Scheduled follow-ups","Trace a memory"]);
   const skill=items.find(item=>item.scope==="builtin" && item.name==="Open conversations");
   assert.ok(skill?.enabled && skill.onDemand);
   assert.ok(!(await engine.customizationCatalog({workspace})).some(item=>item.id===skill.id));

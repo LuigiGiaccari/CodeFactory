@@ -10,7 +10,14 @@ import { workspaceStorageKey } from "./workspace-storage.js";
 const folders = [".codefactory",".agents",".github",".cline",".clinerules",".claude",".cursor",".ai"];
 const MAX_FILE = 64 * 1024;
 const engineRoot=fileURLToPath(new URL(".",import.meta.url));
-const builtinNames=["open-conversations","scheduled-followups"];
+const builtinDescriptions={
+  "open-conversations":"live open chat count and titles",
+  "scheduled-followups":"set up and manage a cron job",
+  "find-decisions":"find the original exchange behind a past decision",
+  "background-jobs":"inspect running commands, logs and exit status or stop a job",
+  "trace-memory":"identify the exact saved note, scope, editable file and recorded origin",
+};
+const builtinNames=Object.keys(builtinDescriptions);
 const builtinSource=name=>"skills/"+name+"/SKILL.md";
 const builtinId=name=>"builtin:"+builtinSource(name);
 export const availableAppSkills=listOpenConversations=>builtinNames.filter(name=>name!=="open-conversations" || listOpenConversations);
@@ -25,7 +32,7 @@ export async function readAppSkill(name) {
 
 export function appSkillTool(names) {
   return {type:"function",function:{name:"load_app_skill",
-    description:"Load built-in CodeFactory guidance on demand. open-conversations also returns the current open chat count and titles. scheduled-followups explains how to set up and manage a cron job.",
+    description:"Load CodeFactory guidance on demand. "+names.map(name=>name+": "+builtinDescriptions[name]).join(". ")+".",
     parameters:{type:"object",properties:{name:{type:"string",enum:names}},required:["name"],additionalProperties:false}}};
 }
 const safeName = name => name.length <= 160 && !name.startsWith(".") && !/[\\/:\p{Cc}]/u.test(name);

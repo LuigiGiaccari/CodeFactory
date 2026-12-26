@@ -25,7 +25,7 @@ export function turnJobTools({home,root,session,start,signal,approveCommand,onCo
   let started = 0;
   const observed = new Set();
   async function record(result) {
-    if (observed.has(result.id) || !terminal(result.state) ||
+    if (!onCommand || observed.has(result.id) || !terminal(result.state) ||
       (!Number.isInteger(result.exitCode) && !result.signal)) return;
     observed.add(result.id);
     await onCommand(result,{jobId:result.id,combinedOutput:true,exitCode:result.exitCode ?? null,

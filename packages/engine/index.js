@@ -414,7 +414,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const permittedMemory=collectTurn ? memoryTools : memoryTools.filter(tool=>tool.function.name==="recall_memory");
   const availableTools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? [...permittedMemory,chatEvidenceTool] : []),
     investigationTool, consultModelTool, ...ado.definitions,
-    ...project.tools, ...(editorDefinition?[editorDefinition]:[]), ...(renameDefinition?[renameDefinition]:[]), ...(mcp?.definitions ?? []), ...(permissions ? [webSearchTool,...jobTools] : [])] : [];
+    ...project.tools, ...(editorDefinition?[editorDefinition]:[]), ...(renameDefinition?[renameDefinition]:[]), ...(mcp?.definitions ?? []),
+    ...(permissions ? [webSearchTool,...jobTools] : jobTools.filter(tool=>readTools.has(tool.function.name)))] : [];
   if (custom.appSkills.length) availableTools.push(appSkillTool(custom.appSkills));
   if (toolsEnabled && input.peerConversation && !input.scheduledId) {
     availableTools.push(readConversationTool);
@@ -667,7 +668,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     try { return await action(); }
     catch { learningUnavailable = true; } // A memory failure must preserve the command or edit result.
   }
-  const runJob = turnJobTools({home,root,session,start,signal,approveCommand,onCommand:recordCommand,onJobStarted:input.onJobStarted,
+  const runJob = turnJobTools({home,root,session,start,signal,approveCommand,onCommand:permissions ? recordCommand : undefined,onJobStarted:input.onJobStarted,
     prepareLesson:canLearn ? proposal=>captureLesson(()=>jobLesson(scope,proposal,session.sessionId,start,learnText)) : undefined});
   const subagent = trackSubagents({signal,callerModel:()=>choice.candidates[current],
     clean:text=>redactWorkerNotes(secondaryText(config,notes ? [...privateLines,notes] : privateLines)(clean(text))),onUpdate:input.onSubagent,
@@ -910,7 +911,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       openedImage=true;
       return {content:"Opened workspace image "+image.label+" for this turn."};
     }
-    if (known && (call.name === "investigate" || (permissions && jobTools.some(tool=>tool.function.name===call.name)))) {
+    if (known && (call.name === "investigate" || jobTools.some(tool=>tool.function.name===call.name))) {
       const output = call.name === "investigate" ? await investigate(call) : await runJob(call);
       const redact = secondaryText(config,privateLines);
       return {content:JSON.stringify(output,(_,value)=>typeof value==="string" ? redact(clean(value)) : value)};
@@ -933,7 +934,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     }
     if (isMemory(call)) {
       if (!memoryAllowed) throw new Error("Private memory is disabled.");
-      return memoryCall({...scope,call,model:choice.candidates[current],signal,onNotes:captureWorkerNotes});
+      return memoryCall({...scope,sessionHome:home,call,model:choice.candidates[current],signal,onNotes:captureWorkerNotes});
     }
     return workspaceTool(call);
   }
