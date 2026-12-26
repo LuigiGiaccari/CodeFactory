@@ -5,7 +5,7 @@ const os=require("node:os");
 const path=require("node:path");
 const launchCandidate=require("./launch-candidate.cjs");
 const captureCopy=require("./capture-copy.cjs");
-const {openTab}=require("./conversation-tab.cjs");
+const {openTab,clickAndWaitForTabClose}=require("./conversation-tab.cjs");
 
 module.exports=async function verifyParkedDraft(executablePath) {
   const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-parked-draft-"));
@@ -268,7 +268,7 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await peer.getByRole("button",{name:"Close conversation tab",exact:true}).click();
     const save=peer.getByRole("button",{name:"Save draft and close"});
     await save.waitFor({timeout:4000});
-    await Promise.all([peer.waitForEvent("close"),save.click()]);
+    await clickAndWaitForTabClose(peer,save);
     await page.locator('#sideSessionList button[data-session-id="'+sessionId+'"]').click();
     await page.waitForFunction(()=>document.getElementById("prompt").value==="My tab draft.");
     console.log("Recalled text sent without the parked file. Return, failed send and retry preserved the draft, folded paste and mention. A secondary tab restored its draft after an edited recall.");
