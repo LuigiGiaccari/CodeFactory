@@ -91,7 +91,7 @@ async function select(frame,name,label) {
   assert.equal(await control.locator("option:checked").textContent(),label);
 }
 
-async function skillControls(frame,workspace) {
+async function skillControls(frame,workspace,vscode) {
   const folder=path.join(workspace,".codefactory","skills","fixture-review");
   await fs.mkdir(folder,{recursive:true});
   await fs.writeFile(path.join(folder,"SKILL.md"),"---\nname: Fixture review\n---\nRead the review checklist.");
@@ -100,6 +100,8 @@ async function skillControls(frame,workspace) {
   const availability=dialog.getByRole("switch",{name:"Enable Fixture review in this workspace",exact:true});
   const use=dialog.getByRole("checkbox",{name:"Use Fixture review in this chat",exact:true});
   await frame.locator("#customizations").click();
+  await dialog.getByRole("heading",{name:"Built-in skills"}).waitFor();
+  await dialog.locator(".resource-row").filter({hasText:"Open conversations"}).getByText("On demand",{exact:true}).waitFor();
   await availability.uncheck();
   await frame.waitForFunction(()=>!document.querySelector("#resourceFields").disabled &&
     document.querySelector('[aria-label="Use Fixture review in this chat"]').disabled);
@@ -117,6 +119,10 @@ async function skillControls(frame,workspace) {
   await frame.locator("#loadedSkillsSummary").filter({hasText:"Loaded skill · Fixture review"}).waitFor();
   await frame.locator("#loadedSkills summary").click();
   assert.match(await frame.locator("#loadedSkillsList").innerText(),/Fixture review · ~[\d,]+ tokens/);
+  const title=vscode.window.tabGroups.activeTabGroup.activeTab.label.replace(/^CodeFactory · /,"");
+  await select(frame,"Conversation mode","Ask");
+  await send(frame,flow.prompts.openChats);
+  await reply(frame,"CodeFactory in this VS Code window — 1 open chat: "+title+".");
 }
 
 async function native(phase,action,file) {
@@ -391,7 +397,7 @@ exports.advanced = async function(browser,vscode,probe,checkpoint) {
     await require("./quality-ui.cjs").verify(frame,{workspace,checkpoint});
     await checkpoint(phase);
     phase="skills and agents";
-    await skillControls(frame,workspace);
+    await skillControls(frame,workspace,vscode);
     await checkpoint(phase);
     phase="conversation links";
     await fresh(frame);

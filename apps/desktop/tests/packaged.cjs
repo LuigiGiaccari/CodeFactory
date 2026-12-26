@@ -377,6 +377,7 @@ async function runUi() {
   await require("./workflow-picker.cjs")(path.resolve(process.argv[2]));
   await require("./archived-work-search.cjs")(path.resolve(process.argv[2]));
   await require("./background-tabs.cjs")(path.resolve(process.argv[2]));
+  await require("./open-conversations.cjs")(path.resolve(process.argv[2]));
   await require("./workspace-schedules.cjs")(path.resolve(process.argv[2]));
   await require("./memory-source.cjs")(path.resolve(process.argv[2]));
   await require("./close-during-turn.cjs")(path.resolve(process.argv[2]));

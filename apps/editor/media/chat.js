@@ -219,8 +219,10 @@ function customizationControls(by,post,estimateDraft,desktop) {
     toggle.disabled=Boolean(item.disabled);
     toggle.onchange=()=>setAvailability(toggle.checked,item.id);
     // On desktop, keep the tab order aligned with Workspace then This chat.
-    if (desktop) row.append(details,size,toggle,pick);
-    else row.append(details,pick,toggle);
+    const usage=item.onDemand ? document.createElement("small") : pick;
+    if (item.onDemand) usage.textContent="On demand";
+    if (desktop) row.append(details,size,toggle,usage);
+    else row.append(details,usage,toggle);
     rows.append(row);
     if (restoreFocus===item.id) toggle.focus();
   }
@@ -256,7 +258,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
       row.append(label,pick);
       rows.append(row);
     }
-    for (const [scope,name] of [["workspace","Workspace"],["personal","Personal"],[undefined,"Unavailable"]]) {
+    for (const [scope,name] of [["workspace","Workspace"],["personal","Personal"],["builtin","Built-in"],[undefined,"Unavailable"]]) {
       const group=shown.filter(item=>item.scope===scope);
       if (!group.length) continue;
       const heading=document.createElement("h3");

@@ -122,7 +122,7 @@ export function createChatHost(api) {
       const estimate = await instance.estimateContext({workspace,sessionId,mode,prompt:message.prompt.trim(),
         responseDetail,customizations:draftCustomizations,sideQuestion:message.sideQuestion === true,contextOnly:message.contextOnly === true,
         model:message.model || undefined,profile:message.profile || undefined,attachments:message.recalled ? [] : context.values(message.retryAttachments),
-        editorTools:api.editorContext?.tools,signal:controller.signal});
+        editorTools:api.editorContext?.tools,listOpenConversations:api.listOpenConversations,signal:controller.signal});
       if (key === conversationKey && !controller.signal.aborted) {
         // Keep local display paths and preview handles out of model requests.
         const breakdown = estimate.breakdown?.map(row=>{
@@ -842,7 +842,8 @@ export function createChatHost(api) {
               await instance.setCustomizationEnabled({workspace,kind:message.kind,id:message.id,enabled:message.enabled});
             }
             const items=await instance.customizationCatalog({workspace,sessionId,mode,model:message.model || undefined,
-              profile:message.profile || undefined,editorTools:api.editorContext?.tools,sideQuestion:message.sideQuestion===true});
+              profile:message.profile || undefined,editorTools:api.editorContext?.tools,listOpenConversations:api.listOpenConversations,
+              sideQuestion:message.sideQuestion===true});
             const selection=draftCustomizations ?? await instance.customizationSelection({workspace,sessionId});
             post("customizations",{conversationKey:message.conversationKey,scan:message.scan,items,selection,availabilityChanged});
           }
@@ -1309,6 +1310,7 @@ export function createChatHost(api) {
             },
             approveEdit: (change,compare) => approval(() => api.approve({...change,workspace},controller.signal,compare),true),
             approveCommand: command => approval(() => api.approveCommand?.(command,controller.signal)),
+            listOpenConversations:message.forwardedPrompt ? undefined : api.listOpenConversations,
             peerConversation:api.peerConversation && !message.forwardedPrompt && ((request,signal) =>
               api.peerConversation(request,signal,toolApproval)),
             allowAdo: () => api.canManageProfile?.() === true,

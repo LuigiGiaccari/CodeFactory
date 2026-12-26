@@ -10,7 +10,7 @@ export async function resourceCommand(engine,command,action,values) {
     if (values.json) return JSON.stringify(items);
     return items.map(item=>[
       terminalValue(item.id),terminalValue(item.name),item.problem ? terminalValue(item.problem) : item.enabled ? "on" : "off",
-      "~"+item.tokens+" tokens",
+      "~"+item.tokens+" tokens",...(item.onDemand ? ["on demand"] : []),
     ].join("\t")).join("\n") || "No "+command+" found.";
   }
   if (!["on","off"].includes(action)) throw Error("Choose "+command+" list, on or off.");

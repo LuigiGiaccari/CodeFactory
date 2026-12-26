@@ -308,18 +308,36 @@ export const memoryToolsFor = projectMemoryHome => [
   {type:"function",function:{name:"save_memory",description:"Distill a durable lesson from this conversation. Supply a short self-contained note and quote a complete sentence from the current user message or an exact successful workflow step as evidence. Use user scope for transferable preferences and guidance, and project or workspace scope for local decisions. Saving happens automatically after this turn succeeds.",
     parameters:{type:"object",properties:{scope:{type:"string",enum:noteScopes(projectMemoryHome)},text:{type:"string"},quote:{type:"string"}},required:["text","scope","quote"],additionalProperties:false}}},
   {type:"function",function:{name:"recall_memory",description:"Look up relevant notes from the memory scopes available in this conversation.",
-    parameters:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false}}},
+    parameters:{type:"object",properties:{query:{type:"string"},includeSource:{type:"boolean",
+      description:"Return matching Markdown notes with their editable file and recorded origin."}},required:["query"],additionalProperties:false}}},
 ];
 
 export const memoryTools = memoryToolsFor();
 
-export async function memoryCall({home,config,workspace,projectMemoryHome,call,signal,model,onNotes}) {
+export async function memoryCall({home,config,workspace,projectMemoryHome,sessionHome=home,call,signal,model,onNotes}) {
   signal?.throwIfAborted();
   if (!(await memoryEnabled({home,config,workspace}))) throw new Error("Memory is disabled.");
-  const api = privateActions({home,config,projectMemoryHome}), args = JSON.parse(call.arguments);
+  const args=JSON.parse(call.arguments);
   if (call.name === "recall_memory") {
     const scope={home,workspace,config,projectMemoryHome,model,onNotes};
     const query=checkedText(args.query);
+    if (args.includeSource===true) {
+      let selected=[];
+      await memoryPrompt({...scope,prompt:query,lookup:true,onNotes:notes=>{selected=notes.slice(0,8); onNotes?.(selected);}});
+      const location=privateActions({...scope,sessionHome}).memoryLocation(workspace);
+      const files=new Map();
+      const matches=[];
+      for (const {text,scope:noteScope,origin} of selected) {
+        if (!files.has(noteScope)) files.set(noteScope,await memoryFile(home,workspace,noteScope,config,projectMemoryHome));
+        const row={text,scope:noteScope,file:files.get(noteScope)};
+        if (origin?.location && origin.location!==location) row.sourceInOtherFolder=true;
+        if (origin?.location===location && /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(origin.sessionId) &&
+            Number.isSafeInteger(origin.index) && origin.index>=0) row.source="codefactory://chat/"+origin.sessionId+"/"+origin.index;
+        if (origin?.edited) row.edited=true;
+        matches.push(row);
+      }
+      return {content:JSON.stringify({matches}),persisted:"Private memory sources checked."};
+    }
     const lessons=await projectLessonPrompt({...scope,query});
     const notes=await memoryPrompt({...scope,prompt:query,lookup:true,usedBytes:lessons?Buffer.byteLength(JSON.stringify(lessons))+2:0});
     const result=[lessons,notes].filter(Boolean).join("\n\n");

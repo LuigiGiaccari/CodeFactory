@@ -10,6 +10,7 @@ const {openConversationLink}=require("./conversation-browser.cjs");
 
 exports.activate = (context) => {
   const panels = new Map();
+  const panelTitles = new WeakMap();
   const starting = new Map();
   let sourceEditor=vscode.window.activeTextEditor;
   context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(editor=>{
@@ -115,11 +116,17 @@ exports.activate = (context) => {
       post: msg => {
         if (msg.type === "location") publishedWorkspaceKey = msg.workspaceKey;
         if (panels.has(currentPanel) && (msg.type === "ready" || msg.type === "conversationList")) {
-          const title = msg.sessions.find(item => item.sessionId === msg.sessionId)?.title;
+          const row = msg.sessions.find(item => item.sessionId === msg.sessionId);
+          const title = row?.title;
           currentPanel.title = title ? "CodeFactory · " + title : untitled;
+          panelTitles.set(currentPanel,{sessionId:msg.sessionId,title:row && !row.firstDraft && !row.promptDraft && title});
         }
         return currentPanel.webview.postMessage(msg);
       },
+      listOpenConversations: () => ({scope:"CodeFactory in this VS Code window",titles:Array.from(panels,([panel,host])=>{
+        const row=panelTitles.get(panel);
+        return (row?.sessionId===host?.activeSession({includeRunning:true}) && row?.title) || "New conversation";
+      })}),
       getProfile: () => context.globalState.get("codefactory.profile"),
       canManageProfile: () => vscode.workspace.isTrusted && panels.has(currentPanel),
       getTree: root => {
