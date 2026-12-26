@@ -65,7 +65,7 @@ def build(dist):
         for filename in ('host.mjs','context-panel.mjs','usage-summary.mjs'):
             shutil.copyfile(EDITOR/filename,app/filename)
         for filename,data in packager.engine_files():
-            dest=app/filename; dest.parent.mkdir(exist_ok=True); dest.write_bytes(data)
+            dest=app/filename; dest.parent.mkdir(parents=True,exist_ok=True); dest.write_bytes(data)
         media=app/'media'; media.mkdir()
         icon='factory-c.ico' if windows else 'factory-c.png'
         shutil.copyfile(BRAND/icon,media/icon)

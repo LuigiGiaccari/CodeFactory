@@ -10,7 +10,7 @@ import { recordEmptyOutputLimit, recordOperationFailure, recordProviderFailure, 
 import { maxReportedFinishReasons, safeProviderDetails, safeTransportDiagnostics } from "./provider-details.js";
 import { automaticInputLimit, isModelExcluded, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
-import { agentTools, customizationCatalog, selectedInstructions, setCustomizationEnabled } from "./customizations.js";
+import { agentTools, appSkillTool, availableAppSkills, customizationCatalog, readAppSkill, selectedInstructions, setCustomizationEnabled } from "./customizations.js";
 import { announcesToolAction, formatAnswer, generateConversationTitle, reviewEdits, taskTitle } from "./finish-turn.js";
 import { reviewChanges, reviewRevisions } from "./git-review.js";
 import { promptDiff } from "./review-diff.js";
@@ -316,7 +316,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
     : rulePaths([...new Set([...rulePaths(input.paths), ...selectionPaths])]);
   const loadRules = () => collectRules({config,root,paths,signal,includeProject:toolsEnabled});
   let visible = await loadRules();
-  const custom = await selectedInstructions(root,input.customizations ?? session.customizations,undefined,input.preferencesHome);
+  const custom = await selectedInstructions(root,input.customizations ?? session.customizations,undefined,input.preferencesHome,
+    toolsEnabled && !input.scheduledId ? availableAppSkills(input.listOpenConversations) : []);
   if (save && input.customizations) session.customizations = custom.selection;
   const privateLines = new Set([...visible.privateLines,...custom.privateLines]);
   const makeFilter=()=>{
@@ -414,6 +415,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const availableTools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? [...permittedMemory,chatEvidenceTool] : []),
     investigationTool, consultModelTool, ...ado.definitions,
     ...project.tools, ...(editorDefinition?[editorDefinition]:[]), ...(renameDefinition?[renameDefinition]:[]), ...(mcp?.definitions ?? []), ...(permissions ? [webSearchTool,...jobTools] : [])] : [];
+  if (custom.appSkills.length) availableTools.push(appSkillTool(custom.appSkills));
   if (toolsEnabled && input.peerConversation && !input.scheduledId) {
     availableTools.push(readConversationTool);
     if (permissions && !input.sideQuestion) availableTools.push(sendConversationTool);
@@ -870,6 +872,25 @@ async function runTurn(config, home, session, root, save, request, input, permis
       const approved = await input.approveRead?.({tool:call.name,arguments:args,workspace:project.handles(call.name) ? project.target(call) : root});
       signal?.throwIfAborted();
       if (approved !== true) return {content:"The user did not approve this read."};
+    }
+    if (known && call.name==="load_app_skill") {
+      const {name}=JSON.parse(call.arguments);
+      if (!custom.appSkills.includes(name)) throw Error("Choose an available built-in skill.");
+      const skill=await readAppSkill(name);
+      const result={instructions:skill.body};
+      if (name==="open-conversations") {
+        if (permissions && !permissions.read && !await input.approveRead?.({tool:call.name,arguments:{name},workspace:root}))
+          return {content:"The user did not approve reading the open conversation titles."};
+        signal?.throwIfAborted();
+        const {scope,titles}=await input.listOpenConversations();
+        const redact=secondaryFilter();
+        Object.assign(result,{scope,count:titles.length,titles:titles.map(title=>redact(clean(title)))});
+      }
+      if (!custom.loadedSkills.some(item=>item.id===skill.id)) {
+        custom.loadedSkills.push({id:skill.id,name:skill.name,tokens:skill.tokens});
+        activity.phase("skillsLoaded",{skills:[...custom.loadedSkills]});
+      }
+      return {content:JSON.stringify(result),persisted:"Loaded built-in skill: "+skill.name+"."};
     }
     if (mcp?.definitions.some(tool => tool.function.name === call.name)) return {content:await mcp.invoke(call)};
     if (call.name === "view_image") {
@@ -1628,10 +1649,10 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     },
     providerBudget: accountBudgetReader(config.connection),
     responseDetail: ({workspace,value}={}) => responseDetail(preferencesHome,workspace,value),
-    async customizationCatalog({workspace,sessionId,mode,model,profile,editorTools,sideQuestion}) {
-      const items=await customizationCatalog({workspace,preferencesHome});
+    async customizationCatalog({workspace,sessionId,mode,model,profile,editorTools,sideQuestion,listOpenConversations}) {
+      const items=await customizationCatalog({workspace,preferencesHome,listOpenConversations});
       if (items.some(item=>item.tools)) {
-        const available=await this.estimateContext({workspace,sessionId,mode,model,profile,editorTools,sideQuestion,
+        const available=await this.estimateContext({workspace,sessionId,mode,model,profile,editorTools,sideQuestion,listOpenConversations,
           prompt:"",contextOnly:true,customizations:{},catalogPreview:true});
         for (const item of items) {
           if (item.tools) item.effectiveTools=agentTools(item.tools,available);

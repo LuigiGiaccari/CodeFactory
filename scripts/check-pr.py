@@ -118,7 +118,7 @@ def inspect_package(package, prefix, license_path, source, marker):
             raise RuntimeError("Package contains duplicate entries")
         if archive.read(license_path) != (source / "LICENSE").read_bytes():
             raise RuntimeError(f"Packaged license differs from the repository LICENSE in {package.name}")
-        for resource in ("APP_MEMORY.md", "ado-windows.ps1"):
+        for resource in ("APP_MEMORY.md", "ado-windows.ps1", "skills/open-conversations/SKILL.md", "skills/scheduled-followups/SKILL.md"):
             if archive.read(prefix + resource) != (source / "packages/engine" / resource).read_bytes():
                 raise RuntimeError(f"Packaged {resource} differs from source in {package.name}")
         for module in (source / "packages/engine").glob("*.js"):

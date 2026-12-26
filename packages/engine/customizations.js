@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import {fileURLToPath} from "node:url";
 import { readInstructionFile } from "./rules.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { readJson, updateFile } from "./private-json.js";
@@ -8,6 +9,25 @@ import { workspaceStorageKey } from "./workspace-storage.js";
 
 const folders = [".codefactory",".agents",".github",".cline",".clinerules",".claude",".cursor",".ai"];
 const MAX_FILE = 64 * 1024;
+const engineRoot=fileURLToPath(new URL(".",import.meta.url));
+const builtinNames=["open-conversations","scheduled-followups"];
+const builtinSource=name=>"skills/"+name+"/SKILL.md";
+const builtinId=name=>"builtin:"+builtinSource(name);
+export const availableAppSkills=listOpenConversations=>builtinNames.filter(name=>name!=="open-conversations" || listOpenConversations);
+
+export async function readAppSkill(name) {
+  if (!builtinNames.includes(name)) throw Error("Choose an available built-in skill.");
+  const source=builtinSource(name);
+  const item=await readDefinition(engineRoot,source);
+  if (!item || item.problem) throw Error("Could not load the installed skill "+name+".");
+  return {...item,id:builtinId(name),source};
+}
+
+export function appSkillTool(names) {
+  return {type:"function",function:{name:"load_app_skill",
+    description:"Load built-in CodeFactory guidance on demand. open-conversations also returns the current open chat count and titles. scheduled-followups explains how to set up and manage a cron job.",
+    parameters:{type:"object",properties:{name:{type:"string",enum:names}},required:["name"],additionalProperties:false}}};
+}
 const safeName = name => name.length <= 160 && !name.startsWith(".") && !/[\\/:\p{Cc}]/u.test(name);
 const supportedFile = (name,kind) => /\.mdc?$/i.test(name) || (kind==="agent" && /\.ya?ml$/i.test(name));
 const trimQuotes = value => value?.trim().replace(/^(["'])(.*)\1$/,"$2");
@@ -123,7 +143,7 @@ function isEnabled(settings,kind,id) {
 
 export async function setCustomizationEnabled(home,{workspace,kind,id,enabled}) {
   if (!["skill","agent"].includes(kind) || typeof enabled!=="boolean") throw Error("Choose whether to enable skills or agents.");
-  if (id!==undefined) {
+  if (id!==undefined && !(kind==="skill" && builtinNames.some(name=>builtinId(name)===id))) {
     const {scope,source}=entryLocation(kind,id);
     const item=await readDefinition(scope==="workspace" ? await fs.realpath(workspace) : os.homedir(),source);
     if (!item || item.problem) throw Error("Review Skills & agents. "+source+" — "+(item?.problem || "Missing definition."));
@@ -153,10 +173,15 @@ async function readDefinition(root,source) {
   return item;
 }
 
-export async function customizationCatalog({workspace,personal=os.homedir(),preferencesHome}) {
+export async function customizationCatalog({workspace,personal=os.homedir(),preferencesHome,listOpenConversations}) {
   const items=[];
   if (!workspace) return items;
   const settings=preferencesHome ? await readJson(await preferencesFile(preferencesHome,workspace),{}) : {};
+  for (const key of availableAppSkills(listOpenConversations)) {
+    const {id,name,source,description,tokens}=await readAppSkill(key);
+    items.push({id,kind:"skill",scope:"builtin",source,name,description,tokens,
+      onDemand:true,enabled:isEnabled(settings,"skill",id)});
+  }
   const roots=[["workspace",await fs.realpath(workspace)],["personal",personal]];
   for (const [scope,root] of roots) {
     for (const folder of folders) {
@@ -188,13 +213,13 @@ export async function customizationCatalog({workspace,personal=os.homedir(),pref
   return items.sort((a,b)=>a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
-export async function selectedInstructions(workspace,selection,personal=os.homedir(),preferencesHome) {
+export async function selectedInstructions(workspace,selection,personal=os.homedir(),preferencesHome,appSkills=[]) {
   const sections=[], privateLines=[], loadedSkills=[];
   let tools;
   const agent=selection?.agent ?? "", skills=selection?.skills ?? [];
   if (typeof agent!=="string" || !Array.isArray(skills) || skills.length>16)
     throw Error("Choose one agent and up to 16 skills.");
-  const settings=preferencesHome && (agent || skills.length) ? await readJson(await preferencesFile(preferencesHome,workspace),{}) : {};
+  const settings=preferencesHome && (agent || skills.length || appSkills.length) ? await readJson(await preferencesFile(preferencesHome,workspace),{}) : {};
   for (const [kind,id] of [...(agent ? [["agent",agent]] : []),...Array.from(new Set(skills),id=>["skill",id])]) {
     const {scope,source}=entryLocation(kind,id);
     if (!isEnabled(settings,kind,id)) continue;
@@ -209,5 +234,6 @@ export async function selectedInstructions(workspace,selection,personal=os.homed
   }
   const prompt=sections.join("\n\n");
   if (Buffer.byteLength(prompt)>128*1024) throw Error("Choose fewer skills. Selected instructions exceed 128 KiB.");
-  return {prompt,privateLines,tools,loadedSkills,selection:{agent,skills:[...new Set(skills)]}};
+  return {prompt,privateLines,tools,loadedSkills,appSkills:appSkills.filter(name=>isEnabled(settings,"skill",builtinId(name))),
+    selection:{agent,skills:[...new Set(skills)]}};
 }
