@@ -101,9 +101,15 @@ module.exports = async function verifyTranscript(app, page, workspace) {
 
     await require("./copy-user-prompt.cjs")(page,emit,()=>app.evaluate(()=>globalThis.transcriptTestClipboard.text));
     const brief = "Done. **Both checks passed.**";
-    await emit({type:"clear"},{type:"resumed",history:[{role:"assistant",text:brief,turnEnd:{outcome:"complete",endedAt}}]});
+    await emit({type:"clear"},{type:"resumed",history:[{role:"user",text:"Check the build.",promptStamp:{sentAt:endedAt}},
+      {role:"assistant",text:brief,turnEnd:{outcome:"complete",endedAt}}]});
     const inlineTime = page.locator("#chat .reply-heading time");
     await inlineTime.waitFor();
+    assert.ok(await page.locator("#chat article").evaluateAll(turns=>turns.length===2 && turns.every(turn=>{
+      const body=turn.querySelector(".turn-body").getBoundingClientRect();
+      const copy=turn.querySelector(".transcript-copy").getBoundingClientRect();
+      return turn.offsetHeight<=48 && body.right<=copy.left && Math.abs(body.top-copy.top)<6;
+    })),"Short prompts and replies keep speaker, message and actions on one line");
     assert.equal(await inlineTime.getAttribute("aria-label"),exact);
     assert.equal(await inlineTime.innerText(),await formatTime(endedAt,undefined,"short"));
     assert.equal(await page.locator("#chat footer").count(),0);

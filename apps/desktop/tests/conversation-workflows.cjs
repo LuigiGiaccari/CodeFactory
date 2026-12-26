@@ -147,7 +147,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   const newRow=page.locator('#sideTree [data-path="rail draft.txt"]');
   assert.equal(await newRow.getAttribute("data-change"),"New");
   assert.match(await newRow.getAttribute("aria-description"),/^New · untracked/);
-  for (const [row,icons] of [[changedRow,["reviewed","rename"]],[newRow,["new-file"]]]) {
+  for (const [row,icons] of [[changedRow,["staged","rename"]],[newRow,["new-file"]]]) {
     const marker=row.locator(".tree-change");
     assert.ok(await marker.isVisible());
     assert.equal(await marker.getAttribute("aria-hidden"),"true");
@@ -161,7 +161,9 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.locator("#sideSelectionCount").filter({hasText:"Line 1 selected"}).waitFor();
   for (const [kind,text] of [["staged","index version"],["unstaged","working version"]]) {
     await changedRow.click({button:"right"});
-    await page.getByRole("menuitem",{name:"View "+kind+" changes",exact:true}).click();
+    const action=page.getByRole("menuitem",{name:"View "+kind+" changes",exact:true});
+    assert.equal(await action.locator("svg use").getAttribute("href"),kind==="staged" ? "#cf-icon-staged" : "#cf-icon-rename");
+    await action.click();
     if (kind==="staged") {
       // Reopening this patch from Files restores the raw view chosen above.
       const raw=page.locator("#projectDiffRaw");

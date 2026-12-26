@@ -92,6 +92,10 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.ok(await item.evaluate(row=>row.classList.contains("tree-target")));
     assert.ok(await action("Add to chat").evaluate(row=>row===document.activeElement));
     assert.ok(await action("Paste…").isDisabled());
+    assert.ok(await action("Copy").locator("kbd").evaluate(key=>{
+      const style=getComputedStyle(key);
+      return style.backgroundColor==="rgba(0, 0, 0, 0)" && style.borderWidth==="0px";
+    }),"File shortcuts use plain text without separate keycaps");
     await page.keyboard.press("End");
     assert.ok(await action("Move to Trash…").evaluate(row=>row===document.activeElement));
     await page.keyboard.press("ArrowDown");

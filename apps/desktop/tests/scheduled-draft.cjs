@@ -39,6 +39,9 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   assert.match(await preview.innerText(),/ · Once/);
   assert.ok(await preview.getAttribute("title"),"Exact time remains available");
   assert.ok(await page.locator("#scheduleDialog .decision-heading #closeSchedule").isVisible());
+  assert.equal(await page.locator("#scheduleHeading").textContent(),"Scheduled follow-up");
+  assert.equal(await page.locator("#scheduleDestination").textContent(),await page.locator("#conversationTitle").textContent());
+  assert.equal(await page.locator("#scheduleDialog .decision-heading #scheduleDraftStatus").count(),1);
   const [dateBox,frequencyBox]=await Promise.all([time.boundingBox(),frequency.boundingBox()]);
   assert.equal(dateBox.height,frequencyBox.height);
   assert.ok(Math.abs(dateBox.y-frequencyBox.y)<1);

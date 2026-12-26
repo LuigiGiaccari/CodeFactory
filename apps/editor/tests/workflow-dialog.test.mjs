@@ -58,8 +58,14 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
   const transport = {secondary,queueFiles,postMessage:message=>sent.push(message),onMessage:fn=>{receive=fn;},
     getState:()=>saved.get("state"),setState:state=>saved.set("state",state)};
   const window = {codefactory:transport,addEventListener:(_event,fn)=>{receive=data=>fn({data});}};
+  class ClassList extends Set {
+    toggle(name,force=!this.has(name)) {
+      if (force) this.add(name); else this.delete(name);
+      return force;
+    }
+  }
   const document = {getElementById:get,querySelector:get,dispatchEvent(){},createElement:()=>({
-    dataset:{},children:[],style:{},classList:new Set(), closest(){return null;}, focus(){document.activeElement=this;}, hidePopover(){},
+    dataset:{},children:[],style:{},classList:new ClassList(), closest(){return null;}, focus(){document.activeElement=this;}, hidePopover(){},
     getBoundingClientRect:()=>({top:0,bottom:0}), setAttribute(name,value){this[name]=value;},
     setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end;},
     replaceChildren(...children){this.children=children;},
@@ -93,8 +99,11 @@ for (const client of ["editor","desktop"]) test(client+" keeps reopened Git revi
       files:[{id:"change",scope:"unstaged",path:"test.txt",selected:true,hunks:1}],
       coverage:{reviewed:1,changes:1,hunks:1,partial:0,skipped:0}});
     assert.equal(run.disabled,false);
-    if (client==="desktop") assert.equal(ui.get("gitReviewSummary").textContent,"1 included");
-    assert.match(ui.get(client==="desktop" ? "gitReviewIncluded" : "gitReviewSummary").textContent,/1 selected.*450 input tokens/);
+    if (client==="desktop") {
+      assert.equal(ui.get("gitReviewSummary").textContent,"1 of 1 selected fits");
+      assert.equal(ui.get("gitReviewIncluded").textContent,"1 hunk · ~450 input tokens");
+      assert.equal(ui.get("gitReviewDeferred").hidden,true);
+    } else assert.match(ui.get("gitReviewSummary").textContent,/1 selected.*450 input tokens/);
   }
   ui.get("gitReviewScope").value="uncommitted";
   ui.click("gitReview");
@@ -124,18 +133,24 @@ test("Desktop links only the partial and excluded rows in the Git review preview
   ui.click("gitReview");
   ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,selected:2,tokens:450,
     files:[
-      {id:"partial",scope:"unstaged",path:"a.txt",selected:true,hunks:1,reason:"context or hunk limit"},
+      {id:"partial",scope:"unstaged",path:"src/a.txt",selected:true,hunks:1,available:2,reason:"context or hunk limit"},
       {id:"unchecked",scope:"staged",path:"b.txt",selected:false,hunks:0},
       {id:"outside",scope:"staged",path:"c.txt",selected:true,hunks:0,reason:"review limit"},
       {id:"blocked",scope:"staged",path:"d.txt",selected:false,blocked:true,hunks:0,reason:"private or unsupported path"}
     ],coverage:{reviewed:1,changes:5,hunks:1,partial:1,skipped:4}});
   const summary=ui.get("gitReviewSummary"), rows=ui.get("gitReviewFiles").children;
-  assert.equal(summary.textContent,"1 included");
-  assert.match(ui.get("gitReviewIncluded").textContent,/2 selected.*450 input tokens/);
+  assert.equal(summary.textContent,"1 of 2 selected fits");
+  assert.equal(ui.get("runGitReview").textContent,"Review 1 included");
+  assert.deepEqual(rows[0].children[2].children.map(part=>part.textContent || part),["a.txt","src/"]);
+  assert.equal(rows[0].children[4].textContent,"1 of 2 hunks");
+  assert.match(rows[0].children[4]["aria-label"],/Choose hunks for src\/a.txt/);
+  assert.match(ui.get("gitReviewIncluded").textContent,/1 hunk.*450 input tokens/);
   assert.match(ui.get("gitReviewOther").textContent,/1 unchecked.*1 unavailable.*1 beyond preview limit/);
   assert.equal(ui.get("gitReviewDeferred").textContent,"1 deferred");
   ui.click("gitReviewDeferred");
   assert.deepEqual(rows.map(row=>row.hidden),[true,true,false,true]);
+  assert.equal(ui.get("runGitReview").textContent,"Review 1 included");
+  assert.equal(ui.get("gitReviewVisible").hidden,false);
   const links=summary.children.filter(node=>node.onclick);
   assert.deepEqual(links.map(node=>node.textContent),["1 partial","2 excluded"]);
   ui.get("gitReviewPath").value="a.txt";
@@ -1554,10 +1569,11 @@ test("desktop history shortcut finds failures across models and clears for a fre
   assert.equal(ui.get("usageFailureLink").hidden,true);
   ui.receive({type:"cost",cost:{calls:2,failedCalls:1}});
   assert.equal(ui.get("usageFailureLink").hidden,false);
-  assert.equal(ui.get("usageFailureCount").textContent,"1 failed");
+  assert.equal(ui.get("usageFailureCount").textContent,"View 1 failed call");
   ui.get("inferenceModel").value="model:other";
   ui.get("inferenceOrder").value="duration";
   ui.click("usageFailureLink");
+  assert.equal(ui.get("failedInferences").textContent,"All calls");
   assert.equal(ui.get("usageInferenceDetails").open,true);
   assert.equal(ui.get("inferenceDebug").open,true);
   assert.equal(ui.sent.at(-1).failures,true);
@@ -1575,10 +1591,25 @@ test("desktop shows configured model rates with currency and distinguishes free 
   ui.receive({type:"ready",sessions:[],modelCatalog,presets:[],favoriteModels:[]});
   const [priced,free,legacy,unknown]=ui.get("modelList").children.map(row=>row.children[0].children[1]);
   assert.equal(priced.title,"EUR "+(0.0015).toLocaleString(undefined,{maximumSignificantDigits:15})+" / 2 input / output per million tokens");
+  assert.equal(ui.get("modelColumns").children[1].textContent,"EUR / 1M");
+  assert.deepEqual(priced.children[0].children.map(rate=>rate.textContent),[(0.0015).toLocaleString(undefined,{maximumSignificantDigits:15}),"2"]);
   assert.match(priced.children[1].textContent,/^EUR .+ in · 2 out/);
   assert.equal(free.textContent,"Free");
   assert.equal(legacy.textContent,"Paid · rates unknown");
   assert.equal(unknown.textContent,"Price unknown");
+});
+
+test("desktop keeps mixed currency rates and paid cache-only models explicit",()=>{
+  const ui=view("desktop"),modelCatalog=[
+    {id:"cached",priceTier:"paid",pricing:{currency:"USD",inputPerMillion:0,outputPerMillion:0}},
+    {id:"priced",priceTier:"paid",pricing:{currency:"EUR",inputPerMillion:3,outputPerMillion:10}}
+  ];
+  ui.receive({type:"ready",sessions:[],modelCatalog,presets:[],favoriteModels:[]});
+  const [cached,priced]=ui.get("modelList").children.map(row=>row.children[0].children[1]);
+  assert.equal(ui.get("modelColumns").children[1].textContent,"Rates / 1M");
+  assert.equal(cached.children[0].textContent,"Paid · USD");
+  assert.equal(priced.children[0].textContent,"EUR");
+  assert.deepEqual(priced.children[1].children.map(rate=>rate.textContent),["3","10"]);
 });
 
 test("desktop separates the next-request share from exact input and conversation spending",t=>{

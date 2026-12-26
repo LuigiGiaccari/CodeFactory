@@ -125,6 +125,15 @@
   };
   function updateTimes() {
     const now=new Date();
+    const tomorrow=new Date(now);
+    tomorrow.setDate(now.getDate()+1);
+    for (const section of list.children) {
+      const time=section.querySelector("time"), date=new Date(time.dateTime);
+      const prefix=time.closest("li").dataset.paused==="true" ? "Paused" : date<=now ? "Overdue" :
+        date.toDateString()===now.toDateString() ? "Today" : date.toDateString()===tomorrow.toDateString() ? "Tomorrow" : "";
+      const heading=section.querySelector("h3");
+      heading.textContent=[prefix,dayFormat.format(date)].filter(Boolean).join(" · ");
+    }
     for (const time of list.querySelectorAll("time")) {
       const row=time.closest("li"), open=row.querySelector('[data-action="open"]');
       const paused=row.dataset.paused==="true";
@@ -137,8 +146,7 @@
         time.textContent=minutes<1 ? "Due now" : delay+" late";
         label=minutes<1 ? "Due now" : "Overdue by "+delay;
       } else {
-        const day=due.toDateString()===now.toDateString() ? "Today" : dayFormat.format(due);
-        time.textContent=day+"\n"+timeFormat.format(due);
+        time.textContent=timeFormat.format(due);
       }
       time.setAttribute("aria-label",(label || time.textContent.replace("\n"," "))+" · "+time.title);
       const state=row.dataset.readiness, badge=row.querySelector(".agenda-readiness");
@@ -331,7 +339,10 @@
     const count=row.remaining===null ? "Until cancelled" : row.remaining+" run"+(row.remaining===1 ? "" : "s")+" remaining";
     const readiness=node("span","");
     readiness.className="agenda-readiness";
-    details.append(readiness,title,prompt,toggle,location,node("small",count+repeat));
+    const meta=document.createElement("div");
+    meta.className="agenda-meta";
+    meta.append(location,node("small",count+repeat));
+    details.append(readiness,title,prompt,toggle,meta);
     if (row.heldForReview) details.append(node("small","Held for inspection. Run now sends one follow-up."));
     if (row.cron) {
       const timing=recurrence(row.cron);
@@ -445,23 +456,31 @@
       const focused=document.activeElement;
       const id=focusId ?? focused.closest("li")?.dataset.scheduleId;
       const kind=focusAction ?? (focused.closest(".agenda-menu") ? "more" : focused.dataset.action);
-      const previous=new Map(Array.from(list.children,li=>[li.dataset.scheduleId,li]));
-      let group;
-      const today=new Date(now).toDateString();
-      list.replaceChildren(...shown.map(row=>{
-        const item=makeRow(row,previous.get(row.id));
-        const label=row.paused ? "Paused follow-ups" : row.nextAt<=now ? "Overdue" :
-          new Date(row.nextAt).toDateString()===today ? "Today" : "Later";
-        if (label!==group) item.dataset.group=group=label;
-        return item;
-      }));
+      const previous=new Map(Array.from(list.querySelectorAll("li"),li=>[li.dataset.scheduleId,li]));
+      const sections=document.createDocumentFragment();
+      let group, entries;
+      for (const row of shown) {
+        // Differentiate today's overdue and upcoming runs, even on the same local date.
+        const key=(row.paused ? "paused" : row.nextAt<=now ? "overdue" : "next")+new Date(row.nextAt).toDateString();
+        if (group!==key) {
+          group=key;
+          const section=document.createElement("section"), heading=document.createElement("h3");
+          heading.id="scheduleDay"+sections.childElementCount;
+          entries=document.createElement("ul");
+          entries.setAttribute("aria-labelledby",heading.id);
+          section.append(heading,entries);
+          sections.append(section);
+        }
+        entries.append(makeRow(row,previous.get(row.id)));
+      }
+      list.replaceChildren(sections);
       by("workspaceScheduleHelp").textContent=shown.some(row=>!row.paused && row.nextAt<=now) ?
         "Reopening a chat normally sends one overdue follow-up. Inspect holds it. Run now sends one when idle, skipping other missed times." :
         "Keep chats open to run follow-ups. Busy chats wait until idle. Times are local.";
       updateTimes();
       updatePreviews();
       if (id) {
-        const row=Array.from(list.children).find(li=>li.dataset.scheduleId===id);
+        const row=Array.from(list.querySelectorAll("li")).find(li=>li.dataset.scheduleId===id);
         (Array.from(row?.querySelectorAll("[data-action]") || []).find(control=>control.dataset.action===kind) || refresh).focus();
       }
       const partial=by("workspaceScheduleUnavailable");

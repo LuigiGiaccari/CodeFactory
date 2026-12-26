@@ -6,7 +6,7 @@ function desktopModelRates(model) {
   const rate = value => value.toLocaleString(undefined, {maximumSignificantDigits:15});
   const input = rate(inputPerMillion), output = rate(outputPerMillion);
   return {
-    rates:currency + " " + input + " / " + output,
+    currency, input, output, rates:currency + " " + input + " / " + output,
     labeled:currency + " " + input + " in · " + output + " out",
     cacheOnly:!inputPerMillion && !outputPerMillion
   };
@@ -125,7 +125,7 @@ function modelPicker(by, post, onSelect, desktop) {
     }
   }
 
-  function desktopChoice(choice, model, name) {
+  function desktopChoice(choice, model, name, pricing, sharedCurrency) {
     const identity = span("model-identity", "");
     identity.append(span("model-name", name), span("model-expected", "Expected for this draft"));
     const description = model.capabilitiesText || model.description;
@@ -157,17 +157,17 @@ function modelPicker(by, post, onSelect, desktop) {
     const price = span("model-price", labels[model.priceTier] || labels.unknown);
     price.dataset.tier = model.priceTier || "unknown";
     if (model.priceTier === "paid") {
-      const pricing = desktopModelRates(model);
       if (pricing) {
         const {rates, cacheOnly} = pricing;
         // A cache-only charge still makes this a paid model.
-        const tier = span("model-rate-tier", "Paid");
-        if (!cacheOnly) tier.className += " compact-only";
-        const detail = span("model-rate", pricing.labeled);
-        detail.append(span("model-rate-units", " / 1M tokens"));
+        const detail = span("model-rate", "");
+        detail.setAttribute("aria-hidden", "true");
+        detail.append(span("model-input", pricing.input), span("model-output", pricing.output));
         price.title = rates + " input / output per million tokens";
         price.textContent = "";
-        price.append(tier, detail);
+        const qualifier = [cacheOnly && "Paid", !sharedCurrency && pricing.currency].filter(Boolean).join(" · ");
+        if (qualifier) price.append(span("model-rate-tier", qualifier));
+        price.append(detail, span("model-rate-units", pricing.labeled+" / 1M tokens"));
       } else price.textContent = "Paid · rates unknown";
     }
     if (draft && model.priceTier!=="free") {
@@ -180,7 +180,7 @@ function modelPicker(by, post, onSelect, desktop) {
     choice.append(identity, price, capacity);
   }
 
-  function rowFor(model, favorite) {
+  function rowFor(model, favorite, pricing, sharedCurrency) {
     const row = document.createElement("li");
     row.className = "model-row";
     row.dataset.model = model.id;
@@ -190,7 +190,7 @@ function modelPicker(by, post, onSelect, desktop) {
     choice.className = "model-choice";
     choice.setAttribute("aria-pressed", String(model.id === trigger.value));
     const name = model.displayName || model.id;
-    if (desktop) desktopChoice(choice, model, name);
+    if (desktop) desktopChoice(choice, model, name, pricing, sharedCurrency);
     else editorChoice(choice, model, name);
     choice.onclick = () => choose(model.id);
 
@@ -221,7 +221,20 @@ function modelPicker(by, post, onSelect, desktop) {
     const exactName = model => query === model.id.toLowerCase() || query === model.displayName?.toLowerCase();
     visible.sort((a, b) => Number(exactName(b)) - Number(exactName(a)) || compareDraft(a,b) ||
       (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size));
-    const rows = visible.map(model => rowFor(model, ranks.has(model.id)));
+    const rates = desktop ? visible.map(desktopModelRates) : [];
+    let sharedCurrency;
+    if (desktop) {
+      const currencies = new Set(rates.map(pricing => pricing?.currency).filter(Boolean));
+      if (currencies.size === 1) [sharedCurrency] = currencies;
+      const heading = span("model-prices", currencies.size ? (sharedCurrency || "Rates")+" / 1M" : "Price");
+      if (currencies.size) {
+        const pair = span("model-rate", "");
+        pair.append(span("model-input", "In"), span("model-output", "Out"));
+        heading.append(pair);
+      }
+      by("modelColumns").replaceChildren(span("model-name-heading", "Model"), heading, span("model-context", "Context (tokens)"));
+    }
+    const rows = visible.map((model, index) => rowFor(model, ranks.has(model.id), rates[index], sharedCurrency));
     list.replaceChildren(...rows);
     const filterCount = imageChoices ? 0 : Number(price !== "all") + Number(favoritesOnly) + Number(fitsOnly);
     by("modelMatchCount").textContent = rows.length + (rows.length === 1 ? " model" : " models");

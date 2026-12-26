@@ -345,6 +345,30 @@
 #chat .reply-heading { display:flex; flex-wrap:wrap; align-items:center; gap:0 .6rem; margin-bottom:.1rem }
 #chat .reply-heading :is(.turn-author,.reply-actions) { margin:0 }
 #chat .reply-heading .transcript-copy { justify-content:center; padding:0; width:24px; height:24px }
+/* Keep the author and copy controls beside a brief turn. Reserve their
+   space even when hover actions are transparent. */
+#chat .chat-turn.short-prompt:not([data-restartable=false]):not(:has(.turn-job,.restart-point-label)) {
+  display:flex; align-items:center; gap:.45rem; padding:.35rem .7rem;
+  & .turn-author { display:contents }
+  & .prompt-stamp { margin:0; white-space:nowrap }
+  & .turn-body { order:1; min-width:0 }
+  & :is(.prompt-actions,.prompt-more) { order:2; flex:none }
+  & .prompt-actions .transcript-copy {
+    font-size:0; gap:0; padding:0; justify-content:center; width:24px; height:24px;
+  }
+}
+#chat .short-reply .reply-heading { display:contents }
+#chat .short-reply > :not(.reply-heading,.turn-body) { grid-column:1/-1 }
+#chat .chat-turn.short-reply {
+  display:grid; grid-template-columns:auto minmax(0,1fr) fit-content(30%);
+  align-items:start; gap:.55rem; margin-top:.65rem;
+}
+#chat .short-reply .turn-author { min-height:1.55rem }
+#chat .short-reply .turn-author:has(.side-brandmark) .turn-speaker {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+}
+#chat .short-reply .reply-actions { grid-column:3; grid-row:1; justify-content:end; min-width:0; overflow-wrap:anywhere }
+#chat .short-reply .turn-body { grid-column:2; grid-row:1 }
 @media (hover:hover) and (pointer:fine) {
   #chat .chat-turn:not(:hover,:focus-within,:has(:popover-open)) :is(.prompt-actions .transcript-copy,.prompt-more,.reply-heading .transcript-copy) {
     opacity:0;
@@ -463,7 +487,7 @@
 }
 
 #chat .turn-work {
-  max-width: 74ch;
+  width: 100%;
   margin-top: .75rem;
   border: 1px solid var(--side-edge);
   border-radius: 8px;
@@ -520,15 +544,16 @@
   font: var(--type-code) var(--mono);
 }
 #chat .work-body { border-top: 1px solid var(--side-edge); padding: .65rem .75rem }
-#chat .delivery-evidence { margin-block-end: .6rem }
+#chat .delivery-evidence:not(:last-child) { margin-block-end:.6rem }
+#chat .work-links { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem .75rem }
+#chat .work-links:not(:first-child) { margin-top:.4rem }
 #chat .delivery-tests { margin: .25rem 0 }
 #chat .work-checks, #chat .work-file {
   display:flex; align-items:center; gap:7px; max-width:100%; min-height:28px; padding:3px 7px;
   color:var(--accent); font:500 var(--type-control) var(--ui); text-align:start; overflow-wrap:anywhere;
 }
-#chat .work-checks { border:1px solid var(--side-edge); background:var(--field) }
+#chat .work-checks { margin-inline-start:auto; border:1px solid var(--side-edge); background:var(--field) }
 #chat .work-file { color:var(--text); background:transparent; border:0 }
-#chat .work-file:has(+ .work-command) { margin-bottom:.4rem }
 #chat :is(.work-file,.work-checks) .ui-icon { flex:none; color:var(--accent) }
 #chat :is(.work-file,.work-checks):hover { background:var(--hover) }
 #chat .delivery-remote { white-space: pre-wrap; overflow-wrap: anywhere }

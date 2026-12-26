@@ -260,15 +260,14 @@ function draftItemDisclosure(by) {
     ].filter(Boolean).join(" · ");
     const count = by("draftItemsCount");
     if (count.textContent !== label) count.textContent = label;
-    // Keep counts for mixed drafts and the accessible name. A collapsed
-    // file stack can show a useful name without hiding the remaining count.
-    const stack = grouped && files===total && !pastes && !expanded;
-    const first = by("draftFirstFile"), extra = by("draftExtraFiles");
-    first.textContent = stack ? items[0].name : "";
-    extra.textContent = stack ? "+"+(total-1) : "";
-    count.hidden=stack;
-    toggle.title=stack ? items[0].name+" · "+label : label;
-    toggle.ariaDescription=stack ? items[0].name : null;
+    // Keep the count and estimate first. Use the same disambiguated paths
+    // as the chips, prioritizing files whose basenames would be ambiguous.
+    const names = grouped && files===total && !pastes && !expanded ? items.map(item=>item.name) : [];
+    const groups = Map.groupBy(names,name=>name.split(/[\\/]/).at(-1));
+    const pair = [...groups.values()].find(group=>group.length>1);
+    by("draftFileNames").textContent = (pair || names).slice(0,2).join(" · ");
+    toggle.setAttribute("aria-describedby",expanded ? "draftFileCost draftLargestFile" : "draftFileCost draftFileNames");
+    toggle.title = [label,...names].join("\n");
     if (!grouped && document.activeElement===toggle) by("prompt").focus();
     toggle.hidden = !grouped;
     toggle.setAttribute("aria-expanded",String(expanded));
@@ -780,7 +779,7 @@ function createAttachmentChips(by, post, review) {
     by("attachToggle").querySelector(".toolbar-label").textContent=items.length===8 ? "8 of 8" : "Attach";
     by("swapFile").hidden=items.length!==8;
     by("swapTarget").replaceChildren(...(items.length===8 ? items.map(item=>new Option(item.label,item.id)) : []));
-    by("draftFileCost").hidden=true;
+    by("draftFileCost").textContent=by("draftLargestFile").textContent="";
     updateDisclosure(draftKey,items);
     for (const name of list.querySelectorAll(".attachment-name")) {
       chipSizes.observe(name);
@@ -826,13 +825,12 @@ function createAttachmentChips(by, post, review) {
         known++;
         if (tokens>max) {largest=chip.querySelector(".attachment-open").dataset.hint; max=tokens;}
       }
-      const text=by("draftFileCost");
-      text.hidden=!known || known!==list.childElementCount;
-      if (!text.hidden) {
-        text.textContent="≈ "+total.toLocaleString()+" tokens · largest "+largest;
-        text.title=text.textContent+" ("+max.toLocaleString()+" tokens)";
-        by("draftItemsToggle").setAttribute("aria-describedby","draftFileCost");
-      } else by("draftItemsToggle").removeAttribute("aria-describedby");
+      const text=by("draftFileCost"), detail=by("draftLargestFile");
+      if (known && known===list.childElementCount) {
+        text.textContent="· ≈"+total.toLocaleString()+" tokens";
+        detail.textContent="Largest · "+largest+" (≈"+max.toLocaleString()+" tokens)";
+        detail.title=detail.textContent;
+      } else text.textContent=detail.textContent="";
     },
     textPreview(format,location,canTrim) {
       search.close();
@@ -976,10 +974,11 @@ function setupScheduleLayout(by) {
   const layout = by("desktopScheduleLayout").content;
   const heading = layout.querySelector(".decision-heading"), body = layout.querySelector(".decision-body");
   const actions = layout.querySelector(".tools"), existing = layout.querySelector(".schedule-existing");
-  heading.prepend(by("scheduleHeading"));
+  const title=heading.querySelector(".schedule-title > div");
+  title.prepend(by("scheduleHeading"),by("scheduleDraftStatus"));
+  dialog.setAttribute("aria-describedby","scheduleDestination");
   const message = body.querySelector(".schedule-message");
   message.append(by("scheduleLength"));
-  body.prepend(by("scheduleDraftStatus"));
   by("schedulePrompt").autofocus = true;
   message.after(by("schedulePrompt"));
   body.querySelector(".schedule-time").append(by("scheduleAt").closest("label"),by("scheduleFrequency").closest("label"));
@@ -1129,6 +1128,11 @@ function setupPermissionLayout(by) {
   const syncTitle = () => { titleButton.disabled = rename.hidden || rename.disabled; };
   syncTitle();
   new MutationObserver(syncTitle).observe(rename,{attributes:true,attributeFilter:["hidden","disabled"]});
+  // Keep the primary review action anchored when the visible selection changes.
+  const reviewBar=document.createElement("div");
+  reviewBar.className="git-review-runbar";
+  reviewBar.append(by("gitReviewNextBatch"),by("gitReviewRestore"),by("gitReviewVisible"),by("runGitReview"));
+  by("gitReviewDialog").append(reviewBar);
   const modelDialog = by("modelDialog");
   for (const [dialog,close] of [["routerDialog","routerClose"],["restartDialog","closeRestart"],["planDialog","closePlan"]]) {
     by(dialog).querySelector(".decision-heading").append(by(close));

@@ -948,7 +948,16 @@
   function matchText(container,snippet) {
     const mark = document.createElement("mark");
     mark.textContent = snippet.match;
-    container.append(snippet.prefix,mark);
+    if (snippet.prefix && container.classList.contains("side-snippet")) {
+      // Only shorten the leading context visually. Keep the original text
+      // and its direction when a result gets focus or is expanded.
+      const before = document.createElement("span"), text = document.createElement("bdi");
+      before.className = "side-snippet-before";
+      text.textContent = snippet.prefix;
+      before.append(text);
+      container.append(before);
+    } else container.append(snippet.prefix);
+    container.append(mark);
     if (!snippet.occurrences) {
       container.append(snippet.suffix);
       return;
@@ -1249,6 +1258,7 @@
     mark?.setAttribute("data-current","");
   }
   const expandedRepeats=new WeakSet();
+  const speakerMark=document.querySelector("#workspaceSidebar .side-brandmark");
   function renderSearch(fragment,oldFocus) {
     let refocus, lastWorkspace;
     for (const group of searchResult?.groups || []) {
@@ -1317,7 +1327,10 @@
         if (row.dataset.searchKey === oldFocus) refocus = row;
         const role = document.createElement("span");
         role.className = "side-match-role";
-        role.textContent = hit.role === "user" ? "You" : "CodeFactory";
+        const speaker = document.createElement("span");
+        speaker.className = "side-speaker-label";
+        speaker.textContent = role.title = hit.role === "user" ? "You" : "CodeFactory";
+        role.append(hit.role === "user" ? sidebarGlyph("status-saved") : speakerMark.cloneNode(true),speaker);
         if (group.matches.length>1 && hit.snippet.occurrences) {
           const occurrences = document.createElement("span");
           occurrences.className = "side-message-count";
@@ -2556,7 +2569,7 @@
       if (change==="New") marker.append(sidebarGlyph("icon-new-file"));
       else if (change==="Chat") marker.append(sidebarGlyph("icon-conversations"));
       else {
-        if (staged) marker.append(sidebarGlyph("icon-reviewed"));
+        if (staged) marker.append(sidebarGlyph("icon-staged"));
         if (unstaged) marker.append(sidebarGlyph("icon-rename"));
       }
       marker.setAttribute("aria-hidden","true");
@@ -2754,7 +2767,7 @@
     } else {
       const changes = gitEdits.get(ref), primary = [attach];
       if (changes?.includes("staged")) primary.push(["stageDiff","View staged changes","staged"]);
-      if (changes?.includes("unstaged")) primary.push(["workDiff","View unstaged changes","diff"]);
+      if (changes?.includes("unstaged")) primary.push(["workDiff","View unstaged changes","rename"]);
       if (changes?.includes("untracked")) primary.push(["newDiff","View new file diff","new-file"]);
       groups = [primary,[...explore,["paths","Copy path","link",{children:paths}]]];
       if (!repository) groups.push([...editItems,["create","New","new-folder",{children:create}]],remove);

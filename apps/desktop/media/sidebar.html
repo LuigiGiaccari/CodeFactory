@@ -8,7 +8,7 @@
   <symbol id="cf-icon-files-right" viewBox="0 0 20 20"><path d="M13.5 2.5H18v15h-4.5 M2 4v10h4 M2 6h4"/><rect x="6" y="4" width="5" height="4" rx=".7"/><rect x="6" y="12" width="5" height="4" rx=".7"/></symbol>
   <symbol id="cf-icon-browser-right" viewBox="0 0 20 20"><path d="M13.5 2.5H18v15h-4.5 M1.5 10h10 M6.5 5c-2.6 2.5-2.6 7.5 0 10 2.6-2.5 2.6-7.5 0-10Z"/><circle cx="6.5" cy="10" r="5.2"/></symbol>
   <symbol id="cf-icon-diff" viewBox="0 0 20 20"><path d="M4 2.5h8l4 4v11H4z M12 2.5v4h4 M7 9h5 M9.5 6.5v5 M7 14h5"/></symbol>
-  <symbol id="cf-icon-staged" viewBox="0 0 20 20"><path d="M4 2.5h8l4 4v11H4z M12 2.5v4h4 M7 11.5l2 2 4-4"/></symbol>
+  <symbol id="cf-icon-staged" viewBox="0 0 20 20"><path d="M4 2.5h8l4 4v11H4z M12 2.5v4h4 M7 10h6 M7 13h4"/></symbol>
   <symbol id="cf-icon-terminal" viewBox="0 0 20 20"><rect x="2" y="3.5" width="16" height="13" rx="2"/><path d="m5.5 7 3 3-3 3 M11 13h3"/></symbol>
   <symbol id="cf-icon-conversations" viewBox="0 0 20 20"><path d="M3 3.5h12.5v8H8l-3.5 3v-3H3z M9 14h3l3.5 2.5V14h2V7"/></symbol>
   <symbol id="cf-icon-new-chat" viewBox="0 0 20 20"><path d="M3 3.5h14v10H8L3 17z M10 6v5 M7.5 8.5h5"/></symbol>
@@ -377,8 +377,8 @@
       <button id="diffNextIncomplete" type="button" class="side-small" title="Go to the next incomplete or unavailable diff" hidden>Next incomplete</button>
       <div class="diff-review-actions">
         <button id="diffMarkReviewed" class="side-small" type="button" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reviewed"/></svg>Reviewed</button>
-        <button id="diffReviewedNext" class="side-small" type="button" title="Mark this patch reviewed and open the next unreviewed change">Reviewed &amp; next</button>
-        <button id="diffNextUnreviewed" class="side-small" type="button">Next unreviewed<svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
+        <button id="diffReviewedNext" class="side-small" type="button" title="Mark this patch reviewed and open the next unreviewed change">Mark reviewed &amp; next</button>
+        <button id="diffNextUnreviewed" class="side-small" type="button" title="Skip to the next unreviewed change without marking this patch">Skip to next<svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
       </div>
       <div id="diffReviewUndo" hidden>
         <span id="diffReviewSaved" role="status"></span>
@@ -669,6 +669,7 @@
     <div class="quick-preview-heading">
       <div id="quickOpenPreviewPath"></div>
       <div id="quickOpenPreviewStatus" role="status"></div>
+      <button id="quickOpenWrap" type="button" class="side-small" aria-pressed="true" aria-controls="quickOpenPreviewText" title="Wrap long lines in this preview">Wrap</button>
     </div>
     <div id="quickOpenRangeActions" hidden>
       <button id="quickOpenLast" class="side-small" type="button" hidden>Go to last line</button>
@@ -854,7 +855,7 @@
       <span class="side-muted" id="workspaceScheduleTarget"></span>
     </div>
     <p class="side-muted" id="workspaceScheduleHelp">Keep chats open to run follow-ups. Busy chats wait until idle. Times are local.</p>
-    <ul id="workspaceScheduleList" aria-label="Scheduled follow-ups by next run"></ul>
+    <div id="workspaceScheduleList" role="group" aria-label="Scheduled follow-ups by next run"></div>
     <details id="workspaceScheduleUnavailable" hidden><summary>Some schedules could not be checked</summary><ul></ul></details>
   </div>
   <form id="workspaceScheduleForm" hidden>

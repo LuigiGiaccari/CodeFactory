@@ -33,6 +33,10 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
   assert.ok(await rows.first().evaluate(row=>row.clientHeight<=parseFloat(getComputedStyle(row).lineHeight)+1),
     "Collapsed chat results use one line of context");
   const mark=rows.first().locator("mark").first();
+  assert.ok(await mark.evaluate(node=>{
+    const row=node.closest(".side-match"), box=node.getBoundingClientRect();
+    return row.querySelector(".side-match-role svg") && box.right<=row.getBoundingClientRect().right;
+  }),"The speaker icon leaves room for the complete first match");
   assert.ok(await mark.evaluate(node=>["rgb(217, 180, 105)","rgb(255, 223, 141)"].includes(getComputedStyle(node).backgroundColor)),
     "Chat matches share Find in files' amber highlight");
   const disclosure=page.locator("#sideSessionList button[aria-label='4 matches in Materials comparison']");

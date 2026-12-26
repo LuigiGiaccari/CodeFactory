@@ -92,6 +92,13 @@ module.exports = async function workspaceSchedules(executablePath) {
     await rows.nth(1).waitFor();
     assert.equal(await first.locator(".agenda-readiness").innerText(),"Overdue");
     assert.equal(await rows.last().locator(".agenda-readiness").innerText(),"Ready");
+    const days=manager.locator("#workspaceScheduleList h3");
+    assert.equal(await days.count(),2,"Overdue and upcoming schedules have separate local date groups");
+    assert.match(await days.first().textContent(),/^Overdue · /);
+    assert.equal(await days.last().evaluate(day=>getComputedStyle(day).position),"sticky");
+    assert.ok(await rows.last().locator("time").evaluate(time=>
+      !time.textContent.includes("\n") && time.ariaLabel.endsWith(time.title)));
+    assert.equal(await rows.last().locator(".agenda-meta small").count(),2);
     const query=manager.locator("#workspaceScheduleQuery"), readiness=manager.locator("#workspaceScheduleReadiness");
     await query.fill("delivery release");
     assert.equal(await rows.count(),1);

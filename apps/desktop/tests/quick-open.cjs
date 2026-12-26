@@ -7,7 +7,7 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   await fs.mkdir(path.join(workspace,"examples"));
   const files = ["examples/"+name,"src/"+name];
   for (const file of files) {
-    const text = Array.from({length:8100},(_,i) => "Line "+(i+1)+" in "+file).join("\r\n");
+    const text = Array.from({length:8100},(_,i) => "Line "+(i+1)+" in "+file+(i===8014 ? " tail".repeat(50) : "")).join("\r\n");
     await fs.writeFile(path.join(workspace,file),text);
   }
   await page.locator("#sideFindFile").click();
@@ -49,8 +49,23 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   await page.waitForFunction(()=>{
     const row=document.querySelector("#quickOpenPreviewText .quick-line-target");
     const box=row.getBoundingClientRect(), preview=row.parentElement.getBoundingClientRect();
-    return innerWidth===620 && innerHeight===560 && Math.abs((box.top+box.bottom-preview.top-preview.bottom)/2)<2;
+    return innerWidth===620 && innerHeight===560 && Math.abs((box.top+box.bottom-preview.top-preview.bottom)/2)<=box.height/2+1;
   });
+  const wrap=page.locator("#quickOpenWrap"), excerpt=page.locator("#quickOpenPreviewText");
+  assert.equal(await wrap.getAttribute("aria-pressed"),"true");
+  assert.ok(await excerpt.evaluate(pre=>{
+    const top=pre.getBoundingClientRect().top+pre.clientTop;
+    const first=[...pre.children].find(line=>line.getBoundingClientRect().bottom>top+1);
+    return pre.scrollWidth===pre.clientWidth && Math.abs(first.getBoundingClientRect().top-top)<=1 &&
+      pre.querySelector('[data-line="8015"]').offsetHeight>first.offsetHeight;
+  }),"The wrapped preview starts at a complete visual line");
+  const original=await excerpt.textContent();
+  await wrap.click();
+  assert.equal(await wrap.getAttribute("aria-pressed"),"false");
+  assert.ok(await excerpt.evaluate(pre=>pre.scrollWidth>pre.clientWidth));
+  assert.equal(await excerpt.textContent(),original);
+  await wrap.click();
+  await input.focus();
   assert.ok(await target.evaluate(el=>{
     const pre=el.parentElement, top=pre.getBoundingClientRect().top+pre.clientTop;
     return [...pre.children].filter(line=>{
