@@ -72,7 +72,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
     list.replaceChildren();
     for (const {item,change} of entries) {
       const row=document.createElement("div"), name=document.createElement(isSelected(item) ? "strong" : "span");
-      name.textContent=[change,item.name,item.scope,item.source].filter(Boolean).join(" · ");
+      name.textContent=[change,item.name,item.onDemand ? "Built-in · On demand" : item.scope,item.source].filter(Boolean).join(" · ");
       row.append(name);
       if (!accept && !item.missing) {
         const open=document.createElement("button");
@@ -246,7 +246,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
     if (loaded) render();
   }
   query.oninput=filter.onchange=filterChanged;
-  const isSelected=item=>item.kind==="agent" ? chosenAgent===item.id : chosenSkills.has(item.id);
+  const isSelected=item=>!item.onDemand && (item.kind==="agent" ? chosenAgent===item.id : chosenSkills.has(item.id));
   function selectionChanged() {
     checkChoices();
     if (filter.value==="selected" || filter.value==="inactive") {
@@ -317,8 +317,14 @@ function customizationControls(by,post,estimateDraft,desktop) {
     toggle.disabled=Boolean(item.disabled);
     toggle.onchange=()=>setAvailability(toggle.checked,item.id);
     // On desktop, keep the tab order aligned with Workspace then This chat.
-    if (desktop) row.append(details,size,toggle,pick);
-    else row.append(details,pick,toggle);
+    const usage=item.onDemand ? document.createElement("small") : pick;
+    if (item.onDemand) {
+      usage.textContent="On demand";
+      usage.title=available(item) ? "Loaded only when needed. This skill does not count toward your chat selections." :
+        "Enable this built-in skill in the workspace to make it available on demand.";
+    }
+    if (desktop) row.append(details,size,toggle,usage);
+    else row.append(details,usage,toggle);
     rows.append(row);
     if (restoreFocus===item.id) toggle.focus();
   }
@@ -364,7 +370,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
       row.append(label,pick);
       rows.append(row);
     }
-    for (const [scope,name] of [["workspace","Workspace"],["personal","Personal"],[undefined,"Unavailable"]]) {
+    for (const [scope,name] of [["workspace","Workspace"],["personal","Personal"],["builtin","Built-in"],[undefined,"Unavailable"]]) {
       const group=shown.filter(item=>item.scope===scope);
       if (!group.length) continue;
       const heading=document.createElement("h3");

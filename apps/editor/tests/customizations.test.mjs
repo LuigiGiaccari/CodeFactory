@@ -120,9 +120,12 @@ test("a reviewed skill subset changes together and stale previews require a resc
   for (const name of ["one","two","three"]) await fs.writeFile(path.join(folder,name+".md"),"Inspect "+name);
   const options={workspace,preferencesHome,personal:root};
   const scan=()=>customizationCatalog({...options,includeSummary:true});
-  const [first,other,last]=await scan();
+  const catalog=await scan();
+  const [first,other,last]=catalog.filter(item=>item.scope==="workspace");
+  const builtins=catalog.filter(item=>item.onDemand);
+  assert.ok(builtins.length>0);
   assert.equal(first.summary,"Inspect one");
-  assert.equal((await customizationCatalog(options))[0].summary,undefined);
+  assert.equal((await customizationCatalog(options)).find(item=>item.id===first.id).summary,undefined);
   assert.equal(await customizationPreview({workspace,...first}),"Inspect one");
   await fs.writeFile(path.join(folder,"one.md"),"Inspect two");
   await assert.rejects(customizationPreview({workspace,...first}),/Rescan/);
@@ -130,5 +133,9 @@ test("a reviewed skill subset changes together and stale previews require a resc
   await assert.rejects(disable([first.id,"workspace:.codefactory/skills/missing.md"]),/Missing/);
   assert.ok((await scan()).every(item=>item.enabled));
   await disable([first.id,last.id]);
-  assert.deepEqual((await scan()).filter(item=>item.enabled).map(item=>item.id),[other.id]);
+  const changed=await scan();
+  assert.deepEqual(changed.filter(item=>item.enabled && !item.onDemand).map(item=>item.id),[other.id]);
+  assert.ok(changed.filter(item=>item.onDemand).every(item=>item.enabled));
+  await disable([other.id,builtins[0].id]);
+  assert.deepEqual((await scan()).filter(item=>item.enabled).map(item=>item.id),builtins.slice(1).map(item=>item.id));
 });

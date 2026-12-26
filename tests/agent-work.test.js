@@ -387,6 +387,14 @@ test("an agent starts a job once, reads its observed exit, and cannot access it 
     const request=messages.findLast(message=>message.role==="user").content, last=messages.at(-1);
     if (request==="Read only") {
       assert.ok(!available.some(tool=>["start_job","cancel_job"].includes(tool.function.name)));
+      if (last.role==="user") return tools(["load_app_skill",{name:"background-jobs"}]);
+      if (last.tool_call_id.startsWith("load_app_skill")) {
+        assert.match(JSON.parse(last.content).instructions,/list_jobs/);
+        return tools(["list_jobs",{}]);
+      }
+      if (last.tool_call_id.startsWith("list_jobs")) return tools(["job_output",{id:JSON.parse(last.content).jobs[0].id}]);
+      assert.equal(JSON.parse(last.content).exitCode,7);
+      assert.match(JSON.parse(last.content).output,/finished-test/);
       return {content:"Read only."};
     }
     if (request==="Other chat") {
@@ -424,7 +432,8 @@ test("an agent starts a job once, reads its observed exit, and cannot access it 
   assert.match(result.work.commands[0].stdout,/finished-test/);
   assert.equal((await engine.jobOutput({workspace,sessionId:result.sessionId,id:jobId})).exitCode,7);
   assert.equal((await engine.run({workspace,prompt:"Other chat"})).text,"Isolated.");
-  await engine.run({workspace,prompt:"Read only",mode:"ask"});
+  const inspected=await engine.run({workspace,sessionId:result.sessionId,prompt:"Read only",mode:"ask"});
+  assert.deepEqual(inspected.loadedSkills.map(item=>item.name),["Manage background jobs"]);
 });
 
 test("model cancellation uses a distinct command approval for the selected job",async t=>{

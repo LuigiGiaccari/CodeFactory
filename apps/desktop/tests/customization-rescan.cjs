@@ -25,6 +25,10 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     await open();
     await showSkills();
     await require("./find-diff-and-customizations.cjs").filterSkills(dialog);
+    const builtin=dialog.locator(".resource-row").filter({hasText:"Trace a memory"});
+    await builtin.getByText("On demand",{exact:true}).waitFor();
+    assert.equal(await builtin.getByRole("checkbox").count(),0);
+    assert.ok(await builtin.getByRole("switch").isChecked());
     const summaryTone=()=>dialog.locator(".resource-summary").evaluate(node=>getComputedStyle(node).backgroundColor);
     const emptyTone=await summaryTone();
     await check("fixture-keep").check();

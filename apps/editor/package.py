@@ -10,7 +10,8 @@ BRAND = HERE.parents[1] / 'assets' / 'brand'
 LICENSE_PATH = 'extension/LICENSE.txt'
 def engine_files():
     modules = sorted(p for p in ENGINE.glob('*.js') if not p.name.endswith(('.test.js','.spec.js')))
-    return [(f'engine/{p.name}', p.read_bytes()) for p in [*modules, ENGINE/'APP_MEMORY.md', ENGINE/'ado-windows.ps1']] + [('engine/package.json', b'{"type":"module"}')]
+    resources = [*modules, ENGINE/'APP_MEMORY.md', ENGINE/'ado-windows.ps1', *sorted(ENGINE.glob('skills/*/SKILL.md'))]
+    return [('engine/'+p.relative_to(ENGINE).as_posix(), p.read_bytes()) for p in resources] + [('engine/package.json', b'{"type":"module"}')]
 
 def build(output_dir=HERE / 'dist'):
     meta = json.loads((HERE / 'package.json').read_text())

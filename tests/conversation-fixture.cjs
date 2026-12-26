@@ -3,6 +3,7 @@ const prompts = {
   ask: "Try to change the workflow fixture.",
   plan: "Plan the workflow fixture change.",
   remember: "Which fixture notes are available?",
+  openChats: "How many conversations are now open into CodeFactory? Can you list the tile of each one of them?",
   decision: "We chose SQLite for the offline cache.",
   preference: "I prefer grouping release notes by component.",
   continue: "Continue the imported fixture.",
@@ -34,6 +35,13 @@ function reply(body) {
     if (last.role === "tool") answer = last.content;
     else if (prompt === prompts.plan) answer = tool("write_file",{path:"PLAN.md",content:plan});
     else answer = tool("write_file",{path:"workflow.txt",content:contents});
+  } else if (prompt === prompts.openChats) {
+    if (last.role === "tool") {
+      const {scope,count,titles}=JSON.parse(last.content);
+      answer=scope+" — "+count+" open "+(count===1 ? "chat" : "chats")+": "+titles.join(", ")+".";
+    } else if (body.tools?.some(entry=>entry.function.name==="load_app_skill" && entry.function.parameters.properties.name.enum.includes("open-conversations")))
+      answer=tool("load_app_skill",{name:"open-conversations"});
+    else return null;
   } else if (prompt === prompts.decision || prompt === prompts.preference) {
     answer = "Understood.";
   } else if (prompt === prompts.remember) {

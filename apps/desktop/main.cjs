@@ -196,10 +196,20 @@ async function initialize() {
       editing:chat.editing || chat.firstDraft
     })};
   }
+  function openChats() {
+    return [...conversations.values()].filter(chat=>activeByWindow.has(chat.win) && !chat.contents.isDestroyed());
+  }
+  function listOpenConversations() {
+    const titles=openChats().map(chat=>{
+      const current=chat.host.activeSession({includeRunning:true});
+      const title=chat.tabSessionId===current && !chat.firstDraft && chat.title;
+      return title || chat.attention?.title || "New conversation";
+    });
+    return {scope:"CodeFactory Desktop, all windows",titles};
+  }
   function publishTabs() {
     const openKeys = new Set();
-    const all = [...conversations.values()].filter(chat=>activeByWindow.has(chat.win) && !chat.contents.isDestroyed())
-      .map(chat=>describeTab(chat,openKeys));
+    const all = openChats().map(chat=>describeTab(chat,openKeys));
     for (const [win,active] of activeByWindow) {
       const members = tabsIn(win);
       const tabs = all.filter(tab=>tab.windowId===win.id);
@@ -2112,6 +2122,7 @@ async function initialize() {
       throw Error("Choose a file inside this conversation’s workspace or one of its additional read folders.");
     }
     const host = createChatHost({
+      listOpenConversations,
       peerConversation:(request,signal,approve)=>peerConversation(chat,request,signal,approve),
       scheduleChanged: (home,workspace,id) => notifyScheduleChange(home,workspace,id,chat),
       themedChatRemoval:true,
