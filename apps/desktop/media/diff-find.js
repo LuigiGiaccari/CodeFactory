@@ -97,10 +97,10 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     select(total ? Math.min(at,total-1) : -1);
   }
 
-  function cancelSearch() {
+  function cancelSearch(keepFilter=false) {
     clearTimeout(delay);
     search=undefined;
-    changes.hits([]);
+    if (!keepFilter) changes.hits([],true);
     files.hidden=skipped.hidden=true;
     files.replaceChildren();
   }
@@ -181,8 +181,9 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     else select(-1);
   }
   function start() {
-    cancelSearch();
-    if (!panel.hidden && searchRange.value==="all" && query.value) {
+    const across=!panel.hidden && searchRange.value==="all" && !!query.value;
+    cancelSearch(across && by("projectDiffMatchedOnly").checked);
+    if (across) {
       const run=search={rows:changes.rows().map(({path,kind})=>({path,kind,count:0}))};
       count.textContent="Searching…";
       delay=setTimeout(()=>scan(run),180);
@@ -268,6 +269,19 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     }
   });
   return {refresh,loaded,close,cancelSearch,
+    selectHunkMatch(index) {
+      if (panel.hidden || !total) return;
+      const hunks=getHunks(), hunk=hunks[index];
+      if (!hunk) return;
+      if (raw.hidden) {
+        const match=groups.find(group=>hunk.section?.contains(group.block));
+        if (match) select(match.first);
+      } else {
+        const end=hunks[index+1]?.range.startOffset ?? raw.textContent.length;
+        const offset=groups[0].offsets.findIndex(n=>n>=hunk.range.startOffset && n<end);
+        if (offset>=0) select(offset);
+      }
+    },
     refilter() { if (searchRange.value==="all") start(); },
     resume() { if (search?.deferred) start(); },
     expandedRevision() { return search?.ready ? search.rows[changes.current()]?.revision : undefined; }

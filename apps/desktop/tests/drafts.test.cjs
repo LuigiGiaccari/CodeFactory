@@ -25,6 +25,7 @@ test("Drafts reads filenames and saved first messages without exposing primary s
   const secondary=await store.summaries(known,true);
   assert.deepEqual([...secondary.keys()],["other.first"]);
   assert.equal(secondary.get("other.first").text,composer.text);
+  assert.equal(secondary.get("other.first").revision,composer.id);
   assert.equal((await store.summaries(new Map(),false)).size,0);
   const {attachmentNames}=await import("../../editor/context-panel.mjs");
   const duplicates=new Map(["harbor/west/notes.md","harbor/east/notes.md","../outside/notes.md"].map(

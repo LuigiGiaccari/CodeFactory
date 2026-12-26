@@ -596,7 +596,7 @@ export function terminalTurnsByIndex(manifest) {
 
 // Read the saved result in place. Never return a prompt, an earlier turn's
 // work, or command output unless the user explicitly opens the failure.
-export async function reviewResultPreview(home,manifest,updatedAt,{showOutput=false,showFiles=false}={}) {
+export async function reviewResultPreview(home,manifest,updatedAt,{showOutput=false,showFiles=false,countFailures=false}={}) {
   if (!["complete","cancelled","failed"].includes(manifest.outcome) ||
       !updatedAt || (manifest.attentionAt ?? manifest.updatedAt) !== updatedAt)
     throw Error("This conversation changed. Review the latest result.");
@@ -608,18 +608,22 @@ export async function reviewResultPreview(home,manifest,updatedAt,{showOutput=fa
     const text=entry.role==="assistant" && !entry.thinking ? entry.text : "";
     const preview={reply:text.slice(0,12000),truncated:text.length>12000,fileCount:work?.files.length ?? 0};
     if (showFiles) preview.files=(work?.files || []).map(({path,diffs=[]})=>({path,diffs}));
-    const failed=work?.commands.find(cmd=>!cmd.cancelled && (cmd.timedOut || cmd.terminationSignal ||
+    const failures=(work?.commands || []).filter(cmd=>!cmd.cancelled && (cmd.timedOut || cmd.terminationSignal ||
       (Number.isInteger(cmd.exitCode) && cmd.exitCode!==0)));
-    if (failed) {
+    if (countFailures) preview.failureCount=failures.length;
+    const describe=failed=>{
       const command=[failed.command,...failed.args].map(arg=>/^[\w./:@=+-]+$/.test(arg) ? arg : JSON.stringify(arg)).join(" ");
-      preview.failure={command:command.length>1000 ? command.slice(0,1000)+"…" : command,
+      const record={command:command.length>1000 ? command.slice(0,1000)+"…" : command,
         reason:failed.timedOut ? "Timed out" : failed.terminationSignal ? "Signal "+failed.terminationSignal : "Exit "+failed.exitCode};
       if (showOutput) {
         const output=[failed.stderr,failed.stdout].filter(text=>typeof text==="string" && text.trim()).join("\n");
-        preview.failure.output=output.length>6000 ? output.slice(0,6000)+"\n… Open chat for more." :
+        record.output=output.length>6000 ? output.slice(0,6000)+"\n… Open chat for more." :
           output || "No output was recorded for this command.";
       }
-    }
+      return record;
+    };
+    if (showOutput) preview.failures=failures.map(describe);
+    if (failures.length) preview.failure=preview.failures?.[0] ?? describe(failures[0]);
     return preview;
   }
   return {reply:"",truncated:false,fileCount:0};

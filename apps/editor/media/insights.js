@@ -375,6 +375,26 @@ function gitReviewControls(by,post,appendFinding,desktop) {
   const revisions=by("gitReviewRevisions"),history=by("gitReviewHistory");
   const batches=[], omissions=new Map();
   const restore=by("gitReviewRestore"), broaden=by("gitReviewExpandPanel"), deferred=by("gitReviewDeferred");
+  const subset=by("gitReviewSubset"), replaceSelection=by("gitReviewUseVisible");
+  let subsetTicket=0,subsetIds;
+  function dismissSubset() {
+    subsetIds=undefined;
+    subset.hidden=true;
+    replaceSelection.disabled=true;
+  }
+  function patchCount(files) {
+    const paths=new Set(files.map(item=>item.path)).size;
+    return (paths<files.length ? files.length+" patches in " : "")+paths+(paths===1 ? " file" : " files");
+  }
+  if (desktop) {
+    visibleOnly.textContent="Preview visible";
+    by("gitReviewDismiss").onclick=()=>{dismissSubset();visibleOnly.focus();};
+    replaceSelection.onclick=()=>{
+      if (!subsetIds || replaceSelection.disabled) return;
+      rememberPlan();
+      preview(subsetIds);
+    };
+  }
   let prior,priorityId,priorityView;
   if (desktop) filter.querySelector('option[value="excluded"]').textContent="Unavailable";
   let expandFile, lastPreview, hiddenCount=0;
@@ -429,6 +449,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       row.partial ? "partial" : row.hunks ? "included" : desktop ? "deferred" : "excluded";
   }
   function applyFilters() {
+    dismissSubset();
     broaden.hidden=true;
     const query=pathFilter.value.trim().toLowerCase();
     const active=!!(query || stage.value || filter.value);
@@ -449,19 +470,32 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     all.disabled=!canSelect;
     clear.disabled=!canClear;
     reset.hidden=!active;
-    by("gitReviewMatchCount").textContent=active ? visible+" of "+rows.length+" visible · "+hiddenSelected+" selected hidden" : "";
+    by("gitReviewMatchCount").textContent=active ? (desktop && !visible && query ? "No matches · Paths use literal text · " : "")+
+      visible+" of "+rows.length+" visible · "+hiddenSelected+" selected hidden" : "";
     for (const row of rows) row.parts.hidden=row.label.hidden || row.id!==expandFile || !row.parts.children.length;
     hiddenCount=hiddenSelected;
     confirmPanel.hidden=true;
     visibleOnly.hidden=!hiddenSelected;
     visibleOnly.disabled=!canClear || !lastPreview;
-    const filesInBatch=lastPreview?.coverage.reviewed;
-    if (!editing) run.textContent=desktop && lastPreview ? "Review batch ("+filesInBatch+(filesInBatch===1 ? " file)" : " files)") :
+    const batchCount=desktop && lastPreview && patchCount(lastPreview.files.filter(item=>item.selected && item.hunks));
+    if (!editing) run.textContent=desktop && lastPreview ? (hiddenSelected && !visible ? "Review hidden selection" : "Review batch")+" ("+batchCount+")" :
       hiddenSelected ? "Review all selected ("+selected().length+")" : "Run review";
   }
   visibleOnly.onclick=()=>{
     const ids=rows.filter(row=>row.input.checked && !row.label.hidden).map(row=>row.id);
     if (!ids.length || !lastPreview) return;
+    if (desktop) {
+      // Keep the runnable plan and the user's checklist intact during the estimate.
+      subsetIds=ids;
+      subset.hidden=false;
+      confirmPanel.hidden=true;
+      replaceSelection.disabled=true;
+      by("gitReviewSubsetText").textContent="Estimating visible patches…";
+      const hunkSelection=Object.fromEntries([...omissions].filter(([id])=>ids.includes(id)));
+      post("gitReviewPreview",{...request(),ticket:--subsetTicket,estimateOnly:true,selection:ids,
+        remaining:remaining.checked,hunkSelection,priorityId});
+      return;
+    }
     resetFilters();
     preview(ids);
   };
@@ -518,6 +552,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
   by("gitReviewExpand").onclick=()=>{if (!broaden.hidden) prepare(true);};
   remaining.onchange=()=>preview(selected());
   function preview(selection,delay=0) {
+    dismissSubset();
     const current=++ticket;
     const checkBatch=refreshTicket===current ? (Number(history.value) || batches[0]?.ticket) : undefined;
     clearTimeout(timer);
@@ -599,6 +634,12 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     prioritize.className="git-prioritize";
     estimate.textContent=item.aloneHunks ? "Alone · "+item.aloneHunks+" of "+(item.available-excluded.length)+
       " selected · ~"+item.aloneTokens.toLocaleString()+" input tokens" : "Too large to fit alone. Choose smaller hunks.";
+    if (desktop) {
+      const chosen=item.available-excluded.length, fit=selectedParts.size;
+      estimate.textContent=chosen+" of "+item.available+" selected · "+(chosen===fit ? "all "+fit+" fit" :
+        fit+" fit · "+(chosen-fit)+" deferred")+(excluded.length ? " · "+excluded.length+" omitted" : "")+
+        (item.aloneHunks ? " · ~"+item.aloneTokens.toLocaleString()+" tokens alone" : " · Too large to fit alone");
+    }
     patch.hidden=true;
     patch.tabIndex=0;
     // Render the long source lazily, so checking a single hunk stays cheap.
@@ -806,7 +847,9 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       // Engine skipped totals also include unchecked paths and paths beyond the preview limit.
       // Only link counts that can actually be found with the corresponding filter.
       const included=rows.filter(row=>coverageOf(row)==="included").length;
-      summary.textContent=m.selected+" selected · "+included+" included";
+      const chosen=m.files.filter(file=>file.selected);
+      const repeated=new Set(chosen.map(file=>file.path)).size<chosen.length;
+      summary.textContent=(repeated ? patchCount(chosen) : m.selected)+" selected · "+included+" included";
       if (skipped) summary.append(" · ",deferred);
       for (const [kind,count] of [["partial",c.partial],["excluded",blocked]]) {
         if (!count) continue;
@@ -937,6 +980,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
   by("gitReviewCancel").onclick=()=>{confirmPanel.hidden=true;run.focus();};
   run.onclick=()=>{
     if (run.disabled) return;
+    dismissSubset();
     if (editing) return preview(selected());
     if (!hiddenCount) return startReview();
     const {coverage,selected:count,tokens}=lastPreview;
@@ -965,6 +1009,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     returnLink.focus({preventScroll:true});
   };
   history.onchange=()=>{
+    dismissSubset();
     const entry=batches.find(m=>String(m.ticket)===history.value);
     if (entry) {
       editing=true;
@@ -983,6 +1028,14 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       by("gitReview").disabled=m.type==="running" || !conversationKey;
     }
     if (m.type==="runSettled") by("gitReview").disabled=!conversationKey;
+    if (m.type==="gitReviewPreviewResult" && dialog.open && subsetIds && m.ticket===subsetTicket) {
+      const changed=!m.error && (m.selected!==subsetIds.length || m.files.some(item=>item.resetHunks));
+      replaceSelection.disabled=!!m.error || changed;
+      by("gitReviewSubsetText").textContent=m.error || (changed ? "Changes detected. Refresh before replacing your selection." :
+        "Visible preview · "+patchCount(m.files.filter(item=>item.selected))+" · "+m.coverage.hunks+(m.coverage.hunks===1 ? " hunk · " : " hunks · ")+
+        (m.selected-m.coverage.reviewed)+" deferred · ~"+m.tokens.toLocaleString()+" input tokens. Selection unchanged.");
+      return;
+    }
     if (m.type==="gitReviewPreviewResult" && dialog.open && m.ticket===ticket) {
       if (m.error) {panel.hidden=true;status.textContent=m.error;history.disabled=false;}
       else if (m.revisions) {
@@ -1203,12 +1256,35 @@ function inferenceHistory(by,desktop) {
     const delta=(a,b,unit="")=>Number.isFinite(a) && Number.isFinite(b) ?
       (b-a).toLocaleString(undefined,{signDisplay:"exceptZero",maximumSignificantDigits:6})+unit : "Unknown";
     row("Call","#"+baseline.index,"#"+call.index,"Change",true);
+    row("Outcome",baseline.status || "Unknown",call.status || "Unknown","—");
     row("Model",baseline.model || "Unattributed",call.model || "Unattributed","—");
     row("Tokens",tokens(baseline),tokens(call),delta(numericTokens(baseline),numericTokens(call)));
-    row("Duration",duration(baseline.durationMs),duration(call.durationMs),delta(baseline.durationMs,call.durationMs," ms"));
+    const values=[baseline.durationMs,call.durationMs];
+    const seconds=values.some(ms=>ms>=1000);
+    const display=ms=>Number.isFinite(ms) ? (seconds ? ms/1000 : ms) : undefined;
+    const unit=seconds ? " s" : " ms";
+    const time=ms=>Number.isFinite(ms) ? number(display(ms))+unit : "Not recorded";
+    row("Duration",...values.map(time),delta(...values.map(display),unit));
+    for (const [i,ms] of [...values,values[1]-values[0]].entries()) {
+      if (Number.isFinite(ms)) comparison.children[comparison.children.length-3+i].title=ms+" ms";
+    }
     const a=baseline.cost,b=call.cost;
     row("Cost",callCost(baseline),callCost(call),!a?.currency || !b?.currency ? "Unknown" :
       a.currency!==b.currency ? "Different currencies" : delta(a.amount,b.amount," "+a.currency));
+    const sort=order?.value;
+    if (selector.value && modelKey(baseline.model)!==selector.value || failedOnly && baseline.status!=="failed" ||
+        sort==="duration" && !Number.isFinite(baseline.durationMs) || sort==="tokens" && !Number.isFinite(numericTokens(baseline)) ||
+        sort?.startsWith("cost:") && baseline.cost?.currency!==sort.slice(5)) {
+      const inspect=document.createElement("button");
+      inspect.type="button";
+      inspect.textContent="Pinned #"+baseline.index+" is outside this filter · Inspect";
+      inspect.onclick=()=>{
+        by("callNumber").value=String(baseline.index);
+        by("findCall").onclick();
+        by("callNotice").scrollIntoView({block:"nearest"});
+      };
+      comparison.append(inspect);
+    }
   }
   function callCost(call,includeSource=true) {
     if (!Number.isFinite(call.cost?.amount)) return "Unknown";
@@ -1458,6 +1534,7 @@ function inferenceHistory(by,desktop) {
   return {
     location(key) { if (key!==activeKey) baseline=undefined; activeKey=key; },
     selectedCall() { return selected; },
+    baselineIndex() { return baseline?.index; },
     resume() {
       const view=views.get(activeKey);
       if (!view || !desktop || page.length) return;
@@ -1742,6 +1819,17 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     page(undefined,history.latest() ? undefined : "totals");
   }
   history.connect(page);
+  const exportScopes=new Map();
+  let exportKey;
+  function exportRows() {
+    const saved=exportScopes.get(exportKey);
+    const kind=saved?.kind || "matching";
+    const index=history.selectedCall(), pinned=history.baselineIndex();
+    const pair=pinned && index && index!==pinned;
+    const unavailable=kind!=="matching" && (!index || index!==saved.index ||
+      kind==="compared" && (!pair || pinned!==saved.pinned));
+    return {kind,index,pinned,pair,unavailable};
+  }
   function describeExport() {
     const {failures}=history.filter();
     const scope=[by("inferenceModel").selectedOptions?.[0]?.textContent || "All models",
@@ -1754,30 +1842,40 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     const matched=by("matchingUsage");
     const count=matched.hidden ? (cost?.calls ?? 0)+" calls" : matched.textContent.split(" · ")[0];
     by("exportCallSelection").textContent=[count,by("currentCall").textContent].filter(Boolean).join(" · ");
-    const single=by("singleCallExport"), index=history.selectedCall();
-    by("singleCallLabel").hidden=!index;
-    if (!index) single.checked=false;
-    by("exportCallRows").textContent=single.checked ? "1 row · Call #"+index : count+" · All matching pages";
-    for (const [id,label] of [["exportCallsCsv","CSV"],["exportCallsMarkdown","Markdown"]])
-      by(id).setAttribute("aria-label","Save "+(single.checked ? "selected call" : "matching calls")+" as "+label);
+    const {kind,index,pinned,pair,unavailable}=exportRows();
+    for (const choice of ["matching","single","compared"]) by(choice+"CallExport").checked=!unavailable && kind===choice;
+    by("singleCallExport").disabled=!index;
+    by("comparedCallExport").disabled=!pair;
+    const n=kind==="single" ? "1" : kind==="compared" ? "2" : count.split(" ")[0];
+    const rows=n+(n==="1" ? " row" : " rows");
+    by("exportCallRows").textContent=unavailable ? "Selection changed. Choose which rows to save." :
+      rows+" · "+(kind==="single" ? "Call #"+index : kind==="compared" ? "#"+pinned+" → #"+index : "All matching pages");
+    for (const [id,label] of [["exportCallsCsv","CSV"],["exportCallsMarkdown","Markdown"]]) {
+      const action=by(id);
+      action.disabled=!!unavailable;
+      action.textContent=label+(unavailable ? "" : " · "+rows);
+      action.setAttribute("aria-label","Save "+(kind==="single" ? "selected call" : kind+" calls")+" as "+label);
+    }
     by("exportCallStatus").textContent="";
   }
   if (desktop) {
     const toggle=by("exportCalls"), options=by("exportCallOptions");
-    by("singleCallExport").onchange=describeExport;
-    toggle.onclick=()=>{
-      by("singleCallExport").checked=false;
+    for (const choice of ["matching","single","compared"]) by(choice+"CallExport").onchange=()=>{
+      exportScopes.set(exportKey,{kind:choice,index:history.selectedCall(),pinned:history.baselineIndex()});
+      if (exportScopes.size>100) exportScopes.delete(exportScopes.keys().next().value);
       describeExport();
     };
+    toggle.onclick=describeExport;
     toggle.popoverTargetElement=options;
     options.ontoggle=()=>toggle.setAttribute("aria-expanded",String(options.matches(":popover-open")));
     for (const [id,format] of [["exportCallsCsv","csv"],["exportCallsMarkdown","md"]]) {
       by(id).onclick=()=>{
         if (!loaded || !conversationKey) return;
         by("exportCallStatus").textContent="Preparing export…";
-        const only=by("singleCallExport").checked, index=history.selectedCall();
-        if (only && !index) { describeExport(); return; }
-        post("exportInferenceCalls",{conversationKey,format,...(only ? {callIndex:index} : history.filter())});
+        const {kind,index,pinned,unavailable}=exportRows();
+        if (unavailable || pending) { describeExport(); return; }
+        post("exportInferenceCalls",{conversationKey,format,...(kind==="single" ? {callIndex:index} :
+          kind==="compared" ? {comparedCalls:[pinned,index]} : history.filter())});
       };
     }
   }
@@ -1883,7 +1981,10 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
       by("saveBudget").disabled=true;
       draw();
     }
-    if (desktop && m.type==="location") history.location(m.draftKey);
+    if (desktop && m.type==="location") {
+      exportKey=m.draftKey;
+      history.location(m.draftKey);
+    }
     // The host rotates this key for each turn. Only clear resets the conversation's edit.
     if (["ready","running","location"].includes(m.type)) conversationKey=m.conversationKey;
     if (m.type==="running" || m.type==="finished") {

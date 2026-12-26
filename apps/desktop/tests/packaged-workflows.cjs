@@ -547,6 +547,14 @@ async function main() {
     await changeTurn.click();
     await recorded.getByText("At turn 1",{exact:true}).waitFor();
     assert.equal(await recorded.locator(".work-diff").textContent(),turnText);
+    await fs.unlink(path.join(root,repair.source));
+    try {
+      await page.locator("#sideOpenCurrent").click();
+      await recorded.getByRole("button",{name:"Retry original path"}).waitFor();
+      assert.equal(await recorded.locator(".work-diff").textContent(),turnText);
+      assert.ok(await recorded.getByRole("button",{name:"Find by filename"}).isVisible());
+      assert.ok(await recorded.getByRole("button",{name:"Copy patch"}).isVisible());
+    } finally { await fs.writeFile(path.join(root,repair.source),currentSource); }
     await page.locator("#sideOpenCurrent").click();
     await page.waitForFunction(()=>!document.querySelector("#sideAskSelection").disabled);
     assert.equal(await currentFile.inputValue(),currentSource);

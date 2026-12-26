@@ -306,6 +306,13 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.locator("#projectDiffRaw").waitFor();
     assert.ok(await page.locator("#projectDiffPatch").evaluate(el=>el.scrollTop>0));
     await page.locator("#projectDiffPatch").press("Control+f");
+    await page.locator("#projectDiffQuery").fill("tide at the");
+    await page.locator("#projectDiffMatchCount").filter({hasText:"1 of 2"}).waitFor();
+    await page.locator("#projectDiffPatch").press("Alt+j");
+    await page.locator("#diffJumpReuse").click();
+    assert.equal(await jumpQuery.inputValue(),"tide at the");
+    await choices.last().click();
+    await page.locator("#projectDiffMatchCount").filter({hasText:"2 of 2"}).waitFor();
     await page.locator("#projectDiffQuery").fill("Low tide at the pier");
     await page.locator("#projectDiffPatch").press("Alt+j");
     await jumpQuery.fill("High tide at the quay");

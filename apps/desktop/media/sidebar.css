@@ -417,6 +417,13 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceScheduleList .schedule-prompt:not(.expanded) { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:clip }
 #workspaceScheduleList [data-action="message"] { padding:2px 0; margin-bottom:2px; color:var(--accent); background:transparent; border:0; font:500 var(--type-meta) var(--ui) }
 #workspaceScheduleList [data-action="message"]:hover, .agenda-cron summary:hover { text-decoration:underline }
+.agenda-stagger { grid-column:1/-1; justify-self:start; color:var(--accent); font-size:var(--type-meta) }
+#scheduleStagger { width:min(520px,92vw); max-height:84dvh; overflow:auto }
+#scheduleStagger form { display:flex; justify-content:flex-end; gap:8px }
+#staggerPlan {max-height:49vh; overflow:auto}
+#staggerPlan li { margin-block:10px; overflow-wrap:anywhere }
+#staggerPlan small,#staggerPlan strong { display:block; font-size:var(--type-meta); color:var(--secondary) }
+#staggerPlan strong { color:var(--accent) }
 .agenda-timing { display:flex; flex-direction:column; gap:4px; align-items:flex-end; text-align:end }
 #workspaceScheduleList time { color:var(--secondary); font:600 var(--type-control) var(--ui); font-variant-numeric:tabular-nums; position:relative }
 #workspaceScheduleList time.overdue { color:var(--review-error) }
@@ -625,6 +632,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 .file-text-group { padding:8px 0 }
 #chatSearchNavigation:not([hidden]) { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; padding:4px 8px; border-bottom:1px solid var(--side-edge) }
 #chatSearchNavigation button { font:500 var(--type-meta) var(--ui); padding:3px 6px }
+#chatLocalOption, #chatSearchWithin { font:var(--type-meta) var(--ui); color:var(--secondary) }
+#chatLocalOption:not([hidden]), #sideMatchRules label:not([hidden]) { display:flex; gap:4px; align-items:center }
+#sideMatchRules { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:5px 10px }
+#sideMatchRules input, #chatLocalOption input { margin:0; width:1em; height:1em }
 #chatSearchPosition { color:var(--secondary); font-size:var(--type-meta); overflow-wrap:anywhere; margin-inline-end:auto }
 .file-text-group + .file-text-group { border-top:1px solid var(--side-edge) }
 .file-text-group summary {
@@ -685,7 +696,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 #fileTextNavigation:not([hidden]), #fileTextExcerpts .excerpt-header { display:flex; align-items:center; flex-wrap:wrap; gap:5px }
 #fileTextNavigation:not([hidden]) { margin-bottom:6px }
 #fileTextNavigation select { flex:1 1 11rem; min-width:0; font:500 var(--type-control) var(--ui); max-width:100% }
-#fileTextExcerpts .excerpt-header { grid-area:1 / 2 }
+#fileTextExcerpts .excerpt-header { grid-area:1 / 2; flex-direction:column; max-width:13rem }
+#fileTextExcerpts .excerpt-kept { font:500 var(--type-meta) var(--ui); padding:0 6px 6px; color:var(--secondary) }
+#fileTextExcerpts .excerpt-find { display:flex; flex-wrap:wrap; gap:5px; align-items:center; font-size:var(--type-meta); justify-content:flex-end }
+#fileTextExcerpts mark[aria-current] { outline:2px solid var(--text); outline-offset:1px }
 #fileTextExcerpts .excerpt-header label { display:flex; gap:4px; padding:6px; align-items:center; cursor:pointer; font:500 var(--type-meta) var(--ui) }
 #fileTextExcerpts:not([hidden]) + #fileTextBatch :is(#fileTextSelectedLines,#fileTextClearSelection,#fileTextSelection) { display:none }
 #fileTextExcerpts mark { background:var(--accent); color:var(--on-accent); border-radius:2px }
@@ -908,7 +922,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 .review-search { display:flex; align-items:center; flex-wrap:wrap; gap:5px; margin-block:7px; font-size:var(--type-meta) }
 .review-search input { min-width:8rem; flex:1; padding:6px; margin:0 }
 #reviewScan { margin:5px 0; overflow-wrap:anywhere; font-size:var(--type-meta) }
-#reviewPreviewOutput mark[aria-current] { color:HighlightText; background:Highlight }
+#reviewCommandPicker { flex:1 1 100%; max-width:100%; min-width:0; text-overflow:ellipsis }
+.review-search select { margin:0; padding:6px; font:inherit }
+#reviewFilesList mark[aria-current], #reviewPreviewOutput mark[aria-current] { color:HighlightText; background:Highlight }
 #reviewFilesList { overflow:auto; max-height:53dvh; user-select:text }
 #reviewFilesList details { border-block:1px solid var(--side-edge); padding:10px 0 }
 #reviewFilesList summary { cursor:pointer; font:500 var(--type-control) var(--mono); overflow-wrap:anywhere }
@@ -1442,6 +1458,9 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
   & #diffProgress .diff-review-actions { flex-basis:auto }
 }
 #sideSelectionStatus { overflow-wrap:anywhere }
+#quickParts:not([hidden]) { display:flex; flex-wrap:wrap; gap:4px; flex-basis:100% }
+#quickParts [aria-pressed="true"] { color:var(--accent); background:var(--side-selected) }
+#fileReader :is(#sideRangeHelp,#sideSelectionStatus,#sideTurnStatus) button { margin:2px; padding:4px 8px; color:var(--accent); background:var(--side-selected); font:inherit }
 #projectDiffPages:not([hidden]) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:var(--type-meta) }
 #projectToolDrawer #projectDiffList button {
   display:grid; grid-template-columns:16px minmax(0,1fr); grid-auto-flow:column; gap:7px; align-items:center;
@@ -1874,5 +1893,14 @@ body.compact-diff #workspaceSidebar { display:none }
 #sidePopupLink { overflow-wrap:anywhere; user-select:text; max-height:5lh; overflow:auto }
 #sidePageFind {display:flex; align-items:center; gap:4px; flex-wrap:wrap}
 #sidePageQuery {flex:1; min-width:70px; padding:4px}
+#sidePageFind button:disabled {opacity:.45}
+#sidePageMatches:not(:empty) {margin-inline:5px 2px; white-space:nowrap; font-variant-numeric:tabular-nums}
 #sidePageFind button,#sidePopup button {padding:3px 6px}
 @container browser-pane (max-width:330px) { #sideBrowserPane > .side-heading { flex-wrap:wrap } }
+
+#projectScopePreview { display:block; font-size:var(--type-meta); overflow-wrap:anywhere; max-height:4.5em; overflow:auto }
+#sideProjectsPane #projectChats .project-match-group { flex-wrap:wrap }
+#projectChats .project-match-group details { flex-basis:100%; min-width:0; padding:0 6px 6px 14px }
+#projectChats .project-match-group summary { cursor:pointer; padding:4px; color:var(--accent); font-size:var(--type-meta) }
+#projectChats .project-match-count { color:var(--accent); font-size:var(--type-meta) }
+#projectChats .project-match-group details button, #projectChats .project-first-excerpt { width:100%; text-align:left }

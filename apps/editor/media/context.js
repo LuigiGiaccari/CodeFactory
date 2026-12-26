@@ -83,6 +83,10 @@ function mentionAttachmentLinks(by,post,draft) {
   function attached(message) {
     if (message.draftKey!==scope) return;
     if (message.removedId===pendingId || message.restoredId===pendingId) pendingId=undefined;
+    if (message.swaps) {
+      for (const pair of message.swaps) attached({...pair,draftKey:message.draftKey});
+      return;
+    }
     if (message.replacedId) {
       sync();
       const item=records.find(item=>item.id===message.replacedId);
@@ -92,8 +96,9 @@ function mentionAttachmentLinks(by,post,draft) {
         save();
         return;
       }
-      if (message.swap) swapped={id:item.id,token:item.token};
-      const reference=message.undoSwap && swapped?.id===message.replacementId ? swapped.token : message.reference;
+      if (message.swap) (swapped??=new Map()).set(item.id,item.token);
+      const reference=message.undoSwap ? swapped?.get(message.replacementId) : message.reference;
+      if (message.undoSwap) swapped?.delete(message.replacementId);
       records=records.filter(link=>link!==item);
       if (item.at!==null && item.token!==reference)
         replace(item.at,item.at+item.token.length,reference || "");
@@ -404,6 +409,8 @@ function attachmentControls(by,post,draft) {
         list(next || (advance && m.updatedSource ? m.replacementId : undefined));
         if (next) chips.focusReview();
       }
+    } else if (m.type==="attachmentCounts") {
+      chips?.searchCounts(m);
     } else if (m.type==="attachmentChecked") {
       chips?.checked(m);
     } else if (m.type==="attachmentThumbnail") {

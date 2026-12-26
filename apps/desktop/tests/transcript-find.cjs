@@ -82,7 +82,11 @@ module.exports = async function verifyTranscriptFind(app,page,workspace) {
   try {
     await resize([540,505]);
     const drawer=page.locator("#transcriptMatchPanel");
-    assert.ok(await drawer.evaluate(panel=>panel.clientHeight>document.querySelector("#chat").clientHeight));
+    assert.ok(await chat.evaluate(panel=>panel.clientHeight>0 && getComputedStyle(panel).visibility==="visible"));
+    await page.locator("#transcriptCompact").click();
+    assert.equal(await list.locator("button:visible").count(),1);
+    await page.locator("#transcriptCompact").click();
+    assert.equal(await field.inputValue(),"Entry ");
     const target=list.locator('button[data-index="18"]');
     await target.scrollIntoViewIfNeeded();
     const top=await drawer.evaluate(panel=>panel.scrollTop);

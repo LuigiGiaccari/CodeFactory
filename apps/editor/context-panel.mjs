@@ -277,7 +277,7 @@ export function contextPanel(api,getEngine,post) {
       data.comparison=api.compareAttachment(item.text,current.text);
     send({status,revision,changedAgain:action,...data});
   }
-  async function applyLines({id,draftKey:key,startLine,endLine,ranges=[[startLine,endLine]]}) {
+  async function applyLines({id,draftKey:key,startLine,endLine,ranges=[[startLine,endLine]],combine=false}) {
     const item=attachments.get(id);
     if (!key || key!==draftKey || !item || item.kind==="image" || item.kind==="missing" || isDiff(item)) return;
     const first=item.startLine ?? 1;
@@ -286,7 +286,7 @@ export function contextPanel(api,getEngine,post) {
         ranges.some((pair,i)=>!Array.isArray(pair) || pair.length!==2 || !pair.every(Number.isSafeInteger) ||
           pair[0]<first || pair[1]>=first+lines.length || pair[0]>pair[1] || (i && pair[0]<=ranges[i-1][1])))
       throw Error("Choose ordered, non-overlapping lines within this attachment.");
-    if (ranges.length+attachments.size-1>8) throw Error("These ranges exceed the eight attachment slots.");
+    if (combine!==true && ranges.length+attachments.size-1>8) throw Error("These ranges exceed the eight attachment slots.");
     if (canCheck(item) && (await compareSource(item)).status!=="current")
       throw Error("The source changed or is unavailable. Review the attachment before shortening it.");
     const engine=await getEngine();
@@ -305,6 +305,13 @@ export function contextPanel(api,getEngine,post) {
       return replacement;
     });
     if (fragments.length===1 && fragments[0].text===item.text) return;
+    if (combine===true && fragments.length>1) {
+      // A disjoint excerpt has no continuous source range. Keep the original
+      // line labels in an independent text snapshot, with the usual trim undo.
+      const text=fragments.map((part,i)=>"Lines "+ranges[i].join("–")+"\n"+part.text).join("\n");
+      if (Buffer.byteLength(text)>textLimit) throw Error("Shorten the combined excerpt to 64 KB.");
+      fragments.splice(0,fragments.length,{kind:"text",name:item.name+" · excerpts",text});
+    }
     const next=new Map(), replacementIds=[];
     for (const [key,value] of attachments) {
       if (key===id) for (const fragment of fragments) replacementIds.push(append(next,fragment));
@@ -376,8 +383,9 @@ export function contextPanel(api,getEngine,post) {
     if (!choice && api.chooseBatchOverflow && files.length>8-attachments.size)
       return chooseFiles(files,imagesOnly);
     const next=new Map(attachments), skipped=[], previews=[], retry=[...(choice?.omitted || [])];
-    const replacing=choice?.replacing;
-    if (replacing) next.delete(replacing);
+    const replacements=choice?.replacements || [], swaps=[];
+    const replacing=replacements[0];
+    for (const id of replacements) next.delete(id);
     let firstAdded;
     for (const [index,file] of files.entries()) {
       const entry=choice?.selected[index];
@@ -391,9 +399,12 @@ export function contextPanel(api,getEngine,post) {
           throw Error("File changed while attaching. Choose it again.");
         const id=append(next,withSource(item,file,draftWorkspace));
         firstAdded ??= id;
+        const attached=next.get(id);
+        if (index<replacements.length) swaps.push({replacedId:replacements[index],replacementId:id,
+          reference:"@"+(attached.sourcePath || attached.name),swap:true});
       } catch (error) {
         // Never substitute another selected file for a failed replacement.
-        if (replacing && index===0) throw Error("Could not replace with "+entry.name+". "+error.message);
+        if (index<replacements.length) throw Error("Could not replace with "+entry.name+". "+error.message);
         if (entry) retry.push(entry);
         skipped.push((entry?.name || path.basename(file))+" — "+error.message);
         if (error instanceof OversizedAttachment && draftWorkspace && api.skippedFilePreview) {
@@ -402,14 +413,13 @@ export function contextPanel(api,getEngine,post) {
         }
       }
     }
-    const count=next.size-attachments.size+(replacing ? 1 : 0);
+    const count=next.size-attachments.size+replacements.length;
     if (choice) {
       const omitted=[...choice.omitted.map(item=>item.name),...skipped];
       if (count) {
-        const first=next.get(firstAdded);
-        const change=replacing && {replacedId:replacing,replacementId:firstAdded,reference:"@"+(first.sourcePath || first.name),swap:true};
+        const change=swaps.length>1 ? {swaps} : swaps[0];
         await replace(next,{id:replacing || firstAdded,label:count+(count===1 ? " file" : " files"),batch:true,previous:attachments,
-          ...(replacing && {swap:true,replacementId:firstAdded})},change);
+          ...(replacing && {swap:true,replacementId:firstAdded,swaps})},change);
       }
       skippedBatch=retry.length ? {token:randomUUID(),draftKey,imagesOnly,
         files:retry.map(item=>item.file),names:retry.map(item=>item.name),versions:retry.map(item=>item.version)} : undefined;
@@ -453,7 +463,7 @@ export function contextPanel(api,getEngine,post) {
       }
       if (source===target) restoredTabs.set(target,id);
       else parkedAttachments.delete(source);
-      return {draftKey:target,hasText:!!(composer.text.trim() || composer.pending),hasAttachments:!!items.size};
+      return {draftKey:target,revision:id,hasText:!!(composer.text.trim() || composer.pending),hasAttachments:!!items.size};
     },
     async finishRestore(key,id) {
       if (store && key===draftKey && id && id===restoredTabs.get(key)) {
@@ -597,17 +607,18 @@ export function contextPanel(api,getEngine,post) {
           const batch=pendingBatch;
           if (!batch || message.token!==batch.token) break;
           pendingBatch=undefined;
-          const {indices,replacing}=message;
+          const {indices,replacing,replacements=replacing ? [replacing] : []}=message;
           if (!indices) break;
           if (batch.attachments!==attachments || batch.draftKey!==draftKey)
             throw Error("The draft changed. Choose files again.");
-          if (!Array.isArray(indices) || !indices.length || indices.length>8-attachments.size+(replacing ? 1 : 0) ||
-              replacing && !attachments.has(replacing) || new Set(indices).size!==indices.length ||
+          if (!Array.isArray(indices) || !indices.length || !Array.isArray(replacements) || replacements.length>indices.length ||
+              indices.length>8-attachments.size+replacements.length || new Set(replacements).size!==replacements.length ||
+              replacements.some(id=>!attachments.has(id)) || new Set(indices).size!==indices.length ||
               indices.some(i=>!Number.isInteger(i) || i<0 || i>=batch.files.length)) throw Error("Choose files that fit.");
           if (indices.some(i=>batch.warnings[i])) throw Error("Choose the unavailable or changed files again.");
           const entries=batch.files.map((file,i)=>({file,name:batch.names[i],version:batch.versions[i]}));
           const omitted=entries.filter((_,i)=>!indices.includes(i));
-          await addFiles(indices.map(i=>batch.files[i]),batch.imagesOnly,{replacing,omitted,selected:indices.map(i=>entries[i])});
+          await addFiles(indices.map(i=>batch.files[i]),batch.imagesOnly,{replacements,omitted,selected:indices.map(i=>entries[i])});
           break;
         }
         case "attach": {
@@ -663,7 +674,8 @@ export function contextPanel(api,getEngine,post) {
         case "undoAttachmentRemoval": {
           if (removedAttachment && message.draftKey===draftKey && message.id===removedAttachment.id) {
             const replacedId=removedAttachment.replacementId;
-            await replace(removedAttachment.previous,undefined,replacedId ?
+            const swaps=removedAttachment.swaps?.map(pair=>({undoSwap:true,replacedId:pair.replacementId,replacementId:pair.replacedId}));
+            await replace(removedAttachment.previous,undefined,swaps?.length>1 ? {swaps} : replacedId ?
               {replacedId,replacementId:message.id,...(removedAttachment.swap ? {undoSwap:true} : {updatedSource:true})} : {restoredId:message.id});
           }
           break;
@@ -688,6 +700,22 @@ export function contextPanel(api,getEngine,post) {
         case "resolveAttachmentSource":
           await reviewSource(message,attachments.get(message.id));
           break;
+        case "searchAttachments": {
+          if (message.draftKey!==draftKey || typeof message.query!=="string" || !message.query || message.query.length>512) break;
+          // Scan only the snapshots already attached to this composer. Do not
+          // open disk files or send bodies from unselected files to the UI.
+          const pattern=new RegExp(message.query.replace(/[.*+?^\$\{\}()|[\]\\]/g,"\\$&"),"giu");
+          const names=attachmentNames(attachments);
+          const results=Array.from(attachments,([id,item],i)=>{
+            const name=item.sourceRange?.path || item.sourcePath || names[i];
+            if (item.kind==="image" || item.kind==="missing") return {id,name,count:null};
+            let count=0;
+            for (const _ of item.text.matchAll(pattern)) count++;
+            return {id,name,count};
+          });
+          post("attachmentCounts",{request:message.request,results});
+          break;
+        }
         case "attachmentThumbnail":
         case "attachmentPreview": {
           const item=attachments.get(message.id);

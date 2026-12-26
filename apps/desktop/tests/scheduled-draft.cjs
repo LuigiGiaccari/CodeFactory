@@ -74,6 +74,17 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   await time.fill("2025-01-21T11:30:05");
   await page.locator("#scheduleAtIssue").filter({hasText:"future"}).waitFor();
   await time.fill(initialTime);
+  await interval.fill("17");
+  await units.selectOption("1440");
+  const conversions=page.locator("#scheduleIntervalConversion");
+  await conversions.getByRole("button",{name:"17 minutes"}).click();
+  assert.equal(await interval.inputValue(),"17");
+  assert.equal(await units.inputValue(),"1");
+  await units.selectOption("1440");
+  await interval.fill("0.001");
+  assert.ok(await schedule.isDisabled());
+  await conversions.getByRole("button",{name:"2 minutes"}).click();
+  assert.equal(await interval.inputValue(),"2");
   await units.selectOption("1440");
   await interval.fill("31");
   await page.locator("#scheduleIntervalIssue").filter({hasText:"1–30 days"}).waitFor();

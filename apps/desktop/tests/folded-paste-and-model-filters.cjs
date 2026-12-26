@@ -28,6 +28,12 @@ module.exports = async function verifyPasteAndFilters(page) {
   const query=page.locator("#promptQuery");
   await query.fill("[1]");
   assert.equal(await page.locator("#promptMatchCount").innerText(),"No matches");
+  await query.fill("Second excerpt");
+  assert.equal(await page.locator("#promptMatchCount").innerText(),"No editable matches");
+  await page.locator("#promptFoldedNext").click();
+  assert.match(await page.locator("#promptFoldedCount").innerText(),/2 of 8 folded/);
+  assert.ok(await page.locator("#promptReplaceAll").isDisabled());
+  assert.equal(await page.evaluate(()=>[...CSS.highlights.get("folded-current")][0].toString()),"Second excerpt");
   await query.fill("e");
   await page.locator("#promptReplacement").fill("ee");
   await page.locator("#promptReplaceAll").click();

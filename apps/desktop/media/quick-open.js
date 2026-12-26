@@ -58,7 +58,14 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
   let generation = 0, timer, pending, selected = -1, line, column, endLine, acceptFirst = false;
   let recent = [];
   let awaitingWorkspace = false;
-  let previewTimer, previewVersion = 0;
+  let previewTimer, previewVersion = 0, splitRange;
+  const refresh=by("quickRefresh"), clamp=by("quickClamp"), partBar=by("quickParts");
+  function navigate(query) {
+    input.value=query;
+    input.oninput();
+    setPreview(true);
+  }
+  refresh.onclick=()=>updatePreview(results.children[selected]);
 
   function centerTarget() {
     const active=content.querySelector(".quick-line-target");
@@ -112,15 +119,16 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start<1 || end-start<256) return;
     const actions=document.createElement("div");
     actions.className="quick-repair";
-    for (const [first,last] of [[start,start+255],[start+256,end]]) {
+    const pieces=[[start,start+255],[start+256,end]].map(([first,last])=>({
+      first,last,query:path+":"+first+(last>first ? "-"+last : "")
+    }));
+    for (const {first,last,query} of pieces) {
       const button=document.createElement("button");
       button.type="button";
       button.textContent=(first===start ? "Use lines " : "Review remainder ")+first+"–"+last;
       button.onclick=()=>{
-        input.value=path+":"+first+(last>first ? "-"+last : "");
-        input.focus();
-        input.oninput();
-        setPreview(true);
+        if (end-start<512) splitRange={pieces,attached:new Set()};
+        navigate(query);
       };
       actions.append(button);
     }
@@ -130,9 +138,31 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
     const ticket=previewVersion, location=referenceFor(start,end)+(column ? ":"+column : "");
     const {path,repository}=results.children[selected].dataset;
     actions.hidden=add.hidden=reference.hidden=false;
-    const full=by("attachment").childElementCount>=8;
-    add.disabled=full;
-    add.textContent=full ? "No free slots" : "Add "+(start===end ? "line "+start : "lines "+start+"–"+end)+" to draft";
+    const slots=8-by("attachment").childElementCount, full=slots<1;
+    const split=splitRange, key=JSON.stringify([path,repository]), current=split?.pieces.find(part=>part.first===start && part.last===end);
+    const attached=part=>split.attached.has(key+":"+part.first);
+    add.disabled=full || !!(current && attached(current));
+    add.textContent=current && attached(current) ? "Attached" : full ? "No free slots" :
+      "Add "+(start===end ? "line "+start : "lines "+start+"–"+end)+" to draft";
+    if (current) {
+      partBar.hidden=false;
+      for (const part of split.pieces) {
+        const button=document.createElement("button");
+        button.type="button";
+        button.textContent=part.first+"–"+part.last+(attached(part) ? " · Attached" : "");
+        button.setAttribute("aria-pressed",String(part===current));
+        button.onclick=()=>navigate(part.query);
+        partBar.append(button);
+      }
+      if (!split.pieces.some(attached)) {
+        const both=document.createElement("button");
+        both.type="button";
+        both.disabled=slots<2;
+        both.textContent=slots<2 ? "Both need 2 slots" : "Add both";
+        both.onclick=()=>submit(split.pieces);
+        partBar.append(both);
+      }
+    }
     add.title=full ? "Remove an attachment to make room." : "Attach these lines without sending your draft";
     reference.title="Copy "+location;
     reference.onclick=async()=>{
@@ -143,18 +173,34 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
         if (ticket===previewVersion) notice.textContent="Copy this reference manually: "+location;
       }
     };
-    add.onclick=async()=>{
+    add.onclick=()=>submit([{first:start,last:end}]);
+    async function submit(parts) {
       if (ticket!==previewVersion || !dialog.open) return;
       dialog.inert=true;
       try {
-        await attach([{path,repository,revision:file.revision,startLine:start,endLine:end,
-          lines:Array.from({length:end-start+1},(_,i)=>start+i),padding:0}]);
-        if (ticket===previewVersion) dialog.close();
+        if (parts.length>1) {
+          const {first,last}=parts.at(-1), other=await peek(path,repository,first,last);
+          if (other.revision!==file.revision) throw Error("The file changed. Refresh the preview before attaching.");
+          const available=other.lastLine ?? other.text.replace(/(?:\r\n|\n|\r)$/,"").split(/\r\n?|\n/).length;
+          if (last>available) throw Error("Review the second part. The file ends before line "+last+".");
+          if (ticket!==previewVersion || !dialog.open) return;
+        }
+        await attach(parts.map(({first,last})=>({path,repository,revision:file.revision,startLine:first,endLine:last,
+          lines:Array.from({length:last-first+1},(_,i)=>first+i),padding:0})));
+        if (ticket!==previewVersion) return;
+        if (current) for (const part of parts) split.attached.add(key+":"+part.first);
+        if (!current || split.pieces.every(attached)) dialog.close();
+        else updatePreview(results.children[selected]);
       } catch (error) {
-        if (ticket===previewVersion)
+        if (ticket===previewVersion) {
           notice.textContent=error.message.replace(/^Error invoking remote method 'codefactory:files': (?:Error: )?/,"");
+          refresh.hidden=false;
+          add.disabled=true;
+          for (const button of partBar.querySelectorAll("button:not([aria-pressed])")) button.disabled=true;
+          refresh.focus();
+        }
       } finally {dialog.inert=false;}
-    };
+    }
   }
   function showExcerpt(file,target) {
     if (!file.text) { notice.textContent="Empty file."; recover(0);return; }
@@ -166,7 +212,13 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
       notice.textContent=(endLine ? "Lines "+start+"–"+end+" are" : "Line "+start+" is")+
         (file.truncated && file.hasNext!==false ? " outside this preview." : " outside this file.");
       const total=file.rangeNotice?.match(/\((\d+) lines\)/)?.[1];
-      recover(total ? Number(total) : file.truncated && file.hasNext!==false ? 0 : last);
+      const available=total ? Number(total) : file.truncated && file.hasNext!==false ? 0 : last;
+      recover(available);
+      if (endLine && start<=available && available<endLine) {
+        clamp.hidden=false;
+        clamp.textContent="Use lines "+start+"–"+available;
+        clamp.onclick=()=>navigate(referenceFor(start,available));
+      }
       return;
     }
     // Keep the result list responsive even for generated files with long lines.
@@ -214,6 +266,8 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
     clearTimeout(previewTimer);
     heading.textContent=heading.title="";
     content.replaceChildren();
+    partBar.replaceChildren();
+    refresh.hidden=clamp.hidden=partBar.hidden=true;
     actions.hidden=whole.hidden=lastLine.hidden=add.hidden=reference.hidden=true;
     notice.textContent="";
     if (preview.hidden || !option) return;
@@ -332,7 +386,9 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
       status.textContent = "Loading workspace…";
       return;
     }
-    const query = input.value.trim(), ticket = generation;
+    const query=input.value.trim().replace(/^((?![a-z]+:\/\/).+)#L([1-9]\d*)(?:-L([1-9]\d*))?$/i,
+      (_,path,first,last)=>path+":"+first+(last ? "-"+last : "")), ticket=generation;
+    if (splitRange && !splitRange.pieces.some(part=>part.query===query)) splitRange=undefined;
     if (!query) {
       const scope = repository.value;
       recent = recentFiles(scope);
@@ -380,9 +436,9 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
     event.preventDefault();
   };
   dialog.addEventListener("close",() => { if (!dialog.open) {setPreview(false);reset();} });
-  function open() {
+  function open(name) {
     if (dialog.open || by("sideFindFile").disabled || document.querySelector("dialog[open]")) return;
-    input.value = "";
+    input.value=typeof name==="string" ? name : "";
     dialog.showModal();
     input.oninput();
     input.focus();

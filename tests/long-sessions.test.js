@@ -34,6 +34,12 @@ test("review previews read only the current result and its first failed command"
   assert.deepEqual(await reviewResultPreview(home,manifest,revision),{
     reply:"One test failed.",fileCount:2,truncated:false,failure:{command:'test "a b"',reason:"Exit 1"}});
   const inspected=await reviewResultPreview(home,manifest,revision,{showOutput:true});
+  const counts=await reviewResultPreview(home,manifest,revision,{countFailures:true});
+  assert.equal(counts.failureCount,2);
+  assert.equal(counts.failures,undefined);
+  assert.equal(counts.failure.output,undefined);
+  assert.deepEqual(inspected.failures.map(item=>item.reason),["Exit 1","Timed out"]);
+  assert.match(inspected.failures[1].output,/No output/);
   const changes=await reviewResultPreview(home,manifest,revision,{showFiles:true});
   assert.deepEqual(changes.files,[{path:"a",diffs:[]},{path:"b",diffs:[]}]);
   assert.equal(changes.failure.output,undefined);

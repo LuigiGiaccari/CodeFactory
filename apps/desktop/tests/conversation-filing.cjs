@@ -136,6 +136,10 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   await inProject(page).waitFor();
   await page.locator("#projectChatSearch").fill(title);
   const hit = inProject(page).filter({has:page.locator(".project-snippet mark")});
+  await hit.waitFor();
+  assert.equal(await page.locator("#projectChats li").count(),1);
+  assert.equal(await inProject(page).count(),2);
+  assert.match(await hit.innerText(),/2 matches/);
   await hit.click();
   await page.waitForFunction(({id,name})=>document.querySelector("#sessions").value === id &&
     document.querySelector("#activeProjectName").textContent === name,{id:sessionId,name:owner.name});

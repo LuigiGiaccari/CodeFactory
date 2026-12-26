@@ -88,6 +88,11 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
     return {text:range.toString(),tag:range.startContainer.parentElement.tagName,visible:rect.top >= chat.top && rect.bottom <= chat.bottom};
   });
   assert.deepEqual(hit,{text:"change in density",tag:"STRONG",visible:true});
+  await page.locator("#chatSearchWithin").filter({hasText:/Turn 2 · 1 of 2 in chat/}).waitFor();
+  await page.locator("#chatSearchLocal").check();
+  assert.ok(await page.locator("#previousChatHit").isDisabled());
+  assert.ok(await page.locator("#nextChatHit").isEnabled());
+  await page.locator("#chatSearchLocal").uncheck();
   if (process.env.CODEFACTORY_QA_SCREENSHOT_DIR) {
     await fs.mkdir(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,{recursive:true});
     await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"conversation-search-match.png")});

@@ -183,7 +183,7 @@ async function initialize() {
     const result = chat.tabResult?.key === key ? chat.tabResult : undefined;
     const state = settings.unreadReplies?.[key];
     const savedTitle = chat.title || chat.attention?.title;
-    const tab = {id:chat.contents.id, title:savedTitle || chat.draftTitle || "New conversation",draft:chat.hasDraft,
+    const tab = {id:chat.contents.id, title:savedTitle || chat.draftTitle || "New conversation",draft:chat.hasDraft,parkedCount:chat.parkedCount,queued:chat.queued,
       outcome:result?.outcome,reviewed:result?.reviewed,closeToken:chat.closeToken,
       status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),sessionId,
       windowId:chat.win.id,project:settings.projects?.find(item=>item.id===projectId)?.name,
@@ -303,6 +303,12 @@ async function initialize() {
   ipcMain.handle("codefactory:copy-text", (event, text) => {
     if (!fromChat(event) || typeof text !== "string") throw Error("Invalid clipboard request.");
     clipboard.writeText(text);
+  });
+  ipcMain.handle("codefactory:mcp-program",async event=>{
+    const chat=fromChat(event);
+    if (!chat) throw Error("Open MCP settings in a conversation window.");
+    const result=await dialog.showOpenDialog(chat.win,{title:"Choose MCP executable",properties:["openFile"]});
+    return result.canceled ? undefined : result.filePaths[0];
   });
   ipcMain.handle("codefactory:settings-file", async (event,kind,openFile) => {
     const chat = fromChat(event);
@@ -538,7 +544,7 @@ async function initialize() {
       if (request.action==="pause" || request.action==="resume")
         return setFollowupPaused(home,scope,expected,request.action==="pause",request.nextAt);
       const fields=request.action==="reschedule" ? await scheduledFollowup(home,scope) :
-        {prompt:request.prompt,remaining:request.remaining,intervalMinutes:request.intervalMinutes};
+        {prompt:request.prompt,remaining:request.remaining,intervalMinutes:request.intervalMinutes,changeRecurringTime:request.changeRecurringTime===true};
       await editScheduledFollowup(home,{...fields,...scope,expected,nextAt:request.nextAt});
     })); } catch (error) {
       if (request.action==="edit" && error.code==="SCHEDULE_CHANGED") return {changed:true,latest:error.latest};
@@ -576,7 +582,8 @@ async function initialize() {
         throw Error("Choose an available conversation search scope.");
       const locationsToSearch = [];
       const queue = scope !== "archived" && request.queue?.map(row=>replyKey(row.projectId,row,row.sessionId));
-      const key = JSON.stringify([request.workspaceKey,chat.projectId(),scope,matchIn,request.query,queue]);
+      const filters={wholeWord:request.wholeWord===true,matchCase:request.matchCase===true,titleWords:request.titleWords===true};
+      const key = JSON.stringify([request.workspaceKey,chat.projectId(),scope,matchIn,request.query,queue,filters]);
       const cursor = searchContinuation(chat,"chatSearchPage",key,request.continuation);
       const projects = scope === "all" || scope === "archived" ? [null,...(settings.projects || [])] : [currentProject];
       const current = await physicalWorkspace(workspace);
@@ -612,7 +619,7 @@ async function initialize() {
             (!includeSession || includeSession(row));
         }
       }
-      const result = await conversationSearchPage(locationsToSearch,request.query,controller.signal,searchSessions,cursor,scope === "archived",matchIn);
+      const result = await conversationSearchPage(locationsToSearch,request.query,controller.signal,searchSessions,cursor,scope === "archived",matchIn,filters);
       controller.signal.throwIfAborted();
       result.groups = result.groups.map(row=>withReadState(row));
       return finishSearchPage(chat,"chatSearchPage",key,result);
@@ -650,10 +657,10 @@ async function initialize() {
     if (["previewResult","reviewCommandStatus","reviewCommandOutput","reviewFiles"].includes(request.action)) {
       const manifest = await readManifest(home,workspace,request.sessionId);
       const result = await reviewResultPreview(home,manifest,request.updatedAt,
-        {showOutput:request.action==="reviewCommandOutput",showFiles:request.action==="reviewFiles"});
+        {showOutput:request.action==="reviewCommandOutput",showFiles:request.action==="reviewFiles",countFailures:true});
       if (request.action==="reviewFiles") return result.files || [];
-      if (request.action==="reviewCommandStatus") return !!result.failure;
-      if (request.action==="reviewCommandOutput") return result.failure?.output;
+      if (request.action==="reviewCommandStatus") return result.failureCount || 0;
+      if (request.action==="reviewCommandOutput") return result.failures || [];
       return result;
     }
     if (request.action === "readArchive") {
@@ -882,7 +889,11 @@ async function initialize() {
           if (![0,1,2,3,5].includes(padding) || !Array.isArray(lines) || !lines.length || lines.length>256 ||
               !lines.every(line=>Number.isSafeInteger(line) && line>=excerpt.startLine && line<=excerpt.endLine))
             throw Error("Review your selected lines again.");
-          excerpt.sourceRange.excerpt={batch,lines,padding,revision};
+          const excluded=range.excluded;
+          if (excluded!==undefined && (!Array.isArray(excluded) || excluded.length>10 ||
+              !excluded.every(line=>Number.isSafeInteger(line) && line>0 && (line<range.startLine || line>range.endLine))))
+            throw Error("Invalid excerpt exclusions.");
+          excerpt.sourceRange.excerpt={batch,lines,padding,revision,...(excluded?.length && {excluded})};
         }
         excerpts.push(excerpt);
       }
@@ -979,6 +990,14 @@ async function initialize() {
     if (repository && sessionId !== chat.host.activeSession()) throw Error("Select the file in the active conversation.");
     const excerpt=selectionFromPreview(repositoryLabel ? repositoryLabel+"/"+name : name,text,request.start,request.end,firstLine);
     excerpt.sourceRange=attachmentRange(chat.preview,request.start,request.end);
+    const entry=repository && await readRepository(chat,root,{repository,sessionId});
+    if (request.savedSnapshot!==true) {
+      const current=await previewFile(entry?.root || root,name,undefined,readTextPage,
+        {startLine:excerpt.startLine,endLine:excerpt.endLine}).catch(()=>undefined);
+      if (current?.revision!==chat.preview?.revision || !current) return {changed:true};
+    }
+    if (request.previewId!==chat.previewId || request.workspaceKey!==chat.workspaceKey ||
+        request.conversationKey!==chat.host.selectionTarget()) throw Error("Open the file preview and highlight the text again.");
     await trackAction("attachSelectedLines", chat.host.attachSelection(excerpt,root,request.conversationKey));
   });
   ipcMain.handle("codefactory:add-job-selection", async (event, request) => {
@@ -1059,12 +1078,14 @@ async function initialize() {
     } else if (msg?.type === "draftTabTitle") {
       if (msg.conversationKey === chat.tabLocation && typeof msg.title === "string" && msg.title.length <= 160 &&
           typeof msg.hasDraft === "boolean" && typeof msg.queued === "boolean" && typeof msg.editing === "boolean" &&
-          (!chat.closeToken || msg.title !== chat.draftTitle || msg.hasDraft !== chat.hasDraft ||
+          Number.isSafeInteger(msg.parkedCount) && msg.parkedCount>=0 &&
+          (!chat.closeToken || msg.parkedCount!==chat.parkedCount || msg.title !== chat.draftTitle || msg.hasDraft !== chat.hasDraft ||
             msg.queued !== chat.queued || msg.editing !== chat.editing)) {
         const draftChanged = !!chat.hasDraft !== msg.hasDraft;
         chat.closeToken = randomUUID();
         chat.queued = msg.queued;
         chat.editing = msg.editing;
+        chat.parkedCount = msg.parkedCount;
         chat.draftTitle = msg.title;
         chat.hasDraft = msg.hasDraft;
         publishTabs();
@@ -1547,7 +1568,7 @@ async function initialize() {
       if (!entry.sessionId && other.workspaceKey===key.split(".")[0]) void other.refreshHistory();
     }
     if (!entry.sessionId) announceProjectHistory(entry.projectId,true);
-    return saved.draftKey;
+    return {draftKey:saved.draftKey,revision:saved.revision};
   });
   ipcMain.handle("codefactory:list-drafts",async (event,keys,allTabs) => {
     const chat=fromChat(event);
@@ -1571,6 +1592,7 @@ async function initialize() {
         const {files=[],text="",edited=0}=saved.get(key) || {};
         const names=attachmentNames(files), snapshot=local.get(key);
         rows.push({...entry,key,targetId,remote,tab:all ? index+1 : undefined,
+          revision:snapshot?.revision || (!snapshot?.text && !snapshot?.files && saved.get(key)?.revision),
           private:owner.secondary && !!snapshot && !snapshot.saved,queued:!!(snapshot?.queued || saved.get(key)?.queued),
           text:snapshot?.text || text,edited:Math.max(snapshot?.edited || 0,edited),
           files:snapshot?.files || files.map((file,i)=>({name:names[i],path:file.sourcePath}))});
@@ -1730,11 +1752,12 @@ async function initialize() {
     if (settings.unreadReplies?.[replyKey(projectId,location,sessionId)] === "manual")
       await storeReadState(projectId,location,sessionId,undefined,"manual");
   }
-  ipcMain.handle("codefactory:focus-sidebar-conversation",async (event,windowId) => {
+  ipcMain.handle("codefactory:focus-sidebar-conversation",async (event,windowId,reviewDrafts) => {
     if (!fromChat(event)) throw Error("Open a Desktop window to select a conversation.");
     const chat = [...conversations.values()].find(item => item.contents.id === windowId);
     if (!chat || chat.win.isDestroyed()) throw Error("This conversation tab has closed.");
     focusChat(chat);
+    if (reviewDrafts===true) chat.send({type:"reviewParkedDrafts"});
     await readOpenedChat(chat,chat.host.activeSession({includeRunning:true}));
   });
   ipcMain.handle("codefactory:project-sessions", async (event, id) => {

@@ -129,9 +129,12 @@
   }
 
   const shortcutSearch = by("shortcutSearch");
-  function showShortcuts() {
-    const query = shortcutSearch.value.toLowerCase().replace(/\bcontrol\b/g,"ctrl").replace(/\s*\+\s*/g,"+").trim().split(/\s+/);
-    const rows = [
+  function shortcutQuery(text) {
+    return text.toLowerCase().replace(/\bcontrol\b/g,"ctrl").replace(/\s*\+\s*/g,"+")
+      .replace(/\b(ctrl|shift|alt|meta)\s+(?=\w)/g,"$1+").trim();
+  }
+  function shortcutRows() {
+    return [
       ["Find an action",shortcutText({target:by("openCommandPalette")}),"Main window"],
       ["Send prompt",shortcutText({target:by("send")}),"Prompt editor"],
       ["Use suggested follow-up","Tab","Prompt editor with a suggestion"],
@@ -142,15 +145,20 @@
       ["Replace current match","Enter","Draft replacement field"],
       ["Next or previous match","Enter / Shift+Enter","Transcript or table search field"],
       ["Find in table","Ctrl+F","Expanded table dialog"],
+      ["Find on page","Ctrl+F","Browser page"],
       ["Preview result","Space","Review queue · focused conversation"],
       ["Previous or next result","← / →","Review preview with multiple results"],
       ["Jump to change","Alt+J","Git diff review"],
       ["Previous or next change","Alt+Up / Alt+Down","Git diff review or file comparison"],
       ["Next conversation tab","Ctrl+Tab","Main window"], ["Previous conversation tab","Ctrl+Shift+Tab","Main window"],
-      ["Close selected tab","Ctrl+Delete","Search open tabs"],
+      ["Close selected tab","Ctrl+Shift+Delete","Search open tabs"],
       ...actions.filter(action => shortcutText(action)).map(action => [actionName(action),shortcutText(action),
         action.target.id==="findInConversation" ? "Transcript · prompt editor collapsed" : action.scope]),
     ];
+  }
+  function showShortcuts() {
+    const query=shortcutQuery(shortcutSearch.value).split(/\s+/);
+    const rows=shortcutRows();
     const list = by("shortcutList");
     list.replaceChildren();
     for (const [label,keys,context] of rows) {
@@ -194,7 +202,7 @@
     if (!action || unavailable(action)) return;
     dialog.close();
     if (action.target.id === "shortcutDialog") {
-      shortcutSearch.value = "";
+      shortcutSearch.value = action.lookup || "";
       showShortcuts();
       action.target.showModal();
       return;
@@ -294,7 +302,7 @@
   }
   function render(keepSelection = false) {
     const previous = keepSelection && runnable[selected];
-    const phrase = input.value.toLowerCase().replace(/\bcontrol\b/g,"ctrl").replace(/\s*\+\s*/g,"+").trim().replace(/(?:…|\.{3})$/,"");
+    const phrase = shortcutQuery(input.value).replace(/(?:…|\.{3})$/,"");
     const terms = phrase ? phrase.split(/\s+/) : [];
     CSS.highlights.set("action-match",new Highlight());
     const blocked = new Map();
@@ -314,6 +322,13 @@
         blocked.get(reason).push(action);
       } else if (terms.every(term => visible.includes(term))) direct.push(action);
       else related.push(action);
+    }
+    if (/^(ctrl|shift|alt|meta)\+/.test(phrase)) {
+      for (const [i,[name,keys,where]] of shortcutRows().entries()) {
+        if (!keys.toLowerCase().split(" / ").includes(phrase)) continue;
+        if (direct.some(action=>actionName(action)===name && shortcutText(action)===keys)) continue;
+        direct.push({id:"binding-"+i,target:by("shortcutDialog"),label:name+" · "+where,shortcut:keys,lookup:phrase});
+      }
     }
     function rank(action) {
       const label = actionName(action).toLowerCase();

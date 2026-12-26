@@ -179,6 +179,7 @@ function compactPasteControls(prompt,list,status,by) {
     return text+display.slice(start,to);
   }
   function draw() {
+    globalThis.CSS?.highlights?.delete("folded-current");
     list.replaceChildren();
     list.hidden=!blocks.length;
     for (const block of blocks) {
@@ -209,9 +210,9 @@ function compactPasteControls(prompt,list,status,by) {
         editText.value=block.text;
         validateEdit();
         editor.showModal();
-        const {start=0,finish=0,direction="none",top=0}=block.editorPosition || {};
+        const {start=0,finish=0,direction="none",top=0,fraction}=block.editorPosition || {};
         editText.setSelectionRange(start,finish,direction);
-        editText.scrollTop=top;
+        editText.scrollTop=fraction===undefined ? top : editText.scrollHeight*fraction-editText.clientHeight/2;
       };
       if (quote) {
         details.className="reply-quote";
@@ -550,6 +551,58 @@ function compactPasteControls(prompt,list,status,by) {
     }
     return matches;
   }
+  function findFolded(pattern,scope) {
+    reconcile();
+    const matches=[];
+    let delta=0;
+    for (const block of blocks) {
+      if (!scope || block.start>=scope.start && end(block)<=scope.end) {
+        for (const hit of block.text.matchAll(pattern))
+          matches.push({start:block.start+delta+hit.index,text:hit[0],id:block.id,quote:block.sourceIndex!==undefined});
+      }
+      delta+=block.text.length-block.label.length;
+    }
+    return matches;
+  }
+  // Drafts records offsets in the original text, while the editor substitutes
+  // a short label for each paste. Reveal the original without unfolding it.
+  function revealFolded({start,text:needle},edit=false) {
+    reconcile();
+    let delta=0;
+    for (const block of blocks) {
+      const offset=start-block.start-delta;
+      delta+=block.text.length-block.label.length;
+      if (offset<0 || block.text.slice(offset,offset+needle.length)!==needle) continue;
+      const item=list.querySelector('[data-paste-id="'+block.id+'"]');
+      const toggle=by("draftItemsToggle");
+      if (!toggle.hidden && toggle.ariaExpanded==="false") toggle.click();
+      item.open=true;
+      const pre=item.querySelector("pre"), node=pre.firstChild;
+      const within=offset-block.text.indexOf(pre.textContent);
+      if (!node || within<0 || within+needle.length>node.length) return false;
+      const range=new Range();
+      range.setStart(node,within);
+      range.setEnd(node,within+needle.length);
+      CSS.highlights.set("folded-current",new Highlight(range));
+      // When the draft tray is expanded it owns scrolling. In the compact
+      // composer the paste list does. The <pre> itself always grows to fit.
+      const box=getComputedStyle(list).overflowY==="visible" ? by("draftItems") : list;
+      const rect=range.getBoundingClientRect();
+      const fraction=(rect.top-pre.getBoundingClientRect().top)/Math.max(1,pre.scrollHeight);
+      box.scrollTop+=rect.top-box.getBoundingClientRect().top-(box.clientHeight-rect.height)/2;
+      box.scrollIntoView({block:"nearest"});
+      if (block.sourceIndex===undefined) {
+        const at=block.text.slice(0,offset).replace(/\r\n?/g,"\n").length;
+        block.editorPosition={start:at,finish:at+needle.length,fraction};
+        if (edit) item.querySelector("button").click();
+      }
+      return true;
+    }
+    return false;
+  }
+  prompt.addEventListener("reveal-folded-match",event=>{
+    if (revealFolded(event.detail)) event.preventDefault();
+  });
   // Apply a batch in one pass so unchanged references between edits keep
   // their IDs, original line endings, and positions in both representations.
   function replaceMatches(matches,length,value,links,beforeEdit) {
@@ -591,7 +644,7 @@ function compactPasteControls(prompt,list,status,by) {
     undoReplacement=undefined;
     by("undoRecallInsert").hidden=true;
   });
-  return {text,metadata,restore,selectSource,sourceOffset,selection,findEditable,replaceMatches,enableQuotes,
+  return {text,metadata,restore,selectSource,sourceOffset,selection,findEditable,findFolded,revealFolded,replaceMatches,enableQuotes,
     canUndoReplacement:()=>!!undoReplacement,undoReplacement:()=>undoReplacement?.(),hasPastes:()=>blocks.length>0,
     protectedRewrite:()=>protectedPasteRewrite(text(),ranges()),limit};
 }

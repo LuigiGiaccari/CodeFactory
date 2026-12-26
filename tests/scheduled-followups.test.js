@@ -463,3 +463,17 @@ test("a reopened chat dispatches its saved prompt and can stop when the schedule
   assert.equal(await engine.scheduledFollowup(scope),null);
   assert.equal(events.filter(m=>m.type==="error").length,0);
 });
+
+test("moving one weekday run and changing the recurring time are separate edits",async t=>{
+  const {engine,scope}=await fixture(t,async()=>({content:"Done."}));
+  const start=new Date(Date.now()+7*86400000);
+  start.setHours(8,30,0,0);
+  const original=await engine.scheduleFollowup({...scope,prompt:"Watch",remaining:4,cron:"30 8 * * 1-5",nextAt:+start});
+  start.setHours(17,45,0,0);
+  const moved=await engine.editScheduledFollowup({...scope,...original,expected:original,nextAt:+start});
+  assert.equal(moved.cron,"30 8 * * 1-5");
+  const changed=await engine.editScheduledFollowup({...scope,...moved,expected:moved,changeRecurringTime:true});
+  assert.equal(changed.cron,"45 17 * * 1-5");
+  assert.equal(changed.remaining,4);
+  await assert.rejects(engine.editScheduledFollowup({...scope,...moved,expected:moved,changeRecurringTime:true}),/schedule changed/);
+});

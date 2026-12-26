@@ -188,6 +188,34 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   }
   console.log("Find in files merged overlapping context, rejected a stale batch and added two reviewed excerpts to the original draft.");
 
+  // Context must never reinsert an explicitly excluded middle line.
+  const alert="excerptAlert";
+  await fs.writeFile(path.join(workspace,"alerts.txt"),
+    ["start",alert+" 1",alert+" 2",alert+" omit",alert+" 4",alert+" 5","end"].join("\n"));
+  await page.locator("#sideFindText").click();
+  await input.fill(alert);
+  const alarms=results.locator('.file-text-match:has(button[data-path="alerts.txt"]) input');
+  for (let i=0;i<5;i++) await alarms.nth(i).check();
+  await page.locator("#fileTextContext").selectOption("1");
+  await page.locator("#fileTextPreview").click();
+  await excerpts.locator("pre input").nth(2).uncheck();
+  await excerpts.locator(".excerpt-kept").filter({hasText:"1–3, 5–7"}).waitFor();
+  await excerpts.locator(".excerpt-find button").last().click();
+  assert.match(await excerpts.locator(".excerpt-find").innerText(),/2 of 5/);
+  await excerpts.locator(".excerpt-find button").first().click();
+  assert.match(await excerpts.locator(".excerpt-find").innerText(),/1 of 5/);
+  await page.locator("#fileTextAdd").click();
+  await chips.nth(1).waitFor();
+  for (const [i,range] of ["1–3","5–7"].entries()) {
+    assert.ok((await chips.nth(i).textContent()).includes(range));
+    await chips.nth(i).locator("button").first().click();
+    assert.doesNotMatch(await page.locator("#attachmentText").textContent(),/omit/);
+    await page.keyboard.press("Escape");
+  }
+  await page.locator("#excerptBatches").getByText("Undo batch").click();
+  await chips.first().waitFor({state:"detached"});
+  await fs.unlink(path.join(workspace,"alerts.txt"));
+
   // Collect three non-adjacent lines from separate searches. Changing scope
   // or match options must not discard a check outside the current results.
   await page.locator("#sideFindText").click();
@@ -411,7 +439,13 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.locator("#sideRangeEnd").fill("4055");
   await page.getByRole("button",{name:"Highlight lines"}).click();
   await page.locator("#sideSelectionCount").filter({hasText:"Lines 3800–4055 · 256 of 256 lines"}).waitFor();
+  await fs.appendFile(path.join(workspace,catalog)," changed");
   await page.locator("#sideAddSelection").click();
+  const savedSelection=page.getByRole("button",{name:"Attach saved snapshot",exact:true});
+  await savedSelection.waitFor();
+  assert.equal(await chips.count(),0);
+  assert.ok(await field.isVisible());
+  await savedSelection.click();
   await page.getByRole("button",{name:"Preview "+catalog+" · lines 3800–4055",exact:true}).click();
   assert.equal(await page.locator("#attachmentText").textContent(),rows.slice(3799,4055).join("\r\n")+"\r\n");
   await page.locator("#removeAttachment").click();

@@ -346,7 +346,20 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await page.locator("#reviewPreviewOutput").filter({hasText:"Build incomplete"}).waitFor();
     await page.locator("#reviewLogQuery").fill("incomplete");
     assert.equal(await page.locator("#reviewLogCount").innerText(),"1 of 1");
-    await page.locator("#reviewLogQuery").fill("");
+    const findLog=page.locator("#reviewLogQuery");
+    await findLog.fill("Scanning");
+    await findLog.press("Shift+Enter");
+    const logPosition=()=>page.locator("#reviewPreviewOutput").evaluate(log=>[
+      log.scrollTop,document.querySelector("#reviewPreviewBody").scrollTop
+    ]);
+    const offsets=await logPosition();
+    assert.ok(offsets[0]>0);
+    await page.locator("#reviewPreviewClose").click();
+    await failedCommand.click();
+    await page.locator("#reviewLogCount").filter({hasText:"80 of 80"}).waitFor();
+    assert.equal(await findLog.inputValue(),"Scanning");
+    assert.deepEqual(await logPosition(),offsets);
+    await findLog.fill("");
     await page.keyboard.press("Escape");
     await current.and(page.locator(":focus")).waitFor();
     await activity.selectOption("complete");

@@ -62,6 +62,12 @@ module.exports = async function verify({app,page,home,selectPath,pass,images,bef
   await dismiss.click();
   await peer.locator("#reviewTabDrafts").waitFor();
   await dialog.getByRole("button",{name:"Keep editing"}).click();
+  await peer.keyboard.press("Control+Shift+a");
+  await peer.locator("#tabStatusFilter").selectOption("draft");
+  await peer.locator("#tabChoices [aria-current=true]").filter({hasText:"1 parked draft"}).waitFor();
+  await peer.locator("#tabParked").click();
+  await peer.locator("#draftsList li").filter({hasText:"release-checklist.txt"}).waitFor();
+  await peer.getByRole("button",{name:"Close drafts",exact:true}).click();
   await peer.locator(row).first().click();
   await peer.locator("#pastedText summary").waitFor();
   assert.equal(await prompt.inputValue(),display);

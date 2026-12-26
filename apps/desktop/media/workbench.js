@@ -347,6 +347,15 @@ function attachmentComparison(by) {
 function attachmentSavings(by) {
   const panel=by("attachmentSavings"), start=by("attachmentStart"), end=by("attachmentEnd");
   const output=by("attachmentProjection");
+  const repair=by("repairAttachmentRange"), jump=by("jumpAttachmentRange"), combine=by("combineRanges");
+  const offer=by("combineRangesLabel");
+  jump.onclick=()=>{
+    const height=Number.parseFloat(getComputedStyle(pre).lineHeight);
+    const line=start.valueAsNumber-Number(start.min);
+    if (Number.isFinite(line) && height) box.scrollTop=Math.max(0,(line-1)*height);
+    box.scrollIntoView({block:"nearest"});
+  };
+  combine.onchange=()=>start.oninput?.();
   // Match the request meter's four serialized UTF-8 bytes per token. Only
   // compare the text. Reattaching as a selection may change the heading.
   const encoder=new TextEncoder();
@@ -406,6 +415,8 @@ function attachmentSavings(by) {
     panel.hidden=true;
     panel.open=false;
     apply.hidden=!canTrim;
+    combine.checked=false;
+    offer.hidden=jump.hidden=repair.hidden=true;
     excerpt.hidden=true;
     excerpt.textContent="";
     start.oninput=end.oninput=null;
@@ -440,10 +451,21 @@ function attachmentSavings(by) {
     start.oninput=end.oninput=()=>{
       const a=start.valueAsNumber, b=end.valueAsNumber;
       toggle.disabled=apply.disabled=keep.disabled=true;
+      apply.textContent="Apply selected lines";
+      repair.hidden=jump.hidden=offer.hidden=true;
       box.style.removeProperty("--kept-lines");
       excerpt.hidden=true;
       if (!Number.isInteger(a) || !Number.isInteger(b) || a<first || b>last || a>b) {
         output.textContent="Choose a range within lines "+first+"–"+last+".";
+        if (Number.isInteger(a) && Number.isInteger(b)) {
+          const clamp=n=>Math.min(last,Math.max(first,n));
+          const lo=clamp(Math.min(a,b)), hi=clamp(Math.max(a,b));
+          repair.hidden=false;
+          const reversed=a>b && b>=first && a<=last;
+          if (reversed) output.textContent="Start follows end.";
+          repair.textContent=(reversed ? "Swap to " : "Use lines ")+lo+"–"+hi;
+          repair.onclick=()=>{start.value=lo;end.value=hi;start.oninput();start.focus();};
+        }
         return;
       }
       // Overlaps and touching intervals consume one slot, keeping original line numbers.
@@ -455,21 +477,29 @@ function attachmentSavings(by) {
       }
       panel.dataset.ranges=JSON.stringify(ranges);
       const parts=ranges.map(([lo,hi])=>lines.slice(lo-first,hi-first+1).join(""));
-      const kept=parts.reduce((sum,part)=>sum+tokens(part),0);
-      panel.dataset.saved=String(full-kept);
-      output.textContent="Text ≈ "+kept.toLocaleString()+" tokens · save ≈ "+(full-kept).toLocaleString()+" tokens"+
-        (ranges.length>1 ? " · "+ranges.length+" slots" : "");
-      if (parts[0]===text) return;
-      if (ranges.some(([lo,hi])=>hi-lo>=256)) { output.textContent+=" · Select up to 256 lines per range."; return; }
-      if (ranges.length+by("pendingAttachments").options.length>9) {
-        output.textContent+=" · Too many ranges for the eight attachment slots.";
-        return;
-      }
-      keep.disabled=JSON.stringify(keptRanges)===panel.dataset.ranges;
       excerpt.textContent=parts.length===1 ? parts[0] :
         parts.map((part,i)=>"Lines "+ranges[i].join("–")+"\n"+part).join("\n");
+      offer.hidden=ranges.length<2;
+      if (offer.hidden) combine.checked=false;
+      const kept=combine.checked ? tokens(excerpt.textContent) : parts.reduce((sum,part)=>sum+tokens(part),0);
+      panel.dataset.saved=String(full-kept);
+      output.textContent="Text ≈ "+kept.toLocaleString()+" tokens · save ≈ "+(full-kept).toLocaleString()+" tokens"+
+        (combine.checked ? " · 1 slot · text snapshot" : ranges.length>1 ? " · "+ranges.length+" slots" : "");
+      if (parts[0]===text) return;
+      jump.hidden=false;
+      if (ranges.some(([lo,hi])=>hi-lo>=256)) { output.textContent+=" · Select up to 256 lines per range."; return; }
       excerpt.hidden=toggle.getAttribute("aria-expanded")!=="true";
-      toggle.disabled=apply.disabled=false;
+      toggle.disabled=false;
+      if (combine.checked && encoder.encode(excerpt.textContent).length>64000) {
+        output.textContent+=" · Shorten the excerpt to 64 KB.";return;
+      }
+      if (!combine.checked && ranges.length+by("pendingAttachments").options.length>9) {
+        output.textContent+=" · Too many ranges for eight slots. Combine to keep all.";return;
+      }
+      if (ranges.length>8) {output.textContent+=" · Keep up to eight ranges.";return;}
+      apply.textContent=combine.checked ? "Apply combined excerpt" : "Apply selected lines";
+      keep.disabled=ranges.length===8 || JSON.stringify(keptRanges)===panel.dataset.ranges;
+      apply.disabled=false;
       box.style.setProperty("--first-kept",a-first);
       box.style.setProperty("--kept-lines",b-a+1);
       const height=Number.parseFloat(getComputedStyle(pre).lineHeight);
@@ -501,7 +531,7 @@ function createAttachmentChips(by, post, review) {
       saved:by("attachmentSavings").dataset.saved,top:trimBox.scrollTop,left:trimBox.scrollLeft,
       lines:by("attachmentEnd").max-by("attachmentStart").min+1};
     post("applyAttachmentLines",{id:picker.value,draftKey:sourceDraft,
-      startLine:by("attachmentStart").valueAsNumber,endLine:by("attachmentEnd").valueAsNumber,ranges:trim.ranges});
+      startLine:by("attachmentStart").valueAsNumber,endLine:by("attachmentEnd").valueAsNumber,ranges:trim.ranges,combine:by("combineRanges").checked});
   };
   const choices = by("attachmentChoices");
   const warnings=by("attachmentWarnings"), reviewChanges=by("reviewAttachmentChanges");
@@ -594,7 +624,7 @@ function createAttachmentChips(by, post, review) {
   const textPreview=attachmentTextPreview(by("attachmentText"),by("attachmentSource"),by("attachmentMarkdown"));
   const compact = matchMedia("(max-width: 700px)");
   const compare=by("compareAttachment"), keep=by("keepAttachment"), updateSource=by("updateAttachment");
-  const search=createAttachmentFind(by,dialog);
+  const search=createAttachmentFind(by,dialog,(request,query)=>post("searchAttachments",{request,query,draftKey:sourceDraft}));
   const displayChanges=attachmentComparison(by), source=by("attachmentSource");
   let comparison, restoreMarkdown=false;
   function showComparison(open) {
@@ -848,7 +878,7 @@ function createAttachmentChips(by, post, review) {
     canvas.setAttribute("aria-hidden", "true");
     chip.querySelector(".attachment-symbol")?.replaceWith(canvas);
   }
-  return {update,checked,thumbnail,syncReview,listReview,focusReview,nextAffected,showSourceStatus,
+  return {update,checked,thumbnail,syncReview,listReview,focusReview,nextAffected,showSourceStatus,searchCounts:search.counts,
     attachmentCosts(rows=[]) {
       const costs=new Map(rows.map(row=>[row.attachmentId,row.tokens]));
       let total=0, largest, max=-1, known=0;
@@ -873,7 +903,7 @@ function createAttachmentChips(by, post, review) {
       savings(format,location,canTrim);
       textPreview(format);
       search.setLocation(location);
-      search.update();
+      search.update(Boolean(format));
       by("savedTrim").hidden=true;
       if (format && trim?.current && removal?.id===trim.id && picker.value===trim.current) {
         const removed=trim.lines-trim.ranges.reduce((n,[a,b])=>n+b-a+1,0);
@@ -1020,7 +1050,7 @@ function setupScheduleLayout(by) {
   body.querySelector(".schedule-time").append(by("scheduleAt").closest("label"),by("scheduleFrequency").closest("label"));
   const guidance = body.querySelector(".schedule-guidance");
   guidance.append(dialog.querySelector(":scope > p"));
-  body.append(by("scheduleRecurrence"),by("schedulePreview"),guidance,by("scheduleAttachmentNote"));
+  body.append(by("scheduleRecurrence"),by("scheduleTimeScope").parentElement,by("schedulePreview"),guidance,by("scheduleAttachmentNote"));
   actions.prepend(by("discardScheduleDraft"),by("cancelScheduleEdit"));
   actions.append(by("saveSchedule"));
   existing.append(guidance.cloneNode(true),by("cancelSchedule"),by("editSchedule"));
@@ -1271,7 +1301,7 @@ function setupPermissionLayout(by) {
   by("adoDefaults").addEventListener("invalid",()=>{by("adoDefaults").open=true;},true);
   by("adoDialog").addEventListener("close",()=>{by("adoDefaults").open=false;});
   const timeout=by("mcpTimeout").parentElement;
-  by("mcpCommand").parentElement.after(timeout,by("mcpEnabled").parentElement);
+  by("mcpCommand").parentElement.after(by("mcpProgram"),timeout,by("mcpEnabled").parentElement);
   by("mcpArgs").before(by("mcpAddArg"));
   by("mcpEnv").before(by("mcpAddEnv"));
 
@@ -1815,6 +1845,14 @@ function setupPermissionLayout(by) {
     path.hidden = !path.textContent;
     const tab = localTabs.find(item=>"tabChoice-"+item.id===choice?.id);
     closeSelected.disabled = !tab || !!tab.closeBlock;
+    const owner=tab || otherTabs.find(item=>"tabChoice-"+item.id===choice?.id);
+    const parked=document.getElementById("tabParked");
+    parked.hidden=!owner?.parkedCount;
+    parked.onclick=async()=>{
+      switcher.close();
+      try { await api.focusSidebarConversation(owner.id,true); }
+      catch (error) { document.getElementById("status").textContent=error.message; }
+    };
     reason.textContent = tab ? (tab.closeBlock ? tab.closeBlock+" · Select an idle background tab to close it." :
       "Close “"+tab.title+"” without switching chats.") : choice && !choice.hasAttribute("data-closed") ? "Switch to the other window to close this tab." : "";
     if (!choice) return query.removeAttribute("aria-activedescendant");
@@ -1838,7 +1876,7 @@ function setupPermissionLayout(by) {
   }
   const needsReview=tab=>tab.sessionId && !tab.running && !tab.status && !tab.reviewed && ["complete","failed","cancelled"].includes(tab.outcome);
   const statuses=[["","All statuses",()=>true],["review","Needs review",needsReview],["running","Running",tab=>tab.running],
-    ["draft","Drafts",tab=>tab.draft],["failed","Failed",tab=>tab.outcome==="failed"],
+    ["draft","Drafts",tab=>tab.draft || tab.queued || tab.parkedCount],["failed","Failed",tab=>tab.outcome==="failed"],
     ["unread","Unread",tab=>tab.markedUnread || Number.isSafeInteger(tab.unreadIndex)],["finished","Ready to close",tab=>!tab.finishedBlock]];
   function tabStatus(tab) {
     const unread = tab.markedUnread ? "manual" : Number.isSafeInteger(tab.unreadIndex);
@@ -1852,28 +1890,36 @@ function setupPermissionLayout(by) {
     const previous = query.getAttribute("aria-activedescendant");
     const terms = query.value.toLowerCase().trim().split(/\s+/);
     choices.replaceChildren();
-    const matches = [];
-    const all=[...localTabs,...otherTabs];
-    options(windows,[["","All locations",all.length+recentTabs.length],["local","This window",localTabs.length],
-      ["other","Other windows",otherTabs.length],["closed","Recently closed",recentTabs.length]]);
-    const inScope=windows.value==="local" ? localTabs : windows.value==="other" ? otherTabs : windows.value==="closed" ? [] : all;
-    states.disabled=windows.value==="closed";
-    if (states.disabled) states.value="";
-    options(states,statuses.map(([value,title,test])=>[value,title,inScope.filter(test).length]));
-    const test=statuses.find(([value])=>value===states.value)[2];
-    for (const tab of inScope) {
-      if (!test(tab)) continue;
+    const found=[];
+    for (const tab of [...localTabs,...otherTabs]) {
       const current = String(tab.id) === bar.dataset.current;
       const remote = tab.windowId !== localTabs[0]?.windowId;
       const state = tabStatus(tab);
       const eligibility=remote || current ? "" : tab.finishedBlock || "Ready to close";
-      const status = [...new Set([current && "Current",state.description,eligibility].filter(Boolean))].join(" · ");
+      const parked=tab.parkedCount ? tab.parkedCount+" parked draft"+(tab.parkedCount===1 ? "" : "s") : "";
+      const status = [...new Set([current && "Current",state.description,parked,eligibility].filter(Boolean))].join(" · ");
       const scope = [remote && "Window "+tab.windowId,tab.project || "Standalone chats",tab.tree];
       const context = [...scope,tab.folder].filter(Boolean).join(" · ");
       const searchable = (tab.title+" "+context+" "+status).toLowerCase();
       if (!terms.every(term=>searchable.includes(term))) continue;
-      matches.push({tab,current,remote,state,status,scope,context,eligibility});
+      found.push({tab,current,remote,state,status,scope,context,eligibility,parked});
     }
+    const closed=recentTabs.filter(tab=>{
+      const text=["Recently closed",tab.title,tab.project || "Standalone chats",tab.folder,tab.tree].join(" ").toLowerCase();
+      return terms.every(term=>text.includes(term));
+    });
+    const inScope=found.filter(({remote})=>!windows.value || windows.value===(remote ? "other" : "local"));
+    states.disabled=windows.value==="closed";
+    if (states.disabled) states.value="";
+    options(states,statuses.map(([value,title,test])=>[value,title,inScope.filter(({tab})=>test(tab)).length]));
+    const test=statuses.find(([value])=>value===states.value)[2];
+    const byStatus=found.filter(({tab})=>test(tab));
+    const localCount=byStatus.filter(item=>!item.remote).length;
+    options(windows,[["","All locations",byStatus.length+(states.value?0:closed.length)],["local","This window",localCount],
+      ["other","Other windows",byStatus.length-localCount],["closed","Recently closed",closed.length]]);
+    const matches=inScope.filter(({tab})=>test(tab));
+    const closedVisible=!states.value && (!windows.value || windows.value==="closed");
+    document.getElementById("tabMatchSummary").textContent=matches.length+" open · "+(closedVisible ? closed.length : 0)+" recently closed";
     // Keep keyboard order identical to the tab strip. Only shorten a run of
     // neighboring results in the same folder and window, after filtering.
     const local=matches.filter(item=>!item.remote);
@@ -1889,7 +1935,7 @@ function setupPermissionLayout(by) {
     };
     const prefixes = conversationTitlePrefixes(matches.map(({tab})=>tab.title));
     let lastContext, lastPrefix;
-    for (const [index,{tab,current,remote,state,status,scope,context,eligibility}] of matches.entries()) {
+    for (const [index,{tab,current,remote,state,status,scope,context,eligibility,parked}] of matches.entries()) {
       const shared = prefixes.get(tab.title);
       const next = matches[index+1];
       const continuesGroup = context === lastContext && lastPrefix === shared;
@@ -1925,7 +1971,7 @@ function setupPermissionLayout(by) {
       if (!read) row.append(sidebarStatusGlyph(state.symbol));
       row.append(label);
       if (state.alsoDraft) row.append(sidebarStatusGlyph("draft"));
-      detail.textContent = read ? [current && "Current",state.alsoDraft && "Unsent draft",eligibility].filter(Boolean).join(" · ") : status;
+      detail.textContent = read ? [current && "Current",state.alsoDraft && "Unsent draft",parked,eligibility].filter(Boolean).join(" · ") : status;
       if (detail.textContent) row.append(detail);
       item.append(row);
       item.onclick = async () => {
@@ -1937,11 +1983,8 @@ function setupPermissionLayout(by) {
       choices.append(item);
     }
     let firstClosed = true;
-    for (const tab of recentTabs) {
-      if (states.value || windows.value && windows.value!=="closed") break;
+    for (const tab of closedVisible ? closed : []) {
       const location = [tab.project || "Standalone chats",tab.folder?.split(/[\\/]/).filter(Boolean).at(-1),tab.tree].filter(Boolean).join(" · ");
-      const text = ["Recently closed",tab.title,location,tab.folder].join(" ").toLowerCase();
-      if (!terms.every(term=>text.includes(term))) continue;
       const item = document.createElement("li"), row = document.createElement("span");
       item.dataset.closed = "";
       item.id = "tabChoice-"+tab.id;
@@ -1982,7 +2025,7 @@ function setupPermissionLayout(by) {
   };
   query.oninput = renderChoices;
   query.onkeydown = event => {
-    if (event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey && !event.isComposing && event.key==="Delete") {
+    if (event.ctrlKey && !event.altKey && event.shiftKey && !event.metaKey && !event.isComposing && event.key==="Delete") {
       event.preventDefault();
       if (!event.repeat) closeSelected.click();
       return;
@@ -2025,9 +2068,11 @@ function setupPermissionLayout(by) {
   // A secondary tab owns its sessionStorage. Closing it also drops drafts and
   // follow-ups parked in other chats previously visited in this renderer.
   const privateFiles = new Set();
-  let parkedDraft = false, parkedQueue = false;
+  let parkedDraft = false, parkedQueue = false, parkedCount=0;
   function checkParkedDrafts() {
     parkedDraft = parkedQueue = false;
+    const parked=new Set(privateFiles);
+    parked.delete(tabDraftKey);
     for (let i=0;api.secondary && i<sessionStorage.length;i++) {
       const key = sessionStorage.key(i);
       const match = /^codefactory\.draft\.([a-f0-9]{64}\.[^.]+)(\.pending)?$/.exec(key);
@@ -2036,7 +2081,9 @@ function setupPermissionLayout(by) {
       if (!value) continue;
       if (!match[2]) parkedDraft = true;
       else if (value !== "[]") parkedQueue = true;
+      if (!match[2] || value!=="[]") parked.add(match[1]);
     }
+    parkedCount=parked.size;
     reportDraftTitle();
   }
   function reportDraftTitle() {
@@ -2046,7 +2093,7 @@ function setupPermissionLayout(by) {
       (api.secondary ? sessionStorage : localStorage).getItem("codefactory.draft."+tabDraftKey) || "";
     const firstLine = hasSavedTitle ? "" : text.trimStart().split(/\r?\n/,1)[0].trim();
     const value = firstLine.length > 160 ? firstLine.slice(0,159)+"…" : firstLine;
-    const report = {title:value,hasDraft:!!text.trim() || !!hasFiles,queued:!pending.hidden || parkedQueue,
+    const report = {title:value,parkedCount,hasDraft:!!text.trim() || !!hasFiles,queued:!pending.hidden || parkedQueue,
       editing:parkedDraft || privateFiles.size>0 || !recall.hidden || !!pasted.querySelector("summary")};
     const signature = JSON.stringify(report);
     if (signature === previousDraftTitle) return;
@@ -2130,7 +2177,10 @@ function setupPermissionLayout(by) {
         hasFiles = false;
         tabLocation = message.conversationKey;
       }
-      if (message.type === "location") tabDraftKey = message.draftKey;
+      if (message.type === "location") {
+        tabDraftKey = message.draftKey;
+        privateFiles.delete(message.adoptFrom);
+      }
       if (message.type === "ready") hasSavedTitle = message.sessions?.some(row=>row.sessionId === message.sessionId && row.title);
       queueMicrotask(checkParkedDrafts);
     }

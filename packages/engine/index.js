@@ -1620,6 +1620,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       const inferences = [], matching=[];
       const score=filter?.order && inferenceMetric(filter.order);
       for (const [index,entry] of (session.ledger ?? []).entries()) {
+        if (filter?.comparedCalls && !filter.comparedCalls.includes(index+1)) continue;
         if (entry.kind === "import-total" || filter?.callIndex!==undefined && index+1!==filter.callIndex) continue;
         const call=inferenceUsage(entry,index+1);
         if (filter?.model!==undefined && filter.model!==call.model || filter?.failures && call.status!=="failed" ||
@@ -1627,7 +1628,8 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         inferences.push(call);
         if (filter) matching.push(entry);
       }
-      if (score) inferences.sort((a,b)=>score(b)-score(a) || b.index-a.index);
+      if (filter?.comparedCalls) inferences.sort((a,b)=>filter.comparedCalls.indexOf(a.index)-filter.comparedCalls.indexOf(b.index));
+      else if (score) inferences.sort((a,b)=>score(b)-score(a) || b.index-a.index);
       return {startedAt:session.startedAt ?? null,budget:session.spendingBudget ?? null,
         cost:conversationCost(filter ? {ledger:matching} : session,true),inferences};
     },
@@ -1857,6 +1859,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     },
     models: () => listModels(config),
     modelCatalog: () => modelCatalog(config),
+    defaultRoutingProfile: config.defaultProfile,
     presets: () => config.profiles.map(group => group.id),
     presetLabels: () => Object.fromEntries(config.profiles
       .filter(group => typeof group.displayName === "string" && group.displayName.trim())
