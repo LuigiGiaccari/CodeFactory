@@ -43,8 +43,8 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   await guidance.locator("summary").click();
   assert.match(await guidance.locator("p").innerText(),/one overdue follow-up/);
   await guidance.locator("summary").click();
-  for (const seconds of ["27","00"]) {
-    await time.fill(initialTime.slice(0,16)+":"+seconds);
+  for (const suffix of [":27",""]) {
+    await time.fill(initialTime.slice(0,16)+suffix);
     assert.ok(await preview.evaluate(el=>{
       const date=new Date(document.querySelector("#scheduleAt").value);
       const formatter=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",

@@ -1672,7 +1672,9 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #suggestionRow:has(#suggestionText:not(:empty)) #regenerateFollowup span { display:none }
 #suggestionRow button:hover:not(:disabled) { color:var(--text); background:var(--hover) }
 @container (max-width:580px) {
-  #starter #useFollowup { gap:2px 6px; padding-inline:8px 0 }
+  #starter #useFollowup { gap:2px 6px; padding-inline:2px 0 }
+  #suggestionRow .suggestion-symbol { margin-inline-start:4px }
+  #starter #suggestionRow { padding-inline-end:4px }
   #suggestionCaption { overflow-wrap:anywhere }
   .new-conversation .suggestion-key { grid-row:1 }
   .new-conversation #suggestionText { grid-column:1 / -1 }
@@ -1712,7 +1714,7 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   .draft-items-header:has(#draftItemsToggle[aria-expanded=true]:not([hidden])) + #draftItems {
     & #attachmentChips { margin-block:0 }
     & #attachment:has(> :nth-child(2)) {
-      display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+      display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding-block:1px;
       & .attachment-open { flex:1 }
       & .attachment-tokens { margin-inline-start:auto }
     }
@@ -2065,7 +2067,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 @container composer-toolbar (25rem < width <= 34rem) {
   /* Use Auto and the shield before putting usage on a line of its own.
      The flex basis reserves room for mode, permission and compact model. */
-  .composer-options { flex-basis:9.5rem; container:composer-options / inline-size }
+  .composer-options { flex-basis:9rem; container:composer-options / inline-size }
   .composer-options:has(#actPermissions[hidden]) { flex-basis:8rem }
 }
 @container composer-toolbar (max-width:25rem) {
