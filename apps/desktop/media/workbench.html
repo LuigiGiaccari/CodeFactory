@@ -94,6 +94,7 @@
   <div id="tabMatchSummary" role="status"></div>
   <ul id="tabChoices" role="listbox" aria-label="Open and recently closed tabs"></ul>
   <div id="tabChoicePath" hidden></div>
+  <button type="button" id="findTabDrafts" hidden></button>
   <span id="tabEmpty" role="status" hidden>No matching tabs.</span>
   <div class="tab-close-tools">
     <button id="tabParked" type="button" hidden>Open drafts</button>
@@ -116,6 +117,14 @@
 </dialog>
 <dialog id="editPasteDialog" aria-labelledby="editPasteHeading">
   <h2 id="editPasteHeading">Edit paste</h2>
+  <button type="button" id="findInPaste" title="Find in this paste (Ctrl+F)">Find in paste</button>
+  <div id="pasteSearch" role="search" aria-label="Find in this paste" hidden>
+    <input id="pasteQuery" aria-label="Find in this paste" type="search" placeholder="Find in paste" maxlength="512">
+    <span id="pasteCount" role="status"></span>
+    <button id="pastePrevious" type="button" aria-label="Previous paste match">↑</button>
+    <button id="pasteNext" type="button" aria-label="Next paste match">↓</button>
+    <button id="closePasteSearch" type="button" aria-label="Close paste search">×</button>
+  </div>
   <textarea id="editPasteText" aria-labelledby="editPasteHeading" aria-describedby="editPasteStatus" rows="10" autofocus></textarea>
   <p id="editPasteStatus" role="status"></p>
   <form method="dialog" class="tools"><button id="cancelPasteEdit">Cancel</button><button type="button" id="savePasteEdit">Save</button></form>
@@ -123,6 +132,7 @@
 <dialog id="closeConversationTabDialog" aria-labelledby="closeConversationTabHeading">
   <h2 id="closeConversationTabHeading">Close this tab with an unsent draft?</h2>
   <p id="closeConversationTabStatus" role="status"></p>
+  <ul id="closeDraftList"></ul>
   <form method="dialog"><button autofocus>Keep editing</button><button type="button" id="reviewTabDrafts" hidden>Review drafts</button><button type="button" id="saveCloseConversationTab" hidden>Save draft and close</button><button type="button" id="confirmCloseConversationTab">Discard and close</button></form>
 </dialog>
 <dialog id="chatRemovalDialog" aria-labelledby="chatRemovalHeading" aria-describedby="chatRemovalTitle chatRemovalHelp">
@@ -160,6 +170,7 @@
       <button type="button" id="returnToHistory" hidden>← Back to exchange</button>
       <nav id="chatSearchNavigation" aria-label="Conversation search results" hidden>
         <button id="backToChatSearch" type="button">Back to search</button>
+        <span id="chatSearchOrder" hidden></span>
         <span id="chatSearchPosition" role="status"></span>
         <span id="chatSearchWithin" role="status"></span>
         <label id="chatLocalOption"><input id="chatSearchLocal" type="checkbox"> This chat only</label>
@@ -187,6 +198,7 @@
           <label title="Whole word"><input type="checkbox" id="transcriptWord" aria-label="Whole word"><span>Whole word</span><abbr>Word</abbr></label>
           <button type="button" id="transcriptLoadPage" hidden>Search earlier</button>
           <button type="button" id="transcriptCompact" aria-pressed="false" hidden>One row</button>
+          <button type="button" id="transcriptReturnHit" hidden>Return to hit</button>
           <span id="transcriptResultPage"></span>
           <button type="button" id="transcriptPageBack" aria-label="Previous results page" hidden>←</button>
           <button type="button" id="transcriptPageNext" aria-label="Next results page" hidden>→</button>
@@ -287,9 +299,10 @@
       <p id="proposedThreshold" role="status" hidden></p>
       <div id="exportCallOptions" popover="auto">
         <span id="exportCallScope"></span>
+        <span id="exportCallSelection"></span>
         <fieldset id="callExportScope">
           <legend>Rows to save</legend>
-          <label><input id="matchingCallExport" name="callScope" type="radio" checked> <span id="matchingCallLabel">All matching calls</span></label>
+          <label><input id="matchingCallExport" name="callScope" type="radio" checked> <span id="matchingCallLabel">All matching calls</span><span id="matchingCallCount"></span></label>
           <label id="singleCallLabel"><input id="singleCallExport" name="callScope" type="radio"> <span id="singleCallName">Selected call</span></label>
           <label id="comparedCallLabel"><input id="comparedCallExport" name="callScope" type="radio"> <span id="comparedCallName">Compared calls</span></label>
         </fieldset>
@@ -424,7 +437,9 @@
           <button type="button" id="promptIncludeAll">Select all matches</button>
           <button type="button" id="promptExcludeAll" title="Exclude every match across all pages">Select none</button>
           <button type="button" id="promptSkipped" aria-pressed="false"></button>
-          <span>Shift-click a range</span>
+          <button type="button" id="promptSelected" aria-pressed="false"></button>
+          <button type="button" id="promptUnchanged" aria-pressed="false"></button>
+          <span id="promptBulkHint">Shift-click a range</span>
         </div>
         <div id="promptChanges" role="group" aria-label="Changes to include" hidden></div>
       </div>
@@ -801,6 +816,7 @@
       <div id="savedTrim" hidden>
         <span id="savedTrimSummary" role="status"></span>
         <button type="button" class="side-small" id="undoTrim">Undo trim</button>
+        <button type="button" class="side-small" id="restoreOriginalTrim">Restore original</button>
       </div>
       <details id="attachmentSavings" hidden>
         <summary>Estimate savings from fewer lines</summary>
@@ -878,6 +894,7 @@
 </template>
 <dialog id="resourceLeave" aria-labelledby="resourceLeaveHeading">
   <h2 id="resourceLeaveHeading">Apply pending chat choices?</h2>
+  <ul id="resourceChoiceList"></ul>
   <p>Workspace switches are saved separately. Discarding only changes this chat’s pending choices.</p>
   <button type="button" id="resourceKeep" autofocus>Keep editing</button>
   <button type="button" id="resourceDiscard">Discard</button>

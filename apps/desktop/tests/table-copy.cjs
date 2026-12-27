@@ -62,6 +62,9 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   assert.equal(await details.locator("dd").first().textContent(),"Guide");
   await details.getByRole("button",{name:"Copy value for Item"}).click();
   assert.equal(await readClipboard(),"Guide");
+  await details.getByRole("button",{name:"Selected fields only"}).click();
+  assert.equal(await details.locator("dt.chosen-field").count(),2);
+  assert.equal(await details.locator("dd").count(),2);
   await details.getByRole("button",{name:"Copy selected fields (2)"}).click();
   assert.doesNotMatch(await readClipboard(),/Count:/);
   await details.getByRole("button",{name:"Copy full record (3 fields)"}).click();
@@ -74,6 +77,9 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await details.waitFor({state:"detached"});
   await expanded.getByRole("button",{name:"Close table",exact:true}).click();
   await expanded.waitFor({state:"detached"});
+  await first.getByRole("button",{name:"Copy 2 rows × 2 columns",exact:true}).click();
+  await first.getByRole("button",{name:"Copy last 1 row as Markdown"}).click();
+  assert.equal(await readClipboard(),"| Item | Notes |\r\n| :--- | --- |\r\n| **Flag** | A\\|B |\r\n");
   await first.getByRole("button",{name:"Expand table"}).click();
   assert.equal(await filter.inputValue(),"Flag");
   await expanded.getByRole("button",{name:"Reset table view"}).click();

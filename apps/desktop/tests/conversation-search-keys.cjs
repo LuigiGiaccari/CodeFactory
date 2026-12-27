@@ -90,6 +90,8 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
   assert.deepEqual(hit,{text:"change in density",tag:"STRONG",visible:true});
   await page.locator("#chatSearchWithin").filter({hasText:/Turn 2 · 1 of 2 in chat/}).waitFor();
   await page.locator("#chatSearchLocal").check();
+  assert.match(await page.locator("#chatSearchOrder").textContent(),/Newest first/);
+  assert.equal(await page.locator("#chatSearchNavigation span[role=status]").first().getAttribute("id"),"chatSearchWithin");
   assert.ok(await page.locator("#previousChatHit").isDisabled());
   assert.ok(await page.locator("#nextChatHit").isEnabled());
   await page.locator("#chatSearchLocal").uncheck();

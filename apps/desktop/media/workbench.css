@@ -19,6 +19,24 @@ body > header {
 #historyExchange mark[aria-current] { outline:2px solid var(--accent); background:Highlight; color:HighlightText }
 #exchangeHits[hidden] {display:none}
 #tabSwitcher select { min-width:0; max-width:100%; padding:4px }
+#tabSwitcher:modal { display:flex; flex-direction:column; box-sizing:border-box; overflow:hidden }
+#tabSwitcher > :not(#tabChoices) { flex-shrink:0 }
+#tabSwitcher #tabChoices { min-height:0; overflow:auto }
+#tabChoices .tab-prefix-member .tab-choice-row { margin-inline-start:1rem }
+#tabChoicePath { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#findTabDrafts { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--accent) }
+#draftPrivateOnly[aria-pressed=true] { color:var(--accent); background:var(--side-selected) }
+#closeDraftList { max-height:32dvh; overflow:auto; overflow-wrap:anywhere; padding-inline-start:1.5em }
+#closeConversationTabDialog form { flex-wrap:wrap }
+@media (max-height:620px), (max-width:640px) {
+  #tabSwitcher:modal { max-height:calc(100dvh - 16px); padding:10px }
+  #tabSwitcher .tab-close-tools { margin-top:5px; gap:4px }
+  #tabSwitcher .tab-close-tools button { padding:5px; font-size:var(--type-meta) }
+  #tabSwitcher .tab-close-tools select { flex:1; width:0 }
+  #tabSwitcher #tabChoicePath { margin-top:3px; padding-top:3px }
+  #tabSwitcher kbd { display:none }
+  #tabSwitcher #tabCloseReason { max-height:2.8em; overflow:hidden }
+}
 #closeConversationTabDialog form { display:flex; flex-wrap:wrap; gap:.5rem }
 .conversation-heading { min-width: 0; flex: 1 1 10rem }
 .conversation-title-row { display:flex; flex-wrap:wrap; gap:3px 9px; align-items:center }
@@ -287,6 +305,15 @@ body > header {
 #gitReviewNextBatch { margin-inline-end:auto }
 #gitBatchScope { flex-basis:100%; text-align:right; font:500 var(--type-meta) var(--ui); color:var(--text); font-variant-numeric:tabular-nums }
 #gitBatchScope:empty { display:none }
+#gitReviewConfirmText details { max-height:20dvh; overflow:auto; overflow-wrap:anywhere; margin-block:5px }
+#gitReviewConfirmText summary { cursor:pointer; color:var(--accent) }
+@media (max-height:720px), (max-width:680px) {
+  #gitReviewDialog:has(.git-parts:not([hidden])) :is(.git-review-filters,#gitReviewLimits,#gitReviewMatchCount) {
+    font-size:var(--type-meta); margin-block:3px;
+  }
+  #gitReviewDialog .git-part { scroll-margin-block:4rem 8rem }
+  #gitReviewDialog .git-review-runbar { padding-block:5px; gap:4px }
+}
 #runGitReview { min-width:9rem; font-variant-numeric:tabular-nums }
 #gitReviewDialog #gitReviewCoverage { padding-top:6px; margin-bottom:8px }
 #gitReviewFiles .git-change {
@@ -1414,6 +1441,9 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #callNavigation button { font:inherit; min-height:26px; padding:3px 8px }
 #callNavigation :is(#previousCall,#nextCall) { font:500 19px/1 var(--ui); padding:0; width:26px }
 #callNavigation button:disabled { opacity:.45 }
+#pinnedCallDetails { grid-column:1/-1; overflow-wrap:anywhere; padding:6px; background:var(--panel) }
+#failedInferences { min-width:0; max-width:100% }
+#matchingCallCount { color:var(--secondary) }
 #callTotal { color:var(--secondary); font-variant-numeric:tabular-nums }
 #proposedThreshold, #draftReduction { padding:8px; color:var(--text); border-inline-start:3px solid var(--accent); background:var(--field); font-size:var(--type-control) }
 #exportCallOptions:popover-open { position:fixed; inset:auto; margin:0; overflow:auto; box-sizing:border-box;
@@ -1421,6 +1451,7 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
   background:var(--surface); border:1px solid var(--side-edge); border-radius:8px; padding:10px;
   font-size:var(--type-meta); overflow-wrap:anywhere }
 #exportCallScope { font-weight:600 }
+#exportCallSelection:empty { display:none }
 #exportCallRows { color:var(--accent) }
 #exportCallOptions[data-inline] {
   display:grid; gap:5px; background:var(--field); border-radius:8px; padding:10px;
@@ -1539,7 +1570,7 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #inferenceMissing p { margin:.3rem 0 }
 @container (max-width:440px) {
   #insightsDialog #usageFilters { display:block; flex:1 1 11rem; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
-  #usageFilters[aria-expanded=false] ~ :is(#inferenceOrder,#inferenceModel,#failedInferences[aria-pressed=false]),
+  #usageFilters[aria-expanded=false] ~ :is(#inferenceOrder,#inferenceModel,#failedInferences[data-filtered=false]),
   #insightsDialog .summary-header:has(#usageFilters) #inferenceHeading { display:none }
   #insightsDialog #usageFilters[aria-expanded=true] { flex:0 0 auto }
   #inferenceChart[data-ranked=true][data-layout=rows] { max-height:none; overflow:visible; scrollbar-gutter:auto }
@@ -2343,6 +2374,16 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #pastedText .reply-quote button { margin-right:6px; padding:4px 8px; font:500 var(--type-control) var(--ui) }
 #editPasteDialog { width:min(38rem,90vw); box-sizing:border-box }
 #editPasteHeading { overflow-wrap:anywhere }
+#pasteSearch:not([hidden]) { display:flex; flex-wrap:wrap; gap:5px; align-items:center; margin-bottom:6px }
+#pasteSearch #pasteQuery { flex:1; min-width:6em }
+#pasteSearch button { padding:5px 9px }
+#pasteCount, .attachment-hit-count { color:var(--accent); font:500 var(--type-meta) var(--ui) }
+#composer:has(#expandPrompt[aria-expanded="true"]) #draftItems:has(#pastedText details[open]) {
+  max-height:min(46dvh,28rem); overflow:auto; resize:vertical; min-height:4rem;
+}
+#composer:has(#expandPrompt[aria-expanded="true"]) #draftItems:has(details[open]) #pastedText {
+  max-height:none; overflow:visible;
+}
 #editPasteDialog .tools { justify-content:flex-end }
 #editPasteDialog #savePasteEdit:enabled { color:var(--on-accent); background:var(--accent); border-color:transparent }
 #editPasteText { width:100%; box-sizing:border-box; resize:vertical; max-height:50vh; font:inherit }
@@ -2462,7 +2503,11 @@ body > main:has(> .center-file[open]) { position:relative }
 #resourceReview form,.resource-tools { display:flex; gap:5px; flex-wrap:wrap; margin-top:5px }
 .resource-tools:not(:has(button:not([hidden]))) { display:none }
 .resource-tools button,#resourceReviewList button { font-size:var(--type-meta); padding:3px 7px }
-#resourceReviewList { max-height:36vh; overflow:auto }
+#resourceReviewList, #resourceChoiceList { max-height:36vh; overflow:auto; overflow-wrap:anywhere }
+#resourceChoiceList li { margin-block:8px }
+#customizationsDialog .resource-tabs button[data-inactive]::after { content:attr(data-inactive); color:var(--accent); margin-inline-start:5px }
+#adoTokenHint, #adoCollectionHint, #mcpQuote { font-size:var(--type-meta); overflow-wrap:anywhere; color:var(--secondary) }
+#mcpQuote:not([hidden]) { color:var(--review-error) }
 #resourceReviewList > div { margin-block:8px; overflow-wrap:anywhere }
 #resourceReviewList strong,#resourcePending { color:var(--accent) }
 #resourceReviewList [aria-pressed=true] { color:var(--on-accent);background:var(--accent) }

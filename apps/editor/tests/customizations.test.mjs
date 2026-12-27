@@ -125,6 +125,9 @@ test("a reviewed skill subset changes together and stale previews require a resc
   const builtins=catalog.filter(item=>item.onDemand);
   assert.ok(builtins.length>0);
   assert.equal(first.summary,"Inspect one");
+  assert.equal(first.instructions,undefined,"ordinary summaries should not include full instruction text");
+  const searchable=await customizationCatalog({...options,includeInstructions:true});
+  assert.equal(searchable.find(item=>item.id===first.id).instructions,"Inspect one");
   assert.equal((await customizationCatalog(options)).find(item=>item.id===first.id).summary,undefined);
   assert.equal(await customizationPreview({workspace,...first}),"Inspect one");
   await fs.writeFile(path.join(folder,"one.md"),"Inspect two");

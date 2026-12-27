@@ -7,7 +7,11 @@ function diffPattern(query,sensitive=false,whole=false,global=false) {
 
 // Pair the same ordinal removal and insertion within one replacement block.
 // Never imply a correspondence across unchanged context or a different hunk.
-function diffJumpPair(source,query,pattern=diffPattern(query)) {
+function acceptsDiffSide(side,scope) {
+  return scope==="all" || side==="+" && scope!=="removed" || side==="-" && scope!=="added";
+}
+
+function diffJumpPair(source,query,pattern=diffPattern(query),scope="all") {
   const range=/^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(source[0]);
   if (!range) return [];
   let old=Number(range[1]), current=Number(range[2]), first, context;
@@ -15,7 +19,7 @@ function diffJumpPair(source,query,pattern=diffPattern(query)) {
     const text=source[i];
     if (!/^[+-]/.test(text)) {
       if (text.startsWith(" ")) {
-        if (query && pattern.test(text.slice(1))) context ??= {side:" ",number:current,text:text.slice(1)};
+        if (scope==="all" && query && pattern.test(text.slice(1))) context ??= {side:" ",number:current,text:text.slice(1)};
         old++;current++;
       }
       i++;
@@ -29,21 +33,14 @@ function diffJumpPair(source,query,pattern=diffPattern(query)) {
     for (let j=0;j<Math.max(minus.length,plus.length);j++) {
       const pair=[minus[j],plus[j]].filter(Boolean);
       first ??= pair;
-      if (!query || pair.some(row=>pattern.test(row.text))) return pair;
+      if (!query || pair.some(row=>acceptsDiffSide(row.side,scope) && pattern.test(row.text))) return pair;
     }
   }
   return context ? [context] : first || [];
 }
 // Line searches count context on both sides and skip the other side of a replacement.
 function diffJumpLine(source,number,old) {
-  const match=/^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(source[0]);
-  if (!match || !Number.isSafeInteger(number) || number<1) return;
-  let index=Number(match[old ? 1 : 2]);
-  for (const row of source.slice(1)) {
-    const side=row[0];
-    if (side!==" " && side!==(old ? "-" : "+")) continue;
-    if (index++===number) return {side,number,text:row.slice(1)};
-  }
+  return diffLineSpan(source,number,number,old)[0];
 }
 // Both the diff links and the reader need the same index-to-working-tree map.
 // Each caller supplies lines in increasing order for a single patch.
@@ -101,7 +98,44 @@ function readerChangeMarks(patches,lines,first,last,eof=true) {
   }
   return marks.sort((a,b)=>a.line-b.line);
 }
-if (typeof module!=="undefined") module.exports={diffJumpPair,diffPattern,diffJumpLine,readerChangeMarks};
+
+function diffLineSpan(source,first,last,old) {
+  const match=/^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(source[0]);
+  const rows=[];
+  if (!match || !Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first<1 || last<first) return rows;
+  let number=Number(match[old ? 1 : 2]);
+  for (const line of source.slice(1)) {
+    const side=line[0];
+    if (side!==" " && side!==(old ? "-" : "+")) continue;
+    if (number>last) break;
+    if (number>=first) rows.push({side,number,text:line.slice(1)});
+    number++;
+  }
+  return rows;
+}
+
+// Outside the hunks, the two sides differ only by preceding line count changes.
+function diffGap(hunks,line,old,workingMap) {
+  let shift=0,previous,next;
+  for (const [index,{source}] of hunks.entries()) {
+    const head=/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))?/.exec(source[0]);
+    if (!head) continue;
+    const start=Number(head[old ? 1 : 3]), count=Number(head[old ? 2 : 4] ?? 1);
+    if (line<start || (!count && line===start)) { next=index;break; }
+    if (line<start+count) return;
+    if (old) shift+=Number(head[4] ?? 1)-count;
+    previous=index;
+  }
+  const current=line+shift;
+  let working=workingMap && current;
+  for (const change of workingMap || []) {
+    if (current<change.first || (!change.count && current===change.first)) break;
+    if (current<change.first+change.count) { working=undefined;break; }
+    working+=change.replacement-change.count;
+  }
+  return {previous,next,working};
+}
+if (typeof module!=="undefined") module.exports={diffJumpPair,diffPattern,diffJumpLine,diffLineSpan,diffGap,readerChangeMarks};
 
 function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const list = by("projectDiffList"), patch = by("projectDiffPatch"), status = by("projectDiffStatus");
@@ -118,7 +152,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const pane = by("projectDiffPane"), fileBar = by("projectDiffFileBar"), fileToggle = by("projectDiffFileToggle");
   const previousFile = by("projectDiffFilePrevious"), nextFile = by("projectDiffFileNext");
   const only=by("projectDiffMatchedOnly"),hitCounts=new Map();
-  let unfiltered;
+  let unfiltered, pendingSearch=false;
   const searchRows=()=>unfiltered?.rows || matches;
   const find = createDiffFind(by,pane,patch,review,raw,()=>hunks,{
     rows:searchRows,
@@ -126,6 +160,12 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     revision:()=>revision,
     labels,
     hits:showHits,
+    pending:()=>{
+      pendingSearch=true;
+      hitCounts.clear();
+      for (const button of list.querySelectorAll("button")) showBadge(button);
+      updateProgress();
+    },
     read:items=>request({action:"projectDiffSearch",workspaceKey,repository,sessionId,subfolder:child.value,items}),
     jump:index=>stepFile(matches.indexOf(searchRows()[index])-selectedIndex())
   });
@@ -211,7 +251,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (progress.hidden) return;
     const done=selected && reviewed.has(reviewKey(selected));
     const matching=matches.reduce((n,item)=>n+Number(reviewed.has(reviewKey(item))),0);
-    by("diffReviewedCount").textContent=(unfiltered ? matching+"/"+matches.length+" matching · " : "")+
+    by("diffReviewedCount").textContent=(unfiltered ? pendingSearch ? "Updating matches… · " : matching+"/"+matches.length+" matching · " : "")+
       count+" of "+reviewScope.length+" reviewed"+
       (blocked ? " · Needs full review: "+blocked : "");
     loadRemaining.hidden=!continuation;
@@ -446,22 +486,26 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   let hunks=[], activeHunk=-1, trackedTop=0;
   const jump=by("diffJumpDialog"), jumpQuery=by("diffJumpQuery"), jumpResults=by("diffJumpResults"), more=by("diffJumpMore");
   const mode=by("diffJumpMode"), reuse=by("diffJumpReuse");
+  const sideFilter=by("diffJumpScope");
   function showJumpResults() {
     const query=jumpQuery.value.trim();
     const byLine=mode.value==="old" || mode.value==="new";
     by("diffJumpCase").disabled=by("diffJumpWord").disabled=byLine;
-    jumpQuery.placeholder=byLine ? "Enter a line number" : mode.value==="text" ? "Search patch text" : "Search by line number or text";
+    sideFilter.hidden=byLine;
+    jumpQuery.placeholder=byLine ? "Line or range, e.g. 26–28" : mode.value==="text" ? "Search patch text" : "Search by line number or text";
     const pattern=diffPattern(query,by("diffJumpCase").checked,by("diffJumpWord").checked);
-    const line=/^\d+$/.test(query) ? Number(query) : undefined;
+    const range=/^(\d+)(?:\s*[-–]\s*(\d+))?$/.exec(query);
+    const line=Number(range?.[1]), last=Number(range?.[2] ?? line);
+    const scope=byLine ? "all" : sideFilter.value;
     jumpResults.replaceChildren();
     const matches=[];
     for (const [index,item] of hunks.entries()) {
       const {first,count,key,location,source}=item;
       const added=attached.has(key);
       const label="Change "+(index+1)+" · "+location+(added ? " · Added to draft" : "");
-      const hit=query && source.find((text,i)=>i && pattern.test(text.slice(1)));
-      const requested=byLine && query ? diffJumpLine(source,line,mode.value==="old") : undefined;
-      if (query && (byLine ? !requested : !hit && (mode.value==="text" || !pattern.test(label) && !(line>=first && line<first+count)))) continue;
+      const hit=query && source.find((text,i)=>i && acceptsDiffSide(text[0],scope) && pattern.test(text.slice(1)));
+      const requested=byLine && query ? diffLineSpan(source,line,last,mode.value==="old") : undefined;
+      if (query && (byLine ? !requested.length : !hit && (scope!=="all" || mode.value==="text" || !pattern.test(label) && !(line>=first && line<first+count)))) continue;
       matches.push({index,label,added,source,requested});
     }
     // Raw-only patches can contain thousands of hunks. Search all of them,
@@ -475,12 +519,15 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         row.toggleAttribute("data-attached",added);
         name.textContent=label;
         row.append(name);
-        for (const {side,number,text} of requested ? [requested] : diffJumpPair(source,query,pattern)) {
+        const lines=requested || diffJumpPair(source,query,pattern,scope);
+        for (const {side,number,text} of lines.slice(0,12)) {
           const code=document.createElement("code");
           code.dataset.side=side;
-          const hit=query && !requested ? text.search(pattern) : -1;
+          const hit=query && !requested && acceptsDiffSide(side,scope) ? text.search(pattern) : -1;
           const offset=hit>32 ? hit-20 : 0;
-          code.append((side==="-" ? "−" : side)+" "+number+"  "+(offset ? "…" : ""));
+          const numberLabel=document.createElement(requested ? "mark" : "span");
+          numberLabel.textContent=String(number);
+          code.append((side==="-" ? "−" : side)+" ",numberLabel,"  "+(offset ? "…" : ""));
           if (hit<0) code.append(text.slice(0,240));
           else {
             const mark=document.createElement("mark");
@@ -489,6 +536,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
           }
           row.append(code);
         }
+        if (lines.length>12) row.append("… "+(lines.length-12)+" more lines through "+lines.at(-1).number);
         row.onclick=()=>{
           jump.close();
           seek(index);
@@ -504,20 +552,46 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     appendPage(false);
     by("diffJumpCount").textContent=matches.length ? matches.length+(matches.length===1 ? " change" : " changes")+
       " · ↑ ↓ to select · Enter to jump" : "No matching changes in this patch.";
+    if (!matches.length && byLine && query) {
+      const summary=by("diffJumpCount");
+      if (!Number.isSafeInteger(line) || line<1 || !Number.isSafeInteger(last) || last<line)
+        summary.textContent="Enter a positive line number or an ascending range such as 26–28.";
+      else {
+        summary.textContent=(line===last ? "Line "+line+" is" : "Lines "+line+"–"+last+" are")+" outside the displayed changes.";
+        const gap=diffGap(hunks,line,mode.value==="old",workingMap);
+        function option(text,action) {
+          const button=document.createElement("button");
+          button.type="button";
+          button.textContent=text;
+          button.onclick=()=>{jump.close();action();};
+          jumpResults.append(button);
+        }
+        if (gap?.working) option("Open working file at line "+gap.working,()=>{
+          returnPoint={button:by("diffHunkPosition"),top:patch.scrollTop,left:patch.scrollLeft,listTop:list.scrollTop};
+          openFile(sourcePath(),gap.working,null);
+        });
+        for (const index of [gap?.previous,gap?.next]) if (index!==undefined)
+          option((index===gap.previous ? "Previous" : "Next")+" change · "+hunks[index].location,()=>{
+            seek(index);
+            patch.focus({preventScroll:true});
+          });
+      }
+    }
     jumpResults.scrollTop=0;
     if (!query) jumpResults.querySelector("[aria-current]")?.scrollIntoView({block:"nearest"});
   }
   reuse.onclick=()=>{
     mode.value="text";
+    sideFilter.value=by("projectDiffFindScope").value;
     jumpQuery.value=by("projectDiffQuery").value;
     by("diffJumpCase").checked=by("projectDiffCase").checked;
     by("diffJumpWord").checked=by("projectDiffWord").checked;
     showJumpResults();
     jumpQuery.focus();
   };
-  mode.onchange=jumpQuery.oninput=by("diffJumpCase").onchange=by("diffJumpWord").onchange=showJumpResults;
+  sideFilter.onchange=mode.onchange=jumpQuery.oninput=by("diffJumpCase").onchange=by("diffJumpWord").onchange=showJumpResults;
   jump.onkeydown=event=>{
-    if (event.target===mode || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.target===mode || event.target===sideFilter || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.target===jumpQuery && event.key==="Enter") {
       event.preventDefault();
       jumpResults.firstElementChild?.click();
@@ -535,6 +609,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     by("diffJumpPath").textContent=labels[selected.kind]+" · "+selected.path;
     jumpQuery.value="";
     mode.value="auto";
+    sideFilter.value="all";
     reuse.hidden=by("projectDiffFind").hidden || !by("projectDiffQuery").value;
     jump.showModal();
     showJumpResults();
@@ -1032,13 +1107,17 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const showAll=by("projectShowAllPatches");
   showAll.onclick=()=>{only.checked=false;restrictList();only.focus();};
   function showHits(rows,clear=false) {
+    pendingSearch=false;
     hitCounts.clear();
     for (const row of rows) if (row.count) hitCounts.set(reviewKey(row),row.count);
     if (clear) only.checked=false;
     by("projectDiffMatchedLabel").hidden=!hitCounts.size && !only.checked;
     if (unfiltered) {
       restrictList();
-    } else for (const button of list.querySelectorAll("button")) showBadge(button);
+    } else {
+      for (const button of list.querySelectorAll("button")) showBadge(button);
+      updateProgress();
+    }
   }
   function restrictList() {
     showAll.hidden=!only.checked;

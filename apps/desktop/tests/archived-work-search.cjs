@@ -376,6 +376,16 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.match(await page.locator("#reviewPreviewFiles").textContent(),/1 file changed/);
     await page.locator("#reviewPreviewFiles").click();
     await page.locator("#reviewFilesList .work-add").filter({hasText:"+new"}).waitFor();
+    await page.locator("#reviewSearchMode").selectOption("text");
+    await page.locator("#reviewLineSide").selectOption("work-add");
+    await page.locator("#reviewFileQuery").fill("new");
+    assert.equal(await page.locator("#reviewFilesList mark").count(),1);
+    await page.locator("#reviewCollapse").click();
+    await page.locator("#reviewRevealHit").click();
+    assert.equal(await page.locator("#reviewFilesList details[open] mark[aria-current]").count(),1);
+    await page.locator("#reviewLineSide").selectOption("work-remove");
+    assert.equal(await page.locator("#reviewFilesList mark").count(),0);
+    await page.locator("#reviewSearchMode").selectOption("path");
     await page.locator("#reviewFileQuery").fill("nonexistent.txt");
     assert.equal(await page.locator("#reviewFilesList details:visible").count(),0);
     await page.locator("#reviewFileQuery").fill("");

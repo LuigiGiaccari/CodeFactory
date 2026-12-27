@@ -12,7 +12,7 @@ import { automaticInputLimit, isModelExcluded, modelInputCapacity, resolveSelect
 import { detailInstruction, responseDetail } from "./response-detail.js";
 import { agentTools, appSkillTool, availableAppSkills, customizationCatalog, customizationPreview, readAppSkill, selectedInstructions, setCustomizationEnabled } from "./customizations.js";
 import { announcesToolAction, formatAnswer, generateConversationTitle, reviewEdits, taskTitle } from "./finish-turn.js";
-import { reviewChanges, reviewRevisions } from "./git-review.js";
+import { reviewChanges, reviewRevisions, readProjectDiff } from "./git-review.js";
 import { promptDiff } from "./review-diff.js";
 import { routerPreferences } from "./router-settings.js";
 import { dataHome, deleteSession, followupPreference, hasConversationRename, listSessions, organizeSession, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, replyFollowup, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
@@ -1652,8 +1652,8 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     },
     providerBudget: accountBudgetReader(config.connection),
     responseDetail: ({workspace,value}={}) => responseDetail(preferencesHome,workspace,value),
-    async customizationCatalog({workspace,sessionId,mode,model,profile,editorTools,sideQuestion,listOpenConversations,includeSummary}) {
-      const items=await customizationCatalog({workspace,preferencesHome,listOpenConversations,includeSummary});
+    async customizationCatalog({workspace,sessionId,mode,model,profile,editorTools,sideQuestion,listOpenConversations,includeSummary,includeInstructions}) {
+      const items=await customizationCatalog({workspace,preferencesHome,listOpenConversations,includeSummary,includeInstructions});
       if (items.some(item=>item.tools)) {
         const available=await this.estimateContext({workspace,sessionId,mode,model,profile,editorTools,sideQuestion,listOpenConversations,
           prompt:"",contextOnly:true,customizations:{},catalogPreview:true});
@@ -1688,6 +1688,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     ...router.actions,
     ...restartActions(home,preferencesHome),
     ...worktreeActions({home, config}),
+    worktreeSourceDiff:({workspace,kind,path})=>readProjectDiff(workspace,kind,path,undefined,{workingLines:false}),
     ...jobActions(home,{prepareLesson:prepareJobLesson}),
     projectActions,
     async startProjectAction(input) {

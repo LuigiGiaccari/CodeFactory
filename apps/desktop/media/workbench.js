@@ -414,7 +414,12 @@ function attachmentSavings(by) {
         (box.clientHeight-hit.getBoundingClientRect().height)/2;
     });
   };
+  const remembered=new Map();
+  let remember;
+  by("attachmentsDialog").addEventListener("close",()=>{remember=undefined;remembered.clear();});
   return (format,location,canTrim)=>{
+    remember?.();
+    remember=undefined;
     box.classList.remove("trimming");
     selection.hidden=join.hidden=true;
     toggle.setAttribute("aria-expanded","false");
@@ -449,7 +454,15 @@ function attachmentSavings(by) {
         return remove;
       }));
     }
-    displayKept([]);
+    const id=by("pendingAttachments").value, saved=remembered.get(id);
+    displayKept(saved?.ranges || []);
+    if (saved) {
+      start.value=saved.start;
+      end.value=saved.end;
+      combine.checked=saved.combine;
+      panel.open=saved.open;
+    }
+    remember=()=>remembered.set(id,{ranges:keptRanges,start:start.value,end:end.value,combine:combine.checked,open:panel.open});
     keep.onclick=()=>{
       displayKept(JSON.parse(panel.dataset.ranges));
       start.oninput();
@@ -483,16 +496,27 @@ function attachmentSavings(by) {
         else ranges.push([lo,hi]);
       }
       panel.dataset.ranges=JSON.stringify(ranges);
-      const parts=ranges.map(([lo,hi])=>lines.slice(lo-first,hi-first+1).join(""));
+      const spans=location?.excerptParts ? ranges.flatMap(([low,high])=>location.excerptParts.flatMap(({at,start,end})=>{
+        const lo=Math.max(low,at), hi=Math.min(high,at+end-start);
+        return lo>hi ? [] : [{lo,hi,source:[start+lo-at,start+hi-at]}];
+      })) : ranges.map(source=>({lo:source[0],hi:source[1],source}));
+      if (!spans.length || spans.length>8) {
+        output.textContent="Select between one and eight source ranges, excluding headings.";
+        return;
+      }
+      const parts=spans.map(({lo,hi})=>lines.slice(lo-first,hi-first+1).join(""));
       excerpt.textContent=parts.length===1 ? parts[0] :
-        parts.map((part,i)=>"Lines "+ranges[i].join("–")+"\n"+part).join("\n");
-      offer.hidden=ranges.length<2;
-      if (offer.hidden) combine.checked=false;
+        parts.map((part,i)=>"Lines "+spans[i].source.join("–")+"\n"+part).join("\n");
+      const keepCombined=spans.length>ranges.length;
+      offer.hidden=ranges.length<2 || keepCombined;
+      if (offer.hidden) combine.checked=keepCombined;
       const kept=combine.checked ? tokens(excerpt.textContent) : parts.reduce((sum,part)=>sum+tokens(part),0);
       panel.dataset.saved=String(full-kept);
       output.textContent="Text ≈ "+kept.toLocaleString()+" tokens · save ≈ "+(full-kept).toLocaleString()+" tokens"+
         (combine.checked ? " · 1 slot · text snapshot" : ranges.length>1 ? " · "+ranges.length+" slots" : "");
-      if (parts[0]===text) return;
+      if (location?.excerptParts)
+        output.textContent+=" · Source lines "+spans.map(part=>part.source.join("–")).join(", ");
+      if (parts[0]===text || excerpt.textContent===text) return;
       jump.hidden=false;
       if (ranges.some(([lo,hi])=>hi-lo>=256)) { output.textContent+=" · Select up to 256 lines per range."; return; }
       excerpt.hidden=toggle.getAttribute("aria-expanded")!=="true";
@@ -530,7 +554,9 @@ function createAttachmentChips(by, post, review) {
   by("swapChoose").onclick=()=>post("replaceDraftFile",{id:by("swapTarget").value,draftKey:sourceDraft});
   let trim;
   const trimBox=by("attachmentText").parentElement;
-  by("undoTrim").onclick=()=>by("undoAttachmentRemoval").click();
+  const restore=original=>post("undoAttachmentTrim",{draftKey:sourceDraft,id:picker.value,original});
+  by("undoTrim").onclick=()=>restore(false);
+  by("restoreOriginalTrim").onclick=()=>restore(true);
   by("applyAttachmentLines").onclick=()=>{
     by("applyAttachmentLines").disabled=true;
     trim={id:picker.value,from:by("attachmentStart").value,to:by("attachmentEnd").value,
@@ -913,9 +939,13 @@ function createAttachmentChips(by, post, review) {
       search.setLocation(location);
       search.update(Boolean(format));
       by("savedTrim").hidden=true;
-      if (format && trim?.current && removal?.id===trim.id && picker.value===trim.current) {
+      if (format && location?.trimRanges) {
+        by("savedTrimSummary").textContent="Saved lines "+location.trimRanges.map(pair=>pair.join("–")).join(", ");
+        by("savedTrim").hidden=false;
+      }
+      if (format && location?.trimRanges && trim?.current && removal?.id===trim.id && picker.value===trim.current) {
         const removed=trim.lines-trim.ranges.reduce((n,[a,b])=>n+b-a+1,0);
-        by("savedTrimSummary").textContent="Saved lines "+trim.ranges.map(pair=>pair.join("–")).join(", ")+" · "+removed+
+        by("savedTrimSummary").textContent+=" · "+removed+
           " lines removed · ≈ "+Number(trim.saved).toLocaleString()+" tokens saved";
         by("savedTrim").hidden=false;
       } else if (format && trim?.current && !removal && picker.value===trim.id) {
@@ -2004,7 +2034,7 @@ function setupPermissionLayout(by) {
       item.dataset.folder = tab.folder || "";
       item.title = [tab.title,status,context].filter(Boolean).join(" · ");
       item.setAttribute("aria-label",item.title);
-      if (context !== lastContext || (lastPrefix && !prefix)) {
+      if (context !== lastContext) {
         const location = document.createElement("span");
         location.className = "tab-location";
         const folder = tab.folder?.split(/[\\/]/).filter(Boolean).at(-1) || tab.folder;
@@ -2017,6 +2047,7 @@ function setupPermissionLayout(by) {
         heading.textContent = prefix.replace(/[\s/\\:._–—-]+$/u,"") || prefix;
         item.append(heading);
       }
+      if (prefix) item.className="tab-prefix-member";
       lastContext = context;
       lastPrefix = prefix;
       const row = document.createElement("span"), label = document.createElement("strong");
@@ -2068,6 +2099,10 @@ function setupPermissionLayout(by) {
       choices.append(item);
     }
     document.getElementById("tabEmpty").hidden = !!choices.childElementCount;
+    const findDrafts=document.getElementById("findTabDrafts");
+    findDrafts.hidden=!query.value.trim() || windows.value==="other" || windows.value==="closed" ||
+      (!!choices.childElementCount && states.value!=="draft");
+    findDrafts.textContent="Search draft text for “"+query.value.trim()+"”";
     highlight((previous && document.getElementById(previous)) || choices.querySelector('[aria-current=true]') || choices.firstElementChild);
   }
   windows.onchange=states.onchange=renderChoices;
@@ -2310,12 +2345,13 @@ function setupPermissionLayout(by) {
             const workspace=!!document.getElementById("welcomeWorkspace").hidden;
             document.getElementById("saveCloseConversationTab").hidden=!workspace;
             document.getElementById("closeConversationTabStatus").textContent=parked.length
-              ? parked.length+" other chat"+(parked.length===1 ? " has" : "s have")+" private drafts or queued work. Discard removes all private drafts in this tab."
+              ? "Save drafts to keep this tab’s private work. Discard removes the unsaved items below."
               : recalling
               ? "Save the parked draft to reopen it in Chats." : saved
               ? "Save to continue this draft when you reopen the conversation." : workspace
                 ? "Save this first message as a draft in Chats." : "Choose a workspace to save this draft in Chats.";
             confirmClose.showModal();
+            void privateDraftGuard.describeClose(active);
           }
           else close();
         };

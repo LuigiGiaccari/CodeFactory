@@ -1,8 +1,65 @@
-function adoControls(by,post) {
+function adoControls(by,post,confirmDiscard) {
   const button=by("adoSettings"),dialog=by("adoDialog"),saved=by("adoSaved"),status=by("adoStatus"),form=by("adoForm");
   const inputs={name:"adoName",collection:"adoCollection",auth:"adoAuth",patEnv:"adoPatEnv",project:"adoProject",repository:"adoRepository",version:"adoVersion"};
   const initial={auth:"pat",patEnv:"AZURE_DEVOPS_PAT",version:"7.1"};
   let rows=[],conversationKey,ticket,sequence=0,selection="",ready=false,running=false;
+  let baseline, lastField;
+  const snapshot=()=>JSON.stringify(Object.values(inputs).map(id=>by(id).value));
+  const collection=by("adoCollection"), token=by("adoPatEnv");
+  const collectionHint=by("adoCollectionHint"),tokenHint=by("adoTokenHint");
+  function showHints() {
+    collectionHint.hidden=tokenHint.hidden=true;
+    tokenHint.replaceChildren();
+    collectionHint.replaceChildren();
+    const name=token.value.trim();
+    if (!token.disabled && !/^[a-z_]\w{0,127}$/i.test(name)) {
+      tokenHint.hidden=false;
+      tokenHint.append("Enter the variable name only, without shell syntax or a token value. ");
+      const match=/^(?:\$env:|\$\{env:|\$|%)([a-z_]\w{0,63})[%}]?$/i.exec(name);
+      if (match) {
+        const use=document.createElement("button");
+        use.type="button";
+        use.textContent="Use "+match[1];
+        use.onclick=()=>{token.value=match[1];showHints();token.focus();};
+        tokenHint.append(use);
+      }
+    }
+    let url;
+    try {url=new URL(collection.value);} catch {return;}
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password) return;
+    const path=url.pathname.split("/").filter(Boolean);
+    const git=path.findIndex(part=>part.toLowerCase()==="_git");
+    if (git<1 || !path[git+1]) return;
+    let project,repo;
+    try {
+      project=decodeURIComponent(path[git-1]);
+      repo=decodeURIComponent(path[git+1]);
+    } catch {return;}
+    const base=url.origin+(git===1 ? "" : "/"+path.slice(0,git-1).join("/"));
+    collectionHint.hidden=false;
+    const use=document.createElement("button");
+    use.type="button";
+    use.textContent="Use repository defaults";
+    use.onclick=()=>{
+      collection.value=base;
+      by("adoProject").value=project;
+      by("adoRepository").value=repo;
+      by("adoDefaults").open=true;
+      showHints();
+      by("adoRepository").focus();
+    };
+    collectionHint.append("Collection · "+base+" · Project · "+project+" · Repository · "+repo+" ",use);
+  }
+  collection.oninput=token.oninput=showHints;
+  form.addEventListener("focusin",event=>{
+    if (Object.values(inputs).includes(event.target.id)) lastField=event.target;
+  });
+  function leave(action) {
+    if (!baseline || by("adoFields").disabled || baseline===snapshot()) return action();
+    const focus=lastField || collection;
+    focus.focus();
+    confirmDiscard(dialog,"Discard unsaved Azure DevOps connection changes?",action);
+  }
   function select(name) {
     const row=rows.find(c=>c.name===name) || initial;
     for (const [k,id] of Object.entries(inputs)) by(id).value=row[k] || "";
@@ -10,6 +67,9 @@ function adoControls(by,post) {
     by("adoName").readOnly=!!row.name;
     by("adoRemove").disabled=by("adoTest").disabled=!row.name;
     by("adoPatEnv").disabled=row.auth==="windows";
+    lastField=undefined;
+    baseline=snapshot();
+    showHints();
   }
   function send(type,extra={}) {
     ticket="ado-settings-"+(++sequence);
@@ -18,14 +78,22 @@ function adoControls(by,post) {
     post(type,{conversationKey,ticket,...extra});
   }
   button.onclick=()=>{dialog.showModal();selection="";send("getAdoSettings");};
-  by("adoClose").onclick=()=>dialog.close();
-  saved.onchange=()=>{select(saved.value);status.textContent="";};
-  by("adoAuth").onchange=()=>{by("adoPatEnv").disabled=by("adoAuth").value==="windows";};
+  by("adoClose").onclick=()=>leave(()=>dialog.close());
+  dialog.oncancel=event=>{event.preventDefault();by("adoClose").click();};
+  saved.onchange=()=>{
+    const target=saved.value;
+    saved.value=by("adoName").readOnly ? by("adoName").value : "";
+    leave(()=>{select(target);status.textContent="";});
+  };
+  by("adoAuth").onchange=()=>{token.disabled=by("adoAuth").value==="windows";showHints();};
   by("adoTest").onclick=()=>{selection=saved.value;send("testAdoConnection",{name:selection});};
   by("adoRemove").onclick=()=>{selection="";send("removeAdoConnection",{entry:{name:saved.value}});};
   form.onsubmit=event=>{
     event.preventDefault();
+    showHints();
+    if (!tokenHint.hidden) {token.focus();return;}
     const entry=Object.fromEntries(Object.entries(inputs).map(([k,id])=>[k,by(id).value.trim()]));
+    if (entry.auth==="windows" && !/^[a-z_]\w{0,127}$/i.test(entry.patEnv)) delete entry.patEnv;
     selection=entry.name;
     send("saveAdoSettings",{entry});
   };
@@ -45,7 +113,9 @@ function adoControls(by,post) {
       if (message.type==="adoSettings" && message.conversationKey===conversationKey) {
         rows=message.rows;
         saved.replaceChildren(new Option("New connection",""),...rows.map(row=>new Option(row.name,row.name)));
-        select(selection || rows[0]?.name);
+        // Testing a saved connection should leave unsaved fields intact.
+        if (message.test && baseline!==snapshot()) saved.value=selection;
+        else select(selection || rows[0]?.name);
         status.textContent=message.test ? "Signed in as "+message.test.identity : message.saved ? "Saved." : "";
       } else status.textContent=message.message || "Could not load connections.";
     }
@@ -66,6 +136,30 @@ function customizationControls(by,post,estimateDraft,desktop) {
   let restoreSwitches, nextUndo;
   const snapshot=()=>JSON.stringify([chosenAgent,...[...chosenSkills].sort()]);
   const pending=()=>originalChoices!==undefined && originalChoices!==snapshot();
+  function instructionChanges(before,after) {
+    const lines=text=>text ? text.split(/\r?\n/) : [];
+    const old=lines(before), fresh=lines(after);
+    const removed=line=>"- "+line, added=line=>"+ "+line;
+    if (before===after) return "Instruction text unchanged. Metadata changed.";
+    // Bound comparison cost for unusually long files. A complete replacement
+    // remains inspectable even when a line-by-line alignment is impractical.
+    if (old.length*fresh.length>250000 || !old.length || !fresh.length)
+      return [...old.map(removed),...fresh.map(added)].join("\n");
+    const width=fresh.length+1, common=new Uint32Array((old.length+1)*width);
+    for (let i=old.length-1;i>=0;i--) for(let j=fresh.length-1;j>=0;j--) {
+      const k=i*width+j;
+      common[k]=old[i]===fresh[j] ? 1+common[k+width+1] : Math.max(common[k+1],common[k+width]);
+    }
+    const result=[];
+    let i=0,j=0;
+    while (i<old.length || j<fresh.length) {
+      const k=i*width+j;
+      if (old[i]===fresh[j]) {i++;j++;}
+      else if (j===fresh.length || (i<old.length && common[k+width]>=common[k+1])) result.push(removed(old[i++]));
+      else result.push(added(fresh[j++]));
+    }
+    return result.join("\n");
+  }
   function reviewResources(title,entries,action,accept,impact="") {
     const review=by("resourceReview"), list=by("resourceReviewList"), button=by("resourceAccept");
     by("resourceReviewHeading").textContent=title;
@@ -76,7 +170,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
     let activeButton;
     list.hidden=!accept && entries.length===1 && !entries[0].change;
     list.replaceChildren();
-    for (const {item,change} of entries) {
+    for (const {item,change,previous} of entries) {
       const row=document.createElement("div"), name=document.createElement(isSelected(item) ? "strong" : "span");
       name.textContent=[change,item.name,item.onDemand ? "Built-in · On demand" : item.scope,item.source].filter(Boolean).join(" · ");
       row.append(name);
@@ -96,6 +190,25 @@ function customizationControls(by,post,estimateDraft,desktop) {
           post("previewCustomization",{conversationKey:key,scan:++scan,id:item.id,kind:item.kind,revision:item.revision});
         };
         row.append(" ",open);
+      }
+      if (!accept && change && (previous?.instructions || item.instructions)) {
+        const compare=document.createElement("button");
+        compare.type="button";
+        compare.textContent="Changed lines";
+        compare.onclick=()=>{
+          previewId=undefined;
+          activeButton?.setAttribute("aria-pressed","false");
+          activeButton=compare;
+          compare.setAttribute("aria-pressed","true");
+          by("resourcePreviewName").hidden=false;
+          by("resourcePreviewName").textContent=[item.name,item.scope,item.source].join(" · ")+" · − Removed / + Added";
+          const pre=by("resourcePreview");
+          pre.hidden=false;
+          pre.textContent=instructionChanges(previous?.instructions,item.missing ? undefined : item.instructions);
+          pre.scrollTop=0;
+          pre.scrollIntoView({block:"nearest"});
+        };
+        row.append(" ",compare);
       }
       list.append(row);
     }
@@ -139,7 +252,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
   function catalogRequest(type,extra={}) {
     scanning(true);
     post(type,{conversationKey:key,scan:++scan,model:by("models").value,profile:by("presets").value,
-      sideQuestion:by("sideQuestion").checked,includeSummary:desktop,...extra});
+      sideQuestion:by("sideQuestion").checked,includeSummary:desktop,includeInstructions:desktop,...extra});
   }
   function request(preserve) {
     preserveChoices=preserve;
@@ -192,6 +305,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
         query.value="";
         filter.value="inactive";
         filterChanged();
+        rows.querySelector("summary")?.focus();
       };
       by("resourceKeep").onclick=()=>by("resourceLeave").close();
       by("resourceDiscard").onclick=()=>{by("resourceLeave").close();dialog.close();};
@@ -202,13 +316,32 @@ function customizationControls(by,post,estimateDraft,desktop) {
   refresh.onclick=()=>request(loaded || preserveChoices);
   function leave() {
     if (!desktop || !pending()) return dialog.close();
+    const [agent,...skills]=JSON.parse(originalChoices);
+    const was=item=>item.kind==="agent" ? item.id===agent : skills.includes(item.id);
+    const list=by("resourceChoiceList");
+    list.replaceChildren();
+    for (const item of catalog) {
+      if (was(item)===isSelected(item)) continue;
+      const li=document.createElement("li");
+      li.textContent=[isSelected(item) ? "Add" : "Remove",item.name,item.scope,item.source,
+        available(item) ? "active" : "inactive"].filter(Boolean).join(" · ");
+      list.append(li);
+    }
     by("resourceApply").disabled=apply.disabled;
     by("resourceLeave").showModal();
   }
   by("cancelCustomizations").onclick=leave;
   if (desktop) {
     dialog.oncancel=event=>{event.preventDefault();leave();};
-    dialog.onclose=()=>{by("resourceLeave").close();by("resourceReview").close();};
+    dialog.onclose=()=>{
+      by("resourceLeave").close();
+      by("resourceReview").close();
+      catalog=[];
+      changes=[];
+      by("resourceReviewList").replaceChildren();
+      by("resourcePreview").textContent="";
+      rows.replaceChildren();
+    };
   }
   apply.onclick=()=>{
     if (!loaded || locked || apply.disabled) return;
@@ -218,6 +351,10 @@ function customizationControls(by,post,estimateDraft,desktop) {
   function setAvailability(checked,id,ids,remember=false) {
     if (!loaded || locked || saving) return;
     nextUndo=remember ? {kind,ids,enabled:checked} : undefined;
+    if (id && restoreSwitches) {
+      const remaining=restoreSwitches.ids.filter(value=>value!==id);
+      if (remaining.length) nextUndo={...restoreSwitches,ids:remaining};
+    }
     restoreFocus=id ?? "all";
     status.textContent="Saving workspace availability…";
     catalogRequest("setCustomizationEnabled",{kind,enabled:checked,...(id && {id}),...(ids && {ids})});
@@ -242,7 +379,15 @@ function customizationControls(by,post,estimateDraft,desktop) {
       by("resourcePending").hidden=!pending();
       const inactive=catalog.filter(item=>isSelected(item) && !available(item));
       by("resourceInactive").hidden=!inactive.length;
-      by("resourceInactive").textContent=inactive.length+" inactive · Review";
+      const counts=[];
+      for (const [type,tab] of Object.entries(kinds)) {
+        const n=inactive.filter(item=>item.kind===type).length;
+        if (n) {
+          tab.dataset.inactive=String(n);
+          counts.push(n+" inactive "+type+(n===1 ? "" : "s"));
+        } else delete tab.dataset.inactive;
+      }
+      by("resourceInactive").textContent="Review "+counts.join(" · ");
       const total=selected.reduce((sum,item)=>sum+item.tokens,0);
       by("resourceChatTokens").textContent=Number.isFinite(total)
         ? (total ? "~"+total.toLocaleString() : "0")+" tokens in chat"
@@ -262,10 +407,10 @@ function customizationControls(by,post,estimateDraft,desktop) {
         const old=previous.get(item.id);
         if (!old || old.missing) changes.push({item,change:"Added"});
         else if (item.revision!==old.revision || item.description!==old.description || item.tokens!==old.tokens)
-          changes.push({item,change:"Modified · "+tokens(old)+" → "+tokens(item)});
+          changes.push({item,previous:old,change:"Modified · "+tokens(old)+" → "+tokens(item)});
       }
       for (const old of previous.values()) if (!old.missing && !next.has(old.id))
-        changes.push({item:{...old,missing:true},change:"Removed"});
+        changes.push({item:{...old,missing:true},previous:old,change:"Removed"});
       rescanSummary="Rescan complete. "+added+" added, "+removed+" removed, "+(changes.length-added-removed)+" modified.";
     }
     catalog=[...items];
@@ -342,6 +487,11 @@ function customizationControls(by,post,estimateDraft,desktop) {
     source.className="resource-meta";
     source.textContent=item.source;
     details.append(title,description,source);
+    if (desktop && !item.instructions && by("resourceSearchScope").value==="all") {
+      const limited=document.createElement("small");
+      limited.textContent="Metadata only";
+      title.append(limited);
+    }
     if (desktop && !item.missing && item.revision) {
       const read=document.createElement("button");
       read.type="button";
@@ -353,6 +503,15 @@ function customizationControls(by,post,estimateDraft,desktop) {
       const needle=query.value.trim(), value=item.summary || item.description || "";
       if (!item.problem) description.textContent=[value,restriction].filter(Boolean).join(" ");
       const parts=by("resourceSearchScope").value;
+      if (parts==="all") {
+        const line=item.instructions?.split(/\r?\n/).find(text=>text.toLocaleLowerCase().includes(needle.toLocaleLowerCase()));
+        if (line && !value.includes(line)) {
+          const excerpt=document.createElement("p");
+          appendSearchHighlights(excerpt,line,needle);
+          details.append(excerpt);
+          details.open=true;
+        }
+      }
       for (const el of [description,source]) {
         if ((parts==="source" && el===description) || (parts==="description" && el===source)) continue;
         if (!el.textContent.toLocaleLowerCase().includes(needle.toLocaleLowerCase())) continue;
@@ -406,12 +565,14 @@ function customizationControls(by,post,estimateDraft,desktop) {
     const nameQuery=query.value.trim().toLocaleLowerCase();
     const filtered=!!nameQuery || filter.value!=="all";
     const field=desktop ? by("resourceSearchScope").value : "name";
-    const matches=item=>Object.entries({name:item.name,source:item.source,description:item.summary || item.description})
+    const matches=item=>Object.entries({name:item.name,source:item.source,description:item.summary || item.description,instructions:item.instructions})
       .some(([key,value])=>(field==="all" || field===key) && (value || "").toLocaleLowerCase().includes(nameQuery));
     const shown=items.filter(item=>matches(item) &&
       (filter.value==="selected" ? isSelected(item) : filter.value==="disabled" ? !available(item) :
         filter.value==="inactive" ? isSelected(item) && !available(item) : true));
     if (desktop) {
+      const limited=items.filter(item=>!item.instructions).length;
+      if (field==="all" && limited) by("resourceCount").textContent+=" · "+limited+" metadata only";
       by("resourceClear").hidden=!filtered;
       by("resourceUndo").hidden=restoreSwitches?.kind!==kind;
       by("resourceUndo").textContent="Undo switches ("+(restoreSwitches?.ids.length || 0)+")";
@@ -798,12 +959,12 @@ function conversationCitation(label,target) {
     };
     discardDialog.showModal();
   }
-  for (const owner of [by("mcpDialog"), by("routerDialog")]) {
+  for (const owner of [by("mcpDialog"), by("routerDialog"), by("adoDialog")]) {
     owner.addEventListener("close", () => {
       if (discardOwner === owner && !owner.open && discardDialog.open) discardDialog.close();
     });
   }
-  const adoSettings = adoControls(by,post);
+  const adoSettings = adoControls(by,post,confirmDiscard);
   const mcpSettings = mcpServerControls(by, post, estimateDraft, confirmDiscard, !editor);
   const routerSettings = routerSettingsControls(by, post, estimateDraft, confirmDiscard, !editor);
   let before;
@@ -2962,20 +3123,73 @@ function workflowUI(by,post) {
   click("importChat",()=>post("importChat"));
   const treeActions=["treeUse","treeApply","treeRemove","treePublish"];
   let actionWorkspace,trees=[],activeTree;
-  let baseTicket=0,baseTimer,expectedBase,baseLoaded=false;
+  let baseTicket=0,baseTimer,expectedBase,baseLoaded=false,treeSuffix,diffTicket=0,treeOpener;
+  function showSourceList() {
+    diffTicket++;
+    by("treeSourcePreview").hidden=true;
+    by("treeSourceText").textContent="";
+    by("treeSourceList").hidden=false;
+  }
+  by("treeSourceBack").onclick=()=>{
+    showSourceList();
+    treeOpener?.focus();
+  };
+  by("treeChangeToggle").onclick=()=>{
+    const sources=by("treeSources");
+    sources.hidden=!sources.hidden;
+    by("treeChangeToggle").setAttribute("aria-expanded",String(!sources.hidden));
+  };
+  function sourceFiles(m) {
+    showSourceList();
+    const list=by("treeSourceList"),sources=m.sources || [];
+    const total=m.staged+m.unstaged+m.untracked;
+    by("treeChangeToggle").hidden=!total;
+    if (!total) by("treeSources").hidden=true;
+    list.replaceChildren();
+    for (const kind of ["staged","unstaged","untracked"]) {
+      const group=sources.filter(entry=>entry.kind===kind);
+      if (!group.length) continue;
+      const title=document.createElement("strong");
+      title.textContent=kind[0].toUpperCase()+kind.slice(1)+" ("+group.length+")";
+      list.append(title);
+      for (const {path} of group) {
+        const button=document.createElement("button");
+        button.type="button";
+        button.textContent=path;
+        button.onclick=()=>{
+          treeOpener=button;
+          list.hidden=true;
+          by("treeSourcePreview").hidden=false;
+          by("treeSourceName").textContent=title.textContent+" · "+path;
+          by("treeSourceText").textContent="Loading diff…";
+          by("treeSourceBack").focus();
+          post("treeSourceDiff",{kind,path,ticket:++diffTicket});
+        };
+        list.append(button);
+      }
+    }
+    if (total>sources.length) list.append((total-sources.length)+" outside this workspace.");
+  }
   function checkBase(delay=0) {
     clearTimeout(baseTimer);
     const ticket=++baseTicket;
     expectedBase=undefined;
     by("treeCreate").disabled=true;
     by("treeBase").removeAttribute("aria-invalid");
+    by("treeCreateDestination").textContent="";
     by("treeSource").textContent="Checking base commit…";
     if (!by("treeCreateForm").open || !by("treesDialog").open) return;
-    const send=()=>post("treeBase",{ticket,baseRef:by("treeBase").value.trim(),details:!baseLoaded});
+    const send=()=>post("treeBase",{ticket,baseRef:by("treeBase").value.trim(),details:!baseLoaded,title:by("treeTitle").value,suffix:treeSuffix});
     if (delay) baseTimer=setTimeout(send,delay);
     else send();
   }
+  by("treeTitle").oninput=()=>checkBase(250);
   by("treeCreateForm").ontoggle=()=>{
+    treeSuffix=undefined;
+    showSourceList();
+    by("treeSources").hidden=true;
+    by("treeChangeToggle").hidden=true;
+    by("treeChangeToggle").setAttribute("aria-expanded","false");
     baseLoaded=false;
     by("treeChanges").textContent="";
     by("treeBases").replaceChildren();
@@ -3033,7 +3247,7 @@ function workflowUI(by,post) {
     post("startProjectAction",{name:by("projectActionName").value,workspace:actionWorkspace,conversationKey});
   });
   for (const id of ["treeCreate","treeUse","treePrimary","treeApply","treeRemove","treePublish"])
-    click(id,()=>post(id,{id:by("treeList").value,title:by(id==="treePublish" ? "treePublishTitle" : "treeTitle").value,baseRef:by("treeBase").value.trim(),expectedBase:id==="treeCreate" ? expectedBase : undefined}));
+    click(id,()=>post(id,{id:by("treeList").value,title:by(id==="treePublish" ? "treePublishTitle" : "treeTitle").value,baseRef:by("treeBase").value.trim(),expectedBase:id==="treeCreate" ? expectedBase : undefined,suffix:id==="treeCreate" ? treeSuffix : undefined}));
   click("importChoice",()=>{const task=by("importList").value;by("importDialog").close();post("importChoice",{task,speaker:by("importSpeaker").value});});
   click("cancelImport",()=>by("importDialog").close());
   return m=>{
@@ -3065,10 +3279,14 @@ function workflowUI(by,post) {
         return item;
       }));
       by("rulesDialog").querySelector("[role=status]").textContent=m.truncated?"Instruction budget reached.":m.sources.length?"":"No instructions apply to this path.";
+    } else if (m.type==="treeSourceResult") {
+      if (!by("treesDialog").open || !by("treeCreateForm").open || m.ticket!==diffTicket) return;
+      by("treeSourceText").textContent=m.error || m.notice || m.diff+(m.truncated ? "\n… Preview truncated." : "");
     } else if (m.type==="treeBaseResult") {
       if (!by("treesDialog").open || !by("treeCreateForm").open || m.ticket!==baseTicket) return;
       if (m.branches) {
         baseLoaded=true;
+        sourceFiles(m);
         const branches=by("treeBases");
         branches.hidden=!m.branches.length;
         branches.replaceChildren(new Option("Choose a local branch…",""),
@@ -3076,6 +3294,10 @@ function workflowUI(by,post) {
         branches.value=m.branches.some(item=>item.name===m.baseRef) ? m.baseRef : "";
         by("treeChanges").textContent="Primary checkout · "+(m.staged || m.unstaged || m.untracked ?
           m.staged+" staged · "+m.unstaged+" unstaged · "+m.untracked+" untracked" : "Clean");
+      }
+      if (m.destination) {
+        treeSuffix=m.destination.suffix;
+        by("treeCreateDestination").textContent="Branch · "+m.destination.branch+"\nFolder · "+m.destination.path;
       }
       expectedBase=m.error ? undefined : m.base;
       by("treeCreate").disabled=!expectedBase;

@@ -456,7 +456,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 .agenda-stagger { grid-column:1/-1; justify-self:start; color:var(--accent); font-size:var(--type-meta) }
 #scheduleStagger { width:min(520px,92vw); max-height:84dvh; overflow:auto }
 #scheduleStagger form { display:flex; justify-content:flex-end; gap:8px }
-#staggerPlan {max-height:49vh; overflow:auto}
+#scheduleStagger label {display:block;margin-block:8px}
+#staggerKeep {max-width:100%}
+#scheduleOverlap, #undoStagger {color:var(--accent); overflow-wrap:anywhere}
+#staggerPlan {max-height:40vh; overflow:auto}
 #staggerPlan li { margin-block:10px; overflow-wrap:anywhere }
 #staggerPlan small,#staggerPlan strong { display:block; font-size:var(--type-meta); color:var(--secondary) }
 #staggerPlan strong { color:var(--accent) }
@@ -577,7 +580,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #quickOpenPreviewPath { flex:1 1 11rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:600 var(--type-control) var(--ui) }
 #quickOpenPreviewStatus { color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
 #quickOpenPreview:has(.quick-line-target) #quickOpenPreviewStatus { font-size:.8rem }
-.quick-repair { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px }
+.quick-repair { max-height:6rem; overflow:auto; display:flex; flex-wrap:wrap; gap:5px; margin-top:7px }
 #quickOpenRangeActions:not([hidden]) { display:flex; gap:5px; flex-wrap:wrap; flex:none }
 #quickOpenRangeActions #quickOpenAttach { background:var(--accent); color:var(--on-accent) }
 #quickOpenPreviewText:empty { display:none }
@@ -671,6 +674,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 .file-text-group { padding:8px 0 }
 #chatSearchNavigation:not([hidden]) { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; padding:4px 8px; border-bottom:1px solid var(--side-edge) }
+#chatSearchOrder { font:var(--type-meta) var(--ui); max-width:min(100%,22rem); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--secondary) }
+#chatSearchNavigation[data-local] #chatSearchWithin { color:var(--accent); font-weight:600; font-size:var(--type-control) }
 #chatSearchNavigation button { font:500 var(--type-meta) var(--ui); padding:3px 6px }
 #chatLocalOption, #chatSearchWithin { font:var(--type-meta) var(--ui); color:var(--secondary) }
 #chatLocalOption:not([hidden]), #sideMatchRules label:not([hidden]) { display:flex; gap:4px; align-items:center }
@@ -745,11 +750,12 @@ body.side-collapsed #workspaceSidebar { display:none }
 #fileTextExcerpts .excerpt-find { display:flex; flex-wrap:wrap; gap:5px; align-items:center; font-size:var(--type-meta); justify-content:flex-end }
 #fileTextExcerpts mark[aria-current] { outline:2px solid var(--text); outline-offset:1px }
 #fileTextExcerpts .excerpt-header label { display:flex; gap:4px; padding:6px; align-items:center; cursor:pointer; font:500 var(--type-meta) var(--ui) }
-#fileTextExcerpts:not([hidden]) + #fileTextBatch :is(#fileTextSelectedLines,#fileTextClearSelection,#fileTextSelection) { display:none }
+#fileTextExcerpts:not([hidden]) + #fileTextBatch :is(#fileTextSelectedLines,#fileTextClearSelection,#fileTextClearResults,#fileTextSelection) { display:none }
 #fileTextExcerpts mark { background:var(--accent); color:var(--on-accent); border-radius:2px }
 #fileTextSelectedLines button:focus-visible { outline-offset:-2px }
 #fileTextBatchNotice { flex-basis:100%; margin:0; overflow-wrap:anywhere; color:var(--text) }
 #fileTextBatchNotice:empty { display:none }
+#fileTextSetAside { max-width:min(16em,100%) }
 #fileTextExcerpts { min-height:0; flex:1; overflow:auto; overflow-wrap:anywhere; padding:4px }
 #fileTextExcerpts section { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; border-block-start:1px solid var(--side-edge) }
 #fileTextDialog #fileTextExcerpts input[type=checkbox] { min-height:0; padding:0 }
@@ -1520,7 +1526,7 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
   & #diffProgress .diff-review-actions { flex-basis:auto }
 }
 #sideSelectionStatus { overflow-wrap:anywhere }
-#quickParts:not([hidden]) { display:flex; flex-wrap:wrap; gap:4px; flex-basis:100% }
+#quickParts:not([hidden]) { max-height:6rem; overflow:auto; display:flex; flex-wrap:wrap; gap:4px; flex-basis:100% }
 #quickParts [aria-pressed="true"] { color:var(--accent); background:var(--side-selected) }
 #fileReader :is(#sideRangeHelp,#sideSelectionStatus,#sideTurnStatus) button { margin:2px; padding:4px 8px; color:var(--accent); background:var(--side-selected); font:inherit }
 #projectDiffPages:not([hidden]) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:var(--type-meta) }
@@ -1968,6 +1974,13 @@ body.compact-diff #workspaceSidebar { display:none }
 
 #projectScopePreview { display:block; font-size:var(--type-meta); overflow-wrap:anywhere; max-height:4.5em; overflow:auto }
 #sideProjectsPane #projectChats .project-match-group { flex-wrap:wrap }
+.project-search-options { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:var(--type-meta) }
+.project-search-options label { display:flex; align-items:center; gap:4px }
+#projectChats .project-match-group details[open] summary {
+  position:sticky; top:0; z-index:2; background:var(--side-bg); overflow-wrap:anywhere; line-height:1.35;
+  border-bottom:1px solid var(--side-edge);
+}
+#projectChats .project-match-group details button { scroll-margin-block-start:5em }
 #projectChats .project-match-group details { flex-basis:100%; min-width:0; padding:0 6px 6px 14px }
 #projectChats .project-match-group summary { cursor:pointer; padding:4px; color:var(--accent); font-size:var(--type-meta) }
 #projectChats .project-match-count { color:var(--accent); font-size:var(--type-meta) }

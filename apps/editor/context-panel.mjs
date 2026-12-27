@@ -137,6 +137,24 @@ export function contextPanel(api,getEngine,post) {
   const restoredTabs=new Map();
   let draftKey, draftWorkspace, source, result, setupAttachments;
   let removedAttachment, pendingBatch, skippedBatch;
+  // Do not put original files in saved drafts or outgoing attachments. Keep
+  // lineage only as long as a live snapshot is holding onto it.
+  const trims=new WeakMap();
+  function priorTrim(item) {
+    const prior=trims.get(item);
+    return prior && prior.keys.every(id=>attachments.has(id)) ? prior : undefined;
+  }
+  async function undoTrim({id,draftKey:key,original}) {
+    const current=attachments.get(id), prior=priorTrim(current);
+    if (!key || key!==draftKey || !prior) return;
+    const target=original ? prior.root : prior;
+    const next=new Map();
+    for (const [k,v] of attachments) {
+      if (k===prior.keys[0]) next.set(target.id,target.item);
+      else if (!prior.keys.includes(k)) next.set(k,v);
+    }
+    await replace(next,undefined,{replacedId:prior.keys[0],replacementId:target.id,updatedSource:true});
+  }
   let mentionSearch, mentionResults;
   function clearMentions() {
     mentionSearch?.abort();
@@ -292,9 +310,17 @@ export function contextPanel(api,getEngine,post) {
     const engine=await getEngine();
     if (key!==draftKey || attachments.get(id)!==item) return;
     // Slice only the immutable snapshot. Persist the entire group and its undo atomically.
-    const fragments=ranges.map(([startLine,endLine])=>{
-      const text=lines.slice(startLine-first,endLine-first+1).join("");
-      const replacement=engine.selection(item.name,startLine,endLine,text);
+    // Excerpt coordinates include the generated headings and blank separators.
+    // Intersect with real source intervals before making any new snapshots.
+    const spans=item.excerptParts ? ranges.flatMap(([low,high])=>item.excerptParts.flatMap(({at,start,end})=>{
+      const a=Math.max(low,at), b=Math.min(high,at+end-start);
+      return a>b ? [] : [{a,b,startLine:start+a-at,endLine:start+b-at}];
+    })) : ranges.map(([a,b])=>({a,b,startLine:a,endLine:b}));
+    if (!spans.length || spans.length>8) throw Error("Select between one and eight source ranges, excluding headings.");
+    const name=item.excerptParts ? item.name.slice(0,-" · excerpts".length) : item.name;
+    const fragments=spans.map(({a,b,startLine,endLine})=>{
+      const text=lines.slice(a-first,b-first+1).join("");
+      const replacement=engine.selection(name,startLine,endLine,text);
       const range=item.sourceRange;
       if (item.sourcePath) replacement.sourcePath=item.sourcePath;
       if (range || item.sourcePath) replacement.sourceRange={
@@ -305,12 +331,17 @@ export function contextPanel(api,getEngine,post) {
       return replacement;
     });
     if (fragments.length===1 && fragments[0].text===item.text) return;
-    if (combine===true && fragments.length>1) {
-      // A disjoint excerpt has no continuous source range. Keep the original
-      // line labels in an independent text snapshot, with the usual trim undo.
-      const text=fragments.map((part,i)=>"Lines "+ranges[i].join("–")+"\n"+part.text).join("\n");
+    if ((combine===true || spans.length>ranges.length) && fragments.length>1) {
+      const excerptParts=[];
+      let text="";
+      for (const {startLine:start,endLine:end,text:part} of fragments) {
+        if (text) text+="\n";
+        text+="Lines "+start+"–"+end+"\n";
+        excerptParts.push({at:1+text.match(/\r\n?|\n/g).length,start,end});
+        text+=part;
+      }
       if (Buffer.byteLength(text)>textLimit) throw Error("Shorten the combined excerpt to 64 KB.");
-      fragments.splice(0,fragments.length,{kind:"text",name:item.name+" · excerpts",text});
+      fragments.splice(0,fragments.length,{kind:"text",name:name+" · excerpts",text,excerptParts});
     }
     const next=new Map(), replacementIds=[];
     for (const [key,value] of attachments) {
@@ -318,6 +349,10 @@ export function contextPanel(api,getEngine,post) {
       else next.set(key,value);
     }
     const label=attachmentNames(attachments)[Array.from(attachments.keys()).indexOf(id)];
+    const parent=priorTrim(item);
+    const previous={id,item,keys:replacementIds,spans:spans.map(({startLine,endLine})=>[startLine,endLine]),
+      root:parent?.keys.length===1 ? parent.root : {id,item}};
+    for (const fragment of fragments) trims.set(fragment,previous);
     const replacementId=replacementIds[0];
     await replace(next,{id,label,previous:attachments,replacementId,replacementIds},{replacedId:id,replacementId,updatedSource:true});
   }
@@ -671,6 +706,9 @@ export function contextPanel(api,getEngine,post) {
           catch (error) { post("attachmentRangeError",{id:message.id,message:error.message}); }
           break;
         }
+        case "undoAttachmentTrim":
+          await undoTrim(message);
+          break;
         case "undoAttachmentRemoval": {
           if (removedAttachment && message.draftKey===draftKey && message.id===removedAttachment.id) {
             const replacedId=removedAttachment.replacementId;
@@ -731,7 +769,8 @@ export function contextPanel(api,getEngine,post) {
             const prose=item.kind==="missing" || [".txt",".text"].includes(extension) || /^readme$/i.test(item.name);
             const sourceLocation=api.readAttachmentSource && !isDiff(item) && item.kind!=="missing"
               ? {path:item.sourceRange?.path ?? item.sourcePath,repository:item.sourceRange?.repository,
-                  startLine:item.startLine ?? 1,endLine:item.endLine} : undefined;
+                  startLine:item.startLine ?? 1,endLine:item.endLine,excerptParts:item.excerptParts,
+                  trimRanges:priorTrim(item)?.spans} : undefined;
             post("attachmentPreview",{id:message.id,name,format:markdown ? "markdown" : prose ? "prose" : "source",
               ...(sourceLocation && {sourceLocation}), canTrim:item.kind!=="missing" && !isDiff(item),
               text:item.kind==="missing" ? "This saved attachment is unavailable. Reattach it from the composer or remove it." : item.text});

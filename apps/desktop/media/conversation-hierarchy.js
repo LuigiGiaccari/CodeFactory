@@ -517,10 +517,18 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   const fileViews=new Map();
   // Store positions only for this result revision. Output stays in the saved journal.
   const logViews=new Map();
+  function unopenedFailures(key,count,open) {
+    const button=by("reviewUnopened"), seen=logViews.get(key)?.seen;
+    const remaining=count-(seen?.size || 0);
+    button.hidden=!(remaining>0 && count>1);
+    button.textContent="Next unopened ("+remaining+")";
+    button.onclick=open;
+  }
   function outputControls(output,failures,key) {
     const field=by("reviewLogQuery"), count=by("reviewLogCount"), copy=by("reviewLogCopy");
     const back=by("reviewLogPrev"), next=by("reviewLogNext"), picker=by("reviewCommandPicker"), scope=by("reviewLogScope");
-    const body=by("reviewPreviewBody");
+    const body=by("reviewPreviewBody"), other=by("reviewLogOther");
+    other.hidden=by("reviewUnopened").hidden=true;
     body.onscroll=output.onscroll=null;
     output.replaceChildren();
     field.value=count.textContent="";
@@ -533,7 +541,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       return;
     }
     field.disabled=copy.disabled=false;
-    const saved=logViews.get(key) || {at:0,scope:"one",views:new Map()};
+    const saved=logViews.get(key) || {at:0,scope:"one",views:new Map(),seen:new Set()};
     logViews.set(key,saved);
     if (logViews.size>20) logViews.delete(logViews.keys().next().value);
     scope.value=saved.scope;
@@ -541,6 +549,15 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const render=(reveal=true)=>{
       body.onscroll=output.onscroll=null;
       saved.at=at;
+      saved.seen.add(at);
+      unopenedFailures(key,failures.length,()=>{
+        const first=failures.findIndex((_,i)=>!saved.seen.has(i));
+        if (first<0) return;
+        picker.value=String(first);
+        picker.onchange();
+        by("reviewPreviewEvidence").open=true;
+        picker.focus();
+      });
       picker.value=String(at);
       const entry=failures[at], failure=by("reviewPreviewFailure");
       failure.querySelector("span").textContent=entry.reason;
@@ -572,7 +589,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     };
     function search(restore=false) {
       const id=scope.value==="all" ? "all" : at;
-      state=restore && saved.views.get(id) || {query:field.value,index:0,top:0};
+      const prior=restore && saved.views.get(id);
+      state=prior || {query:field.value,index:0,top:0};
       saved.views.set(id,state);
       field.value=state.query;
       total=0;
@@ -583,7 +601,20 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         return offset;
       });
       if (total) at=offsets.findLastIndex(offset=>offset<=state.index);
-      render(!restore);
+      other.hidden=true;
+      if (!total && pattern && id!=="all" && failures.length>1) {
+        let elsewhere=0,commands=0;
+        for (const [i,entry] of failures.entries()) {
+          if (i===id) continue;
+          const before=elsewhere;
+          for (const _ of entry.output.matchAll(pattern)) elsewhere++;
+          if (elsewhere>before) commands++;
+        }
+        other.hidden=!elsewhere;
+        other.textContent=elsewhere+(elsewhere===1?" match":" matches")+" in "+commands+" other command"+(commands===1?"":"s")+" →";
+        other.onclick=()=>{scope.value=saved.scope="all";search();field.focus();};
+      }
+      render(!prior);
     }
     function move(step) {
       if (!total) return;
@@ -597,7 +628,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     };
     back.onclick=()=>move(-1);
     next.onclick=()=>move(1);
-    scope.onchange=()=>{saved.scope=scope.value;search();};
+    scope.onchange=()=>{saved.scope=scope.value;search(true);};
     picker.onchange=()=>{
       at=Number(picker.value);
       scope.value=saved.scope="one";
@@ -631,7 +662,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       if (!dialog.open || dialog.reading!==task) return;
       list.replaceChildren(...files.map(({path,diffs})=>{
         const details=document.createElement("details"), summary=document.createElement("summary");
-        summary.textContent=path;
+        summary.textContent=details.dataset.path=path;
         details.append(summary);
         details.open=view ? view.expanded.has(path) : files.length===1;
         if (diffs.length) details.append(...diffs.map(recordedDiffBlock));
@@ -645,7 +676,9 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       }));
       const entries=[...list.children];
       const mode=by("reviewSearchMode"), back=by("reviewHitBack"), next=by("reviewHitNext");
+      const side=by("reviewLineSide"), reveal=by("reviewRevealHit");
       mode.value=view?.mode || "path";
+      side.value=view?.side || "";
       let hits=[], index=0, shown=0;
       const move=step=>{
         hits[index]?.removeAttribute("aria-current");
@@ -656,11 +689,17 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
           hit.setAttribute("aria-current","true");
           hit.scrollIntoView({block:"nearest",inline:"nearest"});
         }
+        reveal.hidden=!hits.length;
+        for (const item of entries) {
+          const n=item.querySelectorAll("mark").length, here=item.contains(hits[index] || null);
+          item.firstChild.textContent=item.dataset.path+(n ? " · "+n+(n===1?" hit":" hits")+(here?" · current":"") : "");
+        }
         by("reviewFilesCount").textContent=shown+" of "+entries.length+" files"+
           (mode.value==="text" && field.value ? " · "+(hits.length ? (index+1)+" of "+hits.length+" hits" : "No hits") : "");
       };
       const filter=()=>{
         const patch=mode.value==="text", needle=field.value.trim();
+        side.hidden=!patch;
         field.placeholder=patch ? "Find in patches" : "Filter by path";
         field.setAttribute("aria-label",field.placeholder);
         shown=0;
@@ -671,10 +710,10 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
             if (!patch && !line.querySelector("mark")) continue;
             const text=line.textContent;
             line.replaceChildren();
-            appendSearchHighlights(line,text,patch ? needle : "");
+            appendSearchHighlights(line,text,patch && (!side.value || line.classList.contains(side.value)) ? needle : "");
           }
           item.hidden=!!needle && (patch ? !item.querySelector("mark") :
-            !item.firstChild.textContent.toLowerCase().includes(needle.toLowerCase()));
+            !item.dataset.path.toLowerCase().includes(needle.toLowerCase()));
           if (!item.hidden) shown++;
         }
         hits=[...list.querySelectorAll("mark")];
@@ -683,7 +722,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         by("reviewExpand").disabled=by("reviewCollapse").disabled=!shown;
         move(0);
       };
-      field.oninput=mode.onchange=filter;
+      field.oninput=side.onchange=mode.onchange=filter;
+      reveal.onclick=()=>move(0);
       field.onkeydown=event=>{
         if (mode.value==="text" && event.key==="Enter") {event.preventDefault();move(event.shiftKey ? -1 : 1);}
       };
@@ -698,7 +738,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       let top=list.scrollTop;
       list.onscroll=()=>{if (dialog.open) top=list.scrollTop;};
       dialog.onclose=()=>{
-        fileViews.set(key,{query:field.value,mode:mode.value,index,top,expanded:new Set(entries.filter(el=>el.open).map(el=>el.firstChild.textContent))});
+        fileViews.set(key,{query:field.value,mode:mode.value,side:side.value,index,top,expanded:new Set(entries.filter(el=>el.open).map(el=>el.dataset.path))});
         if (fileViews.size>20) fileViews.delete(fileViews.keys().next().value);
       };
     } catch (error) {
@@ -743,6 +783,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     failure.hidden=true;
     const evidence=by("reviewPreviewEvidence"), output=by("reviewPreviewOutput");
     const keepExpanded=dialog.open && evidence.open;
+    evidence.openNext=false;
     evidence.open=false;
     outputControls(output,[]);
     previous.disabled=next.disabled=false;
@@ -772,7 +813,18 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       output.textContent="Loading output…";
       try {
         const failures=await api.organizeConversation({...target,action:"reviewCommandOutput"});
-        if (active()) outputControls(output,failures,JSON.stringify(target));
+        if (active()) {
+          outputControls(output,failures,JSON.stringify(target));
+          if (evidence.openNext) {
+            evidence.openNext=false;
+            const picker=by("reviewCommandPicker");
+            if (picker.value!==String(evidence.requested)) {
+              picker.value=String(evidence.requested);
+              picker.onchange();
+            }
+            picker.focus();
+          }
+        }
       } catch(error) {
         if (active()) output.textContent=error.message;
       }
@@ -807,6 +859,15 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       files.disabled=!result.fileCount;
       files.onclick=()=>void inspectFiles(target,row.title);
       if (result.failure) {
+        const viewKey=JSON.stringify(target);
+        unopenedFailures(viewKey,result.failureCount,()=>{
+          const seen=logViews.get(viewKey)?.seen;
+          let pending=0;
+          while (seen?.has(pending)) pending++;
+          evidence.openNext=true;
+          evidence.requested=pending;
+          evidence.open=true;
+        });
         by("reviewFailureLabel").textContent=result.failureCount>1 ? "Failure 1 of "+result.failureCount : "Failed command";
         failure.querySelector("span").textContent=result.failure.reason;
         failure.querySelector("code").textContent=result.failure.command;

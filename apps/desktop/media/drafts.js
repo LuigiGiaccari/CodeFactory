@@ -133,7 +133,50 @@ function createDraftBrowser(by,api,storage,showComposer) {
       remember(key,false);
     }
   }
+  let closeCheck=0;
+  async function describeClose(active) {
+    const ticket=++closeCheck;
+    const dialog=by("closeConversationTabDialog"), list=by("closeDraftList");
+    const keys=new Set(localKeys());
+    if (active && currentKey) keys.add(currentKey);
+    let unsaved=0, saved=0, queued=0;
+    const labels=new Map();
+    for (const key of keys) {
+      const row=localDraft(key), pending=composer(key).pending;
+      let count=0;
+      try { count=JSON.parse(pending || "[]").length || 0; } catch { count=row.queued ? 1 : 0; }
+      const hasDraft=!!(row.files?.length || row.text.trim() || (active && key===currentKey && !count));
+      if (row.saved) saved++;
+      else {
+        if (hasDraft) unsaved++;
+        queued+=count;
+      }
+      labels.set(key,[row.saved ? "saved copy" : hasDraft ? "private draft" : "",count ? count+" queued" : ""].filter(Boolean).join(" · "));
+    }
+    const label=[unsaved && unsaved+" private draft"+(unsaved===1 ? "" : "s"),
+      queued && queued+" queued message"+(queued===1 ? "" : "s")].filter(Boolean).join(" and ");
+    by("closeConversationTabHeading").textContent=label ? "Close this tab with "+label+"?" : "Close this tab?";
+    by("confirmCloseConversationTab").textContent=keys.size>1 && label ? "Discard "+label+" and close" : "Discard and close";
+    list.replaceChildren();
+    function populate(rows) {
+      list.replaceChildren();
+      for (const [key,description] of labels) {
+        const row=rows.find(item=>item.key===key);
+        const title=row?.first || key.endsWith(".new") ? "New conversation" : row?.title || "Chat "+key.slice(-8);
+        const entry=document.createElement("li");
+        entry.textContent=title+" · "+description;
+        list.append(entry);
+      }
+    }
+    populate([]);
+    if (saved) by("closeConversationTabStatus").textContent+=" "+saved+" saved "+(saved===1?"copy stays":"copies stay")+" in Drafts.";
+    try {
+      const rows=await api.listDrafts([...keys],false);
+      if (ticket===closeCheck && dialog.open) populate(rows);
+    } catch { /* The local inventory is still available offline. */ }
+  }
   if (api.secondary) privateDraftGuard={
+    describeClose,
     keys:()=>localKeys().filter(key=>key!==currentKey && !isSaved(key)),
     save
   };
@@ -221,6 +264,11 @@ function createDraftBrowser(by,api,storage,showComposer) {
     appendSearchHighlights(node,value,needle);
     return node;
   }
+  const privacyFilter=by("draftPrivateOnly");
+  privacyFilter.onclick=()=>{
+    privacyFilter.ariaPressed=String(privacyFilter.ariaPressed!=="true");
+    render();
+  };
   function render() {
     detail.textContent="";
     const needle=query.value.trim().toLowerCase();
@@ -228,7 +276,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
     filters.textContent=active ? "Filters ("+active+")" : "Filters";
     list.replaceChildren();
     const today=new Date().toDateString();
-    let previous;
+    let previous,privateCount=0;
     for (const row of rows) {
       if ((project.value && project.value!==projectKey(row)) || (folder.value && folder.value!==row.folder)) continue;
       const title=row.first ? "New conversation" : row.title || "Untitled conversation";
@@ -236,6 +284,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
       const fileNeedle=needle.replaceAll("\\","/");
       const matchesFile=file=>file.name.toLowerCase().includes(fileNeedle) || file.path?.toLowerCase().includes(fileNeedle);
       if (index<0 && !title.toLowerCase().includes(needle) && !row.files.some(matchesFile)) continue;
+      if (row.private) privateCount++;
+      else if (privacyFilter.ariaPressed==="true") continue;
       const li=document.createElement("li"), button=document.createElement("button");
       button.type="button";
       // Only group adjacent visible results, keeping the global recency order.
@@ -365,6 +415,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
       if (attachments) li.append(attachments);
       list.append(li);
     }
+    privacyFilter.textContent=(privacyFilter.ariaPressed==="true" ? "Show all · " : "Private only · ")+privateCount;
+    privacyFilter.hidden=privacyFilter.ariaPressed!=="true" && !privateCount;
     const count=list.childElementCount;
     searchTabs.hidden=!!count || tabs.value==="all";
     status.textContent=count ? count+" draft"+(count===1?"":"s")+" · Most recent first"
@@ -416,16 +468,27 @@ function createDraftBrowser(by,api,storage,showComposer) {
       if (document.activeElement===query) query.select();
     } catch (error) {if (ticket===generation) status.textContent=error.message;}
   }
+  by("findTabDrafts").onclick=()=>{
+    by("tabSwitcher").close();
+    tabs.value="all";
+    query.value=by("tabQuery").value;
+    privacyFilter.ariaPressed="false";
+    dialog.showModal();
+    query.focus();
+    void load();
+  };
   by("reviewTabDrafts").onclick=()=>{
     by("closeConversationTabDialog").close();
     if (!dialog.open) dialog.showModal();
     tabs.value="current";
+    privacyFilter.ariaPressed="false";
     query.value="";
     void load();
   };
   by("draftsToggle").onclick=async()=>{
     const view=await api.draftView();
     if (dialog.open) return;
+    privacyFilter.ariaPressed="false";
     tabs.value=view?.all ? "all" : "current";
     query.value=view?.query || "";
     filters.ariaExpanded=saved?.expanded || "false";

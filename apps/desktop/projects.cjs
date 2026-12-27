@@ -144,14 +144,14 @@ async function conversationSearchPage(locations,query,signal,searchSessions,curs
   return {groups};
 }
 
-async function searchProjectSessions(project,home,query,signal,searchSessions,worktrees,scope,cursor,catalog) {
+async function searchProjectSessions(project,home,query,signal,searchSessions,worktrees,scope,cursor,catalog,flags) {
   const rows = [];
   const {locations,missing} = catalog || await projectLocations(project,worktrees);
   if (scope != null && (!locations.some(location=>location.folder === scope.folder) ||
       (scope.treeId != null && !locations.some(location => location.folder === scope.folder && location.treeId === scope.treeId))))
     throw Error("That search location is unavailable. Choose another folder or worktree.");
   const selected = locations.filter(location => !scope || (location.folder === scope.folder && (!scope.treeId || location.treeId === scope.treeId)));
-  const page = await conversationSearchPage(selected.map(location=>({home,...location})),query,signal,searchSessions,cursor);
+  const page = await conversationSearchPage(selected.map(location=>({home,...location})),query,signal,searchSessions,cursor,false,"all",flags);
   for (const {titleMatch,matches,...chat} of page.groups) {
     if (titleMatch) rows.push({...chat,snippet:titleMatch});
     for (const hit of matches) rows.push({...chat,...hit});

@@ -513,7 +513,9 @@
       if (!count) by("status").textContent="Excerpt batch removed.";
       else showDesktopConfirmation(by("status"),count===1 ? "One excerpt attached." : count+" excerpts attached.","attachment");
       by("prompt").focus({preventScroll:true});
-    });
+    },
+    ({path,repository,line})=>api.files({action:"peek",path,workspaceKey,atLine:line,
+      page:{startLine:Math.max(1,line-2),endLine:line+2},...searchScope(repository || "")}));
   document.addEventListener("open-source-location",event => {
     const ref = event.detail;
     if (ref.workspaceKey !== workspaceKey) return;
@@ -918,7 +920,7 @@
     const more=readingSearch.projectId ? projectPane.continuation : searchResult?.continuation;
     const pending=readingSearch.projectId ? projectPane.pending : pendingSearch;
     by("chatSearchPosition").textContent=!current ? "Search: "+readingSearch.query :
-      "Match "+current+" of "+total+(more ? " loaded" : "");
+      (readingSearch.projectId ? "Message " : "Match ")+current+" of "+total+(more ? " loaded" : "");
     const chat=messages.filter(item=>searchGroupKey(item.group)===readingSearch.group);
     const position=messagePosition(chat), item=chat[position]?.hit;
     const local=item && matchCount(chat.slice(0,position).map(entry=>entry.hit))+readingSearch.occurrence+1;
@@ -926,6 +928,25 @@
     by("chatSearchWithin").textContent=item ? (item.turn ? "Turn "+item.turn+" · " : "")+local+" of "+count+" in chat" : "";
     by("chatLocalOption").hidden=!item || !!readingSearch.projectId;
     const lock=thisChat.checked && !readingSearch.projectId;
+    searchNavigation.toggleAttribute("data-local",lock);
+    const order=by("chatSearchOrder");
+    order.hidden=!!readingSearch.projectId || !item;
+    order.textContent="“"+readingSearch.query+"” · Newest first";
+    order.title=order.textContent;
+    const within=by("chatSearchWithin"), overall=by("chatSearchPosition");
+    if (lock) {
+      overall.before(within);
+      overall.textContent=current+" of "+total+" overall"+(more ? " loaded" : "");
+    } else within.before(overall);
+    for (const [id,label,step] of [["nextChatHit","Next",1],["previousChatHit","Previous",-1]]) {
+      const button=by(id);
+      const occurrence=readingSearch.occurrence+step;
+      const same=item && occurrence>=0 && occurrence<(item.snippet.occurrences || 1);
+      const next=same ? item : (lock ? chat[position+step] : messages[index+step])?.hit;
+      const direction=same ? "same message" : item && next && next.turn!==item.turn &&
+        (lock || messages[index+step]?.group===messages[index]?.group) ? next.turn>item.turn ? "newer" : "older" : "";
+      button.title=[label+" search match",direction,next?.turn && "turn "+next.turn].filter(Boolean).join(" · ");
+    }
     by("previousChatHit").disabled=lock ? !local || local<=1 : current<=1;
     by("nextChatHit").disabled=lock ? !local || local===count && (current!==total || !more || pending) :
       !current || (current===total && (!more || pending));
@@ -1477,40 +1498,53 @@
             if (!excerpts.has(signature)) excerpts.set(signature,[]);
             excerpts.get(signature).push(hit);
           }
+          const slots=new Map();
+          for (const hit of group.matches) {
+            const slot=document.createElement("div");
+            slots.set(hit,slot);
+            more.append(slot);
+          }
           for (const hits of excerpts.values()) {
-            const first=hits[0];
-            if (first!==group.matches[0]) more.append(matchButton(first));
+            const first=hits[0], slot=slots.get(first);
+            if (first!==group.matches[0]) slot.append(matchButton(first));
             if (hits.length===1) continue;
-            const toggle=document.createElement("button"), details=document.createElement("div");
+            const toggle=document.createElement("button");
             toggle.type="button";
             toggle.className="side-repeat-toggle";
             toggle.dataset.searchKey=key+".repeat."+first.index;
             if (toggle.dataset.searchKey===oldFocus) refocus=toggle;
-            details.id=more.id+"-repeat-"+first.index;
-            toggle.setAttribute("aria-controls",details.id);
-            const turns=hits.map(hit=>hit.turn).filter(Boolean);
-            const from=Math.min(...turns), to=Math.max(...turns);
-            const range=turns.length ? (from===to ? " · Turn "+from : " · Turns "+from+"–"+to) : "";
+            const turns=[...new Set(hits.map(hit=>hit.turn).filter(Boolean))].sort((a,b)=>a-b);
+            const spans=[];
+            for (const turn of turns) {
+              if (spans.at(-1)?.[1]===turn-1) spans.at(-1)[1]=turn;
+              else spans.push([turn,turn]);
+            }
+            const range=turns.length ? (turns.length===1 ? " · Turn " : " · Turns ")+
+              spans.map(([a,b])=>a===b ? a : a+"–"+b).join(", ") : "";
             toggle.append(hits.length+" identical excerpts"+range,sidebarGlyph("icon-chevron-down"));
             const repeated=hits.slice(1);
+            // Put repeated rows back in journal order, around unique replies.
+            toggle.setAttribute("aria-controls",repeated.map(hit=>slots.get(hit).id=more.id+"-repeat-"+hit.index).join(" "));
             const disclose=open=>{
               toggle.setAttribute("aria-expanded",String(open));
-              details.hidden=!open;
-              if (!open || details.childElementCount) return;
               for (const hit of repeated) {
+                const details=slots.get(hit);
+                details.hidden=!open;
+                if (!open || details.childElementCount) continue;
                 const button=matchButton(hit);
                 if (hit.turn) button.querySelector(".side-match-role").prepend("Turn "+hit.turn+" · ");
                 details.append(button);
               }
             };
             toggle.onclick=()=>{
-              if (details.hidden) expandedRepeats.add(first);
+              const opening=toggle.ariaExpanded!=="true";
+              if (opening) expandedRepeats.add(first);
               else expandedRepeats.delete(first);
-              disclose(details.hidden);
+              disclose(opening);
               updateSidebarMatch();
             };
             disclose(expandedRepeats.has(first) || (readingSearch?.group===key && repeated.some(hit=>hit.index===readingSearch.index)));
-            more.append(toggle,details);
+            slot.append(toggle);
           }
         }
         total.onclick = () => {
@@ -1752,6 +1786,7 @@
     const activeOptions=Number(sideCase.checked)+Number(sideWhole.checked)+Number(titles && titleWords.checked);
     by("sideResetFilters").hidden = !activeOptions && chatScope.value === "all" && chatMatch.value === "all";
     searchFilters.textContent=activeOptions ? "Filters ("+activeOptions+")" : "Filters";
+    updateRuleChips();
     (oldAction ? conversationMenu.triggerFor(oldAction) : refocus)?.focus({ preventScroll:true });
   }
   function searchScrollArea() {
@@ -1773,8 +1808,16 @@
     filter.oninput();
     filter.focus();
   };
+  function updateRuleChips() {
+    for (const [field,id] of [[sideCase,"sideClearCase"],[sideWhole,"sideClearWhole"],[titleWords,"sideClearWords"]]) {
+      const chip=by(id);
+      chip.hidden=!searchOptions.hidden || field.parentElement.hidden || !field.checked;
+      chip.onclick=()=>{field.checked=false;filter.oninput();filter.focus();};
+    }
+  }
   function showSearchFilters(show) {
-    searchOptions.hidden = !show;
+    searchOptions.hidden=!show;
+    updateRuleChips();
     searchFilters.setAttribute("aria-expanded",String(show));
   }
   searchFilters.onclick = () => showSearchFilters(searchOptions.hidden);
@@ -1926,7 +1969,13 @@
     }
     treeSplit.reveal();
   }
+  const splitSelection=by("sideSplitSelection");
+  function inspectParts(start,end) {
+    const folder=treePicker.options.length>1 ? [...treePicker.options].find(option=>option.value===selectedRepository)?.text : "";
+    quickOpen.open((folder ? folder+"::" : "")+selectedFile+":"+start+"-"+end);
+  }
   function updateSelection() {
+    splitSelection.hidden=true;
     const start=filePreview.selectionStart, end=filePreview.selectionEnd;
     let message=previewId ? "Highlight text to attach · 0 of 256 lines" : "";
     let valid=false, selectedRows=0, label="", reference="";
@@ -1949,7 +1998,11 @@
         const folder=treePicker.options.length>1 ? [...treePicker.options].find(option=>option.value===selectedRepository)?.text : "";
         reference=(folder ? folder+"::" : "")+selectedFile+":"+(first+firstIndex)+(count>1 ? "-"+(first+lastIndex) : "");
       }
-      if (!valid) message+=" · Shorten the selection.";
+      if (!valid) {
+        message+=" · Review "+Math.ceil(count/256)+" parts to attach complete lines.";
+        splitSelection.hidden=false;
+        splitSelection.onclick=()=>inspectParts(first+firstIndex,first+lastIndex);
+      }
       else {
         const source=filePreview.textContent;
         const excerpt=source.slice(sourceOffset(source,start),sourceOffset(source,end));
@@ -1996,14 +2049,15 @@
     let error="";
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start<1 || end<start)
       error="Start at line 1 or later. Leave Last line blank or enter a line at or after First line.";
-    else if (end-start+1>256) error="Choose at most 256 lines.";
     else if (previewLines?.eof && end>previewLines.last)
       error=previewLines.last ? "This file ends at line "+previewLines.last+"." : "This file is empty.";
     rangeForm.querySelector("button").disabled=!!error || !previewId;
     const help=by("sideRangeHelp");
-    help.textContent=rangeStart.value || rangeEnd.value ? error : "";
+    const paged=end-start>=256 && (start<previewLines?.first || end>previewLines?.last);
+    help.textContent=rangeStart.value || rangeEnd.value ? error ||
+      (paged ? "Read this range in parts of up to 256 lines." : "") : "";
     const last=previewLines?.last;
-    if (previewLines?.eof && start>0 && start<=last && end>last && last-start<256) {
+    if (previewLines?.eof && start>0 && start<=last && end>last) {
       const use=document.createElement("button");
       use.type="button";
       use.textContent="Use lines "+start+"–"+last;
@@ -2054,7 +2108,9 @@
     event.preventDefault();
     if (!validateRange()) return;
     const start=rangeStart.valueAsNumber, end=lastRequestedLine();
-    if (!highlightLines(start,end)) void preview(selectedFile,{page:{startLine:start,endLine:end},highlightRange:true,
+    if (highlightLines(start,end)) return;
+    if (end-start>=256) return inspectParts(start,end);
+    void preview(selectedFile,{page:{startLine:start,endLine:end},highlightRange:true,
       repository:selectedRepository,repositoryLabel:selectedRepositoryLabel});
   };
   let pickerPosition;
@@ -2093,7 +2149,7 @@
       if (e.target === filePreview) selectionCleared = false;
       else if (readerChanges.contains(e.target) || readerHunk.contains(e.target)) return;
       else if (selectionStatus.contains(e.target) || lineNumbers.contains(e.target) || by("fileCompareDialog").contains(e.target) || e.target===by("backToComparison")) return;
-      else if (!fileReader.hidden && e.target !== addSelection && e.target !== askSelection && e.target !== copyReference && !by("sidePinFile").contains(e.target) &&
+      else if (!fileReader.hidden && e.target !== splitSelection && e.target !== addSelection && e.target !== askSelection && e.target !== copyReference && !by("sidePinFile").contains(e.target) &&
           !backToChat.contains(e.target) && !viewToggle.contains(e.target) && !viewActions.contains(e.target) &&
           e.target !== by("fileTreeDivider") &&
           !by("centralTabs").contains(e.target) &&
@@ -2627,7 +2683,7 @@
             if (comparisonSource!==undefined && lines[index]!==comparisonSource) {
               range=undefined;
               status.textContent="The line changed. Compare the files again.";
-            } else if (diffSource!==undefined && lines[index]!==diffSource) {
+            } else if (typeof diffSource==="string" && lines[index]!==diffSource) {
               range=undefined;
               status.textContent="The working line changed. Return to the diff and refresh it.";
             } else if (column !== undefined) {
@@ -3219,12 +3275,13 @@
     by("sideRetryHttp").hidden=true;
   });
   address.addEventListener("keydown",event=>{
-    if (event.key!=="Escape" || !addressDraft || event.isComposing) return;
+    if (event.key!=="Escape" || (!addressDraft && address.value===currentURL) || event.isComposing) return;
     event.preventDefault();
     event.stopPropagation();
     addressDraft=false;
     address.value=currentURL;
     address.select();
+    api.browser({action:"restoreAddress"});
     by("sideBrowserStatus").textContent="Address restored.";
   });
   by("sideAddressForm").onsubmit = event => {
@@ -3250,14 +3307,15 @@
   by("planDialog").addEventListener("open-chat-link", openConversationLink);
   const reload=by("sideReload"), pageQuery=by("sidePageQuery"), pageFind=by("sidePageFind");
   const retry=by("sideRetryHttp"), popup=by("sidePopup");
-  let ignoredLink, loading=false;
+  let ignoredLink, popupRequest, loading=false;
   const reloadIcon=reload.firstElementChild;
   reload.onclick=()=>api.browser({action:loading ? "stop" : "reload"});
   function openPageFind() {
+    const wasHidden=pageFind.hidden;
     pageFind.hidden=false;
     pageQuery.focus();
     pageQuery.select();
-    if (pageQuery.value) findPage();
+    if (wasHidden && pageQuery.value) findPage();
   }
   function findPage(forward=true) {
     api.browser({action:"find",text:pageQuery.value,forward});
@@ -3294,7 +3352,7 @@
     } catch {by("sideBrowserStatus").textContent="Select the link and copy it manually.";}
   };
   by("sideHideLink").onclick=()=>{
-    ignoredLink=by("sidePopupLink").textContent;
+    ignoredLink=popupRequest;
     popup.hidden=true;
     by("sideBrowserStatus").textContent="";
   };
@@ -3314,12 +3372,17 @@
     retry.hidden=!m.retry;
     retry.dataset.url=retry.title=m.retry || "";
     if (!m.popup) ignoredLink=undefined;
-    popup.hidden=!m.popup || m.popup===ignoredLink;
+    popupRequest=m.popupRequest;
+    popup.hidden=!m.popup || popupRequest===ignoredLink;
     by("sidePopupLink").textContent=m.popup || "";
     const url = m.url || "";
     const editing = document.hasFocus() && document.activeElement === address && address.value !== currentURL;
     if (url !== currentURL && (!editing || navigating)) {address.value = url;addressDraft=false;}
     currentURL = url;
+    if (navigating && m.rejected) {
+      addressDraft=true;
+      address.focus();
+    }
     if (!m.loading && (m.url || m.error)) navigating = false;
     by("sideBack").disabled = !m.canGoBack;
     by("sideForward").disabled = !m.canGoForward;
@@ -3327,7 +3390,7 @@
     by("annotatePreview").disabled = !m.canAnnotate;
     by("sidePageTitle").textContent = m.title || "";
     by("sidePageTitle").title = m.title || "";
-    by("sideBrowserStatus").textContent = (!addressDraft && m.error) || (m.loading ? "Loading page…" : m.notice || "");
+    by("sideBrowserStatus").textContent = ((!addressDraft || m.rejected) && (!m.popup || !popup.hidden) && m.error) || (m.loading ? "Loading page…" : m.notice || "");
     by("sideBrowserHint").hidden = !!url;
     by("sideBrowserSelectionHint").hidden = !url;
   }
@@ -3517,6 +3580,7 @@
     } else if (m.type === "attached") {
       if (!m.retryToken) by("retrySkippedFiles").hidden=true;
       projectDiffs.setAttached(m.diffKeys);
+      quickOpen.attachments(m.items || []);
       textSearch.attachmentBatches(m.items || []);
       updateDraft(attachmentDrafts,m.draftKey,!!m.items?.length);
     } else if (m.type === "deletedChatDraft") {
@@ -3566,7 +3630,7 @@
       treeRequested = false;
       if (isPaneVisible("files") && workspaceKey) { refreshFileChanges(); reloadTree(); }
     } else if (m.type === "resumed" || m.type === "clear") {
-      if (m.type==="clear") textSearch.attachmentBatches([]);
+      if (m.type==="clear") { quickOpen.attachments([]); textSearch.attachmentBatches([]); }
       pickerOrigin=undefined;
       fileSessionId = undefined;
       quickOpen.changeScope(true);

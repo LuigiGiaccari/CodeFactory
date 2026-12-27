@@ -110,6 +110,9 @@
       <div class="side-search-applied" role="group" aria-label="Applied chat filters">
         <button id="sideQueueFilter" type="button" aria-controls="sideSessionList" hidden></button>
         <button id="sideClearScope" type="button" aria-controls="sideSessionList" hidden></button>
+        <button id="sideClearCase" type="button" aria-label="Remove Match case" hidden>Case ×</button>
+        <button id="sideClearWhole" type="button" aria-label="Remove Whole word" hidden>Whole word ×</button>
+        <button id="sideClearWords" type="button" aria-label="Remove All words in title" hidden>Title words ×</button>
         <button id="sideClearMatch" type="button" aria-controls="sideSessionList" hidden></button>
       </div>
       <details id="sideRecentSearches" hidden>
@@ -195,6 +198,10 @@
             <div id="projectSearchLocation" hidden>
               <label class="side-muted" for="projectSearchScope">Search location</label>
               <select id="projectSearchScope"><option value="">All project folders</option></select>
+            </div>
+            <div class="project-search-options">
+              <label><input id="projectWholeWord" type="checkbox"> Whole word</label>
+              <label title="Match every word within one title or message, in any order"><input id="projectAllWords" type="checkbox"> All words</label>
             </div>
             <input id="projectChatSearch" type="search" aria-label="Search project conversations" placeholder="Search titles and messages" maxlength="256" autocomplete="off" aria-controls="projectChats">
             <ul id="projectChats" aria-label="Project conversations"></ul>
@@ -532,6 +539,7 @@
         <span id="sideSelectionCount" class="side-muted" role="status"></span>
         <button id="sideCopyReference" class="side-small" type="button" disabled>Copy reference</button>
         <button id="sideAskSelection" class="side-small" type="button" aria-label="Ask about these lines" disabled>Ask</button>
+        <button id="sideSplitSelection" class="side-small" type="button" hidden>Review parts to add</button>
         <button id="sideAddSelection" class="side-small" type="button" aria-label="Add selected lines to message" disabled>Add to message</button>
       </div>
       <p id="sideSelectionStatus" class="side-muted" role="status"></p>
@@ -604,7 +612,7 @@
     </div>
     <div id="fileTextScope" hidden>
       <label>Folder<input id="fileTextFolder" placeholder="Entire workspace" maxlength="1024" autocomplete="off" spellcheck="false"></label>
-      <label>Filename pattern<input id="fileTextPattern" placeholder="All files (e.g. *.ts)" maxlength="256" autocomplete="off" spellcheck="false"></label>
+      <label>Filename pattern<input id="fileTextPattern" placeholder="*.ts, *.js" title="Separate filename patterns with commas. Set a folder separately." maxlength="256" autocomplete="off" spellcheck="false"></label>
     </div>
     <button id="fileTextClearPaths" type="button" hidden>Clear path filters</button>
     <div id="fileTextNavigation" hidden>
@@ -626,6 +634,9 @@
     <div id="fileTextSelectedLines" role="group" aria-label="Selected lines from all searches"></div>
     <span id="fileTextSelection" role="status"></span>
     <button id="fileTextUndo" type="button" hidden>Undo</button>
+    <select id="fileTextSetAside" aria-label="Set aside a file to free excerpt slots" hidden></select>
+    <button id="fileTextClearResults" type="button" hidden>Clear these results</button>
+    <button id="fileTextRestore" type="button" hidden>Restore unchanged lines</button>
     <button id="fileTextClearSelection" type="button" title="Uncheck all selected lines">Clear</button>
     <label title="Include this many lines before and after each match. Overlapping ranges are combined.">Context
       <select id="fileTextContext" aria-label="Surrounding lines" title="Include lines above and below each match">
@@ -761,6 +772,10 @@
       <option value="auto">Line or text</option><option value="text">Text only</option>
       <option value="new">New line</option><option value="old">Old line</option>
     </select>
+    <select id="diffJumpScope" aria-label="Lines to search in Jump">
+      <option value="all">All lines</option><option value="changes">Changes only</option>
+      <option value="added">Added</option><option value="removed">Removed</option>
+    </select>
     <button id="diffJumpReuse" type="button" class="side-small" hidden>Use current search</button>
     <label><input id="diffJumpCase" type="checkbox">Match case</label>
     <label><input id="diffJumpWord" type="checkbox">Whole word</label>
@@ -796,14 +811,16 @@
           <button type="button" class="side-small" id="reviewLogNext" aria-label="Next output match">↓</button>
           <button type="button" class="side-small" id="reviewLogCopy">Copy output</button>
         </div>
+        <button type="button" class="side-small" id="reviewLogOther" hidden></button>
         <pre id="reviewPreviewOutput"></pre>
       </details>
     </div>
   </section>
   <div class="review-preview-actions">
+    <button type="button" id="reviewUnopened" hidden></button>
     <button type="button" id="reviewPreviewOpen">Open chat</button>
-    <button type="button" id="reviewPreviewMark" disabled>Mark reviewed</button>
-    <button type="button" id="reviewPreviewAdvance" disabled>Mark reviewed &amp; preview next</button>
+    <button type="button" id="reviewPreviewMark" disabled>Mark chat reviewed</button>
+    <button type="button" id="reviewPreviewAdvance" disabled>Mark chat reviewed &amp; preview next</button>
   </div>
 </dialog>
 <dialog id="reviewFilesDialog" aria-labelledby="reviewFilesTitle">
@@ -812,12 +829,14 @@
   <p class="side-muted">Read only · Saved with this result</p>
   <div class="review-search">
     <select id="reviewSearchMode" aria-label="Search recorded changes"><option value="path">Path</option><option value="text">Patch text</option></select>
+    <select id="reviewLineSide" aria-label="Patch lines to search" hidden><option value="">All lines</option><option value="work-add">Added</option><option value="work-remove">Removed</option></select>
     <button type="button" class="side-small" id="reviewHitBack" aria-label="Previous patch match" hidden>↑</button>
     <button type="button" class="side-small" id="reviewHitNext" aria-label="Next patch match" hidden>↓</button>
     <input type="search" id="reviewFileQuery" aria-label="Filter recorded changes by path" placeholder="Filter by path">
     <button type="button" class="side-small" id="reviewExpand">Expand visible</button>
     <button type="button" class="side-small" id="reviewCollapse">Collapse visible</button>
     <span id="reviewFilesCount" role="status"></span>
+    <button type="button" id="reviewRevealHit" class="side-small" hidden>Reveal current hit</button>
   </div>
   <div id="reviewFilesList" aria-live="polite"></div>
 </dialog>
@@ -877,7 +896,10 @@
     <select id="draftsProject" aria-label="Filter drafts by project"></select>
     <select id="draftsFolder" aria-label="Filter drafts by folder"></select>
   </div>
-  <p id="draftsStatus" role="status" class="side-muted"></p>
+  <div class="draft-filters">
+    <p id="draftsStatus" role="status" class="side-muted"></p>
+    <button id="draftPrivateOnly" type="button" aria-pressed="false" aria-controls="draftsList" hidden>Private only</button>
+  </div>
   <button id="draftsSearchTabs" type="button" hidden>Search all open tabs</button>
   <ul id="draftsList" aria-label="Unsent drafts"></ul>
   <p id="draftsDetail" class="side-muted" role="status"></p>
@@ -905,7 +927,8 @@
 </dialog>
 <dialog id="scheduleStagger" aria-labelledby="staggerTitle">
   <h2 id="staggerTitle">Stagger upcoming follow-ups</h2>
-  <p>Keep the first start. Move only the other listed next runs. Paused chats are excluded.</p>
+  <p>Move only the other listed next runs. Spacing accounts for active starts across all filters.</p>
+  <label>Keep at original time <select id="staggerKeep"></select></label>
   <label>Minimum spacing <select id="staggerGap"><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select></label>
   <ol id="staggerPlan"></ol>
   <form method="dialog"><button autofocus>Cancel</button><button type="button" id="staggerApply">Apply new times</button></form>
@@ -960,6 +983,7 @@
         <div id="workspaceScheduleCron" hidden>Following runs</div>
       </div>
     </fieldset>
+    <div id="scheduleOverlap" role="status" hidden></div>
     <p class="side-muted" id="workspaceSchedulePreview" role="status"></p>
     <div id="workspaceScheduleConflicts" hidden></div>
     <button type="submit" id="workspaceScheduleSave">Save changes</button>
@@ -967,6 +991,7 @@
     <button type="button" id="workspaceScheduleBack">Back</button>
   </form>
   <p role="status" id="workspaceScheduleStatus"></p>
+  <button type="button" id="undoStagger" hidden>Undo staggered starts</button>
 </dialog>
 <dialog id="scheduleUnsaved" aria-labelledby="scheduleUnsavedTitle" aria-describedby="scheduleUnsavedDetail">
   <h2 id="scheduleUnsavedTitle">Save changes to this follow-up?</h2>

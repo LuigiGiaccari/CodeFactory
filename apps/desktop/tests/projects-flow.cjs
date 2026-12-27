@@ -220,9 +220,15 @@ module.exports = async function verifyProjects(app,page,home) {
   });
   const search = page.locator("#projectChatSearch");
   await search.fill("Review the");
-  await page.waitForFunction(()=>document.querySelector("#projectChatStatus").textContent === "4 matches");
+  await page.waitForFunction(()=>document.querySelector("#projectChatStatus").textContent === "4 matches · 2 titles · 2 message hits");
   assert.deepEqual(new Set(await chats.locator("small").allTextContents()),new Set(["calibration","measurements"]));
   assert.deepEqual(await chats.locator(".project-match-count").allTextContents(),["2 matches","2 matches"]);
+  await page.locator("#projectWholeWord").check();
+  await page.locator("#projectAllWords").check();
+  await search.fill("kPa reference");
+  await chats.locator("mark").filter({hasText:"kPa"}).waitFor();
+  await page.locator("#projectWholeWord").uncheck();
+  await page.locator("#projectAllWords").uncheck();
   await search.fill("reference pressure");
   await chats.locator("mark").filter({hasText:"reference pressure"}).waitFor();
   await search.press("ArrowDown");

@@ -154,7 +154,8 @@ test("content results return previewable lines in the active workspace and skip 
   await fs.link(path.join(other,"tasks.js"),path.join(workspace,"alias.js"));
   const found = await findText(workspace,"runTask",searchWorkspace);
   const {revision}=await previewFile(workspace,"tasks.js");
-  assert.deepEqual(found,{matches:[{path:"tasks.js",line:2,column:1,snippetOffset:0,text:"runTask(first);",revision}],truncated:false});
+  assert.deepEqual(found,{matches:[{path:"tasks.js",line:2,column:1,snippetOffset:0,text:"runTask(first);",revision,
+    anchor:{text:"runTask(first);",before:"const first = true;",after:""}}],truncated:false});
   await assert.rejects(findText(workspace,"runTask",searchWorkspace,AbortSignal.abort()),/abort/i);
 });
 
@@ -265,7 +266,7 @@ test("Find in files returns previewable literal matches with exact source and sn
   assert.equal(truncated,false);
   assert.deepEqual(matches.map(match=>match.column),[prefix.indexOf("book")+1,prefix.length+1]);
   assert.deepEqual(matches[1],{path:"report.txt",line:2,column:prefix.length+1,revision:(await previewFile(workspace,"report.txt")).revision,
-    text:prefix.slice(-80) + "book confirmed",snippetOffset:80});
+    text:prefix.slice(-80) + "book confirmed",snippetOffset:80,anchor:{text:prefix+"book confirmed",before:"header",after:""}});
   await assert.rejects(findText(workspace,"x\ny",searchWorkspace),/single-line literal/);
 });
 

@@ -123,6 +123,17 @@
 #promptChanges label:has(:not(:checked)[type=checkbox]) { opacity:.62 }
 #promptChanges ins { color:var(--accent); font-weight:600 }
 #promptFind:not([hidden]) { max-height:44vh; overflow-y:auto }
+#promptFind:has(#promptChanges:not([hidden])) {
+  max-height:none; overflow:visible; width:min(48rem,100%);
+}
+#promptFind #promptChanges { max-height:clamp(5rem,calc(57dvh - 11rem),17rem); scrollbar-gutter:stable }
+#promptFind #promptChanges > button { display:inline-flex; margin-inline-end:.8em }
+#promptFind #promptIncludeTools button[aria-pressed=true] { color:var(--text); background:var(--side-selected) }
+@media (max-height:590px) {
+  #promptFind #promptBulkHint { display:none }
+  #promptFind #promptChanges { max-height:clamp(4rem,calc(100dvh - 26rem),10rem) }
+  #promptFind #promptReplaceRow button { height:23px; font-size:var(--type-meta) }
+}
 #promptFind #promptReplaceToggle[aria-expanded="true"] { background:var(--hover); color:var(--text) }
 @container (max-width:480px) {
   #promptFind > svg { display:none }
@@ -445,6 +456,10 @@
 #chat .table-sort-order:empty { display:none }
 #chat .table-record :is(dt,dd) { padding:8px 4px; margin:0; border-top:1px solid var(--side-edge); overflow-wrap:anywhere }
 #chat .table-record dt { color:var(--secondary) }
+#chat .table-record dt.chosen-field, #chat .table-record button[aria-pressed=true] { color:var(--accent); font-weight:600 }
+#chat .table-record dt.chosen-field::before { content:"✓ " / "Selected " }
+#chat .table-record select { color:var(--text); background:var(--field); padding:4px; border:1px solid var(--side-edge) }
+#chat .table-copy-menu strong { white-space:normal; overflow-wrap:anywhere; max-width:20rem }
 #chat .table-copy-menu .copy-columns { padding:6px; max-width:18rem; white-space:normal; overflow-wrap:anywhere }
 #chat .copy-columns :is(label,summary) { padding:4px; cursor:pointer }
 #chat .copy-columns label { display:flex; gap:5px }
@@ -667,9 +682,8 @@
   cursor: pointer;
 }
 
-#transcriptMatchPanel.one-line #transcriptResults :is(div:not(:has([aria-current])),strong,button:not([aria-current])),
-#transcriptMatchPanel.one-line :is(#transcriptResultPage,#transcriptPageBack,#transcriptPageNext) { display:none }
+#transcriptMatchPanel.one-line #transcriptResults :is(div:not(:has([data-compact-row])),strong,button:not([data-compact-row])) { display:none }
 #transcriptMatchPanel.one-line #transcriptResults > div { grid-template-columns:minmax(0,1fr) }
-#transcriptMatchPanel.one-line #transcriptResults button[aria-current] { grid-column:1 }
+#transcriptMatchPanel.one-line #transcriptResults button[data-compact-row] { grid-column:1 }
 #transcriptResults:empty { display:none }
 #transcriptResults button.relax-find { color:var(--accent); display:inline-flex; width:auto; padding:5px 8px }
