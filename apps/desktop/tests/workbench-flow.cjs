@@ -55,6 +55,9 @@ module.exports = async function verifyWorkbench(app, page) {
       Math.abs(usage.y+usage.height/2-model.y-model.height/2)<1,"Usage row placement at "+width);
     assert.ok(await page.locator("#models").evaluate(button=>{
       const label=button.querySelector("#modelLabel");
+      const permissions=document.getElementById("actPermissions");
+      if (!button.querySelector(".ui-icon").clientWidth ||
+        (!permissions.hidden && button.getBoundingClientRect().left-permissions.getBoundingClientRect().right<4)) return false;
       return label.clientWidth ? label.clientWidth>=label.scrollWidth : getComputedStyle(button,"::before").content.includes("Auto");
     }),"Automatic routing is readable at "+width);
     if (width===1280 || width===760) {

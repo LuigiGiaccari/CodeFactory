@@ -41,7 +41,8 @@ async function verify({app,page,root,calls,waitIdle}) {
   const stack=page.getByRole("button",{name:"3 files",exact:true});
   await stack.waitFor();
   assert.equal(await stack.locator("#draftItemsCount").innerText(),"3 files");
-  assert.equal(await stack.locator("#draftFileNames").innerText(),[names[0],names[2]].join(" · "));
+  assert.equal(await stack.locator("#draftFileOthers").innerText(),"+2");
+  assert.ok((await stack.getAttribute("title")).includes(names[2]));
   assert.ok(await stack.locator("#draftLargestFile").isHidden());
   await stack.click();
   await page.getByRole("button",{name:"Remove "+names[2],exact:true}).click();
@@ -69,6 +70,11 @@ async function verify({app,page,root,calls,waitIdle}) {
   await page.locator("#draftLargestFile").filter({hasText:/Largest · /}).waitFor();
   assert.doesNotMatch(await page.locator("#draftLargestFile").innerText(),/tokens/,"The estimate appears once on its chip");
   assert.ok(await page.locator("#draftFileNames").isHidden());
+  const largest=(await page.locator("#draftLargestFile").innerText()).slice("Largest · ".length);
+  await page.locator("#draftItemsToggle").click();
+  assert.equal(await page.locator("#draftFileOthers").innerText(),"+3");
+  assert.equal(await page.locator("#draftFileNames").innerText(),names.find(name=>largest.includes(name)));
+  await page.locator("#draftItemsToggle").click();
   await page.locator("#openInsights").click();
   const sources=page.locator("#draftTokenSources");
   for (const summary of ["Tokens, context and models","Estimated tokens by source"]) {

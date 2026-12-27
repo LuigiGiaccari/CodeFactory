@@ -105,8 +105,16 @@ function createFileTabs(by,storage,open,comparison) {
       const extension=/(?:\.(?:test|spec|d|tar))?\.[\p{L}\p{N}]{1,10}$/iu.exec(name);
       if (extension?.index) {
         const stem=document.createElement("span"), suffix=document.createElement("span");
-        stem.textContent=text.slice(0,-extension[0].length);
-        suffix.textContent=extension[0];
+        // Keep the shortest unique ending if similar stems compete for space.
+        const base=text.slice(0,-extension[0].length);
+        const peers=list.filter(other=>other!==location && basename(other.path)!==name &&
+          other.path.endsWith(extension[0])).map(other=>basename(other.path).slice(0,-extension[0].length));
+        let tail=0;
+        if (peers.length) {
+          while (tail<Math.min(8,base.length-1) && peers.some(peer=>!tail || peer.endsWith(base.slice(-tail)))) tail++;
+        }
+        stem.textContent=base.slice(0,base.length-tail);
+        suffix.textContent=base.slice(base.length-tail)+extension[0];
         label.append(stem);
         label.append(suffix);
       } else label.textContent=text;

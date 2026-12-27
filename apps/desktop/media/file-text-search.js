@@ -113,11 +113,24 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     contents.hidden=!show;
     preview.setAttribute("aria-expanded",String(show));
     preview.textContent=show ? "Back to results" : "Preview";
-    if (!editing) add.textContent=show ? "Add selected" : "Add "+excerptCount();
+    if (!editing) add.textContent="Add "+excerptCount();
     preview.title=show ? "Return to the matching lines" : "Read the full excerpts before attaching them";
     if (!show) contents.replaceChildren();
   }
+  function showFileCounts() {
+    const counts=new Map();
+    for (const hit of picked.values()) {
+      if (hit.excluded) continue;
+      const key=fileKey(hit);
+      counts.set(key,(counts.get(key) || 0)+1);
+    }
+    for (const [key,file] of groups) {
+      const count=counts.get(key);
+      file.badge.textContent=file.caption+(count ? " · "+count+" selected" : "");
+    }
+  }
   function updateBatch() {
+    showFileCounts();
     ++selectionVersion;
     showExcerpts(false);
     undo.hidden=true;
@@ -615,16 +628,18 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       Object.assign(line,{left,text:match.text,end:start+query.length,trailing});
       row.setAttribute("aria-label",fullPath + ", line " + match.line + ", " + snippet.textContent);
     }
-    for (const {group,badge,occurrences,lines} of groups.values()) {
+    for (const file of groups.values()) {
+      const {group,badge,occurrences,lines}=file;
       // A later search page can turn a single row back into a file group.
       group.toggleAttribute("data-single",occurrences===1);
       badge.hidden = occurrences===1;
-      badge.textContent = groups.size===1 && occurrences>1 && occurrences===lines.size ?
+      file.caption = groups.size===1 && occurrences>1 && occurrences===lines.size ?
         occurrences+" matches"+(found.continuation ? " loaded" : "") :
         occurrences + (occurrences === 1 ? " hit" : " hits") +
         (occurrences===lines.size ? "" : " · " + lines.size + (lines.size === 1 ? " line" : " lines"));
     }
     const count = matches.length, fileCount = groups.size;
+    showFileCounts();
     continuation = found.continuation;
     updateFileIndex();
     more.hidden = !continuation;

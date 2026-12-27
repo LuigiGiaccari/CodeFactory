@@ -163,7 +163,11 @@ function modelPicker(by, post, onSelect, desktop) {
         // A cache-only charge still makes this a paid model.
         const detail = span("model-rate", "");
         detail.setAttribute("aria-hidden", "true");
-        detail.append(span("model-input", pricing.input), span("model-output", pricing.output));
+        for (const key of ["input","output"]) {
+          const value=span("model-"+key,pricing[key]);
+          if (pricing[key+"Spacer"]) value.dataset.spacer=pricing[key+"Spacer"];
+          detail.append(value);
+        }
         price.title = rates + " input / output per million tokens";
         price.textContent = "";
         const qualifier = [cacheOnly && "Paid", !sharedCurrency && pricing.currency].filter(Boolean).join(" · ");
@@ -238,6 +242,19 @@ function modelPicker(by, post, onSelect, desktop) {
     let sharedCurrency;
     if (desktop) {
       const currencies = new Set(rates.map(pricing => pricing?.currency).filter(Boolean));
+      // Align decimal points within each visible column, without rounding
+      // small rates or adding zeros to the accessible or copied value.
+      const decimal=new Intl.NumberFormat().formatToParts(1.5).find(part=>part.type==="decimal").value;
+      const amounts=rates.filter(Boolean);
+      for (const key of ["input","output"]) {
+        const fraction=rate=>rate[key].split(decimal)[1]?.length || 0;
+        // Very precise prices can wrap. Keep them from widening every row.
+        const digits=Math.min(4,Math.max(0,...amounts.map(fraction)));
+        for (const rate of amounts) {
+          const places=fraction(rate);
+          if (places<digits) rate[key+"Spacer"]=(places ? "" : decimal)+"0".repeat(digits-places);
+        }
+      }
       if (currencies.size === 1) [sharedCurrency] = currencies;
       const heading = span("model-prices", currencies.size ? (sharedCurrency || "Rates")+" / 1M" : "Price");
       if (currencies.size) {

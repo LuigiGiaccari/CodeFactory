@@ -219,7 +219,7 @@
     const {nextAt,remaining,intervalMinutes}=item;
     const cron=effectiveRule(item.cron,nextAt,item.changeRecurringTime);
     const count=remaining ?? 3;
-    const route=item.model ? "Model · "+item.model : "Automatic"+(item.profile ? " · "+item.profile : "");
+    const route="Model · "+(item.model || "Automatic"+(item.profile ? " · "+item.profile : ""));
     const summary=[route,item.paused ? "Paused" : "",
       cron && !item.hint ? cronLabel(cron)+(remaining===null ? " · until cancelled" : "") : "",
       seriesException(cron,nextAt)].filter(Boolean).join("\n");
@@ -639,9 +639,9 @@
       const scope=attention ? blocked : overdue ? active.filter(row=>row.nextAt<=now) : [...active,...rows.filter(row=>row.paused)];
       const candidates=scope.filter(matches), readiness=row=>row.paused ? "paused" : row.readiness;
       for (const option of state.options) {
-        const label=readinessLabels[option.value] || (option.value==="paused" ? "Paused" : "Any status");
-        const count=option.value==="all" ? candidates.length : candidates.filter(row=>readiness(row)===option.value).length;
-        option.textContent=label+" ("+count+")";
+        const label=readinessLabels[option.value] || "Paused";
+        const count=candidates.filter(row=>readiness(row)===option.value).length;
+        option.textContent=option.value==="all" ? "All chat states" : label+" ("+count+")";
       }
       const shown=candidates.filter(row=>state.value==="all" || readiness(row)===state.value);
       const pausedConflict=state.value==="paused" && (overdue || attention);
@@ -796,7 +796,7 @@
   function updateDestination() {
     create.disabled=manage.hidden || manage.disabled;
     create.textContent=manage.dataset.hasSchedule==="true" ? "Current follow-up" : "New follow-up";
-    target.textContent=create.disabled ? "Select a saved conversation to schedule a follow-up." : by("conversationTitle").textContent;
+    target.textContent=create.disabled ? "Select a saved conversation to schedule a follow-up." : "For · "+by("conversationTitle").textContent;
     target.title=target.textContent;
   }
   const destinationObserver=new MutationObserver(()=>{ if (dialog.open) updateDestination(); });

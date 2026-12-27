@@ -165,6 +165,21 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
     const scroller=document.querySelector("#chat .reply-table[data-more-left]");
     return scroller && scroller.querySelector(".table-range").textContent!==text;
   },firstRange);
+  const aligned=await region.evaluate(wrapper=>wrapper.scrollLeft);
+  await region.getByRole("button",{name:"Expand table"}).click();
+  await expanded.waitFor();
+  assert.ok(await expanded.evaluate(dialog=>{
+    const [identifier,...cells]=dialog.querySelector("thead tr").cells;
+    const edge=identifier.getBoundingClientRect().right;
+    const toolbar=dialog.querySelector(".expanded-table-tools");
+    const bar=dialog.querySelector(".table-toolbar");
+    return cells.some(cell=>Math.abs(cell.getBoundingClientRect().left-edge)<1.1) &&
+      toolbar.querySelector("button:last-of-type").textContent==="Close table" &&
+      !!bar.querySelector('[aria-label="Reset table view"]');
+  }),"Expanding keeps a whole column beside the frozen key, with Reset next to Copy");
+  await expanded.getByRole("button",{name:"Close table",exact:true}).click();
+  await expanded.waitFor({state:"detached"});
+  assert.equal(await region.evaluate(wrapper=>wrapper.scrollLeft),aligned);
   await region.getByRole("button",{name:"Scroll table left"}).click();
   assert.equal(await region.evaluate(wrapper=>wrapper.scrollLeft),0);
   await region.press("Control+f");

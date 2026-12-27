@@ -453,7 +453,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     broaden.hidden=true;
     const query=pathFilter.value.trim().toLowerCase();
     const active=!!(query || stage.value || filter.value);
-    let visible=0,hiddenSelected=0,canSelect=false,canClear=false;
+    let visible=0,hiddenSelected=0,canSelect=false,canClear=false,previous;
     for (const row of rows) {
       const {input,label}=row;
       const coverage=coverageOf(row);
@@ -462,6 +462,16 @@ function gitReviewControls(by,post,appendFinding,desktop) {
           !!filter.value && filter.value!==coverage);
       if (label.hidden) { if (input.checked) hiddenSelected++; continue; }
       visible++;
+      if (desktop) {
+        // Keep directory headers aligned with the first visible file after filtering.
+        delete label.dataset.directory;
+        delete label.dataset.grouped;
+        if (row.directory && row.directory===previous?.directory) {
+          if (!previous.label.dataset.grouped) previous.label.dataset.directory=row.directory;
+          previous.label.dataset.grouped=label.dataset.grouped="";
+        }
+        previous=row;
+      }
       if (!input.disabled && !input.checked) canSelect=true;
       if (input.checked) canClear=true;
     }
@@ -477,7 +487,14 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     confirmPanel.hidden=true;
     visibleOnly.hidden=!hiddenSelected;
     visibleOnly.disabled=!canClear || !lastPreview;
-    const batchCount=desktop && lastPreview && patchCount(lastPreview.files.filter(item=>item.selected && item.hunks));
+    const included=desktop && lastPreview && rows.filter(row=>row.input.checked && row.hunks);
+    const batchCount=included && patchCount(included.map(row=>({path:row.fullPath})));
+    if (desktop) {
+      const hidden=included?.filter(row=>row.label.hidden) || [];
+      visibleOnly.textContent="Preview visible ("+rows.filter(row=>row.input.checked && !row.label.hidden).length+")";
+      by("gitBatchScope").textContent=hidden.length ? batchCount+" included · "+
+        (hidden.length===included.length ? "all hidden by filter" : patchCount(hidden.map(row=>({path:row.fullPath})))+" hidden by filter") : "";
+    }
     if (!editing) run.textContent=desktop && lastPreview ? (hiddenSelected && !visible ? "Review hidden selection" : "Review batch")+" ("+batchCount+")" :
       hiddenSelected ? "Review all selected ("+selected().length+")" : "Run review";
   }
@@ -561,6 +578,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     visibleOnly.disabled=true;
     confirmPanel.hidden=true;
     lastPreview=undefined;
+    if (desktop) by("gitBatchScope").textContent="";
     restore.hidden=broaden.hidden=true;
     next.hidden=true;
     if (back) back.hidden=true;
@@ -788,7 +806,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       if (desktop) {
         const start=item.path.lastIndexOf("/")+1;
         const parent=document.createElement("small");
-        parent.textContent=item.path.slice(0,start);
+        parent.textContent=row.directory=item.path.slice(0,start);
         row.path.className="git-file-name";
         row.path.title=item.path;
         row.path.replaceChildren(item.path.slice(start),parent);
@@ -810,6 +828,10 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       const detail=category ? [category,reason].filter(Boolean).join(" · ") : state;
       row.state.textContent=[update,detail].filter(Boolean).join(" · ");
       const postponed=category==="Deferred";
+      if (desktop) {
+        if (category==="Included" && !update && !reason && !row.toggle.hidden) row.label.dataset.included="";
+        else delete row.label.dataset.included;
+      }
       row.state.className=postponed ? "git-deferred" : item.reason ? "git-exclusion" : "";
       row.state.title=postponed ? "Selected but outside this batch" : item.reason || "";
       return row;
@@ -1239,6 +1261,15 @@ function inferenceHistory(by,desktop) {
     pin.textContent=baseline ? "Unpin #"+baseline.index : "Pin call";
     pin.title=baseline ? "Clear comparison" : "Pin the selected call, then choose another one to compare";
     pin.onclick=()=>{baseline=baseline ? undefined : call; compare(call);};
+    for (const bar of chart.children) {
+      if (baseline && Number(bar.dataset.index)===baseline.index) {
+        bar.dataset.pinned="true";
+        bar.setAttribute("aria-description","Pinned for comparison");
+      } else if (bar.dataset.pinned) {
+        delete bar.dataset.pinned;
+        bar.removeAttribute("aria-description");
+      }
+    }
     comparison.replaceChildren();
     comparison.hidden=!baseline || !call;
     if (comparison.hidden) return;
@@ -1255,29 +1286,38 @@ function inferenceHistory(by,desktop) {
     }
     const delta=(a,b,unit="")=>Number.isFinite(a) && Number.isFinite(b) ?
       (b-a).toLocaleString(undefined,{signDisplay:"exceptZero",maximumSignificantDigits:6})+unit : "Unknown";
-    row("Call","#"+baseline.index,"#"+call.index,"Change",true);
+    row("Call","Pinned #"+baseline.index,"Selected #"+call.index,"Change",true);
     row("Outcome",baseline.status || "Unknown",call.status || "Unknown","—");
     row("Model",baseline.model || "Unattributed",call.model || "Unattributed","—");
     row("Tokens",tokens(baseline),tokens(call),delta(numericTokens(baseline),numericTokens(call)));
     const values=[baseline.durationMs,call.durationMs];
     const seconds=values.some(ms=>ms>=1000);
-    const display=ms=>Number.isFinite(ms) ? (seconds ? ms/1000 : ms) : undefined;
-    const unit=seconds ? " s" : " ms";
-    const time=ms=>Number.isFinite(ms) ? number(display(ms))+unit : "Not recorded";
-    row("Duration",...values.map(time),delta(...values.map(display),unit));
+    const precision=seconds ? 3 : 0;
+    const time=(ms,change=false)=>Number.isFinite(ms) ?
+      (seconds ? ms/1000 : ms).toLocaleString(undefined,{minimumFractionDigits:precision,maximumFractionDigits:precision,
+        signDisplay:change ? "exceptZero" : "auto"}) : change ? "Unknown" : "Not recorded";
+    row(seconds ? "Duration (s)" : "Duration (ms)",time(values[0]),time(values[1]),time(values[1]-values[0],true));
     for (const [i,ms] of [...values,values[1]-values[0]].entries()) {
       if (Number.isFinite(ms)) comparison.children[comparison.children.length-3+i].title=ms+" ms";
     }
     const a=baseline.cost,b=call.cost;
-    row("Cost",callCost(baseline),callCost(call),!a?.currency || !b?.currency ? "Unknown" :
-      a.currency!==b.currency ? "Different currencies" : delta(a.amount,b.amount," "+a.currency));
+    if (a?.currency && a.currency===b?.currency && Number.isFinite(a.amount) && Number.isFinite(b.amount)) {
+      const sharedSource=a.source && a.source===b.source;
+      const amount=cost=>cost.amount.toLocaleString(undefined,{maximumSignificantDigits:6})+
+        (!sharedSource ? " "+(cost.source || "unknown basis") : "");
+      row("Cost ("+a.currency+")"+(sharedSource ? " · "+a.source : ""),amount(a),amount(b),delta(a.amount,b.amount));
+      for (const [i,cost] of [a,b].entries()) comparison.children[comparison.children.length-3+i].title=cost.currency+" "+cost.amount;
+    } else {
+      row("Cost",callCost(baseline),callCost(call),a?.currency && b?.currency && a.currency!==b.currency ? "Different currencies" : "Unknown");
+    }
     const sort=order?.value;
-    if (selector.value && modelKey(baseline.model)!==selector.value || failedOnly && baseline.status!=="failed" ||
+    const outside=selector.value && modelKey(baseline.model)!==selector.value || failedOnly && baseline.status!=="failed" ||
         sort==="duration" && !Number.isFinite(baseline.durationMs) || sort==="tokens" && !Number.isFinite(numericTokens(baseline)) ||
-        sort?.startsWith("cost:") && baseline.cost?.currency!==sort.slice(5)) {
+        sort?.startsWith("cost:") && baseline.cost?.currency!==sort.slice(5);
+    if (outside || !page.some(item=>item.index===baseline.index)) {
       const inspect=document.createElement("button");
       inspect.type="button";
-      inspect.textContent="Pinned #"+baseline.index+" is outside this filter · Inspect";
+      inspect.textContent="Pinned #"+baseline.index+(outside ? " is outside this filter" : " is on another page")+" · Inspect";
       inspect.onclick=()=>{
         by("callNumber").value=String(baseline.index);
         by("findCall").onclick();
@@ -1841,8 +1881,11 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     by("exportCallScope").textContent=scope;
     const matched=by("matchingUsage");
     const count=matched.hidden ? (cost?.calls ?? 0)+" calls" : matched.textContent.split(" · ")[0];
-    by("exportCallSelection").textContent=[count,by("currentCall").textContent].filter(Boolean).join(" · ");
     const {kind,index,pinned,pair,unavailable}=exportRows();
+    by("matchingCallLabel").textContent="All matching calls ("+count.split(" ")[0]+")";
+    by("singleCallName").textContent="Selected call"+(index ? " #"+index : "");
+    by("comparedCallName").textContent="Compared calls"+(pair ? " #"+pinned+" and #"+index : "");
+    by("exportCallScope").hidden=kind!=="matching" || unavailable;
     for (const choice of ["matching","single","compared"]) by(choice+"CallExport").checked=!unavailable && kind===choice;
     by("singleCallExport").disabled=!index;
     by("comparedCallExport").disabled=!pair;

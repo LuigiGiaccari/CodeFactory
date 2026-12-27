@@ -31,12 +31,32 @@ function workspaceJumpEntries(snapshot) {
   return entries;
 }
 
-if (typeof module !== "undefined") module.exports = {workspaceJumpEntries};
+// Group only adjacent hits so the title ranking and keyboard order stay intact.
+function workspaceJumpGroups(matches) {
+  const groups=[];
+  for (let start=0; start<matches.length;) {
+    const first=matches[start];
+    let end=start+1;
+    while (first.group && end<matches.length && matches[end].group===first.group) end++;
+    const shared = end-start>1 && first.kind==="chat" && first.row.folder &&
+      matches.slice(start,end).every(entry=>entry.kind==="chat" && entry.caption===first.caption && entry.row.folder===first.row.folder);
+    for (let i=start;i<end;i++) {
+      const entry=matches[i];
+      groups.push({
+        heading:i===start && first.group ? first.group+(shared ? " / "+first.caption : "") : "",
+        caption:shared ? "" : entry.caption,
+      });
+    }
+    start=end;
+  }
+  return groups;
+}
+if (typeof module !== "undefined") module.exports = {workspaceJumpEntries,workspaceJumpGroups};
 
 function createWorkspaceJump(by,api,openResult) {
   const dialog = by("workspaceJumpDialog"), input = by("workspaceJumpInput"), list = by("workspaceJumpList");
   const status = by("workspaceJumpStatus");
-  let entries = [], matches = [], selected = 0, request = 0, loaded = false, highlight;
+  let entries = [], matches = [], groups = [], selected = 0, request = 0, loaded = false, highlight;
   function select(index,scroll) {
     if (!matches.length) return;
     list.children[selected]?.setAttribute("aria-selected","false");
@@ -46,7 +66,13 @@ function createWorkspaceJump(by,api,openResult) {
     item.setAttribute("aria-selected","true");
     input.setAttribute("aria-activedescendant",item.id);
     const folder = matches[selected].row.folder;
-    status.textContent = matches.length+" results"+(folder ? " · "+folder : "");
+    status.textContent = matches.length+(matches.length===1 ? " result" : " results");
+    if (folder) {
+      const path=document.createElement("details"), summary=document.createElement("summary");
+      summary.textContent="Full path";
+      path.append(summary,folder);
+      status.append(path);
+    }
     if (scroll) item.scrollIntoView({block:"nearest"});
   }
   function choose(index) {
@@ -67,7 +93,7 @@ function createWorkspaceJump(by,api,openResult) {
       const title = document.createElement("strong"), detail = document.createElement("small");
       item.title = entry.detail;
       item.setAttribute("aria-label",entry.title+" · "+entry.detail);
-      if (entry.group && entry.group !== matches[index-1]?.group) item.dataset.group = entry.group;
+      if (groups[index].heading) item.dataset.group = groups[index].heading;
       let end = 0;
       if (highlight) for (const hit of entry.title.matchAll(highlight)) {
         const mark = document.createElement("mark");
@@ -76,8 +102,11 @@ function createWorkspaceJump(by,api,openResult) {
         end = hit.index+hit[0].length;
       }
       title.append(entry.title.slice(end));
-      detail.textContent = entry.caption;
-      item.append(sidebarGlyph(entry.kind === "project" ? "icon-projects" : "icon-conversations"),title,detail);
+      detail.textContent = groups[index].caption;
+      const body=document.createElement("div");
+      body.append(sidebarGlyph(entry.kind === "project" ? "icon-projects" : "icon-conversations"),title);
+      if (detail.textContent) body.append(detail);
+      item.append(body);
       item.onclick = () => choose(index);
       list.append(item);
     }
@@ -92,6 +121,7 @@ function createWorkspaceJump(by,api,openResult) {
     matches = entries.filter(entry=>parts.every(part=>entry.search.includes(part))).sort((a,b)=>
       rank(a)-rank(b) || Number(b.kind==="project")-Number(a.kind==="project") ||
       (b.row.updatedAt || "").localeCompare(a.row.updatedAt || "") || a.title.localeCompare(b.title));
+    groups=workspaceJumpGroups(matches);
     list.replaceChildren();
     list.scrollTop = 0;
     input.removeAttribute("aria-activedescendant");

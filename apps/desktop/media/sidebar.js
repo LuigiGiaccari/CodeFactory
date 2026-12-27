@@ -152,6 +152,7 @@
   const previewInk = by("sidePreviewInk");
   const syntaxText = by("sideSyntax");
   const lineNumbers = by("sideLineNumbers");
+  const readerChanges=by("readerChanges"), readerHunk=by("readerHunk");
   const wrapButton = by("sideWrapLines");
   const viewToggle = by("sideViewToggle"), viewActions = by("sideViewActions");
   // Keep a single set of controls and pressed states as the reader moves
@@ -216,6 +217,7 @@
   const pageControls = by("sideFilePages");
   function alignPreviewInk() {
     lineNumbers.scrollTop = filePreview.scrollTop;
+    readerChanges.style.setProperty("--scroll-y",filePreview.scrollTop+"px");
     previewInk.style.setProperty("--scroll-y", filePreview.scrollTop + "px");
     syntaxText.style.transform = "translate(" + -filePreview.scrollLeft + "px," + -filePreview.scrollTop + "px)";
   }
@@ -232,11 +234,21 @@
   let previewId, conversationKey, addingSelection = false, highlighted = false;
   const address = by("sideAddress");
   const projectSettings = by("sideProjectsPane"), manageProjects = by("sideProjects");
+  let projectScroll;
   function setProjectSettings(open) {
+    if (open === !projectSettings.hidden) return;
+    const history=by("sideHierarchy");
+    if (open) projectScroll=history.scrollTop;
     projectSettings.hidden = !open;
     by("sideGroups").hidden = open;
     label(manageProjects,open ? "Close project settings" : "Manage projects");
     manageProjects.setAttribute("aria-expanded",String(open));
+    history.scrollTop=open ? 0 : projectScroll;
+    if (!open && projectScroll !== undefined) {
+      // Restore the original position once the regular sidebar width is back.
+      const saved=projectScroll;
+      requestAnimationFrame(()=>{ if (projectSettings.hidden) history.scrollTop=saved; });
+    }
   }
   function showProjects() {
     if (!search.hidden) closeFilter();
@@ -246,7 +258,8 @@
     clearSearchHit();
     setProjectSettings(true);
     updateLayout();
-    manageProjects.scrollIntoView({block:"nearest"});
+    const selected=by("projectList").querySelector('[aria-current="true"]');
+    if (selected) selected.scrollIntoView({block:"nearest",container:"nearest"});
   }
   manageProjects.onclick = () => {
     if (view !== "conversations" || projectSettings.hidden) showProjects();
@@ -724,7 +737,7 @@
     toggle.focus();
   }
   function syncSidebarSize() {
-    const pane = view === "conversations" && !search.hidden ? "chatSearch" : view;
+    const pane = view !== "conversations" ? view : !projectSettings.hidden ? "projects" : !search.hidden ? "chatSearch" : view;
     selectResizablePane(sidebarContentVisible() && !narrow.matches ? pane : null, views[view][0]);
   }
   toggle.onclick = () => {
@@ -751,7 +764,12 @@
   });
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open], :popover-open")) return;
-    if (diffOrigin && drawer.contains(event.target)) {
+    if (!projectSettings.hidden && by("workspaceProjects").contains(event.target) &&
+        !event.target.matches("input,textarea,select")) {
+      event.preventDefault();
+      manageProjects.click();
+      manageProjects.focus({preventScroll:true});
+    } else if (diffOrigin && drawer.contains(event.target)) {
       event.preventDefault();
       closeProjectTool(true);
     } else if (!fileReader.hidden && !fileReader.inert) {
@@ -1732,6 +1750,7 @@
     titleWords.parentElement.hidden=!titles;
     by("sideTryWords").hidden=!(titles && !titleWords.checked && /\s/.test(query) && searchResult?.groups.length===0 && !pendingSearch);
     const activeOptions=Number(sideCase.checked)+Number(sideWhole.checked)+Number(titles && titleWords.checked);
+    by("sideResetFilters").hidden = !activeOptions && chatScope.value === "all" && chatMatch.value === "all";
     searchFilters.textContent=activeOptions ? "Filters ("+activeOptions+")" : "Filters";
     (oldAction ? conversationMenu.triggerFor(oldAction) : refocus)?.focus({ preventScroll:true });
   }
@@ -1759,6 +1778,12 @@
     searchFilters.setAttribute("aria-expanded",String(show));
   }
   searchFilters.onclick = () => showSearchFilters(searchOptions.hidden);
+  by("sideResetFilters").onclick=()=>{
+    chatScope.value = chatMatch.value = "all";
+    restoreFlags();
+    filter.oninput();
+    filter.focus();
+  };
   for (const [select,chip] of appliedFilters) chip.onclick = () => {
     select.value = "all";
     filter.oninput();
@@ -2066,6 +2091,7 @@
   for (const event of ["pointerdown","focusin"]) {
     document.addEventListener(event, e => {
       if (e.target === filePreview) selectionCleared = false;
+      else if (readerChanges.contains(e.target) || readerHunk.contains(e.target)) return;
       else if (selectionStatus.contains(e.target) || lineNumbers.contains(e.target) || by("fileCompareDialog").contains(e.target) || e.target===by("backToComparison")) return;
       else if (!fileReader.hidden && e.target !== addSelection && e.target !== askSelection && e.target !== copyReference && !by("sidePinFile").contains(e.target) &&
           !backToChat.contains(e.target) && !viewToggle.contains(e.target) && !viewActions.contains(e.target) &&
@@ -2227,11 +2253,63 @@
     filePreview.classList.toggle("syntax-visible", painted);
     alignPreviewInk();
   }
+  function alignChanges() {
+    if (!previewLines || !readerChanges.childElementCount) return;
+    const height=parseFloat(getComputedStyle(filePreview).lineHeight);
+    for (const mark of readerChanges.children) {
+      const start=Number(mark.dataset.line)-previewLines.first;
+      const y=linePosition(start);
+      mark.style.top=(8+y)+"px";
+      mark.style.height=mark.dataset.end ? linePosition(Number(mark.dataset.end)-previewLines.first+1)-y+"px" : height+"px";
+    }
+  }
+  let markerGeneration=0;
+  async function loadReaderChanges() {
+    const id=previewId, ticket=++markerGeneration;
+    readerChanges.replaceChildren();
+    if (!id || !previewLines || fileReader.hidden) return;
+    const known=treeRequested && !gitPending && selectedRepository===treeRepository;
+    const kinds=known ? gitEdits.get(selectedFile) : ["unstaged","staged"];
+    if (!kinds?.some(kind=>kind==="staged" || kind==="unstaged")) return;
+    let patches;
+    try {
+      patches=await api.files({action:"previewChanges",previewId:id,workspaceKey,kinds,
+        repository:selectedRepository,sessionId:fileSessionId});
+    } catch { return; } // A file remains readable without a Git worktree.
+    if (ticket!==markerGeneration || id!==previewId || !previewLines || !patches?.length) return;
+    const marks=readerChangeMarks(patches,filePreview.value.split("\n"),previewLines.first,previewLines.last);
+    for (const {kind,hunk,line,end,deletion} of marks) {
+      const mark=document.createElement("button");
+      mark.type="button";
+      mark.dataset.kind=kind;
+      mark.dataset.line=line;
+      if (end) mark.dataset.end=end;
+      const label=(kind==="staged" ? "Staged" : "Unstaged")+" · "+(deletion ?
+        (line>previewLines.last ? "Deletion at end of file" : "Deletion before line "+line) :
+        line===end ? "Line "+line : "Lines "+line+"–"+end);
+      mark.setAttribute("aria-label",mark.title=label);
+      mark.setAttribute("aria-haspopup","dialog");
+      mark.onfocus=()=>{
+        const bounds=mark.getBoundingClientRect(), view=readerChanges.getBoundingClientRect();
+        if (bounds.bottom<=view.top || bounds.top>=view.bottom) scrollToSourceLine(line-previewLines.first);
+      };
+      mark.onclick=()=>{
+        by("readerHunkTitle").textContent=label;
+        const patch=readerHunk.querySelector("pre");
+        patch.textContent=hunk;
+        readerHunk.showModal();
+        patch.scrollTop=patch.scrollLeft=0;
+      };
+      readerChanges.append(mark);
+    }
+    alignChanges();
+  }
   function renderGutter() {
     if (!previewLines) { lineNumbers.replaceChildren(); return; }
     const {first,lineCount} = previewLines;
     if (filePreview.wrap === "off") {
       lineNumbers.textContent = Array.from({length:lineCount},(_,i)=>first+i).join("\n");
+      alignChanges();
       return;
     }
     // Let Chromium lay out each source line at exactly the textarea's text width.
@@ -2250,6 +2328,7 @@
   function syncWrapWidth() {
     if (filePreview.wrap !== "soft") return;
     filePreview.parentElement.style.setProperty("--wrap-width",filePreview.clientWidth+"px");
+    alignChanges();
     updateSelection();
     alignPreviewInk();
   }
@@ -2393,6 +2472,7 @@
     ++previewRequest;
     closeTurnReview();
     previewId = undefined;
+    readerChanges.replaceChildren();
     clearHighlight();
     selectedFile = undefined;
     by("sideRevealFile").hidden = true;
@@ -2461,6 +2541,7 @@
       rangeStart.value=rangeEnd.value="";
     }
     previewLines=undefined;
+    readerChanges.replaceChildren();
     filePage = undefined;
     largeFile = false;
     by("sideRevealFile").hidden = by("sideSearchCurrentFile").hidden = true;
@@ -2616,6 +2697,7 @@
       rememberFileLocation();
       if (!refresh || !fileReader.hidden) fileHistory.visit(shownLocation);
       fileTabs.show(shownLocation);
+      void loadReaderChanges();
       if (highlightRange && !highlightLines(page.startLine,page.endLine))
         by("sideRangeHelp").textContent=previewLines.eof ? "This file ends at line "+previewLines.last+"." :
           "The requested lines exceed the preview limit. Choose a smaller range.";
@@ -2721,6 +2803,7 @@
     }
     markEditedRows();
     treeMenu.finishChanges(gitEdits);
+    if (treeRepository===selectedRepository) void loadReaderChanges();
   }
   const treeMenu = createTreeMenu(by);
   let treeClipboard;

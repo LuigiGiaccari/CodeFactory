@@ -214,7 +214,11 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     assert.equal(await actions.evaluate(node=>node===document.activeElement),true);
 
     await peerRow.press("Shift+F10");
-    await page.getByRole("menuitem",{name:"Share…",exact:true}).click();
+    const sideMenu=await page.locator("#sideRowMenu").boundingBox();
+    const sidebar=await page.locator("#workspaceSidebar").boundingBox();
+    if (sidebar.width+sideMenu.width+10<=await page.evaluate(()=>innerWidth))
+      assert.ok(sideMenu.x>=sidebar.width,"The chat menu should leave its source visible");
+    await page.getByRole("menuitem",{name:"Share and export…",exact:true}).click();
     const share = page.getByRole("dialog",{name:"Share conversation",exact:true});
     await share.getByText("A second workspace conversation",{exact:true}).waitFor();
     const copiedTranscript = await captureCopy(app,async()=>{
@@ -231,7 +235,8 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
       };
     },exportPath);
     await actions.press("Enter");
-    await page.getByRole("menuitem",{name:"Export as Markdown…"}).press("Enter");
+    await page.getByRole("menuitem",{name:"Share and export…",exact:true}).press("Enter");
+    await share.getByRole("button",{name:"Export as Markdown…"}).press("Enter");
     await page.locator("#sideOrganizeStatus").getByText("Saved conversation as sidebar-export.md.").waitFor();
     assert.match(await fs.readFile(exportPath,"utf8"),/## User\n\nA second workspace conversation/);
     await fs.rm(exportPath);
@@ -463,7 +468,9 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     assert.equal(await sideWidth(),conversationWidth+16);
     await page.locator("#sideProjects").click();
     assert.ok(await page.locator("#sideConversationPane #sideProjectsPane").isVisible());
-    assert.equal(await sideWidth(),conversationWidth+16);
+    const sheet=page.getByRole("separator",{name:"Project settings pane width"});
+    assert.equal(await sideWidth(),Math.max(Number(await sheet.getAttribute("aria-valuemin")),Math.min(420,Number(await sheet.getAttribute("aria-valuemax")))));
+    await sheet.press("ArrowLeft");
     await page.locator("#sideConversations").click();
     assert.equal(await sideWidth(),conversationWidth+16);
     await page.locator("#sideBrowser").click();

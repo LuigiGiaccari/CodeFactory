@@ -256,6 +256,9 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await source.selectOption("assistant");
     await summary.getByText("55 matches in 1 chat",{exact:true}).waitFor();
     assert.equal(await results.locator(".side-speaker-label").textContent(),"CodeFactory");
+    assert.ok(await page.locator("#sideClearMatch").isHidden());
+    assert.ok(await page.locator("#sideResetFilters").isVisible());
+    await filters.click();
     await page.getByRole("button",{name:"Remove CodeFactory replies filter"}).click();
     assert.equal(await source.inputValue(),"all");
     assert.equal(await scope.inputValue(),"archived");
@@ -314,7 +317,9 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await reader.waitFor({state:"hidden"});
     await page.locator("#sideSessionEmpty").getByText("No matching conversations.",{exact:true}).waitFor();
     assert.deepEqual((await listSessions(projectHome,workspace)).map(s=>s.sessionId),[archived]);
-    await scope.selectOption("all");
+    await filters.click();
+    await page.locator("#sideResetFilters").click();
+    assert.equal(await scope.inputValue(),"all");
     await results.locator(".side-match").waitFor();
     assert.equal(await page.locator("#sessions").inputValue(),active);
     assert.equal(await page.locator("#prompt").inputValue(),"Keep my unsent draft");

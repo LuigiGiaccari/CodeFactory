@@ -236,6 +236,8 @@ test("Desktop distinguishes deferred, unavailable and partial Git changes in the
   assert.deepEqual(rows.map(row=>row.hidden),[true,true,false,true]);
   assert.equal(ui.get("runGitReview").textContent,"Review batch (1 file)");
   assert.equal(ui.get("gitReviewVisible").hidden,false);
+  assert.equal(ui.get("gitReviewVisible").textContent,"Preview visible (1)");
+  assert.equal(ui.get("gitBatchScope").textContent,"1 file included · all hidden by filter");
   const links=summary.children.filter(node=>node.onclick);
   assert.deepEqual(links.map(node=>node.textContent),["1 deferred","1 partial","1 unavailable"]);
   ui.get("gitReviewPath").value="a.txt";
@@ -1690,6 +1692,20 @@ test("desktop shows configured model rates with currency and distinguishes free 
   assert.equal(free.textContent,"Free");
   assert.equal(legacy.textContent,"Paid · rates unknown");
   assert.equal(unknown.textContent,"Price unknown");
+});
+
+test("desktop aligns model decimals and leaves a zero input rate distinct from a free model",()=>{
+  const ui=view("desktop"),modelCatalog=[
+    {id:"fraction",priceTier:"paid",pricing:{currency:"USD",inputPerMillion:0.25,outputPerMillion:3}},
+    {id:"output-only",priceTier:"paid",pricing:{currency:"USD",inputPerMillion:0,outputPerMillion:1.75}}
+  ];
+  ui.receive({type:"ready",sessions:[],modelCatalog,presets:[],favoriteModels:[]});
+  const [first,second]=ui.get("modelList").children.map(row=>row.children[0].children[1]);
+  const spacer=new Intl.NumberFormat().formatToParts(1.5).find(part=>part.type==="decimal").value+"00";
+  assert.equal(first.children[0].children[1].dataset.spacer,spacer);
+  assert.equal(second.children[0].children[0].dataset.spacer,spacer);
+  assert.equal(second.children[0].children[0].textContent,"0");
+  assert.equal(second.dataset.tier,"paid");
 });
 
 test("desktop keeps mixed currency rates and paid cache-only models explicit",()=>{
