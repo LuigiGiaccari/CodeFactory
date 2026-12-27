@@ -92,6 +92,11 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
       tools.getBoundingClientRect().top>=count.bottom && getComputedStyle(tools).opacity==="1";
   }),"Counts align with the edge and keyboard focus reveals actions below the title");
   await page.locator("#sideSessionFilter").fill("sample answer");
+  await page.mouse.move(0,0);
+  const snippet=currentMatch.locator(".side-match-meta .side-match").filter({hasText:"sample answer"});
+  assert.ok(await snippet.evaluate(button=>!matchMedia("(hover:hover)").matches ||
+    button.offsetWidth>=button.closest(".side-match-group").clientWidth-1),
+    "A resting match uses the full row below its title and count");
   await page.locator(".side-match").click();
   assert.equal(await page.locator("#chat article.search-hit:focus .turn-body").textContent(),"sample answer");
   await page.locator("#sideSessionFilter").press("Escape");
@@ -587,8 +592,10 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await conversationLink.click({modifiers:["Shift"]});
     await browserViewport.waitFor({state:"visible"});
     await eventually(async()=>await attached()===1 && (await webPage(url))?.title==="Second");
-    assert.ok(await page.locator("#sideConversationPane").isVisible());
+    assert.ok(await page.locator("#sideConversationPane").isVisible() ||
+      await page.locator("body.side-rail-only").count());
     await railBrowser.click();
+    assert.ok(await page.locator("#sideConversationPane").isVisible());
     await eventually(async()=>await attached()===0);
     const size=await app.evaluate(({BrowserWindow})=>{
       const win=BrowserWindow.getAllWindows()[0], previous=win.getContentSize();
@@ -596,6 +603,10 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
       return previous;
     });
     await page.waitForFunction(()=>document.querySelector("#sideToggle").getAttribute("aria-expanded")==="false");
+    await railBrowser.click();
+    await page.locator("#projectToolDrawer").getByRole("button",{name:"Back to chat",exact:true}).click();
+    await page.locator("#prompt:focus").waitFor();
+    await eventually(async()=>await attached()===0);
     await page.locator("#sideToggle").press("Enter");
     const picker=page.getByRole("combobox",{name:"Workspace view"});
     assert.equal(await picker.evaluate(select=>select===document.activeElement),true);

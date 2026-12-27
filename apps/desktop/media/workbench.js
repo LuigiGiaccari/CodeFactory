@@ -1170,11 +1170,11 @@ function setupInferenceViewport(by) {
       (first===last ? "Call "+first : "Calls "+first+"–"+last)+" in view";
     if (range.textContent!==label) range.textContent=label;
     // Keep labels outside the scrolling chart so they never change its scroll width.
-    // When calls are adjacent, prioritize inspection, selection and failures, in that order.
+    // A failed bar has its own marker. Only label it when inspected, selected or pinned.
     for (const item of visible) {
       const {bar}=item;
-      item.priority=bar.matches(":hover") ? 4 : bar.matches('[aria-pressed="true"]') ? 3 :
-        bar.hasAttribute("data-failed") ? 2 : bar===pinned ? 1.5 : bar.dataset.index===first ? 1 : 0;
+      item.priority=bar.matches(":hover") ? 5 : bar.matches(":focus-visible") ? 4 : bar===current ? 3 :
+        bar===pinned ? 2 : bar.dataset.index===first && !bar.hasAttribute("data-failed") ? 1 : 0;
     }
     const candidates=visible.filter(item=>item.priority).sort((a,b)=>b.priority-a.priority);
     const markers=candidates.map(({bar})=>{
@@ -1227,6 +1227,8 @@ function setupInferenceViewport(by) {
   };
   chart.addEventListener("scroll",showRange);
   chart.addEventListener("pointerover",showRange);
+  chart.addEventListener("focusin",showRange);
+  chart.addEventListener("focusout",showRange);
   chart.addEventListener("pointerleave",showRange);
   new ResizeObserver(reveal).observe(chart);
   new MutationObserver(showRange).observe(chart,{subtree:true,attributes:true,attributeFilter:["data-pinned","data-matching-count"]});
@@ -1276,6 +1278,7 @@ function setupWorkflowDialogs(by) {
 
   const jobs=by("desktopJobLayout").content;
   const chatJobs=by("chatJobContent"), launch=by("jobLaunch");
+  by("closeJobs").before(by("jobScopeControls"));
   by("jobScopeControls").append(by("jobRefresh"),by("jobConfigure"));
   chatJobs.prepend(chatJobs.querySelector("[role=status]"));
   chatJobs.append(launch);
@@ -1299,17 +1302,22 @@ function setupWorkflowDialogs(by) {
   by("treeCreateForm").querySelector("summary").replaceChildren(by("desktopWorktreePrompt").content);
   const branch=by("treeCurrentBranch"), title=document.createElement("div");
   title.className="tree-branch";
-  branch.before(title);
   title.append(sidebarGlyph("icon-branch"),branch);
   for (const id of ["projectActionWorkspace","treeSelectedPath"]) {
     const path=by(id), card=by("desktopTreeLocation").content.firstElementChild.cloneNode(true);
     card.id=id+"Location";
-    card.querySelector("strong").id=id+"Name";
+    const name=card.querySelector("strong");
+    name.id=id+"Name";
+    if (id==="projectActionWorkspace") {
+      name.replaceWith(title);
+      title.append(name);
+    }
     card.querySelector("summary").id=id+"Short";
     card.querySelector("details").id=id+"Details";
     path.before(card);
     card.querySelector("details").append(path);
     const copy=card.querySelector("button");
+    card.append(copy);
     copy.setAttribute("aria-describedby",id);
     copy.onclick=async()=>{
       const full=path.textContent;
@@ -1346,10 +1354,10 @@ function alignComposerUsage(by) {
   const usage=by("composerInfo"), settings=usage.parentElement, toolbar=settings.parentElement;
   const options=settings.querySelector(".composer-options");
   // Flex wrapping depends on actual model, permission and cost labels. Once
-  // wrapped, align to the toolbar edge, including the space below Send.
+  // wrapped, align to the toolbar edge, including the space above Send.
   const observer=new ResizeObserver(()=>{
     const row=settings.getBoundingClientRect();
-    const wrapped=row.width && usage.getBoundingClientRect().top>=options.getBoundingClientRect().bottom;
+    const wrapped=row.width && usage.getBoundingClientRect().bottom<=options.getBoundingClientRect().top;
     usage.style.translate=wrapped ? (toolbar.getBoundingClientRect().right-row.right)+"px" : "";
   });
   observer.observe(toolbar);
@@ -1407,7 +1415,12 @@ function setupPermissionLayout(by) {
     label.replaceWith(row);
   }
   master.append(layout.querySelector("small"));
-  fields.append(master);
+  const presets=document.createElement("div");
+  presets.id="permissionPresets";
+  presets.setAttribute("role","group");
+  presets.setAttribute("aria-label","Approval presets");
+  presets.append(master);
+  fields.append(presets);
   const review=document.createElement("div");
   review.id="permissionReview";
   review.hidden=true;
@@ -1432,6 +1445,14 @@ function setupPermissionLayout(by) {
   new MutationObserver(syncTitle).observe(rename,{attributes:true,attributeFilter:["hidden","disabled"]});
   // Keep the primary review action anchored when the visible selection changes.
   by("gitReviewFilter").querySelector('[value="excluded"]').textContent="Unavailable";
+  const bounds=document.createElement("details"), caption=document.createElement("summary");
+  caption.textContent="Batch details";
+  bounds.append(caption,by("gitReviewOther"));
+  const allowance=document.createElement("progress");
+  allowance.id="gitReviewAllowance";
+  allowance.setAttribute("aria-label","Estimated input token use");
+  allowance.hidden=true;
+  by("gitReviewLimits").append(allowance,bounds);
   const reviewBar=document.createElement("div");
   reviewBar.className="git-review-runbar";
   const batchScope=document.createElement("small");
@@ -1457,7 +1478,7 @@ function setupPermissionLayout(by) {
   const totals = resourceLayout.querySelector(".resource-totals"), bulk = by("resourceFields").querySelector(".resource-bulk");
   bulk.before(totals);
   const workspace=totals.querySelector(".resource-bulk");
-  workspace.firstElementChild.append(by("resourceBulkName"));
+  workspace.firstElementChild.prepend("Workspace · ",by("resourceBulkName"));
   workspace.append(by("resourceCount"));
   bulk.className="resource-enable-all";
   bulk.prepend("Workspace");
@@ -1470,8 +1491,7 @@ function setupPermissionLayout(by) {
   by("resourceFilter").after(resourceLayout.querySelector("#resourceSearchScope"));
   by("resourceStatusFilter").append(new Option("Inactive choices","inactive"));
   by("resourceFilter").parentNode.after(resourceLayout.querySelector(".resource-tools"));
-  by("customizationsDialog").querySelector(".resource-note").textContent=
-    "Workspace switches save immediately. Use Apply to chat for selections.";
+  by("customizationsDialog").querySelector(".resource-note").remove();
   const router = by("routerDialog"), routerEditor = by("routerEditor");
   const routerLayout = by("desktopRouterLayout").content;
   by("routerPool").after(routerLayout.querySelector("#routerProfileFile"));
@@ -1525,6 +1545,23 @@ function setupPermissionLayout(by) {
   by("mailCompose").hidden=true;
 
   // Keep the shared editor forms expanded in VS Code. Desktop has a fixed action footer.
+  const mcpHelp=by("mcpOverview").querySelector(".mcp-help");
+  mcpHelp.before(by("mcpEmpty"));
+  mcpHelp.textContent="Act can use enabled servers in chats with this profile.";
+  for (const id of ["adoName","adoCollection","adoPatEnv","adoVersion"]) {
+    const input=by(id),label=input.parentElement,caption=document.createElement("span");
+    caption.className="ado-label";
+    caption.append(label.firstChild);
+    label.prepend(caption);
+    input.required=true;
+  }
+  const patHint=document.createElement("small");
+  patHint.id="adoVariableHelp";
+  patHint.textContent="Variable name only. Never enter the token.";
+  by("adoPatEnv").after(patHint);
+  by("adoPatEnv").setAttribute("aria-describedby","adoVariableHelp adoTokenHint");
+  by("adoName").setAttribute("aria-describedby","adoNameHint");
+  by("adoCollection").setAttribute("aria-describedby","adoCollectionHint");
   by("adoDefaults").open=false;
   by("adoDefaults").addEventListener("invalid",()=>{by("adoDefaults").open=true;},true);
   by("adoDialog").addEventListener("close",()=>{by("adoDefaults").open=false;});
@@ -1547,8 +1584,8 @@ function setupPermissionLayout(by) {
   const usageDialog = by("insightsDialog");
   const estimate = by("insightContext"), nextRequest = by("nextRequestOverview");
   estimate.previousElementSibling.remove();
-  nextRequest.append(estimate);
-  by("usageCostDetails").before(by("insightCost"));
+  by("usageContextShare").before(estimate);
+  by("usageSpendingShare").before(by("insightCost"));
   const usageOverview = by("desktopUsageTotals").content.querySelector("#conversationOverview");
   usageDialog.querySelector(".usage-overview").replaceWith(by("usageMeters"),usageOverview);
   usageOverview.prepend(by("insightOverviewHeading"));
@@ -2473,6 +2510,12 @@ function setupPermissionLayout(by) {
     else if (tab.left < strip.left) bar.scrollLeft += tab.left-strip.left;
   }
   new ResizeObserver(revealCurrentTab).observe(bar);
+  // Keep the full label in the sizing flow so switching to the shorter
+  // caption never changes the tab's width, close target or active underline.
+  const captionSizes=new ResizeObserver(entries=>{
+    for (const {target} of entries)
+      target.toggleAttribute("data-short",target.scrollWidth>target.clientWidth);
+  });
   function markSelected() {
     for (const group of bar.children) {
       const current = group.dataset.id === bar.dataset.current;
@@ -2528,7 +2571,8 @@ function setupPermissionLayout(by) {
     recentTabs = message.recent || [];
     unreadTab = current === message.active && tabs.find(tab => tab.id === current && Number.isSafeInteger(tab.unreadIndex));
     checkVisibleReply();
-    const prefixes = conversationTitlePrefixes(tabs.map(tab => tab.title));
+    const titles = tabs.map(tab => tab.title);
+    const prefixes = conversationTitlePrefixes(titles), compactTitles=compactTabTitles(titles,prefixes);
     const switched = bar.dataset.active !== String(message.active);
     bar.dataset.current = String(current);
     bar.dataset.active = String(message.active);
@@ -2577,8 +2621,18 @@ function setupPermissionLayout(by) {
       }
       previous.delete(key);
       const [select,dismiss] = group.children;
-      if (tab.status === "Approval needed") setConversationTitle(select.lastElementChild,"Approval needed · "+tab.title);
-      else setConversationTitle(select.lastElementChild,tab.title,prefixes.get(tab.title));
+      const label=select.lastElementChild, approval=tab.status==="Approval needed";
+      const compact=approval ? "" : compactTitles.get(tab.title);
+      setConversationTitle(label,approval ? "Approval needed · "+tab.title : tab.title,approval ? "" : prefixes.get(tab.title));
+      const tail=label.lastElementChild;
+      if (compact && tail.dataset.compact!==compact) {
+        tail.dataset.compact=compact;
+        captionSizes.observe(tail);
+      } else if (!compact && tail.dataset.compact) {
+        captionSizes.unobserve(tail);
+        delete tail.dataset.compact;
+        delete tail.dataset.short;
+      }
 
       const {symbol,description,unread,alsoDraft} = tabStatus(tab);
       const icon = select.firstElementChild;

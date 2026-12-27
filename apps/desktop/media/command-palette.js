@@ -5,24 +5,30 @@
   const workspace = "Choose a workspace.";
   const profile = "Choose a provider profile with editable settings.";
   // Dispatch to the original controls so their current locks and review flows apply.
-  const groups = {
-    Workspace: [
+  // Sections are presentation only. Keep the existing scope for matching,
+  // dispatch and shortcut help, and keep each section in keyboard order.
+  const groups = [
+    ["Workspace","Workspace",[
       ["workspaceJump","Jump to chat or project","switch search archived conversations folders",undefined,"Control+K"],
       ["chooseWorkspace","Open folder","workspace directory browse"],
       ["newProject","New project","group folders"],
       ["workspaceSchedules","Manage scheduled follow-ups","workspace schedules overdue reminders reschedule cancel"],
+    ]],
+    ["Workspace","Files and tools",[
       ["sideFindFile","Find file","quick open filename path",workspace],
       ["sideFindText","Find in files","search workspace contents text",workspace],
       ["railDiffs","","git changes staged unstaged patch",workspace],
       ["railFiles","File browser","explorer folder tree open files on right",workspace],
       ["railBrowser","Web browser","address url open browser on right"],
       ["railTerminal","","console shell working directory",workspace],
+    ]],
+    ["Workspace","Repository",[
       ["trees","Worktrees","isolated workspace branch"],
       ["gitReview","Review Git changes","code review uncommitted changes branch commit compare patch",workspace],
       ["checkBranchPR","Check PR status","pull request checks CI branch",workspace],
       ["rules","Instructions","workspace rules"],
-    ],
-    Conversation: [
+    ]],
+    ["Conversation","Conversation",[
       ["new","New conversation","chat draft"],
       ["draftsToggle","Find drafts","unsent messages attachments filenames search"],
       ["browsePrompts","Prompt history","sent prompts search recall reuse",conversation],
@@ -30,6 +36,8 @@
       ["findInConversation","Find in this conversation","search transcript current chat messages"],
       ["renameChat","Rename conversation…","edit chat title",conversation],
       ["copyPrompt","Copy original prompt","first request clipboard",conversation],
+    ]],
+    ["Conversation","Composer",[
       ["sideLabel","Side question","toggle read-only aside",conversation],
       ["expandPrompt","","expand collapse prompt composer editor"],
       ["attach","Attach files…","attachment upload text file document browse"],
@@ -40,17 +48,23 @@
       ["queueWithImage","","queue follow-up picture","Available while a turn is running."],
       ["queueWithLines","","queue follow-up excerpt","Available while a turn is running."],
       ["manageSchedule","Scheduled follow-up","schedule later reminder",conversation],
+    ]],
+    ["Conversation","Tabs and import",[
       ["newConversationTab","New conversation tab","open concurrent chat"],
       ["previousActiveChat","Previous active chat","last conversation tab","Visit another chat tab first.","Control+Shift+F6"],
       ["switchConversationTab","Search open tabs","switch conversation running approval draft ctrl+tab","Open a second conversation tab."],
       ["reopenConversationTab","Reopen closed chat","restore conversation tab","Close a saved chat in this window first."],
       ["importChat","Import conversation","chat history"],
+    ]],
+    ["Conversation","Writing tools",[
       ["models","Choose model","model picker"],
       ["writingTools","Writing tools","composer options writing tools"],
       ["customizations","Skills & agents","writing tools skills and agents customizations"],
       ["improve","","writing tools improve prompt rewrite instruction","Enter a prompt or accept a suggestion first."],
       ["improveWithPastes","","writing tools improve prompt rewrite including folded pasted text","Fold pasted text into the prompt first."],
       ["responseDetail","Response detail","writing tools response detail compact model default detailed"],
+    ]],
+    ["Conversation","Activity and context",[
       ["openInsights","Usage","writing tools cost tokens diagnostics"],
       ["memory","Memory","notes"],
       ["showPlan","View plan","saved plan","Save a plan in this conversation."],
@@ -59,6 +73,8 @@
       ["jobs","Background jobs","command monitor workspace output",workspace],
       ["reviewActivity","Review activity","waiting approval running completed conversations"],
       ["mail","Conversation messages","inbox mail",conversation],
+    ]],
+    ["Conversation","Manage conversation",[
       ["restart","Restart or summarize from a message","fork undo turn summarize through",conversation],
       ["compact","Compact context","summarize",conversation],
       ["troubleshoot","Report a bug…","troubleshoot issue diagnostics problem report conversation"],
@@ -67,18 +83,18 @@
       ["openIssue","Open GitHub issue","report issue","Available after an automatic failure report."],
       ["toggleSuggestions","","inline follow-up suggestions"],
       ["deleteChat","Delete conversation…","remove chat",conversation],
-    ],
-    Settings: [
+    ]],
+    ["Settings","Settings",[
       ["settingsToggle","Settings","preferences"],
       ["shortcutDialog","Keyboard shortcuts","help hotkeys key bindings reference"],
       ["routerSettings","Router settings","model priority routing profile",profile],
       ["mcpSettings","MCP servers","tools connections",profile],
       ["actPermissions","Act permissions","allow ask review","Select Act mode."],
       ["desktop-update","Check for updates","version release"],
-    ],
-  };
-  const actions = Object.entries(groups).flatMap(([scope,items]) =>
-    items.map(([id,label,aliases,requirement,shortcut]) => ({target:by(id), label, aliases, scope, requirement, shortcut})));
+    ]],
+  ];
+  const actions = groups.flatMap(([scope,section,items]) =>
+    items.map(([id,label,aliases,requirement,shortcut]) => ({target:by(id), label, aliases, scope, section, requirement, shortcut})));
   const settings = [
     ["theme","Theme","appearance light dark colors","#theme input:checked"],
     ["filesPlacement","Files placement","appearance tool position panel left right both","#filesPlacement input:checked"],
@@ -93,7 +109,7 @@
     ["version","Installed version","desktop updates","#desktop-update"],
   ];
   for (const [id,label,aliases,setting,requirement] of settings)
-    actions.push({id,label,aliases,setting,requirement,scope:"Settings",target:by("settingsToggle")});
+    actions.push({id,label,aliases,setting,requirement,scope:"Settings",section:"Preferences",target:by("settingsToggle")});
   const actionId = action => action.id || action.target.id;
   const icons = {
     workspaceJump:"switch", chooseWorkspace:"folder", newProject:"projects", workspaceSchedules:"clock", sideFindFile:"search-file",
@@ -296,6 +312,13 @@
       }
       descriptions.push(keys.id);
       row.append(keys);
+    } else if (terms.length && !reasonId && (action.setting || ["Composer","Files and tools"].includes(action.section))) {
+      const destination=document.createElement("span");
+      destination.className="command-destination";
+      destination.id=row.id+"-destination";
+      destination.textContent=action.setting ? "Settings" : action.section==="Composer" ? "Composer" : "Panel";
+      descriptions.push(destination.id);
+      row.append(destination);
     }
     if (reasonId) {
       row.setAttribute("aria-disabled","true");
@@ -366,7 +389,7 @@
     }
     // Flatten in display order so arrow keys and Enter always follow the visible results.
     const sections = phrase ? {Matches:direct.sort((a,b)=>rank(a)-rank(b)), "Related actions":related}
-                            : Object.groupBy(direct, action => action.scope);
+                            : Object.groupBy(direct, action => action.section);
     runnable = Object.values(sections).flat();
     list.replaceChildren(...Object.entries(sections).filter(([,items])=>items.length).map(([scope,items]) => {
       const group = section(scope);

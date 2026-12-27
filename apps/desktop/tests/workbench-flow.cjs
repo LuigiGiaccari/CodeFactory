@@ -45,10 +45,13 @@ module.exports = async function verifyWorkbench(app, page) {
         if (occupied+icons.length*parseFloat(style.columnGap)+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+
             canvas.measureText(text).width>model.clientWidth+1) return false;
       }
-      return gauge.querySelector("svg").clientWidth>0 && toolbar.offsetHeight<=41 && controls.every((rect,i)=>rect.width>0 &&
+      if (!context.getBoundingClientRect().width || context.scrollWidth>context.clientWidth+1) return false;
+      if (width<=436 && controls[2].bottom<=controls[0].top)
+        return controls[2].right<=controls[3].left && controls[3].bottom<=controls[4].top && toolbar.offsetHeight<=75;
+      return toolbar.offsetHeight<=41 && controls.every((rect,i)=>rect.width>0 &&
         (!i || controls[i-1].right<=rect.left+1) && Math.abs(rect.y+rect.height/2-controls[0].y-controls[0].height/2)<2);
     } finally { [toolbar.style.width,budget.textContent,context.textContent,gauge.hidden]=saved; }
-  },width),"A "+width+" px toolbar keeps the model, usage and exact budget beside Send");
+  },width),"A "+width+" px toolbar keeps usage and budget legible beside or above Send");
   for (const [width, height] of [[1280,800], [1180,720], [760,560], [440,480]]) {
     await app.evaluate(({BrowserWindow}, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width,height]);
     await page.waitForFunction(width => innerWidth === width, width);
@@ -69,7 +72,7 @@ module.exports = async function verifyWorkbench(app, page) {
       text.selectNodeContents(button);
       return text.getClientRects().length===1 && button.scrollWidth<=button.clientWidth;
     }),"The full cost and limit stay together at "+width);
-    assert.ok(width===440 ? usage.y>=action.y+action.height :
+    assert.ok(width===440 ? usage.y+usage.height<=action.y :
       Math.abs(usage.y+usage.height/2-model.y-model.height/2)<1,"Usage row placement at "+width);
     assert.ok(await page.locator("#models").evaluate(button=>{
       const label=button.querySelector("#modelLabel");
@@ -175,8 +178,10 @@ module.exports = async function verifyWorkbench(app, page) {
   });
   await page.waitForFunction(()=>innerWidth===740 && document.querySelector("#openConversationTabs").dataset.current==="13");
   const strip=page.locator("#openConversationTabs");
-  assert.deepEqual(await tabs.allInnerTexts(),["Review the east pier instrument inventory",
-    "Verify pier maintenance records","New conversation"],"Tab word boundaries survive compact layout");
+  await page.waitForFunction(()=>document.querySelectorAll("#openConversationTabs [data-short]").length===2);
+  assert.deepEqual(await tabs.locator("[data-short]").evaluateAll(labels=>labels.map(label=>label.dataset.compact)),
+    ["East pier inventory","Pier maintenance"]);
+  assert.equal(await tabs.nth(1).getAttribute("title"),"Verify pier maintenance records");
   assert.ok(await strip.evaluate(bar=>{
     const active=bar.lastElementChild;
     const text=active.querySelector(".tab-title > :last-child");
@@ -193,6 +198,9 @@ module.exports = async function verifyWorkbench(app, page) {
     "Revealing the background close button must not shift tab labels");
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1440,900));
   await page.waitForFunction(()=>innerWidth===1440 && document.querySelector("#sideDivider").offsetWidth);
+  await page.waitForFunction(()=>!document.querySelector("#openConversationTabs [data-short]"));
+  assert.deepEqual(await tabs.allInnerTexts(),["Review the east pier instrument inventory",
+    "Verify pier maintenance records","New conversation"]);
   assert.ok(await strip.locator(".tab-title > :last-child").evaluateAll(labels=>
     labels.every(label=>label.clientWidth>=label.scrollWidth)),"Extra space is available to background conversation titles");
   const search=page.locator("#sideSessionFilter"), divider=page.locator("#sideDivider");

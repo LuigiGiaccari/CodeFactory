@@ -95,6 +95,13 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
       return failed.top>=viewport.top-1 && links.bottom<=viewport.bottom+1;
     }),"The first diagnostic, command and related files fit in the restored viewport");
     assert.ok(await command.evaluate(button=>button.previousElementSibling.matches("pre.work-output")));
+    const copied=await require("./capture-copy.cjs")(app,async()=>{
+      const row=work.locator(".work-command[data-failed]").first();
+      await row.getByRole("button",{name:"Copy command",exact:true}).click();
+      await row.getByText("Copied",{exact:true}).waitFor();
+    });
+    assert.equal(copied,"check-release --target harbor-nightly");
+    assert.equal(await command.getAttribute("aria-expanded"),"false");
     await command.press("Enter");
     assert.equal(await command.getAttribute("aria-expanded"),"true");
     await command.press("Space");

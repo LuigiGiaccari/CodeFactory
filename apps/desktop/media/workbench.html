@@ -171,11 +171,13 @@
   <button id="refreshBranchPR" type="button">Refresh</button>
 </dialog>
 <dialog id="shortcutDialog" aria-labelledby="shortcutHeading">
-  <h2 id="shortcutHeading">Keyboard shortcuts</h2>
+  <div class="side-heading">
+    <h2 id="shortcutHeading">Keyboard shortcuts</h2>
+    <form method="dialog"><button class="dialog-close" type="submit" aria-label="Close keyboard shortcuts" title="Close keyboard shortcuts"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
+  </div>
   <input id="shortcutSearch" type="search" aria-label="Find a shortcut" placeholder="Search actions or keys…" autofocus>
   <ul id="shortcutList"></ul>
   <p id="shortcutEmpty" role="status" hidden>No matching shortcuts. Try a key like Ctrl or an action like Find.</p>
-  <form method="dialog"><button type="submit">Done</button></form>
 </dialog>
 <dialog id="commandPalette" aria-labelledby="commandHeading">
   <div class="side-heading"><h2 id="commandHeading">Find an action</h2>
@@ -438,16 +440,16 @@
     <div id="promptFind" role="search" aria-label="Find in draft" hidden>
       <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>
       <input id="promptQuery" type="text" placeholder="Find in draft" aria-label="Find in draft" aria-controls="prompt" autocomplete="off" maxlength="512">
-      <span id="promptMatchCount" role="status"></span>
       <button id="promptPrevious" type="button" aria-label="Previous draft match" title="Previous match (Shift+Enter)" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
       <button id="promptNext" type="button" aria-label="Next draft match" title="Next match (Enter)" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
       <button id="promptEditMatch" type="button" title="Select this match in the draft (Alt+Enter)" disabled>Edit match</button>
-      <button id="promptReplaceToggle" type="button" title="Find and replace (Ctrl+H)" aria-keyshortcuts="Control+H" aria-controls="promptReplaceRow" aria-expanded="false">Replace…</button>
+      <button id="promptReplaceToggle" type="button" title="Find and replace (Ctrl+H)" aria-keyshortcuts="Control+H" aria-controls="promptReplaceRow" aria-expanded="false"><span class="disclosure-arrow" aria-hidden="true"></span>Replace</button>
       <button id="promptFindClose" type="button" aria-label="Close draft search" title="Close and return to selection (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
       <div class="prompt-match-options">
         <label><input id="promptCase" type="checkbox"> Match case</label>
         <label><input id="promptWord" type="checkbox"> Whole word</label>
         <label hidden><input id="promptSelection" type="checkbox"><span id="promptScope"></span></label>
+        <span id="promptMatchCount" role="status"></span>
       </div>
       <div id="promptFolded" hidden>
         <span id="promptFoldedCount" role="status"></span>
@@ -841,9 +843,6 @@
       <span id="exchangePosition" role="status" hidden></span>
       <button id="exchangePrevious" type="button" hidden>Newer</button>
       <button id="exchangeNext" type="button" hidden>Older</button>
-      <button id="exchangeQuote" type="button" disabled aria-keyshortcuts="Alt+Enter" title="Quote reply in the draft (Alt+Enter)">Quote reply</button>
-      <button id="exchangeQuoteSelection" type="button" hidden>Quote selection</button>
-      <button id="exchangeCopy" type="button" disabled>Copy reply</button>
       <button id="exchangeInChat" type="button">Show in conversation</button>
     </div>
     <div id="exchangeHits" class="exchange-actions" hidden>
@@ -855,7 +854,12 @@
       <details id="exchangeEdit" hidden><summary>Unsent edit</summary><div id="exchangeEditedText"></div></details>
       <h3>Sent prompt</h3>
       <div id="exchangePrompt"></div>
-      <h3>CodeFactory</h3>
+      <div class="exchange-actions exchange-reply-heading">
+        <h3>CodeFactory</h3>
+        <button id="exchangeQuote" type="button" disabled aria-keyshortcuts="Alt+Enter" title="Quote reply in the draft (Alt+Enter)">Quote reply</button>
+        <button id="exchangeQuoteSelection" type="button" hidden>Quote selection</button>
+        <button id="exchangeCopy" type="button" disabled>Copy reply</button>
+      </div>
       <div id="exchangeReply" class="reply-markdown"></div>
       <div id="exchangeNotice" role="status"></div>
     </div>
@@ -1043,8 +1047,8 @@
   <div class="decision-heading"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></div>
   <span class="resource-tokens">Tokens</span>
   <div class="resource-totals">
-    <span class="resource-bulk"><span>Workspace · </span></span>
-    <span class="resource-summary" role="status"><strong>This chat</strong><span id="resourceChatTokens"></span></span>
+    <span class="resource-bulk"><span><small class="scope-save">Saves immediately</small></span></span>
+    <span class="resource-summary" role="status"><strong>This chat<small class="scope-save">Apply to chat</small></strong><span id="resourceChatTokens"></span></span>
   </div>
 </template>
 <template id="desktopMailIcon"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-conversations"/></svg></template>

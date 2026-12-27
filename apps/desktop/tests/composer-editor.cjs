@@ -12,6 +12,9 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
   await starters.waitFor();
   assert.equal(await page.locator("#starterHeading > strong").textContent(),"What would you like to work on?");
   assert.equal(await starters.locator("button svg[aria-hidden=true]").count(),3);
+  assert.ok(await starters.locator("button").evaluateAll(buttons=>buttons.every(button=>
+    button.offsetHeight===buttons[0].offsetHeight && button.offsetHeight>=32 &&
+    getComputedStyle(button).borderTopStyle==="solid" && getComputedStyle(button).whiteSpace==="nowrap")));
   const countBefore=requests.length;
   for (const title of ["Explain project","Review changes","Find tests"]) {
     const button=starters.getByRole("button",{name:title,exact:true});
@@ -113,7 +116,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await page.locator("#closeInsights").click();
     const usage = page.getByRole("button",{name:"Next request · Over context limit. View conversation usage"});
     await usage.press("Enter");
-    await page.locator("#insightsDialog[open] #insightContext").filter({hasText:/estimated input tokens of .+ usable/}).waitFor();
+    await page.locator("#insightsDialog[open] #insightContext").filter({hasText:/~[\d,]+ \/ [\d,]+ tokens/}).waitFor();
     assert.match(await page.locator("#usageContextShare").innerText(),/of context · Over context limit/);
     assert.equal(await page.locator("#usageContextMeter").evaluate(el=>el.value),1);
     assert.ok(await page.locator("#conversationSpending #usageEditThreshold").isVisible());
@@ -161,8 +164,13 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await page.locator('[data-model="sample"] .model-limit').filter({hasText:"Limit unknown"}).waitFor();
     await page.locator('[data-model="unpriced"] .model-fit').filter({hasText:"Draft too large"}).waitFor();
     const priced = page.locator('[data-model="sample"] .model-choice');
-    assert.ok(await page.locator('[data-model="quick-edit"] .model-price').evaluate(el=>
-      el.dataset.tier==="free" && getComputedStyle(el).justifyContent==="center"),
+    assert.ok(await page.locator('[data-model="quick-edit"] .model-price').evaluate(el=>{
+      const label=document.createRange();
+      label.selectNodeContents(el);
+      const box=el.getBoundingClientRect(), text=label.getBoundingClientRect();
+      return el.dataset.tier==="free" && el.textContent==="Free" && text.width>0 &&
+        Math.abs(text.left+text.width/2-box.left-box.width/2)<=1;
+    }),
     "Free refers to both input and output.");
     assert.equal(await priced.locator(".model-price").getAttribute("title"),"USD 1 / 2 input / output per million tokens");
     assert.match(await priced.locator(".model-draft-cost").textContent(),/USD .+ input/);
@@ -231,6 +239,9 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await prompt.evaluate(el=>el.setSelectionRange(0,4));
     await prompt.press("Control+h");
     assert.equal(await page.locator("#promptQuery").inputValue(),"port");
+    const queryBox=await page.locator("#promptQuery").boundingBox(), replacementBox=await page.locator("#promptReplacement").boundingBox();
+    assert.ok(Math.abs(queryBox.x-replacementBox.x)<1 && Math.abs(queryBox.width-replacementBox.width)<1);
+    assert.equal(await page.locator("#promptReplaceToggle").getAttribute("aria-expanded"),"true");
     await page.locator("#promptWord").check();
     await page.locator("#promptCase").check();
     await page.locator("#promptReplacement").fill("port");
@@ -357,7 +368,9 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     console.log("Expanded and collapsed the same prompt with its selection and attachment at two sizes; local model previews, override, unavailable and over-budget states passed.");
   } finally {
     await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),original);
-    await prompt.fill("");
-    await page.getByRole("button",{name:"Remove search-notes.txt",exact:true}).click();
   }
+  // Only reset the draft for the next scenario after success. On failure a
+  // modal may still be open, and clicking behind it hides the original error.
+  await prompt.fill("");
+  await page.getByRole("button",{name:"Remove search-notes.txt",exact:true}).click();
 };

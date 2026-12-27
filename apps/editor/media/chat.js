@@ -1575,6 +1575,7 @@ function conversationCitation(label,target) {
     label.hidden=!dirty;
     label.textContent=dirty ? (editingSchedule ? "Unsaved changes to this schedule" : "Draft · not scheduled") : "";
     by("discardScheduleDraft").hidden=!dirty || !!editingSchedule;
+    if (!editor) by("dismissSchedule").textContent=dirty && !editingSchedule ? "Keep draft" : "Close";
   }
   function keepScheduleForm() {
     if (!draftKey) return;
@@ -2341,6 +2342,21 @@ function conversationCitation(label,target) {
   }
   const bookmarks=transcript && window.createPassageBookmarks?.({by,chat,status,goTo:showPassage});
   if (transcript) {
+    // Opening the attachment list can shrink the viewport without a scroll
+    // event. Follow only if the previous viewport was at the very end.
+    if (typeof ResizeObserver==="function") {
+      let previousHeight=chat.clientHeight;
+      new ResizeObserver(()=>{
+        const height=chat.clientHeight, old=previousHeight;
+        previousHeight=height;
+        if (!height || !old || height===old) return;
+        const selection=window.getSelection();
+        const selecting=selection && !selection.isCollapsed && chat.contains(selection.anchorNode);
+        if (height<old && !selecting && !pendingReadingPage && chat.scrollHeight-chat.scrollTop-old<=2)
+          showLatest();
+        else jumpLatest.hidden=!awayFromLatest();
+      }).observe(chat);
+    }
     pastes?.enableQuotes(chat,showPassage,bookmarks);
     chat.addEventListener("scrollend",rememberReadingPosition);
     window.addEventListener("pagehide",rememberReadingPosition);
@@ -2415,10 +2431,21 @@ function conversationCitation(label,target) {
     missingPreset = !!selected && !presets.includes(selected);
     const picker = by("presets"), notice = by("routingPresetNotice");
     const resolved=!editor && defaultRoutingProfile && presets.includes(defaultRoutingProfile);
-    const defaultLabel=resolved ? "Default · "+(presetLabels.get(defaultRoutingProfile) || defaultRoutingProfile) : "Default routing profile";
+    const label=id=>presetLabels.get(id) || id;
+    const normalized=id=>label(id).trim().toLowerCase();
+    const simpleDefault=resolved && normalized(defaultRoutingProfile)==="default";
+    const defaultLabel=!resolved ? "Default routing profile" : simpleDefault ? "Default" : "Default · "+label(defaultRoutingProfile);
     picker.replaceChildren(new Option(defaultLabel,""));
     picker.title=resolved ? (selected ? "Pinned to "+selected : "Follows the provider default · "+defaultRoutingProfile) : "";
-    for (const id of presets) picker.add(new Option(presetLabels.get(id) || id,id));
+    for (const id of presets) {
+      const duplicate=!editor && (normalized(id)===defaultLabel.toLowerCase() ||
+        presets.some(other=>other!==id && normalized(other)===normalized(id)));
+      const caption=simpleDefault && id===defaultRoutingProfile ? "Pin to "+id :
+        duplicate ? label(id)+" · "+id : label(id);
+      const option=new Option(caption,id);
+      option.title=id;
+      picker.add(option);
+    }
     if (missingPreset) {
       const option = new Option(selected+" (unavailable)",selected);
       option.disabled = true;

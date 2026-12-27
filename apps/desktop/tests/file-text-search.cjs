@@ -50,6 +50,12 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   assert.equal(await hit.getAttribute("data-line"),"6301");
   assert.deepEqual(await hit.locator("mark").allTextContents(),[query,query]);
   await input.press("ArrowDown");
+  const targets=results.locator("mark[data-target]");
+  assert.equal(await targets.count(),1);
+  assert.ok(await targets.evaluate(mark=>mark.closest("button")===document.activeElement));
+  await page.keyboard.press("F3");
+  assert.ok(await targets.evaluate(mark=>mark===document.querySelectorAll("#fileTextResults details[open] mark")[1]));
+  await page.keyboard.press("Shift+F3");
   assert.ok(await results.locator("button").first().evaluate(row =>
     row === document.activeElement && getComputedStyle(row).outlineStyle === "solid" &&
     getComputedStyle(row).backgroundColor !== getComputedStyle(row.querySelector("mark")).backgroundColor));
@@ -141,7 +147,12 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   const excerpts=page.locator("#fileTextExcerpts");
   await excerpts.waitFor();
   assert.deepEqual((await excerpts.locator("pre").allTextContents()).sort(),[sample,batchQuery].sort());
-  assert.equal(await page.locator("#fileTextHeading").innerText(),"Preview · 2 excerpts");
+  assert.equal(await page.locator("#fileTextHeading").innerText(),"Preview excerpts");
+  const nav=excerpts.locator(".excerpt-file .excerpt-find");
+  await nav.getByRole("button",{name:"Next match",exact:true}).click();
+  assert.match(await nav.innerText(),/2 of 3/);
+  await page.keyboard.press("Shift+F3");
+  assert.match(await nav.innerText(),/1 of 3/);
   assert.ok(await input.isHidden());
   assert.equal(await excerpts.locator("pre [data-line='4']").textContent(),"validateExtract 2\r\n");
   await page.getByRole("button",{name:"Back to results",exact:true}).click();
@@ -174,7 +185,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await mixed.waitFor();
   assert.ok(!(await firstLine.isChecked()),"Undo restores the mixed selection");
   await excerpts.locator("pre input:not(:checked)").first().click();
-  await previewHeading.filter({hasText:/^Preview · 2 excerpts$/}).waitFor();
+  await previewHeading.filter({hasText:/^Preview excerpts$/}).waitFor();
   await page.locator("#fileTextSelection").filter({hasText:"3 selected · 2 excerpts"}).waitFor({state:"attached"});
   await page.locator("#fileTextPreview").click();
   await input.press("Control+Enter");
@@ -211,7 +222,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await excerpts.locator(".excerpt-find button").last().click();
   assert.match(await excerpts.locator(".excerpt-find").innerText(),/2 of 5/);
   await excerpts.locator("pre input").nth(2).check();
-  await previewHeading.filter({hasText:/^Preview · 1 excerpt$/}).waitFor();
+  await previewHeading.filter({hasText:/^Preview excerpts$/}).waitFor();
   assert.match(await excerpts.locator(".excerpt-find").innerText(),/2 of 5/);
   assert.equal(await page.locator("#fileTextContext").inputValue(),"1");
   await excerpts.locator("pre input").nth(2).uncheck();
@@ -399,7 +410,9 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   assert.ok(await results.locator("mark").last().evaluate(mark=>{
     const first=mark.closest("button").querySelector("mark");
     const current=getComputedStyle(mark), other=getComputedStyle(first);
-    return current.backgroundColor===other.backgroundColor && current.outlineStyle==="solid" &&
+    return mark.hasAttribute("data-target") && !first.hasAttribute("data-target") &&
+      (matchMedia("(forced-colors:active)").matches || current.backgroundColor!==other.backgroundColor) &&
+      current.outlineStyle==="solid" &&
       parseFloat(current.outlineWidth)>=2 && other.outlineStyle==="none";
   }),"The current occurrence stands out among matches on the same line");
   assert.ok(await results.locator("button").last().evaluate(row=>row===document.activeElement));

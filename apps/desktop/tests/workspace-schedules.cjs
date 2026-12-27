@@ -108,6 +108,12 @@ module.exports = async function workspaceSchedules(executablePath) {
         left===bounds(".schedule-prompt").left && left===bounds(".agenda-meta small").left;
     })),"Readiness sits under the time and the title, message and recurrence line up");
     const query=manager.locator("#workspaceScheduleQuery"), readiness=manager.locator("#workspaceScheduleReadiness");
+    assert.equal(await query.getAttribute("placeholder"),"Search follow-ups");
+    await query.focus();
+    await manager.locator("#agendaQueryHelp").filter({hasText:"08:30"}).waitFor();
+    const beforeBlur=await first.boundingBox();
+    await query.blur();
+    assert.equal((await first.boundingBox()).y,beforeBlur.y,"Dismissing the hint must not move the target row");
     const clockAt=at=>[new Date(at).getHours(),new Date(at).getMinutes(),new Date(at).getSeconds()]
       .map(value=>String(value).padStart(2,"0")).join(":");
     await query.fill("Build review "+clockAt(local.schedule.nextAt));
@@ -412,7 +418,11 @@ module.exports = async function workspaceSchedules(executablePath) {
     const future=rows.filter({hasText:"Tomorrow's review"});
     const preview=future.locator(".schedule-prompt");
     await future.locator(".agenda-readiness").filter({hasText:"Needs open chat"}).waitFor();
-    assert.ok(await future.evaluate(li=>li.closest("section").querySelector("h3").textContent.includes("open chat")));
+    assert.ok(await future.evaluate(li=>{
+      const day=li.closest("section");
+      const allClosed=[...day.querySelectorAll("li[data-readiness]")].every(row=>row.dataset.readiness==="closed");
+      return day.querySelector("h3").textContent.includes("open chat") && day.classList.contains("all-need-chat")===allClosed;
+    }));
     assert.ok(await future.getByRole("button",{name:"Open chat in new tab"}).isVisible());
     await future.getByRole("button",{name:"Show full message"}).waitFor();
     assert.ok(await preview.evaluate(el=>el.clientHeight<el.scrollHeight && getComputedStyle(el).overflowY==="clip"));

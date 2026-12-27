@@ -18,13 +18,16 @@ exports.start = async function start(page,review,root,browse) {
     await fs.writeFile(path.join(cwd,folder,"stack-entry.cjs"),"// "+comment+"\n  failedBuild();\n");
   }
   await clickTool(page,"#jobs");
-  await page.getByText("No background jobs.",{exact:true}).waitFor();
+  const emptyHistory=page.getByText("No background jobs.",{exact:true});
+  await page.locator("#jobFields:enabled #jobCommand").waitFor();
+  assert.ok(await emptyHistory.isHidden());
   const configure=page.locator("#jobScopeControls #jobConfigure");
   assert.ok(await page.locator("#jobScopeControls #jobRefresh").isVisible());
   assert.equal(await configure.getAttribute("aria-expanded"),"true");
   await page.locator("#jobCommand").fill("node");
   await configure.press("Enter");
   assert.ok(await page.locator("#jobLaunch").isHidden());
+  assert.ok(await emptyHistory.isVisible());
   assert.ok(await page.locator("#jobStart").isHidden());
   await configure.press("Space");
   assert.equal(await page.locator("#jobCommand").inputValue(),"node");

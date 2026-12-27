@@ -92,6 +92,8 @@ body > header {
   color:var(--secondary); font:600 var(--type-meta) var(--ui); text-align:end;
 }
 #modelColumns .model-name-heading { text-align:start }
+#modelColumns .model-prices { text-align:center }
+.model-capacity { font-variant-numeric:tabular-nums }
 #modelDialog .model-row { grid-template-columns:minmax(0,1fr) 2.25rem; padding-block:0 }
 #modelDialog .model-choice {
   grid-template-columns:var(--model-columns); align-items:center;
@@ -110,13 +112,11 @@ body > header {
 .model-choice > .model-price, .model-capacity { text-align:end }
 .model-choice > .model-price { font-size:.9em; color:var(--secondary); font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
 .model-rate { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; text-align:end; font-variant-numeric:tabular-nums }
+#modelDialog[data-short-rates] .model-rate { text-align:center }
 .model-rate-tier { display:block; font-size:var(--type-meta) }
 .model-rate-units { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
 .model-choice > .model-price[data-tier=free] {
-  display:flex; align-items:center; justify-content:center; gap:6px; color:var(--model-accent); font-weight:600;
-}
-.model-price[data-tier=free]::before, .model-price[data-tier=free]::after {
-  content:""; flex:1; max-width:20px; height:1px; background:currentColor; opacity:.5;
+  text-align:center; color:var(--model-accent); font-weight:600;
 }
 .model-rate [data-spacer]::after { content:attr(data-spacer) / ""; visibility:hidden }
 .model-limit .model-unit { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
@@ -203,7 +203,8 @@ body > header {
 #scheduleDialog .schedule-guidance { flex-basis:100%; font:400 var(--type-meta) var(--ui); color:var(--secondary) }
 #scheduleDialog .schedule-guidance summary { cursor:pointer; font-weight:500; color:var(--text) }
 #scheduleDialog .schedule-guidance p { margin-top:5px }
-#discardScheduleDraft { margin-inline-end:auto }
+#scheduleDialog #discardScheduleDraft { margin-inline-end:auto; background:transparent; color:var(--secondary); border-color:transparent }
+#scheduleDialog #discardScheduleDraft:is(:hover,:focus-visible) { text-decoration:underline; color:var(--review-error) }
 @media (max-width:460px) {
   .schedule-time,#scheduleRecurrence { grid-template-columns:minmax(0,1fr) }
 }
@@ -247,9 +248,18 @@ body > header {
   transform:translateY(-1px) rotate(45deg);
 }
 #permissionFields .permission-row label:has(:focus-visible) { z-index:2; outline:2px solid var(--focus); outline-offset:1px }
-#permissionFields .permission-master { margin-top:6px }
+#permissionPresets { display:flex; flex-wrap:wrap; gap:7px; margin-top:8px }
+#permissionFields #permissionPresets > * {
+  flex:1 1 11rem; display:flex; align-items:center; justify-content:center; gap:7px;
+  min-height:36px; box-sizing:border-box; margin:0; padding:6px 8px; border:1px solid var(--side-edge);
+  border-radius:6px; background:var(--field); color:var(--text); font:500 var(--type-control) var(--ui);
+}
+#permissionFields #permissionPresets > :is(.permission-master:has(:checked),[aria-pressed=true]) {
+  color:var(--accent); background:var(--side-selected); border-color:currentColor; opacity:1;
+}
+#permissionReset[aria-pressed=true]::before { content:"✓" / "" }
+#permissionFields #permissionPresets > :is(:hover,:focus-within) { border-color:var(--accent) }
 @media (forced-colors:active) { #permissionFields .permission-row label:has(:checked) { border:2px solid Highlight } }
-#permissionFields .permission-master { padding:8px 10px; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); font-weight:500 }
 #permissionFields .permission-master small { margin-inline-start:auto; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 :is(#savePermissions,#saveSchedule,#editSchedule):enabled { color:var(--on-accent); border-color:var(--accent); background:var(--accent) }
 :is(#routerDialog,#restartDialog,#mcpDialog,#planDialog) > .tools { flex:none; flex-wrap:wrap; margin:0; padding:8px 14px; gap:6px; border-top:1px solid var(--side-edge) }
@@ -286,9 +296,19 @@ body > header {
 #adoStatus { flex:none }
 #adoFields { max-height:calc(100dvh - 112px); gap:0; grid-template-rows:minmax(0,1fr) auto }
 .ado-body { grid-template-columns:repeat(2,minmax(0,1fr)); padding:14px 16px; overflow:auto; overscroll-behavior:contain }
-#adoFields :is(.ado-field,label) { min-width:0 }
+#adoFields :is(.ado-field,label) { min-width:0; align-self:start }
 #adoFields :is(input,select) { font:400 var(--type-control) var(--ui); color:var(--text); background:var(--field); border:1px solid var(--border); border-radius:5px; padding:6px 8px; min-height:34px }
 #adoFields input:disabled { opacity:.65 }
+#adoFields #adoPatEnv { font-family:var(--mono) }
+#adoCollection::placeholder { font-style:italic; color:var(--secondary) }
+#adoFields label:has(input:required:enabled) .ado-label::after { content:" *" / ""; color:var(--accent) }
+#adoFields input:user-invalid { border-color:var(--review-error) }
+#adoFields small { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+#adoPatEnv:disabled + small { display:none }
+#mcpOverview #mcpEmpty { font-weight:600; margin:.25rem 0 }
+#mcpEmpty:not([hidden]) + .mcp-help { color:var(--secondary); font-size:var(--type-control); margin:4px 0 12px }
+#mcpOverview:has(#mcpEmpty:not([hidden])) .tools { justify-content:flex-start }
+#mcpOverview:has(#mcpEmpty:not([hidden])) #mcpAdd { color:var(--on-accent); border-color:var(--accent); background:var(--accent) }
 .ado-collection,#adoDefaults { grid-column:1 / -1 }
 #adoDefaults { border-top:1px solid var(--side-edge); padding-top:10px }
 #adoDefaults summary { cursor:pointer; font-weight:600 }
@@ -297,7 +317,7 @@ body > header {
 #adoRemove { margin-right:auto; color:var(--review-error) }
 #adoStatus:empty,#adoFields :is(#adoTest,#adoRemove)[disabled] { display:none }
 #adoStatus { max-height:44px; margin:0; padding:0 16px 8px; overflow:auto; overflow-wrap:anywhere; color:var(--secondary) }
-#adoFields button[type=submit]:enabled,#runGitReview:enabled { color:var(--on-accent); border-color:var(--accent); background:var(--accent) }
+#adoForm:valid #adoFields button[type=submit]:enabled,#runGitReview:enabled { color:var(--on-accent); border-color:var(--accent); background:var(--accent) }
 @media (max-width:520px) { .ado-body { grid-template-columns:minmax(0,1fr) } }
 
 #gitReviewDialog { border-radius:10px; border:1px solid var(--side-edge) }
@@ -399,6 +419,13 @@ body > header {
 #gitReviewSummary button:hover { background:var(--hover) }
 #gitReviewLimits { font:400 var(--type-meta)/1.5 var(--ui); font-variant-numeric:tabular-nums }
 #gitReviewIncluded { color:var(--text); font-weight:500 }
+#gitReviewLimits { display:flex; align-items:baseline; gap:2px 10px; flex-wrap:wrap }
+#gitReviewLimits details:not([open]) { margin-inline-start:auto }
+#gitReviewLimits details[open] { flex-basis:100% }
+#gitReviewLimits summary { color:var(--accent); cursor:pointer }
+#gitReviewAllowance { flex:1 1 4rem; min-width:3rem; height:7px; align-self:center; accent-color:var(--accent) }
+#gitReviewFiles .git-delay-reason { grid-column:2/-1; font:var(--type-meta) var(--ui); color:var(--secondary) }
+#gitReviewFiles .git-change:has(.git-deferred) { scroll-margin-block:4rem 8rem }
 @media(max-height:680px) {
   #gitReviewDialog .git-review-controls { padding-block:6px }
   #gitReviewDialog #gitReviewSummary { font-size:var(--type-meta) }
@@ -434,6 +461,12 @@ body > header {
   padding:7px 9px; border-radius:6px; background:var(--field); font:500 var(--type-control) var(--ui);
 }
 #customizationsDialog .resource-summary { display:block }
+#customizationsDialog .resource-totals > span { border:1px solid var(--side-edge) }
+#customizationsDialog .scope-save { font:400 var(--type-meta) var(--ui); color:var(--secondary); white-space:nowrap; margin-inline-start:auto }
+#customizationsDialog .resource-bulk > span:first-child,
+#customizationsDialog .resource-summary strong:first-child {
+  display:flex; flex-wrap:wrap; align-items:baseline; gap:0 4px; font-size:var(--type-control); font-weight:600;
+}
 #customizationsDialog .resource-summary:has([data-active=true]) { background:var(--side-selected); color:var(--accent) }
 .resource-summary strong { display:block; margin-bottom:3px }
 #resourceCount { grid-row:2 }
@@ -873,8 +906,15 @@ body > main {
 #jobsDialog #jobState { display:inline-block; margin:0 6px 4px 0; text-transform:capitalize }
 #jobsDialog #jobState:empty, #jobsDialog #jobOutput:empty { display:none }
 #jobOutput { padding:10px; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); font:400 var(--type-code) var(--mono); max-height:44vh }
-#jobScopeControls { display:flex; flex:none; align-items:center; gap:8px; flex-wrap:wrap; padding:10px 16px }
+#jobsDialog .decision-heading { flex-wrap:wrap }
+#jobsDialog .decision-heading h2 { margin-inline-end:auto }
+#jobScopeControls { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
 #jobsDialog #jobScopeLabel { margin:0 }
+#chatJobContent:has(#jobLaunch:not([hidden])) [data-empty-history] { display:none }
+#chatJobContent:has([data-empty-history]) #jobLaunch { padding-top:8px; border-top:none }
+@media (max-width:740px) {
+  #jobScopeControls { order:1; width:100% }
+}
 #jobsDialog:has(#chatJobContent[hidden]) :is(#jobRefresh,#jobConfigure) { display:none }
 #jobsDialog:has(#workspaceJobContent[hidden]) #workspaceJobRefresh, #workspaceJobBack { display:none }
 #jobsDialog:modal:has(#workspaceJobContent[data-output]:not([hidden])) { width:min(68rem,calc(100vw - 32px)); height:min(42rem,85dvh) }
@@ -963,6 +1003,9 @@ body > main {
   margin: 0;
   padding: 20px max(var(--workbench-gutter), calc((100% - var(--reading-width)) / 2));
 }
+main:has(#jumpLatest:not([hidden])) #chat {
+  box-shadow:inset 0 -9px 10px -11px color-mix(in srgb,var(--text) 45%,transparent);
+}
 #earlier {
   flex: none;
   align-self: center;
@@ -1041,14 +1084,18 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #treesDialog #treeUseHead { justify-self:start }
 #treesDialog:has(#treeList:empty) #treeCreateForm:not([open]) summary { display:grid; gap:12px; justify-items:start; padding:0 }
 #treesDialog:has(#treeList:empty) #treeCreateForm:not([open]) .tree-empty { display:grid; gap:8px }
-#treesDialog .tree-branch { display:flex; align-items:center; gap:6px; font-size:var(--type-heading) }
+#treesDialog .tree-branch { display:flex; align-items:center; gap:4px 6px; flex-wrap:wrap }
+#treesDialog .tree-location > :is(strong,.tree-branch) { grid-column:1/-1 }
+#treesDialog .tree-location #treeCurrentBranch { font-size:var(--type-heading) }
+#treesDialog .tree-location #projectActionWorkspaceName { padding-inline-start:8px; border-inline-start:1px solid var(--side-edge); color:var(--secondary) }
 #treesDialog .tree-branch .ui-icon { flex:none; color:var(--accent) }
 #treesDialog .tree-location:not([hidden]) {
   display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:3px 8px; margin:6px 0 10px;
 }
 #treesDialog .tree-location strong { overflow-wrap:anywhere; font:600 var(--type-control) var(--ui) }
 #treesDialog .tree-location button { display:inline-flex; align-items:center; gap:4px; padding:4px 6px; font:500 var(--type-meta) var(--ui); background:var(--field); color:var(--accent) }
-#treesDialog .tree-location details { grid-column:1/-1; min-width:0 }
+#treesDialog .tree-location details { min-width:0; overflow-wrap:anywhere }
+#treesDialog .tree-location details[open] + button { align-self:start }
 #treesDialog .tree-location summary { color:var(--secondary); font:var(--type-meta) var(--mono); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 #treesDialog .tree-location .tree-path { margin:4px 0; user-select:text }
 #treesDialog:has(#treeList:empty) #treeCreateForm:not([open]) .tree-new {
@@ -1409,15 +1456,21 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
   gap:10px 24px; align-items:start; margin:12px 0;
 }
 #usageMeters dl {
-  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center;
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center;
   gap:3px 8px; margin:0; font:400 var(--type-control) var(--ui);
 }
 #usageMeters dt { color:var(--text); font-weight:600; min-height:26px; display:flex; align-items:center }
 #usageMeters dd { margin:0; color:var(--secondary); font-variant-numeric:tabular-nums }
-#usageMeters :is(#usageContextShare,#usageSpendingShare) { color:var(--text); font-weight:600; text-align:end }
+#usageMeters :is(#insightContext,#insightCost) {
+  grid-column:2 / -1; color:var(--text); font-weight:600; text-align:end; overflow-wrap:anywhere;
+}
+#usageMeters :is(#usageContextShare,#usageSpendingShare) {
+  grid-area:2/3; text-align:end; font-size:var(--type-meta); justify-self:end;
+}
+#usageMeters :is(#usageContextTrack,#usageSpendingTrack) { grid-area:2/1/3/3 }
 #conversationSpending:has(#usageSpendingMeter[data-reached=true]) #usageSpendingShare { color:var(--review-error) }
 #nextRequestOverview[data-over-budget=true] #usageContextShare { color:var(--review-error) }
-#usageContextTrack, #nextRequestOverview #insightContext, #conversationSpending dd:not(#usageSpendingShare) { grid-column:1 / -1 }
+#usageCostDetails { grid-column:1 / -1 }
 #conversationSpending dt { gap:4px }
 #usageMeters #usageCostDetails { font-size:var(--type-meta) }
 :is(#usageContextMeter,#usageSpendingMeter) { display:block; appearance:none; width:100%; height:6px; margin:2px 0 4px }
@@ -1497,11 +1550,18 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
   font:inherit; font-variant-numeric:tabular-nums; text-align:center }
 #callNavigation #callNumber::-webkit-inner-spin-button { appearance:none }
 #callNavigation #callNumber:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
-#callComparison:not([hidden]) { display:grid; width:100%; box-sizing:border-box; grid-template-columns:minmax(5rem,1.04fr) repeat(2,minmax(0,1.27fr)) minmax(0,.82fr); align-items:baseline; gap:3px 8px; padding:7px; background:var(--field); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; border-left:3px solid var(--accent) }
+#callComparison:not([hidden]) { display:grid; width:100%; box-sizing:border-box; grid-template-columns:minmax(5rem,1.04fr) repeat(2,minmax(0,1.27fr)) minmax(0,.82fr); gap:0 6px; padding:6px; background:var(--field); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; border-radius:6px }
 #callComparison:not([hidden]):not(:has(strong)) { display:block }
 #callComparison > :is(strong,span):not(:nth-child(4n+1)) { text-align:right }
 #callComparison > strong { border-bottom:1px solid var(--side-edge); padding-bottom:4px }
-#callComparison > strong:nth-child(3) { color:var(--accent) }
+#callComparison > :is(strong,span) { padding:3px 4px }
+#callComparison > :is(strong,span):nth-child(4n+3) { background:var(--accent-soft, color-mix(in srgb,var(--accent) 12%,var(--field))) }
+#callComparison > strong:nth-child(3) { color:var(--accent); box-shadow:inset 0 2px var(--accent) }
+#callComparison > strong:nth-child(2)::before {
+  content:""; display:inline-block; width:.9em; height:.9em; margin-right:4px; background:currentColor;
+  clip-path:polygon(24% 4%,76% 4%,76% 15%,68% 15%,68% 44%,86% 60%,86% 68%,55% 68%,50% 100%,45% 68%,14% 68%,14% 60%,32% 44%,32% 15%,24% 15%);
+}
+#callComparison > small { grid-column:1/-1; margin:4px; font-size:var(--type-meta); color:var(--secondary) }
 #callExportScope { margin:0; border:0; padding:0; min-width:0; order:-1 }
 #callExportScope label { display:flex; gap:6px; align-items:center; min-height:25px }
 #callExportScope label:has(:disabled) { color:var(--secondary) }
@@ -1521,7 +1581,7 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #exportCallScope { font-weight:600 }
 #exportCallRows { color:var(--accent); margin-inline-end:auto; font-variant-numeric:tabular-nums }
 #exportCallOptions[data-inline] {
-  display:grid; gap:5px; background:var(--field); border-radius:8px; padding:10px;
+  display:grid; gap:5px; background:var(--field); border:1px solid var(--side-edge); border-radius:8px; padding:10px;
   font-size:var(--type-control); overflow-wrap:anywhere; margin-block:6px
 }
 .call-formats { display:flex; align-items:center; flex-wrap:wrap; gap:6px }
@@ -1694,11 +1754,12 @@ main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
   display:grid; gap:8px; margin:0 4px 10px;
 }
 #starterHeading strong { color:var(--text); font:600 var(--type-title) var(--ui); letter-spacing:-.02em }
-#starterActions { display:flex; gap:4px 10px; flex-wrap:wrap; margin-inline-start:-6px }
+#starterActions { display:flex; gap:6px; flex-wrap:wrap }
 #starterActions button {
-  display:inline-flex; align-items:center; gap:5px; background:transparent; color:var(--secondary);
-  border:0; border-radius:5px; padding:4px 6px; min-height:30px; font:500 var(--type-control) var(--ui);
+  display:inline-flex; align-items:center; gap:6px; white-space:nowrap; background:var(--surface); color:var(--secondary);
+  border:1px solid var(--side-edge); border-radius:5px; padding:4px 9px; min-height:32px; font:500 var(--type-control) var(--ui);
 }
+#starterActions button:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
 #starterActions .ui-icon { width:15px; height:15px; color:var(--accent) }
 #starterActions button:hover { color:var(--text); background:var(--side-selected) }
 @media (max-height:520px) {
@@ -1995,14 +2056,14 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 .composer-actions { container:composer-toolbar / inline-size; flex-wrap:wrap; gap:4px; margin-top:5px; border-top:1px solid var(--side-edge); padding-top:5px }
 /* Reserve room for the editable limit before distributing extra width to
    the model. Only wrap usage if even a compact model wouldn't fit. */
-.composer-settings { flex:1; flex-wrap:wrap; gap:5px }
+.composer-settings { flex:1; flex-wrap:wrap-reverse; gap:5px }
 .composer-options { flex:1 1 16rem; gap:0; container:composer-options / inline-size }
 @container composer-toolbar (width > 25rem) {
   .composer-options:has(#actPermissions[hidden]) { flex-basis:13rem }
-  .composer-settings { align-self:flex-start; padding-top:1px }
+  .composer-settings { align-self:flex-end; padding-bottom:1px }
   #composerInfo { flex:none; max-width:100% }
-  #attachToggle, #improve, #writingTools, #send, #cancel { align-self:flex-start }
-  #attachToggle, #improve, #writingTools { margin-top:2px }
+  #attachToggle, #improve, #writingTools, #send, #cancel { align-self:flex-end }
+  #attachToggle, #improve, #writingTools { margin-bottom:2px }
 }
 .composer-options :is(select,button), #attachToggle {
   color:var(--secondary); background:transparent; border:1px solid transparent;
@@ -2034,8 +2095,8 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 @container composer-toolbar (max-width:40rem) {
   #composerContextGauge span { display:none }
 }
-@container composer-toolbar (25rem < width <= 29rem) {
-  #composerContextGauge:not([hidden]) + #usageContextLabel { display:none }
+@container composer-toolbar (max-width:29rem) {
+  #openInsights #composerContextGauge { display:none }
 }
 .composer-usage button:hover:enabled {
   color:var(--text); background:var(--hover);
@@ -2133,11 +2194,12 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #sideRowMenu #sideDeleteAction, #sideDeleteAction .ui-icon { color:light-dark(#a6262b,#ff999c) }
 .workbench-menu button:focus-visible { outline-offset: -2px }
 #toolsMenu .menu-section h3 { margin:6px 9px 2px; color:var(--secondary); font:600 var(--type-meta) var(--ui) }
-.workbench-menu kbd, #commandList kbd {
+.workbench-menu kbd, #commandList kbd, #shortcutList kbd {
   margin-inline-start:auto; white-space:nowrap; border:1px solid var(--side-edge);
   border-radius:4px; padding:1px 5px; background:var(--field);
   color:var(--secondary); font:400 var(--type-meta) var(--mono);
 }
+.workbench-menu button:is(:hover,:focus-visible):enabled kbd { border-color:currentColor; color:var(--text) }
 #toggleSuggestions::after, #writingMenu #sideQuestion {
   content:""; flex:none; appearance:none; box-sizing:border-box; width:27px; height:16px;
   margin:0 0 0 auto; border:1px solid currentColor; border-radius:9px;
@@ -2156,14 +2218,20 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 .menu-section:not(:has(button:not([hidden]))) { display:none }
 #workflowState:not(:empty) { margin:4px 9px; padding-top:7px; border-top:1px solid var(--side-edge); color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
 #settingsDialog { width:min(34rem,calc(100vw - 32px)); max-width:calc(100vw - 32px); max-height:calc(100dvh - 32px); padding:0; overflow:hidden; border-radius:12px }
-#settingsDialog[open] { display:flex; flex-direction:column }
+#settingsDialog[open] {
+  display:flex; flex-direction:column;
+  /* Keep the header stationary even when a category has only a single row. */
+  --settings-body:min(19.5rem,65vh);
+  margin-block:max(16px,calc((100dvh - var(--settings-body) - 54px - var(--settings-switcher,0px)) / 2)) auto;
+}
 .settings-layout { display:grid; grid-template-columns:9.75rem minmax(0,1fr); min-height:0; overflow:hidden }
 #settingsCategories { display:flex; flex-direction:column; gap:4px; padding:12px 8px; overflow:auto; background:var(--side-bg); border-inline-end:1px solid var(--side-edge) }
 #settingsCategories button { background:transparent; border:0; padding:8px 10px; text-align:start; font:500 var(--type-control) var(--ui); border-radius:5px }
 #settingsCategories button:hover { background:var(--hover) }
 #settingsCategories button[aria-current] { color:var(--accent); background:var(--side-selected); box-shadow:inset 2px 0 var(--accent) }
 #settingsCategory { display:none }
-.settings-group { padding:18px; min-height:0; height:min(19.5rem,65vh); overflow:auto; box-sizing:border-box }
+.settings-group { padding:18px; min-height:0; height:var(--settings-body); overflow:auto; box-sizing:border-box }
+#settingsUpdates { height:auto; max-height:var(--settings-body) }
 #settingsDialog h3 { margin:0 0 10px; font:600 var(--type-control) var(--ui) }
 #settingsModels h4 { margin:0 0 4px; font:600 var(--type-control) var(--ui) }
 #settingsModels h4 ~ h4 { padding-top:10px; margin-top:6px; border-top:1px solid var(--side-edge) }
@@ -2231,6 +2299,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 @media (max-width:680px) {
   .settings-layout { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) }
   #settingsCategories { display:none }
+  #settingsDialog { --settings-switcher:49px }
   #settingsCategory { display:block; margin:12px 16px 0 }
   .settings-group { padding:16px }
 }
@@ -2276,12 +2345,12 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #settingsFileDialog form { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end }
 #shortcutDialog { width:min(34rem,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto }
 #shortcutSearch { width:100%; box-sizing:border-box; padding:7px 10px; border:1px solid var(--border); border-radius:6px; background:var(--field); color:var(--text) }
-#shortcutList { padding:0; max-height:55vh; overflow:auto }
+#shortcutDialog .side-heading { margin-bottom:10px }
+#shortcutList { padding:0; margin-bottom:0; max-height:min(65dvh,calc(100dvh - 180px)); overflow:auto }
 #shortcutList li { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px }
+#shortcutList li + li { border-top:1px solid var(--side-edge) }
 #shortcutList small { display:block; margin-top:3px; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
-#shortcutList li:nth-child(odd), #shortcutList kbd { background:color-mix(in srgb,currentColor 7%,transparent); border-radius:5px }
-#shortcutList kbd { padding:3px 6px; font-size:.94em }
-#shortcutDialog form { text-align:right }
+#shortcutList kbd { padding:3px 6px; white-space:normal; overflow-wrap:anywhere; text-align:end }
 #desktop-update-status { margin:4px 0; color:var(--secondary); font:400 var(--type-control) var(--ui); overflow-wrap:anywhere }
 #desktop-update-status:empty { display:none }
 @media (max-width: 520px) {
@@ -2315,7 +2384,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 @container composer-toolbar (max-width:25rem) {
   .composer-settings { display:contents }
   .composer-options { flex:1 }
-  #composerInfo { order:1; flex-basis:100% }
+  #composerInfo { order:-1; flex-basis:100% }
   #composerInfo .composer-usage #editConversationBudget { color:var(--accent) }
 }
 @container composer-toolbar (max-width:48rem) {
@@ -2471,6 +2540,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 .exchange-actions button { padding:5px 8px; font-size:var(--type-control) }
 #historyPreview { border-top:1px solid var(--border); padding:10px 4px; white-space:pre-wrap; overflow:auto; min-height:3rem; max-height:18vh; overflow-wrap:anywhere; user-select:text }
 .history-actions { display:flex; flex:none; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; border-block-start:1px solid var(--side-edge); padding-top:8px }
+.history-actions #showExchange { margin-inline-end:auto }
+.history-actions button { white-space:nowrap }
 .history-actions span { flex-basis:100%; text-align:end }
 .history-actions:has(:is(#historyEdit,#historyQuote):is(:hover,:focus-visible)) #historyInsertNote,
 .history-actions:not(:has(#historyEdit:is(:hover,:focus-visible))) #historyEditNote,
@@ -2483,8 +2554,10 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #historyHeading { flex:1; min-width:0 }
 #backToHistory { flex:none }
 #exchangeContent { overflow:auto; overflow-wrap:anywhere; user-select:text; padding:0 6px 6px; max-height:65vh; line-height:1.55 }
-#exchangeContent > h3 { font:600 var(--type-meta) var(--ui); color:var(--secondary); margin:14px 0 6px }
-#exchangePrompt { padding:10px 12px; background:var(--field); border-radius:8px; white-space:pre-wrap }
+#exchangeContent > h3, .exchange-reply-heading { margin:14px 0 6px }
+#exchangeContent > h3, .exchange-reply-heading h3 { font:600 var(--type-meta) var(--ui); color:var(--secondary) }
+.exchange-reply-heading h3 { margin:0 auto 0 0 }
+#exchangePrompt { padding:10px 12px; background:color-mix(in srgb,var(--accent) 4%,var(--field)); border:1px solid var(--side-edge); border-radius:8px; white-space:pre-wrap }
 #exchangeReply pre { white-space:pre-wrap }
 #exchangeNotice { color:var(--secondary) }
 #historyInsert { background:var(--accent); color:var(--on-accent,#122328) }
@@ -2620,6 +2693,12 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #openConversationTabs [role="tab"] { display:inline-flex; flex:1 1 auto; align-items:center; gap:6px; padding-inline:10px 5px; min-width:0 }
 #openConversationTabs [role="tab"] > span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 #openConversationTabs .tab-title { display:flex; min-width:0; font-weight:400 }
+#openConversationTabs .tab-title .title-words > span { display:inline }
+#openConversationTabs .tab-title .title-words[data-short] { position:relative; visibility:hidden }
+#openConversationTabs .tab-title .title-words[data-short]::after {
+  content:attr(data-compact); position:absolute; inset:0; visibility:visible;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
 /* Keep the words that distinguish related chats visible when tab space runs short. */
 #openConversationTabs [role="tab"] .side-title-prefix { white-space:pre }
 #openConversationTabs:has(> span:nth-child(3)) .side-title-prefix { display:none }
@@ -2678,9 +2757,7 @@ body > main:has(> .center-file[open]) { position:relative }
 @media (max-height:620px) {
   #customizationsDialog .resource-totals { grid-template-columns:1fr; gap:2px }
   #customizationsDialog :is(.resource-summary,.resource-bulk) { display:block; font-size:var(--type-meta); padding:3px 5px }
-  #customizationsDialog .resource-summary strong:first-child,
-  #customizationsDialog .resource-bulk > span:first-child { display:inline; margin-inline-end:7px; font-weight:600 }
-  #customizationsDialog .resource-note { margin:3px 0; font-size:var(--type-meta) }
+  #customizationsDialog .resource-summary strong:first-child { margin-bottom:0 }
   #customizationsDialog .resource-summary :is(#resourcePending,#resourceChatTokens) {display:inline;margin-left:4px}
   #customizationsDialog .resource-tabs button {padding-block:3px}
   #customizationsDialog .resource-row {padding-block:3px}
@@ -2697,7 +2774,6 @@ body > main:has(> .center-file[open]) { position:relative }
 }
 #resourceUndo { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 @media (max-height:520px) {
-  #customizationsDialog .resource-note { display:none }
   #customizationsDialog .resource-tools { max-height:34px; overflow:auto }
   #customizationsDialog .resource-tools button { font:500 var(--type-meta) var(--ui); padding-block:2px }
   #customizationsDialog .resource-actions { margin-top:3px; padding-top:4px }

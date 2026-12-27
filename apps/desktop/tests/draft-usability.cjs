@@ -240,10 +240,16 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   await filters.click();
   await scope.selectOption(project);
   assert.equal(await filters.innerText(),"Filters (1)");
+  await page.locator("#draftWords").check();
+  assert.equal(await filters.innerText(),"Filters (2)");
+  await page.locator("#draftWords").uncheck();
   await filters.click();
   assert.ok(await scope.isHidden());
+  assert.ok(await page.locator("#draftsStatus").isVisible());
   assert.equal(await result.count(),1);
   await resize(before);
+  assert.ok(await scope.isHidden());
+  await filters.click();
   assert.ok(await scope.isVisible());
   await drafts.getByRole("button",{name:"Close drafts"}).click();
   await page.getByRole("button",{name:"Remove context.txt",exact:true}).click();

@@ -567,6 +567,10 @@ function createDesktopTranscript(chat, openRestart) {
     const wrapper = grid.parentElement;
     const columns = grid.rows[0].cells;
     const range = element("span","table-range");
+    const pinned=columns[0].textContent.trim().replace(/\s+/g," ") || "Column 1";
+    const pin=sidebarGlyph("icon-pin");
+    const rangeText=document.createTextNode("");
+    range.append(pin,rangeText);
     bar.append(range);
     const steps = [-1,1].map(sign => {
       const step = element("button","table-step");
@@ -631,6 +635,7 @@ function createDesktopTranscript(chat, openRestart) {
       const right = grid.getBoundingClientRect().right > end+1;
       wrapper.toggleAttribute("data-more-left",left);
       wrapper.toggleAttribute("data-more-right",right);
+      pin.style.display=left ? "" : "none";
       steps[0].setAttribute("aria-disabled",String(!left));
       steps[1].setAttribute("aria-disabled",String(!right));
       if (!left && !right) return;
@@ -644,9 +649,12 @@ function createDesktopTranscript(chat, openRestart) {
         first ??= i+1;
         last = i+1;
       }
-      const visible = !first ? "1" : first===2 ? "1–"+last : "1, "+first+(last>first ? "–"+last : "");
-      const text = "Cols "+visible+" of "+columns.length;
-      if (range.textContent!==text) range.textContent=text;
+      const visible=left ? first : 1;
+      const label=pinned.length>18 ? pinned.slice(0,17)+"…" : pinned;
+      const text=(left ? label+" pinned · " : "Cols ")+
+        (visible ? visible+(last>visible ? "–"+last : "") : "Partial column")+" of "+columns.length;
+      if (rangeText.data!==text) rangeText.data=text;
+      range.title=left ? pinned+" stays pinned while scrolling" : "";
     }
     const sizes = new ResizeObserver(entries=>{
       // The view timeline includes any non-overlay horizontal scrollbar.
@@ -1035,11 +1043,14 @@ function createDesktopTranscript(chat, openRestart) {
         const toggle=element("button","work-invocation");
         toggle.type="button";
         toggle.setAttribute("aria-expanded","false");
+        toggle.title="Expand or collapse command";
         toggle.append(invocation);
         toggle.onclick=()=>toggle.setAttribute("aria-expanded",String(toggle.getAttribute("aria-expanded")!=="true"));
+        const [copy,feedback]=copyControl("Copy","Copy command",()=>invocation.textContent);
+        copy.prepend(sidebarGlyph("icon-copy"));
         const first=heading.querySelector(".work-output");
-        if (first) first.after(toggle);
-        else heading.append(toggle);
+        if (first) first.after(toggle,copy,feedback);
+        else heading.append(toggle,copy,feedback);
       }
       if (command.truncated) container.append(element("div","work-stream","Output truncated"));
     }

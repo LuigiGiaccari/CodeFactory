@@ -148,7 +148,11 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   assert.equal(await newRow.getAttribute("data-change"),"New");
   assert.match(await newRow.getAttribute("aria-description"),/^Untracked/);
   assert.ok(await page.locator("#treeGitKey").isVisible());
-  assert.deepEqual(await page.locator("#treeGitKey span").allTextContents(),["Staged","Unstaged","Untracked"]);
+  const counts=await page.locator("#treeGitKey span").allTextContents();
+  assert.equal(counts[0],"Staged 2");
+  assert.equal(counts[1],"Unstaged 1","Mixed files contribute to both counts");
+  assert.match(counts[2],/^Untracked [1-9]\d*$/);
+  assert.ok(await page.locator("#treeGitKey small").isHidden());
   for (const [row,icons] of [[changedRow,["staged","rename"]],[newRow,["new-file"]]]) {
     const marker=row.locator(".tree-change");
     assert.ok(await marker.isVisible());
@@ -196,6 +200,19 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
       document.body.classList.contains("side-rail-only"));
     const send = await page.locator("#send").boundingBox(), tools = await drawer.boundingBox();
     assert.ok(send && tools && send.x+send.width <= tools.x);
+    await page.locator("#closeProjectTool").click();
+    assert.equal(await page.locator("#sideToggle").getAttribute("aria-expanded"),"true");
+    await page.locator("#railBrowser").click();
+    for (const width of [800,940,1024,1080,1180,1280,960]) {
+      await app.evaluate(({BrowserWindow},width)=>BrowserWindow.getAllWindows()[0].setContentSize(width,720),width);
+      await page.waitForFunction(width=>innerWidth===width &&
+        document.body.classList.contains("side-rail-only")===(width<1200),width);
+      assert.ok(await page.locator("#send").evaluate(button=>{
+        const bounds=button.getBoundingClientRect();
+        return bounds.width>0 && bounds.right<=document.querySelector("#projectToolDrawer").getBoundingClientRect().left &&
+          button.contains(document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2));
+      }),"Send remains visible and reachable beside Browser at "+width);
+    }
     await page.locator("#closeProjectTool").click();
     assert.equal(await page.locator("#sideToggle").getAttribute("aria-expanded"),"true");
     await page.locator("#railFiles").click();

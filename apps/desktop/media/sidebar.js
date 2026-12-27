@@ -547,10 +547,10 @@
     return projectTool === name || (sidebarContentVisible() && view === name);
   }
   function sidebarContentVisible() {
-    return expanded && !compactFiles() && !compactDiff();
+    return expanded && !compactSideTool() && !compactDiff();
   }
-  function compactFiles() {
-    return projectTool === "files" && compactDrawer.matches;
+  function compactSideTool() {
+    return (projectTool === "files" || projectTool === "browser") && compactDrawer.matches;
   }
   function compactDiff() {
     return projectTool === "diffs" && (compactDrawer.matches || narrow.matches);
@@ -559,7 +559,7 @@
     return projectTool === "diffs" && (compactDiff() || expandDiff.getAttribute("aria-pressed") === "true");
   }
   function toolOverlays() {
-    return projectTool && (diffReaderOpen() || narrow.matches || (compactDrawer.matches && !compactFiles()));
+    return projectTool && (diffReaderOpen() || narrow.matches);
   }
   expandDiff.onclick = () => {
     const expand = expandDiff.getAttribute("aria-pressed") !== "true";
@@ -647,6 +647,10 @@
     };
   }
   by("closeProjectTool").onclick = () => closeProjectTool(true);
+  by("browserToChat").onclick = () => {
+    closeProjectTool();
+    (fileReader.hidden ? by("prompt") : filePreview).focus({preventScroll:true});
+  };
   const terminalChoice=by("terminalChoice"), terminalStatus=by("terminalSettingStatus");
   function terminalHint(folder) {
     return [terminalChoice.selectedOptions[0]?.text || "Open terminal",folder].filter(Boolean).join(" · ");
@@ -702,7 +706,7 @@
     document.body.dataset.sideView = view;
     const sidebarOpen = sidebarContentVisible();
     document.body.classList.toggle("side-collapsed", !expanded);
-    document.body.classList.toggle("side-rail-only",compactFiles() && expanded);
+    document.body.classList.toggle("side-rail-only",compactSideTool() && expanded);
     document.body.classList.toggle("compact-diff",compactDiff());
     drawer.toggleAttribute("data-reading",diffReaderOpen());
     expandDiff.hidden = compactDiff();
@@ -750,7 +754,7 @@
       setFileFocus(false);
       if (sidebarContentVisible()) return;
     }
-    if (compactFiles() || compactDiff()) { setProjectTool(undefined); expanded = false; }
+    if (compactSideTool() || compactDiff()) { setProjectTool(undefined); expanded = false; }
     if (expanded) return collapse();
     expanded = true;
     updateLayout();
@@ -791,7 +795,7 @@
     tab.onclick = () => {
       setFileFocus(false);
       setProjectSettings(false);
-      if (projectTool && (compactFiles() || name === "files" || name === "browser")) setProjectTool(undefined);
+      if (projectTool && (compactSideTool() || name === "files" || name === "browser")) setProjectTool(undefined);
       view = name;
       if (name === "conversations" && !fileReader.hidden) setReader(false);
       if (view !== "conversations") clearSearchHit();
@@ -3052,6 +3056,18 @@
   function markEditedRows() {
     for (const row of fileTree.querySelectorAll("button[data-path]:not([aria-expanded])")) markEdited(row);
   }
+  function updateGitKey(changes) {
+    const key=by("treeGitKey");
+    key.toggleAttribute("data-counts",!!changes?.files.length);
+    key.querySelector("small").hidden=!changes?.truncated;
+    for (const badge of key.querySelectorAll("b[data-kind]")) {
+      const kind=badge.dataset.kind;
+      let count=0;
+      for (const kinds of gitEdits.values()) if (kinds.includes(kind)) count++;
+      badge.textContent=changes ? " "+count : "";
+      badge.parentElement.toggleAttribute("data-empty",!count);
+    }
+  }
   async function refreshFileChanges() {
     void changedFiles.refresh();
     const generation = ++changeGeneration, scope = workspaceKey, repository=treeRepository;
@@ -3068,6 +3084,7 @@
       gitEdits.get(path).push(kind);
     }
     markEditedRows();
+    updateGitKey(changes);
     treeMenu.finishChanges(gitEdits);
     if (treeRepository===selectedRepository) void loadReaderChanges();
   }
@@ -3498,6 +3515,7 @@
     ++changeGeneration;
     gitPending = false;
     gitEdits.clear();
+    updateGitKey();
     treeRepository = treePicker.value = diffPicker.value = repository;
     projectDiffs.setScope(workspaceKey,treeRepository,fileSessionId);
     updateTreeWorkspace();
@@ -4024,6 +4042,7 @@
       fileHistory.scope(workspaceKey,undefined);
       quickOpen.changeScope();
       gitEdits.clear();
+      updateGitKey();
       ++changeGeneration;
       gitPending = false;
       fileTree.replaceChildren();

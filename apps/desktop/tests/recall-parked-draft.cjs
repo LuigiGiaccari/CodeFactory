@@ -121,6 +121,11 @@ module.exports=async function verifyParkedDraft(executablePath) {
     const back=page.getByRole("button",{name:"Back to history",exact:true});
     assert.ok(await back.evaluate(button=>button===document.activeElement && button.parentElement.contains(document.getElementById("historyHeading"))));
     assert.equal(await page.locator("#exchangePrompt").textContent(),history);
+    assert.ok(await page.locator("#exchangeQuote").evaluate(button=>{
+      const bounds=id=>document.getElementById(id).getBoundingClientRect();
+      const rect=button.getBoundingClientRect();
+      return rect.top>=bounds("exchangePrompt").bottom && rect.bottom<=bounds("exchangeReply").top;
+    }));
     await page.keyboard.press("Escape");
     await historyQuery.waitFor();
     assert.equal(await historyQuery.inputValue(),"only the estimates");
@@ -203,6 +208,7 @@ module.exports=async function verifyParkedDraft(executablePath) {
       assert.ok(await page.locator(".history-actions button:visible").evaluateAll(buttons=>{
         const boxes=buttons.map(button=>button.getBoundingClientRect());
         return boxes.length===3 && boxes.every(box=>Math.abs(box.y-boxes[0].y)<1) &&
+          Math.abs(boxes[0].left-buttons[0].parentElement.getBoundingClientRect().left)<1 &&
           Math.abs(boxes.at(-1).right-buttons[0].parentElement.getBoundingClientRect().right)<1;
       }));
     } finally { await resize(original); }

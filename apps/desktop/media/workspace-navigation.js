@@ -43,9 +43,10 @@ function workspaceJumpGroups(matches) {
   for (let start=0; start<matches.length;) {
     const first=matches[start];
     let end=start+1;
-    while (first.group && end<matches.length && matches[end].group===first.group) end++;
-    const shared = end-start>1 && first.kind==="chat" && first.row.folder &&
-      matches.slice(start,end).every(entry=>entry.kind==="chat" && entry.caption===first.caption && entry.row.folder===first.row.folder);
+    while (first.group && first.kind==="chat" && first.row.folder && end<matches.length &&
+      matches[end].group===first.group && matches[end].kind==="chat" &&
+      matches[end].row.folder===first.row.folder && matches[end].caption===first.caption) end++;
+    const shared = end-start>1;
     for (let i=start;i<end;i++) {
       const entry=matches[i];
       groups.push({

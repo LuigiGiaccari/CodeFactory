@@ -211,14 +211,14 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await progress.innerText(),"0 of 2 reviewed");
     assert.ok(await find.isHidden());
     const skip=page.locator("#diffNextUnreviewed");
-    assert.equal(await skip.innerText(),"↩ Skip to file 1");
+    assert.equal(await skip.innerText(),"↩ First file");
     assert.match(await skip.getAttribute("title"),/east\/guide.md/);
     for (const path of ["east/guide.md","west/guide.md"]) {
       await skip.press("Enter");
       await page.locator('#projectDiffList [aria-current][data-path="'+path+'"]').waitFor();
       assert.equal(await progress.innerText(),"0 of 2 reviewed","Skipping a patch leaves it unreviewed");
     }
-    await page.locator("#diffProgress").getByRole("button",{name:"Mark reviewed & next",exact:true}).click();
+    await page.locator("#diffProgress").getByRole("button",{name:"Review & next",exact:true}).click();
     await page.locator('#projectDiffList [aria-current][data-path="east/guide.md"]').waitFor();
     assert.equal(await progress.innerText(),"1 of 2 reviewed");
     await page.locator("#diffUndoReviewedNext").click();
@@ -475,7 +475,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     console.log("Large patch review covered partial search, stale tails, full raw text and saved review invalidation.");
     await page.locator("#closeProjectTool").click();
     await clickTool(page,"#jobs");
-    await page.getByText("No background jobs.",{exact:true}).waitFor();
+    await page.locator("#jobFields:enabled #jobCommand").waitFor();
     await page.locator("#jobScope").selectOption("workspace");
     const jobs=page.locator("#workspaceJobList li").filter({hasText:"Harbor smoke tests"});
     const row=jobs.filter({has:page.locator('time[datetime="'+startedAt+'"]')});
@@ -532,7 +532,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await page.locator("#workspaceJobCloseSearch").click();
     await page.locator("#workspaceJobOutput").filter({hasText:"Failed release probe"}).waitFor();
     await page.locator("#jobScope").selectOption("chat");
-    await page.getByText("No background jobs.",{exact:true}).waitFor();
+    await page.locator("#jobFields:enabled #jobCommand").waitFor();
     await page.locator("#closeJobs").click();
     assert.equal(await page.locator("#sessions").inputValue(),current);
     assert.equal(await page.locator("#prompt").inputValue(),"Keep this release draft.");

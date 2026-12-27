@@ -209,7 +209,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     recallNotice.hidden=recall.hidden || !buttons.length;
     for (const button of buttons) {
       const added=attached.has(button.dataset.hunkKey);
-      button.textContent=added ? "Added to draft" : button.dataset.addLabel;
+      if (button.getAttribute("aria-disabled")!==String(added)) {
+        button.replaceChildren(sidebarGlyph(added ? "icon-reviewed" : "icon-paperclip"),added ? "Added to draft" : "Add to draft");
+      }
       button.setAttribute("aria-disabled",String(added));
       button.disabled=!recall.hidden || button.hasAttribute("data-truncated");
       button.title=!recall.hidden ? recallNotice.textContent : button.hasAttribute("data-truncated") ?
@@ -296,7 +298,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const hint=by("diffNextDestination");
     hint.textContent=target ? labels[target.kind]+" · "+target.path : "";
     nextPending.disabled=nextPending.hidden=!target;
-    nextPending.textContent=step<0 ? "↩ Skip to file "+(destination+1) : "Skip to next →";
+    nextPending.textContent=step<0 ? destination===0 ? "↩ First file" : "↩ File "+(destination+1) : "Skip to next →";
     nextPending.title=target ? "Skip without marking · "+hint.textContent : "";
     advanceReview.title=target ? "Mark reviewed and open "+hint.textContent : "";
     advanceReview.setAttribute("aria-describedby",hint.id);
@@ -928,7 +930,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         add = document.createElement("button");
         add.type = "button";
         add.dataset.hunkKey = details.key;
-        add.textContent = add.dataset.addLabel = "Add "+location.toLowerCase();
+        add.setAttribute("aria-description",location);
         add.onclick = async event=>{
           const button = event.currentTarget;
           if (!recall.hidden || attached.has(button.dataset.hunkKey) || button.hasAttribute("data-adding")) return;
