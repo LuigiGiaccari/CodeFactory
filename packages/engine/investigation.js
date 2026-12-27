@@ -15,7 +15,7 @@ export const investigationTool = {type:"function",function:{
     required:["questions"],additionalProperties:false},
 }};
 
-const instruction = "Investigate with read-only tools at the requested revision. Follow callers into the owning repository and check existing behavior and its consumers. Open the implementation behind search hits before recommending changes. Cite repository, commit, file and line. Separate observed costs from estimated gains and identify what remains unverified.";
+const instruction = "Read the implementation at the requested revision. Trace callers and consumers across selected repositories. Cite repo, commit, file and line. Flag estimates and unresolved questions.";
 
 export function turnInvestigations({tools,read,callModel,rules,select,signal,subagent,cleanQuestion=question=>question}) {
   const allowed = tools.filter(tool => readNames.has(tool.function.name));

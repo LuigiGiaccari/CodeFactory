@@ -151,7 +151,8 @@ export function projectContext(identities = [],home,preferencesHome) {
         const search = JSON.parse(text);
         const source = await recoveredSource(repository,search,recovery,signal);
         evidenceVersion++;
-        const summary = `Folder missing in the working tree. Searched ${repository} at ${args.revision} (${search.commit}).\n`;
+        const summary = `Folder missing in the working tree. Searched ${repository} at ${args.revision} (${search.commit}).\n` +
+          "Before proposing a change, trace relevant hits to the implementation and its consumers. Verify existing mechanisms and label any remaining hypothesis.\n";
         return {content:summary + source.content + "\n" + content,persisted:summary + (source.persisted ?? source.content) + "\n" + result};
       }
       return {content,...(rules.prompt && {persisted:result})};
