@@ -261,13 +261,14 @@ test("nested trims retain original coordinates across save and isolate undo from
   };
   const panel=await reopen();
   const text=Array.from({length:110},(_,i)=>"Gauge "+(i+1)).join("\r\n");
-  await panel.add({kind:"text",name:"forecast.js",text});
+  await panel.add({kind:"text",name:"forecast.js",text,sourcePath:"east/forecast.js"});
   const original=panel.references()[0].id;
   const trim={type:"applyAttachmentLines",draftKey};
   await panel.handle({...trim,id:original,ranges:[[8,12],[96,100]],combine:true},root);
   const combined=panel.references()[0].id;
   const piece={...trim,id:combined,startLine:9,endLine:13};
   const restored=await reopen();
+  assert.equal(restored.values()[0].excerptSource.path,"east/forecast.js");
   assert.deepEqual(restored.values()[0].excerptParts,[{at:2,start:8,end:12},{at:9,start:96,end:100}]);
   await panel.handle(piece,root);
   assert.equal(panel.references()[0].label,"forecast.js · lines 96–100");

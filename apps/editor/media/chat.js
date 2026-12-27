@@ -3,7 +3,17 @@ function adoControls(by,post,confirmDiscard) {
   const inputs={name:"adoName",collection:"adoCollection",auth:"adoAuth",patEnv:"adoPatEnv",project:"adoProject",repository:"adoRepository",version:"adoVersion"};
   const initial={auth:"pat",patEnv:"AZURE_DEVOPS_PAT",version:"7.1"};
   let rows=[],conversationKey,ticket,sequence=0,selection="",ready=false,running=false;
-  let baseline, lastField;
+  let baseline, lastField, removedName;
+  const undo=by("adoUndoDefaults");
+  const repositoryFields=["adoCollection","adoProject","adoRepository"].map(by);
+  function updateStatus() {
+    status.textContent=baseline && snapshot()!==baseline ? "Unsaved changes" : "";
+  }
+  form.addEventListener("input",event=>{
+    if (event.target===saved) return;
+    if (repositoryFields.includes(event.target)) undo.hidden=true;
+    updateStatus();
+  });
   const snapshot=()=>JSON.stringify(Object.values(inputs).map(id=>by(id).value));
   const collection=by("adoCollection"), token=by("adoPatEnv");
   const collectionHint=by("adoCollectionHint"),tokenHint=by("adoTokenHint");
@@ -20,7 +30,7 @@ function adoControls(by,post,confirmDiscard) {
         const use=document.createElement("button");
         use.type="button";
         use.textContent="Use "+match[1];
-        use.onclick=()=>{token.value=match[1];showHints();token.focus();};
+        use.onclick=()=>{token.value=match[1];updateStatus();showHints();token.focus();};
         tokenHint.append(use);
       }
     }
@@ -35,22 +45,45 @@ function adoControls(by,post,confirmDiscard) {
       project=decodeURIComponent(path[git-1]);
       repo=decodeURIComponent(path[git+1]);
     } catch {return;}
-    const base=url.origin+(git===1 ? "" : "/"+path.slice(0,git-1).join("/"));
+    const shortCloudLink=url.hostname==="dev.azure.com" && git===1;
+    const base=url.origin+(shortCloudLink ? "/"+path[0] : git===1 ? "" : "/"+path.slice(0,git-1).join("/"));
+    if (shortCloudLink) {
+      project=by("adoProject").value.trim();
+      if (!project) {
+        collectionHint.hidden=false;
+        const enter=document.createElement("button");
+        enter.type="button";
+        enter.textContent="Enter project";
+        enter.onclick=()=>{by("adoDefaults").open=true;by("adoProject").focus();};
+        collectionHint.append("This link has an organization but no project. Enter the project for "+repo+" or paste its full repository URL. ",enter);
+        return;
+      }
+    }
     collectionHint.hidden=false;
     const use=document.createElement("button");
     use.type="button";
     use.textContent="Use repository defaults";
     use.onclick=()=>{
+      const previous=repositoryFields.map(field=>field.value);
+      undo.onclick=()=>{
+        repositoryFields.forEach((field,index)=>field.value=previous[index]);
+        undo.hidden=true;
+        updateStatus();
+        showHints();
+        collection.focus();
+      };
+      undo.hidden=false;
       collection.value=base;
       by("adoProject").value=project;
       by("adoRepository").value=repo;
       by("adoDefaults").open=true;
+      updateStatus();
       showHints();
       by("adoRepository").focus();
     };
     collectionHint.append("Collection · "+base+" · Project · "+project+" · Repository · "+repo+" ",use);
   }
-  collection.oninput=token.oninput=showHints;
+  collection.oninput=token.oninput=by("adoProject").oninput=showHints;
   form.addEventListener("focusin",event=>{
     if (Object.values(inputs).includes(event.target.id)) lastField=event.target;
   });
@@ -68,6 +101,7 @@ function adoControls(by,post,confirmDiscard) {
     by("adoRemove").disabled=by("adoTest").disabled=!row.name;
     by("adoPatEnv").disabled=row.auth==="windows";
     lastField=undefined;
+    undo.hidden=true;
     baseline=snapshot();
     showHints();
   }
@@ -75,6 +109,7 @@ function adoControls(by,post,confirmDiscard) {
     ticket="ado-settings-"+(++sequence);
     by("adoFields").disabled=true;
     status.textContent="";
+    removedName=type==="removeAdoConnection" ? extra.entry.name : undefined;
     post(type,{conversationKey,ticket,...extra});
   }
   button.onclick=()=>{dialog.showModal();selection="";send("getAdoSettings");};
@@ -87,11 +122,23 @@ function adoControls(by,post,confirmDiscard) {
   };
   by("adoAuth").onchange=()=>{token.disabled=by("adoAuth").value==="windows";showHints();};
   by("adoTest").onclick=()=>{selection=saved.value;send("testAdoConnection",{name:selection});};
-  by("adoRemove").onclick=()=>{selection="";send("removeAdoConnection",{entry:{name:saved.value}});};
+  by("adoRemove").onclick=()=>{
+    const name=saved.value;
+    const warning=baseline!==snapshot() ? " Unsaved changes to this connection will also be lost." : "";
+    confirmDiscard(dialog,"Remove the saved connection “"+name+"”?"+warning,()=>{
+      selection="";
+      send("removeAdoConnection",{entry:{name}});
+    },"Remove connection");
+  };
   form.onsubmit=event=>{
     event.preventDefault();
     showHints();
     if (!tokenHint.hidden) {token.focus();return;}
+    if (!collectionHint.hidden && /^https?:\/\/dev\.azure\.com\/[^/]+\/_git\//i.test(collection.value.trim())) {
+      collectionHint.querySelector("button").focus();
+      status.textContent="Check the organization and project before saving this repository link.";
+      return;
+    }
     const entry=Object.fromEntries(Object.entries(inputs).map(([k,id])=>[k,by(id).value.trim()]));
     if (entry.auth==="windows" && !/^[a-z_]\w{0,127}$/i.test(entry.patEnv)) delete entry.patEnv;
     selection=entry.name;
@@ -116,7 +163,8 @@ function adoControls(by,post,confirmDiscard) {
         // Testing a saved connection should leave unsaved fields intact.
         if (message.test && baseline!==snapshot()) saved.value=selection;
         else select(selection || rows[0]?.name);
-        status.textContent=message.test ? "Signed in as "+message.test.identity : message.saved ? "Saved." : "";
+        status.textContent=message.test ? "Signed in as "+message.test.identity+(snapshot()!==baseline ? " · Unsaved changes" : "")
+          : removedName ? "Removed connection “"+removedName+"”." : message.saved ? "Saved." : "";
       } else status.textContent=message.message || "Could not load connections.";
     }
     return true;
@@ -136,29 +184,59 @@ function customizationControls(by,post,estimateDraft,desktop) {
   let restoreSwitches, nextUndo;
   const snapshot=()=>JSON.stringify([chosenAgent,...[...chosenSkills].sort()]);
   const pending=()=>originalChoices!==undefined && originalChoices!==snapshot();
-  function instructionChanges(before,after) {
+  function instructionChanges(pre,previous,item) {
     const lines=text=>text ? text.split(/\r?\n/) : [];
+    const before=previous?.instructions, after=item.missing ? undefined : item.instructions;
+    pre.replaceChildren();
+    if (previous && !item.missing) {
+      for (const [field,label] of [["name","Name"],["source","Source"],["description","Description"],["tools","Tools"]]) {
+        if (JSON.stringify(previous[field])!==JSON.stringify(item[field]))
+          pre.append(label+" · "+(previous[field] || "None")+" → "+(item[field] || "None")+"\n");
+      }
+    }
     const old=lines(before), fresh=lines(after);
     const removed=line=>"- "+line, added=line=>"+ "+line;
-    if (before===after) return "Instruction text unchanged. Metadata changed.";
+    if (before===after) {
+      pre.append("Instruction text unchanged.");
+      return;
+    }
     // Bound comparison cost for unusually long files. A complete replacement
     // remains inspectable even when a line-by-line alignment is impractical.
-    if (old.length*fresh.length>250000 || !old.length || !fresh.length)
-      return [...old.map(removed),...fresh.map(added)].join("\n");
+    if (old.length*fresh.length>250000 || !old.length || !fresh.length) {
+      pre.append([...old.map(removed),...fresh.map(added)].join("\n"));
+      return;
+    }
     const width=fresh.length+1, common=new Uint32Array((old.length+1)*width);
     for (let i=old.length-1;i>=0;i--) for(let j=fresh.length-1;j>=0;j--) {
       const k=i*width+j;
       common[k]=old[i]===fresh[j] ? 1+common[k+width+1] : Math.max(common[k+1],common[k+width]);
     }
-    const result=[];
-    let i=0,j=0;
+    let i=0,j=0, inChange=false;
+    const headings=[];
+    for (const line of fresh) headings.push(/^#{1,6}\s+/.test(line) ? line : headings.at(-1));
+    function goToLine(index) {
+      const active=document.createElement("mark");
+      active.textContent=fresh[index] || " ";
+      pre.replaceChildren(fresh.slice(0,index).join("\n")+(index ? "\n" : ""),active,"\n"+fresh.slice(index+1).join("\n"));
+      active.scrollIntoView({block:"center"});
+      pre.tabIndex=0;
+      pre.focus({preventScroll:true});
+    }
     while (i<old.length || j<fresh.length) {
       const k=i*width+j;
-      if (old[i]===fresh[j]) {i++;j++;}
-      else if (j===fresh.length || (i<old.length && common[k+width]>=common[k+1])) result.push(removed(old[i++]));
-      else result.push(added(fresh[j++]));
+      if (old[i]===fresh[j]) {i++;j++;inChange=false;continue;}
+      if (!inChange) {
+        const index=Math.min(j,fresh.length-1);
+        const link=document.createElement("button");
+        link.type="button";
+        link.textContent=(headings[index] ? headings[index]+" · " : "")+"Open line "+(index+1);
+        link.onclick=()=>goToLine(index);
+        pre.append(link,"\n");
+        inChange=true;
+      }
+      const deletion=j===fresh.length || (i<old.length && common[k+width]>=common[k+1]);
+      pre.append((deletion ? removed(old[i++]) : added(fresh[j++]))+"\n");
     }
-    return result.join("\n");
   }
   function reviewResources(title,entries,action,accept,impact="") {
     const review=by("resourceReview"), list=by("resourceReviewList"), button=by("resourceAccept");
@@ -204,7 +282,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
           by("resourcePreviewName").textContent=[item.name,item.scope,item.source].join(" · ")+" · − Removed / + Added";
           const pre=by("resourcePreview");
           pre.hidden=false;
-          pre.textContent=instructionChanges(previous?.instructions,item.missing ? undefined : item.instructions);
+          instructionChanges(pre,previous,item);
           pre.scrollTop=0;
           pre.scrollIntoView({block:"nearest"});
         };
@@ -403,15 +481,38 @@ function customizationControls(by,post,estimateDraft,desktop) {
       const added=items.filter(item=>!previous.has(item.id) || previous.get(item.id).missing).length;
       const removed=catalog.filter(item=>!item.missing && !next.has(item.id)).length;
       changes=[];
+      const removedItems=catalog.filter(old=>!old.missing && !next.has(old.id));
+      const addedItems=items.filter(item=>!previous.has(item.id));
+      const same=(a,b)=>a.kind===b.kind && a.scope===b.scope && a.name===b.name &&
+        a.instructions && a.instructions===b.instructions;
+      const moved=new Set();
       for (const item of items) {
         const old=previous.get(item.id);
-        if (!old || old.missing) changes.push({item,change:"Added"});
+        if (!old || old.missing) {
+          const candidates=removedItems.filter(entry=>same(entry,item));
+          if (!old && candidates.length===1 && addedItems.filter(entry=>same(entry,item)).length===1) {
+            moved.add(candidates[0].id);
+            changes.push({item,previous:candidates[0],change:"Moved"});
+          } else changes.push({item,change:"Added"});
+        }
         else if (item.revision!==old.revision || item.description!==old.description || item.tokens!==old.tokens)
           changes.push({item,previous:old,change:"Modified · "+tokens(old)+" → "+tokens(item)});
       }
-      for (const old of previous.values()) if (!old.missing && !next.has(old.id))
+      for (const old of removedItems) if (!moved.has(old.id))
         changes.push({item:{...old,missing:true},previous:old,change:"Removed"});
-      rescanSummary="Rescan complete. "+added+" added, "+removed+" removed, "+(changes.length-added-removed)+" modified.";
+      const moveCount=moved.size;
+      rescanSummary="Rescan complete. "+(added-moveCount)+" added, "+(removed-moveCount)+" removed, "+
+        (changes.length-added-removed+moveCount)+" modified."+(moveCount ? " "+moveCount+" moved." : "");
+      if (restoreSwitches) {
+        const {ids,enabled}=restoreSwitches;
+        const current=new Map(items.map(item=>[item.id,item]));
+        const valid=ids.filter(id=>{
+          const item=current.get(id),old=previous.get(id);
+          return item && old && !item.disabled && item.kind===old.kind && item.revision===old.revision && available(item)===enabled;
+        });
+        if (valid.length<ids.length) rescanSummary+=" Undo available for "+valid.length+" of "+ids.length+" switches. Others changed or are unavailable.";
+        restoreSwitches=valid.length ? {...restoreSwitches,ids:valid} : undefined;
+      }
     }
     catalog=[...items];
     for (const id of [chosenAgent,...chosenSkills]) {
@@ -651,7 +752,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
             restoreSwitches=nextUndo;
             nextUndo=undefined;
             estimateDraft();
-          } else restoreSwitches=undefined;
+          } else if (!preserveChoices) restoreSwitches=undefined;
           if (!dialog.open) return;
           if (!message.availabilityChanged && !preserveChoices) {
             chosenAgent=message.selection?.agent || "";
@@ -785,6 +886,7 @@ function conversationCitation(label,target) {
   function describeRecall() {
     const active=isRecalling();
     by("promptRecall").hidden=!active;
+    showInterruptedRecall();
     updateRecallEdit();
     if (!active) return;
     if (historyPicker) by("historyPosition").textContent=historyPicker.position(recall);
@@ -803,6 +905,35 @@ function conversationCitation(label,target) {
     workflowInput=expandedWorkflow=undefined;
     workflowPicker.close();
     estimateDraft();
+  }
+  // A recall edit belongs to one chat in this window. Never write it into
+  // saved prompts or overwrite the draft that was parked during recall.
+  const interruptedRecalls=new Map();
+  function showInterruptedRecall() {
+    if (!editor) by("savedRecall").hidden=isRecalling() || !interruptedRecalls.has(draftKey);
+  }
+  function keepRecallEdit() {
+    if (editor || !draftKey || !savedSession || !recall) return;
+    if (isRecalling()) recall.prompts[recall.index].state=recallState();
+    const edited=item=>item?.state && item.state.text!==item.original;
+    const index=edited(recall.prompts[recall.index]) ? recall.index : recall.prompts.findIndex(edited);
+    if (index>=0) interruptedRecalls.set(draftKey,{prompts:recall.prompts,before:recall.before,index});
+  }
+  if (!editor) {
+    by("discardRecall").onclick=()=>{
+      interruptedRecalls.delete(draftKey);
+      showInterruptedRecall();
+      prompt.focus();
+    };
+    by("resumeRecall").onclick=()=>{
+      const saved=interruptedRecalls.get(draftKey);
+      if (!saved || isRecalling() || !savedSession || prompt.readOnly || prompt.disabled) return;
+      recall={prompts:saved.prompts,before:saved.before,index:-1};
+      parkForRecall();
+      interruptedRecalls.delete(draftKey);
+      showRecalledPrompt(saved.index);
+      prompt.focus();
+    };
   }
   function restoreParkedDraft() {
     historyPicker?.dismiss();
@@ -949,7 +1080,8 @@ function conversationCitation(label,target) {
   const customizations = customizationControls(by,post,estimateDraft,!editor);
   const discardDialog = by("settingsDiscardDialog");
   let discardOwner;
-  function confirmDiscard(owner, heading, discard) {
+  function confirmDiscard(owner, heading, discard, action="Discard changes") {
+    by("settingsDiscard").textContent=action;
     discardOwner = owner;
     by("settingsDiscardHeading").textContent = heading;
     by("settingsKeepEditing").onclick = () => discardDialog.close();
@@ -1643,6 +1775,7 @@ function conversationCitation(label,target) {
     desktopQueue?.selectScope(location.draftKey,location.adoptFrom);
     queueRevision++;
     draftKey=location.draftKey;
+    showInterruptedRecall();
     context.links?.load(draftKey);
     drawWaiting();
     placeRetry();
@@ -2091,6 +2224,8 @@ function conversationCitation(label,target) {
       else if (recall.index<0) recall=undefined;
       return;
     }
+    if (m.type==="clear" || ["location","ready"].includes(m.type) && m.conversationKey!==reportingKey)
+      keepRecallEdit();
     if (["clear","running","mentionAttached"].includes(m.type) ||
         m.type==="attached" && (m.removedId || m.replacedId || m.restoredId) ||
         ["location","ready"].includes(m.type) && m.conversationKey!==reportingKey) restoreParkedDraft();
@@ -2455,6 +2590,7 @@ function conversationCitation(label,target) {
       if (chat.childElementCount>120) post("historyPage");
     } else if (m.type === "deletedChatDraft") {
       bookmarks?.removeChat(m.draftKey);
+      interruptedRecalls.delete(m.draftKey);
       readingPositions.delete(m.draftKey);
       readingReturns.delete(m.draftKey);
       // The clear event follows deletion and must not resave the old position.
@@ -3137,7 +3273,13 @@ function workflowUI(by,post) {
   by("treeChangeToggle").onclick=()=>{
     const sources=by("treeSources");
     sources.hidden=!sources.hidden;
-    by("treeChangeToggle").setAttribute("aria-expanded",String(!sources.hidden));
+    const toggle=by("treeChangeToggle");
+    toggle.setAttribute("aria-expanded",String(!sources.hidden));
+    toggle.textContent=sources.hidden ? "Inspect changes staying in this checkout" : "Back to worktree setup";
+    if (!sources.hidden) {
+      showSourceList();
+      toggle.closest(".worktrees-body").scrollTop=0;
+    }
   };
   function sourceFiles(m) {
     showSourceList();
@@ -3177,12 +3319,19 @@ function workflowUI(by,post) {
     by("treeCreate").disabled=true;
     by("treeBase").removeAttribute("aria-invalid");
     by("treeCreateDestination").textContent="";
+    by("treeUseHead").hidden=true;
     by("treeSource").textContent="Checking base commit…";
     if (!by("treeCreateForm").open || !by("treesDialog").open) return;
     const send=()=>post("treeBase",{ticket,baseRef:by("treeBase").value.trim(),details:!baseLoaded,title:by("treeTitle").value,suffix:treeSuffix});
     if (delay) baseTimer=setTimeout(send,delay);
     else send();
   }
+  by("treeUseHead").onclick=()=>{
+    by("treeBase").value="HEAD";
+    by("treeBases").value="";
+    by("treeBase").focus();
+    checkBase();
+  };
   by("treeTitle").oninput=()=>checkBase(250);
   by("treeCreateForm").ontoggle=()=>{
     treeSuffix=undefined;
@@ -3190,6 +3339,7 @@ function workflowUI(by,post) {
     by("treeSources").hidden=true;
     by("treeChangeToggle").hidden=true;
     by("treeChangeToggle").setAttribute("aria-expanded","false");
+    by("treeChangeToggle").textContent="Inspect changes staying in this checkout";
     baseLoaded=false;
     by("treeChanges").textContent="";
     by("treeBases").replaceChildren();
@@ -3202,7 +3352,7 @@ function workflowUI(by,post) {
     checkBase();
   };
   by("treeBase").oninput=()=>{by("treeBases").value="";checkBase(250);};
-  by("treeBase").onchange=()=>{if (!expectedBase) checkBase();};
+  by("treeBase").onchange=()=>{if (!expectedBase && by("treeUseHead").hidden) checkBase();};
   function showSelectedWorktree() {
     const selected=trees.find(item=>item.id===by("treeList").value);
     by("treeSelectedPath").textContent=selected?.workspace || selected?.path || (trees.length ? "" : "No task worktrees");
@@ -3292,6 +3442,7 @@ function workflowUI(by,post) {
       }
       expectedBase=m.error ? undefined : m.base;
       by("treeCreate").disabled=!expectedBase;
+      by("treeUseHead").hidden=!m.error || !/\bHEAD\b/.test(m.error) || by("treeBase").value.trim()==="HEAD";
       by("treeBase").setAttribute("aria-invalid",String(!!m.error));
       by("treeSource").textContent=m.error || "Start from "+m.baseRef+" · "+m.base.slice(0,12)+" · "+m.subject;
     } else if (m.type==="worktreeProgress") {

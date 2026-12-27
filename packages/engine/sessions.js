@@ -126,7 +126,7 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
   return items.filter(Boolean).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false,includeSession,replyBlocks,matchIn="all",matchCase=false,wholeWord=false,titleWords=false,allWords=false}={}) {
+export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false,includeArchived=false,includeSession,replyBlocks,matchIn="all",matchCase=false,wholeWord=false,titleWords=false,allWords=false}={}) {
   if (typeof query !== "string" || query.length > 256) throw Error("Enter up to 256 characters to search.");
   const groups = [];
   query = query.trim();
@@ -175,7 +175,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
   }
   let count = 0;
   // Snapshot the remaining conversation order. Message continuations use stable journal indices.
-  const sessions = cursor?.sessions || (await listSessions(home,workspace,signal,false,undefined,{includeArchived:archivedOnly}))
+  const sessions = cursor?.sessions || (await listSessions(home,workspace,signal,false,undefined,{includeArchived:archivedOnly || includeArchived}))
     .filter(session=>!archivedOnly || session.archived);
   const current = cursor ? await sessionDirectorySnapshot(home,workspace) : undefined;
   for (const [position,session] of sessions.entries()) {
@@ -184,7 +184,8 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     const full = next => ({groups,truncated:true,
       ...(paged && {nextCursor:{sessions:sessions.slice(position),before:next}})});
     signal?.throwIfAborted();
-    if (sessionId === evidenceFor || (current && current.entries.has(sessionId+".archived") !== archivedOnly)) continue;
+    const archived=current ? current.entries.has(sessionId+".archived") : !!session.archived;
+    if (sessionId === evidenceFor || ((!includeArchived || archivedOnly) && archived !== archivedOnly)) continue;
     if (!current && includeSession && !includeSession(session)) continue;
     const manifest = await readManifest(home,workspace,sessionId).catch(error=>{
       if (error.cause?.code !== "ENOENT") throw error;
@@ -196,7 +197,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     if (!display || (current && includeSession && !includeSession({sessionId,...display}))) continue;
     const {title,pinned,section,sidebarProjectId} = display;
     const titleMatch = before === undefined && !evidenceFor && (matchIn==="all" || matchIn==="title") && matchTitle(title || "");
-    const group = {sessionId,title,...(pinned && {pinned}),...(section && {section}),
+    const group = {sessionId,title,...(archived && {archived}),...(pinned && {pinned}),...(section && {section}),
       ...(sidebarProjectId !== undefined && {sidebarProjectId}),titleMatch,matches:[]};
     if (titleMatch) {
       if (count === limit) return full();
@@ -207,7 +208,11 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     if (matchIn==="title") continue;
     async function labelHits() {
       if (!replyBlocks || !group.matches.length) return;
-      const turns=await journalTurns(home,manifest,group.matches.map(hit=>hit.index),signal);
+      // Resolve the latest turn with the matches so an older result can label
+      // the follow-up suggestion without relying on loaded transcript pages.
+      const last=(manifest.historyParts?.messages ?? []).reduce((n,part)=>n+part.count,manifest.messages.length-1);
+      const turns=await journalTurns(home,manifest,[...group.matches.map(hit=>hit.index),last],signal);
+      group.latestTurn=turns.pop();
       group.matches.forEach((hit,i)=>{hit.turn=turns[i];});
     }
     for await (const {index,role,text,sideQuestion} of visibleMessages(home,manifest,before,signal)) {

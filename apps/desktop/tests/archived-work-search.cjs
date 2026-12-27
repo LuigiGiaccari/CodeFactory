@@ -225,6 +225,13 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await source.selectOption("title");
     await query.fill(archiveTitle);
     await page.locator("#sideSessionEmpty").getByText("No matching conversations.",{exact:true}).waitFor();
+    await page.locator("#sideIncludeArchived").click();
+    assert.equal(await scope.inputValue(),"inclusive");
+    await results.locator(".archived-match .side-archive-label").waitFor();
+    await results.locator(".archived-match .side-match-heading").click();
+    await reader.getByText("Archived entry 111",{exact:true}).waitFor();
+    await reader.press("Escape");
+    assert.deepEqual(await listSessions(projectHome,workspace),[]);
     await scope.selectOption("archived");
     await filters.click();
     assert.ok(await scope.isHidden());
@@ -347,6 +354,13 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await page.locator("#reviewLogQuery").fill("incomplete");
     assert.equal(await page.locator("#reviewLogCount").innerText(),"1 of 1");
     const findLog=page.locator("#reviewLogQuery");
+    await findLog.fill("check-release");
+    assert.equal(await page.locator("#reviewLogCount").innerText(),"No matches");
+    await page.locator("#reviewCommandMatches button").filter({hasText:"check-release"}).waitFor();
+    await findLog.fill("Scan");
+    await page.locator("#reviewLogWord").check();
+    assert.equal(await page.locator("#reviewLogCount").innerText(),"No matches");
+    await page.locator("#reviewLogWord").uncheck();
     await findLog.fill("Scanning");
     await findLog.press("Shift+Enter");
     const logPosition=()=>page.locator("#reviewPreviewOutput").evaluate(log=>[
@@ -375,10 +389,16 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await page.locator("#reviewFileQuery").fill("new");
     assert.equal(await page.locator("#reviewFilesList mark").count(),1);
     await page.locator("#reviewCollapse").click();
+    await page.keyboard.press("Escape");
+    await page.locator("#reviewPreviewFiles").click();
+    await page.locator("#reviewFilesList summary").first().waitFor();
+    assert.equal(await page.locator("#reviewFilesList details[open]").count(),0);
     await page.locator("#reviewRevealHit").click();
     assert.equal(await page.locator("#reviewFilesList details[open] mark[aria-current]").count(),1);
     await page.locator("#reviewLineSide").selectOption("work-remove");
     assert.equal(await page.locator("#reviewFilesList mark").count(),0);
+    await page.locator("#reviewOtherSide").click();
+    assert.equal(await page.locator("#reviewFilesList mark[aria-current]").count(),1);
     await page.locator("#reviewSearchMode").selectOption("path");
     await page.locator("#reviewFileQuery").fill("nonexistent.txt");
     assert.equal(await page.locator("#reviewFilesList details:visible").count(),0);

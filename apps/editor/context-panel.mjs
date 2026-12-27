@@ -321,7 +321,7 @@ export function contextPanel(api,getEngine,post) {
     const fragments=spans.map(({a,b,startLine,endLine})=>{
       const text=lines.slice(a-first,b-first+1).join("");
       const replacement=engine.selection(name,startLine,endLine,text);
-      const range=item.sourceRange;
+      const range=item.sourceRange || item.excerptSource;
       if (item.sourcePath) replacement.sourcePath=item.sourcePath;
       if (range || item.sourcePath) replacement.sourceRange={
         path:range?.path || item.sourcePath,repository:range?.repository,
@@ -341,7 +341,11 @@ export function contextPanel(api,getEngine,post) {
         text+=part;
       }
       if (Buffer.byteLength(text)>textLimit) throw Error("Shorten the combined excerpt to 64 KB.");
-      fragments.splice(0,fragments.length,{kind:"text",name:name+" · excerpts",text,excerptParts});
+      // Keep navigation metadata separate from single-range source checks.
+      // Combined snapshots cannot be replaced by a single file read.
+      const source=item.excerptSource || item.sourceRange || (item.sourcePath && {path:item.sourcePath});
+      const excerptSource=source && {path:source.path,repository:source.repository};
+      fragments.splice(0,fragments.length,{kind:"text",name:name+" · excerpts",text,excerptParts,excerptSource});
     }
     const next=new Map(), replacementIds=[];
     for (const [key,value] of attachments) {
@@ -767,10 +771,25 @@ export function contextPanel(api,getEngine,post) {
             const extension=path.extname(item.name).toLowerCase();
             const markdown=item.kind!=="missing" && [".md",".markdown",".mdown",".mkd"].includes(extension);
             const prose=item.kind==="missing" || [".txt",".text"].includes(extension) || /^readme$/i.test(item.name);
+            const source=item.sourceRange || item.excerptSource;
             const sourceLocation=api.readAttachmentSource && !isDiff(item) && item.kind!=="missing"
-              ? {path:item.sourceRange?.path ?? item.sourcePath,repository:item.sourceRange?.repository,
+              ? {path:source?.path ?? item.sourcePath,repository:source?.repository,
                   startLine:item.startLine ?? 1,endLine:item.endLine,excerptParts:item.excerptParts,
                   trimRanges:priorTrim(item)?.spans} : undefined;
+            if (sourceLocation && item.excerptSource && item.excerptParts) {
+              const lines=item.text.match(/[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$/g) || [];
+              try {
+                for (const {at,start,end} of item.excerptParts) {
+                  const part=lines.slice(at-1,at+end-start).join("");
+                  const current=await api.readAttachmentSource(draftWorkspace,{
+                    kind:"selection",name:source.path,startLine:start,endLine:end,
+                    sourceRange:{...source,startColumn:0,includeBreak:/[\r\n]$/.test(part)}
+                  });
+                  if (current.text!==part) {sourceLocation.excerptWarning="Source changed. Check original line numbers.";break;}
+                }
+              } catch { sourceLocation.excerptWarning="Source unavailable. The saved excerpt is unchanged."; }
+              if (attachments.get(message.id)!==item) return;
+            }
             post("attachmentPreview",{id:message.id,name,format:markdown ? "markdown" : prose ? "prose" : "source",
               ...(sourceLocation && {sourceLocation}), canTrim:item.kind!=="missing" && !isDiff(item),
               text:item.kind==="missing" ? "This saved attachment is unavailable. Reattach it from the composer or remove it." : item.text});

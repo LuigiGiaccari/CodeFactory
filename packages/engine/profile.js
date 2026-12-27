@@ -280,6 +280,7 @@ export function modelCatalog(profile) {
       ...(capabilities.length && {capabilities}),
       priceTier: priceTier(model),
       ...(model.pricing && {pricing:{currency, inputPerMillion, outputPerMillion}}),
+      ...(Number.isSafeInteger(model.maxOutputTokens) && {maxOutputTokens:model.maxOutputTokens}),
       ...(Number.isFinite(capacity) && {inputCapacity:capacity})
     };
   });

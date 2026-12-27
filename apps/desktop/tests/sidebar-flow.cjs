@@ -488,6 +488,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await page.locator("#sidePageQuery").fill("Documentation");
     await page.locator("#sidePageMatches").filter({hasText:"1 of 1"}).waitFor();
     await page.locator("#sideAddress").fill(base+"/abandoned");
+    assert.ok((await page.locator("#sideAddressNote").innerText()).includes(base+"/first"));
     await page.locator("#sideAddress").press("Escape");
     assert.equal(await page.locator("#sideAddress").inputValue(),base+"/first");
     await page.locator("#sideAddress").fill(base+"/second");

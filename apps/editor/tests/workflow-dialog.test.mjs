@@ -220,6 +220,36 @@ test("Desktop estimates filtered Git patches without replacing the checklist or 
   assert.equal(path.value,"src/");
 });
 
+test("Desktop can confirm only the visible Windows paths without changing the saved checklist",()=>{
+  const ui=view("desktop"), get=ui.get;
+  get("gitReviewScope").value="uncommitted";
+  ui.click("gitReview");
+  const show=ids=>{
+    const files=["one","two"].map((id,i)=>({
+      id,scope:"unstaged",path:i?"notes.md":"src/file.js",selected:ids.includes(id),hunks:ids.includes(id)?1:0
+    }));
+    ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,selected:ids.length,tokens:ids.length*250,files,
+      coverage:{reviewed:ids.length,changes:2,hunks:ids.length,partial:0,skipped:2-ids.length}});
+  };
+  show(["one","two"]);
+  get("gitReviewPath").value="src\\file";
+  get("gitReviewPath").oninput();
+  assert.match(get("gitReviewMatchCount").textContent,/1 of 2 visible/);
+  const original=ui.sent.at(-1).ticket;
+  ui.click("runGitReview");
+  const subset=ui.sent.at(-1);
+  assert.equal(subset.confirmFor,original);
+  assert.deepEqual([...subset.selection],["one"]);
+  assert.ok(get("gitReviewConfirmVisible").disabled);
+  show(["one"]);
+  assert.match(get("gitReviewConfirmVisible").textContent,/1 visible patch.*250 tokens/);
+  assert.match(get("gitReviewConfirm").textContent,/2 patches.*500 tokens/);
+  ui.click("gitReviewConfirmVisible");
+  assert.equal(ui.sent.at(-1).type,"gitReview");
+  assert.equal(ui.sent.at(-1).previewTicket,subset.ticket);
+  assert.ok(get("gitReviewFiles").children.every(row=>row.children[0].checked));
+});
+
 test("Desktop distinguishes deferred, unavailable and partial Git changes in the preview",()=>{
   const ui=view("desktop");
   ui.get("gitReviewScope").value="uncommitted";
@@ -566,6 +596,10 @@ for (const client of ["desktop","editor"]) test(client+" manages workspace avail
   assert.equal(ui.get("resourceFields").disabled,true,"Ignore stale scans");
   const withoutAudit=items.filter(item=>item.id!=="s");
   ui.receive({type:"customizations",conversationKey:key,scan,items:withoutAudit});
+  if (client==="desktop") {
+    assert.equal(ui.get("resourceUndo").hidden,false);
+    assert.equal(ui.get("resourceUndo").textContent,"Undo switches (1)");
+  }
   assert.equal(controls("Audit")[1].checked,true,"A removed file stays visible until deselected");
   assert.match(ui.get("customizationsStatus").textContent,/0 added, 1 removed.*Unavailable selections: Audit/);
   assert.equal(ui.get("saveCustomizations").disabled,true);
@@ -2026,6 +2060,17 @@ for (const client of ["editor","desktop"]) {
     ui.click("routerUp");
     assert.equal(ui.get("routerOrderMode").value,"custom");
     assert.deepEqual(rows(),["b","a"]);
+    if (client==="desktop") {
+      const mode=ui.get("routerOrderMode");
+      mode.value="automatic";
+      mode.onchange();
+      assert.equal(ui.get("routerSave").disabled,true);
+      assert.match(ui.get("routerStatus").textContent,/Already using automatic/);
+      mode.value="custom";
+      mode.onchange();
+      assert.deepEqual(rows(),["b","a"]);
+      assert.match(ui.get("routerChanges").children[0].children[0].textContent,/Alpha → Beta/);
+    }
     assert.equal(ui.get("routerPreset").disabled,true);
     pick(1);
     ui.click("routerRemove");
@@ -2259,6 +2304,18 @@ for (const client of ["editor","desktop"]) {
     assert.doesNotMatch(ui.get("mcpPreview").textContent,/retained/);
     ui.click("mcpApplySplit");
     assert.deepEqual(Array.from(ui.get("mcpArgs").children,row=>row.firstElementChild.value),["--trace"]);
+    command.value='node --config="East Bay.json"';
+    command.oninput();
+    ui.click("mcpSplit");
+    assert.match(ui.get("mcpPreview").textContent,/Argument 1 · --config=East Bay.json/);
+    command.value="node C:/tools/runner.exe --current";
+    command.oninput();
+    ui.click("mcpSplit");
+    assert.equal(ui.get("mcpApplySplit").disabled,true);
+    ui.get("mcpLauncher").value="separate";
+    ui.get("mcpLauncher").onchange();
+    assert.equal(ui.get("mcpApplySplit").disabled,false);
+    assert.match(ui.get("mcpPreview").textContent,/Executable · node\nArgument 1 · C:\/tools\/runner.exe/);
     assert.equal(ui.sent.at(-1).type,"getMcpSettings");
   });
   test(client+" edits a server without returning its saved environment value and keeps a conflicting draft",()=>{
@@ -2628,7 +2685,20 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("savePermissions").textContent,"Apply to this chat");
     toggle("permissionEdit",false);
     assert.equal(ui.get("permissionSummary").textContent,"Ask every time");
-    if (desktop) assert.equal(ui.get("permissionEditAsk").checked,true);
+    if (desktop) {
+      assert.equal(ui.get("permissionEditAsk").checked,true);
+      toggle("permissionCommands",true);
+      toggle("permissionFull",true);
+      toggle("permissionFull",false);
+      assert.equal(ui.get("permissionCommands").checked,true);
+      assert.equal(ui.get("permissionRead").checked,false);
+      for (const scope of ["defaults","conversation"]) {
+        ui.get("permissionScope").value=scope;
+        ui.get("permissionScope").onchange();
+      }
+      assert.equal(ui.get("permissionCommands").checked,true);
+      assert.equal(ui.get("permissionEdit").checked,false);
+    }
     ui.click("cancelPermissions");
     ui.click("actPermissions");
     reply();

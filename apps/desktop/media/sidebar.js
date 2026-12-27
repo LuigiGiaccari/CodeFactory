@@ -255,7 +255,7 @@
   const projectPane = createProjectsPane(by,api,showProjects,() => {
     if (narrow.matches) collapse();
     by("prompt").focus();
-  },sidebarRenameButton,actionsButton,{matchText,matchCount,searchGroupKey,updateSearchNavigation,
+  },sidebarRenameButton,actionsButton,{matchText,matchCount,searchGroupKey,updateSearchNavigation,openArchive,
     current:()=>readingSearch?.projectId ? readingSearch : undefined,
     clear:()=>{ if (readingSearch?.projectId) clearSearchHit(); }});
   const hierarchy = createConversationHierarchy(by,api,sidebarRenameButton,actionsButton,() => {
@@ -473,12 +473,12 @@
     fileHistory.recent,
     (path,repository,atLine,endLine) => api.files({action:"peek",path,workspaceKey,atLine,
       page:endLine ? {startLine:atLine,endLine} : undefined,...searchScope(repository || "")}),
-    async ranges=>{
-      await draftExcerpts(ranges,true);
+    async (ranges,replacing)=>{
+      await draftExcerpts(ranges,true,replacing);
       if (!fileReader.hidden) setReader(false);
       if (narrow.matches) returnToChat();
       showDesktopConfirmation(by("status"),"Selection attached to your draft.","attachment");
-    },text=>api.copyText(text));
+    },text=>api.copyText(text),()=>JSON.stringify([workspaceKey,conversationKey]));
   by("chat").addEventListener("open-chat-file",async event => {
     const key = workspaceKey;
     try {
@@ -501,8 +501,8 @@
       else showDesktopConfirmation(by("status"),count===1 ? "One excerpt attached." : count+" excerpts attached.","attachment");
       by("prompt").focus({preventScroll:true});
     },
-    ({path,repository,line})=>api.files({action:"peek",path,workspaceKey,atLine:line,
-      page:{startLine:Math.max(1,line-2),endLine:line+2},...searchScope(repository || "")}));
+    ({path,repository,line},end=line)=>api.files({action:"peek",path,workspaceKey,atLine:line,
+      page:{startLine:Math.max(1,line-25),endLine:end+25},...searchScope(repository || "")}));
   document.addEventListener("open-source-location",event => {
     const ref = event.detail;
     if (ref.workspaceKey !== workspaceKey) return;
@@ -861,6 +861,9 @@
     by("sideSessionList").querySelector('.side-match[aria-current]')?.removeAttribute("aria-current");
     updateSidebarMatch();
     searchNavigation.hidden = true;
+    by("chatQuoteHit").hidden=true;
+    by("suggestionOrigin").hidden=true;
+    by("suggestionOrigin").textContent="";
     selectedMatch = undefined;
     CSS.highlights.delete("conversation-match");
     CSS.highlights.delete("conversation-results");
@@ -872,7 +875,7 @@
     if (!openInTab && narrow.matches) collapse();
   }
   function openSearchHit(group,hit,occurrence=0,openInTab=false) {
-    if (chatScope.value === "archived") return openArchive(group,hit);
+    if (group.archived || chatScope.value === "archived") return openArchive(group,hit);
     // Next/Previous can enter an unrendered message in a collapsed result.
     // Carry its disclosure into the resumed view without changing other tabs.
     if (hit && !openInTab && hit.index!==group.matches[0]?.index) expandedSearchGroups.add(searchGroupKey(group));
@@ -888,7 +891,7 @@
   }
   function searchMessages() {
     if (readingSearch?.projectId) return projectPane.messages();
-    return (searchResult?.groups || []).flatMap(group=>group.matches.map(hit=>({group,hit})));
+    return (searchResult?.groups || []).filter(group=>!group.archived).flatMap(group=>group.matches.map(hit=>({group,hit})));
   }
   function messagePosition(messages) {
     return messages.findIndex(({group,hit})=>hit.index===readingSearch.index && searchGroupKey(group)===readingSearch.group);
@@ -908,6 +911,10 @@
     const local=item && matchCount(chat.slice(0,position).map(entry=>entry.hit))+readingSearch.occurrence+1;
     const count=matchCount(chat.map(entry=>entry.hit));
     by("chatSearchWithin").textContent=item ? (item.turn ? "Turn "+item.turn+" · " : "")+local+" of "+count+" in chat" : "";
+    const latest=chat[position]?.group.latestTurn;
+    const origin=by("suggestionOrigin");
+    origin.hidden=!(item?.turn && latest>item.turn);
+    origin.textContent=origin.hidden ? "" : "Latest reply · Turn "+latest;
     by("chatLocalOption").hidden=!item || !!readingSearch.projectId;
     const lock=thisChat.checked && !readingSearch.projectId;
     searchNavigation.toggleAttribute("data-local",lock);
@@ -995,6 +1002,9 @@
     const current=new Highlight(range);
     current.priority=1;
     CSS.highlights.set("conversation-match",current);
+    // Quote the occurrence in view, even when the sidebar shows only the first hit.
+    const excerpt=group.nodes.map(node=>node.data).join(""), start=group.offsets[index-group.first], end=start+text.length;
+    by("chatQuoteHit").dataset.excerpt=(start>120 ? "…" : "")+excerpt.slice(Math.max(start-120,0),end+240)+(end+240<excerpt.length ? "…" : "");
     revealTranscriptMatch(by("chat"),group,range);
   }
   by("chat").addEventListener("focus-search-result",event => {
@@ -1024,10 +1034,34 @@
       }
     }
     selectedMatch.groups=groups;
-    CSS.highlights.set("conversation-results",transcriptHighlights(groups,selectedMatch.text.length));
+    const quote=by("chatQuoteHit");
+    quote.hidden=!groups.length;
+    quote.dataset.index=String(index);
+    const highlights=transcriptHighlights(groups,selectedMatch.text.length);
+    // Keep the first term as the navigation anchor. Passive highlights may
+    // have different lengths and must not change message counts.
+    if (readingSearch?.projectId && readingSearch.flags?.allWords) {
+      const terms=new Set(readingSearch.query.trim().split(/\s+/).slice(1));
+      for (const term of terms) {
+        const extra=searchPattern(term,readingSearch.flags);
+        for (const body of article.querySelectorAll(bodies)) {
+          for (const group of transcriptMatches(body,extra)) {
+            for (const offset of group.offsets.slice(0,2000-highlights.size))
+              highlights.add(renderedTextRange(group,offset,term.length));
+          }
+        }
+        if (highlights.size>=2000) break;
+      }
+    }
+    CSS.highlights.set("conversation-results",highlights);
     showSearchOccurrence(readingSearch?.occurrence || 0);
   });
-  function matchText(container,snippet) {
+  function matchText(container,snippet,projectSearch) {
+    if (projectSearch) {
+      const {query,flags}=projectSearch;
+      appendSearchHighlights(container,snippet.prefix+snippet.match+snippet.suffix,searchPattern(query,flags,flags.allWords));
+      return;
+    }
     const mark = document.createElement("mark");
     mark.textContent = snippet.match;
     if (snippet.prefix && container.classList.contains("side-snippet")) {
@@ -1056,7 +1090,7 @@
     container.append(snippet.suffix.slice(offset));
   }
   function archiveTarget({projectId,folder,treeId,sessionId}) { return {projectId,folder,treeId,sessionId}; }
-  function openArchive(group,hit) {
+  function openArchive(group,hit,projectSearch) {
     const dialog = by("archiveReader"), messages = by("archiveReaderMessages"), status = by("archiveReaderStatus");
     const earlier = by("archiveReaderEarlier"), newer = by("archiveReaderNewer");
     const target = archiveTarget(group);
@@ -1065,11 +1099,12 @@
     const previous=by("archivePreviousMatch"), next=by("archiveNextMatch"), restore=by("archiveRestore");
     const find=by("archiveFindToggle"), input=by("archiveQuery"), closeFind=by("archiveFindClose");
     const positionLabel=by("archiveMatchPosition"), panel=by("archiveMatches");
-    const query=filter.value.trim(), globalPattern=query && searchPattern(query);
-    const matchIn=chatMatch.value;
+    const query=projectSearch?.query ?? filter.value.trim();
+    const globalPattern=query && searchPattern(query,projectSearch?.flags,projectSearch?.flags.allWords);
+    const matchIn=projectSearch ? "all" : chatMatch.value;
     const current=()=>dialog.open && dialog.reading===reading;
     const fetchPage=before=>api.organizeConversation({...target,action:"readArchive",before});
-    const more=()=>!saved && searchResult?.groups.at(-1)===group && searchResult.continuation;
+    const more=()=>!projectSearch && !saved && searchResult?.groups.at(-1)===group && searchResult.continuation;
     // Search pages arrive newest first. Leave sidebar order alone while
     // navigating the archive in the order the messages appear on screen.
     const ordered=()=>group.matches.toSorted((a,b)=>a.index-b.index);
@@ -1255,9 +1290,10 @@
         by("sideOrganizeStatus").textContent="Restored "+(group.title || "conversation")+".";
         if (current()) {
           dialog.close();
-          (query ? filter : by("sideFilterToggle")).focus({preventScroll:true});
+          (projectSearch ? by("projectChatSearch") : query ? filter : by("sideFilterToggle")).focus({preventScroll:true});
         }
-        if (query) updateSearch();
+        if (projectSearch) await projectSearch.refresh();
+        else if (query) updateSearch();
         else await hierarchy.refresh();
       } catch (error) {
         if (current()) { status.textContent=errorText(error); loading(false); }
@@ -1306,7 +1342,8 @@
         const found=[];
         let offset=0;
         // A local Find scans the entire archive. Sidebar matches honor its speaker filter.
-        const eligible=saved || matchIn==="all" || matchIn===entry.role;
+        const eligible=saved || (projectSearch?.flags.allWords ? matches.some(row=>row.index===entry.index) :
+          matchIn==="all" || matchIn===entry.role);
         for (const match of pattern && eligible ? entry.text.matchAll(pattern) : []) {
           const mark=document.createElement("mark");
           mark.textContent=match[0];
@@ -1358,11 +1395,12 @@
       }
       const item = document.createElement("li");
       item.className = "side-match-group";
-      if (group.currentWorkspace && group.sessionId === activeId && chatScope.value !== "archived")
+      const archived = group.archived || chatScope.value === "archived";
+      if (group.currentWorkspace && group.sessionId === activeId && !archived)
         item.setAttribute("aria-current","true");
       const name = group.title || "Untitled conversation";
       const key = searchGroupKey(group);
-      const link = hit => chatScope.value === "archived" ? button("",() => openSearchHit(group,hit)) :
+      const link = hit => archived ? button("",() => openSearchHit(group,hit)) :
         bindConversationLink(document.createElement("button"),tab => openSearchHit(group,hit,0,tab));
       const heading = group.titleMatch ? link() : document.createElement("span");
       heading.className = "side-match-heading";
@@ -1390,8 +1428,14 @@
       item.setAttribute("aria-label",name+" · "+countLabel);
       const metadata = document.createElement("div");
       metadata.className = "side-match-meta";
-      if (chatScope.value === "archived") {
+      if (archived) {
         item.classList.add("archived-match");
+        if (chatScope.value==="inclusive") {
+          const label=document.createElement("span");
+          label.className="side-archive-label";
+          label.textContent="Archived";
+          heading.prepend(label);
+        }
         const restore = button("Restore",async () => {
           restore.disabled = true;
           try {
@@ -1589,7 +1633,7 @@
     if (focusNext) [...searchResults.querySelectorAll("button[data-search-key]")].find(row=>row.dataset.searchKey === focusNext)?.focus({preventScroll:true});
     if (openFirst && openFirst.workspaceKey === workspaceKey && openFirst.query === query && document.activeElement === filter) {
       const first = searchResults.querySelector("button[data-search-key]:enabled");
-      if (openFirst.openInTab) first?.openInTab?.();
+      if (openFirst.openInTab && first?.openInTab) first.openInTab();
       else first?.click();
       openFirst = undefined;
     }
@@ -1762,6 +1806,8 @@
     searchMore.hidden = !(query && searchResult?.continuation);
     by("sideSessionEmpty").hidden = !notice;
     by("sideSessionEmpty").textContent = notice;
+    filter.placeholder=chatScope.value==="all" ? "Search active chats" : "Search chats";
+    by("sideIncludeArchived").hidden=!(query && chatScope.value==="all" && !searchQueue && searchResult?.groups.length===0 && !pendingSearch);
     const titles=["all","title"].includes(chatMatch.value);
     titleWords.parentElement.hidden=!titles;
     by("sideTryWords").hidden=!(titles && !titleWords.checked && /\s/.test(query) && searchResult?.groups.length===0 && !pendingSearch);
@@ -1778,10 +1824,15 @@
   function syncSearchQueue() {
     const queue = hierarchy.searchQueue();
     if (removedQueue !== queue?.label) removedQueue = undefined;
-    searchQueue = removedQueue || chatScope.value === "archived" ? undefined : queue;
+    searchQueue = removedQueue || chatScope.value === "archived" || chatScope.value === "inclusive" ? undefined : queue;
   }
   filter.oninput = () => { openFirst = undefined; expandedSearchGroups.clear(); clearSearchHit(); syncSearchQueue(); updateSearch(); };
   chatScope.onchange = chatMatch.onchange = filter.oninput;
+  by("sideIncludeArchived").onclick=()=>{
+    chatScope.value="inclusive";
+    filter.oninput();
+    filter.focus();
+  };
   sideCase.onchange=sideWhole.onchange=titleWords.onchange=filter.oninput;
   by("sideTryWords").onclick=()=>{
     titleWords.checked=true;
@@ -1907,7 +1958,7 @@
       if (event.key === "Enter" && event.target === filter) {
         event.preventDefault();
         if (items.length) {
-          if (openInTab) items[0].openInTab?.();
+          if (openInTab && items[0].openInTab) items[0].openInTab();
           else items[0].click();
         } else if (filter.value.trim() && !searchResult) openFirst = {workspaceKey,query:filter.value.trim(),openInTab};
         return;
@@ -3185,9 +3236,29 @@
   new ResizeObserver(updateBrowserBounds).observe(by("sideViewport"));
   window.addEventListener("resize", updateBrowserBounds);
   document.addEventListener("scroll", updateBrowserBounds, true);
-  let addressDraft=false;
+  let addressDraft=false, previousAddress="";
+  const note=by("sideAddressNote"), restoreTyped=by("sideRestoreTyped");
+  function describeAddress() {
+    note.hidden=!addressDraft;
+    note.textContent=addressDraft ? "Draft address · "+(currentURL ? "Loaded "+currentURL : "Press Go to open") : "";
+    note.title=note.textContent;
+    restoreTyped.hidden=!previousAddress || addressDraft;
+    if (!loading) reload.title=addressDraft && currentURL ? "Reload "+currentURL : "Reload";
+  }
+  function rememberAddress() {
+    if (addressDraft && address.value.trim()) previousAddress=address.value;
+  }
+  restoreTyped.onclick=()=>{
+    address.value=previousAddress;
+    previousAddress="";
+    address.dispatchEvent(new Event("input"));
+    address.focus();
+    address.select();
+  };
   address.addEventListener("input",()=>{
+    previousAddress="";
     addressDraft=address.value!==currentURL;
+    describeAddress();
     by("sideBrowserStatus").textContent="";
     by("sideRetryHttp").hidden=true;
   });
@@ -3197,15 +3268,17 @@
     event.stopPropagation();
     addressDraft=false;
     address.value=currentURL;
+    describeAddress();
     address.select();
     api.browser({action:"restoreAddress"});
     by("sideBrowserStatus").textContent="Address restored.";
   });
   by("sideAddressForm").onsubmit = event => {
-    addressDraft=false;
     event.preventDefault();
     const url = address.value.trim();
     if (!url) return address.focus();
+    addressDraft=false;
+    describeAddress();
     navigating = true;
     api.browser({ action:"navigate", url });
   };
@@ -3216,6 +3289,7 @@
     if (!url) return;
     if (by("planDialog").contains(event.target)) by("planDialog").close();
     if (!isPaneVisible("browser")) railButtons.browser.click();
+    rememberAddress();
     navigating = true;
     api.browser({action:"navigate", url});
     address.focus();
@@ -3259,6 +3333,7 @@
   });
   retry.onclick=()=>{address.value=retry.dataset.url;by("sideAddressForm").requestSubmit();};
   by("sideOpenLink").onclick=()=>{
+    rememberAddress();
     address.value=by("sidePopupLink").textContent;
     by("sideAddressForm").requestSubmit();
   };
@@ -3294,7 +3369,11 @@
     by("sidePopupLink").textContent=m.popup || "";
     const url = m.url || "";
     const editing = document.hasFocus() && document.activeElement === address && address.value !== currentURL;
-    if (url !== currentURL && (!editing || navigating)) {address.value = url;addressDraft=false;}
+    if (url !== currentURL && (!editing || navigating)) {
+      if (!navigating) rememberAddress();
+      address.value = url;
+      addressDraft=false;
+    }
     currentURL = url;
     if (navigating && m.rejected) {
       addressDraft=true;
@@ -3305,6 +3384,7 @@
     by("sideForward").disabled = !m.canGoForward;
     by("sideReload").disabled = !url;
     by("annotatePreview").disabled = !m.canAnnotate;
+    describeAddress();
     by("sidePageTitle").textContent = m.title || "";
     by("sidePageTitle").title = m.title || "";
     by("sideBrowserStatus").textContent = ((!addressDraft || m.rejected) && (!m.popup || !popup.hidden) && m.error) || (m.loading ? "Loading page…" : m.notice || "");

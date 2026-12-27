@@ -10,6 +10,11 @@ function createAttachmentFind(by,dialog,requestCounts) {
   const savings=by("attachmentSavings");
   const picker=by("pendingAttachments"), all=by("findAllAttachments");
   const files=by("attachmentFileHits"), forward=by("attachmentNextFile");
+  const sourceOnly=by("sourceHits");
+  sourceOnly.onchange=()=>{
+    all.disabled=sourceOnly.checked;
+    search();
+  };
   let ticket=0, timer, jump, matches;
   function showCount(local) {
     if (!matches) {
@@ -82,6 +87,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
     }
   };
   all.onchange=()=>{
+    sourceOnly.disabled=all.checked;
     scope.disabled=all.checked;
     if (all.checked && scope.value!=="attached") {scope.value="attached";choose();}
     else {refreshCounts();select(index || 0);}
@@ -97,6 +103,11 @@ function createAttachmentFind(by,dialog,requestCounts) {
   function pointTo(line) {
     feedback.textContent="";
     target=undefined;
+    if (location?.excerptParts) {
+      const part=location.excerptParts.find(p=>line>=p.at && line<=p.at+p.end-p.start);
+      if (!part) {openSource.hidden=copy.hidden=true;return;}
+      line=part.start+line-part.at;
+    }
     openSource.hidden=copy.hidden=!location?.path;
     if (!location?.path) return;
     const {path,repository=""}=location, folders=by("sideTreeRepository").options;
@@ -106,7 +117,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
     const reference=(repositoryLabel ? repositoryLabel+"::" : "")+path+":"+start+(end>start ? "-"+end : "");
     target={path,line:start,endLine:end,repository,repositoryLabel,reference};
     copy.disabled=!!repository && !folder;
-    openSource.disabled=copy.disabled || by("attachmentSourceReview").dataset.status==="unavailable";
+    openSource.disabled=copy.disabled || by("attachmentSourceReview").dataset.status==="unavailable" || !!location.excerptWarning?.startsWith("Source unavailable");
     openSource.title=openSource.disabled ? "Source unavailable" : "Open "+reference+" on disk";
     copy.title="Copy "+reference+" for Quick Open (Ctrl+P)";
   }
@@ -157,7 +168,13 @@ function createAttachmentFind(by,dialog,requestCounts) {
     }
     pointTo(line);
     const part=location?.excerptParts?.find(p=>line>=p.at && line<=p.at+p.end-p.start);
-    showCount((index+1)+" of "+total+" · "+(part ? "Source "+(part.start+line-part.at)+" · Excerpt "+line : "Line "+line));
+    const heading=location?.excerptParts?.find(p=>line===p.at-1);
+    use.dataset.headingStart=heading ? String(heading.at) : "";
+    use.dataset.headingEnd=heading ? String(heading.at+heading.end-heading.start) : "";
+    by("useAttachmentMatch").textContent=heading ? "Use lines "+heading.start+"–"+heading.end : "Use match";
+    use.querySelector("label").hidden=!!heading;
+    showCount((index+1)+" of "+total+" · "+(heading ? "Generated heading" :
+      part ? "Source "+(part.start+line-part.at)+" · Excerpt "+line : "Line "+line));
     const box=pre.parentElement, rect=box.getBoundingClientRect(), hit=range.getBoundingClientRect();
     box.scrollTop+=hit.top-rect.top-(box.clientHeight-hit.height)/2;
     const left=rect.left+gutter.offsetWidth+10;
@@ -171,13 +188,18 @@ function createAttachmentFind(by,dialog,requestCounts) {
     clear();
     if (input.value) {
       [group]=renderedTextMatches(pre,literalFindPattern(input.value),"pre");
+      if (group && sourceOnly.checked && location?.excerptParts) {
+        const starts=[0,...Array.from(pre.textContent.matchAll(/\r\n?|\n/g),x=>x.index+x[0].length)];
+        group.offsets=group.offsets.filter(offset=>location.excerptParts.some(({at,start,end})=>
+          offset>=starts[at-1] && offset<(starts[at+end-start] ?? Infinity)));
+      }
       if (group) CSS.highlights.set("attachment-results",transcriptHighlights([group],input.value.length));
     }
     select(0);
   }
   // Find and range selection share the same source, gutter and Markdown state.
   function numberLines(source) {
-    const lines=1+(source.textContent.match(/\r\n?|\n/g)?.length || 0);
+    const lines=source.textContent.match(/[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$/g)?.length || 0;
     const start=location?.startLine ?? 1;
     const length=location?.endLine ? Math.min(lines,location.endLine-start+1) : lines;
     gutter.textContent=Array.from({length},(_,i)=>i+start).join("\n");
@@ -224,7 +246,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
     panel.hidden=true;
     toggle.setAttribute("aria-expanded","false");
     input.value="";
-    all.checked=scope.disabled=false;
+    all.checked=all.disabled=scope.disabled=sourceOnly.disabled=sourceOnly.checked=false;
     refreshCounts();
     restore();
     pointTo();
@@ -248,6 +270,8 @@ function createAttachmentFind(by,dialog,requestCounts) {
       scope.hidden=by("attachmentOnDisk").hidden || current.hidden;
       scope.options[1].textContent=by("attachmentCurrentHeading").textContent;
       scope.value="attached";
+      by("sourceHitsOnly").hidden=!location?.excerptParts;
+      sourceOnly.disabled=all.checked;
       by("allAttachmentFind").hidden=picker.options.length<2;
       panel.hidden=false;
       toggle.setAttribute("aria-expanded","true");
@@ -277,7 +301,12 @@ function createAttachmentFind(by,dialog,requestCounts) {
     event.preventDefault();
     event.stopPropagation();
   });
-  return {close,counts,setLocation(value) {location=value;markdown=undefined;syncSource();pointTo();},update(previewReady=false) {
+  return {close,counts,setLocation(value) {
+    location=value;
+    by("excerptWarning").hidden=!value?.excerptWarning;
+    by("excerptWarning").textContent=value?.excerptWarning || "";
+    markdown=undefined;syncSource();pointTo();
+  },update(previewReady=false) {
     toggle.hidden=!attached.textContent || !by("attachmentImage").hidden;
     if (panel.hidden) pointTo();
     if (previewReady && jump && !toggle.hidden && jump.id===picker.value && dialog.open) {

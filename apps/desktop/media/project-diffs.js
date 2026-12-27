@@ -78,7 +78,12 @@ function diffGap(hunks,line,old,workingMap) {
   }
   return {previous,next,working};
 }
-if (typeof module!=="undefined") module.exports={diffJumpPair,diffPattern,diffJumpLine,diffLineSpan,diffGap};
+function jumpLocation(query) {
+  const match=/^(?:#?L)?(\d+)(?:\s*[-–]\s*L?(\d+)|:([1-9]\d*))?$/i.exec(query);
+  if (!match) return;
+  return {first:Number(match[1]),last:Number(match[2] || match[1]),column:match[3],explicit:!(/^\d+$/).test(query)};
+}
+if (typeof module!=="undefined") module.exports={jumpLocation,diffJumpPair,diffPattern,diffJumpLine,diffLineSpan,diffGap};
 
 function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const list = by("projectDiffList"), patch = by("projectDiffPatch"), status = by("projectDiffStatus");
@@ -422,15 +427,17 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const jump=by("diffJumpDialog"), jumpQuery=by("diffJumpQuery"), jumpResults=by("diffJumpResults"), more=by("diffJumpMore");
   const mode=by("diffJumpMode"), reuse=by("diffJumpReuse");
   const sideFilter=by("diffJumpScope");
+  let lastJump;
   function showJumpResults() {
     const query=jumpQuery.value.trim();
-    const byLine=mode.value==="old" || mode.value==="new";
+    const target=jumpLocation(query);
+    const byLine=mode.value==="old" || mode.value==="new" || (mode.value==="auto" && target?.explicit);
+    const oldSide=mode.value==="old" || (mode.value==="auto" && sideFilter.value==="removed");
     by("diffJumpCase").disabled=by("diffJumpWord").disabled=byLine;
     sideFilter.hidden=byLine;
     jumpQuery.placeholder=byLine ? "Line or range, e.g. 26–28" : mode.value==="text" ? "Search patch text" : "Search by line number or text";
     const pattern=diffPattern(query,by("diffJumpCase").checked,by("diffJumpWord").checked);
-    const range=/^(\d+)(?:\s*[-–]\s*(\d+))?$/.exec(query);
-    const line=Number(range?.[1]), last=Number(range?.[2] ?? line);
+    const line=target?.first,last=target?.last;
     const scope=byLine ? "all" : sideFilter.value;
     jumpResults.replaceChildren();
     const matches=[];
@@ -439,7 +446,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       const added=attached.has(key);
       const label="Change "+(index+1)+" · "+location+(added ? " · Added to draft" : "");
       const hit=query && source.find((text,i)=>i && acceptsDiffSide(text[0],scope) && pattern.test(text.slice(1)));
-      const requested=byLine && query ? diffLineSpan(source,line,last,mode.value==="old") : undefined;
+      const requested=byLine && query ? diffLineSpan(source,line,last,oldSide) : undefined;
       if (query && (byLine ? !requested.length : !hit && (scope!=="all" || mode.value==="text" || !pattern.test(label) && !(line>=first && line<first+count)))) continue;
       matches.push({index,label,added,source,requested});
     }
@@ -487,13 +494,27 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     appendPage(false);
     by("diffJumpCount").textContent=matches.length ? matches.length+(matches.length===1 ? " change" : " changes")+
       " · ↑ ↓ to select · Enter to jump" : "No matching changes in this patch.";
+    if (matches.length && byLine && query)
+      by("diffJumpCount").prepend((oldSide?"Old":"New")+" line"+(line===last?" "+line:"s "+line+"–"+last)+
+        (target.column?" · column "+target.column:"")+" · ");
     if (!matches.length && byLine && query) {
       const summary=by("diffJumpCount");
-      if (!Number.isSafeInteger(line) || line<1 || !Number.isSafeInteger(last) || last<line)
+      if (Number.isSafeInteger(line) && Number.isSafeInteger(last) && last>0 && last<line) {
+        summary.textContent="The range is reversed.";
+        const swap=document.createElement("button");
+        swap.type="button";
+        swap.textContent="Use lines "+last+"–"+line;
+        swap.onclick=()=>{
+          jumpQuery.value=last+"-"+line;
+          showJumpResults();
+          jumpQuery.focus();
+        };
+        jumpResults.append(swap);
+      } else if (!Number.isSafeInteger(line) || line<1 || !Number.isSafeInteger(last) || last<line)
         summary.textContent="Enter a positive line number or an ascending range such as 26–28.";
       else {
         summary.textContent=(line===last ? "Line "+line+" is" : "Lines "+line+"–"+last+" are")+" outside the displayed changes.";
-        const gap=diffGap(hunks,line,mode.value==="old",workingMap);
+        const gap=diffGap(hunks,line,oldSide,workingMap);
         function option(text,action) {
           const button=document.createElement("button");
           button.type="button";
@@ -513,7 +534,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       }
     }
     jumpResults.scrollTop=0;
-    if (!query) jumpResults.querySelector("[aria-current]")?.scrollIntoView({block:"nearest"});
+    jumpResults.querySelector("[aria-current]")?.scrollIntoView({block:"nearest"});
   }
   reuse.onclick=()=>{
     mode.value="text";
@@ -529,7 +550,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (event.target===mode || event.target===sideFilter || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.target===jumpQuery && event.key==="Enter") {
       event.preventDefault();
-      jumpResults.firstElementChild?.click();
+      (jumpResults.querySelector("[aria-current]") || jumpResults.firstElementChild)?.click();
     } else if (event.key==="ArrowDown" || event.key==="ArrowUp") {
       event.preventDefault();
       const next=event.key==="ArrowDown";
@@ -542,12 +563,18 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   by("diffHunkPosition").onclick=()=>{
     if (hunkBar.hidden || !selected || jump.open) return;
     by("diffJumpPath").textContent=labels[selected.kind]+" · "+selected.path;
-    jumpQuery.value="";
-    mode.value="auto";
-    sideFilter.value="all";
+    const identity=JSON.stringify([workspaceKey,sessionId,repo.value,child.value,selected.kind,selected.path,revision || continuation]);
+    if (lastJump!==identity || !(revision || continuation)) {
+      jumpQuery.value="";
+      mode.value="auto";
+      sideFilter.value="all";
+      by("diffJumpCase").checked=by("diffJumpWord").checked=false;
+    }
+    lastJump=identity;
     reuse.hidden=by("projectDiffFind").hidden || !by("projectDiffQuery").value;
     jump.showModal();
     showJumpResults();
+    jumpQuery.select();
   };
   // Keep the most recent review positions in this conversation only.
   const positions=new Map();

@@ -9,6 +9,9 @@ function createDraftBrowser(by,api,storage,showComposer) {
   const preview=by("draftPreview"), resume=by("draftResume");
   const content=by("draftPreviewContent"), matches=by("draftPreviewMatches"), find=by("draftPreviewNeedle");
   const previous=by("draftPreviewPrevious"), next=by("draftPreviewNext"), count=by("draftPreviewMatchCount");
+  const allWords=by("draftWords"), remaining=by("remainingPrivate");
+  const terms=value=>allWords.checked ? [...new Set(value.trim().split(/\s+/).filter(Boolean))] : [value];
+  const pattern=value=>new RegExp(terms(value).sort((a,b)=>b.length-a.length).map(x=>RegExp.escape(x)).join("|") || "(?!)","giu");
   let groups=[], total=0, current=0, textMatch;
   function move(step) {
     textMatch=undefined;
@@ -21,7 +24,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
     current=(current+step+total)%total;
     count.textContent=(current+1)+" of "+total;
     const group=groups.find(g=>current<g.first+g.offsets.length);
-    const range=renderedTextRange(group,group.offsets[current-group.first],find.value.length);
+    const index=current-group.first;
+    const range=renderedTextRange(group,group.offsets[index],group.lengths[index]);
     if (group.block===by("draftPreviewText")) textMatch={start:range.startOffset,text:range.toString()};
     const highlight=new Highlight(range);
     highlight.priority=2;
@@ -30,7 +34,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
   }
   function findMatches() {
     const needle=find.value;
-    const search=(root,value)=>renderedTextMatches(root,new RegExp(RegExp.escape(value),"giu"),"li");
+    const search=(root,value)=>renderedTextMatches(root,pattern(value),"li",undefined,true);
     // Keep the draft text intact even when a short query has thousands of hits.
     groups=needle ? [
       ...search(by("draftPreviewText"),needle),
@@ -132,6 +136,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
       privateFiles.delete(key);
       remember(key,false);
     }
+    document.dispatchEvent(new Event("private-draft-saved"));
   }
   let closeCheck=0;
   async function describeClose(active) {
@@ -209,7 +214,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
   }
   document.addEventListener("draft-input",({detail})=>remember(detail.draftKey,detail.hasText || privateFiles.has(detail.draftKey)));
   api.onMessage(message=>{
-    if (message.type==="reviewParkedDrafts") return by("reviewTabDrafts").click();
+    if (message.type==="reviewParkedDrafts") return openTabDrafts(message.privateOnly);
     if (message.type==="requestTabDrafts") {
       // Only unsent text and attachment labels leave this renderer. Pasted
       // content, attachment bytes and editing state remain in their own tab.
@@ -272,6 +277,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
   function render() {
     detail.textContent="";
     const needle=query.value.trim().toLowerCase();
+    const words=terms(needle), mark=needle && allWords.checked ? pattern(needle) : needle;
     const active=Number(!!project.value)+Number(!!folder.value);
     filters.textContent=active ? "Filters ("+active+")" : "Filters";
     list.replaceChildren();
@@ -280,10 +286,13 @@ function createDraftBrowser(by,api,storage,showComposer) {
     for (const row of rows) {
       if ((project.value && project.value!==projectKey(row)) || (folder.value && folder.value!==row.folder)) continue;
       const title=row.first ? "New conversation" : row.title || "Untitled conversation";
-      const index=row.text.toLowerCase().indexOf(needle);
-      const fileNeedle=needle.replaceAll("\\","/");
-      const matchesFile=file=>file.name.toLowerCase().includes(fileNeedle) || file.path?.toLowerCase().includes(fileNeedle);
-      if (index<0 && !title.toLowerCase().includes(needle) && !row.files.some(matchesFile)) continue;
+      const body=row.text.toLowerCase(), fileNeedle=needle.replaceAll("\\","/");
+      const inFile=(file,term)=>file.name.toLowerCase().includes(term) || file.path?.toLowerCase().includes(term);
+      const matchesFile=file=>terms(fileNeedle).some(term=>inFile(file,term));
+      if (!words.every(term=>body.includes(term) || title.toLowerCase().includes(term) ||
+          row.files.some(file=>inFile(file,term.replaceAll("\\","/"))))) continue;
+      const found=needle && pattern(needle).exec(row.text);
+      const index=found ? found.index : -1;
       if (row.private) privateCount++;
       else if (privacyFilter.ariaPressed==="true") continue;
       const li=document.createElement("li"), button=document.createElement("button");
@@ -304,7 +313,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
         stamp.setAttribute("aria-label",stamp.title);
         stamp.textContent=(edited.toDateString()===today ? time : date).format(edited);
       } else stamp.textContent="Earlier draft";
-      const heading=text("strong",title,needle);
+      const heading=text("strong",title,mark);
       if (tab) {
         const owner=text("bdi",tab);
         owner.className="draft-tab";
@@ -321,7 +330,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
         let start=Math.max(0,index-24);
         while (start && start<index && !/\s/.test(row.text[start-1])) start++;
         const snippet=row.text.slice(start,start+320);
-        button.append(text("span",(start ? "…" : "")+snippet+(start+snippet.length<row.text.length ? "…" : ""),needle));
+        button.append(text("span",(start ? "…" : "")+snippet+(start+snippet.length<row.text.length ? "…" : ""),mark));
       }
       if (row.files.length) {
         const files=text("small","Files · ");
@@ -329,8 +338,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
         for (const [i,file] of row.files.entries()) {
           if (i) files.append(", ");
           const hit=needle && matchesFile(file);
-          const label=hit && !file.name.toLowerCase().includes(fileNeedle) ? file.path : file.name;
-          const part=text("bdi",label,hit ? fileNeedle : "");
+          const label=hit && file.path && !file.name.toLowerCase().includes(fileNeedle) ? file.path : file.name;
+          const part=text("bdi",label,hit ? pattern(fileNeedle) : "");
           part.title=file.path || file.name;
           files.append(part);
         }
@@ -341,7 +350,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
         opening=true;
         try {
           const hit=preview.open ? (row.text ? textMatch : undefined) :
-            index>=0 && needle ? {start:index,text:row.text.slice(index,index+needle.length)} : undefined;
+            found ? {start:index,text:found[0]} : undefined;
           // A different tab can open Drafts before this tab gets a close event.
           if (target.remote) await rememberView();
           await api.resumeDraft(target.targetId,hit);
@@ -397,8 +406,14 @@ function createDraftBrowser(by,api,storage,showComposer) {
           if (opening) return;
           opening=persist.disabled=true;
           try {
+            const at=[...list.querySelectorAll(".draft-save")].indexOf(persist);
             await save(row.key);
             await load({project:project.value,folder:folder.value,top:list.scrollTop});
+            if (dialog.open) {
+              const actions=list.querySelectorAll(".draft-save");
+              (actions[at] || actions[at-1] || query).focus();
+              status.textContent="Saved “"+title+"”. "+rows.filter(r=>r.private && !r.remote).length+" private drafts left in this tab.";
+            }
           } catch (error) {status.textContent=error.message;}
           finally {opening=persist.disabled=false;}
         };
@@ -409,6 +424,9 @@ function createDraftBrowser(by,api,storage,showComposer) {
     }
     privacyFilter.textContent=(privacyFilter.ariaPressed==="true" ? "Show all · " : "Private only · ")+privateCount;
     privacyFilter.hidden=privacyFilter.ariaPressed!=="true" && !privateCount;
+    const privateTotal=rows.filter(row=>row.private && !row.remote).length;
+    remaining.hidden=tabs.value==="all" || privateTotal<=privateCount;
+    remaining.textContent="Show remaining "+privateTotal+" private drafts in this tab";
     const count=list.childElementCount;
     searchTabs.hidden=!!count || tabs.value==="all";
     status.textContent=count ? count+" draft"+(count===1?"":"s")+" · Most recent first"
@@ -469,11 +487,20 @@ function createDraftBrowser(by,api,storage,showComposer) {
     query.focus();
     void load();
   };
-  by("reviewTabDrafts").onclick=()=>{
+  remaining.onclick=()=>{
+    query.value="";
+    project.value="";
+    folders();
+    privacyFilter.ariaPressed="true";
+    render();
+    query.focus();
+  };
+  by("reviewTabDrafts").onclick=()=>openTabDrafts(false);
+  function openTabDrafts(privateOnly) {
     by("closeConversationTabDialog").close();
     if (!dialog.open) dialog.showModal();
     tabs.value="current";
-    privacyFilter.ariaPressed="false";
+    privacyFilter.ariaPressed=String(!!privateOnly);
     query.value="";
     void load();
   };
@@ -491,7 +518,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
   };
   tabs.onchange=()=>void load({project:project.value,folder:folder.value});
   searchTabs.onclick=()=>{ tabs.value="all";query.focus();tabs.onchange(); };
-  query.oninput=folder.onchange=render;
+  allWords.onchange=query.oninput=folder.onchange=render;
   project.onchange=()=>{folders();render();};
   query.onkeydown=event=>{
     if (event.isComposing || !["Enter","ArrowDown"].includes(event.key)) return;

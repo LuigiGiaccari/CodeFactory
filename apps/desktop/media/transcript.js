@@ -124,7 +124,7 @@ function createDesktopTranscript(chat, openRestart) {
     return [copy,feedback];
   }
 
-  function readTableRow(grid, initial, returnTo, selectedColumns, filtered, matches) {
+  function readTableRow(grid, initial, returnTo, selectedColumns, filtered, matches, highlight) {
     const visible=Array.from(grid.tBodies[0].rows).filter(row=>!row.hidden);
     let rows=visible;
     if (!rows.length) return;
@@ -170,7 +170,12 @@ function createDesktopTranscript(chat, openRestart) {
     heading.setAttribute("role","status");
     function show(i) {
       position=i;
+      highlight(rows[i]);
       heading.textContent=(filtered || scope.value==="matches" ? "Match " : "Row ")+(i+1)+" of "+rows.length;
+      if (selectedOnly.getAttribute("aria-pressed")==="true" && !chosen.includes(0)) {
+        const key=rows[i].cells[0]?.textContent.trim();
+        if (key) heading.textContent+=" · "+(headers[0].textContent || "Column 1")+" "+key.slice(0,48)+(key.length>48 ? "…" : "");
+      }
       source.textContent="Source row "+(Number(rows[i].dataset.sourceRow ?? rows[i].sectionRowIndex)+1);
       previous.disabled=i===0;
       next.disabled=i===rows.length-1;
@@ -248,7 +253,7 @@ function createDesktopTranscript(chat, openRestart) {
     const restore=button("Back to filtered table","Back to filtered table",()=>{});
     restore.hidden=true;
     function readRecord(row) {
-      readTableRow(grid,row,returnTo,selectedColumns,only.checked && !!query.value,panel.hidden ? undefined : matchingRows);
+      readTableRow(grid,row,returnTo,selectedColumns,only.checked && !!query.value,panel.hidden ? undefined : matchingRows,highlightRow);
     }
     function returnTo(row,original) {
       if (original && dialog.open) {
@@ -273,6 +278,11 @@ function createDesktopTranscript(chat, openRestart) {
         sortRows(-1,"none");
       }
       if (!dialog.open || row.hidden || !row.isConnected) return;
+      highlightRow(row);
+      row.tabIndex=-1;
+      row.focus({preventScroll:true});
+    }
+    function highlightRow(row) {
       const group=groups.find(g=>g.block.closest("tr")===row);
       if (group) {
         if (row!==activeRow) index=group.first;
@@ -280,11 +290,10 @@ function createDesktopTranscript(chat, openRestart) {
       } else {
         activeRow?.removeAttribute("data-table-match");
         activeRow=row;
+        CSS.highlights.delete("table-current");
         activeRow.setAttribute("data-table-match","");
         row.scrollIntoView({block:"center",inline:"nearest"});
       }
-      row.tabIndex=-1;
-      row.focus({preventScroll:true});
     }
     const read=button("Read row","Read row",()=>readRecord(activeRow));
     const resetView=button("Reset view","Reset table view",()=>{
@@ -335,8 +344,11 @@ function createDesktopTranscript(chat, openRestart) {
       matchingRows=kept;
       setCopyRows(kept);
     }
-    only.onchange=column.onchange=mode.onchange=()=>{index=0;refresh();};
+    only.onchange=column.onchange=mode.onchange=()=>refresh();
     function refresh() {
+      // Sorting moves the existing cells. Hold the source cell and exact occurrence.
+      const current=groups.find(g=>g.block.closest("tr")===activeRow && index>=g.first && index<g.first+g.offsets.length);
+      const offset=current?.offsets[index-current.first];
       const literal=RegExp.escape(query.value);
       const pattern=query.value && new RegExp(mode.value==="exact" ? "^"+literal+"$" : literal,"giu");
       groups=pattern ? renderedTextMatches(grid,pattern,"td,th") : [];
@@ -348,12 +360,17 @@ function createDesktopTranscript(chat, openRestart) {
         group.first=total;
         total+=group.offsets.length;
       }
-      index=Math.min(index,Math.max(0,total-1));
+      const kept=groups.find(g=>g.block===current?.block && g.offsets.includes(offset));
+      if (kept) index=kept.first+kept.offsets.indexOf(offset);
+      else if (current) index=0;
+      else index=Math.min(index,Math.max(0,total-1));
       filterRows();
       reset.hidden=!query.value && !column.value && mode.value==="contains" && !only.checked;
       CSS.highlights.set("table-results",transcriptHighlights(groups,query.value.length));
       move(0);
-      useHeader.hidden=!(heading && only.checked && total===0);
+      useHeader.hidden=!(heading && !matchingRows?.length);
+      read.textContent=useHeader.hidden ? "Read row" : "Read first row";
+      read.setAttribute("aria-label",read.textContent);
       if (!useHeader.hidden) {
         count.textContent="Column heading matched · 0 data rows";
         useHeader.dataset.column=heading.cellIndex;
@@ -387,7 +404,7 @@ function createDesktopTranscript(chat, openRestart) {
         for (const row of arranged) fragment.append(row);
         body.append(fragment);
       }
-      if (!panel.hidden && dialog.open) { index=0; refresh(); }
+      if (!panel.hidden && dialog.open) refresh();
     }
     function sort(event) {
       if (event.target.closest("a,button")) return;
@@ -426,6 +443,8 @@ function createDesktopTranscript(chat, openRestart) {
       clear();
       panel.hidden=true;
       toggle.hidden=false;
+      read.textContent="Read row";
+      read.setAttribute("aria-label",read.textContent);
       query.value="";
       column.value="";
       mode.value="contains";
@@ -680,7 +699,12 @@ function createDesktopTranscript(chat, openRestart) {
       allLabel.textContent="All "+quantity(total);
       lastLabel.hidden=lastSheet.hidden=lastSource.hidden=!savedMatches();
       if (!lastLabel.hidden) {
-        lastLabel.textContent="Last search · "+view.query;
+        const sourceRow=row=>Number(row.dataset.sourceRow ?? row.sectionRowIndex)+1;
+        const sorted=view.sorted===undefined ? "" : " · "+columns[view.sorted].textContent+" "+view.order;
+        const span=view.matches.length>1 ? "source rows "+sourceRow(view.matches[0])+" → "+sourceRow(view.matches.at(-1)) :
+          "source row "+sourceRow(view.matches[0]);
+        lastLabel.textContent="Last search · "+view.query+sorted+" · "+view.matches.length+
+          (view.matches.length===1 ? " matching row" : " matching rows")+" · "+span;
         lastSheet.textContent="Copy last "+quantity(view.matches.length)+" for spreadsheet";
         lastSource.textContent="Copy last "+quantity(view.matches.length)+" as Markdown";
         lastSheet.disabled=lastSource.disabled=!count;

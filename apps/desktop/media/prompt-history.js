@@ -56,6 +56,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat}) {
     by("historyHeading").textContent="Prompt history";
     by("exchangePrompt").textContent=notice.textContent="";
     reply.replaceChildren();
+    by("exchangeEditedText").textContent="";
     copy.onclick=null;
   }
   let occurrence=0;
@@ -76,7 +77,19 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat}) {
     const item=read().prompts[selected];
     if (view.hidden) previousScroll=list.scrollTop;
     const row=by("historyOption-"+selected);
-    previous.hidden=next.hidden=!scan;
+    const position=by("exchangePosition");
+    previous.hidden=next.hidden=position.hidden=!scan;
+    if (scan) position.textContent=(scope.value==="replies" ? "Reply " : "Exchange ")+
+      ([...list.children].indexOf(row)+1)+" of "+list.childElementCount+(more.hidden ? "" : "+")+
+      (item.number ? " · Turn "+item.number : "");
+    const edit=by("exchangeEdit"), value=textOf(item);
+    edit.hidden=value===item.original;
+    const needle=query.value.trim().toLowerCase();
+    const editOnly=needle && scope.value!=="replies" && value.toLowerCase().includes(needle) &&
+      !item.original.toLowerCase().includes(needle) && !scan?.snippets[selected];
+    edit.open=!edit.hidden && !!editOnly;
+    edit.querySelector("summary").textContent=editOnly ? "Match only in your unsent edit" : "Unsent edit";
+    by("exchangeEditedText").textContent=edit.hidden ? "" : value;
     previous.disabled=!row.previousElementSibling;
     next.disabled=!row.nextElementSibling;
     copy.disabled=true;
@@ -202,6 +215,13 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat}) {
     const session=read();
     if (!dialog.open || !session) return;
     const pattern=query.value.trim(), term=pattern.toLowerCase();
+    if (!term && scope.value==="replies") {
+      list.replaceChildren();
+      select(undefined,false);
+      more.hidden=true;
+      count.textContent="Type a search to find replies. Enter opens the original exchange.";
+      return;
+    }
     const rows=[];
     let matches=0;
     session.prompts.forEach((item,index)=>{

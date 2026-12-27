@@ -89,11 +89,11 @@
     </div>
     <div id="sideSearch" hidden>
       <div class="side-search">
-        <input id="sideSessionFilter" aria-label="Search titles and messages" type="search" placeholder="Search chats" maxlength="256">
+        <input id="sideSessionFilter" aria-label="Search titles and messages" type="search" placeholder="Search active chats" maxlength="256">
         <button id="sideSearchFilters" type="button" aria-expanded="false" aria-controls="sideSearchOptions">Filters</button>
       </div>
       <div id="sideSearchOptions" class="side-search-filters" hidden>
-        <label>Search in <select id="sideChatScope" aria-label="Search in chats" title="Choose which chats to search"><option value="all">All chats</option><option value="project" disabled>This project</option><option value="folder">Current folder</option><option value="archived">Archived chats</option></select></label>
+        <label>Search in <select id="sideChatScope" aria-label="Search in chats" title="Choose which chats to search"><option value="all">Active chats</option><option value="inclusive">Include archived</option><option value="project" disabled>This project</option><option value="folder">Current folder</option><option value="archived">Archived chats</option></select></label>
         <label>Match in <select id="sideChatMatch" aria-controls="sideSessionList" title="Limit matches to chat titles, your messages or CodeFactory replies within the selected chats">
           <option value="all">Everything</option>
           <option value="title">Titles</option>
@@ -120,6 +120,7 @@
         <button type="button" class="side-small" id="sideClearRecent">Clear recent searches</button>
       </details>
       <p id="sideSessionEmpty" class="side-muted" role="status" hidden></p>
+      <button id="sideIncludeArchived" type="button" class="side-small" hidden>Include archived</button>
       <button id="sideTryWords" type="button" class="side-small" hidden>Try all words in titles</button>
     </div>
     <div id="sideHierarchy">
@@ -203,8 +204,11 @@
               <label title="Match every word within one title or message, in any order"><input id="projectAllWords" type="checkbox"> All words</label>
             </div>
             <input id="projectChatSearch" type="search" aria-label="Search project conversations" placeholder="Search titles and messages" maxlength="256" autocomplete="off" aria-controls="projectChats">
+            <button type="button" class="side-small" id="projectArchiveBack" hidden>← Back to project search</button>
             <ul id="projectChats" aria-label="Project conversations"></ul>
             <p id="projectChatStatus" class="side-muted" role="status"></p>
+            <button type="button" class="side-small" id="projectAllFolders" hidden>Search all project folders</button>
+            <button type="button" class="side-small" id="projectArchive" hidden>Search this project’s archive</button>
             <button id="projectSearchMore" type="button" class="side-small" aria-controls="projectChats" hidden>Load more matches</button>
             <p id="projectChatActionStatus" class="side-muted" role="status"></p>
           </div>
@@ -305,6 +309,8 @@
     </div>
     <form id="sideAddressForm"><input id="sideAddress" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-label="Web address" placeholder="Enter a web address"><button id="sideGo" type="submit">Go</button></form>
     <span id="sidePageTitle"></span>
+    <div id="sideAddressNote" class="side-muted" hidden></div>
+    <button id="sideRestoreTyped" class="side-small" type="button" hidden>Restore typed address</button>
     <p id="sideBrowserStatus" class="side-muted" role="status"></p>
     <button id="sideRetryHttp" type="button" class="side-small" hidden>Try HTTP</button>
     <div id="sidePopup" hidden>
@@ -604,7 +610,8 @@
       <label>Folder<input id="fileTextFolder" placeholder="Entire workspace" maxlength="1024" autocomplete="off" spellcheck="false"></label>
       <label>Filename pattern<input id="fileTextPattern" placeholder="*.ts, *.js" title="Separate filename patterns with commas. Set a folder separately." maxlength="256" autocomplete="off" spellcheck="false"></label>
     </div>
-    <button id="fileTextClearPaths" type="button" hidden>Clear path filters</button>
+    <button id="fileTextSplitPattern" type="button" hidden></button>
+      <button id="fileTextClearPaths" type="button" hidden>Clear path filters</button>
     <div id="fileTextNavigation" hidden>
       <select id="fileTextFileIndex" aria-label="Files with matches"></select>
       <button type="button" class="side-small" id="fileTextPreviousFile" aria-label="Previous matching file">↑ Previous file</button>
@@ -676,11 +683,18 @@
       <button id="fileCompareReset" type="button">Whole files</button>
       <button id="fileCompareEarlier" type="button" hidden>Earlier lines</button>
       <button id="fileCompareLater" type="button" hidden>Later lines</button>
+      <button id="fileCompareRevert" type="button" hidden>Revert edits</button>
+      <span id="fileComparePending" role="status"></span>
+      <button id="fileCompareRepair" type="button" hidden></button>
     </form>
     <small>Up to 256 lines per side. Leave both fields blank for a whole file up to 64 KiB.</small>
   </details>
   <div id="fileCompareStatus" role="status"></div>
   <div id="fileCompareNavigation" hidden>
+    <select id="fileCompareScope" aria-label="Lines to search">
+      <option value="all">All lines</option><option value="changes">Changes only</option>
+      <option value="add">Added</option><option value="remove">Removed</option>
+    </select>
     <input id="fileCompareQuery" type="search" aria-label="Find in both files" aria-keyshortcuts="Control+F" placeholder="Find in both files (Ctrl+F)" maxlength="512" spellcheck="false">
     <div>
       <span id="fileCompareMatches" role="status"></span>
@@ -708,6 +722,7 @@
   <input id="quickOpenInput" role="combobox" aria-label="Filename or path with optional line, column or line range" aria-autocomplete="list" aria-expanded="false" aria-controls="quickOpenResults" placeholder="Filename, path:line:column or path:13-14" maxlength="32768" autocomplete="off" spellcheck="false">
   <label class="file-repository" hidden>Search in<select id="quickOpenRepository"></select></label>
   <ul id="quickOpenResults" role="listbox" aria-label="Matching files"></ul>
+  <button type="button" class="side-small" id="quickResume" hidden></button>
   <p id="quickOpenStatus" class="side-muted" role="status"></p>
   <section id="quickOpenPreview" hidden aria-label="File preview">
     <div class="quick-preview-heading">
@@ -717,6 +732,7 @@
     </div>
     <div id="quickOpenRangeActions" hidden>
       <span id="quickParts" hidden></span>
+      <span id="quickSubset" hidden></span>
       <button type="button" class="side-small" id="quickRefresh" hidden>Refresh preview</button>
       <button type="button" class="side-small" id="quickClamp" hidden></button>
       <button id="quickOpenLast" class="side-small" type="button" hidden>Go to last line</button>
@@ -797,11 +813,14 @@
           <select id="reviewCommandPicker" aria-label="Failed command" hidden></select>
           <select id="reviewLogScope" aria-label="Search command outputs" hidden><option value="one">This output</option><option value="all">All failures</option></select>
           <input type="search" id="reviewLogQuery" aria-label="Find in command output" placeholder="Find in output">
+          <label><input id="reviewLogWord" type="checkbox"> Whole word</label>
           <span id="reviewLogCount" role="status"></span>
           <button type="button" class="side-small" id="reviewLogPrev" aria-label="Previous output match">↑</button>
           <button type="button" class="side-small" id="reviewLogNext" aria-label="Next output match">↓</button>
           <button type="button" class="side-small" id="reviewLogCopy">Copy output</button>
         </div>
+        <button type="button" class="side-small" id="reviewRestoreQuery" hidden></button>
+        <div id="reviewCommandMatches" hidden></div>
         <button type="button" class="side-small" id="reviewLogOther" hidden></button>
         <pre id="reviewPreviewOutput"></pre>
       </details>
@@ -827,6 +846,7 @@
     <button type="button" class="side-small" id="reviewExpand">Expand visible</button>
     <button type="button" class="side-small" id="reviewCollapse">Collapse visible</button>
     <span id="reviewFilesCount" role="status"></span>
+    <button type="button" id="reviewOtherSide" class="side-small" hidden></button>
     <button type="button" id="reviewRevealHit" class="side-small" hidden>Reveal current hit</button>
   </div>
   <div id="reviewFilesList" aria-live="polite"></div>
@@ -881,6 +901,7 @@
   </div>
   <div class="draft-query">
     <input id="draftsQuery" type="search" autocomplete="off" placeholder="Search unsent text, chat titles or filenames" aria-label="Search drafts" aria-controls="draftsList" autofocus>
+    <label class="draft-words"><input type="checkbox" id="draftWords" title="Find each word anywhere in the title, text or filenames"> All words</label>
     <button id="draftsFilters" type="button" aria-expanded="false" aria-controls="draftsScopeFilters">Filters</button>
   </div>
   <div class="draft-filters" id="draftsScopeFilters">
@@ -891,6 +912,7 @@
     <p id="draftsStatus" role="status" class="side-muted"></p>
     <button id="draftPrivateOnly" type="button" aria-pressed="false" aria-controls="draftsList" hidden>Private only</button>
   </div>
+  <button id="remainingPrivate" type="button" hidden></button>
   <button id="draftsSearchTabs" type="button" hidden>Search all open tabs</button>
   <ul id="draftsList" aria-label="Unsent drafts"></ul>
   <p id="draftsDetail" class="side-muted" role="status"></p>
@@ -921,6 +943,7 @@
   <p>Move only the other listed next runs. Spacing accounts for active starts across all filters.</p>
   <label>Keep at original time <select id="staggerKeep"></select></label>
   <label>Minimum spacing <select id="staggerGap"><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select></label>
+  <div id="staggerScope" role="status" hidden></div>
   <ol id="staggerPlan"></ol>
   <form method="dialog"><button autofocus>Cancel</button><button type="button" id="staggerApply">Apply new times</button></form>
 </dialog>
@@ -934,7 +957,7 @@
   </div>
   <div id="workspaceScheduleAgenda">
     <div class="agenda-search">
-      <input id="workspaceScheduleQuery" type="search" aria-label="Search scheduled follow-ups" placeholder="Search chats, messages or projects">
+      <input id="workspaceScheduleQuery" type="search" aria-label="Search scheduled follow-ups" placeholder="Chat, message, project or time (08:30)">
       <select id="workspaceScheduleProject" aria-label="Scheduled project"><option value="">All projects</option></select>
       <select id="workspaceScheduleReadiness" aria-label="Follow-up readiness">
         <option value="all">Any status</option><option value="ready">Ready</option><option value="closed">Chat closed</option>
@@ -973,6 +996,9 @@
         <div id="workspaceScheduleCron" hidden>Following runs</div>
       </div>
     </fieldset>
+    <label id="scheduleSpacing" hidden>Minimum gap from other starts
+      <select id="scheduleGap"><option value="0">Avoid exact overlaps</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select>
+    </label>
     <div id="scheduleOverlap" role="status" hidden></div>
     <p class="side-muted" id="workspaceSchedulePreview" role="status"></p>
     <div id="workspaceScheduleConflicts" hidden></div>

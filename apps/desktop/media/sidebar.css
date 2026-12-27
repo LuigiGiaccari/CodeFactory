@@ -308,6 +308,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 #fileCompareDialog #fileCompareQuery { flex:1 1 184px; width:100%; min-width:0 }
 #fileCompareDiff [data-active] { box-shadow:inset 3px 0 var(--accent) }
 #fileCompareDiff [data-match] { outline:1px solid var(--accent); outline-offset:-1px }
+#fileCompareDiff mark[aria-current] { outline:2px solid currentColor; outline-offset:1px }
+#fileComparePending:empty { display:none }
 #fileCompareDiff mark { background:var(--accent); color:var(--surface) }
 #fileCompareDialog #fileCompareDiff [data-kind=gap] button { width:100%; text-align:center; color:var(--accent); background:var(--hover); padding:3px }
 #fileCompareDialog #fileCompareDiff [data-kind=gap] button:hover { background:var(--side-selected) }
@@ -424,6 +426,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 #staggerKeep {max-width:100%}
 #scheduleOverlap, #undoStagger {color:var(--accent); overflow-wrap:anywhere}
 #staggerPlan {max-height:40vh; overflow:auto}
+#scheduleOverlap details,#scheduleRepeatConflicts,#scheduleSpacing,#staggerScope { margin-block:6px; font-size:var(--type-meta); overflow-wrap:anywhere }
+#scheduleOverlap summary,#scheduleRepeatConflicts summary { cursor:pointer; font-weight:600 }
+#scheduleRepeatConflicts,#staggerScope { color:var(--accent) }
+#scheduleOverlap small { color:var(--secondary) }
 #staggerPlan li { margin-block:10px; overflow-wrap:anywhere }
 #staggerPlan small,#staggerPlan strong { display:block; font-size:var(--type-meta); color:var(--secondary) }
 #staggerPlan strong { color:var(--accent) }
@@ -693,7 +699,9 @@ body.side-collapsed #workspaceSidebar { display:none }
   background:var(--side-selected); border-radius:12px; max-width:100%; font:500 var(--type-meta) var(--ui);
 }
 #fileTextSelectedLines button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:rtl; unicode-bidi:plaintext }
-#fileTextSelectedLines .excerpt-chip { display:flex; background:var(--side-selected); border-radius:12px; max-width:100% }
+#fileTextSelectedLines .excerpt-chip:not([hidden]) { display:flex; background:var(--side-selected); border-radius:12px; max-width:100% }
+#fileTextSelectedLines [aria-expanded]::after { content:" ▸" }
+#fileTextSelectedLines [aria-expanded=true]::after { content:" ▾" }
 #fileTextSelectedLines .excerpt-remove::after { content:"×" / ""; color:var(--secondary) }
 #fileTextDialog #fileTextBatch #fileTextSelectedLines .excerpt-source { min-width:0; padding-right:0 }
 #fileTextDialog #fileTextBatch #fileTextSelectedLines .excerpt-remove { flex:none; padding-left:6px; min-width:0 }
@@ -926,7 +934,11 @@ body.side-collapsed #workspaceSidebar { display:none }
 #reviewFilesDialog form { margin:0 }
 #reviewFilesDialog h2 { font:600 var(--type-heading) var(--ui); overflow-wrap:anywhere }
 .review-search { display:flex; align-items:center; flex-wrap:wrap; gap:5px; margin-block:7px; font-size:var(--type-meta) }
-.review-search input { min-width:8rem; flex:1; padding:6px; margin:0 }
+.review-search input[type=search] { min-width:8rem; flex:1; padding:6px; margin:0 }
+.review-search label { display:flex; gap:4px; align-items:center; white-space:nowrap; margin-inline-end:5px }
+#reviewLogQuery { min-width:7rem }
+#reviewLogCopy { margin-inline-start:auto }
+#reviewCommandMatches button, #reviewRestoreQuery { overflow-wrap:anywhere; max-width:100%; white-space:normal; text-align:start }
 #reviewScan { margin:5px 0; overflow-wrap:anywhere; font-size:var(--type-meta) }
 #reviewCommandPicker { flex:1 1 100%; max-width:100%; min-width:0; text-overflow:ellipsis }
 .review-search select { margin:0; padding:6px; font:inherit }
@@ -1040,6 +1052,7 @@ body.side-collapsed #workspaceSidebar { display:none }
   #sideSessionList .side-match-group button:focus mark:first-of-type { background:var(--match-bg); color:var(--match-ink); text-decoration:none }
 }
 #workspaceSidebar #sideSessionList .side-match-meta .side-match { min-width:0 }
+#workspaceSidebar .side-archive-label { color:var(--accent); margin-right:6px; font-size:var(--type-meta) }
 #workspaceSidebar #sideSessionList .side-match-group.archived-match {
   grid-template-columns:minmax(0,1fr) auto;
   & .restore-match { grid-area:1 / 2; justify-self:end; width:auto; padding:4px 6px; font-size:var(--type-meta); color:var(--accent) }
@@ -1348,6 +1361,8 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #sideBrowserPane > .side-heading { flex-wrap:nowrap }
 #projectToolDrawer #sideBrowserPane > .side-heading { padding-inline-end:34px }
 #sidePageTitle:empty { display:none }
+#sideAddressNote { color:var(--accent); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--type-meta) }
+#sideRestoreTyped { align-self:flex-start }
 .side-browser-tools { display:flex; align-items:center; gap:3px; margin-inline-start:auto }
 #sideBrowserPane #annotatePreview { font:500 var(--type-control) var(--ui); white-space:nowrap }
 @container browser-pane (max-width:292px) {
@@ -1464,6 +1479,9 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
   & #diffProgress .diff-review-actions { flex-basis:auto }
 }
 #sideSelectionStatus { overflow-wrap:anywhere }
+#quickParts > span { display:inline-flex; align-items:center; gap:3px }
+#quickParts input { accent-color:var(--accent); margin:0 2px; min-height:0 }
+#quickResume { align-self:flex-start; max-width:100%; overflow-wrap:anywhere }
 #quickParts:not([hidden]) { max-height:6rem; overflow:auto; display:flex; flex-wrap:wrap; gap:4px; flex-basis:100% }
 #quickParts [aria-pressed="true"] { color:var(--accent); background:var(--side-selected) }
 #fileReader :is(#sideRangeHelp,#sideSelectionStatus,#sideTurnStatus) button { margin:2px; padding:4px 8px; color:var(--accent); background:var(--side-selected); font:inherit }
@@ -1848,6 +1866,9 @@ body.compact-diff #workspaceSidebar { display:none }
 #draftsDialog .side-heading h2 { margin:0 auto 0 0 }
 #draftsDialog .side-heading { flex-wrap:wrap }
 #draftsDialog form { margin:0 }
+#draftsDialog .draft-words { display:flex; align-items:center; gap:4px; font-size:var(--type-meta) }
+#draftsDialog #draftWords { width:auto; padding:0; margin:0; flex:none }
+#remainingPrivate { margin-top:6px }
 #draftsDialog .draft-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:8px }
 #draftsDialog p { margin:10px 0 0 }
 #draftsSearchTabs { align-self:start; margin-top:10px; color:var(--accent) }
@@ -1912,8 +1933,13 @@ body.compact-diff #workspaceSidebar { display:none }
   position:sticky; top:0; z-index:2; background:var(--side-bg); overflow-wrap:anywhere; line-height:1.35;
   border-bottom:1px solid var(--side-edge);
 }
-#projectChats .project-match-group details button { scroll-margin-block-start:5em }
+#projectChats .project-match-group details button[data-chat] { scroll-margin-block-start:7em }
+#projectChats .project-match-group details[open] summary:has(.side-row-tools) { padding-inline-end:54px }
+#workspaceSidebar #projectChats summary .side-row-tools { position:absolute; inset-inline-end:0; top:4px; opacity:1 }
+#workspaceSidebar #projectChats .project-match-group > .side-row-tools { top:3px }
+#projectChats .project-match-group:not(:has(details[open])) > button:first-child { padding-inline-end:54px }
+#projectArchive, #projectArchiveBack, #projectAllFolders { white-space:normal; text-align:start; margin-block:3px }
 #projectChats .project-match-group details { flex-basis:100%; min-width:0; padding:0 6px 6px 14px }
 #projectChats .project-match-group summary { cursor:pointer; padding:4px; color:var(--accent); font-size:var(--type-meta) }
 #projectChats .project-match-count { color:var(--accent); font-size:var(--type-meta) }
-#projectChats .project-match-group details button, #projectChats .project-first-excerpt { width:100%; text-align:left }
+#projectChats .project-match-group details button[data-chat], #projectChats .project-first-excerpt { width:100%; text-align:left }

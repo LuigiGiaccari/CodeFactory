@@ -75,18 +75,18 @@ function modelPicker(by, post, onSelect, desktop) {
     let caption = label;
     const routeName = route?.model && (catalog.find(model => model.id === route.model)?.displayName || route.model);
     if (routePending) caption = "Checking model…";
-    else if (route?.warning) caption = route.warning;
+    else if (route?.warning) caption = route.shortfall ? (routeName || label)+" · "+route.warning : route.warning;
     else if (route?.directive && routeName) caption = "Draft · " + routeName;
     else if (!trigger.value && routeName) caption = "Auto · " + routeName;
     labelNode.textContent = caption;
     trigger.dataset.automatic = String(!trigger.value);
-    trigger.dataset.compact = routePending ? "Checking…" : route?.warning ? "Check model" :
+    trigger.dataset.compact = routePending ? "Checking…" : route?.shortfall ? (routeName || label) : route?.warning ? "Check model" :
       route?.directive ? "Draft model" : !trigger.value ? "Auto" : "";
     trigger.dataset.warning = String(Boolean(!routePending && route?.warning));
     const detail = routePending ? "Estimating model…" : route?.warning || (routeName && "Expected model · " + routeName);
     if (desktop) by("expectedModel").textContent = route?.shortfall || detail || "";
     trigger.setAttribute("aria-description", detail ? detail + ". " + help : help);
-    trigger.setAttribute("aria-label", "Choose model, current selection: " + label);
+    trigger.setAttribute("aria-label", "Choose model, current selection: " + label + (route?.shortfall ? ". "+route.shortfall : ""));
     trigger.title = detail || help;
   }
 
@@ -171,14 +171,17 @@ function modelPicker(by, post, onSelect, desktop) {
         price.append(detail, span("model-rate-units", pricing.labeled+" / 1M tokens"));
       } else price.textContent = "Paid · rates unknown";
     }
+    const replyTokens=replyEstimate?.valueAsNumber;
+    const overCap=draft && model.maxOutputTokens && replyEstimate?.validity.valid && replyTokens>model.maxOutputTokens;
+    if (model.maxOutputTokens) capacity.append(span(overCap ? "model-fit" : "model-output-limit",
+      (overCap ? "Reply exceeds " : "Reply ≤ ")+model.maxOutputTokens.toLocaleString()));
     if (draft && model.priceTier!=="free") {
       const estimate=inputCost(model);
       const cost=span("model-draft-cost",estimate ? "≈ "+estimate.currency+" "+
         estimate.amount.toLocaleString(undefined,{maximumSignificantDigits:4})+" input" : "Input cost unknown");
       cost.title="Estimate for this draft at the full uncached input rate. Excludes output and cache charges.";
       price.append(cost);
-      const replyTokens=replyEstimate?.valueAsNumber;
-      if (Number.isFinite(replyTokens) && replyEstimate.validity.valid) {
+      if (!overCap && Number.isFinite(replyTokens) && replyEstimate.validity.valid) {
         const rate=model.pricing?.outputPerMillion;
         const output=Number.isFinite(rate) ? replyTokens*rate/1e6 : undefined;
         const money=amount=>model.pricing.currency+" "+amount.toLocaleString(undefined,{maximumSignificantDigits:4});
@@ -216,6 +219,18 @@ function modelPicker(by, post, onSelect, desktop) {
     star.title = favorite ? "Remove from favorites" : "Add to favorites";
     star.onclick = () => post("setModelFavorite", {id: model.id, favorite: !favorite});
     row.append(choice, star);
+    if (desktop && draft && replyEstimate.validity.valid && replyEstimate.valueAsNumber>model.maxOutputTokens) {
+      const cap=document.createElement("button");
+      cap.type="button";
+      cap.className="estimate-cap";
+      cap.textContent="Estimate at "+model.maxOutputTokens.toLocaleString()+" tokens";
+      cap.onclick=()=>{
+        replyEstimate.value=String(model.maxOutputTokens);
+        render();
+        replyEstimate.focus();
+      };
+      row.append(cap);
+    }
     return row;
   }
 
@@ -259,6 +274,12 @@ function modelPicker(by, post, onSelect, desktop) {
     by("modelClearFilters").hidden = !filterCount && (desktop || !query);
     let autoMatch=false;
     if (desktop) {
+      const invalid=draft && !replyEstimate.validity.valid;
+      replyEstimate.setAttribute("aria-invalid",String(!!invalid));
+      const problem=by("estimateProblem"), clear=by("clearEstimate");
+      problem.hidden=clear.hidden=!invalid;
+      problem.textContent=invalid ? "Enter a whole number from 1 to 10,000,000." : "";
+      clear.onclick=()=>{replyEstimate.value="";render();replyEstimate.focus();};
       clearSearch.hidden=!search.value;
       sort.hidden=!draft;
       autoMatch = !automatic.hidden && !visible.some(exactName) &&
@@ -272,7 +293,8 @@ function modelPicker(by, post, onSelect, desktop) {
     empty.hidden = rows.length > 0 || autoMatch;
     if (desktop) {
       const relax=by("modelRelax");
-      relax.hidden=!query || imageChoices || !matches.length || empty.hidden;
+      by("modelAlternatives").replaceChildren(relax);
+      relax.hidden=imageChoices || !matches.length || empty.hidden;
       if (!relax.hidden) {
         // Remove the smallest set of filters needed to reveal a match.
         const rules=[
@@ -281,15 +303,28 @@ function modelPicker(by, post, onSelect, desktop) {
           ["Fits this draft",m=>fitsOnly && !fits(m),()=>{fitsOnly=false;}],
         ];
         const excluded=matches.map(model=>rules.filter(([,test])=>test(model)));
-        const clear=excluded.sort((a,b)=>a.length-b.length)[0];
-        const count=excluded.filter(set=>set.every(rule=>clear.includes(rule))).length;
-        relax.textContent="Show "+count+(count===1 ? " match" : " matches")+" outside "+clear.map(rule=>rule[0]).join(" + ");
-        relax.onclick=()=>{
-          for (const [,,remove] of clear) remove();
-          updateFilters();
-          render();
-          search.focus();
-        };
+        const minimum=Math.min(...excluded.map(set=>set.length));
+        const alternatives=new Map();
+        for (const set of excluded) {
+          if (set.length!==minimum) continue;
+          const key=set.map(rule=>rule[0]).join(" + ");
+          if (!alternatives.has(key)) alternatives.set(key,{clear:set,count:0});
+          alternatives.get(key).count++;
+        }
+        let first=true;
+        for (const [key,{clear,count}] of alternatives) {
+          const button=first ? relax : document.createElement("button");
+          first=false;
+          button.type="button";
+          button.textContent="Show "+count+(count===1 ? " match" : " matches")+" outside "+key;
+          button.onclick=()=>{
+            for (const [,,remove] of clear) remove();
+            updateFilters();
+            render();
+            search.focus();
+          };
+          if (button!==relax) relax.after(button);
+        }
       }
     }
     empty.textContent = query ? "No matching models in this view." : filterCount > 1 ? "No models match these filters." :

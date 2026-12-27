@@ -221,6 +221,7 @@
       <label>Name <input id="adoName" required maxlength="64"></label>
       <label class="ado-collection">Collection URL <input id="adoCollection" type="url" required placeholder="https://dev.azure.com/organization"></label>
       <div id="adoCollectionHint" class="ado-collection" role="status" hidden></div>
+      <button id="adoUndoDefaults" type="button" class="ado-collection" hidden>Undo repository defaults</button>
       <div class="ado-field"><label for="adoAuth">Sign-in</label><select id="adoAuth"><option value="pat">Personal access token</option><option value="windows">Windows integrated</option></select></div>
       <label>PAT environment variable <input id="adoPatEnv" value="AZURE_DEVOPS_PAT"></label>
       <div id="adoTokenHint" class="ado-collection" role="status" hidden></div>
@@ -263,6 +264,10 @@
         <button id="mcpSplit" type="button" hidden>Preview arguments</button>
         <div id="mcpQuote" role="status" hidden></div>
         <div id="mcpReview" hidden><p id="mcpSplitStatus" role="status"></p>
+          <label id="mcpLauncherLabel" hidden>Choose how to read the executable
+            <select id="mcpLauncher"></select>
+          </label>
+          <div id="mcpConflicts" aria-live="polite"></div>
           <label id="mcpRetainLabel" hidden>Previous arguments
             <select id="mcpRetain"><option value="keep">Keep at the end</option><option value="replace">Replace all previous arguments</option></select>
           </label>
@@ -294,6 +299,7 @@
     <label for="routerTarget">Choose models for</label>
     <select id="routerTarget"><option value="conversation">Conversation</option><option value="subagents">Subagents</option></select>
     <p class="settings-unsaved" id="routerUnsaved" aria-live="polite" hidden>Unsaved changes</p>
+    <div id="routerChanges" hidden></div>
     <p id="routerHelp"></p>
     <div class="router-order-controls">
       <label>Order <select id="routerOrderMode"><option value="automatic">Automatic</option><option value="custom">Custom order</option></select></label>
@@ -301,6 +307,7 @@
         <button id="routerFirst" type="button">Move to first</button><button id="routerUp" type="button">Move up</button><button id="routerDown" type="button">Move down</button><button id="routerRemove" type="button">Remove</button>
       </div>
     </div>
+    <button id="routerResetOrder" type="button" hidden>Reset to default order</button>
     <p id="routerPool" hidden></p>
     <ol id="routerOrder" aria-label="Model order"></ol>
     <div id="routerAddRow" class="tools"><select id="routerCandidate" aria-label="Model to add"></select><button id="routerAdd" type="button">Add model</button></div>
@@ -506,6 +513,7 @@
   </div>
   <div id="gitReviewConfirmPanel" hidden>
     <span id="gitReviewConfirmText"></span>
+    <button id="gitReviewConfirmVisible" type="button" hidden></button>
     <button id="gitReviewConfirm" type="button">Confirm review</button>
     <button id="gitReviewCancel" type="button">Cancel</button>
   </div>
@@ -613,6 +621,7 @@
       <select id="treeBases" aria-label="Choose a local branch by latest commit" hidden></select>
       <div class="tree-preview">
         <strong id="treeSource" aria-live="polite"></strong>
+        <button id="treeUseHead" type="button" hidden>Use HEAD</button>
         <span id="treeCreateDestination"></span>
         <span id="treeChanges"></span>
         <button id="treeChangeToggle" type="button" aria-controls="treeSources" aria-expanded="false" hidden>Inspect changes staying in this checkout</button>

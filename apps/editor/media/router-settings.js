@@ -4,7 +4,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
   const suggestion = by("suggestionModel"), target = by("routerTarget");
   const close = by("routerClose"), save = by("routerSave"), reload = by("routerReload");
   const mode = by("routerOrderMode"), first = by("routerFirst"), up = by("routerUp"), down = by("routerDown"), remove = by("routerRemove");
-  let selectedModel;
+  let selectedModel, drafts;
   let conversationKey, ready = false, running = false, sequence = 0, pending;
   let catalog = new Map(), presetLabels = new Map(), profiles = [], selected, orders;
   let savedSuggestionModel = "";
@@ -36,6 +36,37 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
       .map(([label,before,after])=>label+" · "+(mode(before)===mode(after) ? "Custom order changed" :
         mode(before)+" → "+mode(after))).join(" · ");
   }
+  function showChanges() {
+    const overview=by("routerChanges");
+    overview.replaceChildren();
+    for (const [key,label,group] of [["conversation","Conversation",selected],["subagents","Subagents",selected?.subagents]]) {
+      if (!group || !changed(orders[key],group.priority)) continue;
+      const before=group.priority.length ? group.priority : group.defaultOrder;
+      const after=orders[key].length ? orders[key] : group.defaultOrder;
+      const summary=document.createElement("details"), heading=document.createElement("summary");
+      heading.textContent=label+" first · "+(displayName(before[0]) || "None")+" → "+(displayName(after[0]) || "None");
+      summary.append(heading);
+      const ranks=document.createElement("div");
+      const moves=[];
+      for (const id of new Set([...before,...after])) {
+        const from=before.indexOf(id)+1, to=after.indexOf(id)+1;
+        if (from!==to) moves.push(displayName(id)+" "+(from || "Added")+" → "+(to || "Removed"));
+      }
+      ranks.textContent=moves.join(" · ") || "Same ranking · Mode changed";
+      summary.append(ranks);
+      if (key!==target.value) {
+        const jump=document.createElement("button");
+        jump.type="button";
+        jump.textContent="Edit "+label.toLowerCase()+" order";
+        jump.onclick=()=>{target.value=key;target.onchange();target.focus();};
+        summary.append(jump);
+      }
+      overview.append(summary);
+    }
+    overview.hidden=!overview.childElementCount;
+    by("routerResetOrder").hidden=!selected || !orders[target.value].length || !modelGroup().defaultOrder.length ||
+      !changed(orders[target.value],modelGroup().defaultOrder);
+  }
   function updateButtons() {
     const locked = running || !!pending;
     preset.disabled = locked || !selected || dirty();
@@ -46,6 +77,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     close.disabled = pending?.write === true;
     by("routerUnsaved").hidden = !dirty();
     if (dirty()) by("routerUnsaved").textContent="Unsaved changes · "+pendingTargets();
+    if (desktop) showChanges();
     by("routerTurnLock").hidden = !running;
     reload.disabled = locked;
   }
@@ -166,14 +198,30 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     render(true);
     status.textContent = "Added " + displayName(id) + " at number " + visibleOrder().length + ".";
   };
+  function describeMode() {
+    const custom=orders[target.value].length>0;
+    status.textContent=changed(orders[target.value],modelGroup().priority) ?
+      (custom ? "Save to use this model order." : "Save to use automatic routing.") :
+      (custom ? "Already using this model order." : "Already using automatic routing.");
+  }
   mode.onchange = () => {
     if (pending || !selected) return;
-    orders[target.value] = mode.value === "automatic" ? [] : [...modelGroup().defaultOrder];
+    const key=target.value;
+    if (orders[key].length) drafts[key]=orders[key];
+    orders[key]=mode.value==="automatic" ? [] : [...(drafts[key] ?? modelGroup().defaultOrder)];
     render();
-    status.textContent = orders[target.value].length ? "Save to use this model order." : "Save to use automatic routing.";
+    describeMode();
+  };
+  if (desktop) by("routerResetOrder").onclick=()=>{
+    if (pending || !selected) return;
+    orders[target.value]=[...modelGroup().defaultOrder];
+    render();
+    describeMode();
+    mode.focus();
   };
   function select(profile) {
     selected = profile;
+    drafts={};
     selectedModel = undefined;
     preset.value = profile.id;
     orders = {conversation:[...profile.priority], subagents:[...(profile.subagents?.priority ?? [])]};

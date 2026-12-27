@@ -1,0 +1,64 @@
+const assert=require("node:assert/strict");
+const test=require("node:test");
+const {fileComparisonRows,comparisonStep,comparisonProblem}=require("../media/file-compare.js");
+const {uncoveredLines,quickLocation}=require("../media/quick-open.js");
+const {filenamePatterns,shiftedBlock}=require("../media/file-text-search.js");
+const {jumpLocation,diffLineSpan}=require("../media/project-diffs.js");
+
+test("Quick Open distinguishes real path text from copied locations and counts only uncovered lines",()=>{
+  assert.equal(quickLocation("at alarm (west/inspection.js:34:5)"),"west/inspection.js:34:5");
+  assert.equal(quickLocation('"west/inspection.js:34:5"'),"west/inspection.js:34:5");
+  assert.equal(quickLocation("file with spaces.js(34,5): error"),"file with spaces.js:34:5");
+  assert.equal(quickLocation("folder (copy)/ok.js"),"folder (copy)/ok.js");
+  const covered=new Set([1,2,3,7,9,10,11]);
+  assert.deepEqual(uncoveredLines({first:1,last:10},covered),[{first:4,last:6},{first:8,last:8}]);
+  assert.deepEqual(uncoveredLines({first:2,last:3},covered),[]);
+});
+
+test("comparison search omits unchanged matches and respects the chosen side",()=>{
+  const before=Array(40).fill("alarm");
+  const result={before,after:before,changes:[{oldStart:1,oldEnd:2,newStart:1,newEnd:2}]};
+  const scan=scope=>fileComparisonRows(result,new Set(),"alarm",scope);
+  assert.equal(scan("all").matches.length,41);
+  assert.equal(scan("changes").matches.length,2);
+  for (const scope of ["add","remove"]) {
+    const {rows,matches}=scan(scope);
+    assert.deepEqual(matches.map(i=>rows[i].kind),[scope]);
+    assert.ok(rows.some(row=>row.kind==="gap" && !row.expanded));
+  }
+  assert.deepEqual(comparisonStep([{startLine:2,endLine:31},{startLine:62,endLine:91}],-1),
+    [{startLine:1,endLine:30},{startLine:32,endLine:61}]);
+  assert.deepEqual(comparisonProblem(50,45).values,[45,50]);
+  assert.deepEqual(comparisonProblem(50,310).values,[50,305]);
+  assert.equal(comparisonProblem(50,305),undefined);
+});
+
+test("diff location parsing recognizes anchors and includes every matching hunk",()=>{
+  for (const term of ["27-55","27–55","#L27-L55"]) {
+    const {first,last,explicit}=jumpLocation(term);
+    assert.ok(explicit);
+    const hunks=[["@@ -27 +27 @@","-a","+A"],["@@ -55 +55 @@","-b","+B"]];
+    assert.deepEqual(hunks.flatMap(h=>diffLineSpan(h,first,last,false)).map(row=>row.number),[27,55]);
+  }
+  assert.equal(jumpLocation("27:8").column,"8");
+  assert.equal(jumpLocation("27").explicit,false);
+  assert.equal(jumpLocation("27.8"),undefined);
+});
+
+test("filename brace lists retain their prefixes and reject unsupported patterns",()=>{
+  assert.equal(filenamePatterns("*.{js,json}"),"*.js, *.json");
+  assert.equal(filenamePatterns("*.txt, test.{js,ts}"),"*.txt, test.js, test.ts");
+  assert.throws(()=>filenamePatterns("*.{js,,ts}"),/extensions/);
+});
+
+test("a whole moved block needs a single verified destination and retains exclusion boundaries",()=>{
+  const items=[
+    {line:1,anchor:{before:"",text:"A",after:"B"}},
+    {line:2,excluded:true,anchor:{before:"A",text:"B",after:"C"}},
+    {line:3,anchor:{before:"B",text:"C",after:""}}
+  ];
+  assert.equal(shiftedBlock(items,{text:"heading\nA\nB\nC"}),1);
+  assert.equal(shiftedBlock(items,{text:"heading\nA\nB\nC\nA\nB\nC"}),undefined);
+  assert.equal(shiftedBlock(items,{text:"heading\nA\nchanged\nC"}),undefined);
+  assert.equal(shiftedBlock(items,{text:"A\nB\nC"}),0);
+});
