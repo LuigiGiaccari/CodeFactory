@@ -136,7 +136,7 @@ function createDesktopTranscript(chat, openRestart) {
     return [copy,feedback];
   }
 
-  function readTableRow(grid, initial, returnTo, selectedColumns, filtered, matches, highlight) {
+  function readTableRow(grid, initial, returnTo, selectedColumns, filtered, matches, highlight, matchedCells) {
     const visible=Array.from(grid.tBodies[0].rows).filter(row=>!row.hidden);
     let rows=visible;
     if (!rows.length) return;
@@ -180,6 +180,8 @@ function createDesktopTranscript(chat, openRestart) {
     };
     nav.append(scope,previous,heading,next,source,selectedOnly,part,record,action("Close row",()=>details.close()),feedback);
     heading.setAttribute("role","status");
+    const cue=element("span","table-match-cue");
+    nav.append(cue);
     function show(i) {
       position=i;
       highlight(rows[i]);
@@ -192,6 +194,11 @@ function createDesktopTranscript(chat, openRestart) {
       previous.disabled=i===0;
       next.disabled=i===rows.length-1;
       fields.replaceChildren();
+      const excluded=selectedOnly.getAttribute("aria-pressed")==="true" ?
+        Array.from(rows[i].cells).filter(cell=>!chosen.includes(cell.cellIndex) && matchedCells.has(cell)) : [];
+      cue.hidden=!excluded.length;
+      cue.textContent=excluded.map(cell=>"Matched "+(headers[cell.cellIndex]?.textContent || "Column "+(cell.cellIndex+1))+
+        " · "+cell.textContent.trim().slice(0,64)+" · excluded from copy").join(" / ");
       for (const header of grid.tHead.rows[0].cells) {
         const value=rows[i].cells[header.cellIndex]?.textContent;
         const label=header.textContent || "Column "+(header.cellIndex+1);
@@ -245,6 +252,7 @@ function createDesktopTranscript(chat, openRestart) {
     mode.setAttribute("aria-label","Cell matching");
     mode.add(new Option("Contains","contains"));
     mode.add(new Option("Exact cell","exact"));
+    mode.add(new Option("All words in one row","words"));
     const reset=button("Clear search","Clear table search",()=>{
       query.value=column.value=""; mode.value="contains"; only.checked=false; index=0; refresh(); query.focus();
     });
@@ -271,7 +279,8 @@ function createDesktopTranscript(chat, openRestart) {
     const restore=button("Back to filtered table","Back to filtered table",()=>{});
     restore.hidden=true;
     function readRecord(row) {
-      readTableRow(grid,row,returnTo,selectedColumns,only.checked && !!query.value,panel.hidden ? undefined : matchingRows,highlightRow);
+      const matchedCells=new Set(groups.flatMap(g=>(g.parts || [g]).map(part=>part.block.closest("td"))));
+      readTableRow(grid,row,returnTo,selectedColumns,only.checked && !!query.value,panel.hidden ? undefined : matchingRows,highlightRow,matchedCells);
     }
     function returnTo(row,original) {
       if (original && dialog.open) {
@@ -355,7 +364,7 @@ function createDesktopTranscript(chat, openRestart) {
       if (chosenHeader) targetHeading(chosenHeader);
       activeRow=group.block.closest("tr");
       activeRow?.setAttribute("data-table-match","");
-      const range=renderedTextRange(group,group.offsets[index-group.first],query.value.length);
+      const range=renderedTextRange(group,group.offsets[index-group.first],group.lengths?.[index-group.first] ?? query.value.length);
       const current=new Highlight(range);
       current.priority=4;
       CSS.highlights.set("table-current",current);
@@ -385,7 +394,9 @@ function createDesktopTranscript(chat, openRestart) {
       const offset=current?.offsets[index-current.first];
       const literal=RegExp.escape(query.value);
       const pattern=query.value && new RegExp(mode.value==="exact" ? "^"+literal+"$" : literal,"giu");
-      groups=pattern ? renderedTextMatches(grid,pattern,"td,th") : [];
+      groups=mode.value==="words" ? groupedTextMatches(grid,query.value.trim().split(/\s+/).filter(Boolean).map(term=>
+        /^\d+$/.test(term) ? new RegExp("(?<!\\d)"+term+"(?!\\d)","gu") : literalFindPattern(term)),true,column.value) :
+        pattern ? renderedTextMatches(grid,pattern,"td,th") : [];
       if (column.value) groups=groups.filter(group=>group.block.closest("td,th").cellIndex===Number(column.value));
       const headings=groups.filter(group=>group.block.matches("th")).map(group=>group.block);
       const heading=headings[0];
@@ -658,7 +669,9 @@ function createDesktopTranscript(chat, openRestart) {
     expand.onclick = () => {
       if (view.rows!==grid.rows.length || view.signature!==grid.textContent) view={};
       // Capture the source cell before moving its DOM nodes into the dialog.
-      const current=CSS.highlights.get("transcript-current")?.values().next().value;
+      const active=CSS.highlights.get("transcript-current")?.values().next().value;
+      const project=wrapper.closest("#chat")?.projectMatch;
+      const current=active && grid.contains(active.startContainer) ? active : project?.range;
       let origin;
       if (current && grid.contains(current.startContainer)) {
         const cell=current.startContainer.parentElement.closest("td,th");
@@ -666,7 +679,8 @@ function createDesktopTranscript(chat, openRestart) {
         prefix.selectNodeContents(cell);
         prefix.setEnd(current.startContainer,current.startOffset);
         origin={cell,offset:prefix.toString().length};
-        view={...view,open:true,query:current.toString(),column:"",mode:"contains",only:false,index:0};
+        const rowQuery=current===project?.range && project.flags?.sameRow && project.query;
+        view={...view,open:true,query:rowQuery || current.toString(),column:"",mode:rowQuery ? "words" : "contains",only:false,index:0};
         delete view.left;
         delete view.top;
         CSS.highlights.delete("transcript-current");
@@ -782,14 +796,15 @@ function createDesktopTranscript(chat, openRestart) {
       const quantity=n=>n+(n===1 ? " row" : " rows");
       const label=distinct ? "Copy "+rows.length+(grid.querySelector("tbody tr[hidden]") ? "" : " matching")+
         (rows.length===1 ? " row" : " rows") : "Copy table";
-      trigger.firstChild.data=partial || rows && !distinct ?
+      const hiddenCount=grid.querySelectorAll("tbody tr[hidden]").length;
+      trigger.firstChild.data=hiddenCount && !rows?.length ? "Copy matching rows (0)" : partial || rows && !distinct ?
         (rows?.length===0 ? "Copy all " : "Copy ")+quantity(rows?.length || total)+" × "+count+(count===1 ? " column" : " columns") :
         rows?.length===0 ? "Copy all "+quantity(total) : label;
       trigger.title=chosen.map(i=>columns[i].textContent.trim() || "Column "+(i+1)).join(", ") || "Select columns to copy";
       matchedLabel.hidden=sheet.hidden=source.hidden=!distinct;
       matchedLabel.textContent=distinct ? "Matching · "+quantity(rows.length) : "";
       allLabel.hidden=!rows;
-      allLabel.textContent="All "+quantity(total);
+      allLabel.textContent=hiddenCount ? "Include "+hiddenCount+" hidden "+(hiddenCount===1 ? "row" : "rows") : "All "+quantity(total);
       lastLabel.hidden=lastSheet.hidden=lastSource.hidden=!savedMatches();
       if (!lastLabel.hidden) {
         const sourceRow=row=>Number(row.dataset.sourceRow ?? row.sectionRowIndex)+1;
@@ -1011,6 +1026,7 @@ function createDesktopTranscript(chat, openRestart) {
       if (target?.diagnostic && target.partIndex===1) streams.reverse();
       for (const [index,stream] of streams.entries()) {
         const output=element("pre","work-output",command[stream]);
+        output.dataset.stream=stream;
         output.dataset.source=command.command+" · "+(command.combinedOutput ? "output" : stream);
         container.append(element("div","work-stream",command.combinedOutput ? "Combined output" : stream),output);
         outputs.push([output,command[stream],index===0 && target?.diagnostic ? target.offset : 0]);
@@ -1109,7 +1125,7 @@ function createDesktopTranscript(chat, openRestart) {
           line.setEnd(output.firstChild,offset+1);
           output.scrollTop=line.getBoundingClientRect().top-output.getBoundingClientRect().top;
         }
-        void renderOutputLinks(output,text);
+        void renderOutputLinks(output,text).then(()=>output.dispatchEvent(new Event("output-links-rendered")));
       }
     }
     panel.addEventListener("toggle",populateOutputs);

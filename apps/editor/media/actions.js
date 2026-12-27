@@ -256,7 +256,7 @@ function memoryControls(by,post) {
     const lines=body.trimStart().split(/\r?\n/);
     return {scope:scopeNames[noteScope] ?? noteScope,applyMode:drafts.get(id)?.applyMode ?? note?.applyMode,
       snippet,preview:term ? snippet : lines[0].slice(0,160),dirty:drafts.has(id),origin:note?.origin,
-      terms,body,
+      terms,body,outside:terms.some(term=>!lower.includes(term.toLowerCase())),
       excerpt:term ? "" : lines.slice(1).find(line=>line.trim())?.trim().slice(0,120)};
   }
   function optionLabel(id) {
@@ -264,7 +264,7 @@ function memoryControls(by,post) {
     const label=noteFor(id) ? scope+" · "+snippet : id ? "Removed note" : "New note";
     return label+(dirty?" · Unsaved":"");
   }
-  function filterNotes(preferred=preferredNote) {
+  function filterNotes(preferred=preferredNote,pin=false) {
     const term=query.value.trim(), words=memoryTerms().map(word=>word.toLowerCase());
     const ids=[...new Set([...entries.keys(),...drafts.keys()])].filter(id=>{
       if (!id) return false;
@@ -274,8 +274,10 @@ function memoryControls(by,post) {
     });
     const active=!!(term || filter.value || originFilter?.value);
     list.replaceChildren(new Option(optionLabel(""),""),...ids.map(id=>new Option(optionLabel(id),id)));
+    if (pin && browser && preferred && !ids.includes(preferred) && (entries.has(preferred) || drafts.has(preferred)))
+      list.add(new Option(optionLabel(preferred),preferred));
     const firstResult=active || preferred===null ? ids[0] : "";
-    list.value=ids.includes(preferred) ? preferred : firstResult || "";
+    list.value=ids.includes(preferred) || pin && preferred ? preferred : firstResult || "";
     matches.hidden=!active && (!browser || !!ids.length);
     matches.textContent=ids.length ? ids.length+" matching "+(ids.length===1?"note":"notes") : "No matching notes.";
     if (!active && !ids.length && browser) matches.textContent="No saved notes.";
@@ -346,14 +348,15 @@ function memoryControls(by,post) {
     const draft=drafts.get(id);
     // Save-all may include a note hidden by the current search.
     if (![...list.options].some(option=>option.value===id)) {
-      query.value=filter.value="";
-      if (browser) originFilter.value="";
-      filterNotes(id);
+      if (!browser) query.value=filter.value="";
+      filterNotes(id,!!browser);
     }
     list.value=id;
     showSelected();
     request("memorySave",id,{id:id||undefined,...draft});
   }
+  const invalidNote=({text})=>!text.trim() || text.length>8000 || text.includes("\0");
+  const savedBatch=[];
   function close() {
     if (pending && pending.action!=="memory") return;
     if (!drafts.size) {
@@ -370,7 +373,13 @@ function memoryControls(by,post) {
         const hidden=![...list.options].some(option=>option.value===id);
         const row=document.createElement("button");
         row.type="button";
-        row.textContent=destination(draft.scope)+(hidden ? " · Outside filter" : "")+" · "+(draft.text.trim().slice(0,100) || "Empty note");
+        const mode=value=>value==="always" ? "Always" : "When relevant";
+        const change=draft.previousApplyMode!==draft.applyMode ? mode(draft.previousApplyMode)+" → "+mode(draft.applyMode) : "";
+        const invalid=invalidNote(draft);
+        const label=draft.previousText.trim().slice(0,55) || "New note";
+        row.textContent=[invalid && "Fix note · Enter 1–8,000 characters",destination(draft.scope),hidden && "Outside filter",
+          label,change,draft.previousText!==draft.text && "→ "+(draft.text.trim().slice(0,100) || "Empty note")].filter(Boolean).join(" · ");
+        if (invalid) row.setAttribute("aria-invalid","true");
         row.onclick=()=>{
           leave.close();
           if (hidden) query.value=filter.value=originFilter.value="";
@@ -381,6 +390,7 @@ function memoryControls(by,post) {
       }
     }
     leave.showModal();
+    if (browser) by("memoryDraftReview").querySelector('[aria-invalid="true"]')?.focus();
   }
   function openMemory(id) {
     if (pending) return;
@@ -423,7 +433,16 @@ function memoryControls(by,post) {
   by("memoryKeep").onclick=()=>leave.close();
   by("memoryDiscard").onclick=()=>{drafts.clear();leave.close();close();};
   by("memorySaveAll").onclick=()=>{
+    const failed=[...drafts].find(([,note])=>invalidNote(note));
     leave.close();
+    if (failed) {
+      filterNotes(failed[0],!!browser);
+      browser?.choose(failed[0]);
+      status.textContent="Nothing saved. Enter a note of 1–8,000 characters.";
+      text.focus();
+      return;
+    }
+    savedBatch.length=0;
     saveAndClose=true;
     save(drafts.keys().next().value);
   };
@@ -455,6 +474,7 @@ function memoryControls(by,post) {
       return true;
     }
     if (message.type==="error") {
+      const saved=saveAndClose && savedBatch.length ? "Saved "+savedBatch.join(", ")+". " : "";
       saveAndClose=false;
       by("memoryFields").disabled=action==="memory";
       if (action==="memorySetting" && settings) {
@@ -462,22 +482,22 @@ function memoryControls(by,post) {
         by("memoryLearning").checked=settings.learnFromProjectErrors;
         by("memoryTurnLearning").checked=settings.learnFromTurns;
       }
-      status.textContent=message.message;
+      status.textContent=saved+message.message;
       if (!dialog.open) by("status").textContent=message.message;
       return true;
     }
-    if (action==="memorySave") drafts.delete(id);
+    if (action==="memorySave") {
+      if (saveAndClose) savedBatch.push("“"+drafts.get(id).text.slice(0,36)+"”");
+      drafts.delete(id);
+    }
     if (browser) {
       projectName=message.project;
       folderName=message.folder;
-      const undo=by("memoryRemoval");
-      undo.hidden=!message.undoId;
-      if (message.undoId && action==="memoryRemove") {
-        const label=undo.querySelector("span");
-        label.textContent="Removed “"+(noteDescription(id).preview || "note")+"”";
-        label.title=label.textContent;
-        by("memoryUndoRemove").onclick=()=>request("memoryRestore",message.undoId,{id:message.undoId});
-      }
+      const undo=by("memoryRemoval"), recent=by("memoryRemoved");
+      undo.hidden=!message.removals?.length;
+      recent.replaceChildren(...(message.removals || []).map(note=>new Option(
+        destination(note.scope)+" · "+(note.preview || noteDescription(note.id).preview || "Removed note"),note.id)));
+      by("memoryUndoRemove").onclick=()=>request("memoryRestore",recent.value,{id:recent.value});
     }
     entries=new Map(message.entries.map(note=>[note.id,note]));
     location=message.location;
@@ -506,8 +526,7 @@ function memoryControls(by,post) {
     filterNotes(viewId || (pickFirst ? null : (browser && message.savedId) || id));
     if (browser && message.savedId && entries.has(message.savedId)) {
       if (list.value!==message.savedId) {
-        query.value=filter.value=originFilter.value="";
-        filterNotes(message.savedId);
+        filterNotes(message.savedId,true);
       }
       if (action==="memoryRestore") browser.choose(message.savedId);
       status.textContent=(action==="memoryRestore" ? "Restored to " : "Saved to ")+destination(entries.get(message.savedId).scope)+".";
@@ -528,7 +547,7 @@ function memoryControls(by,post) {
     }
     if (browser && action==="memoryRemove") {
       browser.browse(true);
-      if (message.undoId) by("memoryUndoRemove").focus();
+      if (message.removals?.length) by("memoryUndoRemove").focus();
     }
     if (saveAndClose) {
       if (drafts.size) save(drafts.keys().next().value);

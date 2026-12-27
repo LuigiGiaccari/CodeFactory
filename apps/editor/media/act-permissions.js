@@ -18,6 +18,41 @@ function actPermissionControls(by, post) {
   reset.id="permissionReset";
   if (segmented) fields.append(reset);
 
+  const review=segmented && by("permissionReview");
+  function reviewScopes() {
+    if (!review) return;
+    review.hidden=!edits.size;
+    review.replaceChildren();
+    for (const [id,label,original] of [
+      ["conversation","This chat",settings.current],
+      ["defaults",settings.inheritsDefaults ? "This and future chats" : "New chats",settings.defaults]
+    ]) {
+      const proposed=edits.get(id);
+      if (!proposed) continue;
+      const group=document.createElement("div"), heading=document.createElement("strong");
+      heading.textContent=label;
+      group.append(heading);
+      for (const [key,input] of categories) {
+        if (proposed[key]===original[key]) continue;
+        const row=document.createElement("div");
+        row.textContent=by(input.id+"Label").textContent+" · "+(proposed[key] ? "Ask → Auto" : "Auto → Ask");
+        group.append(row);
+      }
+      const revert=document.createElement("button");
+      revert.type="button";
+      revert.textContent="Revert "+label.toLowerCase();
+      revert.onclick=()=>{
+        if (pending) return;
+        edits.delete(id);
+        custom.delete(id);
+        showScope();
+        scope.focus();
+      };
+      group.append(revert);
+      review.append(group);
+    }
+  }
+
   function updateTrigger() {
     trigger.hidden = !settings || by("mode").value !== "act";
     if (!settings) return;
@@ -69,6 +104,7 @@ function actPermissionControls(by, post) {
     for (const option of scope.options ?? []) {
       option.textContent=option.textContent.replace(/ · edited$/,"")+(edits.has(option.value) ? " · edited" : "");
     }
+    reviewScopes();
     const other=scope.value==="conversation" ? "defaults" : "conversation";
     status.textContent=edits.has(other) ? "Unsaved changes for "+(other==="defaults" ? "new chats" : "this chat")+". Save each scope separately." : "";
   }
@@ -94,6 +130,7 @@ function actPermissionControls(by, post) {
 
   trigger.onclick = () => {
     edits.clear(); custom.clear();
+    if (review) review.hidden=true;
     for (const option of scope.options ?? []) option.textContent=option.textContent.replace(/ · edited$/,"");
     previous = undefined;
     by("permissionSummary").textContent = "";

@@ -292,6 +292,11 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await local.fill(messageMatch);
     await position.getByText("Match 1 of 2",{exact:true}).waitFor();
     await reader.locator("#archiveFindClose").click();
+    assert.ok(await local.isHidden());
+    await position.getByText("Match 1 of 2",{exact:true}).waitFor();
+    await reader.locator("#archiveFindToggle").click();
+    assert.equal(await local.inputValue(),messageMatch);
+    await reader.locator("#archiveBack").click();
     await position.getByText("Match 1 of 60 loaded",{exact:true}).waitFor();
     assert.equal(await selected.locator("..").textContent(),originalHit);
     assert.equal(await query.inputValue(),"Archived entry");
@@ -372,10 +377,10 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.equal(await page.locator("#reviewLogCount").innerText(),"1 of 1");
     const findLog=page.locator("#reviewLogQuery");
     await findLog.fill("Exit 1");
-    assert.equal(await page.locator("#reviewLogCount").innerText(),"No output hits");
+    assert.equal(await page.locator("#reviewLogCount").innerText(),"1 command · 0 output lines");
     assert.match(await page.locator("#reviewCommandMatches").innerText(),/check-release.*Exit 1/);
     await findLog.fill("check-release");
-    assert.equal(await page.locator("#reviewLogCount").innerText(),"No output hits");
+    assert.equal(await page.locator("#reviewLogCount").innerText(),"1 command · 0 output lines");
     await page.locator("#reviewCommandMatches button").filter({hasText:"check-release"}).waitFor();
     await findLog.fill("Scan");
     await page.locator("#reviewLogWord").check();

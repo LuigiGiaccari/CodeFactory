@@ -166,13 +166,16 @@ export function selectionFromPreview(name,source,start,end,firstLine=1) {
   return selection(name,first,last,text);
 }
 
-export async function readSelection(workspace,name,startLine,endLine) {
+export async function readSelection(workspace,name,startLine,endLine,{clipEnd=false}={}) {
   const root=await fs.realpath(workspace || process.cwd());
   const {file,stat}=await targetFile(root,name);
   if (!stat?.isFile() || stat.nlink!==1) throw Error("Choose a regular workspace file without aliases.");
   const text=await readText(file,stat,{startLine,endLine});
   const lines=text.split(/\r\n|\n|\r/).length - Number(/[\r\n]$/.test(text));
-  if (endLine-startLine+1>lines) throw Error("Selection ends beyond the end of the file.");
+  if (endLine-startLine+1>lines) {
+    if (!clipEnd || !text) throw Error("Selection ends beyond the end of the file.");
+    endLine=startLine+lines-1;
+  }
   return selection(path.relative(root,file),startLine,endLine,text);
 }
 

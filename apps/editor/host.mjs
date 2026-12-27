@@ -21,7 +21,7 @@ export function createChatHost(api) {
   let followups = true, eligibleTurn, suggestionRequest;
   let connectionTest;
   let removalTicket;
-  let removedMemory;
+  const removedNotes=new Map();
   let conversationKey=randomUUID();
   let baseWorkspace, tree, mode = "act", importFile;
   let reportPath, reportId, issuePreview, issueUrl, draftIssueRepository, uncertainSubmission;
@@ -528,7 +528,7 @@ export function createChatHost(api) {
         }
       } else if (message.type === "promptHistory" || message.type === "promptExchange") {
         const key=conversationKey, scope={workspace,sessionId,before:message.before,index:message.index,replyQuery:message.replyQuery,
-          ...(message.wholeWord===true && {wholeWord:true}),...(message.includeIndex===true && {includeIndex:true})};
+          ...(message.wholeWord===true && {wholeWord:true}),...(message.allWords===true && {allWords:true}),...(message.includeIndex===true && {includeIndex:true})};
         if (!sessionId || message.conversationKey!==key) return;
         const result={conversationKey:key,ticket:message.ticket};
         try {
@@ -866,7 +866,7 @@ export function createChatHost(api) {
           } else {
             const availabilityChanged=message.type==="setCustomizationEnabled";
             if (availabilityChanged) {
-              await instance.setCustomizationEnabled({workspace,kind:message.kind,id:message.id,ids:message.ids,enabled:message.enabled});
+              await instance.setCustomizationEnabled({workspace,kind:message.kind,id:message.id,ids:message.ids,enabled:message.enabled,expectedEnabled:message.expectedEnabled});
             }
             const items=await instance.customizationCatalog({workspace,sessionId,mode,model:message.model || undefined,
               includeSummary:message.includeSummary===true,includeInstructions:message.includeInstructions===true,
@@ -916,7 +916,7 @@ export function createChatHost(api) {
         if (owner!==conversationKey || lifetime.signal.aborted) throw Error("The conversation changed. Reopen Memory.");
         if (!["memory","lessonList"].includes(message.type) && api.canManageProfile && !api.canManageProfile())
           throw Error("Open a trusted CodeFactory window to change memory.");
-        if (message.type==="memory") removedMemory=undefined;
+        for (const [id,note] of removedNotes) if (note.owner!==owner || note.folder!==folder) removedNotes.delete(id);
         if (message.type==="memorySource") {
           if (!api.openMemorySource || !folder) throw Error("Open this note in its original folder.");
           const notes=await instance.listMemory({workspace:folder});
@@ -951,14 +951,16 @@ export function createChatHost(api) {
           throw Error("Choose a workspace for project memory.");
         let saved=message.type==="memorySave" ? await (message.id?instance.updateMemory:instance.addMemory)(fields) : undefined;
         if (message.type==="memoryRemove") await instance.removeMemory({...fields,offerUndo:undo=>{
-          if (owner===conversationKey) removedMemory={id:fields.id,owner,undo};
+          if (owner!==conversationKey) return;
+          removedNotes.set(fields.id,{owner,folder,undo,scope:fields.scope,preview:fields.previousText?.slice(0,64)});
+          if (removedNotes.size>5) removedNotes.delete(removedNotes.keys().next().value);
         }});
         if (message.type==="memoryRestore") {
-          const receipt=removedMemory;
-          if (!receipt || receipt.owner!==owner || receipt.id!==message.id)
+          const receipt=removedNotes.get(message.id);
+          if (!receipt || receipt.owner!==owner || receipt.folder!==folder)
             throw Error("This removal is no longer available to undo.");
           saved=await receipt.undo();
-          if (removedMemory===receipt) removedMemory=undefined;
+          if (removedNotes.get(message.id)===receipt) removedNotes.delete(message.id);
         }
         if (message.type==="memorySetting") await instance.memorySettings({workspace:folder,enabled:message.enabled,
           learnFromProjectErrors:message.learnFromProjectErrors,learnFromTurns:message.learnFromTurns});
@@ -966,7 +968,7 @@ export function createChatHost(api) {
           instance.memorySettings({workspace:folder})]);
         if (owner===conversationKey) post("memories",{ticket:message.ticket,savedId:saved?.id,scopes:folder?instance.memoryScopes:["user"],
           guide:instance.appMemoryGuide,folder:folder && basename(folder),entries,settings,
-          undoId:removedMemory?.owner===owner ? removedMemory.id : undefined,
+          removals:Array.from(removedNotes,([id,{scope,preview}])=>({id,scope,preview})).reverse(),
           project:api.memoryProjectName?.(),location:folder && instance.memoryLocation(folder)});
       } else if (message.type === "reloadConversationList" && workspace) {
         const sessions = (await (await getEngine()).sessions(workspace)).filter(item=>!item.promptDraft);
@@ -1707,6 +1709,12 @@ export function createChatHost(api) {
     });
   }
   return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, closeSavedTab, savePrivateDraft, discardAttachmentDraft:context.discardParked,
+    reconnectExcerpts(key,change) {
+      return enqueue(()=>{
+        if (!key || key!==selectionTarget()) throw Error("Return to the draft to reconnect the excerpts.");
+        return context.reconnectExcerpts(change);
+      });
+    },
     async suspendForShutdown() {
       const turn = runningTurn;
       if (!turn) return;

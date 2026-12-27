@@ -129,7 +129,21 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
     throw Error("Separate filename patterns with commas, for example *.js, *.ts. Remove empty patterns.");
   const ignore=pattern=>previewLocations && typeof pattern==="string" && pattern.startsWith("!");
   if (previewLocations && patterns.includes("!")) throw Error("Enter a filename pattern after ! to exclude files.");
-  const exclusions=patterns.filter(ignore).map(pattern=>filenameFilter(pattern.slice(1)));
+  const excludedPaths=[];
+  const exclusions=patterns.filter(ignore).map(pattern=>{
+    const value=pattern.slice(1).replaceAll("\\","/");
+    if (!value.includes("/")) return filenameFilter(value);
+    const parts=value.split("/");
+    if (value.length>256 || parts.some(p=>!p || p==="." || p===".."))
+      throw Error("Use a workspace-relative exclusion such as !east/urgent.js.");
+    const tests=parts.map(filenameFilter);
+    return path=>{
+      const segments=path.split("/");
+      if (segments.length!==tests.length || !tests.every((match,i)=>match(segments[i]))) return false;
+      if (excludedPaths.length<10) excludedPaths.push(path);
+      return true;
+    };
+  });
   const matchers=patterns.filter(pattern=>!ignore(pattern)).map(filenameFilter);
   const includeFile=name=>(!matchers.length || matchers.some(match=>match(name))) && !exclusions.some(match=>match(name));
   if (selectedPath !== undefined && (!previewLocations || mode !== "text" || typeof selectedPath !== "string" ||
@@ -270,6 +284,7 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
   if (selectedPath && !searchedFile) throw new Error("Choose a visible, non-ignored UTF-8 workspace file without aliases.");
   return JSON.stringify({ matches: groups.flat().slice(0, matchLimit), truncated: truncated || Boolean(nextCursor) || totalMatches > matchLimit || byteLimited,
     ...(nextCursor ? {nextCursor} : {}),
+    ...(excludedPaths.length ? {excludedPaths} : {}),
     ...(previewLocations && skippedCount ? {skippedCount,skippedPaths} : {}),
     ...(previewLocations && limitReason ? {limitReason} : {}),
     ...(selectedPath ? {throughLine,byteLimited} : {}) });

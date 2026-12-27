@@ -276,6 +276,15 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   }));
   await query.press("Enter");
   assert.equal(await status.textContent(),"1 of 50");
+  await dialog.getByLabel("Cell matching").selectOption("words");
+  await query.fill("November Seattle 49");
+  assert.equal(await status.textContent(),"1 of 1");
+  await dialog.locator(".table-filter input").check();
+  await query.fill("November Seattle 77");
+  assert.equal(await dialog.locator("tbody tr:visible").count(),0);
+  assert.match(await dialog.locator(".table-toolbar .transcript-copy:visible").innerText(),/matching rows \(0\)/);
+  await dialog.locator(".table-filter input").uncheck();
+  await dialog.getByLabel("Cell matching").selectOption("contains");
   await query.fill("18.20[");
   assert.equal(await status.textContent(),"No matches");
   await query.press("Escape");

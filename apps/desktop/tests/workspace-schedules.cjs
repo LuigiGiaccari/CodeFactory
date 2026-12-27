@@ -403,6 +403,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     await stagger.locator("#staggerApply").click();
     await manager.locator("#staggerMoved summary").click();
     assert.equal(await manager.locator("#staggerMoved li").count(),1);
+    await manager.press("Escape");
+    await launch.click();
     await manager.locator("#undoStagger").click();
     await manager.locator("#workspaceScheduleStatus").filter({hasText:"Restored 1"}).waitFor();
     assert.equal((await scheduledFollowup(projectHome,coincident.owner)).nextAt,later.schedule.nextAt);

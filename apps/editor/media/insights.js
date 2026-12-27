@@ -380,10 +380,11 @@ function gitReviewControls(by,post,appendFinding,desktop) {
   const batches=[], omissions=new Map();
   const restore=by("gitReviewRestore"), broaden=by("gitReviewExpandPanel"), deferred=by("gitReviewDeferred");
   const subset=by("gitReviewSubset"), replaceSelection=by("gitReviewUseVisible");
-  const confirmVisible=by("gitReviewConfirmVisible");
+  const confirmVisible=by("gitReviewConfirmVisible"), runVisible=by("gitReviewRunVisible");
   let subsetTicket=0,subsetIds,confirmedVisible,runningFiles;
   function dismissSubset() {
     subsetIds=confirmedVisible=undefined;
+    runVisible.hidden=true;
     confirmVisible.hidden=true;
     subset.hidden=true;
     replaceSelection.disabled=true;
@@ -394,6 +395,13 @@ function gitReviewControls(by,post,appendFinding,desktop) {
   }
   if (desktop) {
     visibleOnly.textContent="Preview visible";
+    runVisible.onclick=()=>{
+      if (runVisible.hidden || !subsetIds || run.disabled) return;
+      run.click();
+      // The confirmation rechecks this estimate against the original checklist.
+      by("gitReviewConfirm").hidden=true;
+      by("gitReviewConfirmText").prepend("Review visible patches only. Keep the checklist. ");
+    };
     by("gitReviewDismiss").onclick=()=>{dismissSubset();visibleOnly.focus();};
     replaceSelection.onclick=()=>{
       if (!subsetIds || replaceSelection.disabled) return;
@@ -454,10 +462,20 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     return row.input.disabled ? "excluded" : !row.input.checked ? "unchecked" :
       row.partial ? "partial" : row.hunks ? "included" : desktop ? "deferred" : "excluded";
   }
+  function reviewLocation() {
+    if (!desktop) return;
+    return /^(.+?)(?:#L|:)([1-9]\d*)(?::\d+)?$/i.exec(pathFilter.value.trim());
+  }
+  function includedCount(included) {
+    const partial=included.filter(row=>row.partial).length;
+    return partial ? included.length+" included · "+(included.length-partial)+" full · "+partial+" partial" :
+      patchCount(included.map(row=>({path:row.fullPath})))+" included";
+  }
   function applyFilters() {
     dismissSubset();
     broaden.hidden=true;
-    const query=pathFilter.value.trim().replaceAll("\\","/").replace(/^(?:\.\/)+/,"").toLowerCase();
+    const target=reviewLocation();
+    const query=(target?.[1] || pathFilter.value.trim()).replaceAll("\\","/").replace(/^(?:\.\/)+/,"").toLowerCase();
     const active=!!(query || stage.value || filter.value);
     let visible=0,hiddenSelected=0,canSelect=false,canClear=false,previous;
     for (const row of rows) {
@@ -488,6 +506,18 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     reset.hidden=!active;
     by("gitReviewMatchCount").textContent=active ? (desktop && !visible && query ? "No matches · Paths use literal text · " : "")+
       visible+" of "+rows.length+" visible · "+hiddenSelected+" selected hidden" : "";
+    if (target) {
+      const box=by("gitReviewMatchCount"), line=Number(target[2]);
+      for (const row of rows) if (!row.label.hidden && !row.input.disabled) {
+        const inspect=document.createElement("button");
+        inspect.type="button";
+        inspect.className="side-small";
+        inspect.textContent=row.scope+" · line "+line;
+        inspect.title=row.fullPath;
+        inspect.onclick=()=>{expandFile=row.id;preview(selected());};
+        box.append(" ",inspect);
+      }
+    }
     for (const row of rows) row.parts.hidden=row.label.hidden || row.id!==expandFile || !row.parts.children.length;
     hiddenCount=hiddenSelected;
     confirmPanel.hidden=true;
@@ -498,8 +528,9 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     if (desktop) {
       const hidden=included?.filter(row=>row.label.hidden) || [];
       visibleOnly.textContent="Preview visible ("+rows.filter(row=>row.input.checked && !row.label.hidden).length+")";
-      by("gitBatchScope").textContent=hidden.length ? batchCount+" included · "+
-        (hidden.length===included.length ? "all hidden by filter" : patchCount(hidden.map(row=>({path:row.fullPath})))+" hidden by filter") : "";
+      by("gitBatchScope").textContent=hidden.length ? includedCount(included)+" · "+
+        (hidden.length===included.length ? "all hidden by filter" : "hidden by filter · "+includedCount(hidden)) :
+        included?.some(row=>row.partial) ? includedCount(included) : "";
     }
     if (!editing && (!desktop || lastPreview)) run.textContent=desktop && lastPreview ? (hiddenSelected && !canClear ? "Review hidden selection" : "Review batch")+" ("+batchCount+")" :
       hiddenSelected ? "Review all selected ("+selected().length+")" : "Run review";
@@ -661,6 +692,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     row.label.after(parts);
     const excluded=omissions.get(item.id)?.excluded ?? [];
     const selectedParts=new Set(item.includedParts);
+    const line=Number(reviewLocation()?.[2]);
     const actions=document.createElement("div"), estimate=document.createElement("span"), full=document.createElement("button");
     const prioritize=document.createElement("button"), patch=document.createElement("pre");
     actions.className="git-priority";
@@ -755,13 +787,26 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       label.className="git-part";
       box.type="checkbox";
       box.dataset.index=String(index);
-      box.checked=!excluded.includes(index);
+      box.checked=item.selected && !excluded.includes(index);
+      box.disabled=!item.selected;
       code.textContent=(box.checked && !selectedParts.has(index) ? "Outside this batch · " : "")+text;
+      const range=/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))?/.exec(text);
+      if (range && line) {
+        const deleted=range[4]==="0";
+        const start=+range[deleted?1:3], width=Number(range[deleted?2:4] ?? 1);
+        if (line>=start && line<start+width) {
+          const marker=document.createElement("mark");
+          marker.textContent="Line "+line+" · ";
+          code.prepend(marker);
+          label.dataset.location="";
+        }
+      }
       box.onchange=()=>{
         const set=new Set(omissions.get(item.id)?.excluded);
         if (box.checked) set.delete(index);
         else set.add(index);
-        if (set.size && set.size<item.available) omissions.set(item.id,{stamp:item.stamp,excluded:[...set]});
+        if (set.size && set.size<item.available) omissions.set(item.id,{stamp:item.stamp,excluded:[...set],
+          keys:item.parts.map(part=>[part.index,part.key])});
         else omissions.delete(item.id);
         if (set.size===item.available) {
           row.input.checked=false;
@@ -776,7 +821,9 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     if (desktop && !active && typeof requestAnimationFrame==="function") {
       requestAnimationFrame(()=>{
         if (parts.hidden || !parts.isConnected) return;
-        const first=parts.querySelector(".git-part");
+        const located=parts.querySelector("[data-location]");
+        if (line && !located) estimate.prepend("Line "+line+" outside these hunks · ");
+        const first=located || parts.querySelector(".git-part");
         if (first) first.scrollIntoView({block:"center",inline:"nearest"});
       });
     }
@@ -841,7 +888,24 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       if (!same) files.append(row.label);
       row.input.checked=item.selected;
       row.input.setAttribute("aria-label",item.scope+" "+item.path);
-      if (item.resetHunks) omissions.delete(item.id);
+      if (item.resetHunks) {
+        const prior=omissions.get(item.id), keys=item.partKeys;
+        if (desktop && prior && keys?.length) {
+          const accepted=new Set(), excluded=[], counts=new Map();
+          const frequency=key=>counts.set(key,(counts.get(key) || 0)+1);
+          // Retain a line only when its full hunk and context are unique on both sides.
+          for (const [index,key] of prior.keys || []) {
+            if (key && !prior.excluded.includes(index)) accepted.add(key);
+            frequency(key);
+          }
+          const duplicates=new Set(), seen=new Set();
+          keys.forEach(key=>{if (seen.has(key)) duplicates.add(key);seen.add(key);});
+          keys.forEach((key,i)=>{
+            if (!accepted.has(key) || counts.get(key)!==1 || duplicates.has(key)) excluded.push(i);
+          });
+          omissions.set(item.id,{stamp:item.stamp,excluded,keys:keys.map((key,i)=>[i,key]),rechecked:true});
+        } else omissions.delete(item.id);
+      }
       row.input.indeterminate=item.selected && omissions.has(item.id);
       renderParts(row,item);
       row.input.disabled=item.blocked;
@@ -851,6 +915,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
         item.selected ? count : row.done ? "Reviewed" : "Not selected";
       const category=desktop && ({partial:"Partial",excluded:"Unavailable",deferred:"Deferred",included:"Included"})[coverageOf(row)];
       const detail=category ? [category,reason].filter(Boolean).join(" · ") : state;
+      if (omissions.get(item.id)?.rechecked && item.selected) update="Review changed hunks · unchecked until confirmed";
       row.state.textContent=[update,detail].filter(Boolean).join(" · ");
       const postponed=category==="Deferred";
       if (desktop) {
@@ -897,7 +962,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       const included=rows.filter(row=>coverageOf(row)==="included").length;
       const chosen=m.files.filter(file=>file.selected);
       const repeated=new Set(chosen.map(file=>file.path)).size<chosen.length;
-      summary.textContent=(repeated ? patchCount(chosen) : m.selected)+" selected · "+included+" included";
+      summary.textContent=(repeated ? patchCount(chosen) : m.selected)+" selected · "+(included+c.partial)+" included"+(c.partial ? " · "+included+" full" : "");
       if (skipped) {
         const reasons=new Set(chosen.filter(file=>!file.hunks && file.limitReason?.endsWith(" limit"))
           .map(file=>file.limitReason.toLowerCase()));
@@ -983,7 +1048,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     run.disabled=!c.hunks;
     if (m.files.some(item=>item.resetHunks)) {
       run.disabled=true;
-      status.textContent="A patch changed. Reselect that file or refresh before running.";
+      status.textContent="A patch changed. Reselect to restore unique checks. Review edited or ambiguous hunks before adding them.";
     }
     if (!batch.hidden) {
       status.textContent ||= "Batch preview only. Check the selection and estimate before running.";
@@ -1036,6 +1101,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     dismissSubset();
     if (editing) return preview(selected());
     if (!hiddenCount) return startReview();
+    by("gitReviewConfirm").hidden=false;
     const {coverage,selected:count,tokens}=lastPreview;
     by("gitReviewConfirmText").textContent=hiddenCount+" of "+count+" selected changes are hidden. "+
       coverage.reviewed+" in this batch · "+(count-coverage.reviewed)+" selected but deferred · ~"+tokens.toLocaleString()+" input tokens.";
@@ -1123,6 +1189,8 @@ function gitReviewControls(by,post,appendFinding,desktop) {
         return;
       }
       replaceSelection.disabled=!!m.error || changed;
+      runVisible.hidden=!!m.error || changed || !m.coverage?.hunks;
+      if (!runVisible.hidden) runVisible.textContent="Review "+(m.coverage.reviewed===1 ? "this patch" : "these "+m.coverage.reviewed+" patches");
       by("gitReviewSubsetText").textContent=m.error || (changed ? "Changes detected. Refresh before replacing your selection." :
         "Visible preview · "+patchCount(m.files.filter(item=>item.selected))+" · "+m.coverage.hunks+(m.coverage.hunks===1 ? " hunk · " : " hunks · ")+
         (m.selected-m.coverage.reviewed)+" deferred · ~"+m.tokens.toLocaleString()+" input tokens. Selection unchanged.");
@@ -1383,8 +1451,10 @@ function inferenceHistory(by,desktop) {
     const delta=(a,b,unit="")=>Number.isFinite(a) && Number.isFinite(b) ?
       (b-a).toLocaleString(undefined,{signDisplay:"exceptZero",maximumSignificantDigits:6})+unit : "Unknown";
     row("Call","Pinned #"+baseline.index,"Selected #"+call.index,"Change",true);
-    row("Outcome",baseline.status || "Unknown",call.status || "Unknown","—");
-    row("Model",baseline.model || "Unattributed",call.model || "Unattributed","—");
+    const outcome=value=>value ? value.charAt(0).toUpperCase()+value.slice(1) : "Unknown";
+    row("Outcome",baseline.status || "Unknown",call.status || "Unknown",baseline.status===call.status ? "—" :
+      outcome(baseline.status)+" → "+outcome(call.status));
+    row("Model",baseline.model || "Unattributed",call.model || "Unattributed",baseline.model===call.model ? "—" : "Model changed");
     row("Tokens",tokens(baseline),tokens(call),delta(numericTokens(baseline),numericTokens(call)));
     const values=[baseline.durationMs,call.durationMs];
     const seconds=values.some(ms=>ms>=1000);
@@ -1487,6 +1557,19 @@ function inferenceHistory(by,desktop) {
     by("revealCall").onclick=null;
     lookup=pendingPin=filteredPages=undefined;
   }
+  function showDestination() {
+    const button=by("returnToCalls");
+    if (!priorJump) {
+      priorJump={...remember(),priorFailures};
+      const count=chart.dataset.matchingCount;
+      const noun=failedOnly ? count==="1" ? "failure" : "failures" : count==="1" ? "result" : "results";
+      button.textContent="Back to "+(count ? count+" " : "")+noun+(selected ? " · #"+selected : "");
+      button.title=[selector.selectedOptions?.[0]?.textContent || "All models",failedOnly ? "Failed" : "All statuses",
+        order.selectedOptions?.[0]?.textContent || "Chronological"].join(" · ");
+      by("callDestination").textContent=button.title;
+    }
+    button.hidden=false;
+  }
   function clearJump() {
     if (!desktop) return;
     clearLookup();
@@ -1561,6 +1644,7 @@ function inferenceHistory(by,desktop) {
       editActions();
       const summaryRow=currentModels?.find(m=>modelKey(m.model)===selector.value) ?? cost;
       const total=ranked ? rankedCount : failedOnly ? summaryRow?.failedCalls : summaryRow?.calls;
+      chart.dataset.matchingCount=total || "";
       // Chronological pages load newest first, in complete blocks of 100 matches.
       const place=ranked ? rankStart+position : !selector.value && !failedOnly && ledgerSize!=null ?
         // Imported totals do not correspond to a visible call. Avoid reporting a misleading rank.
@@ -1862,8 +1946,7 @@ function inferenceHistory(by,desktop) {
         by("callNotice").textContent="This call is no longer in the ranking.";
         return;
       }
-      priorJump ??= {...remember(),priorFailures};
-      by("returnToCalls").hidden=false;
+      showDestination();
       selected=lookup;
       this.show(m,"rankJump");
       chart.querySelector('[aria-pressed=true]')?.scrollIntoView({block:"nearest"});
@@ -1879,9 +1962,8 @@ function inferenceHistory(by,desktop) {
         failedOnly && call.status!=="failed" && "failed calls"].filter(Boolean);
       reveal.textContent="Show temporarily";
       reveal.onclick=()=>{
-        priorJump ??= {...remember(),priorFailures};
+        showDestination();
         priorFailures=restoring=undefined;
-        by("returnToCalls").hidden=false;
         reveal.hidden=true;
         note.textContent="Showing all models and statuses in chronological order.";
         order.value=selector.value="";
@@ -1923,8 +2005,7 @@ function inferenceHistory(by,desktop) {
         }
         return;
       }
-      priorJump ??= {...remember(),priorFailures};
-      by("returnToCalls").hidden=false;
+      showDestination();
       back=filteredPages;
       filteredPages=undefined;
       selected=lookup;

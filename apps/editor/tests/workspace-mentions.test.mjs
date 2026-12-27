@@ -23,6 +23,43 @@ test("desktop line links resolve only the specified workspace path and range",as
   await assert.rejects(workspaceMentions.searchMentions(root,"ship log.txt:3-1"),/range/);
 });
 
+test("desktop offers clipped and overlapping excerpts and reuses an unchanged snapshot",async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-mention-ranges-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const file=path.join(root,"ship.txt");
+  await fs.writeFile(file,"alpha\nbeta\ngamma\n");
+  const posts=[];
+  const panel=contextPanel({workspaceMentions,readAttachmentSource:()=>{}},()=>assert.fail(),(type,data)=>posts.push({type,...data}));
+  await panel.selectDraft("ws.new",undefined,false,root);
+  async function find(query) {
+    await panel.findMentions({query,request:1,draftKey:"ws.new"},root);
+    return posts.at(-1);
+  }
+  const pick=(result,index=0)=>panel.handle({type:"attachMention",index,token:result.token},root);
+  const clipped=await find("ship.txt:2-8");
+  assert.equal(clipped.items[0].endLine,3);
+  assert.equal(clipped.items[0].clipped,true);
+  await panel.handle({type:"previewMention",token:clipped.token,index:0},root);
+  assert.equal(posts.at(-1).preview,"beta\ngamma\n");
+  assert.equal(panel.values().length,0);
+  await pick(await find("ship.txt:1-2"));
+  const id=posts.at(-1).id;
+  await pick(await find("ship.txt:1-2"));
+  assert.equal(posts.at(-1).id,id);
+  assert.equal(panel.values().length,1);
+  const overlap=await find("ship.txt:2-3");
+  assert.equal(overlap.items[1].combine,id);
+  await pick(overlap,1);
+  assert.deepEqual(panel.values().map(item=>item.text),["alpha\nbeta\ngamma\n"]);
+  const stale=await find("ship.txt:1-2");
+  await fs.writeFile(file,"alpha\nbeta\ngamma changed\n");
+  await assert.rejects(pick(stale),/changed/);
+  const fresh=await find("ship.txt:1-2");
+  assert.equal(fresh.items.length,1,"Do not combine excerpts from different file revisions");
+  await pick(fresh);
+  assert.equal(panel.values().length,2);
+});
+
 test("mention choices are scoped to a draft and attach reviewable local snapshots",async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-mentions-"));
   t.after(()=>fs.rm(root,{recursive:true,force:true}));

@@ -511,6 +511,14 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await page.locator("#sideAddress").press("Enter");
     await eventually(async()=> (await webPage(base+"/second"))?.title==="Second");
     await page.locator("#sidePageMatches").filter({hasText:"1 of 1"}).waitFor();
+    await page.locator("#sidePageQuery").fill("nowhere");
+    await matches.filter({hasText:"No matches"}).waitFor();
+    await page.locator("#sideBack").click();
+    await matches.filter({hasText:"1 of 1"}).waitFor();
+    assert.equal(await page.locator("#sidePageQuery").inputValue(),"Documentation");
+    await page.locator("#sideForward").click();
+    await matches.filter({hasText:"No matches"}).waitFor();
+    assert.equal(await page.locator("#sidePageQuery").inputValue(),"nowhere");
     await page.locator("#sidePageClose").click();
     await page.locator("#sideBack").click();
     await eventually(async()=> (await webPage(base+"/first"))?.title==="First");

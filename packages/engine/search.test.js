@@ -167,4 +167,10 @@ test("desktop filename lists filter once and capture bounded line anchors for re
   assert.deepEqual(matches.map(m=>m.path).sort(),["choices.js","choices.ts"]);
   assert.deepEqual(matches.find(m=>m.path.endsWith(".ts")).anchor,{text:"needle",before:"before",after:"after"});
   await assert.rejects(find("*.js,,*.ts"),/empty patterns/);
+  await write(root,"east/urgent.js","needle");
+  await write(root,"west/urgent.js","needle");
+  const filtered=await find("*.js, !east/urg*.js");
+  assert.deepEqual(filtered.excludedPaths,["east/urgent.js"]);
+  assert.deepEqual(filtered.matches.map(m=>m.path).sort(),["choices.js","west/urgent.js"]);
+  await assert.rejects(find("!../hidden"),/workspace-relative/);
 });

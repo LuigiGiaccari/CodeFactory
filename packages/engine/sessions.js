@@ -157,13 +157,28 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
   // term anchors result navigation, just as it does for title searches.
   const anchor=allWords || messageWords ? words[0] : literal;
   const occurrences = new RegExp(anchor.source,"g"+anchor.flags);
+  let outsideTables=0;
+  function rowSnippet(blocks,rows,index,found) {
+    const key=rows[index];
+    const label=i=>rows.labels?.[i]?.trim().slice(0,40);
+    const rest=[];
+    rows.forEach((row,i)=>{
+      if (row!==key || i===index) return;
+      const field=(label(i) ? label(i)+": " : "")+blocks[i].slice(0,72);
+      if (words && words.some(word=>word.test(blocks[i]))) rest.unshift(field);
+      else if (rest.length<5) rest.push(field);
+    });
+    const lead=label(index) ? label(index)+": " : "";
+    const text=lead+blocks[index]+(rest.length ? " · "+rest.join(" · ") : "");
+    return snippetAt(text,lead.length+found.index,found[0]);
+  }
   function matchMessage(role,text) {
     if (!replyBlocks) return allWords || messageWords ? matchTitle(text) : match(text);
-    const rows=allWords && words.length>1 ? [] : undefined;
+    const rows=[];
     const blocks = role === "assistant" ? replyBlocks(text,rows) : [text];
     if ((allWords || messageWords) && !words.every(term=>blocks.some(block=>term.test(block)))) return;
     let splitRows=false, matchingRows;
-    if (rows?.length) {
+    if (allWords && words.length>1 && rows.length) {
       // Use the rendered table structure so inline Markdown, empty cells and
       // escaped pipes cannot move a term into another record.
       const cells=new Map();
@@ -175,12 +190,16 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
       matchingRows=new Set([...cells.keys()].filter(key=>hasTerms(cells.get(key))));
       splitRows=!matchingRows.size && hasTerms(blocks.filter((_,i)=>rows[i]));
     }
-    if (sameRow && !matchingRows?.size) return;
+    if (sameRow && !matchingRows?.size) {
+      if (words.every(term=>blocks.some((block,i)=>!rows[i] && term.test(block)))) outsideTables++;
+      return;
+    }
     let offset=0, snippet, count=0;
     for (const [i,block] of blocks.entries()) {
       if (sameRow && !matchingRows.has(rows[i])) { offset+=block.length+1; continue; }
       for (const found of block.matchAll(occurrences)) {
-        if (!snippet) snippet=snippetAt(blocks.join(" "),offset+found.index,found[0]);
+        if (!snippet) snippet=rows[i] ? rowSnippet(blocks,rows,i,found) :
+          snippetAt(blocks.join(" "),offset+found.index,found[0]);
         count++;
         if (sameRow) {
           // One stop per record, even when the anchor repeats in that row.
@@ -251,7 +270,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     }
     await labelHits();
   }
-  return {groups,truncated:false};
+  return {groups,truncated:false,...(outsideTables && {outsideTables})};
 }
 
 const validId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;

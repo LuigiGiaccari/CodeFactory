@@ -124,7 +124,7 @@ async function projectSessions(project, home, listSessions, worktrees, locations
 
 async function conversationSearchPage(locations,query,signal,searchSessions,cursor,archivedOnly=false,matchIn="all",filters={}) {
   const groups = [];
-  let remaining = 60;
+  let remaining = 60, outsideTables=0;
   const start = cursor ? locations.findIndex(location => location.home === cursor.home && location.workspace === cursor.workspace) : 0;
   if (start < 0) throw Error("The search location changed. Search again.");
   for (let index = start; index < locations.length; index++) {
@@ -135,13 +135,14 @@ async function conversationSearchPage(locations,query,signal,searchSessions,curs
       found = await searchSessions(home,workspace,query,signal,{...filters,limit:remaining,paged:true,archivedOnly,includeSession,matchIn,
         cursor:index === start ? cursor?.within : undefined});
     } catch (error) { if (disconnected(error)) continue; throw error; }
+    outsideTables+=found.outsideTables || 0;
     for (const group of found.groups) {
       groups.push({...group,...location});
       remaining -= Number(!!group.titleMatch) + group.matches.length;
     }
     if (found.truncated) return {groups,nextCursor:{home,workspace,within:found.nextCursor}};
   }
-  return {groups};
+  return {groups,...(outsideTables && {outsideTables})};
 }
 
 async function searchProjectSessions(project,home,query,signal,searchSessions,worktrees,scope,cursor,catalog,flags) {
@@ -156,7 +157,7 @@ async function searchProjectSessions(project,home,query,signal,searchSessions,wo
     if (titleMatch) rows.push({...chat,snippet:titleMatch});
     for (const hit of matches) rows.push({...chat,...hit});
   }
-  return {rows,locations:publicLocations(locations),missing,truncated:!!page.nextCursor,nextCursor:page.nextCursor};
+  return {rows,...(page.outsideTables && {outsideTables:page.outsideTables}),locations:publicLocations(locations),missing,truncated:!!page.nextCursor,nextCursor:page.nextCursor};
 }
 
 function publicLocations(locations) {

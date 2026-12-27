@@ -1,3 +1,13 @@
+function excerptLineRanges(lines,limit=Infinity) {
+  const runs=[];
+  for (const n of [...new Set(lines)].sort((a,b)=>a-b)) {
+    if (runs.at(-1)?.last===n-1) runs.at(-1).last=n;
+    else runs.push({first:n,last:n});
+  }
+  return runs.slice(0,limit).map(r=>r.first===r.last?r.first:r.first+"–"+r.last).join(", ")+
+    (runs.length>limit ? " +"+(runs.length-limit)+" more" : "");
+}
+
 function filenamePatterns(value) {
   const pattern=value.replace(/\{([^{}]*)\}/g,(_,list,offset)=>{
     const start=value.slice(0,offset).split(",").at(-1).trim();
@@ -55,7 +65,8 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   const setAside=by("fileTextSetAside");
   const split=by("fileTextSplitBatch"), nextBatch=by("fileTextNextBatch"), size=by("fileTextBatchSize");
   const inDraft=by("fileTextViewDraft"), skipAttached=by("fileTextSkipDraft");
-  let queued;
+  let queued, pendingPicks;
+  const earlier=by("fileTextEarlier"), visibleAdd=by("fileTextVisible");
   const notice=by("fileTextBatchNotice"), retry=by("fileTextRetry"), clear=by("fileTextClearSelection");
   const picked=new Map(), tray=by("fileTextSelectedLines"), batches=by("excerptBatches");
   const fileKey=item=>JSON.stringify([item.repository || "",item.path]);
@@ -125,8 +136,9 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         if (!sources.has(name)) sources.set(name,[]);
         sources.get(name).push(...lines);
       }
-      caption.textContent=[...sources].map(([name,lines])=>name+" · "+(lines.length===1 ? "line " : "lines ")+lines.join(", ")).join(" · ");
-      caption.title=caption.textContent;
+      const describe=limit=>[...sources].map(([name,lines])=>name+" · "+(lines.length===1 ? "line " : "lines ")+excerptLineRanges(lines,limit)).join(" · ");
+      caption.textContent=describe(3);
+      caption.title=describe();
       row.setAttribute("role","group");
       row.setAttribute("aria-label",caption.textContent);
       edit.type=undo.type="button";
@@ -139,7 +151,14 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       undo.onclick=async()=>{
         undo.disabled=edit.disabled=true;
         try {
+          const chat=chatKey(), saved=searches.get(batch);
           await excerpts([],true,replacing,true);
+          if (chat!==chatKey()) return;
+          if (saved && saved.chat===chat) {
+            const picks=new Map(pendingPicks?.chat===chat ? pendingPicks.picks : []);
+            for (const [key,item] of saved.picks) if (!picks.has(key)) picks.set(key,item);
+            pendingPicks={...saved,picks};
+          }
           attached(0);
         } catch (error) {
           by("status").textContent=message(error);
@@ -147,6 +166,19 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         }
       };
       row.append(caption,edit,undo);
+      if (queued?.chat===chatKey() && !batches.childElementCount) {
+        const inspect=document.createElement("button"), slots=8-items.length;
+        inspect.type="button";
+        inspect.textContent=queued.count+" queued · "+slots+" free";
+        inspect.title=queued.count>slots ? "Review queued excerpts. Free "+(queued.count-slots)+" more slots to attach them." : "Review queued excerpts";
+        inspect.onclick=()=>{
+          if (!queued || queued.chat!==chatKey()) return;
+          input.value=queued.query;
+          showDialog();
+          nextBatch.focus();
+        };
+        row.append(inspect);
+      }
       batches.append(row);
     }
   }
@@ -165,7 +197,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     contents.hidden=!show;
     preview.setAttribute("aria-expanded",String(show));
     preview.textContent=show ? "Back to results" : "Preview";
-    if (!editing) add.textContent="Add "+excerptCount();
+    if (!editing) scopeSummary();
     preview.title=show ? "Return to the matching lines" : "Read the full excerpts before attaching them";
     if (!show) contents.replaceChildren();
   }
@@ -190,6 +222,10 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     by("fileTextSelection").textContent=active.length+" selected · "+excerptCount()+
       (picked.size>active.length ? " · "+(picked.size-active.length)+" excluded" : "")+
       (outside ? " · "+outside+" outside results" : "");
+    const visible=ranges.filter(r=>r.lines.every(line=>selectedHere({...r,line}))).length;
+    earlier.hidden=!outside;
+    visibleAdd.hidden=!outside || !!editing || outside===active.length;
+    if (!editing) add.textContent="Add "+excerptCount()+(outside ? " · "+visible+" fully visible" : "");
     clearHere.hidden=!outside || outside===active.length;
     clear.textContent=outside ? "Clear all ("+active.length+")" : "Clear";
     clear.disabled=!picked.size;
@@ -554,6 +590,25 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       }
     } finally {dialog.inert=false; if (dialog.open) input.focus();}
   }
+  earlier.onclick=()=>collect(false);
+  visibleAdd.onclick=async()=>{
+    if (reading || editing) return;
+    const all=new Map(picked), hidden=new Map();
+    for (const [key,item] of picked) if (!item.excluded && !selectedHere(item)) {
+      hidden.set(key,item);
+      picked.set(key,{...item,excluded:true});
+    }
+    const chat=chatKey();
+    updateBatch();
+    await collect(true);
+    if (chat!==chatKey()) return;
+    if (dialog.open) {
+      const problem=notice.textContent;
+      for (const [k,v] of all) picked.set(k,v);
+      updateBatch();
+      notice.textContent=problem;
+    } else pendingPicks={chat,picks:hidden,query:input.value,padding:context.value};
+  };
   async function collect(attach,source,page=0,top=0,restoreMatch) {
     if (reading || (attach ? add : preview).disabled) return;
     const version=selectionVersion;
@@ -576,7 +631,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       if (version!==selectionVersion || !dialog.open) return;
       if (attach) {
         const count=ranges.length;
-        searches.set(selections,{query:input.value,matchCase:matchCase.checked,wholeWord:wholeWord.checked,
+        searches.set(selections,{chat:chatKey(),picks:new Map(picked),padding:context.value,query:input.value,matchCase:matchCase.checked,wholeWord:wholeWord.checked,
           hits:new Map([...picked].filter(([,item])=>!item.excluded).map(([key,{column,length,hits,anchor,term}])=>[key,{column,length,hits,anchor,term}])),
           repository:repository.value,folder:folder.value,pattern:pattern.value,selectedPath,selectedRepository});
         if (searches.size>8) searches.delete(searches.keys().next().value);
@@ -1015,6 +1070,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     if (unavailable.size) status.textContent += " Unavailable: "+[...unavailable].join(", ")+".";
     dialog.toggleAttribute("data-empty",count===0 && !continuation);
     clearPaths.hidden = count>0 || Boolean(continuation || selectedPath) || !(folder.value.trim() || pattern.value.trim());
+    if (found.excludedPaths?.length) status.textContent+=" · Excluded "+found.excludedPaths.join(", ");
     scopeSummary();
     if (acceptFirst) { acceptFirst = false; results.querySelector("details[open] button")?.click(); }
   }
@@ -1025,7 +1081,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   }
   function refresh() {
     invalidate();
-    const parts=/^([^*?,{}]+)[/\\]([^/\\]+)$/.exec(pattern.value.trim());
+    const parts=/^(?!\!)([^*?,{}]+)[/\\]([^/\\]+)$/.exec(pattern.value.trim());
     splitPattern.hidden=!!selectedPath || !parts;
     if (parts) {
       const proposed=parts[1].replaceAll("\\","/");
@@ -1260,6 +1316,12 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       clearUndo=undefined;
       editing=undefined;
       picked.clear();
+      if (!file && pendingPicks?.chat===chatKey()) {
+        for (const [k,v] of pendingPicks.picks) picked.set(k,v);
+        input.value=pendingPicks.query;
+        context.value=pendingPicks.padding;
+        pendingPicks=undefined;
+      }
     }
     selectedPath = file?.path;
     selectedRepository = file?.repository;
@@ -1298,6 +1360,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     }
   });
   function changeWorkspace(available) {
+    if (pendingPicks?.chat!==chatKey() || !available) pendingPicks=undefined;
     if (queued?.chat!==chatKey() || !available) queued=undefined;
     clearUndo=undefined;
     if (dialog.open) dialog.close();
@@ -1325,4 +1388,4 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   return {changeWorkspace,relocate,attachmentBatches,leavePreview() { navigation.hidden = true; }};
 }
 
-if (typeof module!=="undefined") module.exports={filenamePatterns,shiftedBlock};
+if (typeof module!=="undefined") module.exports={filenamePatterns,shiftedBlock,excerptLineRanges};

@@ -550,7 +550,12 @@ function replySearchBlocks(source,tableRows) {
     if (typeof node === "string") {
       if (!node) return;
       if (previous !== block) {
-        if (tableRows && block.tag==="td") tableRows[blocks.length]=block.parent;
+        if (tableRows && block.tag==="td") {
+          const row=block.parent, head=row.parent.parent.childNodes[0].childNodes[0];
+          tableRows[blocks.length]=row;
+          const labels=tableRows.labels??=[];
+          labels[blocks.length]=head.childNodes[row.childNodes.indexOf(block)]?.textContent;
+        }
         blocks.push("");
       }
       blocks[blocks.length-1]+=node;

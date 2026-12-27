@@ -10,12 +10,14 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
   const archive=by("projectArchive"), archiveBack=by("projectArchiveBack"), allFolders=by("projectAllFolders");
   let activeSearch;
   const source=by("projectChatSource"), sameRow=by("projectSameRow");
+  const outside=by("projectOutsideTables");
+  outside.onclick=()=>{sameRow.checked=false;search.oninput();search.focus();};
   const rowOption=()=>words.checked && /\s/.test(search.value.trim());
   const flags=()=>({wholeWord:whole.checked,allWords:words.checked,sameRow:rowOption() && sameRow.checked,
     ...(activeSearch && {archivedOnly:true})});
   const searchOptions=()=>({query:search.value.trim(),flags:flags()});
   function resetChoices() {
-    archive.hidden=allFolders.hidden=true;
+    outside.hidden=archive.hidden=allFolders.hidden=true;
     archiveBack.hidden=!activeSearch;
     source.value=activeSearch ? "archived" : "active";
     source.hidden=!search.value.trim();
@@ -382,6 +384,12 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
         "No matching "+(activeSearch ? "archived " : "active ")+"conversations in "+
           (scope ? searchScope.selectedOptions[0].textContent : "this project")+".";
       const empty=query && !count && !continuation;
+      outside.hidden=!empty || !result.outsideTables;
+      if (!outside.hidden) {
+        status.textContent+=" Same row limits results to tables.";
+        outside.textContent="Search outside tables ("+result.outsideTables+")";
+        outside.title="Turn off Same row and search all messages with the same terms.";
+      }
       archive.hidden=!empty || !!activeSearch;
       allFolders.hidden=!empty || !scope;
       if (activeSearch) status.textContent="Archived · "+status.textContent;

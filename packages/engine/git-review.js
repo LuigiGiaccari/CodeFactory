@@ -285,6 +285,8 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
     target.push(hunk);
     return true;
   }
+  // Ignore shifting hunk offsets. The body includes both edits and their context.
+  const partKey=(file,piece)=>fingerprint([patchSalt,file.id,piece.slice(piece.indexOf("\n")+1)]);
   function showParts(file,pieces,covered,omitted) {
     const alone=[];
     file.parts=pieces.flatMap((piece,index)=>{
@@ -293,7 +295,7 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
       const patch=clean(piece);
       const lines=patch.split("\n");
       const excerpt=[lines[0],...lines.slice(1).filter(line=>/^[+-]/.test(line)).slice(0,5)];
-      return [{index,patch,text:excerpt.map(line=>line.slice(0,240)).join("\n")}];
+      return [{index,patch,key:partKey(file,piece),text:excerpt.map(line=>line.slice(0,240)).join("\n")}];
     });
     file.aloneHunks=alone.length;
     file.aloneTokens=alone.length ? estimateTokens(messages(instructions,alone)) : 0;
@@ -327,6 +329,7 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
         // user to inspect it again instead of broadening a paid request.
         if (!preview) throw staleReview();
         file.resetHunks=true;
+        file.partKeys=pieces.map(piece=>partKey(file,piece));
         file.reason="patch changed · reselect file";
         file.selected=false;
         continue;
@@ -370,12 +373,25 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
     const choice=hunkSelection?.[file.id];
     if (choice && choice.stamp!==file.stamp) {
       file.resetHunks=true;
+      file.partKeys=pieces.map(piece=>partKey(file,piece));
       file.selected=false;
       file.limitReason="Patch changed · reselect file";
       continue;
     }
     file.available=pieces.length-(covered?.size || 0);
     showParts(file,pieces,covered,new Set(choice?.excluded));
+  }
+  // Inspect a pasted location without silently selecting its patch.
+  const inspect=preview && expandFile && files.find(file=>file.id===expandFile && !file.blocked && !file.selected && !file.resetHunks);
+  if (inspect) {
+    const set=sets.find(s=>s.name===inspect.scope);
+    const path=groups[sets.indexOf(set)].find(name=>fingerprint([root,target,ref,set.name,name])===inspect.id);
+    const patch=path && await load({file:{},path,set});
+    if (patch && validText(patch)) {
+      const pieces=patch.match(/^@@ .*?(?=^@@ |(?![\s\S]))/gms) ?? [];
+      inspect.available=pieces.length;
+      showParts(inspect,pieces,undefined,new Set());
+    }
   }
   // Explicit refresh verifies the displayed batch even if the user has since
   // unchecked its files. The extra stamps never enter the paid review input.

@@ -773,10 +773,31 @@ async function initialize() {
     const workspace = publishedWorkspace(chat);
     if (!workspace || !request || request.workspaceKey !== chat.workspaceKey)
       throw Error("Choose a workspace to browse its files.");
+    if (request.action==="reconnectExcerpts") {
+      const offer=chat.reconnect;
+      if (!offer || offer.token!==request.token || offer.workspace!==workspace || request.conversationKey!==offer.key)
+        throw Error("The rename or draft changed. Review the current attachments.");
+      chat.reconnect=undefined;
+      return chat.host.reconnectExcerpts(offer.key,offer.change);
+    }
     if (request.action === "treeOperation") {
       const entry = request.repository && await readRepository(chat,workspace,request);
       if (publishedWorkspace(chat)!==workspace || request.workspaceKey!==chat.workspaceKey) throw Error("The workspace changed.");
-      const change = await require("./workspace-files.cjs").treeOperation(entry?.root || workspace,request,{
+      const tree=require("./workspace-files.cjs");
+      if (request.command==="inspectTrash" || request.command==="delete") {
+        const [inventory,git]=await Promise.all([
+          tree.treeOperation(workspace,{...request,command:"inspectTrash"},{}),
+          listProjectDiffs(workspace).catch(()=>undefined)
+        ]);
+        if (publishedWorkspace(chat)!==workspace || request.workspaceKey!==chat.workspaceKey) throw Error("The workspace changed.");
+        const names=new Set(inventory.paths);
+        const changes=git?.files.filter(row=>names.has(row.path)).map(({path,kind})=>({path,kind})) || [];
+        const impact={...inventory,changes,limited:!git || git.truncated};
+        if (request.command==="inspectTrash") return impact;
+        if (JSON.stringify(request.impact)!==JSON.stringify(impact))
+          throw Error("Files or Git status changed. Review the Trash preview again.");
+      }
+      const change = await tree.treeOperation(entry?.root || workspace,request,{
         trash:file=>shell.trashItem(file), reveal:file=>shell.showItemInFolder(file),
         terminal:launchTerminal, copyText:value=>clipboard.writeText(value),
         attach:file=>request.directory
@@ -787,7 +808,11 @@ async function initialize() {
       if (change && (request.command === "rename" || request.command === "move")) {
         for (const other of conversations.values()) {
           if (publishedWorkspace(other) === workspace)
-            other.send({type:"workspacePathChanged",workspaceKey:other.workspaceKey,change});
+          {
+            const key=other.host.selectionTarget(), token=randomUUID();
+            other.reconnect=key && {key,token,workspace,change};
+            other.send({type:"workspacePathChanged",workspaceKey:other.workspaceKey,change,token:key && token});
+          }
         }
       }
       return;
@@ -1481,7 +1506,7 @@ async function initialize() {
     const request=pendingDrafts.get(ticket);
     if (request && request.owner===fromChat(event)) request.finish(rows);
   });
-  function readTabDrafts(owner) {
+  function readTabDrafts(owner,search) {
     return new Promise((resolve,reject)=>{
       const ticket=randomUUID();
       const timeout=setTimeout(()=>finish(),4000);
@@ -1492,7 +1517,7 @@ async function initialize() {
         else reject(Error("A tab could not share its drafts. Try All open tabs again."));
       }
       pendingDrafts.set(ticket,{owner,finish});
-      owner.send({type:"requestTabDrafts",ticket});
+      owner.send({type:"requestTabDrafts",ticket,search});
     });
   }
   const pendingPrompts = new Map();
@@ -1588,6 +1613,17 @@ async function initialize() {
       draftViews.set(win,{query:view.query,all:view.all});
     return draftViews.get(win);
   });
+  ipcMain.handle("codefactory:check-draft-destinations",async (event,keys)=>{
+    const chat=fromChat(event);
+    if (!chat?.secondary || !Array.isArray(keys)) throw Error("Open a private tab to compare drafts.");
+    const candidates=draftCandidates(chat,await sidebarGroups());
+    const selected=new Map([...new Set(keys)].filter(key=>candidates.has(key)).map(key=>[key,candidates.get(key)]));
+    const saved=await primaryAttachments.summaries(selected,false);
+    return [...selected].map(([key,row])=>{
+      const active=!!row.sessionId && [...conversations.values()].some(other=>other!==chat && other.draftKey===key);
+      return [key,{active,...(row.sessionId && saved.get(key))}];
+    });
+  });
   ipcMain.handle("codefactory:save-private-draft",async (event,key,composer)=>{
     const chat=fromChat(event);
     if (!chat?.secondary || chat!==activeByWindow.get(chat.win) || chat.host.isRunning())
@@ -1609,27 +1645,41 @@ async function initialize() {
     if (!entry.sessionId) announceProjectHistory(entry.projectId,true);
     return {draftKey:saved.draftKey,revision:saved.revision};
   });
-  ipcMain.handle("codefactory:list-drafts",async (event,keys,allTabs) => {
+  ipcMain.handle("codefactory:list-drafts",async (event,keys,allTabs,search) => {
     const chat=fromChat(event);
     if (!chat || !Array.isArray(keys)) throw Error("Open a Desktop tab to find drafts.");
     const all=allTabs===true;
     const tabs=all ? tabsIn(chat.win) : [chat];
     const primary=tabs.find(tab=>!tab.secondary) || chat;
-    const targets=chat.draftTargets=new Map();
+    // A live search may finish while an earlier matching preview is open.
+    // Reuse a target only for the same tab, draft and optional edited turn.
+    const request=chat.draftTargetRequest=Symbol();
+    const previous=new Map(), targets=new Map();
+    const identity=(owner,key,editIndex)=>JSON.stringify([owner,key,editIndex]);
+    if (all) for (const [id,target] of chat.draftTargets || []) {
+      if (id!==target.key) previous.set(identity(target.owner,target.key,target.editIndex),id);
+    }
+    const targetFor=(owner,key,editIndex)=>previous.get(identity(owner,key,editIndex)) || randomUUID();
     const groups=await sidebarGroups();
     const drafts=await Promise.all(tabs.map(async (owner,index)=>{
       const remote=chat!==owner;
-      const local=new Map(remote ? await readTabDrafts(owner) : keys.map(key=>[key,{}]));
+      const local=new Map(remote ? await readTabDrafts(owner,search) : keys.map(key=>[key,{}]));
       const candidates=draftCandidates(owner,groups);
       // Include saved handoffs once, even when multiple tabs see them.
       const saved=owner===primary ? await primaryAttachments.summaries(candidates,owner.secondary) : new Map();
       const rows=[];
       for (const [key,{workspace,...entry}] of candidates) {
         if (!local.has(key) && !saved.has(key)) continue;
-        const targetId=all ? randomUUID() : key;
+        const targetId=all ? targetFor(owner.contents.id,key) : key;
         targets.set(targetId,{...entry,key,owner:owner.contents.id});
         const {files=[],text="",edited=0}=saved.get(key) || {};
         const names=attachmentNames(files), snapshot=local.get(key);
+        for (const edit of snapshot?.edits || []) {
+          if (!Number.isSafeInteger(edit.messageIndex)) continue;
+          const targetId=targetFor(owner.contents.id,key,edit.messageIndex);
+          targets.set(targetId,{...entry,key,owner:owner.contents.id,editIndex:edit.messageIndex});
+          rows.push({...entry,key,targetId,remote,tab:index+1,edit,private:!edit.saved,edited:edit.edited || 0,files:[],text:""});
+        }
         rows.push({...entry,key,targetId,remote,tab:all ? index+1 : undefined,
           revision:snapshot?.revision || (!snapshot?.text && !snapshot?.files && saved.get(key)?.revision),
           private:owner.secondary && !!snapshot && !snapshot.saved,queued:!!(snapshot?.queued || saved.get(key)?.queued),
@@ -1638,6 +1688,7 @@ async function initialize() {
       }
       return rows;
     }));
+    if (request===chat.draftTargetRequest) chat.draftTargets=targets;
     return drafts.flat();
   });
   ipcMain.handle("codefactory:resume-draft",async (event,targetId,match) => {
@@ -1655,7 +1706,7 @@ async function initialize() {
     }
     if (chat!==origin && conversations.has(chat.contents)) {
       focusChat(chat);
-      chat.send({type:"focusDraft",draftKey:key,match});
+      chat.send({type:"focusDraft",draftKey:key,match,editIndex:target.editIndex});
     }
   });
   function layoutActiveTab(win) {

@@ -289,15 +289,16 @@ export async function journalTurns(home,manifest,indexes,signal) {
 
 // Page through sent prompts independently of the visible transcript. Bound both
 // the number of entries and the text transferred from long conversations.
-export async function promptHistory(home,manifest,before,replyQuery,wholeWord=false) {
+export async function promptHistory(home,manifest,before,replyQuery,wholeWord=false,allWords=false) {
   const turns=new Map((manifest.restartTurns ?? []).map(turn=>[turn.start,turn]));
   const prompts=[], messageIndexes=[];
   const term=typeof replyQuery==="string" && replyQuery.length<=512 ? replyQuery.trim().toLowerCase() : "";
   const word="[\\p{L}\\p{M}\\p{N}_]";
-  const bounded=term && wholeWord && new RegExp("(?<!"+word+")"+term.replace(/[.*+?^\$\{\}()|[\]\\]/g,"\\$&")+"(?!"+word+")","iu");
+  const words=allWords ? [...new Set(term.split(/\s+/))] : [term];
+  const patterns=wholeWord ? words.map(value=>new RegExp("(?<!"+word+")"+value.replace(/[.*+?^\$\{\}()|[\]\\]/g,"\\$&")+"(?!"+word+")","iu")) : undefined;
   const replySnippets=[];
   const page=async cursor=>{
-    return {prompts,messageIndexes,before:cursor,...(term && {replyQuery,replySnippets,replyBefore:before,...(wholeWord && {wholeWord})}),
+    return {prompts,messageIndexes,before:cursor,...(term && {replyQuery,replySnippets,replyBefore:before,...(wholeWord && {wholeWord}),...(allWords && {allWords})}),
       promptNumbers:await journalTurns(home,manifest,messageIndexes)};
   };
   let length=0, cursor, reply="";
@@ -311,7 +312,10 @@ export async function promptHistory(home,manifest,before,replyQuery,wholeWord=fa
     if (!text.trim() || text.length>200000) { reply=""; continue; }
     if (prompts.length===20 || prompts.length && length+text.length>200000) return page(cursor);
     if (term) {
-      const at=bounded ? reply.search(bounded) : reply.toLowerCase().indexOf(term);
+      // Match every term against this reply only. Don't combine hits from different turns.
+      const lower=!wholeWord && reply.toLowerCase();
+      const positions=patterns ? patterns.map(pattern=>reply.search(pattern)) : words.map(word=>lower.indexOf(word));
+      const at=Math.min(...positions);
       const prefix=at>32 ? reply.slice(at-32,at).replace(/^\S*\s+/,"") : at>0 ? reply.slice(0,at) : "";
       replySnippets.push(at<0 ? "" : prefix+reply.slice(at,at+term.length+160));
       reply="";
@@ -634,6 +638,7 @@ export async function reviewResultPreview(home,manifest,updatedAt,{showOutput=fa
         reason:failed.timedOut ? "Timed out" : failed.terminationSignal ? "Signal "+failed.terminationSignal : "Exit "+failed.exitCode};
       if (showOutput) {
         const output=[failed.stderr,failed.stdout].filter(text=>typeof text==="string" && text.trim()).join("\n");
+        record.messageIndex=entry.index;
         record.output=output.length>6000 ? output.slice(0,6000)+"\n… Open chat for more." :
           output || "No output was recorded for this command.";
       }

@@ -5,6 +5,7 @@ import {readText, validText} from "./text-file.js";
 import {readSelection} from "./attachments.js";
 
 const maximumFileBytes = 64000;
+const revision=stat=>[stat.dev,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs].join(":");
 
 export async function searchMentions(workspace, query, editorContext, signal) {
   if (!workspace || typeof query !== "string" || !query.trim() || query.length > 128)
@@ -21,8 +22,11 @@ export async function searchMentions(workspace, query, editorContext, signal) {
     const lookup=JSON.parse(await searchWorkspace({query:name,mode:"path"},root,signal,{previewLocations:true}));
     const path=name.replaceAll("\\","/").replace(/^(?:\.\/)+/,"");
     if (!lookup.matches.some(item=>item.path===path)) return [];
-    const selected=await readSelection(root,path,line,endLine);
-    return [{kind:"file",path,line,endLine,detail:selected.text.slice(0,200)}];
+    const {stat}=await targetFile(root,path);
+    if (!stat?.isFile()) return [];
+    const selected=await readSelection(root,path,line,endLine,{clipEnd:true});
+    return [{kind:"file",path,line,endLine:selected.endLine,clipped:selected.endLine!==endLine,
+      revision:revision(stat),detail:selected.text.slice(0,200)}];
   }
   const symbols = async () => {
     if (!/^[$_\p{ID_Start}][$\p{ID_Continue}]*$/u.test(query)) return [];
@@ -56,7 +60,13 @@ export async function snapshotMention(workspace, item, editorContext) {
   const {file,stat} = await targetFile(root,item.path);
   if (!stat?.isFile() || stat.nlink!==1) throw Error("Choose a regular workspace file without aliases.");
   if (editorContext) return editorContext.mention(root,item);
-  if (item.kind==="file" && item.line) return readSelection(root,item.path,item.line,item.endLine);
+  if (item.kind==="file" && item.line) {
+    if (item.revision && revision(stat)!==item.revision) throw Error("The file changed. Search again before attaching it.");
+    const selected=await readSelection(root,item.path,item.line,item.endLine);
+    const latest=await targetFile(root,item.path);
+    if (!latest.stat || revision(stat)!==revision(latest.stat)) throw Error("The file changed. Search again before attaching it.");
+    return selected;
+  }
   if (item.kind==="symbol") {
     const selected = await readSelection(root,item.path,item.line,item.line);
     if (!selected.text.includes(item.label)) throw Error("The symbol moved. Search again.");

@@ -67,19 +67,41 @@ function revealTranscriptMatch(chat,group,range) {
   chat.scrollTop += box.top-chat.getBoundingClientRect().top-inset-(chat.clientHeight-inset-box.height)/2;
 }
 
+// Keep one navigation stop per qualifying message or row. Paint all of
+// the matching terms separately, including terms in other table cells.
+function groupedTextMatches(body,patterns,rowsOnly,column="") {
+  if (!patterns.length) return [];
+  let scopes=new Map();
+  for (const [i,pattern] of patterns.entries()) {
+    const next=new Map();
+    for (const group of transcriptMatches(body,pattern,true)) {
+      const cell=group.block.closest("td"), scope=rowsOnly ? cell?.parentElement : body;
+      if (!scope || column!=="" && cell?.cellIndex!==Number(column) || i && !scopes.has(scope)) continue;
+      if (!next.has(scope)) next.set(scope,scopes.get(scope) || []);
+      next.get(scope).push(group);
+    }
+    scopes=next;
+    if (!scopes.size) break;
+  }
+  return Array.from(scopes.values(),parts=>{
+    const first=parts[0];
+    return {...first,offsets:first.offsets.slice(0,1),parts};
+  });
+}
+
 function transcriptHighlights(groups,length) {
   const highlights=new Highlight();
-  for (const group of groups) {
+  for (const item of groups) for (const group of item.parts || [item]) {
     // A one-letter query in a pasted log can have hundreds of thousands of hits.
     // Keep navigation and the total exact while bounding the passive paint work.
-    if (highlights.size>=2000) break;
+    if (highlights.size>=2000) return highlights;
     for (let i=0;i<group.offsets.length && highlights.size<2000;i++)
       highlights.add(renderedTextRange(group,group.offsets[i],group.lengths?.[i] ?? length));
   }
   return highlights;
 }
 
-function transcriptMatches(body,pattern) {
+function transcriptMatches(body,pattern,variableLength=false) {
   return renderedTextMatches(body,pattern,"p,li,h1,h2,h3,h4,h5,h6,pre,td,th,summary",
-    ".code-toolbar,.code-excerpt,.code-disclosure,.table-toolbar");
+    ".code-toolbar,.code-excerpt,.code-disclosure,.table-toolbar",variableLength);
 }

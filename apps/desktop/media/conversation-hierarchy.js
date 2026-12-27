@@ -286,19 +286,35 @@ function conversationSearchTargets(saved,active,filter,selection,matches=row=>se
   return rows.filter(row=>row.sessionId).map(({projectId,folder,treeId,sessionId})=>({projectId,folder,treeId,sessionId}));
 }
 
-if (typeof module !== "undefined") module.exports = {filterConversationRows,conversationSearchTargets,groupActivity,
+// Preserve offsets into the original output, including CRLF and duplicate
+// lines. A query may have several navigable hits but only one copied line.
+function reviewLineMatches(text,patterns,allWords) {
+  const hits=[], lines=[];
+  if (patterns.length) for (const match of text.matchAll(/[^\r\n]+/g)) {
+    const line=match[0], offset=match.index;
+    const offsets=allWords ? patterns.every(pattern=>line.search(pattern)>=0) ? [offset] : [] :
+      Array.from(line.matchAll(patterns[0]),hit=>offset+hit.index);
+    if (!offsets.length) continue;
+    lines.push(line);
+    for (const start of offsets) hits.push({start,length:allWords ? line.length : 0,line,offset});
+  }
+  return {hits,lines};
+}
+
+if (typeof module !== "undefined") module.exports = {reviewLineMatches,filterConversationRows,conversationSearchTargets,groupActivity,
   conversationTitlePrefixes,titlePieces,conversationStatus};
 
 function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapshot,closeDrawer,openArchive) {
   const groups = by("sideGroups"), local = by("sideLocalHistory");
   const unreadFilter = by("sideUnreadFilter"), nextUnread = by("sideNextUnread");
   const hierarchy = by("sideHierarchy"), reviewFilter = by("reviewActivity");
-  let filter;
+  let filter, temporaryRule;
   const scrollPositions = new Map();
   function setFilter(mode) {
     if (mode && !by("sideProjectsPane").hidden) by("sideProjects").click();
     scrollPositions.set(filter,hierarchy.scrollTop);
     filter = mode;
+    temporaryRule=undefined;
     if (mode!=="review" && tabKeys) {
       if (activityFilter.value==="tabs") activityFilter.value="all";
       tabKeys=undefined;
@@ -319,7 +335,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     activityFilter.focus();
   };
   let workspaceKey, projectId = null, projects = [], snapshot = {active:[],projects:[]};
-  const savedFilters = createWorkspaceFilters(by,()=>projects,setFilter,()=>filter);
+  const savedFilters = createWorkspaceFilters(by,()=>projects,setFilter,()=>filter,
+    rule=>snapshot.unassigned ? matchingRows(rule,false).length : undefined);
   let visible = false, loading, dirty = true;
   let localStatuses = new Map();
   const states = new Map(), sections = new Map();
@@ -471,7 +488,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   }
   function searchQueue() {
     if (!filter) return;
-    const rule = savedFilters.get(filter);
+    const rule = temporaryRule || savedFilters.get(filter);
     if (rule) return {label:rule.name,targets:matchingRows(rule).filter(row=>row.sessionId).map(reviewTarget)};
     const label = filter === "unread" ? "Unread" :
       activityFilter.value === "all" ? "Review" : "Review · "+activityLabels[activityFilter.selectedIndex];
@@ -515,11 +532,12 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       return item;
     }));
   }
-  async function openActivity({windowId,projectId,folder,treeId,sessionId},openInTab=false,reviewAdvance) {
+  async function openActivity({windowId,projectId,folder,treeId,sessionId},openInTab=false,reviewAdvance,reviewFocus) {
     try {
-      if (windowId) await api.focusSidebarConversation(windowId);
+      if (windowId && !reviewFocus) await api.focusSidebarConversation(windowId);
       else api.postMessage({type:projectId ? "openProject" : "openSidebarConversation",id:projectId,folder,treeId,sessionId,
-        openInTab,focusUnread:filter === "unread" || savedFilters.get(filter)?.status === "unread",reviewAdvance});
+        openInTab,...(reviewFocus && {focusIndex:reviewFocus.messageIndex,searchContext:{reviewFocus}}),
+        focusUnread:filter === "unread" || (temporaryRule || savedFilters.get(filter))?.status === "unread",reviewAdvance});
       if (!openInTab) closeDrawer();
     } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
   }
@@ -557,7 +575,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const body=by("reviewPreviewBody"), other=by("reviewLogOther");
     const whole=by("reviewLogWord"), restore=by("reviewRestoreQuery"), commands=by("reviewCommandMatches");
     const returnHit=by("reviewReturnHit");
-    returnHit.hidden=restore.hidden=commands.hidden=other.hidden=by("reviewUnopened").hidden=true;
+    const words=by("reviewLogWords"), jump=by("reviewNextCommand"), copyHits=by("reviewCopyHits");
+    output.locationForReview=null;
+    returnHit.hidden=restore.hidden=commands.hidden=other.hidden=jump.hidden=copyHits.hidden=by("reviewUnopened").hidden=true;
+    words.checked=false;
+    words.onchange=jump.onclick=copyHits.onclick=null;
     whole.checked=false;
     whole.onchange=restore.onclick=null;
     commands.replaceChildren();
@@ -577,11 +599,17 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     logViews.set(key,saved);
     if (logViews.size>20) logViews.delete(logViews.keys().next().value);
     scope.value=saved.scope;
-    let at=saved.at, offsets=[], total=0, state, pattern;
+    let at=saved.at, offsets=[], total=0, state, patterns=[], found=[], lineCount=0;
+    if (!saved.views.size) saved.seen.add(at);
+    output.locationForReview=()=>{
+      const entry=failures[at], hit=found[at]?.hits[state.index-offsets[at]];
+      saved.seen.add(at);
+      return {at,command:entry.command,line:hit?.line,offset:hit?.offset,messageIndex:entry.messageIndex,
+        scope:scope.value,seen:[...saved.seen],state:{...state}};
+    };
     const render=(reveal=true)=>{
       body.onscroll=output.onscroll=null;
       saved.at=at;
-      saved.seen.add(at);
       unopenedFailures(key,failures.length,()=>{
         const first=failures.findIndex((_,i)=>!saved.seen.has(i));
         if (first<0) return;
@@ -598,18 +626,29 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       copy.textContent="Copy output";
       copy.title="Copy only the displayed command output";
       output.replaceChildren();
-      appendSearchHighlights(output,entry.output,pattern);
+      let start=0;
+      for (const hit of found[at].hits) {
+        const mark=document.createElement("mark");
+        const end=hit.start+(hit.length || field.value.length);
+        mark.textContent=entry.output.slice(hit.start,end);
+        output.append(entry.output.slice(start,hit.start),mark);
+        start=end;
+      }
+      output.append(entry.output.slice(start));
       const hit=output.querySelectorAll("mark")[state.index-offsets[at]];
       if (hit) hit.setAttribute("aria-current","true");
-      count.textContent=!field.value ? "" : total ? (state.index+1)+" of "+total :
-        commands.childElementCount ? "No output hits" : "No matches";
+      const names=commands.childElementCount;
+      const summary=names ? names+(names===1 ? " command" : " commands")+" · "+lineCount+
+        (lineCount===1 ? " output line" : " output lines") : "";
+      count.textContent=!field.value ? "" : total ? (state.index+1)+" of "+total+(summary ? " · "+summary : "") :
+        summary || "No matches";
       returnHit.hidden=!total || !!hit;
       if (!returnHit.hidden) {
         count.textContent="No hits here";
         returnHit.textContent="Return to hit "+(state.index+1)+" of "+total;
         returnHit.onclick=()=>{move(0);field.focus();};
       }
-      back.disabled=next.disabled=total<2;
+      back.disabled=next.disabled=total ? total<2 : !names;
       if (hit && reveal) hit.scrollIntoView({block:"nearest"});
       else {
         output.scrollTop=state.top;
@@ -634,7 +673,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         state.index<(offsets[at+1] ?? total) ? state.index-offsets[at] : undefined;
       const previous=resume && saved.views.get(id);
       const replace=carry && previous && field.value &&
-        (field.value!==previous.query || whole.checked!==previous.whole);
+        (field.value!==previous.query || whole.checked!==previous.whole || words.checked!==previous.words);
       const prior=!replace && previous;
       restore.hidden=!(replace && previous.query);
       if (!restore.hidden) {
@@ -646,17 +685,44 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
           field.focus();
         };
       }
-      state=prior || {query:field.value,whole:whole.checked,index:0,top:0};
+      state=prior || {query:field.value,whole:whole.checked,words:words.checked,index:0,top:0};
       saved.views.set(id,state);
       field.value=state.query;
       total=0;
       whole.checked=state.whole;
-      pattern=reviewPattern(field.value,whole.checked);
-      offsets=failures.map(({output},i)=>{
+      words.checked=state.words;
+      const parts=words.checked ? field.value.trim().split(/\s+/) : [field.value];
+      patterns=parts.filter(Boolean).map(term=>reviewPattern(term,whole.checked));
+      found=failures.map(entry=>reviewLineMatches(entry.output,patterns,words.checked));
+      const matching=[];
+      lineCount=0;
+      offsets=found.map(({hits,lines},i)=>{
         const offset=total;
-        if (pattern && (id==="all" || id===i)) for (const _ of output.matchAll(pattern)) total++;
+        picker.options[i].textContent=(i+1)+" · "+(patterns.length ? hits.length+(hits.length===1 ? " hit" : " hits")+" · " : "")+
+          failures[i].command+" · "+failures[i].reason;
+        if (id==="all" || id===i) {
+          total+=hits.length;
+          lineCount+=lines.length;
+          if (hits.length) matching.push(i);
+        }
         return offset;
       });
+      jump.hidden=matching.length<2;
+      jump.onclick=()=>{
+        at=matching.find(i=>i>at) ?? matching[0];
+        state.index=offsets[at];
+        move(0);
+      };
+      copyHits.hidden=!lineCount;
+      copyHits.textContent="Copy matching lines ("+lineCount+")";
+      const copyMatching=copyHits.onclick=async()=>{
+        try {
+          await api.copyText(matching.map(i=>failures[i].command+" · "+failures[i].reason+"\n"+found[i].lines.join("\n")).join("\n\n"));
+          if (copyHits.onclick===copyMatching) copyHits.textContent="Copied "+lineCount+(lineCount===1 ? " line" : " lines");
+        } catch {
+          if (copyHits.onclick===copyMatching) copyHits.textContent="Could not copy · Retry";
+        }
+      };
       state.total=total;
       if (local!==undefined && offsets[at]+local<(offsets[at+1] ?? total))
         state.index=offsets[at]+local;
@@ -664,8 +730,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       if (total && !inspecting) at=offsets.findLastIndex(offset=>offset<=state.index);
       if (!inspecting) delete state.inspecting;
       commands.replaceChildren();
-      if (pattern) for (const [index,entry] of failures.entries()) {
-        if (entry.command.search(pattern)<0 && entry.reason.search(pattern)<0) continue;
+      if (patterns.length) for (const [index,entry] of failures.entries()) {
+        if (!patterns.every(pattern=>entry.command.search(pattern)>=0 || entry.reason.search(pattern)>=0)) continue;
         const link=document.createElement("button");
         link.type="button";
         link.className="side-small";
@@ -679,12 +745,12 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       }
       commands.hidden=!commands.childElementCount;
       other.hidden=true;
-      if (!total && pattern && id!=="all" && failures.length>1) {
+      if (!total && patterns.length && id!=="all" && failures.length>1) {
         let elsewhere=0,commands=0;
         for (const [i,entry] of failures.entries()) {
           if (i===id) continue;
           const before=elsewhere;
-          for (const _ of entry.output.matchAll(pattern)) elsewhere++;
+          elsewhere+=found[i].hits.length;
           if (elsewhere>before) commands++;
         }
         other.hidden=!elsewhere;
@@ -694,13 +760,18 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       render(!prior || local!==undefined);
     }
     function move(step) {
-      if (!total) return;
+      if (!total) {
+        const names=commands.children;
+        if (names.length) names[step<0 ? names.length-1 : 0].focus();
+        return;
+      }
       delete state.inspecting;
       state.index=(state.index+step+total)%total;
       at=offsets.findLastIndex(offset=>offset<=state.index);
+      saved.seen.add(at);
       render();
     }
-    field.oninput=whole.onchange=()=>search();
+    field.oninput=whole.onchange=words.onchange=()=>search();
     field.onkeydown=event=>{
       if (event.key==="Enter") {event.preventDefault();move(event.shiftKey ? -1 : 1);}
     };
@@ -709,6 +780,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     scope.onchange=()=>{saved.scope=scope.value;search(true,true);};
     picker.onchange=()=>{
       at=Number(picker.value);
+      saved.seen.add(at);
       if (scope.value==="all" && field.value) {
         if (offsets[at]<(offsets[at+1] ?? total)) {
           state.index=offsets[at];
@@ -732,6 +804,51 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     };
     search(true);
   }
+  function revealReviewFailure(location) {
+    const {row,at,command,line,offset,messageIndex,state,scope,seen}=location;
+    const chat=by("chat"), back=by("returnToFailure");
+    const article=chat.querySelector('article[data-message-index="'+messageIndex+'"]');
+    const panel=article?.querySelector(".turn-work");
+    const failure=panel?.querySelectorAll(".work-command[data-failed]")[at];
+    back.hidden=false;
+    back.textContent="← Back to command review · "+command.slice(0,52);
+    back.onclick=()=>{
+      const key=JSON.stringify(reviewTarget(row));
+      if (!logViews.has(key)) logViews.set(key,{at,scope,seen:new Set(seen),views:new Map([[scope==="all" ? "all" : at,state]])});
+      return previewResult(row,true);
+    };
+    const invocation=failure?.querySelector("code")?.textContent;
+    if (!invocation || (invocation.length>1000 ? invocation.slice(0,1000)+"…" : invocation)!==command) {
+      back.textContent="Command unavailable · Back to review";
+      return;
+    }
+    const picker=panel.querySelector(".work-failure-picker");
+    if (picker) { picker.value=String(at); picker.onchange(); }
+    else panel.querySelector(".work-failures").click();
+    failure.querySelector('.work-invocation[aria-expanded="false"]')?.click();
+    if (!line) return;
+    // The preview concatenates stderr then stdout. The transcript promotes
+    // the diagnostic stream, so use the stream name, not the display order.
+    let start=offset;
+    const streams=[...failure.querySelectorAll(".work-output")].filter(el=>el.textContent.trim())
+      .sort((a,b)=>Number(b.dataset.stream==="stderr")-Number(a.dataset.stream==="stderr"));
+    for (const stream of streams) {
+      if (start>=stream.textContent.length) {start-=stream.textContent.length+1;continue;}
+      if (!stream.textContent.startsWith(line,start)) break;
+      const paint=()=>{
+        if (!chat.contains(stream)) return;
+        const group=renderedTextMatches(stream,literalFindPattern(line),"pre")[0];
+        if (!group) return;
+        const range=renderedTextRange(group,start,line.length);
+        CSS.highlights.set("review-line",new Highlight(range));
+        revealTranscriptMatch(chat,group,range);
+      };
+      stream.addEventListener("output-links-rendered",paint,{once:true});
+      paint();
+      return;
+    }
+    back.textContent="Line unavailable · Back to review";
+  }
   async function inspectFiles(target,title) {
     const dialog=by("reviewFilesDialog"), list=by("reviewFilesList");
     const task=api.organizeConversation({...target,action:"reviewFiles"});
@@ -742,6 +859,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     field.value=view?.mode==="text" ? patchText : pathField.value;
     word.checked=!!view?.word;
     by("reviewFilesCount").textContent="";
+    const paths=by("reviewSearchPaths");
+    paths.hidden=true;
     dialog.onclose=null;
     dialog.reading=task;
     by("reviewFilesTitle").textContent=title || "Recorded changes";
@@ -821,6 +940,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         back.hidden=next.hidden=!patch;
         back.disabled=next.disabled=hits.length<2;
         by("reviewExpand").disabled=by("reviewCollapse").disabled=!shown;
+        const pathCount=patch && needle && !hits.length &&
+          entries.filter(item=>item.dataset.path.toLowerCase().includes(needle.toLowerCase())).length;
+        paths.hidden=!pathCount;
+        paths.textContent="Search "+pathCount+(pathCount===1 ? " matching path" : " matching paths");
+        paths.onclick=()=>{pathField.value=needle;mode.value="path";mode.onchange();};
         otherSide.hidden=!!hits.length || !elsewhere;
         otherSide.textContent=elsewhere+(elsewhere===1 ? " hit in " : " hits in ")+(opposite==="work-add" ? "Added" : "Removed");
         otherSide.onclick=()=>{side.value=opposite;filter();field.focus();};
@@ -869,7 +993,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       (event.key==="ArrowLeft" ? previous : next).click();
     };
     by("reviewPreviewNavigation").hidden=advance.hidden=!multiple;
-    by("reviewPreviewPosition").textContent=(index+1)+" of "+previewRows.length;
+    by("reviewPreviewPosition").textContent=index<0 ? "Saved result" : (index+1)+" of "+previewRows.length;
     if (multiple) {
       const before=other(-1), after=other(1);
       previous.title=before.title;
@@ -898,8 +1022,9 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     mark.disabled=advance.disabled=true;
     dialog.returnValue="";
     by("reviewPreviewOpen").onclick=()=>{
+      const location=evidence.open && output.locationForReview?.();
       dialog.close("open");
-      void openActivity(row);
+      void openActivity(row,false,undefined,location && {...location,row:{...target,title:row.title,outcome:row.outcome}});
     };
     mark.onclick=async()=>{
       dialog.close("reviewed");
@@ -1424,18 +1549,42 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   function savedRows() {
     return [...(snapshot.unassigned || []),...snapshot.projects.flatMap(project=>project.sessions)];
   }
-  function matchingRows(rule) {
-    const rows = rule.status === "unread" ? savedRows().filter(row=>row.unread) :
+  function renderCriteria(rule) {
+    const box=by("workspaceFilterCriteria"), label=document.createElement("strong");
+    const status=Array.from(by("workspaceFilterStatus").options).find(option=>option.value===rule.status)?.textContent;
+    const project=projects.find(item=>item.id===rule.projectId)?.name;
+    label.textContent=(status || "Any status")+" · "+(rule.projectId ? project || "Unavailable project" : "All projects")+(temporaryRule ? " · Temporary" : "");
+    box.replaceChildren(label);
+    function broaden(name,next) {
+      const button=document.createElement("button");
+      button.type="button";
+      button.className="side-small";
+      button.textContent=name;
+      button.onclick=()=>{
+        temporaryRule=next;
+        onSnapshot();
+        by("workspaceFilterBack").focus();
+      };
+      box.append(button);
+    }
+    if (rule.status) broaden("Any status",{...rule,status:""});
+    if (rule.projectId) broaden("All projects",{...rule,projectId:""});
+    if (temporaryRule) broaden("Restore filter");
+  }
+  function matchingRows(rule,sort=true) {
+    const rows = !rule.status ? filterConversationRows(savedRows(),snapshot.active).rows :
+      rule.status === "unread" ? savedRows().filter(row=>row.unread) :
       reviewRows(savedRows(),snapshot.active).filter(row=>reviewKind(row) === rule.status);
-    return rows.filter(row=>!rule.projectId || filingProject(row,row.projectId) === rule.projectId)
-      .sort((a,b)=>(b.updatedAt || "").localeCompare(a.updatedAt || "") || (a.title || "").localeCompare(b.title || ""));
+    const matches=rows.filter(row=>!rule.projectId || filingProject(row,row.projectId) === rule.projectId);
+    if (!sort) return matches;
+    return matches.sort((a,b)=>(b.updatedAt || "").localeCompare(a.updatedAt || "") || (a.title || "").localeCompare(b.title || ""));
   }
   function destinations() {
     return {projectId,projects,sections:[...new Set([...namedSections,...savedRows().map(row=>row.section).filter(Boolean)])].sort((a,b)=>a.localeCompare(b))};
   }
   function render(filtered,localCount) {
     hierarchy.hidden = filtered;
-    const rule = savedFilters.get(filter);
+    const rule = temporaryRule || savedFilters.get(filter);
     if (!filtered) by("sideHistoryHeading").textContent = rule?.name || (filter === "review" ? "Review activity" : filter === "unread" ? "Unread chats" : "All chats");
     const {rows:conversations,unreadCount,next} = filterConversationRows(savedRows(),snapshot.active,filter);
     unreadFilter.hidden = filtered || (filter !== "unread" && !unreadCount);
@@ -1444,9 +1593,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     by("sideAttentionReview").hidden = filter !== "review";
     by("sideSavedViews").hidden = !!rule || filter === "review";
     by("workspaceFilters").hidden = !!filter;
+    if (!filter) savedFilters.refreshCounts();
     by("workspaceFilterResults").hidden = !rule;
     if (rule) {
       attachLocal(by("sideSavedViews"));
+      renderCriteria(rule);
       const rows = matchingRows(rule);
       updateRows(by("workspaceFilterChats"),rows,"filter");
       by("workspaceFilterEmpty").hidden = !!rows.length;
@@ -1570,7 +1721,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     pinnedSection.hidden = !!filter && noPins;
     revealCurrent();
   }
-  return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,resumeReview,previewResult,openActivity,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,createSection,
+  return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,resumeReview,revealReviewFailure,previewResult,openActivity,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,createSection,
     showAll() { if (filter) setFilter(); },
-    get unreadOnly() { return filter === "unread" || savedFilters.get(filter)?.status === "unread"; }};
+    get unreadOnly() { return filter === "unread" || (temporaryRule || savedFilters.get(filter))?.status === "unread"; }};
 }

@@ -211,6 +211,9 @@ body > header {
 #actPermissionsDialog:has(#cancelPermissions:disabled) #dismissPermissions { display:none }
 #permissionScope { margin:4px 0 6px }
 #permissionScopeHint { margin:0 0 10px; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+#permissionReview { display:flex; flex-wrap:wrap; gap:8px; font-size:var(--type-meta); margin:8px 0 }
+#permissionReview > div { background:var(--field); border-radius:6px; padding:6px 8px; flex:1 1 11rem }
+#permissionReview button { font-size:inherit; margin-top:4px; padding:3px 6px }
 #permissionFields legend { width:100% }
 #permissionCount { float:right; color:var(--secondary); font-weight:400 }
 #permissionFields .permission-row[data-changed] > span::after {
@@ -481,6 +484,8 @@ body > header {
 #routerDialog .router-selectors select { display:block; width:100%; min-width:0; margin-top:4px; color:var(--text); font:400 var(--type-control) var(--ui) }
 #routerChanges { font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere; margin-block:5px }
 #routerChanges summary { cursor:pointer; padding:3px 0 }
+#routerChanges button { font:inherit; margin:4px 5px 0 0 }
+#routerModeHint:not([hidden]) { display:block; margin-top:5px; color:var(--secondary) }
 #routerChanges details[open] { background:var(--field); padding:4px 8px; border-radius:6px }
 #routerDialog .router-order-controls { display:none }
 #routerDialog #routerOrderHeading { margin:.85rem 0 .25rem; font:600 var(--type-control) var(--ui) }
@@ -1150,7 +1155,7 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #memoryQuery,#memoryFilter,#memoryOriginFilter { width:100%; min-width:0; margin-top:8px; padding:6px 8px; border:1px solid var(--side-edge); border-radius:5px }
 #memoryRemoval:not([hidden]) { display:flex; align-items:center; justify-content:space-between; gap:5px; background:var(--side-selected); padding:6px 8px; margin-top:8px; border-radius:6px; font:500 var(--type-meta) var(--ui) }
 #memoryUndoRemove { flex:none; white-space:nowrap }
-#memoryRemoval span { min-width:0; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+#memoryRemoval select { min-width:0; flex:1; text-overflow:ellipsis; font:inherit }
 #memoryDestination { flex:1 1 7rem; color:var(--secondary); font:500 var(--type-meta) var(--ui); overflow-wrap:anywhere; max-height:3em; overflow:auto }
 #memoryEditor #memoryOrigin { white-space:normal; overflow-wrap:anywhere }
 #memoryRows { list-style:none; padding:0; margin:9px 0 0; flex:1; min-height:6rem; overflow:auto }
@@ -1812,6 +1817,8 @@ main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
 #mentionOptions li > span:has(> span) { display:flex; justify-content:flex-end; font-variant-numeric:tabular-nums }
 #mentionOptions li > span > span { overflow:hidden; text-overflow:ellipsis }
 #mentionOptions .mention-symbol { color:var(--accent); text-align:center; font-weight:600 }
+#mentionPreview { max-height:15vh; overflow:auto; padding:6px 10px; white-space:pre-wrap; overflow-wrap:anywhere; margin:0; font-size:var(--type-meta) }
+#mentionOptions strong small { color:var(--accent); margin-left:.55em; overflow:hidden; text-overflow:ellipsis }
 #mentionOptions strong { font-weight:600 }
 #mentionOptions strong:has(> span) { display:flex }
 #mentionOptions strong > span:first-child { overflow:hidden; text-overflow:ellipsis }
@@ -2037,6 +2044,14 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #models::after { content:none }
 #modelLabel { min-width:0; overflow:hidden; text-overflow:ellipsis }
 #models .disclosure-arrow { flex:none; margin-inline:2px }
+.composer-options #replyWarning {
+  color:var(--review-error); font:500 var(--type-meta)/1.15 var(--ui);
+  margin-inline-start:4px; border-radius:6px; white-space:nowrap; padding:3px 5px;
+}
+@container composer-options (width < 17rem) {
+  #composer #replyWarning { width:1.75rem; flex:none; font-size:0 }
+  #replyWarning::before { content:"!"; font:600 1rem/1 var(--ui) }
+}
 #models[data-warning=true] { color:var(--review-error) }
 #openInsights:hover { color:var(--text); background:var(--hover) }
 #openInsights[data-over-budget="true"] { color:var(--review-error); border-color:currentColor }
@@ -2399,6 +2414,13 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #bookmarkForm:has(#bookmarkConfirm:not([hidden])) > div:last-child { display:none }
 #bookmarkList .bookmark-jump small { grid-column:1; font:400 var(--type-meta) var(--ui); color:var(--secondary) }
 #bookmarkPreview, #bookmarkList .bookmark-jump span:not(.bookmark-action) { white-space:pre-line }
+#bookmarkTools:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px }
+#bookmarkTools input { flex:1; min-width:140px }
+#bookmarkDetails p { max-height:9em; overflow:auto; overflow-wrap:anywhere; white-space:pre-line }
+#bookmarkSource, #bookmarkLimit { color:var(--secondary); overflow-wrap:anywhere }
+#bookmarkLimit[data-over] { color:var(--text); font-weight:bold }
+#callDestination { display:none }
+#returnToCalls:is(:focus,:hover) + #callDestination { display:block; color:var(--secondary); overflow-wrap:anywhere }
 #bookmarkList .bookmark-jump strong { color:var(--text) }
 #bookmarkList .bookmark-jump span:not(.bookmark-action) { grid-column:1; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
 #bookmarkList .bookmark-action {
@@ -2477,7 +2499,23 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #pastedText pre { white-space: pre-wrap; overflow-wrap:anywhere; }
 #pastedText .reply-quote pre { margin:5px 0 7px; padding:3px 8px; border-left:2px solid var(--accent); font:inherit }
 #pastedText .reply-quote button { margin-right:6px; padding:4px 8px; font:500 var(--type-control) var(--ui) }
-#editPasteDialog { width:min(38rem,90vw); box-sizing:border-box }
+#editPasteDialog { width:min(44rem,94vw); box-sizing:border-box; max-height:94dvh }
+#editPasteDialog[open] { display:flex; flex-direction:column }
+#editPasteDialog #pasteSearch { min-height:0; overflow:auto }
+#editPasteDialog #editPasteHeading { margin-block:0 6px; max-height:3em; overflow:auto }
+#editPasteDialog .tools { margin-top:6px; flex:none }
+#editPasteDialog #editPasteText { flex:1 1 11rem; min-height:3.5rem }
+#editPasteDialog #pastePlan { font-size:var(--type-meta) }
+#editPasteDialog #pastePlan button { font-size:inherit; padding:3px 6px }
+#pasteChoices .paste-line { white-space:pre-wrap; overflow-wrap:anywhere; padding:6px; margin:0 0 6px; background:var(--hover) }
+#pasteChoices .paste-choice .paste-jump { padding:1px; overflow-wrap:anywhere }
+@media (max-height:650px) {
+  #editPasteDialog { padding:10px }
+  #editPasteDialog #pasteChoices { max-height:14dvh }
+  #editPasteDialog #editPasteHeading { font-size:var(--type-body) }
+  #editPasteDialog #pasteSearch { flex-shrink:1 }
+  #editPasteDialog #editPasteText { flex-basis:5rem }
+}
 #pastePlan,.paste-options { width:100% }
 .paste-options, #pastePlan .paste-choice { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:var(--type-meta) }
 #pasteReplacement { flex:1; min-width:7rem }
@@ -2491,6 +2529,11 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #promptReviewChanges { border:1px solid currentColor }
 #savedRecall:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:4px; font-size:var(--type-meta) }
 #savedRecall button { padding:3px 6px }
+#savedRecall label { display:inline-flex; gap:4px; align-items:center }
+#resumeTurnsDialog { width:min(30rem,85vw) }
+#resumeTurnList { max-height:50dvh; overflow:auto }
+#resumeTurnList button { width:100%; text-align:start; white-space:normal; overflow-wrap:anywhere; margin-block:3px }
+#undoDiscardRecall { color:var(--accent); margin:4px; font-size:var(--type-meta) }
 #exchangeEditedText { white-space:pre-wrap; overflow-wrap:anywhere; padding:8px; border-left:2px solid var(--accent) }
 #editPasteHeading { overflow-wrap:anywhere }
 #pasteSearch:not([hidden]) { display:flex; flex-wrap:wrap; gap:5px; align-items:center; margin-bottom:6px }
@@ -2648,6 +2691,10 @@ body > main:has(> .center-file[open]) { position:relative }
 #resourcePreview { white-space:pre-wrap; overflow-wrap:anywhere; max-height:38vh; overflow:auto; background:var(--field); padding:8px }
 #customizationsDialog .resource-summary #resourceActive { font:400 var(--type-meta) var(--ui) }
 #resourcePending { margin:2px 0 0 }
+#resourceReview:has(.resource-copies) { width:880px; max-width:94vw }
+#resourceReviewList.resource-copies { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); gap:12px; max-height:54vh }
+.resource-copies pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--field); padding:8px }
+#resourcePreview mark[aria-current] { outline:2px solid var(--accent) }
 #customizationsDialog .resource-filters { gap:5px }
 #customizationsDialog .resource-filters select { max-width:32% }
 #customizationsDialog .resource-summary #resourcePending[hidden] {display:none}

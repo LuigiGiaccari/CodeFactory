@@ -38,6 +38,16 @@ module.exports = async function verifySettingsAndModels(page, capture) {
     "The variable value has its own full row beneath the name and source");
   await page.getByRole("button",{name:"Remove variable"}).click();
   const command=page.locator("#mcpCommand");
+  await command.fill("node --port 3030 --port 4040 --port 5050");
+  await page.locator("#mcpSplit").click();
+  await page.locator("#mcpConflicts select").selectOption("1");
+  const preview=page.locator("#mcpPreview");
+  assert.match(await preview.innerText(),/4040/);
+  assert.doesNotMatch(await preview.innerText(),/3030|5050/);
+  await command.fill("node --port 3030 -- --port 4040");
+  await page.locator("#mcpSplit").click();
+  assert.match(await preview.innerText(),/4040 · passed through/);
+  assert.equal(await page.locator("#mcpConflicts select").count(),0);
   await command.fill("node --min -5 --limit 40");
   await page.locator("#mcpSplit").click();
   await page.locator("#mcpApplySplit").click();

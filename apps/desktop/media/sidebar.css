@@ -227,6 +227,11 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceFilterList > div { display:flex; align-items:center }
 #workspaceFilterList button { background:transparent; padding:4px 8px; text-align:left; overflow-wrap:anywhere }
 #workspaceFilterList button:first-child { flex:1 }
+#workspaceFilterList small { font-variant-numeric:tabular-nums; color:var(--secondary); padding-inline:4px }
+#workspaceFilterList button:not(:first-child) { padding:5px }
+#workspaceFilterUndo { white-space:normal; overflow-wrap:anywhere }
+#workspaceFilterCriteria { display:flex; flex-wrap:wrap; gap:4px; padding:6px 0 }
+#workspaceFilterCriteria strong { flex-basis:100% }
 #workspaceFilterList .ui-icon { width:14px; height:14px }
 .workspace-dialog { box-sizing:border-box; width:min(580px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); padding:18px; border:1px solid var(--side-edge); border-radius:12px; color:var(--text); background:var(--surface) }
 .workspace-dialog h2 { margin:0; font:600 var(--type-heading) var(--ui) }
@@ -1063,6 +1068,8 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 .review-search label[hidden] { display:none }
 #reviewLogQuery { min-width:7rem }
 #reviewLogCopy { margin-inline-start:auto }
+#returnToFailure { align-self:flex-start; margin:4px 8px; max-width:calc(100% - 16px); overflow-wrap:anywhere }
+#chat ::highlight(review-line) { color:#172f39; background-color:#ffcf77 }
 #reviewCommandMatches button, #reviewRestoreQuery { overflow-wrap:anywhere; max-width:100%; white-space:normal; text-align:start }
 #reviewScan { margin:5px 0; overflow-wrap:anywhere; font-size:var(--type-meta) }
 #reviewCommandPicker { flex:1 1 100%; max-width:100%; min-width:0; text-overflow:ellipsis }
@@ -1193,7 +1200,7 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #workspaceSidebar #sideSessionList .side-match:is([aria-current],:focus-visible) { outline:2px solid var(--focus); outline-offset:-2px }
 #chat article.search-hit { position:relative; outline:0 }
 #chat ::highlight(conversation-results) { color:var(--match-ink); background:var(--match-bg) }
-#chat ::highlight(conversation-match) { color:HighlightText; background-color:Highlight }
+#chat ::highlight(conversation-match) { color:#172f39; background-color:#ffcf77; text-decoration:underline }
 #chat article.search-hit::before { content:""; position:absolute; inset-block:2px; inset-inline-start:-11px; border-inline-start:3px solid color-mix(in srgb,var(--accent) 70%,var(--canvas)); border-radius:3px }
 @media (forced-colors:active) { #chat article.search-hit::before { border-color:Highlight } }
 #chat .history-gap { display:block; margin:10px auto; font-size:.79rem; color:var(--accent); background:var(--field) }
@@ -1517,6 +1524,7 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #sidePageTitle:empty { display:none }
 #sideAddressNote { color:var(--accent); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--type-meta) }
 #sideRestoreTyped { align-self:flex-start }
+#sideAddressDrafts,#sidePendingLinks { min-width:0; max-width:100%; width:100%; font-size:var(--type-meta) }
 .side-browser-tools { display:flex; align-items:center; gap:3px; margin-inline-start:auto }
 #sideBrowserPane #annotatePreview { font:500 var(--type-control) var(--ui); white-space:nowrap }
 @container browser-pane (max-width:292px) {
@@ -2032,6 +2040,16 @@ body.compact-diff #workspaceSidebar { display:none }
 #treeEdit #treeConfirm.danger { background:var(--review-error); color:var(--canvas) }
 #treeEdit #treeConfirm:disabled { background:var(--field); color:var(--secondary); opacity:.65 }
 
+#draftDecisions > div { display:flex; gap:8px; align-items:center; padding:8px 0; border-top:1px solid var(--side-edge) }
+#draftDecisions span { flex:1; overflow-wrap:anywhere }
+#draftDestinations, #draftCompare { width:min(45rem,90vw); max-width:90vw }
+#draftDecisions { max-height:50dvh; overflow:auto }
+#draftCopies { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr)); gap:12px }
+#draftCopies section { display:grid; gap:6px; min-width:0; overflow-wrap:anywhere; align-content:start }
+#draftCopies textarea { font:inherit; width:100%; min-height:min(20vh,12rem); resize:vertical; box-sizing:border-box; background:var(--field); color:var(--text); padding:8px }
+#draftCopies small { color:var(--secondary) }
+#pickedDraftTools { margin-top:5px }
+#pickedDraftTools button { font-size:var(--type-meta) }
 #draftsDialog:modal { display:flex; flex-direction:column; max-height:85dvh }
 #draftsDialog .side-heading h2 { margin:0 auto 0 0 }
 #draftsDialog .side-heading { flex-wrap:wrap }

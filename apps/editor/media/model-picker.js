@@ -65,7 +65,29 @@ function modelPicker(by, post, onSelect, desktop) {
       notice.textContent = missing ? "Draft model “"+trigger.value+"” is unavailable. Choose a model before sending." : "";
     }
     showTrigger(selected, missing);
+    replyWarning();
     automatic.setAttribute("aria-pressed", String(!trigger.value));
+  }
+
+  function replyWarning() {
+    const warning=desktop && by("replyWarning");
+    if (!warning) return;
+    const target=route?.directive ? route.model : trigger.value;
+    const limit=catalog.find(model=>model.id===target)?.maxOutputTokens;
+    const estimate=replyEstimate.valueAsNumber;
+    warning.hidden=!(draft && limit && replyEstimate.validity.valid && estimate>limit);
+    if (!warning.hidden) {
+      warning.textContent=limit.toLocaleString()+" limit";
+      warning.title="Reply limit "+limit.toLocaleString()+" · "+(estimate-limit).toLocaleString()+" short. Show models that fit both estimates.";
+      warning.setAttribute("aria-label",warning.title);
+      warning.onclick=()=>{
+        favoritesOnly=false;
+        price="all";
+        fitsOnly=replyOnly=true;
+        updateFilters();
+        open(false);
+      };
+    }
   }
 
   function showTrigger(selected, missing) {
@@ -250,10 +272,12 @@ function modelPicker(by, post, onSelect, desktop) {
       return terms.every(term=>description.includes(term));
     });
     const replyTokens=replyEstimate?.valueAsNumber;
-    const supportsReply=model=>model.maxOutputTokens>=replyTokens;
+    const validReply=draft && replyEstimate?.validity?.valid && Number.isFinite(replyTokens);
+    const supportsReply=model=>!validReply || model.maxOutputTokens>=replyTokens;
     if (replyFilter) {
-      replyFilter.hidden=!(draft && replyEstimate.validity.valid && Number.isFinite(replyTokens));
-      if (replyFilter.hidden) replyOnly=false;
+      replyFilter.hidden=!validReply && !replyOnly;
+      replyFilter.textContent=!validReply && replyOnly ? "Fits reply (paused)" : "Fits reply";
+      replyWarning();
       replyFilter.setAttribute("aria-pressed",String(replyOnly));
       const unknown=matches.filter(model=>!model.maxOutputTokens).length;
       replyFilter.title="Show models that can reply with the estimated token count. "+unknown+" unknown limits excluded.";
@@ -323,6 +347,17 @@ function modelPicker(by, post, onSelect, desktop) {
       by("modelAlternatives").replaceChildren(relax);
       relax.hidden=imageChoices || !matches.length || empty.hidden;
       if (!relax.hidden) {
+        if (replyOnly && validReply) {
+          const best=matches.filter(m=>fits(m) && (price==="all" || m.priceTier===price) && (!favoritesOnly || ranks.has(m.id)))
+            .reduce((n,m)=>Math.max(n,m.maxOutputTokens || 0),0);
+          if (best && best<replyTokens) {
+            const adjust=document.createElement("button");
+            adjust.type="button";
+            adjust.textContent="Use "+best.toLocaleString()+" · highest reply limit that fits input ("+(replyTokens-best).toLocaleString()+" short)";
+            adjust.onclick=()=>{replyEstimate.value=String(best);render();replyEstimate.focus();};
+            relax.before(adjust);
+          }
+        }
         // Remove the smallest set of filters needed to reveal a match.
         const rules=[
           [labels[price],m=>price!=="all" && m.priceTier!==price,()=>{price="all";}],
@@ -357,6 +392,7 @@ function modelPicker(by, post, onSelect, desktop) {
     }
     empty.textContent = query ? "No matching models in this view." : filterCount > 1 ? "No models match these filters." :
       imageChoices ? "No image-capable models are configured." : favoritesOnly ? "Star a model to see it here." :
+      replyOnly && validReply ? "No model fits the estimated reply." :
       fitsOnly ? "No model has a known limit that fits this draft." :
       price === "all" ? "No models are configured." : "No " + price + " models in this profile.";
     if (focusedRow) {
@@ -494,6 +530,7 @@ function modelPicker(by, post, onSelect, desktop) {
     } : undefined;
     fitFilter.hidden = draftEstimate.hidden = !draft;
     if (replyEstimate) by("replyEstimateLabel").hidden=!draft;
+    replyWarning();
     draftEstimate.textContent = draft ? "Estimated input for this draft: " + draft.tokens.toLocaleString() + " tokens" : "";
     if (!draft && fitsOnly) {
       fitsOnly = false;

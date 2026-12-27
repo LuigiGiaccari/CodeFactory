@@ -270,15 +270,16 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
   let acceptedCommand;
   const retain=by("mcpRetain"), quote=by("mcpQuote");
   const launcher=by("mcpLauncher"), conflicts=by("mcpConflicts");
-  const droppedPairs=new Set(), repeatedChoices=new Map();
+  const droppedPairs=new Map(), repeatedChoices=new Map();
   function argumentFlags(values) {
-    return values.flatMap((text,i)=>{
+    const end=values.indexOf("--");
+    return values.slice(0,end<0 ? values.length : end).flatMap((text,i)=>{
       const [name]=text.split("=",1);
       if (!/^--?[a-z][\w-]*$/i.test(name)) return [];
       const next=values[i+1];
       const signed=/^-(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
       const length=text===name && next!==undefined && (!next.startsWith("-") || signed.test(next)) ? 2 : 1;
-      return [{name,index:i,length,label:values.slice(i,i+length).join(" ")}];
+      return [{name,index:i,length,ambiguous:length===2 && !signed.test(next),label:values.slice(i,i+length).join(" ")}];
     });
   }
   function selectedParts() {
@@ -296,6 +297,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       const label=document.createElement("label"), pick=document.createElement("select");
       label.append("Repeated in command · "+name+" ",pick);
       pick.append(new Option("Keep all","all"),new Option("Keep first · "+flags[0].label,"first"),
+        ...flags.slice(1,-1).map((flag,i)=>new Option("Keep #"+(i+2)+" · "+flag.label,String(i+1))),
         new Option("Keep last · "+flags.at(-1).label,"last"));
       pick.value=repeatedChoices.get(key) || "all";
       pick.onchange=()=>{
@@ -305,7 +307,9 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       };
       conflicts.append(label);
       if (pick.value==="all") continue;
-      for (const f of pick.value==="last" ? flags.slice(0,-1) : flags.slice(1)) {
+      const selected=pick.value==="last" ? flags.at(-1) : flags[Number(pick.value) || 0];
+      for (const f of flags) {
+        if (f===selected) continue;
         for (let j=0;j<f.length;j++) skip.add(f.index+j);
       }
     }
@@ -323,29 +327,45 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     by("mcpApplySplit").disabled=!by("mcpLauncherLabel").hidden && !launcher.value;
     const omitted=new Set();
     const incoming=argumentFlags(parts.slice(1)), current=new Set();
-    for (const old of argumentFlags(previous)) {
-      const match=incoming.find(option=>option.name===old.name);
-      if (!match) continue;
-      const key=JSON.stringify([old,match.label]);
+    const oldFlags=argumentFlags(previous);
+    const occurrences=new Map();
+    for (const old of oldFlags) {
+      const match=incoming.filter(option=>option.name===old.name);
+      if (!match.length || parts.includes("--")) continue;
+      // Ignore unrelated position changes. If identical copies appear or
+      // disappear, require a fresh choice instead of guessing their identity.
+      const copies=oldFlags.filter(flag=>flag.label===old.label).length;
+      const number=(occurrences.get(old.label)||0)+1;
+      occurrences.set(old.label,number);
+      const key=JSON.stringify([old.label,copies,number,match.map(flag=>flag.label)]);
       current.add(key);
-      if (droppedPairs.has(key)) for (let j=0;j<old.length;j++) omitted.add(old.index+j);
+      const count=droppedPairs.get(key) || 0;
+      for (let j=0;j<count;j++) omitted.add(old.index+j);
       if (retain.value!=="keep") continue;
       const row=document.createElement("div");
-      row.append("Repeated option · New "+match.label+" · Previous "+old.label+" ");
-      const skip=omitted.has(old.index);
-      row.append(button(skip ? "Restore previous" : "Drop previous",()=>{
-        if (skip) droppedPairs.delete(key); else droppedPairs.add(key);
-        drawArguments();
-        conflicts.querySelectorAll("button")[+row.dataset.index]?.focus();
-      },(skip ? "Restore previous " : "Drop previous ")+old.name));
-      row.dataset.index=String(conflicts.querySelectorAll("button").length);
+      row.append("Repeated option · New "+match.map(f=>f.label).join(", ")+" · Previous "+old.label+" ");
+      const index=conflicts.childElementCount;
+      function choose(title,n) {
+        row.append(button(title,()=>{
+          if (n) droppedPairs.set(key,n); else droppedPairs.delete(key);
+          drawArguments();
+          conflicts.children[index]?.querySelector("button")?.focus();
+        },title+" "+old.name));
+      }
+      if (count) choose("Restore previous",0);
+      else if (old.ambiguous) {
+        choose("Drop switch only · "+old.name,1);
+        choose("Drop both · "+old.label,2);
+      } else choose("Drop previous",old.length);
       conflicts.append(row);
     }
-    for (const key of droppedPairs) if (!current.has(key)) droppedPairs.delete(key);
+    for (const key of droppedPairs.keys()) if (!current.has(key)) droppedPairs.delete(key);
     const all=retain.value==="replace" ? parts : [...parts,...previous.filter((_,i)=>!omitted.has(i))];
-    by("mcpSplitStatus").textContent="Preview · "+(all.length-1)+(all.length===2 ? " argument" : " arguments")+". Nothing will run.";
+    by("mcpSplitStatus").textContent="Preview · "+(all.length-1)+(all.length===2 ? " argument" : " arguments")+(retain.value==="replace" && previous.length ?
+      " · Replace all "+previous.length+" previous fields" : "")+". Nothing will run.";
+    const separator=all.indexOf("--",1);
     by("mcpPreview").textContent=all.map((part,i)=>(i ? "Argument "+i : "Executable")+" · "+
-      (part || "“”")+(i>=parts.length ? " · retained" : "")).join("\n");
+      (part || "“”")+(separator>0 && i>separator ? " · passed through" : "")+(i>=parts.length ? " · retained" : "")).join("\n");
     return all;
   }
   function refreshProgram() {
@@ -410,6 +430,9 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       args.replaceChildren();
       acceptedCommand=program.value=parts.shift();
       for (const arg of parts) addArgument(arg);
+      retain.value="keep";
+      droppedPairs.clear();
+      repeatedChoices.clear();
 
       refreshProgram();
       showDirty();

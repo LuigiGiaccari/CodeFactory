@@ -359,7 +359,7 @@ test("Desktop distinguishes deferred, unavailable and partial Git changes in the
       {id:"blocked",scope:"staged",path:"d.txt",selected:false,blocked:true,hunks:0,reason:"private or unsupported path"}
     ],coverage:{reviewed:1,changes:5,hunks:1,partial:1,skipped:4}});
   const summary=ui.get("gitReviewSummary"), rows=ui.get("gitReviewFiles").children;
-  assert.equal(summary.textContent,"2 selected · 0 included");
+  assert.equal(summary.textContent,"2 selected · 1 included · 0 full");
   assert.equal(ui.get("runGitReview").textContent,"Review batch (1 file)");
   assert.deepEqual(rows[0].children[2].children.map(part=>part.textContent || part),["a.txt","src/"]);
   assert.equal(rows[0].children[4].textContent,"1 of 2 hunks");
@@ -372,7 +372,7 @@ test("Desktop distinguishes deferred, unavailable and partial Git changes in the
   assert.equal(ui.get("runGitReview").textContent,"Review batch (1 file)");
   assert.equal(ui.get("gitReviewVisible").hidden,false);
   assert.equal(ui.get("gitReviewVisible").textContent,"Preview visible (1)");
-  assert.equal(ui.get("gitBatchScope").textContent,"1 file included · all hidden by filter");
+  assert.equal(ui.get("gitBatchScope").textContent,"1 included · 0 full · 1 partial · all hidden by filter");
   const links=summary.children.filter(node=>node.onclick);
   assert.deepEqual(links.map(node=>node.textContent),["1 deferred","1 partial","1 unavailable"]);
   ui.get("gitReviewPath").value="a.txt";
@@ -848,6 +848,9 @@ test("desktop keeps two interrupted prompt edits independent from the parked dra
   assert.equal(prompt.value,"original");
   assert.match(ui.get("savedRecallCount").textContent,/2 unsent/);
   ui.click("resumeRecall");
+  const turns=ui.get("resumeTurnList").children;
+  assert.equal(turns.length,2);
+  turns.find(button=>button.textContent.includes("second edit")).onclick();
   assert.equal(prompt.value,"second edit");
   ui.click("revertRecalledPrompt");
   ui.click("restoreRecalledDraft");

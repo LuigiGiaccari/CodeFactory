@@ -85,7 +85,8 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   let rejected=false, popupRequest=0, gesture=0, lastPopupGesture=-1;
   let typed, popup, findId, findText="", findCount="", stopped=false;
   // Match positions stay in this browser session and are never shared between history entries.
-  const positions=new Map();
+  const positions=new Map(), queries=new Map();
+  const entryKey=contents=>JSON.stringify([contents.navigationHistory.getActiveIndex(),contents.getURL()]);
   const matchKey=contents=>JSON.stringify([contents.navigationHistory.getActiveIndex(),contents.getURL(),findText]);
   let bookmarked, restoring, lastMatch;
   function clearFind() {
@@ -256,7 +257,13 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
       }
     });
     const refreshFind=()=>{
-      if (!findText || stopped || failedUrl || disposed) return;
+      if (stopped || failedUrl || disposed) return;
+      const previous=queries.get(entryKey(contents));
+      if (previous!==undefined) {
+        if (findText) findText=previous;
+        notify({restorePageQuery:previous});
+      }
+      if (!findText) return;
       findCount="";
       const saved=positions.get(matchKey(contents));
       if (saved) restoring={...saved,steps:Math.ceil(saved.total/2)};
@@ -326,6 +333,10 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
         if (!mounted || typeof message.text!=="string" || message.text.length>512) break;
         restoring=bookmarked?.text===message.text ? {...bookmarked,steps:Math.ceil(bookmarked.total/2)} : undefined;
         bookmarked=undefined;
+        const key=entryKey(contents);
+        queries.delete(key);
+        queries.set(key,message.text);
+        if (queries.size>40) queries.delete(queries.keys().next().value);
         if (!message.text) {clearFind(); report(); break;}
         if (findText!==message.text) {findCount="";lastMatch=undefined;}
         findId=contents.findInPage(message.text,{forward:message.forward!==false,findNext:message.text!==findText});

@@ -178,7 +178,18 @@ function createWorkspaceJump(by,api,openResult) {
   });
 }
 
-function createWorkspaceFilters(by,listProjects,selectFilter,getSelected) {
+function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,countMatches) {
+  let editing, undoTimer;
+  const undo=by("workspaceFilterUndo");
+  function action(rule,label,icon,onClick) {
+    const button=document.createElement("button");
+    button.type="button";
+    button.title=label+" filter";
+    button.setAttribute("aria-label",button.title+" "+rule.name);
+    button.append(sidebarGlyph("icon-"+icon));
+    button.onclick=onClick;
+    return button;
+  }
   const prefix = "codefactory.sidebar.filter.", builtin = {id:"waiting-approval",name:"Waiting for my approval",status:"approval"};
   const rules = new Map(), dialog = by("workspaceFilterDialog"), list = by("workspaceFilterList");
   const status = by("workspaceFilterStatus"), project = by("workspaceFilterProject"), name = by("workspaceFilterName");
@@ -200,8 +211,12 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected) {
       const row = document.createElement("div"), open = document.createElement("button");
       open.type = "button";
       open.textContent = rule.name;
+      open.setAttribute("aria-label",rule.name);
+      const count=document.createElement("small");
+      count.dataset.filterId=rule.id;
+      row.append(open,count);
       open.onclick = () => { selectFilter(rule.id); by("workspaceFilterBack").focus(); };
-      row.append(open);
+
       if (rule !== builtin) {
         const remove = document.createElement("button");
         remove.type = "button";
@@ -211,14 +226,37 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected) {
         remove.onclick = () => {
           localStorage.removeItem(rule.id);
           reload();
-          by("workspaceFilterCreate").focus();
+          clearTimeout(undoTimer);
+          undo.hidden=false;
+          undo.textContent="Undo delete “"+rule.name+"”";
+          undo.onclick=()=>{
+            if (rules.has(rule.id) || [...rules.values()].some(item=>item.name.toLowerCase()===rule.name.toLowerCase())) {
+              show(rule,true);
+              return;
+            }
+            localStorage.setItem(rule.id,JSON.stringify(rule));
+            reload();
+            undo.hidden=true;
+            [...list.querySelectorAll("small")].find(item=>item.dataset.filterId===rule.id)?.previousElementSibling.focus();
+          };
+          undo.focus();
+          undoTimer=setTimeout(()=>{if (document.activeElement===undo) by("workspaceFilterCreate").focus();undo.hidden=true;},15000);
         };
-        row.append(remove);
+        row.append(action(rule,"Edit","rename",()=>show(rule)),action(rule,"Duplicate","copy",()=>show(rule,true)),remove);
       }
       return row;
     }));
-    if (getSelected()?.startsWith(prefix) && !rules.has(getSelected())) selectFilter();
+    if (getSelected()?.startsWith(prefix)) selectFilter(rules.has(getSelected()) ? getSelected() : undefined);
+    rules.refreshCounts();
   }
+  rules.refreshCounts=()=>{
+    for (const badge of list.querySelectorAll("small[data-filter-id]")) {
+      const count=countMatches(rules.get(badge.dataset.filterId));
+      badge.textContent=String(count ?? "…");
+      badge.title=count==null ? "Loading matches" : count+" matching chats";
+      badge.previousElementSibling.setAttribute("aria-description",badge.title);
+    }
+  };
   reload();
   window.addEventListener("storage",event=>{
     if (event.storageArea === localStorage && (!event.key || event.key.startsWith(prefix))) reload();
@@ -230,25 +268,32 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected) {
     suggested = next;
     name.setCustomValidity("");
   }
-  by("workspaceFilterCreate").onclick = () => {
+  by("workspaceFilterCreate").onclick = () => show();
+  function show(rule,duplicate=false) {
+    editing=duplicate ? undefined : rule?.id;
+    by("workspaceFilterTitle").textContent=editing ? "Edit saved filter" : duplicate ? "Duplicate saved filter" : "Create saved filter";
     project.replaceChildren(new Option("All projects",""),...listProjects().map(item=>new Option(item.name,item.id)));
-    status.value = "unread";
-    name.value = "";
+    if (rule?.projectId && !listProjects().some(item=>item.id===rule.projectId))
+      project.add(new Option("Unavailable project",rule.projectId));
+    project.value=rule?.projectId || "";
+    status.value = rule?.status || "unread";
+    suggested="";
+    name.value = rule ? rule.name+(duplicate ? " copy" : "") : "";
     suggestName();
     dialog.showModal();
-  };
+  }
   project.onchange = status.onchange = suggestName;
   name.oninput = () => name.setCustomValidity("");
   by("workspaceFilterCancel").onclick = () => dialog.close();
   by("workspaceFilterForm").onsubmit = event => {
     event.preventDefault();
     const title = name.value.trim();
-    if (!title || [...rules.values()].some(rule=>rule.name.toLowerCase() === title.toLowerCase())) {
+    if (!title || [...rules.values()].some(rule=>rule.id!==editing && rule.name.toLowerCase() === title.toLowerCase())) {
       name.setCustomValidity(title ? "A filter with that name already exists." : "Enter a filter name.");
       name.reportValidity();
       return;
     }
-    const id = prefix+crypto.randomUUID();
+    const id = editing || prefix+crypto.randomUUID();
     localStorage.setItem(id,JSON.stringify({name:title,status:status.value,projectId:project.value}));
     reload();
     dialog.close();
