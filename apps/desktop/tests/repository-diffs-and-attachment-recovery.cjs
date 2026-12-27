@@ -552,9 +552,11 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     console.log("Compared a second-repository excerpt, kept the original, caught a second edit and updated only the selected attachment.");
 
     const remaining=page.locator("#attachmentRemaining"), nextFile=page.locator("#nextAffectedAttachment");
+    // Refocusing the window can trigger another source check during review.
+    const expectRemaining=count=>remaining.filter({hasText:new RegExp(`^${count} remaining$`)}).waitFor();
     const badges=page.locator("#attachmentChoices .attachment-badge");
     assert.deepEqual(await badges.allTextContents(),["Unavailable","Changed"]);
-    assert.equal(await remaining.textContent(),"2 remaining");
+    await expectRemaining(2);
     assert.match(await page.locator("#pendingAttachments option:checked").getAttribute("label"),/ · Changed$/);
     await nextFile.press("Enter");
     await review.filter({hasText:"Source unavailable"}).waitFor();
@@ -563,7 +565,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await review.filter({hasText:"File changed on disk"}).waitFor();
     await page.locator("#keepAttachment").click();
     await review.filter({hasText:"Source unavailable"}).waitFor();
-    assert.equal(await remaining.textContent(),"1 remaining");
+    await expectRemaining(1);
     assert.ok(await nextFile.isHidden());
     assert.equal(await attached.textContent(),updated.join("\n"));
     await page.locator("#closeAttachments").click();
@@ -577,13 +579,13 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await fs.writeFile(small,"Restored count, corrected\n");
     await update.click();
     await review.filter({hasText:"changed again"}).waitFor();
-    assert.equal(await remaining.textContent(),"2 remaining");
+    await expectRemaining(2);
     await update.click();
     await attached.filter({hasText:"Final reading"}).waitFor();
-    assert.equal(await remaining.textContent(),"1 remaining");
+    await expectRemaining(1);
     await page.locator("#keepAttachment").click();
     await review.filter({hasText:"Original kept"}).waitFor();
-    assert.ok(await remaining.isHidden());
+    await remaining.waitFor({state:"hidden"});
     assert.equal(await badges.count(),0);
     await page.locator("#attachmentChoices label").filter({hasText:/^count\.txt$/}).click();
     await attached.filter({hasText:"Restored count, corrected"}).waitFor();

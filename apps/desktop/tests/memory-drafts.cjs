@@ -97,7 +97,7 @@ module.exports = async function memoryDrafts(page,app) {
   await noteButton(id).click();
   await text.fill("Discard this change.");
   await dialog.locator("#closeMemory").click();
-  await leave.getByRole("button",{name:"Discard"}).click();
+  await leave.getByRole("button",{name:"Discard",exact:true}).click();
   await dialog.waitFor({state:"hidden"});
   await open();
   await dialog.locator("#memoryFields:not(:disabled)").waitFor();
