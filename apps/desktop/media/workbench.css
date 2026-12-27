@@ -2690,7 +2690,19 @@ body > main:has(> .center-file[open]) { position:relative }
 }
 #resourcePreview { white-space:pre-wrap; overflow-wrap:anywhere; max-height:38vh; overflow:auto; background:var(--field); padding:8px }
 #customizationsDialog .resource-summary #resourceActive { font:400 var(--type-meta) var(--ui) }
-#resourcePending { margin:2px 0 0 }
+#customizationsDialog .resource-summary :is(#resourcePending,#resourceReturn) {
+  font:500 var(--type-meta) var(--ui);
+  margin:2px 0 0 5px;
+  padding:1px 5px;
+}
+#resourceUndo { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+@media (max-height:520px) {
+  #customizationsDialog .resource-note { display:none }
+  #customizationsDialog .resource-tools { max-height:34px; overflow:auto }
+  #customizationsDialog .resource-tools button { font:500 var(--type-meta) var(--ui); padding-block:2px }
+  #customizationsDialog .resource-actions { margin-top:3px; padding-top:4px }
+  #customizationsDialog .resource-totals { max-height:86px }
+}
 #resourceReview:has(.resource-copies) { width:880px; max-width:94vw }
 #resourceReviewList.resource-copies { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); gap:12px; max-height:54vh }
 .resource-copies pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--field); padding:8px }

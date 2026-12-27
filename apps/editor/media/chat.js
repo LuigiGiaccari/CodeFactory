@@ -930,6 +930,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
       const batch=lastSwitch();
       by("resourceUndo").hidden=!batch;
       by("resourceUndo").textContent=batch?.name ? "Undo · "+batch.name : "Undo switches ("+(batch?.ids.length || 0)+")"+(batch?.query ? " · "+batch.query.slice(0,30) : "");
+      by("resourceUndo").title=by("resourceUndo").textContent;
       by("resourceChanges").textContent="Review changes ("+changes.length+")";
       by("resourceChanges").title="Last changes · "+changedAt;
       by("resourceChanges").hidden=!changes.length;

@@ -586,8 +586,9 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.locator("#keepAttachment").click();
     await review.filter({hasText:"Original kept"}).waitFor();
     await remaining.waitFor({state:"hidden"});
-    assert.equal(await badges.count(),0);
-    await page.locator("#attachmentChoices label").filter({hasText:/^count\.txt$/}).click();
+    await badges.filter({hasText:"Updated"}).waitFor();
+    assert.deepEqual(await badges.allTextContents(),["Updated","Original kept"]);
+    await page.locator("#attachmentChoices label").filter({hasText:/^count\.txt/}).click();
     await attached.filter({hasText:"Restored count, corrected"}).waitFor();
     assert.equal(await prompt.inputValue(),"Compare the counts.");
     console.log("Attachment review skipped unaffected files, advanced only after saving, and preserved the original excerpt.");

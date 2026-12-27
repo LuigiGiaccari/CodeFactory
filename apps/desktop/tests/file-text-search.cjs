@@ -234,6 +234,8 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   // Collect three non-adjacent lines from separate searches. Changing scope
   // or match options must not discard a check outside the current results.
   await page.locator("#sideFindText").click();
+  await page.locator("#fileTextSelection").filter({hasText:"4 selected"}).waitFor();
+  await page.locator("#fileTextClearSelection").click();
   await page.locator("#fileTextFilters").click();
   await page.locator("#fileTextPattern").fill("batch-a.txt");
   const pick=async (term,line)=>{
@@ -293,6 +295,8 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   // receive the first eight excerpts as an accidental partial submission.
   await fs.writeFile(path.join(workspace,"overflow.txt"),"overflowTest\n\n".repeat(17));
   await page.locator("#sideFindText").click();
+  await page.locator("#fileTextSelection").filter({hasText:"2 selected"}).waitFor();
+  await page.locator("#fileTextClearSelection").click();
   await input.fill("overflowTest");
   const checks=results.locator('.file-text-match:has(button[data-path="overflow.txt"]) input');
   await results.locator("summary small").filter({hasText:"17 matches"}).waitFor();
