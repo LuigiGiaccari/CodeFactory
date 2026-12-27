@@ -14,7 +14,7 @@ export function unchanged(a, b) {
   return a?.ino === b?.ino && a?.dev === b?.dev && a?.size === b?.size && a?.mtimeMs === b?.mtimeMs && a?.ctimeMs === b?.ctimeMs;
 }
 
-function readBounds({startLine,endLine}) {
+export function readBounds({startLine,endLine}) {
   if (startLine === undefined && endLine === undefined) return null;
   const first = startLine === undefined ? 1 : startLine;
   const last = endLine === undefined ? first + maximumLines - 1 : endLine;

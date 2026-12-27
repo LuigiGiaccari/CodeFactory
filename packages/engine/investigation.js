@@ -2,7 +2,8 @@ import { excerpt } from "./continuity.js";
 import { tryWorkerModels, workerRecovery } from "./model-operation.js";
 
 const maxTasks = 3;
-const rounds = 4;
+const inspectionRounds = 8;
+const maxInspections = 24;
 const readNames = new Set(["read_file","search_workspace","project_read","project_search"]);
 
 export const investigationTool = {type:"function",function:{
@@ -14,7 +15,7 @@ export const investigationTool = {type:"function",function:{
     required:["questions"],additionalProperties:false},
 }};
 
-const instruction = "You are a read-only investigator answering one question for the conversation. Inspect the selected workspace with the available read tools. Return a concise answer with file paths and line numbers. Say what you could not verify.";
+const instruction = "Investigate the question with read-only tools. Set revision when a Git ref is requested. Follow callers into the selected repository that owns the code. Cite repository, commit, file and line. Identify what remains unverified.";
 
 export function turnInvestigations({tools,read,callModel,rules,select,signal,subagent,cleanQuestion=question=>question}) {
   const allowed = tools.filter(tool => readNames.has(tool.function.name));
@@ -36,10 +37,11 @@ export function turnInvestigations({tools,read,callModel,rules,select,signal,sub
     const history = [{role:"user",content:question}];
     let calls = 0, inspections = 0, priorRoute;
     async function run(observer) {
-      for (let turn=0;turn<rounds;turn++) {
+      for (let turn=0;turn<=inspectionRounds;turn++) {
         signal?.throwIfAborted();
-        const definitions = turn+1 < rounds ? allowed : [];
-        const messages = [{role:"system",content:[instruction,await rules()].filter(Boolean).join("\n\n")},...history];
+        const definitions = turn < inspectionRounds && inspections < maxInspections ? allowed : [];
+        const summary = turn > 0 && !definitions.length && "Summarize the inspections recorded below. Report any remaining questions.";
+        const messages = [{role:"system",content:[instruction,summary,await rules()].filter(Boolean).join("\n\n")},...history];
         const route = await select(question,requestedModel,messages,definitions,priorRoute);
         const {id,response} = await tryWorkerModels(route.candidates,signal,id=>observer.attempt(id,async ()=>{
           calls++;
@@ -58,14 +60,19 @@ export function turnInvestigations({tools,read,callModel,rules,select,signal,sub
         if (!requested.length) {
           return {question,status:"completed",model:id,answer:excerpt(response.text.trim(),4000),calls,inspections};
         }
-        if (!definitions.length || requested.length>3 || requested.some(tool=>tool.arguments.length>5000))
+        if (!definitions.length)
           throw Error("The investigation exceeded its inspection limit.");
-        history.push({role:"assistant",content:null,toolCallModel:id,tool_calls:requested.map(({id,name,arguments:args})=>
-          ({id,type:"function",function:{name,arguments:args}}))});
-        for (const call of requested) {
-          observer.tool(call,available.has(call.name));
+        // Bound total work across the investigation. A batch of independent
+        // reads can consume the remaining allowance and still yield a summary.
+        const batch = requested.slice(0,maxInspections-inspections);
+        history.push({role:"assistant",content:null,toolCallModel:id,tool_calls:batch.map(({id,name,arguments:args})=>
+          ({id,type:"function",function:{name,arguments:args.length<=5000 ? args : "{}"}}))});
+        for (const call of batch) {
+          const oversized = call.arguments.length > 5000;
+          observer.tool(call,available.has(call.name) && !oversized);
           let result = "This investigation permits only the listed read tools.";
-          if (available.has(call.name)) {
+          if (oversized) result = "Supply shorter inspection arguments (up to 5000 characters).";
+          else if (available.has(call.name)) {
             inspections++;
             try { result = (await readOne(call)).content; }
             catch (error) { signal?.throwIfAborted(); result = "Read failed: " + error.message; }

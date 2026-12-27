@@ -3,17 +3,18 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { commandTool, runCommand } from "./command.js";
 import { searchTool, searchWorkspace } from "./search.js";
+import { inspectRevision } from "./revision.js";
 import { readText, replacementFileLimit, textLimit, unchanged, validText } from "./text-file.js";
 import { prepareReplacement } from "./replacement.js";
 import { replacementDiff } from "./review-diff.js";
 import { guardWindowsStagingLink, openWriterLock } from "./private-json.js";
 
 export const workspaceTools = [
-  searchTool,
+  atRevision(searchTool),
   commandTool,
-  { type: "function", function: { name: "read_file", description: "Read UTF-8 text up to 512 KiB. For larger files, select an inclusive 1-based range of up to 256 lines within the first 64 MiB. With only startLine, returns up to 256 lines from there.", parameters: {
+  atRevision({ type: "function", function: { name: "read_file", description: "Read UTF-8 text up to 512 KiB. For larger files, select an inclusive 1-based range of up to 256 lines within the first 64 MiB. With only startLine, returns up to 256 lines from there.", parameters: {
     type: "object", properties: { path: { type: "string" }, startLine: { type: "integer", minimum: 1 }, endLine: { type: "integer", minimum: 1 } }, required: ["path"], additionalProperties: false,
-  } } },
+  } } }),
   { type: "function", function: { name: "replace_text", description: "Propose replacing one exact, unique text span in an existing UTF-8 file up to 8 MiB. Include surrounding text if ambiguous. Line breaks match across LF and CRLF, and the file keeps its newline style.", parameters: {
     type: "object", properties: { path: { type: "string" }, oldText: { type: "string", minLength: 1 }, newText: { type: "string" } },
     required: ["path","oldText","newText"], additionalProperties: false,
@@ -22,6 +23,13 @@ export const workspaceTools = [
     type: "object", properties: { path: { type: "string" }, content: { type: "string" } }, required: ["path", "content"], additionalProperties: false,
   } } },
 ];
+
+function atRevision(tool) {
+  const {parameters,...definition} = tool.function;
+  return {...tool,function:{...definition,parameters:{...parameters,properties:{...parameters.properties,
+    revision:{type:"string",description:"Local Git ref or commit (e.g. origin/stage). Omit for working tree."},
+  }}}};
+}
 
 function isWithin(root, target) {
   const rel = path.relative(root, target);
@@ -95,6 +103,8 @@ export async function lockEdit(file) {
 
 export async function workspaceCall(call, root, approveEdit, signal, approveCommand, checkpoint,showMatchText=true) {
   const args = JSON.parse(call.arguments);
+  if (args.revision !== undefined && ["read_file","search_workspace"].includes(call.name))
+    return inspectRevision(call.name,args,root,signal);
   if (call.name === "search_workspace") return searchWorkspace(args, root, signal);
   if (call.name === "run_command") return runCommand(args, root, approveCommand, signal);
   if (!["read_file","write_file","replace_text"].includes(call.name)) throw new Error("Unknown workspace tool.");

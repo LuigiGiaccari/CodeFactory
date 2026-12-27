@@ -7,6 +7,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createEngine } from "../packages/engine/index.js";
 import { readAccounting } from "../packages/engine/sessions.js";
 import { estimateTokens } from "../packages/engine/context.js";
+import { git } from "../packages/engine/worktrees.js";
+import { createProjectConversation } from "../packages/engine/project-context.js";
 import fixture from "./conversation-fixture.cjs";
 
 async function setup(t, respond) {
@@ -29,6 +31,84 @@ function tools(...calls) {
     id:name+"-"+i,type:"function",function:{name,arguments:JSON.stringify(args)},
   }))};
 }
+
+test("an investigator follows a staged caller into a second repository and the parent can verify the handoff",async t=>{
+  const approvals = [];
+  let parentRounds = 0, workerRounds = 0;
+  const repository = "repo1 (publisher)", revision = "origin/stage";
+  const {workspace,home,engine} = await setup(t,request=>{
+    const last = request.messages.at(-1);
+    if (request.messages.some(message=>message.role === "user" && message.content === "Trace the writer")) {
+      workerRounds++;
+      const definitions = request.tools.map(tool=>tool.function);
+      assert.deepEqual(definitions.map(tool=>tool.name).sort(),["project_read","project_search","read_file","search_workspace"]);
+      assert.ok(definitions.every(tool=>tool.parameters.properties.revision));
+      assert.match(request.messages[0].content,/repo1 \(publisher\)/);
+      switch (workerRounds) {
+        case 1: return tools(["search_workspace",{revision,query:"PublishRows"}]);
+        case 2: assert.match(last.content,/caller.txt/); return tools(["read_file",{revision,path:"caller.txt"}]);
+        case 3: assert.match(last.content,/PublishRows uses chunk writer/); return tools(["project_search",{repository,revision,query:"chunk writer"}]);
+        case 4: assert.match(last.content,/writer.txt/); return tools(["project_read",{repository,revision,path:"writer.txt",startLine:2,endLine:2}]);
+        default: assert.match(last.content,/existing multi-rank route/); return {content:"The staged publisher already has a multi-rank route."};
+      }
+    }
+    parentRounds++;
+    if (parentRounds === 1) return tools(["investigate",{questions:["Trace the writer"]}]);
+    if (parentRounds === 2) assert.match(last.content,/existing|already has a multi-rank route/);
+    if (parentRounds <= 13) {
+      assert.ok(request.tools?.some(tool=>tool.function.name==="read_file"));
+      return tools(["read_file",{path:"measurements.txt",startLine:parentRounds,endLine:parentRounds}]);
+    }
+    assert.match(last.content,/measurement 13/);
+    return {content:"Verified the two repositories and measurement 13."};
+  });
+  const publisher = path.join(path.dirname(workspace),"publisher");
+  await fs.mkdir(publisher);
+  for (const [repo,file,body] of [[workspace,"caller.txt","PublishRows uses chunk writer"],[publisher,"writer.txt","chunk writer\nexisting multi-rank route\n"]]) {
+    await git(repo,["init","-q"]);
+    await fs.writeFile(path.join(repo,file),body);
+    await git(repo,["add",file]);
+    await git(repo,["-c","user.name=Test","-c","user.email=test@example.invalid","-c","commit.gpgSign=false","commit","-qm","staged version"]);
+    await git(repo,["update-ref","refs/remotes/origin/stage","HEAD"]);
+    await fs.writeFile(path.join(repo,file),"different working copy");
+  }
+  await fs.writeFile(path.join(workspace,"measurements.txt"),Array.from({length:13},(_,i)=>"measurement "+(i+1)).join("\n"));
+  const sessionId = await createProjectConversation({home,preferencesHome:home,workspace,folders:[publisher]});
+  await engine.setActPermissions({workspace,sessionId,scope:"conversation",permissions:{read:false,edit:false,commands:false,mcp:false,web:false}});
+  const result = await engine.run({workspace,sessionId,prompt:"Investigate publication",
+    approveRead:entry=>{ approvals.push(entry); return true; }});
+  assert.match(result.text,/Verified the two repositories/);
+  assert.equal(workerRounds,5);
+  assert.deepEqual(approvals.filter(entry=>entry.arguments.revision).map(entry=>entry.workspace),[workspace,workspace,publisher,publisher]);
+  assert.equal(await fs.readFile(path.join(publisher,"writer.txt"),"utf8"),"different working copy");
+});
+
+test("a large investigation batch returns bounded evidence to the parent",async t=>{
+  let summary = false;
+  const {workspace,engine}=await setup(t,request=>{
+    const last = request.messages.at(-1);
+    if (last.content === "Gather measurements")
+      return tools(["investigate",{questions:["Inspect the samples"]}]);
+    if (last.content === "Inspect the samples")
+      return tools(...Array.from({length:25},(_,i)=>["read_file",{path:"samples.txt",startLine:i+1,endLine:i+1}]));
+    if (!request.tools?.length) {
+      const history = request.messages.map(message=>message.content).join("\n");
+      assert.match(history,/sample-24/);
+      assert.doesNotMatch(history,/sample-25/);
+      summary = true;
+      return {content:"Observed 24 samples."};
+    }
+    const [report] = JSON.parse(last.content);
+    assert.equal(report.status,"completed");
+    assert.equal(report.inspections,24);
+    assert.match(report.answer,/Observed 24 samples/);
+    return {content:"Verified the samples."};
+  });
+  await fs.writeFile(path.join(workspace,"samples.txt"),Array.from({length:25},(_,i)=>"sample-"+(i+1)).join("\n"));
+  const result=await engine.run({workspace,prompt:"Gather measurements"});
+  assert.equal(result.text,"Verified the samples.");
+  assert.ok(summary);
+});
 
 test("custom agents intersect their tool list with the current mode and delegate only scoped inspections",async t=>{
   const sent=new Map(),reports=new Map(),workerTools=new Map();
