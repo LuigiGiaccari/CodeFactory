@@ -84,6 +84,9 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await first.getByRole("button",{name:"Expand table"}).click();
   assert.equal(await filter.inputValue(),"Flag");
   await expanded.getByRole("button",{name:"Reset table view"}).click();
+  await expanded.getByRole("button",{name:"Read first row",exact:true}).click();
+  assert.equal(await details.locator("dd").first().textContent(),"Flag");
+  await details.getByRole("button",{name:"Close row"}).click();
   const heading=expanded.locator("thead th").first();
   await heading.press("Enter");
   await heading.press("Enter");
@@ -101,6 +104,7 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await expanded.getByText("Column heading matched · 0 data rows").waitFor();
   await expanded.getByLabel("Matching rows only").check();
   await expanded.getByText("Column heading matched · 0 data rows").waitFor();
+  assert.equal(await expanded.getByRole("button",{name:"Search the matched column"}).innerText(),"Search Notes");
   await expanded.getByRole("button",{name:"Search the matched column"}).click();
   assert.equal(await expanded.getByLabel("Search column").inputValue(),"1");
   await expanded.getByLabel("Search column").selectOption("");

@@ -270,6 +270,28 @@ test("Desktop can confirm only the visible Windows paths without changing the sa
   assert.ok(get("gitReviewFiles").children.every(row=>row.children[0].checked));
 });
 
+test("a deferred Git patch gets its first stamp on confirmation, but an existing stamp must still match",()=>{
+  for (const prior of [undefined,"earlier","current"]) {
+    const ui=view("desktop"), get=ui.get;
+    get("gitReviewScope").value="uncommitted";
+    ui.click("gitReview");
+    const visible={id:"west",scope:"unstaged",path:"west/gauge.js",selected:true};
+    const other={id:"east",scope:"unstaged",path:"east/gauge.js",selected:true,hunks:1,stamp:"east"};
+    const show=(files,selected)=>ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,
+      selected,tokens:140,files,coverage:{reviewed:1,changes:2,hunks:1,partial:0,skipped:1}});
+    show([other,{...visible,hunks:0,stamp:prior,reason:"review limit"}],2);
+    get("gitReviewPath").value="./west/gauge.js";
+    get("gitReviewPath").oninput();
+    assert.match(get("gitReviewMatchCount").textContent,/1 of 2 visible/);
+    ui.click("runGitReview");
+    assert.deepEqual([...ui.sent.at(-1).selection],["west"]);
+    show([{...other,selected:false,hunks:0},{...visible,hunks:1,stamp:"current"}],1);
+    assert.equal(get("gitReviewConfirmVisible").disabled,prior==="earlier");
+    assert.ok(get("gitReviewFiles").children.every(row=>row.children[0].checked));
+    ui.click("closeGitReview");
+  }
+});
+
 test("Desktop distinguishes deferred, unavailable and partial Git changes in the preview",()=>{
   const ui=view("desktop");
   ui.get("gitReviewScope").value="uncommitted";
@@ -752,6 +774,32 @@ for (const client of ["desktop","editor"]) test(client+" clears sent prompts and
   type("Another draft in progress");
   ui.receive({type:"sendFailed",prompt:"Try another build"});
   assert.equal(prompt.value,"Another draft in progress");
+});
+
+test("desktop keeps two interrupted prompt edits independent from the parked draft",()=>{
+  const ui=view("desktop"), prompt=ui.get("prompt");
+  prompt.setSelectionRange=(start,end)=>{prompt.selectionStart=start;prompt.selectionEnd=end;};
+  ui.receive({type:"location",workspaceKey:"project",draftKey:"project.current",conversationKey:"selected"});
+  ui.receive({type:"ready",sessions:[],conversationKey:"selected",sessionId:"current",modelCatalog:[],presets:[],favoriteModels:[]});
+  const edit=value=>{prompt.value=value;prompt.setSelectionRange(0,0);prompt.oninput();};
+  const up=()=>prompt.form.onkeydown({target:prompt,key:"ArrowUp",preventDefault(){}});
+  edit("original");
+  up();
+  ui.receive({...ui.sent.at(-1),prompts:["newest","older"],messageIndexes:[2,0],promptNumbers:[2,1],before:null});
+  edit("first edit");
+  up();
+  edit("second edit");
+  ui.click("restoreRecalledDraft");
+  assert.equal(prompt.value,"original");
+  assert.match(ui.get("savedRecallCount").textContent,/2 unsent/);
+  ui.click("resumeRecall");
+  assert.equal(prompt.value,"second edit");
+  ui.click("revertRecalledPrompt");
+  ui.click("restoreRecalledDraft");
+  ui.click("resumeRecall");
+  assert.equal(prompt.value,"first edit");
+  ui.click("restoreRecalledDraft");
+  assert.equal(prompt.value,"original");
 });
 
 for (const client of ["desktop","editor"]) test(client+" recalls sent prompts in order and restores its unsent draft",()=>{

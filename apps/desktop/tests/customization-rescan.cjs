@@ -102,6 +102,11 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     await fs.writeFile(fresh,"Inspect a new fixture.",{flag:"wx"});
     await rescan();
     await dialog.getByRole("status").filter({hasText:"1 added, 0 removed"}).waitFor();
+    await rescan();
+    await dialog.getByRole("status").filter({hasText:"0 added, 0 removed"}).waitFor();
+    await dialog.locator("#resourceChanges").click();
+    assert.match(await page.locator("#resourceReviewList").innerText(),/fixture-new/);
+    await page.locator("#resourceDone").click();
     assert.ok(await agent.isChecked());
     await showSkills();
     await check("fixture-new").waitFor();

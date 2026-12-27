@@ -134,13 +134,20 @@
       .replace(/[↑↓←→]/g,key=>({"↑":"up","↓":"down","←":"left","→":"right"})[key]);
   }
   const isArrow=term=>["up","down","left","right"].includes(term);
+  function matchesChord(term,keys) {
+    return !/^(?:ctrl|shift|alt|meta)\+/.test(term) || shortcutQuery(keys).split(/[\s/]+/).includes(term);
+  }
   function matchesBinding(terms,name,keys,where) {
-    const binding=normalizeArrows(name+" "+keys+" "+where);
-    return terms.every(term=>isArrow(term) ? normalizeArrows(keys).split(/\W+/).includes(term) : binding.includes(term));
+    const binding=normalizeArrows(name+" "+shortcutQuery(keys)+" "+where);
+    return terms.every(term=>isArrow(term) ? normalizeArrows(keys).split(/\W+/).includes(term) : binding.includes(term) && matchesChord(term,keys));
   }
   function shortcutQuery(text) {
     return normalizeArrows(text).replace(/\bcontrol\b/g,"ctrl").replace(/\s*\+\s*/g,"+")
-      .replace(/\b(ctrl|shift|alt|meta)\s+(?=\w)/g,"$1+").trim();
+      .replace(/\b(ctrl|shift|alt|meta)\s+(?=\w)/g,"$1+").trim()
+      .replace(/\b(?:(?:ctrl|shift|alt|meta)\+){2,}(?=\w)/g,prefix=>{
+        const parts=prefix.split("+");
+        return ["ctrl","alt","shift","meta"].filter(key=>parts.includes(key)).join("+")+"+";
+      });
   }
   function shortcutRows() {
     return [
@@ -155,6 +162,10 @@
       ["Next or previous match","Enter / Shift+Enter","Transcript or table search field"],
       ["Find in table","Ctrl+F","Expanded table dialog"],
       ["Find on page","Ctrl+F","Browser page"],
+      ["Find in archive","Ctrl+F","Archived conversation"],
+      ["Next archive match","F3","Archived conversation"],
+      ["Previous archive match","Shift+F3","Archived conversation"],
+      ["Return to reading position","Esc","Archived conversation · Find"],
       ["Preview result","Space","Review queue · focused conversation"],
       ["Previous or next result","← / →","Review preview with multiple results"],
       ["Jump to change","Alt+J","Git diff review"],
@@ -319,13 +330,13 @@
     const direct = [], related = [];
     for (const action of actions) {
       const label = actionName(action).toLowerCase();
-      const visible = label + " " + shortcutText(action).toLowerCase();
+      const visible = label + " " + shortcutQuery(shortcutText(action));
       // Include the menu wording when the palette adds context to a short label.
       const menuText = action.target.matches(".workbench-menu button") ?
         (action.target.querySelector(".action-label") || action.target).textContent : "";
       const text = visible + " " + action.aliases + " " + action.scope.toLowerCase() + " " +
         (menuText+" "+(action.target.getAttribute("aria-label") || "")).toLowerCase();
-      if (!terms.every(term => text.includes(term)) || terms.length===1 && isArrow(terms[0]) &&
+      if (!terms.every(term => text.includes(term) && matchesChord(term,shortcutText(action))) || terms.length===1 && isArrow(terms[0]) &&
           !text.split(/\W+/).includes(terms[0])) continue;
       const reason = unavailable(action);
       if (reason) {

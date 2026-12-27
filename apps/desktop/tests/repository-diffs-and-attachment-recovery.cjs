@@ -162,6 +162,10 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await edit.press("Escape");
     await command("Copy");
     await command("Paste…");
+    await page.waitForFunction(()=>!document.getElementById("treeConfirm").disabled);
+    assert.deepEqual(await edit.locator("#treeName").evaluate(input=>[input.value,input.selectionStart,input.selectionEnd]),
+      ["count-copy.txt",0,10]);
+    await edit.locator("#treeName").fill("count.txt");
     await edit.locator("#treeEditNotice").filter({hasText:"already exists"}).waitFor();
     assert.ok(await edit.locator("#treeConfirm").isDisabled());
     await edit.locator("#treeName").fill("count-copy.txt");

@@ -84,6 +84,31 @@ test("line range comparison reads bounded whole lines on either side of the prev
   await assert.rejects(compare({startLine:1,endLine:2}),/512 KiB/);
 });
 
+test("identical ranges remain searchable and a finished side can only be skipped at the verified end",async t=>{
+  const {replacementDiff}=await import("../../../packages/engine/review-diff.js");
+  const {readTextPage}=await import("../../../packages/engine/text-file.js");
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-compare-end-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const long={path:"long.txt",repository:""}, short={path:"short.txt",repository:""};
+  await fs.writeFile(path.join(root,long.path),"one\ntwo\nthree\nfour");
+  await fs.writeFile(path.join(root,short.path),"one\ntwo\n");
+  const compare=(a,b)=>compareFiles({before:{...long,range:a},after:{...short,range:b}},
+    [{root,repository:""}],null,replacementDiff,readTextPage);
+  const first={startLine:1,endLine:2}, result=await compare(first,first);
+  assert.deepEqual(result.more,[true,false]);
+  const {rows,matches}=fileComparisonRows(result,new Set(),"two","all");
+  assert.equal(rows[matches[0]].after,2);
+  assert.equal(fileComparisonRows(result,new Set(),"two","changes").matches.length,0);
+  const terminal={startLine:2,endLine:2,terminalRevision:result.revisions[1]}, later={startLine:3,endLine:4};
+  const page=await compare(later,terminal);
+  assert.deepEqual(page.before,["three\n","four"]);
+  assert.deepEqual(page.after,[]);
+  assert.equal(page.afterRange.empty,true);
+  await assert.rejects(compare(later,later),/After range starts beyond the end of short.txt .*last line 2/);
+  await fs.appendFile(path.join(root,short.path),"three");
+  await assert.rejects(compare(later,terminal),/changed/);
+});
+
 test("comparison reads only permitted repository files, rejecting incomplete or binary input",async t=>{
   const {replacementDiff}=await import("../../../packages/engine/review-diff.js");
   const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-compare-"));

@@ -9,6 +9,20 @@ import {targetFile} from "../../../packages/engine/workspace.js";
 import {contextPanel} from "../context-panel.mjs";
 import language from "../language.cjs";
 
+test("desktop line links resolve only the specified workspace path and range",async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-line-links-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  await fs.writeFile(path.join(root,"ship log.txt"),"alpha\nbeta\ngamma\n");
+  for (const suffix of [":2-3","#L2-L3","#L2"]) {
+    const [item]=await workspaceMentions.searchMentions(root,"ship log.txt"+suffix);
+    const snapshot=await workspaceMentions.snapshotMention(root,item);
+    assert.equal(snapshot.text.trim(),suffix==="#L2" ? "beta" : "beta\ngamma");
+  }
+  assert.deepEqual(await workspaceMentions.searchMentions(root,"log.txt#L2"),[]);
+  await assert.rejects(workspaceMentions.searchMentions(root,"ship log.txt#L100"),/end of the file/);
+  await assert.rejects(workspaceMentions.searchMentions(root,"ship log.txt:3-1"),/range/);
+});
+
 test("mention choices are scoped to a draft and attach reviewable local snapshots",async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-mentions-"));
   t.after(()=>fs.rm(root,{recursive:true,force:true}));

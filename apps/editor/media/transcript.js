@@ -513,7 +513,7 @@ function editorCodeBlock(container, language) {
 // Use the same block and inline grammar in the packaged host without building a browser
 // document. Search only adjacent text within one rendered paragraph, cell, list item or
 // code block; keep other blocks for snippet context.
-function replySearchBlocks(source) {
+function replySearchBlocks(source,tableRows) {
   class TextNode {
     childNodes = [];
     dataset = {};
@@ -549,7 +549,10 @@ function replySearchBlocks(source) {
   function collect(node, block) {
     if (typeof node === "string") {
       if (!node) return;
-      if (previous !== block) blocks.push("");
+      if (previous !== block) {
+        if (tableRows && block.tag==="td") tableRows[blocks.length]=block.parent;
+        blocks.push("");
+      }
       blocks[blocks.length-1]+=node;
       previous=block;
       return;

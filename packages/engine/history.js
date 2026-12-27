@@ -289,13 +289,15 @@ export async function journalTurns(home,manifest,indexes,signal) {
 
 // Page through sent prompts independently of the visible transcript. Bound both
 // the number of entries and the text transferred from long conversations.
-export async function promptHistory(home,manifest,before,replyQuery) {
+export async function promptHistory(home,manifest,before,replyQuery,wholeWord=false) {
   const turns=new Map((manifest.restartTurns ?? []).map(turn=>[turn.start,turn]));
   const prompts=[], messageIndexes=[];
   const term=typeof replyQuery==="string" && replyQuery.length<=512 ? replyQuery.trim().toLowerCase() : "";
+  const word="[\\p{L}\\p{M}\\p{N}_]";
+  const bounded=term && wholeWord && new RegExp("(?<!"+word+")"+term.replace(/[.*+?^\$\{\}()|[\]\\]/g,"\\$&")+"(?!"+word+")","iu");
   const replySnippets=[];
   const page=async cursor=>{
-    return {prompts,messageIndexes,before:cursor,...(term && {replyQuery,replySnippets,replyBefore:before}),
+    return {prompts,messageIndexes,before:cursor,...(term && {replyQuery,replySnippets,replyBefore:before,...(wholeWord && {wholeWord})}),
       promptNumbers:await journalTurns(home,manifest,messageIndexes)};
   };
   let length=0, cursor, reply="";
@@ -309,7 +311,7 @@ export async function promptHistory(home,manifest,before,replyQuery) {
     if (!text.trim() || text.length>200000) { reply=""; continue; }
     if (prompts.length===20 || prompts.length && length+text.length>200000) return page(cursor);
     if (term) {
-      const at=reply.toLowerCase().indexOf(term);
+      const at=bounded ? reply.search(bounded) : reply.toLowerCase().indexOf(term);
       const prefix=at>32 ? reply.slice(at-32,at).replace(/^\S*\s+/,"") : at>0 ? reply.slice(0,at) : "";
       replySnippets.push(at<0 ? "" : prefix+reply.slice(at,at+term.length+160));
       reply="";
@@ -324,7 +326,7 @@ export async function promptHistory(home,manifest,before,replyQuery) {
 
 // Use the original journal position, even for identical prompts. Read forward
 // across sealed parts only until the reply or the next question.
-export async function promptExchange(home,manifest,index) {
+export async function promptExchange(home,manifest,index,includeIndex=false) {
   if (!Number.isSafeInteger(index) || index<0) throw Error("Choose a saved prompt.");
   let end=0, prompt;
   for (const part of [...descriptors(manifest,"messages"),null]) {
@@ -344,7 +346,7 @@ export async function promptExchange(home,manifest,index) {
       if (row.role==="user") return {prompt};
       if (row.role!=="assistant" || row.tool_calls?.length || !visibleText(row)) continue;
       const reply=visibleReplyText(row.content);
-      if (reply) return {prompt,reply:reply.slice(0,200000),truncated:reply.length>200000};
+      if (reply) return {prompt,reply:reply.slice(0,200000),truncated:reply.length>200000,...(includeIndex && {replyIndex:i})};
     }
   }
   if (!prompt) throw Error("Choose a saved prompt.");

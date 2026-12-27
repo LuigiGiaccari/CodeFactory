@@ -37,19 +37,23 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     return [name.firstElementChild, source.firstElementChild, value.firstElementChild];
   }
   const nameErrors=new WeakMap();
+  const windows=desktop && /^Win/i.test(globalThis.navigator?.platform || "");
+  const variableName=key=>windows ? key.value.toUpperCase() : key.value;
   function markDuplicateNames() {
     const keys=Array.from(env.children,row=>variableFields(row)[0]);
     const used=new Set(), duplicates=new Set();
     for (const key of keys) {
-      if (key.value && used.has(key.value)) duplicates.add(key.value);
-      used.add(key.value);
+      const name=variableName(key);
+      if (name && used.has(name)) duplicates.add(name);
+      used.add(name);
     }
     for (const key of keys) {
-      const bad=duplicates.has(key.value);
+      const bad=duplicates.has(variableName(key));
+      nameErrors.get(key).textContent=windows ? "Duplicate variable name · Windows ignores case" : "Duplicate variable name";
       nameErrors.get(key).hidden=!bad;
       key.setAttribute("aria-invalid",String(bad));
     }
-    return keys.findLast(key=>duplicates.has(key.value));
+    return keys.findLast(key=>duplicates.has(variableName(key)));
   }
   env.addEventListener("input",markDuplicateNames);
   function formState() {
@@ -216,7 +220,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     const row = document.createElement("div"), arg = input("Program argument", value);
     arg.maxLength = 8192;
     row.className = "mcp-arg-row";
-    row.append(arg, button("Remove", () => { row.remove(); omitted.clear(); showDirty(); by("mcpAddArg").focus(); }, "Remove argument"));
+    row.append(arg, button("Remove", () => { row.remove(); showDirty(); by("mcpAddArg").focus(); }, "Remove argument"));
     args.append(row);
     return arg;
   }
@@ -266,45 +270,83 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
   let acceptedCommand;
   const retain=by("mcpRetain"), quote=by("mcpQuote");
   const launcher=by("mcpLauncher"), conflicts=by("mcpConflicts");
-  const omitted=new Set();
+  const droppedPairs=new Set(), repeatedChoices=new Map();
+  function argumentFlags(values) {
+    return values.flatMap((text,i)=>{
+      const [name]=text.split("=",1);
+      if (!/^--?[a-z][\w-]*$/i.test(name)) return [];
+      const next=values[i+1];
+      const signed=/^-(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+      const length=text===name && next!==undefined && (!next.startsWith("-") || signed.test(next)) ? 2 : 1;
+      return [{name,index:i,length,label:values.slice(i,i+length).join(" ")}];
+    });
+  }
+  function selectedParts() {
+    const [executable,...values]=previewParts() || [program.value.trim()];
+    const groups=new Map(), skip=new Set();
+    for (const flag of argumentFlags(values)) {
+      if (!groups.has(flag.name)) groups.set(flag.name,[]);
+      groups.get(flag.name).push(flag);
+    }
+    const current=new Set();
+    for (const [name,flags] of groups) {
+      if (flags.length<2) continue;
+      const key=JSON.stringify(flags.map(flag=>values.slice(flag.index,flag.index+flag.length)));
+      current.add(key);
+      const label=document.createElement("label"), pick=document.createElement("select");
+      label.append("Repeated in command · "+name+" ",pick);
+      pick.append(new Option("Keep all","all"),new Option("Keep first · "+flags[0].label,"first"),
+        new Option("Keep last · "+flags.at(-1).label,"last"));
+      pick.value=repeatedChoices.get(key) || "all";
+      pick.onchange=()=>{
+        repeatedChoices.set(key,pick.value);
+        drawArguments();
+        conflicts.querySelectorAll("select")[[...current].indexOf(key)]?.focus();
+      };
+      conflicts.append(label);
+      if (pick.value==="all") continue;
+      for (const f of pick.value==="last" ? flags.slice(0,-1) : flags.slice(1)) {
+        for (let j=0;j<f.length;j++) skip.add(f.index+j);
+      }
+    }
+    for (const key of repeatedChoices.keys()) if (!current.has(key)) repeatedChoices.delete(key);
+    return [executable,...values.filter((_,i)=>!skip.has(i))];
+  }
   function previewParts() {
     return mcpCommandParts(program.value,launcher.value==="separate");
   }
   function drawArguments() {
-    const parts=previewParts() || [program.value.trim()];
+    conflicts.replaceChildren();
+    const parts=selectedParts();
     const previous=Array.from(args.children,row=>row.firstElementChild.value);
     by("mcpRetainLabel").hidden=!previous.length;
     by("mcpApplySplit").disabled=!by("mcpLauncherLabel").hidden && !launcher.value;
-    conflicts.replaceChildren();
-    const flags=values=>values.flatMap((text,i)=>{
-      const [name]=text.split("=",1);
-      if (!/^--?[a-z][\w-]*$/i.test(name)) return [];
-      const length=text===name && i+1<values.length && !values[i+1].startsWith("-") ? 2 : 1;
-      return [{name,index:i,length,label:values.slice(i,i+length).join(" ")}];
-    });
-    if (retain.value==="keep") {
-      const incoming=flags(parts.slice(1));
-      for (const old of flags(previous)) {
-        const match=incoming.find(option=>option.name===old.name);
-        if (!match) continue;
-        const row=document.createElement("div");
-        row.append("Repeated option · New "+match.label+" · Previous "+old.label+" ");
-        const skip=omitted.has(old.index);
-        row.append(button(skip ? "Restore previous" : "Drop previous",()=>{
-          for (let i=old.index;i<old.index+old.length;i++) {
-            if (skip) omitted.delete(i); else omitted.add(i);
-          }
-          drawArguments();
-          conflicts.querySelectorAll("button")[+row.dataset.index]?.focus();
-        },(skip ? "Restore previous " : "Drop previous ")+old.name));
-        row.dataset.index=String(conflicts.childElementCount);
-        conflicts.append(row);
-      }
+    const omitted=new Set();
+    const incoming=argumentFlags(parts.slice(1)), current=new Set();
+    for (const old of argumentFlags(previous)) {
+      const match=incoming.find(option=>option.name===old.name);
+      if (!match) continue;
+      const key=JSON.stringify([old,match.label]);
+      current.add(key);
+      if (droppedPairs.has(key)) for (let j=0;j<old.length;j++) omitted.add(old.index+j);
+      if (retain.value!=="keep") continue;
+      const row=document.createElement("div");
+      row.append("Repeated option · New "+match.label+" · Previous "+old.label+" ");
+      const skip=omitted.has(old.index);
+      row.append(button(skip ? "Restore previous" : "Drop previous",()=>{
+        if (skip) droppedPairs.delete(key); else droppedPairs.add(key);
+        drawArguments();
+        conflicts.querySelectorAll("button")[+row.dataset.index]?.focus();
+      },(skip ? "Restore previous " : "Drop previous ")+old.name));
+      row.dataset.index=String(conflicts.querySelectorAll("button").length);
+      conflicts.append(row);
     }
+    for (const key of droppedPairs) if (!current.has(key)) droppedPairs.delete(key);
     const all=retain.value==="replace" ? parts : [...parts,...previous.filter((_,i)=>!omitted.has(i))];
     by("mcpSplitStatus").textContent="Preview · "+(all.length-1)+(all.length===2 ? " argument" : " arguments")+". Nothing will run.";
     by("mcpPreview").textContent=all.map((part,i)=>(i ? "Argument "+i : "Executable")+" · "+
       (part || "“”")+(i>=parts.length ? " · retained" : "")).join("\n");
+    return all;
   }
   function refreshProgram() {
     review.hidden=true;
@@ -357,22 +399,18 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     program.oninput=refreshProgram;
     split.onclick=()=>{
       if (split.hidden) return;
-      omitted.clear();
-      retain.value="keep";
+      if (!retain.value) retain.value="keep";
       drawArguments();
       review.hidden=false;
       (by("mcpLauncherLabel").hidden ? by("mcpApplySplit") : launcher).focus();
     };
     retain.onchange=launcher.onchange=drawArguments;
-    args.oninput=()=>omitted.clear();
     by("mcpApplySplit").onclick=()=>{
-      const parts=previewParts() || [program.value.trim()];
-      if (retain.value==="replace") args.replaceChildren();
-      else [...args.children].forEach((row,i)=>{if (omitted.has(i)) row.remove();});
-      const previous=[...args.children];
+      const parts=drawArguments();
+      args.replaceChildren();
       acceptedCommand=program.value=parts.shift();
       for (const arg of parts) addArgument(arg);
-      for (const row of previous) args.append(row);
+
       refreshProgram();
       showDirty();
       program.focus();
@@ -391,6 +429,9 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     by("mcpEditHeading").textContent = server ? "Edit server" : "Add server";
     by("mcpName").value = server?.name ?? "";
     acceptedCommand=program.value=server?.command ?? "";
+    droppedPairs.clear();
+    repeatedChoices.clear();
+    retain.value="keep";
     if (desktop) {
       by("mcpProgram").hidden=by("mcpScope").hidden=false;
       by("mcpScope").textContent=(by("activeProfile").textContent || "Current provider profile")+
@@ -452,8 +493,9 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     }
     const duplicate=markDuplicateNames();
     if (duplicate) {
-      duplicate.focus();
-      duplicate.scrollIntoView({block:"center"});
+      const first=env.querySelector('[aria-invalid="true"]') || duplicate;
+      first.focus();
+      first.scrollIntoView({block:"center"});
       return;
     }
     const literals = Object.create(null), references = Object.create(null);

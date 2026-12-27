@@ -126,7 +126,7 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
   return items.filter(Boolean).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false,includeArchived=false,includeSession,replyBlocks,matchIn="all",matchCase=false,wholeWord=false,titleWords=false,allWords=false}={}) {
+export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false,includeArchived=false,includeSession,replyBlocks,matchIn="all",matchCase=false,wholeWord=false,titleWords=false,allWords=false,messageWords=false,sameRow=false}={}) {
   if (typeof query !== "string" || query.length > 256) throw Error("Enter up to 256 characters to search.");
   const groups = [];
   query = query.trim();
@@ -136,7 +136,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     const word="[\\p{L}\\p{M}\\p{N}_]";
     return new RegExp(wholeWord ? "(?<!"+word+")"+term+"(?!"+word+")" : term,matchCase ? "u" : "iu");
   }
-  const literal=pattern(query), words=(titleWords || allWords) && query.split(/\s+/).map(pattern);
+  const literal=pattern(query), words=(titleWords || allWords || messageWords) && query.split(/\s+/).map(pattern);
   function matchTitle(title) {
     if (!words) return match(title);
     if (!words.every(term=>term.test(title))) return;
@@ -155,21 +155,45 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
   }
   // In all-words mode each message must contain every term. The first
   // term anchors result navigation, just as it does for title searches.
-  const anchor=allWords ? words[0] : literal;
+  const anchor=allWords || messageWords ? words[0] : literal;
   const occurrences = new RegExp(anchor.source,"g"+anchor.flags);
   function matchMessage(role,text) {
-    if (!replyBlocks) return allWords ? matchTitle(text) : match(text);
-    const blocks = role === "assistant" ? replyBlocks(text) : [text];
-    if (allWords && !words.every(term=>blocks.some(block=>term.test(block)))) return;
+    if (!replyBlocks) return allWords || messageWords ? matchTitle(text) : match(text);
+    const rows=allWords && words.length>1 ? [] : undefined;
+    const blocks = role === "assistant" ? replyBlocks(text,rows) : [text];
+    if ((allWords || messageWords) && !words.every(term=>blocks.some(block=>term.test(block)))) return;
+    let splitRows=false, matchingRows;
+    if (rows?.length) {
+      // Use the rendered table structure so inline Markdown, empty cells and
+      // escaped pipes cannot move a term into another record.
+      const cells=new Map();
+      rows.forEach((key,i)=>{
+        if (!cells.has(key)) cells.set(key,[]);
+        cells.get(key).push(blocks[i]);
+      });
+      const hasTerms=values=>words.every(term=>values.some(value=>term.test(value)));
+      matchingRows=new Set([...cells.keys()].filter(key=>hasTerms(cells.get(key))));
+      splitRows=!matchingRows.size && hasTerms(blocks.filter((_,i)=>rows[i]));
+    }
+    if (sameRow && !matchingRows?.size) return;
     let offset=0, snippet, count=0;
-    for (const block of blocks) {
+    for (const [i,block] of blocks.entries()) {
+      if (sameRow && !matchingRows.has(rows[i])) { offset+=block.length+1; continue; }
       for (const found of block.matchAll(occurrences)) {
         if (!snippet) snippet=snippetAt(blocks.join(" "),offset+found.index,found[0]);
         count++;
+        if (sameRow) {
+          // One stop per record, even when the anchor repeats in that row.
+          // The archive reader joins blocks with two newlines instead of a space.
+          if (archivedOnly) (snippet.rowAnchors??=[]).push(offset+i+found.index);
+          matchingRows.delete(rows[i]);
+          break;
+        }
       }
       offset+=block.length+1;
     }
     // Keep result paging bounded by messages, even for a frequent term in a long log.
+    if (splitRows) snippet.splitRows=true;
     if (count>1) snippet.occurrences=count;
     return snippet;
   }
@@ -196,7 +220,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     }) : session;
     if (!display || (current && includeSession && !includeSession({sessionId,...display}))) continue;
     const {title,pinned,section,sidebarProjectId} = display;
-    const titleMatch = before === undefined && !evidenceFor && (matchIn==="all" || matchIn==="title") && matchTitle(title || "");
+    const titleMatch = !sameRow && before === undefined && !evidenceFor && (matchIn==="all" || matchIn==="title") && (titleWords || allWords ? matchTitle(title || "") : match(title || ""));
     const group = {sessionId,title,...(archived && {archived}),...(pinned && {pinned}),...(section && {section}),
       ...(sidebarProjectId !== undefined && {sidebarProjectId}),titleMatch,matches:[]};
     if (titleMatch) {

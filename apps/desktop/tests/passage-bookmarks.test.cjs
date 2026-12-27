@@ -1,6 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {samePassage,readBookmarks,selectedPassage}=require("../media/passage-bookmarks.js");
+const {samePassage,readBookmarks,selectedPassage,bookmarkExcerpt,restoreBookmark}=require("../media/passage-bookmarks.js");
 
 test("passage positions preserve repeated text and inline formatting",()=>{
   const text="calibrate twice then calibrate twice";
@@ -15,10 +15,31 @@ test("passage positions preserve repeated text and inline formatting",()=>{
   assert.ok(!samePassage(item,{...item,text:"changed"}));
 });
 
+test("table excerpts retain cell boundaries without changing the saved jump range",()=>{
+  const rows=[{},{}], cell=row=>({parentElement:rows[row]});
+  const first=cell(0), second=cell(0), next=cell(1);
+  const nodes=[["Sensor ",first],["12",first],["Ready",second],["Spare",next]]
+    .map(([data,value])=>({data,length:data.length,parentElement:{closest:()=>value}}));
+  const item={index:5,start:3,text:"sor 12ReadySp"};
+  assert.equal(bookmarkExcerpt({nodes},item),"sor 12 · Ready\nSp");
+  assert.equal(item.text,"sor 12ReadySp");
+  assert.equal(item.start,3);
+});
+
+test("undo restores two passages in order without duplicating an existing selection",()=>{
+  const entries=[1,3,5].map(index=>({index,start:0,text:"Recheck",label:"Later",turn:(index+1)/2}));
+  const items=entries.slice();
+  const first={index:1,item:items.splice(1,1)[0]}, second={index:0,item:items.shift()};
+  assert.equal(restoreBookmark(items,second),0);
+  assert.equal(restoreBookmark(items,first),1);
+  assert.equal(restoreBookmark(items,first),1);
+  assert.deepEqual(items,entries);
+});
+
 test("bookmark data round-trips text and labels and rejects invalid stored items",()=>{
   const rows=[{index:3,start:0,text:"Use the spare gauge",label:"Fallback"}];
   assert.deepEqual(readBookmarks(null),[]);
   assert.deepEqual(readBookmarks(JSON.stringify(rows)),rows);
-  for (const patch of [{index:3.5},{start:-2},{text:" "},{label:null}])
+  for (const patch of [{index:3.5},{start:-2},{text:" "},{label:null},{excerpt:3},{context:null},{turn:-1}])
     assert.throws(()=>readBookmarks(JSON.stringify([{...rows[0],...patch}])),/Invalid bookmark/);
 });

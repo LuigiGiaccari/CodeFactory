@@ -51,6 +51,11 @@ module.exports = async function memoryDrafts(page,app) {
   assert.equal(await text.inputValue(),edited);
   assert.match(await active.innerText(),/Unsaved/);
   const query=dialog.locator("#memoryQuery"), filter=dialog.locator("#memoryFilter");
+  await query.fill("reviewed private");
+  assert.equal(await active.getAttribute("data-note-id"),id);
+  await dialog.locator("#memoryNext").click();
+  assert.equal(await text.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),"private");
+  assert.equal(await text.inputValue(),edited);
   await query.fill("REVIEWED");
   assert.equal(await active.getAttribute("data-note-id"),id);
   assert.match(await active.innerText(),/….*reviewed/);
@@ -77,6 +82,7 @@ module.exports = async function memoryDrafts(page,app) {
   await page.keyboard.press("Escape");
   if (process.env.CODEFACTORY_QA_SCREENSHOT_DIR)
     await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"memory-unsaved-notes.png")});
+  assert.equal(await leave.locator("#memoryDraftReview button").count(),2);
   await leave.getByRole("button",{name:"Keep editing"}).click();
   await newNote.click();
   assert.equal(await text.inputValue(),fresh);

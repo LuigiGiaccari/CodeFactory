@@ -464,6 +464,12 @@ body.side-collapsed #workspaceSidebar { display:none }
 #staggerPlan {max-height:40vh; overflow:auto}
 #scheduleOverlap details,#scheduleRepeatConflicts,#scheduleSpacing,#staggerScope { margin-block:6px; font-size:var(--type-meta); overflow-wrap:anywhere }
 #scheduleOverlap summary,#scheduleRepeatConflicts summary { cursor:pointer; font-weight:600 }
+#staggerException,#staggerMoved,#scheduleSearchRuns {margin-block:8px;font-size:var(--type-meta);overflow-wrap:anywhere}
+#staggerMoved summary {cursor:pointer;color:var(--accent)}
+#staggerMoved ol {max-height:24vh;overflow:auto}
+#staggerException button {margin:4px}
+#scheduleRepeatConflicts > div, #scheduleRepeatConflicts details div {color:var(--text);padding:5px 0}
+#workspaceSchedulePreview > small {display:block;margin-block:4px}
 #scheduleRepeatConflicts,#staggerScope { color:var(--accent) }
 #scheduleOverlap small { color:var(--secondary) }
 #staggerPlan li { margin-block:10px; overflow-wrap:anywhere }
@@ -588,7 +594,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 #quickOpenPreview:has(.quick-line-target) #quickOpenPreviewStatus { font-size:.8rem }
 .quick-repair { max-height:6rem; overflow:auto; display:flex; flex-wrap:wrap; gap:5px; margin-top:7px }
 #quickOpenRangeActions:not([hidden]) { display:flex; gap:5px; flex-wrap:wrap; flex:none }
-#quickOpenRangeActions #quickOpenAttach { background:var(--accent); color:var(--on-accent) }
+#quickOpenRangeActions:not(:has(#quickSubset button[data-checked])) #quickOpenAttach,
+#quickOpenRangeActions #quickSubset button[data-checked] { background:var(--accent); color:var(--on-accent) }
 #quickOpenPreviewText:empty { display:none }
 #quickOpenPreviewText {
   position:relative; margin:4px 0 0; width:100%; overflow:auto; min-height:4lh; height:min(19lh,53dvh);
@@ -977,12 +984,15 @@ body.side-collapsed #workspaceSidebar { display:none }
 #reviewPreviewFiles { color:var(--accent); font:inherit; border:0; background:none; padding:2px }
 #reviewPreviewFiles:enabled { text-decoration:underline; text-underline-offset:3px }
 #reviewPreviewFiles:disabled { color:inherit }
-#reviewFilesDialog { width:min(48rem,calc(100vw - 24px)); max-height:85dvh }
+#reviewFilesDialog { width:48rem; max-width:calc(100vw - 24px); max-height:85dvh }
+#reviewFilesDialog .review-hit-buttons { display:inline-flex; gap:4px }
 #reviewFilesDialog form { margin:0 }
 #reviewFilesDialog h2 { font:600 var(--type-heading) var(--ui); overflow-wrap:anywhere }
 .review-search { display:flex; align-items:center; flex-wrap:wrap; gap:5px; margin-block:7px; font-size:var(--type-meta) }
 .review-search input[type=search] { min-width:8rem; flex:1; padding:6px; margin:0 }
 .review-search label { display:flex; gap:4px; align-items:center; white-space:nowrap; margin-inline-end:5px }
+#reviewPatchPath { max-width:15rem }
+.review-search label[hidden] { display:none }
 #reviewLogQuery { min-width:7rem }
 #reviewLogCopy { margin-inline-start:auto }
 #reviewCommandMatches button, #reviewRestoreQuery { overflow-wrap:anywhere; max-width:100%; white-space:normal; text-align:start }
@@ -1026,11 +1036,12 @@ body.side-collapsed #workspaceSidebar { display:none }
 #reviewPreviewFailure { border-top:1px solid var(--side-edge); padding-top:10px; margin-top:12px; font:var(--type-control) var(--ui) }
 #reviewPreviewFailure code { display:block; white-space:pre-wrap; margin-top:6px; font-family:var(--mono) }
 .review-preview-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:4px }
-#archiveReader { width:min(48rem,calc(100vw - 32px)); max-height:85dvh; overflow:auto }
+#archiveReader { width:48rem; max-width:calc(100vw - 32px); max-height:85dvh; overflow:auto }
 #archiveReaderTitle { margin-inline-end:auto; min-width:0; overflow-wrap:anywhere }
 #archiveReader .side-heading form { margin:0 }
 #archiveFindToggle[aria-expanded=true], #archiveMatches .reader-query:has(input[hidden]) { display:none }
-#archiveMatches .reader-query { flex-basis:8rem }
+#archiveMatches .reader-query { flex-basis:14rem }
+#archiveMatches .archive-navigation { display:inline-flex; gap:4px }
 #archivePath { margin-block:3px; font:var(--type-meta) var(--ui); color:var(--secondary) }
 #archivePath summary { cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 #archivePath code { display:block; margin-top:4px; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text) }
@@ -1389,6 +1400,9 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #fileReader #sidePreviewPane:not([data-selection]) :is(#sideSelectionCount,.side-selection-actions) { display:none }
 #fileReader :is(#sidePreviewStatus,#sideSelectionStatus):empty { display:none }
 #fileReader #sidePreviewPane:not([hidden]) { display:flex; flex-direction:column; align-items:flex-start; flex:1; overflow:auto }
+#sideRecordedCompare { align-self:stretch; max-height:35%; overflow:auto; flex:none; margin:4px 0; padding:6px; background:var(--field); border-radius:6px; font-size:var(--type-meta) }
+#sideRecordedCompare summary { color:var(--accent); cursor:pointer }
+#sideRecordedCompare pre { margin:5px 0; white-space:pre-wrap; overflow-wrap:anywhere }
 #fileReader .side-code-preview { align-self:stretch; flex:1 0 8rem }
 #fileReader #sideFilePreview { height:100%; min-height:0; max-height:none; field-sizing:fixed }
 #fileReader .reader-location, #fileReader .side-selection-actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px 9px; align-self:stretch }
@@ -1920,6 +1934,9 @@ body.compact-diff #workspaceSidebar { display:none }
 #treeEdit small { color:var(--secondary) }
 #treeName { display:block; width:100%; margin-top:4px; padding:7px 9px; font:400 var(--type-control) var(--ui); border:1px solid var(--side-edge); border-radius:5px; background:var(--field); color:var(--text) }
 #treeName[hidden], #treeEditNotice:empty { display:none }
+#treeEditSummary { margin:10px 0; overflow-wrap:anywhere; font-size:var(--type-meta) }
+#treeEditSummary details { margin-top:5px; max-height:8rem; overflow:auto }
+#treeEditSummary summary { color:var(--accent); cursor:pointer }
 #treeEditNotice { margin:8px 0; color:var(--review-error); overflow-wrap:anywhere }
 #treeEdit footer { display:flex; gap:8px; justify-content:flex-end; margin-top:14px }
 #treeEdit #treeConfirm { background:var(--accent); color:var(--canvas); padding:6px 12px; border-radius:6px }
@@ -1944,6 +1961,10 @@ body.compact-diff #workspaceSidebar { display:none }
   content:attr(data-location) / ""; grid-column:1/-1; padding:7px 8px; overflow-wrap:anywhere;
   background:color-mix(in srgb,var(--text) 5%,var(--surface)); color:var(--secondary); font:600 var(--type-meta) var(--ui);
 }
+#draftsList .draft-pick-label { display:flex; gap:4px; align-items:center; font:500 var(--type-meta) var(--ui); padding:4px 8px; cursor:pointer }
+#draftsList .draft-pick-label input { width:1em; margin:0 }
+#draftsList li:has(.draft-pick:checked) { background:var(--side-selected) }
+#savePickedDrafts { align-self:start; background:var(--accent); color:var(--canvas); font-weight:600 }
 #draftsList .draft-storage { text-align:end; align-self:center; white-space:normal; overflow-wrap:anywhere }
 #draftsList .draft-attachments { grid-column:1/-1; margin:0 8px 8px; font:500 var(--type-meta) var(--ui); color:var(--accent) }
 #draftsList .draft-attachments summary { width:fit-content; cursor:pointer; padding-block:3px }
@@ -1996,6 +2017,8 @@ body.compact-diff #workspaceSidebar { display:none }
 #projectScopePreview { display:block; font-size:var(--type-meta); overflow-wrap:anywhere; max-height:4.5em; overflow:auto }
 #sideProjectsPane #projectChats .project-match-group { flex-wrap:wrap }
 .project-search-options { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:var(--type-meta) }
+#projectChatSource { width:auto; font:inherit; margin:0; padding:2px 6px }
+#archiveMatches .project-search-options input { flex:none; width:1em; height:1em; padding:0; appearance:auto }
 .project-search-options label { display:flex; align-items:center; gap:4px }
 #projectChats .project-match-group details[open] summary {
   position:sticky; top:0; z-index:2; background:var(--side-bg); overflow-wrap:anywhere; line-height:1.35;

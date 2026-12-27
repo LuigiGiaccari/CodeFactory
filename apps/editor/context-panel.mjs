@@ -204,6 +204,13 @@ export function contextPanel(api,getEngine,post) {
           excerpt.lines.length>0 && excerpt.lines.length<=256 && excerpt.lines.every(Number.isSafeInteger) &&
           [0,1,2,3,5].includes(excerpt.padding) && typeof excerpt.revision==="string")
         ref.excerpt={...excerpt,name:item.name,path:range.path,repository:range.repository};
+      // Coverage includes actual padding, but never a partial line. Keep it
+      // separate from editable search hits and out of send/retry references.
+      const revision=ref.excerpt?.revision || range?.revision;
+      if (item.kind==="selection" && typeof revision==="string" && !range.startColumn && range.endColumn===undefined &&
+          item.startLine>0 && item.startLine<=item.endLine && item.endLine-item.startLine<256)
+        ref.coverage={path:range.path,repository:range.repository,revision,
+          lines:Array.from({length:item.endLine-item.startLine+1},(_,i)=>item.startLine+i)};
     }
     const paths=Array.from(attachments.values(),item=>item.sourcePath);
     const diffKeys=Array.from(attachments.values()).filter(item=>item.kind==="text" && item.name.startsWith("Diff · "))
@@ -243,16 +250,19 @@ export function contextPanel(api,getEngine,post) {
     if (revision===fingerprint(item)) return {status:"current"};
     return {status:item.keptRevision===revision ? "kept" : "changed",revision,current};
   }
-  async function checkSources({draftKey:key,request}) {
+  async function checkSources({draftKey:key,request,batch}) {
     if (!key || key!==draftKey || !Number.isSafeInteger(request)) return;
     const snapshot=attachments;
     // Checks run outside the foreground queue. Only the preview may send file contents.
-    await Promise.all(Array.from(snapshot,async ([id,item])=>{
+    const checked=await Promise.all(Array.from(snapshot,async ([id,item])=>{
       if (!canCheck(item)) return;
       const {status}=await compareSource(item);
-      if (snapshot===attachments && key===draftKey) post("attachmentChecked",{draftKey:key,id,request,status,
-        ...(isDiff(item) && {diff:true})});
+      const result={id,status,...(isDiff(item) && {diff:true})};
+      if (!batch && snapshot===attachments && key===draftKey) post("attachmentChecked",{draftKey:key,request,...result});
+      return result;
     }));
+    if (batch && snapshot===attachments && key===draftKey)
+      post("attachmentChecked",{draftKey:key,request,results:checked.filter(Boolean)});
   }
   async function reviewSource(message,item) {
     if (!canCheck(item)) return;
@@ -400,7 +410,9 @@ export function contextPanel(api,getEngine,post) {
       if (id===ids[0]) for (const excerpt of items) append(next,excerpt);
       if (!ids.includes(id)) next.set(id,item);
     }
-    await replace(next);
+    const combined=replacing.consolidate && items.length===1 && ids.length>1;
+    await replace(next,combined ? {id:ids[0],previous:attachments,replacementIds:[...next.keys()].filter(id=>!attachments.has(id)),
+      batch:true,label:"one range in place of "+ids.length+" excerpts"} : undefined);
   }
   async function chooseFiles(files,imagesOnly,prior) {
     const key=draftKey, snapshot=attachments;
@@ -415,7 +427,12 @@ export function contextPanel(api,getEngine,post) {
     const warnings=versions.map((v,i)=>!v ? "Unavailable. Choose the file again." :
       prior && prior.versions[i]!==v ? "Changed on disk. Choose the file again to confirm its new contents." : "");
     pendingBatch={files,imagesOnly,token,draftKey,attachments,names,versions,warnings};
-    post("chooseBatch",{token,files:names,warnings,items:references(),room:8-attachments.size});
+    // Estimate text volume from existing metadata. Do not read unselected files.
+    const incomingTokens=versions.map((v,i)=>!v || imagesOnly || /\.(png|jpe?g|gif|webp|bmp)$/i.test(files[i]) ?
+      null : Math.ceil(Number(v.split(":")[2])/4));
+    const existingTokens=Array.from(attachments.values(),item=>typeof item.text==="string" ?
+      Math.ceil(Buffer.byteLength(item.text)/4) : null);
+    post("chooseBatch",{token,files:names,warnings,items:references(),room:8-attachments.size,incomingTokens,existingTokens});
   }
   async function addFiles(files,imagesOnly=false,choice) {
     if (!files.length) return;
@@ -746,7 +763,9 @@ export function contextPanel(api,getEngine,post) {
           if (message.draftKey!==draftKey || typeof message.query!=="string" || !message.query || message.query.length>512) break;
           // Scan only the snapshots already attached to this composer. Do not
           // open disk files or send bodies from unselected files to the UI.
-          const pattern=new RegExp(message.query.replace(/[.*+?^\$\{\}()|[\]\\]/g,"\\$&"),"giu");
+          const literal=message.query.replace(/[.*+?^\$\{\}()|[\]\\]/g,"\\$&");
+          const source=message.word ? "(?<![\\p{L}\\p{M}\\p{N}_])"+literal+"(?![\\p{L}\\p{M}\\p{N}_])" : literal;
+          const pattern=new RegExp(source,message.matchCase ? "gu" : "giu");
           const names=attachmentNames(attachments);
           const results=Array.from(attachments,([id,item],i)=>{
             const name=item.sourceRange?.path || item.sourcePath || names[i];
