@@ -858,7 +858,7 @@ export function createChatHost(api) {
               await instance.setCustomizationEnabled({workspace,kind:message.kind,id:message.id,ids:message.ids,enabled:message.enabled});
             }
             const items=await instance.customizationCatalog({workspace,sessionId,mode,model:message.model || undefined,
-              includeSummary:message.includeSummary===true,
+              includeSummary:message.includeSummary===true,includeInstructions:message.includeInstructions===true,
               profile:message.profile || undefined,editorTools:api.editorContext?.tools,listOpenConversations:api.listOpenConversations,
               sideQuestion:message.sideQuestion===true});
             const selection=draftCustomizations ?? await instance.customizationSelection({workspace,sessionId});
@@ -1050,11 +1050,19 @@ export function createChatHost(api) {
           if (!sessionId) await refreshSession(result.sessionId);
           post("projectActionResult",{workspace,id:result.job.id});
         } catch (error) { post("projectActionResult",{workspace,error:error.message}); }
+      } else if (message.type==="treeSourceDiff") {
+        try {
+          if (!baseWorkspace) throw Error("Choose a Git workspace first.");
+          const instance=await getEngine();
+          const info=await instance.worktreeSourceDiff({workspace:baseWorkspace,kind:message.kind,path:message.path});
+          post("treeSourceResult",{ticket:message.ticket,...info});
+        } catch (error) { post("treeSourceResult",{ticket:message.ticket,error:error.message}); }
       } else if (message.type==="treeBase") {
         try {
           if (!baseWorkspace) throw Error("Choose a Git workspace first.");
           const instance=await getEngine();
-          const info=await instance.worktreeBase({workspace:baseWorkspace,baseRef:message.baseRef||undefined,details:message.details===true});
+          const info=await instance.worktreeBase({workspace:baseWorkspace,baseRef:message.baseRef||undefined,details:message.details===true,
+            title:message.title,suffix:message.suffix});
           post("treeBaseResult",{ticket:message.ticket,...info});
         } catch (error) { post("treeBaseResult",{ticket:message.ticket,error:error.message}); }
       } else if (["trees","treeCreate","treeUse","treePrimary","treeApply","treeRemove","treePublish"].includes(message.type)) {
@@ -1062,7 +1070,7 @@ export function createChatHost(api) {
         const instance=await getEngine();
         let notice;
         const fields={workspace:baseWorkspace,id:message.id};
-        if (message.type==="treeCreate") await selectTree(await instance.createWorktree({workspace:baseWorkspace,title:message.title,baseRef:message.baseRef||undefined,expectedBase:message.expectedBase}));
+        if (message.type==="treeCreate") await selectTree(await instance.createWorktree({workspace:baseWorkspace,title:message.title,baseRef:message.baseRef||undefined,expectedBase:message.expectedBase,suffix:message.suffix}));
         if (message.type==="treePrimary") await selectTree(undefined);
         if (message.type==="treeUse") {
           const selected=(await instance.worktrees(fields)).find(t=>t.id===message.id);

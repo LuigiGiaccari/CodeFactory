@@ -8,6 +8,16 @@ exports.verify=async function verify(page,desktop=false) {
   await dialog.getByLabel("Name",{exact:true}).fill("sample");
   await dialog.getByLabel("Collection URL").fill("https://ado.example.invalid/tfs/Collection");
   if (desktop) {
+    await dialog.locator("#adoCollection").fill("https://ado.example.invalid/tfs/Collection/Sample/_git/example");
+    await dialog.locator("#adoCollectionHint button").click();
+    assert.equal(await dialog.locator("#adoRepository").inputValue(),"example");
+    assert.equal(await dialog.locator("#adoCollection").inputValue(),"https://ado.example.invalid/tfs/Collection");
+    await dialog.locator("#adoPatEnv").fill("$env:AZURE_DEVOPS_PAT");
+    await dialog.locator("#adoTokenHint button").click();
+    await dialog.locator("#adoDefaults summary").click();
+    await dialog.press("Escape");
+    await page.locator("#settingsKeepEditing").click();
+    assert.equal(await dialog.locator("#adoProject").inputValue(),"Sample");
     assert.ok(await dialog.locator("#adoProject").isHidden());
     assert.ok(await dialog.locator("#adoTest").isHidden());
     await dialog.locator("#adoDefaults summary").click();
@@ -17,6 +27,13 @@ exports.verify=async function verify(page,desktop=false) {
   await dialog.getByRole("button",{name:"Save connection"}).click();
   await dialog.locator("#adoStatus").filter({hasText:"Saved."}).waitFor();
   assert.equal(await dialog.getByLabel("Connection",{exact:true}).inputValue(),"sample");
+  if (desktop) {
+    await dialog.locator("#adoCollection").fill("https://ado.example.invalid/tfs/NewCollection");
+    await dialog.locator("#adoSaved").selectOption("");
+    await page.locator("#settingsKeepEditing").click();
+    assert.equal(await dialog.locator("#adoSaved").inputValue(),"sample");
+    assert.equal(await dialog.locator("#adoCollection").inputValue(),"https://ado.example.invalid/tfs/NewCollection");
+  }
   await dialog.getByLabel("Sign-in").selectOption("windows");
   assert.ok(await dialog.getByLabel("PAT environment variable").isDisabled());
   await dialog.getByRole("button",{name:"Remove connection"}).click();

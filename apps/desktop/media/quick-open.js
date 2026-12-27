@@ -58,7 +58,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
   let generation = 0, timer, pending, selected = -1, line, column, endLine, acceptFirst = false;
   let recent = [];
   let awaitingWorkspace = false;
-  let previewTimer, previewVersion = 0, splitRange;
+  let previewTimer, previewVersion = 0, splitRange, draft=[];
   const refresh=by("quickRefresh"), clamp=by("quickClamp"), partBar=by("quickParts");
   function navigate(query) {
     input.value=query;
@@ -112,58 +112,87 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
       openFile(path,undefined,undefined,undefined,repository,repositoryLabel);
     };
   }
-  function repairRange(query) {
-    const parts=/^(.+):(\d+)-(\d+)$/.exec(query);
-    if (!parts) return;
-    const [,path,a,b]=parts,start=Number(a),end=Number(b);
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start<1 || end-start<256) return;
-    const actions=document.createElement("div");
-    actions.className="quick-repair";
-    const pieces=[[start,start+255],[start+256,end]].map(([first,last])=>({
-      first,last,query:path+":"+first+(last>first ? "-"+last : "")
-    }));
-    for (const {first,last,query} of pieces) {
+  // Keep the search results and the exact selected repository/path. Repeating
+  // a basename query when moving to another part can select a different file.
+  function showPart(part) {
+    line=part.first;
+    endLine=part.last;
+    input.value=referenceFor(line,endLine);
+    status.textContent="";
+    setPreview(true);
+  }
+  async function planRange(option,ticket) {
+    const {path,repository}=option.dataset, {start,end}=splitRange;
+    let available=end;
+    status.textContent="Checking lines in "+option.title+"…";
+    try {
+      // A one-line read at the requested end bounds the plan even for paged files.
+      const tail=await peek(path,repository,end,end);
+      available=Math.min(end,tail.lastLine ?? (tail.text ? tail.text.replace(/(?:\r\n|\n|\r)$/,"").split(/\r\n?|\n/).length : 0));
+    } catch (error) {
+      const total=error.message.match(/Range starts beyond the end of the file \((\d+) lines\)/)?.[1];
+      if (!total) throw error;
+      available=Number(total);
+    }
+    if (ticket!==previewVersion || !dialog.open) return;
+    if (start>available) {
+      status.textContent=option.title+" ends at line "+available+". Change the starting line.";
+      return;
+    }
+    const pieces=[];
+    for (let first=start;first<=available;first+=256)
+      pieces.push({first,last:Math.min(available,first+255)});
+    splitRange.pieces=pieces;
+    status.textContent=option.title+" · "+(available<end ? "File ends at "+available+". " : "")+
+      (pieces.length===1 ? "One valid range" : pieces.length+" parts · up to 256 lines each");
+    const choices=document.createElement("span");
+    choices.className="quick-repair";
+    for (const [i,part] of pieces.entries()) {
       const button=document.createElement("button");
       button.type="button";
-      button.textContent=(first===start ? "Use lines " : "Review remainder ")+first+"–"+last;
-      button.onclick=()=>{
-        if (end-start<512) splitRange={pieces,attached:new Set()};
-        navigate(query);
-      };
-      actions.append(button);
+      button.textContent=(i ? "Part "+(i+1)+" · " : "Use lines ")+part.first+"–"+part.last;
+      button.onclick=()=>showPart(part);
+      choices.append(button);
     }
-    status.append(actions);
+    status.append(choices);
   }
   function offerRange(file,start,end) {
     const ticket=previewVersion, location=referenceFor(start,end)+(column ? ":"+column : "");
     const {path,repository}=results.children[selected].dataset;
     actions.hidden=add.hidden=reference.hidden=false;
     const slots=8-by("attachment").childElementCount, full=slots<1;
-    const split=splitRange, key=JSON.stringify([path,repository]), current=split?.pieces.find(part=>part.first===start && part.last===end);
-    const attached=part=>split.attached.has(key+":"+part.first);
-    add.disabled=full || !!(current && attached(current));
-    add.textContent=current && attached(current) ? "Attached" : full ? "No free slots" :
+    const split=splitRange, current=split?.pieces?.find(part=>part.first===start && part.last===end);
+    const attached=part=>draft.some(({excerpt})=>excerpt && excerpt.revision===file.revision &&
+      excerpt.path===path && (excerpt.repository||"")===(repository||"") && excerpt.padding===0 &&
+      excerpt.lines.length===part.last-part.first+1 && excerpt.lines.every((n,i)=>n===part.first+i));
+    const present=attached({first:start,last:end});
+    add.disabled=full || present;
+    add.textContent=present ? "Attached" : full ? "No free slots" :
       "Add "+(start===end ? "line "+start : "lines "+start+"–"+end)+" to draft";
     if (current) {
       partBar.hidden=false;
+      const pending=split.pieces.filter(part=>!attached(part));
+      status.textContent="Requested "+split.start+"–"+split.end+" · "+(split.pieces.length-pending.length)+
+        " of "+split.pieces.length+" attached · "+slots+" free slots";
       for (const part of split.pieces) {
         const button=document.createElement("button");
         button.type="button";
         button.textContent=part.first+"–"+part.last+(attached(part) ? " · Attached" : "");
         button.setAttribute("aria-pressed",String(part===current));
-        button.onclick=()=>navigate(part.query);
+        button.onclick=()=>showPart(part);
         partBar.append(button);
       }
-      if (!split.pieces.some(attached)) {
-        const both=document.createElement("button");
-        both.type="button";
-        both.disabled=slots<2;
-        both.textContent=slots<2 ? "Both need 2 slots" : "Add both";
-        both.onclick=()=>submit(split.pieces);
-        partBar.append(both);
+      if (pending.length && split.pieces.length>1) {
+        const all=document.createElement("button");
+        all.type="button";
+        all.disabled=slots<pending.length;
+        all.textContent=all.disabled ? "Need "+pending.length+" slots" :
+          pending.length===2 && split.pieces.length===2 ? "Add both" : "Add remaining ("+pending.length+")";
+        all.onclick=()=>submit(pending);
+        partBar.append(all);
       }
     }
-    add.title=full ? "Remove an attachment to make room." : "Attach these lines without sending your draft";
+    add.title=present ? "This range is already in your draft." : full ? "Remove an attachment to make room." : "Attach these lines without sending your draft";
     reference.title="Copy "+location;
     reference.onclick=async()=>{
       try {
@@ -178,7 +207,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
       if (ticket!==previewVersion || !dialog.open) return;
       dialog.inert=true;
       try {
-        if (parts.length>1) {
+        if (parts.length>1 || parts[0].first!==start) {
           const {first,last}=parts.at(-1), other=await peek(path,repository,first,last);
           if (other.revision!==file.revision) throw Error("The file changed. Refresh the preview before attaching.");
           const available=other.lastLine ?? other.text.replace(/(?:\r\n|\n|\r)$/,"").split(/\r\n?|\n/).length;
@@ -188,8 +217,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
         await attach(parts.map(({first,last})=>({path,repository,revision:file.revision,startLine:first,endLine:last,
           lines:Array.from({length:last-first+1},(_,i)=>first+i),padding:0})));
         if (ticket!==previewVersion) return;
-        if (current) for (const part of parts) split.attached.add(key+":"+part.first);
-        if (!current || split.pieces.every(attached)) dialog.close();
+        if (!current || split.pieces.every(p=>attached(p) || parts.some(part=>part.first===p.first))) dialog.close();
         else updatePreview(results.children[selected]);
       } catch (error) {
         if (ticket===previewVersion) {
@@ -270,7 +298,16 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
     refresh.hidden=clamp.hidden=partBar.hidden=true;
     actions.hidden=whole.hidden=lastLine.hidden=add.hidden=reference.hidden=true;
     notice.textContent="";
-    if (preview.hidden || !option) return;
+    if (!option) return;
+    if (splitRange && !line) {
+      splitRange.pieces=undefined;
+      status.textContent="Checking file…";
+      previewTimer=setTimeout(()=>planRange(option,ticket).catch(error=>{
+        if (ticket===previewVersion) status.textContent=error.message;
+      }),100);
+      return;
+    }
+    if (preview.hidden) return;
     heading.textContent=heading.title=option.title;
     notice.textContent="Loading preview…";
     const target=line ?? recent[selected]?.atLine;
@@ -308,6 +345,10 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
   function select(index) {
     results.children[selected]?.setAttribute("aria-selected","false");
     const option = results.children[index];
+    if (selected>=0 && selected!==index && splitRange && line) {
+      input.value=splitRange.query;
+      line=endLine=undefined;
+    }
     selected = option ? index : -1;
     updatePreview(option);
     if (!option) { input.removeAttribute("aria-activedescendant"); return; }
@@ -318,11 +359,17 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
   function choose(index) {
     const option = results.children[index],path = option?.dataset.path;
     if (!path) return;
+    if (splitRange && !line) {
+      if (selected!==index) select(index);
+      else if (splitRange.pieces?.length) showPart(splitRange.pieces[0]);
+      return;
+    }
     const saved = recent[index];
     dialog.close();
     openFile(path,line,column,saved,option.dataset.repository,option.dataset.repositoryLabel,endLine);
   }
   function reset() {
+    splitRange=undefined;
     generation++;
     clearTimeout(timer);
     results.replaceChildren();
@@ -388,7 +435,9 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
     }
     const query=input.value.trim().replace(/^((?![a-z]+:\/\/).+)#L([1-9]\d*)(?:-L([1-9]\d*))?$/i,
       (_,path,first,last)=>path+":"+first+(last ? "-"+last : "")), ticket=generation;
-    if (splitRange && !splitRange.pieces.some(part=>part.query===query)) splitRange=undefined;
+    const range=/^(.+):([1-9]\d*)-([1-9]\d*)$/.exec(query);
+    if (range && Number.isSafeInteger(+range[3]) && +range[3]-range[2]>=256)
+      splitRange={query,start:+range[2],end:+range[3]};
     if (!query) {
       const scope = repository.value;
       recent = recentFiles(scope);
@@ -403,7 +452,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
       pending = ticket;
       status.textContent = "Searching…";
       try {
-        const found = await search(query,repository.value);
+        const found = await search(splitRange ? range[1] : query,repository.value);
         if (generation !== ticket || !dialog.open) return;
         line = found.line;
         column = found.column;
@@ -417,7 +466,6 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
       } catch (error) {
         if (generation === ticket && dialog.open) {
           status.textContent = error.message.replace(/^Error invoking remote method 'codefactory:files': Error: /,"");
-          repairRange(query);
         }
       } finally { if (pending === ticket) pending = undefined; }
     },120);
@@ -452,6 +500,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy) 
   });
   return {
     open,
+    attachments(items) { draft=items; },
     get awaitingWorkspace() { return awaitingWorkspace; },
     changeScope(pending = false) {
       awaitingWorkspace = pending;

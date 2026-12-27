@@ -35,7 +35,7 @@ contextBridge.exposeInMainWorld("codefactory", {
   workspaceJobs: request => ipcRenderer.invoke("codefactory:workspace-jobs",request),
   focusSidebarConversation: (windowId,reviewDrafts) => ipcRenderer.invoke("codefactory:focus-sidebar-conversation",windowId,reviewDrafts),
   prWatches: request => ipcRenderer.invoke("codefactory:pr-watches",request),
-  searchProject: (id,query,scope,continuation) => ipcRenderer.invoke("codefactory:search-project",id,query,scope,continuation),
+  searchProject: (id,query,scope,continuation,flags) => ipcRenderer.invoke("codefactory:search-project",id,query,scope,continuation,flags),
   organizeConversation: request => ipcRenderer.invoke("codefactory:organize-conversation", request),
   renameProject: (id,name) => ipcRenderer.invoke("codefactory:rename-project",id,name),
   addFileSelection: request => ipcRenderer.invoke("codefactory:add-file-selection", request),

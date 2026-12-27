@@ -156,3 +156,15 @@ test("rejects empty, multiline, oversized and unsupported search inputs", async 
   for (const fileGlob of ["", null, "dir/*.js", "..\\*.js", "a".repeat(257)])
     await assert.rejects(search(root, "a", "path", { fileGlob }), /filename glob/);
 });
+
+test("desktop filename lists filter once and capture bounded line anchors for refresh",async t=>{
+  const {root}=await fixture(t);
+  await write(root,"choices.ts","before\r\nneedle\r\nafter");
+  await write(root,"choices.js","needle");
+  await write(root,"choices.md","needle");
+  const find=async fileGlob=>JSON.parse(await searchWorkspace({query:"needle",fileGlob},root,undefined,{previewLocations:true}));
+  const {matches}=await find("*.js, *.ts, choices.js");
+  assert.deepEqual(matches.map(m=>m.path).sort(),["choices.js","choices.ts"]);
+  assert.deepEqual(matches.find(m=>m.path.endsWith(".ts")).anchor,{text:"needle",before:"before",after:"after"});
+  await assert.rejects(find("*.js,,*.ts"),/empty patterns/);
+});

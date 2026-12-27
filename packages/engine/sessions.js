@@ -126,7 +126,7 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
   return items.filter(Boolean).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false,includeSession,replyBlocks,matchIn="all",matchCase=false,wholeWord=false,titleWords=false}={}) {
+export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false,includeSession,replyBlocks,matchIn="all",matchCase=false,wholeWord=false,titleWords=false,allWords=false}={}) {
   if (typeof query !== "string" || query.length > 256) throw Error("Enter up to 256 characters to search.");
   const groups = [];
   query = query.trim();
@@ -136,7 +136,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     const word="[\\p{L}\\p{M}\\p{N}_]";
     return new RegExp(wholeWord ? "(?<!"+word+")"+term+"(?!"+word+")" : term,matchCase ? "u" : "iu");
   }
-  const literal=pattern(query), words=titleWords && query.split(/\s+/).map(pattern);
+  const literal=pattern(query), words=(titleWords || allWords) && query.split(/\s+/).map(pattern);
   function matchTitle(title) {
     if (!words) return match(title);
     if (!words.every(term=>term.test(title))) return;
@@ -153,10 +153,14 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     const found=literal.exec(text);
     if (found) return snippetAt(text,found.index,found[0]);
   }
-  const occurrences = new RegExp(literal.source,"g"+literal.flags);
+  // In all-words mode each message must contain every term. The first
+  // term anchors result navigation, just as it does for title searches.
+  const anchor=allWords ? words[0] : literal;
+  const occurrences = new RegExp(anchor.source,"g"+anchor.flags);
   function matchMessage(role,text) {
-    if (!replyBlocks) return match(text);
+    if (!replyBlocks) return allWords ? matchTitle(text) : match(text);
     const blocks = role === "assistant" ? replyBlocks(text) : [text];
+    if (allWords && !words.every(term=>blocks.some(block=>term.test(block)))) return;
     let offset=0, snippet, count=0;
     for (const block of blocks) {
       for (const found of block.matchAll(occurrences)) {

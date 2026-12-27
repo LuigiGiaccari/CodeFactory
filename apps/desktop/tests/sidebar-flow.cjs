@@ -44,16 +44,28 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   try {
     // The renderer can retain DOM focus while the native window is in the
     // background. Only a reply visible in the foreground may be marked read.
-    await readingWindow.evaluate(win=>{
-      if (win.isMinimized()) win.restore();
-      win.show();
-      win.focus();
-      win.webContents.focus();
-    });
-    await page.locator('#chat article[data-role="assistant"] .turn-body').last().click();
-    assert.ok(await readingWindow.evaluate(win=>win.isFocused()),"The native chat window must be focused to read a reply");
+    // Another native window may take focus between the click and the read receipt.
+    // Reacquire only when needed. Never clear the unread marker from the test.
+    const chatReply=page.locator('#chat article[data-role="assistant"] .turn-body').last();
+    const until=Date.now()+30000;
+    let read=false;
+    do {
+      await readingWindow.evaluate(win=>{
+        if (win.isMinimized()) win.restore();
+        win.show();
+        win.focus();
+        win.webContents.focus();
+      });
+      await chatReply.click();
+      const state=await page.waitForFunction(()=>{
+        if (!document.hasFocus()) return "blurred";
+        if (document.querySelector('#sideSessionList [aria-current="true"]:not([data-unread])')) return "read";
+      },null,{timeout:Math.max(1,until-Date.now())});
+      read=await state.jsonValue()==="read" && await readingWindow.evaluate(win=>win.isFocused());
+      await state.dispose();
+    } while (!read && Date.now()<until);
+    assert.ok(read,"The visible reply must be marked read while the native chat window is focused");
   } finally { await readingWindow.dispose(); }
-  await page.waitForFunction(()=>document.hasFocus() && document.querySelector('#sideSessionList [aria-current="true"]:not([data-unread])'));
   assert.equal(await history.locator(".side-status-icon").count(),1);
   assert.ok(await history.locator(".side-open-here .side-status-icon").isVisible());
   await history.locator(".side-review-marker").waitFor();
@@ -493,6 +505,9 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await page.locator("#sideAddress").fill("file:///unavailable");
     await page.locator("#sideGo").click();
     await page.waitForFunction(()=>/https?/i.test(document.querySelector("#sideBrowserStatus").textContent));
+    await page.locator("#sideAddress").press("Escape");
+    assert.equal(await page.locator("#sideAddress").inputValue(),base+"/second");
+    assert.ok(await page.locator("#sideBrowserPane").isVisible());
     await page.locator("#toolsToggle").click();
     await page.locator("#report").click();
     await page.locator("#reportDialog[open]").waitFor();

@@ -165,7 +165,41 @@ async function resolveWorktreeBase(repo,baseRef) {
   if (typeof baseRef !== "string" || !baseRef.trim() || /[\p{Cc}]/u.test(baseRef)) throw new Error("Choose a valid Git base reference.");
   if (baseRef==="HEAD") return repo.base;
   try { return (await git(repo.root,["rev-parse","--verify","--end-of-options",baseRef+"^{commit}"])).trim(); }
-  catch { throw new Error("The selected base reference has no local commit. Fetch remote branches before selecting them."); }
+  catch {
+    if (/^HEAD(?:~\d*|\^\d*)+$/.test(baseRef)) {
+      const first=await git(repo.root,["rev-list","--parents","-n","1","HEAD"]);
+      if (!first.trim().includes(" ")) throw Error("HEAD has no parent in this checkout. Use HEAD to start at the current commit.");
+      throw Error("The requested ancestor is unavailable in this checkout. Try HEAD or a closer ancestor.");
+    }
+    const remotes=(await git(repo.root,["remote"])).trim();
+    throw new Error("The selected base reference has no local commit. "+
+      (remotes && !/[\^~:]/.test(baseRef) ? "Fetch remote branches before selecting them." : "Choose a local branch or HEAD."));
+  }
+}
+
+// Preview and creation derive the same branch and directory. A short suffix is
+// the only client-supplied component besides the title, never a path or ref.
+async function treeDestination(root,config,title,suffix=randomUUID().slice(0,8)) {
+  if (typeof suffix!=="string" || !/^[a-f0-9]{8}$/.test(suffix)) throw Error("Refresh the worktree destination.");
+  const slug=s=>String(s).toLowerCase().replace(/[^a-z0-9-]+/g,"-").slice(0,40).replace(/^-+|-+$/g,"");
+  const prefix=slug(config.worktrees?.branchPrefix || os.userInfo().username) || "task";
+  const leaf=(slug(title) || "task")+"-"+suffix;
+  const branch=prefix+"/"+leaf;
+  const first=(await git(root,["worktree","list","--porcelain","-z"])).split("\0",1)[0];
+  const primary=await fs.realpath(first.slice("worktree ".length));
+  const parent=config.worktrees?.root ?
+    path.join(path.resolve(config.worktrees.root),path.basename(primary)) : primary+".worktrees";
+  const resolved=await fs.realpath(parent).catch(error=>{if(error.code==="ENOENT") return parent;throw error;});
+  if (contains(root,resolved) || contains(primary,resolved)) throw new Error("Choose a worktree directory outside the source checkout.");
+  const destination=path.join(resolved,leaf);
+  const exists=await fs.lstat(destination).catch(error=>{if(error.code!=="ENOENT") throw error;});
+  if (exists) throw Error("Worktree folder already exists: "+destination+". Change the title.");
+  const taken=await git(root,["show-ref","--verify","--quiet","refs/heads/"+branch]).then(()=>true,error=>{
+    if (error.code===1) return false;
+    throw error;
+  });
+  if (taken) throw Error("Branch "+branch+" already exists. Change the title.");
+  return {primary,parent,leaf,branch,destination,suffix};
 }
 
 async function verifyTree(tree) {
@@ -393,21 +427,29 @@ export function worktreeActions({home, config={}, now=Date.now}) {
       return (await records(home)).filter(t =>
         same(t.workspace,current) || sourceKeyOf(t) === sourceKey);
     },
-    async worktreeBase({workspace,baseRef=config.worktrees?.baseRef ?? "HEAD",details=false}) {
+    async worktreeBase({workspace,baseRef=config.worktrees?.baseRef ?? "HEAD",details=false,title,suffix}) {
       const root=(await git(workspace,["rev-parse","--show-toplevel"])).trim();
       const head=(await git(root,["rev-parse","--verify","HEAD^{commit}"]).catch(()=>"")).trim();
       const result={baseRef};
       if (details) {
         const [changes,refs]=await Promise.all([
-          git(root,["status","--porcelain=v1","-z","--no-renames","--untracked-files=normal"]),
+          git(root,["status","--porcelain=v1","-z","--no-renames","--untracked-files=all"]),
           git(root,["for-each-ref","--sort=-committerdate","--format=%(refname:short)%00%(objectname:short)%00%(subject)","refs/heads"])
         ]);
         result.staged=result.unstaged=result.untracked=0;
+        result.sources=[];
+        const local=await fs.realpath(workspace);
+        function add(kind,file) {
+          result[kind]++;
+          const absolute=path.resolve(root,file);
+          if (contains(local,absolute)) result.sources.push({kind,path:path.relative(local,absolute).split(path.sep).join("/")});
+        }
         for (const entry of nulPaths(changes)) {
-          if (entry.startsWith("??")) result.untracked++;
+          const file=entry.slice(3);
+          if (entry.startsWith("??")) add("untracked",file);
           else {
-            if (entry[0]!==" ") result.staged++;
-            if (entry[1]!==" ") result.unstaged++;
+            if (entry[0]!==" ") add("staged",file);
+            if (entry[1]!==" ") add("unstaged",file);
           }
         }
         result.branches=refs.split("\n").filter(Boolean).map(line=>{
@@ -418,25 +460,21 @@ export function worktreeActions({home, config={}, now=Date.now}) {
       if (!head) return {...result,error:"Make an initial commit in the primary checkout before creating a worktree."};
       try {
         result.base=await resolveWorktreeBase({root,base:head},baseRef);
+        if (typeof title==="string") {
+          const dest=await treeDestination(root,config,title,suffix);
+          result.destination={branch:dest.branch,path:dest.destination,suffix:dest.suffix};
+        }
         result.subject=(await git(root,["log","-1","--format=%s",result.base])).trim().slice(0,120);
         return result;
       } catch (error) { return {...result,error:error.message}; }
     },
-    async createWorktree({workspace,title="Task",baseRef=config.worktrees?.baseRef ?? "HEAD",expectedBase}) {
+    async createWorktree({workspace,title="Task",baseRef=config.worktrees?.baseRef ?? "HEAD",expectedBase,suffix}) {
       const repo = await inspectRepository(workspace);
       repo.base=await resolveWorktreeBase(repo,baseRef);
       if (expectedBase!==undefined && repo.base!==expectedBase) throw new Error("The base commit changed. Refresh the preview before creating a worktree.");
       await outsideWorkspace(home,repo.root);
-      const slug = s => String(s).toLowerCase().replace(/[^a-z0-9-]+/g,"-").slice(0,40).replace(/^-+|-+$/g,"");
-      const prefix = slug(config.worktrees?.branchPrefix || os.userInfo().username) || "task";
-      const id = randomUUID();
-      const leaf = (slug(title) || "task") + "-" + id.slice(0,8);
-      const branch = prefix + "/" + leaf;
-      const first=(await git(repo.root,["worktree","list","--porcelain","-z"])).split("\0",1)[0];
-      const primary=await fs.realpath(first.slice("worktree ".length));
-      const parent = config.worktrees?.root
-        ? path.join(path.resolve(config.worktrees.root),path.basename(primary)) : primary + ".worktrees";
-      if (contains(repo.root,parent) || contains(primary,parent)) throw new Error("Choose a worktree directory outside the source checkout.");
+      const id=randomUUID();
+      const {branch,parent,primary,leaf}=await treeDestination(repo.root,config,title,suffix ?? id.slice(0,8));
       await fs.mkdir(parent,{recursive:true});
       const dir = path.join(await fs.realpath(parent),leaf);
       if (contains(repo.root,dir) || contains(primary,dir)) throw new Error("Choose a worktree directory outside the source checkout.");

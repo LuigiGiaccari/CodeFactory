@@ -216,10 +216,10 @@ def main():
                                 "-Destination",installed,"-NoShortcut")
                             run("powershell.exe","-NoProfile","-NonInteractive","-File","apps/desktop/tests/explorer-icon.ps1",
                                 "-Executable",installed/"CodeFactory.exe","-ReferenceIcon",snapshot/"assets/brand/factory-c.ico")
-                            for desktop_group in ("ui","workflows"):
-                                # The UI group launches fresh Electron profiles for its multi-chat scenarios.
+                            # Use the same installation, with a separate process budget for each suite.
+                            for desktop_group in ("workbench","workspace","workflows"):
                                 run("node","apps/desktop/tests/packaged.cjs",installed/"CodeFactory.exe",
-                                    "--group",desktop_group,timeout=1200 if desktop_group == "ui" else 660)
+                                    "--group",desktop_group,timeout=660)
                             prefix = "application/resources/app/engine/"
                             license_path = "application/LICENSE-CodeFactory"
                         else:

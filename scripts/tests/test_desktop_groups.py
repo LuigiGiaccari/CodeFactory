@@ -12,9 +12,10 @@ import zipfile
 
 @unittest.skipUnless(os.name == "nt", "Desktop acceptance requires Windows")
 class DesktopGroups(unittest.TestCase):
-    def test_both_groups_share_installation_and_propagate_failures(self):
+    def test_groups_share_installation_and_propagate_failures(self):
         main = runpy.run_path(str(Path(__file__).resolve().parents[1] / "check-pr.py"))["main"]
-        for failure in (None, "ui", "workflows"):
+        groups = ["workbench", "workspace", "workflows"]
+        for failure in (None, *groups):
             with self.subTest(failure=failure), TemporaryDirectory() as work:
                 root = Path(work)
                 launches = []
@@ -33,7 +34,7 @@ class DesktopGroups(unittest.TestCase):
                     elif args[1] == "apps/desktop/tests/packaged.cjs":
                         exe, flag, group = args[2:]
                         self.assertEqual(flag, "--group")
-                        self.assertEqual(kwargs["timeout"], 1200 if group == "ui" else 660)
+                        self.assertEqual(kwargs["timeout"], 660)
                         launches.append((exe, group))
                         if group == failure:
                             raise subprocess.CalledProcessError(1, args)
@@ -45,7 +46,8 @@ class DesktopGroups(unittest.TestCase):
                     inspect_package=lambda *args: "test-digest"
                 ):
                     self.assertEqual(main(), int(failure is not None))
-                self.assertEqual([group for exe, group in launches], ["ui"] if failure == "ui" else ["ui","workflows"])
+                expected = groups[:groups.index(failure) + 1] if failure else groups
+                self.assertEqual([group for exe, group in launches], expected)
                 self.assertEqual(len({exe for exe, group in launches}), 1)
                 receipt, = root.glob("dist/pr-checks/test-head/*/results.json")
                 self.assertEqual(json.loads(receipt.read_text())["checks"]["desktop-windows"], "failure" if failure else "success")

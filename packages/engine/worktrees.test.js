@@ -43,6 +43,9 @@ test("worktree source preview validates typed references and rejects a moved bas
   assert.equal(preview.base,await git(root,"rev-parse","HEAD"));
   assert.equal(preview.subject,"Initial fixture");
   assert.deepEqual([preview.staged,preview.unstaged,preview.untracked],[1,1,1]);
+  assert.deepEqual(preview.sources,[{kind:"unstaged",path:"value.txt"}]);
+  const ancestor=await api.worktreeBase({workspace:sub,baseRef:"HEAD~1"});
+  assert.match(ancestor.error,/no parent/);
   assert.equal(preview.branches[0].name,"main");
   assert.equal(preview.branches[0].subject,"Initial fixture");
   const invalid=await api.worktreeBase({workspace:root,baseRef:"main-missing"});
@@ -60,7 +63,14 @@ test("isolated task follows the selected subfolder and applies committed, pendin
   const {root,sub,api}=await project(t);
   await fs.writeFile(path.join(root,"unrelated.txt"),"keep");
   await git(root,"add","unrelated.txt");
-  const tree=await api.createWorktree({workspace:sub,title:"Fix the value"});
+  const input={workspace:sub,title:"Fix the value"};
+  const {destination}=await api.worktreeBase(input);
+  await assert.rejects(fs.stat(destination.path),{code:"ENOENT"});
+  const tree=await api.createWorktree({...input,suffix:destination.suffix});
+  assert.equal(tree.path,destination.path);
+  assert.equal(tree.branch,destination.branch);
+  const conflict=await api.worktreeBase({...input,suffix:destination.suffix});
+  assert.match(conflict.error,/already exists/);
   const sel={workspace:sub,id:tree.id};
   assert.match(tree.branch,/^reviewer\/fix-the-value-[a-f0-9]{8}$/);
   assert.equal(tree.workspace,path.join(tree.path,"src"));
