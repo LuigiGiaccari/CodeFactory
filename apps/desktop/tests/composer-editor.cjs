@@ -161,6 +161,9 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await page.locator('[data-model="sample"] .model-limit').filter({hasText:"Limit unknown"}).waitFor();
     await page.locator('[data-model="unpriced"] .model-fit').filter({hasText:"Draft too large"}).waitFor();
     const priced = page.locator('[data-model="sample"] .model-choice');
+    assert.ok(await page.locator('[data-model="quick-edit"] .model-price').evaluate(el=>
+      el.dataset.tier==="free" && getComputedStyle(el).justifyContent==="center"),
+    "Free refers to both input and output.");
     assert.equal(await priced.locator(".model-price").getAttribute("title"),"USD 1 / 2 input / output per million tokens");
     assert.match(await priced.locator(".model-draft-cost").textContent(),/USD .+ input/);
     const replyEstimate=page.locator("#replyEstimate");

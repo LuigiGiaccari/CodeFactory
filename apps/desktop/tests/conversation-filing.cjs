@@ -61,7 +61,8 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
     await menu().getByRole("menuitem",{name,exact:true}).click();
   }
   async function move(row,project) {
-    await action(row,"Move to project");
+    await action(row,"Move");
+    assert.deepEqual(await menu().locator(".side-destination-heading").allTextContents(),["Projects","Custom sections"]);
     await menu().getByRole("menuitemradio",{name:project.name,exact:true}).click();
     await projectRow(project).waitFor();
   }
@@ -79,15 +80,15 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   await action(recentChat(otherTitle),"Pin");
   await page.locator("#sidePins").getByRole("button",{name:otherTitle,exact:true}).waitFor();
   await recentChat(otherTitle).waitFor({state:"detached"});
-  await action(recentChat(title),"Move to section");
+  await action(recentChat(title),"Move");
   await menu().getByRole("menuitemradio",{name:"Release queue",exact:true}).click();
   await sectionRow().waitFor();
-  await action(sectionRow(),"Move to section");
+  await action(sectionRow(),"Move");
   await menu().getByRole("menuitemradio",{name:"No section",exact:true}).click();
   await page.locator("#sideRecents summary").click();
   await move(projectRow(owner),destination);
   assert.equal(await projectRow(owner).count(),0);
-  await action(projectRow(destination),"Move to section");
+  await action(projectRow(destination),"Move");
   await menu().getByRole("menuitem",{name:"New section…",exact:true}).click();
   await page.getByLabel("Section name",{exact:true}).fill(sectionName);
   await page.locator("#sideNameSave").click();
@@ -150,7 +151,7 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   assert.equal(await page.locator('#projectList button[aria-current="true"]').innerText(),destination.name);
   await page.locator("#sideConversations").click();
   await sectionRow().and(page.locator(":not([data-unread])")).waitFor();
-  await action(sectionRow(),"Move to section");
+  await action(sectionRow(),"Move");
   await menu().getByRole("menuitemradio",{name:"No section",exact:true}).click();
   await projectRow(destination).waitFor();
   await move(projectRow(destination),owner);

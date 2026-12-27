@@ -171,6 +171,16 @@ test("file tabs keep compound extensions separate from the shrinking stem",()=>{
   assert.equal(strip.tabs[0].textContent,".env");
 });
 
+test("similar file tabs keep the distinguishing part of their stem with the extension",()=>{
+  const {tabs,strip,pin}=openWindow(new Map());
+  tabs.scope("workspace");
+  for (const suffix of ["east","west"]) {
+    tabs.show({path:"src/reconciliation-"+suffix+".ts",revision:"1"});
+    pin.onclick();
+  }
+  assert.deepEqual(strip.tabs.map(tab=>tab.children.at(-1).children.at(-1).textContent),["ast.ts","est.ts"]);
+});
+
 test("duplicate file tabs start with their shortest distinguishing parent suffix",()=>{
   const {tabs,strip,pin}=openWindow(new Map());
   tabs.scope("workspace");

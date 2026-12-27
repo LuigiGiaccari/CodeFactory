@@ -1,6 +1,24 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {diffJumpPair,diffJumpLine,diffPattern,diffLineSpan,diffGap}=require("../media/project-diffs.js");
+const {diffJumpPair,diffJumpLine,diffPattern,diffLineSpan,diffGap,readerChangeMarks}=require("../media/project-diffs.js");
+
+test("reader marks only mapped edits on this page and anchors deletions at their boundary",()=>{
+  const hunks=["@@ -1,3 +1,3 @@\n-old\n+new\n stable\n-old tail\n+updated"];
+  const patch={kind:"staged",hunks,workingChanges:[{first:0,count:0,replacement:2},{first:3,count:1,replacement:1}]};
+  assert.deepEqual(readerChangeMarks([patch],["new","stable","updated"],3,5),
+    [{kind:"staged",line:3,end:3,hunk:hunks[0]}]);
+  assert.deepEqual(readerChangeMarks([patch],["changed","stable","updated"],3,5),[]);
+  assert.deepEqual(readerChangeMarks([{...patch,workingChanges:null}],["new","stable","updated"],1,3),[]);
+  const edit="@@ -1,4 +1,4 @@\n-a\n b\n+c\n+d\n e\n-f";
+  assert.deepEqual(readerChangeMarks([{kind:"unstaged",hunks:[edit]}],["b","c","d","e"],1,4),[
+    {kind:"unstaged",hunk:edit,line:1,deletion:true},
+    {kind:"unstaged",hunk:edit,line:2,end:3},
+    {kind:"unstaged",hunk:edit,line:5,deletion:true}
+  ]);
+  const page=[{kind:"unstaged",hunks:[edit]}];
+  assert.equal(readerChangeMarks(page,["b","c","d","e",""],1,4,true).at(-1).line,5);
+  assert.equal(readerChangeMarks(page,["b","c","d","e"],1,4,false).length,2);
+});
 
 test("diff and jump searches match literal whole words on either side",()=>{
   const text=" -gauge GauGE gaugeA gauge01 αgauge gauge_01 gauge";

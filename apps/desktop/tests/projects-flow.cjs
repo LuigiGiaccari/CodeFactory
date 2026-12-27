@@ -12,6 +12,9 @@ module.exports = async function verifyProjects(app,page,home) {
   await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setContentSize(1180,720));
   await page.waitForFunction(() => innerWidth === 1180 && !document.body.classList.contains("side-collapsed"));
   const pane = page.locator("#sideProjectsPane");
+  assert.equal(await pane.locator("#sideProjectActions").count(),1);
+  assert.equal(await page.locator("#projectActions").count(),1,"The worktree action panel has a unique ID");
+  assert.equal(await page.locator("#projectActions #projectActionName").count(),1);
   const chats = pane.locator("#projectChats");
   const folders = pane.locator("#projectFolders");
   const projects = pane.locator("#projectList");
@@ -256,7 +259,11 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#activeProjectName").waitFor({state:"hidden"});
   await page.waitForFunction(()=>!document.querySelector("#prompt").readOnly && !document.querySelector("#prompt").value);
   assert.equal(await page.locator("#projectChatScope").isHidden(),true);
-  await page.locator("#sideGroups").getByRole("button",{name:"New conversation in "+design,exact:true}).click();
+  const hierarchy = page.locator("#sideGroups");
+  const projectGroup = hierarchy.locator('[data-project="'+id+'"]');
+  const groupNewChat = projectGroup.getByRole("button",{name:"New conversation in "+design,exact:true});
+  await projectGroup.locator(":scope > .side-group-heading").hover();
+  await groupNewChat.click();
   await page.waitForFunction(text => document.querySelector("#prompt").value === text && document.querySelector("#mode").value === "ask",draft);
   await openProjectSettings(page);
   await createProject(other,[first]);
@@ -270,9 +277,7 @@ module.exports = async function verifyProjects(app,page,home) {
     {projectId:otherId,folder:first,sessionId:calibrationId,action:"rename",title:"Foreign conversation"}),/Session not found/);
   await page.waitForFunction(() => !document.querySelector("#prompt").value && document.querySelector("#mode").value === "act");
   await page.locator("#sideConversations").click();
-  const hierarchy = page.locator("#sideGroups");
   const standalone = hierarchy.locator('[data-project=""]');
-  const projectGroup = hierarchy.locator('[data-project="'+id+'"]');
   await projectGroup.getByRole("button",{name:"Review the calibration",exact:true}).waitFor();
   const emptyGroup = hierarchy.locator('[data-project="'+otherId+'"]');
   const emptyToggle = emptyGroup.getByRole("button",{name:other,exact:true});
@@ -421,7 +426,9 @@ module.exports = async function verifyProjects(app,page,home) {
   const ownerWindows = () => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().map(win=>win.id).sort());
   const originalWindows = await ownerWindows();
   const {openTab,closeTab,focusTab} = require("./conversation-tab.cjs");
-  const projectTab = await openTab(app,() => projectGroup.getByRole("button",{name:"New conversation in "+design,exact:true}).click());
+  await groupNewChat.focus();
+  assert.equal(await groupNewChat.evaluate(button=>getComputedStyle(button).pointerEvents),"auto");
+  const projectTab = await openTab(app,() => groupNewChat.press("Enter"));
   await projectTab.waitForFunction(title => document.getElementById("activeProjectName").textContent === title &&
     !document.getElementById("prompt").readOnly,design);
   assert.equal(await projectTab.locator("#sessions").inputValue(),"");

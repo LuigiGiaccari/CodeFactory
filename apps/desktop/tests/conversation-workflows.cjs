@@ -410,6 +410,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.locator("#lookupRules").click();
   await page.locator("#ruleSources").getByText(/catalog\/AGENTS\.md/).waitFor();
   const source=page.locator("#ruleSources li").filter({hasText:"catalog/AGENTS.md"}).first();
+  assert.ok(await page.locator("#rulesFolder").isVisible());
   assert.ok(await source.locator("svg").isVisible());
   assert.ok(await source.locator("span").isVisible());
   assert.ok(await page.locator("#closeRules svg").isVisible());

@@ -154,6 +154,14 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   assert.equal(await result.count(),1);
   assert.ok(await result.locator("time[datetime]").isVisible());
   assert.equal(await result.locator("span").evaluate(el=>getComputedStyle(el).webkitLineClamp),"2");
+  assert.ok(await result.evaluate(el=>el.firstElementChild.matches("span") && !!el.querySelector(".draft-storage time")),
+    "Show draft text before the destination and group its timestamp with its saved state");
+  const attachments=drafts.locator(".draft-attachments");
+  assert.equal(await attachments.locator("summary").innerText(),"1 attachment");
+  assert.ok(await attachments.locator(".draft-files").isHidden());
+  await attachments.locator("summary").click();
+  assert.ok(await attachments.locator(".draft-files").isVisible());
+  await attachments.locator("summary").click();
   const timestamp=await result.locator("time").getAttribute("aria-label");
   assert.ok(timestamp && (await page.locator("#draftsDetail").innerText()).includes(timestamp),
     "Keyboard focus reveals the exact save time on the same line as the path");

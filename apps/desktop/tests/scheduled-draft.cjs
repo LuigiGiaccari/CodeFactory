@@ -51,7 +51,7 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
         second:date.getSeconds() ? "2-digit" : undefined});
       const [when,model]=el.textContent.split("\n");
       return when.includes(formatter.format(date)+" · "+formatter.resolvedOptions().timeZone+" · Once") &&
-        /^(Automatic|Model)/.test(model);
+        /^Model · .+/.test(model);
     }),"The local time matches the field and the model has its own line");
   }
   await time.fill(initialTime);

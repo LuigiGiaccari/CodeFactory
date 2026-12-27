@@ -104,6 +104,7 @@
           <label><input id="sideMatchCase" type="checkbox"> Match case</label>
           <label><input id="sideWholeWord" type="checkbox"> Whole word</label>
           <label title="Find titles containing every word in any order. Messages still match the exact phrase."><input id="sideMatchWords" type="checkbox"> All words in title</label>
+          <button type="button" class="side-small" id="sideResetFilters" hidden>Clear filters</button>
         </div>
       </div>
       <div class="side-search-applied" role="group" aria-label="Applied chat filters">
@@ -175,12 +176,12 @@
         </div>
         <div id="sideSectionGroups"></div>
       </section>
-      <section class="side-library-section" aria-labelledby="workspaceProjectsHeading">
+      <section id="workspaceProjects" class="side-library-section" aria-labelledby="workspaceProjectsHeading">
         <div class="side-library-heading" id="workspaceProjectTools"><h3 id="workspaceProjectsHeading">Projects</h3>
           <button id="sideProjects" type="button" class="side-small" aria-controls="sideProjectsPane" aria-expanded="false" aria-label="Manage projects" title="Manage projects">Manage</button>
         </div>
         <section id="sideProjectsPane" aria-labelledby="sideProjectsHeading" hidden>
-          <div class="side-heading"><h2 id="sideProjectsHeading">Project settings</h2>
+          <div class="side-heading" id="sideProjectActions"><h2 id="sideProjectsHeading">Saved projects</h2>
             <button id="newProject" class="project-action" type="button" aria-haspopup="dialog" aria-label="New project">+ New project</button>
           </div>
           <ul id="projectList" aria-label="Saved projects"></ul>
@@ -408,7 +409,8 @@
       <div class="diff-review-actions">
         <button id="diffMarkReviewed" class="side-small" type="button" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reviewed"/></svg>Reviewed</button>
         <button id="diffReviewedNext" class="side-small" type="button" title="Mark this patch reviewed and open the next unreviewed change">Mark reviewed &amp; next</button>
-        <button id="diffNextUnreviewed" class="side-small" type="button" title="Skip to the next unreviewed change without marking this patch">Skip to next<svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
+        <button id="diffNextUnreviewed" class="side-small" type="button" aria-describedby="diffNextDestination">Skip to next</button>
+        <small id="diffNextDestination"></small>
       </div>
       <div id="diffReviewUndo" hidden>
         <span id="diffReviewSaved" role="status"></span>
@@ -521,6 +523,7 @@
       </div>
       <div class="side-code-preview">
         <pre id="sideLineNumbers" aria-hidden="true" title="Click a line number to select it. Shift+click another to select a range."></pre>
+        <div id="readerChanges" role="group" aria-label="Git changes"></div>
         <div id="sidePreviewInk" aria-hidden="true"><pre id="sideSyntax"></pre></div>
         <textarea id="sideFilePreview" rows="2" readonly wrap="off" spellcheck="false" aria-label="File contents" aria-describedby="sideSelectionCount"></textarea>
       </div>
@@ -546,7 +549,14 @@
   <div class="side-heading"><h2 id="workspaceJumpTitle">Jump to project or chat</h2><form method="dialog"><button class="side-small">Close</button></form></div>
   <input id="workspaceJumpInput" type="search" role="combobox" aria-label="Find a project or saved chat" aria-autocomplete="list" aria-expanded="true" aria-controls="workspaceJumpList" placeholder="Search projects and chats…" autofocus>
   <ul id="workspaceJumpList" role="listbox" aria-label="Projects and chats"></ul>
-  <p class="side-muted" id="workspaceJumpStatus" role="status"></p>
+  <div class="side-muted" id="workspaceJumpStatus" role="status"></div>
+</dialog>
+<dialog id="readerHunk" class="workspace-dialog" aria-labelledby="readerHunkTitle">
+  <div class="side-heading">
+    <h2 id="readerHunkTitle"></h2>
+    <form method="dialog"><button type="submit" class="dialog-close" aria-label="Close change">×</button></form>
+  </div>
+  <pre tabindex="0"></pre>
 </dialog>
 <dialog id="workspaceFilterDialog" class="workspace-dialog" aria-labelledby="workspaceFilterTitle">
   <form id="workspaceFilterForm">
@@ -610,6 +620,7 @@
       <button type="button" class="side-small" id="fileTextPreviousFile" aria-label="Previous matching file">↑ Previous file</button>
       <button type="button" class="side-small" id="fileTextNextFile" aria-label="Next matching file">↓ Next file</button>
     </div>
+    <div id="fileTextColumns">Attach<span>Line</span>Match</div>
     <div id="fileTextResults"></div>
     <div class="file-text-page"><button id="fileTextMore" type="button" class="side-small" hidden>Load more matches</button></div>
     <div id="fileTextSkipped" hidden>
@@ -732,19 +743,17 @@
   <div id="sideMenuRoot" role="group">
     <button id="sidePinAction" data-icon="pin" aria-keyshortcuts="P" role="menuitem">Pin</button>
     <button id="sideNameAction" data-icon="rename" aria-keyshortcuts="R" role="menuitem">Rename</button>
-    <button id="sideShareAction" data-icon="share" aria-haspopup="dialog" role="menuitem">Share…</button>
+    <button id="sideShareAction" data-icon="share" aria-haspopup="dialog" role="menuitem">Share and export…</button>
     <button id="sideCopyAction" data-icon="copy" aria-haspopup="menu" role="menuitem">Copy</button>
     <hr>
     <button id="sideReadAction" data-icon="conversations" aria-keyshortcuts="U" role="menuitem">Mark as unread</button>
     <button id="sidePreviewResultAction" data-icon="review" aria-haspopup="dialog" aria-keyshortcuts="Space" role="menuitem" hidden>Preview result</button>
     <button id="sideReviewAction" data-icon="reviewed" role="menuitem" hidden>Mark reviewed</button>
-    <button id="sideProjectAction" data-icon="folder" aria-haspopup="menu" role="menuitem">Move to project</button>
-    <button id="sideSectionAction" data-icon="file-tree" aria-haspopup="menu" role="menuitem">Move to section</button>
+    <button id="sideMoveAction" data-icon="folder" aria-haspopup="menu" role="menuitem">Move</button>
     <hr>
     <button id="sideForkAction" data-icon="branch" aria-haspopup="menu" role="menuitem">Fork</button>
     <button id="sideTabAction" data-icon="conversations" aria-keyshortcuts="T" role="menuitem" title="Ctrl+click, middle-click or press Ctrl+Enter on a conversation to open it in a tab.">Open in new tab</button>
     <button id="sideWindowAction" data-icon="expand" aria-keyshortcuts="W" role="menuitem">Open in new window</button>
-    <button id="sideExportAction" data-icon="file" role="menuitem">Export as Markdown…</button>
     <button id="sideReportAction" data-icon="bug" role="menuitem">Report a bug…</button>
     <hr>
     <button id="sideArchiveAction" data-icon="archive" aria-keyshortcuts="A" role="menuitem">Archive…</button>
@@ -835,7 +844,7 @@
   <h2 id="sideShareTitle">Share conversation</h2>
   <p id="sideShareName"></p>
   <button id="sideShareCopy" type="button">Copy Markdown transcript</button>
-  <button id="sideShareSave" type="button">Save Markdown file…</button>
+  <button id="sideShareSave" type="button">Export as Markdown…</button>
   <form method="dialog"><button>Cancel</button></form>
 </dialog>
 <template id="sideRenameGlyph"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m3.5 12.5 8.8-8.8a1.8 1.8 0 0 1 2.5 0l1.5 1.5a1.8 1.8 0 0 1 0 2.5l-8.8 8.8-5.1 1.1z M11 5l4 4"/></svg></template>
@@ -926,9 +935,10 @@
 </dialog>
 <dialog id="workspaceSchedulesDialog" aria-labelledby="workspaceSchedulesHeading">
   <div class="side-heading"><h2 id="workspaceSchedulesHeading">Scheduled follow-ups</h2>
+    <label class="agenda-view">View
     <select id="workspaceScheduleFilter" aria-label="Show scheduled follow-ups" aria-controls="workspaceScheduleList">
       <option value="all">All</option><option value="overdue">Overdue</option><option value="attention">Needs attention</option>
-    </select>
+    </select></label>
     <button type="button" id="workspaceScheduleRefresh" aria-label="Refresh schedules">Refresh</button>
     <form method="dialog"><button class="side-small" title="Close scheduled follow-ups" aria-label="Close scheduled follow-ups">×</button></form>
   </div>
