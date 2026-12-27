@@ -1079,7 +1079,8 @@ function conversationCitation(label,target) {
         savedEdits.set(key,raw);
         document.dispatchEvent(new Event("private-draft-saved"));
       },
-      resume:(key,index)=>key===draftKey && resumeEdit(index)
+      ready:key=>key===draftKey && savedSession && !awaitingDraftReady,
+      resume:(key,index)=>key===draftKey && !awaitingDraftReady && resumeEdit(index)
     };
   }
   function finishEditedTurn() {
@@ -2589,6 +2590,7 @@ function conversationCitation(label,target) {
       updateSend();
     } else if (m.type === "ready") {
       savedSession = !!m.sessionId;
+      if (!editor) document.dispatchEvent(new CustomEvent("draft-ready",{detail:draftKey}));
       bookmarks?.select(savedSession ? draftKey : undefined);
       const firstDraft=!editor && !transport.secondary && m.sessions.find(row=>row.sessionId===m.sessionId && row.firstDraft);
       firstDraftKey=firstDraft ? draftKey : undefined;

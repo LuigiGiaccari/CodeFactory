@@ -107,6 +107,36 @@ function createDraftBrowser(by,api,storage,showComposer) {
     mirror.remove();
     prompt.scrollTop=top;
   }
+  // The host can finish switching before the renderer receives the saved
+  // conversation. Never apply the edit to a different or dismissed draft.
+  async function resumePromptEdit(row,targetId,hit) {
+    const owner=preview.open ? preview : dialog;
+    const stop=new AbortController();
+    const {signal}=stop;
+    let timer;
+    owner.addEventListener("close",()=>stop.abort(),{signal});
+    try {
+      await api.resumeDraft(targetId,hit);
+      if (!owner.open || signal.aborted) return false;
+      if (!window.promptEdits.ready(row.key)) {
+        (preview.open ? by("draftPreviewStatus") : status).textContent="Opening conversation…";
+        await new Promise(resolve=>{
+          timer=setTimeout(resolve,10000);
+          signal.addEventListener("abort",resolve,{once:true});
+          document.addEventListener("draft-ready",event=>{
+            if (event.detail===row.key) resolve();
+          },{signal});
+        });
+      }
+      if (!owner.open || signal.aborted) return false;
+      if (!window.promptEdits.resume(row.key,row.edit.index))
+        throw Error("This edit is unavailable. Reopen Drafts and try again.");
+      return true;
+    } finally {
+      clearTimeout(timer);
+      stop.abort();
+    }
+  }
   let saved;
   preview.onclose=()=>{
     if (preview.open) return;
@@ -395,9 +425,9 @@ function createDraftBrowser(by,api,storage,showComposer) {
             found ? {start:index,text:found[0]} : undefined;
           // A different tab can open Drafts before this tab gets a close event.
           if (target.remote) await rememberView();
-          await api.resumeDraft(target.targetId,hit);
-          if (row.edit && !window.promptEdits.resume(row.key,row.edit.index))
-            throw Error("This edit is unavailable. Reopen Drafts and try again.");
+          if (row.edit) {
+            if (!await resumePromptEdit(row,target.targetId,hit)) return;
+          } else await api.resumeDraft(target.targetId,hit);
           if (preview.open) preview.close();
           dialog.close();
           if (!target.remote) resumeComposer(hit);
