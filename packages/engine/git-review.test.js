@@ -24,6 +24,10 @@ test("Git coverage distinguishes stages and only reviews selected, current chang
       return {text:'{"findings":[]}'};
     }};
   const preview=await reviewChanges({...input,preview:true});
+  assert.equal(preview.inputAllowance,8192-256);
+  const small=await reviewChanges({...input,preview:true,config:{...input.config,compaction:{inputTokens:300}}});
+  assert.equal(small.inputAllowance,44);
+  assert.equal(small.files[0].limitReason,"Input token limit");
   assert.deepEqual(preview.files.map(file=>file.scope),["staged","unstaged","untracked","untracked"]);
   assert.equal(preview.files[2].blocked,true);
   assert.equal(preview.files[2].selected,false);

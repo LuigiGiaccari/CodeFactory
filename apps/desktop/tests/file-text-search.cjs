@@ -29,7 +29,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
     const row=button.closest("details").getBoundingClientRect();
     const path=button.querySelector(".file-text-path").getBoundingClientRect();
     const mark=button.querySelector("mark").getBoundingClientRect();
-    return row.height<=34 && path.width>0 && path.right<mark.left && path.top<mark.bottom;
+    return row.height<=34 && path.width>0 && path.left>mark.left && path.top<mark.bottom;
   }),"A single hit fits the path and highlighted snippet in one compact row");
   assert.ok(await disclosure.evaluate(header=>{
     const name=header.querySelector("strong").getBoundingClientRect();
@@ -136,6 +136,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   };
   await selectRows();
   assert.equal(await page.locator("#fileTextAdd").innerText(),"Add 2 excerpts");
+  assert.equal(await page.locator("#fileTextHint").textContent(),"Ctrl+Enter to add");
   await page.locator("#fileTextPreview").click();
   const excerpts=page.locator("#fileTextExcerpts");
   await excerpts.waitFor();
@@ -209,6 +210,13 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await excerpts.locator(".excerpt-kept").filter({hasText:"1–3, 5–7"}).waitFor();
   await excerpts.locator(".excerpt-find button").last().click();
   assert.match(await excerpts.locator(".excerpt-find").innerText(),/2 of 5/);
+  await excerpts.locator("pre input").nth(2).check();
+  await previewHeading.filter({hasText:/^Preview · 1 excerpt$/}).waitFor();
+  assert.match(await excerpts.locator(".excerpt-find").innerText(),/2 of 5/);
+  assert.equal(await page.locator("#fileTextContext").inputValue(),"1");
+  await excerpts.locator("pre input").nth(2).uncheck();
+  await excerpts.locator(".excerpt-kept").filter({hasText:"1–3, 5–7"}).waitFor();
+  assert.match(await excerpts.locator(".excerpt-find").innerText(),/2 of 5/);
   await excerpts.locator(".excerpt-find button").first().click();
   assert.match(await excerpts.locator(".excerpt-find").innerText(),/1 of 5/);
   await page.locator("#fileTextAdd").click();
@@ -266,7 +274,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   assert.equal(await results.locator("input:checked").count(),1);
   await page.getByRole("button",{name:"Unselect batch-a.txt:1",exact:true}).click();
   await page.locator("#fileTextWholeWord").uncheck();
-  await page.getByRole("button",{name:"Update excerpts",exact:true}).click();
+  await page.getByRole("button",{name:"Update 2 excerpts",exact:true}).click();
   await page.waitForFunction(()=>document.querySelector("#attachment").childElementCount===2);
   assert.ok((await ids()).every(id=>!original.includes(id)));
   const revised=await ids();
@@ -288,6 +296,17 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await input.fill("overflowTest");
   const checks=results.locator('.file-text-match:has(button[data-path="overflow.txt"]) input');
   await results.locator("summary small").filter({hasText:"17 matches"}).waitFor();
+  assert.equal(await page.locator("#fileTextHint").textContent(),"Enter to open");
+  await input.press("ArrowDown");
+  assert.equal(await page.locator("#fileTextHint").textContent(),"Space to select");
+  assert.ok(await results.evaluate(list=>{
+    const [attach,line,match]=document.querySelectorAll("#fileTextColumns span");
+    const box=node=>node.getBoundingClientRect(),center=node=>box(node).x+box(node).width/2;
+    return [...list.querySelectorAll(".file-text-match")].every(row=>
+      Math.abs(center(attach)-center(row.querySelector("input")))<1 &&
+      Math.abs(box(line).right-box(row.querySelector("small")).right)<1 &&
+      Math.abs(box(match).x-box(row.querySelector("code")).x)<1);
+  }),"Attach, Line and Match share their tracks with every result");
   assert.ok(await page.locator("#fileTextNavigation").isHidden());
   for (let i=0;i<17;i++) await checks.nth(i).check();
   assert.match(await results.locator("summary small").first().innerText(),/17 selected/);
@@ -375,7 +394,9 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   assert.equal(await results.locator("mark").last().getAttribute("aria-current"),"true");
   assert.ok(await results.locator("mark").last().evaluate(mark=>{
     const first=mark.closest("button").querySelector("mark");
-    return getComputedStyle(mark).backgroundColor!==getComputedStyle(first).backgroundColor;
+    const current=getComputedStyle(mark), other=getComputedStyle(first);
+    return current.backgroundColor===other.backgroundColor && current.outlineStyle==="solid" &&
+      parseFloat(current.outlineWidth)>=2 && other.outlineStyle==="none";
   }),"The current occurrence stands out among matches on the same line");
   assert.ok(await results.locator("button").last().evaluate(row=>row===document.activeElement));
   await page.keyboard.press("Enter");

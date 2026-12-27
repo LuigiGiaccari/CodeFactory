@@ -353,6 +353,13 @@
         date.toDateString()===now.toDateString() ? "Today" : date.toDateString()===tomorrow.toDateString() ? "Tomorrow" : "";
       const heading=section.querySelector("h3");
       heading.textContent=[prefix,dayFormat.format(date)].filter(Boolean).join(" · ");
+      const closed=Array.from(section.querySelectorAll('li[data-paused="false"][data-readiness="closed"] time'))
+        .filter(time=>new Date(time.dateTime)>now).length;
+      if (closed) {
+        const warning=node("span",closed+(closed===1 ? " needs an open chat" : " need an open chat"));
+        warning.className="agenda-blocked";
+        heading.append(warning);
+      }
     }
     for (const time of list.querySelectorAll("time")) {
       const row=time.closest("li"), open=row.querySelector('[data-action="open"]');
@@ -371,7 +378,9 @@
       time.setAttribute("aria-label",(label || time.textContent.replace("\n"," "))+" · "+time.title);
       const state=row.dataset.readiness, badge=row.querySelector(".agenda-readiness");
       badge.dataset.state=paused ? "Paused" : late>=0 ? "Overdue" : readinessLabels[state];
-      badge.textContent=badge.dataset.state+(late>=0 ? " · "+readinessLabels[state] : "");
+      const needsOpen=!paused && late<0 && state==="closed";
+      row.classList.toggle("needs-open",needsOpen);
+      badge.textContent=needsOpen ? "Needs open chat" : badge.dataset.state+(late>=0 ? " · "+readinessLabels[state] : "");
       badge.title=paused ? "No follow-up will run until you resume. Time shown is the saved time." :
         late>=0 ? readinessLabels[state]+". The scheduled time has passed. Inspect to open without sending."
         : readinessHelp[state];
@@ -868,12 +877,13 @@
         if (!byStart.has(key)) byStart.set(key,[]);
         byStart.get(key).push(row);
       }
-      let group, entries;
+      let group, entries, lastLocation, locationId;
       for (const row of shown) {
         // Differentiate today's overdue and upcoming runs, even on the same local date.
         const key=(row.paused ? "paused" : row.nextAt<=now ? "overdue" : "next")+new Date(row.nextAt).toDateString();
         if (group!==key) {
           group=key;
+          lastLocation=undefined;
           const section=document.createElement("section"), heading=document.createElement("h3");
           heading.id="scheduleDay"+sections.childElementCount;
           entries=document.createElement("ul");
@@ -882,6 +892,19 @@
           sections.append(section);
         }
         const li=makeRow(row,previous.get(row.id));
+        // Only coalesce adjacent locations. Sorting by folder would obscure the next run.
+        const locationKey=JSON.stringify([row.projectId,row.folder,row.treeId,row.location,row.label]);
+        const location=li.querySelector(".agenda-meta small");
+        location.className="agenda-location";
+        if (lastLocation!==locationKey) {
+          location.id="agendaLocation"+sections.childElementCount+"-"+entries.childElementCount;
+          locationId=location.id;
+          li.prepend(location);
+        } else {
+          li.setAttribute("aria-describedby",locationId);
+          location.remove();
+        }
+        lastLocation=locationKey;
         for (const hit of matchesByRow.get(row) || []) li.querySelector(".agenda-details").append(node("small",hit));
         if (phrase && terms.some(term=>!direct(row,term)))
           li.querySelector(".agenda-details").append(node("small","Location match · "+row.location));

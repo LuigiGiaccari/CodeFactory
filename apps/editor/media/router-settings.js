@@ -95,10 +95,12 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     if (desktop) {
       by("routerMoves").hidden = index < 0 || modelGroup().pool.length===1;
       const pool=by("routerPool");
-      pool.hidden=modelGroup().pool.length!==1;
-      if (!pool.hidden) pool.textContent="Only "+displayName(modelGroup().pool[0])+" is eligible for "+
-        (editingSubagents() ? "subagents" : "conversations")+" in "+preset.value+
-        ". To change this list, edit the model pool in Settings → Files → Provider profile file.";
+      const only=modelGroup().pool.length===1 && order.length===1;
+      pool.hidden=!only && modelGroup().pool.length>0;
+      by("routerEditor").classList.toggle("single-model",only);
+      by("routerOrderHeading").textContent=only ? "Eligible model" : "Model order";
+      pool.textContent=only ? "Only one eligible model." : "No eligible models for this task.";
+      by("routerProfileFile").hidden=pool.hidden;
       const label = by("routerSelectedName");
       label.textContent = name;
       label.title = id && id !== name ? name + " · " + id : name;
@@ -153,7 +155,9 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
       }
       const tier = document.createElement("small"), price = catalog.get(id)?.priceTier;
       tier.className = "router-tier";
-      row.append(pick,rank,info,tier);
+      const fixed=desktop && modelGroup().pool.length===1 && order.length===1;
+      if (!fixed) row.append(pick,rank);
+      row.append(info,tier);
       if (desktop) {
         const {rates,capacity,description} = modelDetails(id);
         const limit = document.createElement("small");
@@ -164,7 +168,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
         row.append(limit);
         row.title = description;
         pick.setAttribute("aria-description",description);
-        for (const cell of [tier,limit]) cell.setAttribute("aria-hidden","true");
+        if (!fixed) for (const cell of [tier,limit]) cell.setAttribute("aria-hidden","true");
       } else tier.textContent = price === "paid" ? "Paid" : price === "free" ? "Free" : "";
       item.append(row);
       list.append(item);

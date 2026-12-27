@@ -521,7 +521,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
       const selected=catalog.filter(item=>isSelected(item) && available(item));
       by("resourceSelected").dataset.active=String(selected.length>0);
       const breakdown=chosenSkills.size+" skill"+(chosenSkills.size===1 ? "" : "s")+" · "+Number(!!chosenAgent)+" agent"+(chosenAgent ? "" : "s");
-      by("resourceActive").textContent=" · "+selected.length+" active · "+breakdown;
+      by("resourceActive").textContent=" · "+selected.length+" active"+(chosenSkills.size||chosenAgent ? " · "+breakdown : "");
       by("resourcePending").hidden=!pending();
       const inactive=catalog.filter(item=>isSelected(item) && !available(item));
       by("resourceInactive").hidden=!inactive.length;
@@ -2377,7 +2377,7 @@ function conversationCitation(label,target) {
       "sessions",
       "chooseWorkspace",
       "send","editRetry","continueFailedTask","openProviderReport",
-      "report",
+      ...(editor ? ["report"] : []),
       "reportFailure",
       "mode","memory","trees","importChat","compact","executePlan","showPlan","rules","restart","earlier",
     ])
@@ -2603,7 +2603,7 @@ function conversationCitation(label,target) {
       defaultRoutingProfile=m.defaultRoutingProfile;
       showPresets(m.presets,m.selectedPreset ?? "");
       imageRoutes = m.imageRoutes;
-      by("report").hidden = !m.sessionId;
+      if (editor) by("report").hidden = !m.sessionId;
       for (const id of savedActions) by(id).hidden = !savedSession;
       by("conversationRef").hidden = !savedSession;
       by("conversationRef").textContent = savedSession ? "#" + m.sessionId.slice(0,8) : "";
@@ -2839,7 +2839,7 @@ function conversationCitation(label,target) {
       status.textContent = "";
       by("attachment").textContent = "";
       by("sessions").value = "";
-      by("report").hidden = true;
+      if (editor) by("report").hidden = true;
       for (const id of savedActions) by(id).hidden = true;
       by("conversationRef").hidden = true;
       by("conversationRef").textContent = by("conversationRef").title = "";
@@ -2870,7 +2870,7 @@ function conversationCitation(label,target) {
       if (readingReturn) readingReturn.hidden=!readingReturns.has(draftKey);
       if (m.returnedToRestart) prompt.focus({preventScroll:true});
       by("sessions").value = m.sessionId;
-      by("report").hidden = false;
+      if (editor) by("report").hidden = false;
     } else if (m.type === "historyPageError") {
       if (m.conversationKey!==reportingKey) return;
       pendingReadingPage=undefined;
@@ -3189,7 +3189,7 @@ function conversationCitation(label,target) {
     post("renameChat",{conversationKey:renameKey,title});
   };
   by("openDraftIssueForm").onclick = () => post("openDraftIssueForm",{conversationKey:reportingKey,repository:draftRepository});
-  by("reportFailure").onclick = by("report").onclick = by("troubleshoot").onclick = () => {
+  by("reportFailure").onclick = by("troubleshoot").onclick = () => {
     by("reportForm").reset();
     by("dismissReport").textContent = "Cancel";
     if (!by("saveLocalReport").disabled) reportStatus("");
@@ -3206,6 +3206,7 @@ function conversationCitation(label,target) {
     loadDiagnostics();
     by("description").focus();
   };
+  if (editor) by("report").onclick = by("troubleshoot").onclick;
   by("dismissReport").onclick = () => by("reportDialog").close();
   by("automaticIssues").onchange = e => {
     by("saveIssueReporting").disabled = e.target.checked === reportingEnabled;
@@ -3458,7 +3459,7 @@ function workflowUI(by,post) {
   click("compact",()=>post("compact",{model:by("models").value,profile:by("presets").value}));
   click("importChat",()=>post("importChat"));
   const treeActions=["treeUse","treeApply","treeRemove","treePublish"];
-  let actionWorkspace,trees=[],activeTree;
+  let actionWorkspace,trees=[],activeTree,checkoutRoot;
   let baseTicket=0,baseTimer,expectedBase,baseLoaded=false,treeSuffix,diffTicket=0,treeOpener;
   function showSourceList() {
     diffTicket++;
@@ -3564,9 +3565,31 @@ function workflowUI(by,post) {
   };
   by("treeBase").oninput=()=>{by("treeBases").value="";checkBase(250);};
   by("treeBase").onchange=()=>{if (!expectedBase && by("treeUseHead").hidden) checkBase();};
+  function showTreePath(id,path) {
+    by(id).textContent=path || "";
+    const card=by(id+"Location");
+    if (!card) return;
+    card.hidden=!path;
+    by(id+"Details").open=false;
+    if (!path) return;
+    const parts=value=>value.split(/[\\/]/).filter(Boolean);
+    const folders=parts(path), separator=path.includes("\\") ? "\\" : "/";
+    const peers=[actionWorkspace,...trees.map(tree=>tree.workspace || tree.path)].filter(other=>other && other!==path).map(parts);
+    let count=1;
+    while (count<folders.length && peers.some(other=>other.slice(-count).join("/")===folders.slice(-count).join("/"))) count++;
+    const repo=parts(checkoutRoot || path).at(-1);
+    const tail=folders.slice(-count);
+    by(id+"Name").textContent=[repo && repo!==tail[0] && repo,tail.join(separator) || path].filter(Boolean).join(" · ");
+    const first=folders[0] && path.slice(0,path.indexOf(folders[0])+folders[0].length);
+    const short=by(id+"Short");
+    short.textContent=folders.length>count+1 ? [first,"…",...tail].join(separator) : path;
+    short.title=path;
+    short.setAttribute("aria-label","Show full path for "+by(id+"Name").textContent);
+  }
   function showSelectedWorktree() {
     const selected=trees.find(item=>item.id===by("treeList").value);
-    by("treeSelectedPath").textContent=selected?.workspace || selected?.path || (trees.length ? "" : "No task worktrees");
+    showTreePath("treeSelectedPath",selected?.workspace || selected?.path);
+    if (!trees.length) by("treeSelectedPath").textContent="No task worktrees";
     for (const id of treeActions) by(id).disabled=!selected;
     by("treeUse").disabled=!selected || selected.id===activeTree;
     by("treePublishForm").hidden=!selected;
@@ -3579,7 +3602,9 @@ function workflowUI(by,post) {
     by("treeCreate").disabled=true;
     by("projectActions").hidden=true;
     by("treeList").replaceChildren();
-    by("treeCurrentBranch").textContent=by("projectActionWorkspace").textContent=by("treeSelectedPath").textContent="";
+    by("treeCurrentBranch").textContent="";
+    showTreePath("projectActionWorkspace");
+    showTreePath("treeSelectedPath");
     by("treePrimary").disabled=true;
     by("treeCreateForm").open=by("treePublishForm").open=false;
     by("treePublishForm").hidden=true;
@@ -3672,6 +3697,9 @@ function workflowUI(by,post) {
         by("treesDialog").querySelector("[role=status]").textContent=m.text;
     } else if (m.type==="worktrees") {
       if (!by("treesDialog").open) return;
+      // Refresh the preview with a new destination if the previous one was
+      // used or belonged to another workspace.
+      if (actionWorkspace!==m.workspace || treeSuffix && m.items.some(item=>item.branch.endsWith("-"+treeSuffix))) treeSuffix=undefined;
       if (by("treeCreateForm").open) {
         baseLoaded=false;
         checkBase();
@@ -3679,6 +3707,8 @@ function workflowUI(by,post) {
       const previousSelection=by("treeList").value;
       trees=m.items;
       activeTree=m.active;
+      actionWorkspace=m.workspace;
+      checkoutRoot=m.checkoutRoot || trees[0]?.root || actionWorkspace;
       by("treeList").replaceChildren(...trees.map(item=>new Option(item.branch,item.id)));
       if (m.active) by("treeList").value=m.active;
       else if (trees.some(item=>item.id===previousSelection)) by("treeList").value=previousSelection;
@@ -3686,9 +3716,7 @@ function workflowUI(by,post) {
       showSelectedWorktree();
       by("treePrimary").disabled=!activeTree;
       by("treeCurrentBranch").textContent=m.checkoutBranch || trees.find(item=>item.id===activeTree)?.branch || "Primary workspace";
-      if (actionWorkspace!==m.workspace || treeSuffix && trees.some(item=>item.branch.endsWith("-"+treeSuffix))) treeSuffix=undefined;
-      actionWorkspace=m.workspace;
-      by("projectActionWorkspace").textContent=actionWorkspace || "";
+      showTreePath("projectActionWorkspace",actionWorkspace);
       by("projectActionName").replaceChildren(...(m.actions || []).map(action=>new Option(action.name,action.name)));
       by("projectActions").hidden=!m.actions?.length;
       by("runProjectAction").disabled=false;

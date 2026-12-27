@@ -22,7 +22,7 @@ function installApplicationMenu(conversationContents, reportBlankWindow) {
       { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" },
     ] },
     { label: "&View", submenu: [
-      command("workspaceJump", "Jump to Project or Chat…", "CmdOrCtrl+K"),
+      command("workspaceJump", "Jump to Chat or Project…", "CmdOrCtrl+K"),
       command("openCommandPalette", "Find an Action…", "CmdOrCtrl+Shift+P"),
       command("sideToggle", "Toggle Sidebar", "CmdOrCtrl+B"),
       { type: "separator" },
@@ -30,7 +30,7 @@ function installApplicationMenu(conversationContents, reportBlankWindow) {
       { type: "separator" }, { role: "togglefullscreen" },
     ] },
     { label: "&Help", submenu: [
-      command("report", "Report a Conversation Problem…"),
+      command("troubleshoot", "Report a Bug…"),
       { id:"reportBlankWindow", label:"Report a Blank Chat Window…", click(_item, win) {
         if (conversationContents(win)) reportBlankWindow(win);
       } },

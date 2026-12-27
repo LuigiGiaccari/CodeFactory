@@ -86,6 +86,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
       return force;
     }
   }
+  if (client==="desktop") get("routerEditor").classList=new ClassList();
   const document = {getElementById:get,querySelector:get,dispatchEvent(){},createElement:()=>({
     dataset:{},children:[],style:{},classList:new ClassList(), closest(){return null;}, focus(){document.activeElement=this;}, hidePopover(){},
     getBoundingClientRect:()=>({top:0,bottom:0}), setAttribute(name,value){this[name]=value;},
@@ -268,6 +269,60 @@ test("Desktop can confirm only the visible Windows paths without changing the sa
   assert.equal(ui.sent.at(-1).type,"gitReview");
   assert.equal(ui.sent.at(-1).previewTicket,subset.ticket);
   assert.ok(get("gitReviewFiles").children.every(row=>row.children[0].checked));
+});
+
+test("Desktop shows the repository and distinguishes equal worktree folder names without changing the full path",()=>{
+  const ui=view("desktop"), root="D:/projects/ledger";
+  const items=["east","west"].map(id=>({id,branch:"feature/"+id,workspace:"D:/tasks/"+id+"/src"}));
+  ui.click("trees");
+  ui.receive({type:"worktrees",workspace:root+"/src",checkoutRoot:root,items});
+  assert.equal(ui.get("projectActionWorkspaceName").textContent,"ledger/src");
+  assert.equal(ui.get("projectActionWorkspaceShort").textContent,"D:/…/ledger/src");
+  assert.equal(ui.get("projectActionWorkspace").textContent,root+"/src");
+  for (const item of items) {
+    ui.get("treeList").value=item.id;
+    ui.get("treeList").onchange();
+    assert.equal(ui.get("treeSelectedPathName").textContent,"ledger · "+item.id+"/src");
+    assert.equal(ui.get("treeSelectedPathShort").textContent,"D:/…/"+item.id+"/src");
+    assert.equal(ui.get("treeSelectedPath").textContent,item.workspace);
+  }
+  ui.receive({type:"worktrees",workspace:"D:\\source\\products\\ledger\\app",checkoutRoot:"D:/source/products/ledger",items:[]});
+  assert.equal(ui.get("projectActionWorkspaceName").textContent,"ledger · app");
+  assert.equal(ui.get("projectActionWorkspaceShort").textContent,"D:\\…\\app");
+  assert.equal(ui.get("treeSelectedPathLocation").hidden,true);
+});
+
+test("worktree previews retain unused suffixes only in the same workspace",()=>{
+  const ui=view("desktop"), workspace="D:/projects/ledger";
+  ui.click("trees");
+  ui.get("treeCreateForm").open=true;
+  const refresh=(root,items=[])=>{
+    ui.receive({type:"worktrees",workspace:root,items});
+    const request=ui.sent.at(-1);
+    assert.equal(request.type,"treeBase");
+    ui.receive({type:"treeBaseResult",ticket:request.ticket,base:"c0ffee",baseRef:"HEAD",subject:"Baseline",
+      destination:{suffix:"123",branch:"feature-123",path:root+"-123"}});
+    return request.suffix;
+  };
+  assert.equal(refresh(workspace),undefined);
+  assert.equal(refresh(workspace),"123");
+  assert.equal(refresh(workspace,[{id:"one",branch:"feature-123",workspace:workspace+"-123"}]),undefined);
+  assert.equal(refresh("D:/projects/other"),undefined);
+});
+
+test("Desktop shows the effective Git input allowance and the limits blocking selected changes",()=>{
+  for (const reason of ["Input token limit","32-hunk limit","40-change limit"]) {
+    const ui=view("desktop");
+    ui.get("gitReviewScope").value="uncommitted";
+    ui.click("gitReview");
+    ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,selected:2,tokens:450,inputAllowance:740,
+      files:[
+        {id:"chosen",scope:"unstaged",path:"a.txt",selected:true,hunks:1},
+        {id:"outside",scope:"staged",path:"c.txt",selected:true,hunks:0,limitReason:reason}
+      ],coverage:{reviewed:1,changes:2,hunks:1,partial:0,skipped:1}});
+    assert.equal(ui.get("gitReviewDeferred").textContent,"1 deferred · "+reason.toLowerCase());
+    assert.match(ui.get("gitReviewIncluded").textContent,/450 of 740 input tokens/);
+  }
 });
 
 test("a deferred Git patch gets its first stamp on confirmation, but an existing stamp must still match",()=>{
@@ -1873,18 +1928,30 @@ test("desktop separates the next-request share from exact input and conversation
   }
   report({estimatedTokens:1845,inputLimit:64000});
   assert.equal(summary.textContent,"~3%");
+  assert.equal(ui.get("composerContextGauge").hidden,false);
+  const fill=ui.get("composerContextFill");
+  assert.equal(parseFloat(fill["stroke-dasharray"]),1845/64000*100);
   assert.match(button["aria-label"],/~3% of context.*View conversation usage/);
+  assert.match(button["aria-description"],/~3% of context.*1,845 estimated input tokens/);
   assert.equal(ui.get("insightContext").textContent,"1,845 estimated input tokens of 64,000 usable");
   assert.equal(ui.get("insightCost").textContent,"No charges recorded");
+  for (const amount of [5,10]) {
+    ui.receive({type:"cost",cost:{currencies:[{currency:"USD",total:.805}],budget:{currency:"USD",amount}}});
+    assert.equal(ui.get("editConversationBudget").textContent,"$0.805 / $"+amount);
+    assert.equal(summary.textContent,"~3%");
+    assert.equal(parseFloat(fill["stroke-dasharray"]),1845/64000*100);
+  }
   report({estimatedTokens:5,inputLimit:10000});
   assert.equal(summary.textContent,"<1%");
   report({estimatedTokens:1200,inputLimit:null});
+  assert.equal(ui.get("composerContextGauge").hidden,true);
   assert.equal(summary.textContent,"~1,200 tokens");
   assert.match(ui.get("insightContext").textContent,/limit unknown/);
   report({estimatedTokens:1200,inputLimit:1000});
   assert.equal(summary.textContent,"Over context limit");
   report({estimatedTokens:1200,inputLimit:null,overBudget:true});
-  assert.equal(summary.textContent,"Over context limit");
+  assert.equal(summary.textContent,"~1,200 tokens · over limit");
+  assert.match(button["aria-label"],/Over context limit/);
   report({unavailable:true});
   assert.equal(summary.textContent,"Context —");
   assert.match(button["aria-label"],/Unavailable.*View conversation usage/);
@@ -2114,7 +2181,9 @@ for (const client of ["editor","desktop"]) {
     const selector=ui.get("suggestionModel");
     if (client==="desktop") {
       assert.equal(ui.get("routerMoves").hidden,true);
-      assert.match(ui.get("routerPool").textContent,/Only .* eligible.*Provider profile file/);
+      assert.equal(ui.get("routerPool").textContent,"Only one eligible model.");
+      assert.ok(ui.get("routerEditor").classList.has("single-model"));
+      assert.equal(ui.get("routerProfileFile").hidden,false);
     }
     assert.deepEqual(selector.children.map(option=>option.value),["","chat","expert"]);
     selector.value="expert";

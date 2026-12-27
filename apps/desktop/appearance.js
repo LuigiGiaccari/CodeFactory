@@ -92,7 +92,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (button.hidden) return;
     const url="https://github.com/LuigiGiaccari/CodeFactory/releases/tag/v"+version;
     button.title=url;
-    button.textContent="What’s new in "+version;
+    button.textContent=id==="installedNotes" ? "What’s new" : "What’s new in "+version;
     button.onclick=async()=>{
       const error=document.getElementById("notesError");
       error.textContent="";
@@ -116,7 +116,8 @@ document.addEventListener("DOMContentLoaded", () => {
     updateButton.hidden = !settingsInstall.hidden;
     notice.hidden = state.phase !== "available" && state.phase !== "error";
     notice.textContent = state.phase === "error" ? "Update issue" : "Update available";
-    updateStatus.textContent = state.message;
+    updateStatus.textContent = state.message === "Updated to CodeFactory "+window.codefactory.currentVersion+"."
+      ? "" : state.message;
   }
   function showUpdateError() {
     updateStatus.textContent = "Could not read the update status. Retry or contact your administrator.";

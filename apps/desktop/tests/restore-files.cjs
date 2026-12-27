@@ -40,6 +40,7 @@ exports.verify=async function verify(page,workspace,engineHome) {
   await turn.getByRole("button",{name:"More prompt actions",disabled:false}).press("Enter");
   await turn.getByRole("button",{name:"Restart from here",disabled:false}).press("Enter");
   await page.locator("#forkKeep:enabled").waitFor();
+  assert.equal(await page.locator("#forkKeep").textContent(),"Open draft in new chat");
   const restore=page.getByRole("checkbox",{name:"Restore rounding.json",exact:true});
   const remove=page.getByRole("checkbox",{name:"Remove december-audit.csv",exact:true});
   const changed=page.getByRole("checkbox",{name:"Restore export-notes.md",exact:true});
@@ -47,14 +48,15 @@ exports.verify=async function verify(page,workspace,engineHome) {
   assert.ok(await page.locator("#forkRestore").isDisabled());
   await page.getByRole("button",{name:"Select all available"}).click();
   assert.ok(await restore.isChecked() && await remove.isChecked() && !await changed.isChecked());
-  assert.equal(await page.locator("#forkRestore").textContent(),"Restart, restore 1 file and remove 1 file");
+  assert.equal(await page.locator("#forkRestore").textContent(),"Open new chat · restore 1 file and remove 1 file");
   await page.getByRole("button",{name:"Clear selection"}).click();
   await restore.check();
-  assert.equal(await page.locator("#forkRestore").textContent(),"Restart and restore 1 file");
+  assert.equal(await page.locator("#forkRestore").textContent(),"Open new chat and restore 1 file");
   assert.ok(await page.locator("#forkKeep").isHidden());
   await page.locator("#restartNew").press("ArrowRight");
   assert.ok(await page.locator("#restartSummary").isChecked());
   assert.ok(await page.locator("#summarizeThrough").isVisible());
+  assert.equal(await page.locator("#summarizeThrough").textContent(),"Summarize in this chat");
   assert.ok(await page.locator("#restoreDiff").isHidden());
   assert.ok(await page.locator("#forkRestore").isHidden());
   await page.locator("#restartSummary").press("ArrowLeft");
@@ -69,7 +71,7 @@ exports.verify=async function verify(page,workspace,engineHome) {
   assert.ok(await page.locator("#forkRestore").isDisabled());
   assert.equal(await remove.isChecked(),false);
   await remove.check();
-  assert.equal(await page.locator("#forkRestore").textContent(),"Restart and remove 1 file");
+  assert.equal(await page.locator("#forkRestore").textContent(),"Open new chat and remove 1 file");
   assert.equal(await page.locator("#restoreDiff .restore-removal").last().innerText(),"-INV-314,1");
   assert.match(await page.locator("#restoreDiff").innerText(),/^-INV-314,1/m);
   await page.locator("#forkRestore").click();

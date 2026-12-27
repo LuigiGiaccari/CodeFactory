@@ -162,8 +162,19 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   await page.locator("#sideToggle[aria-expanded=true]").click();
   await page.keyboard.press("Control+k");
   const input = page.getByRole("combobox",{name:"Find a project or saved chat"});
+  await page.locator("#workspaceJumpList [aria-selected=true]").waitFor();
+  const baseline=(await input.boundingBox()).y;
+  await input.fill("no-such-workspace-xx");
+  assert.equal(await page.locator("#workspaceJumpList li").count(),0);
+  assert.equal((await input.boundingBox()).y,baseline);
   await input.fill("Delivery");
+  assert.equal((await input.boundingBox()).y,baseline);
   await page.locator("#workspaceJumpList [aria-selected=true]").filter({hasText:"Project"}).waitFor();
+  const firstTitle=page.locator("#workspaceJumpList li:first-child strong");
+  const firstTop=(await firstTitle.boundingBox()).y;
+  await input.fill("Archived handoff");
+  assert.equal((await firstTitle.boundingBox()).y,firstTop);
+  await input.fill("Delivery");
   assert.equal(await page.locator("#workspaceJumpList [aria-selected=true] strong mark").innerText(),"Delivery");
   assert.notEqual(await page.locator("#workspaceJumpList [aria-selected=true] strong mark").evaluate(
     mark=>getComputedStyle(mark).backgroundColor),"rgba(0, 0, 0, 0)");

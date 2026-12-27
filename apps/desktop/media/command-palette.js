@@ -7,7 +7,7 @@
   // Dispatch to the original controls so their current locks and review flows apply.
   const groups = {
     Workspace: [
-      ["workspaceJump","Jump to project or chat","switch search archived conversations folders",undefined,"Control+K"],
+      ["workspaceJump","Jump to chat or project","switch search archived conversations folders",undefined,"Control+K"],
       ["chooseWorkspace","Open folder","workspace directory browse"],
       ["newProject","New project","group folders"],
       ["workspaceSchedules","Manage scheduled follow-ups","workspace schedules overdue reminders reschedule cancel"],
@@ -26,7 +26,7 @@
       ["new","New conversation","chat draft"],
       ["draftsToggle","Find drafts","unsent messages attachments filenames search"],
       ["browsePrompts","Prompt history","sent prompts search recall reuse",conversation],
-      ["sideFilterToggle","Search conversations","find chat titles messages",undefined,"Control+Shift+F"],
+      ["sideFilterToggle","Search messages","find chat titles conversations",undefined,"Control+Shift+F"],
       ["findInConversation","Find in this conversation","search transcript current chat messages"],
       ["renameChat","Rename conversation…","edit chat title",conversation],
       ["copyPrompt","Copy original prompt","first request clipboard",conversation],
@@ -61,8 +61,7 @@
       ["mail","Conversation messages","inbox mail",conversation],
       ["restart","Restart or summarize from a message","fork undo turn summarize through",conversation],
       ["compact","Compact context","summarize",conversation],
-      ["report","Report conversation","problem diagnostics",conversation],
-      ["troubleshoot","Report a bug…","troubleshoot issue diagnostic report"],
+      ["troubleshoot","Report a bug…","troubleshoot issue diagnostics problem report conversation"],
       ["exportChat","Save conversation as Markdown…","export transcript handoff",conversation],
       ["showReport","Open report file","open report","Create a conversation report."],
       ["openIssue","Open GitHub issue","report issue","Available after an automatic failure report."],
@@ -97,7 +96,7 @@
     actions.push({id,label,aliases,setting,requirement,scope:"Settings",target:by("settingsToggle")});
   const actionId = action => action.id || action.target.id;
   const icons = {
-    workspaceJump:"search", chooseWorkspace:"folder", newProject:"projects", workspaceSchedules:"clock", sideFindFile:"search-file",
+    workspaceJump:"switch", chooseWorkspace:"folder", newProject:"projects", workspaceSchedules:"clock", sideFindFile:"search-file",
     sideFindText:"search", railDiffs:"diff", railFiles:"files-right", railBrowser:"browser-right",
     railTerminal:"terminal", trees:"branch", rules:"file",
     new:"conversations", draftsToggle:"rename", sideFilterToggle:"search", findInConversation:"search", expandPrompt:"expand",
@@ -106,7 +105,7 @@
     models:"settings", writingTools:"rename", customizations:"settings", improve:"wand", browsePrompts:"clock",
     improveWithPastes:"rename", responseDetail:"settings", openInsights:"usage", memory:"bookmark",
     showPlan:"file", executePlan:"play", jobs:"terminal", mail:"conversations", restart:"restart",
-    compact:"compact", report:"bug", exportChat:"export", showReport:"file", openIssue:"bug",
+    compact:"compact", exportChat:"export", showReport:"file", openIssue:"bug",
     toggleSuggestions:"suggestion", settingsToggle:"settings", routerSettings:"branch", mcpSettings:"terminal",
     actPermissions:"reviewed", "desktop-update":"reload",
     showBookmarks:"bookmark", checkBranchPR:"branch", renameChat:"rename", copyPrompt:"copy", troubleshoot:"bug", deleteChat:"delete",
@@ -323,7 +322,10 @@
   }
   function render(keepSelection = false) {
     const previous = keepSelection && runnable[selected];
-    const phrase = shortcutQuery(input.value).replace(/(?:…|\.{3})$/,"");
+    // Resolve previous command names before matching aliases shared with Jump or other reports.
+    const phrase = shortcutQuery(input.value).replace(/(?:…|\.{3})$/,"")
+      .replace(/^report\s+conversation$/,"report a bug")
+      .replace(/^search\s+conversations$/,"search messages");
     const terms = phrase ? phrase.split(/\s+/) : [];
     CSS.highlights.set("action-match",new Highlight());
     const blocked = new Map();

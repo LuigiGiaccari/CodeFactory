@@ -12,6 +12,12 @@ module.exports = async function verifySettingsAndModels(page, capture) {
     rows.map(row=>row.matches("h4") ? row.textContent : row.id || row.querySelector("select,button").id)),
     ["Models and routing","setup","presets","routerSettings","Integrations","mcpSettings","adoSettings"]);
   await openSettings("mcpSettings");
+  await page.locator("#mcpAdd:enabled").waitFor();
+  assert.ok(await page.locator("#settingsDialog").isHidden());
+  await page.locator("#mcpDialog").getByRole("button",{name:"Back to settings"}).click();
+  await page.locator("#settingsDialog").waitFor();
+  assert.ok(await active(page.locator("#mcpSettings")));
+  await openSettings("mcpSettings");
   await page.locator("#mcpAdd:enabled").click();
   const name = page.locator("#mcpName"), badge = page.locator("#mcpUnsaved");
   assert.ok(await badge.isHidden());
@@ -80,9 +86,16 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   assert.equal(await suggestion.inputValue(),other);
   await suggestion.selectOption(original);
   await saved.waitFor();
-  const mode = page.locator("#routerOrderMode"), previousMode = await mode.inputValue();
+  const mode = page.locator("#routerOrderMode");
+  assert.ok(await mode.isHidden());
+  assert.ok(await page.locator("#routerProfileFile").isVisible());
+  assert.equal(await page.locator("#routerOrder [type=radio]").count(),0);
+  const preset = page.locator("#routerPreset");
+  await preset.selectOption("qa-priority");
+  const previousMode = await mode.inputValue();
   const choices=page.locator("#routerOrder input");
-  if (await choices.count()>1) {
+  assert.equal(await choices.count(),2);
+  {
     const labels=()=>page.locator("#routerOrder li").allTextContents();
     const before=await labels();
     await choices.nth(1).check();
@@ -101,6 +114,7 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   await page.locator("#settingsDiscard").click();
   await openSettings("routerSettings");
   await page.locator("#routerPreset:enabled").waitFor();
+  await preset.selectOption("qa-priority");
   assert.equal(await mode.inputValue(),previousMode);
   await close.click();
   if (await page.locator("#closeSettings").isVisible()) await page.locator("#closeSettings").click();

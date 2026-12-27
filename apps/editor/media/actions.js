@@ -1120,13 +1120,17 @@ function conversationActions(by,post,mailStore) {
     const relative=components.filter(part=>part && part!==".").join(separator);
     by("jobDirectory").textContent=invalid ? field.validationMessage : !jobWorkspace ? "" :
       relative ? jobWorkspace.replace(/[\\/]$/,"")+separator+relative : jobWorkspace;
-    const label=by("jobDirectoryLabel");
-    if (label) {
-      label.textContent=invalid ? "Invalid folder" : relative || "Workspace root";
-      if (invalid) label.closest("details").open=true;
-    }
     const program=by("jobCommand").value;
-    by("jobCommandPreview").textContent=program ? formatJobCommand({command:program,args:jobArguments()}) : "Enter a program.";
+    if (desktopJobs) {
+      const preview=by("jobPreview"), error=by("jobFolderError");
+      preview.hidden=!program.trim();
+      if (preview.hidden) preview.open=false;
+      error.hidden=!invalid;
+      error.textContent=invalid ? field.validationMessage : "";
+      by("jobDirectoryLabel").textContent=invalid ? "Invalid folder" : relative && "In "+relative;
+    }
+    by("jobCommandPreview").textContent=program.trim() ? formatJobCommand({command:program,args:jobArguments()}) :
+      desktopJobs ? "" : "Enter a program.";
     jobControls(jobPending);
   }
   function numberArguments() {
@@ -1424,7 +1428,7 @@ function conversationActions(by,post,mailStore) {
       review=m;
       if (restoreSelection) {
         restoreSelection.render(m);
-        say("restartDialog",restoreNotice || (m.files.length || m.unavailable.length ? "" : "No recorded file changes to restore."));
+        say("restartDialog",restoreNotice);
       } else {
         by("restoreDiff").textContent=m.files.map(f=>[f.action+" "+f.path+(f.conflict?" (changed since edit)":""),f.diff].join("\n")).concat(m.unavailable).join("\n\n");
         say("restartDialog",m.files.length?"Review each file before restoring.":"No recorded file changes to restore.");
@@ -1477,7 +1481,12 @@ function conversationActions(by,post,mailStore) {
       renderMail(m);
       mailCursor=m.before;by("olderMail").hidden=!mailCursor;
       const empty=!by("inbox").childElementCount && !m.sent;
-      if (inboxFirst && empty) by("inbox").textContent="No messages received.";
+      if (inboxFirst && empty) {
+        const heading=document.createElement("strong");
+        heading.className="empty-heading";
+        heading.textContent="No messages yet";
+        by("inbox").replaceChildren(heading,"Start a message to another conversation.");
+      }
       say("mailDialog",m.sent?"Message sent.":!inboxFirst && empty?"No messages received.":"");
     } else if (m.type==="error") {
       if (pendingMail && m.ticket===pendingMail.ticket) {

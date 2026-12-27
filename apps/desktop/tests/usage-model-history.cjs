@@ -75,7 +75,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.ok(await comparison.isHidden());
   await section.locator("#exportCalls").click();
   await section.locator("#singleCallExport").check();
-  assert.equal(await section.locator("#exportCallRows").textContent(),"1 row · Call #271");
+  assert.equal(await section.locator("#exportCallRows").textContent(),"1 row · #271 · success");
   assert.equal(await section.locator("#singleCallName").textContent(),"Selected call #271");
   assert.ok(await section.locator("#exportCallScope").isHidden());
   await page.keyboard.press("Escape");

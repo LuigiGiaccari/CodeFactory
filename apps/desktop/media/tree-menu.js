@@ -65,7 +65,7 @@ function createTreeMenu(by) {
     const items = [];
     if (kinds.includes("staged")) items.push(["stageDiff","View staged changes","staged"]);
     if (kinds.includes("unstaged")) items.push(["workDiff","View unstaged changes","rename"]);
-    if (kinds.includes("untracked")) items.push(["newDiff","View new file diff","new-file"]);
+    if (kinds.includes("untracked")) items.push(["newDiff","View untracked file diff","new-file"]);
     return items;
   }
   function open(source,location,path,directory,groups,run,changes) {

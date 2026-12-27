@@ -28,6 +28,7 @@
   <symbol id="cf-icon-delete" viewBox="0 0 20 20"><path d="M3 5.5h14 M7.5 5.5v-2h5v2 M5 5.5l.8 11h8.4l.8-11 M8.5 8.5v5 M11.5 8.5v5"/></symbol>
   <symbol id="cf-icon-search-file" viewBox="0 0 20 20"><path d="M3.3 2.7h7.2l3 3v2 M10.5 2.7v3h3 M3.3 2.7v13h4 M13 9a3 3 0 1 1-.01 0 M15.2 14l2.7 3"/></symbol>
   <symbol id="cf-icon-search" viewBox="0 0 20 20"><path d="M8.2 2.8a5.4 5.4 0 1 1-.01 0 M12.2 12.2l4.7 4.7"/></symbol>
+  <symbol id="cf-icon-switch" viewBox="0 0 20 20"><path d="M3 6h14m-4-4 4 4-4 4M17 14H3m4-4-4 4 4 4"/></symbol>
   <symbol id="cf-icon-branch" viewBox="0 0 20 20"><circle cx="5" cy="4" r="2"/><circle cx="5" cy="16" r="2"/><circle cx="15" cy="5" r="2"/><path d="M5 6v8 M15 7v1a4 4 0 0 1-4 4H9a4 4 0 0 0-4 3"/></symbol>
   <symbol id="cf-icon-pin" viewBox="0 0 20 20"><path d="M6 3.5h8l-1.6 2.1v3.2l2.6 3H5l2.6-3V5.6z M10 12.2v4.6"/></symbol>
   <symbol id="cf-icon-archive" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="4" rx="1"/><path d="M4 8v8h12V8 M8 10.5h4"/></symbol>
@@ -79,12 +80,12 @@
   </div>
   <section id="sideConversationPane" class="side-pane" aria-label="Projects and conversations">
     <button id="new" type="button" aria-label="New chat" title="Start a standalone chat">New chat</button>
-    <button id="workspaceJump" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>Jump to…<kbd id="workspaceJumpKey">Ctrl+K</kbd></button>
+    <button id="workspaceJump" type="button" aria-label="Jump to chat or project" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-switch"/></svg><span>Jump to<span> chat or project</span></span><kbd id="workspaceJumpKey">Ctrl+K</kbd></button>
     <div class="side-heading side-history-heading">
       <h2 id="sideHistoryHeading">All chats</h2>
       <div class="side-actions">
         <button id="sideUnreadFilter" type="button" aria-pressed="false" aria-controls="sideHierarchy" title="Show unread replies and chats marked unread across all projects" hidden>Unread <span id="sideUnreadCount"></span></button>
-        <button id="sideFilterToggle" type="button" aria-label="Search conversations" title="Search conversations (Ctrl+Shift+F)" aria-keyshortcuts="Control+Shift+F" aria-controls="sideSearch" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
+        <button id="sideFilterToggle" type="button" aria-label="Search messages" title="Search chat titles and messages (Ctrl+Shift+F)" aria-keyshortcuts="Control+Shift+F" aria-controls="sideSearch" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg><span>Search<span> messages</span></span></button>
       </div>
     </div>
     <div id="sideSearch" hidden>
@@ -191,12 +192,15 @@
           <p id="projectEmpty" class="side-muted">Create a project to group folders and conversations.</p>
           <div id="projectContents" hidden>
             <div class="side-heading"><h3>Folders</h3><button id="projectAddFolder" class="project-action" type="button">Add folders…</button></div>
+            <div class="project-chat-actions" role="group" aria-label="Start a project chat">
+              <button id="projectNewChat" type="button"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-new-chat"/></svg>New chat<span id="projectChatDestination"></span></button>
+              <button id="projectMultiChat" type="button" aria-haspopup="dialog" aria-controls="multiFolderDialog" hidden>Choose multiple folders…</button>
+            </div>
             <template id="projectFolderGlyph"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg></template>
             <ul id="projectFolders" aria-label="Project folders"></ul>
             <p class="side-muted" id="projectFolderStatus" role="status"></p>
             <button class="project-action" type="button" id="undoProjectFolder" hidden>Undo removal</button>
-            <div class="side-heading"><h3>Conversations</h3><button id="projectNewChat" class="project-action" type="button" aria-label="New project conversation">+ New chat</button></div>
-            <button id="projectMultiChat" type="button" aria-haspopup="dialog" hidden>New multi-folder chat…</button>
+            <div class="side-heading"><h3>Conversations</h3></div>
             <p class="side-muted" id="projectChatScope" hidden></p>
             <div id="projectSearchLocation" hidden>
               <label class="side-muted" for="projectSearchScope">Search location</label>
@@ -282,6 +286,11 @@
     </template>
     <label class="file-repository" id="sideTreeScope" hidden>Browse folder<select id="sideTreeRepository"></select></label>
     <p id="sideTreeNotice" class="side-muted" role="status" hidden></p>
+    <div id="treeGitKey" role="group" aria-label="Git file states">
+      <span><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-staged"/></svg>Staged</span>
+      <span><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-rename"/></svg>Unstaged</span>
+      <span><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-new-file"/></svg>Untracked</span>
+    </div>
     <div id="treeActions" class="workbench-menu" popover="auto" role="menu" aria-labelledby="treeTarget">
       <div id="treeTarget"></div>
       <div id="treeCommands" role="none"></div>
@@ -564,7 +573,7 @@
     </section>
 </section>
 <dialog id="workspaceJumpDialog" class="workspace-dialog" aria-labelledby="workspaceJumpTitle">
-  <div class="side-heading"><h2 id="workspaceJumpTitle">Jump to project or chat</h2><form method="dialog"><button class="side-small">Close</button></form></div>
+  <div class="side-heading"><h2 id="workspaceJumpTitle">Jump to chat or project</h2><form method="dialog"><button class="dialog-close" aria-label="Close Jump" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form></div>
   <input id="workspaceJumpInput" type="search" role="combobox" aria-label="Find a project or saved chat" aria-autocomplete="list" aria-expanded="true" aria-controls="workspaceJumpList" placeholder="Search projects and chats…" autofocus>
   <ul id="workspaceJumpList" role="listbox" aria-label="Projects and chats"></ul>
   <div class="side-muted" id="workspaceJumpStatus" role="status"></div>
@@ -572,7 +581,7 @@
 <dialog id="readerHunk" class="workspace-dialog" aria-labelledby="readerHunkTitle">
   <div class="side-heading">
     <h2 id="readerHunkTitle"></h2>
-    <form method="dialog"><button type="submit" class="dialog-close" aria-label="Close change">×</button></form>
+    <form method="dialog"><button type="submit" class="dialog-close" aria-label="Close change" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
   </div>
   <pre tabindex="0"></pre>
 </dialog>
@@ -612,7 +621,7 @@
 </dialog>
 <dialog id="fileTextDialog" aria-labelledby="fileTextHeading">
   <div class="side-heading"><h2 id="fileTextHeading">Find in files</h2>
-    <form method="dialog"><button class="side-small" aria-label="Close Find in files" title="Close">×</button></form>
+    <form method="dialog"><button type="submit" class="dialog-close" aria-label="Close Find in files" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
   </div>
   <div class="file-text-query">
     <input id="fileTextInput" type="search" aria-label="Search workspace file contents" aria-controls="fileTextResults" placeholder="Search file contents" maxlength="256" autocomplete="off" spellcheck="false">
@@ -639,9 +648,12 @@
       <button type="button" class="side-small" id="fileTextPreviousFile" aria-label="Previous matching file">↑ Previous file</button>
       <button type="button" class="side-small" id="fileTextNextFile" aria-label="Next matching file">↓ Next file</button>
     </div>
-    <div id="fileTextColumns">Attach<span>Line</span>Match</div>
+    <div id="fileTextColumns"><span>Attach</span><span>Line</span><span>Match</span></div>
     <div id="fileTextResults"></div>
-    <div class="file-text-page"><button id="fileTextMore" type="button" class="side-small" hidden>Load more matches</button></div>
+    <div class="file-text-page">
+      <button id="fileTextMore" type="button" class="side-small" hidden>Load more matches</button>
+      <div id="fileTextHint" hidden></div>
+    </div>
     <div id="fileTextSkipped" hidden>
       <select id="fileTextFile" aria-label="Skipped large file"></select>
       <button id="fileTextSearchFile" type="button" class="side-small">Search this file</button>
@@ -746,7 +758,7 @@
 <dialog id="quickOpenDialog" aria-labelledby="quickOpenHeading">
   <div class="side-heading"><h2 id="quickOpenHeading">Quick Open</h2>
     <button id="quickOpenPreviewToggle" type="button" class="side-small" aria-expanded="false" aria-controls="quickOpenPreview" aria-keyshortcuts="Alt+P" title="Preview the selected file without opening it (Alt+P)">Preview <kbd>Alt+P</kbd></button>
-    <form method="dialog"><button class="side-small" aria-label="Close Quick Open" title="Close">×</button></form>
+    <form method="dialog"><button type="submit" class="dialog-close" aria-label="Close Quick Open" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
   </div>
   <input id="quickOpenInput" role="combobox" aria-label="Filename or path with optional line, column or line range" aria-autocomplete="list" aria-expanded="false" aria-controls="quickOpenResults" placeholder="Filename, path:line:column or path:13-14" maxlength="32768" autocomplete="off" spellcheck="false">
   <label class="file-repository" hidden>Search in<select id="quickOpenRepository"></select></label>
@@ -797,7 +809,7 @@
 </div>
 <dialog id="diffJumpDialog" aria-labelledby="diffJumpHeading" aria-describedby="diffJumpPath">
   <div class="side-heading"><h2 id="diffJumpHeading">Jump to a change</h2>
-    <form method="dialog"><button id="diffJumpClose">Close</button></form>
+    <form method="dialog"><button id="diffJumpClose" type="submit" class="dialog-close" aria-label="Close diff navigation" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
   </div>
   <p id="diffJumpPath" class="side-muted"></p>
   <input id="diffJumpQuery" type="search" aria-label="Search changes by line or text" placeholder="Search by line number or text" aria-controls="diffJumpResults" autocomplete="off" autofocus>
@@ -821,7 +833,7 @@
 <dialog id="reviewPreviewDialog" aria-labelledby="reviewPreviewHeading reviewPreviewTitle">
   <div class="side-heading">
     <span id="reviewPreviewHeading" class="side-muted">Result preview · Read only</span>
-    <form method="dialog"><button id="reviewPreviewClose" class="side-small" autofocus>Close</button></form>
+    <form method="dialog"><button id="reviewPreviewClose" autofocus type="submit" class="dialog-close" aria-label="Close review preview" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
   </div>
   <h2 id="reviewPreviewTitle"></h2>
   <p class="side-muted"><span id="reviewPreviewContext"></span> · <button type="button" id="reviewPreviewFiles" aria-haspopup="dialog"></button></p>
@@ -894,7 +906,7 @@
 <dialog id="archiveReader" aria-labelledby="archiveReaderTitle">
   <div class="side-heading"><h2 id="archiveReaderTitle"></h2>
     <button id="archiveFindToggle" type="button" class="side-small" aria-label="Find in archived conversation" title="Find in this conversation (Ctrl+F)" aria-keyshortcuts="Control+F" aria-expanded="false" aria-controls="archiveQuery">Find</button>
-    <form method="dialog"><button class="side-small" aria-label="Close archived conversation">Close</button></form>
+    <form method="dialog"><button type="submit" class="dialog-close" aria-label="Close archived conversation" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
   </div>
   <details id="archivePath"><summary id="archiveReaderLocation"></summary><code></code></details>
   <div id="archiveMatches" role="group" aria-label="Archived conversation matches" hidden>
@@ -935,7 +947,7 @@
     <select id="draftsTabs" aria-label="Drafts from tabs" aria-controls="draftsList" title="Include unsent drafts from other tabs in this window">
       <option value="current">This tab</option><option value="all">All open tabs</option>
     </select>
-    <form method="dialog"><button class="side-small" aria-label="Close drafts" title="Close drafts">×</button></form>
+    <form method="dialog"><button type="submit" class="dialog-close" aria-label="Close drafts" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
   </div>
   <div class="draft-query">
     <input id="draftsQuery" type="search" autocomplete="off" placeholder="Search unsent text, chat titles or filenames" aria-label="Search drafts" aria-controls="draftsList" autofocus>
@@ -995,7 +1007,7 @@
       <option value="all">All</option><option value="overdue">Overdue</option><option value="attention">Needs attention</option>
     </select></label>
     <button type="button" id="workspaceScheduleRefresh" aria-label="Refresh schedules">Refresh</button>
-    <form method="dialog"><button class="side-small" title="Close scheduled follow-ups" aria-label="Close scheduled follow-ups">×</button></form>
+    <form method="dialog"><button type="submit" class="dialog-close" aria-label="Close scheduled follow-ups" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
   </div>
   <div id="workspaceScheduleAgenda">
     <div class="agenda-search">

@@ -164,7 +164,14 @@ function showRecordedActivity(article,work,end) {
 
 function placeWorkTimeline(article,panel) {
   const review = article.querySelector(":scope > .turn-work");
-  if (review) panel.append(review);
+  if (review) {
+    // When the work summary sits inside a timeline, the failed command can
+    // already show this same diagnostic. Keep one copy and the jump button.
+    const excerpt=review.querySelector(".work-diagnostic");
+    if (excerpt && Array.from(panel.querySelectorAll(".activity-diagnostic"))
+      .some(line=>line.textContent===excerpt.textContent)) excerpt.remove();
+    panel.append(review);
+  }
   const body = article.querySelector(".reply-markdown");
   if (body) body.before(panel);
   else article.append(panel);

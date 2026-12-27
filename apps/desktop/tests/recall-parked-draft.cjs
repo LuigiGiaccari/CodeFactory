@@ -104,6 +104,11 @@ module.exports=async function verifyParkedDraft(executablePath) {
     const historyQuery=page.locator("#historyQuery");
     await historyQuery.fill("only the estimates");
     await page.locator("#historyMatches [role=option]").filter({hasText:"Edited"}).waitFor();
+    const historyDialog=page.locator("#promptHistoryDialog");
+    await historyDialog.getByRole("button",{name:"Edit a copy",exact:true}).hover();
+    await historyDialog.locator("#historyEditNote").filter({hasText:"Return to draft"}).waitFor();
+    await historyDialog.getByRole("button",{name:"Insert at cursor",exact:true}).hover();
+    await historyDialog.locator("#historyInsertNote").filter({hasText:"without sending or replacing files"}).waitFor();
     assert.ok(await page.locator("#historyMatches").evaluate(list=>{
       const selected=list.querySelector("[aria-selected=true]");
       const box=selected.getBoundingClientRect(), viewport=list.getBoundingClientRect();

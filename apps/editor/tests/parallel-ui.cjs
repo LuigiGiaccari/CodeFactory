@@ -253,7 +253,14 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     await reply(recipient,"Confirmed the widget suite passed.");
     await require("./conversation-tools.cjs").openWritingTools(recipient);
     await recipient.locator("#sideQuestion").check();
-    if (await recipient.locator("#writingMenu").isVisible()) await recipient.locator("#sideQuestion").press("Escape");
+    if (await recipient.locator("#writingMenu").isVisible()) {
+      assert.equal(await recipient.locator("#sideQuestionNote").innerText(),"Read-only · omitted from later turns");
+      const icon=await recipient.locator("#sideLabel .ui-icon use").getAttribute("href");
+      await recipient.locator("#sideQuestion").press("Escape");
+      const indicator=recipient.locator(".side-question-indicator");
+      assert.equal(await indicator.innerText(),"Side question");
+      assert.equal(await indicator.locator("use").getAttribute("href"),icon);
+    }
     await send(recipient,side);
     await reply(recipient,"Side-only folder explained.");
     // Desktop groups short-reply metadata in a heading. VS Code uses a direct author label.

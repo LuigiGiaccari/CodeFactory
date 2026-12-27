@@ -14,7 +14,7 @@ function createRestoreSelection(by) {
     const changes=[];
     if (restores) changes.push("restore "+restores+(restores===1 ? " file" : " files"));
     if (removals) changes.push("remove "+removals+(removals===1 ? " file" : " files"));
-    confirm.textContent=count ? (changes.length===2 ? "Restart, " : "Restart and ")+changes.join(" and ") : "Restart with selected files";
+    confirm.textContent=count ? "Open new chat "+(changes.length===2 ? "· " : "and ")+changes.join(" and ") : "Open new chat with selected files";
     toggle.hidden=available<2;
     toggle.textContent=count===available ? "Clear selection" : "Select all available";
     by("restoreCount").textContent=available ? count+" of "+available+" available "+(available===1 ? "file" : "files")+" selected" :
@@ -31,7 +31,7 @@ function createRestoreSelection(by) {
     fieldset.hidden=true;
     list.replaceChildren();
     diff.hidden=true;
-    confirm.textContent="Restart with selected files";
+    confirm.textContent="Open new chat with selected files";
   }
   function render(review) {
     reset();

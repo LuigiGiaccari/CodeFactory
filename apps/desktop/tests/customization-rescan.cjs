@@ -37,7 +37,7 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     const workspaceSummary=await dialog.locator(".resource-bulk").boundingBox();
     const chatSummary=await dialog.locator(".resource-summary").boundingBox();
     assert.ok(chatSummary.x>=workspaceSummary.x+workspaceSummary.width && chatSummary.y===workspaceSummary.y);
-    assert.deepEqual(await dialog.locator(".resource-columns > *").allTextContents(),["Instructions","Tokens","Enable all","In chat"]);
+    assert.deepEqual(await dialog.locator(".resource-columns > *").allTextContents(),["Instructions","Tokens","Workspace","In chat"]);
     const bulk=dialog.getByRole("checkbox",{name:"Enable all skills in this workspace"});
     const aligned=async()=>{
       const all=await bulk.boundingBox(), individual=await dialog.locator("#resourceRows [role=switch]").first().boundingBox();
@@ -129,12 +129,12 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     await showAgents();
     await generic.check();
     assert.ok(await apply.isEnabled());
-    await dialog.getByRole("button",{name:"Close",exact:true}).click();
+    await dialog.getByRole("button",{name:"Close skills and agents",exact:true}).click();
     await page.locator("#resourceKeep").click();
     assert.ok(await check("fixture-keep").count()===0);
     await showSkills();
     assert.ok(await check("fixture-keep").isChecked());
-    await dialog.getByRole("button",{name:"Close",exact:true}).click();
+    await dialog.getByRole("button",{name:"Close skills and agents",exact:true}).click();
     await page.locator("#resourceDiscard").click();
     await open();
     await apply.waitFor();
@@ -143,7 +143,7 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     assert.equal(await generic.isChecked(),true);
     await showSkills();
     assert.equal(await check("fixture-keep").isChecked(),false);
-    await dialog.getByRole("button",{name:"Close",exact:true}).click();
+    await dialog.getByRole("button",{name:"Close skills and agents",exact:true}).click();
   } finally {
     for (const file of [keep,gone,fresh,reviewer]) await fs.rm(file,{force:true});
   }

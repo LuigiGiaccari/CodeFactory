@@ -18,16 +18,20 @@ module.exports = async function verifyWorkbench(app, page) {
   await cost.filter({hasText:/Est\. < \$0[.,]001 \/ \$5/}).waitFor();
   assert.match(await cost.getAttribute("aria-description"),/USD 0[.,]000632 estimated/);
   assert.match(await cost.getAttribute("title"),/USD 0[.,]000632 estimated/);
-  for (const width of [528,504,436,416]) assert.ok(await page.locator(".composer-actions").evaluate((toolbar,width)=>{
+  for (const width of [772,548,528,504,436,416]) assert.ok(await page.locator(".composer-actions").evaluate((toolbar,width)=>{
     const budget=toolbar.querySelector("#editConversationBudget"), context=toolbar.querySelector("#usageContextLabel");
-    const saved=[toolbar.style.width,budget.textContent,context.textContent];
+    const gauge=toolbar.querySelector("#composerContextGauge");
+    const saved=[toolbar.style.width,budget.textContent,context.textContent,gauge.hidden];
     try {
       toolbar.style.width=width+"px";
       budget.textContent="$0.805 / $5";
       context.textContent="~4%";
+      gauge.hidden=false;
       const controls=["#mode","#models","#openInsights","#editConversationBudget","#send"]
         .map(id=>toolbar.querySelector(id).getBoundingClientRect());
       const model=toolbar.querySelector("#models");
+      const label=model.querySelector("#modelLabel");
+      if (label.textContent==="Automatic model" && label.clientWidth && label.scrollWidth>label.clientWidth+1) return false;
       if (model.dataset.compact==="Auto" && !model.querySelector("#modelLabel").clientWidth) {
         const label=getComputedStyle(model,"::before"), style=getComputedStyle(model);
         const canvas=document.createElement("canvas").getContext("2d");
@@ -41,9 +45,9 @@ module.exports = async function verifyWorkbench(app, page) {
         if (occupied+icons.length*parseFloat(style.columnGap)+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+
             canvas.measureText(text).width>model.clientWidth+1) return false;
       }
-      return toolbar.offsetHeight<=41 && controls.every((rect,i)=>rect.width>0 &&
+      return gauge.querySelector("svg").clientWidth>0 && toolbar.offsetHeight<=41 && controls.every((rect,i)=>rect.width>0 &&
         (!i || controls[i-1].right<=rect.left+1) && Math.abs(rect.y+rect.height/2-controls[0].y-controls[0].height/2)<2);
-    } finally { [toolbar.style.width,budget.textContent,context.textContent]=saved; }
+    } finally { [toolbar.style.width,budget.textContent,context.textContent,gauge.hidden]=saved; }
   },width),"A "+width+" px toolbar keeps the model, usage and exact budget beside Send");
   for (const [width, height] of [[1280,800], [1180,720], [760,560], [440,480]]) {
     await app.evaluate(({BrowserWindow}, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width,height]);
@@ -125,6 +129,12 @@ module.exports = async function verifyWorkbench(app, page) {
   await tabs.nth(3).getByText("fixtures",{exact:true}).waitFor();
   const statusTabs=page.locator("#openConversationTabs > :is(.draft-tab,.unread,.running)");
   assert.equal(await statusTabs.count(),0);
+  assert.deepEqual(await tabs.locator(".tab-title").evaluateAll(items=>items.map(tab=>getComputedStyle(tab).fontWeight)),
+    ["400","400","400","500"]);
+  const dismiss = page.locator("#openConversationTabs .close-conversation-tab");
+  assert.equal(await dismiss.count(),1,"Only the current tab keeps a persistent close control");
+  assert.equal(await dismiss.getAttribute("aria-label"),"Close conversation tab");
+  assert.equal((await dismiss.locator("svg").boundingBox()).width,14);
   for (const [index,suffix] of suffixes.entries()) {
     const tab=tabs.nth(index);
     assert.equal(await tab.getAttribute("aria-label"),"December invoice reconciliation — "+suffix);
@@ -165,6 +175,8 @@ module.exports = async function verifyWorkbench(app, page) {
   });
   await page.waitForFunction(()=>innerWidth===740 && document.querySelector("#openConversationTabs").dataset.current==="13");
   const strip=page.locator("#openConversationTabs");
+  assert.deepEqual(await tabs.allInnerTexts(),["Review the east pier instrument inventory",
+    "Verify pier maintenance records","New conversation"],"Tab word boundaries survive compact layout");
   assert.ok(await strip.evaluate(bar=>{
     const active=bar.lastElementChild;
     const text=active.querySelector(".tab-title > :last-child");
@@ -258,9 +270,11 @@ module.exports = async function verifyWorkbench(app, page) {
     "The compact sidebar keeps the distinctive title visible on every row");
   assert.ok(await rows.evaluateAll(items=>{
     const states=[{outcome:"complete"},{outcome:"failed"},{outcome:"cancelled"},{outcome:"complete",hasDraft:true}];
+    // Adding the last status may introduce a scrollbar. Compare the rows
+    // at a single final width, after all status labels have been rendered.
+    states.forEach((state,i)=>showSidebarStatus(items[i],{...state,updatedAt:new Date().toISOString()}));
     const eyes=states.map((state,i)=>{
       const row=items[i];
-      showSidebarStatus(row,{...state,updatedAt:new Date().toISOString()});
       const eye=row.querySelector(".side-review-marker").getBoundingClientRect();
       const title=row.querySelector(".side-title").getBoundingClientRect();
       const status=row.querySelector(".side-row-status").getBoundingClientRect();

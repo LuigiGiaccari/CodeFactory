@@ -236,6 +236,7 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
   const run=diffRunner(root,signal);
   const sets=await scopes(run,target,ref);
   const hunks=[],limit=Math.min(8192,budget(config,model));
+  const inputAllowance=Math.max(0,limit-256);
   const files=[],selected=[],inputs=[],snapshot=[];
   let total=0,reviewed=0,partial=0;
   const groups=await Promise.all(sets.map(set=>listPaths(run,set)));
@@ -280,7 +281,7 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
     const deleted=range[4]==="0";
     const first=Number(range[deleted ? 1 : 3]),count=Number(range[deleted ? 2 : 4] ?? 1);
     const hunk={id:target.length,scope:file.scope,path:file.path,side:deleted?"before":"after",first,last:first+count-1,diff:clean(piece)};
-    if (estimateTokens(messages(instructions,[...target,hunk]))>limit-256) return false;
+    if (estimateTokens(messages(instructions,[...target,hunk]))>inputAllowance) return false;
     target.push(hunk);
     return true;
   }
@@ -391,7 +392,7 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
   if (sets[0].head) summary.resolved=sets[0].resolved || sets[0].head;
   if (preview || pending) {
     const snapshot=fingerprint([root,summary,limit,selected.map(({file})=>file.id),inputs,hunks]);
-    if (preview) return {...summary,files,revision:snapshot,selected:files.filter(file=>file.selected).length,
+    if (preview) return {...summary,files,revision:snapshot,inputAllowance,selected:files.filter(file=>file.selected).length,
       tokens:hunks.length ? estimateTokens(messages(instructions,hunks)) : 0};
     if (snapshot!==revision) throw staleReview();
   }

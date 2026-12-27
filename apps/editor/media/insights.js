@@ -179,12 +179,16 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding) {
       if (overLimit) summary = "Over context limit";
       else if (share) summary = share;
       else if (known) summary = "~"+format(estimatedTokens)+" tokens";
-      if (overLimit) label.textContent = summary;
+      if (overLimit && known && !capacity) label.textContent = "~"+format(estimatedTokens)+" tokens · over limit";
+      else if (overLimit) label.textContent = summary;
       else if (share) label.textContent = contextPercent;
       else label.textContent = known ? summary : "Context —";
+      by("composerContextGauge").hidden = !share || overLimit;
+      by("composerContextFill").setAttribute("stroke-dasharray",Math.min(1,ratio ?? 0)*100+" 100");
       openButton.dataset.overBudget = String(overLimit);
       openButton.setAttribute("aria-label","Next request · "+summary+". View conversation usage");
-      openButton.title = explanation+". View conversation usage";
+      openButton.removeAttribute("title");
+      openButton.setAttribute("aria-description",[share,explanation].filter(Boolean).join(" · "));
       const meter = by("usageContextMeter"), shareLabel = by("usageContextShare");
       shareLabel.textContent = [share, overLimit && "Over context limit"].filter(Boolean).join(" · ");
       shareLabel.hidden = !shareLabel.textContent;
@@ -881,7 +885,8 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     deferred.disabled=!skipped;
     deferred.hidden=desktop && !skipped;
     const limits=by("gitReviewLimits");
-    const estimate=c.hunks+(c.hunks===1 ? " hunk" : " hunks")+" · ~"+m.tokens.toLocaleString()+" input tokens";
+    const allowance=desktop && Number.isFinite(m.inputAllowance) ? " of "+m.inputAllowance.toLocaleString() : "";
+    const estimate=c.hunks+(c.hunks===1 ? " hunk" : " hunks")+" · ~"+m.tokens.toLocaleString()+allowance+" input tokens";
     const help="Estimated input for the initial review. Verifying potential findings can use another call.";
     const bounds=" · Up to 40 changes and 32 hunks"+(m.resolved ? " · Commit "+m.resolved.slice(0,12) : "");
     by("gitReviewOther").textContent=(!desktop || unchecked ? " · "+unchecked+" unchecked" : "")+(!desktop && blocked ? " · "+blocked+" unavailable" : "")+
@@ -893,7 +898,12 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       const chosen=m.files.filter(file=>file.selected);
       const repeated=new Set(chosen.map(file=>file.path)).size<chosen.length;
       summary.textContent=(repeated ? patchCount(chosen) : m.selected)+" selected · "+included+" included";
-      if (skipped) summary.append(" · ",deferred);
+      if (skipped) {
+        const reasons=new Set(chosen.filter(file=>!file.hunks && file.limitReason?.endsWith(" limit"))
+          .map(file=>file.limitReason.toLowerCase()));
+        if (reasons.size) deferred.textContent+=" · "+[...reasons].join(", ");
+        summary.append(" ",deferred);
+      }
       for (const [kind,count] of [["partial",c.partial],["excluded",blocked]]) {
         if (!count) continue;
         const show=document.createElement("button");
@@ -909,7 +919,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
           files.scrollTop=0;
           filter.focus();
         };
-        summary.append(" · ",show);
+        summary.append(" ",show);
       }
       by("gitReviewIncluded").textContent=estimate;
       limits.title=[help,m.resolved].filter(Boolean).join(" ");
@@ -2082,7 +2092,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
       failures ? "Failed only" : "All statuses",by("inferenceOrder").selectedOptions?.[0]?.textContent || "Chronological"].join(" · ");
     const filters=by("usageFilters");
     filters.dataset.scope=scope+" ▾";
-    filters.textContent=filters.getAttribute?.("aria-expanded")==="true" ? "Done" : filters.dataset.scope;
+    filters.textContent=filters.getAttribute?.("aria-expanded")==="true" ? "Filters ▴" : filters.dataset.scope;
     filters.title="Filter calls · "+scope;
     by("exportCallScope").textContent=scope;
     const count=history.matchingCalls() ?? cost?.calls ?? 0;
@@ -2091,15 +2101,14 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     by("singleCallName").textContent="Selected call"+(index ? " #"+index : "");
     by("comparedCallName").textContent="Compared calls"+(pair ? " #"+pinned+" and #"+index : "");
     by("exportCallScope").hidden=kind!=="matching" || unavailable;
-    by("exportCallSelection").textContent=unavailable || kind==="matching" ? "" :
-      (kind==="compared" ? history.exportLabel(true)+" → " : "")+history.exportLabel(false);
     for (const choice of ["matching","single","compared"]) by(choice+"CallExport").checked=!unavailable && kind===choice;
     by("singleCallExport").disabled=!index;
     by("comparedCallExport").disabled=!pair;
     const n=kind==="single" ? 1 : kind==="compared" ? 2 : count;
     const rows=n.toLocaleString()+(n===1 ? " row" : " rows");
     by("exportCallRows").textContent=unavailable ? "Selection changed. Choose which rows to save." :
-      rows+" · "+(kind==="single" ? "Call #"+index : kind==="compared" ? "#"+pinned+" → #"+index : "All matching pages");
+      rows+" · "+(kind==="single" ? history.exportLabel(false) : kind==="compared" ?
+        history.exportLabel(true)+" → "+history.exportLabel(false) : "All matching pages");
     for (const [id,label] of [["exportCallsCsv","CSV"],["exportCallsMarkdown","Markdown"]]) {
       const action=by(id);
       action.disabled=!!unavailable;

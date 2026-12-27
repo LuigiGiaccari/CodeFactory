@@ -176,7 +176,12 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       if (!dialog.open || editing) return;
       list.hidden=false;
       list.replaceChildren(...items.map(row));
-      showUndo(items.length || removals.has(key) ? "" : "Select text in a reply and right-click to bookmark a passage.");
+      showUndo("");
+      if (!items.length && !removals.has(key)) {
+        const heading=document.createElement("strong");
+        heading.textContent="No bookmarks yet";
+        notice.append(heading,"Select text in a reply and right-click to bookmark a passage.");
+      }
     } catch {
       notice.textContent="Could not read the bookmarks for this conversation.";
     }

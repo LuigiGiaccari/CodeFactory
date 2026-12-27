@@ -74,7 +74,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   assert.notEqual(await history.evaluate(el=>getComputedStyle(el).boxShadow),"none");
   const sidebarWidth = () => page.locator("#workspaceSidebar").evaluate(side=>side.clientWidth);
   const beforeSearch = await sidebarWidth();
-  await page.getByRole("button", { name:"Search conversations" }).click();
+  await page.getByRole("button", { name:"Search messages" }).click();
   assert.equal(await sidebarWidth(),beforeSearch,"Opening all-chat search keeps the current conversation pane width");
   assert.equal(await page.locator("#sideSessionFilter").evaluate(input=>input===document.activeElement),true);
   await page.locator("#sideSessionFilter").fill("no matching conversation");
@@ -525,8 +525,8 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await page.locator("#sideAddress").press("Escape");
     assert.equal(await page.locator("#sideAddress").inputValue(),base+"/second");
     assert.ok(await page.locator("#sideBrowserPane").isVisible());
-    await page.locator("#toolsToggle").click();
-    await page.locator("#report").click();
+    await page.locator("#conversationActionsToggle").click();
+    await page.locator("#troubleshoot").click();
     await page.locator("#reportDialog[open]").waitFor();
     await eventually(async()=>await attached()===0);
     await page.locator("#dismissReport").click();

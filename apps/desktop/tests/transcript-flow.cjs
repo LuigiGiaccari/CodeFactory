@@ -229,6 +229,8 @@ module.exports = async function verifyTranscript(app, page, workspace) {
   assert.equal(await timeline.getAttribute("open"),null);
   await timeline.locator(":scope > summary").press("Enter");
   await timeline.getByText("Expected 2000 ms, received 2 ms",{exact:true}).waitFor();
+  assert.equal(await timeline.locator(".turn-work .work-diagnostic").count(),0,
+    "The nested summary leaves the existing command diagnostic visible once");
   await page.locator(".reply-markdown").getByText("The retry test passes.",{exact:true}).waitFor();
   const middleStep = {role:"assistant",index:5,text:"Checked the fixture.",thinking:true};
   const lastStep = {role:"assistant",index:7,text:"Verified the fixture.",thinking:true};

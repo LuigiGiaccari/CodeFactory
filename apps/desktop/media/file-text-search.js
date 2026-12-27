@@ -64,6 +64,19 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   // selected line numbers, source revision and surrounding context.
   const searches=new Map();
   let ranges=[], previewRanges=[], selectionVersion=0, reading=false, editing, previewPage=0;
+  const hint=by("fileTextHint");
+  function showShortcut() {
+    const active=document.activeElement;
+    const shortcut=!batch.hidden && !add.disabled ? ["Ctrl+Enter",editing ? "update" : "add"] :
+      active?.closest(".file-text-match") ? ["Space","select"] :
+      [input,folder,pattern].includes(active) && results.querySelector("details[open] button") ? ["Enter","open"] : null;
+    hint.hidden=!shortcut;
+    if (!shortcut) return;
+    const key=document.createElement("kbd");
+    key.textContent=shortcut[0];
+    hint.replaceChildren(key," to "+shortcut[1]);
+  }
+  dialog.addEventListener("focusin",showShortcut);
 
   function editBatch(replacing,items) {
     clearUndo=undefined;
@@ -297,7 +310,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     }
     batch.hidden=!picked.size && !editing && !queued;
     inDraft.hidden=skipAttached.hidden=split.hidden=size.hidden=true;
-    add.textContent=editing ? "Update excerpts" : "Add "+excerptCount();
+    add.textContent=(editing ? "Update " : "Add ")+excerptCount();
     add.title=editing ? "Replace only the original batch in this draft (Ctrl+Enter)" : "Attach these lines to the current draft without sending (Ctrl+Enter)";
     scopeSummary();
     const available=remaining();
@@ -344,6 +357,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       notice.textContent="Each excerpt can contain up to 256 lines. Reduce the selection or context.";
     preview.disabled=reading || !picked.size;
     add.disabled=reading || !count || !!notice.textContent;
+    showShortcut();
     if (clearUndo) {
       batch.hidden=undo.hidden=false;
       undo.onclick=clearUndo;
@@ -390,11 +404,13 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   }
   function refreshBatch() {
     const open=!contents.hidden,top=contents.scrollTop;
+    const current=contents.querySelector("mark[aria-current]");
+    const position=current && {index:[...contents.querySelectorAll("mark")].indexOf(current),local:contents.hasAttribute("data-local")};
     const label=contents.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
     updateBatch();
     if (open && previewRanges.length) {
       const lastPage=Math.floor((previewRanges.length-1)/16)*16;
-      void collect(false,undefined,Math.min(previewPage,lastPage),top).then(()=>{
+      void collect(false,undefined,Math.min(previewPage,lastPage),top,position).then(()=>{
         if (label && document.activeElement===contents) {
           const restored=[...contents.querySelectorAll("input")].find(node=>node.getAttribute("aria-label")===label);
           restored?.focus({preventScroll:true});
@@ -538,7 +554,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       }
     } finally {dialog.inert=false; if (dialog.open) input.focus();}
   }
-  async function collect(attach,source,page=0,top=0) {
+  async function collect(attach,source,page=0,top=0,restoreMatch) {
     if (reading || (attach ? add : preview).disabled) return;
     const version=selectionVersion;
     const warning=notice.textContent;
@@ -627,8 +643,10 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
           }
           check.setAttribute("aria-label","Include "+label);
           check.onchange=()=>setIncluded(chosen,check.checked);
-          include.append(check,"Include");
-          header.append(include);
+          if (chosen.length>1) {
+            include.append(check,"Include all");
+            header.prepend(include);
+          }
           if (!source && chosen.some(hit=>hit.excluded)) {
             const kept=ranges.filter(part=>fileKey(part)===fileKey(range) && part.revision===range.revision &&
               part.startLine<=item.endLine && part.endLine>=item.startLine);
@@ -646,12 +664,14 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
             const line=document.createElement("span");
             const hit=chosen.find(hit=>hit.line===n);
             line.dataset.line=n++;
-            if (hit && chosen.length>1) {
-              const toggle=document.createElement("input");
-              toggle.type="checkbox";
-              toggle.checked=!hit.excluded;
-              toggle.setAttribute("aria-label","Include "+item.name+" line "+hit.line);
-              toggle.onchange=()=>setIncluded([hit],toggle.checked);
+            if (hit) {
+              const toggle=chosen.length===1 ? check : document.createElement("input");
+              if (chosen.length>1) {
+                toggle.type="checkbox";
+                toggle.checked=!hit.excluded;
+                toggle.setAttribute("aria-label","Include "+item.name+" line "+hit.line);
+                toggle.onchange=()=>setIncluded([hit],toggle.checked);
+              }
               line.append(toggle);
             }
             let cursor=0;
@@ -672,29 +692,31 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         notice.textContent=warning;
         contents.focus();
         contents.scrollTop=top;
-        let marks=[...contents.querySelectorAll("mark")];
-        if (marks.length) {
+        const all=[...contents.querySelectorAll("mark")], local=all.filter(node=>node.dataset.term===input.value);
+        let marks=restoreMatch?.local && local.length ? local : all;
+        contents.toggleAttribute("data-local",marks===local);
+        if (all.length) {
           const nav=document.createElement("div"), position=document.createElement("span");
           nav.className="excerpt-find";
-          let current=0;
-          function reveal(step) {
+          let current=Math.max(0,marks.indexOf(all[restoreMatch?.index]));
+          function reveal(step,scroll=true) {
             marks[current].removeAttribute("aria-current");
             current=(current+step+marks.length)%marks.length;
             const mark=marks[current];
             mark.setAttribute("aria-current","true");
             position.textContent=(current+1)+" of "+marks.length+" matches on page";
-            mark.scrollIntoView({block:"center",inline:"nearest"});
+            if (scroll) mark.scrollIntoView({block:"center",inline:"nearest"});
           }
-          if (marks.length>1) {
+          if (all.length>1) {
             position.setAttribute("role","status");
-            const all=marks, local=marks.filter(node=>node.dataset.term===input.value);
             if (local.length && local.length<all.length) {
               const toggle=document.createElement("button");
               toggle.type="button";
-              toggle.textContent="Find “"+input.value+"” only";
+              toggle.textContent=marks===local ? "Find all terms" : "Find “"+input.value+"” only";
               toggle.onclick=()=>{
                 marks[current].removeAttribute("aria-current");
                 marks=marks===all ? local : all;
+                contents.toggleAttribute("data-local",marks===local);
                 toggle.textContent=marks===local ? "Find all terms" : "Find “"+input.value+"” only";
                 current=0;
                 reveal(0);
@@ -711,8 +733,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
             }
             contents.prepend(nav);
           }
-          if (!top) reveal(0);
-          else position.textContent=marks.length+" matches on page";
+          reveal(0,!restoreMatch && !top);
         }
       }
     } catch (error) {
@@ -727,6 +748,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       else {
         preview.disabled=false;
         add.disabled=blocked();
+        showShortcut();
       }
     }
   }
@@ -819,6 +841,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       void search("").catch(() => {});
     }
     results.replaceChildren();
+    showShortcut();
     groups.clear();
     updateBatch(true);
     skippedFiles.clear();
@@ -955,6 +978,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     updateFileIndex();
     more.hidden = !continuation;
     more.textContent = "Load more matches";
+    showShortcut();
     const summarized = fileCount===1 && count>1 && count===lineCount;
     status.textContent = summarized ? "" : count ? lineCount + " matching line" + (lineCount === 1 ? "" : "s") +
       " in " + fileCount + " file" + (fileCount === 1 ? "." : "s.") : "No matching lines.";

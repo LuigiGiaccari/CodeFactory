@@ -76,6 +76,13 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await chat.evaluate(el=>{el.style.maxHeight="";});
     await jump.click();
     assert.equal(await work.locator(".work-failure-picker option").count(),2);
+    const picker=work.getByRole("combobox",{name:"Jump to failed command"});
+    await picker.selectOption("1");
+    assert.equal(await work.locator(".work-command[data-failed]:focus code").textContent(),"publish-preview");
+    assert.equal(await work.locator(".work-diagnostic").textContent(),"Error: unreachable host");
+    assert.match(await jump.getAttribute("title"),/failed command 2 of 2/);
+    await picker.selectOption("0");
+    assert.equal(await work.locator(".work-diagnostic").textContent(),"Exit 1");
     assert.equal(await work.locator(".work-command[data-failed]:focus code").textContent(),"check-release --target harbor-nightly");
     assert.deepEqual(await work.locator(".work-command[data-failed] code").allTextContents(),["check-release --target harbor-nightly","publish-preview"]);
     assert.equal(await work.locator(".work-output").first().innerText(),"Build incomplete");
@@ -357,6 +364,8 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await page.locator("#reviewCommands").click();
     assert.equal(await activity.inputValue(),"commands");
     const failedCommand=page.locator("#sideAttentionRows .command-failure").first();
+    assert.equal(await failedCommand.innerText(),"2 commands failed");
+    assert.equal(await failedCommand.locator("svg use").getAttribute("href"),"#cf-icon-terminal");
     await failedCommand.click();
     await page.locator("#reviewPreviewOutput").filter({hasText:"Build incomplete"}).waitFor();
     await page.locator("#reviewLogQuery").fill("incomplete");

@@ -18,6 +18,8 @@ module.exports = async function checkApplicationMenu(app, page) {
     const item = Menu.getApplicationMenu().getMenuItemById(id);
     item.click(undefined, BrowserWindow.getAllWindows()[0], {});
   }, id);
+  await click("troubleshoot");
+  await page.locator("#reportDialog[open] #dismissReport").click();
   await click("settingsToggle");
   const settings = page.locator("#settingsDialog[open]");
   await settings.waitFor();

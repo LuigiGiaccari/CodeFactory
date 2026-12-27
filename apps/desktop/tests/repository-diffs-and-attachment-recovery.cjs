@@ -93,7 +93,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
       if (!commands.querySelector(".tree-git-loading")) throw new Error("Missing Git placeholder");
       return commands.querySelector('[data-command="reveal"]').getBoundingClientRect().top;
     });
-    await action("View new file diff").waitFor();
+    await action("View untracked file diff").waitFor();
     assert.ok(await action("Add to chat").evaluate(row=>row===document.activeElement));
     assert.equal((await action("Reveal in File Explorer").boundingBox()).y,revealTop);
     await page.keyboard.press("Escape");
@@ -101,7 +101,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await menu.waitFor();
     assert.equal(await menu.locator("#treeTarget").textContent(),"count.txt");
     assert.equal(await menu.getByRole("menuitem").count(),12);
-    assert.equal(await menu.getByRole("menuitem").nth(1).textContent(),"View new file diff");
+    assert.equal(await menu.getByRole("menuitem").nth(1).textContent(),"View untracked file diff");
     assert.ok(await item.evaluate(row=>row.classList.contains("tree-target")));
     assert.ok(await action("Add to chat").evaluate(row=>row===document.activeElement));
     assert.ok(await action("Paste…").isDisabled());
@@ -183,7 +183,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await paths.click();
     assert.ok(await action("Copy full path").isVisible());
     await page.keyboard.press("Escape");
-    await action("View new file diff").press("Enter");
+    await action("View untracked file diff").press("Enter");
     assert.deepEqual(menuErrors,[]);
     await page.locator("#projectDiffReview").getByText("Shore count",{exact:true}).waitFor();
     if (await collapsedFiles.isVisible()) await collapsedFiles.click();
@@ -215,7 +215,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.getByRole("button",{name:"Open team/West/count.txt at working line 1",exact:true}).click();
     await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value==="Updated west count\n");
     await page.locator("#backToDiff").click();
-    await page.getByRole("button",{name:"Add change to message"}).click();
+    await page.getByRole("button",{name:/^Add lines? \d/}).click();
     await page.getByRole("button",{name:"Added to draft",exact:true}).waitFor();
     if (await collapsedFiles.isVisible()) await collapsedFiles.click();
     await picker.selectOption(secondary);
@@ -253,7 +253,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.locator("#railDiffs").click();
     await selectStaged("old-count.txt");
     await page.locator("#projectDiffReview code").filter({hasText:"retired reading"}).waitFor();
-    await page.getByRole("button",{name:"Add change to message"}).press("Enter");
+    await page.getByRole("button",{name:"Add removed line 1",exact:true}).press("Enter");
     const added=page.getByRole("button",{name:"Added to draft",exact:true});
     await added.waitFor();
     assert.ok(await added.isDisabled());
@@ -266,7 +266,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.equal(await page.locator("#prompt").inputValue(),"Review the retired count.");
     console.log("A staged deletion in the second repository attached the exact reviewed hunk and preserved the unsent prompt.");
 
-    const prompt=page.locator("#prompt"), add=page.getByRole("button",{name:"Add change to message"});
+    const prompt=page.locator("#prompt"), add=page.getByRole("button",{name:/^Add lines \d+–\d+/});
     const openTides=async()=>{
       await page.locator("#railDiffs").click();
       await selectStaged("tide-log.txt");

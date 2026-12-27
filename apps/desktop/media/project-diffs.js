@@ -190,7 +190,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     recallNotice.hidden=recall.hidden || !buttons.length;
     for (const button of buttons) {
       const added=attached.has(button.dataset.hunkKey);
-      button.textContent=added ? "Added to draft" : "Add change to message";
+      button.textContent=added ? "Added to draft" : button.dataset.addLabel;
       button.setAttribute("aria-disabled",String(added));
       button.disabled=!recall.hidden || button.hasAttribute("data-truncated");
       button.title=!recall.hidden ? recallNotice.textContent : button.hasAttribute("data-truncated") ?
@@ -904,7 +904,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         add = document.createElement("button");
         add.type = "button";
         add.dataset.hunkKey = details.key;
-        add.textContent = "Add change to message";
+        add.textContent = add.dataset.addLabel = "Add "+location.toLowerCase();
         add.onclick = async event=>{
           const button = event.currentTarget;
           if (!recall.hidden || attached.has(button.dataset.hunkKey) || button.hasAttribute("data-adding")) return;
@@ -939,6 +939,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
           current.className = "diff-new-line";
           if (line[0] !== "+") old.textContent = oldLine++;
           if (line[0] !== "-") current.textContent = newLine++;
+          row.setAttribute("role","group");
+          row.setAttribute("aria-label",[old.textContent && "Old line "+old.textContent,current.textContent && "New line "+current.textContent].filter(Boolean).join(" · "));
+          old.setAttribute("aria-hidden","true");
           maxLine = Math.max(maxLine,oldLine-1,newLine-1);
           if (target) {
             current.type="button";
@@ -949,7 +952,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
               returnPoint={button:current,top:patch.scrollTop,left:patch.scrollLeft,listTop:list.scrollTop};
               openFile(sourcePath(),target,line.slice(1));
             };
-          } else if (line[0] !== "-") current.title="This staged line is unavailable in the working file.";
+          } else if (line[0] !== "-") {
+            current.title="This staged line is unavailable in the working file.";
+            current.setAttribute("aria-hidden","true");
+          }
           const sign = document.createElement("span"), code = document.createElement("code");
           sign.textContent = line[0];
           const sourceLine = line.slice(1);

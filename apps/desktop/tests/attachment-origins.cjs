@@ -68,9 +68,12 @@ async function verify({app,page,root,calls,waitIdle}) {
   await page.locator("#prompt").fill(prompt);
   await page.locator("#attachment .attachment-tokens:visible").nth(3).waitFor();
   await page.locator("#draftLargestFile").filter({hasText:/Largest · /}).waitFor();
-  assert.doesNotMatch(await page.locator("#draftLargestFile").innerText(),/tokens/,"The estimate appears once on its chip");
+  const shares=await page.locator("#attachment .attachment-tokens").evaluateAll(costs=>
+    costs.map(cost=>parseFloat(cost.style.getPropertyValue("--file-share"))));
+  assert.ok(Math.abs(shares.reduce((sum,value)=>sum+value,0)-100)<.01);
+  assert.ok((await page.locator("#draftLargestFile").textContent()).endsWith(Math.round(Math.max(...shares))+"% of file tokens"));
   assert.ok(await page.locator("#draftFileNames").isHidden());
-  const largest=(await page.locator("#draftLargestFile").innerText()).slice("Largest · ".length);
+  const largest=(await page.locator("#draftLargestFile > span").textContent()).slice("Largest · ".length);
   await page.locator("#draftItemsToggle").click();
   assert.equal(await page.locator("#draftFileOthers").innerText(),"+3");
   assert.equal(await page.locator("#draftFileNames").innerText(),names.find(name=>largest.includes(name)));

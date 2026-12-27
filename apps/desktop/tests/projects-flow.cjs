@@ -53,10 +53,20 @@ module.exports = async function verifyProjects(app,page,home) {
   const selectedProject=projects.locator('[aria-current="true"]');
   assert.equal(await selectedProject.locator("svg use").getAttribute("href"),"#cf-icon-projects");
   assert.equal(await page.locator("#newProject").innerText(),"+ New project");
-  const addChat=projects.getByRole("button",{name:"New conversation in Draft bench",exact:true});
+  const addChat=pane.getByRole("button",{name:"New chat in calibration",exact:true});
   assert.equal(await addChat.locator("svg use").getAttribute("href"),"#cf-icon-new-chat");
-  await addChat.hover();
-  assert.match(await addChat.evaluate(el=>getComputedStyle(el,"::after").content),/New chat/);
+  assert.equal(await projects.locator("[data-new-project-chat]").count(),0);
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(800,560));
+  await page.waitForFunction(()=>innerWidth===800 && innerHeight===560);
+  assert.ok(await pane.evaluate(panel=>{
+    const bounds=panel.getBoundingClientRect();
+    return [...panel.querySelectorAll(".project-chat-actions button")].every(button=>{
+      const box=button.getBoundingClientRect();
+      return box.height>0 && box.top>=bounds.top && box.bottom<=bounds.bottom;
+    });
+  }),"Both project chat routes fit above the fold at 800 × 560");
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1180,720));
+  await page.waitForFunction(()=>innerWidth===1180);
   assert.notEqual(await selectedProject.evaluate(node=>getComputedStyle(node).boxShadow),"none");
   await page.getByLabel("Search location",{exact:true}).waitFor();
   await projects.getByRole("button",{name:"Rename project Draft bench",exact:true}).press("Enter");
@@ -115,7 +125,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await openProjectSettings(page);
   await pickFolders([extra],() => page.locator("#projectAddFolder").click());
   await folders.getByTitle(extra,{exact:true}).waitFor();
-  await projects.getByRole("button",{name:"New conversation in "+design,exact:true}).click();
+  await pane.getByRole("button",{name:"New chat in measurements",exact:true}).click();
   await page.waitForFunction(()=>!document.querySelector("#prompt").readOnly);
   await page.getByText("This chat can also read " + [first,extra].join(", "),{exact:true}).waitFor();
   await send("Review the measurements");
@@ -349,7 +359,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#sideSessionList").getByRole("button",{name:"Review the measurements",exact:true}).waitFor();
   await fs.writeFile(path.join(extra,"spec.txt"),"Drawing fixture uses 14 mm bolts.");
   await openProjectSettings(page);
-  await page.getByRole("button",{name:"New multi-folder chat…"}).click();
+  await page.getByRole("button",{name:"Choose multiple folders…"}).click();
   await page.getByLabel(extra,{exact:true}).check();
   await page.getByRole("button",{name:"Create conversation",exact:true}).click();
   await page.getByText("This chat can also read " + extra,{exact:true}).waitFor();
@@ -551,11 +561,13 @@ module.exports = async function verifyProjects(app,page,home) {
   await openProjectSettings(page);
   const retained = "Keep editing this calibration draft";
   await page.locator("#prompt").fill(retained);
-  await projects.getByRole("button",{name:"New conversation in "+other,exact:true}).click();
+  await page.locator("#sideConversations").click();
+  await hierarchy.getByRole("button",{name:"New conversation in "+other,exact:true}).press("Enter");
   await page.waitForFunction(() => document.getElementById("status").textContent.includes("Reconnect this project folder") &&
     !document.getElementById("prompt").readOnly && !document.getElementById("send").disabled);
   assert.equal(await page.locator("#sessions").inputValue(),calibrationId);
   assert.equal(await page.locator("#prompt").inputValue(),retained);
+  await openProjectSettings(page);
   await projects.getByRole("button",{name:other,exact:true}).click();
   await locate.waitFor();
   assert.equal(await chats.locator("button[data-chat]").count(),0);

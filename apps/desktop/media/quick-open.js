@@ -72,6 +72,20 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   const actions=by("quickOpenRangeActions"), lastLine=by("quickOpenLast"), whole=by("quickOpenFile");
   const add=by("quickOpenAttach"), reference=by("quickOpenCopy");
   const wrap=by("quickOpenWrap");
+  // The result itself handles pointer and keyboard activation. Keep one visible
+  // affordance on the selected option, without nesting a button in a listbox.
+  const action=document.createElement("b"), enter=document.createElement("kbd");
+  action.className="quick-open-action";
+  action.setAttribute("aria-hidden","true");
+  enter.textContent="Enter";
+  function showDestination(option) {
+    const suffix=line ? ":"+line+(endLine ? "-"+endLine : column ? ":"+column : "") : "";
+    const verb=splitRange && !line ? "Preview part" : "Open";
+    action.replaceChildren(verb,enter);
+    option.append(action);
+    option.querySelector("small").textContent=suffix;
+    option.setAttribute("aria-label",verb+" "+option.title+suffix);
+  }
   let generation = 0, timer, pending, selected = -1, line, column, endLine, acceptFirst = false;
   let recent = [];
   let awaitingWorkspace = false;
@@ -145,6 +159,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     line=part.first;
     endLine=part.last;
     input.value=referenceFor(line,endLine);
+    showDestination(results.children[selected]);
     status.textContent="";
     setPreview(true);
   }
@@ -540,7 +555,13 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   });
 
   function select(index) {
-    results.children[selected]?.setAttribute("aria-selected","false");
+    const previous=results.children[selected];
+    if (previous) {
+      previous.setAttribute("aria-selected","false");
+      previous.setAttribute("aria-label",previous.title);
+      previous.querySelector("small").textContent="";
+      action.remove();
+    }
     const option = results.children[index];
     if (selected>=0 && selected!==index && splitRange && line) {
       input.value=splitRange.query;
@@ -550,6 +571,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     updatePreview(option);
     if (!option) { input.removeAttribute("aria-activedescendant"); return; }
     option.setAttribute("aria-selected","true");
+    showDestination(option);
     input.setAttribute("aria-activedescendant",option.id);
     option.scrollIntoView({block:"nearest"});
   }
@@ -596,6 +618,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       const name = document.createElement("strong"), parent = document.createElement("span");
       const hits = pattern ? [...path.matchAll(pattern)] : [];
       appendPickerMatch(name,path,split+1,path.length,hits);
+      name.append(document.createElement("small"));
       if (repositoryLabel) parent.append(repositoryLabel+" · ");
       let start = 0;
       if (split > 0) {
