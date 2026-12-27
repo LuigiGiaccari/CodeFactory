@@ -35,6 +35,8 @@ async function inCheckout(root) {
   }
 }
 
+export class MissingSearchFolder extends Error {}
+
 async function searchFolder(root, folder) {
   if (typeof folder !== "string" || folder.length > 1024 || /^[\\/]|[:\p{Cc}]/u.test(folder))
     throw new Error("Choose a visible, workspace-relative search folder.");
@@ -44,7 +46,7 @@ async function searchFolder(root, folder) {
     if (excludedPart(part)) throw new Error("Choose a visible, workspace-relative search folder.");
     directory = path.join(directory, part);
     const stat = await fs.lstat(directory).catch(error => {
-      if (error.code === "ENOENT") throw new Error("Search folder not found in this workspace.");
+      if (error.code === "ENOENT") throw new MissingSearchFolder("Search folder not found in this workspace.");
       throw error;
     });
     if (!stat.isDirectory() || stat.isSymbolicLink() || path.relative(directory, await fs.realpath(directory)) !== "")

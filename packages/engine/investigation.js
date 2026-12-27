@@ -15,7 +15,7 @@ export const investigationTool = {type:"function",function:{
     required:["questions"],additionalProperties:false},
 }};
 
-const instruction = "Investigate the question with read-only tools. Set revision when a Git ref is requested. Follow callers into the selected repository that owns the code. Cite repository, commit, file and line. Identify what remains unverified.";
+const instruction = "Investigate with read-only tools at the requested revision. Follow callers into the owning repository and check existing behavior and its consumers. Open the implementation behind search hits before recommending changes. Cite repository, commit, file and line. Separate observed costs from estimated gains and identify what remains unverified.";
 
 export function turnInvestigations({tools,read,callModel,rules,select,signal,subagent,cleanQuestion=question=>question}) {
   const allowed = tools.filter(tool => readNames.has(tool.function.name));
@@ -24,10 +24,10 @@ export function turnInvestigations({tools,read,callModel,rules,select,signal,sub
   // Provider calls can overlap. Hosts have a single approval dialog, so file
   // operations (and the corresponding scoped instruction updates) take turns.
   let reads = Promise.resolve();
-  function readOne(call) {
+  function readOne(call, reserveInspection) {
     const operation = reads.then(() => {
       signal?.throwIfAborted();
-      return read(call);
+      return read(call,reserveInspection);
     });
     reads = operation.catch(() => {});
     return operation;
@@ -36,6 +36,11 @@ export function turnInvestigations({tools,read,callModel,rules,select,signal,sub
   async function investigate(question,requestedModel) {
     const history = [{role:"user",content:question}];
     let calls = 0, inspections = 0, priorRoute;
+    function reserveInspection() {
+      if (inspections >= maxInspections) return false;
+      inspections++;
+      return true;
+    }
     async function run(observer) {
       for (let turn=0;turn<=inspectionRounds;turn++) {
         signal?.throwIfAborted();
@@ -72,11 +77,10 @@ export function turnInvestigations({tools,read,callModel,rules,select,signal,sub
           observer.tool(call,available.has(call.name) && !oversized);
           let result = "This investigation permits only the listed read tools.";
           if (oversized) result = "Supply shorter inspection arguments (up to 5000 characters).";
-          else if (available.has(call.name)) {
-            inspections++;
-            try { result = (await readOne(call)).content; }
+          else if (available.has(call.name) && reserveInspection()) {
+            try { result = (await readOne(call,reserveInspection)).content; }
             catch (error) { signal?.throwIfAborted(); result = "Read failed: " + error.message; }
-          }
+          } else if (available.has(call.name)) result = "The investigation reached its inspection limit.";
           const content = excerpt(result,4000);
           history.push({role:"tool",tool_call_id:call.id,content});
           observer.message("Tool result",content);
