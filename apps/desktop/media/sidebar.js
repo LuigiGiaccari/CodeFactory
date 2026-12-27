@@ -1959,7 +1959,7 @@
   filterToggle.addEventListener("open-conversation-search",openFilter);
   document.addEventListener("keydown",event => {
     if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey || event.key.toLowerCase() !== "f" ||
-        event.isComposing || document.querySelector("dialog[open], :popover-open")) return;
+        event.isComposing || document.querySelector('dialog[open], :popover-open:not([role="tooltip"])')) return;
     event.preventDefault();
     openFilter();
   });

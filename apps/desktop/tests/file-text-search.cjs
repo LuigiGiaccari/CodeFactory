@@ -394,7 +394,9 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   assert.equal(await results.locator("mark").last().getAttribute("aria-current"),"true");
   assert.ok(await results.locator("mark").last().evaluate(mark=>{
     const first=mark.closest("button").querySelector("mark");
-    return getComputedStyle(mark).backgroundColor!==getComputedStyle(first).backgroundColor;
+    const current=getComputedStyle(mark), other=getComputedStyle(first);
+    return current.backgroundColor===other.backgroundColor && current.outlineStyle==="solid" &&
+      parseFloat(current.outlineWidth)>=2 && other.outlineStyle==="none";
   }),"The current occurrence stands out among matches on the same line");
   assert.ok(await results.locator("button").last().evaluate(row=>row===document.activeElement));
   await page.keyboard.press("Enter");

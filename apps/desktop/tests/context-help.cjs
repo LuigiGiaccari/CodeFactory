@@ -74,6 +74,14 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
   await pencil.hover();
   await checkHelp(row, /unsent text/i);
 
+  // The full chat title may be visible as help when search is invoked.
+  await row.focus();
+  await tip.waitFor();
+  await page.keyboard.press("Control+Shift+f");
+  await page.locator("#sideSessionFilter:focus").waitFor();
+  await tip.waitFor({state:"hidden"});
+  await page.keyboard.press("Escape");
+
   // Tab through the controls so focus help works even when the pointer stays in the sidebar.
   await page.locator("#mode").focus();
   await page.keyboard.press("Tab");
