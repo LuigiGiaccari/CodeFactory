@@ -370,13 +370,16 @@ async function main() {
     await fs.rm(home, { recursive: true, force: true, maxRetries: 4 });
   }
 }
-async function runUi() {
+async function runWorkbench() {
   await main();
   await require("./conversation-filing.cjs")(path.resolve(process.argv[2]));
   await require("./first-message-draft.cjs")(path.resolve(process.argv[2]));
   await require("./retry-attachments.cjs")(path.resolve(process.argv[2]));
   await require("./recall-parked-draft.cjs")(path.resolve(process.argv[2]));
   await require("./workflow-picker.cjs")(path.resolve(process.argv[2]));
+}
+
+async function runWorkspace() {
   await require("./archived-work-search.cjs")(path.resolve(process.argv[2]));
   await require("./background-tabs.cjs")(path.resolve(process.argv[2]));
   await require("./open-conversations.cjs")(path.resolve(process.argv[2]));
@@ -392,10 +395,13 @@ async function runUi() {
 
 async function runGroups(args) {
   const group = args[1];
-  if (args.length && (args.length !== 2 || args[0] !== "--group" || !["ui","workflows"].includes(group)))
-    throw Error("Use --group ui or --group workflows.");
+  if (args.length && (args.length !== 2 || args[0] !== "--group" || !["ui","workbench","workspace","workflows"].includes(group)))
+    throw Error("Use --group ui, workbench, workspace or workflows.");
   if (group === "workflows" && process.platform !== "win32") throw Error("Desktop workflows require Windows.");
-  if (!group || group === "ui") await runUi();
+  // Keep --group ui as the combined entry point for local runs.
+  const allUi = !group || group === "ui";
+  if (allUi || group === "workbench") await runWorkbench();
+  if (allUi || group === "workspace") await runWorkspace();
   if ((!group || group === "workflows") && process.platform === "win32") {
     await require("./packaged-workflows.cjs")();
     await require("./queued-attachments.cjs")(path.resolve(process.argv[2]));
