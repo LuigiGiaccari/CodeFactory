@@ -49,7 +49,7 @@ async function verify(frame, reply) {
   await filter("Favorites");
   assert.deepEqual(await ids(), ["quick-edit"]);
   await free.locator(".model-choice").click();
-  assert.equal(await trigger.textContent(), "Quick edit");
+  assert.equal((await trigger.textContent()).trim(), "Quick edit");
   assert.equal(await trigger.getAttribute("aria-description"),"You selected quick-edit. Open to change models or return to automatic routing.");
 
   await frame.locator("#prompt").fill("hello");
@@ -60,10 +60,10 @@ async function verify(frame, reply) {
   await free.getByRole("button", {name:"Favorite Quick edit", pressed:true}).click();
   await frame.locator("#modelEmpty").waitFor();
   assert.deepEqual(await ids(), []);
-  assert.equal(await trigger.textContent(), "Quick edit");
+  assert.equal((await trigger.textContent()).trim(), "Quick edit");
   await frame.getByRole("button",{name:"Clear filters",exact:true}).click();
   await frame.locator("#modelAutomatic").click();
-  assert.equal(await trigger.textContent(), "Automatic model");
+  assert.equal((await trigger.textContent()).trim(), "Automatic model");
 }
 
 module.exports = {models, longModel, verify};
