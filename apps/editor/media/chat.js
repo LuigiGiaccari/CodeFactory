@@ -2072,11 +2072,25 @@ function conversationCitation(label,target) {
     }
   }
   const endTime = new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"medium"});
-  function showTurnEnd(article, end) {
+  function showTurnEnd(article, end, outcome=end?.memoryOutcome) {
     const label = {complete:"Finished",failed:"Failed",cancelled:"Cancelled"}[end?.outcome];
     if (!label || typeof end.endedAt !== "string") return;
     const date = new Date(end.endedAt);
     if (!Number.isFinite(date.getTime())) return;
+    if (outcome?.summary) {
+      const receipt = document.createElement("div");
+      receipt.className = "memory-outcome";
+      receipt.textContent = outcome.summary;
+      for (const [index,note] of outcome.notes.entries()) {
+        const view = document.createElement("button");
+        view.type = "button";
+        view.textContent = "View "+(note.scope==="user" ? "global" : "project")+" note"+
+          (outcome.notes.length>1 ? " "+(index+1) : "");
+        view.onclick = ()=>workflow({type:"viewSavedNote",id:note.id,conversationKey:reportingKey});
+        receipt.append(" ",view);
+      }
+      article.append(receipt);
+    }
     if (transcript && article.dataset.role === "assistant") {
       transcript.showReplyEnd(article, label, date, endTime.format(date));
       return;
@@ -2100,7 +2114,7 @@ function conversationCitation(label,target) {
     if (stamp.scheduled && author.firstChild?.nodeType === Node.TEXT_NODE) author.firstChild.textContent = "Scheduled follow-up";
     author.append(time);
   }
-  function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments,promptLength,thinking,turnEnd,subagents,promptStamp}={}) {
+  function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments,promptLength,thinking,turnEnd,memoryOutcome,subagents,promptStamp}={}) {
     if (transcript) {
       const result = transcript.row(label, text, prepend, thinking ? undefined : index, work, attachments,!sideQuestion && !steering,promptLength);
       const article = prepend ? chat.firstElementChild : chat.lastElementChild;
@@ -2108,7 +2122,7 @@ function conversationCitation(label,target) {
       for (const agent of subagents || []) agents.show(article,agent,index);
       if (thinking) markThinking(article,index);
       if (sideQuestion) article?.querySelector(".turn-author")?.append(" · Side question");
-      showTurnEnd(article,turnEnd);
+      showTurnEnd(article,turnEnd,memoryOutcome);
       if (work?.timeline?.length) showRecordedActivity(article,work,turnEnd);
       return result;
     }
@@ -2127,7 +2141,7 @@ function conversationCitation(label,target) {
     }
     showPromptStamp(article,promptStamp);
     for (const agent of subagents || []) agents.show(article,agent,index);
-    showTurnEnd(article,turnEnd);
+    showTurnEnd(article,turnEnd,memoryOutcome);
     if (work?.timeline?.length) showRecordedActivity(article,work,turnEnd);
     if (thinking) markThinking(article,index);
     if (prepend) chat.prepend(article);

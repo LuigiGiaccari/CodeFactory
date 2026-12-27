@@ -41,7 +41,8 @@ import { runSideQuestion } from "./side-question.js";
 import { projectContext } from "./project-context.js";
 import { chatEvidence, chatEvidenceTool, readConversationTool, sendConversationTool } from "./chat-evidence.js";
 import { jobLesson, lessonCheck, observeCheck, observeEdit, observeReplacement } from "./lesson-observations.js";
-import { portable, safeSummary, skipTurnMemory, turnDecisions, workflowStep, workflowMemory } from "./turn-memory.js";
+import { memoryOutcome, portable, safeSummary, skipTurnMemory, turnDecisions, workflowStep, workflowMemory } from "./turn-memory.js";
+import { memoryFooterFilter } from "./memory-footer.js";
 import { cancelScheduledFollowup, claimScheduledFollowup, cronJobTool, editScheduledFollowup, holdDueFollowup, manageCronJob, scheduleFollowup, scheduledFollowup, stopScheduleTool } from "./scheduled-followups.js";
 import { modelFavorites } from "./model-favorites.js";
 import { consultModel, consultModelTool, requireModel, turnModel, workerRoute } from "./model-operation.js";
@@ -409,8 +410,10 @@ async function runTurn(config, home, session, root, save, request, input, permis
     root,signal,act:!!permissions && !input.sideQuestion,approve:input.approveAdo,
   });
   const memoryTools = memoryToolsFor(scope.projectMemoryHome);
-  const collectTurn=memoryAllowed && !input.sideQuestion && !input.scheduledId && input.allowTurnMemory!==false &&
-    (await privateActions(scope).memorySettings({workspace:root})).learnFromTurns;
+  const collectionExclusion = input.sideQuestion ? "sideQuestion" : input.scheduledId ? "scheduled" :
+    input.allowTurnMemory===false ? "restricted" : !toolsEnabled ? "toolsDisabled" : !memoryAllowed ? "disabled" :
+    !(await privateActions(scope).memorySettings({workspace:root})).learnFromTurns ? "learningOff" : undefined;
+  const collectTurn=!collectionExclusion;
   const permittedMemory=collectTurn ? memoryTools : memoryTools.filter(tool=>tool.function.name==="recall_memory");
   const availableTools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? [...permittedMemory,chatEvidenceTool] : []),
     investigationTool, consultModelTool, ...ado.definitions,
@@ -987,9 +990,10 @@ async function runTurn(config, home, session, root, save, request, input, permis
 
   async function generate(options, retry, fallback, continuingAnswer = false) {
     let dispatched = false;
+    const filter=!input.outputFormat && memoryFooterFilter(options.onText);
     try {
       const candidate = choice.candidates.indexOf(options.model);
-      return await trackedCall("completion", {...options, remainingCandidates:choice.candidates.length - candidate - 1,
+      const response=await trackedCall("completion", {...options,...(filter && {onText:filter.write}), remainingCandidates:choice.candidates.length - candidate - 1,
         beforeDispatch() {
           if ((continuingAnswer || fallback || outputRecovery || options.outputTokenLimit !== undefined) &&
               input.steering?.pending().length) throw steeredRecovery;
@@ -1007,10 +1011,23 @@ async function runTurn(config, home, session, root, save, request, input, permis
         if (attempted.at(-1) !== options.model) attempted.push(options.model);
         activity.phase("generation",{model:options.model, retry});
       }});
+      if (filter && /memory notes/i.test(response.text)) {
+        let text="";
+        const complete=memoryFooterFilter(chunk=>{text+=chunk;});
+        complete.write(response.text);
+        complete.finish();
+        if (!text.trim() && !response.toolCalls?.length && response.finishReason==="stop") {
+          text="See the memory receipt for this turn.";
+          filter.finish();
+          options.onText(text);
+        }
+        return {...response,text};
+      }
+      return response;
     } catch (error) {
       if (fallback && !dispatched && error !== steeredRecovery) recordBlockedFallback(fallback.error, error, fallback.remainingCandidates);
       throw error;
-    }
+    } finally { if (filter) filter.finish(); }
   }
 
   function savePartialAnswer(answer, error) {
@@ -1437,12 +1454,17 @@ async function runTurn(config, home, session, root, save, request, input, permis
       completedTurn.metrics = activity.finish("complete");
       completedTurn.endIndex = lastMessageIndex(session);
       const review=await saveTurnWork(home,root,session,input.work);
-      await save();
-      const turnReceipts=new Map();
-      let memoryWarning;
-      if (collectTurn && !skipTurnMemory(learningPrompt) && !signal?.aborted && !result.receivedRefusal) {
+      const savedNotes=[];
+      const exclusion=collectionExclusion ?? (skipTurnMemory(learningPrompt) ? "optedOut" :
+        signal?.aborted ? "interrupted" : result.receivedRefusal ? "refused" : undefined);
+      let reasons=exclusion ? [exclusion] : [];
+      if (!exclusion) {
         try {
-          const items=turnDecisions(learningPrompt,learnText,nominated);
+          const filtered=new Set();
+          const items=turnDecisions(learningPrompt,learnText,nominated,sentence=>{
+            filtered.add(manualPrivateText.has(sentence) ? "duplicate" : "privateText");
+          });
+          reasons=[...filtered];
           const workflow=workflowMemory(successfulSteps,learningPrompt,learnText);
           if (workflow) {
             items.push(workflow);
@@ -1454,12 +1476,16 @@ async function runTurn(config, home, session, root, save, request, input, permis
               }
             }
           }
-          if (items.length) await privateActions({...scope,sessionHome:home}).collectTurnMemory({
-            workspace:root,sessionId:session.sessionId,index:learningIndex,items,onSave:note=>turnReceipts.set(note.id,note)});
-        } catch { memoryWarning="Automatic memory could not finish saving this turn."; }
+          if (items.length) reasons.push(...await privateActions({...scope,sessionHome:home}).collectTurnMemory({
+            workspace:root,sessionId:session.sessionId,index:learningIndex,items,onSave:note=>savedNotes.push(note)}));
+          else if (!reasons.length) reasons.push("noMatch");
+        } catch { reasons.push("storageError"); }
       }
+      completedTurn.memoryOutcome=memoryOutcome(savedNotes,[...new Set(reasons)]);
+      await save();
       return { text: fullText, model: respondingModel, sessionId: session.sessionId, userMessageIndex:start, attempted, loadedSkills:custom.loadedSkills,
-        ...(turnReceipts.size && {memoryUpdates:[...turnReceipts.values()]}),...(memoryWarning && {memoryWarning}),
+        memoryOutcome:completedTurn.memoryOutcome, ...(savedNotes.length && {memoryUpdates:savedNotes}),
+        ...(reasons.includes("storageError") && {memoryWarning:"Automatic memory could not finish saving this turn."}),
         ...(diffReview && {diffReview}),
         ...(review ?? {replyIndex:lastMessageIndex(session)}), cost: conversationCost(session,input.includeModels), ...stateOf(home, root, session) };
     }
@@ -1977,6 +2003,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
               const turn = scratch.restartTurns.at(-1);
               if (turn) {
                 turn.metrics = metrics;
+                error.memoryOutcome = turn.memoryOutcome = memoryOutcome([],["sideQuestion"]);
                 if (await saveTurnWork(home,root,scratch,work)) error.work = work;
               }
               return metrics;
@@ -2004,6 +2031,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
           const turn = session.restartTurns?.at(-1);
           if (turn && turn !== previousTurn) {
             error.lastTurn = turn.metrics = activity.finish(session.outcome);
+            error.memoryOutcome = turn.memoryOutcome ??= memoryOutcome([],["interrupted"]);
             error.userMessageIndex = turn.start;
           }
           const provider = error.name === "ProviderError";

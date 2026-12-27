@@ -1269,7 +1269,7 @@ export function createChatHost(api) {
           post("running",{conversationKey,sideQuestion:message.sideQuestion === true,...(message.type==="executePlan" && {executingPlan:true}),...(activeTitle && {activeTitle}),...(scheduledPrompt && {scheduledPrompt})});
         }
         if (!scheduledId) start();
-        let lastTurn, work, replyIndex, userMessageIndex, outcome = "cancelled";
+        let lastTurn, work, replyIndex, userMessageIndex, memoryOutcome, outcome = "cancelled";
         let activity = {phase:"preparing",toolCalls:0};
         async function approval(action, allowRevision = false) {
           if (controller.signal.aborted) return false;
@@ -1367,6 +1367,7 @@ export function createChatHost(api) {
           });
           if (result.skippedSchedule) return;
           outcome = "complete";
+          memoryOutcome = result.memoryOutcome;
           if (result.providerReportUnavailable) post("notice",{text:"Could not save the local provider failure report."});
           lastTurn = result.lastTurn;
           work = result.work;
@@ -1379,7 +1380,6 @@ export function createChatHost(api) {
           if (queuedFiles) await queuedFiles.reset();
           await refreshSession(result.sessionId);
           if (result.memoryUpdates?.length) post("memoryCollected",{conversationKey,notes:result.memoryUpdates});
-          if (result.memoryWarning) post("notice",{text:result.memoryWarning});
         } catch (error) {
           if (runningTurn.suspending && controller.signal.aborted && error.sessionId && Number.isSafeInteger(error.userMessageIndex) &&
               error.lastTurn?.outcome === "cancelled") {
@@ -1396,6 +1396,7 @@ export function createChatHost(api) {
             await refreshSession(error.sessionId).catch(() => {});
           }
           if (outcome !== "complete") {
+            memoryOutcome = error.memoryOutcome;
             lastTurn = error.lastTurn;
             work = error.work;
             replyIndex = error.replyIndex;
@@ -1413,7 +1414,7 @@ export function createChatHost(api) {
           if (started) {
             settledOutcome = outcome;
             eligibleTurn = outcome==="complete" && !message.sideQuestion ? replyIndex : undefined;
-            post("finished",{outcome,conversationKey,suggestionReplyIndex:eligibleTurn,metrics:lastTurn,
+            post("finished",{outcome,conversationKey,suggestionReplyIndex:eligibleTurn,metrics:lastTurn,memoryOutcome,
               endedAt:lastTurn?.endedAt ?? new Date().toISOString(),
               userMessageIndex,replyIndex,...(work && {work})});
           }

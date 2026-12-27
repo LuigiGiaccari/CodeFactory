@@ -338,7 +338,7 @@ dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflo
   #turnActivity[data-running]:not(:empty)::before { animation:turn-pulse 1.4s ease-in-out infinite alternate }
   @keyframes turn-pulse { to { opacity:.4 } }
 }
-#chat .turn-end {
+#chat .turn-end, #chat .memory-outcome {
   display:block; margin-top:.4em; font-size:.8rem; font-variant-numeric:tabular-nums;
   color:var(--secondary,var(--vscode-descriptionForeground,currentColor));
 }

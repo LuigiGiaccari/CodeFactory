@@ -172,16 +172,24 @@ export function privateActions({home,config,sessionHome=home,projectMemoryHome})
     memoryLocation,
     async collectTurnMemory({workspace,sessionId,index,items,onSave}) {
       const state=await settings({workspace});
-      if (!state.enabled || !state.learnFromTurns || !promptBudget(config)) return;
+      if (!state.enabled || !promptBudget(config)) return ["disabled"];
+      if (!state.learnFromTurns) return ["learningOff"];
+      const reasons=new Set();
       for (const candidate of items) {
         const scope=candidate.global ? "user" : localScope;
         const origin={sessionId,index,folder:path.basename(workspace),location:memoryLocation(workspace),
           folderId:workspaceStorageKey(projectMemoryHome ?? home,workspace)};
         const item=projectMemoryHome && candidate.kind==="workflow" ? {...candidate,key:digest(candidate.key+origin.folderId)} : candidate;
-        const file=await memoryFile(home,workspace,scope,config,projectMemoryHome);
-        const note=await storeLearnedNote(file,scope,item,origin);
-        if (note) onSave(note);
+        try {
+          const file=await memoryFile(home,workspace,scope,config,projectMemoryHome);
+          const {reason}=await storeLearnedNote(file,scope,item,origin,onSave);
+          if (reason) reasons.add(reason);
+        } catch {
+          reasons.add("storageError");
+          break;
+        }
       }
+      return [...reasons];
     },
 
     listProjectLessons:async args=>listLessons(await lessonFile(lessonScope(args))),

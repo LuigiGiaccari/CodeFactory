@@ -22,7 +22,39 @@ export function safeSummary(text,clean) {
 
 export const skipTurnMemory=prompt=>/\b(?:don['’]t|do not|never) (?:save|store|remember|record|learn)\b/i.test(prompt ?? "");
 
-export function turnDecisions(prompt,clean,choices=new Map()) {
+const collectionReasons = {
+  toolsDisabled: "Tools were disabled for the entire turn.",
+  disabled: "Memory is disabled in the current settings.",
+  learningOff: "Automatic collection is turned off.",
+  restricted: "This conversation does not allow automatic collection.",
+  sideQuestion: "Side questions are excluded from collection.",
+  scheduled: "Scheduled prompts are excluded from collection.",
+  optedOut: "The prompt asked CodeFactory to skip collection.",
+  refused: "The provider declined the request.",
+  interrupted: "The turn ended before automatic collection ran.",
+  noMatch: "No eligible decision, preference, or verified workflow was found.",
+  privateText: "A candidate contained private context and was excluded.",
+  duplicate: "Matching notes already exist.",
+  removed: "Previously removed notes were left out.",
+  full: "The destination has reached its note limit.",
+  storageError: "CodeFactory could not finish updating memory storage."
+};
+
+// Persist counts and reason codes, never a second copy of editable private note text.
+export function memoryOutcome(saved, reasons = []) {
+  const counts = {project:0, global:0};
+  for (const note of saved) counts[note.scope === "user" ? "global" : "project"]++;
+  const total = counts.project + counts.global;
+  const failed = reasons.includes("storageError");
+  const status = failed ? (total ? "partial" : "failed") : total ? "saved" : "skipped";
+  const details = Object.entries(counts).filter(([,n])=>n).map(([scope,n])=>n+" "+scope).join(" and ");
+  const summary = total ? "Memory saved · "+details+(total === 1 ? " note." : " notes.") :
+    failed ? "Memory save unconfirmed." : "No new memory saved.";
+  const notes=saved.map(({id,scope})=>({id,scope}));
+  return {status, counts, reasons, notes, summary:[summary,...reasons.map(reason=>collectionReasons[reason])].join(" ")};
+}
+
+export function turnDecisions(prompt,clean,choices=new Map(),onFiltered) {
   const found=[];
   if (!prompt || skipTurnMemory(prompt)) return found;
   // Only the user's prose can establish a decision. CLI stdin and quoted examples are evidence.
@@ -33,7 +65,7 @@ export function turnDecisions(prompt,clean,choices=new Map()) {
     if (marker) { if (!fence) fence=marker; else if (marker.startsWith(fence)) fence=undefined; continue; }
     if (fence || /^(?:\s*>| {4}|\t)/.test(line)) continue;
     for (const sentence of line.trim().split(/(?<=[.!?])\s+/u)) {
-      if (sentence.length<10 || sentence.length>280 || sentence.includes("?") || temporary.test(sentence) || sensitive.test(sentence) || clean(sentence)!==sentence) continue;
+      if (sentence.length<10 || sentence.length>280 || sentence.includes("?") || temporary.test(sentence) || sensitive.test(sentence)) continue;
       const match=preference.exec(sentence);
       const nominated=choices.get(sentence);
       if (!nominated && !match && !decision.test(sentence) && !/^(?:use|keep|choose|adopt) .+ (?:instead of|rather than) .+/i.test(sentence)) continue;
@@ -41,6 +73,7 @@ export function turnDecisions(prompt,clean,choices=new Map()) {
       const kind=match ? "preference" : global ? "guidance" : "decision";
       const subject=match ? match[1].replace(/^(?:using|use)\s+/i,"") : sentence;
       if (subject.trim().split(/\s+/).length<2 && !match) continue;
+      if (clean(sentence)!==sentence) { onFiltered?.(sentence); continue; }
       found.push({kind,global,quote:sentence,text:nominated?.text ?? sentence,key:hash(kind+" "+normalize(subject))});
       if (found.length===3) return found;
     }
@@ -76,13 +109,14 @@ export function workflowMemory(steps,prompt,clean) {
 
 // A suppressed fingerprint prevents a removed automatic note from reappearing on replay.
 // Manual notes keep their existing IDs and edit semantics.
-export function storeLearnedNote(file,scope,item,origin) {
+export function storeLearnedNote(file,scope,item,origin,onSave) {
   return changeNotes(file,(entries,seen)=>{
-    if (seen.has(item.key) || entries.some(note=>note.suppressed===item.key || note.origin?.key===item.key ||
-        (note.text && normalize(note.text)===normalize(item.text)))) return;
-    if (entries.filter(note=>!note.suppressed).length>=1000) return;
+    if (entries.some(note=>note.origin?.key===item.key ||
+        (note.text && normalize(note.text)===normalize(item.text)))) return {reason:"duplicate"};
+    if (seen.has(item.key) || entries.some(note=>note.suppressed===item.key)) return {reason:"removed"};
+    if (entries.filter(note=>!note.suppressed).length>=1000) return {reason:"full"};
     const note={id:randomUUID(),scope,text:item.text,applyMode:"relevant",origin:{...origin,kind:item.kind,key:item.key}};
     entries.push(note);
-    return note;
-  });
+    return {note};
+  },result=>{ if (result.note) onSave(result.note); });
 }

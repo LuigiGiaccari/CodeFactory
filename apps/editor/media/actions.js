@@ -400,6 +400,11 @@ function memoryControls(by,post) {
   };
   return message=>{
     if (["ready","running","location"].includes(message.type)) conversationKey=message.conversationKey;
+    if (message.type==="running") { receiptNotes.clear(); renderNotices(); }
+    if (message.type==="viewSavedNote" && message.conversationKey===conversationKey) {
+      openMemory(message.id);
+      return true;
+    }
     if (message.type==="clear") {
       leave.close(); dialog.close(); drafts.clear(); pending=undefined; saveAndClose=false;
       receiptNotes.clear(); renderNotices(); viewId=undefined;

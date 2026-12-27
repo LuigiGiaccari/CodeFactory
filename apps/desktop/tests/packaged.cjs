@@ -104,6 +104,10 @@ async function checkComposerLayout(app, page) {
         assert.ok(await button.getAttribute("aria-label"));
         if (compactHeader) assert.equal((await button.boundingBox()).width,32);
       }
+      // Resizing can put an unread badge under the stationary pointer. Its
+      // hover help consumes Escape before the keyboard-operated menu does.
+      await page.mouse.move(0,0);
+      await page.locator(".context-help:popover-open").waitFor({state:"hidden"});
       await actions.focus();
       await pressActionKey("Enter");
       // Wait for the native popover to enter the top layer before hit testing its items.

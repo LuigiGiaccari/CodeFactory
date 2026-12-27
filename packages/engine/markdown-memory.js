@@ -80,7 +80,7 @@ export async function readNotes(file) {
   return raw===undefined ? [] : decodeMemoryMarkdown(file,raw);
 }
 
-export async function changeNotes(file,change) {
+export async function changeNotes(file,change,onPublished) {
   await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});
   return withFileLock(file,"Memory",async()=>{
     const {raw,entries,seen,legacy}=await snapshot(file);
@@ -90,6 +90,7 @@ export async function changeNotes(file,change) {
     if (after!==before || (legacy && after!==raw)) {
       if (await optionalText(file)!==raw) throw Error("The Markdown file changed. Refresh memory.");
       await publish(file,after);
+      onPublished?.(result);
     }
     const count=seen.size;
     for (const note of entries) {

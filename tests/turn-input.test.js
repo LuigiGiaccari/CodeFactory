@@ -348,19 +348,29 @@ test("the last approved tool round is reported and saved, including with a longe
         return Response.json({error:{message:"Tool configuration is required for tool use and tool results."}},{status:400});
       const observations=JSON.stringify(request.messages).match(/result \d+/g) ?? [];
       assert.deepEqual(observations,rows);
-      return {content:"Observed "+observations.at(-1)};
+      assert.match(request.messages[0].content,/Leave save status to that receipt/);
+      return {content:"Observed "+observations.at(-1)+"\n\nMemory notes: none were saved, because no memory tool was available in this session."};
     },limit===12 ? {} : {maxToolRounds:limit});
     const rows=Array.from({length:limit},(_,i)=>"result "+(i+1));
     await fs.writeFile(path.join(workspace,"example.txt"),rows.join("\n"));
     let approvals=0;
-    const result=await engine.run({workspace,prompt:"Read each line and report the last observation.",
+    let visible="";
+    const result=await engine.run({workspace,prompt:"Read each line and report the last observation."+
+      (limit===12 ? "\nWe chose SQLite for the offline cache." : ""),onText:text=>{visible+=text;},
       actPermissions:{read:false,edit:false,commands:false,mcp:false,web:false},approveRead:()=>{approvals++;return true;}});
     assert.equal(approvals,limit);
     assert.equal(calls.length,limit+1);
     assert.equal(calls.at(-1).tools,undefined);
-    assert.match(result.text,new RegExp("result "+limit+"$"));
+    assert.match(result.text.trimEnd(),new RegExp("result "+limit+"$"));
+    assert.doesNotMatch(visible,/no memory tool|Memory notes:/i);
+    assert.equal(result.memoryOutcome.status,limit===12 ? "saved" : "skipped");
+    if (limit===12) assert.equal(result.memoryUpdates[0].text,"We chose SQLite for the offline cache.");
+    else assert.deepEqual(result.memoryOutcome.reasons,["noMatch"]);
     const saved=await readManifest(home,workspace,result.sessionId);
     assert.equal(saved.outcome,"complete");
+    assert.deepEqual(saved.restartTurns.at(-1).memoryOutcome,result.memoryOutcome);
+    const history=await engine.conversationPage({workspace,sessionId:result.sessionId});
+    assert.deepEqual(history.entries.at(-1).memoryOutcome,result.memoryOutcome);
     const callIds=rows.map((_,i)=>"read-"+(i+1));
     assert.deepEqual(saved.messages.flatMap(message=>(message.tool_calls ?? []).map(call=>call.id)),callIds);
     const results=saved.messages.filter(message=>message.role==="tool");
@@ -535,6 +545,7 @@ test("successive side questions keep their transcript positions and attachment r
   for (const turn of [first,side,other,last]) {
     assert.ok(Number.isFinite(Date.parse(turn.lastTurn.endedAt)));
     assert.deepEqual(entries[turn.replyIndex].turnEnd,{outcome:"complete",endedAt:turn.lastTurn.endedAt});
+    assert.deepEqual(entries[turn.replyIndex].memoryOutcome,turn.memoryOutcome);
   }
   assert.deepEqual((await engine.restartPoints({...context,includeIndices:true})).map(row=>row.index),[0,6]);
 });
@@ -553,6 +564,7 @@ test("cancelling a main turn or side question preserves its end time in history"
     assert.ok(Number.isFinite(Date.parse(end.endedAt)));
     const page = await engine.conversationPage({workspace,sessionId});
     assert.deepEqual(page.entries.at(-1).turnEnd,{outcome:"cancelled",endedAt:end.endedAt});
+    assert.deepEqual(page.entries.at(-1).memoryOutcome.reasons,[sideQuestion ? "sideQuestion" : "interrupted"]);
   }
 });
 

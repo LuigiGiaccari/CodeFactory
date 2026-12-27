@@ -449,7 +449,8 @@ async function main() {
         throw error;
       });
     sessionId = result.sessionId;
-    if (result.memoryWarning) process.stderr.write(result.memoryWarning+"\n");
+    if (!values.json && !streaming && !artifactOutput && result.memoryOutcome)
+      process.stderr.write(result.memoryOutcome.summary+"\n");
     if (!values.json && !streaming && !artifactOutput) for (const note of result.memoryUpdates ?? []) {
       process.stderr.write("Memory in "+terminalValue(path.resolve(values.workspace || "."))+"\n");
       process.stderr.write("Saved to "+(note.scope==="user" ? "global" : "project")+" memory: "+terminalValue(note.text)+"\n"+
@@ -570,6 +571,7 @@ function showIssueResult(result) {
 }
 function printError(error) {
   process.stderr.write("CodeFactory: " + error.message + "\n");
+  if (error.memoryOutcome && !streaming && !artifactOutput) process.stderr.write(error.memoryOutcome.summary+"\n");
   if (error.sessionId) process.stderr.write("Session " + error.sessionId + "\n");
   if (error.providerReportUnavailable) process.stderr.write("Could not save the local provider failure report.\n");
   else if (error.lastProviderReportId && error.sessionId)
@@ -579,6 +581,7 @@ main().catch(error => {
   process.exitCode = controller.signal.aborted ? 130 : error.code === "OUTPUT_SCHEMA_INVALID" ? 4 : 1;
   if (streaming || artifactOutput) output({type:"result",status:controller.signal.aborted ? "cancelled" : "failed",
     error:error.message,exitCode:process.exitCode,sessionId:error.sessionId,lastProviderReportId:error.lastProviderReportId,
+    ...(error.memoryOutcome && {memoryOutcome:error.memoryOutcome}),
     ...(error.providerReportUnavailable && {providerReportUnavailable:true}),
     artifacts:error.artifacts,artifactError:error.artifactError});
   printError(error);
