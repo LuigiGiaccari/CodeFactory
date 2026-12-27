@@ -58,7 +58,7 @@
   display:flex; flex-wrap:wrap; gap:4px; align-items:center; padding:5px 8px;
   position:sticky; top:0; background:var(--surface); border-bottom:1px solid var(--side-edge);
 }
-#transcriptRole { max-width:100%; padding:3px; font:500 var(--type-control) var(--ui); color:var(--text); background:var(--field) }
+#transcriptRole, #transcriptTerms { max-width:100%; padding:3px; font:500 var(--type-control) var(--ui); color:var(--text); background:var(--field) }
 #transcriptMatchPanel button { background:transparent; border:0; margin:0; text-align:left }
 #transcriptMatchPanel button:enabled:hover { background:var(--hover) }
 #transcriptResultPage { margin-left:auto; color:var(--secondary); font-size:var(--type-meta) }
@@ -111,7 +111,7 @@
 .transcript-match-tools label { display:flex; gap:4px; align-items:center }
 .transcript-match-tools abbr { display:none }
 @media (max-width:760px) {
-  #transcriptRole { field-sizing:content; max-width:9em }
+  #transcriptRole, #transcriptTerms { field-sizing:content; width:auto; max-width:9em }
   .transcript-match-tools label span { display:none }
   .transcript-match-tools abbr { display:inline }
   #transcriptMatchPanel { scroll-padding-block-start:42px }
