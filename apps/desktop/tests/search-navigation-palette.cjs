@@ -150,6 +150,7 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await page.locator("#closeSchedule").click();
   await page.locator("#sideConversations").click();
   await findAction("search conversations");
+  assert.equal(await commands.getAttribute("aria-activedescendant"),"command-sideFilterToggle");
   assert.equal(await page.locator("#command-sideFilterToggle kbd").textContent(),"Ctrl+Shift+F");
   await commands.press("Enter");
   const search = page.getByRole("searchbox",{name:"Search titles and messages"});

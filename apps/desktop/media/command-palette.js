@@ -311,8 +311,10 @@
   }
   function render(keepSelection = false) {
     const previous = keepSelection && runnable[selected];
-    // The old action name would also match every report in the Conversation scope.
-    const phrase = shortcutQuery(input.value).replace(/(?:…|\.{3})$/,"").replace(/^report\s+conversation$/,"report a bug");
+    // Resolve previous command names before matching aliases shared with Jump or other reports.
+    const phrase = shortcutQuery(input.value).replace(/(?:…|\.{3})$/,"")
+      .replace(/^report\s+conversation$/,"report a bug")
+      .replace(/^search\s+conversations$/,"search messages");
     const terms = phrase ? phrase.split(/\s+/) : [];
     CSS.highlights.set("action-match",new Highlight());
     const blocked = new Map();
