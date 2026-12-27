@@ -83,6 +83,33 @@ test("an investigator follows a staged caller into a second repository and the p
   assert.equal(await fs.readFile(path.join(publisher,"writer.txt"),"utf8"),"different working copy");
 });
 
+test("a large investigation batch returns bounded evidence to the parent",async t=>{
+  let summary = false;
+  const {workspace,engine}=await setup(t,request=>{
+    const last = request.messages.at(-1);
+    if (last.content === "Gather measurements")
+      return tools(["investigate",{questions:["Inspect the samples"]}]);
+    if (last.content === "Inspect the samples")
+      return tools(...Array.from({length:25},(_,i)=>["read_file",{path:"samples.txt",startLine:i+1,endLine:i+1}]));
+    if (!request.tools?.length) {
+      const history = request.messages.map(message=>message.content).join("\n");
+      assert.match(history,/sample-24/);
+      assert.doesNotMatch(history,/sample-25/);
+      summary = true;
+      return {content:"Observed 24 samples."};
+    }
+    const [report] = JSON.parse(last.content);
+    assert.equal(report.status,"completed");
+    assert.equal(report.inspections,24);
+    assert.match(report.answer,/Observed 24 samples/);
+    return {content:"Verified the samples."};
+  });
+  await fs.writeFile(path.join(workspace,"samples.txt"),Array.from({length:25},(_,i)=>"sample-"+(i+1)).join("\n"));
+  const result=await engine.run({workspace,prompt:"Gather measurements"});
+  assert.equal(result.text,"Verified the samples.");
+  assert.ok(summary);
+});
+
 test("custom agents intersect their tool list with the current mode and delegate only scoped inspections",async t=>{
   const sent=new Map(),reports=new Map(),workerTools=new Map();
   const {workspace,engine}=await setup(t,({messages,tools:available=[]})=>{
