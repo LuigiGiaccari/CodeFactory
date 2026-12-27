@@ -117,7 +117,7 @@ document.addEventListener("DOMContentLoaded", () => {
     notice.hidden = state.phase !== "available" && state.phase !== "error";
     notice.textContent = state.phase === "error" ? "Update issue" : "Update available";
     updateStatus.textContent = state.message === "Updated to CodeFactory "+window.codefactory.currentVersion+"."
-      ? "Update installed successfully." : state.message;
+      ? "" : state.message;
   }
   function showUpdateError() {
     updateStatus.textContent = "Could not read the update status. Retry or contact your administrator.";

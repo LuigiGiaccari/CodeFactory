@@ -170,6 +170,11 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   await input.fill("Delivery");
   assert.equal((await input.boundingBox()).y,baseline);
   await page.locator("#workspaceJumpList [aria-selected=true]").filter({hasText:"Project"}).waitFor();
+  const firstTitle=page.locator("#workspaceJumpList li:first-child strong");
+  const firstTop=(await firstTitle.boundingBox()).y;
+  await input.fill("Archived handoff");
+  assert.equal((await firstTitle.boundingBox()).y,firstTop);
+  await input.fill("Delivery");
   assert.equal(await page.locator("#workspaceJumpList [aria-selected=true] strong mark").innerText(),"Delivery");
   assert.notEqual(await page.locator("#workspaceJumpList [aria-selected=true] strong mark").evaluate(
     mark=>getComputedStyle(mark).backgroundColor),"rgba(0, 0, 0, 0)");

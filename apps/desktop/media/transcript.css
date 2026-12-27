@@ -284,8 +284,8 @@
   content:"›" / ""; pointer-events:none; position:sticky; left:0; top:0; z-index:4;
   flex:0 0 100%; display:flex; align-items:center; justify-content:end; box-sizing:border-box;
   height:var(--table-edge-height); margin-bottom:calc(-1 * var(--table-edge-height)); padding-right:4px;
-  background:linear-gradient(to left,var(--canvas) 3px,transparent 24px);
-  color:var(--accent); font:600 1.4rem/1 var(--ui);
+  background:linear-gradient(to left,var(--canvas) 14px,transparent 24px);
+  color:var(--accent); font:600 1.65rem/1 var(--ui);
 }
 #chat .reply-table[data-more-left] :is(th,td):first-child {
   background-image:linear-gradient(to left,var(--side-edge) 1px,transparent 1px);
@@ -569,8 +569,8 @@
 #chat .turn-work:not([open]) .work-all-failed .work-command-count { display:none }
 #chat .turn-work:not([open]) .work-heading:has(.work-failures) {
   flex-wrap:nowrap; white-space:nowrap; gap:.5rem;
-  & .work-failures { order:-1; flex:none; margin:0; white-space:nowrap }
-  & .work-diagnostic { order:-1 }
+  & .work-failures { flex:none; margin:0; white-space:nowrap }
+  & .work-count { order:1 }
 }
 @container work-summary (max-width:42rem) {
   #chat .turn-work:not([open]) .work-heading:has(.work-failures) > strong {

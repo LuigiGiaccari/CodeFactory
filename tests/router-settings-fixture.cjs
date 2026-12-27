@@ -75,6 +75,7 @@ async function verify(frame, {desktop=false, profile, observedModels, reply}) {
   await suggestion.selectOption(originalSuggestion);
   await dialog.locator("#routerStatus").filter({hasText:"next prompt suggestion"}).waitFor();
   await dialog.locator("#routerClose").click();
+  if (desktop) await frame.locator("#settingsToggle").click();
   await frame.locator("#presets").selectOption(original);
   if (desktop) await frame.locator("#closeSettings").click();
 }

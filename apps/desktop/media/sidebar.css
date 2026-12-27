@@ -1193,7 +1193,7 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #workspaceSidebar .side-title:has(> .side-title-prefix) { display:flex; min-width:0 }
 #sideProjectsPane #projectChats button[aria-current="true"] .side-title:has(> .side-title-prefix) { display:flex; flex-wrap:wrap }
 .side-title-prefix { overflow:hidden; text-overflow:ellipsis; white-space:pre }
-.title-words { flex:none; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.title-words { flex:none; max-width:100%; overflow:hidden; text-overflow:ellipsis }
 /* Treat each short phrase as one unit at the ellipsis. A single oversized
    word may still truncate inside its own box, including at high zoom. */
 :is(#workspaceSidebar,#openConversationTabs,#conversationTitle) .title-words > span {

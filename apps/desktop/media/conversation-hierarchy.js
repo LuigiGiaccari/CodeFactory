@@ -32,7 +32,7 @@ function titlePieces(text) {
   const parts = [];
   for (let i=0;i<words.length;i++) {
     let part=words[i];
-    if (words[i+1] && part.trimStart().length+words[i+1].length<=14) part+=words[++i];
+    if (words[i+1] && part.trimStart().length+words[i+1].length<=10) part+=words[++i];
     parts.push(part);
   }
   return parts;
@@ -1528,7 +1528,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     pinnedSection.hidden = !!filter && noPins;
     revealCurrent();
   }
-  return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,resumeReview,previewResult,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,createSection,
+  return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,resumeReview,previewResult,openActivity,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,createSection,
     showAll() { if (filter) setFilter(); },
     get unreadOnly() { return filter === "unread" || savedFilters.get(filter)?.status === "unread"; }};
 }

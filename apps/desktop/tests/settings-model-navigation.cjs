@@ -74,7 +74,13 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   assert.equal(await suggestion.inputValue(),other);
   await suggestion.selectOption(original);
   await saved.waitFor();
-  const mode = page.locator("#routerOrderMode"), previousMode = await mode.inputValue();
+  const mode = page.locator("#routerOrderMode");
+  assert.ok(await mode.isHidden());
+  assert.ok(await page.locator("#routerProfileFile").isVisible());
+  assert.equal(await page.locator("#routerOrder [type=radio]").count(),0);
+  const preset = page.locator("#routerPreset");
+  await preset.selectOption("qa-priority");
+  const previousMode = await mode.inputValue();
   await mode.selectOption(previousMode === "custom" ? "automatic" : "custom");
   assert.ok(await page.locator("#routerUnsaved").isVisible());
   await close.press("Escape");
@@ -84,6 +90,7 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   await page.locator("#settingsDiscard").click();
   await openSettings("routerSettings");
   await page.locator("#routerPreset:enabled").waitFor();
+  await preset.selectOption("qa-priority");
   assert.equal(await mode.inputValue(),previousMode);
   await close.click();
   if (await page.locator("#closeSettings").isVisible()) await page.locator("#closeSettings").click();

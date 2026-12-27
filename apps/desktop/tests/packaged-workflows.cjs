@@ -380,10 +380,16 @@ async function main() {
     await peer.locator("#workspaceFilterChats li").waitFor();
     assert.equal(await peer.locator("#workspaceFilterChats li").count(),1);
     await peer.locator("#workspaceFilterBack").click();
+    await peer.locator("#workspaceJump").click();
+    const waitingOption=peer.locator('#workspaceJumpList [role=option]:has([data-status="waiting"])');
+    await waitingOption.getByText("Approval needed",{exact:true}).waitFor();
+    assert.equal(await waitingOption.count(),1);
+    await peer.locator("#workspaceJumpInput").press("Escape");
     await clickTool(peer,"#reviewActivity");
     await attention.locator("#sideAttentionLabel").getByText("Waiting for you",{exact:true}).waitFor();
     assert.equal(await attention.locator("#sideAttentionCount").textContent(),"1");
     await attention.locator("select").selectOption("approval");
+    await attention.locator('.attention-title > [data-status="waiting"]:first-child').waitFor();
     await attention.getByText("Approval needed",{exact:false}).first().waitFor();
     assert.equal(await attention.locator("li").count(),1);
     await attention.locator("select").selectOption("running");

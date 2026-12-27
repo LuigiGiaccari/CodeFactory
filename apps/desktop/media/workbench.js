@@ -1359,7 +1359,7 @@ function setupPermissionLayout(by) {
   by("resourceStatusFilter").append(new Option("Inactive choices","inactive"));
   by("resourceFilter").parentNode.after(resourceLayout.querySelector(".resource-tools"));
   by("customizationsDialog").querySelector(".resource-note").textContent=
-    "Workspace changes save immediately. Apply to chat saves your selections here.";
+    "Workspace switches save immediately. Use Apply to chat for selections.";
   const router = by("routerDialog"), routerEditor = by("routerEditor");
   const routerLayout = by("desktopRouterLayout").content;
   by("routerPool").after(routerLayout.querySelector("#routerProfileFile"));
@@ -1403,7 +1403,7 @@ function setupPermissionLayout(by) {
 
   const usageDetails = by("desktopUsageDetails");
   const mailDialog=by("mailDialog"), mailToolbar=mailDialog.querySelector(".mail-toolbar");
-  by("mailHeading").prepend(by("desktopMailIcon").content);
+  by("mailHeading").before(by("desktopMailIcon").content);
   mailDialog.querySelector(".mail-heading").append(by("closeMail"));
   mailDialog.querySelector(".mail-body").before(mailToolbar);
   mailToolbar.insertBefore(by("refreshMail"),by("newMail"));
@@ -1574,6 +1574,9 @@ function setupPermissionLayout(by) {
       destination=to;
       close.click();
     }
+    by("settingsDiscardDialog").addEventListener("close",()=>{
+      if (detail.open) destination=null;
+    });
     back.onclick=()=>leave("settings");
     if (prefix==="router") by("routerProfileFile").onclick=()=>leave("profile");
     close.addEventListener("click",event=>{ if (event.isTrusted) destination=null; },true);
@@ -2298,7 +2301,7 @@ function setupPermissionLayout(by) {
   for (const node of [pending,recall]) watchComposer.observe(node,{attributeFilter:["hidden"]});
   watchComposer.observe(pasted,{childList:true});
   function showTabTip(tab) {
-    const truncated = [...(tab?.querySelectorAll(".tab-title > span") || [])].some(part=>
+    const truncated = [...(tab?.querySelectorAll(".tab-title span") || [])].some(part=>
       part.scrollWidth>part.clientWidth || (part.textContent && !part.offsetWidth));
     if (!tab?.matches('[role="tab"]:focus-visible') || !(truncated || files.contains(tab) || tab.closest(".draft-tab"))) {
       tip.hidePopover();

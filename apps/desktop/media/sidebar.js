@@ -279,6 +279,7 @@
   createWorkspaceJump(by,api,({kind,row})=>{
     if (kind === "archive") return openArchive({...row,matches:[]});
     window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
+    if (row.windowId) return hierarchy.openActivity(row);
     if (kind === "project") {
       if (locked) return startProjectDraft({id:row.id},()=>{});
       showProjects();

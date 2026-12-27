@@ -143,7 +143,7 @@ module.exports = async function workspaceSchedules(executablePath) {
       });
     } finally { await app.evaluate(()=>{globalThis.resumeScheduleScan();delete globalThis.resumeScheduleScan;}); }
     await first.filter({hasText:"Weekly release"}).waitFor();
-    assert.match(await first.innerText(),/Overdue[\s\S]+Delivery[\s\S]+3 runs remaining/);
+    assert.match(await first.innerText(),/Delivery[\s\S]+Overdue[\s\S]+3 runs remaining/);
     assert.equal(await first.locator("time").getAttribute("datetime"),new Date(overdue.nextAt).toISOString());
     await first.getByRole("button",{name:"Inspect without sending",exact:true}).waitFor();
     await first.getByRole("button",{name:"Run now",exact:true}).waitFor();

@@ -1452,7 +1452,12 @@ function conversationActions(by,post,mailStore) {
       renderMail(m);
       mailCursor=m.before;by("olderMail").hidden=!mailCursor;
       const empty=!by("inbox").childElementCount && !m.sent;
-      if (inboxFirst && empty) by("inbox").textContent="No messages received.";
+      if (inboxFirst && empty) {
+        const heading=document.createElement("strong");
+        heading.className="empty-heading";
+        heading.textContent="No messages yet";
+        by("inbox").replaceChildren(heading,"Start a message to another conversation.");
+      }
       say("mailDialog",m.sent?"Message sent.":!inboxFirst && empty?"No messages received.":"");
     } else if (m.type==="error") {
       if (pendingMail && m.ticket===pendingMail.ticket) {

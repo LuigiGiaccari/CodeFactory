@@ -1866,6 +1866,7 @@ test("desktop separates the next-request share from exact input and conversation
   const fill=ui.get("composerContextFill");
   assert.equal(parseFloat(fill["stroke-dasharray"]),1845/64000*100);
   assert.match(button["aria-label"],/~3% of context.*View conversation usage/);
+  assert.match(button["aria-description"],/~3% of context.*1,845 estimated input tokens/);
   assert.equal(ui.get("insightContext").textContent,"1,845 estimated input tokens of 64,000 usable");
   assert.equal(ui.get("insightCost").textContent,"No charges recorded");
   for (const amount of [5,10]) {
@@ -1883,7 +1884,8 @@ test("desktop separates the next-request share from exact input and conversation
   report({estimatedTokens:1200,inputLimit:1000});
   assert.equal(summary.textContent,"Over context limit");
   report({estimatedTokens:1200,inputLimit:null,overBudget:true});
-  assert.equal(summary.textContent,"Over context limit");
+  assert.equal(summary.textContent,"~1,200 tokens · over limit");
+  assert.match(button["aria-label"],/Over context limit/);
   report({unavailable:true});
   assert.equal(summary.textContent,"Context —");
   assert.match(button["aria-label"],/Unavailable.*View conversation usage/);

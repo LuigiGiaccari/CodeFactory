@@ -21,6 +21,12 @@ function workspaceJumpEntries(snapshot) {
     for (const row of project.sessions) addChat(row,project.name);
   }
   for (const row of snapshot.unassigned) addChat(row);
+  // A first turn can pause for a decision before it has a saved session.
+  // Saved chats already carry their live status in the workspace snapshot.
+  for (const row of snapshot.active || []) {
+    if (!row.sessionId && row.windowId && ["Approval needed","Answer needed"].includes(row.status))
+      addChat(row,snapshot.projects.find(project=>project.id===row.projectId)?.name);
+  }
   for (const row of snapshot.archived) addChat(row,row.projectName,true);
   for (const entry of entries) {
     const {folder,treeLabel} = entry.row;
@@ -95,7 +101,10 @@ function createWorkspaceJump(by,api,openResult) {
       const exceptional = state && ["waiting","failed","stopped"].includes(state[0]);
       item.title = [entry.title,exceptional && state[1],entry.detail].filter(Boolean).join(" · ");
       item.setAttribute("aria-label",item.title);
+      // Chats start with a location heading. Give project-first results the
+      // same inset so filtering cannot move the first title under the pointer.
       if (groups[index].heading) item.dataset.group = groups[index].heading;
+      else if (index===0) item.dataset.group = "Workspace";
       appendSearchHighlights(title,entry.title,highlight);
       detail.textContent = groups[index].caption;
       const body=document.createElement("div");

@@ -179,14 +179,16 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding) {
       if (overLimit) summary = "Over context limit";
       else if (share) summary = share;
       else if (known) summary = "~"+format(estimatedTokens)+" tokens";
-      if (overLimit) label.textContent = summary;
+      if (overLimit && known && !capacity) label.textContent = "~"+format(estimatedTokens)+" tokens · over limit";
+      else if (overLimit) label.textContent = summary;
       else if (share) label.textContent = contextPercent;
       else label.textContent = known ? summary : "Context —";
       by("composerContextGauge").hidden = !share || overLimit;
       by("composerContextFill").setAttribute("stroke-dasharray",Math.min(1,ratio ?? 0)*100+" 100");
       openButton.dataset.overBudget = String(overLimit);
       openButton.setAttribute("aria-label","Next request · "+summary+". View conversation usage");
-      openButton.title = explanation+". View conversation usage";
+      openButton.removeAttribute("title");
+      openButton.setAttribute("aria-description",[share,explanation].filter(Boolean).join(" · "));
       const meter = by("usageContextMeter"), shareLabel = by("usageContextShare");
       shareLabel.textContent = [share, overLimit && "Over context limit"].filter(Boolean).join(" · ");
       shareLabel.hidden = !shareLabel.textContent;
@@ -899,7 +901,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
         const reasons=new Set(chosen.filter(file=>!file.hunks && file.limitReason?.endsWith(" limit"))
           .map(file=>file.limitReason.toLowerCase()));
         if (reasons.size) deferred.textContent+=" · "+[...reasons].join(", ");
-        summary.append(" · ",deferred);
+        summary.append(" ",deferred);
       }
       for (const [kind,count] of [["partial",c.partial],["excluded",blocked]]) {
         if (!count) continue;
@@ -916,7 +918,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
           files.scrollTop=0;
           filter.focus();
         };
-        summary.append(" · ",show);
+        summary.append(" ",show);
       }
       by("gitReviewIncluded").textContent=estimate;
       limits.title=[help,m.resolved].filter(Boolean).join(" ");

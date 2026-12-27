@@ -27,6 +27,15 @@ test("navigation can show waiting, failed and stopped independently of a draft",
   assert.equal(conversationStatus({outcome:"complete",commandFailed:1},false)[0],"complete");
 });
 
+test("Jump includes first-turn decisions once before the journal has been saved",()=>{
+  const saved={title:"Saved",sessionId:"s",status:"Approval needed"};
+  const pending={windowId:42,projectId:"harbor",title:"New question",status:"Answer needed"};
+  const entries=workspaceJumpEntries({projects:[{id:"harbor",name:"Harbor",sessions:[saved]}],unassigned:[],
+    archived:[],active:[{...saved,windowId:39},pending,{windowId:45,status:"Open"}]});
+  assert.deepEqual(entries.filter(entry=>entry.kind==="chat").map(entry=>entry.row),[saved,pending]);
+  assert.equal(entries.at(-1).group,"Harbor");
+});
+
 test("jump headings coalesce adjacent chats only when their locations agree",()=>{
   const pier={folder:"/projects/East",title:"Pier"}, other={folder:"/projects/West",title:"Berth"};
   const entries = workspaceJumpEntries({projects:[{name:"Harbor",sessions:[pier,pier,other]}],unassigned:[],archived:[]});

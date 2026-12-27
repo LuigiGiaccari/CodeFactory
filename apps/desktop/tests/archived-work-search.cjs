@@ -355,6 +355,8 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await page.locator("#reviewCommands").click();
     assert.equal(await activity.inputValue(),"commands");
     const failedCommand=page.locator("#sideAttentionRows .command-failure").first();
+    assert.equal(await failedCommand.innerText(),"2 commands failed");
+    assert.equal(await failedCommand.locator("svg use").getAttribute("href"),"#cf-icon-terminal");
     await failedCommand.click();
     await page.locator("#reviewPreviewOutput").filter({hasText:"Build incomplete"}).waitFor();
     await page.locator("#reviewLogQuery").fill("incomplete");

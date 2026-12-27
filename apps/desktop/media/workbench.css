@@ -385,7 +385,10 @@ body > header {
 .review-patch .patch-add { background:color-mix(in srgb,#349c67 22%,var(--field)) }
 .review-patch .patch-remove { background:color-mix(in srgb,#e66060 22%,var(--field)) }
 .review-patch .patch-header { color:var(--accent); padding-inline:8px }
-#gitReviewSummary { font:600 var(--type-body) var(--ui); font-variant-numeric:tabular-nums }
+#gitReviewSummary {
+  display:flex; flex-wrap:wrap; align-items:baseline; gap:0 10px;
+  font:600 var(--type-control) var(--ui); font-variant-numeric:tabular-nums;
+}
 #gitReviewSummary button {
   background:transparent; color:var(--accent); padding:3px 1px; border:0;
   font:inherit; text-decoration:underline; text-underline-offset:3px;
@@ -1196,7 +1199,7 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
   #memoryDialog[data-memory-view=list] #memoryEditor,#memoryDialog[data-memory-view=edit] #memoryBrowser { display:none }
   #memoryBack { display:block; align-self:flex-start }
   #memoryDialog[open][data-memory-view=list]:has(#memoryIntro:not([hidden])):has(#memoryRemoval[hidden]) {
-    height:auto; max-height:calc(100dvh - 32px)
+    height:fit-content; max-height:calc(100dvh - 32px)
   }
   #memoryDialog[data-memory-view=list]:has(#memoryIntro:not([hidden])):has(#memoryRemoval[hidden]) #memoryFields { flex:0 1 auto }
   #memoryDialog[data-memory-view=list] #memoryBrowser:has(#memoryIntro:not([hidden])) .memory-list-heading {
@@ -1976,7 +1979,7 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 /* Reserve room for the editable limit before distributing extra width to
    the model. Only wrap usage if even a compact model wouldn't fit. */
 .composer-settings { flex:1; flex-wrap:wrap; gap:5px }
-.composer-options { flex:1 1 17rem; gap:0 }
+.composer-options { flex:1 1 16rem; gap:0; container:composer-options / inline-size }
 @container composer-toolbar (width > 25rem) {
   .composer-options:has(#actPermissions[hidden]) { flex-basis:13rem }
   .composer-settings { align-self:flex-start; padding-top:1px }
@@ -2222,7 +2225,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #settingsDialog #terminalSetting { gap:8px }
 #settingsDialog #terminalSetting > span { min-width:0 }
 #settingsDialog #terminalSetting small { white-space:normal; overflow-wrap:anywhere }
-#settingsDialog #terminalChoice { flex:0 0 50%; width:50% }
+#settingsDialog #terminalChoice { flex:0 0 59%; width:59% }
 #settingsDialog .settings-row > :is(select,button) { min-height:32px; font:500 var(--type-control) var(--ui) }
 #settingsDialog .settings-link { width:100%; text-align:start; border:0; border-radius:4px; background:transparent }
 #settingsModels .settings-row.settings-link { min-height:36px }
@@ -2278,15 +2281,15 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   #expandPrompt { font-size:0; gap:0; padding:4px 5px }
   #expandPrompt::before { font-size:1.2rem }
 }
-@container composer-toolbar (25rem < width <= 34rem) {
+@container composer-toolbar (25rem < width <= 38rem) {
   /* Use Auto and the shield before putting usage on a line of its own.
      The flex basis reserves room for mode, permission and compact model. */
-  .composer-options { flex-basis:9rem; container:composer-options / inline-size }
+  .composer-options { flex-basis:9rem }
   .composer-options:has(#actPermissions[hidden]) { flex-basis:8rem }
 }
 @container composer-toolbar (max-width:25rem) {
   .composer-settings { display:contents }
-  .composer-options { flex:1; container:composer-options / inline-size }
+  .composer-options { flex:1 }
   #composerInfo { order:1; flex-basis:100% }
   #composerInfo .composer-usage #editConversationBudget { color:var(--accent) }
 }
@@ -2302,7 +2305,10 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 @container composer-toolbar (25rem < width <= 50rem) {
   #composerInfo .composer-usage button { padding-inline:3px }
 }
-@container composer-options (max-width:20rem) {
+@container composer-toolbar (38rem < width <= 50rem) {
+  #composerInfo .composer-usage #editConversationBudget { padding-inline-start:8px }
+}
+@container composer-options (max-width:16rem) {
   #models[data-compact]:not([data-compact=""]) { width:8.5rem; container:compact-model / inline-size; font-size:0 }
   #models[data-compact]:not([data-compact=""])::before { content:attr(data-compact) / ""; font:500 .8rem/1 var(--ui); overflow:hidden; text-overflow:ellipsis }
   #models[data-compact]:not([data-compact=""]) #modelLabel { display:none }
@@ -2312,7 +2318,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 @container compact-model (min-width:7rem) {
   #models[data-compact="Auto"]:not([data-compact=""])::before { content:"Auto model" / "" }
 }
-@container composer-options (max-width:17rem) {
+@container composer-options (max-width:20rem) {
   .composer-options #actPermissions { justify-content:center; width:30px; gap:1px; padding-inline:2px }
   #actPermissions[data-allowed]::after { content:attr(data-allowed) / ""; font:600 11px var(--ui); color:var(--accent) }
   #actPermissions .permission-summary { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
@@ -2354,7 +2360,10 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 :is(#bookmarksDialog,#promptHistoryDialog) .dialog-close { display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; background:transparent; color:var(--secondary) }
 :is(#bookmarksDialog,#promptHistoryDialog) .dialog-close:hover { background:var(--hover); color:var(--text) }
 #bookmarksHeading, #memoryHeading, #mailHeading { display:flex; align-items:center; gap:8px }
-:is(#bookmarksHeading,#memoryHeading,#mailHeading) svg { color:var(--accent) }
+:is(#bookmarksHeading,#memoryHeading) svg, #mailDialog .mail-heading > .ui-icon { color:var(--accent) }
+#mailHeading { margin-inline-end:auto }
+#inbox .empty-heading { display:block; margin-bottom:5px; color:var(--text); font-weight:600 }
+#settingsDialog #desktop-update-status:empty { display:none }
 #bookmarksDialog #bookmarkNotice, #mailDialog #inbox { font:400 var(--type-control) var(--ui) }
 #bookmarkNotice strong { display:block; font-weight:600; color:var(--text); margin-bottom:4px }
 #mailDialog #newMail[aria-expanded=false] { background:var(--accent); color:var(--on-accent); border-color:transparent }
@@ -2427,8 +2436,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #historyPreview { border-top:1px solid var(--border); padding:10px 4px; white-space:pre-wrap; overflow:auto; min-height:3rem; max-height:18vh; overflow-wrap:anywhere; user-select:text }
 .history-actions { display:flex; flex:none; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; border-block-start:1px solid var(--side-edge); padding-top:8px }
 .history-actions span { flex-basis:100%; text-align:end }
-.history-actions:has(#historyInsert:is(:hover,:focus-visible)) #historyEditNote,
-.history-actions:not(:has(#historyInsert:is(:hover,:focus-visible))) #historyInsertNote { display:none }
+.history-actions:has(#historyEdit:is(:hover,:focus-visible)) #historyInsertNote,
+.history-actions:not(:has(#historyEdit:is(:hover,:focus-visible))) #historyEditNote { display:none }
 #promptHistoryDialog:has(#historyExchange:not([hidden])) > :not(.checkout-heading,#historyExchange) { display:none }
 #historyExchange:not([hidden]) { display:flex; flex-direction:column; gap:8px; min-height:0 }
 #promptHistoryDialog .checkout-heading { gap:8px }
@@ -2546,7 +2555,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 }
 #openConversationTabs > span:has([aria-selected="true"]) { border-bottom-color:var(--accent); background:var(--side-selected) }
 #openConversationTabs [role="tab"] { display:inline-flex; flex:1 1 auto; align-items:center; gap:6px; padding-inline:10px 5px; min-width:0 }
-#openConversationTabs [role="tab"] span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#openConversationTabs [role="tab"] > span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 #openConversationTabs .tab-title { display:flex; min-width:0; font-weight:400 }
 /* Keep the words that distinguish related chats visible when tab space runs short. */
 #openConversationTabs [role="tab"] .side-title-prefix { white-space:pre }
@@ -2617,7 +2626,7 @@ body > main:has(> .center-file[open]) { position:relative }
   #customizationsDialog #resourceRows h3 {margin-block:3px}
 }
 #resourcePreview { white-space:pre-wrap; overflow-wrap:anywhere; max-height:38vh; overflow:auto; background:var(--field); padding:8px }
-#resourceActive { font-size:var(--type-meta) }
+#customizationsDialog .resource-summary #resourceActive { font:400 var(--type-meta) var(--ui) }
 #resourcePending { margin:2px 0 0 }
 #customizationsDialog .resource-filters { gap:5px }
 #customizationsDialog .resource-filters select { max-width:32% }

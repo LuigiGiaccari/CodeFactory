@@ -18,7 +18,7 @@ module.exports = async function verifyWorkbench(app, page) {
   await cost.filter({hasText:/Est\. < \$0[.,]001 \/ \$5/}).waitFor();
   assert.match(await cost.getAttribute("aria-description"),/USD 0[.,]000632 estimated/);
   assert.match(await cost.getAttribute("title"),/USD 0[.,]000632 estimated/);
-  for (const width of [528,504,436,416]) assert.ok(await page.locator(".composer-actions").evaluate((toolbar,width)=>{
+  for (const width of [772,548,528,504,436,416]) assert.ok(await page.locator(".composer-actions").evaluate((toolbar,width)=>{
     const budget=toolbar.querySelector("#editConversationBudget"), context=toolbar.querySelector("#usageContextLabel");
     const gauge=toolbar.querySelector("#composerContextGauge");
     const saved=[toolbar.style.width,budget.textContent,context.textContent,gauge.hidden];
@@ -30,6 +30,8 @@ module.exports = async function verifyWorkbench(app, page) {
       const controls=["#mode","#models","#openInsights","#editConversationBudget","#send"]
         .map(id=>toolbar.querySelector(id).getBoundingClientRect());
       const model=toolbar.querySelector("#models");
+      const label=model.querySelector("#modelLabel");
+      if (label.textContent==="Automatic model" && label.clientWidth && label.scrollWidth>label.clientWidth+1) return false;
       if (model.dataset.compact==="Auto" && !model.querySelector("#modelLabel").clientWidth) {
         const label=getComputedStyle(model,"::before"), style=getComputedStyle(model);
         const canvas=document.createElement("canvas").getContext("2d");
@@ -170,6 +172,8 @@ module.exports = async function verifyWorkbench(app, page) {
   });
   await page.waitForFunction(()=>innerWidth===740 && document.querySelector("#openConversationTabs").dataset.current==="13");
   const strip=page.locator("#openConversationTabs");
+  assert.deepEqual(await tabs.allInnerTexts(),["Review the east pier instrument inventory",
+    "Verify pier maintenance records","New conversation"],"Tab word boundaries survive compact layout");
   assert.ok(await strip.evaluate(bar=>{
     const active=bar.lastElementChild;
     const text=active.querySelector(".tab-title > :last-child");
