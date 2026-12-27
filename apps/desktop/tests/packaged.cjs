@@ -82,6 +82,10 @@ async function checkComposerLayout(app, page) {
         if (compactHeader) assert.equal((await button.boundingBox()).width,32);
       }
       const actions = page.locator("#conversationActionsToggle");
+      // Resizing can put an unread badge under the stationary pointer. Its
+      // hover help consumes Escape before the keyboard-operated menu does.
+      await page.mouse.move(0,0);
+      await page.locator(".context-help:popover-open").waitFor({state:"hidden"});
       await actions.focus();
       await actions.press("Enter");
       // Wait for the native popover to enter the top layer before hit testing its items.
@@ -95,6 +99,7 @@ async function checkComposerLayout(app, page) {
       assert.ok(Math.max(...labelStarts)-Math.min(...labelStarts)<1,"Conversation action labels must align");
       assert.match(await page.locator("#conversationRef").innerText(),/^#[0-9a-f]{8}$/);
       await page.keyboard.press("Escape");
+      await page.locator("#conversationActionsMenu:popover-open").waitFor({state:"hidden"});
       assert.ok(await actions.evaluate(node => node === document.activeElement));
       const toolbar = page.locator(".composer-actions");
       const skills = page.locator("#customizations");
