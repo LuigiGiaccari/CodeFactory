@@ -474,9 +474,9 @@ async function runTurn(config, home, session, root, save, request, input, permis
   let editedSinceRecovery = false;
   const steeredRecovery = Error("A new correction superseded the output-limit retry.");
   let activeRequest = effectiveRequest.content;
-  // Only user-authored text can supply a missing schedule prompt. The provider
-  // request can also contain attachment contents, project notes or a saved plan.
-  let followupRequest = input.executePlan ? undefined : input.prompt?.slice(directive?.prefix ?? 0);
+  // The provider request may include attachments, project notes or a saved plan.
+  // Only user-authored text supplies an implicit schedule prompt or Git revision.
+  let userPrompt = input.executePlan ? undefined : input.prompt?.slice(directive?.prefix ?? 0);
   const canWriteFiles = permissions && permittedNames.has("write_file");
   const toolLimitInstruction = tools.length && [
     permissions && "Call tools for needed actions.",
@@ -656,7 +656,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       learningIndex=lastMessageIndex(session);
       nominated.clear();
       successfulSteps.length=0;
-      followupRequest = item.text;
+      userPrompt = item.text;
       await captureProjectCorrection(item.text,lastMessageIndex(session));
     }
     await refreshProjectLessons(undefined,choice.candidates[current]);
@@ -682,8 +682,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const subagent = trackSubagents({signal,callerModel:()=>choice.candidates[current],
     clean:text=>redactWorkerNotes(secondaryText(config,notes ? [...privateLines,notes] : privateLines)(clean(text))),onUpdate:input.onSubagent,
     store:(agent,messages)=>saveSubagent(home,root,session,input.sideTurnStart ?? start,agent,messages)});
-  const investigate = turnInvestigations({tools,signal,subagent,cleanQuestion:question=>redactLessonText(question),read:async call=>{
-    const result = await dispatchTool(call,true);
+  const investigate = turnInvestigations({tools,signal,subagent,cleanQuestion:question=>redactLessonText(question),read:async (call,reserveInspection)=>{
+    const result = await dispatchTool(call,true,reserveInspection);
     return {...result,content:redactLessonText(result.content)};
   },
     select:(question,requested,messages,definitions,previous)=>
@@ -725,11 +725,15 @@ async function runTurn(config, home, session, root, save, request, input, permis
       if (diagnostic) await refreshProjectLessons(diagnostic);
     });
   }
-  async function workspaceTool(call) {
+  async function workspaceTool(call,reserveInspection) {
     if (project.handles(call.name)) {
-      const result = await project.invoke(call,config,signal);
       allowInvestigationRounds();
-      return result;
+      return project.invoke(call,config,signal,{
+        prompt:userPrompt,canRead:permittedNames.has("project_read"),
+        inspect:(name,args)=>reserveInspection && !reserveInspection()
+          ? {content:"The investigation reached its inspection limit.",readDeclined:true}
+          : dispatchTool({name,arguments:JSON.stringify(args)},true,reserveInspection),
+      });
     }
     const editorContext={workspace:root,signal};
     const trackReplacement=canLearn && session.mode==="act" && call.name==="replace_text";
@@ -824,7 +828,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const isMemory = call => memoryTools.some(tool => tool.function.name === call.name);
   const scheduleText = text => redactWorkerNotes(secondaryText(config,notes ? [...privateLines,notes] : privateLines)(clean(text)));
   const sentPrompts = new Map();
-  async function dispatchTool(call, known) {
+  async function dispatchTool(call, known, reserveInspection) {
     if (custom.tools && !permittedNames.has(call.name))
       throw Error("The selected agent cannot use this tool in the current mode.");
     if (known && call.name === "finish_scheduled_followups" && input.stopSchedule) {
@@ -835,7 +839,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       throw new Error("Side questions allow read-only inspection.");
     if (known && call.name === "cron_job") {
       const args = JSON.parse(call.arguments);
-      if (args?.action === "schedule" && args.prompt === undefined) args.prompt = followupRequest;
+      if (args?.action === "schedule" && args.prompt === undefined) args.prompt = userPrompt;
       if (typeof args?.prompt === "string") args.prompt=scheduleText(args.prompt);
       const result = await manageCronJob(home,{workspace:root,sessionId:session.sessionId,model:input.model,profile},args);
       if (args.action !== "status") input.onScheduleChanged?.(session.sessionId);
@@ -886,7 +890,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("Provide an object of read arguments.");
       const approved = await input.approveRead?.({tool:call.name,arguments:args,workspace:project.handles(call.name) ? project.target(call) : root});
       signal?.throwIfAborted();
-      if (approved !== true) return {content:"The user did not approve this read."};
+      if (approved !== true) return {content:"The user did not approve this read.",readDeclined:true};
     }
     if (known && call.name==="load_app_skill") {
       const {name}=JSON.parse(call.arguments);
@@ -951,7 +955,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       if (!memoryAllowed) throw new Error("Private memory is disabled.");
       return memoryCall({...scope,sessionHome:home,call,model:choice.candidates[current],signal,onNotes:captureWorkerNotes});
     }
-    return workspaceTool(call);
+    return workspaceTool(call,reserveInspection);
   }
 
   if (attachment.images.length) {
@@ -1521,6 +1525,9 @@ async function runTurn(config, home, session, root, save, request, input, permis
     const update = timeline.text(visibleReplyText(stored.content || ""));
     if (update) timeline.add({kind:"update",label:update});
     const firstNewImage=workspaceImages.length;
+    const projectEvidenceBeforeBatch = project.evidenceVersion;
+    const lastProjectSearch = permittedNames.has("project_search")
+      ? result.toolCalls.findLastIndex(call=>call.name==="project_search") : -1;
     async function executeTool(call) {
       signal?.throwIfAborted();
       if (input.steering?.pending().length) {
@@ -1530,7 +1537,12 @@ async function runTurn(config, home, session, root, save, request, input, permis
       activity.phase("tool",{tool:known ? call.name : "unknown"});
       let content, persisted, failed = false;
       const evidenceCount = input.work.timeline?.length ?? 0;
-      try { ({content,persisted} = await dispatchTool(call,known)); }
+      try {
+        if (known && ["write_file","replace_text"].includes(call.name) && /\.md$/i.test(JSON.parse(call.arguments).path) &&
+            (project.evidenceVersion !== projectEvidenceBeforeBatch || result.toolCalls.indexOf(call) < lastProjectSearch))
+          throw Error("Read this round's secondary repository results before writing Markdown that relies on them. Submit the document in the next round.");
+        ({content,persisted} = await dispatchTool(call,known));
+      }
       catch (error) {
         signal?.throwIfAborted();
         failed = true;

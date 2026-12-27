@@ -8,7 +8,7 @@ import { createEngine } from "../packages/engine/index.js";
 import { readAccounting } from "../packages/engine/sessions.js";
 import { estimateTokens } from "../packages/engine/context.js";
 import { git } from "../packages/engine/worktrees.js";
-import { createProjectConversation } from "../packages/engine/project-context.js";
+import { createProjectConversation, projectContext, requestedRevision } from "../packages/engine/project-context.js";
 import fixture from "./conversation-fixture.cjs";
 
 async function setup(t, respond) {
@@ -81,6 +81,99 @@ test("an investigator follows a staged caller into a second repository and the p
   assert.equal(workerRounds,5);
   assert.deepEqual(approvals.filter(entry=>entry.arguments.revision).map(entry=>entry.workspace),[workspace,workspace,publisher,publisher]);
   assert.equal(await fs.readFile(path.join(publisher,"writer.txt"),"utf8"),"different working copy");
+});
+
+test("a missing secondary folder is searched at the requested revision and source reaches the model before its proposal",async t=>{
+  const repository = "repo1 (publisher)", folder = "native/io";
+  const approvals = [], edits = [];
+  let commit, round = 0;
+  const {workspace,home,engine} = await setup(t,request=>{
+    round++;
+    if (round === 1) return tools(["project_search",{repository,folder,query:"compression"}],
+      ["write_file",{path:"proposal.md",content:"Add parallel compression."}]);
+    if (round === 2) {
+      const [search,write] = request.messages.slice(-2);
+      assert.match(search.content,/Searched repo1 \(publisher\) at origin\/stage/);
+      assert.ok(search.content.includes(commit));
+      assert.match(search.content,/pool\.compressChunks/);
+      assert.match(search.content,/requireSingleFilter/);
+      assert.match(write.content,/next round/);
+      return tools(["write_file",{path:"proposal.md",content:"Overlap the existing worker pool with writes. Keep the single filter."}]);
+    }
+    return {content:"Wrote the proposal."};
+  });
+  const publisher = path.join(path.dirname(workspace),"publisher");
+  await fs.mkdir(path.join(publisher,folder),{recursive:true});
+  await git(publisher,["init","-q"]);
+  for (const [file,source] of [["reader.js","// compression\nrequireSingleFilter();"],["writer.js","// compression\npool.compressChunks();"]])
+    await fs.writeFile(path.join(publisher,folder,file),source);
+  await git(publisher,["add","."]);
+  await git(publisher,["-c","user.name=Test","-c","user.email=test@example.invalid","-c","commit.gpgSign=false","commit","-qm","writer and reader"]);
+  commit = (await git(publisher,["rev-parse","HEAD"])).trim();
+  await git(publisher,["update-ref","refs/remotes/origin/stage",commit]);
+  await fs.rename(path.join(publisher,folder),path.join(publisher,"elsewhere"));
+  const sessionId = await createProjectConversation({home,preferencesHome:home,workspace,folders:[publisher]});
+  await engine.setActPermissions({workspace,sessionId,scope:"conversation",permissions:{read:false,edit:false,commands:false,mcp:false,web:false}});
+  await engine.run({workspace,sessionId,prompt:"First fetch latest origin/stage. Propose an optimization for the publisher.",
+    approveRead:entry=>{ approvals.push(entry); return true; },approveEdit:entry=>{ edits.push(entry.content); return true; }});
+  assert.deepEqual(approvals.map(entry=>[entry.tool,entry.arguments.revision]),[
+    ["project_search",undefined],["project_search","origin/stage"],["project_read",commit],["project_read",commit]]);
+  assert.ok(approvals.every(entry=>entry.workspace===publisher));
+  assert.deepEqual(edits,["Overlap the existing worker pool with writes. Keep the single filter."]);
+  assert.equal(await fs.readFile(path.join(workspace,"proposal.md"),"utf8"),edits[0]);
+});
+
+test("secondary search recovery uses a single requested ref and leaves comparisons explicit",()=>{
+  const refs = "refs/remotes/upstream/stage\nrefs/tags/release/2026.1\nrefs/heads/stable\n";
+  assert.equal(requestedRevision("First fetch latest upstream/stage. Read its implementation.",refs),"upstream/stage");
+  assert.equal(requestedRevision("Inspect tag 'release/2026.1'.",refs),"release/2026.1");
+  assert.equal(requestedRevision("Inspect commit 34ae315.",refs),"34ae315");
+  assert.equal(requestedRevision("Compare upstream/stage and stable.",refs),undefined);
+  assert.equal(requestedRevision("Find a stable implementation.",refs),undefined);
+  assert.equal(requestedRevision("Read from stable.",refs),"stable");
+  assert.equal(requestedRevision("Inspect the checked-out project.",refs),undefined);
+});
+
+test("secondary recovery respects explicit revisions, empty results, scope and denied source reads",async t=>{
+  const {workspace,home} = await setup(t,()=>{ throw Error("No provider requests expected"); });
+  const library = path.join(path.dirname(workspace),"library");
+  await fs.mkdir(path.join(library,"src"),{recursive:true});
+  await git(library,["init","-q"]);
+  await fs.writeFile(path.join(library,"src","library.js"),"// marker\nprivateImplementation();");
+  await git(library,["add","."]);
+  await git(library,["-c","user.name=Test","-c","user.email=test@example.invalid","-c","commit.gpgSign=false","commit","-qm","library"]);
+  await git(library,["update-ref","refs/remotes/upstream/stable","HEAD"]);
+  await fs.rename(path.join(library,"src"),path.join(library,"checkout"));
+  const project = projectContext([library],home,home);
+  const args = {repository:"repo1 (library)",folder:"src",query:"marker"};
+  const searches = [], reads = [];
+  const recovery = {prompt:"Compare upstream/stable and origin/other",canRead:true,inspect};
+  function invoke(name,args) {
+    return project.invoke({name,arguments:JSON.stringify(args)},{rules:{enabled:false}},undefined,recovery);
+  }
+  function inspect(name,args) {
+    if (name === "project_read") {
+      reads.push(args);
+      return {content:"Read declined.",readDeclined:true};
+    }
+    searches.push(args);
+    return invoke(name,args);
+  }
+  await assert.rejects(invoke("project_search",args),/user's intended revision/);
+  assert.equal(searches.length,0);
+  const denied = await invoke("project_search",{...args,revision:"upstream/stable"});
+  assert.match(denied.content,/Read declined/);
+  assert.doesNotMatch(denied.content,/privateImplementation/);
+  assert.equal(reads.length,1);
+  assert.match(reads[0].revision,/^[a-f0-9]{40,64}$/);
+  recovery.prompt = "Inspect upstream/stable";
+  recovery.canRead = false;
+  assert.match((await invoke("project_search",args)).content,/cannot open source/);
+  assert.match((await invoke("project_search",{...args,query:"absent"})).content,/No matches/);
+  assert.equal(reads.length,1);
+  await assert.rejects(invoke("project_search",{...args,folder:"../outside"}),/inside the workspace/);
+  await assert.rejects(invoke("project_search",{...args,repository:"repo2 (outside)"}),/Choose a secondary/);
+  assert.equal(searches.length,2);
 });
 
 test("a large investigation batch returns bounded evidence to the parent",async t=>{
