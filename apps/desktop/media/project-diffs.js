@@ -136,6 +136,11 @@ function diffGap(hunks,line,old,workingMap) {
   return {previous,next,working};
 }
 function jumpLocation(query) {
+  const reference=/^(.+?)(?:#L|:)(\d+(?:[-–]L?\d+|:\d+)?)$/i.exec(query);
+  if (reference && !/^\d+$/.test(reference[1])) {
+    const location=jumpLocation(reference[2]);
+    if (location) return {...location,path:reference[1].replaceAll("\\","/").replace(/^(?:\.\/)+/,""),explicit:true};
+  }
   const match=/^(?:#?L)?(\d+)(?:\s*[-–]\s*L?(\d+)|:([1-9]\d*))?$/i.exec(query);
   if (!match) return;
   return {first:Number(match[1]),last:Number(match[2] || match[1]),column:match[3],explicit:!(/^\d+$/).test(query)};
@@ -496,6 +501,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   function showJumpResults() {
     const query=jumpQuery.value.trim();
     const target=jumpLocation(query);
+    const pathMatches=path=>path===target.path || path.endsWith("/"+target.path);
     const byLine=mode.value==="old" || mode.value==="new" || (mode.value==="auto" && target?.explicit);
     const oldSide=mode.value==="old" || (mode.value==="auto" && sideFilter.value==="removed");
     by("diffJumpCase").disabled=by("diffJumpWord").disabled=byLine;
@@ -505,6 +511,24 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const line=target?.first,last=target?.last;
     const scope=byLine ? "all" : sideFilter.value;
     jumpResults.replaceChildren();
+    if (target?.path && byLine && !pathMatches(sourcePath())) {
+      more.hidden=true;
+      by("diffJumpCount").textContent="The reference points to another file. Choose a matching patch or use Text only.";
+      for (const button of list.querySelectorAll("button[data-path]")) {
+        const {path,kind}=button.dataset;
+        if (!pathMatches(child.value ? child.value+"/"+path : path)) continue;
+        const choose=document.createElement("button");
+        choose.type="button";
+        choose.textContent="Open "+labels[kind]+" · "+path;
+        choose.onclick=async()=>{
+          jump.close();
+          await open({path,kind},button);
+          if (selected?.path===path && selected.kind===kind && hunks.length) showJump(query);
+        };
+        jumpResults.append(choose);
+      }
+      return;
+    }
     const matches=[];
     for (const [index,item] of hunks.entries()) {
       const {first,count,key,location,source}=item;
@@ -517,8 +541,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     }
     // Raw-only patches can contain thousands of hunks. Search all of them,
     // but only create the next page of buttons as needed.
+    let shown=0;
     function appendPage(focus) {
-      const start=jumpResults.childElementCount;
+      const start=shown, firstNew=jumpResults.childElementCount;
       for (const {index,label,added,source,requested} of matches.slice(start,start+100)) {
         const row=document.createElement("button"), name=document.createElement("span");
         row.type="button";
@@ -530,7 +555,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         for (const {side,number,text} of lines.slice(0,12)) {
           const code=document.createElement("code");
           code.dataset.side=side;
-          const hit=query && !requested && acceptsDiffSide(side,scope) ? text.search(pattern) : -1;
+          const column=requested && target?.column && Number(target.column)<=text.length ? Number(target.column)-1 : -1;
+          const hit=column>=0 ? column : query && !requested && acceptsDiffSide(side,scope) ? text.search(pattern) : -1;
           const offset=hit>32 ? hit-20 : 0;
           const numberLabel=document.createElement(requested ? "mark" : "span");
           numberLabel.textContent=String(number);
@@ -538,8 +564,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
           if (hit<0) code.append(text.slice(0,240));
           else {
             const mark=document.createElement("mark");
-            mark.textContent=text.slice(hit,hit+query.length);
-            code.append(text.slice(offset,hit),mark,text.slice(hit+query.length,hit+query.length+200));
+            const end=hit+(column>=0 ? 1 : query.length);
+            mark.textContent=text.slice(hit,end);
+            code.append(text.slice(offset,hit),mark,text.slice(end,end+200));
           }
           row.append(code);
         }
@@ -552,8 +579,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         };
         jumpResults.append(row);
       }
-      more.hidden=jumpResults.childElementCount===matches.length;
-      if (focus) jumpResults.children[start]?.focus();
+      shown=Math.min(start+100,matches.length);
+      more.hidden=shown===matches.length;
+      if (focus) jumpResults.children[firstNew]?.focus();
     }
     more.onclick=()=>appendPage(true);
     appendPage(false);
@@ -562,7 +590,22 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (matches.length && byLine && query)
       by("diffJumpCount").prepend((oldSide?"Old":"New")+" line"+(line===last?" "+line:"s "+line+"–"+last)+
         (target.column?" · column "+target.column:"")+" · ");
-    if (!matches.length && byLine && query) {
+    const length=matches[0]?.requested?.[0]?.text.length;
+    if (target?.column && byLine && Number(target.column)>length) {
+      const summary=by("diffJumpCount");
+      summary.textContent="Column "+target.column+" is beyond line "+line+" ("+length+" characters).";
+      if (length) {
+        const clamp=document.createElement("button");
+        clamp.type="button";
+        clamp.textContent="Use column "+length;
+        clamp.onclick=()=>{jumpQuery.value=line+":"+length;showJumpResults();jumpQuery.focus();};
+        jumpResults.prepend(clamp);
+      }
+    }
+    // A numeric literal can occur in an unrelated change. Keep those
+    // matches, and offer line navigation when the requested line is absent.
+    const numberGap=!byLine && mode.value==="auto" && line && diffGap(hunks,line,oldSide,workingMap);
+    if ((numberGap || !matches.length && (byLine || mode.value==="auto" && line)) && query) {
       const summary=by("diffJumpCount");
       if (Number.isSafeInteger(line) && Number.isSafeInteger(last) && last>0 && last<line) {
         summary.textContent="The range is reversed.";
@@ -579,7 +622,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         summary.textContent="Enter a positive line number or an ascending range such as 26–28.";
       else {
         summary.textContent=(line===last ? "Line "+line+" is" : "Lines "+line+"–"+last+" are")+" outside the displayed changes.";
-        const gap=diffGap(hunks,line,oldSide,workingMap);
+        if (matches.length) summary.textContent+=" "+matches.length+" matching "+(matches.length===1?"change":"changes")+" shown.";
+        const gap=numberGap || diffGap(hunks,line,oldSide,workingMap);
         function option(text,action) {
           const button=document.createElement("button");
           button.type="button";
@@ -625,11 +669,15 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       else if (event.target===more && !next) jumpResults.lastElementChild?.focus();
     }
   };
-  by("diffHunkPosition").onclick=()=>{
-    if (hunkBar.hidden || !selected || jump.open) return;
+  by("diffHunkPosition").onclick=()=>showJump();
+  function showJump(reference) {
+    // Following a cross-file reference can land on a one-hunk patch,
+    // where the in-patch Previous and Next toolbar stays hidden.
+    if (!hunks.length || !selected || jump.open) return;
     by("diffJumpPath").textContent=labels[selected.kind]+" · "+selected.path;
     const identity=JSON.stringify([workspaceKey,sessionId,repo.value,child.value,selected.kind,selected.path,revision || continuation]);
-    if (lastJump!==identity || !(revision || continuation)) {
+    if (reference) jumpQuery.value=reference;
+    else if (lastJump!==identity || !(revision || continuation)) {
       jumpQuery.value="";
       mode.value="auto";
       sideFilter.value="all";
@@ -640,7 +688,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     jump.showModal();
     showJumpResults();
     jumpQuery.select();
-  };
+  }
   // Keep the most recent review positions in this conversation only.
   const positions=new Map();
   const positionKey=({subfolder,path,kind})=>JSON.stringify([subfolder,path,kind]);

@@ -84,7 +84,9 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   let selectionEpoch = 0, selectionMenu, snapshot;
   let rejected=false, popupRequest=0, gesture=0, lastPopupGesture=-1;
   let typed, popup, findId, findText="", findCount="", stopped=false;
-  // A bookmark belongs only to this document. Never replay a search on a new page.
+  // Match positions stay in this browser session and are never shared between history entries.
+  const positions=new Map();
+  const matchKey=contents=>JSON.stringify([contents.navigationHistory.getActiveIndex(),contents.getURL(),findText]);
   let bookmarked, restoring, lastMatch;
   function clearFind() {
     restoring=lastMatch=undefined;
@@ -138,6 +140,13 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     const contents = view.webContents;
     contents.on("found-in-page", (_event,result)=>{
       if (result.requestId!==findId) return;
+      // Chromium can send a final 0/0 for the same request just before returning
+      // the reloaded document's matches. It must not consume the saved ordinal.
+      if (restoring && !result.matches) {
+        findCount="No matches";
+        report();
+        return;
+      }
       if (restoring && result.matches) {
         if (!result.finalUpdate) return;
         const {activeMatchOrdinal:at,matches}=result;
@@ -148,8 +157,13 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
         }
       }
       if (result.finalUpdate) {
+        if (restoring && restoring.total!==result.matches) notice="Match count changed. Find restarted.";
         restoring=undefined;
         lastMatch=result.matches ? {text:findText,ordinal:result.activeMatchOrdinal,total:result.matches} : undefined;
+        const key=matchKey(contents);
+        positions.delete(key);
+        if (lastMatch) positions.set(key,lastMatch);
+        if (positions.size>40) positions.delete(positions.keys().next().value);
       }
       findCount=result.matches ? result.activeMatchOrdinal+" of "+result.matches : "No matches";
       report();
@@ -244,6 +258,8 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     const refreshFind=()=>{
       if (!findText || stopped || failedUrl || disposed) return;
       findCount="";
+      const saved=positions.get(matchKey(contents));
+      if (saved) restoring={...saved,steps:Math.ceil(saved.total/2)};
       findId=contents.findInPage(findText,{forward:true,findNext:true});
     };
     contents.on("did-finish-load",refreshFind);

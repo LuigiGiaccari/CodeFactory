@@ -585,7 +585,7 @@ async function initialize() {
         throw Error("Choose an available conversation search scope.");
       const locationsToSearch = [];
       const queue = scope !== "archived" && scope !== "inclusive" && request.queue?.map(row=>replyKey(row.projectId,row,row.sessionId));
-      const filters={wholeWord:request.wholeWord===true,matchCase:request.matchCase===true,titleWords:request.titleWords===true,
+      const filters={wholeWord:request.wholeWord===true,matchCase:request.matchCase===true,titleWords:request.titleWords===true,messageWords:request.messageWords===true,
         includeArchived:scope==="inclusive"};
       const key = JSON.stringify([request.workspaceKey,chat.projectId(),scope,matchIn,request.query,queue,filters]);
       const cursor = searchContinuation(chat,"chatSearchPage",key,request.continuation);
@@ -783,6 +783,7 @@ async function initialize() {
           ? chat.host.attachSelection({kind:"text",name:"Folder · "+path.basename(file),text:file},workspace,request.conversationKey,true)
           : chat.host.attachDroppedFiles([file],request.conversationKey)
       });
+      if (request.checkOnly || request.command==="inspectTrash") return change;
       if (change && (request.command === "rename" || request.command === "move")) {
         for (const other of conversations.values()) {
           if (publishedWorkspace(other) === workspace)
@@ -1024,6 +1025,9 @@ async function initialize() {
     if (repository && sessionId !== chat.host.activeSession()) throw Error("Select the file in the active conversation.");
     const excerpt=selectionFromPreview(repositoryLabel ? repositoryLabel+"/"+name : name,text,request.start,request.end,firstLine);
     excerpt.sourceRange=attachmentRange(chat.preview,request.start,request.end);
+    if (!excerpt.sourceRange.startColumn && excerpt.sourceRange.endColumn===undefined &&
+        !(chat.preview.truncated && request.end===text.length && chat.preview.lastLine===undefined))
+      excerpt.sourceRange.revision=chat.preview.revision;
     const entry=repository && await readRepository(chat,root,{repository,sessionId});
     if (request.savedSnapshot!==true) {
       const current=await previewFile(entry?.root || root,name,undefined,readTextPage,
@@ -1630,7 +1634,7 @@ async function initialize() {
           revision:snapshot?.revision || (!snapshot?.text && !snapshot?.files && saved.get(key)?.revision),
           private:owner.secondary && !!snapshot && !snapshot.saved,queued:!!(snapshot?.queued || saved.get(key)?.queued),
           text:snapshot?.text || text,edited:Math.max(snapshot?.edited || 0,edited),
-          files:snapshot?.files || files.map((file,i)=>({name:names[i],path:file.sourcePath}))});
+          files:snapshot?.files || files.map((file,i)=>({id:file.id,name:names[i],path:file.sourcePath}))});
       }
       return rows;
     }));
@@ -1810,7 +1814,8 @@ async function initialize() {
     const controller = new AbortController();
     chat.projectSearch = controller;
     try {
-      const flags={wholeWord:options?.wholeWord===true,allWords:options?.allWords===true,archivedOnly:options?.archivedOnly===true};
+      const flags={wholeWord:options?.wholeWord===true,allWords:options?.allWords===true,
+        sameRow:options?.allWords===true && options.sameRow===true && /\s/.test(query.trim()),archivedOnly:options?.archivedOnly===true};
       const key = JSON.stringify([id,query,scope,flags]);
       const cursor = searchContinuation(chat,"projectSearchPage",key,continuation);
       const catalog = filedProjectHistory(await sidebarGroups(),id,flags.archivedOnly);

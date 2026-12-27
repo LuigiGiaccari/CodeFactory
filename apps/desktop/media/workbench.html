@@ -132,7 +132,9 @@
     <section id="pastePlan" hidden>
       <label>Replace with <input type="text" id="pasteReplacement" placeholder="Leave empty to delete" maxlength="2000"></label>
       <div id="pasteChoices"></div>
+      <div id="pastePlanCount" role="status"></div>
       <button type="button" id="pasteMore" hidden>Show more</button>
+      <button type="button" id="pasteShown" hidden>Select shown</button>
       <button type="button" id="pasteAll">Select all</button>
       <button type="button" id="pasteNone">Select none</button>
       <button type="button" id="applyPaste">Apply to paste</button>
@@ -194,6 +196,7 @@
         <span id="chatSearchWithin" role="status"></span>
         <label id="chatLocalOption"><input id="chatSearchLocal" type="checkbox"> This chat only</label>
         <button id="chatQuoteHit" type="button" title="Add this result to your draft without sending" hidden>Quote result</button>
+        <button id="chatQuoteRow" type="button" title="Add the entire row to your draft with column names" hidden>Quote row</button>
         <button id="previousChatHit" type="button" aria-label="Previous search match" title="Previous search match">Previous</button>
         <button id="nextChatHit" type="button" aria-label="Next search match" title="Next search match">Next</button>
       </nav>
@@ -308,6 +311,8 @@
         <span id="callTotal"></span>
         <button type="button" id="nextCall" aria-label="Next call" title="Next call">›</button>
         <button type="button" id="findCall" hidden>Go</button>
+        <button type="button" id="findAndPinCall" hidden>Go and pin</button>
+        <button type="button" id="cancelCallEdit" title="Restore the selected call number (Esc)" hidden>Cancel edit</button>
         <button type="button" id="pinCall" title="Pin this call as a baseline for comparison">Pin call</button>
         <div id="callComparison" role="status" hidden></div>
         <button type="button" id="returnToCalls" hidden>Back to results</button>
@@ -499,7 +504,11 @@
         <span role="status">Inserted into draft.</span>
         <button id="undoRecallInsert" type="button" class="side-small" aria-label="Undo insertion" aria-keyshortcuts="Control+Z Meta+Z" title="Restore the draft from before the insertion (Ctrl+Z)" hidden>Undo</button>
       </div>
-      <div id="mentionPicker" hidden><span id="mentionStatus" role="status"></span><ul id="mentionOptions" role="listbox" aria-label="Files and symbols"></ul></div>
+      <div id="mentionPicker" hidden><div id="mentionKinds" hidden role="group" aria-label="Filter mentions" title="Switch type with Alt+Right or Alt+Left">
+        <button type="button" data-kind="all" aria-pressed="true" tabindex="-1">All</button>
+        <button type="button" data-kind="file" aria-pressed="false" tabindex="-1">Files</button>
+        <button type="button" data-kind="symbol" aria-pressed="false" tabindex="-1">Symbols</button>
+      </div><span id="mentionStatus" role="status"></span><ul id="mentionOptions" role="listbox" aria-label="Files and symbols"></ul></div>
       <div id="workflowPicker" role="group" aria-label="Project workflows" hidden>
         <div id="workflowPickerStatus" role="status"></div>
         <div id="workflowChoices" role="listbox" aria-label="Matching project workflows"></div>
@@ -525,7 +534,7 @@
       <div id="draftModelNotice" role="status" hidden></div>
       <div id="heldFollowup" hidden><details><summary>Scheduled follow-up held for review</summary><p id="heldFollowupPrompt"></p></details><button type="button" id="runDueFollowup">Run now</button></div>
       <div id="savedRecall" role="status" hidden>
-        Unsent prompt edit in this tab
+        <span id="savedRecallCount">Unsent prompt edit</span>
         <button type="button" id="resumeRecall">Resume edit</button>
         <button type="button" id="discardRecall">Discard edit</button>
       </div>
@@ -679,6 +688,11 @@
   </div>
   <div class="tools schedule-existing"></div>
 </template>
+<dialog id="permissionLeave" aria-labelledby="permissionLeaveTitle">
+  <h2 id="permissionLeaveTitle">Discard permission changes?</h2>
+  <p id="permissionLeaveScope"></p>
+  <form method="dialog" class="tools"><button autofocus>Keep editing</button><button type="button" id="discardPermissions">Discard changes</button></form>
+</dialog>
 <template id="desktopPermissionLayout">
   <button type="button" id="dismissPermissions" class="dialog-close" aria-label="Close Act permissions" title="Close Act permissions"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   <small>Allow all five</small>
@@ -700,7 +714,7 @@
           <p id="memoryIntro" hidden></p>
           <button type="button" id="memoryNew">New note</button>
         </div>
-        <input id="memoryQuery" type="search" aria-label="Search notes" placeholder="Search full note text">
+        <input id="memoryQuery" type="search" aria-label="Search notes" placeholder="All words or &quot;exact phrase&quot;" title="Search the full note. Use quotes for an exact phrase.">
         <select id="memoryFilter" aria-label="Filter by scope"><option value="">All scopes</option></select>
         <select id="memoryOriginFilter" aria-label="Filter by note origin">
           <option value="">All origins</option><option value="learned">Learned</option><option value="manual">Handwritten</option>
@@ -720,6 +734,11 @@
             <label>When to apply <select id="memoryApplyMode" aria-label="Apply note"><option value="relevant">When relevant</option><option value="always">Always apply</option></select></label>
           </div>
           <label for="memoryText">Note</label>
+          <div class="tools" id="memoryFind" hidden>
+            <span id="memoryPosition" role="status"></span>
+            <button type="button" id="memoryPrevious">Previous match</button>
+            <button type="button" id="memoryNext">Next match</button>
+          </div>
           <textarea id="memoryText" aria-label="Note" rows="7" maxlength="8000"></textarea>
           <button type="button" id="memoryOpenFile">Open Markdown file</button>
           <button type="button" id="memoryOrigin" hidden>Open source turn</button>
@@ -743,6 +762,12 @@
     <blockquote id="bookmarkPreview"></blockquote>
     <label for="bookmarkLabel">Label (optional)</label>
     <input id="bookmarkLabel" maxlength="120" autocomplete="off" placeholder="What should you remember?">
+    <div id="bookmarkConfirm" hidden role="group" aria-label="Unsaved bookmark label">
+      <span>Save this label before closing?</span>
+      <button id="keepBookmark" type="button">Keep editing</button>
+      <button id="discardBookmark" type="button">Discard</button>
+      <button type="submit">Save and close</button>
+    </div>
     <div><button id="cancelBookmark" type="button">Cancel</button><button id="saveBookmark" type="submit">Save bookmark</button></div>
   </form>
   <p id="bookmarkNotice" role="status"></p>
@@ -761,6 +786,8 @@
       <option value="prompts" selected>Prompts</option>
       <option value="replies">Replies</option>
     </select>
+    <label><input type="checkbox" id="historyWhole"> Whole word</label>
+    <button id="resetHistorySearch" type="button" class="side-small">Reset</button>
   </div>
   <div id="historyCount" role="status"></div>
   <div id="historyMatches" role="listbox" aria-label="Sent prompts, newest first" tabindex="0"></div>
@@ -771,6 +798,7 @@
       <span id="exchangePosition" role="status" hidden></span>
       <button id="exchangePrevious" type="button" hidden>Newer</button>
       <button id="exchangeNext" type="button" hidden>Older</button>
+      <button id="exchangeQuote" type="button" disabled aria-keyshortcuts="Alt+Enter" title="Quote reply in the draft (Alt+Enter)">Quote reply</button>
       <button id="exchangeCopy" type="button" disabled>Copy reply</button>
       <button id="exchangeInChat" type="button">Show in conversation</button>
     </div>
@@ -792,7 +820,8 @@
     <span>Text only. Your draft stays here.</span>
     <button id="showExchange" type="button" disabled title="Read the original sent prompt and reply without editing your draft">Show exchange</button>
     <button id="historyEdit" type="button" title="Recall the selected prompt for editing">Edit prompt</button>
-    <button id="historyInsert" type="button" title="Insert at your saved cursor without sending">Insert into draft</button>
+    <button id="historyQuote" type="button" hidden aria-keyshortcuts="Alt+Enter" title="Quote reply in the draft (Alt+Enter)">Quote reply</button>
+    <button id="historyInsert" type="button" aria-keyshortcuts="Control+Enter Meta+Enter" title="Insert prompt at the saved cursor (Ctrl+Enter)">Insert prompt</button>
   </div>
 </dialog>
 <dialog id="batchChooser" aria-labelledby="batchTitle">
@@ -804,6 +833,7 @@
   <div id="batchSwaps"></div>
   <button type="button" id="batchAddSwap" hidden>Replace another file</button>
   <p id="batchPlan" role="status"></p>
+  <output id="batchEstimate" title="Approximate text volume at four UTF-8 bytes per token. Images and unavailable files are excluded."></output>
   <div class="batch-actions">
     <button class="side-small" type="button" id="cancelBatch">Cancel</button>
     <button type="button" id="acceptBatch">Attach selected</button>
@@ -878,9 +908,12 @@
           <button id="attachmentFindClear" type="button" aria-label="Clear attachment search" title="Clear search" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
         </div>
         <select id="attachmentFindScope" aria-label="Search attachment version" title="Choose which version to search" hidden><option value="attached">Attached</option><option value="current">On disk</option></select>
+        <button id="attachmentOtherMatches" class="side-small" type="button" hidden></button>
         <span id="attachmentMatchCount" role="status"></span>
         <button id="attachmentFindPrevious" type="button" class="side-small" aria-label="Previous attachment match" title="Previous match (Shift+Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <button id="attachmentFindNext" type="button" class="side-small" aria-label="Next attachment match" title="Next match (Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
+        <label><input id="attachmentFindCase" type="checkbox"> Match case</label>
+        <label><input id="attachmentFindWord" type="checkbox"> Whole word</label>
         <button id="attachmentFindClose" type="button" class="side-small" aria-label="Close attachment search" title="Close search (Esc)">Close</button>
         <div id="allAttachmentFind" hidden>
           <label><input id="findAllAttachments" type="checkbox"> All attachments</label>
@@ -973,6 +1006,7 @@
   <details id="routerSuggestions"><summary>Suggestion model</summary></details>
 </template>
 <template id="desktopModelLayout">
+  <button type="button" id="modelReplyFilter" data-filter="reply" aria-pressed="false" hidden>Fits reply</button>
   <div id="modelAlternatives"><button type="button" id="modelRelax" hidden></button></div>
   <div class="model-search-row"><button type="button" id="modelClearSearch" aria-label="Clear model search" title="Clear search" hidden>×</button></div>
   <select id="modelSort" aria-label="Sort models" title="Sort models" hidden>

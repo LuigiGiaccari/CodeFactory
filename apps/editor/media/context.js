@@ -2,7 +2,7 @@
 // same name. Store offsets in the expanded draft so folding a paste is harmless.
 function mentionAttachmentLinks(by,post,draft) {
   const field=by("prompt"), choice=by("mentionAttachmentChoice");
-  let scope, records=[], previous="", selection, removed, undoEdit, pendingId, swapped;
+  let scope, records=[], previous="", selection, removed, undoEdit, pendingId, swapped, mentionUndo;
   const unresolved=()=>records.find(item=>item.at===null);
   function draw() {
     const item=unresolved();
@@ -21,7 +21,7 @@ function mentionAttachmentLinks(by,post,draft) {
       item.token.startsWith("@") && (item.at===null || Number.isSafeInteger(item.at) && item.at>=0));
     previous=draft.text();
     for (const item of records) if (item.at!==null && previous.slice(item.at,item.at+item.token.length)!==item.token) item.at=null;
-    selection=removed=undoEdit=pendingId=swapped=undefined;
+    selection=removed=undoEdit=pendingId=swapped=mentionUndo=undefined;
     draw();
   }
   function remember(from,to,type) {
@@ -114,7 +114,10 @@ function mentionAttachmentLinks(by,post,draft) {
       if (item.at!==null) {
         const end=item.at+item.token.length;
         cut=item.token+(previous[end]===" " ? " " : "");
-        replace(item.at,item.at+cut.length,"");
+        const prefix=mentionUndo?.id===item.id && mentionUndo.requested && previous===mentionUndo.after ? mentionUndo.prefix : "";
+        mentionUndo=undefined;
+        replace(item.at,item.at+cut.length,prefix);
+        if (prefix) {save();return;}
       }
       removed={item,cut,after:draft.text()};
       save();
@@ -150,7 +153,21 @@ function mentionAttachmentLinks(by,post,draft) {
     if (item) sendAction("removeAttachment",{id:item.id});
     field.focus();
   };
-  return {sync,load,remember,add,attached,sendAction,blocked:()=>!!pendingId || !!unresolved(),
+  function canUndo() {
+    return mentionUndo && !pendingId && !draft.recalling?.() && draft.text()===mentionUndo.after &&
+      records.some(item=>item.id===mentionUndo.id && item.at!==null);
+  }
+  field.addEventListener("keydown",event=>{
+    if (event.defaultPrevented || event.isComposing || event.shiftKey || event.altKey || !(event.ctrlKey || event.metaKey) ||
+        event.key.toLowerCase()!=="z" || field.readOnly || field.disabled || !canUndo()) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    mentionUndo.requested=true;
+    sendAction("removeAttachment",{id:mentionUndo.id});
+  },true);
+  return {sync,load,remember,add,attached,sendAction,
+    trackMention(id,prefix) {mentionUndo={id,prefix,after:draft.text()};},
+    blocked:()=>!!pendingId || !!unresolved(),
     attachmentIds:()=>records.map(record=>record.id),
     offsets:()=>new Map(records.map(item=>[item.id,item.at])),
     afterMention(offset) {
@@ -173,7 +190,7 @@ function mentionAttachmentLinks(by,post,draft) {
       for (const item of records) if (offsets.has(item.id)) item.at=offsets.get(item.id);
       previous=draft.text();save();
     },
-    failed() {if (pendingId) {pendingId=undefined;draft.refresh();}},
+    failed() {if (pendingId) {mentionUndo=undefined;pendingId=undefined;draft.refresh();}},
     take() {const saved=records;records=[];save();return saved;},
     restore(saved) {records=saved || [];previous=draft.text();save();}};
 }
@@ -182,7 +199,17 @@ function composerMentions(by,post,links,draft) {
   const field=by("prompt"), panel=by("mentionPicker"), list=by("mentionOptions"), status=by("mentionStatus");
   const desktop=typeof renderDesktopMention==="function";
   let draftKey, request=0, timer, token, items=[], index=0, active, attaching;
+  const kinds=desktop && by("mentionKinds");
+  let kind="all", options=[];
+  if (kinds) {
+    kinds.onmousedown=e=>e.preventDefault();
+    kinds.onclick=e=>{
+      if (e.target.dataset.kind) {kind=e.target.dataset.kind;renderOptions();}
+    };
+  }
   function close() {
+    if (kinds) kinds.hidden=true;
+    options=[];
     clearTimeout(timer);
     request++;
     active=token=undefined;
@@ -195,7 +222,13 @@ function composerMentions(by,post,links,draft) {
     if (field.readOnly || field.disabled || draft.recalling?.() || field.selectionStart!==field.selectionEnd) return;
     const end=field.selectionStart;
     if (end<field.value.length && !/\s/.test(field.value[end])) return;
-    const match=/(?:^|\s)@([^\s@]{0,128})$/u.exec(field.value.slice(0,end));
+    const source=field.value.slice(0,end);
+    const quoted=desktop && /(?:^|\s)@"([^"\n@]{0,128})"?(?:(?:#L|:)\d+(?:-L?\d+)?)?$/iu.exec(source);
+    if (quoted) {
+      const start=end-quoted[0].length+quoted[0].indexOf("@");
+      return {start,end,query:source.slice(start+2).replace('"',"")};
+    }
+    const match=/(?:^|\s)@([^\s@]{0,128})$/u.exec(source);
     if (match) return {start:end-match[1].length-1,end,query:match[1]};
   }
   function refresh() {
@@ -220,14 +253,21 @@ function composerMentions(by,post,links,draft) {
     const at=current();
     if (!items[i] || !token || !at || at.start!==active?.start || at.query!==active.query) return close();
     const item=items[i];
-    attaching={...at,token,original:field.value,text:"@"+item.path+(item.line?"#L"+item.line:"")+" "};
-    post("attachMention",{index:i,token});
+    const path=desktop && /\s/u.test(item.path) ? '"'+item.path+'"' : item.path;
+    const location=item.line ? "#L"+item.line+(item.endLine>item.line ? "-L"+item.endLine : "") : "";
+    attaching={...at,token,original:field.value,text:"@"+path+location+" "};
+    post("attachMention",{index:options.indexOf(item),token});
     close();
   }
   field.addEventListener("input",refresh);
   field.addEventListener("click",refresh);
   field.addEventListener("blur",close);
   field.addEventListener("keydown",event=>{
+    if (!panel.hidden && kinds && !kinds.hidden && event.altKey && ["ArrowRight","ArrowLeft"].includes(event.key)) {
+      const cycle=["all","file","symbol"];
+      kind=cycle[(cycle.indexOf(kind)+(event.key==="ArrowRight" ? 1 : 2))%3];
+      event.preventDefault();event.stopPropagation();renderOptions();return;
+    }
     if (panel.hidden || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     if (event.key==="Escape") close();
     else if (items.length && event.key==="ArrowDown") highlight(Math.min(index+1,items.length-1));
@@ -257,9 +297,22 @@ function composerMentions(by,post,links,draft) {
         field.dispatchEvent(new Event("input",{bubbles:true}));
       }
       links.add(m.id,text.trimEnd(),at);
+      if (desktop && at!==null) links.trackMention(m.id,original.slice(start,end));
     }
     if (m.type!=="mentionResults" || m.request!==request || m.draftKey!==draftKey || panel.hidden) return;
-    token=m.token; items=m.items;
+    token=m.token; options=m.items;
+    kind="all";renderOptions(m.error);
+  };
+  function renderOptions(error) {
+    items=options.filter(item=>kind==="all" || item.kind===kind);
+    if (kinds) {
+      kinds.hidden=!options.some(item=>item.kind==="symbol") || !options.some(item=>item.kind==="file");
+      for (const button of kinds.children) {
+        const type=button.dataset.kind;
+        button.textContent=({all:"All",file:"Files",symbol:"Symbols"})[type]+" ("+options.filter(item=>type==="all" || item.kind===type).length+")";
+        button.setAttribute("aria-pressed",String(type===kind));
+      }
+    }
     list.replaceChildren(...items.map((item,i)=>{
       const row=document.createElement("li");
       row.id="mention-option-"+i;
@@ -268,6 +321,12 @@ function composerMentions(by,post,links,draft) {
       if (desktop) {
         row.setAttribute("aria-label",label);
         renderDesktopMention(row,item,active.query);
+        if (item.kind==="file" && item.line) {
+          const detail=" · Lines "+item.line+"–"+item.endLine;
+          row.lastElementChild.append(detail);
+          row.title=item.detail;
+          row.setAttribute("aria-label",label+detail);
+        }
       } else {
         row.textContent=label;
         if (item.detail) row.title=item.detail;
@@ -277,9 +336,9 @@ function composerMentions(by,post,links,draft) {
       return row;
     }));
     const directions=desktop ? "↑ ↓ Navigate  ·  Enter Attach  ·  Esc Close" : "Choose a file or symbol to attach";
-    status.textContent=m.error || (items.length ? directions : "No matching files or symbols.");
+    status.textContent=error || (items.length ? directions+(kinds && !kinds.hidden ? " · Alt+←/→ Type" : "") : "No matching files or symbols.");
     highlight(0);
-  };
+  }
 }
 
 function attachmentControls(by,post,draft) {
@@ -346,7 +405,7 @@ function attachmentControls(by,post,draft) {
   }
   click("attachSelection",()=>post("attachSelection"));
   click("attachImage",()=>post("attachImage"));
-  function review(id) { by("attachmentsDialog").showModal(); list(id); chips?.focusReview(); }
+  function review(id) { by("attachmentsDialog").showModal(); list(id); chips?.checkSources(); chips?.focusReview(); }
   const chips=window.createAttachmentChips?.(by,links.sendAction,review);
   if (!chips) click("reviewAttachments",()=>review());
   by("pendingAttachments").onchange=preview;
@@ -405,7 +464,8 @@ function attachmentControls(by,post,draft) {
       if (by("attachmentsDialog").open) {
         // A slow save must not move the reader away from a newer selection.
         const advance=m.resolvedId===by("pendingAttachments").value && m.resolvedRequest===previewRequest;
-        const next=advance && chips?.nextAffected();
+        const staying=advance && m.updatedSource && chips?.transferSearch(m.replacementId);
+        const next=advance && !staying && chips?.nextAffected();
         list(next || (advance && m.updatedSource ? m.replacementId : undefined));
         if (next) chips.focusReview();
       }

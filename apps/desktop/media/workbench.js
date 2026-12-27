@@ -132,7 +132,32 @@ function createDesktopMemoryBrowser(by, describeNote) {
     (query.hidden ? newNote : query).focus();
   };
   const buttons = new Map(), compact = matchMedia("(max-width: 700px)");
-  const headings = new Map();
+  const headings = new Map(), editor=by("memoryText");
+  const pattern=terms=>terms.length ? new RegExp([...terms].sort((a,b)=>b.length-a.length).map(RegExp.escape).join("|"),"giu") : null;
+  let hits=[], index=-1;
+  function showPosition() {
+    by("memoryPosition").textContent=index<0 ? hits.length+" matches" : (index+1)+" of "+hits.length;
+  }
+  function navigate(step) {
+    if (!hits.length) return;
+    index=index<0 ? (step<0 ? hits.length-1 : 0) : (index+step+hits.length)%hits.length;
+    const hit=hits[index];
+    editor.focus();
+    editor.setSelectionRange(hit.index,hit.index+hit[0].length);
+    // Reveal the range without rewriting the value or changing the browser undo stack.
+    const copy=editor.cloneNode();
+    copy.removeAttribute("id");
+    const style=getComputedStyle(editor);
+    Object.assign(copy.style,{position:"fixed",visibility:"hidden",font:style.font,width:editor.clientWidth+"px",
+      lineHeight:style.lineHeight,boxSizing:"border-box",padding:style.padding,height:"0",minHeight:"0",border:"none"});
+    document.body.append(copy);
+    copy.value=editor.value.slice(0,hit.index+hit[0].length);
+    editor.scrollTop=Math.max(0,copy.scrollHeight-editor.clientHeight/2);
+    copy.remove();
+    showPosition();
+  }
+  by("memoryPrevious").onclick=()=>navigate(-1);
+  by("memoryNext").onclick=()=>navigate(1);
   function choose(id) {
     picker.value = id;
     picker.dispatchEvent(new Event("change"));
@@ -153,10 +178,18 @@ function createDesktopMemoryBrowser(by, describeNote) {
     const note = describeNote(id);
     const preview = button.firstElementChild;
     preview.replaceChildren();
-    appendSearchHighlights(preview,note.preview,query.value.trim());
-    const excerpt=button.children[1];
-    excerpt.hidden=!note.excerpt || headings.get(note.preview)<2;
-    excerpt.textContent=excerpt.hidden ? "" : note.excerpt;
+    appendSearchHighlights(preview,note.preview,pattern(note.terms));
+    const excerpt=button.children[1], group=headings.get(note.preview.slice(0,44)) || [];
+    const other=group.find(entry=>entry.id!==id && entry.body!==note.body);
+    let detail=note.excerpt;
+    if (other) {
+      let pos=0;
+      while (pos<note.body.length && note.body[pos]===other.body[pos]) pos++;
+      const from=Math.max(0,pos-12);
+      if (pos<note.preview.length || !detail) detail=(from ? "…" : "")+note.body.slice(from,from+95);
+    }
+    excerpt.hidden=!detail || group.length<2;
+    excerpt.textContent=excerpt.hidden ? "" : detail;
     const mode = document.createElement("b");
     mode.textContent = note.applyMode === "always" ? "Always" : "When relevant";
     button.lastElementChild.replaceChildren(note.scope+" · ",mode,note.dirty ? " · Unsaved" : "",
@@ -171,8 +204,9 @@ function createDesktopMemoryBrowser(by, describeNote) {
     headings.clear();
     for (const option of picker.options) {
       if (!option.value) continue;
-      const {preview}=describeNote(option.value);
-      headings.set(preview,(headings.get(preview) || 0)+1);
+      const {preview,body}=describeNote(option.value), prefix=preview.slice(0,44);
+      if (!headings.has(prefix)) headings.set(prefix,[]);
+      headings.get(prefix).push({id:option.value,body});
     }
     for (const option of picker.options) {
       if (!option.value) continue;
@@ -211,6 +245,11 @@ function createDesktopMemoryBrowser(by, describeNote) {
     by("memoryRemove").hidden = !id;
   }
   function draft() {
+    const re=pattern(describeNote(picker.value).terms);
+    hits=re ? Array.from(editor.value.matchAll(re)) : [];
+    index=-1;
+    by("memoryFind").hidden=!hits.length;
+    showPosition();
     const active = buttons.get(picker.value);
     if (active) updateRow(active, picker.value);
     newNote.textContent = describeNote("").dirty ? "New note · Unsaved" : "New note";
@@ -323,7 +362,12 @@ function attachmentComparison(by) {
       box.scrollTo(0,top-box.clientHeight/3);
     };
   }
+  let reveal;
+  for (const pre of [saved,current]) pre.addEventListener("attachment-match",event=>{
+    reveal?.(pre===saved ? "old" : "new",event.detail);
+  });
   return diff=>{
+    reveal=undefined;
     bar.hidden=!diff;
     oldLines.textContent=newLines.textContent="";
     previous.onclick=next.onclick=null;
@@ -345,6 +389,10 @@ function attachmentComparison(by) {
       showOld(index);
       showNew(index);
     }
+    reveal=(side,row)=>{
+      const hit=changes.findIndex(c=>row>=c[side+"Start"] && row<c[side+"End"]);
+      if (hit>=0) show(hit);
+    };
     previous.onclick=()=>show(index-1);
     next.onclick=()=>show(index+1);
     show(0);
@@ -641,15 +689,17 @@ function createAttachmentChips(by, post, review) {
         radio.removeAttribute("aria-description");
       }
     }
-    by("attachmentReviewProgress").hidden=!remaining;
-    const count=by("attachmentRemaining"), message=remaining+" remaining";
+    by("attachmentReviewProgress").hidden=!remaining && !checking;
+    const count=by("attachmentRemaining"), message=checking ? "Checking files…" : remaining+" remaining";
     if (count.textContent!==message) count.textContent=message;
-    nextFile.hidden=!nextAffected();
+    nextFile.hidden=checking || !nextAffected();
   }
-  let sourceDraft, sourceRequest=0;
+  let sourceDraft, sourceRequest=0, checking=false;
   function checkSources() {
+    checking=!!(dialog.open && sourceDraft && list.childElementCount);
+    if (checking) reviewWarnings();
     if (sourceDraft && list.childElementCount)
-      post("checkAttachmentSources",{draftKey:sourceDraft,request:++sourceRequest});
+      post("checkAttachmentSources",{draftKey:sourceDraft,request:++sourceRequest,batch:checking});
   }
   window.addEventListener("focus",checkSources);
   by("projectDiffRefresh").addEventListener("click",checkSources);
@@ -670,9 +720,10 @@ function createAttachmentChips(by, post, review) {
     reviewChanges.onclick=first ? ()=>review(first.dataset.id) : null;
     if (dialog.open) reviewWarnings();
   }
-  function checked({draftKey,id,request,status,diff}) {
+  function checked({draftKey,id,request,status,diff,results}) {
     if (draftKey!==sourceDraft || request!==sourceRequest) return;
-    sourceWarning(id,status,diff);
+    checking=false;
+    for (const item of results || [{id,status,diff}]) sourceWarning(item.id,item.status,item.diff);
     updateWarnings();
   }
   function sourceWarning(id,status,diff) {
@@ -692,7 +743,7 @@ function createAttachmentChips(by, post, review) {
   const textPreview=attachmentTextPreview(by("attachmentText"),by("attachmentSource"),by("attachmentMarkdown"));
   const compact = matchMedia("(max-width: 700px)");
   const compare=by("compareAttachment"), keep=by("keepAttachment"), updateSource=by("updateAttachment");
-  const search=createAttachmentFind(by,dialog,(request,query)=>post("searchAttachments",{request,query,draftKey:sourceDraft}));
+  const search=createAttachmentFind(by,dialog,(request,query,flags)=>post("searchAttachments",{request,query,...flags,draftKey:sourceDraft}));
   const displayChanges=attachmentComparison(by), source=by("attachmentSource");
   let comparison, restoreMarkdown=false;
   function showComparison(open) {
@@ -947,7 +998,7 @@ function createAttachmentChips(by, post, review) {
     canvas.setAttribute("aria-hidden", "true");
     chip.querySelector(".attachment-symbol")?.replaceWith(canvas);
   }
-  return {update,checked,thumbnail,syncReview,listReview,focusReview,nextAffected,showSourceStatus,searchCounts:search.counts,
+  return {update,checked,thumbnail,syncReview,listReview,focusReview,nextAffected,showSourceStatus,searchCounts:search.counts,checkSources,transferSearch:search.transfer,
     attachmentCosts(rows=[]) {
       const costs=new Map(rows.map(row=>[row.attachmentId,row.tokens]));
       let total=0, largest, max=-1, known=0;
@@ -1370,6 +1421,7 @@ function setupPermissionLayout(by) {
   searchRow.append(modelLayout.querySelector("#modelSort"));
   const filterRow = modelLayout.querySelector(".model-filter-row");
   by("modelFilters").before(filterRow);
+  by("modelFilters").append(modelLayout.querySelector("#modelReplyFilter"));
   filterRow.append(by("modelFilters"),modelDialog.querySelector(".model-results"));
   filterRow.after(routing);
   by("closeModels").before(by("modelAutomatic"));
@@ -2213,8 +2265,10 @@ function setupPermissionLayout(by) {
       else if (value !== "[]") parkedQueue = true;
       if (!match[2] || value!=="[]") parked.add(match[1]);
     }
-    parkedCount=parked.size;
-    privateCount=api.secondary ? Math.min(parkedCount,privateDraftGuard?.keys().length ?? parkedCount) : 0;
+    const edits=api.secondary ? privateDraftGuard?.edits().length || 0 : 0;
+    parkedCount=parked.size+edits;
+    parkedDraft ||= !!edits;
+    privateCount=api.secondary ? edits+Math.min(parked.size,privateDraftGuard?.keys().length ?? parked.size) : 0;
     reportDraftTitle();
   }
   function reportDraftTitle() {
@@ -2232,7 +2286,7 @@ function setupPermissionLayout(by) {
     api.postMessage({type:"draftTabTitle",conversationKey:tabLocation,...report});
   }
   document.addEventListener("draft-input",reportDraftTitle);
-  const watchComposer = new MutationObserver(reportDraftTitle);
+  const watchComposer = new MutationObserver(api.secondary ? checkParkedDrafts : reportDraftTitle);
   for (const node of [pending,recall]) watchComposer.observe(node,{attributeFilter:["hidden"]});
   watchComposer.observe(pasted,{childList:true});
   function showTabTip(tab) {
@@ -2375,10 +2429,10 @@ function setupPermissionLayout(by) {
         dismiss.onclick = () => {
           if (!selected) return closeBackground(localTabs.find(item=>item.id===tab.id));
           const recalling=!document.getElementById("promptRecall").hidden;
-          const parked=api.secondary ? privateDraftGuard.keys() : [];
-          const active=recalling || !!document.getElementById("prompt").value.trim() ||
+          const parked=api.secondary ? [...privateDraftGuard.keys(),...privateDraftGuard.edits()] : [];
+          const active=(recalling ? !!sessionStorage.getItem("codefactory.draft."+tabDraftKey)?.trim() : !!document.getElementById("prompt").value.trim()) ||
             !!document.querySelector("#attachment button, #pastedText summary, #pendingTurns li");
-          if (api.secondary && (parked.length || active)) {
+          if (api.secondary && (parked.length || active || recalling)) {
             document.getElementById("reviewTabDrafts").hidden=!parked.length;
             document.getElementById("saveCloseConversationTab").textContent=parked.length ? "Save drafts and close" : "Save draft and close";
             confirmClose.dataset.active=String(active);

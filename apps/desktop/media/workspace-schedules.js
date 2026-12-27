@@ -94,22 +94,29 @@
     }
   }
   const gapChoice=by("scheduleGap");
+  const occurrences=new WeakMap();
+  const datesFor=row=>occurrences.get(row) ?? [row.nextAt];
+  const conflictsAt=(at,next,gap)=>gap ? Math.abs(at-next)<gap : second(at)===second(next);
+  const expandedStarts=()=>otherStarts().flatMap(row=>datesFor(row).map((nextAt,index)=>({...row,nextAt,run:index+1})));
+  const distanceLabel=(a,b)=>Math.abs(a-b)<1000 ? "same time" : Math.abs(a-b)%60000===0 ?
+    Math.abs(a-b)/60000+" min apart" : Math.round(Math.abs(a-b)/1000)+" sec apart";
   gapChoice.onchange=updatePreview;
   const otherStarts=()=>(latest?.rows || []).filter(row=>!row.paused && row.id!==selected?.id);
-  const describeStart=row=>rowTitle(row)+" · "+row.label+" · "+clockTime(new Date(row.nextAt));
-  function showCollision(nextAt) {
-    const warning=by("scheduleOverlap");
-    const active=otherStarts();
-    const gap=Number(gapChoice.value)*60000;
-    by("scheduleSpacing").hidden=!active.length || (action==="edit" && !!selected?.paused);
-    const at=value=>active.filter(row=>gap ? Math.abs(value-row.nextAt)<gap : second(row.nextAt)===second(value));
-    const overlaps=at(nextAt);
-    warning.hidden=!overlaps.length || by("scheduleSpacing").hidden;
-    if (warning.hidden) return;
-    let free=nextAt;
-    do {free+=60000;} while (at(free).length);
-    const closest=active.reduce((a,b)=>Math.abs(a.nextAt-free)<=Math.abs(b.nextAt-free) ? a : b);
-    const offer=node("button","Use "+localFormat.format(free));
+  const describeStart=row=>rowTitle(row)+" · "+row.label+" · Run "+row.run+" · "+clockTime(new Date(row.nextAt));
+  // Each pair excludes an interval of possible offsets for a fixed-period series.
+  // Advancing past sorted intervals avoids retrying every minute in a busy agenda.
+  function freeSeriesStart(times,rows,gap) {
+    const offsets=times.flatMap(at=>rows.map(row=>second(row.nextAt)-second(at))).sort((a,b)=>a-b);
+    let shift=60;
+    const min=Math.max(1,gap/1000);
+    for (const delta of offsets) {
+      if (delta-shift>=min) break;
+      if (Math.abs(delta-shift)<min) shift=Math.ceil((delta+min)/60)*60;
+    }
+    return second(times[0])*1000+shift*1000;
+  }
+  function timeSuggestion(free,label) {
+    const offer=node("button",label+localFormat.format(free));
     offer.type="button";
     offer.onclick=()=>{
       const date=new Date(free);
@@ -117,10 +124,25 @@
       updatePreview();
       time.focus();
     };
+    return offer;
+  }
+  function showCollision(nextAt) {
+    const warning=by("scheduleOverlap");
+    const active=expandedStarts();
+    const gap=Number(gapChoice.value)*60000;
+    by("scheduleSpacing").hidden=!active.length || (action==="edit" && !!selected?.paused);
+    const at=value=>active.filter(row=>conflictsAt(value,row.nextAt,gap));
+    const overlaps=at(nextAt);
+    warning.hidden=!overlaps.length || by("scheduleSpacing").hidden;
+    if (warning.hidden) return;
+    let free=nextAt;
+    do {free+=60000;} while (at(free).length);
+    const closest=active.reduce((a,b)=>Math.abs(a.nextAt-free)<=Math.abs(b.nextAt-free) ? a : b);
+    const offer=timeSuggestion(free,"Use ");
     const matches=node("details","");
     matches.append(node("summary",overlaps.length+(gap ? " within the selected gap" :
       overlaps.length===1 ? " other chat also starts then" : " other chats also start then")));
-    for (const other of overlaps) matches.append(node("div",describeStart(other)));
+    for (const other of overlaps) matches.append(node("div",describeStart(other)+" · "+distanceLabel(nextAt,other.nextAt)));
     matches.open=overlaps.length<=3;
     warning.replaceChildren(matches,offer,node("small"," Closest to suggestion · "+describeStart(closest)));
   }
@@ -286,20 +308,30 @@
         "The fixed interval may change the local hour.") : "";
       output.textContent=[item.paused ? "Saved time · "+first : first,summary,...labels,item.hint,timing].filter(Boolean).join("\n");
       appendUpcoming(output,times,remaining,expanded);
-      if (output===preview && !item.paused && times.length>1) {
-        const rows=otherStarts();
-        const conflicts=times.slice(1).flatMap((at,i)=>{
-          const hits=rows.filter(row=>second(row.nextAt)===second(at));
-          return hits.length ? ["Run "+(i+2)+" · "+localFormat.format(at)+" · "+
-            hits.map(row=>rowTitle(row)+" ("+row.label+")").join(", ")] : [];
-        });
+      if (output===preview && !item.paused) {
+        const rows=expandedStarts(), gap=Number(gapChoice.value)*60000;
+        const conflicts=times.slice(1).flatMap((at,i)=>rows.filter(row=>conflictsAt(at,row.nextAt,gap))
+          .sort((a,b)=>Math.abs(a.nextAt-at)-Math.abs(b.nextAt-at))
+          .map(row=>"Run "+(i+2)+" · "+localFormat.format(at)+" · "+describeStart(row)+" · "+distanceLabel(at,row.nextAt)));
         if (conflicts.length) {
           const info=node("details","");
           info.id="scheduleRepeatConflicts";
-          info.append(node("summary","Later runs overlapping other scheduled starts ("+conflicts.length+")"));
-          for (const match of conflicts) info.append(node("div",match));
+          info.append(node("summary",(gap ? "Later starts within "+gapChoice.value+" min" :
+            "Later runs overlapping other scheduled starts")+" ("+conflicts.length+")"));
+          for (const match of conflicts.slice(0,3)) info.append(node("div",match));
+          if (conflicts.length>3) {
+            const more=node("details","");
+            more.append(node("summary","Show "+(conflicts.length-3)+" more conflicts"));
+            for (const match of conflicts.slice(3)) more.append(node("div",match));
+            info.append(more);
+          }
+          info.open=conflicts.length<=2;
           output.append(info);
+          if (!cron) output.append(timeSuggestion(freeSeriesStart(times,rows,gap),"Shift series to "));
         }
+        if (otherStarts().length) output.append(node("small",otherStarts().some(row=>!occurrences.has(row)) ?
+          "Some calendar dates were unavailable. Only the next start of those schedules was checked." :
+          "Checked up to 10 dates per series, 3 for open-ended schedules."));
       }
     } catch {
       if (previewTokens.get(output)===token) output.textContent=summary+"\nCould not preview these calendar dates.";
@@ -675,15 +707,25 @@
     }
     const fixed=active.filter(row=>!groupIds.has(row.id));
     keep.replaceChildren(...group.map(row=>new Option(rowTitle(row)+" · "+row.label,row.id)));
-    let updates;
+    const exception=by("staggerException");
+    let updates, moveFirst=false;
     function draw() {
       const interval=Number(gap.value)*60000;
       const first=group.find(row=>row.id===keep.value);
+      const neighbors=fixed.filter(row=>Math.abs(row.nextAt-first.nextAt)<interval);
+      exception.hidden=!neighbors.length;
+      if (neighbors.length) {
+        const choice=node("button",moveFirst ? "Keep first at original time" : "Move whole group");
+        choice.type="button";
+        choice.onclick=()=>{moveFirst=!moveFirst;draw();exception.querySelector("button")?.focus();};
+        exception.replaceChildren(moveFirst ? "All listed starts will move. " :
+          "Retained start is within "+gap.value+" min of "+neighbors.map(row=>rowTitle(row)+" · "+distanceLabel(row.nextAt,first.nextAt)).join(", ")+". ",choice);
+      } else moveFirst=false;
       let nextAt=first.nextAt;
       plan.replaceChildren();
       updates=[first,...group.filter(row=>row!==first)].map((row,index)=>{
         const blocked=new Set();
-        if (index) {
+        if (index || moveFirst) {
           do {
             nextAt+=interval;
             const occupied=fixed.filter(other=>Math.abs(other.nextAt-nextAt)<interval);
@@ -694,15 +736,16 @@
         const li=node("li",rowTitle(row));
         const location=node("small",row.label);
         location.title=row.location;
-        li.append(location,node("strong",index ? localFormat.format(row.nextAt)+" → "+localFormat.format(nextAt)+
+        li.append(location,node("strong",index || moveFirst ? localFormat.format(row.nextAt)+" → "+localFormat.format(nextAt)+
           " · +"+Math.round((nextAt-row.nextAt)/60000)+" min" : localFormat.format(nextAt)+" · unchanged"));
         for (const other of blocked)
           li.append(node("small","Reserved · "+localFormat.format(other.nextAt)+" · "+rowTitle(other)));
         plan.append(li);
         return {row,nextAt};
       });
-      apply.disabled=group.length<2;
-      apply.textContent="Move "+(group.length-1)+" follow-up"+(group.length>2 ? "s" : "");
+      updates=updates.filter(({row,nextAt})=>nextAt!==row.nextAt);
+      apply.disabled=!updates.length;
+      apply.textContent="Move "+updates.length+" follow-up"+(updates.length===1 ? "" : "s");
     }
     keep.onchange=gap.onchange=draw;
     review.oncancel=event=>{if(saving) event.preventDefault();};
@@ -715,19 +758,20 @@
         const {rows}=await api.workspaceSchedules({action:"list"});
         const current=rows.filter(item=>!item.paused);
         const interval=Number(gap.value)*60000;
-        if (updates.some(({row,nextAt},index)=>!current.some(c=>c.id===row.id && c.nextAt===row.nextAt) ||
-            row.nextAt<=Date.now() || (index && current.some(c=>!groupIds.has(c.id) && Math.abs(c.nextAt-nextAt)<interval))))
+        if (group.some(row=>!current.some(c=>c.id===row.id && c.nextAt===row.nextAt) || row.nextAt<=Date.now()) ||
+            updates.some(({nextAt})=>current.some(c=>!groupIds.has(c.id) && Math.abs(c.nextAt-nextAt)<interval)))
           throw Error("The agenda changed. Review the times again.");
-        for (const {row,nextAt} of updates.slice(1)) {
+        for (const {row,nextAt} of updates) {
           const {id}=await moveStart(row,nextAt);
           moved.push({row:{...row,id,nextAt},original:row.nextAt});
         }
         message="Staggered starts. "+moved.length+" moved.";
       } catch (error) {
-        message="Moved "+moved.length+" of "+(group.length-1)+". "+readableError(error);
+        message="Moved "+moved.length+" of "+updates.length+". "+readableError(error);
       } finally {review.inert=saving=false;}
       if (moved.length) {
         staggerHistory.push(moved);
+        by("staggerMoved").open=false;
         if (staggerHistory.length>10) staggerHistory.shift();
       }
       review.close();
@@ -748,21 +792,36 @@
       filter.options[2].textContent="Needs attention ("+blocked.length+")";
       const batch=staggerHistory.at(-1);
       undoStagger.hidden=!batch;
+      const moved=by("staggerMoved");
+      moved.hidden=!batch;
+      if (batch) {
+        moved.querySelector("summary").textContent="Show moved ("+batch.length+") · keep current filters";
+        moved.querySelector("ol").replaceChildren(...batch.map(({row,original})=>
+          node("li",rowTitle(row)+" · "+localFormat.format(original)+" → "+localFormat.format(row.nextAt))));
+      }
       if (batch) {
         undoStagger.textContent="Undo staggered starts · "+batch.length+" from "+localFormat.format(batch[0].original);
         undoStagger.title=batch.map(({row})=>rowTitle(row)).join("\n");
       }
       const raw=query.value.trim().toLowerCase();
-      const clock=/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)(?:\s*([ap]m))?(?=\s|$)/.exec(raw);
+      const clock=/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?(?:\s*([ap]m))?(?=\s|$)/.exec(raw);
+      by("scheduleSearchRuns").hidden=!clock;
+      const any=by("scheduleOccurrence").value==="any", matchesByRow=new Map();
       const phrase=clock ? raw.replace(clock[0]," ").trim() : raw;
       const terms=phrase ? phrase.split(/\s+/) : [];
       function timeMatches(row) {
         if (!clock) return true;
-        const date=new Date(row.nextAt);
         const hour=Number(clock[1]);
-        if (clock[3] && (hour>12 || hour===0)) return false;
-        return date.getMinutes()===Number(clock[2]) &&
-          date.getHours()===(clock[3] ? hour%12+(clock[3]==="pm" ? 12 : 0) : hour);
+        if (clock[4] && (hour>12 || hour===0)) return false;
+        const dates=any ? datesFor(row) : [row.nextAt];
+        const hits=dates.flatMap((at,i)=>{
+          const date=new Date(at);
+          return date.getMinutes()===Number(clock[2]) && (!clock[3] || date.getSeconds()===Number(clock[3])) &&
+            date.getHours()===(clock[4] ? hour%12+(clock[4]==="pm" ? 12 : 0) : hour) ?
+            ["Run "+(i+1)+" · "+localFormat.format(at)] : [];
+        });
+        if (any) matchesByRow.set(row,hits);
+        return !!hits.length;
       }
       const has=(text,term)=>/^\d+$/.test(term) ? (text?.match(/\d+/g) || []).includes(term) :
         text?.toLowerCase().includes(term);
@@ -823,6 +882,7 @@
           sections.append(section);
         }
         const li=makeRow(row,previous.get(row.id));
+        for (const hit of matchesByRow.get(row) || []) li.querySelector(".agenda-details").append(node("small",hit));
         if (phrase && terms.some(term=>!direct(row,term)))
           li.querySelector(".agenda-details").append(node("small","Location match · "+row.location));
         const simultaneous=byStart.get(second(row.nextAt));
@@ -853,6 +913,8 @@
       const empty=scope.length ? "No matches for these filters" : attention ? "No follow-ups need attention" : overdue ? "No overdue follow-ups" : unavailable.length ? "No follow-ups" : "No scheduled follow-ups";
       const suffix=unavailable.length ? " found in available conversations." : ".";
       status.textContent=[message,!shown.length && !pausedConflict && empty+suffix].filter(Boolean).join(" ");
+      if (clock && any && rows.some(row=>row.remaining===null)) status.append(" Showing up to 3 dates per open-ended schedule.");
+      if (rows.some(row=>!occurrences.has(row))) status.append(" Some dates could not be calculated. Only their next starts were checked.");
   }
   async function load(message="",focusId,focusAction) {
     if (selected) return;
@@ -865,6 +927,11 @@
         return;
       }
       const {rows,unavailable}=await api.workspaceSchedules({action:"list"});
+      if (ticket!==revision || !dialog.open) return;
+      await Promise.all(rows.map(async row=>{
+        try {occurrences.set(row,await plannedDates(row.cron,row.nextAt,row.remaining,row.intervalMinutes));}
+        catch { /* Use the known next start and surface the incomplete preview. */ }
+      }));
       if (ticket!==revision || !dialog.open) return;
       latest={rows,unavailable};
       const old=project.value;
@@ -957,6 +1024,8 @@
     staggerHistory.length=0;
     undoStagger.hidden=true;
     query.value=project.value="";
+    by("scheduleOccurrence").value="next";
+    by("staggerMoved").hidden=by("scheduleSearchRuns").hidden=true;
     state.value="all";
     updateDestination();
     filter.value=scope;
@@ -976,7 +1045,7 @@
     dialog.close();
     manage.click();
   };
-  query.oninput=state.onchange=project.onchange=()=>{
+  by("scheduleOccurrence").onchange=query.oninput=state.onchange=project.onchange=()=>{
     clearTimeout(timer);
     renderRows();
   };

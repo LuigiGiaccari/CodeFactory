@@ -35,6 +35,58 @@ test("checking file destinations is non-mutating and committing checks for confl
   assert.equal(await fs.readFile(path.join(workspace,"config.json"),"utf8"),"original");
 });
 
+test("new files preview only missing folders and reject stale paths or linked parents",async t=>{
+  const {workspace,other}=await fixture(t);
+  const run=request=>treeOperation(workspace,{command:"newFile",directory:true,ref:"",...request},{});
+  const name="east/metrics/daily.json", check=()=>run({name,checkOnly:true});
+  const first=await check();
+  assert.deepEqual(first.folders,["east","east/metrics"]);
+  assert.deepEqual(await fs.readdir(workspace),[]);
+  await fs.mkdir(path.join(workspace,"east"));
+  await assert.rejects(run({name,...first}),/destination changed/);
+  await run({name,...await check()});
+  assert.equal(await fs.readFile(path.join(workspace,name),"utf8"),"");
+  await assert.rejects(check(),/already exists/);
+  for (const bad of ["/file","../file","east/../file","east/.git/config","east//file"])
+    await assert.rejects(run({name:bad,checkOnly:true}),/valid file path/);
+  await fs.symlink(other,path.join(workspace,"east","link"),"junction");
+  await assert.rejects(run({name:"east/link/x/a.js",checkOnly:true}),/Linked/);
+  const preview=await run({command:"inspectTrash",ref:"east"});
+  assert.deepEqual(preview,{paths:[name],partial:true});
+});
+
+test("a suggested duplicate avoids existing copies and never reserves the filename",async t=>{
+  const {workspace}=await fixture(t);
+  for (const name of ["sample.js","sample-copy.js"]) await fs.writeFile(path.join(workspace,name),name);
+  const source={ref:"sample.js",directory:false};
+  const run=options=>treeOperation(workspace,{command:"copy",ref:"",directory:true,source,name:source.ref,...options},{});
+  const {suggestion}=await run({checkOnly:true,suggestCopy:true});
+  assert.equal(suggestion,"sample-copy-2.js");
+  await fs.writeFile(path.join(workspace,suggestion),"taken",{flag:"wx"});
+  await assert.rejects(run({name:suggestion}),/already exists/);
+  assert.equal(await fs.readFile(path.join(workspace,suggestion),"utf8"),"taken");
+});
+
+test("existing case alone can change on a verified Windows file",{skip:process.platform!=="win32"},async t=>{
+  const {workspace}=await fixture(t);
+  await fs.writeFile(path.join(workspace,"sample.js"),"data");
+  const run=checkOnly=>treeOperation(workspace,{command:"rename",ref:"sample.js",directory:false,name:"Sample.js",checkOnly},{});
+  await run(true);
+  await run(false);
+  assert.deepEqual(await fs.readdir(workspace),["Sample.js"]);
+});
+
+test("file search honors exclusions after inclusive patterns and accepts exclusions alone",async t=>{
+  const {workspace}=await fixture(t);
+  const {searchWorkspace}=await import("../../../packages/engine/search.js");
+  const paths=async fileGlob=>(await findText(workspace,"alarm",searchWorkspace,undefined,undefined,{fileGlob})).matches.map(m=>m.path).sort();
+  for (const name of ["a.js","b.js","c.ts"]) await fs.writeFile(path.join(workspace,name),"alarm");
+  assert.deepEqual(await paths("*.js, !b.js"),["a.js"]);
+  assert.deepEqual(await paths("!b.js, *.js, *.ts"),["a.js","c.ts"]);
+  assert.deepEqual(await paths("!*.js"),["c.ts"]);
+  await assert.rejects(paths("*.js, !"),/after !/);
+});
+
 test("successful moves report workspace-relative paths and the exact file revisions",async t=>{
   const {workspace}=await fixture(t);
   await fs.mkdir(path.join(workspace,"east"));

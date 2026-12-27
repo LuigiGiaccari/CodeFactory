@@ -9,11 +9,17 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
   const whole=by("projectWholeWord"), words=by("projectAllWords");
   const archive=by("projectArchive"), archiveBack=by("projectArchiveBack"), allFolders=by("projectAllFolders");
   let activeSearch;
-  const flags=()=>({wholeWord:whole.checked,allWords:words.checked,...(activeSearch && {archivedOnly:true})});
+  const source=by("projectChatSource"), sameRow=by("projectSameRow");
+  const rowOption=()=>words.checked && /\s/.test(search.value.trim());
+  const flags=()=>({wholeWord:whole.checked,allWords:words.checked,sameRow:rowOption() && sameRow.checked,
+    ...(activeSearch && {archivedOnly:true})});
   const searchOptions=()=>({query:search.value.trim(),flags:flags()});
   function resetChoices() {
     archive.hidden=allFolders.hidden=true;
     archiveBack.hidden=!activeSearch;
+    source.value=activeSearch ? "archived" : "active";
+    source.hidden=!search.value.trim();
+    sameRow.parentElement.hidden=!rowOption();
   }
   const searchScope = by("projectSearchScope"), more = by("projectSearchMore");
   const pane = by("sideHierarchy");
@@ -97,7 +103,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     const index=results.findIndex(row=>row.index===context.index && navigation.searchGroupKey(row)===context.group);
     const target=revealResult(index) || search;
     pane.scrollTop=context.top;
-    target.focus({preventScroll:true});
+    if (context.returning) target.focus({preventScroll:true});
     target.scrollIntoView({block:"nearest"});
   }
   function resume(context) {
@@ -109,6 +115,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     search.value=context.query;
     whole.checked=!!context.flags?.wholeWord;
     words.checked=!!context.flags?.allWords;
+    sameRow.checked=!!context.flags?.sameRow;
     if (context.scope && ![...searchScope.options].some(option=>option.value===context.scope))
       searchScope.add(new Option("Search location",context.scope));
     searchScope.value=context.scope;
@@ -252,10 +259,12 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
         const groupKey=query && navigation.searchGroupKey(hit);
         const group=query && resultGroups.get(groupKey);
         if (query) {
-          if (options.flags.allWords) delete hit.snippet.occurrences;
+          if (options.flags.allWords && !options.flags.sameRow) delete hit.snippet.occurrences;
           results.push(hit);
         }
-        const button = row(chats,title,null,owner === project.id && chat.sessionId === sessionId && chat.folder === workspace);
+        const selected=query ? reading?.index===hit.index && reading?.group===groupKey :
+          owner === project.id && chat.sessionId === sessionId && chat.folder === workspace;
+        const button = row(chats,title,null,selected);
         if (activeSearch) {
           button.onclick=button.openInTab=()=>openHit(hit);
           button.setAttribute("aria-haspopup","dialog");
@@ -307,7 +316,9 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
                 group.update();
               };
               group.update=()=>{
-                const position=Number(document.activeElement.dataset?.excerpt || 0)-1;
+                const current=group.item.querySelector("[aria-current=true]");
+                const focused=group.item.contains(document.activeElement) && document.activeElement.dataset?.excerpt;
+                const position=Number(focused || current?.dataset.excerpt || 0)-1;
                 text.textContent=group.details.open ?
                   title+" · "+(position>=0 ? "Excerpt "+(position+1)+" of "+(group.extra+1)+" · " : "")+"Collapse" :
                   group.count+" matches · "+group.extra+" more";
@@ -373,9 +384,10 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
         if (titles) status.textContent+=" · "+titles+(titles===1?" title":" titles")+" · "+
           (count-titles)+((count-titles)===1?" message hit":" message hits");
       }
+      if (results.some(hit=>hit.snippet?.splitRows))
+        status.textContent+=" · Terms appear in different table rows. Try Same row.";
       if (restore) {
-        pane.scrollTop=restore.top;
-        if (restore.returning) focusResult(restore);
+        focusResult(restore);
         restore=undefined;
       }
       if (query && openFirst && document.activeElement === search) {
@@ -399,6 +411,11 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     searchScope.onchange();
     search.focus();
   };
+  source.onchange=()=>{
+    if (source.value==="archived") activeSearch={query:search.value,scope:searchScope.value,flags:flags()};
+    else activeSearch=undefined;
+    search.oninput();
+  };
   archive.onclick=()=>{
     activeSearch={query:search.value,scope:searchScope.value,flags:flags()};
     search.oninput();
@@ -410,6 +427,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     searchScope.value=activeSearch.scope;
     whole.checked=activeSearch.flags.wholeWord;
     words.checked=activeSearch.flags.allWords;
+    sameRow.checked=!!activeSearch.flags.sameRow;
     activeSearch=undefined;
     search.oninput();
     search.focus();
@@ -429,7 +447,8 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     status.textContent = search.value.trim() ? "Searching…" : "";
     searchTimer = setTimeout(refreshHistory,140);
   };
-  whole.onchange=words.onchange=search.oninput;
+  whole.onchange=sameRow.onchange=search.oninput;
+  words.onchange=()=>{sameRow.checked=false;search.oninput();};
   searchScope.onchange = () => {
     navigation.clear();
     restore=undefined;
@@ -496,9 +515,10 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     renderFolders();
     if (previousId !== project?.id) {
       activeSearch=undefined;
-      resetChoices();
       by("projectChatActionStatus").textContent = "";
       search.value = "";
+      sameRow.checked=false;
+      resetChoices();
       searchScope.replaceChildren(new Option("All project folders",""));
       by("projectSearchLocation").hidden = true;
       openFirst = false;

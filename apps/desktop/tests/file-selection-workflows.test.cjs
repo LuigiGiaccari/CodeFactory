@@ -3,7 +3,7 @@ const test=require("node:test");
 const {fileComparisonRows,comparisonStep,comparisonProblem}=require("../media/file-compare.js");
 const {uncoveredLines,quickLocation}=require("../media/quick-open.js");
 const {filenamePatterns,shiftedBlock}=require("../media/file-text-search.js");
-const {jumpLocation,diffLineSpan}=require("../media/project-diffs.js");
+const {jumpLocation,diffLineSpan,diffGap}=require("../media/project-diffs.js");
 
 test("Quick Open distinguishes real path text from copied locations and counts only uncovered lines",()=>{
   assert.equal(quickLocation("at alarm (west/inspection.js:34:5)"),"west/inspection.js:34:5");
@@ -43,6 +43,17 @@ test("diff location parsing recognizes anchors and includes every matching hunk"
   assert.equal(jumpLocation("27:8").column,"8");
   assert.equal(jumpLocation("27").explicit,false);
   assert.equal(jumpLocation("27.8"),undefined);
+});
+
+test("pasted diff paths identify the file before interpreting the location or a gap",()=>{
+  assert.deepEqual(jumpLocation("./lib/forecast.js:27:8"),
+    {path:"lib/forecast.js",first:27,last:27,column:"8",explicit:true});
+  assert.deepEqual(jumpLocation("lib\\forecast.js#L27-L55"),
+    {path:"lib/forecast.js",first:27,last:55,column:undefined,explicit:true});
+  const hunks=[{source:["@@ -27 +27,2 @@"]},{source:["@@ -55 +56 @@"]}];
+  const target=jumpLocation("39");
+  assert.deepEqual(diffGap(hunks,target.first,true,[]),{previous:0,next:1,working:40});
+  assert.equal(diffGap(hunks,27,false,[]),undefined);
 });
 
 test("filename brace lists retain their prefixes and reject unsupported patterns",()=>{

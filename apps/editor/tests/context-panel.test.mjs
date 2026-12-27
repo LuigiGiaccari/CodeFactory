@@ -80,11 +80,29 @@ test("saved excerpt batches replace atomically and undo only their own snapshots
   await assert.rejects(panel.replaceExcerpts([],{...replacing,ids:[original[0].id]}),/excerpts changed/);
   await assert.rejects(panel.replaceExcerpts(Array(6).fill(item(8,"next")),replacing),/maximum eight/);
   assert.deepEqual(panel.references(),original);
+  const combined={...item(8,"joined"),endLine:21,text:"all"};
+  await panel.replaceExcerpts([combined],{...replacing,consolidate:true});
+  assert.deepEqual(panel.values().map(item=>item.text),["before","all","call 1","after"]);
+  const undo=posts.at(-1).undoRemoval;
+  assert.ok(undo.batch);
+  await panel.handle({type:"undoAttachmentRemoval",draftKey:key,id:undo.id},root);
+  assert.deepEqual(panel.references(),original);
   await panel.replaceExcerpts([item(10,"next")],replacing);
   assert.deepEqual(panel.values().map(item=>item.text),["before","call 10","call 1","after"]);
   await assert.rejects(panel.replaceExcerpts([],replacing),/excerpts changed/);
   await panel.replaceExcerpts([],{batch:"next",ids:[panel.references()[1].id]});
   assert.deepEqual(panel.references().map(ref=>ref.id),[original[0].id,original[3].id,original[4].id]);
+});
+
+test("only complete reader selections expose local coverage and send references omit it",async()=>{
+  const posts=[];
+  const panel=contextPanel({},async()=>{},(type,message)=>posts.push({type,...message}));
+  for (const startColumn of [0,1]) await panel.add({kind:"selection",name:"ship.js",text:"port\nship",startLine:5,endLine:6,
+    sourceRange:{revision:"v1",path:"ship.js",repository:"east",startColumn}});
+  const [whole,partial]=posts.at(-1).items;
+  assert.deepEqual(whole.coverage,{revision:"v1",path:"ship.js",repository:"east",lines:[5,6]});
+  assert.equal(partial.coverage,undefined);
+  assert.ok(panel.references().every(ref=>!ref.coverage));
 });
 
 test("background attachment checks report only source status and respect the exact revision kept",async()=>{
@@ -108,6 +126,10 @@ test("background attachment checks report only source status and respect the exa
   assert.equal(posts.length,2);
   assert.deepEqual(posts.find(item=>item.id===gone.id),
     {type:"attachmentChecked",draftKey,request:1,id:gone.id,status:"unavailable"});
+  posts.length=0;
+  await panel.checkSources({draftKey,request:7,batch:true});
+  assert.deepEqual(posts,[{type:"attachmentChecked",draftKey,request:7,
+    results:[{id,status:"changed"},{id:gone.id,status:"unavailable"}]}]);
   await panel.handle({type:"attachmentPreview",id});
   await panel.handle({type:"resolveAttachmentSource",id,revision:posts.at(-1).revision,keep:true,request:5});
   assert.equal(posts.at(-1).resolvedId,id);
@@ -193,7 +215,9 @@ test("overflow choices are tied to the original draft and Undo restores all eigh
   await panel.addFiles(files.slice(0,8));
   const before=panel.references();
   await panel.addFiles(files.slice(8));
-  const {token,room}=posts.at(-1);
+  const {token,room,existingTokens,incomingTokens}=posts.at(-1);
+  assert.deepEqual(existingTokens,Array(8).fill(1));
+  assert.deepEqual(incomingTokens,[1,1]);
   assert.equal(room,0);
   assert.deepEqual(panel.references(),before);
   await panel.handle({type:"acceptBatch",token,indices:[1],replacing:before[3].id},root);
@@ -235,6 +259,10 @@ test("search counts stay scoped to the draft and disjoint excerpts can share one
   assert.equal(hits.request,12);
   assert.deepEqual(hits.results.map(item=>item.count),[2,0,1,1,1,1,1,1]);
   assert.ok(!JSON.stringify(hits).includes("confidential"));
+  await panel.handle({...search,word:true},root);
+  assert.deepEqual(posts.at(-1).results.map(item=>item.count),[2,0,0,0,0,0,0,0]);
+  await panel.handle({...search,word:true,matchCase:true},root);
+  assert.deepEqual(posts.at(-1).results.map(item=>item.count),[1,0,0,0,0,0,0,0]);
   await panel.handle({...search,query:"."},root);
   assert.equal(posts.at(-1).results[0].count,0);
   const trim={type:"applyAttachmentLines",draftKey,id,ranges:[[1,1],[3,3]]};

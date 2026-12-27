@@ -119,6 +119,27 @@ test("projects own their chat history across folders, including folders shared w
   assert.deepEqual(visited,[task]);
 });
 
+test("all words can span a reply, but Same row retains only a single rendered table record", async t => {
+  const {insertImportedSession,searchSessions}=await import("../../../packages/engine/sessions.js");
+  const {replySearchBlocks}=require("../../editor/media/transcript.js");
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-project-rows-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true}));
+  const home=path.join(tmp,"home"), workspace=path.join(tmp,"project");
+  await fs.mkdir(workspace);
+  const content=["| Sensor | Name | Location |","| --- | --- | --- |",
+    "| **170** | _West_ | Pier 8 |","| 1700 | West West | Pier 3 |"].join("\n");
+  await insertImportedSession(home,workspace,"import",{title:"Readings",ledger:[],
+    messages:[{role:"user",content:"Check 170 at Pier 3"},{role:"assistant",content}]});
+  const find=async(query,sameRow)=>(await searchSessions(home,workspace,query,undefined,
+    {replyBlocks:replySearchBlocks,wholeWord:true,allWords:true,sameRow})).groups;
+  const [results]=await find("170 Pier 3",false);
+  assert.equal(results.matches.length,2);
+  assert.equal(results.matches.find(hit=>hit.index===1).snippet.splitRows,true);
+  assert.deepEqual(await find("170 Pier 3",true),[]);
+  assert.equal((await find("West Pier 8",true))[0].matches[0].index,1);
+  assert.equal((await find("West Pier",true))[0].matches[0].snippet.occurrences,2);
+});
+
 test("filing a chat under another project preserves its owner in the destination list and search", async t => {
   const {insertImportedSession,listSessions,organizeSession,searchSessions} = await import("../../../packages/engine/sessions.js");
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-project-filing-"));

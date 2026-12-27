@@ -19,7 +19,7 @@ test("Drafts reads filenames and saved first messages without exposing primary s
   const known=new Map([["project.new",{workspace}],["other.first",{workspace}],["empty",{workspace}]]);
   const main=await store.summaries(known,false);
   assert.equal(main.size,2);
-  assert.deepEqual(main.get("project.new").files,[{name:"notes.md",sourcePath:undefined}]);
+  assert.deepEqual(main.get("project.new").files,[{id:files.keys().next().value,name:"notes.md",sourcePath:undefined}]);
   assert.ok(main.get("project.new").edited>0);
   assert.ok(!JSON.stringify([...main]).includes("private body"));
   const secondary=await store.summaries(known,true);

@@ -9,12 +9,14 @@ function createDraftBrowser(by,api,storage,showComposer) {
   const preview=by("draftPreview"), resume=by("draftResume");
   const content=by("draftPreviewContent"), matches=by("draftPreviewMatches"), find=by("draftPreviewNeedle");
   const previous=by("draftPreviewPrevious"), next=by("draftPreviewNext"), count=by("draftPreviewMatchCount");
+  const viewFile=by("previewDraftFile"), savePicked=by("savePickedDrafts");
   const allWords=by("draftWords"), remaining=by("remainingPrivate");
   const terms=value=>allWords.checked ? [...new Set(value.trim().split(/\s+/).filter(Boolean))] : [value];
   const pattern=value=>new RegExp(terms(value).sort((a,b)=>b.length-a.length).map(x=>RegExp.escape(x)).join("|") || "(?!)","giu");
   let groups=[], total=0, current=0, textMatch;
   function move(step) {
     textMatch=undefined;
+    viewFile.hidden=true;
     CSS.highlights.delete("draft-current");
     previous.disabled=next.disabled=total<2;
     if (!total) {
@@ -27,6 +29,9 @@ function createDraftBrowser(by,api,storage,showComposer) {
     const index=current-group.first;
     const range=renderedTextRange(group,group.offsets[index],group.lengths[index]);
     if (group.block===by("draftPreviewText")) textMatch={start:range.startOffset,text:range.toString()};
+    const file=range.startContainer.parentElement?.closest("#draftPreviewFiles li");
+    viewFile.hidden=!file?.dataset.id;
+    if (file) viewFile.dataset.id=file.dataset.id || "";
     const highlight=new Highlight(range);
     highlight.priority=2;
     CSS.highlights.set("draft-current",highlight);
@@ -143,6 +148,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
     const ticket=++closeCheck;
     const dialog=by("closeConversationTabDialog"), list=by("closeDraftList");
     const keys=new Set(localKeys());
+    const edits=privateDraftGuard.edits();
     if (active && currentKey) keys.add(currentKey);
     let unsaved=0, saved=0, queued=0;
     const labels=new Map();
@@ -158,7 +164,11 @@ function createDraftBrowser(by,api,storage,showComposer) {
       }
       labels.set(key,[row.saved ? "saved copy" : hasDraft ? "private draft" : "",count ? count+" queued" : ""].filter(Boolean).join(" · "));
     }
-    const label=[unsaved && unsaved+" private draft"+(unsaved===1 ? "" : "s"),
+    for (const edit of edits) {
+      keys.add(edit.key);
+      labels.set(edit.key,[labels.get(edit.key),"Prompt edit · Turn "+edit.number].filter(Boolean).join(" · "));
+    }
+    const label=[edits.length && edits.length+" unsent prompt edit"+(edits.length===1 ? "" : "s"),unsaved && unsaved+" private draft"+(unsaved===1 ? "" : "s"),
       queued && queued+" queued message"+(queued===1 ? "" : "s")].filter(Boolean).join(" and ");
     by("closeConversationTabHeading").textContent=label ? "Close this tab with "+label+"?" : "Close this tab?";
     by("confirmCloseConversationTab").textContent=keys.size>1 && label ? "Discard "+label+" and close" : "Discard and close";
@@ -182,6 +192,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
   }
   if (api.secondary) privateDraftGuard={
     describeClose,
+    edits:()=>window.promptEdits.list().filter(row=>!row.saved),
     keys:()=>localKeys().filter(key=>key!==currentKey && !isSaved(key)),
     save
   };
@@ -201,7 +212,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
   }
   function localDraft(key) {
     const queue=storage.getItem(prefix+key+".pending");
-    const files=privateFiles.get(key)?.map(({name,path})=>({name,path}));
+    const files=privateFiles.get(key)?.map(({id,name,path})=>({id,name,path}));
     const saved=isSaved(key);
     return {text:storage.getItem(prefix+key) || "",files,saved,revision:saved ? savedCopies.get(key).revision : undefined,queued:!!queue && queue!=="[]",
       edited:Number(storage.getItem(prefix+key+".edited")) || 0};
@@ -274,7 +285,30 @@ function createDraftBrowser(by,api,storage,showComposer) {
     privacyFilter.ariaPressed=String(privacyFilter.ariaPressed!=="true");
     render();
   };
+  const picked=new Map();
+  function showPicked() {
+    savePicked.hidden=!picked.size;
+    savePicked.textContent="Save selected ("+picked.size+")";
+  }
+  savePicked.onclick=async()=>{
+    if (opening || !picked.size) return;
+    opening=savePicked.disabled=true;
+    const selection=[...picked], failures=[];
+    try {
+      for (const [key,title] of selection) {
+        try {await save(key);}
+        catch (error) {failures.push(title+" — "+error.message);}
+      }
+      if (!dialog.open) return;
+      await load({project:project.value,folder:folder.value,top:list.scrollTop});
+      status.textContent="Saved "+(selection.length-failures.length)+" of "+selection.length+
+        ". "+rows.filter(row=>row.private && !row.remote).length+" private drafts left in this tab. "+failures.join(" ");
+      query.focus();
+    } finally {opening=savePicked.disabled=false;}
+  };
   function render() {
+    picked.clear();
+    showPicked();
     detail.textContent="";
     const needle=query.value.trim().toLowerCase();
     const words=terms(needle), mark=needle && allWords.checked ? pattern(needle) : needle;
@@ -285,7 +319,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
     let previous,privateCount=0;
     for (const row of rows) {
       if ((project.value && project.value!==projectKey(row)) || (folder.value && folder.value!==row.folder)) continue;
-      const title=row.first ? "New conversation" : row.title || "Untitled conversation";
+      const base=row.first ? "New conversation" : row.title || "Untitled conversation";
+      const title=row.edit ? "Prompt edit · Turn "+row.edit.number+" · "+base : base;
       const body=row.text.toLowerCase(), fileNeedle=needle.replaceAll("\\","/");
       const inFile=(file,term)=>file.name.toLowerCase().includes(term) || file.path?.toLowerCase().includes(term);
       const matchesFile=file=>terms(fileNeedle).some(term=>inFile(file,term));
@@ -361,6 +396,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
           // A different tab can open Drafts before this tab gets a close event.
           if (target.remote) await rememberView();
           await api.resumeDraft(target.targetId,hit);
+          if (row.edit && !window.promptEdits.resume(row.key,row.edit.index))
+            throw Error("This edit is unavailable. Reopen Drafts and try again.");
           if (preview.open) preview.close();
           dialog.close();
           if (!target.remote) resumeComposer(hit);
@@ -378,9 +415,26 @@ function createDraftBrowser(by,api,storage,showComposer) {
         by("draftPreviewTitle").textContent=title;
         by("draftPreviewLocation").textContent=description;
         by("draftPreviewText").textContent=row.text || (row.queued ? "Queued follow-up. Resume to review the queue." : "Attachments only");
-        by("draftPreviewFiles").replaceChildren(...row.files.map(file=>text("li",file.path || file.name)));
+        by("draftPreviewFiles").replaceChildren(...row.files.map(file=>{
+          const item=text("li",file.path || file.name);
+          if (!target.remote && file.id) item.dataset.id=file.id;
+          return item;
+        }));
+        viewFile.onclick=async()=>{
+          if (opening || !preview.open) return;
+          const id=viewFile.dataset.id;
+          opening=true;
+          try {
+            await api.resumeDraft(target.targetId);
+            const chip=[...by("attachment").children].find(item=>item.dataset.id===id);
+            if (currentKey!==row.key || !chip || chip.dataset.kind==="missing")
+              throw Error("Attachment changed. Reopen Drafts to refresh the list.");
+            chip.querySelector(".attachment-open").click();
+          } catch (error) {by("draftPreviewStatus").textContent=error.message;}
+          finally {opening=false;}
+        };
         by("draftPreviewStatus").textContent="Preview only. Resuming opens the draft without sending it.";
-        resume.textContent=target.remote ? "Switch to tab "+target.tab : "Resume in chat";
+        resume.textContent=row.edit ? "Resume edit" : target.remote ? "Switch to tab "+target.tab : "Resume in chat";
         resume.onclick=open;
         find.value=query.value.trim();
         matches.hidden=!find.value;
@@ -399,7 +453,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
         actions.append(destination);
       }
       actions.append(inspect);
-      if (row.private && !row.remote) {
+      if (row.private && !row.remote && !row.edit) {
         const first=row.key===currentKey && !row.sessionId;
         const persist=text("button",first ? "Save & close…" : "Save");
         persist.className="draft-save";
@@ -425,6 +479,21 @@ function createDraftBrowser(by,api,storage,showComposer) {
           finally {opening=persist.disabled=false;}
         };
         actions.append(persist);
+        if (!first) {
+          const check=document.createElement("input");
+          check.type="checkbox";
+          check.className="draft-pick";
+          check.setAttribute("aria-label","Select to save "+title);
+          check.onchange=()=>{
+            if (check.checked) picked.set(row.key,title);
+            else picked.delete(row.key);
+            showPicked();
+          };
+          const label=text("label","Select");
+          label.prepend(check);
+          label.className="draft-pick-label";
+          actions.prepend(label);
+        }
       }
       li.append(button,actions);
       if (attachments) li.append(attachments);
@@ -454,7 +523,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
       : api.secondary ? "This tab’s private drafts and saved drafts. Opening a draft sends nothing."
       : "Main tab and saved drafts only. Opening a draft sends nothing.";
     try {
-      const drafts=await api.listDrafts(localKeys(),all);
+      const edits=window.promptEdits.list();
+      const drafts=await api.listDrafts([...new Set([...localKeys(),...edits.map(item=>item.key)])],all);
       if (ticket!==generation) return;
       rows=drafts.map(row=>{
         // Two tabs may have the exact same key, especially for a first draft.
@@ -463,7 +533,12 @@ function createDraftBrowser(by,api,storage,showComposer) {
         return {...row,revision:local.revision || (!local.text && !local.files && row.revision),
           private:row.private && !local.saved,queued:local.queued || row.queued,
           text:local.text || row.text,files:local.files || row.files,edited:Math.max(local.edited,row.edited)};
-      }).filter(row=>row.text.trim() || row.files.length || row.queued).sort((a,b)=>b.edited-a.edited);
+      }).filter(row=>row.text.trim() || row.files.length || row.queued);
+      for (const edit of edits) {
+        const owner=drafts.find(row=>!row.remote && row.key===edit.key);
+        if (owner) rows.push({...owner,text:edit.text,edit,private:!edit.saved,files:[],queued:false,revision:undefined});
+      }
+      rows.sort((a,b)=>b.edited-a.edited);
       if (all) {
         // Only group durable handoffs by their save ID. Equal names, text or
         // attachment labels alone cannot distinguish independent private edits.
@@ -548,6 +623,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
     saved={project:project.value,folder:folder.value,expanded:filters.ariaExpanded,top:list.scrollTop};
     void rememberView();
     ++generation;
+    picked.clear();
+    showPicked();
     rows=[];
     list.replaceChildren();
     query.value="";

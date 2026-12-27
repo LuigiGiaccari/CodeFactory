@@ -72,6 +72,9 @@ test("original exchanges use journal positions across parts and omit attachments
   const search=async(query,before)=>(await promptHistory(home,manifest,before,query)).replySnippets;
   assert.deepEqual(await search("ANSWER"),["Third answer","","First answer"]);
   assert.deepEqual(await search("answer",260),["","First answer"]);
+  assert.deepEqual((await promptHistory(home,manifest,undefined,"ans",true)).replySnippets,["","",""]);
+  assert.deepEqual((await promptHistory(home,manifest,undefined,"ANSWER",true)).replySnippets,["Third answer","","First answer"]);
+  assert.equal((await promptExchange(home,manifest,0,true)).replyIndex,258);
   assert.deepEqual((await promptHistory(home,manifest,undefined,"answer")).promptNumbers,[3,2,1]);
   assert.deepEqual((await promptHistory(home,manifest,260,"answer")).promptNumbers,[2,1]);
   for (const query of ["private","raw data","Working"]) assert.deepEqual(await search(query),["","",""]);
@@ -392,6 +395,9 @@ test("workspace search returns literal title and visible message matches at thei
   assert.deepEqual(await source("user"),[[archived,false,[130]]]);
   assert.deepEqual(await source("title",{includeSession:row=>row.sessionId===archived}),[]);
   assert.deepEqual(await source("user",{includeSession:row=>row.sessionId===legacy}),[]);
+  const terms=query=>searchSessions(home,one,query,undefined,{messageWords:true,matchIn:"assistant",replyBlocks:text=>[text]});
+  assert.deepEqual((await terms("[a]. point")).groups.flatMap(row=>row.matches.map(hit=>hit.index)),[3]);
+  assert.deepEqual((await terms("Review point")).groups,[]);
   const common=await searchSessions(home,one,"Continue");
   const numbered=await searchSessions(home,one,"[a].",undefined,{replyBlocks:text=>[text]});
   assert.deepEqual(numbered.groups.find(group=>group.sessionId===archived).matches.map(hit=>hit.turn),[128,3]);

@@ -436,13 +436,17 @@ async function previewFile(workspace, ref, atLine, readTextPage, page) {
 // A partial preview is never a full file comparison. Read a requested range
 // through the same bounded reader as Files, retaining its absolute line numbers.
 async function compareFiles(request,folders,checkRoot,replacementDiff,readTextPage) {
-  async function read(source) {
+  async function read(source,side) {
     const entry=folders.find(folder=>folder.repository===source?.repository);
     if (!entry || typeof source?.path!=="string") throw Error("Choose a file in this conversation.");
     if (entry.repository) await checkRoot(entry.root);
     const range=source.range;
     const page=range && {startLine:range.startLine,endLine:range.endLine};
-    const preview=await previewFile(entry.root,source.path,undefined,page ? readTextPage : undefined,page);
+    const preview=await previewFile(entry.root,source.path,undefined,page ? readTextPage : undefined,page).catch(error=>{
+      const end=error.message.match(/Range starts beyond the end of the file \((\d+) lines\)/)?.[1];
+      if (end) throw Error(side+" range starts beyond the end of "+source.path+" (last line "+end+").");
+      throw error;
+    });
     if (!page) {
       if (preview.truncated) throw Error(source.path+" exceeds 64 KiB. Choose line ranges to compare.");
       return {text:preview.text,revision:preview.revision};
@@ -452,12 +456,23 @@ async function compareFiles(request,folders,checkRoot,replacementDiff,readTextPa
     const lines=preview.text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) || [];
     const first=page.startLine-(preview.firstLine || 1);
     const selected=lines.slice(first,first+page.endLine-page.startLine+1);
-    if (!selected.length) throw Error("The range starts beyond the end of "+source.path+".");
-    return {text:selected.join(""),revision:preview.revision,
+    if (!selected.length) throw Error(side+" range starts beyond the end of "+source.path+" (last line "+lines.length+").");
+    const more=!!preview.hasNext || first+selected.length<lines.length;
+    if (range.terminalRevision) {
+      if (preview.revision!==range.terminalRevision || more) throw Error(source.path+" changed. Compare the ranges again.");
+      return {text:"",revision:preview.revision,more:false,range:{...page,empty:true}};
+    }
+    return {text:selected.join(""),revision:preview.revision,more,
       range:{startLine:page.startLine,endLine:page.startLine+selected.length-1}};
   }
-  const [before,after]=await Promise.all([read(request.before),read(request.after)]);
-  return {...replacementDiff(before.text,after.text),beforeRange:before.range,afterRange:after.range,
+  const [before,after]=await Promise.all([read(request.before,"Before"),read(request.after,"After")]);
+  const diff=replacementDiff(before.text,after.text);
+  // Identical ranges still need their unchanged context for All lines search.
+  if (!diff.notice && !diff.changes.length) {
+    diff.before=before.text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) || [];
+    diff.after=diff.before;
+  }
+  return {...diff,more:[before.more,after.more],beforeRange:before.range,afterRange:after.range,
     revisions:[before.revision,after.revision]};
 }
 
@@ -479,6 +494,55 @@ async function searchExcerpt(root,range,readTextPage,selectionFromPreview,reposi
   return excerpt;
 }
 
+// Count regular files without reading their contents or following links. A
+// partial inventory must be labelled as such, including on unreadable paths.
+async function trashContents(workspace,ref) {
+  const paths=[], folders=[ref];
+  let scanned=0,partial=false;
+  while (folders.length) {
+    const folder=folders.pop();
+    try {
+      const {file}=await locate(workspace,folder,true);
+      for await (const entry of await fs.opendir(file)) {
+        if (++scanned>500) return {paths,partial:true};
+        if (!allowedName(entry.name) || entry.isSymbolicLink()) {partial=true;continue;}
+        const relative=folder+"/"+entry.name;
+        if (entry.isDirectory()) folders.push(relative);
+        else if (entry.isFile()) paths.push(relative);
+        else partial=true;
+      }
+    } catch {partial=true;}
+  }
+  return {paths,partial};
+}
+
+async function statIfPresent(destination) {
+  try {return await fs.lstat(destination);}
+  catch (error) {if (error.code!=="ENOENT") throw error;}
+}
+
+async function nestedFile(workspace,parent,parts,request) {
+  const folders=[];
+  let ref=parent,missing=false;
+  for (const name of parts.slice(0,-1)) {
+    const {file}=missing ? {} : await locate(workspace,ref,true);
+    ref=path.posix.join(ref,name);
+    if (!missing && await statIfPresent(path.join(file,name))) await locate(workspace,ref,true);
+    else {folders.push(ref);missing=true;}
+  }
+  if (!missing && await statIfPresent(path.join((await locate(workspace,ref,true)).file,parts.at(-1))))
+    throw Error("A file or folder with that name already exists.");
+  if (request.checkOnly) return {folders};
+  if (JSON.stringify(request.folders)!==JSON.stringify(folders)) throw Error("The destination changed. Check the folders again.");
+  for (const folder of folders) {
+    const dir=path.posix.dirname(folder);
+    const {file}=await locate(workspace,dir==="."?"":dir,true);
+    await fs.mkdir(path.join(file,path.posix.basename(folder)));
+  }
+  const {file}=await locate(workspace,ref,true);
+  await fs.writeFile(path.join(file,parts.at(-1)),"",{flag:"wx"});
+}
+
 async function treeOperation(workspace, request, services) {
   const {command, ref, directory, source, name} = request;
   if (request.checkOnly && !["newFile","newFolder","rename","move","copy"].includes(command))
@@ -490,11 +554,31 @@ async function treeOperation(workspace, request, services) {
   if (command === "attach") return services.attach(item.file);
   if (command === "path" || command === "relative") return services.copyText(command === "path" ? item.file : ref || ".");
   if (request.repository) throw Error("Chat folders are read-only.");
+  if (command==="inspectTrash" && directory && ref) return trashContents(workspace,ref);
   if (command === "delete" && ref) return services.trash(item.file);
+  if (command==="newFile" && typeof name==="string" && /[\\/]/.test(name)) {
+    const parts=name.split(/[\\/]/);
+    if (parts.length>32 || !parts.every(allowedName)) throw Error("Enter a valid file path inside the selected folder.");
+    const root=directory ? ref : ref.split("/").slice(0,-1).join("/");
+    return nestedFile(workspace,root,parts,request);
+  }
   if (typeof name !== "string" || !allowedName(name)) throw Error("Enter a valid file or folder name.");
   const destination = path.join(command === "rename" ? path.dirname(item.file) : parent, name);
-  if (await fs.lstat(destination).then(()=>true,error=>{if(error.code==="ENOENT") return false; throw error;}))
+  const existing=await statIfPresent(destination);
+  const recase=existing && command==="rename" && process.platform==="win32" && destination!==item.file &&
+    destination.toLowerCase()===item.file.toLowerCase() && !existing.isSymbolicLink() &&
+    existing.dev===item.stat.dev && existing.ino===item.stat.ino;
+  if (existing && !recase) {
+    if (command==="copy" && request.checkOnly && request.suggestCopy) {
+      const extension=source?.directory ? "" : path.extname(name);
+      const stem=name.slice(0,name.length-extension.length);
+      for (let i=1;i<=100;i++) {
+        const suggestion=stem+"-copy"+(i===1?"":"-"+i)+extension;
+        if (!await statIfPresent(path.join(parent,suggestion))) return {suggestion};
+      }
+    }
     throw Error("A file or folder with that name already exists.");
+  }
   // A dialog preview checks the same destination as the eventual operation.
   // Never rely on a successful preview when committing a later request.
   if (request.checkOnly && ["newFile","newFolder","rename"].includes(command)) return;

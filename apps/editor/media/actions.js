@@ -230,21 +230,33 @@ function memoryControls(by,post) {
   let entries=new Map(), sequence=0, pending, saveAndClose=false, preferredNote="";
   const query=by("memoryQuery"), filter=by("memoryFilter"), matches=by("memoryMatches");
   const noteFor=id=>entries.get(id);
+  function memoryTerms() {
+    const value=query.value.trim();
+    if (!browser) return value ? [value] : [];
+    return Array.from(new Set(Array.from(value.matchAll(/"([^"]+)"|([^\s"]+)/g),hit=>hit[1] || hit[2])));
+  }
   function noteDescription(id) {
     const note=noteFor(id);
     const body=drafts.get(id)?.text ?? note?.text ?? "";
-    const term=query.value.trim();
-    const match=term ? body.toLowerCase().indexOf(term.toLowerCase()) : -1;
+    const terms=memoryTerms(), lower=body.toLowerCase();
+    const term=terms.find(word=>lower.includes(word.toLowerCase())) || "";
+    const match=term ? lower.indexOf(term.toLowerCase()) : -1;
     let start=Math.max(0,match-24);
     if (start && !/\s/.test(body[start-1])) {
       const gap=body.slice(start,match).search(/\s+/);
       if (gap>=0) start+=gap+1;
     }
-    const snippet=(start?"…":"")+body.slice(start,Math.max(start+80,match+term.length));
+    let snippet=(start?"…":"")+body.slice(start,Math.max(start+80,match+term.length));
+    for (const word of terms) {
+      if (snippet.toLowerCase().includes(word.toLowerCase())) continue;
+      const at=lower.indexOf(word.toLowerCase());
+      if (at>=0) snippet+=" … "+body.slice(at,at+word.length+10);
+    }
     const noteScope=note?.scope ?? drafts.get(id)?.scope;
     const lines=body.trimStart().split(/\r?\n/);
     return {scope:scopeNames[noteScope] ?? noteScope,applyMode:drafts.get(id)?.applyMode ?? note?.applyMode,
       snippet,preview:term ? snippet : lines[0].slice(0,160),dirty:drafts.has(id),origin:note?.origin,
+      terms,body,
       excerpt:term ? "" : lines.slice(1).find(line=>line.trim())?.trim().slice(0,120)};
   }
   function optionLabel(id) {
@@ -253,12 +265,12 @@ function memoryControls(by,post) {
     return label+(dirty?" · Unsaved":"");
   }
   function filterNotes(preferred=preferredNote) {
-    const term=query.value.trim().toLowerCase();
+    const term=query.value.trim(), words=memoryTerms().map(word=>word.toLowerCase());
     const ids=[...new Set([...entries.keys(),...drafts.keys()])].filter(id=>{
       if (!id) return false;
       const note=drafts.get(id) ?? noteFor(id);
       if (originFilter?.value && originFilter.value!==(noteFor(id)?.origin ? "learned" : "manual")) return false;
-      return (!filter.value || note.scope===filter.value) && note.text.toLowerCase().includes(term);
+      return (!filter.value || note.scope===filter.value) && words.every(word=>note.text.toLowerCase().includes(word));
     });
     const active=!!(term || filter.value || originFilter?.value);
     list.replaceChildren(new Option(optionLabel(""),""),...ids.map(id=>new Option(optionLabel(id),id)));
@@ -351,6 +363,23 @@ function memoryControls(by,post) {
     }
     const n=drafts.size;
     by("memoryLeaveSummary").textContent=n+(n===1?" note has":" notes have")+" unsaved changes.";
+    if (browser) {
+      const review=by("memoryDraftReview");
+      review.replaceChildren();
+      for (const [id,draft] of drafts) {
+        const hidden=![...list.options].some(option=>option.value===id);
+        const row=document.createElement("button");
+        row.type="button";
+        row.textContent=destination(draft.scope)+(hidden ? " · Outside filter" : "")+" · "+(draft.text.trim().slice(0,100) || "Empty note");
+        row.onclick=()=>{
+          leave.close();
+          if (hidden) query.value=filter.value=originFilter.value="";
+          filterNotes(id);
+          browser.choose(id);
+        };
+        review.append(row);
+      }
+    }
     leave.showModal();
   }
   function openMemory(id) {

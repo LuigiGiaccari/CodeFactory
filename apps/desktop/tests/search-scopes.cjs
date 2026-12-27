@@ -251,10 +251,11 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   assert.equal(await hits.locator("mark").count(),3);
   await input.press("Enter");
   const current=()=>page.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString());
-  await nav.getByText("Message 1 of 3",{exact:true}).waitFor();
+  await nav.getByText("Match 1 of 3 · Message 1 of 1",{exact:true}).waitFor();
   await page.waitForFunction(()=>CSS.highlights.get("conversation-results")?.size===3);
   assert.equal(await current(),"Gauge");
   await nav.getByRole("button",{name:"Next search match"}).click();
+  assert.equal(await nav.locator("#chatSearchPosition").innerText(),"Match 2 of 3 · Message 1 of 1");
   assert.equal(await current(),"gauge");
   await nav.getByRole("button",{name:"Next search match"}).click();
   assert.equal(await current(),"GAUGE");

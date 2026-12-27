@@ -59,6 +59,12 @@ exports.filterSkills=async function filterSkills(dialog) {
   const use=name=>dialog.getByRole("checkbox",{name:"Use "+name+" in this chat"});
   const toggle=dialog.getByRole("switch",{name:"Enable fixture-gone in this workspace"});
   const apply=dialog.getByRole("button",{name:"Apply to chat",exact:true});
+  const searchScope=dialog.locator("#resourceSearchScope");
+  await searchScope.selectOption("all");
+  await dialog.locator("#resourceFilter").fill("FIXTURE-KEEP inspect");
+  assert.ok(await use("fixture-keep").isVisible());
+  assert.ok(await use("fixture-gone").isHidden());
+  await searchScope.selectOption("name");
   await query.fill("FIXTURE-KEEP");
   assert.ok(await use("fixture-gone").isHidden());
   await use("fixture-keep").check();

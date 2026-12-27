@@ -31,6 +31,18 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   assert.ok(value.y>=Math.max(key.y+key.height,source.y+source.height)-1 && value.width>=key.width+source.width,
     "The variable value has its own full row beneath the name and source");
   await page.getByRole("button",{name:"Remove variable"}).click();
+  const command=page.locator("#mcpCommand");
+  await command.fill("node --min -5 --limit 40");
+  await page.locator("#mcpSplit").click();
+  await page.locator("#mcpApplySplit").click();
+  await command.fill("node --min -9 --port 3030 --port 4040");
+  await page.locator("#mcpSplit").click();
+  await page.locator("#mcpConflicts select").selectOption("last");
+  await page.locator("#mcpConflicts button").click();
+  await page.locator("#mcpSplit").click();
+  await page.locator("#mcpApplySplit").click();
+  assert.deepEqual(await page.locator("#mcpArgs input").evaluateAll(nodes=>nodes.map(n=>n.value)),
+    ["--min","-9","--port","4040","--limit","40"]);
   await name.fill("unsaved-test");
   await name.press("Escape");
   await discard.waitFor();
@@ -69,6 +81,17 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   await suggestion.selectOption(original);
   await saved.waitFor();
   const mode = page.locator("#routerOrderMode"), previousMode = await mode.inputValue();
+  const choices=page.locator("#routerOrder input");
+  if (await choices.count()>1) {
+    const labels=()=>page.locator("#routerOrder li").allTextContents();
+    const before=await labels();
+    await choices.nth(1).check();
+    await page.locator("#routerRemove").click();
+    await page.locator("#routerUndoRemove").click();
+    assert.deepEqual(await labels(),before);
+    assert.ok(await choices.nth(1).isChecked());
+    assert.equal(await mode.inputValue(),previousMode);
+  }
   await mode.selectOption(previousMode === "custom" ? "automatic" : "custom");
   assert.ok(await page.locator("#routerUnsaved").isVisible());
   await close.press("Escape");

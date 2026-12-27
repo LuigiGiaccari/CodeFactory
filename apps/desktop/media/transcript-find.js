@@ -535,7 +535,8 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
         list.append(container);
       }
       const text=group.nodes.map(node=>node.data).join("");
-      const what={user:"You",assistant:"Reply",work:"Work"}[kind(group.block)];
+      const log=group.block.closest(".work-output");
+      const what=log?.dataset.source || {user:"You",assistant:"Reply",work:"Work"}[kind(group.block)];
       for (let i=Math.max(listStart-group.first,0); i<group.offsets.length && group.first+i<end; i++) {
         const index=group.first+i;
         const offset=group.offsets[i], after=offset+input.value.length;
@@ -547,7 +548,7 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
         mark.textContent=text.slice(offset,after);
         excerpt.append(offset>36 ? "…" : "",text.slice(Math.max(0,offset-36),offset),mark,
           text.slice(after,after+90),after+90<text.length ? "…" : "");
-        row.title=excerpt.textContent;
+        row.title=(log ? what+" · " : "")+excerpt.textContent;
         row.append(source,excerpt);
         row.onclick=()=>{
           if (!group.block.isConnected) return;
@@ -682,10 +683,11 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
       show(target,true); update();
     }
   }
-  function refresh() {
+  function refresh(projectHit) {
     timer=undefined;
-    if (panel.hidden) return;
-    const old=groupAt(selected), offset=old?.offsets[selected-old.first];
+    // A modal table owns the highlights until its wrapper returns to the chat.
+    if (panel.hidden || chat.querySelector(".expanded-table[open]")) return;
+    const old=projectHit || groupAt(selected), offset=projectHit?.offset ?? old?.offsets[selected-old.first];
     groups=[]; total=0;
     if (input.value) {
       const pattern=searchPattern(exact.checked,whole.checked);
@@ -738,7 +740,13 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
       panel.hidden=false;
       observer.observe(chat,{childList:true,subtree:true,characterData:true});
       observer.observe(earlier,{attributes:true,attributeFilter:["hidden","disabled"]});
-      update();
+      const hit=chat.projectMatch;
+      if (hit && chat.contains(hit.range.startContainer) && !by("chatSearchNavigation").hidden) {
+        input.value=hit.query;
+        whole.checked=!!hit.flags?.wholeWord;
+        exact.checked=!!hit.flags?.matchCase;
+        refresh(hit);
+      } else update();
     }
     input.focus(); input.select();
   }

@@ -30,7 +30,7 @@ function shiftedBlock(items,file) {
   if (candidates.length===1) return candidates[0];
 }
 
-function createFileTextSearch(by, search, openMatch, currentFile, excerpts, attached, peek) {
+function createFileTextSearch(by, search, openMatch, currentFile, excerpts, attached, peek, draft, chatKey=()=>"") {
   const dialog = by("fileTextDialog"), input = by("fileTextInput");
   const results = by("fileTextResults"), status = by("fileTextStatus");
   const folder = by("fileTextFolder"), pattern = by("fileTextPattern");
@@ -53,6 +53,9 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   let selectionAnchor, clearUndo;
   const splitPattern=by("fileTextSplitPattern");
   const setAside=by("fileTextSetAside");
+  const split=by("fileTextSplitBatch"), nextBatch=by("fileTextNextBatch"), size=by("fileTextBatchSize");
+  const inDraft=by("fileTextViewDraft"), skipAttached=by("fileTextSkipDraft");
+  let queued;
   const notice=by("fileTextBatchNotice"), retry=by("fileTextRetry"), clear=by("fileTextClearSelection");
   const picked=new Map(), tray=by("fileTextSelectedLines"), batches=by("excerptBatches");
   const fileKey=item=>JSON.stringify([item.repository || "",item.path]);
@@ -178,6 +181,10 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     clear.textContent=outside ? "Clear all ("+active.length+")" : "Clear";
     clear.disabled=!picked.size;
   }
+  function blocked() {
+    return !ranges.length || ranges.length>remaining() || ranges.some(range=>range.endLine-range.startLine>=256) ||
+      !editing && ranges.some(range=>draft?.covered(range));
+  }
   function updateBatch(keepUndo=false) {
     if (!keepUndo) clearUndo=undefined;
     showFileCounts();
@@ -281,7 +288,15 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         if (nearby.length) range.excluded=nearby;
       }
     }
-    batch.hidden=!picked.size && !editing;
+    if (queued && queued.chat!==chatKey()) queued=undefined;
+    nextBatch.hidden=!queued || !!editing;
+    if (queued) {
+      nextBatch.textContent="Next draft · "+queued.count+(queued.count===1 ? " excerpt" : " excerpts")+
+        (picked.size ? " · Rejoin" : " · Load");
+      nextBatch.title="Review queued selections for "+queued.query+" · "+[...new Set([...queued.picks.values()].map(item=>item.name))].join(", ");
+    }
+    batch.hidden=!picked.size && !editing && !queued;
+    inDraft.hidden=skipAttached.hidden=split.hidden=size.hidden=true;
     add.textContent=editing ? "Update excerpts" : "Add "+excerptCount();
     add.title=editing ? "Replace only the original batch in this draft (Ctrl+Enter)" : "Attach these lines to the current draft without sending (Ctrl+Enter)";
     scopeSummary();
@@ -289,7 +304,28 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     const tooMany=ranges.length>available;
     setAside.hidden=true;
     setAside.replaceChildren();
-    if (tooMany) {
+    const existing=editing ? [] : ranges.filter(range=>draft?.covered(range));
+    if (existing.length) {
+      notice.textContent="Already in draft · Review the existing attachment.";
+      inDraft.hidden=false;
+      inDraft.onclick=()=>{
+        const id=draft.covered(existing[0]);
+        dialog.close();
+        draft.review(id);
+      };
+      if (existing.length<ranges.length) {
+        skipAttached.hidden=false;
+        notice.textContent=existing.length+" of "+ranges.length+" excerpts already in draft.";
+        skipAttached.onclick=()=>clearPicks(false,undefined,existing.flatMap(range=>
+          range.lines.map(line=>picked.get(lineKey({...range,line})))));
+      }
+    } else if (tooMany) {
+      if (!queued && !editing && available>0) {
+        size.replaceChildren();
+        for (let n=available;n>0;n--) size.add(new Option(n+" now",n));
+        split.hidden=size.hidden=false;
+        size.onchange();
+      }
       const fileCount=new Set(ranges.map(fileKey)).size;
       const excess=fileCount-available;
       if (excess>0) {
@@ -313,6 +349,31 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       undo.onclick=clearUndo;
     }
   }
+  size.onchange=()=>{split.textContent="Preview "+size.value+" · Queue "+(ranges.length-Number(size.value));};
+  split.onclick=()=>{
+    if (split.hidden || reading || queued) return;
+    const n=Number(size.value), later=ranges.slice(n);
+    const deferred=new Set(later.flatMap(range=>range.lines.map(line=>lineKey({...range,line}))));
+    // Keep exclusions as context boundaries on both sides of the split.
+    const picks=new Map();
+    for (const [id,item] of picked) {
+      if (deferred.has(id)) {picks.set(id,item);picked.delete(id);}
+      else if (item.excluded) picks.set(id,{...item});
+    }
+    queued={picks,chat:chatKey(),query:input.value,count:later.length,padding:context.value};
+    syncChecks();
+    updateBatch();
+    void collect(false);
+  };
+  nextBatch.onclick=()=>{
+    if (!queued || queued.chat!==chatKey() || reading) return;
+    if (!picked.size) context.value=queued.padding;
+    for (const [id,item] of queued.picks) if (!picked.has(id) || !item.excluded) picked.set(id,item);
+    queued=undefined;
+    syncChecks();
+    updateBatch();
+    void collect(false);
+  };
   function unselect(item,keepBoundary=false) {
     // Removing a chip or unchecking a result is also an explicit exclusion.
     // Keep that boundary while its neighbours can still require context.
@@ -366,32 +427,12 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     batch.hidden=undo.hidden=false;
     undo.title=key ? "Restore the file set aside" : here ? "Restore choices for these results" : "Restore selections across searches";
     clearUndo=undo.onclick=async()=>{
-      const version=selectionVersion, verified=new Map();
-      dialog.inert=true;
-      try {
-        for (const item of saved.values()) {
-          const key=fileKey(item);
-          if (verified.has(key)) continue;
-          const {path,repository,revision,line}=item;
-          try {
-            await excerpts([{path,repository,revision,startLine:line,endLine:line,lines:[line],padding:0}],false,editing);
-            verified.set(key,revision);
-          } catch { verified.set(key,null); }
-        }
-        if (version!==selectionVersion || !dialog.open) return;
-        picked.clear();
-        const skipped=new Set();
-        for (const [key,item] of saved) {
-          if (verified.get(fileKey(item))===item.revision) picked.set(key,item);
-          else skipped.add(item.name);
-        }
-        syncChecks();
-        refreshBatch();
-        if (skipped.size) {
-          batch.hidden=false;
-          notice.textContent="Changed or unavailable. Reselect lines in "+[...skipped].join(", ")+".";
-        }
-      } finally { dialog.inert=false; }
+      picked.clear();
+      for (const [key,item] of saved) picked.set(key,item);
+      syncChecks();
+      updateBatch();
+      // Use the same revision and context checks as stale preview recovery.
+      await verifyPicks();
     };
     undo.focus();
   }
@@ -408,7 +449,8 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       undo.title=title;
     }
   };
-  retry.onclick=async()=>{
+  retry.onclick=verifyPicks;
+  async function verifyPicks() {
     // Probe one line per file revision through the read-only excerpt path.
     // Never rebind an old line number without checking the source and context.
     const version=selectionVersion, changed=[], checked=new Map();
@@ -495,7 +537,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         }
       }
     } finally {dialog.inert=false; if (dialog.open) input.focus();}
-  };
+  }
   async function collect(attach,source,page=0,top=0) {
     if (reading || (attach ? add : preview).disabled) return;
     const version=selectionVersion;
@@ -684,7 +726,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       if (version!==selectionVersion) updateBatch();
       else {
         preview.disabled=false;
-        add.disabled=!ranges.length || ranges.length>remaining() || ranges.some(range=>range.endLine-range.startLine>=256);
+        add.disabled=blocked();
       }
     }
   }
@@ -738,8 +780,15 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
 
   function updateChips() {
     chips.replaceChildren();
-    for (const [field,label] of [[folder,"Folder"],[pattern,"Filename pattern"]]) {
-      const value = field.value.trim();
+    const raw=pattern.value.trim();
+    let parts=[raw];
+    if (raw.includes("!")) {
+      try { parts=filenamePatterns(raw).split(",").map(token=>token.trim()); }
+      catch { /* Keep invalid input editable as a single filter. */ }
+    }
+    const filters=[[folder,"Folder",folder.value.trim()],...parts.map(value=>[pattern,
+      value.startsWith("!") ? "Exclude" : "Filename pattern",value])];
+    for (const [index,[field,label,value]] of filters.entries()) {
       if (!value) continue;
       const chip = document.createElement("button"), caption = document.createElement("span");
       chip.type = "button";
@@ -748,7 +797,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       caption.textContent = label + ": " + value;
       chip.append(caption);
       chip.onclick = () => {
-        field.value = "";
+        field.value = field===folder ? "" : parts.filter((_,i)=>i!==index-1).join(", ");
         updateChips();
         refresh();
         input.focus();
@@ -1225,6 +1274,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     }
   });
   function changeWorkspace(available) {
+    if (queued?.chat!==chatKey() || !available) queued=undefined;
     clearUndo=undefined;
     if (dialog.open) dialog.close();
     editing=undefined;
