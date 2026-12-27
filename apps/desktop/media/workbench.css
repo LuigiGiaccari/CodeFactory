@@ -175,7 +175,7 @@ body > header {
 .interval-conversion { font-size:var(--type-meta); color:var(--secondary) }
 .interval-conversion button {padding:3px 6px; margin:2px; font-size:inherit}
 #scheduleDialog #schedulePreview { color:var(--secondary); white-space:pre-line; overflow-wrap:anywhere }
-#scheduleDialog #schedulePreview::first-line, #workspaceSchedulePreview::first-line { color:var(--text); font-size:var(--type-control); font-weight:600 }
+#scheduleDialog #schedulePreview::first-line, #workspaceSchedulePreview::first-line { color:var(--text); font-size:var(--type-body,14px); font-weight:600 }
 #scheduleDialog #scheduledDetails { white-space:pre-wrap; overflow:auto; padding:14px 16px; font:400 var(--type-control) var(--ui); color:var(--text) }
 #scheduleDialog #scheduleStatus { padding:6px 16px; overflow:auto; max-height:18vh; color:var(--text) }
 #scheduleDialog .schedule-guidance { flex-basis:100%; font:400 var(--type-meta) var(--ui); color:var(--secondary) }
@@ -356,6 +356,14 @@ body > header {
 }
 #gitReviewSummary button:hover { background:var(--hover) }
 #gitReviewLimits { font:400 var(--type-meta)/1.5 var(--ui); font-variant-numeric:tabular-nums }
+@media(max-height:680px) {
+  #gitReviewDialog .git-review-controls { padding-block:6px }
+  #gitReviewDialog #gitReviewSummary { font-size:var(--type-meta) }
+  #gitReviewDialog #gitReviewLimits { margin:2px 0 6px }
+  #gitReviewDialog .git-review-runbar { padding-block:5px; gap:4px 6px }
+  #gitReviewDialog .git-review-runbar button { padding:4px 7px; min-height:30px; font-size:var(--type-meta) }
+  #gitReviewFiles .git-change[data-included] .git-parts-toggle { padding-block:2px; min-height:24px }
+}
 #routerDialog #routerOrder { max-height:clamp(7rem,calc(100dvh - 322px),23rem); scrollbar-gutter:stable }
 #customizationsDialog { padding:0 16px 12px; border-radius:12px }
 #customizationsDialog .decision-heading { margin-inline:-16px }
@@ -1394,7 +1402,8 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
   font:inherit; font-variant-numeric:tabular-nums; text-align:center }
 #callNavigation #callNumber::-webkit-inner-spin-button { appearance:none }
 #callNavigation #callNumber:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
-#callComparison:not([hidden]) { display:grid; width:100%; box-sizing:border-box; grid-template-columns:minmax(5rem,1fr) repeat(3,minmax(0,1.15fr)); align-items:baseline; gap:3px 8px; padding:7px; background:var(--field); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; border-left:3px solid var(--accent) }
+#callComparison:not([hidden]) { display:grid; width:100%; box-sizing:border-box; grid-template-columns:minmax(5rem,1.04fr) repeat(2,minmax(0,1.27fr)) minmax(0,.82fr); align-items:baseline; gap:3px 8px; padding:7px; background:var(--field); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; border-left:3px solid var(--accent) }
+#callComparison:not([hidden]):not(:has(strong)) { display:block }
 #callComparison > :is(strong,span):not(:nth-child(4n+1)) { text-align:right }
 #callComparison > strong { border-bottom:1px solid var(--side-edge); padding-bottom:4px }
 #callComparison > strong:nth-child(3) { color:var(--accent) }
@@ -2188,23 +2197,22 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   #composerInfo .composer-usage button { padding-inline:3px }
 }
 @container composer-options (max-width:20rem) {
-  #models[data-compact]:not([data-compact=""]) { width:7rem; font-size:0 }
+  #models[data-compact]:not([data-compact=""]) { width:8.5rem; container:compact-model / inline-size; font-size:0 }
   #models[data-compact]:not([data-compact=""])::before { content:attr(data-compact) / ""; font:500 .8rem/1 var(--ui); overflow:hidden; text-overflow:ellipsis }
-  #models[data-compact="Auto"]:not([data-compact=""])::before { content:"Auto model" / "" }
   #models[data-compact]:not([data-compact=""]) #modelLabel { display:none }
 }
-@container composer-options (max-width:16.5rem) {
-  #actPermissions .ui-icon { display:none }
-  #models[data-compact="Auto"]:not([data-compact=""])::before { content:"Auto" / "" }
+/* The permission summary varies by policy. Measure the actual model control
+   before adding the second word beside its icon and disclosure arrow. */
+@container compact-model (min-width:7rem) {
+  #models[data-compact="Auto"]:not([data-compact=""])::before { content:"Auto model" / "" }
 }
-@container composer-options (max-width:14rem) {
+@container composer-options (max-width:17rem) {
   .composer-options #actPermissions { justify-content:center; width:30px; gap:1px; padding-inline:2px }
-  .composer-options #actPermissions .ui-icon { display:block }
   #actPermissions[data-allowed]::after { content:attr(data-allowed) / ""; font:600 11px var(--ui); color:var(--accent) }
   #actPermissions .permission-summary { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
 }
 @container composer-options (max-width:12rem) {
-  .composer-options #models { width:auto; flex:1; padding-inline:3px; gap:2px }
+  .composer-options #models { flex:1; padding-inline:3px; gap:2px }
   .composer-options #mode { padding-inline:3px }
 }
 @container composer-options (max-width:10rem) {

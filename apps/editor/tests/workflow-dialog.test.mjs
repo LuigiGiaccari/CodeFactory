@@ -177,6 +177,26 @@ test("Desktop distinguishes omitted Git hunks from deferred selected hunks",asyn
   ui.click("closeGitReview");
 });
 
+test("Desktop shows one directory heading for each visible group of Git changes",()=>{
+  const ui=view("desktop"), path=ui.get("gitReviewPath");
+  ui.get("gitReviewScope").value="uncommitted";
+  ui.click("gitReview");
+  const files=["one.js","two.js","three.js","four.js"].map(id=>({
+    id,path:"src/"+id,scope:"staged",selected:true,hunks:1
+  }));
+  ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,selected:4,tokens:450,files,
+    coverage:{reviewed:4,changes:4,hunks:4,partial:0,skipped:0}});
+  const visible=()=>ui.get("gitReviewFiles").children.filter(row=>!row.hidden).map(row=>row.dataset.directory);
+  assert.deepEqual(visible(),["src/",undefined,undefined,undefined]);
+  path.value="src/t";
+  path.oninput();
+  assert.deepEqual(visible(),["src/",undefined]);
+  path.value="src/th";
+  path.oninput();
+  assert.deepEqual(visible(),[undefined]);
+  ui.click("closeGitReview");
+});
+
 test("Desktop estimates filtered Git patches without replacing the checklist or its runnable plan",()=>{
   const ui=view("desktop"), path=ui.get("gitReviewPath"),run=ui.get("runGitReview");
   ui.get("gitReviewScope").value="uncommitted";

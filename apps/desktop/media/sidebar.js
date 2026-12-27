@@ -2277,7 +2277,7 @@
         repository:selectedRepository,sessionId:fileSessionId});
     } catch { return; } // A file remains readable without a Git worktree.
     if (ticket!==markerGeneration || id!==previewId || !previewLines || !patches?.length) return;
-    const marks=readerChangeMarks(patches,filePreview.value.split("\n"),previewLines.first,previewLines.last);
+    const marks=readerChangeMarks(patches,filePreview.value.split("\n"),previewLines.first,previewLines.last,previewLines.eof);
     for (const {kind,hunk,line,end,deletion} of marks) {
       const mark=document.createElement("button");
       mark.type="button";

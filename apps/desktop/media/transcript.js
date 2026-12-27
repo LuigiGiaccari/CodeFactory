@@ -478,6 +478,13 @@ function createDesktopTranscript(chat, openRestart) {
       if (edge===undefined) return;
       wrapper.scrollLeft=step ?? start + sign*Math.min(Math.abs(edge-start),Math.max(1,available-24));
     }
+    wrapper.addEventListener("keydown",event=>{
+      if (event.target!==wrapper || event.defaultPrevented || event.isComposing ||
+          event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (event.key!=="ArrowLeft" && event.key!=="ArrowRight") return;
+      event.preventDefault();
+      pageColumns(event.key==="ArrowLeft" ? -1 : 1);
+    });
     // Adding the sortable headers changes column widths. Restore an aligned
     // page by its leading column, leaving manual pans within a cell alone.
     function alignedColumn() {
@@ -537,6 +544,9 @@ function createDesktopTranscript(chat, openRestart) {
       spacer.style.height = wrapper.offsetHeight+"px";
       const {scrollTop,scrollLeft} = wrapper;
       const column=alignedColumn();
+      // Reopen where the reader left off, unless they moved in chat since.
+      if (view.inlineLeft!==scrollLeft) delete view.left;
+      view.inlineLeft=scrollLeft;
       wrapper.replaceWith(spacer);
       spacer.after(dialog);
       dialog.append(tableSearch(dialog,grid,wrapper,close,setCopyRows,view,resetColumns,selectedColumns),wrapper);

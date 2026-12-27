@@ -18,7 +18,7 @@ module.exports = async function verifyWorkbench(app, page) {
   await cost.filter({hasText:/Est\. < \$0[.,]001 \/ \$5/}).waitFor();
   assert.match(await cost.getAttribute("aria-description"),/USD 0[.,]000632 estimated/);
   assert.match(await cost.getAttribute("title"),/USD 0[.,]000632 estimated/);
-  for (const width of [504,416]) assert.ok(await page.locator(".composer-actions").evaluate((toolbar,width)=>{
+  for (const width of [528,504,436,416]) assert.ok(await page.locator(".composer-actions").evaluate((toolbar,width)=>{
     const budget=toolbar.querySelector("#editConversationBudget"), context=toolbar.querySelector("#usageContextLabel");
     const saved=[toolbar.style.width,budget.textContent,context.textContent];
     try {
@@ -27,6 +27,20 @@ module.exports = async function verifyWorkbench(app, page) {
       context.textContent="~4%";
       const controls=["#mode","#models","#openInsights","#editConversationBudget","#send"]
         .map(id=>toolbar.querySelector(id).getBoundingClientRect());
+      const model=toolbar.querySelector("#models");
+      if (model.dataset.compact==="Auto" && !model.querySelector("#modelLabel").clientWidth) {
+        const label=getComputedStyle(model,"::before"), style=getComputedStyle(model);
+        const canvas=document.createElement("canvas").getContext("2d");
+        canvas.font=label.font;
+        const text=label.content.includes("Auto model") ? "Auto model" : "Auto";
+        const icons=[...model.children].filter(icon=>icon.clientWidth);
+        const occupied=icons.reduce((size,icon)=>{
+          const css=getComputedStyle(icon);
+          return size+icon.getBoundingClientRect().width+parseFloat(css.marginLeft)+parseFloat(css.marginRight);
+        },0);
+        if (occupied+icons.length*parseFloat(style.columnGap)+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+
+            canvas.measureText(text).width>model.clientWidth+1) return false;
+      }
       return toolbar.offsetHeight<=41 && controls.every((rect,i)=>rect.width>0 &&
         (!i || controls[i-1].right<=rect.left+1) && Math.abs(rect.y+rect.height/2-controls[0].y-controls[0].height/2)<2);
     } finally { [toolbar.style.width,budget.textContent,context.textContent]=saved; }

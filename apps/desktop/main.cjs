@@ -804,6 +804,7 @@ async function initialize() {
           (preview.repository || "")!==(request.repository || "")) return [];
       const entry=request.repository && await readRepository(chat,workspace,request);
       const root=entry?.root || workspace;
+      if (chat.preview!==preview || chat.previewId!==request.previewId) return [];
       chat.readerDiffRequest?.abort();
       const controller=chat.readerDiffRequest=new AbortController();
       try {

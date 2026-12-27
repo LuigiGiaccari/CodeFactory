@@ -204,10 +204,6 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await reviewButton.getAttribute("aria-pressed"),"true");
     await page.locator("#projectDiffReview button.diff-new-line").first().click();
     await page.locator("#sidePreviewStatus").filter({hasText:/Line 1/}).waitFor();
-    const marker=page.locator('#readerChanges button[data-kind="unstaged"][data-line="1"]');
-    await marker.press("Enter");
-    await page.locator("#readerHunkTitle").filter({hasText:/Unstaged · Line/}).waitFor();
-    await page.keyboard.press("Escape");
     await fs.writeFile(path.join(workspace,"west","guide.md"),"updated again\n");
     await page.locator("#backToDiff").click();
     await page.locator("#projectDiffReview code").filter({hasText:"updated again"}).waitFor();

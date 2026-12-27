@@ -182,6 +182,18 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   assert.equal(await region.evaluate(wrapper=>wrapper.scrollLeft),aligned);
   await region.getByRole("button",{name:"Scroll table left"}).click();
   assert.equal(await region.evaluate(wrapper=>wrapper.scrollLeft),0);
+  await region.getByRole("button",{name:"Expand table"}).click();
+  const scroller=expanded.locator(".reply-table");
+  assert.equal(await scroller.evaluate(el=>el.scrollLeft),0,"Reopening follows the new position in chat");
+  await scroller.press("ArrowRight");
+  assert.ok(await scroller.evaluate(el=>{
+    const [identifier,...cells]=el.querySelector("thead tr").cells;
+    return el.scrollLeft>0 && cells.some(cell=>Math.abs(cell.getBoundingClientRect().left-identifier.getBoundingClientRect().right)<1.1);
+  }),"Keyboard paging also preserves the frozen edge");
+  await scroller.press("ArrowLeft");
+  assert.equal(await scroller.evaluate(el=>el.scrollLeft),0);
+  await expanded.getByRole("button",{name:"Close table",exact:true}).click();
+  await expanded.waitFor({state:"detached"});
   await region.press("Control+f");
   await page.locator("#transcriptQuery").fill("settlement-2026-09-18-EU");
   await page.locator("#transcriptMatchCount").getByText("1 of 1",{exact:true}).waitFor();

@@ -15,6 +15,9 @@ test("reader marks only mapped edits on this page and anchors deletions at their
     {kind:"unstaged",hunk:edit,line:2,end:3},
     {kind:"unstaged",hunk:edit,line:5,deletion:true}
   ]);
+  const page=[{kind:"unstaged",hunks:[edit]}];
+  assert.equal(readerChangeMarks(page,["b","c","d","e",""],1,4,true).at(-1).line,5);
+  assert.equal(readerChangeMarks(page,["b","c","d","e"],1,4,false).length,2);
 });
 
 test("diff and jump searches match literal whole words on either side",()=>{

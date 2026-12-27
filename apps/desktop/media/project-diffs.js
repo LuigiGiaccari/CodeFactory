@@ -62,7 +62,7 @@ function workingLineMapper(workingChanges=[]) {
   };
 }
 
-function readerChangeMarks(patches,lines,first,last) {
+function readerChangeMarks(patches,lines,first,last,eof=true) {
   const marks=[];
   for (const {kind,hunks,workingChanges} of patches) {
     const mapped=workingLineMapper(workingChanges);
@@ -74,7 +74,7 @@ function readerChangeMarks(patches,lines,first,last) {
       function deletion() {
         if (!removed) return;
         const line=mapped(n);
-        if (line>=first && line<=last+1 && (line<=last || lines.length===last-first+1))
+        if (line>=first && (line<=last || (line===last+1 && eof)))
           marks.push({line,kind,hunk,deletion:true});
         removed=false;
       }
