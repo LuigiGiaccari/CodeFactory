@@ -156,7 +156,8 @@ test("the conservative guard applies to real consultation input and growing inve
       if (last.role === "tool") return {content:"Finished."};
       return {tool_calls:[call("investigate",{questions:["Trace this."]}),call("consult_model",{task:"Explain the text\n"+"漢".repeat(35000)})]};
     }
-    if (request.tools) return {tool_calls:[1,2,3].map(n=>call("read_file",{path:"notes.txt"},"r"+n))};
+    // Grow the worker's input until routing moves it to the larger model.
+    if (request.tools && request.model==="small") return {tool_calls:[1,2,3].map(n=>call("read_file",{path:"notes.txt"},"r"+n))};
     return {content:"Done."};
   });
   await fs.writeFile(path.join(workspace,"notes.txt"),("漢".repeat(60)+"\n").repeat(100));

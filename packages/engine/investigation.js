@@ -15,7 +15,7 @@ export const investigationTool = {type:"function",function:{
     required:["questions"],additionalProperties:false},
 }};
 
-const instruction = "You are a read-only investigator answering one question for the conversation. Use the revision argument on read and search tools when a Git revision is requested. Follow evidence into the selected repository that owns the implementation. A missing symbol in one checkout does not establish its absence elsewhere. Return a concise answer with the repository, revision, file paths and line numbers. Identify any unresolved evidence.";
+const instruction = "Investigate the question with read-only tools. Set revision when a Git ref is requested. Follow callers into the selected repository that owns the code. Cite repository, commit, file and line. Identify what remains unverified.";
 
 export function turnInvestigations({tools,read,callModel,rules,select,signal,subagent,cleanQuestion=question=>question}) {
   const allowed = tools.filter(tool => readNames.has(tool.function.name));

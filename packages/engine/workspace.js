@@ -27,7 +27,7 @@ export const workspaceTools = [
 function atRevision(tool) {
   const {parameters,...definition} = tool.function;
   return {...tool,function:{...definition,parameters:{...parameters,properties:{...parameters.properties,
-    revision:{type:"string",description:"Read from a locally available Git branch, tag or commit, e.g. origin/stage. Omit for the working tree. Results identify the resolved commit."},
+    revision:{type:"string",description:"Local Git ref or commit (e.g. origin/stage). Omit for working tree."},
   }}}};
 }
 
