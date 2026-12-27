@@ -75,6 +75,14 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await work.locator("summary").click({position:{x:12,y:12}});
     await chat.evaluate(el=>{el.style.maxHeight="";});
     await jump.click();
+    assert.equal(await work.locator(".work-failure-picker option").count(),2);
+    const picker=work.getByRole("combobox",{name:"Jump to failed command"});
+    await picker.selectOption("1");
+    assert.equal(await work.locator(".work-command[data-failed]:focus code").textContent(),"publish-preview");
+    assert.equal(await work.locator(".work-diagnostic").textContent(),"Error: unreachable host");
+    assert.match(await jump.getAttribute("title"),/failed command 2 of 2/);
+    await picker.selectOption("0");
+    assert.equal(await work.locator(".work-diagnostic").textContent(),"Exit 1");
     assert.equal(await work.locator(".work-command[data-failed]:focus code").textContent(),"check-release --target harbor-nightly");
     assert.deepEqual(await work.locator(".work-command[data-failed] code").allTextContents(),["check-release --target harbor-nightly","publish-preview"]);
     assert.equal(await work.locator(".work-output").first().innerText(),"Build incomplete");
@@ -112,6 +120,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
       assert.equal(await page.locator("#transcriptResults mark").textContent(),term);
       assert.equal(await work.evaluate(details=>details.open),true);
       if (term==="harbor-nightly") assert.equal(await command.getAttribute("aria-expanded"),"true");
+      if (term==="Build incomplete") assert.match(await page.locator("#transcriptResults").innerText(),/check-release · stderr/);
       await work.locator("summary").click();
     }
     await page.locator("#transcriptQuery").press("Escape");
@@ -362,8 +371,11 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await page.locator("#reviewLogQuery").fill("incomplete");
     assert.equal(await page.locator("#reviewLogCount").innerText(),"1 of 1");
     const findLog=page.locator("#reviewLogQuery");
+    await findLog.fill("Exit 1");
+    assert.equal(await page.locator("#reviewLogCount").innerText(),"No output hits");
+    assert.match(await page.locator("#reviewCommandMatches").innerText(),/check-release.*Exit 1/);
     await findLog.fill("check-release");
-    assert.equal(await page.locator("#reviewLogCount").innerText(),"No matches");
+    assert.equal(await page.locator("#reviewLogCount").innerText(),"No output hits");
     await page.locator("#reviewCommandMatches button").filter({hasText:"check-release"}).waitFor();
     await findLog.fill("Scan");
     await page.locator("#reviewLogWord").check();
@@ -392,8 +404,14 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.match(await page.locator("#reviewPreviewFiles").textContent(),/1 file changed/);
     await page.locator("#reviewPreviewFiles").click();
     await page.locator("#reviewFilesList .work-add").filter({hasText:"+new"}).waitFor();
+    await page.locator("#reviewFileQuery").fill("shiplist");
     await page.locator("#reviewSearchMode").selectOption("text");
+    assert.equal(await page.locator("#reviewPatchPath").inputValue(),"shiplist");
     await page.locator("#reviewLineSide").selectOption("work-add");
+    await page.locator("#reviewFileQuery").fill("ne");
+    assert.equal(await page.locator("#reviewFilesList mark").count(),1);
+    await page.locator("#reviewPatchWord").check();
+    assert.equal(await page.locator("#reviewFilesList mark").count(),0);
     await page.locator("#reviewFileQuery").fill("new");
     assert.equal(await page.locator("#reviewFilesList mark").count(),1);
     await page.locator("#reviewCollapse").click();

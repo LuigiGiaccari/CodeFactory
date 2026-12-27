@@ -116,8 +116,17 @@ function actPermissionControls(by, post) {
     for (const [,input] of categories) input.checked=false;
     updateChecks();
   };
-  cancel.onclick = () => dialog.close();
-  dialog.oncancel = event => { if (pending?.state === "saving") event.preventDefault(); };
+  const leave=segmented && by("permissionLeave");
+  function confirmLeave() {
+    if (!edits.size || !leave?.showModal) return false;
+    const names=[edits.has("conversation") && "this chat",edits.has("defaults") && "new chat defaults"].filter(Boolean);
+    by("permissionLeaveScope").textContent="Unsaved changes for "+names.join(" and ")+". No permissions will be applied.";
+    by("discardPermissions").onclick=()=>{leave.close();dialog.close();};
+    leave.showModal();
+    return true;
+  }
+  cancel.onclick = () => {if (!confirmLeave()) dialog.close();};
+  dialog.oncancel = event => { if (pending?.state === "saving" || confirmLeave()) event.preventDefault(); };
   apply.onclick = () => {
     if (apply.disabled) return;
     const permissions = Object.fromEntries(categories.map(([key, input]) => [key, input.checked]));
@@ -128,10 +137,11 @@ function actPermissionControls(by, post) {
   return message => {
     if (message.type === "clear" || (["location", "ready", "running"].includes(message.type) && conversationKey !== message.conversationKey)) {
       conversationKey = message.conversationKey;
+      if (leave?.open) leave.close();
       if (dialog.open) dialog.close();
       if (message.type !== "running") settings = undefined;
     }
-    if (message.type === "running" && dialog.open) dialog.close();
+    if (message.type === "running" && dialog.open) {if (leave?.open) leave.close();dialog.close();}
     if (message.type === "ready") settings = message.actPermissions;
     if (message.type === "actPermissions" && message.conversationKey === conversationKey) {
       settings = message;

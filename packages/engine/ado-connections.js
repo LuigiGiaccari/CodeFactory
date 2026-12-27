@@ -40,6 +40,7 @@ export async function saveConnection(home,workspace,entry,remove=false) {
   const file = await outsideWorkspace(settingsPath(home),workspace);
   return updateFile(file,[],rows=>{
     const index = rows.findIndex(row=>row.name === name);
+    if (!remove && index>=0 && entry.createOnly) throw Error("That connection name is already saved. Choose another name.");
     if (remove && index < 0) throw Error("Unknown Azure DevOps connection.");
     if (index >= 0) rows.splice(index,1);
     if (next) rows.push(next);

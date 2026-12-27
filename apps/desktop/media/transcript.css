@@ -592,6 +592,9 @@
   #chat .work-title-detail { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
   #chat .work-failures { padding:3px 5px }
 }
+#chat .turn-work:not([open]) .work-failure-picker { display:none }
+#chat .work-failure-picker { width:auto; max-width:min(100%,26rem); font:500 var(--type-meta) var(--ui); padding:3px; min-height:28px }
+#transcriptResults small { max-width:50%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #chat .work-failures:hover { background: color-mix(in srgb, currentColor 16%, var(--field)) }
 #chat .work-failures:focus-visible, #chat .work-command[data-failed]:focus-visible {
   outline: 2px solid var(--focus); outline-offset: 2px;

@@ -19,7 +19,8 @@ function modelPicker(by, post, onSelect, desktop) {
   const automatic = by("modelAutomatic"), search = by("modelSearch");
   const sort = desktop && by("modelSort"), clearSearch = desktop && by("modelClearSearch");
   const fitFilter = by("modelFitFilter"), draftEstimate = by("modelDraftEstimate");
-  const replyEstimate=desktop && by("replyEstimate");
+  const replyEstimate=desktop && by("replyEstimate"), replyFilter=desktop && by("modelReplyFilter");
+  let replyOnly=false;
   const labels = {free: "Free", paid: "Paid", unknown: "Price unknown"};
   let catalog = [], favoriteModels = [], price = "all", favoritesOnly = false, fitsOnly = false;
   let imageRoutes, imageChoices = false, draft, route, routePending = false;
@@ -27,7 +28,7 @@ function modelPicker(by, post, onSelect, desktop) {
   function updateFilters() {
     for (const button of filters.querySelectorAll("button[data-filter]")) {
       const value = button.dataset.filter;
-      const pressed = value === "fit" ? fitsOnly : value === "favorites" ? favoritesOnly : price === value;
+      const pressed = value === "reply" ? replyOnly : value === "fit" ? fitsOnly : value === "favorites" ? favoritesOnly : price === value;
       button.setAttribute("aria-pressed", String(pressed));
     }
   }
@@ -248,8 +249,17 @@ function modelPicker(by, post, onSelect, desktop) {
       const description = [model.id,model.displayName,model.description,model.capabilitiesText,...(model.capabilities || [])].join(" ").toLowerCase();
       return terms.every(term=>description.includes(term));
     });
+    const replyTokens=replyEstimate?.valueAsNumber;
+    const supportsReply=model=>model.maxOutputTokens>=replyTokens;
+    if (replyFilter) {
+      replyFilter.hidden=!(draft && replyEstimate.validity.valid && Number.isFinite(replyTokens));
+      if (replyFilter.hidden) replyOnly=false;
+      replyFilter.setAttribute("aria-pressed",String(replyOnly));
+      const unknown=matches.filter(model=>!model.maxOutputTokens).length;
+      replyFilter.title="Show models that can reply with the estimated token count. "+unknown+" unknown limits excluded.";
+    }
     const visible = matches.filter(model => imageChoices ? imageRoutes.models.includes(model.id) :
-      (price === "all" || model.priceTier === price) && (!favoritesOnly || ranks.has(model.id)) && (!fitsOnly || fits(model)));
+      (price === "all" || model.priceTier === price) && (!favoritesOnly || ranks.has(model.id)) && (!fitsOnly || fits(model)) && (!replyOnly || supportsReply(model)));
     const exactName = model => query === model.id.toLowerCase() || query === model.displayName?.toLowerCase();
     visible.sort((a, b) => Number(exactName(b)) - Number(exactName(a)) || compareDraft(a,b) ||
       (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size));
@@ -281,7 +291,7 @@ function modelPicker(by, post, onSelect, desktop) {
     }
     const rows = visible.map((model, index) => rowFor(model, ranks.has(model.id), rates[index], sharedCurrency));
     list.replaceChildren(...rows);
-    const filterCount = imageChoices ? 0 : Number(price !== "all") + Number(favoritesOnly) + Number(fitsOnly);
+    const filterCount = imageChoices ? 0 : Number(price !== "all") + Number(favoritesOnly) + Number(fitsOnly) + Number(replyOnly);
     by("modelMatchCount").textContent = rows.length + (rows.length === 1 ? " model" : " models");
     if (desktop && !imageChoices && route?.shortfall) {
       by("modelRouteAction").hidden=fitsOnly && !route.directive;
@@ -318,6 +328,7 @@ function modelPicker(by, post, onSelect, desktop) {
           [labels[price],m=>price!=="all" && m.priceTier!==price,()=>{price="all";}],
           ["Favorites",m=>favoritesOnly && !ranks.has(m.id),()=>{favoritesOnly=false;}],
           ["Fits this draft",m=>fitsOnly && !fits(m),()=>{fitsOnly=false;}],
+          ["Fits reply",m=>replyOnly && !supportsReply(m),()=>{replyOnly=false;}],
         ];
         const excluded=matches.map(model=>rules.filter(([,test])=>test(model)));
         const minimum=Math.min(...excluded.map(set=>set.length));
@@ -437,7 +448,7 @@ function modelPicker(by, post, onSelect, desktop) {
   by("modelClearFilters").onclick = () => {
     if (!imageChoices) {
       price = "all";
-      favoritesOnly = fitsOnly = false;
+      favoritesOnly = fitsOnly = replyOnly = false;
       updateFilters();
     }
     if (!desktop) search.value = "";
@@ -451,6 +462,7 @@ function modelPicker(by, post, onSelect, desktop) {
     const value = button.dataset.filter;
     if (value === "favorites") favoritesOnly = !favoritesOnly;
     else if (value === "fit") fitsOnly = !fitsOnly;
+    else if (value === "reply") replyOnly = !replyOnly;
     else price = value;
     updateFilters();
     render();

@@ -1170,7 +1170,14 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #memoryRows span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; font-weight:500 }
 #memoryRows small,#memoryMatches,#memoryStatus { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #memoryRows small b { font-weight:600; white-space:nowrap; color:var(--text) }
+#memoryRows span:has(mark) { -webkit-line-clamp:5 }
 #memoryRows small { overflow-wrap:anywhere }
+#memoryDraftReview {display:grid;gap:6px;max-height:40vh;overflow:auto;margin-block:10px}
+#memoryDraftReview button {text-align:left;white-space:normal;overflow-wrap:anywhere}
+#memoryFind {flex-wrap:wrap;font-size:var(--type-meta)}
+#memoryFind button {font-size:inherit;padding:3px 6px}
+#resourceReviewList label {display:inline-flex;align-items:baseline;gap:5px;margin-inline-end:8px}
+#resourceReviewList label input {width:auto;flex:none}
 #memoryRows small:nth-child(2) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 #memoryRows button { grid-template-columns:minmax(0,1fr) }
 #memoryEditor,.memory-editor-body { display:flex; flex-direction:column }
@@ -1786,6 +1793,9 @@ main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
   display:flex; flex-direction:column; max-height:none; overflow:hidden;
   padding:0; border:1px solid var(--side-edge); border-radius:7px; background:var(--field);
 }
+#mentionKinds:not([hidden]) { display:flex; gap:4px; padding:3px 6px }
+#mentionKinds button { padding:2px 6px; font-size:var(--type-meta) }
+#mentionKinds [aria-pressed=true] { color:var(--accent); border-color:currentColor }
 #mentionStatus { order:1; padding:5px 10px; font:400 var(--type-meta) var(--ui); color:var(--secondary); overflow-wrap:anywhere }
 #composer #mentionOptions {
   max-height:calc(5 * var(--mention-height)); margin:0; overflow:auto;
@@ -2385,10 +2395,14 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   flex:1 1 14rem; text-align:left; min-width:0; white-space:normal; overflow-wrap:anywhere; padding:8px 4px 8px 0;
   font:400 var(--type-control) var(--ui);
 }
+#bookmarkConfirm:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-block:8px }
+#bookmarkForm:has(#bookmarkConfirm:not([hidden])) > div:last-child { display:none }
+#bookmarkList .bookmark-jump small { grid-column:1; font:400 var(--type-meta) var(--ui); color:var(--secondary) }
+#bookmarkPreview, #bookmarkList .bookmark-jump span:not(.bookmark-action) { white-space:pre-line }
 #bookmarkList .bookmark-jump strong { color:var(--text) }
 #bookmarkList .bookmark-jump span:not(.bookmark-action) { grid-column:1; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
 #bookmarkList .bookmark-action {
-  grid-area:1 / 2 / 3; align-self:center; display:flex; align-items:center; gap:4px;
+  grid-area:1 / 2 / 4; align-self:center; display:flex; align-items:center; gap:4px;
   font:600 var(--type-meta) var(--ui); color:var(--accent);
 }
 #bookmarkList button:hover { color:var(--text); background:var(--hover) }
@@ -2436,8 +2450,11 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #historyPreview { border-top:1px solid var(--border); padding:10px 4px; white-space:pre-wrap; overflow:auto; min-height:3rem; max-height:18vh; overflow-wrap:anywhere; user-select:text }
 .history-actions { display:flex; flex:none; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; border-block-start:1px solid var(--side-edge); padding-top:8px }
 .history-actions span { flex-basis:100%; text-align:end }
-.history-actions:has(#historyEdit:is(:hover,:focus-visible)) #historyInsertNote,
-.history-actions:not(:has(#historyEdit:is(:hover,:focus-visible))) #historyEditNote { display:none }
+.history-actions:has(:is(#historyEdit,#historyQuote):is(:hover,:focus-visible)) #historyInsertNote,
+.history-actions:not(:has(#historyEdit:is(:hover,:focus-visible))) #historyEditNote,
+.history-actions:not(:has(#historyQuote:is(:hover,:focus-visible))) #historyQuoteNote,
+.history-actions:has(#historyQuote:hover) #historyEditNote,
+.history-actions:has(#historyEdit:hover) #historyQuoteNote { display:none }
 #promptHistoryDialog:has(#historyExchange:not([hidden])) > :not(.checkout-heading,#historyExchange) { display:none }
 #historyExchange:not([hidden]) { display:flex; flex-direction:column; gap:8px; min-height:0 }
 #promptHistoryDialog .checkout-heading { gap:8px }
@@ -2462,11 +2479,14 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #pastedText .reply-quote button { margin-right:6px; padding:4px 8px; font:500 var(--type-control) var(--ui) }
 #editPasteDialog { width:min(38rem,90vw); box-sizing:border-box }
 #pastePlan,.paste-options { width:100% }
-.paste-options, #pastePlan label { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:var(--type-meta) }
+.paste-options, #pastePlan .paste-choice { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:var(--type-meta) }
 #pasteReplacement { flex:1; min-width:7rem }
 #pasteChoices { max-height:18vh; overflow:auto; margin:6px 0 }
-#pasteChoices label { flex-wrap:nowrap; padding:3px; overflow-wrap:anywhere; cursor:pointer }
+#pasteChoices .paste-choice { flex-wrap:nowrap; padding:3px; overflow-wrap:anywhere; cursor:pointer }
 #pasteChoices input { flex:none }
+#pasteChoices .paste-choice[aria-current] { outline:1px solid var(--accent); outline-offset:-1px; background:var(--hover) }
+#pasteChoices .paste-jump { flex:1; text-align:start; border:none; background:none; padding:0; font:inherit; white-space:normal }
+#pastePlanCount { color:var(--secondary); font-size:var(--type-meta); margin:4px 0 }
 #editPasteDialog:has(#pastePlan:not([hidden])) #editPasteText { max-height:20vh }
 #promptReviewChanges { border:1px solid currentColor }
 #savedRecall:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:4px; font-size:var(--type-meta) }

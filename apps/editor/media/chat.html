@@ -308,6 +308,7 @@
       </div>
     </div>
     <button id="routerResetOrder" type="button" hidden>Reset to default order</button>
+    <button id="routerUndoRemove" type="button" hidden>Undo removal</button>
     <p id="routerPool" hidden></p>
     <ol id="routerOrder" aria-label="Model order"></ol>
     <div id="routerAddRow" class="tools"><select id="routerCandidate" aria-label="Model to add"></select><button id="routerAdd" type="button">Add model</button></div>
@@ -596,7 +597,7 @@
   </fieldset><p role="status" id="lessonStatus"></p><button id="lessonClose">Close lessons</button>
 </dialog>
 <dialog id="memoryLeave" aria-labelledby="memoryLeaveTitle"><h2 id="memoryLeaveTitle">Save unsaved notes?</h2>
-<p id="memoryLeaveSummary"></p><div class="tools"><button id="memoryKeep" autofocus>Keep editing</button><button id="memoryDiscard">Discard</button><button id="memorySaveAll">Save</button></div></dialog>
+<p id="memoryLeaveSummary"></p><div id="memoryDraftReview"></div><div class="tools"><button id="memoryKeep" autofocus>Keep editing</button><button id="memoryDiscard">Discard</button><button id="memorySaveAll">Save</button></div></dialog>
 <dialog id="treesDialog" aria-labelledby="worktreesHeading">
   <div class="checkout-heading"><h2 id="worktreesHeading">Task worktrees</h2><button type="button" class="dialog-close" id="closeTrees" aria-label="Close worktrees" title="Close worktrees"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close</span></button></div>
   <div class="worktrees-body">
@@ -626,6 +627,7 @@
         <span id="treeChanges"></span>
         <button id="treeChangeToggle" type="button" aria-controls="treeSources" aria-expanded="false" hidden>Inspect changes staying in this checkout</button>
         <div id="treeSources" hidden>
+          <button type="button" id="treeRefreshChanges">Refresh changes</button>
           <div id="treeSourceList"></div>
           <div id="treeSourcePreview" hidden>
             <button type="button" id="treeSourceBack">Back to changes</button>

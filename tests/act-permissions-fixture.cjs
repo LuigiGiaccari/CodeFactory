@@ -49,6 +49,11 @@ async function verify(frame, resume) {
   assert.equal(await dialog.locator("#permissionMcp").isChecked(), false);
   await full.check();
   await dialog.getByRole("button", {name:"Cancel"}).click();
+  if (await frame.locator("#permissionLeave").count()) {
+    await frame.locator("#permissionLeave[open]").waitFor();
+    await frame.locator("#discardPermissions").click();
+    await dialog.waitFor({state:"hidden"});
+  }
   await open("Auto-allow reads, web searches");
   assert.equal(await full.isChecked(), false);
   await full.check();

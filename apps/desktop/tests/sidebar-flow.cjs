@@ -398,7 +398,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   const server=http.createServer((req,res)=>{
     visits.push(req.url);
     res.writeHead(200,{"content-type":"text/html","cache-control":"no-store"}).end(
-      "<title>"+(req.url==="/first"?"First":"Second")+"</title><p>Documentation</p>");
+      "<title>"+(req.url==="/first"?"First":"Second")+"</title><p>Documentation</p><p>Item one. Item two.</p>");
   });
   server.listen(0,"127.0.0.1");
   await once(server,"listening");
@@ -492,6 +492,15 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await page.locator("#sidePageQuery").fill("nowhere");
     await page.locator("#sidePageMatches").filter({hasText:"No matches"}).waitFor();
     assert.ok(await page.locator("#sidePageNext").isDisabled());
+    await page.locator("#sidePageQuery").fill("Item");
+    const matches=page.locator("#sidePageMatches");
+    await matches.filter({hasText:"1 of 2"}).waitFor();
+    await page.locator("#sidePageNext").click();
+    await matches.filter({hasText:"2 of 2"}).waitFor();
+    const beforeReload=visits.length;
+    await page.locator("#sideReload").click();
+    await eventually(()=>visits.length>beforeReload);
+    await matches.filter({hasText:"2 of 2"}).waitFor();
     await page.locator("#sidePageQuery").fill("Documentation");
     await page.locator("#sidePageMatches").filter({hasText:"1 of 1"}).waitFor();
     await page.locator("#sideAddress").fill(base+"/abandoned");

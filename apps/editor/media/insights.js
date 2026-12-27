@@ -457,7 +457,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
   function applyFilters() {
     dismissSubset();
     broaden.hidden=true;
-    const query=pathFilter.value.trim().replaceAll("\\","/").toLowerCase();
+    const query=pathFilter.value.trim().replaceAll("\\","/").replace(/^(?:\.\/)+/,"").toLowerCase();
     const active=!!(query || stage.value || filter.value);
     let visible=0,hiddenSelected=0,canSelect=false,canClear=false,previous;
     for (const row of rows) {
@@ -808,7 +808,8 @@ function gitReviewControls(by,post,appendFinding,desktop) {
         label.className="git-change";
         input.type="checkbox";
         input.onchange=()=>{
-          omissions.delete(item.id);
+          // An unchecked patch can come back with its saved hunk exclusions.
+          // The engine validates the saved stamp before applying them.
           if (!input.checked && expandFile===item.id) expandFile=undefined;
           preview(selected(),150);
         };
@@ -993,7 +994,6 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     for (const row of rows) if (!row.input.disabled && !row.label.hidden) {
       row.input.checked=button===all;
       if (desktop && !row.input.checked && expandFile===row.id) expandFile=undefined;
-      omissions.delete(row.id);
     }
     preview(selected());
   };
@@ -1112,8 +1112,10 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     if (m.type==="gitReviewPreviewResult" && dialog.open && subsetIds && m.ticket===subsetTicket) {
       const changed=!m.error && (m.selected!==subsetIds.length || m.files.some(item=>item.resetHunks));
       if (!confirmPanel.hidden && !confirmVisible.hidden) {
+        // A deferred patch may only acquire a stamp in this smaller preview.
+        // The confirmed ticket binds the run to that freshly read revision.
         const updated=changed || (!m.error && m.files.some(item=>item.selected &&
-          !rows.some(row=>row.id===item.id && row.stamp===item.stamp && subsetIds.includes(item.id))));
+          !rows.some(row=>row.id===item.id && (!row.stamp || row.stamp===item.stamp) && subsetIds.includes(item.id))));
         confirmVisible.disabled=!!m.error || updated || !m.coverage?.hunks;
         confirmedVisible=confirmVisible.disabled ? undefined : m;
         confirmVisible.textContent=m.error || (updated ? "Changes detected · Refresh" : !m.coverage?.hunks ? "No visible hunks" :
@@ -1348,9 +1350,13 @@ function inferenceHistory(by,desktop) {
   function compare(call) {
     const pin=by("pinCall"), comparison=by("callComparison");
     pin.hidden=!call && !baseline;
-    pin.textContent=baseline ? "Unpin #"+baseline.index : "Pin call";
+    pin.textContent=baseline ? "Unpin #"+baseline.index : call ? "Pin #"+call.index : "Pin call";
     pin.title=baseline ? "Clear comparison" : "Pin the selected call, then choose another one to compare";
-    pin.onclick=()=>{baseline=baseline ? undefined : call; compare(call); onSelectionChange?.();};
+    pin.onclick=()=>{
+      pendingPin=undefined;
+      baseline=baseline ? undefined : call;
+      compare(call); editActions(); onSelectionChange?.();
+    };
     for (const bar of chart.children) {
       if (baseline && Number(bar.dataset.index)===baseline.index) {
         bar.dataset.pinned="true";
@@ -1449,7 +1455,14 @@ function inferenceHistory(by,desktop) {
   // Retain navigation only. Request bodies and provider records are fetched
   // again with the current conversation key and the normal ticket checks.
   const views=new Map();
-  let activeKey, priorFailures, priorJump, restoring, lastScroll, lookup;
+  let activeKey, priorFailures, priorJump, restoring, lastScroll, lookup, pendingPin, filteredPages;
+  function editActions() {
+    const id=by("callNumber").valueAsNumber, pin=by("findAndPinCall");
+    const editing=!by("findCall").hidden;
+    by("cancelCallEdit").hidden=!editing;
+    pin.hidden=!editing || !!baseline || !Number.isSafeInteger(id) || id<1 || (ledgerSize!=null && id>ledgerSize);
+    if (!pin.hidden) pin.textContent="Go and pin #"+id;
+  }
   function remember() {
     return {selected,cursor,back:[...back],model:selector.value,order:order?.value,failedOnly,
       scroll:chart.clientWidth ? {left:chart.scrollLeft,top:chart.scrollTop} : lastScroll,
@@ -1472,7 +1485,7 @@ function inferenceHistory(by,desktop) {
     by("revealCall").hidden=true;
     by("callNotice").textContent="";
     by("revealCall").onclick=null;
-    lookup=undefined;
+    lookup=pendingPin=filteredPages=undefined;
   }
   function clearJump() {
     if (!desktop) return;
@@ -1532,6 +1545,10 @@ function inferenceHistory(by,desktop) {
     }
     const mix=breakdown(call?.usage,call?.tokenMix,true);
     if (desktop) {
+      if (call && call.index===pendingPin) {
+        baseline=call;
+        pendingPin=undefined;
+      }
       compare(call);
       by("currentCall").textContent=call ? "Selected #"+call.index : "";
       onSelectionChange?.();
@@ -1541,6 +1558,7 @@ function inferenceHistory(by,desktop) {
         input.value=selected ?? "";
         by("findCall").hidden=true;
       }
+      editActions();
       const summaryRow=currentModels?.find(m=>modelKey(m.model)===selector.value) ?? cost;
       const total=ranked ? rankedCount : failedOnly ? summaryRow?.failedCalls : summaryRow?.calls;
       // Chronological pages load newest first, in complete blocks of 100 matches.
@@ -1718,7 +1736,8 @@ function inferenceHistory(by,desktop) {
       onSelectionChange=onChange;
       function reloadFilter(temporary=false) {
         restoring=undefined;
-        if (temporary!==true) { priorFailures=undefined; clearJump(); }
+        clearLookup();
+        if (temporary!==true) priorFailures=undefined;
         showTotals();
         loadingFilter=true;
         selected=cursor=earlier=undefined; back=[]; page=[];
@@ -1726,6 +1745,7 @@ function inferenceHistory(by,desktop) {
         fetchPage(undefined,"filter");
       }
       failed[desktop ? "onchange" : "onclick"]=()=>{
+        clearLookup();
         if (desktop && failedOnly && priorFailures) {
           restore(priorFailures);
           priorFailures=undefined;
@@ -1751,9 +1771,19 @@ function inferenceHistory(by,desktop) {
         input.oninput=()=>{
           by("findCall").hidden=input.valueAsNumber===selected;
           clearLookup();
+          editActions();
+        };
+        by("cancelCallEdit").onclick=()=>{
+          input.value=selected ?? "";
+          by("findCall").hidden=true;
+          clearLookup(); editActions(); input.focus();
         };
         input.onkeydown=event=>{
           if (event.key==="Enter") { event.preventDefault(); by("findCall").click(); }
+          if (event.key==="Escape" && !by("findCall").hidden) {
+            event.preventDefault(); event.stopPropagation();
+            by("cancelCallEdit").click();
+          }
         };
         function step(delta) {
           const index=page.findIndex(call=>call.index===selected);
@@ -1768,13 +1798,16 @@ function inferenceHistory(by,desktop) {
         }
         by("previousCall").onclick=()=>step(-1);
         by("nextCall").onclick=()=>step(1);
-        by("findCall").onclick=()=>{
+        by("findAndPinCall").onclick=()=>findCall(true);
+        by("findCall").onclick=()=>findCall(false);
+        function findCall(pin) {
           const id=input.valueAsNumber;
           input.oninput();
           if (!Number.isSafeInteger(id) || id<1) {
             by("callNotice").textContent="Enter a positive call number.";
             return;
           }
+          if (pin) pendingPin=id;
           const existing=page.find(call=>call.index===id);
           if (existing) {
             select(existing);
@@ -1785,7 +1818,7 @@ function inferenceHistory(by,desktop) {
           // Use the same 100-call boundaries as regular chronological browsing.
           const upper=id<=ledgerSize ? ledgerSize-100*Math.floor((ledgerSize-id)/100) : id;
           fetchPage(upper,"locate");
-        };
+        }
         by("returnToCalls").onclick=()=>{
           if (!priorJump) return;
           restore(priorJump);
@@ -1820,6 +1853,7 @@ function inferenceHistory(by,desktop) {
     },
     filterError(message) { loadingFilter=false;draw();by("inferencePage").textContent=message; },
     lookupFailed() {
+      pendingPin=filteredPages=undefined;
       if (lookup) by("callNotice").textContent="Call number outside the recorded history.";
     },
     showRank(m) {
@@ -1840,7 +1874,7 @@ function inferenceHistory(by,desktop) {
       if (!lookup) return;
       const call=m.inferences?.find(row=>row.index===lookup);
       const note=by("callNotice"), reveal=by("revealCall");
-      if (!call) { note.textContent="No individual record for #"+lookup+"."; return; }
+      if (!call) { pendingPin=undefined; note.textContent="No individual record for #"+lookup+"."; return; }
       const blocked=[selector.value && modelKey(call.model)!==selector.value && "model",
         failedOnly && call.status!=="failed" && "failed calls"].filter(Boolean);
       reveal.textContent="Show temporarily";
@@ -1860,7 +1894,13 @@ function inferenceHistory(by,desktop) {
         chart.querySelector('[aria-pressed=true]')?.scrollIntoView({block:"nearest"});
       };
       if (!blocked.length && !order.value && !selector.value && !failedOnly) reveal.onclick();
-      else if (!blocked.length && order.value && !outsideFilter(call)) {
+      else if (!blocked.length && !order.value) {
+        // Keep only cursors while seeking a page in the current filtered
+        // chronology. Install the new page and its navigation together.
+        filteredPages=[];
+        note.textContent="Locating #"+lookup+" in these results…";
+        fetchPage(undefined,"filteredJump");
+      } else if (!blocked.length && order.value && !outsideFilter(call)) {
         const score=order.value==="duration" ? call.durationMs : order.value==="tokens" ? numericTokens(call) : call.cost?.amount;
         reveal.textContent="Show chronologically";
         note.textContent="Locating #"+lookup+" in this ranking…";
@@ -1871,6 +1911,27 @@ function inferenceHistory(by,desktop) {
         reveal.hidden=false;
       }
     },
+    showFiltered(m,fetchPage) {
+      if (!lookup || !filteredPages) return;
+      if (!m.inferences?.some(call=>call.index===lookup)) {
+        if (m.before!=null && m.before>=lookup && (m.requestedBefore==null || m.before<m.requestedBefore)) {
+          filteredPages.push(m.requestedBefore);
+          fetchPage(m.before,"filteredJump");
+        } else {
+          filteredPages=pendingPin=undefined;
+          by("callNotice").textContent="This call is no longer in these results.";
+        }
+        return;
+      }
+      priorJump ??= {...remember(),priorFailures};
+      by("returnToCalls").hidden=false;
+      back=filteredPages;
+      filteredPages=undefined;
+      selected=lookup;
+      this.show(m,"filteredJump");
+      chart.querySelector('[aria-pressed=true]')?.scrollIntoView({block:"nearest"});
+      by("callNotice").textContent="Showing #"+lookup+" in these results.";
+    },
     show(m,direction) {
       loadingFilter=false;
       const stepping=direction==="stepOlder" || direction==="stepNewer";
@@ -1878,7 +1939,7 @@ function inferenceHistory(by,desktop) {
       if (order?.value) back=[];
       else if (direction==="older") back.push(cursor);
       else if (direction==="newer") back.pop();
-      else if (direction!=="restore") back=[];
+      else if (direction!=="restore" && direction!=="filteredJump") back=[];
       if (m.matchingTotals || !direction || direction==="filter") showTotals(m.matchingTotals);
       if (m.cost) cost=m.cost;
       rankStart=m.rankStart;
@@ -2199,7 +2260,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     if (desktop && m.type==="callExportStatus") by("exportCallStatus").textContent=m.text;
     if (m.ticket!=null && m.ticket!==ticket) return;
     if (m.type==="requestInsightsError") {
-      if (direction==="locate" || direction==="rankJump") {
+      if (direction==="locate" || direction==="rankJump" || direction==="filteredJump") {
         pending=false; direction=undefined;
         history.lookupFailed();
         updateLive();
@@ -2219,8 +2280,9 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     pending=false;
     const navigation=direction; direction=undefined;
     if (m.cost) cost=m.cost;
-    if (navigation==="locate" || navigation==="rankJump") {
+    if (navigation==="locate" || navigation==="rankJump" || navigation==="filteredJump") {
       if (navigation==="locate") history.locate(m,page);
+      else if (navigation==="filteredJump") history.showFiltered(m,page);
       else history.showRank(m);
       describeExport();
       updateLive();

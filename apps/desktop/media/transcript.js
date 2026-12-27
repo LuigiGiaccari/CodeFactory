@@ -215,7 +215,7 @@ function createDesktopTranscript(chat, openRestart) {
     details.showModal();
   }
 
-  function tableSearch(dialog, grid, wrapper, close, setCopyRows, view, resetColumns, selectedColumns) {
+  function tableSearch(dialog, grid, wrapper, close, setCopyRows, view, resetColumns, selectedColumns, origin) {
     const toolbar=element("div","expanded-table-tools");
     const button=(label,title,action)=>{
       const control=element("button","side-small",label);
@@ -261,7 +261,13 @@ function createDesktopTranscript(chat, openRestart) {
       query.focus();
     });
     useHeader.hidden=true;
-    panel.append(useHeader);
+    const returnHit=button("Return to match","Return to table match",()=>move(0));
+    returnHit.hidden=true;
+    const chooseHeader=element("select");
+    chooseHeader.setAttribute("aria-label","Matched headings");
+    chooseHeader.hidden=true;
+    chooseHeader.onchange=()=>targetHeading(grid.tHead.rows[0].cells[Number(chooseHeader.value)]);
+    panel.append(chooseHeader,useHeader,returnHit);
     const restore=button("Back to filtered table","Back to filtered table",()=>{});
     restore.hidden=true;
     function readRecord(row) {
@@ -295,6 +301,7 @@ function createDesktopTranscript(chat, openRestart) {
       row.focus({preventScroll:true});
     }
     function highlightRow(row) {
+      if (panel.hidden) read.setAttribute("aria-label",read.textContent="Read row");
       const group=groups.find(g=>g.block.closest("tr")===row);
       if (group) {
         if (row!==activeRow) index=group.first;
@@ -302,6 +309,11 @@ function createDesktopTranscript(chat, openRestart) {
       } else {
         activeRow?.removeAttribute("data-table-match");
         activeRow=row;
+        returnHit.hidden=panel.hidden || !total;
+        if (!returnHit.hidden) {
+          count.textContent="Outside matches";
+          returnHit.textContent="Return to "+(total===1 && query.value.length<=34 ? query.value : "hit "+(index+1));
+        }
         CSS.highlights.delete("table-current");
         activeRow.setAttribute("data-table-match","");
         row.scrollIntoView({block:"center",inline:"nearest"});
@@ -313,6 +325,7 @@ function createDesktopTranscript(chat, openRestart) {
       hide();
       sortRows(-1,"none");
       resetColumns();
+      read.setAttribute("aria-label",read.textContent="Read first row");
       wrapper.scrollTo(0,0);
     });
     function inspect(event) {
@@ -326,6 +339,7 @@ function createDesktopTranscript(chat, openRestart) {
     let matchingRows;
     let groups=[], total=0, index=0, activeRow;
     function move(step) {
+      returnHit.hidden=true;
       activeRow?.removeAttribute("data-table-match");
       activeRow=undefined;
       CSS.highlights.delete("table-current");
@@ -337,6 +351,8 @@ function createDesktopTranscript(chat, openRestart) {
       index=(index+step+total)%total;
       count.textContent=(index+1)+" of "+total;
       const group=groups.find(g=>index<g.first+g.offsets.length);
+      const chosenHeader=group.block.closest("th");
+      if (chosenHeader) targetHeading(chosenHeader);
       activeRow=group.block.closest("tr");
       activeRow?.setAttribute("data-table-match","");
       const range=renderedTextRange(group,group.offsets[index-group.first],query.value.length);
@@ -344,6 +360,11 @@ function createDesktopTranscript(chat, openRestart) {
       current.priority=4;
       CSS.highlights.set("table-current",current);
       revealTranscriptMatch(wrapper,group,range);
+    }
+    function targetHeading(heading) {
+      useHeader.dataset.column=heading.cellIndex;
+      useHeader.textContent="Search "+(heading.textContent.trim() || "column "+(heading.cellIndex+1));
+      useHeader.title="Search in "+heading.textContent;
     }
     function filterRows() {
       only.disabled=!query.value;
@@ -366,7 +387,8 @@ function createDesktopTranscript(chat, openRestart) {
       const pattern=query.value && new RegExp(mode.value==="exact" ? "^"+literal+"$" : literal,"giu");
       groups=pattern ? renderedTextMatches(grid,pattern,"td,th") : [];
       if (column.value) groups=groups.filter(group=>group.block.closest("td,th").cellIndex===Number(column.value));
-      const heading=groups.find(group=>group.block.closest("th"))?.block.closest("th");
+      const headings=groups.filter(group=>group.block.matches("th")).map(group=>group.block);
+      const heading=headings[0];
       if (only.checked) groups=groups.filter(group=>group.block.closest("td"));
       total=0;
       for (const group of groups) {
@@ -377,6 +399,14 @@ function createDesktopTranscript(chat, openRestart) {
       if (kept) index=kept.first+kept.offsets.indexOf(offset);
       else if (current) index=0;
       else index=Math.min(index,Math.max(0,total-1));
+      if (origin && groups.length) {
+        const match=groups.find(g=>g.block===origin.cell);
+        if (match) {
+          const occurrence=match.offsets.indexOf(origin.offset);
+          index=match.first+Math.max(0,occurrence);
+        }
+        origin=undefined;
+      }
       filterRows();
       reset.hidden=!query.value && !column.value && mode.value==="contains" && !only.checked;
       CSS.highlights.set("table-results",transcriptHighlights(groups,query.value.length));
@@ -384,10 +414,16 @@ function createDesktopTranscript(chat, openRestart) {
       useHeader.hidden=!(heading && !matchingRows?.length);
       read.textContent=useHeader.hidden ? "Read row" : "Read first row";
       read.setAttribute("aria-label",read.textContent);
+      chooseHeader.hidden=useHeader.hidden || !only.checked || headings.length<2;
       if (!useHeader.hidden) {
-        count.textContent="Column heading matched · 0 data rows";
-        useHeader.dataset.column=heading.cellIndex;
-        useHeader.title="Search in "+heading.textContent;
+        count.textContent=headings.length===1 ? "Column heading matched · 0 data rows" : headings.length+" headings · 0 data rows";
+        const selected=headings.find(cell=>cell===current?.block || String(cell.cellIndex)===useHeader.dataset.column);
+        const target=only.checked ? selected || heading : groups.find(group=>index<group.first+group.offsets.length).block;
+        if (!chooseHeader.hidden) {
+          chooseHeader.replaceChildren(...headings.map(cell=>new Option(cell.textContent.trim(),String(cell.cellIndex))));
+          chooseHeader.value=String(target.cellIndex);
+        }
+        targetHeading(target);
       }
     }
     // Keep source indices stable for lossless Markdown copy and restore the
@@ -449,6 +485,10 @@ function createDesktopTranscript(chat, openRestart) {
       only.checked=false;
       filterRows();
       activeRow?.removeAttribute("data-table-match");
+      activeRow=undefined;
+      groups=[];
+      total=index=0;
+      returnHit.hidden=true;
       CSS.highlights.delete("table-current");
       CSS.highlights.delete("table-results");
     }
@@ -617,6 +657,21 @@ function createDesktopTranscript(chat, openRestart) {
     let view={};
     expand.onclick = () => {
       if (view.rows!==grid.rows.length || view.signature!==grid.textContent) view={};
+      // Capture the source cell before moving its DOM nodes into the dialog.
+      const current=CSS.highlights.get("transcript-current")?.values().next().value;
+      let origin;
+      if (current && grid.contains(current.startContainer)) {
+        const cell=current.startContainer.parentElement.closest("td,th");
+        const prefix=new Range();
+        prefix.selectNodeContents(cell);
+        prefix.setEnd(current.startContainer,current.startOffset);
+        origin={cell,offset:prefix.toString().length};
+        view={...view,open:true,query:current.toString(),column:"",mode:"contains",only:false,index:0};
+        delete view.left;
+        delete view.top;
+        CSS.highlights.delete("transcript-current");
+        CSS.highlights.delete("transcript-results");
+      }
       const dialog = element("dialog","expanded-table");
       dialog.setAttribute("aria-label","Expanded table");
       const close = element("button","side-small","Close table");
@@ -632,7 +687,7 @@ function createDesktopTranscript(chat, openRestart) {
       view.inlineLeft=scrollLeft;
       wrapper.replaceWith(spacer);
       spacer.after(dialog);
-      dialog.append(tableSearch(dialog,grid,wrapper,close,setCopyRows,view,resetColumns,selectedColumns),wrapper);
+      dialog.append(tableSearch(dialog,grid,wrapper,close,setCopyRows,view,resetColumns,selectedColumns,origin),wrapper);
       expand.hidden = true;
       setCopyRows(filtered);
       dialog.onclose = () => {
@@ -648,7 +703,7 @@ function createDesktopTranscript(chat, openRestart) {
       dialog.dispatchEvent(new Event("restore-view"));
       const {stops}=columnStops();
       const start=column>0 ? stops[Math.min(column-1,stops.length-1)] : scrollLeft;
-      wrapper.scrollTo(view.left ?? start,view.top ?? scrollTop);
+      if (!origin) wrapper.scrollTo(view.left ?? start,view.top ?? scrollTop);
       if (!view.open) wrapper.focus({preventScroll:true});
     };
     const trigger = element("button","transcript-copy","Copy table");
@@ -905,8 +960,7 @@ function createDesktopTranscript(chat, openRestart) {
     summary.append(label);
     panel.append(summary);
     const body=element("div","work-body");
-    const outputs=[],failures=[];
-    let diagnostic;
+    const outputs=[],failures=[],diagnostics=[];
     const links=element("div","work-links");
     // Files must stay searchable even before delivery evidence is requested.
     body.append(links);
@@ -953,10 +1007,11 @@ function createDesktopTranscript(chat, openRestart) {
       // Keep each stream intact for copying and search. Lead with the stream
       // containing the diagnostic, falling back to stderr for unclassified output.
       const target=failed ? jobFailureTarget(streams.map(key=>command[key])) : null;
-      if (heading===failures[0]) diagnostic=workFailureExcerpt(target,outcome);
+      if (failed) diagnostics.push(workFailureExcerpt(target,outcome));
       if (target?.diagnostic && target.partIndex===1) streams.reverse();
       for (const [index,stream] of streams.entries()) {
         const output=element("pre","work-output",command[stream]);
+        output.dataset.source=command.command+" · "+(command.combinedOutput ? "output" : stream);
         container.append(element("div","work-stream",command.combinedOutput ? "Combined output" : stream),output);
         outputs.push([output,command[stream],index===0 && target?.diagnostic ? target.offset : 0]);
       }
@@ -973,7 +1028,7 @@ function createDesktopTranscript(chat, openRestart) {
       if (command.truncated) container.append(element("div","work-stream","Output truncated"));
     }
     if (failures.length) {
-      const target=failures[0];
+      let target=failures[0];
       target.id="work-failure-"+ ++nextFailureId;
       target.tabIndex=-1;
       const jump=element("button","work-failures",failures.length+" failed");
@@ -1015,7 +1070,27 @@ function createDesktopTranscript(chat, openRestart) {
         revealFailure();
       };
       if (failures.length===commands.length) count.classList.add("work-all-failed");
-      label.append(jump,element("span","work-diagnostic",diagnostic));
+      const diagnostic=element("span","work-diagnostic",diagnostics[0]);
+      label.append(jump,diagnostic);
+      if (failures.length>1) {
+        const choose=element("select","work-failure-picker");
+        choose.setAttribute("aria-label","Jump to failed command");
+        for (const [i,section] of failures.entries()) {
+          section.tabIndex=-1;
+          if (!section.id) section.id="work-failure-"+ ++nextFailureId;
+          const name=section.querySelector("code").textContent;
+          choose.add(new Option((i+1)+" · "+name+" · "+section.querySelector(".work-exit").textContent,String(i)));
+        }
+        choose.onclick=event=>event.stopPropagation();
+        choose.onchange=()=>{
+          target=failures[choose.selectedIndex];
+          jump.setAttribute("aria-controls",target.id);
+          diagnostic.textContent=diagnostics[choose.selectedIndex];
+          jump.title="Jump to failed command "+(choose.selectedIndex+1)+" of "+failures.length+" and its recorded output";
+          jump.click();
+        };
+        label.append(choose);
+      }
     }
     panel.append(body);
     function populateOutputs() {

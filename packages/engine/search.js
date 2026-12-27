@@ -127,8 +127,11 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
     fileGlob.split(",").map(token=>token.trim()) : [fileGlob];
   if (patterns.length>1 && (fileGlob.length>256 || patterns.includes("")))
     throw Error("Separate filename patterns with commas, for example *.js, *.ts. Remove empty patterns.");
-  const matchers=patterns.map(filenameFilter);
-  const includeFile=name=>matchers.some(match=>match(name));
+  const ignore=pattern=>previewLocations && typeof pattern==="string" && pattern.startsWith("!");
+  if (previewLocations && patterns.includes("!")) throw Error("Enter a filename pattern after ! to exclude files.");
+  const exclusions=patterns.filter(ignore).map(pattern=>filenameFilter(pattern.slice(1)));
+  const matchers=patterns.filter(pattern=>!ignore(pattern)).map(filenameFilter);
+  const includeFile=name=>(!matchers.length || matchers.some(match=>match(name))) && !exclusions.some(match=>match(name));
   if (selectedPath !== undefined && (!previewLocations || mode !== "text" || typeof selectedPath !== "string" ||
       selectedPath.split("/").some(part => !part || excludedPart(part) || /[\\:\p{Cc}]/u.test(part))))
     throw new Error("Choose a visible file in the current workspace.");

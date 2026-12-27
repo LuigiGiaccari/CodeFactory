@@ -9,6 +9,8 @@ exports.verify=async function verify(page,desktop=false) {
   await dialog.getByLabel("Collection URL").fill("https://ado.example.invalid/tfs/Collection");
   if (desktop) {
     await dialog.locator("#adoCollection").fill("https://ado.example.invalid/tfs/Collection/Sample/_git/example");
+    await dialog.getByRole("button",{name:"Save connection"}).click();
+    assert.match(await dialog.locator("#adoStatus").innerText(),/before saving/);
     await dialog.locator("#adoCollectionHint button").click();
     assert.equal(await dialog.locator("#adoRepository").inputValue(),"example");
     assert.equal(await dialog.locator("#adoCollection").inputValue(),"https://ado.example.invalid/tfs/Collection");
@@ -31,6 +33,14 @@ exports.verify=async function verify(page,desktop=false) {
   await dialog.locator("#adoStatus").filter({hasText:"Saved."}).waitFor();
   assert.equal(await dialog.getByLabel("Connection",{exact:true}).inputValue(),"sample");
   if (desktop) {
+    await dialog.locator("#adoSaved").selectOption("");
+    await dialog.locator("#adoName").fill("sample");
+    await dialog.locator("#adoCollection").fill("https://dev.azure.com/West");
+    await dialog.getByRole("button",{name:"Save connection"}).click();
+    assert.match(await dialog.locator("#adoStatus").innerText(),/already points/);
+    await dialog.locator("#adoSaved").selectOption("sample");
+    await page.locator("#settingsDiscard").click();
+    assert.equal(await dialog.locator("#adoCollection").inputValue(),"https://ado.example.invalid/tfs/Collection");
     await dialog.locator("#adoCollection").fill("https://ado.example.invalid/tfs/NewCollection");
     await dialog.locator("#adoSaved").selectOption("");
     await page.locator("#settingsKeepEditing").click();

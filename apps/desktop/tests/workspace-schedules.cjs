@@ -108,6 +108,15 @@ module.exports = async function workspaceSchedules(executablePath) {
         left===bounds(".schedule-prompt").left && left===bounds(".agenda-meta small").left;
     })),"Readiness sits under the time and the title, message and recurrence line up");
     const query=manager.locator("#workspaceScheduleQuery"), readiness=manager.locator("#workspaceScheduleReadiness");
+    const clockAt=at=>[new Date(at).getHours(),new Date(at).getMinutes(),new Date(at).getSeconds()]
+      .map(value=>String(value).padStart(2,"0")).join(":");
+    await query.fill("Build review "+clockAt(local.schedule.nextAt));
+    assert.equal(await rows.count(),1);
+    await query.fill("Build review "+clockAt(local.schedule.nextAt+45*60000));
+    assert.equal(await rows.count(),0);
+    await manager.locator("#scheduleOccurrence").selectOption("any");
+    assert.match(await first.innerText(),/Run 2/);
+    await manager.locator("#scheduleOccurrence").selectOption("next");
     await query.fill("delivery release");
     assert.equal(await rows.count(),1);
     assert.match(await first.innerText(),/Weekly release/);
@@ -392,6 +401,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     await manager.locator(".agenda-stagger").click();
     await stagger.locator("#staggerKeep").selectOption(later.schedule.id);
     await stagger.locator("#staggerApply").click();
+    await manager.locator("#staggerMoved summary").click();
+    assert.equal(await manager.locator("#staggerMoved li").count(),1);
     await manager.locator("#undoStagger").click();
     await manager.locator("#workspaceScheduleStatus").filter({hasText:"Restored 1"}).waitFor();
     assert.equal((await scheduledFollowup(projectHome,coincident.owner)).nextAt,later.schedule.nextAt);

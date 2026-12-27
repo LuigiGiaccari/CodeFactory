@@ -187,6 +187,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     splitRange.pieces=pieces;
     if (resuming?.path===path && resuming.repository===(repository || "")) {
       const match=pieces.find(p=>p.first===resuming.first);
+      splitRange.restore=resuming;
       resuming=undefined;
       if (match) { showPart(match);return; }
     }
@@ -203,6 +204,15 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     }
     status.append(choices);
   }
+  function covered({path,repository,revision,startLine,endLine}) {
+    return draft.find(({excerpt:e})=>e && e.path===path && (e.repository||"")===(repository||"") &&
+      e.revision===revision && e.lines[0]<=startLine && e.lines.at(-1)>=endLine &&
+      e.lines.length===e.lines.at(-1)-e.lines[0]+1)?.id;
+  }
+  function review(id) {
+    const chip=[...by("attachment").children].find(node=>node.dataset.id===id);
+    chip?.querySelector(".attachment-open")?.click();
+  }
   function offerRange(file,start,end) {
     const ticket=previewVersion, location=referenceFor(start,end)+(column ? ":"+column : "");
     const {path,repository}=results.children[selected].dataset;
@@ -210,8 +220,8 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     const slots=8-draft.length;
     const split=splitRange, current=split?.pieces?.find(part=>part.first===start && part.last===end);
     const sameFile=draft.filter(({excerpt:e})=>e && e.path===path && (e.repository||"")===(repository||""));
-    const covered=new Set(sameFile.flatMap(({excerpt:e})=>e.revision===file.revision ? e.lines : []));
-    const gaps=part=>uncoveredLines(part,covered);
+    const presentLines=new Set(sameFile.flatMap(({excerpt:e})=>e.revision===file.revision ? e.lines : []));
+    const gaps=part=>uncoveredLines(part,presentLines);
     const missing=gaps({first:start,last:end});
     const present=!missing.length, partial=missing.length>1 || missing.length && (missing[0].first!==start || missing[0].last!==end);
     const exact=sameFile.some(({excerpt:e})=>e.revision===file.revision && e.lines.length===end-start+1 && e.lines.every((n,i)=>n===start+i));
@@ -222,12 +232,62 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     add.title=present ? "This range is already in your draft." : slots<missing.length ? "Remove an attachment to make room." :
       partial ? "Add "+missing.map(p=>p.first+"–"+p.last).join(", ") : "Attach these lines without sending your draft";
     if (partial) notice.textContent+=" · Missing "+missing.map(p=>p.first+"–"+p.last).join(", ");
+    const buttonFor=(label,action)=>{
+      const button=document.createElement("button");
+      button.type="button";
+      button.textContent=label;
+      button.onclick=action;
+      partBar.hidden=false;
+      partBar.append(button);
+      return button;
+    };
+    const inspect=(id,label)=>buttonFor(label,()=>{dialog.close();review(id);});
+    const old=sameFile.find(item=>item.excerpt.revision!==file.revision);
+    if (!current && old) {
+      const lines=old.excerpt.lines;
+      status.textContent="File changed · The draft has older lines "+lines[0]+"–"+lines.at(-1)+". Review before adding more.";
+      add.hidden=add.disabled=true;
+      inspect(old.id,"Review older attachment");
+      buttonFor("Cancel",()=>dialog.close());
+    } else if (present) {
+      const id=covered({path,repository,revision:file.revision,startLine:start,endLine:end});
+      if (id) inspect(id,"View in draft");
+    } else if (!current && partial) {
+      // Only a whole, current batch entirely inside the selection can be
+      // replaced. Never discard padded lines, boundaries or other files.
+      const originals=sameFile.filter(({excerpt:e})=>e.lines[0]>=start && e.lines.at(-1)<=end);
+      const batch=originals[0]?.excerpt.batch;
+      if (batch && originals.length>1 && draft.filter(item=>item.excerpt?.batch===batch).length===originals.length &&
+          originals.every(({excerpt:e})=>e.batch===batch && !e.padding && !e.excluded?.length)) {
+        const lines=file.text.split(/\r\n?|\n/), base=file.firstLine || 1;
+        const tokens=ns=>Math.ceil(new TextEncoder().encode(ns.map(n=>lines[n-base]).join("\n")).length/4);
+        const delta=tokens(Array.from({length:end-start+1},(_,i)=>start+i))-
+          originals.reduce((total,row)=>total+tokens(row.excerpt.lines),0);
+        const prompt=notice.textContent;
+        const combine=buttonFor("Combine "+originals.length+" excerpts",()=>{
+          const count=missing.reduce((total,p)=>total+p.last-p.first+1,0);
+          notice.textContent=prompt+" · Add "+count+" lines · ≈"+(delta>=0?"+":"")+delta+" tokens";
+          combine.hidden=add.hidden=true;
+          accept.hidden=cancel.hidden=false;
+          accept.focus();
+        });
+        const accept=buttonFor("Replace "+originals.length+" with 1",()=>
+          submit([{first:start,last:end}],{batch,ids:originals.map(item=>item.id),consolidate:true}));
+        const cancel=buttonFor("Cancel",()=>{
+          notice.textContent=prompt;
+          combine.hidden=add.hidden=false;
+          accept.hidden=cancel.hidden=true;
+          combine.focus();
+        });
+        accept.hidden=cancel.hidden=true;
+      }
+    }
     if (current) {
       partBar.hidden=false;
       const pending=split.pieces.filter(part=>gaps(part).length);
       const allGaps=pending.flatMap(gaps);
       if (pending.length) savedPlan={chat:chatKey(),scope:by("quickOpenRepository").value,query:referenceFor(split.start,split.end),
-        first:start,repository:repository||"",path};
+        first:start,repository:repository||"",path,revision:file.revision};
       else savedPlan=undefined;
       status.textContent="Requested "+split.start+"–"+split.end+" · "+(split.pieces.length-pending.length)+
         " of "+split.pieces.length+" attached · "+slots+" free slots";
@@ -235,11 +295,22 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       const key=JSON.stringify([path,repository,file.revision]);
       if (split.key!==key) {split.key=key;split.choices=new Map();}
       const choices=split.choices, subset=allGaps.length>slots && slots>0 && !stale;
+      const restored=split.restore;
+      split.restore=undefined;
+      const resumeChecks=new Set(restored?.revision===file.revision ? restored.choices : []);
+      if (restored?.choices?.length && !resumeChecks.size) status.textContent+=" · File changed. Review your checks again.";
       const select=document.createElement("button");
       select.type="button";
       const checked=()=>[...choices.values()].flatMap(v=>v.ranges);
+      const single=add.textContent,singleTitle=add.title;
       function syncSubset() {
         const used=checked().length;
+        if (savedPlan && ticket===previewVersion) savedPlan.choices=[...choices.keys()];
+        add.disabled=present || slots<missing.length+used || choices.has(start);
+        select.toggleAttribute("data-checked",!!used);
+        add.textContent=used && !present ? "Add preview only" : single;
+        add.title=used && !present ? choices.has(start) ? "This part is checked." : add.disabled ?
+          "Keep space for the checked parts." : "Attach only lines "+start+"–"+end+" and keep the other checks" : singleTitle;
         for (const box of partBar.querySelectorAll("input")) box.disabled=!box.checked && used+Number(box.dataset.slots)>slots;
         const loading=[...choices.values()].some(v=>v.tokens===undefined);
         const estimate=[...choices.values()].reduce((sum,v)=>sum+(v.tokens || 0),0);
@@ -284,12 +355,18 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
           };
           label.append(box,button);
           partBar.append(label);
+          if (resumeChecks.has(part.first)) {
+            if (checked().length+ranges.length<=slots) {
+              box.checked=true;
+              void box.onchange();
+            } else status.textContent+=" · No room to restore "+name+".";
+          }
         } else partBar.append(button);
       }
       if (stale) {
         const {batch,lines}=stale.excerpt;
         const originals=draft.filter(item=>item.excerpt?.batch===batch);
-        const replaceable=originals.every(item=>sameFile.includes(item) && !item.excerpt.padding &&
+        const replaceable=batch && originals.every(item=>sameFile.includes(item) && !item.excerpt.padding &&
           item.excerpt.lines[0]>=split.start && item.excerpt.lines.at(-1)<=split.end &&
           item.excerpt.lines.every((n,i)=>n===item.excerpt.lines[0]+i));
         const first=lines[0],last=lines.at(-1);
@@ -346,7 +423,8 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         await attach(parts.map(({first,last})=>({path,repository,revision:file.revision,startLine:first,endLine:last,
           lines:Array.from({length:last-first+1},(_,i)=>first+i),padding:0})),replacing);
         if (ticket!==previewVersion) return;
-        split?.choices?.clear();
+        if (split?.choices) for (const [first,choice] of split.choices)
+          if (choice.ranges.every(r=>parts.some(p=>p.first<=r.first && p.last>=r.last))) split.choices.delete(first);
         const complete=current && split.pieces.flatMap(gaps).every(p=>parts.some(part=>part.first<=p.first && part.last>=p.last));
         if (complete) savedPlan=undefined;
         if (!current || complete) dialog.close();
@@ -653,7 +731,10 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   });
   return {
     open,
-    attachments(items) { draft=items; },
+    covered,review,
+    attachments(items) {
+      draft=items.map(item=>item.coverage ? {...item,excerpt:{...item.excerpt,...item.coverage}} : item);
+    },
     get awaitingWorkspace() { return awaitingWorkspace; },
     changeScope(pending = false) {
       awaitingWorkspace = pending;

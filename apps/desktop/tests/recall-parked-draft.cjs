@@ -199,7 +199,8 @@ module.exports=async function verifyParkedDraft(executablePath) {
     try {
       await resize([520,590]);
       assert.ok(await page.locator("#historyPreview").isHidden());
-      assert.ok(await page.locator(".history-actions button").evaluateAll(buttons=>{
+      assert.ok(await page.locator("#historyQuote").isHidden());
+      assert.ok(await page.locator(".history-actions button:visible").evaluateAll(buttons=>{
         const boxes=buttons.map(button=>button.getBoundingClientRect());
         return boxes.length===3 && boxes.every(box=>Math.abs(box.y-boxes[0].y)<1) &&
           Math.abs(boxes.at(-1).right-buttons[0].parentElement.getBoundingClientRect().right)<1;
@@ -271,11 +272,16 @@ module.exports=async function verifyParkedDraft(executablePath) {
     assert.ok(await peerPrompt.evaluate(el=>el===document.activeElement));
     await peerPrompt.fill("");
     await peer.getByRole("button",{name:"Close conversation tab",exact:true}).click();
-    const save=peer.getByRole("button",{name:"Save draft and close"});
+    const save=peer.getByRole("button",{name:"Save drafts and close",exact:true});
     await save.waitFor({timeout:4000});
+    assert.match(await peer.locator("#closeConversationTabHeading").textContent(),/1 unsent prompt edit and 1 private draft/);
     await clickAndWaitForTabClose(peer,save);
     await page.locator('#sideSessionList button[data-session-id="'+sessionId+'"]').click();
     await page.waitForFunction(()=>document.getElementById("prompt").value==="My tab draft.");
+    await page.locator("#resumeRecall").click();
+    assert.equal(await prompt.inputValue(),"","The cleared history edit remains separate from the parked draft");
+    await page.locator("#restoreRecalledDraft").click();
+    assert.equal(await prompt.inputValue(),"My tab draft.");
     console.log("Recalled text sent without the parked file. Return, failed send and retry preserved the draft, folded paste and mention. A secondary tab restored its draft after an edited recall.");
   } finally {
     if (app) await app.close();

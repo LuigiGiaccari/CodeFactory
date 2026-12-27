@@ -9,6 +9,23 @@ function createAttachmentFind(by,dialog,requestCounts) {
   const gutter=document.createElement("span");
   const savings=by("attachmentSavings");
   const picker=by("pendingAttachments"), all=by("findAllAttachments");
+  const sensitive=by("attachmentFindCase"), word=by("attachmentFindWord"), other=by("attachmentOtherMatches");
+  const flags=()=>({word:word.checked,matchCase:sensitive.checked});
+  function pattern() {
+    const literal=literalFindPattern(input.value).source;
+    const source=word.checked ? "(?<![\\p{L}\\p{M}\\p{N}_])"+literal+"(?![\\p{L}\\p{M}\\p{N}_])" : literal;
+    return new RegExp(source,sensitive.checked ? "gu" : "giu");
+  }
+  function otherHits() {
+    other.hidden=scope.hidden || !input.value || all.checked;
+    if (other.hidden) return;
+    const side=pre===current ? attached : current;
+    const count=Array.from(side.textContent.matchAll(pattern())).length;
+    const name=side===current ? scope.options[1].textContent : "Attached";
+    other.textContent=name+" ("+count+")"+(count ? " →" : "");
+    other.disabled=!count;
+    other.title=count ? "Go to the first match in "+name : "No results in "+name;
+  }
   const files=by("attachmentFileHits"), forward=by("attachmentNextFile");
   const sourceOnly=by("sourceHits");
   sourceOnly.onchange=()=>{
@@ -37,7 +54,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
     matches=undefined;
     for (const badge of by("attachmentChoices").querySelectorAll(".attachment-hit-count")) badge.remove();
     if (all.checked && input.value && !panel.hidden)
-      timer=setTimeout(()=>requestCounts(request,input.value),140);
+      timer=setTimeout(()=>requestCounts(request,input.value,flags()),140);
   }
   function counts({request,results}) {
     if (request!==ticket || panel.hidden || !all.checked) return;
@@ -75,7 +92,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
   }
   function visit(id,last=false) {
     if (!id || id===picker.value) return;
-    jump={id,query:input.value,last,matches};
+    jump={id,query:input.value,last,matches,all:true,...flags()};
     picker.value=id;
     picker.dispatchEvent(new Event("change"));
   }
@@ -90,7 +107,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
     sourceOnly.disabled=all.checked;
     scope.disabled=all.checked;
     if (all.checked && scope.value!=="attached") {scope.value="attached";choose();}
-    else {refreshCounts();select(index || 0);}
+    else {refreshCounts();otherHits();select(index || 0);}
   };
   dialog.addEventListener("close",()=>{jump=undefined;});
   gutter.className="attachment-line-numbers";
@@ -160,6 +177,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
     highlight.priority=2;
     CSS.highlights.set("attachment-current",highlight);
     const row=pre.textContent.slice(0,offset).match(/\r\n?|\n/g)?.length || 0;
+    if (!scope.hidden) pre.dispatchEvent(new CustomEvent("attachment-match",{detail:row}));
     pre.parentElement.style.setProperty("--attachment-active-line",row);
     const line=(location?.startLine ?? 1)+row;
     if (pre===attached && !by("attachmentSavings").hidden) {
@@ -184,10 +202,11 @@ function createAttachmentFind(by,dialog,requestCounts) {
   }
   function search() {
     clearQuery.hidden=!input.value;
+    otherHits();
     refreshCounts();
     clear();
     if (input.value) {
-      [group]=renderedTextMatches(pre,literalFindPattern(input.value),"pre");
+      [group]=renderedTextMatches(pre,pattern(),"pre");
       if (group && sourceOnly.checked && location?.excerptParts) {
         const starts=[0,...Array.from(pre.textContent.matchAll(/\r\n?|\n/g),x=>x.index+x[0].length)];
         group.offsets=group.offsets.filter(offset=>location.excerptParts.some(({at,start,end})=>
@@ -246,6 +265,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
     panel.hidden=true;
     toggle.setAttribute("aria-expanded","false");
     input.value="";
+    word.checked=sensitive.checked=false;
     all.checked=all.disabled=scope.disabled=sourceOnly.disabled=sourceOnly.checked=false;
     refreshCounts();
     restore();
@@ -287,6 +307,12 @@ function createAttachmentFind(by,dialog,requestCounts) {
     search();
     input.focus();
   };
+  sensitive.onchange=word.onchange=search;
+  other.onclick=()=>{
+    scope.value=pre===current ? "attached" : "current";
+    choose();
+    input.focus();
+  };
   scope.onchange=choose;
   previous.onclick=()=>step(-1);
   next.onclick=()=>step(1);
@@ -301,7 +327,11 @@ function createAttachmentFind(by,dialog,requestCounts) {
     event.preventDefault();
     event.stopPropagation();
   });
-  return {close,counts,setLocation(value) {
+  return {close,counts,transfer(id) {
+    if (!id || panel.hidden || !input.value) return false;
+    jump={id,query:input.value,index,all:all.checked,...flags()};
+    return true;
+  },setLocation(value) {
     location=value;
     by("excerptWarning").hidden=!value?.excerptWarning;
     by("excerptWarning").textContent=value?.excerptWarning || "";
@@ -310,12 +340,18 @@ function createAttachmentFind(by,dialog,requestCounts) {
     toggle.hidden=!attached.textContent || !by("attachmentImage").hidden;
     if (panel.hidden) pointTo();
     if (previewReady && jump && !toggle.hidden && jump.id===picker.value && dialog.open) {
-      const {query,last,matches:results}=jump;
+      const {query,last,matches:results,index:occurrence,all:every,word:whole,matchCase}=jump;
       jump=undefined;
-      all.checked=scope.disabled=true;
+      all.checked=scope.disabled=every;
+      word.checked=whole;
+      sensitive.checked=matchCase;
       input.value=query;
       open();
       if (last) select(-1);
+      else if (occurrence) {
+        if (group?.offsets.length>occurrence) select(occurrence);
+        else if (group?.offsets.length) status.textContent+=" · Previous occurrence no longer available";
+      }
       // Reuse counts for the same immutable snapshots. Otherwise a quick
       // second F3 wraps within this file while the next search is pending.
       if (results?.length===picker.options.length && results.every((hit,i)=>hit.id===picker.options[i].value)) {

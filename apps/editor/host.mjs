@@ -527,7 +527,8 @@ export function createChatHost(api) {
           post("subagentConversation",{conversationKey:key,id:message.id,error:"Could not load this conversation. Reopen it to try again."});
         }
       } else if (message.type === "promptHistory" || message.type === "promptExchange") {
-        const key=conversationKey, scope={workspace,sessionId,before:message.before,index:message.index,replyQuery:message.replyQuery};
+        const key=conversationKey, scope={workspace,sessionId,before:message.before,index:message.index,replyQuery:message.replyQuery,
+          ...(message.wholeWord===true && {wholeWord:true}),...(message.includeIndex===true && {includeIndex:true})};
         if (!sessionId || message.conversationKey!==key) return;
         const result={conversationKey:key,ticket:message.ticket};
         try {

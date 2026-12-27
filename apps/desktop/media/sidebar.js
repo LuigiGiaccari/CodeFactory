@@ -87,14 +87,16 @@
   const chatScope = by("sideChatScope");
   const chatMatch = by("sideChatMatch");
   const sideCase=by("sideMatchCase"), sideWhole=by("sideWholeWord"), titleWords=by("sideMatchWords");
+  const messageWords=by("sideMessageWords");
   const thisChat=by("chatSearchLocal");
   function searchFlags() {
-    return {matchCase:sideCase.checked,wholeWord:sideWhole.checked,titleWords:titleWords.checked};
+    return {matchCase:sideCase.checked,wholeWord:sideWhole.checked,titleWords:titleWords.checked,messageWords:messageWords.checked};
   }
   function restoreFlags(flags={}) {
     sideCase.checked=!!flags.matchCase;
     sideWhole.checked=!!flags.wholeWord;
     titleWords.checked=!!flags.titleWords;
+    messageWords.checked=!!flags.messageWords;
   }
   function searchPattern(value,flags=searchFlags(),words=false) {
     const term=words ? "(?:"+value.trim().split(/\s+/).sort((a,b)=>b.length-a.length).map(RegExp.escape).join("|")+")" : RegExp.escape(value);
@@ -516,7 +518,7 @@
       by("prompt").focus({preventScroll:true});
     },
     ({path,repository,line},end=line)=>api.files({action:"peek",path,workspaceKey,atLine:line,
-      page:{startLine:Math.max(1,line-25),endLine:end+25},...searchScope(repository || "")}));
+      page:{startLine:Math.max(1,line-25),endLine:end+25},...searchScope(repository || "")}),quickOpen,()=>JSON.stringify([workspaceKey,conversationKey]));
   document.addEventListener("open-source-location",event => {
     const ref = event.detail;
     if (ref.workspaceKey !== workspaceKey) return;
@@ -880,7 +882,8 @@
     by("sideSessionList").querySelector('.side-match[aria-current]')?.removeAttribute("aria-current");
     updateSidebarMatch();
     searchNavigation.hidden = true;
-    by("chatQuoteHit").hidden=true;
+    by("chatQuoteHit").hidden=by("chatQuoteRow").hidden=true;
+    delete by("chat").projectMatch;
     by("suggestionOrigin").hidden=true;
     by("suggestionOrigin").textContent="";
     selectedMatch = undefined;
@@ -924,7 +927,8 @@
     const more=readingSearch.projectId ? projectPane.continuation : searchResult?.continuation;
     const pending=readingSearch.projectId ? projectPane.pending : pendingSearch;
     by("chatSearchPosition").textContent=!current ? "Search: "+readingSearch.query :
-      (readingSearch.projectId ? "Message " : "Match ")+current+" of "+total+(more ? " loaded" : "");
+      (readingSearch.projectId && messages.length===total ? "Message " : "Match ")+current+" of "+total+(more ? " loaded" : "")+
+      (readingSearch.projectId && messages.length!==total ? " · Message "+(index+1)+" of "+messages.length : "");
     const chat=messages.filter(item=>searchGroupKey(item.group)===readingSearch.group);
     const position=messagePosition(chat), item=chat[position]?.hit;
     const local=item && matchCount(chat.slice(0,position).map(entry=>entry.hit))+readingSearch.occurrence+1;
@@ -1013,6 +1017,14 @@
   }
   by("previousChatHit").onclick=()=>stepSearchMessage(-1);
   by("nextChatHit").onclick=()=>stepSearchMessage(1);
+  const quoteRow=by("chatQuoteRow");
+  quoteRow.onclick=()=>{
+    const quote=by("chatQuoteHit"), cell=quote.dataset.excerpt;
+    try {
+      quote.dataset.excerpt=quoteRow.dataset.excerpt;
+      quote.click();
+    } finally { quote.dataset.excerpt=cell; }
+  };
   function showSearchOccurrence(index) {
     const {groups,text}=selectedMatch;
     const group=groups.find(group=>index>=group.first && index<group.first+group.offsets.length);
@@ -1024,6 +1036,15 @@
     // Quote the occurrence in view, even when the sidebar shows only the first hit.
     const excerpt=group.nodes.map(node=>node.data).join(""), start=group.offsets[index-group.first], end=start+text.length;
     by("chatQuoteHit").dataset.excerpt=(start>120 ? "…" : "")+excerpt.slice(Math.max(start-120,0),end+240)+(end+240<excerpt.length ? "…" : "");
+    const cell=group.block.closest("td"), row=cell?.closest("tr");
+    quoteRow.hidden=!row;
+    if (row) {
+      const headers=row.closest("table").tHead?.rows[0]?.cells;
+      quoteRow.dataset.excerpt=Array.from(row.cells,(value,i)=>
+        (headers?.[i]?.textContent.trim() || "Column "+(i+1))+": "+value.textContent.trim()).join("\n");
+      by("chatQuoteHit").dataset.cell="true";
+    } else delete by("chatQuoteHit").dataset.cell;
+    if (readingSearch?.projectId) by("chat").projectMatch={range,block:group.block,offset:start,query:readingSearch.flags?.allWords ? text : readingSearch.query.trim(),flags:readingSearch.flags};
     revealTranscriptMatch(by("chat"),group,range);
   }
   by("chat").addEventListener("focus-search-result",event => {
@@ -1045,8 +1066,26 @@
     const bodies=".turn-body,.sent-attachment summary,.sent-attachment pre";
     const groups=[];
     let first=0;
+    const rowTerms=readingSearch?.flags?.sameRow &&
+      readingSearch.query.trim().split(/\s+/).map(term=>searchPattern(term,readingSearch.flags));
+    const matchingRows=new Map(), visitedRows=new Set();
+    function includeRow(group) {
+      if (!rowTerms) return true;
+      const row=group.block.closest("td")?.parentElement;
+      if (!row) return false;
+      if (!matchingRows.has(row))
+        matchingRows.set(row,rowTerms.every(term=>Array.from(row.cells).some(cell=>cell.textContent.search(term)>=0)));
+      return matchingRows.get(row);
+    }
     for (const body of article.querySelectorAll(bodies)) {
       for (const group of transcriptMatches(body,pattern)) {
+        if (!includeRow(group)) continue;
+        if (rowTerms) {
+          const row=group.block.closest("td").parentElement;
+          if (visitedRows.has(row)) continue;
+          visitedRows.add(row);
+          group.offsets.length=1;
+        }
         group.first=first;
         first+=group.offsets.length;
         groups.push(group);
@@ -1055,16 +1094,18 @@
     selectedMatch.groups=groups;
     const quote=by("chatQuoteHit");
     quote.hidden=!groups.length;
+    quoteRow.hidden=true;
     quote.dataset.index=String(index);
     const highlights=transcriptHighlights(groups,selectedMatch.text.length);
     // Keep the first term as the navigation anchor. Passive highlights may
     // have different lengths and must not change message counts.
-    if (readingSearch?.projectId && readingSearch.flags?.allWords) {
+    if (readingSearch?.flags?.allWords || readingSearch?.flags?.messageWords) {
       const terms=new Set(readingSearch.query.trim().split(/\s+/).slice(1));
       for (const term of terms) {
         const extra=searchPattern(term,readingSearch.flags);
         for (const body of article.querySelectorAll(bodies)) {
           for (const group of transcriptMatches(body,extra)) {
+            if (!includeRow(group)) continue;
             for (const offset of group.offsets.slice(0,2000-highlights.size))
               highlights.add(renderedTextRange(group,offset,term.length));
           }
@@ -1119,7 +1160,10 @@
     const find=by("archiveFindToggle"), input=by("archiveQuery"), closeFind=by("archiveFindClose");
     const positionLabel=by("archiveMatchPosition"), panel=by("archiveMatches");
     const query=projectSearch?.query ?? filter.value.trim();
-    const globalPattern=query && searchPattern(query,projectSearch?.flags,projectSearch?.flags.allWords);
+    const options=by("archiveSearchOptions"), whole=by("archiveWholeWord"), words=by("archiveAllWords");
+    const globalFlags=projectSearch?.flags || searchFlags();
+    const globalPattern=query && searchPattern(query,globalFlags,globalFlags.allWords || globalFlags.messageWords);
+    let required=[], anchor;
     const matchIn=projectSearch ? "all" : chatMatch.value;
     const current=()=>dialog.open && dialog.reading===reading;
     const fetchPage=before=>api.organizeConversation({...target,action:"readArchive",before});
@@ -1201,17 +1245,17 @@
           if (!current() || ticket!==generation) return;
           for (const entry of page.entries.toReversed()) {
             let occurrences=0;
-            for (const _ of entry.text.matchAll(pattern)) occurrences++;
+            if (required.length) occurrences=Number(required.every(term=>entry.text.search(term)>=0));
+            else for (const _ of entry.text.matchAll(pattern)) occurrences++;
             if (occurrences) hits.push({index:entry.index,before,snippet:{occurrences}});
           }
           before=page.before;
         } while (before!=null);
         matches=hits.reverse();
         if (matches.length) {
-          const preserved=pattern.source===globalPattern?.source ?
-            matches.findIndex(match=>match.index===saved.message) : -1;
+          const preserved=matches.findIndex(match=>match.index===anchor.message);
           index=Math.max(0,preserved);
-          if (preserved>=0) occurrence=Math.min(saved.occurrence,matches[index].snippet.occurrences-1);
+          if (preserved>=0) occurrence=Math.min(anchor.occurrence,matches[index].snippet.occurrences-1);
           await read([matches[index].before]);
         } else loading(false);
       } catch (error) {
@@ -1227,7 +1271,9 @@
       input.oninput();
       input.focus();
     };
+    whole.onchange=words.onchange=()=>input.oninput();
     input.oninput=()=>{
+      if (matches[index]) anchor={message:matches[index].index,occurrence};
       wrap.textContent="";
       clear.hidden=!input.value;
       const ticket=++generation;
@@ -1243,7 +1289,9 @@
       status.textContent="";
       const term=input.value.trim();
       if (!term) return loading(false);
-      pattern=new RegExp(RegExp.escape(term),"giu");
+      const flags={wholeWord:whole.checked,matchCase:globalFlags.matchCase};
+      required=words.checked ? term.split(/\s+/).map(word=>searchPattern(word,flags)) : [];
+      pattern=searchPattern(term,flags,words.checked);
       loading(true);
       positionLabel.textContent="Searching…";
       timer=setTimeout(()=>void scan(ticket),140);
@@ -1254,7 +1302,10 @@
         saved={displayed,index,occurrence,message:matches[index]?.index,
           top:messages.scrollTop,outer:dialog.scrollTop,focus:document.activeElement};
         earlier.hidden=newer.hidden=true;
-        panel.hidden=input.hidden=closeFind.hidden=false;
+        anchor=saved;
+        whole.checked=!!globalFlags.wholeWord;
+        words.checked=!!(globalFlags.allWords || globalFlags.messageWords);
+        panel.hidden=input.hidden=closeFind.hidden=options.hidden=false;
         find.setAttribute("aria-expanded","true");
         input.value=index>=0 ? query : "";
         input.oninput();
@@ -1272,7 +1323,7 @@
       pattern=globalPattern;
       matches=ordered();
       wrap.textContent="";
-      input.hidden=closeFind.hidden=true;
+      input.hidden=closeFind.hidden=options.hidden=true;
       find.setAttribute("aria-expanded","false");
       render(original.page,original.pages);
       loading(false);
@@ -1318,7 +1369,7 @@
         if (current()) { status.textContent=errorText(error); loading(false); }
       }
     };
-    panel.hidden=input.hidden=closeFind.hidden=find.disabled=true;
+    panel.hidden=input.hidden=closeFind.hidden=options.hidden=find.disabled=true;
     find.setAttribute("aria-expanded","false");
     dialog.onclose=()=>{
       if (current()) return;
@@ -1361,14 +1412,17 @@
         const found=[];
         let offset=0;
         // A local Find scans the entire archive. Sidebar matches honor its speaker filter.
-        const eligible=saved || (projectSearch?.flags.allWords ? matches.some(row=>row.index===entry.index) :
-          matchIn==="all" || matchIn===entry.role);
+        const eligible=saved ? !required.length || required.every(term=>entry.text.search(term)>=0) :
+          globalFlags.allWords || globalFlags.messageWords ? matches.some(row=>row.index===entry.index) :
+          matchIn==="all" || matchIn===entry.role;
+        const anchors=!saved && globalFlags.sameRow &&
+          new Set(matches.find(row=>row.index===entry.index)?.snippet.rowAnchors);
         for (const match of pattern && eligible ? entry.text.matchAll(pattern) : []) {
           const mark=document.createElement("mark");
           mark.textContent=match[0];
           body.append(entry.text.slice(offset,match.index),mark);
           offset=match.index+match[0].length;
-          found.push(mark);
+          if (!anchors || anchors.has(match.index)) found.push(mark);
         }
         body.append(entry.text.slice(offset));
         if (found.length) marks.set(entry.index,found);
@@ -1396,7 +1450,8 @@
       source.querySelectorAll("mark")[readingSearch?.occurrence || 0] : readingSearch ? null : searchResults.querySelector("mark");
     mark?.setAttribute("data-current","");
   }
-  const expandedRepeats=new WeakSet();
+  const expandedRepeats=new Set();
+  let refinedScroll, expandedQuery;
   const speakerMark=document.querySelector("#workspaceSidebar .side-brandmark");
   function renderSearch(fragment,oldFocus) {
     let refocus, lastWorkspace;
@@ -1492,7 +1547,9 @@
         }
         const snippet = document.createElement("span");
         snippet.className = "side-snippet";
-        matchText(snippet,hit.snippet);
+        if (messageWords.checked) appendSearchHighlights(snippet,hit.snippet.prefix+hit.snippet.match+hit.snippet.suffix,
+          searchPattern(filter.value.trim(),searchFlags(),true));
+        else matchText(snippet,hit.snippet);
         row.append(role,snippet);
         return row;
       }
@@ -1583,12 +1640,12 @@
             };
             toggle.onclick=()=>{
               const opening=toggle.ariaExpanded!=="true";
-              if (opening) expandedRepeats.add(first);
-              else expandedRepeats.delete(first);
+              if (opening) expandedRepeats.add(toggle.dataset.searchKey);
+              else expandedRepeats.delete(toggle.dataset.searchKey);
               disclose(opening);
               updateSidebarMatch();
             };
-            disclose(expandedRepeats.has(first) || (readingSearch?.group===key && repeated.some(hit=>hit.index===readingSearch.index)));
+            disclose(expandedRepeats.has(toggle.dataset.searchKey) || (readingSearch?.group===key && repeated.some(hit=>hit.index===readingSearch.index)));
             slot.append(toggle);
           }
         }
@@ -1646,6 +1703,7 @@
     const pane = searchScrollArea(), top = pane.scrollTop;
     renderSessions(true);
     if (continuation) pane.scrollTop = top;
+    else if (refinedScroll!==undefined) {pane.scrollTop=refinedScroll;refinedScroll=undefined;}
     if (readingSearch && !readingSearch.projectId && searchResult?.continuation && readingSearch.pages>searchResult.pages && searchResult.continuation!==continuation)
       return loadSearchPage(ticket,query,searchResult.continuation);
     if (readingSearch?.returning) returnToSearch();
@@ -1664,6 +1722,11 @@
   function updateSearch() {
     clearTimeout(searchTimer);
     const query = filter.value.trim();
+    if (expandedQuery!==query) {
+      expandedRepeats.clear();
+      refinedScroll=undefined;
+      expandedQuery=query;
+    }
     const ticket = ++searchTicket;
     searchResult = undefined;
     searchNotice = "Searching…";
@@ -1820,8 +1883,9 @@
     by("sideIncludeArchived").hidden=!(query && chatScope.value==="all" && !searchQueue && searchResult?.groups.length===0 && !pendingSearch);
     const titles=["all","title"].includes(chatMatch.value);
     titleWords.parentElement.hidden=!titles;
+    messageWords.parentElement.hidden=chatMatch.value==="title";
     by("sideTryWords").hidden=!(titles && !titleWords.checked && /\s/.test(query) && searchResult?.groups.length===0 && !pendingSearch);
-    const activeOptions=Number(sideCase.checked)+Number(sideWhole.checked)+Number(titles && titleWords.checked);
+    const activeOptions=Number(sideCase.checked)+Number(sideWhole.checked)+Number(titles && titleWords.checked)+Number(!messageWords.parentElement.hidden && messageWords.checked);
     by("sideResetFilters").hidden = !activeOptions && chatScope.value === "all" && chatMatch.value === "all";
     searchFilters.textContent=activeOptions ? "Filters ("+activeOptions+")" : "Filters";
     updateRuleChips();
@@ -1837,14 +1901,21 @@
     if (removedQueue !== queue?.label) removedQueue = undefined;
     searchQueue = removedQueue || chatScope.value === "archived" || chatScope.value === "inclusive" ? undefined : queue;
   }
-  filter.oninput = () => { openFirst = undefined; expandedSearchGroups.clear(); clearSearchHit(); syncSearchQueue(); updateSearch(); };
+  filter.oninput = () => {
+    openFirst = undefined;
+    if (filter.value.trim()!==expandedQuery) expandedSearchGroups.clear();
+    else if (searchResult) refinedScroll=searchScrollArea().scrollTop;
+    clearSearchHit();
+    syncSearchQueue();
+    updateSearch();
+  };
   chatScope.onchange = chatMatch.onchange = filter.oninput;
   by("sideIncludeArchived").onclick=()=>{
     chatScope.value="inclusive";
     filter.oninput();
     filter.focus();
   };
-  sideCase.onchange=sideWhole.onchange=titleWords.onchange=filter.oninput;
+  sideCase.onchange=sideWhole.onchange=titleWords.onchange=messageWords.onchange=filter.oninput;
   by("sideTryWords").onclick=()=>{
     titleWords.checked=true;
     showSearchFilters(true);
@@ -1852,7 +1923,7 @@
     filter.focus();
   };
   function updateRuleChips() {
-    for (const [field,id] of [[sideCase,"sideClearCase"],[sideWhole,"sideClearWhole"],[titleWords,"sideClearWords"]]) {
+    for (const [field,id] of [[sideCase,"sideClearCase"],[sideWhole,"sideClearWhole"],[titleWords,"sideClearWords"],[messageWords,"sideClearMessageWords"]]) {
       const chip=by(id);
       chip.hidden=!searchOptions.hidden || field.parentElement.hidden || !field.checked;
       chip.onclick=()=>{field.checked=false;filter.oninput();filter.focus();};
@@ -1902,7 +1973,7 @@
       button.type="button";
       button.dataset.query="";
       detail.textContent=[label(chatScope,item.scope),label(chatMatch,item.match),item.queue,item.flags.matchCase && "Match case",
-        item.flags.wholeWord && "Whole word",item.flags.titleWords && "All title words"].filter(Boolean).join(" · ");
+        item.flags.wholeWord && "Whole word",item.flags.titleWords && "All title words",item.flags.messageWords && "All message words"].filter(Boolean).join(" · ");
       button.append(item.query,detail);
       button.onclick=()=>{
         recentSearches.open=false;
@@ -2019,6 +2090,8 @@
   }
   function updateSelection() {
     splitSelection.hidden=true;
+    const existing=by("sideViewSelection");
+    existing.hidden=true;
     const start=filePreview.selectionStart, end=filePreview.selectionEnd;
     let message=previewId ? "Highlight text to attach · 0 of 256 lines" : "";
     let valid=false, selectedRows=0, label="", reference="";
@@ -2040,8 +2113,19 @@
       if (valid && first+lastIndex<=previewLines.last) {
         const folder=treePicker.options.length>1 ? [...treePicker.options].find(option=>option.value===selectedRepository)?.text : "";
         reference=(folder ? folder+"::" : "")+selectedFile+":"+(first+firstIndex)+(count>1 ? "-"+(first+lastIndex) : "");
+        if (start===offsets[firstIndex] && (end===offsets[lastIndex+1] ||
+            end===filePreview.value.length || filePreview.value[end]==="\n")) {
+          const id=quickOpen.covered({path:selectedFile,repository:selectedRepository,revision:previewLines.revision,
+            startLine:first+firstIndex,endLine:first+lastIndex});
+          if (id) {
+            existing.hidden=false;
+            existing.onclick=()=>quickOpen.review(id);
+            valid=false;
+            message+=" · Already in draft";
+          }
+        }
       }
-      if (!valid) {
+      if (count>256) {
         message+=" · Review "+Math.ceil(count/256)+" parts to attach complete lines.";
         splitSelection.hidden=false;
         splitSelection.onclick=()=>inspectParts(first+firstIndex,first+lastIndex);
@@ -2054,6 +2138,12 @@
           message+=" · Select complete characters within 64 KiB.";
         }
       }
+    }
+    const comparison=by("sideRecordedCompare");
+    if (!comparison.hidden) {
+      const current=by("sideRecordedCurrent");
+      current.textContent=selectedRows ? message+"\n"+filePreview.value.slice(start,Math.min(end,start+4096))+
+        (end-start>4096 ? "…" : "") : "Highlight the corresponding current lines below to compare.";
     }
     previewInk.style.setProperty("--selection-lines",selectedRows);
     if (!selectedRows) previewInk.style.removeProperty("--wrapped-height");
@@ -2625,6 +2715,12 @@
     const request = ++previewRequest;
     treeNotice.hidden = true;
     const historical = diff !== undefined;
+    const comparison=by("sideRecordedCompare");
+    if (!highlightRange) {
+      comparison.hidden=true;
+      by("sideRecordedPatch").replaceChildren();
+      by("sideRecordedCurrent").textContent="";
+    }
     const anchor = historical && recordedChangeAnchor(diff);
     const atLine = saved ? saved.atLine : refresh ? previewAtLine : line ?? anchor?.line;
     // Quick Open starts a fresh visit, even when the selection requires a bounded page.
@@ -2699,7 +2795,7 @@
       const offsets=[0];
       for (let i=0;i<lines.length-1;i++) offsets.push(offsets[i]+lines[i].length+1);
       const lastComplete=result.lastLine ?? (filePreview.value ? lines.length-Number(!lines.at(-1) || result.truncated) : 0);
-      previewLines={first:firstLine,last:lastComplete,lineCount,offsets,eof:!result.truncated || result.hasNext===false};
+      previewLines={first:firstLine,revision:result.revision,last:lastComplete,lineCount,offsets,eof:!result.truncated || result.hasNext===false};
       lineNumbers.parentElement.style.setProperty("--gutter-width", Math.max(4, String(firstLine + lineCount - 1).length + 2) + "ch");
       renderGutter();
       filePreview.scrollTop = lineNumbers.scrollTop = top;
@@ -2712,6 +2808,9 @@
           status.textContent = result.truncated ? "Current file · Partial preview" : "Current file";
           range = anchor && locateRecordedChange(filePreview.value,anchor,firstLine);
           if (anchor && !range) status.textContent += " · The recorded lines could not be located in this preview.";
+          comparison.hidden=false;
+          comparison.open=!range;
+          by("sideRecordedPatch").replaceChildren(recordedDiffBlock(diff));
         } else if (endLine!==undefined) {
           if (line>=firstLine && endLine<=lastComplete) {
             range={start:offsets[line-firstLine],end:offsets[endLine-firstLine+1] ?? filePreview.value.length,line:line-firstLine+1};
@@ -2797,9 +2896,10 @@
       if (!refresh || !fileReader.hidden) fileHistory.visit(shownLocation);
       fileTabs.show(shownLocation);
       void loadReaderChanges();
-      if (highlightRange && !highlightLines(page.startLine,page.endLine))
-        by("sideRangeHelp").textContent=previewLines.eof ? "This file ends at line "+previewLines.last+"." :
-          "The requested lines exceed the preview limit. Choose a smaller range.";
+      if (highlightRange && !highlightLines(page.startLine,page.endLine)) {
+        if (previewLines.eof) validateRange();
+        else by("sideRangeHelp").textContent="The requested lines exceed the preview limit. Choose a smaller range.";
+      }
       alignPreviewInk();
       updateSelection();
     } catch (error) {
@@ -2982,7 +3082,25 @@
       await api.files({action:"treeOperation",command,ref,directory,workspaceKey:scope,repository,sessionId,
         conversationKey,...extra});
       // Moves notify all open tabs for this workspace, including this one.
-      if (valid() && command!=="move" && command!=="rename") await reloadTree(false);
+      if (valid() && command!=="move" && command!=="rename") {
+        await reloadTree(false);
+        if (valid() && (command==="newFile" || command==="newFolder" || command==="copy")) {
+          void refreshFileChanges();
+          const created=[folder,extra.name.replaceAll("\\","/")].filter(Boolean).join("/");
+          const row=await revealTreePath(created,valid,false);
+          if (row && command==="newFile") {
+            const open=document.createElement("button");
+            open.type="button";
+            open.className="side-small";
+            open.textContent="Open";
+            open.setAttribute("aria-label","Open "+created);
+            open.onclick=()=>{if (valid()) openWorkspaceFile(created);};
+            treeNotice.hidden=false;
+            treeNotice.replaceChildren("Created "+created+" ",open);
+            row.scrollIntoView({block:"nearest"});
+          }
+        }
+      }
     }
     async function edit(command,value="",source) {
       const dialog=by("treeEdit"), input=by("treeName"), confirm=by("treeConfirm"), notice=by("treeEditNotice");
@@ -3005,8 +3123,14 @@
       confirm.disabled=false;
       confirm.classList.toggle("danger",deleting);
       dialog.returnValue="";
-      let revision=0, timer;
+      const summary=by("treeEditSummary");
+      summary.hidden=true;
+      summary.replaceChildren();
+      let revision=0, timer,folders;
       function checkName() {
+        folders=undefined;
+        summary.hidden=true;
+        confirm.textContent=verb;
         const name=input.value, ticket=++revision;
         clearTimeout(timer);
         destination.hidden = renaming && (!name || name === base);
@@ -3016,8 +3140,23 @@
         if (!name || destination.hidden) return;
         timer=setTimeout(async()=>{
           try {
-            await api.files({action:"treeOperation",command,checkOnly:true,name,source,ref,directory,workspaceKey:scope,repository,sessionId});
-            if (ticket===revision && valid()) confirm.disabled=false;
+            const result=await api.files({action:"treeOperation",command,checkOnly:true,name,source,ref,directory,
+              suggestCopy:command==="copy" && ticket===1,workspaceKey:scope,repository,sessionId});
+            if (ticket!==revision || !valid()) return;
+            if (result?.suggestion) {
+              input.value=result.suggestion;
+              const dot=source.directory ? -1 : input.value.lastIndexOf(".");
+              input.setSelectionRange(0,dot>0 ? dot : input.value.length);
+              checkName();
+              return;
+            }
+            folders=result?.folders;
+            if (folders?.length) {
+              summary.hidden=false;
+              summary.textContent="Also create "+(folders.length===1 ? "folder " : "folders ")+folders.join(", ");
+              confirm.textContent=folders.length===1 ? "Create folder and file" : "Create folders and file";
+            }
+            confirm.disabled=false;
           } catch (error) {
             if (ticket===revision) notice.textContent=errorText(error);
           }
@@ -3026,8 +3165,35 @@
       input.oninput=checkName;
       const closed=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
       dialog.showModal();
-      if (deleting) by("treeCancel").focus();
-      else {
+      if (deleting) {
+        by("treeCancel").focus();
+        if (directory) {
+          summary.hidden=false;
+          summary.textContent="Checking folder contents…";
+          confirm.disabled=true;
+          Promise.all([api.files({action:"treeOperation",command:"inspectTrash",ref,directory,workspaceKey:scope,repository,sessionId}),
+            refreshFileChanges()]).then(([{paths,partial}])=>{
+            if (revision || !valid()) return;
+            const edited=paths.filter(path=>gitEdits.get(path)?.includes("unstaged")).length;
+            const untracked=paths.filter(path=>gitEdits.get(path)?.includes("untracked")).length;
+            summary.textContent=paths.length+(paths.length===1 ? " file" : " files")+
+              (partial ? " counted · Partial list" : "")+(edited?" · "+edited+" unstaged":"")+(untracked?" · "+untracked+" untracked":"");
+            if (paths.length) {
+              const details=document.createElement("details"), label=document.createElement("summary");
+              label.textContent="Inspect files";
+              details.append(label);
+              for (const path of paths) {
+                const entry=document.createElement("div");
+                const changes=gitEdits.get(path);
+                entry.textContent=path+(changes?.length?" · "+changes.join(", "):"");
+                details.append(entry);
+              }
+              summary.append(details);
+            }
+          }).catch(()=>{if (!revision) summary.textContent="Folder contents unavailable. Check this folder before moving it.";})
+            .finally(()=>{if (!revision && valid()) confirm.disabled=false;});
+        }
+      } else {
         input.focus();
         const dot = renaming && !directory ? base.lastIndexOf(".") : -1;
         input.setSelectionRange(0,dot > 0 ? dot : value.length);
@@ -3038,7 +3204,7 @@
       revision++;
       input.oninput=null;
       if (dialog.returnValue!=="ok" || confirm.disabled || !valid()) return;
-      await perform(command,{name:input.value,source});
+      await perform(command,{name:input.value,source,folders});
       if (command==="move") treeClipboard=undefined;
     }
     // Secondary repositories are read-only. Keep keyboard dispatch independent
@@ -3227,6 +3393,9 @@
     const generation = treeGeneration;
     const current = () => ticket === revealRequest && generation === treeGeneration &&
       selectedFile === path && selectedRepository === repository && isPaneVisible("files");
+    await revealTreePath(path,current,true);
+  };
+  async function revealTreePath(path,current,mark) {
     treeNotice.hidden = true;
     let list = fileTree, relative = "";
     for (const name of path.split("/")) {
@@ -3250,16 +3419,16 @@
         return;
       }
       if (relative === path) {
-        row.setAttribute("aria-current","true");
+        if (mark) row.setAttribute("aria-current","true");
         row.focus({preventScroll:true});
         row.scrollIntoView({block:"nearest"});
-        return;
+        return row;
       }
       if (row.getAttribute("aria-expanded") !== "true") row.click();
       list = row.nextElementSibling;
       if (!list) return;
     }
-  };
+  }
   async function reloadTree(refreshPreview = true) {
     const generation = ++treeGeneration;
     treeRequested = true;
@@ -3310,13 +3479,14 @@
   new ResizeObserver(updateBrowserBounds).observe(by("sideViewport"));
   window.addEventListener("resize", updateBrowserBounds);
   document.addEventListener("scroll", updateBrowserBounds, true);
-  let addressDraft=false, previousAddress="";
+  let addressDraft=false, previousAddress="", submittedAddress=false;
   const note=by("sideAddressNote"), restoreTyped=by("sideRestoreTyped");
   function describeAddress() {
     note.hidden=!addressDraft;
     note.textContent=addressDraft ? "Draft address · "+(currentURL ? "Loaded "+currentURL : "Press Go to open") : "";
     note.title=note.textContent;
-    restoreTyped.hidden=!previousAddress || addressDraft;
+    restoreTyped.hidden=!previousAddress || addressDraft || previousAddress.trim()===currentURL;
+    restoreTyped.title=restoreTyped.hidden ? "" : previousAddress;
     if (!loading) reload.title=addressDraft && currentURL ? "Reload "+currentURL : "Reload";
   }
   function rememberAddress() {
@@ -3330,7 +3500,7 @@
     address.select();
   };
   address.addEventListener("input",()=>{
-    previousAddress="";
+    // Escape only cancels this edit. A previously interrupted address stays recoverable.
     addressDraft=address.value!==currentURL;
     describeAddress();
     by("sideBrowserStatus").textContent="";
@@ -3347,15 +3517,16 @@
     api.browser({action:"restoreAddress"});
     by("sideBrowserStatus").textContent="Address restored.";
   });
-  by("sideAddressForm").onsubmit = event => {
-    event.preventDefault();
+  function openAddress(replaceDraft) {
     const url = address.value.trim();
     if (!url) return address.focus();
+    submittedAddress=replaceDraft;
     addressDraft=false;
     describeAddress();
     navigating = true;
     api.browser({ action:"navigate", url });
-  };
+  }
+  by("sideAddressForm").onsubmit=event=>{event.preventDefault();openAddress(true);};
   async function openConversationLink(event) {
     let url;
     try { url = await api.openConversationLink(event.detail); }
@@ -3409,7 +3580,7 @@
   by("sideOpenLink").onclick=()=>{
     rememberAddress();
     address.value=by("sidePopupLink").textContent;
-    by("sideAddressForm").requestSubmit();
+    openAddress(false);
   };
   by("sideCopyLink").onclick=async()=>{
     try {
@@ -3449,6 +3620,10 @@
       addressDraft=false;
     }
     currentURL = url;
+    if (submittedAddress && (m.rejected || m.error || m.url && !m.loading)) {
+      if (!m.rejected && !m.error) previousAddress="";
+      submittedAddress=false;
+    }
     if (navigating && m.rejected) {
       addressDraft=true;
       address.focus();
@@ -3548,6 +3723,11 @@
         }
         incoming.parentElement.hidden=!target.value || count<2;
         const added=indices.filter(i=>!used.has(i)).map(i=>m.files[i]);
+        const kept=m.existingTokens.filter((_,i)=>!swaps.some(pair=>pair.target.value===m.items[i].id));
+        const after=[...kept,...indices.map(i=>m.incomingTokens[i])];
+        const estimate=costs=>"≈"+costs.reduce((sum,cost)=>sum+(cost||0),0).toLocaleString()+
+          (costs.includes(null) ? " + unknown" : "");
+        by("batchEstimate").textContent="Text tokens · Before "+estimate(m.existingTokens)+" → After "+estimate(after);
         by("batchPlan").textContent=[...plan,added.length ? "Add "+added.join(", ") : "", count>room ?
           "Uncheck "+(count-room)+(count-room===1 ? " file" : " files")+" to fit." :
           count<total ? "Choose "+(total-count)+(total-count===1 ? " more file." : " more files.") :
@@ -3652,6 +3832,7 @@
       if (!m.retryToken) by("retrySkippedFiles").hidden=true;
       projectDiffs.setAttached(m.diffKeys);
       quickOpen.attachments(m.items || []);
+      if (previewId && !fileReader.hidden) updateSelection();
       textSearch.attachmentBatches(m.items || []);
       updateDraft(attachmentDrafts,m.draftKey,!!m.items?.length);
     } else if (m.type === "deletedChatDraft") {

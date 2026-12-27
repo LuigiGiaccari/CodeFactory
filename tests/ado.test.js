@@ -143,6 +143,7 @@ test("restricts targets, raw routes, approvals and ambiguous writes",async t=>{
   await assert.rejects(selectTarget([connection,{...connection,name:"other"}],{},root),/Select/);
   const home=path.join(parent,"settings");
   await saveConnection(home,root,{...connection,unknown:"discard-me"});
+  await assert.rejects(saveConnection(home,root,{...connection,collection:"https://another.example",createOnly:true}),/already saved/);
   assert.deepEqual(await listConnections(home,root),[connection]);
   await assert.rejects(saveConnection(root,root,connection),/outside/);
   await saveConnection(home,root,{name:"test"},true);

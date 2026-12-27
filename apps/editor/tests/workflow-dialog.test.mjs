@@ -292,6 +292,24 @@ test("Desktop shows the repository and distinguishes equal worktree folder names
   assert.equal(ui.get("treeSelectedPathLocation").hidden,true);
 });
 
+test("worktree previews retain unused suffixes only in the same workspace",()=>{
+  const ui=view("desktop"), workspace="D:/projects/ledger";
+  ui.click("trees");
+  ui.get("treeCreateForm").open=true;
+  const refresh=(root,items=[])=>{
+    ui.receive({type:"worktrees",workspace:root,items});
+    const request=ui.sent.at(-1);
+    assert.equal(request.type,"treeBase");
+    ui.receive({type:"treeBaseResult",ticket:request.ticket,base:"c0ffee",baseRef:"HEAD",subject:"Baseline",
+      destination:{suffix:"123",branch:"feature-123",path:root+"-123"}});
+    return request.suffix;
+  };
+  assert.equal(refresh(workspace),undefined);
+  assert.equal(refresh(workspace),"123");
+  assert.equal(refresh(workspace,[{id:"one",branch:"feature-123",workspace:workspace+"-123"}]),undefined);
+  assert.equal(refresh("D:/projects/other"),undefined);
+});
+
 test("Desktop shows the effective Git input allowance and the limits blocking selected changes",()=>{
   for (const reason of ["Input token limit","32-hunk limit","40-change limit"]) {
     const ui=view("desktop");
@@ -304,6 +322,28 @@ test("Desktop shows the effective Git input allowance and the limits blocking se
       ],coverage:{reviewed:1,changes:2,hunks:1,partial:0,skipped:1}});
     assert.equal(ui.get("gitReviewDeferred").textContent,"1 deferred · "+reason.toLowerCase());
     assert.match(ui.get("gitReviewIncluded").textContent,/450 of 740 input tokens/);
+  }
+});
+
+test("a deferred Git patch gets its first stamp on confirmation, but an existing stamp must still match",()=>{
+  for (const prior of [undefined,"earlier","current"]) {
+    const ui=view("desktop"), get=ui.get;
+    get("gitReviewScope").value="uncommitted";
+    ui.click("gitReview");
+    const visible={id:"west",scope:"unstaged",path:"west/gauge.js",selected:true};
+    const other={id:"east",scope:"unstaged",path:"east/gauge.js",selected:true,hunks:1,stamp:"east"};
+    const show=(files,selected)=>ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,
+      selected,tokens:140,files,coverage:{reviewed:1,changes:2,hunks:1,partial:0,skipped:1}});
+    show([other,{...visible,hunks:0,stamp:prior,reason:"review limit"}],2);
+    get("gitReviewPath").value="./west/gauge.js";
+    get("gitReviewPath").oninput();
+    assert.match(get("gitReviewMatchCount").textContent,/1 of 2 visible/);
+    ui.click("runGitReview");
+    assert.deepEqual([...ui.sent.at(-1).selection],["west"]);
+    show([{...other,selected:false,hunks:0},{...visible,hunks:1,stamp:"current"}],1);
+    assert.equal(get("gitReviewConfirmVisible").disabled,prior==="earlier");
+    assert.ok(get("gitReviewFiles").children.every(row=>row.children[0].checked));
+    ui.click("closeGitReview");
   }
 });
 
@@ -789,6 +829,32 @@ for (const client of ["desktop","editor"]) test(client+" clears sent prompts and
   type("Another draft in progress");
   ui.receive({type:"sendFailed",prompt:"Try another build"});
   assert.equal(prompt.value,"Another draft in progress");
+});
+
+test("desktop keeps two interrupted prompt edits independent from the parked draft",()=>{
+  const ui=view("desktop"), prompt=ui.get("prompt");
+  prompt.setSelectionRange=(start,end)=>{prompt.selectionStart=start;prompt.selectionEnd=end;};
+  ui.receive({type:"location",workspaceKey:"project",draftKey:"project.current",conversationKey:"selected"});
+  ui.receive({type:"ready",sessions:[],conversationKey:"selected",sessionId:"current",modelCatalog:[],presets:[],favoriteModels:[]});
+  const edit=value=>{prompt.value=value;prompt.setSelectionRange(0,0);prompt.oninput();};
+  const up=()=>prompt.form.onkeydown({target:prompt,key:"ArrowUp",preventDefault(){}});
+  edit("original");
+  up();
+  ui.receive({...ui.sent.at(-1),prompts:["newest","older"],messageIndexes:[2,0],promptNumbers:[2,1],before:null});
+  edit("first edit");
+  up();
+  edit("second edit");
+  ui.click("restoreRecalledDraft");
+  assert.equal(prompt.value,"original");
+  assert.match(ui.get("savedRecallCount").textContent,/2 unsent/);
+  ui.click("resumeRecall");
+  assert.equal(prompt.value,"second edit");
+  ui.click("revertRecalledPrompt");
+  ui.click("restoreRecalledDraft");
+  ui.click("resumeRecall");
+  assert.equal(prompt.value,"first edit");
+  ui.click("restoreRecalledDraft");
+  assert.equal(prompt.value,"original");
 });
 
 for (const client of ["desktop","editor"]) test(client+" recalls sent prompts in order and restores its unsent draft",()=>{

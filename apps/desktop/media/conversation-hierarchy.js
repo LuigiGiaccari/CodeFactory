@@ -538,6 +538,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   let previewRequest=0, previewRows=[];
   const fileViews=new Map();
   // Store positions only for this result revision. Output stays in the saved journal.
+  function reviewPattern(value,whole) {
+    if (!value) return null;
+    const term=RegExp.escape(value), boundary="[\\p{L}\\p{M}\\p{N}_]";
+    return new RegExp(whole ? "(?<!"+boundary+")"+term+"(?!"+boundary+")" : term,"giu");
+  }
   const logViews=new Map();
   function unopenedFailures(key,count,open) {
     const button=by("reviewUnopened"), seen=logViews.get(key)?.seen;
@@ -551,7 +556,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const back=by("reviewLogPrev"), next=by("reviewLogNext"), picker=by("reviewCommandPicker"), scope=by("reviewLogScope");
     const body=by("reviewPreviewBody"), other=by("reviewLogOther");
     const whole=by("reviewLogWord"), restore=by("reviewRestoreQuery"), commands=by("reviewCommandMatches");
-    restore.hidden=commands.hidden=other.hidden=by("reviewUnopened").hidden=true;
+    const returnHit=by("reviewReturnHit");
+    returnHit.hidden=restore.hidden=commands.hidden=other.hidden=by("reviewUnopened").hidden=true;
     whole.checked=false;
     whole.onchange=restore.onclick=null;
     commands.replaceChildren();
@@ -595,7 +601,14 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       appendSearchHighlights(output,entry.output,pattern);
       const hit=output.querySelectorAll("mark")[state.index-offsets[at]];
       if (hit) hit.setAttribute("aria-current","true");
-      count.textContent=!field.value ? "" : total ? (state.index+1)+" of "+total : "No matches";
+      count.textContent=!field.value ? "" : total ? (state.index+1)+" of "+total :
+        commands.childElementCount ? "No output hits" : "No matches";
+      returnHit.hidden=!total || !!hit;
+      if (!returnHit.hidden) {
+        count.textContent="No hits here";
+        returnHit.textContent="Return to hit "+(state.index+1)+" of "+total;
+        returnHit.onclick=()=>{move(0);field.focus();};
+      }
       back.disabled=next.disabled=total<2;
       if (hit && reveal) hit.scrollIntoView({block:"nearest"});
       else {
@@ -615,6 +628,10 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     };
     function search(resume=false,carry=false) {
       const id=scope.value==="all" ? "all" : at;
+      // Scope changes keep the same occurrence within this command, even
+      // when earlier commands contribute hits to the new global position.
+      const local=carry && state?.total && state.index>=offsets[at] &&
+        state.index<(offsets[at+1] ?? total) ? state.index-offsets[at] : undefined;
       const previous=resume && saved.views.get(id);
       const replace=carry && previous && field.value &&
         (field.value!==previous.query || whole.checked!==previous.whole);
@@ -634,22 +651,25 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       field.value=state.query;
       total=0;
       whole.checked=state.whole;
-      const term=RegExp.escape(field.value), boundary="[\\p{L}\\p{M}\\p{N}_]";
-      pattern=term && new RegExp(whole.checked ? "(?<!"+boundary+")"+term+"(?!"+boundary+")" : term,"giu");
+      pattern=reviewPattern(field.value,whole.checked);
       offsets=failures.map(({output},i)=>{
         const offset=total;
         if (pattern && (id==="all" || id===i)) for (const _ of output.matchAll(pattern)) total++;
         return offset;
       });
       state.total=total;
-      if (total) at=offsets.findLastIndex(offset=>offset<=state.index);
+      if (local!==undefined && offsets[at]+local<(offsets[at+1] ?? total))
+        state.index=offsets[at]+local;
+      const inspecting=resume && !carry && prior && prior.inspecting===at;
+      if (total && !inspecting) at=offsets.findLastIndex(offset=>offset<=state.index);
+      if (!inspecting) delete state.inspecting;
       commands.replaceChildren();
-      if (pattern && !total) for (const [index,entry] of failures.entries()) {
-        if (entry.command.search(pattern)<0) continue;
+      if (pattern) for (const [index,entry] of failures.entries()) {
+        if (entry.command.search(pattern)<0 && entry.reason.search(pattern)<0) continue;
         const link=document.createElement("button");
         link.type="button";
         link.className="side-small";
-        link.textContent="Command "+(index+1)+" · "+entry.command;
+        link.textContent="Command "+(index+1)+" · "+entry.command+" · "+entry.reason;
         link.onclick=()=>{
           picker.value=String(index);
           picker.onchange();
@@ -671,10 +691,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         other.textContent=elsewhere+(elsewhere===1?" match":" matches")+" in "+commands+" other command"+(commands===1?"":"s")+" →";
         other.onclick=()=>{scope.value=saved.scope="all";search();field.focus();};
       }
-      render(!prior);
+      render(!prior || local!==undefined);
     }
     function move(step) {
       if (!total) return;
+      delete state.inspecting;
       state.index=(state.index+step+total)%total;
       at=offsets.findLastIndex(offset=>offset<=state.index);
       render();
@@ -688,9 +709,17 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     scope.onchange=()=>{saved.scope=scope.value;search(true,true);};
     picker.onchange=()=>{
       at=Number(picker.value);
-      scope.value=saved.scope="one";
-      field.value="";
-      search(true);
+      if (scope.value==="all" && field.value) {
+        if (offsets[at]<(offsets[at+1] ?? total)) {
+          state.index=offsets[at];
+          delete state.inspecting;
+        } else state.inspecting=at;
+        state.top=0;
+        render();
+      } else {
+        scope.value=saved.scope="one";
+        search(true,true);
+      }
     };
     const copyText=copy.onclick=async()=>{
       const index=at;
@@ -707,7 +736,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const dialog=by("reviewFilesDialog"), list=by("reviewFilesList");
     const task=api.organizeConversation({...target,action:"reviewFiles"});
     const key=JSON.stringify(target), view=fileViews.get(key), field=by("reviewFileQuery");
-    field.value=view?.query || "";
+    const pathField=by("reviewPatchPath"), word=by("reviewPatchWord");
+    let patchText=view?.patchText || "";
+    pathField.value=view?.path || "";
+    field.value=view?.mode==="text" ? patchText : pathField.value;
+    word.checked=!!view?.word;
     by("reviewFilesCount").textContent="";
     dialog.onclose=null;
     dialog.reading=task;
@@ -760,7 +793,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       const filter=(resume=false)=>{
         const patch=mode.value==="text", needle=field.value.trim();
         const opposite=side.value==="work-add" ? "work-remove" : "work-add";
-        const pattern=patch && needle && side.value && new RegExp(RegExp.escape(needle),"giu");
+        if (patch) patchText=field.value;
+        else pathField.value=field.value;
+        pathField.parentElement.hidden=word.parentElement.hidden=!patch;
+        const path=pathField.value.trim().toLowerCase();
+        const pattern=patch && reviewPattern(needle,word.checked);
         let elsewhere=0;
         side.hidden=!patch;
         field.placeholder=patch ? "Find in patches" : "Filter by path";
@@ -769,15 +806,15 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         index=0;
         hits=[];
         for (const item of entries) {
+          const include=item.dataset.path.toLowerCase().includes(path);
           for (const line of item.querySelectorAll("pre span")) {
-            if (!patch && !line.querySelector("mark")) continue;
+            if ((!pattern || !include) && !line.querySelector("mark")) continue;
             const text=line.textContent;
             line.replaceChildren();
-            if (pattern && line.classList.contains(opposite)) for (const _ of text.matchAll(pattern)) elsewhere++;
-            appendSearchHighlights(line,text,patch && (!side.value || line.classList.contains(side.value)) ? needle : "");
+            if (include && pattern && side.value && line.classList.contains(opposite)) for (const _ of text.matchAll(pattern)) elsewhere++;
+            appendSearchHighlights(line,text,include && (!side.value || line.classList.contains(side.value)) ? pattern : "");
           }
-          item.hidden=!!needle && (patch ? !item.querySelector("mark") :
-            !item.dataset.path.toLowerCase().includes(needle.toLowerCase()));
+          item.hidden=!include || (!!pattern && !item.querySelector("mark"));
           if (!item.hidden) shown++;
         }
         hits=[...list.querySelectorAll("mark")];
@@ -789,7 +826,12 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         otherSide.onclick=()=>{side.value=opposite;filter();field.focus();};
         move(resume ? view.index : 0,!resume);
       };
-      field.oninput=side.onchange=mode.onchange=()=>filter();
+      field.oninput=pathField.oninput=word.onchange=side.onchange=()=>filter();
+      mode.onchange=()=>{
+        field.value=mode.value==="text" ? patchText : pathField.value;
+        filter();
+        field.focus();
+      };
       reveal.onclick=()=>move(0);
       field.onkeydown=event=>{
         if (mode.value==="text" && event.key==="Enter") {event.preventDefault();move(event.shiftKey ? -1 : 1);}
@@ -804,7 +846,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       let top=list.scrollTop;
       list.onscroll=()=>{if (dialog.open) top=list.scrollTop;};
       dialog.onclose=()=>{
-        fileViews.set(key,{query:field.value,mode:mode.value,side:side.value,index,top,expanded:new Set(entries.filter(el=>el.open).map(el=>el.dataset.path))});
+        fileViews.set(key,{path:pathField.value,patchText,word:word.checked,mode:mode.value,side:side.value,index,top,expanded:new Set(entries.filter(el=>el.open).map(el=>el.dataset.path))});
         if (fileViews.size>20) fileViews.delete(fileViews.keys().next().value);
       };
     } catch (error) {
