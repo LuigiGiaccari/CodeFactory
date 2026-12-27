@@ -198,8 +198,9 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await newer.click();
   await waitSelected(209);
   assert.ok(await newer.isHidden());
-  const failed=section.getByRole("button",{name:"Failed calls (1)",exact:true});
-  await failed.click();
+  const failed=section.getByRole("combobox",{name:"Call status"});
+  assert.equal(await failed.locator("option").last().textContent(),"Failed only (1)");
+  await failed.selectOption("failed");
   await waitSelected(201);
   assert.equal(await section.locator("#inferenceChart").getAttribute("data-layout"),"rows");
   assert.equal(await bars.locator('[data-label="Duration"]').textContent(),"425 ms");
@@ -207,7 +208,8 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.deepEqual([debug.index,debug.model,debug.status],[201,"early","failed"]);
   assert.equal(await bars.count(),1);
   assert.ok(await earlier.isHidden());
-  await section.getByRole("button",{name:"All statuses",exact:true}).click();
+  assert.equal(await section.locator("#callTotal").textContent(),"Result 1 of 1");
+  await failed.selectOption("all");
   await waitSelected(209);
   await section.locator(":scope > summary").click();
   await shortcut.press("Enter");
@@ -219,7 +221,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await bars.last().press("ArrowUp");
   await waitSelected(201);
   assert.equal(JSON.parse(await section.locator("#inferenceJson").textContent()).index,201);
-  await section.getByRole("button",{name:"All calls",exact:true}).click();
+  await failed.selectOption("all");
   await section.locator('#inferenceChart [data-index="369"]').waitFor();
   assert.equal(await bars.count(),100);
   await page.locator("#closeInsights").click();

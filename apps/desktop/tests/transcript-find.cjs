@@ -98,6 +98,10 @@ module.exports = async function verifyTranscriptFind(app,page,workspace) {
     assert.ok(Math.abs((await drawer.evaluate(panel=>panel.scrollTop))-top)<4);
   } finally { await resize(original); }
   await page.locator("#transcriptPageNext").click();
+  await page.locator("#transcriptCompact").click();
+  assert.equal(await list.locator("button:visible").getAttribute("data-index"),"40");
+  assert.ok(await page.locator("#transcriptReturnHit").isVisible());
+  await page.locator("#transcriptCompact").click();
   await list.locator('button[data-index="40"]').click();
   assert.deepEqual(await hit(),["41","Entry "]);
   await toggle.click();

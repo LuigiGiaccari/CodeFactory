@@ -493,6 +493,9 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await page.locator("#sideAddress").fill("file:///unavailable");
     await page.locator("#sideGo").click();
     await page.waitForFunction(()=>/https?/i.test(document.querySelector("#sideBrowserStatus").textContent));
+    await page.locator("#sideAddress").press("Escape");
+    assert.equal(await page.locator("#sideAddress").inputValue(),base+"/second");
+    assert.ok(await page.locator("#sideBrowserPane").isVisible());
     await page.locator("#toolsToggle").click();
     await page.locator("#report").click();
     await page.locator("#reportDialog[open]").waitFor();

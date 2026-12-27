@@ -202,13 +202,14 @@ export async function customizationPreview({workspace,id,kind,revision}) {
   return item.body;
 }
 
-export async function customizationCatalog({workspace,personal=os.homedir(),preferencesHome,listOpenConversations,includeSummary=false}) {
+export async function customizationCatalog({workspace,personal=os.homedir(),preferencesHome,listOpenConversations,includeSummary=false,includeInstructions=false}) {
   const items=[];
   if (!workspace) return items;
   const settings=preferencesHome ? await readJson(await preferencesFile(preferencesHome,workspace),{}) : {};
   for (const key of availableAppSkills(listOpenConversations)) {
     const {id,name,source,description,tokens,revision,body}=await readAppSkill(key);
     items.push({id,kind:"skill",scope:"builtin",source,name,description,tokens,
+      ...(includeInstructions && {instructions:body}),
       ...(includeSummary && {revision,summary:description || body.slice(0,350)}),
       onDemand:true,enabled:isEnabled(settings,"skill",id)});
   }
@@ -234,6 +235,7 @@ export async function customizationCatalog({workspace,personal=os.homedir(),pref
           if (item) {
             const id=scope+":"+source;
             items.push({id,kind,scope,source,name:item.name,description:item.description,tokens:item.tokens,
+              ...(includeInstructions && !item.problem && {instructions:item.body}),
               ...(includeSummary && {revision:item.revision,summary:item.description || item.body.slice(0,350)}),
               enabled:!item.problem && isEnabled(settings,kind,id),disabled:Boolean(item.problem),problem:item.problem,tools:item.tools});
           }

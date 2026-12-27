@@ -78,7 +78,7 @@ module.exports=async function verifySelectionPreview(page,selected,origin) {
   await count.filter({hasText:"Lines 2–3"}).waitFor();
   assert.equal(await end.inputValue(),"3");
   await end.fill("258");
-  await page.locator("#sideRangeHelp").filter({hasText:"Choose at most 256 lines."}).waitFor();
+  await page.locator("#sideRangeHelp").filter({hasText:"This file ends at line 3."}).waitFor();
   await clickLine(2);
   await count.filter({hasText:"Line 2 selected"}).waitFor();
   await add.click();

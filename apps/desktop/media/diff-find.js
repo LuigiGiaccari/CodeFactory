@@ -184,6 +184,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     const across=!panel.hidden && searchRange.value==="all" && !!query.value;
     cancelSearch(across && by("projectDiffMatchedOnly").checked);
     if (across) {
+      changes.pending();
       const run=search={rows:changes.rows().map(({path,kind})=>({path,kind,count:0}))};
       count.textContent="Searching…";
       delay=setTimeout(()=>scan(run),180);

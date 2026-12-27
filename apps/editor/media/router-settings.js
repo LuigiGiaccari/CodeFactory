@@ -28,6 +28,14 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     return selected && (changed(orders.conversation, selected.priority) ||
       (selected.subagents && changed(orders.subagents, selected.subagents.priority)));
   }
+  function pendingTargets() {
+    const mode=order=>order?.length ? "Custom order" : "Automatic";
+    return [["Conversation",selected.priority,orders.conversation],
+      ["Subagents",selected.subagents?.priority,orders.subagents]]
+      .filter(([,before,after])=>before && changed(after,before))
+      .map(([label,before,after])=>label+" · "+(mode(before)===mode(after) ? "Custom order changed" :
+        mode(before)+" → "+mode(after))).join(" · ");
+  }
   function updateButtons() {
     const locked = running || !!pending;
     preset.disabled = locked || !selected || dirty();
@@ -37,6 +45,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     save.disabled = locked || !dirty();
     close.disabled = pending?.write === true;
     by("routerUnsaved").hidden = !dirty();
+    if (dirty()) by("routerUnsaved").textContent="Unsaved changes · "+pendingTargets();
     by("routerTurnLock").hidden = !running;
     reload.disabled = locked;
   }
@@ -214,7 +223,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
   };
   function leaveOrder(action) {
     if (pending?.write) return;
-    if (dirty()) confirmDiscard(dialog, "Discard unsaved model order?", action);
+    if (dirty()) confirmDiscard(dialog, "Discard unsaved model order? "+pendingTargets(), action);
     else action();
   }
   reload.onclick = () => leaveOrder(() => request(false));

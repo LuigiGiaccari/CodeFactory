@@ -210,9 +210,13 @@ function compactPasteControls(prompt,list,status,by) {
         editText.value=block.text;
         validateEdit();
         editor.showModal();
+        pasteQuery.value=block.editorPosition?.query || "";
+        pasteSearch.hidden=!pasteQuery.value;
+        by("findInPaste").hidden=!pasteSearch.hidden;
         const {start=0,finish=0,direction="none",top=0,fraction}=block.editorPosition || {};
         editText.setSelectionRange(start,finish,direction);
         editText.scrollTop=fraction===undefined ? top : editText.scrollHeight*fraction-editText.clientHeight/2;
+        if (pasteQuery.value) findInPaste(start,false);
       };
       if (quote) {
         details.className="reply-quote";
@@ -342,7 +346,52 @@ function compactPasteControls(prompt,list,status,by) {
     saveEdit.disabled=Boolean(message) || prompt.readOnly;
     return replacement;
   }
-  editText.oninput=validateEdit;
+  const pasteSearch=by("pasteSearch"), pasteQuery=by("pasteQuery"), pasteCount=by("pasteCount");
+  let localHits=[], cursor=-1;
+  function showHit(index,move=true) {
+    cursor=localHits.length ? (index+localHits.length)%localHits.length : -1;
+    by("pastePrevious").disabled=by("pasteNext").disabled=localHits.length<2;
+    pasteCount.textContent=!pasteQuery.value ? "" : cursor<0 ? "No matches" : (cursor+1)+" of "+localHits.length;
+    if (move && cursor>=0) {
+      const start=localHits[cursor];
+      editText.focus();
+      editText.setSelectionRange(start,start+pasteQuery.value.length);
+      const lines=editText.value.slice(0,start).split("\n").length-1;
+      editText.scrollTop=editText.scrollHeight*(lines+.5)/editText.value.split("\n").length-editText.clientHeight/2;
+    }
+  }
+  function findInPaste(at,move) {
+    localHits=pasteQuery.value ? Array.from(editText.value.matchAll(new RegExp(RegExp.escape(pasteQuery.value),"giu")),m=>m.index) : [];
+    showHit(Math.max(0,localHits.findIndex(offset=>offset>=at)),move);
+  }
+  by("findInPaste").onclick=()=>{
+    by("findInPaste").hidden=true;
+    pasteSearch.hidden=false;
+    findInPaste(editText.selectionStart,false);
+    pasteQuery.focus();pasteQuery.select();
+  };
+  by("closePasteSearch").onclick=()=>{
+    pasteSearch.hidden=true;
+    by("findInPaste").hidden=false;
+    editText.focus();
+  };
+  pasteQuery.oninput=()=>findInPaste(0,false);
+  by("pastePrevious").onclick=()=>showHit(cursor-1);
+  by("pasteNext").onclick=()=>showHit(cursor+1);
+  editor.addEventListener("keydown",event=>{
+    if (event.defaultPrevented || event.isComposing) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==="f") by("findInPaste").click();
+    else if (pasteSearch.hidden) return;
+    else if (event.key==="Escape") by("closePasteSearch").click();
+    else if (event.key==="Enter" && event.target===pasteQuery) showHit(cursor);
+    else if (event.key==="F3") showHit(cursor+(event.shiftKey ? -1 : 1));
+    else return;
+    event.preventDefault();event.stopPropagation();
+  });
+  editText.oninput=()=>{
+    validateEdit();
+    if (!pasteSearch.hidden) findInPaste(editText.selectionStart,false);
+  };
   function rememberPosition() {
     if (editing) editing.editorPosition={start:editText.selectionStart,finish:editText.selectionEnd,
       direction:editText.selectionDirection,top:editText.scrollTop};
@@ -593,7 +642,7 @@ function compactPasteControls(prompt,list,status,by) {
       box.scrollIntoView({block:"nearest"});
       if (block.sourceIndex===undefined) {
         const at=block.text.slice(0,offset).replace(/\r\n?/g,"\n").length;
-        block.editorPosition={start:at,finish:at+needle.length,fraction};
+        block.editorPosition={start:at,finish:at+needle.length,fraction,query:needle};
         if (edit) item.querySelector("button").click();
       }
       return true;

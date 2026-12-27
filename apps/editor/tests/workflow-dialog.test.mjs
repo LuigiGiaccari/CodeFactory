@@ -56,6 +56,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
   const get = id => {
     if (client==="editor" && (id==="pastedText" || id==="suggestionText")) return null;
     if (!elements.has(id)) elements.set(id,{
+      id,replaceWith(node) { elements.set(id,node); },
       value:"",open:false,disabled:false,children:[],style:{},dataset:{},getBoundingClientRect:()=>({top:0,bottom:0}),
       focus(){}, reset(){}, setAttribute(name,value) { this[name]=value; }, removeAttribute(name) { delete this[name]; },
       addEventListener(name,fn){ this["on"+name]=fn; },
@@ -92,6 +93,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
     replaceChildren(...children){this.children=children;},
     append(...children){this.children.push(...children);},prepend(...children){this.children.unshift(...children);},add(option){this.children.push(option);},
     get firstElementChild(){return this.children[0];},
+    get options(){return this.children;},
     get childElementCount(){return this.children.length;},
     querySelector(selector){return this.children.find(node=>"."+node.className===selector);},
   })};
@@ -190,6 +192,12 @@ test("Desktop estimates filtered Git patches without replacing the checklist or 
   };
   show(["one","two","three"]);
   assert.match(run.textContent,/3 patches in 2 files/);
+  show(["one","two"]);
+  ui.get("gitReviewFilter").value="unchecked";
+  ui.get("gitReviewFilter").onchange();
+  assert.match(run.textContent,/hidden selection/);
+  ui.get("gitReviewFilter").value="";
+  show(["one","two","three"]);
   path.value="src/*";
   path.oninput();
   assert.match(ui.get("gitReviewMatchCount").textContent,/literal text/);
@@ -833,7 +841,13 @@ for (const client of ["desktop","editor"]) test(client+" inspects, filters and p
   assert.equal(ui.sent.at(-1).before,undefined);
   const previousTicket=ui.sent.at(-1).ticket;
   assert.match(ui.get("inferencePage").textContent,/Loading/);
-  ui.click("failedInferences");
+  const changeStatus=value=>{
+    if (client==="editor") return ui.click("failedInferences");
+    const control=ui.get("failedInferences");
+    control.value=value;
+    control.onchange();
+  };
+  changeStatus("failed");
   assert.equal(ui.sent.at(-1).failures,true);
   assert.equal(ui.sent.at(-1).model,"large");
   ui.receive({...state,ticket:previousTicket,inferences:[call(1)],before:1});
@@ -846,7 +860,7 @@ for (const client of ["desktop","editor"]) test(client+" inspects, filters and p
   assert.equal(JSON.parse(ui.get("inferenceJson").textContent).index,3);
   assert.match(ui.get("inferencePage").textContent,/1 of 1 matching call/);
   assert.equal(ui.get("olderInferences").hidden,true);
-  ui.click("failedInferences");
+  changeStatus("all");
   assert.equal(ui.sent.at(-1).model,"large");
   assert.equal(ui.sent.at(-1).failures,undefined);
   page([3],null);
@@ -1666,7 +1680,7 @@ test("desktop history shortcut finds failures across models and clears for a fre
   ui.get("inferenceModel").value="model:other";
   ui.get("inferenceOrder").value="duration";
   ui.click("usageFailureLink");
-  assert.equal(ui.get("failedInferences").textContent,"All calls");
+  assert.equal(ui.get("failedInferences").value,"failed");
   assert.equal(ui.get("usageInferenceDetails").open,true);
   assert.equal(ui.get("inferenceDebug").open,true);
   assert.equal(ui.sent.at(-1).failures,true);
@@ -2045,8 +2059,10 @@ for (const client of ["editor","desktop"]) {
     pick(1);
     ui.click("routerFirst");
     assert.equal(ui.get("routerUnsaved").hidden,false);
+    assert.match(ui.get("routerUnsaved").textContent,/Conversation.*Custom order/);
     ui.click("routerClose");
     assert.ok(ui.get("settingsDiscardDialog").open);
+    assert.match(ui.get("settingsDiscardHeading").textContent,/Conversation.*Custom order/);
     ui.click("settingsKeepEditing");
     assert.ok(ui.get("routerDialog").open);
     assert.deepEqual(rows(),["b","a"]);
@@ -2229,6 +2245,20 @@ for (const client of ["editor","desktop"]) {
     ui.click("mcpApplySplit");
     assert.equal(command.value,"C:/Program Files/tools/runner.exe");
     assert.deepEqual(Array.from(ui.get("mcpArgs").children,row=>row.firstElementChild.value),["--name","project notes"]);
+    command.value='runner --title "unfinished';
+    command.oninput();
+    assert.equal(ui.get("mcpQuote").hidden,false);
+    assert.equal(ui.get("mcpSplit").hidden,true);
+    command.value='runner --trace';
+    command.oninput();
+    assert.equal(ui.get("mcpQuote").hidden,true);
+    ui.click("mcpSplit");
+    assert.match(ui.get("mcpPreview").textContent,/Argument 3 · project notes · retained/);
+    ui.get("mcpRetain").value="replace";
+    ui.get("mcpRetain").onchange();
+    assert.doesNotMatch(ui.get("mcpPreview").textContent,/retained/);
+    ui.click("mcpApplySplit");
+    assert.deepEqual(Array.from(ui.get("mcpArgs").children,row=>row.firstElementChild.value),["--trace"]);
     assert.equal(ui.sent.at(-1).type,"getMcpSettings");
   });
   test(client+" edits a server without returning its saved environment value and keeps a conflicting draft",()=>{
