@@ -2431,11 +2431,10 @@ function setupPermissionLayout(by) {
         label.className = "tab-title";
         select.append(sidebarStatusGlyph("saved"),label);
         select.onclick = () => api.postMessage({type:"selectConversationTab",id:tab.id});
-        dismiss.className = selected ? "close-conversation-tab" : "close-background-tab";
         dismiss.append(sidebarGlyph("icon-close"));
-        if (!selected) dismiss.onmousedown = event=>event.preventDefault();
+        dismiss.onmousedown = event=>{ if (key !== bar.dataset.current) event.preventDefault(); };
         dismiss.onclick = () => {
-          if (!selected) return closeBackground(localTabs.find(item=>item.id===tab.id));
+          if (key !== bar.dataset.current) return closeBackground(localTabs.find(item=>item.id===tab.id));
           const recalling=!document.getElementById("promptRecall").hidden;
           const parked=api.secondary ? privateDraftGuard.keys() : [];
           const active=recalling || !!document.getElementById("prompt").value.trim() ||
@@ -2478,6 +2477,7 @@ function setupPermissionLayout(by) {
       select.title = [tab.title,description].filter(Boolean).join(" · ");
       select.setAttribute("aria-label",select.title);
       group.classList.toggle("running",!!tab.running);
+      dismiss.className = selected ? "close-conversation-tab" : "close-background-tab";
       dismiss.hidden = tabs.length === 1;
       dismiss.disabled = selected ? tab.running : !!tab.closeBlock;
       dismiss.setAttribute("aria-label",selected ? "Close conversation tab" : "Close background tab: "+tab.title);

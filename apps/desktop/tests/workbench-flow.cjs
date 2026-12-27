@@ -131,7 +131,10 @@ module.exports = async function verifyWorkbench(app, page) {
   assert.equal(await statusTabs.count(),0);
   assert.deepEqual(await tabs.locator(".tab-title").evaluateAll(items=>items.map(tab=>getComputedStyle(tab).fontWeight)),
     ["400","400","400","500"]);
-  assert.equal((await page.locator("#openConversationTabs .close-conversation-tab svg").boundingBox()).width,14);
+  const dismiss = page.locator("#openConversationTabs .close-conversation-tab");
+  assert.equal(await dismiss.count(),1,"Only the current tab keeps a persistent close control");
+  assert.equal(await dismiss.getAttribute("aria-label"),"Close conversation tab");
+  assert.equal((await dismiss.locator("svg").boundingBox()).width,14);
   for (const [index,suffix] of suffixes.entries()) {
     const tab=tabs.nth(index);
     assert.equal(await tab.getAttribute("aria-label"),"December invoice reconciliation — "+suffix);
