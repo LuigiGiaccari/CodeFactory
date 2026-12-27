@@ -42,6 +42,63 @@ function diffJumpPair(source,query,pattern=diffPattern(query),scope="all") {
 function diffJumpLine(source,number,old) {
   return diffLineSpan(source,number,number,old)[0];
 }
+// Both the diff links and the reader need the same index-to-working-tree map.
+// Each caller supplies lines in increasing order for a single patch.
+function workingLineMapper(workingChanges=[]) {
+  let changeIndex=0, shift=0;
+  return line=>{
+    if (!workingChanges) return;
+    while (changeIndex<workingChanges.length) {
+      const change=workingChanges[changeIndex];
+      if (line<change.first || (!change.count && line===change.first)) break;
+      if (line<change.first+change.count) return;
+      shift+=change.replacement-change.count;
+      changeIndex++;
+    }
+    return line+shift;
+  };
+}
+
+function readerChangeMarks(patches,lines,first,last,eof=true) {
+  const marks=[];
+  for (const {kind,hunks,workingChanges} of patches) {
+    const mapped=workingLineMapper(workingChanges);
+    for (const hunk of hunks) {
+      const [header,...body]=hunk.split("\n");
+      const match=/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(header);
+      if (!match) continue;
+      let n=Number(match[1])+(match[2]==="0" ? 1 : 0), removed=false, block;
+      function deletion() {
+        if (!removed) return;
+        const line=mapped(n);
+        if (line>=first && (line<=last || (line===last+1 && eof)))
+          marks.push({line,kind,hunk,deletion:true});
+        removed=false;
+      }
+      for (const row of body) {
+        if (row.startsWith("-")) { removed=true; block=undefined; }
+        else if (row.startsWith("+")) {
+          removed=false;
+          const line=mapped(n++);
+          if (line>=first && line<=last && lines[line-first]===row.slice(1)) {
+            if (block && block.end+1===line) block.end=line;
+            else {
+              block={line,end:line,kind,hunk};
+              marks.push(block);
+            }
+          }
+        } else if (row.startsWith(" ")) {
+          deletion();
+          block=undefined;
+          n++;
+        }
+      }
+      deletion();
+    }
+  }
+  return marks.sort((a,b)=>a.line-b.line);
+}
+
 function diffLineSpan(source,first,last,old) {
   const match=/^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(source[0]);
   const rows=[];
@@ -78,7 +135,7 @@ function diffGap(hunks,line,old,workingMap) {
   }
   return {previous,next,working};
 }
-if (typeof module!=="undefined") module.exports={diffJumpPair,diffPattern,diffJumpLine,diffLineSpan,diffGap};
+if (typeof module!=="undefined") module.exports={diffJumpPair,diffPattern,diffJumpLine,diffLineSpan,diffGap,readerChangeMarks};
 
 function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const list = by("projectDiffList"), patch = by("projectDiffPatch"), status = by("projectDiffStatus");
@@ -205,8 +262,16 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     mark.setAttribute("aria-pressed",String(!!done));
     mark.title=done ? "Mark this patch unreviewed" : revision ? "Remember this exact patch on this device without changing Git" :
       "Review requires a complete text diff";
-    nextPending.disabled=!nextReviewStep(false);
-    advanceReview.hidden=!!done || reviewFilter.value==="reviewed";
+    const step=nextReviewStep(false), destination=selectedIndex()+step;
+    const target=step && matches[destination];
+    const hint=by("diffNextDestination");
+    hint.textContent=target ? labels[target.kind]+" · "+target.path : "";
+    nextPending.disabled=nextPending.hidden=!target;
+    nextPending.textContent=step<0 ? "↩ Skip to file "+(destination+1) : "Skip to next →";
+    nextPending.title=target ? "Skip without marking · "+hint.textContent : "";
+    advanceReview.title=target ? "Mark reviewed and open "+hint.textContent : "";
+    advanceReview.setAttribute("aria-describedby",hint.id);
+    advanceReview.hidden=!!done || reviewFilter.value==="reviewed" || !target;
     advanceReview.disabled=!revision || nextPending.disabled;
     for (const button of list.querySelectorAll("button")) {
       const key=reviewKey(button.dataset), checked=reviewed.has(key), reason=incomplete.get(key);
@@ -727,18 +792,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     activeHunk=-1;
     let inHunk = false, oldLine, newLine, maxLine = 0;
     let removed = [], replacement = 0;
-    let changeIndex=0, shift=0;
-    function workingLine(line) {
-      if (!workingChanges) return;
-      while (changeIndex<workingChanges.length) {
-        const change=workingChanges[changeIndex];
-        if (line<change.first || (!change.count && line===change.first)) break;
-        if (line<change.first+change.count) return;
-        shift+=change.replacement-change.count;
-        changeIndex++;
-      }
-      return line+shift;
-    }
+    const workingLine=workingLineMapper(workingChanges);
     let hunk, section, add, hunkIndex=0;
     for (const line of lines) {
       const range = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);

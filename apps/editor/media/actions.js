@@ -457,7 +457,11 @@ function memoryControls(by,post) {
     const scopes=message.scopes || ["user","workspace"];
     const previousFilter=filter.value;
     const options=()=>["user","project","workspace"].filter(name=>scopes.includes(name)).map(name=>new Option(scopeNames[name],name));
-    scope.replaceChildren(...options());
+    const destinations=options();
+    if (browser) for (const option of destinations) {
+      option.textContent=option.value==="user" ? "All projects" : destination(option.value);
+    }
+    scope.replaceChildren(...destinations);
     filter.replaceChildren(new Option("All scopes",""),...options());
     if (scopes.includes(previousFilter)) filter.value=previousFilter;
     settings=message.settings;

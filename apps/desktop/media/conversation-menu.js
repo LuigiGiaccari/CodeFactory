@@ -119,7 +119,8 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     if (!menu.matches(":popover-open")) return;
     const bounds = triggerFor(current.key)?.getBoundingClientRect();
     if (!bounds) { menu.hidePopover(); return; }
-    const x = current.point?.x ?? bounds.right - menu.offsetWidth;
+    const edge = sidebar.getBoundingClientRect().right+4;
+    const x = edge+menu.offsetWidth <= innerWidth-6 ? edge : current.point?.x ?? bounds.right - menu.offsetWidth;
     const y = current.point?.y ?? (bounds.bottom + 3 + menu.offsetHeight <= innerHeight ? bounds.bottom + 3 : bounds.top - menu.offsetHeight - 3);
     menu.style.left = Math.max(6,Math.min(x,innerWidth-menu.offsetWidth-6))+"px";
     menu.style.top = Math.max(6,Math.min(y,innerHeight-menu.offsetHeight-6))+"px";
@@ -190,6 +191,13 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     back.onclick = () => { showRoot(); position(); item.focus(); };
     choices.replaceChildren(back);
     for (const [title,action,selected] of options) {
+      if (!action) {
+        const heading=document.createElement("div");
+        heading.className="side-destination-heading";
+        heading.textContent=title;
+        choices.append(heading);
+        continue;
+      }
       const choice = document.createElement("button");
       choice.type = "button";
       choice.setAttribute("role",selected === undefined ? "menuitem" : "menuitemradio");
@@ -207,7 +215,7 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     choices.hidden = false;
     menu.scrollTop = 0;
     position();
-    (back.nextElementSibling || back).focus();
+    (choices.querySelector("button:not(:first-child)") || back).focus();
   }
   by("sidePinAction").onclick = () => run(pinAction(current.session));
   by("sideNameAction").onclick = () => editName(false);
@@ -239,18 +247,17 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
   by("sideCopyAction").onclick = event => submenu(event.currentTarget,[
     ["Conversation as Markdown",() => run("copy")],["Title",() => run("copyTitle")],["Conversation ID",() => run("copyId")]
   ]);
-  by("sideProjectAction").onclick = event => {
-    const {projects,projectId} = hierarchy().destinations();
+  by("sideMoveAction").onclick = event => {
+    const {projects,projectId,sections} = hierarchy().destinations();
     const {session,target} = current;
     const owner = Object.hasOwn(target,"projectId") ? target.projectId : projectId;
     const filed = Object.hasOwn(session,"sidebarProjectId") ? session.sidebarProjectId : owner;
-    submenu(event.currentTarget,[{id:null,name:"Standalone chats"},...projects].map(({id,name})=>
-      [name,() => run("moveProject",{destinationProjectId:id}),id === filed]));
-  };
-  by("sideSectionAction").onclick = event => {
-    const {sections} = hierarchy().destinations();
-    const section = current.session.section || "";
-    const options = [["No section",() => run("moveSection",{section:""}),!section],
+    const section = session.section || "";
+    const options = [["Projects"],
+      ...[{id:null,name:"Standalone chats"},...projects].map(({id,name})=>
+        [name,() => run("moveProject",{destinationProjectId:id}),id === filed]),
+      ["Custom sections"],
+      ["No section",() => run("moveSection",{section:""}),!section],
       ...sections.map(name => [name,() => run("moveSection",{section:name}),name === section]),
       ["New section…",() => editName(true)]];
     submenu(event.currentTarget,options);
@@ -258,7 +265,7 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
   by("sideForkAction").onclick = event => submenu(event.currentTarget,[
     ["From latest message",() => run("forkLatest")],["From an earlier message…",() => run("fork")]
   ]);
-  for (const [id,action] of [["sideExportAction","export"],["sideReportAction","report"],["sideWindowAction","openWindow"],
+  for (const [id,action] of [["sideReportAction","report"],["sideWindowAction","openWindow"],
     ["sideArchiveAction","archivePrompt"],["sideDeleteAction","deletePrompt"]]) by(id).onclick = () => run(action);
   menu.addEventListener("keydown",event => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;

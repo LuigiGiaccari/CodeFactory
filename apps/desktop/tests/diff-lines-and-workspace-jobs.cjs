@@ -210,7 +210,9 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await reviewButton.getAttribute("aria-pressed"),"false");
     assert.equal(await progress.innerText(),"0 of 2 reviewed");
     assert.ok(await find.isHidden());
-    const skip=page.locator("#diffProgress").getByRole("button",{name:"Skip to next",exact:true});
+    const skip=page.locator("#diffNextUnreviewed");
+    assert.equal(await skip.innerText(),"↩ Skip to file 1");
+    assert.match(await skip.getAttribute("title"),/east\/guide.md/);
     for (const path of ["east/guide.md","west/guide.md"]) {
       await skip.press("Enter");
       await page.locator('#projectDiffList [aria-current][data-path="'+path+'"]').waitFor();

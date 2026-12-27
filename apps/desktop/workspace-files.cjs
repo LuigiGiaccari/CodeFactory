@@ -353,6 +353,11 @@ async function resolveLocations(workspace, paths) {
 
 const fileRevision = stat => [stat.dev,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs].join(":");
 
+async function previewStillCurrent(workspace,preview) {
+  const {stat}=await locate(workspace,preview.path,false);
+  return fileRevision(stat)===preview.revision;
+}
+
 async function previewFile(workspace, ref, atLine, readTextPage, page) {
   try {
     const {file, stat} = await locate(workspace, ref, false);
@@ -564,5 +569,5 @@ async function attachmentSource(workspace,item,readTextPage,readImage) {
   return {text};
 }
 
-module.exports = {treeOperation,listDirectory, previewFile, compareFiles, findFiles, findText, resolveLocations, searchRepositories,findInRepositories,searchExcerpt,
+module.exports = {treeOperation,listDirectory, previewFile, previewStillCurrent, compareFiles, findFiles, findText, resolveLocations, searchRepositories,findInRepositories,searchExcerpt,
   attachmentRange,attachmentSource,discoverDiffRepositories,diffRepositoryRoot};

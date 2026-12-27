@@ -1,7 +1,17 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {filterConversationRows,conversationSearchTargets,groupActivity} = require("../media/conversation-hierarchy.js");
-const {workspaceJumpEntries} = require("../media/workspace-navigation.js");
+const {workspaceJumpEntries,workspaceJumpGroups} = require("../media/workspace-navigation.js");
+
+test("jump headings coalesce adjacent chats only when their locations agree",()=>{
+  const pier={folder:"/projects/East",title:"Pier"}, other={folder:"/projects/West",title:"Berth"};
+  const entries = workspaceJumpEntries({projects:[{name:"Harbor",sessions:[pier,pier,other]}],unassigned:[],archived:[]});
+  assert.deepEqual(workspaceJumpGroups(entries.slice(1,3)),[
+    {heading:"Harbor / East",caption:""},{heading:"",caption:""}
+  ]);
+  assert.deepEqual(workspaceJumpGroups(entries).map(entry=>entry.caption),["Project","East","East","West"]);
+  assert.deepEqual(workspaceJumpGroups([entries[1],entries[0],entries[2]]).map(entry=>entry.heading),["Harbor","","Harbor"]);
+});
 
 test("jump captions distinguish folders with a shared leaf and retain full paths for lookup",()=>{
   const folder = "D:\\work\\north\\pier";

@@ -218,6 +218,12 @@
   display:flex; flex-wrap:wrap; align-items:center; gap:4px; justify-content:space-between;
 }
 #chat .expanded-table-tools { flex:none }
+#chat .expanded-table > .expanded-table-tools { justify-content:flex-start; gap:6px }
+#chat .expanded-table > .expanded-table-tools > button:last-of-type { margin-inline-start:auto }
+#chat .expanded-table > .expanded-table-tools > .table-search { flex-basis:100% }
+#chat .expanded-table .table-toolbar .table-range { margin-inline-end:0 }
+#chat .expanded-table .table-toolbar .table-step + .table-step { margin-inline-end:auto }
+#chat .expanded-table .table-toolbar .side-small { font:500 var(--type-meta) var(--ui); padding:3px 8px; min-height:26px }
 #chat .table-search input[type=search] { font:var(--type-control) var(--ui); width:clamp(8rem,22vw,22rem); padding:6px }
 #chat .table-search select { max-width:min(36vw,12rem); padding:5px; font-size:var(--type-control) }
 #chat .table-filter { display:flex; gap:5px; align-items:center; font:var(--type-control) var(--ui); cursor:pointer }
@@ -273,9 +279,8 @@
 #chat .table-step[aria-disabled=true] { color:var(--secondary); opacity:.5; cursor:default }
 #chat .table-step[aria-disabled=false]:hover { background:var(--hover) }
 #chat .reply-table[data-more-right] { box-shadow:inset -12px 0 12px -12px color-mix(in srgb,var(--text) 32%,transparent) }
-#chat .reply-table[data-more-left] :is(th,td):first-child::after {
-  content:""; position:absolute; inset:0 -10px 0 auto; width:10px; pointer-events:none;
-  background:linear-gradient(to right,color-mix(in srgb,var(--text) 10%,transparent),transparent);
+#chat .reply-table[data-more-left] :is(th,td):first-child {
+  background-image:linear-gradient(to left,var(--side-edge) 1px,transparent 1px);
 }
 @container scroll-state(scrollable: inline-end) or scroll-state(scrollable: inline-start) {
   #chat .table-toolbar .table-step { display:grid }
@@ -336,7 +341,7 @@
   border-radius: 8px;
   background: light-dark(#f1f5f8,#141c20);
 }
-#chat .code-block pre code { font-size:.875rem; line-height:1.55 }
+#chat .code-block pre code { font:400 .875rem/1.55 var(--mono) }
 /* Let long source lines use the same extra space as wide tables. Short
    snippets stay aligned with the rest of the answer. */
 #chat .turn-body > .code-block:not(.single-line-code) {
@@ -348,8 +353,8 @@
   align-items: center;
   gap: .6rem;
   padding: .125rem .65rem;
-  border-bottom: 1px solid var(--side-edge);
-  background: color-mix(in srgb,var(--text) 4%,var(--field));
+  border-bottom: 1px solid light-dark(var(--side-edge),color-mix(in srgb,var(--side-edge) 65%,transparent));
+  background: light-dark(#e4ebf0,color-mix(in srgb,var(--text) 4%,var(--field)));
   color: var(--secondary);
   font: var(--type-meta) var(--ui);
 }

@@ -179,6 +179,26 @@ test("Desktop distinguishes omitted Git hunks from deferred selected hunks",asyn
   ui.click("closeGitReview");
 });
 
+test("Desktop shows one directory heading for each visible group of Git changes",()=>{
+  const ui=view("desktop"), path=ui.get("gitReviewPath");
+  ui.get("gitReviewScope").value="uncommitted";
+  ui.click("gitReview");
+  const files=["one.js","two.js","three.js","four.js"].map(id=>({
+    id,path:"src/"+id,scope:"staged",selected:true,hunks:1
+  }));
+  ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,selected:4,tokens:450,files,
+    coverage:{reviewed:4,changes:4,hunks:4,partial:0,skipped:0}});
+  const visible=()=>ui.get("gitReviewFiles").children.filter(row=>!row.hidden).map(row=>row.dataset.directory);
+  assert.deepEqual(visible(),["src/",undefined,undefined,undefined]);
+  path.value="src/t";
+  path.oninput();
+  assert.deepEqual(visible(),["src/",undefined]);
+  path.value="src/th";
+  path.oninput();
+  assert.deepEqual(visible(),[undefined]);
+  ui.click("closeGitReview");
+});
+
 test("Desktop estimates filtered Git patches without replacing the checklist or its runnable plan",()=>{
   const ui=view("desktop"), path=ui.get("gitReviewPath"),run=ui.get("runGitReview");
   ui.get("gitReviewScope").value="uncommitted";
@@ -244,6 +264,8 @@ test("Desktop distinguishes deferred, unavailable and partial Git changes in the
   assert.deepEqual(rows.map(row=>row.hidden),[true,true,false,true]);
   assert.equal(ui.get("runGitReview").textContent,"Review batch (1 file)");
   assert.equal(ui.get("gitReviewVisible").hidden,false);
+  assert.equal(ui.get("gitReviewVisible").textContent,"Preview visible (1)");
+  assert.equal(ui.get("gitBatchScope").textContent,"1 file included · all hidden by filter");
   const links=summary.children.filter(node=>node.onclick);
   assert.deepEqual(links.map(node=>node.textContent),["1 deferred","1 partial","1 unavailable"]);
   ui.get("gitReviewPath").value="a.txt";
@@ -1726,6 +1748,20 @@ test("desktop shows configured model rates with currency and distinguishes free 
   assert.equal(free.textContent,"Free");
   assert.equal(legacy.textContent,"Paid · rates unknown");
   assert.equal(unknown.textContent,"Price unknown");
+});
+
+test("desktop aligns model decimals and leaves a zero input rate distinct from a free model",()=>{
+  const ui=view("desktop"),modelCatalog=[
+    {id:"fraction",priceTier:"paid",pricing:{currency:"USD",inputPerMillion:0.25,outputPerMillion:3}},
+    {id:"output-only",priceTier:"paid",pricing:{currency:"USD",inputPerMillion:0,outputPerMillion:1.75}}
+  ];
+  ui.receive({type:"ready",sessions:[],modelCatalog,presets:[],favoriteModels:[]});
+  const [first,second]=ui.get("modelList").children.map(row=>row.children[0].children[1]);
+  const spacer=new Intl.NumberFormat().formatToParts(1.5).find(part=>part.type==="decimal").value+"00";
+  assert.equal(first.children[0].children[1].dataset.spacer,spacer);
+  assert.equal(second.children[0].children[0].dataset.spacer,spacer);
+  assert.equal(second.children[0].children[0].textContent,"0");
+  assert.equal(second.dataset.tier,"paid");
 });
 
 test("desktop keeps mixed currency rates and paid cache-only models explicit",()=>{
