@@ -93,15 +93,22 @@
       offer(Math.ceil(raw));
     }
   }
+  const gapChoice=by("scheduleGap");
+  gapChoice.onchange=updatePreview;
+  const otherStarts=()=>(latest?.rows || []).filter(row=>!row.paused && row.id!==selected?.id);
+  const describeStart=row=>rowTitle(row)+" · "+row.label+" · "+clockTime(new Date(row.nextAt));
   function showCollision(nextAt) {
     const warning=by("scheduleOverlap");
-    const active=(latest?.rows || []).filter(row=>!row.paused && row.id!==selected?.id);
-    const at=value=>active.find(row=>second(row.nextAt)===second(value));
-    const other=at(nextAt);
-    warning.hidden=!other || (action==="edit" && !!selected?.paused);
+    const active=otherStarts();
+    const gap=Number(gapChoice.value)*60000;
+    by("scheduleSpacing").hidden=!active.length || (action==="edit" && !!selected?.paused);
+    const at=value=>active.filter(row=>gap ? Math.abs(value-row.nextAt)<gap : second(row.nextAt)===second(value));
+    const overlaps=at(nextAt);
+    warning.hidden=!overlaps.length || by("scheduleSpacing").hidden;
     if (warning.hidden) return;
     let free=nextAt;
-    do {free+=60000;} while (at(free));
+    do {free+=60000;} while (at(free).length);
+    const closest=active.reduce((a,b)=>Math.abs(a.nextAt-free)<=Math.abs(b.nextAt-free) ? a : b);
     const offer=node("button","Use "+localFormat.format(free));
     offer.type="button";
     offer.onclick=()=>{
@@ -110,7 +117,12 @@
       updatePreview();
       time.focus();
     };
-    warning.replaceChildren("Also starts then · "+rowTitle(other)+" ",offer);
+    const matches=node("details","");
+    matches.append(node("summary",overlaps.length+(gap ? " within the selected gap" :
+      overlaps.length===1 ? " other chat also starts then" : " other chats also start then")));
+    for (const other of overlaps) matches.append(node("div",describeStart(other)));
+    matches.open=overlaps.length<=3;
+    warning.replaceChildren(matches,offer,node("small"," Closest to suggestion · "+describeStart(closest)));
   }
   function updatePreview() {
     interval.disabled=unit.disabled=runs.valueAsNumber<=1 || !!selected?.cron || action==="resume";
@@ -274,6 +286,21 @@
         "The fixed interval may change the local hour.") : "";
       output.textContent=[item.paused ? "Saved time · "+first : first,summary,...labels,item.hint,timing].filter(Boolean).join("\n");
       appendUpcoming(output,times,remaining,expanded);
+      if (output===preview && !item.paused && times.length>1) {
+        const rows=otherStarts();
+        const conflicts=times.slice(1).flatMap((at,i)=>{
+          const hits=rows.filter(row=>second(row.nextAt)===second(at));
+          return hits.length ? ["Run "+(i+2)+" · "+localFormat.format(at)+" · "+
+            hits.map(row=>rowTitle(row)+" ("+row.label+")").join(", ")] : [];
+        });
+        if (conflicts.length) {
+          const info=node("details","");
+          info.id="scheduleRepeatConflicts";
+          info.append(node("summary","Later runs overlapping other scheduled starts ("+conflicts.length+")"));
+          for (const match of conflicts) info.append(node("div",match));
+          output.append(info);
+        }
+      }
     } catch {
       if (previewTokens.get(output)===token) output.textContent=summary+"\nCould not preview these calendar dates.";
     }
@@ -399,7 +426,8 @@
     status.textContent="";
     const editing=kind==="edit", resume=kind==="resume";
     by("workspaceScheduleSelection").textContent=(editing ? "Edit follow-up for " : resume ? "Resume follow-up for " : "Cancel follow-up for ")+(row.title || "Untitled conversation");
-    by("scheduleOverlap").hidden=true;
+    by("scheduleOverlap").hidden=by("scheduleSpacing").hidden=true;
+    gapChoice.value="0";
     undoStagger.hidden=true;
     fields.hidden=fields.disabled=preview.hidden=kind==="cancel";
     prompt.readOnly=runs.readOnly=resume;
@@ -603,10 +631,11 @@
   const moveStart=({id,nextAt,remaining,sessionId,projectId,folder,treeId},proposed)=>
     api.workspaceSchedules({action:"reschedule",sessionId,projectId,folder,treeId,
       expected:{id,nextAt,remaining},nextAt:proposed});
-  let lastBatch=[];
+  const staggerHistory=[];
   const undoStagger=by("undoStagger");
   undoStagger.onclick=async()=>{
-    if (saving || selected || !lastBatch.length) return;
+    if (saving || selected || !staggerHistory.length) return;
+    const lastBatch=staggerHistory.pop();
     dialog.inert=saving=true;
     const skipped=[];
     let restored=0;
@@ -619,15 +648,31 @@
         catch (error) {skipped.push(rowTitle(row)+" ("+readableError(error)+")");}
       }
     } finally {dialog.inert=saving=false;}
-    lastBatch=[];
     undoStagger.hidden=true;
     refresh.focus();
-    await load("Restored "+restored+" starts."+(skipped.length ? " Skipped · "+skipped.join(", ") : ""));
+    await load("Restored "+restored+(restored===1 ? " start." : " starts.")+(skipped.length ? " Skipped · "+skipped.join(", ") : ""));
   };
   function planStagger(group,active) {
     const review=by("scheduleStagger"), plan=by("staggerPlan"), gap=by("staggerGap"), apply=by("staggerApply");
     const keep=by("staggerKeep");
     const groupIds=new Set(group.map(row=>row.id));
+    const all=active.filter(row=>second(row.nextAt)===second(group[0].nextAt));
+    const hidden=all.filter(row=>!groupIds.has(row.id));
+    const scope=by("staggerScope");
+    scope.hidden=!hidden.length;
+    if (hidden.length) {
+      const expand=node("button","Review all "+all.length+" starts");
+      expand.type="button";
+      expand.onclick=()=>{
+        const chosen=keep.value;
+        review.close();
+        planStagger(all,active);
+        keep.value=chosen;
+        keep.onchange();
+      };
+      scope.replaceChildren(group.length+" of "+all.length+" starts visible. The unchanged start will still overlap "+
+        hidden.map(rowTitle).join(", ")+". ",expand);
+    }
     const fixed=active.filter(row=>!groupIds.has(row.id));
     keep.replaceChildren(...group.map(row=>new Option(rowTitle(row)+" · "+row.label,row.id)));
     let updates;
@@ -656,6 +701,7 @@
         plan.append(li);
         return {row,nextAt};
       });
+      apply.disabled=group.length<2;
       apply.textContent="Move "+(group.length-1)+" follow-up"+(group.length>2 ? "s" : "");
     }
     keep.onchange=gap.onchange=draw;
@@ -680,7 +726,10 @@
       } catch (error) {
         message="Moved "+moved.length+" of "+(group.length-1)+". "+readableError(error);
       } finally {review.inert=saving=false;}
-      if (moved.length) lastBatch=moved;
+      if (moved.length) {
+        staggerHistory.push(moved);
+        if (staggerHistory.length>10) staggerHistory.shift();
+      }
       review.close();
       refresh.focus();
       await load(message);
@@ -697,14 +746,30 @@
       showCounts(active.map(row=>row.nextAt),unavailable.length>0,now,rows.length);
       const blocked=active.filter(row=>row.nextAt<=now || row.readiness!=="ready");
       filter.options[2].textContent="Needs attention ("+blocked.length+")";
-      undoStagger.hidden=!lastBatch.length;
-      const phrase=query.value.trim().toLowerCase(),terms=phrase.split(/\s+/);
+      const batch=staggerHistory.at(-1);
+      undoStagger.hidden=!batch;
+      if (batch) {
+        undoStagger.textContent="Undo staggered starts · "+batch.length+" from "+localFormat.format(batch[0].original);
+        undoStagger.title=batch.map(({row})=>rowTitle(row)).join("\n");
+      }
+      const raw=query.value.trim().toLowerCase();
+      const clock=/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)(?:\s*([ap]m))?(?=\s|$)/.exec(raw);
+      const phrase=clock ? raw.replace(clock[0]," ").trim() : raw;
+      const terms=phrase ? phrase.split(/\s+/) : [];
+      function timeMatches(row) {
+        if (!clock) return true;
+        const date=new Date(row.nextAt);
+        const hour=Number(clock[1]);
+        if (clock[3] && (hour>12 || hour===0)) return false;
+        return date.getMinutes()===Number(clock[2]) &&
+          date.getHours()===(clock[3] ? hour%12+(clock[3]==="pm" ? 12 : 0) : hour);
+      }
       const has=(text,term)=>/^\d+$/.test(term) ? (text?.match(/\d+/g) || []).includes(term) :
         text?.toLowerCase().includes(term);
       const direct=(row,term)=>[row.title,row.prompt,row.label].some(text=>has(text,term));
       // A standalone digit in a generated folder name must not make
       // "Bay 1" match every chat in the same project.
-      const matches=row=>(!project.value || (row.projectId ?? "standalone")===project.value) &&
+      const matches=row=>timeMatches(row) && (!project.value || (row.projectId ?? "standalone")===project.value) &&
         terms.every(term=>direct(row,term) || (has(row.location,term) &&
           (!/^\d+$/.test(term) || terms.length===1 || row.location.toLowerCase().includes(phrase))));
       const scope=attention ? blocked : overdue ? active.filter(row=>row.nextAt<=now) : [...active,...rows.filter(row=>row.paused)];
@@ -733,7 +798,11 @@
       const kind=focusAction ?? (focused.closest(".agenda-menu") ? "more" : focused.dataset.action);
       const previous=new Map(Array.from(list.querySelectorAll("li"),li=>[li.dataset.scheduleId,li]));
       const sections=document.createDocumentFragment();
-      const byStart=new Map();
+      const byStart=new Map(), activeCounts=new Map();
+      for (const row of active) {
+        const key=second(row.nextAt);
+        activeCounts.set(key,(activeCounts.get(key) || 0)+1);
+      }
       for (const row of shown) {
         if (row.paused || row.nextAt<=now) continue;
         const key=second(row.nextAt);
@@ -757,8 +826,10 @@
         if (phrase && terms.some(term=>!direct(row,term)))
           li.querySelector(".agenda-details").append(node("small","Location match · "+row.location));
         const simultaneous=byStart.get(second(row.nextAt));
-        if (simultaneous?.length>1 && simultaneous[0]===row) {
-          const stagger=node("button",simultaneous.length+" at the same time · Preview staggered starts");
+        if (simultaneous?.[0]===row && activeCounts.get(second(row.nextAt))>1) {
+          const count=activeCounts.get(second(row.nextAt));
+          const label=count===simultaneous.length ? count+" at the same time" : simultaneous.length+" of "+count+" starts visible";
+          const stagger=node("button",label+" · Preview staggered starts");
           stagger.className="agenda-stagger";
           stagger.type="button";
           stagger.onclick=()=>planStagger(simultaneous,active);
@@ -883,6 +954,8 @@
   function openAgenda(scope) {
     latest=undefined;
     conflict.hidden=true;
+    staggerHistory.length=0;
+    undoStagger.hidden=true;
     query.value=project.value="";
     state.value="all";
     updateDestination();

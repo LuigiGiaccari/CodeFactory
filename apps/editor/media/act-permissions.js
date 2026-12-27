@@ -10,6 +10,14 @@ function actPermissionControls(by, post) {
   const segmented = categories[0][1].type === "radio";
   let conversationKey, settings, previous, pending, sequence = 0;
 
+  const edits = new Map(), custom = new Map();
+  const values = () => Object.fromEntries(categories.map(([key,input])=>[key,input.checked]));
+  const reset = document.createElement("button");
+  reset.type="button";
+  reset.textContent="Ask every time";
+  reset.id="permissionReset";
+  if (segmented) fields.append(reset);
+
   function updateTrigger() {
     trigger.hidden = !settings || by("mode").value !== "act";
     if (!settings) return;
@@ -53,7 +61,16 @@ function actPermissionControls(by, post) {
       summary.textContent=!count ? "Ask every time" : full.checked ? "All allowed" :
         "Custom · " + count + " of " + categories.length + " allowed";
     }
-    status.textContent = "";
+    if (!segmented) {status.textContent="";return;}
+    reset.disabled=!count;
+    if (apply.disabled) edits.delete(scope.value);
+    else edits.set(scope.value,values());
+    if (!full.checked) custom.set(scope.value,values());
+    for (const option of scope.options ?? []) {
+      option.textContent=option.textContent.replace(/ · edited$/,"")+(edits.has(option.value) ? " · edited" : "");
+    }
+    const other=scope.value==="conversation" ? "defaults" : "conversation";
+    status.textContent=edits.has(other) ? "Unsaved changes for "+(other==="defaults" ? "new chats" : "this chat")+". Save each scope separately." : "";
   }
   function showScope() {
     pending = undefined;
@@ -63,7 +80,7 @@ function actPermissionControls(by, post) {
     by("permissionScopeHint").textContent = scope.value === "conversation"
       ? "These permissions stay with this conversation when you reopen it."
       : "Save the starting permissions for new conversations across workspaces and app restarts.";
-    for (const [key, input] of categories) input.checked = previous[key];
+    for (const [key, input] of categories) input.checked = (edits.get(scope.value) || previous)[key];
     scope.disabled = fields.disabled = cancel.disabled = false;
     updateChecks();
   }
@@ -76,6 +93,8 @@ function actPermissionControls(by, post) {
   }
 
   trigger.onclick = () => {
+    edits.clear(); custom.clear();
+    for (const option of scope.options ?? []) option.textContent=option.textContent.replace(/ · edited$/,"");
     previous = undefined;
     by("permissionSummary").textContent = "";
     apply.textContent = "Apply";
@@ -89,7 +108,12 @@ function actPermissionControls(by, post) {
     if (segmented) by(input.id+"Ask").onchange = updateChecks;
   }
   full.onchange = () => {
-    for (const [, input] of categories) input.checked = full.checked;
+    const restore=custom.get(scope.value);
+    for (const [key,input] of categories) input.checked = full.checked || !!restore?.[key];
+    updateChecks();
+  };
+  reset.onclick=()=>{
+    for (const [,input] of categories) input.checked=false;
     updateChecks();
   };
   cancel.onclick = () => dialog.close();
@@ -112,7 +136,16 @@ function actPermissionControls(by, post) {
     if (message.type === "actPermissions" && message.conversationKey === conversationKey) {
       settings = message;
       if (dialog.open && pending && message.ticket === pending.ticket) {
-        if (pending.state === "saving") dialog.close();
+        if (pending.state === "saving") {
+          edits.delete(scope.value);
+          if (!edits.size) dialog.close();
+          else {
+            scope.value=edits.keys().next().value;
+            showScope();
+            status.textContent="Saved. Review the remaining changes before applying them.";
+            scope.focus();
+          }
+        }
         else {
           scope.value = settings.inheritsDefaults ? "defaults" : "conversation";
           by("permissionDefaults").textContent = settings.inheritsDefaults

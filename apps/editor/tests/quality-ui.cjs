@@ -144,7 +144,11 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
       assert.ok(await desktopPreview.isVisible());
       assert.ok((await desktopPreview.boundingBox()).y<(await draft.boundingBox()).y);
       assert.ok(await useFollowup.evaluate(node=>node.scrollHeight<=node.clientHeight+1),"The follow-up should fit in the suggestion button.");
-      assert.equal(await useFollowup.getAttribute("aria-describedby"),"suggestionText");
+      // Only a search hit from an older turn adds context to the follow-up.
+      const origin=useFollowup.locator("#suggestionOrigin");
+      assert.ok(await origin.isHidden());
+      assert.equal(await origin.textContent(),"");
+      assert.equal(await useFollowup.getAttribute("aria-describedby"),"suggestionOrigin suggestionText");
     }
     assert.equal(await draft.inputValue(),"");
     if (action==="type") {

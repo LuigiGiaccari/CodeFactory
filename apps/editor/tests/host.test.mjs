@@ -415,6 +415,41 @@ test("saved follow-ups survive a host restart and another window can dismiss a p
   assert.equal(requests,3);
 });
 
+test("a confirmed visible Git preview sends only its files and consumes both preview tickets",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-review-visible-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"repo"), home=path.join(tmp,"home"), profilePath=path.join(tmp,"provider.json");
+  await fs.mkdir(workspace);
+  await git(workspace,["init","--quiet"]);
+  await fs.writeFile(path.join(workspace,"shown.txt"),"Shown content only.\n");
+  await fs.writeFile(path.join(workspace,"other.txt"),"Other content omitted.\n");
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    defaultProfile:"default",models:[{id:"sample"}],profiles:[{id:"default",pool:["sample"],rules:[]}]}));
+  const sent=[], events=[];
+  t.mock.method(globalThis,"fetch",async (_url,{body})=>{
+    sent.push(body);
+    return Response.json({choices:[{message:{role:"assistant",content:'{"findings":[]}'},finish_reason:"stop"}],
+      usage:{prompt_tokens:7,completion_tokens:2,cost_usd:0.01}});
+  });
+  const host=createChatHost({createEngine:()=>createEngine({profilePath,home}),getWorkspace:()=>workspace,getProfile:()=>profilePath,
+    post:m=>events.push(m)});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  const target={conversationKey:events.findLast(event=>event.type==="ready").conversationKey,target:"uncommitted"};
+  await host.handle({type:"gitReviewPreview",...target,ticket:1});
+  const all=events.findLast(event=>event.type==="gitReviewPreviewResult");
+  assert.equal(all.selected,2);
+  const selection=[all.files.find(file=>file.path==="shown.txt").id];
+  await host.handle({type:"gitReviewPreview",...target,ticket:-1,selection,estimateOnly:true,confirmFor:1});
+  assert.equal(events.at(-1).selected,1);
+  assert.equal(sent.length,0);
+  await host.handle({type:"gitReview",...target,ticket:2,previewTicket:-1});
+  assert.match(sent.join(""),/Shown content only/);
+  assert.doesNotMatch(sent.join(""),/Other content omitted/);
+  await host.handle({type:"gitReview",...target,ticket:3,previewTicket:1});
+  assert.equal(sent.length,1);
+});
+
 test("the first Git review exports each paid inference while verification is pending",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-review-usage-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));

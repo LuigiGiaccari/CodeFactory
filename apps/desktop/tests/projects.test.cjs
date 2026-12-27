@@ -157,4 +157,11 @@ test("filing a chat under another project preserves its owner in the destination
   const source = filedProjectHistory(groups,owner.id);
   assert.deepEqual(source.sessions,[]);
   assert.deepEqual((await search(owner,source)).rows,[]);
+  await organizeSession(ownerHome,folder,{sessionId,action:"archive"});
+  groups[0].sessions[0].archived=true;
+  const archive=async project=>searchProjectSessions(project,projectHome(home,project),"throughput Measure",
+    new AbortController().signal,searchSessions,undefined,{folder},undefined,filedProjectHistory(groups,project.id,true),
+    {archivedOnly:true,wholeWord:true,allWords:true});
+  assert.deepEqual((await archive(owner)).rows,[]);
+  assert.deepEqual((await archive(destination)).rows.map(row=>[row.projectId,row.index]),[[owner.id,0]]);
 });

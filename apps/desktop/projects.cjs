@@ -151,7 +151,7 @@ async function searchProjectSessions(project,home,query,signal,searchSessions,wo
       (scope.treeId != null && !locations.some(location => location.folder === scope.folder && location.treeId === scope.treeId))))
     throw Error("That search location is unavailable. Choose another folder or worktree.");
   const selected = locations.filter(location => !scope || (location.folder === scope.folder && (!scope.treeId || location.treeId === scope.treeId)));
-  const page = await conversationSearchPage(selected.map(location=>({home,...location})),query,signal,searchSessions,cursor,false,"all",flags);
+  const page = await conversationSearchPage(selected.map(location=>({home,...location})),query,signal,searchSessions,cursor,flags?.archivedOnly===true,"all",flags);
   for (const {titleMatch,matches,...chat} of page.groups) {
     if (titleMatch) rows.push({...chat,snippet:titleMatch});
     for (const hit of matches) rows.push({...chat,...hit});
@@ -171,13 +171,13 @@ function publicLocations(locations) {
 
 // Filing changes where a conversation is listed. Its navigation target always
 // identifies the project and workspace that own its journal and permissions.
-function filedProjectHistory(groups,id) {
+function filedProjectHistory(groups,id,includeArchived=false) {
   const sessions = [], locations = [];
   const projectIds = new Set(groups.map(group=>group.id));
   for (const group of groups) {
     const includeSession = row => (projectIds.has(row.sidebarProjectId) ? row.sidebarProjectId : group.id) === id;
-    const filed = group.sessions.filter(row=>!row.archived && includeSession(row));
-    sessions.push(...filed.map(row=>({...row,projectId:group.id})));
+    const filed = group.sessions.filter(row=>(includeArchived || !row.archived) && includeSession(row));
+    sessions.push(...filed.filter(row=>!row.archived).map(row=>({...row,projectId:group.id})));
     const foreign = new Set(filed.map(row=>row.physical));
     for (const {physical,...location} of group.locations) {
       if (group.id === id || foreign.has(physical)) locations.push({...location,projectId:group.id,home:group.home,includeSession});

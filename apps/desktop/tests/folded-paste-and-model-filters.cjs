@@ -61,6 +61,9 @@ module.exports = async function verifyPasteAndFilters(page) {
   await edit.press("Enter");
   assert.equal(await editor.evaluate(el=>el.selectionStart),1);
   await editor.fill("Discard this edit");
+  await editor.press("Escape");
+  await page.locator("#pasteLeave").getByRole("button",{name:"Keep editing"}).click();
+  assert.equal(await editor.inputValue(),"Discard this edit");
   await dialog.getByRole("button",{name:"Cancel"}).click();
   assert.equal(await draft(),original);
   await edit.click();
@@ -112,6 +115,7 @@ module.exports = async function verifyPasteAndFilters(page) {
   await filter("Paid").click();
   assert.deepEqual(await ids(),[]);
   assert.equal(await page.locator("#modelMatchCount").textContent(),"0 models");
+  assert.ok(await page.locator("#modelAlternatives button:visible").count()>0);
   await filter("All").click();
   assert.deepEqual(await ids(),["quick-edit"]);
   await page.locator("#modelSearch").fill("no matching model");

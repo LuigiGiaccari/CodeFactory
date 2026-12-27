@@ -781,7 +781,9 @@ export function createChatHost(api) {
         const key=conversationKey;
         if (key!==message.conversationKey) return;
         const preview=message.type==="gitReviewPreview";
-        const plan=gitReviewPlan;
+        const parentPlan=gitReviewPlan;
+        const plan=!preview && parentPlan?.visible && parentPlan.visible.ticket===message.previewTicket ?
+          parentPlan.visible : parentPlan;
         const estimateOnly=preview && message.estimateOnly===true;
         if (!estimateOnly) gitReviewPlan=undefined;
         try {
@@ -811,8 +813,14 @@ export function createChatHost(api) {
             const {revision,...view}=result;
             const selection=result.files.filter(file=>file.selected).map(file=>file.id);
             const included=result.files.filter(file=>file.includedParts).map(({id,stamp,includedParts})=>({id,stamp,includedParts}));
-            if (!estimateOnly && result.coverage.hunks && !result.files.some(file=>file.resetHunks))
-              gitReviewPlan={key,instance,revision,selection,remaining,included,hunkSelection,priorityId,target:message.target,ref:message.ref,ticket:message.ticket};
+            if (result.coverage.hunks && !result.files.some(file=>file.resetHunks)) {
+              const next={key,instance,revision,selection,remaining,included,hunkSelection,priorityId,target:message.target,ref:message.ref,ticket:message.ticket};
+              if (!estimateOnly) gitReviewPlan=next;
+              // A confirmation can choose either preview. Both tickets expire
+              // together on a new selection, a chat switch or the first run.
+              else if (parentPlan && parentPlan===gitReviewPlan && parentPlan.ticket===message.confirmFor &&
+                  selection.every(id=>parentPlan.selection.includes(id))) parentPlan.visible=next;
+            }
             post("gitReviewPreviewResult",{ticket:message.ticket,...view});
             return;
           }

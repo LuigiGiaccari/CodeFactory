@@ -228,6 +228,19 @@ test("ranked history scans archived calls, separates currencies and pages tied s
   const next=await byDuration(first.before);
   assert.equal(next.rankedCount,45);
   assert.equal(next.rankStart,11);
+  const target=next.inferences[6];
+  const found=await byDuration({upper:first.before.upper,score:target.durationMs,index:target.index,seek:true});
+  assert.equal(found.rankStart,11);
+  assert.deepEqual(found.inferences,next.inferences);
+  const previous=await byDuration(found.rankPrevious);
+  assert.equal(previous.rankStart,1);
+  assert.deepEqual(previous.inferences,first.inferences);
+  assert.deepEqual((await byDuration(previous.before)).inferences,next.inferences);
+  const last=await byDuration({upper:first.before.upper,score:20,index:7,seek:true});
+  assert.equal(last.rankStart,41);
+  assert.equal(last.inferences.at(-1).index,7);
+  assert.equal(last.before,null);
+  assert.equal((await byDuration(last.rankPrevious)).rankStart,31);
   assert.deepEqual(next.inferences.map(call=>call.index),Array.from({length:10},(_,i)=>211-i*6));
   for (const [order,index] of [["cost:USD",4],["cost:EUR",2],["tokens",3]]) {
     const ranked=await inferencePage(home,manifest,undefined,false,undefined,order);

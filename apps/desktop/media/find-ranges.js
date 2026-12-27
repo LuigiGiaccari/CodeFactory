@@ -1,13 +1,17 @@
 // Index rendered prose rather than Markdown source, including text split by inline
 // formatting. Ranges leave links, code highlighting and the clipboard untouched.
-function renderedTextMatches(body, pattern, blocks, ignore) {
+function renderedTextMatches(body, pattern, blocks, ignore, variableLength=false) {
   const groups = [];
   const walker = document.createTreeWalker(body,NodeFilter.SHOW_TEXT);
   let block, nodes, ends, text;
   function finish() {
     if (!text) return;
-    const offsets = Array.from(text.matchAll(pattern),match=>match.index);
-    if (offsets.length) groups.push({block,nodes,ends,offsets});
+    const lengths=variableLength ? [] : undefined;
+    const offsets = Array.from(text.matchAll(pattern),match=>{
+      lengths?.push(match[0].length);
+      return match.index;
+    });
+    if (offsets.length) groups.push({block,nodes,ends,offsets,...(lengths && {lengths})});
   }
   for (let node=walker.nextNode(); node; node=walker.nextNode()) {
     const parent = node.parentElement;
@@ -69,8 +73,8 @@ function transcriptHighlights(groups,length) {
     // A one-letter query in a pasted log can have hundreds of thousands of hits.
     // Keep navigation and the total exact while bounding the passive paint work.
     if (highlights.size>=2000) break;
-    for (const start of group.offsets.slice(0,2000-highlights.size))
-      highlights.add(renderedTextRange(group,start,length));
+    for (let i=0;i<group.offsets.length && highlights.size<2000;i++)
+      highlights.add(renderedTextRange(group,group.offsets[i],group.lengths?.[i] ?? length));
   }
   return highlights;
 }
