@@ -1787,7 +1787,7 @@ function conversationCitation(label,target) {
         view.type = "button";
         view.textContent = "View "+(note.scope==="user" ? "global" : "project")+" note"+
           (outcome.notes.length>1 ? " "+(index+1) : "");
-        view.onclick = ()=>memory({type:"viewSavedNote",id:note.id,conversationKey:reportingKey});
+        view.onclick = ()=>workflow({type:"viewSavedNote",id:note.id,conversationKey:reportingKey});
         receipt.append(" ",view);
       }
       article.append(receipt);
