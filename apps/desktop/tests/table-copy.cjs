@@ -87,8 +87,11 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await expanded.getByRole("button",{name:"Read first row",exact:true}).click();
   assert.equal(await details.locator("dd").first().textContent(),"Flag");
   await details.getByRole("button",{name:"Close row"}).click();
+  // Closing row details restores focus asynchronously before heading shortcuts work.
+  await details.waitFor({state:"detached"});
   const heading=expanded.locator("thead th").first();
   await heading.press("Enter");
+  assert.equal(await heading.getAttribute("aria-sort"),"ascending");
   await heading.press("Enter");
   assert.equal(await heading.getAttribute("aria-sort"),"descending");
   assert.equal(await expanded.locator("tbody tr:first-child td").first().textContent(),"Guide");
