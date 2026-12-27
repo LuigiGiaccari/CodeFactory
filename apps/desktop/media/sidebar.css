@@ -649,7 +649,7 @@ body.side-collapsed #workspaceSidebar { display:none }
   width:min(900px,calc(100vw - 32px)); height:min(44rem,calc(100dvh - 32px));
 }
 #fileTextDialog > :is(.side-heading,.file-text-query) { flex:none }
-#fileTextDialog[open]:has(#fileTextExcerpts:not([hidden])) { height:auto; max-height:min(44rem,calc(100dvh - 32px)) }
+#fileTextDialog[open]:has(#fileTextExcerpts:not([hidden])) { height:fit-content; max-height:min(44rem,calc(100dvh - 32px)) }
 #fileTextDialog #fileTextExcerpts { flex:0 1 auto }
 #fileTextColumns { display:flex; gap:9px; padding:4px 0; border-bottom:1px solid var(--side-edge); color:var(--secondary); font:500 var(--type-meta) var(--ui) }
 #fileTextColumns:has(+ #fileTextResults:empty) { display:none }
