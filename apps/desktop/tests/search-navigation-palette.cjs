@@ -26,6 +26,11 @@ module.exports = async function searchNavigationPalette(page,workspace) {
     }
     await page.keyboard.press("Escape");
   }
+  await findAction("Ctrl+F table");
+  await page.getByRole("option",{name:/Find in table .*View shortcut/}).waitFor();
+  await commands.fill("Alt+ArrowUp");
+  await page.getByRole("option",{name:/Previous or next change .*View shortcut/}).waitFor();
+  await commands.press("Escape");
   await findAction("find and replace");
   await page.getByRole("option",{name:/Find and replace .*View shortcut/}).waitFor();
   await commands.press("Escape");
@@ -39,7 +44,8 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await page.locator("#shortcutSearch").fill("tabs");
   await page.locator("#shortcutList span").filter({hasText:"Search open tabs"}).waitFor();
   for (const [query,match] of [["Control + H",/Prompt editor/],["table",/Ctrl\+F/],
-    ["Transcript",/Shift\+Enter/],["Review preview",/Previous or next result/]]) {
+    ["Transcript",/Shift\+Enter/],["Review preview",/Previous or next result/],
+    ["ArrowDown",/Alt\+Down/],["Left",/Previous or next result/],["↑",/Alt\+Up/]]) {
     await page.locator("#shortcutSearch").fill(query);
     assert.match(await page.locator("#shortcutList").innerText(),match);
   }

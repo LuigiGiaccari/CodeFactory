@@ -376,9 +376,11 @@ function gitReviewControls(by,post,appendFinding,desktop) {
   const batches=[], omissions=new Map();
   const restore=by("gitReviewRestore"), broaden=by("gitReviewExpandPanel"), deferred=by("gitReviewDeferred");
   const subset=by("gitReviewSubset"), replaceSelection=by("gitReviewUseVisible");
-  let subsetTicket=0,subsetIds;
+  const confirmVisible=by("gitReviewConfirmVisible");
+  let subsetTicket=0,subsetIds,confirmedVisible,runningFiles;
   function dismissSubset() {
-    subsetIds=undefined;
+    subsetIds=confirmedVisible=undefined;
+    confirmVisible.hidden=true;
     subset.hidden=true;
     replaceSelection.disabled=true;
   }
@@ -451,7 +453,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
   function applyFilters() {
     dismissSubset();
     broaden.hidden=true;
-    const query=pathFilter.value.trim().toLowerCase();
+    const query=pathFilter.value.trim().replaceAll("\\","/").toLowerCase();
     const active=!!(query || stage.value || filter.value);
     let visible=0,hiddenSelected=0,canSelect=false,canClear=false,previous;
     for (const row of rows) {
@@ -1037,12 +1039,29 @@ function gitReviewControls(by,post,appendFinding,desktop) {
         details.append(name);
       }
       by("gitReviewConfirmText").append(details);
+      const ids=rows.filter(row=>row.input.checked && !row.label.hidden).map(row=>row.id);
+      by("gitReviewConfirm").textContent="Review batch ("+coverage.reviewed+" patches · ~"+tokens.toLocaleString()+" tokens)";
+      if (ids.length) {
+        subsetIds=ids;
+        confirmVisible.hidden=false;
+        confirmVisible.disabled=true;
+        confirmVisible.textContent="Estimating visible patches…";
+        const hunkSelection=Object.fromEntries([...omissions].filter(([id])=>ids.includes(id)));
+        post("gitReviewPreview",{...request(),ticket:--subsetTicket,estimateOnly:true,confirmFor:ticket,
+          selection:ids,remaining:remaining.checked,hunkSelection,priorityId});
+      }
     }
     confirmPanel.hidden=false;
     by("gitReviewCancel").focus();
   };
   by("gitReviewConfirm").onclick=()=>{if (!confirmPanel.hidden && !run.disabled) startReview();};
-  function startReview() {
+  confirmVisible.onclick=()=>{
+    if (confirmedVisible && !confirmPanel.hidden && !confirmVisible.disabled && !run.disabled)
+      startReview(confirmedVisible);
+  };
+  function startReview(plan=lastPreview) {
+    runningFiles=plan?.files;
+    dismissSubset();
     restore.hidden=broaden.hidden=true;
     visibleOnly.hidden=confirmPanel.hidden=true;
     history.disabled=revisions.disabled=true;
@@ -1050,7 +1069,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     panel.hidden=next.hidden=true;
     results.replaceChildren();
     status.textContent="Reviewing Git changes…";
-    const previewTicket=ticket;
+    const previewTicket=plan?.ticket ?? ticket;
     ticket++;
     post("gitReview",{...request(),previewTicket});
   }
@@ -1082,6 +1101,15 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     if (m.type==="runSettled") by("gitReview").disabled=!conversationKey;
     if (m.type==="gitReviewPreviewResult" && dialog.open && subsetIds && m.ticket===subsetTicket) {
       const changed=!m.error && (m.selected!==subsetIds.length || m.files.some(item=>item.resetHunks));
+      if (!confirmPanel.hidden && !confirmVisible.hidden) {
+        const updated=changed || (!m.error && m.files.some(item=>item.selected &&
+          !rows.some(row=>row.id===item.id && row.stamp===item.stamp && subsetIds.includes(item.id))));
+        confirmVisible.disabled=!!m.error || updated || !m.coverage?.hunks;
+        confirmedVisible=confirmVisible.disabled ? undefined : m;
+        confirmVisible.textContent=m.error || (updated ? "Changes detected · Refresh" : !m.coverage?.hunks ? "No visible hunks" :
+          "Review "+m.coverage.reviewed+" visible "+(m.coverage.reviewed===1?"patch":"patches")+" · ~"+m.tokens.toLocaleString()+" tokens");
+        return;
+      }
       replaceSelection.disabled=!!m.error || changed;
       by("gitReviewSubsetText").textContent=m.error || (changed ? "Changes detected. Refresh before replacing your selection." :
         "Visible preview · "+patchCount(m.files.filter(item=>item.selected))+" · "+m.coverage.hunks+(m.coverage.hunks===1 ? " hunk · " : " hunks · ")+
@@ -1125,9 +1153,10 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     editing=true;
     run.textContent="Edit selection";
     if (m.error) {status.textContent=m.error;return;}
-    for (const row of rows) if (row.input.checked && row.hunks) row.done=!row.partial;
+    const included=new Map((runningFiles || []).filter(file=>file.selected && file.hunks).map(file=>[file.id,file]));
+    for (const row of rows) if (included.has(row.id)) row.done=!included.get(row.id).reason;
     next.hidden=!candidates().length && !candidates(true).length;
-    const stamps=new Map(rows.filter(row=>row.input.checked && row.hunks).map(row=>[row.id,row.stamp]));
+    const stamps=new Map(rows.filter(row=>included.has(row.id)).map(row=>[row.id,row.stamp]));
     const entry={...m,stamps,batch:(batches[0]?.batch || 0)+1};
     batches.unshift(entry);
     if (batches.length>20) batches.pop();
@@ -1268,7 +1297,16 @@ function inferenceHistory(by,desktop) {
     if (totals.unpriced) details.push(number(totals.unpriced)+" unpriced");
     text.textContent=details.join(" · ");
   }
-  let rankStart,rankedCount,currencyList;
+  let rankStart,rankedCount,rankPrevious,ledgerSize,currencyList;
+  function canAdvancePage() {
+    if (order?.value) return !!rankPrevious;
+    return !!back.length || (!selector.value && !failedOnly && Number.isSafeInteger(cursor) && cursor<ledgerSize);
+  }
+  function nextPageCursor() {
+    if (order?.value) return rankPrevious;
+    if (back.length) return back.at(-1);
+    return cursor+100>=ledgerSize ? undefined : cursor+100;
+  }
   function updateOrders() {
     if (!order?.options) return;
     const currencies=(cost?.currencies || []).map(group=>group.currency).sort();
@@ -1419,12 +1457,19 @@ function inferenceHistory(by,desktop) {
     selected=view.selected;
     by("inferenceDebug").open=view.debug;
   }
+  function clearLookup() {
+    if (!desktop) return;
+    by("revealCall").hidden=true;
+    by("callNotice").textContent="";
+    by("revealCall").onclick=null;
+    lookup=undefined;
+  }
   function clearJump() {
     if (!desktop) return;
-    by("revealCall").hidden=by("returnToCalls").hidden=true;
-    by("callNotice").textContent=by("callNumber").value="";
-    by("revealCall").onclick=null;
-    priorJump=lookup=undefined;
+    clearLookup();
+    by("returnToCalls").hidden=true;
+    by("callNumber").value="";
+    priorJump=undefined;
   }
   if (desktop) chart.addEventListener("scroll",()=>{
     if (chart.clientWidth) lastScroll={left:chart.scrollLeft,top:chart.scrollTop};
@@ -1489,11 +1534,13 @@ function inferenceHistory(by,desktop) {
       const summaryRow=currentModels?.find(m=>modelKey(m.model)===selector.value) ?? cost;
       const total=ranked ? rankedCount : failedOnly ? summaryRow?.failedCalls : summaryRow?.calls;
       // Chronological pages load newest first, in complete blocks of 100 matches.
-      const place=ranked ? rankStart+position : total-back.length*100-page.length+position+1;
+      const place=ranked ? rankStart+position : !selector.value && !failedOnly && ledgerSize!=null ?
+        // Imported totals do not correspond to a visible call. Avoid reporting a misleading rank.
+        (total===ledgerSize ? call?.index : undefined) : total-back.length*100-page.length+position+1;
       by("callTotal").textContent=call && total && place>0 && place<=total ?
         "Result "+number(place)+" of "+number(total) : "";
-      by("previousCall").disabled=!call || (position===0 && (ranked ? !back.length : earlier==null));
-      by("nextCall").disabled=!call || (position===page.length-1 && (ranked ? earlier==null : !back.length));
+      by("previousCall").disabled=!call || (position===0 && (ranked ? !canAdvancePage() : earlier==null));
+      by("nextCall").disabled=!call || (position===page.length-1 && (ranked ? earlier==null : !canAdvancePage()));
       by("previousCall").title=by("previousCall").disabled ? "No earlier result in this view" : "Previous matching call";
       by("nextCall").title=by("nextCall").disabled ? "No further result in this view" : "Next matching call";
       const fields=by("selectedInference");
@@ -1599,7 +1646,7 @@ function inferenceHistory(by,desktop) {
           button.append(marker);
         }
       }
-      button.onclick=()=>select(call);
+      button.onclick=()=>{clearLookup();select(call);};
       chart.append(button);
     }
     select(page.find(call=>call.index===selected) ?? (ranked ? page[0] : page.at(-1)));
@@ -1615,7 +1662,7 @@ function inferenceHistory(by,desktop) {
       pagination.textContent=matches || (page.length<matchingTotal ? count+" calls loaded" : "");
     } else pagination.textContent="Calls "+page[0].index+"–"+page.at(-1).index+(matches ? " · "+matches : "");
     by("olderInferences").hidden=earlier==null;
-    by("newerInferences").hidden=!back.length;
+    by("newerInferences").hidden=!canAdvancePage();
     if (latest) latest.hidden=cursor==null && !order.value;
     by("olderInferences").textContent=ranked ? "Next page" : "Earlier calls";
     by("newerInferences").textContent=ranked ? "Previous page" : "Newer calls";
@@ -1693,9 +1740,7 @@ function inferenceHistory(by,desktop) {
         const input=by("callNumber");
         input.oninput=()=>{
           by("findCall").hidden=input.valueAsNumber===selected;
-          by("revealCall").hidden=true;
-          by("callNotice").textContent="";
-          lookup=undefined;
+          clearLookup();
         };
         input.onkeydown=event=>{
           if (event.key==="Enter") { event.preventDefault(); by("findCall").click(); }
@@ -1709,7 +1754,7 @@ function inferenceHistory(by,desktop) {
             select(adjacent);
             chart.querySelector('[aria-pressed=true]')?.scrollIntoView({block:"nearest",inline:"nearest"});
           } else if (order.value ? delta>0 : delta<0) fetchPage(earlier,"stepOlder");
-          else fetchPage(back.at(-1),"stepNewer");
+          else fetchPage(nextPageCursor(),"stepNewer");
         }
         by("previousCall").onclick=()=>step(-1);
         by("nextCall").onclick=()=>step(1);
@@ -1727,7 +1772,9 @@ function inferenceHistory(by,desktop) {
             return;
           }
           lookup=id;
-          fetchPage(id,"locate");
+          // Use the same 100-call boundaries as regular chronological browsing.
+          const upper=id<=ledgerSize ? ledgerSize-100*Math.floor((ledgerSize-id)/100) : id;
+          fetchPage(upper,"locate");
         };
         by("returnToCalls").onclick=()=>{
           if (!priorJump) return;
@@ -1743,8 +1790,8 @@ function inferenceHistory(by,desktop) {
         reloadFilter();
       };
       if (order) order.onchange=reloadFilter;
-      by("olderInferences").onclick=()=>fetchPage(earlier,"older");
-      by("newerInferences").onclick=()=>fetchPage(back.at(-1),"newer");
+      by("olderInferences").onclick=()=>{clearLookup();fetchPage(earlier,"older");};
+      by("newerInferences").onclick=()=>{clearLookup();fetchPage(nextPageCursor(),"newer");};
     },
     setCost(value) { cost=value && !value.models && currentModels ? {...value,models:currentModels} : value; draw(); },
     reset() {
@@ -1755,20 +1802,38 @@ function inferenceHistory(by,desktop) {
       baseline=activeKey=priorFailures=restoring=lastScroll=undefined;
       clearJump();
       showTotals();
-      cost=currentModels=cursor=earlier=selected=undefined;
+      ledgerSize=rankPrevious=cost=currentModels=cursor=earlier=selected=undefined;
       if (order) order.value="";
       back=[];page=[]; failedOnly=loadingFilter=false;
       selector.replaceChildren(new Option("All models",""));
       draw();
     },
     filterError(message) { loadingFilter=false;draw();by("inferencePage").textContent=message; },
-    locate(m) {
-      if (!lookup || lookup!==m.requestedBefore) return;
+    lookupFailed() {
+      if (lookup) by("callNotice").textContent="Call number outside the recorded history.";
+    },
+    showRank(m) {
+      if (!lookup || lookup!==m.requestedBefore.index) return;
+      if (!m.inferences?.some(row=>row.index===lookup)) {
+        by("callNotice").textContent="This call is no longer in the ranking.";
+        return;
+      }
+      priorJump ??= {...remember(),priorFailures};
+      by("returnToCalls").hidden=false;
+      selected=lookup;
+      this.show(m,"rankJump");
+      chart.querySelector('[aria-pressed=true]')?.scrollIntoView({block:"nearest"});
+      by("callNotice").textContent="Showing #"+lookup+" in this ranking.";
+      by("revealCall").hidden=false;
+    },
+    locate(m,fetchPage) {
+      if (!lookup) return;
       const call=m.inferences?.find(row=>row.index===lookup);
       const note=by("callNotice"), reveal=by("revealCall");
       if (!call) { note.textContent="No individual record for #"+lookup+"."; return; }
       const blocked=[selector.value && modelKey(call.model)!==selector.value && "model",
         failedOnly && call.status!=="failed" && "failed calls"].filter(Boolean);
+      reveal.textContent="Show temporarily";
       reveal.onclick=()=>{
         priorJump ??= {...remember(),priorFailures};
         priorFailures=restoring=undefined;
@@ -1785,7 +1850,12 @@ function inferenceHistory(by,desktop) {
         chart.querySelector('[aria-pressed=true]')?.scrollIntoView({block:"nearest"});
       };
       if (!blocked.length && !order.value && !selector.value && !failedOnly) reveal.onclick();
-      else {
+      else if (!blocked.length && order.value && !outsideFilter(call)) {
+        const score=order.value==="duration" ? call.durationMs : order.value==="tokens" ? numericTokens(call) : call.cost?.amount;
+        reveal.textContent="Show chronologically";
+        note.textContent="Locating #"+lookup+" in this ranking…";
+        fetchPage({seek:true,upper:m.ledgerSize,index:lookup,score},"rankJump");
+      } else {
         note.textContent=blocked.length ? "#"+lookup+" excluded by "+blocked.join(" and ")+" filter." :
           "Open #"+lookup+" in chronological order?";
         reveal.hidden=false;
@@ -1795,14 +1865,17 @@ function inferenceHistory(by,desktop) {
       loadingFilter=false;
       const stepping=direction==="stepOlder" || direction==="stepNewer";
       if (stepping) direction=direction==="stepOlder" ? "older" : "newer";
-      if (direction==="older") back.push(cursor);
+      if (order?.value) back=[];
+      else if (direction==="older") back.push(cursor);
       else if (direction==="newer") back.pop();
       else if (direction!=="restore") back=[];
       if (m.matchingTotals || !direction || direction==="filter") showTotals(m.matchingTotals);
       if (m.cost) cost=m.cost;
       rankStart=m.rankStart;
       rankedCount=m.rankedCount;
-      if (order?.value && direction && direction!=="restore") {
+      rankPrevious=m.rankPrevious;
+      if (m.ledgerSize!=null) ledgerSize=m.ledgerSize;
+      if (order?.value && direction && direction!=="restore" && direction!=="rankJump") {
         selected=undefined;
         chart.scrollTop=0;
       }
@@ -2117,9 +2190,9 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     if (desktop && m.type==="callExportStatus") by("exportCallStatus").textContent=m.text;
     if (m.ticket!=null && m.ticket!==ticket) return;
     if (m.type==="requestInsightsError") {
-      if (direction==="locate") {
+      if (direction==="locate" || direction==="rankJump") {
         pending=false; direction=undefined;
-        by("callNotice").textContent="Call number outside the recorded history.";
+        history.lookupFailed();
         updateLive();
         return;
       }
@@ -2137,8 +2210,9 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     pending=false;
     const navigation=direction; direction=undefined;
     if (m.cost) cost=m.cost;
-    if (navigation==="locate") {
-      history.locate(m);
+    if (navigation==="locate" || navigation==="rankJump") {
+      if (navigation==="locate") history.locate(m,page);
+      else history.showRank(m);
       describeExport();
       updateLive();
       return;

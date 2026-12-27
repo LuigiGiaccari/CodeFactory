@@ -124,10 +124,29 @@
     <button id="pastePrevious" type="button" aria-label="Previous paste match">↑</button>
     <button id="pasteNext" type="button" aria-label="Next paste match">↓</button>
     <button id="closePasteSearch" type="button" aria-label="Close paste search">×</button>
+    <div class="paste-options">
+      <label><input id="pasteCase" type="checkbox"> Match case</label>
+      <label><input id="pasteWord" type="checkbox"> Whole word</label>
+      <button id="reviewPaste" type="button" aria-expanded="false" aria-controls="pastePlan">Review matches</button>
+    </div>
+    <section id="pastePlan" hidden>
+      <label>Replace with <input type="text" id="pasteReplacement" placeholder="Leave empty to delete" maxlength="2000"></label>
+      <div id="pasteChoices"></div>
+      <button type="button" id="pasteMore" hidden>Show more</button>
+      <button type="button" id="pasteAll">Select all</button>
+      <button type="button" id="pasteNone">Select none</button>
+      <button type="button" id="applyPaste">Apply to paste</button>
+    </section>
   </div>
   <textarea id="editPasteText" aria-labelledby="editPasteHeading" aria-describedby="editPasteStatus" rows="10" autofocus></textarea>
+  <button type="button" id="undoPasteChange" hidden>Undo paste replacement</button>
   <p id="editPasteStatus" role="status"></p>
   <form method="dialog" class="tools"><button id="cancelPasteEdit">Cancel</button><button type="button" id="savePasteEdit">Save</button></form>
+</dialog>
+<dialog id="pasteLeave" aria-labelledby="pasteLeaveTitle">
+  <h2 id="pasteLeaveTitle">Save changes to this paste?</h2>
+  <p>Saving updates the draft without sending it.</p>
+  <form method="dialog" class="tools"><button autofocus>Keep editing</button><button type="button" id="discardPaste">Discard</button><button type="button" id="saveLeavingPaste">Save</button></form>
 </dialog>
 <dialog id="closeConversationTabDialog" aria-labelledby="closeConversationTabHeading">
   <h2 id="closeConversationTabHeading">Close this tab with an unsent draft?</h2>
@@ -174,6 +193,7 @@
         <span id="chatSearchPosition" role="status"></span>
         <span id="chatSearchWithin" role="status"></span>
         <label id="chatLocalOption"><input id="chatSearchLocal" type="checkbox"> This chat only</label>
+        <button id="chatQuoteHit" type="button" title="Add this result to your draft without sending" hidden>Quote result</button>
         <button id="previousChatHit" type="button" aria-label="Previous search match" title="Previous search match">Previous</button>
         <button id="nextChatHit" type="button" aria-label="Next search match" title="Next search match">Next</button>
       </nav>
@@ -396,7 +416,8 @@
         <svg class="suggestion-symbol" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
           <path d="M8 14c0-3-3.5-3-3.5-7a5.5 5.5 0 0 1 11 0c0 4-3.5 4-3.5 7zM8 17h4"/>
         </svg>
-        <button id="useFollowup" type="button" aria-label="Use suggested follow-up in draft" aria-describedby="suggestionText" aria-keyshortcuts="Tab" title="Use in draft (Tab)" hidden>
+        <button id="useFollowup" type="button" aria-label="Use suggested follow-up in draft" aria-describedby="suggestionOrigin suggestionText" aria-keyshortcuts="Tab" title="Use in draft (Tab)" hidden>
+          <span id="suggestionOrigin" hidden></span>
           <span id="suggestionCaption">Suggested first message</span>
           <span id="suggestionText"></span>
           <span class="suggestion-key"><kbd>Tab</kbd></span>
@@ -432,7 +453,8 @@
         <button id="promptReplaceAll" type="button">Replace all</button>
         <button id="promptUndoReplace" type="button" title="Undo the last replacement (Ctrl+Z)" hidden>Undo</button>
         <span id="promptReplaceStatus" role="status" hidden></span>
-        <button type="button" id="promptReviewChanges" hidden>Search changed. Review which matches to replace</button>
+        <span id="promptReviewReason" hidden>Search changed. Check the selection.</span>
+        <button type="button" id="promptReviewChanges" hidden>Confirm matches</button>
         <div id="promptIncludeTools" hidden>
           <button type="button" id="promptIncludeAll">Select all matches</button>
           <button type="button" id="promptExcludeAll" title="Exclude every match across all pages">Select none</button>
@@ -502,6 +524,11 @@
       <span class="side-question-indicator">Side question</span>
       <div id="draftModelNotice" role="status" hidden></div>
       <div id="heldFollowup" hidden><details><summary>Scheduled follow-up held for review</summary><p id="heldFollowupPrompt"></p></details><button type="button" id="runDueFollowup">Run now</button></div>
+      <div id="savedRecall" role="status" hidden>
+        Unsent prompt edit in this tab
+        <button type="button" id="resumeRecall">Resume edit</button>
+        <button type="button" id="discardRecall">Discard edit</button>
+      </div>
       <div id="promptRecall" hidden>
         <span id="promptRecallDetail" role="status"></span>
         <button type="button" id="revertRecalledPrompt" title="Restore the originally sent text for this prompt" hidden>Revert</button>
@@ -741,8 +768,9 @@
   <div id="historyPreview" tabindex="0" aria-label="Prompt preview"></div>
   <div id="historyExchange" hidden>
     <div class="exchange-actions">
-      <button id="exchangePrevious" type="button" hidden>Previous exchange</button>
-      <button id="exchangeNext" type="button" hidden>Next exchange</button>
+      <span id="exchangePosition" role="status" hidden></span>
+      <button id="exchangePrevious" type="button" hidden>Newer</button>
+      <button id="exchangeNext" type="button" hidden>Older</button>
       <button id="exchangeCopy" type="button" disabled>Copy reply</button>
       <button id="exchangeInChat" type="button">Show in conversation</button>
     </div>
@@ -752,6 +780,7 @@
       <button type="button" id="exchangeHitForward" aria-label="Next occurrence">↓</button>
     </div>
     <div id="exchangeContent" tabindex="0" role="region" aria-label="Original exchange">
+      <details id="exchangeEdit" hidden><summary>Unsent edit</summary><div id="exchangeEditedText"></div></details>
       <h3>Sent prompt</h3>
       <div id="exchangePrompt"></div>
       <h3>CodeFactory</h3>
@@ -818,6 +847,11 @@
         <button type="button" class="side-small" id="undoTrim">Undo trim</button>
         <button type="button" class="side-small" id="restoreOriginalTrim">Restore original</button>
       </div>
+      <div id="pendingTrim" hidden>Pending trim · original still attached
+        <button type="button" class="side-small" id="resumeTrim">Resume</button>
+        <button type="button" class="side-small" id="resetTrim">Reset</button>
+      </div>
+      <p class="side-muted" id="excerptWarning" role="status" hidden></p>
       <details id="attachmentSavings" hidden>
         <summary>Estimate savings from fewer lines</summary>
         <div>
@@ -853,6 +887,7 @@
           <select id="attachmentFileHits" aria-label="Matches per attachment" hidden></select>
           <button type="button" class="side-small" id="attachmentNextFile" hidden>Next file</button>
         </div>
+        <label id="sourceHitsOnly" hidden><input type="checkbox" id="sourceHits"> Source text only</label>
         <div id="matchExcerpt" hidden>
           <button id="useAttachmentMatch" type="button" class="side-small">Use match</button>
           <label>± <input id="matchContext" type="number" value="4" min="0" max="127" step="1" aria-label="Lines around match"> lines</label>
@@ -938,7 +973,7 @@
   <details id="routerSuggestions"><summary>Suggestion model</summary></details>
 </template>
 <template id="desktopModelLayout">
-  <button type="button" id="modelRelax" hidden></button>
+  <div id="modelAlternatives"><button type="button" id="modelRelax" hidden></button></div>
   <div class="model-search-row"><button type="button" id="modelClearSearch" aria-label="Clear model search" title="Clear search" hidden>×</button></div>
   <select id="modelSort" aria-label="Sort models" title="Sort models" hidden>
     <option value="">Favorites first</option>
@@ -951,8 +986,9 @@
     <button id="modelRouteAction" type="button" hidden></button>
   </div>
   <div class="model-footer">
+    <span id="estimateProblem" role="status" hidden></span><button type="button" id="clearEstimate" hidden>Clear estimate</button>
     <label id="replyEstimateLabel" hidden>Estimate reply
-      <input id="replyEstimate" type="number" min="0" max="10000000" step="1" placeholder="Optional" title="Estimated reply tokens for comparing costs only. Does not change the response limit.">
+      <input id="replyEstimate" type="number" aria-describedby="estimateProblem" min="1" max="10000000" step="1" placeholder="Optional" title="Estimated reply tokens for comparing costs only. Does not change the response limit.">
       tokens
     </label>
   </div>

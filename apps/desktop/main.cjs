@@ -183,7 +183,7 @@ async function initialize() {
     const result = chat.tabResult?.key === key ? chat.tabResult : undefined;
     const state = settings.unreadReplies?.[key];
     const savedTitle = chat.title || chat.attention?.title;
-    const tab = {id:chat.contents.id, title:savedTitle || chat.draftTitle || "New conversation",draft:chat.hasDraft,parkedCount:chat.parkedCount,queued:chat.queued,
+    const tab = {id:chat.contents.id, title:savedTitle || chat.draftTitle || "New conversation",draft:chat.hasDraft,parkedCount:chat.parkedCount,privateCount:chat.privateCount,queued:chat.queued,
       outcome:result?.outcome,reviewed:result?.reviewed,closeToken:chat.closeToken,
       status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),sessionId,
       windowId:chat.win.id,project:settings.projects?.find(item=>item.id===projectId)?.name,
@@ -581,14 +581,15 @@ async function initialize() {
       const scope = request.scope ?? "folder";
       const matchIn = request.matchIn ?? "all";
       if (!["all","title","user","assistant"].includes(matchIn)) throw Error("Choose where to match the search text.");
-      if (!["all","project","folder","archived"].includes(scope) || (scope === "project" && !currentProject))
+      if (!["all","project","folder","archived","inclusive"].includes(scope) || (scope === "project" && !currentProject))
         throw Error("Choose an available conversation search scope.");
       const locationsToSearch = [];
-      const queue = scope !== "archived" && request.queue?.map(row=>replyKey(row.projectId,row,row.sessionId));
-      const filters={wholeWord:request.wholeWord===true,matchCase:request.matchCase===true,titleWords:request.titleWords===true};
+      const queue = scope !== "archived" && scope !== "inclusive" && request.queue?.map(row=>replyKey(row.projectId,row,row.sessionId));
+      const filters={wholeWord:request.wholeWord===true,matchCase:request.matchCase===true,titleWords:request.titleWords===true,
+        includeArchived:scope==="inclusive"};
       const key = JSON.stringify([request.workspaceKey,chat.projectId(),scope,matchIn,request.query,queue,filters]);
       const cursor = searchContinuation(chat,"chatSearchPage",key,request.continuation);
-      const projects = scope === "all" || scope === "archived" ? [null,...(settings.projects || [])] : [currentProject];
+      const projects = scope === "all" || scope === "archived" || scope === "inclusive" ? [null,...(settings.projects || [])] : [currentProject];
       const current = await physicalWorkspace(workspace);
       if (scope === "project") {
         const catalog = filedProjectHistory(await sidebarGroups(),currentProject.id);
@@ -1112,13 +1113,14 @@ async function initialize() {
       if (msg.conversationKey === chat.tabLocation && typeof msg.title === "string" && msg.title.length <= 160 &&
           typeof msg.hasDraft === "boolean" && typeof msg.queued === "boolean" && typeof msg.editing === "boolean" &&
           Number.isSafeInteger(msg.parkedCount) && msg.parkedCount>=0 &&
-          (!chat.closeToken || msg.parkedCount!==chat.parkedCount || msg.title !== chat.draftTitle || msg.hasDraft !== chat.hasDraft ||
+          (!chat.closeToken || msg.privateCount!==chat.privateCount || msg.parkedCount!==chat.parkedCount || msg.title !== chat.draftTitle || msg.hasDraft !== chat.hasDraft ||
             msg.queued !== chat.queued || msg.editing !== chat.editing)) {
         const draftChanged = !!chat.hasDraft !== msg.hasDraft;
         chat.closeToken = randomUUID();
         chat.queued = msg.queued;
         chat.editing = msg.editing;
         chat.parkedCount = msg.parkedCount;
+        chat.privateCount=Number.isSafeInteger(msg.privateCount) && msg.privateCount>=0 && msg.privateCount<=msg.parkedCount ? msg.privateCount : undefined;
         chat.draftTitle = msg.title;
         chat.hasDraft = msg.hasDraft;
         publishTabs();
@@ -1790,7 +1792,7 @@ async function initialize() {
     const chat = [...conversations.values()].find(item => item.contents.id === windowId);
     if (!chat || chat.win.isDestroyed()) throw Error("This conversation tab has closed.");
     focusChat(chat);
-    if (reviewDrafts===true) chat.send({type:"reviewParkedDrafts"});
+    if (reviewDrafts===true || reviewDrafts==="private") chat.send({type:"reviewParkedDrafts",privateOnly:reviewDrafts==="private"});
     await readOpenedChat(chat,chat.host.activeSession({includeRunning:true}));
   });
   ipcMain.handle("codefactory:project-sessions", async (event, id) => {
@@ -1808,10 +1810,10 @@ async function initialize() {
     const controller = new AbortController();
     chat.projectSearch = controller;
     try {
-      const flags={wholeWord:options?.wholeWord===true,allWords:options?.allWords===true};
+      const flags={wholeWord:options?.wholeWord===true,allWords:options?.allWords===true,archivedOnly:options?.archivedOnly===true};
       const key = JSON.stringify([id,query,scope,flags]);
       const cursor = searchContinuation(chat,"projectSearchPage",key,continuation);
-      const catalog = filedProjectHistory(await sidebarGroups(),id);
+      const catalog = filedProjectHistory(await sidebarGroups(),id,flags.archivedOnly);
       // Following a filed result opens its original journal. Keep searching the
       // project that lists it only while this exact chat is still filed there.
       if (chat.projectId() !== id) {

@@ -404,8 +404,8 @@ function attachmentSavings(by) {
   by("useAttachmentMatch").onclick=()=>{
     if (!padding.reportValidity() || !start.oninput) return;
     const line=Number(join.dataset.line), extra=padding.valueAsNumber || 0;
-    start.value=Math.max(Number(start.min),line-extra);
-    end.value=Math.min(Number(end.max),line+extra);
+    start.value=join.dataset.headingStart || Math.max(Number(start.min),line-extra);
+    end.value=join.dataset.headingEnd || Math.min(Number(end.max),line+extra);
     panel.open=true;
     start.oninput();
     requestAnimationFrame(()=>{
@@ -416,10 +416,11 @@ function attachmentSavings(by) {
   };
   const remembered=new Map();
   let remember;
-  by("attachmentsDialog").addEventListener("close",()=>{remember=undefined;remembered.clear();});
-  return (format,location,canTrim)=>{
+  const pending=by("pendingTrim"), query=by("attachmentQuery");
+  function refresh(format,location,canTrim) {
     remember?.();
     remember=undefined;
+    pending.hidden=true;
     box.classList.remove("trimming");
     selection.hidden=join.hidden=true;
     toggle.setAttribute("aria-expanded","false");
@@ -454,7 +455,9 @@ function attachmentSavings(by) {
         return remove;
       }));
     }
-    const id=by("pendingAttachments").value, saved=remembered.get(id);
+    const id=by("pendingAttachments").value;
+    const saved=remembered.get(id);
+    pending.hidden=!saved?.closed;
     displayKept(saved?.ranges || []);
     if (saved) {
       start.value=saved.start;
@@ -462,7 +465,33 @@ function attachmentSavings(by) {
       combine.checked=saved.combine;
       panel.open=saved.open;
     }
-    remember=()=>remembered.set(id,{ranges:keptRanges,start:start.value,end:end.value,combine:combine.checked,open:panel.open});
+    remember=()=>{
+      const closed=!by("attachmentsDialog").open;
+      if (closed && !keptRanges.length && start.valueAsNumber===first && end.valueAsNumber===last) return remembered.delete(id);
+      remembered.set(id,{ranges:keptRanges,start:start.value,end:end.value,combine:combine.checked,open:panel.open,
+        closed,query:query.value,context:padding.value});
+    };
+    by("resumeTrim").onclick=()=>{
+      panel.open=true;
+      if (saved?.query) {
+        if (by("attachmentFind").hidden) by("attachmentFindToggle").click();
+        query.value=saved.query;
+        padding.value=saved.context;
+        query.dispatchEvent(new Event("input"));
+        query.focus();
+      } else start.focus();
+    };
+    by("resetTrim").onclick=()=>{
+      remembered.delete(id);
+      pending.hidden=true;
+      start.value=first;
+      end.value=last;
+      combine.checked=false;
+      displayKept([]);
+      start.oninput();
+      if (!by("attachmentFind").hidden) by("attachmentFindClose").click();
+      start.focus();
+    };
     keep.onclick=()=>{
       displayKept(JSON.parse(panel.dataset.ranges));
       start.oninput();
@@ -539,7 +568,13 @@ function attachmentSavings(by) {
     };
     start.oninput();
     panel.hidden=false;
+  }
+  refresh.beforeClose=()=>{remember?.();remember=undefined;};
+  refresh.prune=items=>{
+    const ids=new Set(items.map(item=>item.id));
+    for (const id of remembered.keys()) if (!ids.has(id)) remembered.delete(id);
   };
+  return refresh;
 }
 function createAttachmentChips(by, post, review) {
   const list = by("attachment");
@@ -849,6 +884,7 @@ function createAttachmentChips(by, post, review) {
     if (removal) post("undoAttachmentRemoval",removal);
   };
   function update(items,undo,draftKey,resolvedId) {
+    savings.prune(items);
     const undoFocused = document.activeElement===by("undoAttachmentRemoval");
     removal=undo && {id:undo.id,draftKey};
     if (trim && undo?.trimmed && undo.id===trim.id)
@@ -933,6 +969,7 @@ function createAttachmentChips(by, post, review) {
       disclosure.setLargest(known===list.childElementCount ? largest?.dataset.id : undefined);
     },
     textPreview(format,location,canTrim) {
+      savings.beforeClose();
       search.close();
       savings(format,location,canTrim);
       textPreview(format);
@@ -1329,7 +1366,7 @@ function setupPermissionLayout(by) {
   const searchRow=modelLayout.querySelector(".model-search-row");
   modelDialog.querySelector(".model-top").after(searchRow);
   searchRow.prepend(by("modelSearch"));
-  by("modelEmpty").after(modelLayout.querySelector("#modelRelax"));
+  by("modelEmpty").after(modelLayout.querySelector("#modelAlternatives"));
   searchRow.append(modelLayout.querySelector("#modelSort"));
   const filterRow = modelLayout.querySelector(".model-filter-row");
   by("modelFilters").before(filterRow);
@@ -1933,9 +1970,10 @@ function setupPermissionLayout(by) {
     const owner=tab || otherTabs.find(item=>"tabChoice-"+item.id===choice?.id);
     const parked=document.getElementById("tabParked");
     parked.hidden=!owner?.parkedCount;
+    parked.textContent=owner?.privateCount ? "Review "+owner.privateCount+" private" : "Open drafts";
     parked.onclick=async()=>{
       switcher.close();
-      try { await api.focusSidebarConversation(owner.id,true); }
+      try { await api.focusSidebarConversation(owner.id,owner.privateCount ? "private" : true); }
       catch (error) { document.getElementById("status").textContent=error.message; }
     };
     reason.textContent = tab ? (tab.closeBlock ? tab.closeBlock+" · Select an idle background tab to close it." :
@@ -1981,7 +2019,8 @@ function setupPermissionLayout(by) {
       const remote = tab.windowId !== localTabs[0]?.windowId;
       const state = tabStatus(tab);
       const eligibility=remote || current ? "" : tab.finishedBlock || "Ready to close";
-      const parked=tab.parkedCount ? tab.parkedCount+" parked draft"+(tab.parkedCount===1 ? "" : "s") : "";
+      const parked=tab.parkedCount ? tab.parkedCount+" parked draft"+(tab.parkedCount===1 ? "" : "s")+
+        (Number.isInteger(tab.privateCount) ? " · "+tab.privateCount+" private · "+(tab.parkedCount-tab.privateCount)+" saved" : "") : "";
       const status = [...new Set([current && "Current",state.description,parked,eligibility].filter(Boolean))].join(" · ");
       const scope = [remote && "Window "+tab.windowId,tab.project || "Standalone chats",tab.tree];
       const context = [...scope,tab.folder].filter(Boolean).join(" · ");
@@ -2158,7 +2197,8 @@ function setupPermissionLayout(by) {
   // A secondary tab owns its sessionStorage. Closing it also drops drafts and
   // follow-ups parked in other chats previously visited in this renderer.
   const privateFiles = new Set();
-  let parkedDraft = false, parkedQueue = false, parkedCount=0;
+  let parkedDraft = false, parkedQueue = false, parkedCount=0, privateCount=0;
+  document.addEventListener("private-draft-saved",checkParkedDrafts);
   function checkParkedDrafts() {
     parkedDraft = parkedQueue = false;
     const parked=new Set(privateFiles);
@@ -2174,6 +2214,7 @@ function setupPermissionLayout(by) {
       if (!match[2] || value!=="[]") parked.add(match[1]);
     }
     parkedCount=parked.size;
+    privateCount=api.secondary ? Math.min(parkedCount,privateDraftGuard?.keys().length ?? parkedCount) : 0;
     reportDraftTitle();
   }
   function reportDraftTitle() {
@@ -2183,7 +2224,7 @@ function setupPermissionLayout(by) {
       (api.secondary ? sessionStorage : localStorage).getItem("codefactory.draft."+tabDraftKey) || "";
     const firstLine = hasSavedTitle ? "" : text.trimStart().split(/\r?\n/,1)[0].trim();
     const value = firstLine.length > 160 ? firstLine.slice(0,159)+"…" : firstLine;
-    const report = {title:value,parkedCount,hasDraft:!!text.trim() || !!hasFiles,queued:!pending.hidden || parkedQueue,
+    const report = {title:value,parkedCount,privateCount,hasDraft:!!text.trim() || !!hasFiles,queued:!pending.hidden || parkedQueue,
       editing:parkedDraft || privateFiles.size>0 || !recall.hidden || !!pasted.querySelector("summary")};
     const signature = JSON.stringify(report);
     if (signature === previousDraftTitle) return;

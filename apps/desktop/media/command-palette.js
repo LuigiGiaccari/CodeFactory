@@ -129,8 +129,17 @@
   }
 
   const shortcutSearch = by("shortcutSearch");
+  function normalizeArrows(text) {
+    return text.toLowerCase().replace(/\barrow(up|down|left|right)\b/g,"$1")
+      .replace(/[↑↓←→]/g,key=>({"↑":"up","↓":"down","←":"left","→":"right"})[key]);
+  }
+  const isArrow=term=>["up","down","left","right"].includes(term);
+  function matchesBinding(terms,name,keys,where) {
+    const binding=normalizeArrows(name+" "+keys+" "+where);
+    return terms.every(term=>isArrow(term) ? normalizeArrows(keys).split(/\W+/).includes(term) : binding.includes(term));
+  }
   function shortcutQuery(text) {
-    return text.toLowerCase().replace(/\bcontrol\b/g,"ctrl").replace(/\s*\+\s*/g,"+")
+    return normalizeArrows(text).replace(/\bcontrol\b/g,"ctrl").replace(/\s*\+\s*/g,"+")
       .replace(/\b(ctrl|shift|alt|meta)\s+(?=\w)/g,"$1+").trim();
   }
   function shortcutRows() {
@@ -162,7 +171,7 @@
     const list = by("shortcutList");
     list.replaceChildren();
     for (const [label,keys,context] of rows) {
-      if (!query.every(term => (label+" "+keys+" "+context).toLowerCase().includes(term))) continue;
+      if (!matchesBinding(query,label,keys,context)) continue;
       const item = document.createElement("li"), shortcut = document.createElement("kbd");
       const description=document.createElement("div"), name=document.createElement("span"), detail=document.createElement("small");
       name.textContent=label;
@@ -316,7 +325,8 @@
         (action.target.querySelector(".action-label") || action.target).textContent : "";
       const text = visible + " " + action.aliases + " " + action.scope.toLowerCase() + " " +
         (menuText+" "+(action.target.getAttribute("aria-label") || "")).toLowerCase();
-      if (!terms.every(term => text.includes(term))) continue;
+      if (!terms.every(term => text.includes(term)) || terms.length===1 && isArrow(terms[0]) &&
+          !text.split(/\W+/).includes(terms[0])) continue;
       const reason = unavailable(action);
       if (reason) {
         if (!blocked.has(reason)) blocked.set(reason,[]);
@@ -326,14 +336,15 @@
     }
     if (phrase) {
       for (const [i,[name,keys,where]] of shortcutRows().entries()) {
-        const binding=(name+" "+where).toLowerCase();
-        if (!keys.toLowerCase().split(" / ").includes(phrase) && !terms.every(term=>binding.includes(term))) continue;
-        if (actions.some(action=>actionName(action)===name && shortcutText(action)===keys)) continue;
+        if (!matchesBinding(terms,name,keys,where)) continue;
+        const existing=actions.find(action=>actionName(action)===name && shortcutText(action)===keys);
+        if (existing && (direct.includes(existing) || related.includes(existing) || unavailable(existing))) continue;
         direct.push({id:"binding-"+i,target:by("shortcutDialog"),label:name+" · "+where+" · View shortcut",shortcut:keys,lookup:name+" "+where});
       }
     }
     function rank(action) {
       const label = actionName(action).toLowerCase();
+      if (isArrow(phrase) && action.lookup) return 0;
       return label === phrase ? 0 : label.startsWith(phrase) ? 1 : 2;
     }
     // Flatten in display order so arrow keys and Enter always follow the visible results.

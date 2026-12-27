@@ -14,6 +14,9 @@ exports.verify=async function verify(page,desktop=false) {
     assert.equal(await dialog.locator("#adoCollection").inputValue(),"https://ado.example.invalid/tfs/Collection");
     await dialog.locator("#adoPatEnv").fill("$env:AZURE_DEVOPS_PAT");
     await dialog.locator("#adoTokenHint button").click();
+    await dialog.locator("#adoUndoDefaults").click();
+    assert.equal(await dialog.locator("#adoProject").inputValue(),"");
+    await dialog.locator("#adoCollectionHint button").click();
     await dialog.locator("#adoDefaults summary").click();
     await dialog.press("Escape");
     await page.locator("#settingsKeepEditing").click();
@@ -37,7 +40,14 @@ exports.verify=async function verify(page,desktop=false) {
   await dialog.getByLabel("Sign-in").selectOption("windows");
   assert.ok(await dialog.getByLabel("PAT environment variable").isDisabled());
   await dialog.getByRole("button",{name:"Remove connection"}).click();
+  await page.locator("#settingsDiscardHeading").filter({hasText:"sample"}).waitFor();
+  await page.locator("#settingsKeepEditing").click();
+  assert.equal(await dialog.locator("#adoAuth").inputValue(),"windows");
+  await dialog.locator("#adoStatus").filter({hasText:"Unsaved changes"}).waitFor();
+  await dialog.getByRole("button",{name:"Remove connection"}).click();
+  await page.locator("#settingsDiscard").click();
   await dialog.locator("#adoSaved option:only-child").waitFor({state:"attached"});
+  await dialog.locator("#adoStatus").filter({hasText:"Removed connection"}).waitFor();
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
   if (desktop && await page.locator("#closeSettings").isVisible()) await page.locator("#closeSettings").click();
 };

@@ -131,9 +131,19 @@ export function inferenceMetric(order) {
 // Keep a bounded page while scanning the ledger. The original upper bound
 // excludes later appends, and the absolute call index breaks ties across pages.
 function rankedPage(order, cursor, upper) {
-  const metric = inferenceMetric(order), rows = [];
+  const metric = inferenceMetric(order), rows = [], preceding = [];
   const limit = 10;
-  let count = 0, remaining = 0;
+  // A direct jump knows the target's score and index. Keep at most one
+  // page on either side while counting its rank, even across tied scores.
+  const seek = cursor?.seek === true, reverse = cursor?.reverse === true;
+  let count = 0, higher = 0;
+  function retain(list,score,call,ascending) {
+    const position = list.findIndex(row => ascending ? row.score > score ||
+      (row.score === score && row.call.index > call.index) : row.score < score);
+    if (position === -1 && list.length === limit) return;
+    list.splice(position === -1 ? list.length : position,0,{score,call});
+    if (list.length > limit) list.pop();
+  }
   if (cursor !== undefined && (!Number.isFinite(cursor?.score) || !Number.isSafeInteger(cursor?.index) ||
       cursor.index < 1 || cursor.index > upper)) throw Error("Choose a valid inference history cursor.");
   return {
@@ -141,18 +151,21 @@ function rankedPage(order, cursor, upper) {
       const score = metric(call);
       if (!Number.isFinite(score)) return;
       count++;
-      if (cursor && (score > cursor.score || (score === cursor.score && call.index >= cursor.index))) return;
-      remaining++;
-      // The scan runs newest first, so equal scores already have the right order.
-      const position = rows.findIndex(row => row.score < score);
-      if (position === -1 && rows.length === limit) return;
-      rows.splice(position === -1 ? rows.length : position,0,{score,call});
-      if (rows.length > limit) rows.pop();
+      if (cursor && (score > cursor.score || (score === cursor.score && call.index > cursor.index))) {
+        higher++;
+        if (seek || reverse) retain(preceding,score,call,true);
+      } else if (cursor && !seek && score === cursor.score && call.index === cursor.index) {
+        if (!reverse) higher++;
+      } else if (!reverse) retain(rows,score,call,false);
     },
     result() {
-      const last = rows.at(-1);
-      const before = remaining > rows.length ? {upper,score:last.score,index:last.call.index} : null;
-      return {inferences:rows.map(row=>row.call),before,rankedCount:count,rankStart:count-remaining+1};
+      const prefix=reverse ? preceding.length : seek ? higher%limit : 0;
+      const page=preceding.slice(0,prefix).reverse().concat(rows.slice(0,limit-prefix));
+      const rankStart=higher-prefix+1;
+      const boundary=row=>({upper,score:row.score,index:row.call.index});
+      const before=page.length && rankStart+page.length<=count ? boundary(page.at(-1)) : null;
+      const rankPrevious=page.length && rankStart>1 ? {...boundary(page[0]),reverse:true} : null;
+      return {inferences:page.map(row=>row.call),before,rankedCount:count,rankStart,rankPrevious};
     }
   };
 }
@@ -185,6 +198,7 @@ function inferenceTotals(order) {
 export async function inferencePage(home,manifest,before,failures,model=failures?.model,order,includeTotals=false) {
   const parts = descriptors(manifest,"ledger"), tail = manifest.ledger ?? [];
   let end = partCount(parts) + tail.length;
+  const ledgerSize=end;
   const upper = before === undefined ? end : order ? before?.upper : before;
   if (!Number.isSafeInteger(upper) || upper < 0 || upper > end) throw Error("Choose a valid inference history cursor.");
   const ranking = order && rankedPage(order,before,upper);
@@ -220,7 +234,7 @@ export async function inferencePage(home,manifest,before,failures,model=failures
     end = start;
   }
   const page=ranking ? ranking.result() : {inferences:inferences.reverse(),before:next || lower || null};
-  return totals ? {...page,matchingTotals:totals.result()} : page;
+  return {ledgerSize,...page,...(totals && {matchingTotals:totals.result()})};
 }
 
 function visibleText(row) {

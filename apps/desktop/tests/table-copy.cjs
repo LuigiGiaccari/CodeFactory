@@ -60,6 +60,7 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   const details=expanded.getByRole("dialog",{name:"Row details"});
   await details.getByRole("button",{name:"Next row"}).click();
   assert.equal(await details.locator("dd").first().textContent(),"Guide");
+  assert.equal(await expanded.locator("tr[data-table-match] td").first().innerText(),"Guide");
   await details.getByRole("button",{name:"Copy value for Item"}).click();
   assert.equal(await readClipboard(),"Guide");
   await details.getByRole("button",{name:"Selected fields only"}).click();
@@ -95,9 +96,10 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await heading.press("Enter");
   assert.equal(await expanded.locator("tbody tr:first-child td").first().textContent(),"Flag");
   await expanded.getByRole("button",{name:"Find in table"}).click();
-  await filter.fill("Flag");
-  await expanded.getByLabel("Matching rows only").check();
   await filter.fill("Notes");
+  await expanded.getByRole("button",{name:"Read first row",exact:true}).waitFor();
+  await expanded.getByText("Column heading matched · 0 data rows").waitFor();
+  await expanded.getByLabel("Matching rows only").check();
   await expanded.getByText("Column heading matched · 0 data rows").waitFor();
   await expanded.getByRole("button",{name:"Search the matched column"}).click();
   assert.equal(await expanded.getByLabel("Search column").inputValue(),"1");

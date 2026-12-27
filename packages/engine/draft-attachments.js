@@ -114,6 +114,10 @@ export function draftAttachmentStore(home) {
             part && [part.at,part.start,part.end].every(Number.isSafeInteger) && part.at>1 && part.start>0 &&
             part.end>=part.start && part.end-part.start<256 && (!i || part.at>rows[i-1].at+rows[i-1].end-rows[i-1].start)))
         item.excerptParts=entry.excerptParts;
+      const source=entry.excerptSource;
+      if (item.excerptParts && source && (source.repository===undefined || typeof source.repository==="string") &&
+          draftSourcePath({sourcePath:source.path,name:name.slice(0,-" · excerpts".length).split("/").at(-1)}))
+        item.excerptSource={path:source.path,repository:source.repository};
       const diff=entry.sourceDiff;
       if (kind==="text" && name.startsWith("Diff · ") && typeof diff?.path==="string" &&
           ["staged","unstaged","untracked"].includes(diff.kind) &&
@@ -146,7 +150,7 @@ export function draftAttachmentStore(home) {
         const {name,startLine,endLine} = item;
         const kind = item.originalKind || item.kind || "text";
         const entry = {id,kind,name,startLine,endLine,digest:item.digest,sourcePath:item.sourcePath,
-          sourceRange:item.sourceRange,excerptParts:item.excerptParts,sourceDiff:item.sourceDiff,keptRevision:item.keptRevision};
+          sourceRange:item.sourceRange,excerptParts:item.excerptParts,excerptSource:item.excerptSource,sourceDiff:item.sourceDiff,keptRevision:item.keptRevision};
         if (kind === "image" && item.caption) entry.caption = item.caption;
         if (item.kind !== "missing") {
           const bytes = kind === "image" ? item.bytes : Buffer.from(item.text);

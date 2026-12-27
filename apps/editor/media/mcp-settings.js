@@ -1,14 +1,21 @@
 // Preview ordinary executable + argv pastes. Never invoke a shell or expand variables.
 // Preserve Windows backslashes and require a review before moving anything.
-function mcpCommandParts(text) {
+function mcpCommandParts(text, separateLauncher=false) {
   const value=text.trim(), parts=[];
   let rest=value;
   const executable=/^([^"']+?\.(?:exe|com|bat|cmd))(?=\s|$)/i.exec(value);
-  if (executable) {
+  if (executable && !separateLauncher) {
     parts.push(executable[1]);
     rest=value.slice(executable[1].length).trimStart();
   }
   while (rest) {
+    // Common --key="two words" and -Dkey='two words' forms are one argv entry.
+    const assignment=/^([^\s"']+=)(?:"([^"]*)"|'([^']*)')(?=\s|$)/.exec(rest);
+    if (assignment) {
+      parts.push(assignment[1]+(assignment[2] ?? assignment[3]));
+      rest=rest.slice(assignment[0].length).trimStart();
+      continue;
+    }
     const token=/^(?:"([^"]*)"|'([^']*)'|([^\s"']+))(?=\s|$)/.exec(rest);
     if (!token) return;
     parts.push(token[1] ?? token[2] ?? token[3]);
@@ -29,6 +36,22 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     const [name, source, value] = row.children;
     return [name.firstElementChild, source.firstElementChild, value.firstElementChild];
   }
+  const nameErrors=new WeakMap();
+  function markDuplicateNames() {
+    const keys=Array.from(env.children,row=>variableFields(row)[0]);
+    const used=new Set(), duplicates=new Set();
+    for (const key of keys) {
+      if (key.value && used.has(key.value)) duplicates.add(key.value);
+      used.add(key.value);
+    }
+    for (const key of keys) {
+      const bad=duplicates.has(key.value);
+      nameErrors.get(key).hidden=!bad;
+      key.setAttribute("aria-invalid",String(bad));
+    }
+    return keys.findLast(key=>duplicates.has(key.value));
+  }
+  env.addEventListener("input",markDuplicateNames);
   function formState() {
     return JSON.stringify([by("mcpName").value, by("mcpCommand").value, by("mcpTimeout").value, by("mcpEnabled").checked,
       Array.from(args.children, row => row.firstElementChild.value),
@@ -193,7 +216,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     const row = document.createElement("div"), arg = input("Program argument", value);
     arg.maxLength = 8192;
     row.className = "mcp-arg-row";
-    row.append(arg, button("Remove", () => { row.remove(); showDirty(); by("mcpAddArg").focus(); }, "Remove argument"));
+    row.append(arg, button("Remove", () => { row.remove(); omitted.clear(); showDirty(); by("mcpAddArg").focus(); }, "Remove argument"));
     args.append(row);
     return arg;
   }
@@ -218,14 +241,23 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       value.required = !literal;
     }
     updateValue();
-    kind.onchange = updateValue;
+    kind.onchange = ()=>{
+      if (value.type==="text") reference=value.value;
+      updateValue();
+    };
     for (const [caption, control] of [["Variable name",key],["Value source",kind],["Value",value]]) {
       const label = document.createElement("label");
       label.textContent = caption;
       label.append(control);
       row.append(label);
     }
-    row.append(button("Remove", () => { row.remove(); showDirty(); by("mcpAddEnv").focus(); }, "Remove variable"));
+    const error=document.createElement("small");
+    error.className="mcp-conflict";
+    error.textContent="Duplicate variable name";
+    error.hidden=true;
+    nameErrors.set(key,error);
+    row.firstElementChild.append(error);
+    row.append(button("Remove", () => { row.remove(); markDuplicateNames(); showDirty(); by("mcpAddEnv").focus(); }, "Remove variable"));
     row.dataset.storedKey = storedLiteral ? name : "";
     env.append(row);
     return key;
@@ -233,26 +265,75 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
   const program=by("mcpCommand"), review=by("mcpReview"), split=by("mcpSplit");
   let acceptedCommand;
   const retain=by("mcpRetain"), quote=by("mcpQuote");
+  const launcher=by("mcpLauncher"), conflicts=by("mcpConflicts");
+  const omitted=new Set();
+  function previewParts() {
+    return mcpCommandParts(program.value,launcher.value==="separate");
+  }
   function drawArguments() {
-    const parts=mcpCommandParts(program.value);
-    if (!parts) return;
+    const parts=previewParts() || [program.value.trim()];
     const previous=Array.from(args.children,row=>row.firstElementChild.value);
     by("mcpRetainLabel").hidden=!previous.length;
-    const all=retain.value==="replace" ? parts : [...parts,...previous];
-    by("mcpSplitStatus").textContent="Preview · "+(all.length-1)+" arguments. Nothing will run.";
+    by("mcpApplySplit").disabled=!by("mcpLauncherLabel").hidden && !launcher.value;
+    conflicts.replaceChildren();
+    const flags=values=>values.flatMap((text,i)=>{
+      const [name]=text.split("=",1);
+      if (!/^--?[a-z][\w-]*$/i.test(name)) return [];
+      const length=text===name && i+1<values.length && !values[i+1].startsWith("-") ? 2 : 1;
+      return [{name,index:i,length,label:values.slice(i,i+length).join(" ")}];
+    });
+    if (retain.value==="keep") {
+      const incoming=flags(parts.slice(1));
+      for (const old of flags(previous)) {
+        const match=incoming.find(option=>option.name===old.name);
+        if (!match) continue;
+        const row=document.createElement("div");
+        row.append("Repeated option · New "+match.label+" · Previous "+old.label+" ");
+        const skip=omitted.has(old.index);
+        row.append(button(skip ? "Restore previous" : "Drop previous",()=>{
+          for (let i=old.index;i<old.index+old.length;i++) {
+            if (skip) omitted.delete(i); else omitted.add(i);
+          }
+          drawArguments();
+          conflicts.querySelectorAll("button")[+row.dataset.index]?.focus();
+        },(skip ? "Restore previous " : "Drop previous ")+old.name));
+        row.dataset.index=String(conflicts.childElementCount);
+        conflicts.append(row);
+      }
+    }
+    const all=retain.value==="replace" ? parts : [...parts,...previous.filter((_,i)=>!omitted.has(i))];
+    by("mcpSplitStatus").textContent="Preview · "+(all.length-1)+(all.length===2 ? " argument" : " arguments")+". Nothing will run.";
     by("mcpPreview").textContent=all.map((part,i)=>(i ? "Argument "+i : "Executable")+" · "+
       (part || "“”")+(i>=parts.length ? " · retained" : "")).join("\n");
   }
   function refreshProgram() {
     review.hidden=true;
     by("mcpPreview").textContent="";
-    split.hidden=!mcpCommandParts(program.value);
+    launcher.value="";
+    const joined=mcpCommandParts(program.value);
+    const separate=mcpCommandParts(program.value,true);
+    const ambiguous=separate && (!joined || joined[0]!==separate[0]) &&
+      /^[\w.-]+$/.test(separate[0]) && /\.(exe|com|bat|cmd)$/i.test(separate[1]);
+    by("mcpLauncherLabel").hidden=!ambiguous;
+    if (ambiguous) {
+      launcher.replaceChildren(new Option("Choose a split…",""),
+        new Option("Launch "+separate[0]+" with "+separate[1],"separate"),
+        new Option("Single path · "+(joined?.[0] || program.value.trim()),"joined"));
+    }
+    split.hidden=!joined && !ambiguous;
     quote.hidden=true;
     program.removeAttribute("aria-invalid");
     if (program.value===acceptedCommand || !split.hidden) return;
-    const match=/(?:^|\s)(?:"[^"]*$|'[^']*$)/.exec(program.value);
-    if (!match) return;
-    const index=match.index+(match[0].length-match[0].trimStart().length);
+    const match=/(?:^|\s|=)(?:"[^"]*$|'[^']*$)/.exec(program.value);
+    if (!match) {
+      if (/\s/.test(program.value) && /(?:^|\s|=)["']/.test(program.value) && !/^("[^"]*"|'[^']*')$/.test(program.value.trim())) {
+        quote.hidden=false;
+        quote.textContent="Check the quoting, or enter the executable and its arguments in separate fields.";
+        program.setAttribute("aria-invalid","true");
+      }
+      return;
+    }
+    const index=match.index+match[0].search(/["']/);
     program.setAttribute("aria-invalid","true");
     quote.hidden=false;
     const locate=document.createElement("button");
@@ -275,18 +356,19 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     };
     program.oninput=refreshProgram;
     split.onclick=()=>{
-      if (!mcpCommandParts(program.value)) return;
+      if (split.hidden) return;
+      omitted.clear();
       retain.value="keep";
       drawArguments();
       review.hidden=false;
-      by("mcpApplySplit").focus();
+      (by("mcpLauncherLabel").hidden ? by("mcpApplySplit") : launcher).focus();
     };
-    retain.onchange=drawArguments;
-    args.oninput=()=>{if (!review.hidden) drawArguments();};
+    retain.onchange=launcher.onchange=drawArguments;
+    args.oninput=()=>omitted.clear();
     by("mcpApplySplit").onclick=()=>{
-      const parts=mcpCommandParts(program.value);
-      if (!parts) return;
+      const parts=previewParts() || [program.value.trim()];
       if (retain.value==="replace") args.replaceChildren();
+      else [...args.children].forEach((row,i)=>{if (omitted.has(i)) row.remove();});
       const previous=[...args.children];
       acceptedCommand=program.value=parts.shift();
       for (const arg of parts) addArgument(arg);
@@ -362,19 +444,21 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
   form.onsubmit = event => {
     event.preventDefault();
     if (pending) return;
+    if (desktop && review.hidden && program.value!==acceptedCommand) refreshProgram();
     if (desktop && !quote.hidden) {program.focus();return;}
-    if (desktop && program.value!==acceptedCommand && mcpCommandParts(program.value)) {
+    if (desktop && program.value!==acceptedCommand && !split.hidden) {
       split.onclick();
+      return;
+    }
+    const duplicate=markDuplicateNames();
+    if (duplicate) {
+      duplicate.focus();
+      duplicate.scrollIntoView({block:"center"});
       return;
     }
     const literals = Object.create(null), references = Object.create(null);
     for (const row of env.children) {
       const [key, kind, value] = variableFields(row);
-      if (Object.hasOwn(literals,key.value) || Object.hasOwn(references,key.value)) {
-        status.textContent = "Each environment variable needs a unique name.";
-        key.focus();
-        return;
-      }
       if (kind.value === "envFrom") references[key.value] = value.value;
       else if (row.dataset.storedKey && !value.value) {
         if (key.value !== row.dataset.storedKey) {

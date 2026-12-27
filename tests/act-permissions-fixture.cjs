@@ -13,8 +13,10 @@ async function verify(frame, resume) {
     assert.equal(await scope.inputValue(), expectedScope);
   };
   const apply = async () => {
+    const selected=await scope.locator("option:checked").textContent();
+    if (segmented) assert.match(selected,/ · edited$/);
     const label=await scope.inputValue()==="conversation" ? "Apply to this chat" :
-      await scope.locator("option:checked").textContent()==="This and future conversations" ? "Apply and save as default" : "Save defaults";
+      selected.replace(/ · edited$/,"")==="This and future conversations" ? "Apply and save as default" : "Save defaults";
     await dialog.getByRole("button", {name:label, exact:true}).click();
     await dialog.waitFor({state:"hidden"});
   };

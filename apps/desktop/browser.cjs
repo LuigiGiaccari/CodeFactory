@@ -84,7 +84,10 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   let selectionEpoch = 0, selectionMenu, snapshot;
   let rejected=false, popupRequest=0, gesture=0, lastPopupGesture=-1;
   let typed, popup, findId, findText="", findCount="", stopped=false;
+  // A bookmark belongs only to this document. Never replay a search on a new page.
+  let bookmarked, restoring, lastMatch;
   function clearFind() {
+    restoring=lastMatch=undefined;
     findId=undefined;
     findText=findCount="";
     view?.webContents.stopFindInPage("clearSelection");
@@ -135,6 +138,19 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     const contents = view.webContents;
     contents.on("found-in-page", (_event,result)=>{
       if (result.requestId!==findId) return;
+      if (restoring && result.matches) {
+        if (!result.finalUpdate) return;
+        const {activeMatchOrdinal:at,matches}=result;
+        const distance=(restoring.ordinal-at+matches)%matches;
+        if (restoring.total===matches && at>0 && distance && restoring.steps-- > 0) {
+          findId=contents.findInPage(findText,{forward:distance<=matches/2,findNext:false});
+          return;
+        }
+      }
+      if (result.finalUpdate) {
+        restoring=undefined;
+        lastMatch=result.matches ? {text:findText,ordinal:result.activeMatchOrdinal,total:result.matches} : undefined;
+      }
       findCount=result.matches ? result.activeMatchOrdinal+" of "+result.matches : "No matches";
       report();
     });
@@ -216,6 +232,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
       const target = event.isMainFrame && webAddress(event.url);
       if (target) {
         // Preserve the open query, invalidate responses from the previous page.
+        bookmarked=restoring=lastMatch=undefined;
         findId=undefined;
         findCount="";
         stopped=false;
@@ -291,12 +308,15 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
         break;
       case "find":
         if (!mounted || typeof message.text!=="string" || message.text.length>512) break;
+        restoring=bookmarked?.text===message.text ? {...bookmarked,steps:Math.ceil(bookmarked.total/2)} : undefined;
+        bookmarked=undefined;
         if (!message.text) {clearFind(); report(); break;}
-        if (findText!==message.text) findCount="";
+        if (findText!==message.text) {findCount="";lastMatch=undefined;}
         findId=contents.findInPage(message.text,{forward:message.forward!==false,findNext:message.text!==findText});
         findText=message.text;
         break;
       case "closeFind":
+        bookmarked=lastMatch;
         clearFind();
         if (mounted) contents.focus();
         report();

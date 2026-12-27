@@ -227,6 +227,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#projectAllWords").check();
   await search.fill("kPa reference");
   await chats.locator("mark").filter({hasText:"kPa"}).waitFor();
+  assert.deepEqual(await chats.locator("mark").allTextContents(),["reference","kPa"]);
   await page.locator("#projectWholeWord").uncheck();
   await page.locator("#projectAllWords").uncheck();
   await search.fill("reference pressure");
