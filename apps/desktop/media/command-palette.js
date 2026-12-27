@@ -205,6 +205,7 @@
       shortcutSearch.value = action.lookup || "";
       showShortcuts();
       action.target.showModal();
+      if (action.lookup) shortcutSearch.select();
       return;
     }
     if (action.setting) {
@@ -323,11 +324,12 @@
       } else if (terms.every(term => visible.includes(term))) direct.push(action);
       else related.push(action);
     }
-    if (/^(ctrl|shift|alt|meta)\+/.test(phrase)) {
+    if (phrase) {
       for (const [i,[name,keys,where]] of shortcutRows().entries()) {
-        if (!keys.toLowerCase().split(" / ").includes(phrase)) continue;
-        if (direct.some(action=>actionName(action)===name && shortcutText(action)===keys)) continue;
-        direct.push({id:"binding-"+i,target:by("shortcutDialog"),label:name+" · "+where,shortcut:keys,lookup:phrase});
+        const binding=(name+" "+where).toLowerCase();
+        if (!keys.toLowerCase().split(" / ").includes(phrase) && !terms.every(term=>binding.includes(term))) continue;
+        if (actions.some(action=>actionName(action)===name && shortcutText(action)===keys)) continue;
+        direct.push({id:"binding-"+i,target:by("shortcutDialog"),label:name+" · "+where+" · View shortcut",shortcut:keys,lookup:name+" "+where});
       }
     }
     function rank(action) {

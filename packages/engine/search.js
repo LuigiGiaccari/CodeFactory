@@ -123,7 +123,12 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
   if (typeof query !== "string" || !query.trim() || query.length > 256 || /[\0\r\n]/u.test(query))
     throw new Error("Use a single-line literal search of 1 to 256 characters.");
   if (mode !== "text" && mode !== "path") throw new Error("Choose text or path search.");
-  const includeFile = filenameFilter(fileGlob);
+  const patterns=previewLocations && typeof fileGlob==="string" && fileGlob.includes(",") ?
+    fileGlob.split(",").map(token=>token.trim()) : [fileGlob];
+  if (patterns.length>1 && (fileGlob.length>256 || patterns.includes("")))
+    throw Error("Separate filename patterns with commas, for example *.js, *.ts. Remove empty patterns.");
+  const matchers=patterns.map(filenameFilter);
+  const includeFile=name=>matchers.some(match=>match(name));
   if (selectedPath !== undefined && (!previewLocations || mode !== "text" || typeof selectedPath !== "string" ||
       selectedPath.split("/").some(part => !part || excludedPart(part) || /[\\:\p{Cc}]/u.test(part))))
     throw new Error("Choose a visible file in the current workspace.");
@@ -226,6 +231,13 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
           matcher.lastIndex = resume?.line === number ? resume.offset : 0;
           let occurrence = matcher.exec(line);
           if (!occurrence) continue;
+          // Only complete, bounded lines can be offered for recovery after a
+          // file changes. Include a little adjacent context for disambiguation.
+          const anchor=previewLocations && line.length<=512 ? {
+            text:line,
+            before:text.slice(Math.max(0,lineStart-66),lineStart).replace(/\r?\n$|\r$/,"").split(/\r\n?|\n/).at(-1).slice(-64),
+            after:text.slice(start,start+64).split(/\r\n?|\n/)[0]
+          } : undefined;
           const whole = !previewLocations && exactSymbol?.exec(line);
           do {
             const at = whole ? whole.index : occurrence.index;
@@ -235,7 +247,7 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
             }
             const snippetStart = Math.max(at - 80, 0);
             const match = { path: name, line: number, text: line.slice(snippetStart, at + query.length + 80) };
-            if (previewLocations) Object.assign(match,{column:at+1,snippetOffset:at-snippetStart,revision});
+            if (previewLocations) Object.assign(match,{column:at+1,snippetOffset:at-snippetStart,revision,anchor});
             add(!previewLocations && exactSymbol && !whole ? 1 : 0, match);
             if (!previewLocations || full()) break;
             occurrence = matcher.exec(line);

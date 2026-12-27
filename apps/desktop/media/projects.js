@@ -6,6 +6,8 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
   const primary=by("projectPrimary"), choices=by("projectReadFolders");
   const undoFolder = by("undoProjectFolder"), folderStatus = by("projectFolderStatus");
   const search = by("projectChatSearch");
+  const whole=by("projectWholeWord"), words=by("projectAllWords");
+  const flags=()=>({wholeWord:whole.checked,allWords:words.checked});
   const searchScope = by("projectSearchScope"), more = by("projectSearchMore");
   const pane = by("sideHierarchy");
   const resultGroups=new Map();
@@ -65,7 +67,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
   function openHit(chat,occurrence=0,openInTab=false) {
     const owner=chat.projectId;
     const searchContext=Number.isSafeInteger(chat.index) ? {
-      projectId:project.id,scope:searchScope.value,query:search.value,pages,
+      projectId:project.id,scope:searchScope.value,query:search.value,pages,flags:flags(),
       top:visible ? pane.scrollTop : navigation.current()?.top || 0,
       group:navigation.searchGroupKey(chat),occurrence
     } : undefined;
@@ -90,6 +92,8 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     sourceProject=context.projectId;
     if (project?.id!==sourceProject && setup) setSetup(setup);
     search.value=context.query;
+    whole.checked=!!context.flags?.wholeWord;
+    words.checked=!!context.flags?.allWords;
     if (context.scope && ![...searchScope.options].some(option=>option.value===context.scope))
       searchScope.add(new Option("Search location",context.scope));
     searchScope.value=context.scope;
@@ -197,12 +201,12 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     if (!query) cancelSearch();
     try {
       if (query) pendingSearch = {id:project.id,ticket};
-      const result = query ? await api.searchProject(project.id,query,scope,append ? continuation : undefined) : await api.projectSessions(project.id);
+      const result = query ? await api.searchProject(project.id,query,scope,append ? continuation : undefined,flags()) : await api.projectSessions(project.id);
       // Continuations belong to one window. Replay loaded pages when a hit
       // opens in a different tab, retaining the originating location filter.
       let loaded=append ? pages+1 : 1;
       while (ticket===historyRequest && result.continuation && loaded<restore?.pages) {
-        const next=await api.searchProject(project.id,query,scope,result.continuation);
+        const next=await api.searchProject(project.id,query,scope,result.continuation,flags());
         result.rows.push(...next.rows);
         result.continuation=next.continuation;
         result.truncated=next.truncated;
@@ -258,6 +262,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
             group.caption.className="project-match-count";
             group.caption.textContent=group.count+" matches";
             button.prepend(group.caption);
+            button.dataset.excerpt="1";
             button.classList.add("project-first-excerpt");
             group.item.append(button);
           } else {
@@ -266,10 +271,26 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
               group.details=document.createElement("details");
               group.caption=document.createElement("summary");
               group.details.append(group.caption);
+              group.caption.title=title;
+              group.heading=group.item.querySelector("button[data-chat]");
+              group.heading.setAttribute("aria-expanded","false");
+              group.details.ontoggle=()=>{
+                group.heading.setAttribute("aria-expanded",String(group.details.open));
+                group.update();
+              };
+              group.update=()=>{
+                const position=Number(document.activeElement.dataset?.excerpt || 0)-1;
+                group.caption.textContent=group.details.open ?
+                  title+" · "+(position>=0 ? "Excerpt "+(position+1)+" of "+(group.extra+1)+" · " : "")+"Collapse" :
+                  group.count+" matches · "+group.extra+" more";
+              };
+              group.item.addEventListener("focusin",group.update);
               group.item.append(group.details);
             }
-            group.caption.textContent=group.count+" matches · "+(++group.extra)+" more";
+            group.extra++;
+            button.dataset.excerpt=String(group.extra+1);
             group.details.append(button);
+            group.update();
           }
           if (focused?.key===button.dataset.key) revealResult(results.length-1).focus({preventScroll:true});
           continue;
@@ -295,6 +316,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
           else {
             const snippet = document.createElement("span");
             snippet.className = "project-snippet";
+            button.dataset.excerpt="1";
             if (chat.snippet.occurrences) snippet.append(chat.snippet.occurrences+" matches · ");
             navigation.matchText(snippet,chat.snippet);
             button.append(snippet);
@@ -311,6 +333,11 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
       else if (result.truncated) status.textContent = count + " matches shown.";
       else status.textContent = count ? count + (count === 1 ? " match" : " matches") :
         "No matching conversations in this project.";
+      if (query && count) {
+        const titles=results.filter(item=>item.index===undefined).length;
+        if (titles) status.textContent+=" · "+titles+(titles===1?" title":" titles")+" · "+
+          (count-titles)+((count-titles)===1?" message hit":" message hits");
+      }
       if (restore) {
         pane.scrollTop=restore.top;
         if (restore.returning) focusResult(restore);
@@ -345,6 +372,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     status.textContent = search.value.trim() ? "Searching…" : "";
     searchTimer = setTimeout(refreshHistory,140);
   };
+  whole.onchange=words.onchange=search.oninput;
   searchScope.onchange = () => {
     navigation.clear();
     restore=undefined;
@@ -359,7 +387,14 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     const buttons = [...chats.querySelectorAll("button[data-chat]:enabled")].filter(button=>!button.closest("details:not([open])"));
     if (!more.hidden) buttons.push(more);
     const index = buttons.indexOf(event.target);
-    if (event.key === "Enter" && event.target === search) {
+    const group=event.target.closest(".project-match-group");
+    const details=group?.querySelector("details");
+    if (details && (event.key==="ArrowRight" || event.key==="ArrowLeft")) {
+      const expand=event.key==="ArrowRight";
+      if (!expand && event.target.closest("details")) group.querySelector("button[data-chat]").focus();
+      details.open=expand;
+      if (expand) details.querySelector("button[data-chat]")?.focus();
+    } else if (event.key === "Enter" && event.target === search) {
       const openInTab=event.ctrlKey || event.metaKey;
       if (buttons.length) {
         if (openInTab) buttons[0].openInTab?.();

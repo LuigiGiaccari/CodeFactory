@@ -14,7 +14,10 @@
   const fields=by("workspaceScheduleFields"), conflicts=by("workspaceScheduleConflicts");
   const unsaved=by("scheduleUnsaved"), apply=by("scheduleApply");
   const scope=by("workspaceScheduleTimeScope");
-  const editValues=()=>[prompt.value,time.value,runs.value,interval.value,unit.value,scope.value];
+  const editValues=()=>{
+    const minutes=window.scheduleMinutes(interval,unit);
+    return [prompt.value,time.value,runs.value,Number.isFinite(minutes) ? minutes : interval.value+"@"+unit.value,scope.value];
+  };
   let originalValues, closeAfterSave=false, lastField;
   fields.addEventListener("focusin",event=>{ lastField=event.target; });
   const labels={prompt:"Message",nextAt:"Next run",remaining:"Runs remaining",intervalMinutes:"Interval (minutes)"};
@@ -90,11 +93,31 @@
       offer(Math.ceil(raw));
     }
   }
+  function showCollision(nextAt) {
+    const warning=by("scheduleOverlap");
+    const active=(latest?.rows || []).filter(row=>!row.paused && row.id!==selected?.id);
+    const at=value=>active.find(row=>second(row.nextAt)===second(value));
+    const other=at(nextAt);
+    warning.hidden=!other || (action==="edit" && !!selected?.paused);
+    if (warning.hidden) return;
+    let free=nextAt;
+    do {free+=60000;} while (at(free));
+    const offer=node("button","Use "+localFormat.format(free));
+    offer.type="button";
+    offer.onclick=()=>{
+      const date=new Date(free);
+      time.value=new Date(free-date.getTimezoneOffset()*60000).toISOString().slice(0,19);
+      updatePreview();
+      time.focus();
+    };
+    warning.replaceChildren("Also starts then · "+rowTitle(other)+" ",offer);
+  }
   function updatePreview() {
     interval.disabled=unit.disabled=runs.valueAsNumber<=1 || !!selected?.cron || action==="resume";
     interval.max=String(43200/Number(unit.value));
     if (action==="cancel") return;
     const draft=readDraft();
+    showCollision(draft.nextAt);
     if (selected?.cron) {
       const rule=effectiveRule(selected.cron,draft.nextAt,draft.changeRecurringTime);
       cron.replaceChildren("Following runs",recurrence(rule));
@@ -376,6 +399,8 @@
     status.textContent="";
     const editing=kind==="edit", resume=kind==="resume";
     by("workspaceScheduleSelection").textContent=(editing ? "Edit follow-up for " : resume ? "Resume follow-up for " : "Cancel follow-up for ")+(row.title || "Untitled conversation");
+    by("scheduleOverlap").hidden=true;
+    undoStagger.hidden=true;
     fields.hidden=fields.disabled=preview.hidden=kind==="cancel";
     prompt.readOnly=runs.readOnly=resume;
     conflicts.hidden=true;
@@ -574,49 +599,88 @@
     return li;
   }
   const second=at=>Math.floor(at/1000);
+  const rowTitle=row=>row.title || row.label || "Untitled conversation";
+  const moveStart=({id,nextAt,remaining,sessionId,projectId,folder,treeId},proposed)=>
+    api.workspaceSchedules({action:"reschedule",sessionId,projectId,folder,treeId,
+      expected:{id,nextAt,remaining},nextAt:proposed});
+  let lastBatch=[];
+  const undoStagger=by("undoStagger");
+  undoStagger.onclick=async()=>{
+    if (saving || selected || !lastBatch.length) return;
+    dialog.inert=saving=true;
+    const skipped=[];
+    let restored=0;
+    try {
+      for (const {row,original} of lastBatch) {
+        // The schedule ID changes on every edit. The write also checks the
+        // occurrence and remaining runs in case a worker has already started.
+        if (original<=Date.now()) {skipped.push(rowTitle(row));continue;}
+        try {await moveStart(row,original);restored++;}
+        catch (error) {skipped.push(rowTitle(row)+" ("+readableError(error)+")");}
+      }
+    } finally {dialog.inert=saving=false;}
+    lastBatch=[];
+    undoStagger.hidden=true;
+    refresh.focus();
+    await load("Restored "+restored+" starts."+(skipped.length ? " Skipped · "+skipped.join(", ") : ""));
+  };
   function planStagger(group,active) {
     const review=by("scheduleStagger"), plan=by("staggerPlan"), gap=by("staggerGap"), apply=by("staggerApply");
-    const occupied=new Set(active.map(row=>second(row.nextAt)));
+    const keep=by("staggerKeep");
+    const groupIds=new Set(group.map(row=>row.id));
+    const fixed=active.filter(row=>!groupIds.has(row.id));
+    keep.replaceChildren(...group.map(row=>new Option(rowTitle(row)+" · "+row.label,row.id)));
     let updates;
     function draw() {
       const interval=Number(gap.value)*60000;
-      let nextAt=group[0].nextAt;
+      const first=group.find(row=>row.id===keep.value);
+      let nextAt=first.nextAt;
       plan.replaceChildren();
-      updates=group.map((row,index)=>{
+      updates=[first,...group.filter(row=>row!==first)].map((row,index)=>{
+        const blocked=new Set();
         if (index) {
-          do {nextAt+=interval;} while (occupied.has(second(nextAt)));
+          do {
+            nextAt+=interval;
+            const occupied=fixed.filter(other=>Math.abs(other.nextAt-nextAt)<interval);
+            if (!occupied.length) break;
+            for (const other of occupied) blocked.add(other);
+          } while (true);
         }
-        const li=node("li",row.title || row.label || "Untitled conversation");
+        const li=node("li",rowTitle(row));
         const location=node("small",row.label);
         location.title=row.location;
-        li.append(location,node("strong",localFormat.format(nextAt)+(index ? "" : " · unchanged")));
+        li.append(location,node("strong",index ? localFormat.format(row.nextAt)+" → "+localFormat.format(nextAt)+
+          " · +"+Math.round((nextAt-row.nextAt)/60000)+" min" : localFormat.format(nextAt)+" · unchanged"));
+        for (const other of blocked)
+          li.append(node("small","Reserved · "+localFormat.format(other.nextAt)+" · "+rowTitle(other)));
         plan.append(li);
         return {row,nextAt};
       });
       apply.textContent="Move "+(group.length-1)+" follow-up"+(group.length>2 ? "s" : "");
     }
-    gap.onchange=draw;
+    keep.onchange=gap.onchange=draw;
     review.oncancel=event=>{if(saving) event.preventDefault();};
     apply.onclick=async()=>{
       if (saving) return;
       review.inert=saving=true;
-      let completed=0, message;
+      const moved=[];
+      let message;
       try {
         const {rows}=await api.workspaceSchedules({action:"list"});
-        const current=new Map(rows.filter(item=>!item.paused).map(item=>[item.id,item.nextAt]));
-        const taken=new Set(Array.from(current.values(),second));
-        if (updates.some(({row,nextAt},index)=>current.get(row.id)!==row.nextAt || row.nextAt<=Date.now() ||
-            (index && taken.has(second(nextAt))))) throw Error("The agenda changed. Review the times again.");
-        for (const {row,nextAt:proposed} of updates.slice(1)) {
-          const {id,nextAt,remaining,sessionId,projectId,folder,treeId}=row;
-          await api.workspaceSchedules({action:"reschedule",sessionId,projectId,folder,treeId,
-            expected:{id,nextAt,remaining},nextAt:proposed});
-          completed++;
+        const current=rows.filter(item=>!item.paused);
+        const interval=Number(gap.value)*60000;
+        if (updates.some(({row,nextAt},index)=>!current.some(c=>c.id===row.id && c.nextAt===row.nextAt) ||
+            row.nextAt<=Date.now() || (index && current.some(c=>!groupIds.has(c.id) && Math.abs(c.nextAt-nextAt)<interval))))
+          throw Error("The agenda changed. Review the times again.");
+        for (const {row,nextAt} of updates.slice(1)) {
+          const {id}=await moveStart(row,nextAt);
+          moved.push({row:{...row,id,nextAt},original:row.nextAt});
         }
-        message="Staggered starts. "+completed+" moved.";
+        message="Staggered starts. "+moved.length+" moved.";
       } catch (error) {
-        message="Moved "+completed+" of "+(group.length-1)+". "+readableError(error);
+        message="Moved "+moved.length+" of "+(group.length-1)+". "+readableError(error);
       } finally {review.inert=saving=false;}
+      if (moved.length) lastBatch=moved;
       review.close();
       refresh.focus();
       await load(message);
@@ -633,9 +697,16 @@
       showCounts(active.map(row=>row.nextAt),unavailable.length>0,now,rows.length);
       const blocked=active.filter(row=>row.nextAt<=now || row.readiness!=="ready");
       filter.options[2].textContent="Needs attention ("+blocked.length+")";
-      const terms=query.value.trim().toLowerCase().split(/\s+/);
+      undoStagger.hidden=!lastBatch.length;
+      const phrase=query.value.trim().toLowerCase(),terms=phrase.split(/\s+/);
+      const has=(text,term)=>/^\d+$/.test(term) ? (text?.match(/\d+/g) || []).includes(term) :
+        text?.toLowerCase().includes(term);
+      const direct=(row,term)=>[row.title,row.prompt,row.label].some(text=>has(text,term));
+      // A standalone digit in a generated folder name must not make
+      // "Bay 1" match every chat in the same project.
       const matches=row=>(!project.value || (row.projectId ?? "standalone")===project.value) &&
-        terms.every(term=>[row.label,row.location,row.title,row.prompt].some(text=>text?.toLowerCase().includes(term)));
+        terms.every(term=>direct(row,term) || (has(row.location,term) &&
+          (!/^\d+$/.test(term) || terms.length===1 || row.location.toLowerCase().includes(phrase))));
       const scope=attention ? blocked : overdue ? active.filter(row=>row.nextAt<=now) : [...active,...rows.filter(row=>row.paused)];
       const candidates=scope.filter(matches), readiness=row=>row.paused ? "paused" : row.readiness;
       for (const option of state.options) {
@@ -644,6 +715,11 @@
         option.textContent=label+" ("+count+")";
       }
       const shown=candidates.filter(row=>state.value==="all" || readiness(row)===state.value);
+      if (phrase) {
+        const rank=row=>[row.title,row.prompt].some(text=>text?.toLowerCase().includes(phrase)) ? 0 :
+          terms.every(term=>direct(row,term)) ? 1 : 2;
+        shown.sort((a,b)=>rank(a)-rank(b));
+      }
       const pausedConflict=state.value==="paused" && (overdue || attention);
       conflict.hidden=!pausedConflict;
       if (pausedConflict) {
@@ -678,6 +754,8 @@
           sections.append(section);
         }
         const li=makeRow(row,previous.get(row.id));
+        if (phrase && terms.some(term=>!direct(row,term)))
+          li.querySelector(".agenda-details").append(node("small","Location match · "+row.location));
         const simultaneous=byStart.get(second(row.nextAt));
         if (simultaneous?.length>1 && simultaneous[0]===row) {
           const stagger=node("button",simultaneous.length+" at the same time · Preview staggered starts");

@@ -193,7 +193,7 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   await page.locator("#projectSearchMore").waitFor();
   assert.equal(await hits.count(),60);
   await page.locator("#projectSearchMore").press("Enter");
-  await page.getByText("73 matches",{exact:true}).waitFor();
+  await page.getByText("73 matches · 1 title · 72 message hits",{exact:true}).waitFor();
   assert.equal(await hits.count(),73);
   assert.equal(new Set(await hits.evaluateAll(buttons=>buttons.map(button=>button.dataset.key))).size,73);
   assert.ok(await hits.nth(60).evaluate(button=>button===document.activeElement));
@@ -203,9 +203,9 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   const batchId=await hits.nth(60).getAttribute("data-chat");
   await hits.nth(60).press("Enter");
   // The title result counts in the list, but only messages in the transcript.
-  await nav.getByText("Match 60 of 72",{exact:true}).waitFor();
+  await nav.getByText("Message 60 of 72",{exact:true}).waitFor();
   await nav.getByRole("button",{name:"Next search match"}).click();
-  await nav.getByText("Match 61 of 72",{exact:true}).waitFor();
+  await nav.getByText("Message 61 of 72",{exact:true}).waitFor();
   await nav.getByRole("button",{name:"Back to search"}).click();
   await page.waitForFunction(()=>document.querySelectorAll("#projectChats button[data-chat]")[61]===document.activeElement);
   assert.equal(await hits.count(),73);
@@ -251,7 +251,7 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   assert.equal(await hits.locator("mark").count(),3);
   await input.press("Enter");
   const current=()=>page.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString());
-  await nav.getByText("Match 1 of 3",{exact:true}).waitFor();
+  await nav.getByText("Message 1 of 3",{exact:true}).waitFor();
   await page.waitForFunction(()=>CSS.highlights.get("conversation-results")?.size===3);
   assert.equal(await current(),"Gauge");
   await nav.getByRole("button",{name:"Next search match"}).click();

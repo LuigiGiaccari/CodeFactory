@@ -10,11 +10,27 @@ function createAttachmentFind(by,dialog,requestCounts) {
   const savings=by("attachmentSavings");
   const picker=by("pendingAttachments"), all=by("findAllAttachments");
   const files=by("attachmentFileHits"), forward=by("attachmentNextFile");
-  let ticket=0, timer, jump;
+  let ticket=0, timer, jump, matches;
+  function showCount(local) {
+    if (!matches) {
+      status.textContent=local;
+      return;
+    }
+    const total=matches.reduce((n,r)=>n+(r.count||0),0);
+    const hitFiles=matches.filter(r=>r.count);
+    const here=hitFiles.findIndex(r=>r.id===picker.value);
+    const prefix=hitFiles.slice(0,here).reduce((n,r)=>n+r.count,0);
+    previous.disabled=next.disabled=!total || total===1 && here!==-1;
+    status.textContent=!total ? "No matches" : here===-1 ?
+      total+" "+(total===1 ? "hit" : "hits")+" in "+hitFiles.length+" "+(hitFiles.length===1 ? "file" : "files")+" · none here" :
+      (prefix+index+1)+" of "+total+" · File "+(here+1)+" of "+hitFiles.length+" · "+local.split(" · ").slice(1).join(" · ");
+  }
   function refreshCounts() {
     clearTimeout(timer);
     const request=++ticket;
     files.hidden=forward.hidden=true;
+    matches=undefined;
+    for (const badge of by("attachmentChoices").querySelectorAll(".attachment-hit-count")) badge.remove();
     if (all.checked && input.value && !panel.hidden)
       timer=setTimeout(()=>requestCounts(request,input.value),140);
   }
@@ -26,14 +42,35 @@ function createAttachmentFind(by,dialog,requestCounts) {
       option.disabled=!count;
       return option;
     }));
+    matches=results;
+    for (const [i,option] of Array.from(picker.options).entries()) {
+      const row=by("attachmentChoices").children[i], count=results.find(hit=>hit.id===option.value)?.count;
+      if (!row || !count) continue;
+      const badge=document.createElement("small");
+      badge.className="attachment-hit-count";
+      badge.textContent=" · "+count+(count===1 ? " hit" : " hits");
+      row.querySelector("span").append(badge);
+    }
+    showCount(status.textContent);
     files.value=selected;
     files.title=files.selectedOptions[0]?.text || "";
     files.hidden=forward.hidden=false;
     forward.disabled=!results.some(item=>item.count && item.id!==selected);
   }
-  function visit(id) {
+  function step(direction) {
+    const total=group?.offsets.length || 0;
+    if (matches && (!total || index+direction<0 || index+direction>=total)) {
+      const here=matches.findIndex(hit=>hit.id===picker.value);
+      for (let i=1;i<matches.length;i++) {
+        const candidate=matches[(here+i*direction+matches.length)%matches.length];
+        if (candidate.count) return visit(candidate.id,direction<0);
+      }
+    }
+    select(index+direction);
+  }
+  function visit(id,last=false) {
     if (!id || id===picker.value) return;
-    jump={id,query:input.value};
+    jump={id,query:input.value,last};
     picker.value=id;
     picker.dispatchEvent(new Event("change"));
   }
@@ -47,7 +84,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
   all.onchange=()=>{
     scope.disabled=all.checked;
     if (all.checked && scope.value!=="attached") {scope.value="attached";choose();}
-    else refreshCounts();
+    else {refreshCounts();select(index || 0);}
   };
   dialog.addEventListener("close",()=>{jump=undefined;});
   gutter.className="attachment-line-numbers";
@@ -102,7 +139,8 @@ function createAttachmentFind(by,dialog,requestCounts) {
     previous.disabled=next.disabled=total<2;
     if (!total) {
       pointTo();
-      status.textContent=input.value ? "No matches" : "";
+      index=0;
+      showCount(input.value ? (all.checked && !matches ? "Searching files…" : "No matches") : "");
       return;
     }
     index=(at+total)%total;
@@ -118,7 +156,8 @@ function createAttachmentFind(by,dialog,requestCounts) {
       use.hidden=false;
     }
     pointTo(line);
-    status.textContent=(index+1)+" of "+total+" · Line "+line;
+    const part=location?.excerptParts?.find(p=>line>=p.at && line<=p.at+p.end-p.start);
+    showCount((index+1)+" of "+total+" · "+(part ? "Source "+(part.start+line-part.at)+" · Excerpt "+line : "Line "+line));
     const box=pre.parentElement, rect=box.getBoundingClientRect(), hit=range.getBoundingClientRect();
     box.scrollTop+=hit.top-rect.top-(box.clientHeight-hit.height)/2;
     const left=rect.left+gutter.offsetWidth+10;
@@ -225,15 +264,15 @@ function createAttachmentFind(by,dialog,requestCounts) {
     input.focus();
   };
   scope.onchange=choose;
-  previous.onclick=()=>select(index-1);
-  next.onclick=()=>select(index+1);
+  previous.onclick=()=>step(-1);
+  next.onclick=()=>step(1);
   by("attachmentFindClose").onclick=()=>close(true);
   dialog.addEventListener("keydown",event=>{
     if (event.defaultPrevented || event.isComposing) return;
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase()==="f") open();
     else if (panel.hidden) return;
     else if (event.key==="Escape") close(true);
-    else if (event.key==="F3" || event.key==="Enter" && event.target===input) select(index+(event.shiftKey ? -1 : 1));
+    else if (event.key==="F3" || event.key==="Enter" && event.target===input) step(event.shiftKey ? -1 : 1);
     else return;
     event.preventDefault();
     event.stopPropagation();
@@ -242,11 +281,12 @@ function createAttachmentFind(by,dialog,requestCounts) {
     toggle.hidden=!attached.textContent || !by("attachmentImage").hidden;
     if (panel.hidden) pointTo();
     if (previewReady && jump && !toggle.hidden && jump.id===picker.value && dialog.open) {
-      const {query}=jump;
+      const {query,last}=jump;
       jump=undefined;
       all.checked=scope.disabled=true;
       input.value=query;
       open();
+      if (last) select(-1);
     }
   }};
 }

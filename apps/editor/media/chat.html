@@ -85,8 +85,8 @@
 <dialog id="customizationsDialog" aria-labelledby="customizationsHeading">
   <h2 id="customizationsHeading">Skills &amp; agents</h2>
   <div class="resource-tabs" role="group" aria-label="Resource type">
-    <button id="showSkills" type="button" aria-controls="resourceFields" aria-pressed="true">Skills</button>
-    <button id="showAgents" type="button" aria-controls="resourceFields" aria-pressed="false">Agents</button>
+    <button id="showSkills" aria-label="Skills" type="button" aria-controls="resourceFields" aria-pressed="true">Skills</button>
+    <button id="showAgents" aria-label="Agents" type="button" aria-controls="resourceFields" aria-pressed="false">Agents</button>
   </div>
   <p class="resource-note">Enabled files are available to this workspace. Choose “In chat” to load them each turn.</p>
   <fieldset id="resourceFields" disabled aria-label="Resource availability and conversation selection">
@@ -220,8 +220,10 @@
       <div class="ado-field"><label for="adoSaved">Connection</label><select id="adoSaved"></select></div>
       <label>Name <input id="adoName" required maxlength="64"></label>
       <label class="ado-collection">Collection URL <input id="adoCollection" type="url" required placeholder="https://dev.azure.com/organization"></label>
+      <div id="adoCollectionHint" class="ado-collection" role="status" hidden></div>
       <div class="ado-field"><label for="adoAuth">Sign-in</label><select id="adoAuth"><option value="pat">Personal access token</option><option value="windows">Windows integrated</option></select></div>
       <label>PAT environment variable <input id="adoPatEnv" value="AZURE_DEVOPS_PAT"></label>
+      <div id="adoTokenHint" class="ado-collection" role="status" hidden></div>
       <details id="adoDefaults" open><summary>Defaults</summary>
         <label>Default project <input id="adoProject"></label>
         <label>Default repository <input id="adoRepository"></label>
@@ -259,7 +261,12 @@
       <div id="mcpProgram" hidden>
         <button id="mcpBrowse" type="button">Choose executable…</button>
         <button id="mcpSplit" type="button" hidden>Preview arguments</button>
-        <div id="mcpReview" hidden><p id="mcpSplitStatus" role="status"></p><pre id="mcpPreview"></pre>
+        <div id="mcpQuote" role="status" hidden></div>
+        <div id="mcpReview" hidden><p id="mcpSplitStatus" role="status"></p>
+          <label id="mcpRetainLabel" hidden>Previous arguments
+            <select id="mcpRetain"><option value="keep">Keep at the end</option><option value="replace">Replace all previous arguments</option></select>
+          </label>
+          <pre id="mcpPreview"></pre>
           <button type="button" id="mcpApplySplit">Use these fields</button>
           <button type="button" id="mcpKeepCommand">Keep as typed</button>
         </div>
@@ -606,7 +613,17 @@
       <select id="treeBases" aria-label="Choose a local branch by latest commit" hidden></select>
       <div class="tree-preview">
         <strong id="treeSource" aria-live="polite"></strong>
+        <span id="treeCreateDestination"></span>
         <span id="treeChanges"></span>
+        <button id="treeChangeToggle" type="button" aria-controls="treeSources" aria-expanded="false" hidden>Inspect changes staying in this checkout</button>
+        <div id="treeSources" hidden>
+          <div id="treeSourceList"></div>
+          <div id="treeSourcePreview" hidden>
+            <button type="button" id="treeSourceBack">Back to changes</button>
+            <strong id="treeSourceName"></strong>
+            <pre id="treeSourceText" tabindex="0" aria-label="Read-only diff"></pre>
+          </div>
+        </div>
         <span>The new worktree starts at the selected commit. Uncommitted changes stay in the primary checkout.</span>
       </div>
       <button id="treeCreate" disabled>Create worktree</button>

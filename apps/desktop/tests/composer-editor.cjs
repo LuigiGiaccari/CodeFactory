@@ -233,6 +233,9 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await page.locator("#promptReplacement").fill("port");
     assert.equal(await page.locator("#promptReplaceAll").innerText(),"No changes");
     assert.ok(await page.locator("#promptReplaceAll").isDisabled());
+    await page.locator("#promptReplacement").fill("");
+    assert.equal(await page.locator("#promptReplace").textContent(),"Delete match");
+    assert.equal(await page.locator("#promptReplaceAll").textContent(),"Delete 2 matches");
     await page.locator("#promptReplacement").fill("socket");
     await page.locator("#promptPreview").click();
     assert.equal(await page.locator("#promptChanges input").count(),2);
@@ -242,7 +245,10 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await page.locator("#promptSkipped").click();
     assert.equal(await page.locator("#promptChanges input").count(),1);
     assert.ok(!await page.locator("#promptChanges input").first().isChecked());
-    await page.locator("#promptSkipped").click();
+    await page.locator("#promptSelected").click();
+    assert.equal(await page.locator("#promptChanges input").count(),1);
+    assert.ok(await page.locator("#promptChanges input").first().isChecked());
+    await page.locator("#promptSelected").click();
     await page.locator("#promptReplaceAll").click();
     assert.equal(await prompt.inputValue(),"port PORT transport socket report");
     assert.match(await page.locator("#promptReplaceStatus").innerText(),/1 occurrence.*1 skipped/);
