@@ -1921,7 +1921,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     },
     sessions: (workspace,includeDraftId) => listSessions(home,workspace,undefined,false,includeDraftId),
     originalPrompt: async ({workspace,sessionId}) => openingPrompt(home,await readManifest(home,workspace,sessionId)),
-    promptHistory: async ({workspace,sessionId,before,replyQuery,wholeWord}) => promptHistory(home,await readManifest(home,workspace,sessionId),before,replyQuery,wholeWord),
+    promptHistory: async ({workspace,sessionId,before,replyQuery,wholeWord,allWords}) => promptHistory(home,await readManifest(home,workspace,sessionId),before,replyQuery,wholeWord,allWords),
     promptExchange: async ({workspace,sessionId,index,includeIndex}) => promptExchange(home,await readManifest(home,workspace,sessionId),index,includeIndex),
     subagentConversation: async ({workspace,sessionId,start,id}) =>
       subagentConversation(home,await readManifest(home,workspace,sessionId),start,id),

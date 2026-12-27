@@ -220,6 +220,7 @@
       <div class="ado-field"><label for="adoSaved">Connection</label><select id="adoSaved"></select></div>
       <label>Name <input id="adoName" required maxlength="64"></label>
       <label class="ado-collection">Collection URL <input id="adoCollection" type="url" required placeholder="https://dev.azure.com/organization"></label>
+      <div id="adoNameHint" class="ado-collection" role="status" hidden></div>
       <div id="adoCollectionHint" class="ado-collection" role="status" hidden></div>
       <button id="adoUndoDefaults" type="button" class="ado-collection" hidden>Undo repository defaults</button>
       <div class="ado-field"><label for="adoAuth">Sign-in</label><select id="adoAuth"><option value="pat">Personal access token</option><option value="windows">Windows integrated</option></select></div>
@@ -307,7 +308,9 @@
         <button id="routerFirst" type="button">Move to first</button><button id="routerUp" type="button">Move up</button><button id="routerDown" type="button">Move down</button><button id="routerRemove" type="button">Remove</button>
       </div>
     </div>
-    <button id="routerResetOrder" type="button" hidden>Reset to default order</button>
+    <button id="routerResetOrder" type="button" hidden>Copy default ranking into custom order</button>
+    <button id="routerAutomatic" type="button" hidden>Restore automatic</button>
+    <small id="routerModeHint" hidden>Automatic follows the profile as models become eligible. A custom ranking keeps the models you choose.</small>
     <button id="routerUndoRemove" type="button" hidden>Undo removal</button>
     <p id="routerPool" hidden></p>
     <ol id="routerOrder" aria-label="Model order"></ol>
@@ -323,7 +326,7 @@
 </dialog>
 <dialog id="settingsDiscardDialog" aria-labelledby="settingsDiscardHeading">
   <h2 id="settingsDiscardHeading">Discard unsaved changes?</h2>
-  <div class="tools"><button id="settingsKeepEditing" type="button" autofocus>Keep editing</button><button id="settingsDiscard" type="button">Discard changes</button></div>
+  <div class="tools"><button id="settingsKeepEditing" type="button" autofocus>Keep editing</button><button id="settingsSaveClose" type="button" hidden>Save and close</button><button id="settingsDiscard" type="button">Discard changes</button></div>
 </dialog>
 <dialog id="actPermissionsDialog" aria-labelledby="permissionHeading">
   <div class="decision-heading"><h2 id="permissionHeading">Act permissions</h2></div>
@@ -509,6 +512,7 @@
   </div>
   <div id="gitReviewSubset" hidden>
     <span id="gitReviewSubsetText" role="status"></span>
+    <button id="gitReviewRunVisible" type="button" hidden>Review visible patches</button>
     <button id="gitReviewUseVisible" type="button" disabled>Replace selection</button>
     <button id="gitReviewDismiss" type="button">Dismiss preview</button>
   </div>

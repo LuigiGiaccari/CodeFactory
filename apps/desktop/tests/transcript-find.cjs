@@ -37,6 +37,14 @@ module.exports = async function verifyTranscriptFind(app,page,workspace) {
   await field.press("Shift+Enter");
   await count.getByText("3 of 3",{exact:true}).waitFor();
   assert.deepEqual(await hit(),["61","COPPER COMPASS"]);
+  await field.press("Escape");
+  await chat.press("Control+f");
+  assert.equal(await field.inputValue(),"copper compass");
+  await count.getByText("3 of 3",{exact:true}).waitFor();
+  await field.press("F3");
+  await count.getByText("1 of 3",{exact:true}).waitFor();
+  await field.press("Shift+F3");
+  await count.getByText("3 of 3",{exact:true}).waitFor();
   await field.press("Enter");
   await count.getByText("1 of 3",{exact:true}).waitFor();
   const toggle=page.locator("#transcriptShowMatches"), list=page.locator("#transcriptResults");

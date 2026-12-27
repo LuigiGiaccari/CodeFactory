@@ -355,30 +355,69 @@ function compactPasteControls(prompt,list,status,by) {
   const pasteSearch=by("pasteSearch"), pasteQuery=by("pasteQuery"), pasteCount=by("pasteCount");
   const pasteCase=by("pasteCase"), pasteWord=by("pasteWord"), replacement=by("pasteReplacement");
   const plan=by("pastePlan"), review=by("reviewPaste"), undoPaste=by("undoPasteChange"), apply=by("applyPaste");
-  let localHits=[], cursor=-1, priorPaste, shown, checked;
+  let localHits=[], cursor=-1, shown, checked;
+  const redoPaste=by("redoPasteChange"), selectedOnly=by("pasteSelected");
+  const history=[], future=[];
   function clearPasteUndo() {
-    undoPaste.hidden=true;
-    priorPaste=undefined;
+    undoPaste.hidden=redoPaste.hidden=true;
+    history.length=future.length=0;
+  }
+  function capturePaste() {
+    return {text:editText.value,start:editText.selectionStart,end:editText.selectionEnd,top:editText.scrollTop,
+      query:pasteQuery.value,sensitive:pasteCase.checked,word:pasteWord.checked,cursor,shown,
+      plan:!plan.hidden,only:selectedOnly.checked,checked:checked && Array.from(checked),choiceTop:by("pasteChoices").scrollTop};
+  }
+  function checkpoint() {
+    history.push(capturePaste());
+    if (history.length>24) history.shift();
+    future.length=0;
+    undoPaste.hidden=false;
+    redoPaste.hidden=true;
+  }
+  function restorePaste(from,to) {
+    if (!from.length) return;
+    to.push(capturePaste());
+    const state=from.pop();
+    undoPaste.hidden=!history.length;
+    redoPaste.hidden=!future.length;
+    editText.value=state.text;
+    validateEdit();
+    if (!pasteSearch.hidden) {
+      findInPaste(state.start,false);
+      if (state.query===pasteQuery.value && state.word===pasteWord.checked && state.sensitive===pasteCase.checked) {
+        shown=state.shown;
+        selectedOnly.checked=state.only;
+        checked=state.checked && new Set(state.checked);
+        if (state.plan) review.click();
+        showHit(state.cursor,false);
+        by("pasteChoices").scrollTop=state.choiceTop;
+      }
+    }
+    editText.focus();
+    editText.setSelectionRange(state.start,state.end);
+    editText.scrollTop=state.top;
   }
   function closePlan(reset=true) {
     plan.hidden=true;
     review.setAttribute("aria-expanded","false");
     by("pasteChoices").replaceChildren();
-    if (reset) checked=undefined;
+    if (reset) {checked=undefined;selectedOnly.checked=false;}
   }
   let confirmedHidden=false;
   // Wrapping from the first hit to the last should not render a potentially
   // 200,000-row list. Include the active hit alongside the loaded matches.
   function shownHits() {
-    const hits=localHits.slice(0,shown);
-    if (cursor>=shown && cursor<localHits.length) hits.push(localHits[cursor]);
+    const hits=selectedOnly.checked ? localHits.filter(at=>checked.has(at)).slice(0,shown) : localHits.slice(0,shown);
+    if (cursor>=shown && cursor<localHits.length && (!selectedOnly.checked || checked.has(localHits[cursor])) &&
+        !hits.includes(localHits[cursor])) hits.push(localHits[cursor]);
     return hits;
   }
   function selectionCount() {
     confirmedHidden=false;
     const hits=shownHits(), visible=hits.length;
     const hidden=checked.size-hits.filter(at=>checked.has(at)).length;
-    by("pasteShown").hidden=visible===localHits.length;
+    by("pasteShown").hidden=visible===localHits.length || selectedOnly.checked;
+    by("pastePrevSelected").disabled=by("pasteNextSelected").disabled=!checked.size;
     by("pastePlanCount").textContent=visible+" of "+localHits.length+" shown · "+checked.size+" selected"+(hidden ? " · "+hidden+" selected beyond this list" : "");
     apply.dataset.unseen=String(hidden);
     apply.disabled=!checked.size || checked.size*replacement.value.length>limit;
@@ -388,25 +427,31 @@ function compactPasteControls(prompt,list,status,by) {
   function revealChoice() {
     if (plan.hidden || cursor<0) return;
     const choices=by("pasteChoices");
-    if (cursor>=shown || choices.children.length>shown) showPlan();
+    if (cursor>=shown || !choices.querySelector('[data-index="'+cursor+'"]')) showPlan();
     choices.querySelector("[aria-current]")?.removeAttribute("aria-current");
-    const row=choices.children[Math.min(cursor,shown)];
+    const row=choices.querySelector('[data-index="'+cursor+'"]');
     if (row) {row.setAttribute("aria-current","true");row.scrollIntoView({block:"nearest"});}
   }
   function showPlan() {
     if (plan.hidden || !checked) return;
     const choices=by("pasteChoices"), text=editText.value;
     choices.replaceChildren();
-    for (const [slot,at] of shownHits().entries()) {
-      const i=slot===shown ? cursor : slot;
+    const lines=text.split("\n");
+    let i=0,line=0,start=0;
+    for (const at of shownHits()) {
+      while (i<localHits.length && localHits[i]!==at) i++;
+      while (line<lines.length-1 && start+lines[line].length<at) start+=lines[line++].length+1;
+      const source=lines[line],pos=at-start,finish=pos+pasteQuery.value.length;
       const row=document.createElement("div"), box=document.createElement("input");
       row.className="paste-choice";
+      row.dataset.index=String(i);
       if (i===cursor) row.setAttribute("aria-current","true");
       box.type="checkbox";
       box.checked=checked.has(at);
       box.onchange=()=>{
         if (box.checked) checked.add(at); else checked.delete(at);
-        selectionCount();
+        if (selectedOnly.checked) showPlan();
+        else selectionCount();
       };
       const old=document.createElement("del"), preview=document.createElement("ins");
       old.textContent=text.slice(at,at+pasteQuery.value.length);
@@ -415,13 +460,32 @@ function compactPasteControls(prompt,list,status,by) {
       sample.type="button";
       sample.className="paste-jump";
       sample.title="Show match "+(i+1)+" in the paste";
-      sample.onclick=event=>{event.preventDefault();showHit(i);};
-      sample.append(text.slice(Math.max(0,at-28),at),old," → ",preview,text.slice(at+pasteQuery.value.length,at+pasteQuery.value.length+24));
+      const index=i;
+      sample.onclick=event=>{event.preventDefault();showHit(index);};
+      const head=source.slice(0,pos),tail=source.slice(finish);
+      sample.append("L"+(line+1)+" · ",head.length<=32 ? head : "… "+head.slice(-32).replace(/^\S+\s+/,""),
+        old," → ",preview,tail.length<=32 ? tail : tail.slice(0,32).replace(/\s+\S+$/,"")+" …");
+      const expand=document.createElement("button");
+      expand.type="button";
+      expand.textContent="Line";
+      expand.setAttribute("aria-expanded","false");
+      expand.setAttribute("aria-label","Show original line "+(line+1));
+      expand.onclick=()=>{
+        const open=expand.getAttribute("aria-expanded")==="true";
+        expand.setAttribute("aria-expanded",String(!open));
+        if (open) row.nextElementSibling.remove();
+        else {
+          const context=document.createElement("div");
+          context.className="paste-line";
+          context.textContent=source;
+          row.after(context);
+        }
+      };
       box.setAttribute("aria-label","Include match "+(i+1)+" · "+sample.textContent);
-      row.append(box,sample);
+      row.append(box,sample,expand);
       choices.append(row);
     }
-    by("pasteMore").hidden=choices.children.length>=localHits.length;
+    by("pasteMore").hidden=choices.children.length>=(selectedOnly.checked ? checked.size : localHits.length);
     selectionCount();
   }
   review.onclick=()=>{
@@ -433,6 +497,19 @@ function compactPasteControls(prompt,list,status,by) {
     revealChoice();
     replacement.focus();
   };
+  function jumpChecked(step) {
+    for (let i=1;i<=localHits.length;i++) {
+      const index=(cursor+step*i+localHits.length)%localHits.length;
+      if (checked.has(localHits[index])) return showHit(index);
+    }
+  }
+  selectedOnly.onchange=()=>{
+    showPlan();
+    if (selectedOnly.checked && !checked.has(localHits[cursor])) jumpChecked(1);
+    else revealChoice();
+  };
+  by("pastePrevSelected").onclick=()=>jumpChecked(-1);
+  by("pasteNextSelected").onclick=()=>jumpChecked(1);
   by("pasteMore").onclick=()=>{shown+=40;showPlan();};
   by("pasteShown").onclick=()=>{checked=new Set(shownHits());showPlan();};
   by("pasteAll").onclick=()=>{checked=new Set(localHits);showPlan();};
@@ -452,21 +529,21 @@ function compactPasteControls(prompt,list,status,by) {
       pieces.push(before.slice(last,at),replacement.value);
       last=at+pasteQuery.value.length;
     }
+    const start=localHits.find(at=>checked.has(at));
+    checkpoint();
     editText.value=pieces.join("")+before.slice(last);
-    priorPaste={before,after:editText.value};
-    undoPaste.hidden=false;
     validateEdit();
-    findInPaste(0,false);
-    editText.focus();
+    findInPaste(start,false);
+    revealEdit(start,start+replacement.value.length);
   };
-  undoPaste.onclick=()=>{
-    if (!priorPaste || editText.value!==priorPaste.after) return;
-    editText.value=priorPaste.before;
-    clearPasteUndo();
-    validateEdit();
-    findInPaste(0,false);
+  undoPaste.onclick=()=>restorePaste(history,future);
+  redoPaste.onclick=()=>restorePaste(future,history);
+  function revealEdit(start,end) {
     editText.focus();
-  };
+    editText.setSelectionRange(start,end);
+    const lines=editText.value.slice(0,start).split("\n").length-1;
+    editText.scrollTop=editText.scrollHeight*(lines+.5)/editText.value.split("\n").length-editText.clientHeight/2;
+  }
   function showHit(index,move=true) {
     cursor=localHits.length ? (index+localHits.length)%localHits.length : -1;
     by("pastePrevious").disabled=by("pasteNext").disabled=localHits.length<2;
@@ -474,10 +551,7 @@ function compactPasteControls(prompt,list,status,by) {
     revealChoice();
     if (move && cursor>=0) {
       const start=localHits[cursor];
-      editText.focus();
-      editText.setSelectionRange(start,start+pasteQuery.value.length);
-      const lines=editText.value.slice(0,start).split("\n").length-1;
-      editText.scrollTop=editText.scrollHeight*(lines+.5)/editText.value.split("\n").length-editText.clientHeight/2;
+      revealEdit(start,start+pasteQuery.value.length);
     }
   }
   function findInPaste(at,move) {
@@ -506,8 +580,10 @@ function compactPasteControls(prompt,list,status,by) {
   by("pasteNext").onclick=()=>showHit(cursor+1);
   editor.addEventListener("keydown",event=>{
     if (event.defaultPrevented || event.isComposing) return;
-    if (event.target===editText && !event.altKey && !event.shiftKey && (event.ctrlKey || event.metaKey) &&
-        event.key.toLowerCase()==="z" && priorPaste?.after===editText.value) undoPaste.click();
+    if (event.target===editText && !event.altKey && (event.ctrlKey || event.metaKey) &&
+        ["z","y"].includes(event.key.toLowerCase())) {
+      (event.shiftKey || event.key.toLowerCase()==="y" ? redoPaste : undoPaste).click();
+    }
     else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==="f") by("findInPaste").click();
     else if (pasteSearch.hidden) return;
     else if (event.key==="Escape") by("closePasteSearch").click();
@@ -516,10 +592,13 @@ function compactPasteControls(prompt,list,status,by) {
     else return;
     event.preventDefault();event.stopPropagation();
   });
+  editText.onbeforeinput=event=>{
+    if (["historyUndo","historyRedo"].includes(event.inputType)) {
+      event.preventDefault();
+      (event.inputType==="historyUndo" ? undoPaste : redoPaste).click();
+    } else checkpoint();
+  };
   editText.oninput=()=>{
-    // Native undo handles typing after a batch. Restore the batch action
-    // when the user has undone that typing, without overwriting newer edits.
-    undoPaste.hidden=priorPaste?.after!==editText.value;
     validateEdit();
     if (!pasteSearch.hidden) findInPaste(editText.selectionStart,false);
   };
@@ -534,9 +613,9 @@ function compactPasteControls(prompt,list,status,by) {
     by("saveLeavingPaste").disabled=saveEdit.disabled;
     leave.showModal();
   };
-  by("discardPaste").onclick=()=>{leave.close();by("cancelPasteEdit").click();};
+  by("discardPaste").onclick=()=>{leave.close();editor.close();};
   by("saveLeavingPaste").onclick=()=>{leave.close();saveEdit.click();};
-  by("cancelPasteEdit").onclick=rememberPosition;
+  by("cancelPasteEdit").onclick=()=>editor.requestClose();
   editor.onclose=()=>{ if (!editor.open) editing=undefined; };
   saveEdit.onclick=()=>{
     if (!editing || !blocks.includes(editing)) return;
@@ -578,7 +657,23 @@ function compactPasteControls(prompt,list,status,by) {
     if (result) {
       const currentQuote=()=>blocks.find(block=>block.sourceIndex===Number(result.dataset.index) &&
         block.text.replace(/^\n\n/,"")===result.dataset.excerpt?.replace(/^/gm,"> ")+"\n");
+      const expandCell=by("expandCellQuote"), row=by("chatQuoteRow");
+      expandCell.onclick=()=>{
+        const cell=currentQuote();
+        if (!cell || !result.dataset.cell || row.hidden || prompt.readOnly || prompt.disabled) return;
+        const raw=(cell.text.startsWith("\n\n") ? "\n\n" : "")+row.dataset.excerpt.replace(/^/gm,"> ")+"\n";
+        if (text().length-cell.text.length+raw.length>limit) {
+          status.textContent="The full row exceeds the draft limit. Shorten the draft to expand this quote.";
+          return;
+        }
+        const updated=blockFor(raw,cell.start,cell.id,cell.sourceIndex);
+        replace(cell.start,end(cell),updated.label,updated);
+        const item=list.querySelector('[data-paste-id="'+cell.id+'"]');
+        if (item) { item.open=true;item.querySelector("summary").focus(); }
+      };
       refreshQuote=()=>{
+        expandCell.hidden=result.hidden || !result.dataset.cell || row.hidden || !currentQuote();
+        row.title=expandCell.hidden ? "Quote row with column names" : "Keep both the quoted cell and the full row";
         if (result.hidden) return;
         const quoted=!!currentQuote();
         result.textContent=quoted ? "Quoted · Show" : result.dataset.cell ? "Quote cell" : "Quote result";

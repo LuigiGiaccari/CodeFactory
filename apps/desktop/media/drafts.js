@@ -224,6 +224,15 @@ function createDraftBrowser(by,api,storage,showComposer) {
     describeClose,
     edits:()=>window.promptEdits.list().filter(row=>!row.saved),
     keys:()=>localKeys().filter(key=>key!==currentKey && !isSaved(key)),
+    async check(keys) {
+      const results=await checkDestinations(keys.map(key=>[key,""]));
+      const blocked=results.find(item=>item.conflict);
+      if (blocked) {
+        const rows=await api.listDrafts(keys,false);
+        const title=rows.find(row=>row.key===blocked.key)?.title || "A selected chat";
+        throw Error(title+" — "+blocked.conflict+". Review drafts to compare copies before saving.");
+      }
+    },
     save
   };
   const date=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
@@ -259,13 +268,45 @@ function createDraftBrowser(by,api,storage,showComposer) {
     if (message.type==="requestTabDrafts") {
       // Only unsent text and attachment labels leave this renderer. Pasted
       // content, attachment bytes and editing state remain in their own tab.
-      try { api.replyDrafts(message.ticket,localKeys().map(key=>[key,localDraft(key)])); }
+      try {
+        const entries=new Map(localKeys().map(key=>[key,localDraft(key)]));
+        // Share the destination of matching prompt edits, never their private text.
+        const {needle="",words=false}=message.search || {};
+        const parts=words ? needle.split(/\s+/) : [needle];
+        for (const {key,text,number,messageIndex,saved,edited} of window.promptEdits.list()) {
+          const content=("prompt edit · turn "+number+" "+text).toLowerCase();
+          if (!parts.every(term=>content.includes(term))) continue;
+          if (!entries.has(key)) entries.set(key,{});
+          (entries.get(key).edits??=[]).push({number,messageIndex,saved,edited});
+        }
+        api.replyDrafts(message.ticket,[...entries]);
+      }
       catch { api.replyDrafts(message.ticket,null); }
       return;
     }
     if (message.type==="focusDraft") {
       if (preview.open) preview.close();
       if (dialog.open) dialog.close();
+      if (message.editIndex!==undefined) {
+        const {draftKey:key,editIndex}=message;
+        const openEdit=()=>{
+          const edit=window.promptEdits.list().find(row=>row.key===key && row.messageIndex===editIndex);
+          if (!edit || !window.promptEdits.resume(key,edit.index))
+            by("status").textContent="The prompt edit changed. Reopen Drafts to choose another turn.";
+          else showComposer();
+        };
+        if (window.promptEdits.ready(key)) openEdit();
+        else {
+          const stop=new AbortController();
+          setTimeout(()=>stop.abort(),10000);
+          document.addEventListener("draft-ready",event=>{
+            if (event.detail!==key) return;
+            stop.abort();
+            openEdit();
+          },{signal:stop.signal});
+        }
+        return;
+      }
       resumeComposer(message.match);
       return;
     }
@@ -315,18 +356,90 @@ function createDraftBrowser(by,api,storage,showComposer) {
     privacyFilter.ariaPressed=String(privacyFilter.ariaPressed!=="true");
     render();
   };
-  const picked=new Map();
+  const picked=new Map(), reviewPicked=by("reviewPickedDrafts"), destinations=by("draftDestinations");
+  const saveClear=by("saveClearDrafts"), decisions=by("draftDecisions"), compare=by("draftCompare");
+  function hiddenPicks() {return picked.size-list.querySelectorAll(".draft-pick:checked").length;}
   function showPicked() {
-    savePicked.hidden=!picked.size;
+    savePicked.hidden=reviewPicked.hidden=!picked.size;
     savePicked.textContent="Save selected ("+picked.size+")";
+    reviewPicked.textContent=hiddenPicks() ? "Review · "+hiddenPicks()+" hidden" : "Review selected";
   }
-  savePicked.onclick=async()=>{
-    if (opening || !picked.size) return;
-    opening=savePicked.disabled=true;
-    const selection=[...picked], failures=[];
+  async function checkDestinations(selection) {
+    const targets=new Map(await api.checkDraftDestinations(selection.map(([key])=>key)));
+    return selection.map(([key,title])=>{
+      const target=targets.get(key), pending=localStorage.getItem(prefix+key+".pending");
+      const main={...target,text:localStorage.getItem(prefix+key) || target?.text || "",
+        edited:Math.max(Number(localStorage.getItem(prefix+key+".edited")) || 0,target?.edited || 0)};
+      const conflict=!target ? "Conversation unavailable" :
+        target.active ? "Open in another tab" :
+        !key.endsWith(".new") && (main.text.trim() || pending && pending!=="[]" || main.files?.length || main.queued) &&
+          (!main.revision || savedCopies.get(key)?.revision!==main.revision) ? "Main tab has a draft" : "";
+      return {key,title,main,conflict};
+    });
+  }
+  function compareDrafts({key,title,main}) {
+    by("draftCompareTitle").textContent=title;
+    const copies=by("draftCopies"), hint=by("draftCopyStatus");
+    hint.textContent="Select text to copy into either draft. Both copies stay separate.";
+    copies.replaceChildren();
+    for (const [label,copy] of [["This tab",localDraft(key)],["Main tab",main]]) {
+      const section=document.createElement("section"), area=document.createElement("textarea");
+      area.readOnly=true;
+      area.value=copy.text;
+      area.placeholder=copy.queued ? "Queued follow-up" : "No draft text";
+      area.setAttribute("aria-label",label+" draft text");
+      const stamp=copy.edited ? date.format(copy.edited) : "Edit time unavailable";
+      const names=copy.files?.map(file=>file.path || file.sourcePath || file.name);
+      const copyButton=text("button","Copy selection");
+      copyButton.disabled=!copy.text;
+      copyButton.onclick=async()=>{
+        const selection=area.value.slice(area.selectionStart,area.selectionEnd);
+        if (!selection) {hint.textContent="Select some text in "+label.toLowerCase()+" first.";area.focus();return;}
+        try {await api.copyText(selection);hint.textContent="Copied "+selection.length+" characters. Paste into either draft.";}
+        catch {hint.textContent="Select text and copy it manually.";}
+      };
+      section.append(text("strong",label+" · "+stamp),area,text("small",names?.length ? "Files · "+names.join(", ") : "No attachments"),copyButton);
+      copies.append(section);
+    }
+    compare.showModal();
+  }
+  compare.onclose=()=>by("draftCopies").replaceChildren();
+  destinations.onclose=()=>{decisions.replaceChildren();saveClear.onclick=null;};
+  function showDecisions(results) {
+    const clear=results.filter(item=>!item.conflict), conflicts=results.length-clear.length;
+    by("draftConflicts").textContent=conflicts ? conflicts+" conflict"+(conflicts===1 ? "" : "s")+" · Nothing saved yet." :
+      "All "+clear.length+" selected drafts are available to save.";
+    decisions.replaceChildren();
+    for (const item of results) {
+      const row=document.createElement("div");
+      row.append(text("span",item.title+" · "+(item.conflict || "Ready")));
+      if (item.conflict) {
+        const inspect=text("button","Compare");
+        inspect.onclick=()=>compareDrafts(item);
+        row.append(inspect);
+      }
+      decisions.append(row);
+    }
+    saveClear.hidden=!clear.length;
+    saveClear.textContent="Save "+clear.length+" available";
+    saveClear.onclick=()=>{
+      destinations.close();
+      void saveSelection(clear.map(({key,title})=>[key,title]));
+    };
+    destinations.showModal();
+  }
+  savePicked.onclick=()=>saveSelection([...picked],!!hiddenPicks());
+  reviewPicked.onclick=()=>saveSelection([...picked],true);
+  async function saveSelection(selection,review=false) {
+    if (opening || !selection.length) return;
+    opening=savePicked.disabled=reviewPicked.disabled=true;
+    const failures=[];
     try {
+      const checks=await checkDestinations(selection);
+      if (!dialog.open) return;
+      if (review || checks.some(item=>item.conflict)) return showDecisions(checks);
       for (const [key,title] of selection) {
-        try {await save(key);}
+        try {await save(key);picked.delete(key);}
         catch (error) {failures.push(title+" — "+error.message);}
       }
       if (!dialog.open) return;
@@ -334,11 +447,10 @@ function createDraftBrowser(by,api,storage,showComposer) {
       status.textContent="Saved "+(selection.length-failures.length)+" of "+selection.length+
         ". "+rows.filter(row=>row.private && !row.remote).length+" private drafts left in this tab. "+failures.join(" ");
       query.focus();
-    } finally {opening=savePicked.disabled=false;}
-  };
+    } catch (error) {status.textContent=error.message;}
+    finally {opening=savePicked.disabled=reviewPicked.disabled=false;}
+  }
   function render() {
-    picked.clear();
-    showPicked();
     detail.textContent="";
     const needle=query.value.trim().toLowerCase();
     const words=terms(needle), mark=needle && allWords.checked ? pattern(needle) : needle;
@@ -354,7 +466,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
       const body=row.text.toLowerCase(), fileNeedle=needle.replaceAll("\\","/");
       const inFile=(file,term)=>file.name.toLowerCase().includes(term) || file.path?.toLowerCase().includes(term);
       const matchesFile=file=>terms(fileNeedle).some(term=>inFile(file,term));
-      if (!words.every(term=>body.includes(term) || title.toLowerCase().includes(term) ||
+      if (!(row.remote && row.edit) && !words.every(term=>body.includes(term) || title.toLowerCase().includes(term) ||
           row.files.some(file=>inFile(file,term.replaceAll("\\","/"))))) continue;
       const found=needle && pattern(needle).exec(row.text);
       const index=found ? found.index : -1;
@@ -425,7 +537,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
             found ? {start:index,text:found[0]} : undefined;
           // A different tab can open Drafts before this tab gets a close event.
           if (target.remote) await rememberView();
-          if (row.edit) {
+          if (row.edit && !row.remote) {
             if (!await resumePromptEdit(row,target.targetId,hit)) return;
           } else await api.resumeDraft(target.targetId,hit);
           if (preview.open) preview.close();
@@ -482,7 +594,27 @@ function createDraftBrowser(by,api,storage,showComposer) {
         destination.onchange();
         actions.append(destination);
       }
+      if (row.remote && row.edit) {
+        inspect.textContent="Resume in tab "+row.tab;
+        inspect.setAttribute("aria-label","Resume "+title+" in tab "+row.tab);
+        inspect.removeAttribute("aria-haspopup");
+        inspect.onclick=open;
+      }
       actions.append(inspect);
+      if (row.private && !row.remote && row.edit) {
+        const persist=text("button","Save edit");
+        persist.className="draft-save";
+        persist.type="button";
+        persist.onclick=async()=>{
+          if (opening) return;
+          try {
+            window.promptEdits.save(row.key,row.edit.messageIndex);
+            await load({project:project.value,folder:folder.value,top:list.scrollTop});
+            status.textContent="Saved the edit to turn "+row.edit.number+". Other drafts are unchanged.";
+          } catch (error) {status.textContent=error.message;}
+        };
+        actions.append(persist);
+      }
       if (row.private && !row.remote && !row.edit) {
         const first=row.key===currentKey && !row.sessionId;
         const persist=text("button",first ? "Save & close…" : "Save");
@@ -498,7 +630,11 @@ function createDraftBrowser(by,api,storage,showComposer) {
           opening=persist.disabled=true;
           try {
             const at=[...list.querySelectorAll(".draft-save")].indexOf(persist);
+            const [check]=await checkDestinations([[row.key,title]]);
+            if (!dialog.open) return;
+            if (check.conflict) return compareDrafts(check);
             await save(row.key);
+            picked.delete(row.key);
             await load({project:project.value,folder:folder.value,top:list.scrollTop});
             if (dialog.open) {
               const actions=list.querySelectorAll(".draft-save");
@@ -513,6 +649,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
           const check=document.createElement("input");
           check.type="checkbox";
           check.className="draft-pick";
+          check.checked=picked.has(row.key);
           check.setAttribute("aria-label","Select to save "+title);
           check.onchange=()=>{
             if (check.checked) picked.set(row.key,title);
@@ -529,6 +666,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
       if (attachments) li.append(attachments);
       list.append(li);
     }
+    showPicked();
     privacyFilter.textContent=(privacyFilter.ariaPressed==="true" ? "Show all · " : "Private only · ")+privateCount;
     privacyFilter.hidden=privacyFilter.ariaPressed!=="true" && !privateCount;
     const privateTotal=rows.filter(row=>row.private && !row.remote).length;
@@ -542,19 +680,22 @@ function createDraftBrowser(by,api,storage,showComposer) {
   async function load(view) {
     const ticket=++generation;
     const all=tabs.value==="all";
-    status.textContent="Finding drafts…";
-    detail.textContent="";
-    searchTabs.hidden=true;
-    rows=[];
-    project.replaceChildren(new Option("All projects",""));
-    folders();
-    list.replaceChildren();
+    if (!view?.typing) {
+      status.textContent="Finding drafts…";
+      detail.textContent="";
+      searchTabs.hidden=true;
+      rows=[];
+      project.replaceChildren(new Option("All projects",""));
+      folders();
+      list.replaceChildren();
+    }
     by("draftsScope").textContent=all ? "Drafts in this window. Each opens in its own tab without sending."
       : api.secondary ? "This tab’s private drafts and saved drafts. Opening a draft sends nothing."
       : "Main tab and saved drafts only. Opening a draft sends nothing.";
     try {
       const edits=window.promptEdits.list();
-      const drafts=await api.listDrafts([...new Set([...localKeys(),...edits.map(item=>item.key)])],all);
+      const drafts=await api.listDrafts([...new Set([...localKeys(),...edits.map(item=>item.key)])],all,
+        {needle:query.value.trim().toLowerCase(),words:allWords.checked});
       if (ticket!==generation) return;
       rows=drafts.map(row=>{
         // Two tabs may have the exact same key, especially for a first draft.
@@ -563,11 +704,13 @@ function createDraftBrowser(by,api,storage,showComposer) {
         return {...row,revision:local.revision || (!local.text && !local.files && row.revision),
           private:row.private && !local.saved,queued:local.queued || row.queued,
           text:local.text || row.text,files:local.files || row.files,edited:Math.max(local.edited,row.edited)};
-      }).filter(row=>row.text.trim() || row.files.length || row.queued);
+      }).filter(row=>row.edit || row.text.trim() || row.files.length || row.queued);
       for (const edit of edits) {
         const owner=drafts.find(row=>!row.remote && row.key===edit.key);
-        if (owner) rows.push({...owner,text:edit.text,edit,private:!edit.saved,files:[],queued:false,revision:undefined});
+        if (owner) rows.push({...owner,text:edit.text,edit,edited:edit.edited || owner.edited,private:!edit.saved,files:[],queued:false,revision:undefined});
       }
+      for (const key of picked.keys())
+        if (!rows.some(row=>row.key===key && row.private && !row.remote && !row.edit)) picked.delete(key);
       rows.sort((a,b)=>b.edited-a.edited);
       if (all) {
         // Only group durable handoffs by their save ID. Equal names, text or
@@ -581,6 +724,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
           return false;
         });
       }
+      project.replaceChildren(new Option("All projects",""));
       const names=new Map(rows.map(row=>[projectKey(row),row.projectName || "Standalone chats"]));
       for (const [key,label] of names) project.add(new Option(label,key));
       if (names.has(view?.project)) project.value=view.project;
@@ -588,7 +732,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
       if ([...folder.options].some(option=>option.value===view?.folder)) folder.value=view.folder;
       render();
       list.scrollTop=view?.top || 0;
-      if (document.activeElement===query) query.select();
+      if (document.activeElement===query && !view?.typing) query.select();
     } catch (error) {if (ticket===generation) status.textContent=error.message;}
   }
   by("findTabDrafts").onclick=()=>{
@@ -631,7 +775,18 @@ function createDraftBrowser(by,api,storage,showComposer) {
   };
   tabs.onchange=()=>void load({project:project.value,folder:folder.value});
   searchTabs.onclick=()=>{ tabs.value="all";query.focus();tabs.onchange(); };
-  allWords.onchange=query.oninput=folder.onchange=render;
+  let searchTimer;
+  allWords.onchange=query.oninput=()=>{
+    clearTimeout(searchTimer);
+    if (tabs.value!=="all") return render();
+    ++generation;
+    // Keep ordinary draft matches interactive while edit owners check their private text.
+    rows=rows.filter(row=>!(row.remote && row.edit));
+    render();
+    if (!list.childElementCount) status.textContent="Searching all open tabs…";
+    searchTimer=setTimeout(()=>{if (dialog.open) void load({project:project.value,folder:folder.value,typing:true});},140);
+  };
+  folder.onchange=render;
   project.onchange=()=>{folders();render();};
   query.onkeydown=event=>{
     if (event.isComposing || !["Enter","ArrowDown"].includes(event.key)) return;
@@ -650,6 +805,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
   };
   function rememberView() {return api.draftView({query:query.value,all:tabs.value==="all"});}
   dialog.onclose=()=>{
+    clearTimeout(searchTimer);
     saved={project:project.value,folder:folder.value,expanded:filters.ariaExpanded,top:list.scrollTop};
     void rememberView();
     ++generation;

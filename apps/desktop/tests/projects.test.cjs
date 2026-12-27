@@ -136,7 +136,16 @@ test("all words can span a reply, but Same row retains only a single rendered ta
   assert.equal(results.matches.length,2);
   assert.equal(results.matches.find(hit=>hit.index===1).snippet.splitRows,true);
   assert.deepEqual(await find("170 Pier 3",true),[]);
-  assert.equal((await find("West Pier 8",true))[0].matches[0].index,1);
+  const loose=await searchSessions(home,workspace,"170 Pier 3",undefined,
+    {replyBlocks:replySearchBlocks,wholeWord:true,allWords:true,sameRow:true});
+  assert.equal(loose.outsideTables,1);
+  const [hit]=(await find("West Pier 8",true))[0].matches;
+  assert.equal(hit.index,1);
+  assert.match(hit.snippet.prefix+hit.snippet.match+hit.snippet.suffix,/^Name: West · Location: Pier 8 · Sensor: 170$/);
+  const strict=await searchSessions(home,workspace,"1700",undefined,{replyBlocks:replySearchBlocks});
+  const snippet=strict.groups[0].matches[0].snippet;
+  assert.equal(snippet.prefix,"Sensor: ");
+  assert.doesNotMatch(snippet.suffix,/Pier 8/);
   assert.equal((await find("West Pier",true))[0].matches[0].snippet.occurrences,2);
 });
 

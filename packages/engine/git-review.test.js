@@ -116,6 +116,13 @@ test("a second Git batch skips only previously reviewed hunks in the identical p
   const stale=await reviewChanges({...choice,preview:true});
   assert.equal(stale.selected,0);
   assert.equal(stale.files.find(f=>f.id===id).resetHunks,true);
+  const keys=stale.files.find(f=>f.id===id).partKeys;
+  assert.equal(keys[row.parts[0].index],row.parts[0].key);
+  assert.notEqual(keys.at(-1),row.parts.at(-1).key);
+  const readOnly=await reviewChanges({...options,preview:true,selection:[],expandFile:id});
+  assert.equal(readOnly.tokens,0);
+  assert.equal(readOnly.files.find(f=>f.id===id).selected,false);
+  assert.ok(readOnly.files.find(f=>f.id===id).parts?.length>0);
   const refreshed=await reviewChanges({...options,preview:true,selection:[],snapshotIds:new Set([id])});
   assert.equal(refreshed.tokens,0);
   assert.equal(refreshed.files.find(f=>f.id===id).stamp,stale.files.find(f=>f.id===id).stamp);

@@ -72,6 +72,10 @@ test("original exchanges use journal positions across parts and omit attachments
   const search=async(query,before)=>(await promptHistory(home,manifest,before,query)).replySnippets;
   assert.deepEqual(await search("ANSWER"),["Third answer","","First answer"]);
   assert.deepEqual(await search("answer",260),["","First answer"]);
+  assert.deepEqual((await promptHistory(home,manifest,undefined,"answer FIRST",true,true)).replySnippets,["","","First answer"]);
+  assert.deepEqual((await promptHistory(home,manifest,undefined,"third first",false,true)).replySnippets,["","",""]);
+  assert.deepEqual((await promptHistory(home,manifest,undefined,"ANS first",true,true)).replySnippets,["","",""]);
+  assert.deepEqual((await promptHistory(home,manifest,undefined,"ANS first",false,true)).replySnippets,["","","First answer"]);
   assert.deepEqual((await promptHistory(home,manifest,undefined,"ans",true)).replySnippets,["","",""]);
   assert.deepEqual((await promptHistory(home,manifest,undefined,"ANSWER",true)).replySnippets,["Third answer","","First answer"]);
   assert.equal((await promptExchange(home,manifest,0,true)).replyIndex,258);

@@ -1,9 +1,28 @@
 const assert=require("node:assert/strict");
 const test=require("node:test");
 const {fileComparisonRows,comparisonStep,comparisonProblem}=require("../media/file-compare.js");
-const {uncoveredLines,quickLocation}=require("../media/quick-open.js");
-const {filenamePatterns,shiftedBlock}=require("../media/file-text-search.js");
-const {jumpLocation,diffLineSpan,diffGap}=require("../media/project-diffs.js");
+const {uncoveredLines,quickLocation,quickRanges}=require("../media/quick-open.js");
+const {filenamePatterns,shiftedBlock,excerptLineRanges}=require("../media/file-text-search.js");
+const {jumpLocation,diffLineSpan,diffGap,jumpPaths}=require("../media/project-diffs.js");
+
+test("disjoint selections merge overlapping spans and preserve skipped lines",()=>{
+  assert.deepEqual(quickRanges("inspect.js:90-100,10-45, 28-50,60")[4],
+    [{first:10,last:50},{first:60,last:60},{first:90,last:100}]);
+  for (const bad of ["file:10-5,20","file:1,0","file:1-30","file:1,2000000000000000000"])
+    assert.equal(quickRanges(bad),undefined);
+  assert.equal(excerptLineRanges([7,3,2,4,4,5,8,11,15],3),"2–5, 7–8, 11 +1 more");
+});
+
+test("jump references accept compiler locations, respect literal paths first and retain ambiguous matches",()=>{
+  assert.deepEqual(jumpLocation("east/test.js(27,8): error"),{path:"east/test.js",first:27,last:27,column:"8",explicit:true});
+  assert.deepEqual(jumpLocation("27:8-27:14"),{first:27,last:27,column:"8",endColumn:"14",explicit:true});
+  const paths=["abc.js","a/abc.js","b/abc.js","east/log","west/log"];
+  assert.deepEqual(jumpPaths(paths,"a/abc.js",true),["a/abc.js"]);
+  assert.deepEqual(jumpPaths(["abc.js"],"a/abc.js",true),["abc.js"]);
+  assert.deepEqual(jumpPaths(paths,"ABC.JS",false),[]);
+  assert.deepEqual(jumpPaths(paths,"ABC.JS",true),["abc.js"]);
+  assert.deepEqual(jumpPaths(paths,"log",true),["east/log","west/log"]);
+});
 
 test("Quick Open distinguishes real path text from copied locations and counts only uncovered lines",()=>{
   assert.equal(quickLocation("at alarm (west/inspection.js:34:5)"),"west/inspection.js:34:5");

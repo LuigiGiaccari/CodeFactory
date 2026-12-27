@@ -555,7 +555,8 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     // Refocusing the window can trigger another source check during review.
     const expectRemaining=count=>remaining.filter({hasText:new RegExp(`^${count} remaining$`)}).waitFor();
     const badges=page.locator("#attachmentChoices .attachment-badge");
-    assert.deepEqual(await badges.allTextContents(),["Unavailable","Changed"]);
+    const unresolved=badges.filter({hasText:/^(Unavailable|Changed)$/});
+    assert.deepEqual(await unresolved.allTextContents(),["Unavailable","Changed"]);
     await expectRemaining(2);
     assert.match(await page.locator("#pendingAttachments option:checked").getAttribute("label"),/ · Changed$/);
     await nextFile.press("Enter");
@@ -586,8 +587,15 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.locator("#keepAttachment").click();
     await review.filter({hasText:"Original kept"}).waitFor();
     await remaining.waitFor({state:"hidden"});
-    assert.equal(await badges.count(),0);
-    await page.locator("#attachmentChoices label").filter({hasText:/^count\.txt$/}).click();
+    // The staged tide-log snapshot was also kept earlier in this draft.
+    const rows=page.locator("#attachmentChoices label");
+    const countRow=rows.filter({hasText:/^count\.txt/});
+    await countRow.locator(".attachment-badge").filter({hasText:"Updated"}).waitFor();
+    await rows.filter({hasText:"observations.txt"}).getByText("Original kept",{exact:true}).waitFor();
+    await rows.filter({hasText:"tide-log.txt"}).getByText("Original kept",{exact:true}).waitFor();
+    assert.equal(await unresolved.count(),0);
+    assert.deepEqual(await badges.allTextContents(),["Original kept","Updated","Original kept"]);
+    await countRow.click();
     await attached.filter({hasText:"Restored count, corrected"}).waitFor();
     assert.equal(await prompt.inputValue(),"Compare the counts.");
     console.log("Attachment review skipped unaffected files, advanced only after saving, and preserved the original excerpt.");

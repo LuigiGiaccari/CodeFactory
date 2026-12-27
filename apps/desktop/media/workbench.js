@@ -136,7 +136,7 @@ function createDesktopMemoryBrowser(by, describeNote) {
   const pattern=terms=>terms.length ? new RegExp([...terms].sort((a,b)=>b.length-a.length).map(RegExp.escape).join("|"),"giu") : null;
   let hits=[], index=-1;
   function showPosition() {
-    by("memoryPosition").textContent=index<0 ? hits.length+" matches" : (index+1)+" of "+hits.length;
+    by("memoryPosition").textContent=index<0 ? hits.length+" matches" : (index+1)+" of "+hits.length+" hits";
   }
   function navigate(step) {
     if (!hits.length) return;
@@ -192,7 +192,7 @@ function createDesktopMemoryBrowser(by, describeNote) {
     excerpt.textContent=excerpt.hidden ? "" : detail;
     const mode = document.createElement("b");
     mode.textContent = note.applyMode === "always" ? "Always" : "When relevant";
-    button.lastElementChild.replaceChildren(note.scope+" · ",mode,note.dirty ? " · Unsaved" : "",
+    button.lastElementChild.replaceChildren(note.scope+" · ",mode,note.dirty ? " · Unsaved" : "",note.outside ? " · Outside search" : "",
       document.createElement("br"),memoryOriginLabel(note.origin));
   }
   function render() {
@@ -248,7 +248,21 @@ function createDesktopMemoryBrowser(by, describeNote) {
     const re=pattern(describeNote(picker.value).terms);
     hits=re ? Array.from(editor.value.matchAll(re)) : [];
     index=-1;
-    by("memoryFind").hidden=!hits.length;
+    const matching=[...buttons.keys()].filter(id=>!describeNote(id).outside);
+    const pos=matching.indexOf(picker.value);
+    const others=!!re && matching.length>(pos<0 ? 0 : 1);
+    by("memoryFind").hidden=!hits.length && !others;
+    for (const [id,step] of [["memoryPriorNote",-1],["memoryNextNote",1]]) {
+      const control=by(id);
+      control.hidden=!others;
+      control.onclick=()=>{
+        choose(matching[pos<0 ? (step>0 ? 0 : matching.length-1) : (pos+step+matching.length)%matching.length]);
+        navigate(step);
+      };
+    }
+    by("memoryPrevious").hidden=by("memoryNext").hidden=!hits.length;
+    const matches=by("memoryMatches");
+    if (re) matches.textContent=matching.length ? matching.length+" matching "+(matching.length===1 ? "note" : "notes") : "No matching notes.";
     showPosition();
     const active = buttons.get(picker.value);
     if (active) updateRow(active, picker.value);
@@ -389,9 +403,22 @@ function attachmentComparison(by) {
       showOld(index);
       showNew(index);
     }
-    reveal=(side,row)=>{
+    reveal=(side,{row,pattern,highlight})=>{
       const hit=changes.findIndex(c=>row>=c[side+"Start"] && row<c[side+"End"]);
-      if (hit>=0) show(hit);
+      if (hit<0) return;
+      show(hit);
+      const peer=side==="old" ? current : saved;
+      const mark=peer.querySelector("[aria-current]");
+      const matches=Array.from(mark.textContent.matchAll(pattern));
+      if (matches.length!==1 || !mark.firstChild) return;
+      const range=document.createRange(), first=matches[0].index;
+      range.setStart(mark.firstChild,first);
+      range.setEnd(mark.firstChild,first+matches[0][0].length);
+      highlight.add(range);
+      const box=peer.parentElement, rect=box.getBoundingClientRect(), target=range.getBoundingClientRect();
+      box.scrollTop+=target.top-rect.top-(box.clientHeight-target.height)/2;
+      if (target.left<rect.left || target.right>rect.right) box.scrollLeft+=target.left-rect.left-50;
+      position.textContent+=" · Matching lines aligned";
     };
     previous.onclick=()=>show(index-1);
     next.onclick=()=>show(index+1);
@@ -664,6 +691,7 @@ function createAttachmentChips(by, post, review) {
   nextFile.onclick=()=>{
     const next=nextAffected();
     if (!next) return;
+    continueComparison={id:next,compare:!by("attachmentOnDisk").hidden,find:search.snapshot()};
     picker.value=next;
     picker.dispatchEvent(new Event("change"));
     focusReview();
@@ -671,11 +699,12 @@ function createAttachmentChips(by, post, review) {
   function reviewWarnings() {
     let remaining=0;
     for (const option of picker.options) {
-      const warning=warningLabels[chipFor(option.value)?.dataset.sourceWarning];
+      const chip=chipFor(option.value), issue=warningLabels[chip?.dataset.sourceWarning];
+      const warning=issue || chip?.dataset.sourceResolution;
       const row=choices.children[option.index];
       const radio=row.querySelector("input"), caption=row.querySelector("span");
       const badge=caption.querySelector(".attachment-badge");
-      if (warning) remaining++;
+      if (issue) remaining++;
       if (badge?.textContent===warning) continue;
       option.label=option.dataset.name+(warning ? " · "+warning : "");
       if (warning) {
@@ -730,6 +759,9 @@ function createAttachmentChips(by, post, review) {
     const chip=chipFor(id);
     if (!chip) return;
     const open=chip.querySelector(".attachment-open");
+    delete chip.dataset.sourceResolution;
+    if (status==="kept") chip.dataset.sourceResolution="Original kept";
+    else if (status==="current" && chip.hasAttribute("data-updated")) chip.dataset.sourceResolution="Updated";
     if (status==="changed" || status==="unavailable") {
       chip.dataset.sourceWarning=status;
       open.setAttribute("aria-description",status==="changed" ? (diff ? "Git diff changed. Review the attached snapshot." :
@@ -745,7 +777,8 @@ function createAttachmentChips(by, post, review) {
   const compare=by("compareAttachment"), keep=by("keepAttachment"), updateSource=by("updateAttachment");
   const search=createAttachmentFind(by,dialog,(request,query,flags)=>post("searchAttachments",{request,query,...flags,draftKey:sourceDraft}));
   const displayChanges=attachmentComparison(by), source=by("attachmentSource");
-  let comparison, restoreMarkdown=false;
+  let comparison, continueComparison, restoreMarkdown=false;
+  dialog.addEventListener("close",()=>{continueComparison=undefined;});
   function showComparison(open) {
     if (open || !by("attachmentOnDisk").hidden) search.close();
     by("attachmentCurrentText").classList.toggle("attachment-prose",by("attachmentText").classList.contains("attachment-prose"));
@@ -805,6 +838,11 @@ function createAttachmentChips(by, post, review) {
     else image.removeAttribute("src");
     by("attachmentCurrentText").textContent=result?.text || "";
     by("attachmentCurrentText").hidden=!!result?.image;
+    if (result && continueComparison?.id===result.id) {
+      if (continueComparison.compare && changed) showComparison(true);
+      if (continueComparison.find) search.resume(continueComparison.find);
+      continueComparison=undefined;
+    }
     if (!changed) return;
     if (refresh) showComparison(true);
     const {id,request,revision}=result;
@@ -958,6 +996,22 @@ function createAttachmentChips(by, post, review) {
     items.forEach((item,index)=>{
       if (pending.has(item.id)) add(item,list.children[index] || null);
     });
+    const updates=by("attachmentSourceUndo");
+    updates.replaceChildren();
+    for (const item of items) {
+      chipFor(item.id).toggleAttribute("data-updated",!!item.updated);
+      if (!item.updated) continue;
+      const undo=document.createElement("button"), dismiss=document.createElement("button");
+      undo.type=dismiss.type="button";
+      undo.className=dismiss.className="side-small";
+      undo.textContent="Undo update · "+item.name;
+      dismiss.textContent="Dismiss";
+      dismiss.setAttribute("aria-label","Dismiss undo for "+item.name);
+      undo.onclick=()=>post("undoSourceUpdate",{draftKey,id:item.id});
+      dismiss.onclick=()=>post("dismissSourceUpdate",{draftKey,id:item.id});
+      updates.append(undo,dismiss);
+    }
+    updates.hidden=!updates.childElementCount;
     by("attachmentChips").hidden = !items.length;
     by("attachmentCapacity").hidden=!items.length;
     by("attachmentCapacity").textContent=items.length+" of 8 attachments"+(items.length===8 ? " · Draft full" : "");
@@ -1112,7 +1166,8 @@ function setupInferenceViewport(by) {
     const first=visible[0].bar.dataset.index, last=visible.at(-1).bar.dataset.index;
     // The chart already labels the selected bar. Offer a shortcut when it scrolls out of view.
     locate.hidden=visible.some(({bar})=>bar.getAttribute("aria-pressed")==="true");
-    const label=first===last ? "Call "+first+" in view" : "Calls "+first+"–"+last+" in view";
+    const label=visible.length+" of "+(chart.dataset.matchingCount || chart.childElementCount)+" · "+
+      (first===last ? "Call "+first : "Calls "+first+"–"+last)+" in view";
     if (range.textContent!==label) range.textContent=label;
     // Keep labels outside the scrolling chart so they never change its scroll width.
     // When calls are adjacent, prioritize inspection, selection and failures, in that order.
@@ -1174,7 +1229,7 @@ function setupInferenceViewport(by) {
   chart.addEventListener("pointerover",showRange);
   chart.addEventListener("pointerleave",showRange);
   new ResizeObserver(reveal).observe(chart);
-  new MutationObserver(showRange).observe(chart,{subtree:true,attributes:true,attributeFilter:["data-pinned"]});
+  new MutationObserver(showRange).observe(chart,{subtree:true,attributes:true,attributeFilter:["data-pinned","data-matching-count"]});
   new MutationObserver(reveal).observe(chart,{childList:true,subtree:true,attributes:true,attributeFilter:["aria-pressed"]});
 }
 
@@ -1353,6 +1408,12 @@ function setupPermissionLayout(by) {
   }
   master.append(layout.querySelector("small"));
   fields.append(master);
+  const review=document.createElement("div");
+  review.id="permissionReview";
+  review.hidden=true;
+  review.setAttribute("aria-label","Pending permission changes");
+  review.setAttribute("role","group");
+  fields.after(review);
 }
 
 (() => {
@@ -1405,7 +1466,7 @@ function setupPermissionLayout(by) {
   columns.replaceChildren(name,resourceLayout.querySelector(".resource-tokens"),bulk,inChat);
   by("resourceSelected").removeAttribute("role");
   by("resourceChatTokens").before(by("resourceSelected"),resourceLayout.querySelector("#resourceActive"));
-  by("resourceChatTokens").after(resourceLayout.querySelector("#resourcePending"));
+  by("resourceChatTokens").after(resourceLayout.querySelector("#resourcePending"),resourceLayout.querySelector("#resourceReturn"));
   by("resourceFilter").after(resourceLayout.querySelector("#resourceSearchScope"));
   by("resourceStatusFilter").append(new Option("Inactive choices","inactive"));
   by("resourceFilter").parentNode.after(resourceLayout.querySelector(".resource-tools"));

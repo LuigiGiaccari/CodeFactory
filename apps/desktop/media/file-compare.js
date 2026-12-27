@@ -66,7 +66,7 @@ function comparisonProblem(start,end) {
   if (end-start>=256) return {text:"This range exceeds 256 lines.",action:"Use "+start+"–"+(start+255),values:[start,start+255]};
 }
 
-function createFileComparison(by,compare,open,errorText) {
+function createFileComparison(by,compare,open,errorText,workspace=()=>"") {
   const button=by("sideCompareFile"), dialog=by("fileCompareDialog"), base=by("fileCompareBase");
   const status=by("fileCompareStatus"), diff=by("fileCompareDiff"), pages=by("fileComparePages");
   const previous=by("fileComparePrevious"), next=by("fileCompareNext"), pageSize=160;
@@ -85,6 +85,42 @@ function createFileComparison(by,compare,open,errorText) {
   const endAction=by("fileCompareEnd");
   let current, pins=[], generation=0, snapshot, resume;
   let pinnedFiles, active, reversed, before, after, applied, view, page, difference, match;
+  const records=new Map(), restore=by("fileCompareResume"), broaden=by("fileCompareBroaden");
+  let previousRanges;
+  const pairKey=()=>JSON.stringify([workspace(),...[active,pinnedFiles[base.selectedIndex]].map(i=>JSON.stringify([i.repository,i.path])).sort()]);
+  function remember() {
+    if (!view || !snapshot || !successful || !dialog.open) return;
+    const key=pairKey();
+    records.delete(key);
+    records.set(key,{before:label(before),pair:successful.pair,linked:link.checked,term:query.value,
+      scope:scope.value,saved:position(),revisions:snapshot.revisions});
+    if (records.size>10) records.delete(records.keys().next().value);
+  }
+  restore.onclick=()=>{
+    const item=records.get(pairKey());
+    if (!item) return;
+    reversed=label(active)===item.before;
+    query.value=item.term;
+    scope.value=item.scope;
+    link.checked=item.linked;
+    ranges.open=item.pair.some(Boolean);
+    history.splice(0,history.length,item.pair.slice());
+    cursor=0;
+    applied=history[0];
+    writeRanges(applied);
+    restore.hidden=true;
+    void load(item.saved,false,item.revisions);
+  };
+  broaden.onclick=()=>{
+    const returning=previousRanges;
+    previousRanges=returning ? undefined : {applied:applied.slice(),linked:link.checked};
+    link.checked=!!returning?.linked;
+    ranges.open=!!returning;
+    history.splice(0,history.length,returning?.applied || [undefined,undefined]);
+    cursor=0;
+    applyPair(history[0]);
+  };
+  dialog.addEventListener("cancel",remember);
   function discard() {
     generation++;
     resume=snapshot=view=successful=independent=undefined;
@@ -92,6 +128,7 @@ function createFileComparison(by,compare,open,errorText) {
     back.hidden=true;
   }
   function close() {
+    remember();
     if (dialog.open) dialog.close();
     discard();
   }
@@ -103,6 +140,7 @@ function createFileComparison(by,compare,open,errorText) {
     link.title="Open "+label(item)+" at line "+line;
     link.setAttribute("aria-label",link.title);
     link.onclick=()=>{
+      remember();
       resume={link,top:diff.scrollTop,left:diff.scrollLeft,outer:dialog.scrollTop};
       back.hidden=false;
       dialog.close();
@@ -171,7 +209,10 @@ function createFileComparison(by,compare,open,errorText) {
     previousMatch.disabled=nextMatch.disabled=!view.matches.length;
     by("fileCompareMatches").textContent=!query.value ? "" : view.matches.length ?
       (match+1)+" of "+view.matches.length+" matching "+(view.matches.length===1?"line":"lines")+
-        (hits()>1?" · hit "+(occurrence+1)+"/"+hits():"") : "No matches";
+        (hits()>1?" · hit "+(occurrence+1)+"/"+hits():"") : "No matches"+
+          (applied.some(Boolean) ? " in "+[snapshot.beforeRange,snapshot.afterRange].map(r=>r ? r.startLine+"–"+r.endLine : "whole file").join(" / ") : "");
+    broaden.hidden=!previousRanges && (!applied.some(Boolean) || !query.value || !!view.matches.length);
+    broaden.textContent=previousRanges ? "Return to ranges" : "Search whole files";
   }
   function showRow(index,focus=false) {
     showPage(Math.floor(index/pageSize));
@@ -250,11 +291,36 @@ function createFileComparison(by,compare,open,errorText) {
     const index=matched ?? activeChange ?? page*pageSize+Math.max(Array.from(diff.children).findIndex(visible),0);
     const row=view.rows[index], side=row.before ? "before" : "after";
     const node=diff.children[index-page*pageSize];
-    return {matched:matched!==undefined,side,line:row[side],left:diff.scrollLeft,
+    const term=query.value.toLowerCase();
+    const column=matched===undefined ? 0 : row.text.toLowerCase().split(term).slice(0,occurrence+1).join(term).length;
+    return {matched:matched!==undefined,side,line:row[side],column,left:diff.scrollLeft,
       opposite:view.rows.filter(row=>row.kind==="gap" && expanded.has(row.start)).map(row=>row.opposite),
       offset:node && node.getBoundingClientRect().top-bounds.top};
   }
-  async function load(saved,swapped=false) {
+  function replaceMissing(side) {
+    const target=side==="Before" ? before : after;
+    by("fileCompare"+side).textContent=label(target)+" · Missing";
+    const field=document.createElement("input"), action=document.createElement("button");
+    field.setAttribute("aria-label","Replacement path for "+side);
+    field.value=target.path;
+    action.textContent="Replace "+side.toLowerCase()+" file";
+    action.type="button";
+    action.onclick=()=>{
+      const path=field.value.trim();
+      if (!path || path===target.path) {field.focus();return;}
+      const item={path,repository:target.repository,repositoryLabel:target.repositoryLabel};
+      if (target===active) active=item;
+      else {
+        pinnedFiles=pinnedFiles.slice();
+        pinnedFiles[base.selectedIndex]=item;
+        base.selectedOptions[0].textContent=label(item);
+      }
+      restore.hidden=true;
+      void load(position());
+    };
+    status.append(" ",field,action);
+  }
+  async function load(saved,swapped=false,revisions) {
     const id=++generation, pinned=pinnedFiles[base.selectedIndex];
     [before,after]=reversed ? [active,pinned] : [pinned,active];
     const previous=successful?.before===before && successful.after===after ? successful : undefined;
@@ -301,7 +367,7 @@ function createFileComparison(by,compare,open,errorText) {
       if (!result.changes.length) {
         status.textContent=applied.some(Boolean) ? "The selected text is identical." : "The files have identical text.";
         if (!view.matches.length) return showPage(0);
-        return showMatch(0);
+        if (!saved) return showMatch(0);
       }
       if (!atEnd) {
         const ended=result.more.findIndex((more,i)=>applied[i] && !more);
@@ -316,6 +382,16 @@ function createFileComparison(by,compare,open,errorText) {
       }
       const restored=comparisonAnchor(view,saved,swapped);
       match=restored.match;
+      if (saved.matched && hits()) {
+        const text=view.rows[view.matches[match]].text.toLowerCase(), term=query.value.toLowerCase();
+        let best=Infinity, i=0;
+        for (let at=text.indexOf(term);at>=0;at=text.indexOf(term,at+term.length)) {
+          const delta=Math.abs(at-saved.column);
+          if (delta<best) {occurrence=i;best=delta;}
+          i++;
+        }
+      }
+      if (revisions?.some((v,i)=>v!==result.revisions[i])) status.textContent+=" Updated from disk.";
       difference=Math.max(0,view.differences.findLastIndex(i=>i<=restored.index));
       showRow(restored.index);
       if (restored.missing) status.textContent+=view.matches.length ?
@@ -336,6 +412,8 @@ function createFileComparison(by,compare,open,errorText) {
         validate();
       }
       status.textContent=message+(previous ? " Showing previous comparison." : "");
+      const missing=/(Before|After) file missing/.exec(message);
+      if (missing) replaceMissing(missing[1]);
       const exceeded=/(Before|After) range starts beyond .* \(last line (\d+)\)/.exec(message);
       if (exceeded && +exceeded[2]) {
         const index=exceeded[1]==="Before" ? 0 : 1, last=+exceeded[2];
@@ -354,6 +432,8 @@ function createFileComparison(by,compare,open,errorText) {
     }
   }
   function reset(clearSearch=false) {
+    previousRanges=undefined;
+    restore.hidden=!records.has(pairKey());
     independent=undefined;
     if (clearSearch) { query.value="";scope.value="all";lastSearchPosition=undefined; }
     else if (view?.matches.length) lastSearchPosition=position();
@@ -471,6 +551,7 @@ function createFileComparison(by,compare,open,errorText) {
   base.onchange=()=>reset(true);
   by("fileCompareReset").onclick=()=>reset();
   by("fileCompareSwap").onclick=()=>{
+    previousRanges?.applied.reverse();
     reversed=!reversed;
     independent?.reverse();
     if (history.length) history.forEach(pair=>pair.reverse());
@@ -504,7 +585,11 @@ function createFileComparison(by,compare,open,errorText) {
       if (id===generation && dialog.open && now.revisions.some((value,i)=>value!==snapshot.revisions[i]))
         status.textContent="A file changed on disk. Showing the saved comparison. Refresh to read the latest text.";
     } catch (error) {
-      if (id===generation && dialog.open) status.textContent="Saved comparison · "+errorText(error);
+      if (id===generation && dialog.open) {
+        status.textContent="Saved comparison · "+errorText(error);
+        const missing=/(Before|After) file missing/.exec(errorText(error));
+        if (missing) replaceMissing(missing[1]);
+      }
     }
   };
   return {close,update(newActive,available) {

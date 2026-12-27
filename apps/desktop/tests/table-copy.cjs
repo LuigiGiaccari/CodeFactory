@@ -131,7 +131,8 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await filter.fill("missing");
   assert.equal(await expanded.locator("tbody tr:visible").count(),0);
   assert.ok(await expanded.getByRole("button",{name:"Clear table search"}).isVisible());
-  await expanded.getByRole("button",{name:"Copy all 2 rows",exact:true}).click();
+  await expanded.getByRole("button",{name:"Copy matching rows (0)",exact:true}).click();
+  await expanded.getByText("Include 2 hidden rows",{exact:true}).waitFor();
   assert.ok(await expanded.getByRole("button",{name:"Copy 0 rows as Markdown",exact:true}).isDisabled());
   await expanded.getByRole("button",{name:"Copy all 2 rows as Markdown",exact:true}).click();
   assert.equal(await readClipboard(),markdown+"\n");
@@ -276,6 +277,15 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   }));
   await query.press("Enter");
   assert.equal(await status.textContent(),"1 of 50");
+  await dialog.getByLabel("Cell matching").selectOption("words");
+  await query.fill("November Seattle 49");
+  assert.equal(await status.textContent(),"1 of 1");
+  await dialog.locator(".table-filter input").check();
+  await query.fill("November Seattle 77");
+  assert.equal(await dialog.locator("tbody tr:visible").count(),0);
+  assert.match(await dialog.locator(".table-toolbar .transcript-copy:visible").innerText(),/matching rows \(0\)/);
+  await dialog.locator(".table-filter input").uncheck();
+  await dialog.getByLabel("Cell matching").selectOption("contains");
   await query.fill("18.20[");
   assert.equal(await status.textContent(),"No matches");
   await query.press("Escape");

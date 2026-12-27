@@ -234,10 +234,11 @@ async function findText(workspace, query, searchWorkspace, signal, selectedPath,
   const result = JSON.parse(await searchWorkspace({query,mode:"text",folder,fileGlob},root,signal,{previewLocations:true,selectedPath,cursor,pageSize,matchCase,wholeWord}));
   // Enforce the preview's path restrictions before displaying snippets.
   const allowed = new Set();
-  for (const ref of new Set([...result.matches.map(match => match.path),...(result.skippedPaths || [])])) {
+  for (const ref of new Set([...result.matches.map(match => match.path),...(result.skippedPaths || []),...(result.excludedPaths || [])])) {
     signal?.throwIfAborted();
     if (await locate(root,ref,false).then(() => true,() => false)) allowed.add(ref);
   }
+  if (result.excludedPaths) result.excludedPaths=result.excludedPaths.filter(ref=>allowed.has(ref));
   if (result.skippedPaths) result.skippedPaths = result.skippedPaths.filter(ref => allowed.has(ref));
   return {...result,matches:result.matches.filter(match => allowed.has(match.path))};
 }
@@ -312,6 +313,8 @@ async function findInRepositories(request,folders,searchWorkspace,signal,checkRo
     if (text) {
       combined.matches.push(...found.matches.map(match => ({...match,...tag})));
       combined.skippedFiles.push(...(found.skippedPaths || []).map(path => ({path,...tag})));
+      if (found.excludedPaths?.length)
+        combined.excludedPaths=[...(combined.excludedPaths || []),...found.excludedPaths.map(ref=>repositoryLabel+" / "+ref)].slice(0,10);
       combined.skippedCount += found.skippedCount || 0;
       if (found.nextCursor) combined.nextCursor = {repository,position:found.nextCursor};
       if (!all) Object.assign(combined,{throughLine:found.throughLine,byteLimited:found.byteLimited,limitReason:found.limitReason});
@@ -445,6 +448,7 @@ async function compareFiles(request,folders,checkRoot,replacementDiff,readTextPa
     const preview=await previewFile(entry.root,source.path,undefined,page ? readTextPage : undefined,page).catch(error=>{
       const end=error.message.match(/Range starts beyond the end of the file \((\d+) lines\)/)?.[1];
       if (end) throw Error(side+" range starts beyond the end of "+source.path+" (last line "+end+").");
+      if (/no longer exists in the workspace/.test(error.message)) throw Error(side+" file missing · "+source.path+". "+error.message);
       throw error;
     });
     if (!page) {
@@ -554,7 +558,7 @@ async function treeOperation(workspace, request, services) {
   if (command === "attach") return services.attach(item.file);
   if (command === "path" || command === "relative") return services.copyText(command === "path" ? item.file : ref || ".");
   if (request.repository) throw Error("Chat folders are read-only.");
-  if (command==="inspectTrash" && directory && ref) return trashContents(workspace,ref);
+  if (command==="inspectTrash" && ref) return directory ? trashContents(workspace,ref) : {paths:[ref],partial:false};
   if (command === "delete" && ref) return services.trash(item.file);
   if (command==="newFile" && typeof name==="string" && /[\\/]/.test(name)) {
     const parts=name.split(/[\\/]/);

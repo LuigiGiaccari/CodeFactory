@@ -134,14 +134,18 @@
   }
   const isArrow=term=>["up","down","left","right"].includes(term);
   function matchesChord(term,keys) {
-    return !/^(?:ctrl|shift|alt|meta)\+/.test(term) || shortcutQuery(keys).split(/[\s/]+/).includes(term);
+    if (!/^(?:ctrl|shift|alt|meta)\+/.test(term)) return true;
+    const partial=term.split("+").every(key=>/^(ctrl|shift|alt|meta)?$/.test(key));
+    return shortcutQuery(keys).split(/[\s/]+/).some(chord=>
+      partial ? chord.startsWith(term.replace(/\+?$/,"+")) : chord===term);
   }
   function matchesBinding(terms,name,keys,where) {
-    const binding=normalizeArrows(name+" "+shortcutQuery(keys)+" "+where);
+    const binding=normalizeArrows(name+" "+shortcutQuery(keys)+" "+where).replace(/\breturn\b/g,"enter");
     return terms.every(term=>isArrow(term) ? normalizeArrows(keys).split(/\W+/).includes(term) : binding.includes(term) && matchesChord(term,keys));
   }
   function shortcutQuery(text) {
-    return normalizeArrows(text).replace(/\bcontrol\b/g,"ctrl").replace(/\s*\+\s*/g,"+")
+    return normalizeArrows(text).replace(/\bescape\b/g,"esc").replace(/\breturn\b/g,"enter")
+      .replace(/\bdel\b/g,"delete").replace(/\bcontrol\b/g,"ctrl").replace(/\s*\+\s*/g,"+")
       .replace(/\b(ctrl|shift|alt|meta)\s+(?=\w)/g,"$1+").trim()
       .replace(/\b(?:(?:ctrl|shift|alt|meta)\+){2,}(?=\w)/g,prefix=>{
         const parts=prefix.split("+");
@@ -156,7 +160,7 @@
       ["Find and replace","Ctrl+H","Prompt editor · compact or expanded"],
       ["Find in draft","Ctrl+F","Expanded prompt editor"],
       ["Edit this match","Alt+Enter","Find in draft · search field"],
-      ["Next or previous match","F3 / Shift+F3","Find in draft or attachment preview"],
+      ["Next or previous match","F3 / Shift+F3","Conversation, draft or attachment preview"],
       ["Replace current match","Enter","Draft replacement field"],
       ["Next or previous match","Enter / Shift+Enter","Transcript or table search field"],
       ["Find in table","Ctrl+F","Expanded table dialog"],

@@ -64,6 +64,7 @@ function readBookmarks(value) {
   if (!Array.isArray(items) || !items.every(item=>Number.isSafeInteger(item?.index) && item.index>=0 &&
     Number.isSafeInteger(item.start) && item.start>=0 && typeof item.text==="string" && item.text.trim() &&
     typeof item.label==="string" && (item.excerpt===undefined || typeof item.excerpt==="string") &&
+    (item.prompt===undefined || typeof item.prompt==="string") &&
     (item.context===undefined || typeof item.context==="string") &&
     (item.turn===undefined || Number.isSafeInteger(item.turn) && item.turn>=0))) throw Error("Invalid bookmark data");
   return items;
@@ -75,7 +76,29 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   const form=by("bookmarkForm"), label=by("bookmarkLabel"), preview=by("bookmarkPreview");
   const storageKey=id=>"codefactory.bookmarks."+id;
   const removals=new Map(), confirm=by("bookmarkConfirm");
+  const search=by("bookmarkSearch"), order=by("bookmarkOrder"), tools=by("bookmarkTools");
+  const source=item=>item.turn ? "Turn "+item.turn : "Message "+(item.index+1);
   let key, editing;
+  function focusItem(item) {
+    const target=Array.from(list.children).find(li=>samePassage(li.passage,item));
+    if (target) target.querySelector(".bookmark-jump").focus();
+    else search.focus();
+  }
+  function validate() {
+    const extra=label.value.length-120, limit=by("bookmarkLimit");
+    limit.textContent=extra>0 ? extra+" over the 120-character limit" : label.value.length+" / 120";
+    limit.toggleAttribute("data-over",extra>0);
+    label.setAttribute("aria-invalid",String(extra>0));
+    for (const button of form.querySelectorAll('[type="submit"]')) button.disabled=extra>0;
+    return extra<=0;
+  }
+  label.oninput=validate;
+  search.oninput=order.onchange=render;
+  document.addEventListener("keydown",event=>{
+    if (dialog.open && !editing && (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase()==="f") {
+      event.preventDefault(); event.stopPropagation(); search.focus(); search.select();
+    }
+  },true);
   function showUndo(text) {
     notice.textContent=text;
     const owner=key, history=removals.get(key), last=history?.at(-1);
@@ -86,12 +109,11 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     undo.textContent="Undo";
     undo.onclick=()=>{
       if (key!==owner || !dialog.open || history.at(-1)!==last) return;
-      let position;
-      if (change(items=>{position=restoreBookmark(items,last);return items;})) {
+      if (change(items=>{restoreBookmark(items,last);return items;})) {
         history.pop();
         if (!history.length) removals.delete(key);
         showUndo("Bookmark restored.");
-        list.children[position]?.querySelector(".bookmark-jump").focus();
+        focusItem(last.item);
       }
     };
     notice.append(" ",undo," "+(last.item.label || "Message "+(last.item.index+1))+
@@ -120,15 +142,24 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   }
   function edit(item) {
     editing=item;
-    list.hidden=true;
+    list.hidden=tools.hidden=true;
+    const article=chat.querySelector('article[data-message-index="'+item.index+'"]');
+    const prompt=Array.from(chat.querySelectorAll('article[data-role="user"]'))
+      .filter(el=>Number(el.dataset.messageIndex)<item.index).at(-1)?.querySelector(".turn-body")?.textContent || item.prompt;
+    by("bookmarkSource").textContent=source(item)+(prompt ? " · "+prompt.slice(0,120) : "");
+    const details=by("bookmarkDetails");
+    details.open=false;
+    details.querySelector("p").textContent=article?.querySelector(".turn-body")?.innerText || [item.context,item.excerpt || item.text].filter(Boolean).join(" … ");
     notice.textContent="";
     form.hidden=false;
     label.value=item.label || "";
+    validate();
     preview.textContent=item.excerpt || item.text;
     label.focus();
   }
   function row(item,index) {
     const li=document.createElement("li");
+    li.passage=item;
     function action(text,name,run) {
       const button=document.createElement("button");
       button.type="button";
@@ -174,9 +205,12 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       const items=active();
       if (items.length) by("bookmarkCount").textContent=String(items.length);
       if (!dialog.open || editing) return;
-      list.hidden=false;
-      list.replaceChildren(...items.map(row));
-      showUndo("");
+      list.hidden=tools.hidden=false;
+      const term=search.value.trim().toLowerCase();
+      const matches=items.filter(item=>[item.label,item.text,item.excerpt,source(item)].some(t=>t?.toLowerCase().includes(term)));
+      if (order.value==="turn") matches.sort((a,b)=>a.index-b.index || a.start-b.start);
+      list.replaceChildren(...matches.map(row));
+      showUndo(term ? matches.length+" of "+items.length+" bookmarks. " : "");
       if (!items.length && !removals.has(key)) {
         const heading=document.createElement("strong");
         heading.textContent="No bookmarks yet";
@@ -203,6 +237,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   function show() {
     editing=undefined;
     form.hidden=true;
+    search.value="";
     dialog.showModal();
     render();
   }
@@ -230,12 +265,16 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   }
   form.onsubmit=event=>{
     event.preventDefault();
-    if (!editing || !key) return;
+    if (!editing || !key || !validate()) return;
     const saved={...editing,label:label.value.trim()};
     if (change(items=>[saved,...items.filter(entry=>!samePassage(saved,entry))])) {
       if (!confirm.hidden) { dialog.close(); return; }
+      if (!Array.from(list.children).some(li=>samePassage(li.passage,saved))) {
+        search.value="";
+        render();
+      }
       showUndo("Bookmark saved.");
-      list.querySelector(".bookmark-jump").focus();
+      focusItem(saved);
     }
   };
   dialog.onclose=()=>{
@@ -257,6 +296,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
         const previous=articles.slice(0,articles.indexOf(body.closest("article")));
         if (previous.length && previous.every((row,i)=>Number(row.dataset.messageIndex)===i))
           item.turn=previous.filter(row=>row.dataset.role==="user").length;
+        item.prompt=previous.findLast(row=>row.dataset.role==="user")?.querySelector(".turn-body")?.textContent.slice(0,120);
         const prefix=content.text.slice(0,item.start).trim().replace(/\s+/g," ");
         item.context=(prefix.length>64 ? "…"+prefix.slice(-64) : prefix) || content.text.slice(item.start+item.text.length).trim().slice(0,64);
       }

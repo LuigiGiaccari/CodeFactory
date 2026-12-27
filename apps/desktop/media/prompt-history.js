@@ -9,15 +9,33 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
   const previous=by("exchangePrevious"), next=by("exchangeNext"), copy=by("exchangeCopy");
   let ticket=0, previousScroll=0, wanted, quoteOnLoad;
   const searches=new Map(), whole=by("historyWhole"), quoteRow=by("historyQuote"), quoteExchange=by("exchangeQuote");
+  const allWords=by("historyAllWords"), quoteSelection=by("exchangeQuoteSelection");
+  const expandedGroups=new Set();
   function patternFor(text) {
-    if (!whole.checked || !text) return text;
+    if (!text || (!whole.checked && !allWords.checked)) return text;
+    const terms=allWords.checked ? text.split(/\s+/).sort((a,b)=>b.length-a.length) : [text];
+    const alternatives="(?:"+terms.map(RegExp.escape).join("|")+")";
+    if (!whole.checked) return new RegExp(alternatives,"giu");
     const word="[\\p{L}\\p{M}\\p{N}_]";
-    return new RegExp("(?<!"+word+")"+RegExp.escape(text)+"(?!"+word+")","giu");
+    return new RegExp("(?<!"+word+")"+alternatives+"(?!"+word+")","giu");
   }
+  function findPrompt(text,needle) {
+    const terms=allWords.checked ? needle.split(/\s+/) : [needle];
+    return Math.min(...terms.map(term=>whole.checked && term ? text.search(patternFor(term)) : text.toLowerCase().indexOf(term)));
+  }
+  function selectedReply() {
+    const selection=window.getSelection();
+    if (selection?.rangeCount && !selection.isCollapsed && reply.contains(selection.getRangeAt(0).commonAncestorContainer))
+      return selection.toString();
+  }
+  document.addEventListener("selectionchange",()=>{
+    if (dialog.open && !view.hidden) quoteSelection.hidden=!selectedReply()?.trim();
+  });
+  quoteSelection.onmousedown=event=>event.preventDefault();
   function remember() {
     if (!key()) return;
-    if (!query.value && scope.value==="prompts" && !whole.checked) {searches.delete(key());return;}
-    searches.set(key(),{query:query.value,scope:scope.value,whole:whole.checked,
+    if (!query.value && scope.value==="prompts" && !whole.checked && !allWords.checked) {searches.delete(key());return;}
+    searches.set(key(),{query:query.value,scope:scope.value,whole:whole.checked,all:allWords.checked,
       message:read()?.prompts[selected]?.messageIndex,limit});
   }
   const scope=by("historyScope"), inChat=by("exchangeInChat"), resume=by("returnToHistory");
@@ -99,14 +117,16 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     const edit=by("exchangeEdit"), value=textOf(item);
     edit.hidden=value===item.original;
     const needle=query.value.trim().toLowerCase();
-    const editOnly=needle && scope.value!=="replies" && value.toLowerCase().includes(needle) &&
-      !item.original.toLowerCase().includes(needle) && !scan?.snippets[selected];
+    const editOnly=needle && scope.value!=="replies" && findPrompt(value,needle)>=0 &&
+      findPrompt(item.original,needle)<0 && !scan?.snippets[selected];
     edit.open=!edit.hidden && !!editOnly;
     edit.querySelector("summary").textContent=editOnly ? "Match only in your unsent edit" : "Unsent edit";
     by("exchangeEditedText").textContent=edit.hidden ? "" : value;
     previous.disabled=!row.previousElementSibling;
     next.disabled=!row.nextElementSibling;
     copy.disabled=quoteExchange.disabled=true;
+    quoteSelection.hidden=true;
+    quoteSelection.onclick=null;
     copy.onclick=null;
     reply.replaceChildren();
     by("historyHeading").textContent="Original exchange";
@@ -191,12 +211,14 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     }
     copy.disabled=quoteExchange.disabled=false;
     quoteExchange.textContent=message.truncated ? "Quote preview" : "Quote reply";
-    quoteExchange.onclick=()=>{
-      if (!Number.isSafeInteger(message.replyIndex)) return;
+    function insertQuote(text) {
+      if (!text?.trim() || !Number.isSafeInteger(message.replyIndex)) return;
       remember();
       dialog.close();
-      quote(message.reply,message.replyIndex);
-    };
+      quote(text,message.replyIndex);
+    }
+    quoteExchange.onclick=()=>insertQuote(message.reply);
+    quoteSelection.onclick=()=>insertQuote(selectedReply());
     if (quoteOnLoad===ticket) quoteExchange.click();
     copy.textContent=message.truncated ? "Copy preview" : "Copy reply";
     copy.onclick=async()=>{
@@ -217,7 +239,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
   function receiveReplyPage(message) {
     const session=read();
     if (!dialog.open || !session) return;
-    if (!scan || scan.query!==message.replyQuery || scan.before!==message.replyBefore || !!message.wholeWord!==scan.wholeWord) return refresh();
+    if (!scan || scan.query!==message.replyQuery || scan.before!==message.replyBefore || !!message.wholeWord!==scan.wholeWord || !!message.allWords!==scan.allWords) return refresh();
     // Keep edits and the parked draft. Append only prompts not already loaded
     // by arrow navigation or a previous query in this recall session.
     for (let i=0;i<message.prompts.length;i++) {
@@ -248,7 +270,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     let matches=0;
     session.prompts.forEach((item,index)=>{
       const prompt=textOf(item);
-      const promptAt=scope.value==="replies" && term ? -1 : whole.checked && term ? prompt.search(pattern) : prompt.toLowerCase().indexOf(term);
+      const promptAt=scope.value==="replies" && term ? -1 : findPrompt(prompt,term);
       const answer=scan?.snippets[index] || "";
       if ((!answer && promptAt<0) || ++matches>limit) return;
       const row=document.createElement("div"), number=document.createElement("small"), snippet=document.createElement("span");
@@ -282,8 +304,37 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
       row.ondblclick=()=>{if (scan) show.click(); else close(index);};
       rows.push(row);
     });
+    const visible=[];
+    for (let i=0;i<rows.length;) {
+      const row=rows[i], index=+row.dataset.index, answer=scan?.snippets[index];
+      let end=i+1;
+      while (answer && end<rows.length && +rows[end].dataset.index===index+end-i &&
+          scan.snippets[+rows[end].dataset.index]===answer) end++;
+      const last=+rows[end-1].dataset.index;
+      if (end>i+1) {
+        const toggle=document.createElement("button"), firstTurn=session.prompts[index], lastTurn=session.prompts[last];
+        if ((selected>index && selected<=last) || (wanted!==undefined &&
+            session.prompts.slice(index+1,last+1).some(item=>item.messageIndex===wanted))) expandedGroups.add(index);
+        const expanded=expandedGroups.has(index);
+        toggle.type="button";
+        toggle.className="side-small";
+        toggle.textContent=(expanded ? "Collapse" : "Expand")+" "+(end-i)+" replies · #"+(firstTurn.number ?? index+1)+"–"+(lastTurn.number ?? last+1);
+        toggle.setAttribute("aria-expanded",String(expanded));
+        toggle.onclick=event=>{
+          event.stopPropagation();
+          select(index,false);
+          if (expanded) expandedGroups.delete(index); else expandedGroups.add(index);
+          refresh();
+          by(row.id)?.querySelector("button")?.focus();
+        };
+        row.append(toggle);
+        if (expanded) visible.push(...rows.slice(i,end));
+        else visible.push(row);
+      } else visible.push(row);
+      i=end;
+    }
     const top=list.scrollTop;
-    list.replaceChildren(...rows);
+    list.replaceChildren(...visible);
     list.scrollTop=top;
     if (wanted!==undefined) {
       const row=rows.find(r=>session.prompts[+r.dataset.index].messageIndex===wanted);
@@ -312,7 +363,8 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
   function reset(saved) {
     clearTimeout(timer);
     wanted=saved?.message;
-    scan=scope.value!=="prompts" && query.value.trim() ? {query:query.value.trim(),snippets:[],wholeWord:whole.checked} : undefined;
+    expandedGroups.clear();
+    scan=scope.value!=="prompts" && query.value.trim() ? {query:query.value.trim(),snippets:[],wholeWord:whole.checked,allWords:allWords.checked} : undefined;
     timer=scan && setTimeout(()=>{timer=undefined;refresh();},150);
     selected=undefined;
     remainingPages=10;
@@ -328,6 +380,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     query.value=saved?.query || "";
     scope.value=saved?.scope || "prompts";
     whole.checked=!!saved?.whole;
+    allWords.checked=!!saved?.all;
     updateSearchLabel();
     query.focus();
     if (saved) {query.select();return reset(saved);}
@@ -356,10 +409,10 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     query.setAttribute("aria-label",query.placeholder);
   }
   scope.onchange=()=>{updateSearchLabel();reset();query.focus();};
-  query.oninput=whole.onchange=()=>reset();
+  query.oninput=whole.onchange=allWords.onchange=()=>reset();
   by("resetHistorySearch").onclick=()=>{
     searches.delete(key());
-    query.value="";scope.value="prompts";whole.checked=false;
+    query.value="";scope.value="prompts";whole.checked=allWords.checked=false;
     updateSearchLabel();
     reset();
     query.focus();

@@ -121,6 +121,9 @@ module.exports=async function verifyReadingPosition(executablePath) {
     await page.mouse.click(...point,{button:"right"});
     await page.locator("#bookmarkPassage").click();
     assert.equal(await page.locator("#bookmarkPreview").textContent(),passage);
+    await page.locator("#bookmarkLabel").fill("x".repeat(160));
+    assert.equal((await page.locator("#bookmarkLabel").inputValue()).length,160);
+    assert.ok(await page.locator("#saveBookmark").isDisabled());
     await page.locator("#bookmarkLabel").fill("Cross-check the log");
     await page.locator("#saveBookmark").click();
     const jump=page.locator("#bookmarkList .bookmark-jump");

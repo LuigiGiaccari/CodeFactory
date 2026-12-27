@@ -49,7 +49,8 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await commands.press("Enter");
   await page.locator("#shortcutSearch").fill("tabs");
   await page.locator("#shortcutList span").filter({hasText:"Search open tabs"}).waitFor();
-  for (const [query,match] of [["Control + H",/Prompt editor/],["table",/Ctrl\+F/],
+  for (const [query,match] of [["Ctrl+Shift",/Find an action/],["Escape",/Return to reading position/],
+    ["Return",/Send prompt/],["Del",/Close selected tab/],["Control + H",/Prompt editor/],["table",/Ctrl\+F/],
     ["Transcript",/Shift\+Enter/],["archive",/Return to reading position/],["Shift+Control+P",/Find an action/],["Review preview",/Previous or next result/],
     ["ArrowDown",/Alt\+Down/],["Left",/Previous or next result/],["↑",/Alt\+Up/]]) {
     await page.locator("#shortcutSearch").fill(query);

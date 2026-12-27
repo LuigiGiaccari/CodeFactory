@@ -139,6 +139,7 @@ export function contextPanel(api,getEngine,post) {
   let removedAttachment, pendingBatch, skippedBatch;
   // Do not put original files in saved drafts or outgoing attachments. Keep
   // lineage only as long as a live snapshot is holding onto it.
+  const sourceUpdates=new Map();
   const trims=new WeakMap();
   function priorTrim(item) {
     const prior=trims.get(item);
@@ -170,6 +171,27 @@ export function contextPanel(api,getEngine,post) {
       if (api.editorContext && !api.canManageProfile()) throw Error("Open a trusted workspace to search for mentions.");
       const items=await api.workspaceMentions.searchMentions(workspace,message.query,api.editorContext,controller.signal);
       if (controller.signal.aborted) return;
+      // Only offer to combine full lines in the same workspace file revision.
+      const first=items[0];
+      if (first?.kind==="file" && first.line && first.revision && !first.clipped && api.readAttachmentSource) {
+        for (const [id,existing] of attachments) {
+          const range=existing.sourceRange;
+          if (!range || range.repository || range.path!==first.path || range.revision!==first.revision ||
+              range.startColumn || range.endColumn!=null || !range.includeBreak ||
+              existing.endLine<first.line || existing.startLine>first.endLine ||
+              (existing.startLine===first.line && existing.endLine===first.endLine)) continue;
+          const union={...first,line:Math.min(first.line,existing.startLine),endLine:Math.max(first.endLine,existing.endLine),combine:id};
+          if (union.endLine-union.line>=256) continue;
+          try {
+            const merged=await api.workspaceMentions.snapshotMention(workspace,union,api.editorContext);
+            union.tokens=Math.ceil(Buffer.byteLength("Selected code: "+merged.name+":"+union.line+"-"+union.endLine+"\n"+merged.text)/4);
+            union.detail=merged.text.slice(0,200);
+            items.push(union);
+          } catch { /* The uncombined request may still fit the selection limit. */ }
+          break;
+        }
+      }
+      if (controller.signal.aborted) return;
       mentionResults={items,workspace,draftKey,token:randomUUID()};
       post("mentionResults",{items,draftKey,token:mentionResults.token,request:message.request});
     } catch (error) {
@@ -199,6 +221,8 @@ export function contextPanel(api,getEngine,post) {
     // Keep search metadata local to the composer, out of receipts and retries.
     for (const ref of items) {
       const item=attachments.get(ref.id), range=item.sourceRange;
+      if (sourceUpdates.has(ref.id)) ref.updated=true;
+      if (range && !range.repository) ref.workspacePath=range.path;
       const excerpt=range?.excerpt;
       if (item.kind==="selection" && typeof excerpt?.batch==="string" && Array.isArray(excerpt.lines) &&
           excerpt.lines.length>0 && excerpt.lines.length<=256 && excerpt.lines.every(Number.isSafeInteger) &&
@@ -227,6 +251,7 @@ export function contextPanel(api,getEngine,post) {
   async function replace(next,removed,change) {
     if (store && draftKey) await store.save(draftKey,draftWorkspace,next,attachments);
     attachments=next;
+    for (const id of sourceUpdates.keys()) if (!next.has(id)) sourceUpdates.delete(id);
     removedAttachment=removed;
     report(change);
   }
@@ -293,7 +318,9 @@ export function contextPanel(api,getEngine,post) {
           }
           const bytes=Array.from(next.values()).reduce((sum,value)=>sum+(value.bytes?.length || 0),0);
           if (bytes>8*1024*1024) throw Error("Image limit exceeded.");
-          await replace(next,undefined,{...resolution,replacedId:id,replacementId,updatedSource:true});
+          sourceUpdates.set(replacementId,{id,item});
+          try { await replace(next,undefined,{...resolution,replacedId:id,replacementId,updatedSource:true}); }
+          catch (error) {sourceUpdates.delete(replacementId);throw error;}
         }
       } catch { send({status:"failed"}); }
       return;
@@ -549,6 +576,7 @@ export function contextPanel(api,getEngine,post) {
       let composer;
       clearMentions();
       removedAttachment=undefined;
+      sourceUpdates.clear();
       setupAttachments=firstWorkspace && attachments.size ? {from:draftKey,fromWorkspace:draftWorkspace,to:key} : undefined;
       if (draftKey && draftKey===adoptFrom) {
         if (store && attachments.size) await store.move(draftKey,draftWorkspace,key,workspace);
@@ -574,6 +602,26 @@ export function contextPanel(api,getEngine,post) {
       return composer;
     },
     report,checkSources,
+    async reconnectExcerpts({from,to,directory,before,after}) {
+      const next=new Map(attachments);
+      let changedId,first;
+      for (const [id,item] of attachments) {
+        const range=item.sourceRange;
+        if (!range || range.repository || !(range.path===from || directory && range.path.startsWith(from+"/"))) continue;
+        const path=to+range.path.slice(from.length);
+        const revision=value=>before && before===value ? after : value;
+        const moved={...item,name:item.name.endsWith(range.path) ? item.name.slice(0,-range.path.length)+path : path,
+          sourceRange:{...range,path,revision:revision(range.revision),
+            excerpt:range.excerpt && {...range.excerpt,revision:revision(range.excerpt.revision)}}};
+        const {status}=await compareSource(moved);
+        if (status!=="current") changedId ||= id;
+        first ||= id;
+        next.set(id,moved);
+      }
+      if (!first) throw Error("These excerpts are no longer in this draft.");
+      await replace(next);
+      return {id:changedId || first,changed:!!changedId};
+    },
     references,
     receiptHeadings(refs) {
       const subset=selected(refs), names=attachmentNames(subset);
@@ -606,21 +654,42 @@ export function contextPanel(api,getEngine,post) {
     },
     async handle(message,workspace) {
       switch (message.type) {
+        case "previewMention":
         case "attachMention": {
           const found=mentionResults;
           if (!found || found.workspace!==workspace || found.draftKey!==draftKey || found.token!==message.token ||
               !Number.isSafeInteger(message.index) || !found.items[message.index])
             throw Error("Search again before attaching this mention.");
           const item=found.items[message.index];
+          if (message.type==="previewMention") {
+            if (api.editorContext) break;
+            let preview;
+            try {
+              const snapshot=await api.workspaceMentions.snapshotMention(workspace,item);
+              preview=snapshot.text.slice(0,2000)+(snapshot.text.length>2000 ? "…" : "");
+            } catch (error) { preview=error.message; }
+            if (found===mentionResults) post("mentionPreview",{preview,index:message.index,token:found.token,draftKey});
+            break;
+          }
           clearMentions();
-          const next=new Map(attachments);
+          const previous=attachments, next=new Map(attachments);
           const snapshot=await api.workspaceMentions.snapshotMention(workspace,item,api.editorContext);
           if (api.readAttachmentSource) {
-            if (snapshot.kind==="selection") snapshot.sourceRange={path:item.path,startColumn:0,includeBreak:true};
+            if (snapshot.kind==="selection") snapshot.sourceRange={path:item.path,startColumn:0,includeBreak:true,
+              ...(item.revision && {revision:item.revision})};
             else snapshot.sourcePath=item.path;
           }
+          if (draftKey!==found.draftKey || previous!==attachments) throw Error("The draft changed. Search again.");
+          const identical=item.revision && [...next.entries()].find(([,existing])=>
+            existing.sourceRange?.revision===item.revision && existing.sourceRange.path===item.path &&
+            existing.startLine===item.line && existing.endLine===item.endLine && existing.text===snapshot.text);
+          if (identical && !item.combine) {
+            post("mentionAttached",{id:identical[0],token:found.token,draftKey});
+            break;
+          }
+          if (item.combine && !next.delete(item.combine)) throw Error("That excerpt changed. Search again.");
           const id=append(next,snapshot);
-          await replace(next);
+          await replace(next,undefined,item.combine ? {replacedId:item.combine,replacementId:id,updatedSource:true} : undefined);
           post("mentionAttached",{id,token:found.token,draftKey});
           break;
         }
@@ -754,6 +823,22 @@ export function contextPanel(api,getEngine,post) {
             if (file) replacement=withSource(await textFile(file),file,workspace);
           }
           if (replacement) await addAll([replacement],message.id);
+          break;
+        }
+        case "undoSourceUpdate":
+        case "dismissSourceUpdate": {
+          const prior=sourceUpdates.get(message.id);
+          if (!prior || message.draftKey!==draftKey || !attachments.has(message.id)) break;
+          if (message.type==="dismissSourceUpdate") {
+            sourceUpdates.delete(message.id);
+            report();
+            break;
+          }
+          // Keep unrelated edits, including another file's resolution.
+          const next=new Map(Array.from(attachments,([id,item])=>id===message.id ? [prior.id,prior.item] : [id,item]));
+          if (Array.from(next.values()).reduce((sum,item)=>sum+(item.bytes?.length || 0),0)>8*1024*1024)
+            throw Error("Remove another image before restoring this attachment.");
+          await replace(next,undefined,{replacedId:message.id,replacementId:prior.id,updatedSource:true,returnToSource:true});
           break;
         }
         case "resolveAttachmentSource":

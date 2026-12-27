@@ -177,7 +177,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
     highlight.priority=2;
     CSS.highlights.set("attachment-current",highlight);
     const row=pre.textContent.slice(0,offset).match(/\r\n?|\n/g)?.length || 0;
-    if (!scope.hidden) pre.dispatchEvent(new CustomEvent("attachment-match",{detail:row}));
+    if (!scope.hidden) pre.dispatchEvent(new CustomEvent("attachment-match",{detail:{row,pattern:pattern(),highlight}}));
     pre.parentElement.style.setProperty("--attachment-active-line",row);
     const line=(location?.startLine ?? 1)+row;
     if (pre===attached && !by("attachmentSavings").hidden) {
@@ -327,7 +327,18 @@ function createAttachmentFind(by,dialog,requestCounts) {
     event.preventDefault();
     event.stopPropagation();
   });
-  return {close,counts,transfer(id) {
+  return {close,counts,
+    snapshot:()=>!panel.hidden && {query:input.value,side:scope.value,...flags()},
+    resume(state) {
+      open();
+      if (panel.hidden) return;
+      input.value=state.query;
+      sensitive.checked=state.matchCase;
+      word.checked=state.word;
+      if (!scope.hidden) scope.value=state.side;
+      choose();
+    },
+    transfer(id) {
     if (!id || panel.hidden || !input.value) return false;
     jump={id,query:input.value,index,all:all.checked,...flags()};
     return true;

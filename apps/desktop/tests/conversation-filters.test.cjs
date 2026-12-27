@@ -1,7 +1,17 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {filterConversationRows,conversationSearchTargets,groupActivity,conversationTitlePrefixes,
-  titlePieces,conversationStatus} = require("../media/conversation-hierarchy.js");
+  titlePieces,conversationStatus,reviewLineMatches} = require("../media/conversation-hierarchy.js");
+
+test("review search keeps line boundaries and copies a matching line only once",()=>{
+  const text="pier 1\r\nvalve\r\nvalve at pier 2 and pier 3";
+  const single=reviewLineMatches(text,[/pier/gi],false);
+  assert.deepEqual(single.hits.map(hit=>hit.start),[0,text.indexOf("pier 2"),text.indexOf("pier 3")]);
+  assert.deepEqual(single.lines,["pier 1","valve at pier 2 and pier 3"]);
+  const grouped=reviewLineMatches(text,[/pier/gi,/valve/gi],true);
+  assert.deepEqual(grouped.lines,["valve at pier 2 and pier 3"]);
+  assert.equal(grouped.hits[0].offset,text.indexOf("valve at"));
+});
 const {workspaceJumpEntries,workspaceJumpGroups} = require("../media/workspace-navigation.js");
 
 test("compact chat titles preserve distinguishing words and the original text",()=>{

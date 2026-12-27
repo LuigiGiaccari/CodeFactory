@@ -65,6 +65,12 @@ module.exports = async function verifyPasteAndFilters(page) {
   await page.locator("#pasteLeave").getByRole("button",{name:"Keep editing"}).click();
   assert.equal(await editor.inputValue(),"Discard this edit");
   await dialog.getByRole("button",{name:"Cancel"}).click();
+  const leave=page.locator("#pasteLeave");
+  await leave.waitFor({state:"visible"});
+  assert.ok(await leave.getByRole("button",{name:"Save",exact:true}).isEnabled());
+  assert.equal(await dialog.locator("#editPasteText").inputValue(),"Discard this edit");
+  await leave.getByRole("button",{name:"Discard",exact:true}).click();
+  await dialog.waitFor({state:"hidden"});
   assert.equal(await draft(),original);
   await edit.click();
   await editor.fill("");

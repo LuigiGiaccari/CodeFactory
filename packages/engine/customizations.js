@@ -149,7 +149,7 @@ function isEnabled(settings,kind,id) {
   return settings[kind]?.overrides?.[id] ?? settings[kind]?.enabled ?? true;
 }
 
-export async function setCustomizationEnabled(home,{workspace,kind,id,ids,enabled}) {
+export async function setCustomizationEnabled(home,{workspace,kind,id,ids,enabled,expectedEnabled}) {
   if (!["skill","agent"].includes(kind) || typeof enabled!=="boolean") throw Error("Choose whether to enable skills or agents.");
   if (ids!==undefined && (id!==undefined || !Array.isArray(ids) || !ids.length))
     throw Error("Choose matching skills or agents first.");
@@ -168,6 +168,8 @@ export async function setCustomizationEnabled(home,{workspace,kind,id,ids,enable
       settings[kind]={enabled,overrides:{}};
     } else {
       const group=settings[kind] ??= {enabled:true,overrides:{}};
+      if (expectedEnabled!==undefined && selected.some(id=>(group.overrides[id] ?? group.enabled)!==expectedEnabled))
+        throw Error("Availability changed elsewhere. Rescan Skills & agents before undoing.");
       for (const id of selected) {
         if (enabled===group.enabled) delete group.overrides[id];
         else group.overrides[id]=enabled;
