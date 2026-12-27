@@ -270,9 +270,11 @@ module.exports = async function verifyWorkbench(app, page) {
     "The compact sidebar keeps the distinctive title visible on every row");
   assert.ok(await rows.evaluateAll(items=>{
     const states=[{outcome:"complete"},{outcome:"failed"},{outcome:"cancelled"},{outcome:"complete",hasDraft:true}];
+    // Adding the last status may introduce a scrollbar. Compare the rows
+    // at a single final width, after all status labels have been rendered.
+    states.forEach((state,i)=>showSidebarStatus(items[i],{...state,updatedAt:new Date().toISOString()}));
     const eyes=states.map((state,i)=>{
       const row=items[i];
-      showSidebarStatus(row,{...state,updatedAt:new Date().toISOString()});
       const eye=row.querySelector(".side-review-marker").getBoundingClientRect();
       const title=row.querySelector(".side-title").getBoundingClientRect();
       const status=row.querySelector(".side-row-status").getBoundingClientRect();
