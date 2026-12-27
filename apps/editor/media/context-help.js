@@ -24,8 +24,9 @@
     if (!message || !box.width || !box.height || box.bottom <= 0 || box.top >= innerHeight) return close();
     // Desktop shortens related chats to their distinctive suffix. Show the
     // original title in visual help without duplicating the accessible name.
-    const title = owner.querySelector(".side-title");
-    if (title && (title.scrollWidth > title.clientWidth || title.querySelector(".side-title-prefix")))
+    const title = owner.id==="conversationTitle" ? owner : owner.querySelector(".side-title");
+    if (title && (title.scrollWidth > title.clientWidth || title.scrollHeight > title.clientHeight ||
+        title.querySelector(".side-title-prefix") || [...title.querySelectorAll(".title-words, .title-words > span")].some(part=>part.scrollWidth>part.clientWidth)))
       message = title.textContent+" · "+message;
     if (tip.textContent !== message) tip.textContent = message;
     const gap = 5, edge = 6;

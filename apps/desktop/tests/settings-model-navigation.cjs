@@ -12,6 +12,12 @@ module.exports = async function verifySettingsAndModels(page, capture) {
     rows.map(row=>row.matches("h4") ? row.textContent : row.id || row.querySelector("select,button").id)),
     ["Models and routing","setup","presets","routerSettings","Integrations","mcpSettings","adoSettings"]);
   await openSettings("mcpSettings");
+  await page.locator("#mcpAdd:enabled").waitFor();
+  assert.ok(await page.locator("#settingsDialog").isHidden());
+  await page.locator("#mcpDialog").getByRole("button",{name:"Back to settings"}).click();
+  await page.locator("#settingsDialog").waitFor();
+  assert.ok(await active(page.locator("#mcpSettings")));
+  await openSettings("mcpSettings");
   await page.locator("#mcpAdd:enabled").click();
   const name = page.locator("#mcpName"), badge = page.locator("#mcpUnsaved");
   assert.ok(await badge.isHidden());

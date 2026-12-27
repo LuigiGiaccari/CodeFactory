@@ -20,11 +20,13 @@ module.exports = async function verifyWorkbench(app, page) {
   assert.match(await cost.getAttribute("title"),/USD 0[.,]000632 estimated/);
   for (const width of [528,504,436,416]) assert.ok(await page.locator(".composer-actions").evaluate((toolbar,width)=>{
     const budget=toolbar.querySelector("#editConversationBudget"), context=toolbar.querySelector("#usageContextLabel");
-    const saved=[toolbar.style.width,budget.textContent,context.textContent];
+    const gauge=toolbar.querySelector("#composerContextGauge");
+    const saved=[toolbar.style.width,budget.textContent,context.textContent,gauge.hidden];
     try {
       toolbar.style.width=width+"px";
       budget.textContent="$0.805 / $5";
       context.textContent="~4%";
+      gauge.hidden=false;
       const controls=["#mode","#models","#openInsights","#editConversationBudget","#send"]
         .map(id=>toolbar.querySelector(id).getBoundingClientRect());
       const model=toolbar.querySelector("#models");
@@ -41,9 +43,9 @@ module.exports = async function verifyWorkbench(app, page) {
         if (occupied+icons.length*parseFloat(style.columnGap)+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+
             canvas.measureText(text).width>model.clientWidth+1) return false;
       }
-      return toolbar.offsetHeight<=41 && controls.every((rect,i)=>rect.width>0 &&
+      return gauge.querySelector("svg").clientWidth>0 && toolbar.offsetHeight<=41 && controls.every((rect,i)=>rect.width>0 &&
         (!i || controls[i-1].right<=rect.left+1) && Math.abs(rect.y+rect.height/2-controls[0].y-controls[0].height/2)<2);
-    } finally { [toolbar.style.width,budget.textContent,context.textContent]=saved; }
+    } finally { [toolbar.style.width,budget.textContent,context.textContent,gauge.hidden]=saved; }
   },width),"A "+width+" px toolbar keeps the model, usage and exact budget beside Send");
   for (const [width, height] of [[1280,800], [1180,720], [760,560], [440,480]]) {
     await app.evaluate(({BrowserWindow}, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width,height]);
@@ -125,6 +127,9 @@ module.exports = async function verifyWorkbench(app, page) {
   await tabs.nth(3).getByText("fixtures",{exact:true}).waitFor();
   const statusTabs=page.locator("#openConversationTabs > :is(.draft-tab,.unread,.running)");
   assert.equal(await statusTabs.count(),0);
+  assert.deepEqual(await tabs.locator(".tab-title").evaluateAll(items=>items.map(tab=>getComputedStyle(tab).fontWeight)),
+    ["400","400","400","500"]);
+  assert.equal((await page.locator("#openConversationTabs .close-conversation-tab svg").boundingBox()).width,14);
   for (const [index,suffix] of suffixes.entries()) {
     const tab=tabs.nth(index);
     assert.equal(await tab.getAttribute("aria-label"),"December invoice reconciliation — "+suffix);

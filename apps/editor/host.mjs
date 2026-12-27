@@ -1116,8 +1116,9 @@ export function createChatHost(api) {
         let actions=[];
         try { actions=await instance.projectActions?.({workspace}) || []; }
         catch (error) { notice=[notice,error.message].filter(Boolean).join(" "); }
-        const [items,checkoutBranch]=await Promise.all([instance.worktrees({workspace:baseWorkspace}),instance.checkoutBranch?.({workspace})]);
-        post("worktrees",{items,active:tree?.id,checkoutBranch,workspace,actions,notice});
+        const [items,checkoutBranch,checkoutRoot]=await Promise.all([instance.worktrees({workspace:baseWorkspace}),
+          instance.checkoutBranch?.({workspace}),instance.checkoutRoot?.({workspace:baseWorkspace})]);
+        post("worktrees",{items,active:tree?.id,checkoutBranch,checkoutRoot,workspace,actions,notice});
       } else if (message.type === "troubleshooting") {
         if (message.conversationKey !== conversationKey) return;
         draftIssueRepository = undefined;

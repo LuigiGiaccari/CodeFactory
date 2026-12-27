@@ -25,17 +25,38 @@ function conversationTitlePrefixes(titles) {
   return prefixes;
 }
 
-function setSidebarTitle(label,title,prefix) {
-  if (!prefix) {
-    if (label.childElementCount || label.textContent !== title) label.textContent = title;
-    return;
+// Keep short word pairs (such as "east pier") together at an ellipsis.
+// Each piece includes its own separators so textContent stays lossless.
+function titlePieces(text) {
+  const words = text.match(/\s*\S+|\s+$/gu) || [];
+  const parts = [];
+  for (let i=0;i<words.length;i++) {
+    let part=words[i];
+    if (words[i+1] && part.trimStart().length+words[i+1].length<=14) part+=words[++i];
+    parts.push(part);
   }
-  if (label.firstElementChild?.textContent === prefix && label.textContent === title) return;
-  const start = document.createElement("span"), tail = document.createElement("span");
-  start.className = "side-title-prefix";
-  start.textContent = prefix;
-  tail.textContent = title.slice(prefix.length);
-  label.replaceChildren(start,tail);
+  return parts;
+}
+
+function setConversationTitle(label,title,prefix="") {
+  if (label.textContent===title && (label.querySelector(".side-title-prefix")?.textContent || "")===prefix &&
+      label.querySelector(".title-words")) return;
+  const parts=[];
+  if (prefix) {
+    const start=document.createElement("span");
+    start.className="side-title-prefix";
+    start.textContent=prefix;
+    parts.push(start);
+  }
+  const tail=document.createElement("span"), text=title.slice(prefix.length);
+  tail.className="title-words";
+  if (text.length<=14) tail.textContent=text;
+  else for (const part of titlePieces(text)) {
+    const word=document.createElement("span");
+    word.textContent=part;
+    tail.append(word);
+  }
+  label.replaceChildren(...parts,tail);
 }
 
 function appendSearchHighlights(node,value,needle) {
@@ -265,7 +286,8 @@ function conversationSearchTargets(saved,active,filter,selection,matches=row=>se
   return rows.filter(row=>row.sessionId).map(({projectId,folder,treeId,sessionId})=>({projectId,folder,treeId,sessionId}));
 }
 
-if (typeof module !== "undefined") module.exports = {filterConversationRows,conversationSearchTargets,groupActivity};
+if (typeof module !== "undefined") module.exports = {filterConversationRows,conversationSearchTargets,groupActivity,
+  conversationTitlePrefixes,titlePieces,conversationStatus};
 
 function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapshot,closeDrawer,openArchive) {
   const groups = by("sideGroups"), local = by("sideLocalHistory");
@@ -1086,6 +1108,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       showSidebarUnread(open,row.unread);
       const heading = document.createElement("span");
       heading.className = "attention-title";
+      if (kind(row)!=="complete") heading.append(sidebarStatusGlyph(conversationStatus(row,false)[0]));
       heading.append(name);
       if (draft) heading.append(sidebarStatusGlyph("draft"));
       open.append(heading);
@@ -1122,7 +1145,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
           evidence.className="command-failure";
           evidence.type="button";
           evidence.title="Preview the failed command and output";
-          evidence.append(sidebarStatusGlyph("failed"),row.commandFailed===1 ? "Failed command" : row.commandFailed+" failed commands");
+          evidence.append(sidebarGlyph("icon-terminal"),row.commandFailed===1 ? "Command failed" : row.commandFailed+" commands failed");
           evidence.onclick=()=>void previewResult(row,true);
           item.append(evidence);
         }
@@ -1319,7 +1342,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       }
       const open = item.firstElementChild, title = row.title || "New conversation";
       const name = open.querySelector(".side-title");
-      setSidebarTitle(name,title,prefixes.get(title));
+      setConversationTitle(name,title,prefixes.get(title));
       open.setAttribute("aria-label",title);
       if (row.currentWindow) open.setAttribute("aria-current","true");
       else open.removeAttribute("aria-current");
@@ -1475,6 +1498,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         else groups.insertBefore(state.group,next);
       }
       const isCurrent = projectId === project.id;
+      state.button.toggleAttribute("data-current-project",isCurrent && !!project.id);
       const filed = byProject.get(project.id) || [];
       state.group.hidden = filter ? !filed.length : project.id === null && !isCurrent && !filed.length;
       if (isCurrent) attachLocal(state.children);

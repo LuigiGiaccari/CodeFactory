@@ -35,6 +35,7 @@ async function project(t) {
 
 test("worktree source preview validates typed references and rejects a moved base",async t=>{
   const {root,sub,api}=await project(t);
+  assert.equal(await fs.realpath(await api.checkoutRoot({workspace:sub})),await fs.realpath(root));
   await fs.writeFile(path.join(root,"new.txt"),"add");
   await git(root,"add","new.txt");
   await fs.writeFile(path.join(sub,"value.txt"),"changed");

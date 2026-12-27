@@ -260,7 +260,7 @@ function draftItemDisclosure(by) {
     ].filter(Boolean).join(" · ");
     const count = by("draftItemsCount");
     if (count.textContent !== label) count.textContent = label;
-    // Fall back to the first file until all token estimates are available.
+    // Fall back to the first file until token estimates are available.
     const names = grouped && files===total && !pastes && !expanded ? items.map(item=>item.name) : [];
     const largest=names.length && items.find(item=>item.id===largestId);
     by("draftFileNames").textContent = largest?.name || names[0] || "";
@@ -950,23 +950,32 @@ function createAttachmentChips(by, post, review) {
   return {update,checked,thumbnail,syncReview,listReview,focusReview,nextAffected,showSourceStatus,searchCounts:search.counts,
     attachmentCosts(rows=[]) {
       const costs=new Map(rows.map(row=>[row.attachmentId,row.tokens]));
-      let total=0, largest, max=-1, known=0;
+      let total=0, largest, max=-1;
+      const known=[];
       for (const chip of list.children) {
         const cost=chip.querySelector(".attachment-tokens"), tokens=costs.get(chip.dataset.id);
-        cost.hidden=!Number.isFinite(tokens);
+        cost.hidden=!Number.isFinite(tokens) || tokens<0;
         cost.textContent=cost.hidden ? "" : "≈ "+tokens.toLocaleString()+" tokens";
         if (cost.hidden) continue;
         total+=tokens;
-        known++;
+        known.push({cost,tokens});
         if (tokens>max) {largest=chip; max=tokens;}
       }
+      for (const {cost,tokens} of known)
+        cost.style.setProperty("--file-share",(total ? 100*tokens/total : 0)+"%");
       const text=by("draftFileCost"), detail=by("draftLargestFile");
-      if (known && known===list.childElementCount) {
-        text.textContent="· ≈"+total.toLocaleString()+" tokens";
-        detail.textContent="Largest · "+largest.querySelector(".attachment-open").dataset.hint;
+      const complete=known.length===list.childElementCount;
+      text.textContent=complete && largest ? "· ≈"+total.toLocaleString()+" tokens" : "";
+      detail.replaceChildren();
+      detail.removeAttribute("title");
+      if (total) {
+        const name=document.createElement("span");
+        name.textContent="Largest · "+largest.querySelector(".attachment-open").dataset.hint;
+        const share=Math.round(100*max/total)+"% of "+(complete ? "" : "known ")+"file tokens";
+        detail.append(name," · "+share);
         detail.title=detail.textContent+" (≈"+max.toLocaleString()+" tokens)";
-      } else text.textContent=detail.textContent="";
-      disclosure.setLargest(known===list.childElementCount ? largest?.dataset.id : undefined);
+      }
+      disclosure.setLargest(total ? largest.dataset.id : undefined);
     },
     textPreview(format,location,canTrim) {
       savings.beforeClose();
@@ -1165,27 +1174,14 @@ function setupWorkflowDialogs(by) {
   chatJobs.prepend(chatJobs.querySelector("[role=status]"));
   chatJobs.append(launch);
   const location=jobs.querySelector(".job-location"), folder=location.querySelector(".job-folder");
+  by("jobCommand").placeholder="Enter a program";
   location.prepend(by("jobCommand").closest("label"));
+  by("jobFolder").setAttribute("aria-describedby","jobFolderError");
   folder.append(by("jobFolder").closest("label"),by("jobBrowseFolder"));
-  by("jobFields").prepend(location);
+  by("jobFields").prepend(location,jobs.querySelector("#jobFolderError"));
   const preview=jobs.querySelector(".job-preview");
-  const command=by("jobCommandPreview"), toggle=preview.querySelector(".job-command-line button");
-  toggle.before(command);
-  function fitCommand() {
-    toggle.hidden=toggle.getAttribute("aria-expanded")==="false" && command.scrollWidth<=command.clientWidth;
-  }
-  function expandCommand(open) {
-    toggle.setAttribute("aria-expanded",String(open));
-    toggle.setAttribute("aria-label",open ? "Collapse command" : "Show full command");
-    fitCommand();
-  }
-  toggle.onclick=()=>expandCommand(toggle.getAttribute("aria-expanded")==="false");
-  by("jobsDialog").addEventListener("close",()=>{
-    expandCommand(false);
-    preview.querySelector(".job-directory").open=false;
-  });
-  new ResizeObserver(fitCommand).observe(command);
-  new MutationObserver(fitCommand).observe(command,{childList:true});
+  preview.querySelector(".job-command-line").prepend(by("jobCommandPreview"));
+  by("jobsDialog").addEventListener("close",()=>{preview.open=false;});
   by("jobPreview").replaceWith(preview);
   preview.id="jobPreview";
   preview.querySelector(".job-directory code").id="jobDirectory";
@@ -1195,6 +1191,31 @@ function setupWorkflowDialogs(by) {
   by("dismissJob").onclick=()=>by("jobsDialog").close();
 
   by("treeCreateForm").querySelector("summary").replaceChildren(by("desktopWorktreePrompt").content);
+  const branch=by("treeCurrentBranch"), title=document.createElement("div");
+  title.className="tree-branch";
+  branch.before(title);
+  title.append(sidebarGlyph("icon-branch"),branch);
+  for (const id of ["projectActionWorkspace","treeSelectedPath"]) {
+    const path=by(id), card=by("desktopTreeLocation").content.firstElementChild.cloneNode(true);
+    card.id=id+"Location";
+    card.querySelector("strong").id=id+"Name";
+    card.querySelector("summary").id=id+"Short";
+    card.querySelector("details").id=id+"Details";
+    path.before(card);
+    card.querySelector("details").append(path);
+    const copy=card.querySelector("button");
+    copy.setAttribute("aria-describedby",id);
+    copy.onclick=async()=>{
+      const full=path.textContent;
+      try {
+        await window.codefactory.copyText(full);
+        if (path.textContent===full) by("treesDialog").querySelector("[role=status]").textContent="Full path copied.";
+      } catch {
+        card.querySelector("details").open=true;
+        by("treesDialog").querySelector("[role=status]").textContent="Could not copy. Select the full path below.";
+      }
+    };
+  }
   const rules=by("desktopRulesLayout").content.querySelector(".decision-body");
   by("rulesPath").autofocus=true;
   rules.querySelector(".rule-lookup").append(by("rulesPath").closest("label"),by("lookupRules"));
@@ -1239,6 +1260,8 @@ function setupConversationDialogs(by) {
   const dialog = by("restartDialog"), layout = by("desktopRestartLayout").content;
   const message = by("restartTurn").closest("label");
   by("restartHeading").textContent = "Restart or summarize";
+  by("forkKeep").textContent = "Open draft in new chat";
+  by("summarizeThrough").textContent = "Summarize in this chat";
   dialog.querySelector(".decision-body > p").remove();
   by("forkKeep").before(layout.querySelector("#cancelRestart"));
   by("cancelRestart").onclick = () => dialog.close();
@@ -1313,7 +1336,7 @@ function setupPermissionLayout(by) {
   const resourceTitle = by("customizationsHeading"), resourceClose = by("cancelCustomizations");
   resourceTitle.before(resourceHeader);
   resourceClose.className = "dialog-close";
-  resourceClose.setAttribute("aria-label","Close");
+  resourceClose.setAttribute("aria-label","Close skills and agents");
   resourceClose.title = "Close skills and agents";
   resourceClose.replaceChildren(resourceHeader.querySelector("svg"));
   resourceHeader.append(resourceTitle,resourceClose);
@@ -1325,7 +1348,8 @@ function setupPermissionLayout(by) {
   workspace.firstElementChild.append(by("resourceBulkName"));
   workspace.append(by("resourceCount"));
   bulk.className="resource-enable-all";
-  bulk.prepend("Enable all");
+  bulk.prepend("Workspace");
+  bulk.title="Enable or disable all in this workspace";
   columns.removeAttribute("aria-hidden");
   columns.replaceChildren(name,resourceLayout.querySelector(".resource-tokens"),bulk,inChat);
   by("resourceSelected").removeAttribute("role");
@@ -1335,9 +1359,10 @@ function setupPermissionLayout(by) {
   by("resourceStatusFilter").append(new Option("Inactive choices","inactive"));
   by("resourceFilter").parentNode.after(resourceLayout.querySelector(".resource-tools"));
   by("customizationsDialog").querySelector(".resource-note").textContent=
-    "Workspace switches save immediately. Apply to chat saves your selections for this conversation.";
+    "Workspace changes save immediately. Apply to chat saves your selections here.";
   const router = by("routerDialog"), routerEditor = by("routerEditor");
   const routerLayout = by("desktopRouterLayout").content;
+  by("routerPool").after(routerLayout.querySelector("#routerProfileFile"));
   const selectors = routerLayout.querySelector(".router-selectors");
   for (const id of ["routerPreset","routerTarget"]) {
     const label = router.querySelector('label[for="'+id+'"]');
@@ -1378,6 +1403,7 @@ function setupPermissionLayout(by) {
 
   const usageDetails = by("desktopUsageDetails");
   const mailDialog=by("mailDialog"), mailToolbar=mailDialog.querySelector(".mail-toolbar");
+  by("mailHeading").prepend(by("desktopMailIcon").content);
   mailDialog.querySelector(".mail-heading").append(by("closeMail"));
   mailDialog.querySelector(".mail-body").before(mailToolbar);
   mailToolbar.insertBefore(by("refreshMail"),by("newMail"));
@@ -1448,7 +1474,7 @@ function setupPermissionLayout(by) {
   by("inferenceOrder").before(filters);
   filters.onclick=()=>{
     filters.setAttribute("aria-expanded",String(filters.getAttribute("aria-expanded")!=="true"));
-    filters.textContent=filters.getAttribute("aria-expanded")==="true" ? "Done" : filters.dataset.scope;
+    filters.textContent=filters.getAttribute("aria-expanded")==="true" ? "Filters ▴" : filters.dataset.scope;
   };
   by("failedInferences").after(by("exportCalls"));
   const historyHeader=by("exportCalls").closest(".summary-header");
@@ -1526,6 +1552,42 @@ function setupPermissionLayout(by) {
     if (event.newState==="closed") resetUsageView();
   });
   by("setup").addEventListener("click", () => settings.close());
+  // Swap native dialogs rather than nesting them. Detail dialogs keep their
+  // existing cancel, pending-write and unsaved-change handling.
+  for (const prefix of ["mcp","ado","router"]) {
+    const detail=by(prefix+"Dialog"), trigger=by(prefix+"Settings"), close=by(prefix+"Close");
+    const back=document.createElement("button");
+    back.className="settings-back";
+    back.type="button";
+    back.textContent="← Settings";
+    back.setAttribute("aria-label","Back to settings");
+    detail.querySelector(".decision-heading").prepend(back);
+    let destination;
+    detail.addEventListener("beforetoggle",event=>{
+      if (event.newState!=="open") return;
+      destination=null;
+      back.hidden=!settings.open;
+      if (settings.open) settings.close();
+    });
+    function leave(to) {
+      if (close.disabled) return;
+      destination=to;
+      close.click();
+    }
+    back.onclick=()=>leave("settings");
+    if (prefix==="router") by("routerProfileFile").onclick=()=>leave("profile");
+    close.addEventListener("click",event=>{ if (event.isTrusted) destination=null; },true);
+    detail.addEventListener("cancel",()=>{ destination=back.hidden ? null : "settings"; },true);
+    detail.addEventListener("close",()=>{
+      if (detail.open || !destination) return;
+      if (destination==="profile") settings.querySelector('[data-settings-file="profile"]').click();
+      else {
+        settings.showModal();
+        trigger.focus({preventScroll:true});
+      }
+      destination=null;
+    });
+  }
   const api = window.codefactory;
   const removalDialog = by("chatRemovalDialog");
   let removalRequest;
@@ -2364,13 +2426,10 @@ function setupPermissionLayout(by) {
         select.setAttribute("role","tab");
         const label = document.createElement("span");
         label.className = "tab-title";
-        const prefix = document.createElement("span"), tail = document.createElement("span");
-        prefix.className = "tab-shared-prefix";
-        label.append(prefix,tail);
         select.append(sidebarStatusGlyph("saved"),label);
         select.onclick = () => api.postMessage({type:"selectConversationTab",id:tab.id});
         dismiss.className = selected ? "close-conversation-tab" : "close-background-tab";
-        dismiss.textContent = "×";
+        dismiss.append(sidebarGlyph("icon-close"));
         if (!selected) dismiss.onmousedown = event=>event.preventDefault();
         dismiss.onclick = () => {
           if (!selected) return closeBackground(localTabs.find(item=>item.id===tab.id));
@@ -2401,14 +2460,8 @@ function setupPermissionLayout(by) {
       }
       previous.delete(key);
       const [select,dismiss] = group.children;
-      const [prefix, tail] = select.lastElementChild.children;
-      const shared = prefixes.get(tab.title);
-      prefix.textContent = shared;
-      tail.textContent = tab.title.slice(shared.length);
-      if (tab.status === "Approval needed") {
-        prefix.textContent = "";
-        tail.textContent = "Approval needed · "+tab.title;
-      }
+      if (tab.status === "Approval needed") setConversationTitle(select.lastElementChild,"Approval needed · "+tab.title);
+      else setConversationTitle(select.lastElementChild,tab.title,prefixes.get(tab.title));
 
       const {symbol,description,unread,alsoDraft} = tabStatus(tab);
       const icon = select.firstElementChild;

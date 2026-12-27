@@ -1,7 +1,31 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {filterConversationRows,conversationSearchTargets,groupActivity} = require("../media/conversation-hierarchy.js");
+const {filterConversationRows,conversationSearchTargets,groupActivity,conversationTitlePrefixes,
+  titlePieces,conversationStatus} = require("../media/conversation-hierarchy.js");
 const {workspaceJumpEntries,workspaceJumpGroups} = require("../media/workspace-navigation.js");
+
+test("compact chat titles preserve distinguishing words and the original text",()=>{
+  const titles=["east","west","north"].map(side=>"Review the "+side+" pier instrument inventory");
+  const prefixes=conversationTitlePrefixes(titles);
+  for (const [i,title] of titles.entries()) {
+    const shared=prefixes.get(title), pieces=titlePieces(title.slice(shared.length));
+    assert.equal(pieces[0],["east pier","west pier","north pier"][i]);
+    assert.equal(shared+pieces.join(""),title);
+  }
+  const verbs=[titles[0],"Verify the east pier instrument inventory"];
+  assert.deepEqual([...conversationTitlePrefixes(verbs).values()],["",""]);
+  const word="界".repeat(90);
+  assert.deepEqual(titlePieces(word),[word]);
+  assert.equal(titlePieces("  Audit  pier — north  ").join(""),"  Audit  pier — north  ");
+});
+
+test("navigation can show waiting, failed and stopped independently of a draft",()=>{
+  assert.deepEqual(conversationStatus({status:"Answer needed",running:true},false),["waiting","Answer needed"]);
+  assert.deepEqual(conversationStatus({status:"Approval needed",running:true},false),["waiting","Approval needed"]);
+  assert.deepEqual(conversationStatus({outcome:"failed",hasDraft:true},false),["failed","Failed"]);
+  assert.deepEqual(conversationStatus({outcome:"cancelled"},false),["stopped","Stopped"]);
+  assert.equal(conversationStatus({outcome:"complete",commandFailed:1},false)[0],"complete");
+});
 
 test("jump headings coalesce adjacent chats only when their locations agree",()=>{
   const pier={folder:"/projects/East",title:"Pier"}, other={folder:"/projects/West",title:"Berth"};

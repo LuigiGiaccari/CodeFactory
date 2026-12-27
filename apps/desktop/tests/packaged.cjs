@@ -5,7 +5,6 @@ const http = require("node:http");
 const os = require("node:os");
 const { once } = require("node:events");
 const launchCandidate = require("./launch-candidate.cjs");
-const { clickTool } = require("../../editor/tests/conversation-tools.cjs");
 const transcript = require("./transcript-usability.cjs");
 const quality = require("../../../tests/quality-fixture.cjs");
 const modelPicker = require("../../../tests/model-picker-fixture.cjs");
@@ -56,6 +55,8 @@ async function checkComposerLayout(app, page) {
         }
         assert.ok(await page.locator("#railFiles").isVisible());
         assert.ok(await page.locator("#railBrowser").isVisible());
+        assert.ok(await page.locator("#projectToolRail button").evaluateAll(buttons=>buttons.every(button=>
+          button.offsetWidth===34 && button.offsetHeight===34 && button.querySelector("svg").getBoundingClientRect().width===18)));
         const header = await page.locator(".side-brand").boundingBox();
         for (const id of ["sideConversations","settingsToggle"]) {
           const box = await page.locator("#"+id).boundingBox();
@@ -336,7 +337,8 @@ async function main() {
     await form.getByRole("button",{name:"Close troubleshooting"}).click();
     assert.ok(await form.isHidden());
     await page.locator("#prompt").fill("Keep this draft.");
-    await clickTool(page,"#report");
+    await page.locator("#conversationActionsToggle").click();
+    await page.locator("#troubleshoot").click();
     await page.locator("#description").fill("The reply stopped midway.");
     await page.locator("#draftFix").click();
     assert.match(await page.locator("#prompt").inputValue(),/^Keep this draft\.\n\nInvestigate this conversation problem: The reply stopped midway\./);

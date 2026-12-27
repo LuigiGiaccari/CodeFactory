@@ -91,20 +91,19 @@ function createWorkspaceJump(by,api,openResult) {
       item.setAttribute("aria-posinset",String(index+1));
       item.setAttribute("aria-setsize",String(matches.length));
       const title = document.createElement("strong"), detail = document.createElement("small");
-      item.title = entry.detail;
-      item.setAttribute("aria-label",entry.title+" · "+entry.detail);
+      const state = entry.kind==="chat" && conversationStatus(entry.row,false);
+      const exceptional = state && ["waiting","failed","stopped"].includes(state[0]);
+      item.title = [entry.title,exceptional && state[1],entry.detail].filter(Boolean).join(" · ");
+      item.setAttribute("aria-label",item.title);
       if (groups[index].heading) item.dataset.group = groups[index].heading;
-      let end = 0;
-      if (highlight) for (const hit of entry.title.matchAll(highlight)) {
-        const mark = document.createElement("mark");
-        mark.textContent = hit[0];
-        title.append(entry.title.slice(end,hit.index),mark);
-        end = hit.index+hit[0].length;
-      }
-      title.append(entry.title.slice(end));
+      appendSearchHighlights(title,entry.title,highlight);
       detail.textContent = groups[index].caption;
       const body=document.createElement("div");
-      body.append(sidebarGlyph(entry.kind === "project" ? "icon-projects" : "icon-conversations"),title);
+      if (exceptional) {
+        const label=document.createElement("span");
+        label.textContent=state[1];
+        body.append(sidebarStatusGlyph(state[0]),title,label);
+      } else body.append(sidebarGlyph(entry.kind === "project" ? "icon-projects" : "icon-conversations"),title);
       if (detail.textContent) body.append(detail);
       item.append(body);
       item.onclick = () => choose(index);

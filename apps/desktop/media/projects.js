@@ -67,8 +67,12 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     by("projectSearchLocation").hidden = locations.length <= 1 && !locations.some(location => location.treeId) && !selected;
   }
   function updateNewChatControls() {
-    const unavailable = !workspace || missing.has(workspace);
-    by("projectNewChat").disabled = unavailable;
+    const start = by("projectNewChat");
+    const destination = project && workspace && project.folders.includes(workspace) ? workspace : "";
+    start.disabled = !destination || missing.has(destination);
+    by("projectChatDestination").textContent = destination ? " in "+folderLabel(destination) : "";
+    if (destination) start.setAttribute("aria-description",destination);
+    else start.removeAttribute("aria-description");
     by("projectMultiChat").disabled = (project?.folders.filter(path=>!missing.has(path)).length ?? 0)<2;
   }
   function openHit(chat,occurrence=0,openInTab=false) {
@@ -262,8 +266,10 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
         } else bindConversationLink(button,tab=>openHit(hit,0,tab));
         button.disabled = false;
         if (prefixes) {
-          setSidebarTitle(button.firstChild,title,prefixes.get(title));
+          setConversationTitle(button.firstChild,title,prefixes.get(title));
           button.firstChild.className = "side-title";
+          button.setAttribute("aria-label",title);
+          button.setAttribute("aria-description",chat.folder);
         }
         button.dataset.chat = chat.sessionId;
         button.dataset.key = JSON.stringify([owner,chat.folder,chat.treeId,chat.sessionId,chat.index]);
@@ -481,10 +487,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
       button.dataset.key = item.id;
       button.title = item.name;
       const edit = renameButton({projectId:item.id},item.name);
-      const add = newProjectConversationButton(item.id,openChat);
-      labelProjectConversationButton(add,item.name);
-      button.parentElement.append(add,edit);
-      if (focus?.newProjectChat === item.id) add.focus({preventScroll:true});
+      button.parentElement.append(edit);
       if (focus?.renameKey === edit.dataset.renameKey) edit.focus({preventScroll:true});
       if (focus?.key === item.id) button.focus({preventScroll:true});
     }
@@ -612,7 +615,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     }
     if (message.type === "running" || message.type === "finished" || (message.type === "error" && !message.background)) {
       running = message.type === "running";
-      for (const button of by("sideProjectsPane").querySelectorAll("button:not([data-chat],[data-new-project-chat])")) button.disabled = running;
+      for (const button of by("sideProjectsPane").querySelectorAll("button:not([data-chat])")) button.disabled = running;
       updateNewChatControls();
     }
   });

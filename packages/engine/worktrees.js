@@ -413,6 +413,10 @@ export function worktreeActions({home, config={}, now=Date.now}) {
       }
       return result;
     },
+    async checkoutRoot({workspace}) {
+      try { return (await git(workspace,["rev-parse","--show-toplevel"])).trim(); }
+      catch { return workspace; }
+    },
     async checkoutBranch({workspace}) {
       try {
         return (await git(workspace,["symbolic-ref","--short","HEAD"])).trim();

@@ -140,7 +140,12 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       if (!dialog.open || editing) return;
       list.hidden=false;
       list.replaceChildren(...items.map(row));
-      notice.textContent=items.length ? "" : "Select text in a reply and right-click to bookmark a passage.";
+      notice.replaceChildren();
+      if (!items.length) {
+        const heading=document.createElement("strong");
+        heading.textContent="No bookmarks yet";
+        notice.append(heading,"Select text in a reply and right-click to bookmark a passage.");
+      }
     } catch {
       notice.textContent="Could not read the bookmarks for this conversation.";
     }

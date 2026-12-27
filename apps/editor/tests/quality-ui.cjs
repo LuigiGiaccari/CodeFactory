@@ -33,6 +33,8 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
     await earlier.getByRole("button",{name:"More prompt actions"}).click();
     await earlier.getByRole("button",{name:"Restart from here"}).click();
     await frame.locator("#forkKeep:enabled").waitFor();
+    assert.equal(await frame.locator("#forkKeep").textContent(),"Open draft in new chat");
+    assert.doesNotMatch(await frame.locator("#restartDialog").innerText(),/restore|keep files/i);
     assert.equal(await frame.locator("#restartTurn").inputValue(),String(ordinal));
     await frame.locator("#forkKeep").click();
     await frame.waitForFunction(text=>document.querySelector("#prompt").value===text,quality.messages()[index].content);
@@ -183,6 +185,7 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
       assert.notEqual(await readSuggestion(),preview);
       if (isDesktop) {
         const before=await meteredCalls(), insert=frame.locator("#insertFollowup");
+        assert.equal(await insert.getAttribute("aria-label"),"Insert suggestion");
         assert.ok(await frame.locator("#suggestionRow").isHidden());
         assert.ok(await insert.evaluate(node=>node.nextElementSibling.id==="expandPrompt"));
         assert.ok((await insert.getAttribute("aria-description")).includes(preview));

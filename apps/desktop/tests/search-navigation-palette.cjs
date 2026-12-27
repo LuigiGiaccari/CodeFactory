@@ -82,7 +82,7 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   const first = list.getByRole("option").first();
   assert.equal(await first.getAttribute("id"),"command-sideFilterToggle","The label ranks ahead of the Find in files alias");
   assert.equal(await commands.getAttribute("aria-activedescendant"),await first.getAttribute("id"));
-  assert.ok(await list.getByRole("option",{name:"Search conversations",exact:true}).isVisible());
+  assert.ok(await list.getByRole("option",{name:"Search messages",exact:true}).isVisible());
   assert.equal(await first.evaluate(el=>[...CSS.highlights.get("action-match")].find(r=>el.contains(r.startContainer)).toString()),"Search");
   await commands.press("ArrowDown");
   assert.equal(await commands.getAttribute("aria-activedescendant"),await list.getByRole("option").nth(1).getAttribute("id"));
@@ -104,7 +104,13 @@ module.exports = async function searchNavigationPalette(page,workspace) {
     await commands.fill(label);
     assert.equal(await list.locator("#command-"+id).count(),1,label);
   }
-  await commands.press("Escape");
+  assert.equal(await page.locator("#toolsMenu #report, #reportToolsHeading").count(),0);
+  for (const phrase of ["Report a bug…","Report conversation"]) {
+    await commands.fill(phrase);
+    assert.deepEqual(await list.getByRole("option").evaluateAll(rows=>rows.map(row=>row.id)),["command-troubleshoot"]);
+  }
+  await commands.press("Enter");
+  await page.locator("#reportDialog[open] #dismissReport").click();
   for (const [name,id] of [["File diffs","railDiffs"],["File browser","railFiles"],["Web browser","railBrowser"]]) {
     await findAction(name);
     await list.getByRole("option",{name,exact:true}).waitFor();

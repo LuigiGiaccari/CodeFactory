@@ -29,6 +29,18 @@ function decorateDesktopVerdict(cell, heading) {
     cell.dataset.verdict = value === "review" ? value : value.startsWith("p") ? "pass" : "fail";
 }
 
+// A collapsed row is visible without choosing to inspect a log. Promote only
+// short, plain diagnostic lines, never an invocation or arbitrary output.
+function workFailureExcerpt(target, fallback) {
+  const line=target?.text || "";
+  if (!target?.diagnostic && !/\b(missing|not found|denied|cannot|unable to|invalid|unavailable)\b/i.test(line)) return fallback;
+  if (line.length>180 || !/^[\p{L}\p{N}\p{M} .,:()'!?_-]+$/u.test(line) ||
+      /password|passwd|secret|token|credential|bearer|auth|cookie|(?:api|private|access)[ _-]?key|--|[\w-]{24,}/i.test(line))
+    return fallback;
+  return line.replace(/^(?:build|check|command|task|test) (?:failed|incomplete):\s+(?=\S)/i,"");
+}
+if (typeof module!=="undefined") module.exports={workFailureExcerpt};
+
 function createDesktopTranscript(chat, openRestart) {
   const brandmark = document.querySelector("#workspaceSidebar .side-brandmark");
   function element(tag, className, text) {
@@ -537,11 +549,15 @@ function createDesktopTranscript(chat, openRestart) {
     }
     function pageColumns(sign) {
       const {stops,available}=columnStops(), start=wrapper.scrollLeft;
-      const step=sign>0 ? stops.findLast(x=>x>start+1 && x<=start+available+1) :
-        stops.find(x=>x<start-1 && x>=start-available-1);
+      // Repeat the last column if the trailing cue covered part of it.
+      // Prefer a boundary even for a column that only just fits. Pan inside
+      // a value only when a whole column is wider than the viewport.
+      const page=Math.max(1,available-24);
+      const step=sign>0 ? stops.findLast(x=>x>start+1 && x<=start+page+1) :
+        stops.find(x=>x<start-1 && x>=start-page-1);
       const edge=sign>0 ? stops.find(x=>x>start+1) : stops.findLast(x=>x<start-1);
       if (edge===undefined) return;
-      wrapper.scrollLeft=step ?? start + sign*Math.min(Math.abs(edge-start),Math.max(1,available-24));
+      wrapper.scrollLeft=step ?? (Math.abs(edge-start)<=available+1 ? edge : start+sign*page);
     }
     wrapper.addEventListener("keydown",event=>{
       if (event.target!==wrapper || event.defaultPrevented || event.isComposing ||
@@ -560,20 +576,20 @@ function createDesktopTranscript(chat, openRestart) {
     // The first column stays pinned, even when columns in the middle scroll out.
     function showColumns() {
       const left = wrapper.scrollLeft > 1;
-      const right = wrapper.scrollWidth - wrapper.clientWidth - wrapper.scrollLeft > 1;
+      const end = wrapper.getBoundingClientRect().left+wrapper.clientLeft+wrapper.clientWidth;
+      const right = grid.getBoundingClientRect().right > end+1;
       wrapper.toggleAttribute("data-more-left",left);
       wrapper.toggleAttribute("data-more-right",right);
       steps[0].setAttribute("aria-disabled",String(!left));
       steps[1].setAttribute("aria-disabled",String(!right));
       if (!left && !right) return;
       const start = columns[0].getBoundingClientRect().right;
-      const end = wrapper.getBoundingClientRect().left+wrapper.clientWidth;
       let first, last;
       for (let i=1;i<columns.length;i++) {
         const bounds=columns[i].getBoundingClientRect();
         if (bounds.left>=end) break;
-        // Don't count a sliver of the next heading as a visible column.
-        if (Math.min(bounds.right,end)-Math.max(bounds.left,start) < Math.min(bounds.width,end-start)/2) continue;
+        const visible=Math.min(bounds.right,end)-Math.max(bounds.left,start);
+        if (visible < Math.min(bounds.width,end-start)-1) continue;
         first ??= i+1;
         last = i+1;
       }
@@ -586,11 +602,13 @@ function createDesktopTranscript(chat, openRestart) {
       // Percentage sticky insets alone would drift by its thickness.
       for (const entry of entries) if (entry.target===wrapper)
         wrapper.style.setProperty("--table-height",entry.borderBoxSize[0].blockSize+"px");
+      wrapper.style.setProperty("--table-edge-height",Math.max(0,Math.min(grid.offsetHeight,wrapper.clientHeight-bar.offsetHeight))+"px");
       columnStops();
       showColumns();
     });
     sizes.observe(wrapper,{box:"border-box"});
     sizes.observe(grid);
+    sizes.observe(bar);
     wrapper.addEventListener("scroll",showColumns);
     const expand = element("button","transcript-copy","Expand");
     expand.type = "button";
@@ -876,8 +894,8 @@ function createDesktopTranscript(chat, openRestart) {
     if (files.length) {
       count.append(files.length+(files.length===1 ? " file" : " files"),element("span","work-detail"," changed"));
     }
-    if (files.length && commands.length) count.append(" · ");
-    if (commands.length) count.append(commands.length+(commands.length===1 ? " command" : " commands"));
+    if (commands.length) count.append(element("span","work-command-count",
+      (files.length ? " · " : "")+commands.length+(commands.length===1 ? " command" : " commands")));
     const panel=element("details","turn-work");
     const summary=element("summary");
     const label=element("span","work-heading");
@@ -888,6 +906,7 @@ function createDesktopTranscript(chat, openRestart) {
     panel.append(summary);
     const body=element("div","work-body");
     const outputs=[],failures=[];
+    let diagnostic;
     const links=element("div","work-links");
     // Files must stay searchable even before delivery evidence is requested.
     body.append(links);
@@ -934,6 +953,7 @@ function createDesktopTranscript(chat, openRestart) {
       // Keep each stream intact for copying and search. Lead with the stream
       // containing the diagnostic, falling back to stderr for unclassified output.
       const target=failed ? jobFailureTarget(streams.map(key=>command[key])) : null;
+      if (heading===failures[0]) diagnostic=workFailureExcerpt(target,outcome);
       if (target?.diagnostic && target.partIndex===1) streams.reverse();
       for (const [index,stream] of streams.entries()) {
         const output=element("pre","work-output",command[stream]);
@@ -994,7 +1014,8 @@ function createDesktopTranscript(chat, openRestart) {
         target.focus({preventScroll:true});
         revealFailure();
       };
-      label.append(jump);
+      if (failures.length===commands.length) count.classList.add("work-all-failed");
+      label.append(jump,element("span","work-diagnostic",diagnostic));
     }
     panel.append(body);
     function populateOutputs() {

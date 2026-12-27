@@ -301,10 +301,11 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     });
     assert.ok(await jump.evaluate(button=>{
       const sign=button.nextElementSibling;
-      return !button.previousElementSibling.getClientRects().length &&
+      return button.previousElementSibling.getBoundingClientRect().right<button.getBoundingClientRect().left &&
+        button.previousElementSibling.getClientRects().length>0 &&
         sign.getBoundingClientRect().left>button.getBoundingClientRect().right &&
         button.getAttribute("aria-description").endsWith(" · New 111");
-    }),"Docked diff keeps the new location and sign, with both locations on focus");
+    }),"Docked diff separates the Old and New gutters and retains the sign");
     const drawer=page.locator("#projectToolDrawer");
     const sideWidth=(await drawer.boundingBox()).width;
     await page.getByRole("button",{name:"Expand diff",exact:true}).click();

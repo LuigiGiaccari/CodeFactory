@@ -161,6 +161,11 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await region.locator(":scope[data-more-right]:not([data-more-left]) .table-range")
     .filter({hasText:/^Cols 1(?:–\d+)? of 5$/}).waitFor();
   assert.notEqual(await region.getAttribute("data-more-right"),null);
+  assert.ok(await region.evaluate(el=>{
+    const cue=getComputedStyle(el,"::before");
+    return cue.content.includes("›") && cue.backgroundImage.includes("gradient") && cue.pointerEvents==="none" &&
+      parseFloat(cue.height)>0 && el.scrollHeight<=el.clientHeight+1;
+  }),"A short table has an edge cue without adding vertical overflow");
   const firstRange=await range.innerText();
   assert.equal(await region.getByRole("button",{name:"Expand table"}).evaluate(el=>getComputedStyle(el).opacity),"1");
   await right.press("Enter");
@@ -200,6 +205,10 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   }),"Keyboard paging also preserves the frozen edge");
   await scroller.press("ArrowLeft");
   assert.equal(await scroller.evaluate(el=>el.scrollLeft),0);
+  await scroller.evaluate(el=>{el.scrollLeft=el.scrollWidth;});
+  await expanded.locator(".reply-table:not([data-more-right])").waitFor();
+  assert.equal(await scroller.evaluate(el=>getComputedStyle(el,"::before").content),"none");
+  await scroller.evaluate(el=>{el.scrollLeft=0;});
   await expanded.getByRole("button",{name:"Close table",exact:true}).click();
   await expanded.waitFor({state:"detached"});
   await region.press("Control+f");

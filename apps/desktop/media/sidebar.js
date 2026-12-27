@@ -20,7 +20,7 @@
   };
   const viewPicker = by("sideViewPicker");
   for (const [name, [tab]] of Object.entries(views)) {
-    viewPicker.add(new Option(tab.title,name));
+    viewPicker.add(new Option(name==="conversations" ? "All chats" : tab.title,name));
   }
   viewPicker.onchange = () => views[viewPicker.value][0].click();
   let view = "conversations";
@@ -1701,9 +1701,8 @@
     row.addEventListener("pointermove",cancelDrag);
     row.addEventListener("lostpointercapture",()=>row.removeEventListener("pointermove",cancelDrag),{once:true});
   });
-  function renderSavedSessions(list,pinnedList) {
+  function renderSavedSessions(list,pinnedList,prefixes) {
     const existing = new Map(), recent = [], pinned = [];
-    const prefixes = conversationTitlePrefixes(sessionItems.map(session=>session.title || "Untitled conversation"));
     for (const parent of [list,pinnedList]) for (const item of Array.from(parent.children)) {
       const id = item.firstElementChild.dataset.sessionId;
       if (id) existing.set(id,item);
@@ -1740,7 +1739,7 @@
       if (current) row.setAttribute("aria-current","true");
       else row.removeAttribute("aria-current");
       const text = row.querySelector(".side-title");
-      setSidebarTitle(text,name,prefixes.get(name));
+      setConversationTitle(text,name,prefixes.get(name));
       const draftHelp = session.firstDraft ? "Saved first message. Open to continue writing before sending." : hasText && hasAttachments ? "Unsent text and attachments. Open to continue your message."
         : hasText ? "Unsent text. Open to continue writing." : hasAttachments ? "Unsent attachments. Open to review them." : "";
       let oldMarker = row.querySelector(".side-draft-marker");
@@ -1772,17 +1771,9 @@
     updateSearchNavigation();
     const title = sessionItems.find(item => item.sessionId === activeId)?.title;
     const name = title || (activeId ? "Conversation" : "New conversation");
-    if (heading.textContent !== name) {
-      // Only the leading part shrinks in compact windows. Keep the complete
-      // title in the DOM for renaming, reports and assistive technology.
-      if (name.length > 22) {
-        const words = name.slice(-17).match(/\s\S+(?:\s\S+)?$/u)?.[0];
-        const end = words || Array.from(name).slice(-10).join("");
-        const start = document.createElement("span");
-        start.textContent = name.slice(0,-end.length);
-        heading.replaceChildren(start,end);
-      } else heading.textContent = name;
-    }
+    const prefixes = conversationTitlePrefixes(sessionItems.map(session=>session.title || "Untitled conversation"));
+    setConversationTitle(heading,name,prefixes.get(name));
+    heading.setAttribute("aria-label",name);
     heading.title = activeId ? "Rename conversation: " + heading.textContent : heading.textContent;
     const list = by("sideSessionList"), pinnedList = by("sidePinnedList");
     const oldAction = document.activeElement?.dataset.actionKey;
@@ -1804,7 +1795,7 @@
     }
     by("sideConversationPane").toggleAttribute("data-search-results",!!query);
     let refocus;
-    if (!query) renderSavedSessions(list,pinnedList);
+    if (!query) renderSavedSessions(list,pinnedList,prefixes);
     else if (searchResultChanged || chatScope.value !== "archived") {
       // Live chat status does not change archive rows. Keep their controls in
       // place so a closing reader can return focus to the hit that opened it.
@@ -2869,8 +2860,7 @@
     const staged=kinds.includes("staged"), unstaged=kinds.includes("unstaged");
     const change=kinds.includes("untracked") ? "New" : staged && unstaged ? "Both" :
       staged ? "Staged" : unstaged ? "Unstaged" : "Chat";
-    const details = change==="Both" ? "Right-click to view the staged changes or the remaining unstaged edits." :
-      kinds.join(", ");
+    const state = change==="Both" ? "Staged and unstaged" : change==="New" ? "Untracked" : change;
     if (row.dataset.change !== change) {
       row.querySelector(".tree-change")?.remove();
       const marker = document.createElement("span");
@@ -2887,8 +2877,8 @@
     }
     // The shared help popover reads the same description on hover and keyboard focus.
     row.removeAttribute("title");
-    row.setAttribute("aria-description",[change==="Both" ? "Staged and unstaged" : change,
-      details.toLowerCase()!==change.toLowerCase() && details,inChat && "changed in this chat",path].filter(Boolean).join(" · "));
+    row.setAttribute("aria-description",[state,change==="Both" && "Right-click to view the staged changes or the remaining unstaged edits.",
+      inChat && "changed in this chat",path].filter(Boolean).join(" · "));
   }
   function markEditedRows() {
     for (const row of fileTree.querySelectorAll("button[data-path]:not([aria-expanded])")) markEdited(row);

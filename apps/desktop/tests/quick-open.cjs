@@ -29,6 +29,11 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   assert.equal(await page.locator('#sideFileTitle svg[data-file-icon="code"]').count(),1);
   assert.deepEqual((await options.locator("span").allTextContents()).sort(),["examples/","src/"]);
   assert.deepEqual(await options.locator("strong mark").allTextContents(),[name,name]);
+  assert.equal(await options.first().locator("strong small").innerText(),":8000");
+  await input.press("ArrowDown");
+  assert.equal(await options.nth(1).locator(".quick-open-action kbd").innerText(),"Enter");
+  assert.equal(await options.first().locator(".quick-open-action").count(),0);
+  await input.press("ArrowUp");
   const target=page.locator("#quickOpenPreviewText .quick-line-target");
   await input.press("Alt+p");
   await target.filter({hasText:"Line 8000 in "+await options.first().getAttribute("data-path")}).waitFor();
@@ -42,6 +47,7 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   await input.fill("examples/"+name+"#L42-L46");
   await target.filter({hasText:"Line 46 in examples/"+name}).waitFor();
   assert.equal(await target.count(),5);
+  assert.equal(await options.first().locator("strong small").innerText(),":42-46");
   await input.fill("examples/"+name+":8097-8123");
   await page.locator("#quickClamp").click();
   await target.filter({hasText:"Line 8100 in examples/"+name}).waitFor();

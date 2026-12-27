@@ -99,13 +99,14 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.equal(await days.last().evaluate(day=>getComputedStyle(day).position),"sticky");
     assert.ok(await rows.last().locator("time").evaluate(time=>
       !time.textContent.includes("\n") && time.ariaLabel.endsWith(time.title)));
-    assert.equal(await rows.last().locator(".agenda-meta small").count(),2);
+    assert.equal(await rows.last().locator(".agenda-meta small").count(),1);
+    assert.ok(await rows.last().locator(".agenda-location").isVisible());
     assert.ok(await rows.evaluateAll(items=>items.every(row=>{
       const bounds=selector=>row.querySelector(selector).getBoundingClientRect();
       const left=bounds(".agenda-details strong").left;
       return bounds(".agenda-readiness").top>=bounds("time").bottom &&
         left===bounds(".schedule-prompt").left && left===bounds(".agenda-meta small").left;
-    })),"Readiness sits under the time and the title, message and project line up");
+    })),"Readiness sits under the time and the title, message and recurrence line up");
     const query=manager.locator("#workspaceScheduleQuery"), readiness=manager.locator("#workspaceScheduleReadiness");
     await query.fill("delivery release");
     assert.equal(await rows.count(),1);
@@ -397,7 +398,9 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.equal((await scheduledFollowup(projectHome,later.owner)).nextAt,later.schedule.nextAt);
     const future=rows.filter({hasText:"Tomorrow's review"});
     const preview=future.locator(".schedule-prompt");
-    await future.locator(".agenda-readiness").filter({hasText:"Chat closed"}).waitFor();
+    await future.locator(".agenda-readiness").filter({hasText:"Needs open chat"}).waitFor();
+    assert.ok(await future.evaluate(li=>li.closest("section").querySelector("h3").textContent.includes("open chat")));
+    assert.ok(await future.getByRole("button",{name:"Open chat in new tab"}).isVisible());
     await future.getByRole("button",{name:"Show full message"}).waitFor();
     assert.ok(await preview.evaluate(el=>el.clientHeight<el.scrollHeight && getComputedStyle(el).overflowY==="clip"));
     await future.getByRole("button",{name:"Show full message"}).press("Enter");

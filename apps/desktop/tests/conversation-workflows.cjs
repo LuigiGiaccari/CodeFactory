@@ -146,7 +146,9 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   assert.match(await changedRow.getAttribute("aria-description"),/^Staged and unstaged.*Right-click to view the staged changes or the remaining unstaged edits/);
   const newRow=page.locator('#sideTree [data-path="rail draft.txt"]');
   assert.equal(await newRow.getAttribute("data-change"),"New");
-  assert.match(await newRow.getAttribute("aria-description"),/^New · untracked/);
+  assert.match(await newRow.getAttribute("aria-description"),/^Untracked/);
+  assert.ok(await page.locator("#treeGitKey").isVisible());
+  assert.deepEqual(await page.locator("#treeGitKey span").allTextContents(),["Staged","Unstaged","Untracked"]);
   for (const [row,icons] of [[changedRow,["staged","rename"]],[newRow,["new-file"]]]) {
     const marker=row.locator(".tree-change");
     assert.ok(await marker.isVisible());

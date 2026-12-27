@@ -580,7 +580,8 @@ async function main() {
     repair.assertHistory(saved.messages);
     assert.equal(saved.ledger.length, 6);
     await page.waitForFunction(expected => document.querySelector("#cost").textContent === expected, repairCost);
-    await clickTool(page,"#report");
+    await page.locator("#conversationActionsToggle").click();
+    await page.locator("#troubleshoot").click();
     await page.locator("#description").fill("Review the test repair.");
     await page.getByRole("button", {name: "Save local report"}).click();
     const reportPath = page.locator("#reportDialog[open] #localReportPath");
