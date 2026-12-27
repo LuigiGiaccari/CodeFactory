@@ -277,6 +277,44 @@ module.exports=async function verifyParkedDraft(executablePath) {
     assert.equal(await prompt.inputValue(),"","The cleared history edit remains separate from the parked draft");
     await page.locator("#restoreRecalledDraft").click();
     assert.equal(await prompt.inputValue(),"My tab draft.");
+    await page.locator("#resumeRecall").click();
+    await prompt.fill("Review the supervisor note.");
+    await page.locator("#restoreRecalledDraft").click();
+    await page.locator("#new").click();
+    await page.waitForFunction(()=>!document.getElementById("sessions").value && !document.getElementById("prompt").readOnly);
+    await page.locator("#draftsToggle").click();
+    await page.locator("#draftsQuery").fill("supervisor note");
+    await page.locator("#draftsList .draft-preview").click();
+    // Deliver the host's switch result before its ready message, even on a fast machine.
+    const releaseReady=await app.evaluateHandle(({BrowserWindow},id)=>{
+      const contents=BrowserWindow.getAllWindows()[0].webContents, send=contents.send;
+      const queued=[];
+      contents.send=function(channel,message,...args) {
+        if (channel==="codefactory:response" && message.type==="ready" && message.sessionId===id) {
+          queued.push([channel,message,...args]);
+          return;
+        }
+        return send.call(this,channel,message,...args);
+      };
+      return ()=>{
+        contents.send=send;
+        for (const args of queued) send.apply(contents,args);
+      };
+    },sessionId);
+    try {
+      await page.locator("#draftPreview").getByRole("button",{name:"Resume edit",exact:true}).click();
+      await page.locator("#draftPreviewStatus").filter({hasText:"Opening conversation…"}).waitFor();
+      await page.waitForFunction(()=>document.getElementById("prompt").value==="My tab draft.");
+    } finally {
+      await releaseReady.evaluate(release=>release());
+      await releaseReady.dispose();
+    }
+    await page.locator("#draftsDialog").waitFor({state:"hidden",timeout:12000});
+    assert.equal(await page.locator("#sessions").inputValue(),sessionId);
+    assert.equal(await prompt.inputValue(),"Review the supervisor note.");
+    await page.locator("#restoreRecalledDraft").click();
+    assert.equal(await prompt.inputValue(),"My tab draft.");
+    console.log("Opening a selected prompt edit from a new chat restored the edited turn and kept the original draft separate.");
     console.log("Recalled text sent without the parked file. Return, failed send and retry preserved the draft, folded paste and mention. A secondary tab restored its draft after an edited recall.");
   } finally {
     if (app) await app.close();
