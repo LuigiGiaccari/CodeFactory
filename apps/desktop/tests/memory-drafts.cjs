@@ -23,9 +23,11 @@ module.exports = async function memoryDrafts(page,app) {
   assert.ok(await newNote.isHidden() && await text.isVisible(),"A wide empty memory opens directly in the first note");
   assert.ok(await dialog.evaluate(el=>{
     const bounds=id=>el.querySelector(id).getBoundingClientRect();
-    return bounds("#memoryScope").left===bounds("#memoryApplyMode").left &&
-      bounds("#memoryOpenFile").width<bounds("#memoryText").width;
-  }),"Scope and apply controls align and the Markdown action is compact");
+    const scope=bounds("#memoryScope"), apply=bounds("#memoryApplyMode"), note=bounds("#memoryText");
+    return scope.top===apply.top && scope.right<apply.left && apply.bottom<note.top &&
+      Math.abs(scope.left-note.left)<1 && Math.abs(apply.right-note.right)<1 &&
+      bounds("#memoryOpenFile").width<note.width;
+  }),"Scope and timing share a row aligned to the note edges and the Markdown action is compact");
   assert.ok(await dialog.locator("#memoryQuery").isHidden() && await dialog.locator("#memoryFilter").isHidden());
   assert.ok(await origin.isHidden());
   if (await dialog.locator("#memoryLevels").isHidden()) await dialog.locator("#memorySettings > summary").click();

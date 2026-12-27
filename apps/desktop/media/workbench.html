@@ -318,16 +318,19 @@
       <button id="latestInference" type="button" hidden>Latest calls</button>
       <p id="proposedThreshold" role="status" hidden></p>
       <div id="exportCallOptions" popover="auto">
-        <span id="exportCallScope"></span><span id="exportCallSelection"></span>
-        <button id="exportCallsCsv" type="button" aria-label="Save matching calls as CSV">CSV</button>
-        <button id="exportCallsMarkdown" type="button" aria-label="Save matching calls as Markdown">Markdown</button>
+        <span id="exportCallScope"></span>
+        <span id="exportCallSelection"></span>
         <fieldset id="callExportScope">
           <legend>Rows to save</legend>
-          <label><input id="matchingCallExport" name="callScope" type="radio" checked> All matching pages<span id="matchingCallCount"></span></label>
-          <label id="singleCallLabel"><input id="singleCallExport" name="callScope" type="radio"> Selected call only</label>
-          <label id="comparedCallLabel"><input id="comparedCallExport" name="callScope" type="radio"> Compared calls</label>
+          <label><input id="matchingCallExport" name="callScope" type="radio" checked> <span id="matchingCallLabel">All matching calls</span><span id="matchingCallCount"></span></label>
+          <label id="singleCallLabel"><input id="singleCallExport" name="callScope" type="radio"> <span id="singleCallName">Selected call</span></label>
+          <label id="comparedCallLabel"><input id="comparedCallExport" name="callScope" type="radio"> <span id="comparedCallName">Compared calls</span></label>
         </fieldset>
-        <small id="exportCallRows"></small>
+        <strong id="exportCallRows" role="status"></strong>
+        <div class="call-formats">
+          <button id="exportCallsCsv" type="button" aria-label="Save matching calls as CSV">CSV</button>
+          <button id="exportCallsMarkdown" type="button" aria-label="Save matching calls as Markdown">Markdown</button>
+        </div>
         <small>Excludes prompts and replies.</small>
         <span id="exportCallStatus" role="status"></span>
       </div>
@@ -337,6 +340,7 @@
         <span id="visibleInferences"></span>
         <button id="fitInferences" type="button" aria-pressed="false" aria-controls="inferenceChart" title="Fit all calls on this page into the chart" hidden>Fit all</button>
         <button id="locateInference" type="button" aria-controls="inferenceChart" title="Show the selected call in the chart"></button>
+        <button id="locatePinned" type="button" aria-controls="inferenceChart" hidden></button>
         <button id="laterFailure" type="button" aria-controls="inferenceChart" hidden></button>
         <div id="inferenceScale" aria-hidden="true" hidden><span id="inferencePeak"></span><span id="inferenceMidpoint"></span><span>0</span></div>
         <div id="inferenceLabels" aria-hidden="true"></div>
@@ -478,6 +482,7 @@
           <span id="draftItemsCount" aria-live="polite"></span>
           <span id="draftFileCost"></span>
           <span id="draftFileNames"></span>
+          <span id="draftFileOthers"></span>
           <span id="draftLargestFile"></span>
           <span id="pasteReferencePreview" role="status"></span>
           <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg>
@@ -584,7 +589,10 @@
               <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 16 5v4.5c0 3.3-2.1 5.9-6 8-3.9-2.1-6-4.7-6-8V5z"/></svg>
               <span class="permission-summary">Permissions</span>
             </button>
-            <button id="models" type="button" aria-label="Choose model" aria-haspopup="dialog" aria-controls="modelDialog"><span id="modelLabel">Automatic model</span><span class="disclosure-arrow" aria-hidden="true"></span></button>
+            <button id="models" type="button" aria-label="Choose model" aria-haspopup="dialog" aria-controls="modelDialog">
+              <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 17 6v8l-7 4-7-4V6zM3 6l7 4 7-4M10 10v8"/></svg>
+              <span id="modelLabel">Automatic model</span><span class="disclosure-arrow" aria-hidden="true"></span>
+            </button>
           </div>
           <div id="composerInfo">
             <div class="composer-usage" role="group" aria-label="Context and spending">
@@ -648,6 +656,7 @@
 </template>
 <template id="desktopRulesLayout">
   <div class="decision-body">
+    <div id="rulesFolder" hidden></div>
     <div class="rule-lookup"></div>
     <h3>Sources in precedence order</h3>
   </div>
@@ -706,8 +715,11 @@
         <div class="memory-editor-body">
           <button type="button" id="memoryBack">‹ Back to notes</button>
           <h3 id="memoryEditorHeading">New note</h3>
-          <label id="memoryScopeField">Scope <select id="memoryScope" aria-label="Memory scope"></select></label>
-          <label>Apply note <select id="memoryApplyMode" aria-label="Apply note"><option value="relevant">When relevant</option><option value="always">Always apply</option></select></label>
+          <div class="memory-scope-row">
+            <label id="memoryScopeField">Save in <select id="memoryScope" aria-label="Memory scope"></select></label>
+            <label>When to apply <select id="memoryApplyMode" aria-label="Apply note"><option value="relevant">When relevant</option><option value="always">Always apply</option></select></label>
+          </div>
+          <label for="memoryText">Note</label>
           <textarea id="memoryText" aria-label="Note" rows="7" maxlength="8000"></textarea>
           <button type="button" id="memoryOpenFile">Open Markdown file</button>
           <button type="button" id="memoryOrigin" hidden>Open source turn</button>

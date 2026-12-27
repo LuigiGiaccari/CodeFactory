@@ -697,7 +697,9 @@ export function createChatHost(api) {
         if (!workspace) throw Error("Choose a workspace to inspect its instructions.");
         const instance = await getEngine();
         const paths = message.path ? [message.path] : undefined;
-        post("ruleSources",await instance.effectiveRules({workspace,sessionId,paths}));
+        const folder=workspace;
+        const rules=await instance.effectiveRules({workspace:folder,sessionId,paths});
+        if (workspace===folder) post("ruleSources",{...rules,folder});
       } else if (message.type === "setMode") {
         if (message.conversationKey && message.conversationKey !== conversationKey) return;
         if (!["act","ask","plan"].includes(message.mode)) throw Error("Choose a conversation mode.");

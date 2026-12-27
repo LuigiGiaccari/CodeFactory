@@ -3384,6 +3384,7 @@ function workflowUI(by,post) {
   });
   function loadRules() {
     by("ruleSources").replaceChildren();
+    if (by("rulesFolder")) by("rulesFolder").hidden=true;
     by("rulesDialog").querySelector("[role=status]").textContent="Loading instructions…";
     post("rules",{path:by("rulesPath").value.trim()});
   }
@@ -3413,13 +3414,21 @@ function workflowUI(by,post) {
       by("workflowState").textContent=[m.tree,m.state.compactionCount ? "Compactions: "+m.state.compactionCount : ""].filter(Boolean).join(" · ");
     } else if (m.type==="ruleSources") {
       if (!by("rulesDialog").open) return;
-      by("ruleSources").replaceChildren(...m.sources.map(source=>{
+      if (m.folder && by("rulesFolder")) {
+        const crumb=by("rulesFolder");
+        crumb.hidden=false;
+        crumb.title=m.folder;
+        crumb.textContent="Workspace  /  "+(m.folder.split(/[\\/]/).filter(Boolean).at(-1) || m.folder);
+        by("rulesPath").placeholder="Current conversation · enter a relative path to inspect";
+      }
+      by("ruleSources").replaceChildren(...m.sources.map((source,index)=>{
         const item=document.createElement("li");
         const scope=source.kind==="user"?"Personal":source.scope==="."?"Workspace root":source.scope;
         if (typeof fileGlyph==="function") {
           const path=document.createElement("strong"), label=document.createElement("span");
           path.textContent=source.path;
-          label.textContent=scope;
+          const order=m.sources.length>1 && (index===0 ? "Applied first" : index===m.sources.length-1 ? "Applied last" : "");
+          label.textContent=[scope,order].filter(Boolean).join(" · ");
           item.append(fileGlyph(source.path),path,label);
         } else item.textContent=source.path+" · "+scope;
         return item;

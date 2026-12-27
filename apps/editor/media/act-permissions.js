@@ -29,6 +29,7 @@ function actPermissionControls(by, post) {
     const name="Permissions · "+summary;
     const badge=trigger.lastElementChild;
     if (badge?.classList.contains("permission-summary")) {
+      trigger.dataset.allowed=String(enabled.length);
       badge.textContent=!enabled.length ? "Ask first" : enabled.length===categories.length ? "Full auto" :
         enabled.length===1 ? "Auto "+enabled[0][2] : enabled.length+" allowed";
       trigger.setAttribute("aria-label",name);
@@ -44,7 +45,11 @@ function actPermissionControls(by, post) {
     full.checked = count === categories.length;
     full.indeterminate = !segmented && count > 0 && !full.checked;
     if (segmented) {
-      for (const [, input] of categories) by(input.id+"Ask").checked = !input.checked;
+      by("permissionCount").textContent=count+" automatic · "+(categories.length-count)+" ask";
+      for (const [key,input] of categories) {
+        by(input.id+"Ask").checked=!input.checked;
+        input.closest?.(".permission-row")?.toggleAttribute("data-changed",input.checked!==previous[key]);
+      }
     }
     apply.disabled = !previous || !categories.some(([key, input]) => input.checked !== previous[key]);
     const summary=by("permissionSummary");

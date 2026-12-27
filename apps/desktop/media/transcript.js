@@ -309,7 +309,8 @@ function createDesktopTranscript(chat, openRestart) {
     }
     grid.addEventListener("dblclick",inspect);
     read.title="Read the active or first visible row. Double-click any row for details.";
-    toolbar.append(close,restore,toggle,read,resetView,panel);
+    toolbar.append(toggle,read,restore,close,panel);
+    wrapper.querySelector(".table-toolbar").append(resetView);
     let matchingRows;
     let groups=[], total=0, index=0, activeRow;
     function move(step) {
@@ -383,7 +384,7 @@ function createDesktopTranscript(chat, openRestart) {
     const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:"base"});
     const sortStatus=element("span","table-sort-order");
     sortStatus.setAttribute("role","status");
-    toolbar.insertBefore(sortStatus,panel);
+    toolbar.insertBefore(sortStatus,close);
     function sortRows(col,order) {
       const current=Array.from(body.rows);
       const dir=order==="ascending" ? 1 : -1;
@@ -458,6 +459,7 @@ function createDesktopTranscript(chat, openRestart) {
     dialog.addEventListener("cancel",rememberPosition);
     close.addEventListener("click",rememberPosition,{capture:true});
     dialog.addEventListener("close",()=>{
+      resetView.remove();
       wrapper.removeEventListener("scroll",rememberPosition);
       const sorted=headers.find(cell=>cell.getAttribute("aria-sort")!=="none");
       view.sorted=sorted?.cellIndex;
@@ -541,6 +543,19 @@ function createDesktopTranscript(chat, openRestart) {
       if (edge===undefined) return;
       wrapper.scrollLeft=step ?? start + sign*Math.min(Math.abs(edge-start),Math.max(1,available-24));
     }
+    wrapper.addEventListener("keydown",event=>{
+      if (event.target!==wrapper || event.defaultPrevented || event.isComposing ||
+          event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (event.key!=="ArrowLeft" && event.key!=="ArrowRight") return;
+      event.preventDefault();
+      pageColumns(event.key==="ArrowLeft" ? -1 : 1);
+    });
+    // Adding the sortable headers changes column widths. Restore an aligned
+    // page by its leading column, leaving manual pans within a cell alone.
+    function alignedColumn() {
+      const start=columns[0].getBoundingClientRect().right;
+      return Array.from(columns).findIndex((cell,i)=>i>0 && Math.abs(cell.getBoundingClientRect().left-start)<=1.1);
+    }
 
     // The first column stays pinned, even when columns in the middle scroll out.
     function showColumns() {
@@ -593,6 +608,10 @@ function createDesktopTranscript(chat, openRestart) {
       const spacer = element("div","table-spacer");
       spacer.style.height = wrapper.offsetHeight+"px";
       const {scrollTop,scrollLeft} = wrapper;
+      const column=alignedColumn();
+      // Reopen where the reader left off, unless they moved in chat since.
+      if (view.inlineLeft!==scrollLeft) delete view.left;
+      view.inlineLeft=scrollLeft;
       wrapper.replaceWith(spacer);
       spacer.after(dialog);
       dialog.append(tableSearch(dialog,grid,wrapper,close,setCopyRows,view,resetColumns,selectedColumns),wrapper);
@@ -609,8 +628,9 @@ function createDesktopTranscript(chat, openRestart) {
       };
       dialog.showModal();
       dialog.dispatchEvent(new Event("restore-view"));
-      columnStops();
-      wrapper.scrollTo(view.left ?? scrollLeft,view.top ?? scrollTop);
+      const {stops}=columnStops();
+      const start=column>0 ? stops[Math.min(column-1,stops.length-1)] : scrollLeft;
+      wrapper.scrollTo(view.left ?? start,view.top ?? scrollTop);
       if (!view.open) wrapper.focus({preventScroll:true});
     };
     const trigger = element("button","transcript-copy","Copy table");

@@ -156,7 +156,7 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
   // Model and precise time remain available on focus and hover via aria-description.
   const compact = time && quiet && !location && !row.lineChanges;
   button.classList.toggle("side-chat-compact",!!compact);
-  const needsReview = !row.status && !row.reviewed && !!reviewLabels[row.outcome];
+  const needsReview = needsConversationReview(row);
   const reviewHint=needsReview && (row.outcome==="complete" ? reviewLabels.complete : reviewLabels[row.outcome]+" · Needs review");
   const signature = JSON.stringify([symbol,label,quiet,reviewHint,!!draftHelp,marker?.textContent,row.replyModel,location,row.lineChanges,compact,time,updated]);
   if (meta.dataset.signature !== signature || (marker && !meta.contains(marker))) {
@@ -237,9 +237,12 @@ function filterConversationRows(saved,active,filter) {
 }
 
 const reviewLabels = {failed:"Failed",cancelled:"Stopped",complete:"Ready for review"};
+function needsConversationReview(row) {
+  return !row.status && !row.reviewed && !!reviewLabels[row.outcome];
+}
 function reviewRows(saved,active) {
   const live = active.filter(row=>row.status && row.status !== "Open");
-  return [...live,...saved.filter(row=>!row.status && !row.reviewed && reviewLabels[row.outcome])];
+  return [...live,...saved.filter(needsConversationReview)];
 }
 function reviewKind(row) {
   return ({"Approval needed":"approval","Answer needed":"answer",Running:"running"})[row.status] || row.outcome;
@@ -304,7 +307,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   const newSection = by("sideNewSection"), sectionHeading = newSection.parentElement;
   function placeSectionAction() {
     const focused = document.activeElement === newSection;
-    if (compact.matches) by("sideProjectsPane").moveBefore(newSection,by("projectList"));
+    if (compact.matches) by("sideProjectActions").moveBefore(newSection,null);
     else sectionHeading.moveBefore(newSection,null);
     newSection.textContent = compact.matches ? "+ New custom section" : "+";
     if (focused && !newSection.offsetHeight) by("sideProjects").focus();
@@ -1240,7 +1243,10 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const activity=document.createElement("span");
     activity.className="side-group-activity";
     activity.setAttribute("aria-hidden","true");
-    button.append(activity);
+    const review=document.createElement("span");
+    review.className="side-group-review";
+    review.setAttribute("aria-hidden","true");
+    button.append(activity,review);
     header.append(button);
     const add = id && !section && newProjectConversationButton(id,() => { closeDrawer(); by("prompt").focus(); });
     if (add) header.append(add);
@@ -1269,9 +1275,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     };
     function showRows(empty,rows) {
       const counts=groupActivity(rows);
-      const summary=counts.map(([kind,count])=>count+" "+kind).join(" · ");
+      const pending=id && !section ? rows.filter(needsConversationReview).length : 0;
+      const summary=counts.map(([kind,count])=>count+" "+kind).concat(pending ? [pending+" to review"] : []).join(" · ");
       if (summary!==activity.dataset.summary) {
         activity.dataset.summary=summary;
+        review.textContent=pending ? pending+" to review" : "";
         activity.replaceChildren(...counts.map(([kind,count])=>{
           const label=document.createElement("span");
           label.dataset.kind=kind;

@@ -112,7 +112,13 @@ body > header {
 .model-rate { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; text-align:end; font-variant-numeric:tabular-nums }
 .model-rate-tier { display:block; font-size:var(--type-meta) }
 .model-rate-units { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
-.model-choice > .model-price[data-tier=free] { color:var(--model-accent); font-weight:600 }
+.model-choice > .model-price[data-tier=free] {
+  display:flex; align-items:center; justify-content:center; gap:6px; color:var(--model-accent); font-weight:600;
+}
+.model-price[data-tier=free]::before, .model-price[data-tier=free]::after {
+  content:""; flex:1; max-width:20px; height:1px; background:currentColor; opacity:.5;
+}
+.model-rate [data-spacer]::after { content:attr(data-spacer) / ""; visibility:hidden }
 .model-limit .model-unit { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
 .model-limit { font-size:.88em; font-variant-numeric:tabular-nums }
 .model-capacity[data-unknown=true] .model-limit { font-weight:600 }
@@ -176,6 +182,7 @@ body > header {
   margin:0; border-radius:4px; background:var(--side-selected); padding:3px 7px;
   color:var(--accent); font:500 var(--type-meta) var(--ui);
 }
+#scheduleDialog #scheduleDraftStatus { color:var(--secondary); background:var(--field) }
 #scheduleDialog:has(#scheduleForm[hidden]) #scheduleDraftStatus { display:none }
 #scheduleDialog p { margin:0; color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
 #scheduleDialog p:empty, #scheduleDialog .schedule-existing:has(#editSchedule[hidden]), #scheduleForm:has(#cancelScheduleEdit:not([hidden])) #dismissSchedule { display:none }
@@ -190,7 +197,7 @@ body > header {
 .interval-conversion { font-size:var(--type-meta); color:var(--secondary) }
 .interval-conversion button {padding:3px 6px; margin:2px; font-size:inherit}
 #scheduleDialog #schedulePreview { color:var(--secondary); white-space:pre-line; overflow-wrap:anywhere }
-#scheduleDialog #schedulePreview::first-line, #workspaceSchedulePreview::first-line { color:var(--accent); font-weight:600 }
+#scheduleDialog #schedulePreview::first-line, #workspaceSchedulePreview::first-line { color:var(--text); font-size:var(--type-body,14px); font-weight:600 }
 #scheduleDialog #scheduledDetails { white-space:pre-wrap; overflow:auto; padding:14px 16px; font:400 var(--type-control) var(--ui); color:var(--text) }
 #scheduleDialog #scheduleStatus { padding:6px 16px; overflow:auto; max-height:18vh; color:var(--text) }
 #scheduleDialog .schedule-guidance { flex-basis:100%; font:400 var(--type-meta) var(--ui); color:var(--secondary) }
@@ -204,6 +211,11 @@ body > header {
 #actPermissionsDialog:has(#cancelPermissions:disabled) #dismissPermissions { display:none }
 #permissionScope { margin:4px 0 6px }
 #permissionScopeHint { margin:0 0 10px; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+#permissionFields legend { width:100% }
+#permissionCount { float:right; color:var(--secondary); font-weight:400 }
+#permissionFields .permission-row[data-changed] > span::after {
+  content:" · Changed"; color:var(--accent); font-size:var(--type-meta)
+}
 #permissionFields .permission-row {
   display:grid; grid-template-columns:minmax(0,1fr) repeat(2,3.8rem); align-items:center;
   border-top:1px solid var(--side-edge); padding:3px 0;
@@ -218,9 +230,16 @@ body > header {
 .permission-row input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer }
 #permissionFields .permission-row label:hover { background:var(--hover); color:var(--text) }
 #permissionFields .permission-row label:has(:checked) {
-  color:var(--accent); background:var(--side-selected); border-color:currentColor; font-weight:600; z-index:1;
+  color:var(--text); background:var(--hover); border-color:var(--border); font-weight:600; z-index:1;
 }
-#permissionFields .permission-row label:has(:checked)::before {
+#permissionFields .permission-row label:first-of-type:has(:checked)::before {
+  content:""; width:11px; height:13px; background:currentColor;
+  clip-path:polygon(50% 0,100% 16%,92% 68%,50% 100%,8% 68%,0 16%,50% 0,50% 13%,14% 25%,20% 62%,50% 85%,80% 62%,86% 25%,50% 13%);
+}
+#permissionFields .permission-row label:last-of-type:has(:checked) {
+  color:var(--on-accent); background:var(--accent); border-color:var(--accent);
+}
+#permissionFields .permission-row label:last-of-type:has(:checked)::before {
   content:""; width:4px; height:8px; border:solid currentColor; border-width:0 2px 2px 0;
   transform:translateY(-1px) rotate(45deg);
 }
@@ -293,6 +312,8 @@ body > header {
 }
 .git-review-runbar button { padding:5px 9px; min-height:34px; font-size:var(--type-control) }
 #gitReviewNextBatch { margin-inline-end:auto }
+#gitBatchScope { flex-basis:100%; text-align:right; font:500 var(--type-meta) var(--ui); color:var(--text); font-variant-numeric:tabular-nums }
+#gitBatchScope:empty { display:none }
 #gitReviewConfirmText details { max-height:20dvh; overflow:auto; overflow-wrap:anywhere; margin-block:5px }
 #gitReviewConfirmText summary { cursor:pointer; color:var(--accent) }
 @media (max-height:720px), (max-width:680px) {
@@ -328,17 +349,29 @@ body > header {
 #gitReviewFiles .git-parts-toggle::after { content:"▾" / ""; margin-inline-start:5px }
 #gitReviewFiles .git-parts-toggle[aria-expanded=true]::after { content:"▴" / "" }
 #gitReviewFiles .git-parts-toggle:is(:hover,:focus-visible,[aria-expanded=true]) { background:var(--hover) }
+#gitReviewFiles .git-change:has(.git-deferred) .git-parts-toggle { color:light-dark(#8a4904,#ffc16a) }
+#gitReviewFiles .git-change[data-grouped] .git-file-name small { display:none }
+#gitReviewFiles .git-change[data-directory]::before {
+  content:attr(data-directory); grid-column:1/-1; grid-row:1; color:var(--secondary);
+  font:500 var(--type-meta) var(--ui); overflow-wrap:anywhere; cursor:default;
+}
+#gitReviewFiles .git-change[data-directory] > :is(.git-file-name,.git-parts-toggle,span:last-of-type) { grid-row:2 }
+#gitReviewFiles .git-change[data-included] { padding-block:2px; min-height:32px }
+#gitReviewFiles .git-change[data-included] > span:last-of-type { display:none }
 @media(max-width:680px) {
   #gitReviewFiles .git-change { grid-template-columns:auto 5em minmax(0,1fr) auto }
   #gitReviewFiles .git-change > span:last-of-type { grid-column:3/-1; grid-row:2; max-width:none }
   #gitReviewFiles .git-change > span:last-of-type:empty { display:none }
   #gitReviewFiles .git-parts-toggle { grid-column:4 }
+  #gitReviewFiles .git-change[data-directory] > span:last-of-type { grid-row:3 }
 }
 @media(max-width:480px) {
   #gitReviewFiles .git-change { grid-template-columns:auto minmax(0,1fr) auto }
   #gitReviewFiles .git-file-name { grid-column:2/-1; grid-row:2 }
   #gitReviewFiles .git-change > span:last-of-type { grid-column:2/-1; grid-row:3 }
   #gitReviewFiles .git-parts-toggle { grid-column:3 }
+  #gitReviewFiles .git-change[data-directory] > .git-file-name { grid-row:3 }
+  #gitReviewFiles .git-change[data-directory] > span:last-of-type { grid-row:4 }
 }
 #gitReviewFiles .review-displaced { outline:2px solid var(--accent); outline-offset:-2px }
 #gitReviewFiles .git-parts .review-patch { white-space:pre-wrap; overflow-wrap:anywhere; max-height:52vh; padding:0; font:var(--type-code)/1.45 var(--mono); user-select:text }
@@ -359,6 +392,14 @@ body > header {
 }
 #gitReviewSummary button:hover { background:var(--hover) }
 #gitReviewLimits { font:400 var(--type-meta)/1.5 var(--ui); font-variant-numeric:tabular-nums }
+@media(max-height:680px) {
+  #gitReviewDialog .git-review-controls { padding-block:6px }
+  #gitReviewDialog #gitReviewSummary { font-size:var(--type-meta) }
+  #gitReviewDialog #gitReviewLimits { margin:2px 0 6px }
+  #gitReviewDialog .git-review-runbar { padding-block:5px; gap:4px 6px }
+  #gitReviewDialog .git-review-runbar button { padding:4px 7px; min-height:30px; font-size:var(--type-meta) }
+  #gitReviewFiles .git-change[data-included] .git-parts-toggle { padding-block:2px; min-height:24px }
+}
 #routerDialog #routerOrder { max-height:clamp(7rem,calc(100dvh - 322px),23rem); scrollbar-gutter:stable }
 #customizationsDialog { padding:0 16px 12px; border-radius:12px }
 #customizationsDialog .decision-heading { margin-inline:-16px }
@@ -992,6 +1033,7 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #rulesDialog { width:min(38rem,calc(100vw - 24px)); max-width:calc(100vw - 24px); font:400 var(--type-control) var(--ui) }
 #rulesDialog h3 { margin:16px -16px 0; padding:9px 16px; background:var(--field); color:var(--secondary); font:600 var(--type-meta) var(--ui) }
 #rulesDialog:not(:has(#ruleSources li)) h3, #rulesDialog [role=status]:empty { display:none }
+#rulesFolder { font-weight:600; color:var(--accent); overflow-wrap:anywhere; margin-bottom:8px }
 #ruleSources { counter-reset:source; margin:0; padding:0 }
 #ruleSources li { display:grid; grid-template-columns:2ch auto minmax(0,1fr) fit-content(40%); align-items:center; gap:10px; padding:12px 0; overflow-wrap:anywhere }
 #ruleSources li::before { counter-increment:source; content:counter(source, decimal-leading-zero); font-variant-numeric:tabular-nums }
@@ -1114,8 +1156,10 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #memoryEditor,.memory-editor-body { display:flex; flex-direction:column }
 .memory-editor-body { flex:1 1 auto; gap:10px }
 #memoryEditor #memoryText { flex:1; min-height:9rem; width:100%; margin:0; resize:vertical; font:400 var(--type-body) var(--ui); padding:10px }
-.memory-editor-body > label { display:grid; grid-template-columns:6rem minmax(0,13rem); gap:8px; align-items:center }
-.memory-editor-body > label select { min-width:0 }
+.memory-scope-row { display:flex; flex-wrap:wrap; gap:10px }
+.memory-scope-row label { display:grid; flex:1 1 13rem; min-width:0; gap:4px; font-size:var(--type-control) }
+.memory-scope-row select { width:100%; min-width:0; text-overflow:ellipsis }
+.memory-editor-body > label[for="memoryText"] { margin-bottom:-5px; font-size:var(--type-control) }
 #memoryOpenFile { align-self:flex-start; border:0; background:transparent; color:var(--secondary); padding:3px 0; text-decoration:underline; text-underline-offset:3px }
 #memoryOpenFile:hover { color:var(--accent) }
 .memory-actions { flex:none; padding:10px 16px; border-top:1px solid var(--side-edge); flex-wrap:wrap }
@@ -1410,7 +1454,11 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
   font:inherit; font-variant-numeric:tabular-nums; text-align:center }
 #callNavigation #callNumber::-webkit-inner-spin-button { appearance:none }
 #callNavigation #callNumber:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
-#callComparison:not([hidden]) { display:grid;  grid-template-columns:auto repeat(3,minmax(0,1fr)); align-items:baseline; gap:3px 8px; padding:7px; background:var(--field); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; border-left:3px solid var(--accent) }
+#callComparison:not([hidden]) { display:grid; width:100%; box-sizing:border-box; grid-template-columns:minmax(5rem,1.04fr) repeat(2,minmax(0,1.27fr)) minmax(0,.82fr); align-items:baseline; gap:3px 8px; padding:7px; background:var(--field); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; border-left:3px solid var(--accent) }
+#callComparison:not([hidden]):not(:has(strong)) { display:block }
+#callComparison > :is(strong,span):not(:nth-child(4n+1)) { text-align:right }
+#callComparison > strong { border-bottom:1px solid var(--side-edge); padding-bottom:4px }
+#callComparison > strong:nth-child(3) { color:var(--accent) }
 #callExportScope { margin:0; border:0; padding:0; min-width:0; order:-1 }
 #callExportScope label { display:flex; gap:6px; align-items:center; min-height:25px }
 #callExportScope label:has(:disabled) { color:var(--secondary) }
@@ -1428,7 +1476,14 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
   background:var(--surface); border:1px solid var(--side-edge); border-radius:8px; padding:10px;
   font-size:var(--type-meta); overflow-wrap:anywhere }
 #exportCallScope { font-weight:600 }
-#exportCallSelection { color:var(--accent) }
+#exportCallSelection:empty { display:none }
+#exportCallRows { color:var(--accent) }
+#exportCallOptions[data-inline] {
+  display:grid; gap:5px; background:var(--field); border-radius:8px; padding:10px;
+  font-size:var(--type-control); overflow-wrap:anywhere; margin-block:6px
+}
+.call-formats { display:flex; flex-wrap:wrap; gap:6px }
+.call-formats button { flex:1 1 auto }
 #exportCallOptions button { font:500 var(--type-meta) var(--ui); text-align:left; min-height:28px; padding:3px 8px }
 #exportCallOptions small { color:var(--secondary); font-size:inherit }
 #exportCallStatus:empty { display:none }
@@ -1459,6 +1514,14 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 }
 #inferenceLabels { flex-basis:100%; margin-inline-start:var(--inference-axis,0px); position:relative; pointer-events:none; z-index:1 }
 #inferenceLabels span { position:absolute; white-space:nowrap; line-height:20px }
+#inferenceLabels .pinned::before {
+  content:""; display:inline-block; width:12px; height:12px; vertical-align:-1px; margin-right:3px;
+  background:currentColor; clip-path:polygon(24% 0,76% 0,76% 14%,69% 14%,69% 48%,88% 63%,88% 72%,55% 72%,50% 100%,45% 72%,12% 72%,12% 63%,31% 48%,31% 14%,24% 14%)
+}
+#inferenceChart button[data-pinned] { box-shadow:inset 0 0 0 2px var(--accent) }
+#inferenceChart[data-layout="chart"] button[data-pinned]::after {
+  content:""; position:absolute; inset:auto 0 0; height:4px; background:var(--accent); border-top:1px solid var(--canvas)
+}
 #inferenceLabels .failed { color:var(--review-error); font-weight:600 }
 #inferenceLabels .selected { color:var(--on-accent); background:var(--accent); border-radius:4px; padding-inline:5px; font-weight:600 }
 #inferenceLabels .selected.failed { color:var(--canvas); background:var(--review-error) }
@@ -1752,13 +1815,13 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #suggestionRow #jumpLatest:hover { background:var(--hover) }
 #starter #useFollowup {
   flex:1; min-width:0; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 8px; align-items:center;
-  padding:7px 10px; border-radius:7px; text-align:start; white-space:normal; max-height:min(35vh,16rem); overflow:auto;
+  padding:7px 10px; border-radius:7px; text-align:start; white-space:normal;
   color:var(--text);
 }
 #starter #useFollowup:hover { background:color-mix(in srgb,var(--accent) 14%,var(--surface)) }
 #suggestionCaption { display:none }
 .new-conversation #suggestionCaption, #suggestionOrigin:not([hidden]) { display:block; color:var(--accent); font:600 var(--type-meta) var(--ui) }
-#suggestionText { grid-column:1; overflow-wrap:anywhere; white-space:pre-wrap; font:400 var(--type-control) var(--ui) }
+#suggestionText { grid-column:1; overflow-wrap:anywhere; white-space:pre-wrap; text-wrap-style:balance; font:400 var(--type-control) var(--ui) }
 .suggestion-key { grid-column:2; grid-row:1 / 3; color:var(--secondary); white-space:nowrap; font:500 var(--type-meta) var(--ui) }
 #useFollowup kbd { padding:0 4px; background:var(--field); border:1px solid var(--side-edge); border-radius:4px; font:500 var(--type-meta) var(--ui) }
 #suggestionRow #regenerateFollowup:not([hidden]) { display:inline-flex; align-items:center; gap:4px }
@@ -1800,6 +1863,8 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   font:400 var(--type-meta) var(--ui); color:var(--secondary);
 }
 #draftFileNames { flex-shrink:8; border-inline-start:1px solid var(--side-edge); padding-inline-start:9px }
+#draftFileOthers { flex:none; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
+#draftFileOthers:empty { display:none }
 #draftFileNames:empty, #draftLargestFile:empty, #draftItemsToggle[aria-expanded=false] #draftLargestFile { display:none }
 #draftItemsToggle[aria-expanded="true"] .ui-icon { transform:rotate(180deg) }
 .draft-items-header:has(#draftItemsToggle:not([hidden])) + #draftItems { max-height:min(12rem,24vh); overflow:auto; margin-block-start:4px }
@@ -1890,7 +1955,9 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 }
 .composer-options :is(select,button) { min-height:31px; background:var(--field); border-color:var(--side-edge); border-radius:0 }
 .composer-options #mode { border-radius:6px 0 0 6px }
-.composer-options #models { border-radius:0 6px 6px 0 }
+.composer-options #mode:has(+ #actPermissions[hidden]), .composer-options #models { border-radius:6px }
+.composer-options #models { margin-inline-start:6px }
+.composer-options #models .ui-icon { width:14px; height:14px; order:-1 }
 .composer-options button { margin-inline-start:-1px }
 .composer-options button:hover:enabled { color:var(--text); background:var(--hover) }
 .composer-options option { color:var(--text); background:var(--surface) }
@@ -1918,7 +1985,7 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #openInsights[data-over-budget="true"] { color:var(--review-error); border-color:currentColor }
 .composer-options #actPermissions {
   display:inline-flex; align-items:center; gap:4px; flex:none; padding-inline:5px;
-  font:500 var(--type-meta) var(--ui);
+  font:500 var(--type-meta) var(--ui); border-radius:0 6px 6px 0;
 }
 .composer-options #actPermissions .ui-icon { width:13px; height:13px }
 body #actPermissions[data-automatic="true"] { color:var(--mode-color); border-color:currentColor }
@@ -2186,21 +2253,26 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   #composerInfo .composer-usage button { padding-inline:3px }
 }
 @container composer-options (max-width:20rem) {
-  #models[data-compact]:not([data-compact=""]) { width:6.5rem; font-size:0 }
-  #models[data-compact]:not([data-compact=""])::before { content:attr(data-compact) / ""; font:500 .8rem/1 var(--ui) }
+  #models[data-compact]:not([data-compact=""]) { width:8.5rem; container:compact-model / inline-size; font-size:0 }
+  #models[data-compact]:not([data-compact=""])::before { content:attr(data-compact) / ""; font:500 .8rem/1 var(--ui); overflow:hidden; text-overflow:ellipsis }
   #models[data-compact]:not([data-compact=""]) #modelLabel { display:none }
 }
-@container composer-options (max-width:16.5rem) {
-  #actPermissions .ui-icon { display:none }
+/* The permission summary varies by policy. Measure the actual model control
+   before adding the second word beside its icon and disclosure arrow. */
+@container compact-model (min-width:7rem) {
+  #models[data-compact="Auto"]:not([data-compact=""])::before { content:"Auto model" / "" }
 }
-@container composer-options (max-width:14rem) {
-  .composer-options #actPermissions { justify-content:center; width:30px }
-  .composer-options #actPermissions .ui-icon { display:block }
+@container composer-options (max-width:17rem) {
+  .composer-options #actPermissions { justify-content:center; width:30px; gap:1px; padding-inline:2px }
+  #actPermissions[data-allowed]::after { content:attr(data-allowed) / ""; font:600 11px var(--ui); color:var(--accent) }
   #actPermissions .permission-summary { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
 }
 @container composer-options (max-width:12rem) {
-  .composer-options #models { width:auto; flex:1; padding-inline:3px; gap:2px }
+  .composer-options #models { flex:1; padding-inline:3px; gap:2px }
   .composer-options #mode { padding-inline:3px }
+}
+@container composer-options (max-width:10rem) {
+  #models .disclosure-arrow { display:none }
 }
 @media (max-width:620px) and (max-height:520px) {
   .conversation-heading { flex-basis:4rem }
@@ -2431,6 +2503,21 @@ body #actPermissions[data-automatic="true"]::before { content:none }
    already has a separate unread dot, and a draft can have its own pencil. */
 #openConversationTabs .side-status-icon:is([data-status="complete"],[data-status="saved"],[data-status="open"]) { display:none }
 #openConversationTabs .unread .tab-title { font-weight:700 }
+/* With multiple chats the active tab already names the conversation.
+   Keep the workspace, job monitor and header actions on one line. */
+@media (max-height:640px) {
+  body:has(#openConversationTabs > span:nth-child(2)) > header:not(:has(#restartLinks:not([hidden]))) {
+    min-height:42px; padding-block:4px;
+    & .conversation-heading { display:flex; align-items:center; gap:5px }
+    & #workspaceMenuToggle { min-width:0 }
+    & .conversation-title-row { flex:none }
+    & .conversation-title-row h1 { display:none }
+  }
+  #openConversationTabs:has(> span:nth-child(2)) > span:has([aria-selected=true]):has(.close-conversation-tab:not([hidden])) {
+    max-width:max(22.5rem,100cqi - 20rem); flex-shrink:.25;
+  }
+  #openConversationTabs:has(> span:nth-child(2)) [aria-selected=true] .tab-title { font-weight:600 }
+}
 #conversationTabBar button:hover { color:var(--fg); background:var(--hover) }
 #openConversationTabs :is(.close-conversation-tab,.close-background-tab) {
   flex:none; width:26px; padding:0; margin-inline-end:3px; font-size:1rem;

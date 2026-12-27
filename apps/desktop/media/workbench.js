@@ -238,7 +238,7 @@ function attachmentTextPreview(source,toggle,rendered) {
 function draftItemDisclosure(by) {
   const toggle = by("draftItemsToggle"), panel = by("draftItems");
   const attachments = by("attachment"), excerpts = by("pastedText");
-  let draft, expanded = false, items = [];
+  let draft, expanded = false, items = [], largestId;
   function render() {
     const total = items.length, pastes = excerpts.childElementCount;
     const selections = items.filter(item=>item.kind==="selection");
@@ -260,13 +260,12 @@ function draftItemDisclosure(by) {
     ].filter(Boolean).join(" · ");
     const count = by("draftItemsCount");
     if (count.textContent !== label) count.textContent = label;
-    // Keep the count and estimate first. Use the same disambiguated paths
-    // as the chips, prioritizing files whose basenames would be ambiguous.
+    // Fall back to the first file until all token estimates are available.
     const names = grouped && files===total && !pastes && !expanded ? items.map(item=>item.name) : [];
-    const groups = Map.groupBy(names,name=>name.split(/[\\/]/).at(-1));
-    const pair = [...groups.values()].find(group=>group.length>1);
-    by("draftFileNames").textContent = (pair || names).slice(0,2).join(" · ");
-    toggle.setAttribute("aria-describedby",expanded ? "draftFileCost draftLargestFile" : "draftFileCost draftFileNames");
+    const largest=names.length && items.find(item=>item.id===largestId);
+    by("draftFileNames").textContent = largest?.name || names[0] || "";
+    by("draftFileOthers").textContent = names.length>1 ? "+"+(names.length-1) : "";
+    toggle.setAttribute("aria-describedby",expanded ? "draftFileCost draftLargestFile" : "draftFileCost draftFileNames draftFileOthers");
     toggle.title = [label,...names].join("\n");
     if (!grouped && document.activeElement===toggle) by("prompt").focus();
     toggle.hidden = !grouped;
@@ -276,10 +275,18 @@ function draftItemDisclosure(by) {
   toggle.onclick = () => { expanded = !expanded; render(); };
   // Paste edits, undo and draft restoration rebuild the excerpt rows independently of files.
   new MutationObserver(render).observe(excerpts,{childList:true});
-  return (key,next) => {
-    if (draft!==key) { draft=key; expanded=false; }
-    items=next;
-    render();
+  return {
+    update(key,next) {
+      if (draft!==key) { draft=key; expanded=false; }
+      items=next;
+      largestId=undefined;
+      render();
+    },
+    setLargest(id) {
+      if (id===largestId) return;
+      largestId=id;
+      render();
+    }
   };
 }
 
@@ -571,7 +578,7 @@ function attachmentSavings(by) {
 }
 function createAttachmentChips(by, post, review) {
   const list = by("attachment");
-  const updateDisclosure = draftItemDisclosure(by);
+  const disclosure = draftItemDisclosure(by);
   const dialog = by("attachmentsDialog");
   dialog.replaceChildren(by("desktopAttachmentLayout").content);
   const savings=attachmentSavings(by);
@@ -908,7 +915,7 @@ function createAttachmentChips(by, post, review) {
     by("swapFile").hidden=items.length!==8;
     by("swapTarget").replaceChildren(...(items.length===8 ? items.map(item=>new Option(item.label,item.id)) : []));
     by("draftFileCost").textContent=by("draftLargestFile").textContent="";
-    updateDisclosure(draftKey,items);
+    disclosure.update(draftKey,items);
     for (const name of list.querySelectorAll(".attachment-name")) {
       chipSizes.observe(name);
       fitChip(name);
@@ -951,14 +958,15 @@ function createAttachmentChips(by, post, review) {
         if (cost.hidden) continue;
         total+=tokens;
         known++;
-        if (tokens>max) {largest=chip.querySelector(".attachment-open").dataset.hint; max=tokens;}
+        if (tokens>max) {largest=chip; max=tokens;}
       }
       const text=by("draftFileCost"), detail=by("draftLargestFile");
       if (known && known===list.childElementCount) {
         text.textContent="· ≈"+total.toLocaleString()+" tokens";
-        detail.textContent="Largest · "+largest;
+        detail.textContent="Largest · "+largest.querySelector(".attachment-open").dataset.hint;
         detail.title=detail.textContent+" (≈"+max.toLocaleString()+" tokens)";
       } else text.textContent=detail.textContent="";
+      disclosure.setLargest(known===list.childElementCount ? largest?.dataset.id : undefined);
     },
     textPreview(format,location,canTrim) {
       savings.beforeClose();
@@ -994,7 +1002,7 @@ function setupInferenceViewport(by) {
   const chart=by("inferenceChart"), viewport=by("inferenceViewport");
   const range=by("visibleInferences"), locate=by("locateInference");
   const fit=by("fitInferences"), earlier=by("earlierFailure"), later=by("laterFailure");
-  const labels=by("inferenceLabels");
+  const labels=by("inferenceLabels"), locatePinned=by("locatePinned");
   chart.before(viewport);
   const selection=()=>chart.querySelector('[aria-pressed="true"]');
   function failureLink(button,bar,count) {
@@ -1029,6 +1037,13 @@ function setupInferenceViewport(by) {
     failureLink(earlier,before,beforeCount);
     failureLink(later,after,afterCount);
     locate.toggleAttribute("data-failed",current?.hasAttribute("data-failed"));
+    const pinned=chart.querySelector("[data-pinned]");
+    locatePinned.hidden=!pinned || pinned===current || visible.some(({bar})=>bar===pinned);
+    if (!locatePinned.hidden) {
+      const left=pinned.getBoundingClientRect().right<=bounds.left;
+      locatePinned.textContent=(left ? "← " : "")+"Pinned #"+pinned.dataset.index+(left ? "" : " →");
+      locatePinned.onclick=()=>pinned.scrollIntoView({block:"nearest",inline:"center"});
+    }
     const fitted=chart.hasAttribute("data-fit");
     fit.hidden=!fitted && chart.scrollWidth<=chart.clientWidth;
     fit.setAttribute("aria-pressed",String(fitted));
@@ -1044,7 +1059,7 @@ function setupInferenceViewport(by) {
     for (const item of visible) {
       const {bar}=item;
       item.priority=bar.matches(":hover") ? 4 : bar.matches('[aria-pressed="true"]') ? 3 :
-        bar.hasAttribute("data-failed") ? 2 : bar.dataset.index===first ? 1 : 0;
+        bar.hasAttribute("data-failed") ? 2 : bar===pinned ? 1.5 : bar.dataset.index===first ? 1 : 0;
     }
     const candidates=visible.filter(item=>item.priority).sort((a,b)=>b.priority-a.priority);
     const markers=candidates.map(({bar})=>{
@@ -1055,6 +1070,7 @@ function setupInferenceViewport(by) {
         marker.className="failed";
       }
       if (bar===current) marker.classList.add("selected");
+      if (bar===pinned) marker.classList.add("pinned");
       return marker;
     });
     labels.replaceChildren(...markers);
@@ -1098,6 +1114,7 @@ function setupInferenceViewport(by) {
   chart.addEventListener("pointerover",showRange);
   chart.addEventListener("pointerleave",showRange);
   new ResizeObserver(reveal).observe(chart);
+  new MutationObserver(showRange).observe(chart,{subtree:true,attributes:true,attributeFilter:["data-pinned"]});
   new MutationObserver(reveal).observe(chart,{childList:true,subtree:true,attributes:true,attributeFilter:["aria-pressed"]});
 }
 
@@ -1237,7 +1254,9 @@ function setupPermissionLayout(by) {
   summary.setAttribute("role","status");
   dialog.querySelector(".decision-body").prepend(summary);
   const fields = by("permissionFields"), master = fields.querySelector(".permission-master");
-  fields.querySelector("legend").textContent = "Approval by action";
+  const counts=document.createElement("span");
+  counts.id="permissionCount";
+  fields.querySelector("legend").replaceChildren("Approval by action",counts);
   // Keep the original inputs as the Auto values consumed by the shared permission controller.
   for (const label of fields.querySelectorAll("label:not(.permission-master)")) {
     const auto = label.querySelector("input"), ask = document.createElement("input");
@@ -1280,7 +1299,10 @@ function setupPermissionLayout(by) {
   by("gitReviewFilter").querySelector('[value="excluded"]').textContent="Unavailable";
   const reviewBar=document.createElement("div");
   reviewBar.className="git-review-runbar";
-  reviewBar.append(by("gitReviewNextBatch"),by("gitReviewRestore"),by("gitReviewVisible"),by("runGitReview"));
+  const batchScope=document.createElement("small");
+  batchScope.id="gitBatchScope";
+  batchScope.setAttribute("role","status");
+  reviewBar.append(batchScope,by("gitReviewNextBatch"),by("gitReviewRestore"),by("gitReviewVisible"),by("runGitReview"));
   by("gitReviewDialog").append(reviewBar);
   const modelDialog = by("modelDialog");
   for (const [dialog,close] of [["routerDialog","routerClose"],["restartDialog","closeRestart"],["planDialog","closePlan"]]) {
@@ -1433,6 +1455,39 @@ function setupPermissionLayout(by) {
   historyHeader.before(by("callNavigation"));
   historyHeader.after(by("matchingUsage"),by("exportCallOptions"));
   const exportOptions=by("exportCallOptions"), usageBody=usageDialog.querySelector(".insights-body");
+  // On short windows, keep the comparison and selected rows in the normal scroll flow.
+  const exportToggle=by("exportCalls"), shortUsage=matchMedia("(max-height: 640px)");
+  function closeInlineExport() {
+    if (!exportOptions.hasAttribute("data-inline")) return;
+    exportOptions.removeAttribute("data-inline");
+    exportOptions.popover="auto";
+    exportToggle.setAttribute("aria-expanded","false");
+  }
+  exportToggle.addEventListener("click",event=>{
+    if (exportOptions.hasAttribute("data-inline")) {
+      event.preventDefault();
+      closeInlineExport();
+    } else if (shortUsage.matches && !exportOptions.matches(":popover-open")) {
+      event.preventDefault();
+      exportOptions.removeAttribute("popover");
+      exportOptions.removeAttribute("style");
+      exportOptions.dataset.inline="";
+      exportToggle.setAttribute("aria-expanded","true");
+      requestAnimationFrame(()=>exportOptions.scrollIntoView({block:"nearest"}));
+    }
+  });
+  usageDialog.addEventListener("keydown",event=>{
+    if (event.key==="Escape" && exportOptions.hasAttribute("data-inline")) {
+      event.preventDefault();
+      closeInlineExport();
+      exportToggle.focus();
+    }
+  });
+  usageDialog.addEventListener("close",closeInlineExport);
+  shortUsage.addEventListener("change",()=>{
+    closeInlineExport();
+    if (exportOptions.matches(":popover-open")) exportOptions.hidePopover();
+  });
   function positionExport() {
     if (!usageDialog.open || !exportOptions.matches(":popover-open")) return;
     const bounds=usageDialog.getBoundingClientRect(), trigger=by("exportCalls").getBoundingClientRect();
@@ -2181,7 +2236,9 @@ function setupPermissionLayout(by) {
   for (const node of [pending,recall]) watchComposer.observe(node,{attributeFilter:["hidden"]});
   watchComposer.observe(pasted,{childList:true});
   function showTabTip(tab) {
-    if (!tab?.matches('[role="tab"]:focus-visible') || !(files.contains(tab) || tab.closest(".draft-tab"))) {
+    const truncated = [...(tab?.querySelectorAll(".tab-title > span") || [])].some(part=>
+      part.scrollWidth>part.clientWidth || (part.textContent && !part.offsetWidth));
+    if (!tab?.matches('[role="tab"]:focus-visible') || !(truncated || files.contains(tab) || tab.closest(".draft-tab"))) {
       tip.hidePopover();
       return;
     }

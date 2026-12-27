@@ -112,7 +112,7 @@ async function initialize() {
   const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
     workspaceIdentity, projectLocations, projectSessions, conversationSearchPage, searchProjectSessions, filedProjectHistory, publicLocations, sameFolder, unavailableFolders, reconnectProjectFolder,
     removeProjectFolder, undoProjectFolderRemoval} = require("./projects.cjs");
-  const {listDirectory, previewFile, findFiles, findText, resolveLocations,searchRepositories,findInRepositories,
+  const {listDirectory, previewFile, previewStillCurrent, findFiles, findText, resolveLocations,searchRepositories,findInRepositories,
     attachmentRange,attachmentSource,discoverDiffRepositories,diffRepositoryRoot,searchExcerpt} = require("./workspace-files.cjs");
   await fs.mkdir(data, { recursive: true });
   const settingsFile = path.join(data, "settings.json");
@@ -800,6 +800,35 @@ async function initialize() {
       await chat.host.attachSelection(diffSnapshot(entry,request,request.hunk),workspace,request.conversationKey,true);
       return;
     }
+    if (request.action==="previewChanges") {
+      // A read-only decoration belongs to the displayed revision, even if a
+      // later selection or Git refresh overtakes these bounded patch reads.
+      const preview=chat.preview;
+      if (!preview || !chat.previewId || chat.previewId!==request.previewId ||
+          (preview.repository || "")!==(request.repository || "")) return [];
+      const entry=request.repository && await readRepository(chat,workspace,request);
+      const root=entry?.root || workspace;
+      if (chat.preview!==preview || chat.previewId!==request.previewId) return [];
+      chat.readerDiffRequest?.abort();
+      const controller=chat.readerDiffRequest=new AbortController();
+      try {
+        const patches=[];
+        for (const kind of ["unstaged","staged"]) {
+          if (!request.kinds?.includes(kind)) continue;
+          controller.signal.throwIfAborted();
+          try {
+            const result=await readProjectDiff(root,kind,preview.path,controller.signal);
+            if (result.revision) patches.push({kind,hunks:projectDiffHunks(result),workingChanges:result.workingChanges});
+          } catch { controller.signal.throwIfAborted(); } // Unavailable or no longer changed.
+        }
+        if (entry) await readRepository(chat,workspace,request);
+        if (!patches.length || !await previewStillCurrent(root,preview) || controller.signal.aborted ||
+            chat.preview!==preview || publishedWorkspace(chat)!==workspace || request.workspaceKey!==chat.workspaceKey) return [];
+        return patches;
+      } finally {
+        if (chat.readerDiffRequest===controller) chat.readerDiffRequest=undefined;
+      }
+    }
     if (["projectDiffs","projectDiff","projectDiffSearch","treeChanges"].includes(request.action)) {
       const verifying = request.action === "projectDiff" && request.checkReview === true;
       const searching = request.action === "projectDiffSearch";
@@ -953,6 +982,7 @@ async function initialize() {
     // attachment target, even when the editor has a pending read.
     const previewId = request.action === "preview" ? randomUUID() : undefined;
     if (previewId) {
+      chat.readerDiffRequest?.abort();
       chat.pendingPreview = previewId;
       if (!request.page || request.path !== chat.preview?.path || request.repository !== chat.preview?.repository)
         chat.previewId = chat.preview = undefined;
@@ -2257,6 +2287,7 @@ async function initialize() {
           chat.diffSearchRequest?.abort();
           chat.reviewCheckRequest?.abort();
           chat.treeChangesRequest?.abort();
+          chat.readerDiffRequest?.abort();
           chat.workspaceKey = msg.workspaceKey;
           chat.pendingPreview = chat.previewId = chat.preview = undefined;
         }
@@ -2470,6 +2501,7 @@ async function initialize() {
       chat.diffSearchRequest?.abort();
       chat.reviewCheckRequest?.abort();
       chat.treeChangesRequest?.abort();
+      chat.readerDiffRequest?.abort();
       chat.searchController?.abort();
       chat.fileSearch?.abort();
       conversations.delete(contents);

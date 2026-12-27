@@ -319,11 +319,10 @@ function createDraftBrowser(by,api,storage,showComposer) {
         owner.className="draft-tab";
         heading.prepend(owner);
       }
-      button.append(heading,stamp);
       const privacy=text("small",(row.private ? row.remote ? "Only in tab "+row.tab : "Only in this tab" : "Saved")+
         (row.queued ? " · Queued follow-up" : ""));
       privacy.className="draft-storage";
-      button.append(privacy);
+      privacy.append(" · ",stamp);
       li.addEventListener("focusin",()=>{detail.textContent=description+" · "+(stamp.title || stamp.textContent);});
       li.addEventListener("focusout",()=>{detail.textContent="";});
       if (row.text) {
@@ -332,10 +331,13 @@ function createDraftBrowser(by,api,storage,showComposer) {
         const snippet=row.text.slice(start,start+320);
         button.append(text("span",(start ? "…" : "")+snippet+(start+snippet.length<row.text.length ? "…" : ""),mark));
       }
+      button.append(heading,privacy);
+      let attachments;
       if (row.files.length) {
         const files=text("small","Files · ");
         files.className="draft-files";
-        for (const [i,file] of row.files.entries()) {
+        const matching=needle ? row.files.filter(matchesFile) : [];
+        for (const [i,file] of (matching.length ? matching : row.files).entries()) {
           if (i) files.append(", ");
           const hit=needle && matchesFile(file);
           const label=hit && file.path && !file.name.toLowerCase().includes(fileNeedle) ? file.path : file.name;
@@ -343,7 +345,12 @@ function createDraftBrowser(by,api,storage,showComposer) {
           part.title=file.path || file.name;
           files.append(part);
         }
-        button.append(files);
+        if (matching.length) button.append(files);
+        else {
+          attachments=document.createElement("details");
+          attachments.className="draft-attachments";
+          attachments.append(text("summary",row.files.length+(row.files.length===1 ? " attachment" : " attachments")),files);
+        }
       }
       const open=async()=>{
         if (opening) return;
@@ -420,6 +427,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
         actions.append(persist);
       }
       li.append(button,actions);
+      if (attachments) li.append(attachments);
       list.append(li);
     }
     privacyFilter.textContent=(privacyFilter.ariaPressed==="true" ? "Show all · " : "Private only · ")+privateCount;

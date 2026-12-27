@@ -36,7 +36,8 @@ function createPaneResizer(updateBrowserBounds) {
     // Search starts at the chat list width until the user resizes it separately.
     const stored = Number(localStorage.getItem(key()) ??
       (view === "chatSearch" ? localStorage.getItem("codefactory.paneWidth.conversations") : null));
-    apply(stored > 0 ? stored : undefined);
+    // Project management has its own wider sheet. Leave the chat list width intact.
+    apply(stored > 0 ? stored : view === "projects" ? 420 : undefined);
   }
   function save() {
     localStorage.setItem(key(), divider.getAttribute("aria-valuenow"));
@@ -99,7 +100,7 @@ function createPaneResizer(updateBrowserBounds) {
     view = name;
     divider.hidden = !view;
     if (!view) { document.body.style.removeProperty("--side-width"); return; }
-    divider.setAttribute("aria-label", tab.title + " pane width");
+    divider.setAttribute("aria-label", (view === "projects" ? "Project settings" : tab.title) + " pane width");
     divider.setAttribute("aria-controls", tab.getAttribute("aria-controls"));
     restore();
   };

@@ -290,12 +290,14 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await results.locator("summary small").filter({hasText:"17 matches"}).waitFor();
   assert.ok(await page.locator("#fileTextNavigation").isHidden());
   for (let i=0;i<17;i++) await checks.nth(i).check();
+  assert.match(await results.locator("summary small").first().innerText(),/17 selected/);
+  assert.ok(await page.locator("#fileTextColumns").isVisible());
   await page.locator("#fileTextContext").selectOption("0");
   await page.locator("#fileTextPreview").click();
   await excerpts.locator("section").nth(15).waitFor();
   assert.equal(await excerpts.locator("strong").count(),1);
   assert.ok(await page.locator("#fileTextSelectedLines").isHidden());
-  assert.equal(await page.locator("#fileTextAdd").innerText(),"Add selected");
+  assert.equal(await page.locator("#fileTextAdd").innerText(),"Add 17 excerpts");
   assert.equal(await page.locator("#fileTextAdd").isDisabled(),true);
   await excerpts.getByText("Next excerpts").click();
   const last=excerpts.getByRole("checkbox",{name:"Include overflow.txt · line 33"});
@@ -304,6 +306,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await last.click();
   await last.waitFor();
   assert.ok(!(await last.isChecked()));
+  assert.equal(await page.locator("#fileTextAdd").innerText(),"Add 16 excerpts");
   assert.equal(await excerpts.locator("section").count(),1);
   assert.match(await page.locator("#fileTextBatchNotice").innerText(),/8 over the limit/);
   await page.locator("#fileTextUndo").click();
@@ -351,12 +354,13 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.locator("#fileTextStatus").filter({hasText:"Showing the first 100 occurrences."}).waitFor();
   assert.equal(await results.locator("button").count(),1);
   assert.equal(await results.locator("mark").count(),100);
-  assert.equal(await results.locator("summary small").textContent(),"100 hits · 1 line");
+  assert.equal(await results.locator("summary small").textContent(),"100 hits · 1 line · 1 selected");
   await page.locator("#fileTextPreview").click();
   await excerpts.waitFor();
   assert.equal(await excerpts.locator("mark").count(),100,"Preview includes hits loaded after selecting the line");
   await page.locator("#fileTextPreview").click();
   await manyLine.uncheck();
+  assert.equal(await results.locator("summary small").textContent(),"100 hits · 1 line");
   await results.locator("mark").last().click();
   const atPosition = value => page.waitForFunction(value=>document.getElementById("matchPosition").textContent===value,value);
   await atPosition("100 of 100+");
