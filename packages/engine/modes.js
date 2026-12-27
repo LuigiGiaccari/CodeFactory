@@ -148,8 +148,8 @@ export async function modeCall(call, {home, root, session, approveEdit, approveC
     }
   }
   if (call.name === "read_file") {
-    const {path:ref} = JSON.parse(call.arguments);
-    const name = typeof ref === "string" && ref.startsWith("plan/") ? ref.slice(5) :
+    const {path:ref,revision} = JSON.parse(call.arguments);
+    const name = revision !== undefined ? null : typeof ref === "string" && ref.startsWith("plan/") ? ref.slice(5) :
       mode === "plan" && ref?.toLowerCase?.() === "plan.md" ? "PLAN.md" : null;
     if (name !== null) {
       if (!privateName(name)) throw new Error("Use a private plan filename.");

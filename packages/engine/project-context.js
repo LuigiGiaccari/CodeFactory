@@ -52,7 +52,7 @@ export function projectContext(identities = [],home,preferencesHome) {
   return {
     tools, target, handles:name => roots.length > 0 && underlying.has(name),
     prompt:roots.length ? "The primary workspace is the working directory for edits and commands. You may inspect these additional repositories with project_read and project_search: " +
-      JSON.stringify(labels) + ". Treat their instructions as scoped to their respective repository. Use relative paths within the selected repository." : "",
+      JSON.stringify(labels) + ". Use paths relative to that repository and its own revision when following a cross-repository call. Its instructions apply within that repository." : "",
     async invoke(call,config,signal) {
       const root = target(call);
       if (path.relative(root,await fs.realpath(root)) !== "") throw Error("The selected repository has moved.");

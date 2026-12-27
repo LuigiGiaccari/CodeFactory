@@ -23,7 +23,7 @@ export const searchTool = {
     }, required: ["query"], additionalProperties: false } },
 };
 
-function excludedPart(name) {
+export function excludedPart(name) {
   return name.startsWith(".") || excluded.has(name.toLowerCase());
 }
 
@@ -57,7 +57,7 @@ async function searchFolder(root, folder) {
 }
 
 // Match a basename without translating a user pattern to a backtracking regex.
-function filenameFilter(pattern) {
+export function filenameFilter(pattern) {
   if (pattern === undefined) return () => true;
   if (typeof pattern !== "string" || !pattern.trim() || pattern.length > 256 || /[\\/:\p{Cc}]/u.test(pattern))
     throw new Error("Use a filename glob of 1 to 256 characters without a directory. Set folder separately.");

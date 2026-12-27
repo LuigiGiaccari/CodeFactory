@@ -2,7 +2,7 @@ import { excerpt } from "./continuity.js";
 import { tryWorkerModels, workerRecovery } from "./model-operation.js";
 
 const maxTasks = 3;
-const rounds = 4;
+const inspectionRounds = 8;
 const readNames = new Set(["read_file","search_workspace","project_read","project_search"]);
 
 export const investigationTool = {type:"function",function:{
@@ -14,7 +14,7 @@ export const investigationTool = {type:"function",function:{
     required:["questions"],additionalProperties:false},
 }};
 
-const instruction = "You are a read-only investigator answering one question for the conversation. Inspect the selected workspace with the available read tools. Return a concise answer with file paths and line numbers. Say what you could not verify.";
+const instruction = "You are a read-only investigator answering one question for the conversation. Use the revision argument on read and search tools when a Git revision is requested. Follow evidence into the selected repository that owns the implementation. A missing symbol in one checkout does not establish its absence elsewhere. Return a concise answer with the repository, revision, file paths and line numbers. Identify any unresolved evidence.";
 
 export function turnInvestigations({tools,read,callModel,rules,select,signal,subagent,cleanQuestion=question=>question}) {
   const allowed = tools.filter(tool => readNames.has(tool.function.name));
@@ -36,9 +36,9 @@ export function turnInvestigations({tools,read,callModel,rules,select,signal,sub
     const history = [{role:"user",content:question}];
     let calls = 0, inspections = 0, priorRoute;
     async function run(observer) {
-      for (let turn=0;turn<rounds;turn++) {
+      for (let turn=0;turn<=inspectionRounds;turn++) {
         signal?.throwIfAborted();
-        const definitions = turn+1 < rounds ? allowed : [];
+        const definitions = turn < inspectionRounds ? allowed : [];
         const messages = [{role:"system",content:[instruction,await rules()].filter(Boolean).join("\n\n")},...history];
         const route = await select(question,requestedModel,messages,definitions,priorRoute);
         const {id,response} = await tryWorkerModels(route.candidates,signal,id=>observer.attempt(id,async ()=>{

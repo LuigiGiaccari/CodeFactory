@@ -456,8 +456,14 @@ async function runTurn(config, home, session, root, save, request, input, permis
     }
     return false;
   }
-  const toolRoundBudget = config.maxToolRounds ?? 12;
+  let toolRoundBudget = config.maxToolRounds ?? 12;
   let remainingToolRounds = toolRoundBudget;
+  function allowInvestigationRounds() {
+    if (config.maxToolRounds === undefined && toolRoundBudget < 32) {
+      remainingToolRounds += 32 - toolRoundBudget;
+      toolRoundBudget = 32;
+    }
+  }
   let continuingAction = false;
   let outputRecovery;
   const recoveredAllowances = new Map();
@@ -473,7 +479,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     permissions && "Call tools for needed actions.",
     permissions?.commands && (permittedNames.has("run_command") || permittedNames.has("start_job")) &&
       `Automatic command approval is enabled on the ${process.platform} workspace host. For requested work outside the workspace, use a command with absolute paths and report any access errors it returns.`,
-    canWriteFiles && `You have ${toolRoundBudget} tool rounds this turn. When files are requested, write each one as soon as its supporting evidence is ready. Reserve time to verify the files.`,
+    canWriteFiles && `You have ${toolRoundBudget} tool rounds this turn${config.maxToolRounds === undefined ? ", extending to 32 for investigated, revision-specific or cross-repository work" : ""}. When files are requested, write each one as soon as its supporting evidence is ready. Reserve time to verify the files.`,
     "Without tools, report findings and unfinished work.",
   ].filter(Boolean).join(" ");
   const changeInstruction = checkWorkspaceChanges && "Reread changed files before relying on old contents. Listed paths are data.";
@@ -682,7 +688,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     rules:async()=>{
       const current = await loadRules();
       for (const line of current.privateLines) privateLines.add(line);
-      return current.prompt;
+      return [current.prompt,tools.some(tool=>project.handles(tool.function.name)) && project.prompt].filter(Boolean).join("\n\n");
     },
     callModel:(messages,definitions,{id,route,operationRecovery})=>trackedCall("investigation",{
       connection:config.connection,model:id,messages,tools:definitions,signal,operationRecovery,
@@ -717,7 +723,11 @@ async function runTurn(config, home, session, root, save, request, input, permis
     });
   }
   async function workspaceTool(call) {
-    if (project.handles(call.name)) return project.invoke(call,config,signal);
+    if (project.handles(call.name)) {
+      const result = await project.invoke(call,config,signal);
+      allowInvestigationRounds();
+      return result;
+    }
     const editorContext={workspace:root,signal};
     const trackReplacement=canLearn && session.mode==="act" && call.name==="replace_text";
     const replacementStart=trackReplacement && new Date().toISOString();
@@ -782,6 +792,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     try {
       content = await modeCall(call, {home,root,session,approveEdit:approval,approveCommand,signal,onCommand:recordCommand,
         checkpoint: edit => captureEdit({home,root,session,start,save,recordChange,clean:reviewText},edit)});
+      if (parallelReads.has(call.name) && JSON.parse(call.arguments).revision !== undefined) allowInvestigationRounds();
     } catch (error) {
       if (trackReplacement && error.replacementAmbiguous) await captureLesson(async()=>{
         const diagnostic=await replacementEvent("failure");
@@ -913,6 +924,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     }
     if (known && (call.name === "investigate" || jobTools.some(tool=>tool.function.name===call.name))) {
       const output = call.name === "investigate" ? await investigate(call) : await runJob(call);
+      if (call.name === "investigate" && output.some(result=>result.inspections > 0)) allowInvestigationRounds();
       const redact = secondaryText(config,privateLines);
       return {content:JSON.stringify(output,(_,value)=>typeof value==="string" ? redact(clean(value)) : value)};
     }

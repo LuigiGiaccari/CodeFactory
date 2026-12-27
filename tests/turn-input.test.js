@@ -337,6 +337,23 @@ test("Act warns before tool rounds run out and can still write the requested fil
   assert.doesNotMatch(JSON.stringify(saved.messages),/tool rounds? remain/i);
 });
 
+test("a completed investigation respects an explicitly configured parent round limit",async t=>{
+  let finalTools;
+  const {workspace,engine}=await fixture(t,request=>{
+    const last=request.messages.at(-1);
+    if (request.tools?.some(tool=>tool.function.name==="investigate"))
+      return {tool_calls:[toolCall("task","investigate",{questions:["Trace the module"]})]};
+    if (last.content==="Trace the module") return {tool_calls:[toolCall("module","read_file",{path:"source.txt"})]};
+    if (last.role==="tool") return {content:"Observed source."};
+    finalTools=request.tools;
+    return {content:"Verified the module."};
+  },{maxToolRounds:1});
+  await fs.writeFile(path.join(workspace,"source.txt"),"module");
+  const result=await engine.run({workspace,prompt:"Inspect the code."});
+  assert.equal(result.text,"Verified the module.");
+  assert.equal(finalTools,undefined);
+});
+
 test("the last approved tool round is reported and saved, including with a longer coding profile",async t=>{
   for (const limit of [12,16]) await t.test("round limit "+limit,async t=>{
     const {engine,workspace,home,calls}=await fixture(t,(request,n)=>{
