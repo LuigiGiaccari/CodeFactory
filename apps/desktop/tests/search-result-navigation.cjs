@@ -61,6 +61,9 @@ module.exports = async function verifySearchNavigation(executablePath) {
     }
     await list.locator(".side-match").filter({hasText:"Tide first"}).press("Enter");
     await expectHit(order[start]);
+    const followup=page.locator("#useFollowup");
+    assert.equal(await followup.getAttribute("aria-describedby"),"suggestionOrigin suggestionText");
+    assert.match(await followup.locator("#suggestionOrigin").textContent(),/^Latest reply · Turn \d+$/);
     await controls.getByRole("button",{name:"Quote result"}).click();
     const quote=page.locator(".reply-quote");
     await quote.locator("summary").click();
