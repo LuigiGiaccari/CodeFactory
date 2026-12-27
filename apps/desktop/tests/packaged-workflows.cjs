@@ -308,14 +308,14 @@ async function main() {
     await page.locator("#openInsights").click();
     const inferenceSection=page.locator("#usageInferenceDetails");
     if (await inferenceSection.getAttribute("open")===null) await inferenceSection.locator(":scope > summary").click();
-    const failureFilter=page.getByRole("button",{name:/^Failed calls \([1-9]/});
-    await failureFilter.press("Enter");
+    const failureFilter=inferenceSection.getByRole("combobox",{name:"Call status"});
+    await failureFilter.selectOption("failed");
     const debug=page.locator("#inferenceDebug[open] #inferenceJson");
     await debug.filter({hasText:/"status": "failed"/}).waitFor();
     const failedBars=inferenceSection.locator("#inferenceChart button");
     assert.ok((await failedBars.allTextContents()).length>0);
     for (const bar of await failedBars.all()) assert.match(await bar.getAttribute("aria-label"),/ · failed · /);
-    await inferenceSection.getByRole("button",{name:"All calls",exact:true}).press("Enter");
+    await failureFilter.selectOption("all");
     await inferenceSection.locator('#inferenceChart button[aria-label*=" · success · "]').first().waitFor();
     await page.locator("#closeInsights").click();
     pass("Failed calls filters real history, selects a failure for debugging, and restores successful calls");

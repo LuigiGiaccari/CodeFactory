@@ -82,6 +82,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   let view, region, mounted = false, disposed = false;
   let url = "", title = "", error = "", notice = "", failedUrl;
   let selectionEpoch = 0, selectionMenu, snapshot;
+  let rejected=false, popupRequest=0, gesture=0, lastPopupGesture=-1;
   let typed, popup, findId, findText="", findCount="", stopped=false;
   function clearFind() {
     findId=undefined;
@@ -99,7 +100,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     if (disposed || win.isDestroyed()) return;
     const contents = view?.webContents;
     const history = contents?.navigationHistory;
-    notify({url, title, error, notice, popup, findCount,findText,
+    notify({url, title, error, notice, popup, popupRequest, rejected, findCount,findText,
       retry:failedUrl && webAddress(typed,true)===failedUrl ? httpRetry(typed) : undefined, loading: !!contents?.isLoadingMainFrame(),
       canAnnotate:localPreview(contents?.getURL()) && !failedUrl && !contents.isLoadingMainFrame(),
       canGoBack: !!history?.canGoBack(), canGoForward: !!history?.canGoForward()});
@@ -137,7 +138,11 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
       findCount=result.matches ? result.activeMatchOrdinal+" of "+result.matches : "No matches";
       report();
     });
+    contents.on("before-mouse-event", (_event,input)=>{
+      if (input.type==="mouseDown") gesture++;
+    });
     contents.on("before-input-event", (event,input) => {
+      if (input.type==="keyDown" && !input.isAutoRepeat) gesture++;
       if (mounted && input.type==="keyDown" && input.key.toLowerCase()==="f" &&
           input.control && !input.alt && !input.shift && !input.meta) {
         event.preventDefault();
@@ -190,6 +195,10 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
       respond();
     });
     contents.setWindowOpenHandler(({url}) => {
+      // Only a new interaction may revive a dismissed request. State
+      // notifications and repeated scripted opens retain the same number.
+      if (lastPopupGesture!==gesture || !popup) popupRequest++;
+      lastPopupGesture=gesture;
       popup=webAddress(url);
       fail(popup ? "This link requested a new window." : "This pane only opens HTTP and HTTPS links without credentials.");
       return {action:"deny"};
@@ -211,6 +220,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
         findCount="";
         stopped=false;
         popup=undefined;
+        rejected=false;
         url = target; error = notice = ""; failedUrl = undefined; report();
       }
     });
@@ -251,6 +261,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     typed=value;
     popup=undefined;
     stopped=false;
+    rejected=!target;
     if (!target) {fail("Enter an HTTP or HTTPS web address without a username or password."); return;}
     const contents = prepare();
     url = target; title = ""; error = notice = ""; failedUrl = undefined;
@@ -267,6 +278,9 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
       case "layout": region = message.bounds; layout(); break;
       case "hide": region = undefined; layout(); break;
       case "navigate": navigate(message.url); break;
+      case "restoreAddress":
+        if (rejected) {rejected=false;error="";report();}
+        break;
       case "stop":
         if (contents?.isLoadingMainFrame()) {
           stopped=true;

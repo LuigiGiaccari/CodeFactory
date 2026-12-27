@@ -38,7 +38,10 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       })]);
   }
   const dirty = () => originalForm !== undefined && originalForm !== formState();
-  function showDirty() { by("mcpUnsaved").hidden = !dirty(); }
+  function showDirty() {
+    by("mcpUnsaved").hidden = !dirty();
+    if (desktop && !review.hidden) drawArguments();
+  }
   function leaveForm(action) {
     if (pending) return;
     if (dirty()) confirmDiscard(dialog, "Discard unsaved server changes?", action);
@@ -229,10 +232,34 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
   }
   const program=by("mcpCommand"), review=by("mcpReview"), split=by("mcpSplit");
   let acceptedCommand;
+  const retain=by("mcpRetain"), quote=by("mcpQuote");
+  function drawArguments() {
+    const parts=mcpCommandParts(program.value);
+    if (!parts) return;
+    const previous=Array.from(args.children,row=>row.firstElementChild.value);
+    by("mcpRetainLabel").hidden=!previous.length;
+    const all=retain.value==="replace" ? parts : [...parts,...previous];
+    by("mcpSplitStatus").textContent="Preview · "+(all.length-1)+" arguments. Nothing will run.";
+    by("mcpPreview").textContent=all.map((part,i)=>(i ? "Argument "+i : "Executable")+" · "+
+      (part || "“”")+(i>=parts.length ? " · retained" : "")).join("\n");
+  }
   function refreshProgram() {
     review.hidden=true;
     by("mcpPreview").textContent="";
     split.hidden=!mcpCommandParts(program.value);
+    quote.hidden=true;
+    program.removeAttribute("aria-invalid");
+    if (program.value===acceptedCommand || !split.hidden) return;
+    const match=/(?:^|\s)(?:"[^"]*$|'[^']*$)/.exec(program.value);
+    if (!match) return;
+    const index=match.index+(match[0].length-match[0].trimStart().length);
+    program.setAttribute("aria-invalid","true");
+    quote.hidden=false;
+    const locate=document.createElement("button");
+    locate.type="button";
+    locate.textContent="Select quote";
+    locate.onclick=()=>{program.focus();program.setSelectionRange(index,index+1);};
+    quote.replaceChildren("Unclosed quote at character "+(index+1)+". Add the closing quote to preview arguments. ",locate);
   }
   if (desktop) {
     by("mcpBrowse").onclick=async()=>{
@@ -248,16 +275,18 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     };
     program.oninput=refreshProgram;
     split.onclick=()=>{
-      const parts=mcpCommandParts(program.value);
-      if (!parts) return;
-      by("mcpSplitStatus").textContent="Check the executable and argument boundaries. Existing arguments stay at the end. Nothing will run.";
-      by("mcpPreview").textContent=parts.map((part,i)=>(i ? "Argument "+i : "Executable")+" · "+part).join("\n");
+      if (!mcpCommandParts(program.value)) return;
+      retain.value="keep";
+      drawArguments();
       review.hidden=false;
       by("mcpApplySplit").focus();
     };
+    retain.onchange=drawArguments;
+    args.oninput=()=>{if (!review.hidden) drawArguments();};
     by("mcpApplySplit").onclick=()=>{
       const parts=mcpCommandParts(program.value);
       if (!parts) return;
+      if (retain.value==="replace") args.replaceChildren();
       const previous=[...args.children];
       acceptedCommand=program.value=parts.shift();
       for (const arg of parts) addArgument(arg);
@@ -333,6 +362,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
   form.onsubmit = event => {
     event.preventDefault();
     if (pending) return;
+    if (desktop && !quote.hidden) {program.focus();return;}
     if (desktop && program.value!==acceptedCommand && mcpCommandParts(program.value)) {
       split.onclick();
       return;

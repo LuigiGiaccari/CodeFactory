@@ -539,18 +539,21 @@ async function initialize() {
       if (request.action==="run") await hold(false);
       return;
     }
+    let movedId;
     try { await trackAction("manageSchedule",withWorktreeRun(home,workspace,async () => {
       if (request.action === "cancel") return cancelScheduledFollowup(home,scope,expected.id,expected);
       if (request.action==="pause" || request.action==="resume")
         return setFollowupPaused(home,scope,expected,request.action==="pause",request.nextAt);
       const fields=request.action==="reschedule" ? await scheduledFollowup(home,scope) :
         {prompt:request.prompt,remaining:request.remaining,intervalMinutes:request.intervalMinutes,changeRecurringTime:request.changeRecurringTime===true};
-      await editScheduledFollowup(home,{...fields,...scope,expected,nextAt:request.nextAt});
+      const updated=await editScheduledFollowup(home,{...fields,...scope,expected,nextAt:request.nextAt});
+      if (request.action==="reschedule") movedId=updated.id;
     })); } catch (error) {
       if (request.action==="edit" && error.code==="SCHEDULE_CHANGED") return {changed:true,latest:error.latest};
       throw error;
     }
     notifyScheduleChange(home,workspace,scope.sessionId);
+    if (movedId) return {id:movedId};
   });
   function searchContinuation(chat,slot,key,token) {
     if (!token) { delete chat[slot]; return; }
@@ -1766,7 +1769,7 @@ async function initialize() {
     const {sessions,locations,missing} = filedProjectHistory(await sidebarGroups(),project.id);
     return {sessions:sessions.map(row=>withReadState(row)),locations:publicLocations(locations),missing};
   });
-  ipcMain.handle("codefactory:search-project", async (event, id, query, scope, continuation) => {
+  ipcMain.handle("codefactory:search-project", async (event, id, query, scope, continuation, options) => {
     const chat = fromChat(event);
     if (!chat) throw Error("Choose a project to search its conversations.");
     chat.projectSearch?.abort();
@@ -1775,7 +1778,8 @@ async function initialize() {
     const controller = new AbortController();
     chat.projectSearch = controller;
     try {
-      const key = JSON.stringify([id,query,scope]);
+      const flags={wholeWord:options?.wholeWord===true,allWords:options?.allWords===true};
+      const key = JSON.stringify([id,query,scope,flags]);
       const cursor = searchContinuation(chat,"projectSearchPage",key,continuation);
       const catalog = filedProjectHistory(await sidebarGroups(),id);
       // Following a filed result opens its original journal. Keep searching the
@@ -1786,7 +1790,7 @@ async function initialize() {
         if (!catalog.sessions.some(row=>row.sessionId===sessionId && row.projectId===(chat.projectId() ?? null) &&
             row.folder===folder && row.treeId===treeId)) throw Error("Choose a project to search its conversations.");
       }
-      const results = await searchProjectSessions(project,home,query,controller.signal,searchSessions,worktreeActions({home}).worktrees,scope,cursor,catalog);
+      const results = await searchProjectSessions(project,home,query,controller.signal,searchSessions,worktreeActions({home}).worktrees,scope,cursor,catalog,flags);
       controller.signal.throwIfAborted();
       results.rows = results.rows.map(row=>withReadState(row));
       return finishSearchPage(chat,"projectSearchPage",key,results);

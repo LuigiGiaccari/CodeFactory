@@ -1,6 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {diffJumpPair,diffJumpLine,diffPattern}=require("../media/project-diffs.js");
+const {diffJumpPair,diffJumpLine,diffPattern,diffLineSpan,diffGap}=require("../media/project-diffs.js");
 
 test("diff and jump searches match literal whole words on either side",()=>{
   const text=" -gauge GauGE gaugeA gauge01 αgauge gauge_01 gauge";
@@ -35,4 +35,17 @@ test("jump results never invent a replacement from a separate block",()=>{
   const hunk=["@@ -1,2 +1,2 @@","-first"," same","+last"];
   assert.deepEqual(diffJumpPair(hunk,"first"),[{side:"-",number:1,text:"first"}]);
   assert.deepEqual(diffJumpPair(hunk,"last"),[{side:"+",number:2,text:"last"}]);
+});
+
+test("Jump keeps the chosen side and locates inclusive spans and gaps",()=>{
+  const source=["@@ -24,4 +24,5 @@"," before","-old","-gauge","+gauge","+new","+extra"," after"];
+  assert.equal(diffJumpPair(source,"gauge",diffPattern("gauge"),"removed")[0].number,26);
+  assert.equal(diffJumpPair(source,"gauge",diffPattern("gauge"),"added")[1].number,25);
+  assert.deepEqual(diffLineSpan(source,25,27,false).map(row=>row.text),["gauge","new","extra"]);
+  assert.deepEqual(diffLineSpan(source,25,27,true).map(row=>row.text),["old","gauge","after"]);
+  assert.deepEqual(diffLineSpan(source,27,25,true),[]);
+  const hunks=[{source},{source:["@@ -55,1 +56,1 @@","-a","+b"]}];
+  assert.deepEqual(diffGap(hunks,42,true,[]),{previous:0,next:1,working:43});
+  assert.equal(diffGap(hunks,42,false,[{first:40,count:3,replacement:0}]).working,undefined);
+  assert.equal(diffGap(hunks,26,true,[]),undefined);
 });
