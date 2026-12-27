@@ -1357,6 +1357,11 @@ function conversationCitation(label,target) {
       waiting.shift();
       held = false;
       writeWaiting();
+    } else if (desktopQueue) {
+      // Another window can take this chat while attachments are checked.
+      // Keep the item and expose Resume queue just as for a blocked start.
+      held=true;
+      drawWaiting();
     }
   }
   // Returning to a saved passage can split an existing gap into two.

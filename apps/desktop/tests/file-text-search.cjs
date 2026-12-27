@@ -53,6 +53,11 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   assert.ok(await results.locator("button").first().evaluate(row =>
     row === document.activeElement && getComputedStyle(row).outlineStyle === "solid" &&
     getComputedStyle(row).backgroundColor !== getComputedStyle(row.querySelector("mark")).backgroundColor));
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await page.locator("#fileTextFileIndex").evaluate(e=>e.selectedIndex),1);
+  assert.ok(await page.locator("#fileTextNextFile").isDisabled());
+  await page.locator("#fileTextPreviousFile").click();
+  assert.ok(await results.locator("button").first().evaluate(row=>row===document.activeElement));
   await page.locator("#fileTextStatus").filter({hasText:"3 occurrences."}).waitFor();
   await hit.locator("mark").nth(1).click();
   await page.waitForFunction(({line,query})=>{
@@ -70,6 +75,8 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   },{line,query});
   await page.locator("#backToMatches").click();
   assert.ok(await hit.evaluate(row=>row===document.activeElement));
+  assert.equal(await page.locator("#fileTextFileIndex").evaluate(e=>e.selectedIndex),
+    await hit.evaluate(row=>[...document.querySelectorAll("#fileTextResults details")].indexOf(row.closest("details"))));
   assert.equal(await hit.locator("mark").first().getAttribute("aria-current"),"true");
   await hit.press("Enter");
   await fieldAtMatch.press("F3");
@@ -341,11 +348,18 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   }),"Pagination has a separate footer below the scrollable results");
   assert.equal(await results.locator("mark").count(),50);
   assert.equal(await results.locator("mark").first().innerText(),upper);
+  const manyLine=results.locator("input").first();
+  await manyLine.check();
   await more.press("Enter");
   await page.locator("#fileTextStatus").filter({hasText:"Showing the first 100 occurrences."}).waitFor();
   assert.equal(await results.locator("button").count(),1);
   assert.equal(await results.locator("mark").count(),100);
   assert.equal(await results.locator("summary small").textContent(),"100 hits · 1 line");
+  await page.locator("#fileTextPreview").click();
+  await excerpts.waitFor();
+  assert.equal(await excerpts.locator("mark").count(),100,"Preview includes hits loaded after selecting the line");
+  await page.locator("#fileTextPreview").click();
+  await manyLine.uncheck();
   await results.locator("mark").last().click();
   const atPosition = value => page.waitForFunction(value=>document.getElementById("matchPosition").textContent===value,value);
   await atPosition("100 of 100+");

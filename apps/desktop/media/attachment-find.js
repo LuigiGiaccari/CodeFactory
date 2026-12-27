@@ -70,7 +70,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
   }
   function visit(id,last=false) {
     if (!id || id===picker.value) return;
-    jump={id,query:input.value,last};
+    jump={id,query:input.value,last,matches};
     picker.value=id;
     picker.dispatchEvent(new Event("change"));
   }
@@ -281,12 +281,18 @@ function createAttachmentFind(by,dialog,requestCounts) {
     toggle.hidden=!attached.textContent || !by("attachmentImage").hidden;
     if (panel.hidden) pointTo();
     if (previewReady && jump && !toggle.hidden && jump.id===picker.value && dialog.open) {
-      const {query,last}=jump;
+      const {query,last,matches:results}=jump;
       jump=undefined;
       all.checked=scope.disabled=true;
       input.value=query;
       open();
       if (last) select(-1);
+      // Reuse counts for the same immutable snapshots. Otherwise a quick
+      // second F3 wraps within this file while the next search is pending.
+      if (results?.length===picker.options.length && results.every((hit,i)=>hit.id===picker.options[i].value)) {
+        clearTimeout(timer);
+        counts({request:ticket,results});
+      }
     }
   }};
 }
