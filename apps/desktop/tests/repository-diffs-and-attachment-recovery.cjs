@@ -343,6 +343,9 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await added.waitFor();
     await position.click();
     await page.locator("#diffJumpResults [data-attached]").filter({hasText:"High tide at the quay"}).waitFor();
+    assert.equal(await jumpQuery.inputValue(),"High tide at the quay");
+    assert.equal(await choices.count(),1);
+    await jumpQuery.fill("");
     assert.equal(await choices.count(),2);
     await jumpQuery.press("Escape");
     await page.locator("#diffJumpDialog").waitFor({state:"hidden"});
