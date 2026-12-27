@@ -404,9 +404,9 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
   dialog.oncancel=event=>{event.preventDefault();if (!view.hidden) back.click();else close();};
   dialog.onclose=()=>{if (!dialog.open && !suspended) dismiss();};
   function updateSearchLabel() {
-    query.placeholder=scope.value==="both" ? "Search prompts and replies" :
-      scope.value==="replies" ? "Search saved replies in this chat" : "Search your prompts in this chat";
-    query.setAttribute("aria-label",query.placeholder);
+    const target=scope.value==="both" ? "prompts and replies" : scope.value==="replies" ? "saved replies" : "your prompts";
+    query.placeholder=scope.value==="both" ? "Search history" : scope.value==="replies" ? "Search replies" : "Search prompts";
+    query.setAttribute("aria-label","Search "+target+" in this chat");
   }
   scope.onchange=()=>{updateSearchLabel();reset();query.focus();};
   query.oninput=whole.onchange=allWords.onchange=()=>reset();

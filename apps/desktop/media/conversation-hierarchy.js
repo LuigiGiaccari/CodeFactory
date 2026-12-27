@@ -35,8 +35,9 @@ function compactTabTitles(titles,prefixes) {
     const subject=title.replace(/^(?:review|verify|check|inspect|investigate|explain|fix|update|find|audit|test)\s+(?:(?:the|an?)\s+)?/iu,"");
     if (!subject || subject===title) continue;
     const words=subject.split(/\s+/);
-    // Keep a short phrase intact. For longer subjects retain the final noun.
-    const phrase=words.length>3 ? [words[0],words[1],words.at(-1)].join(" ") :
+    // Never splice a long sentence or drop a negation from a request.
+    if (words.length>4 || /\b(?:no|not|never|cannot|without|except|unless)\b|n['’]t\b/iu.test(subject)) continue;
+    const phrase=words.length===4 ? [words[0],words[1],words.at(-1)].join(" ") :
       words.length===3 && subject.length>20 ? words.slice(0,2).join(" ") : subject;
     const compact=phrase.charAt(0).toUpperCase()+phrase.slice(1);
     const key=compact.toLowerCase();

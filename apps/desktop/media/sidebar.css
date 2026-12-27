@@ -2137,7 +2137,7 @@ body.compact-diff #workspaceSidebar { display:none }
 #draftsList .draft-attachments summary { width:fit-content; cursor:pointer; padding-block:3px }
 #draftsList .draft-attachments .draft-files { display:block; padding:3px 0 }
 #draftsList .draft-save { display:block; font-size:var(--type-meta); color:var(--accent); padding:5px 8px }
-#draftsList .draft-preview { color:var(--accent); display:block; font:500 var(--type-control) var(--ui); padding:5px 9px; margin:4px; border:1px solid var(--border); border-radius:5px }
+#draftsList .draft-preview { width:auto; color:var(--accent); display:block; font:500 var(--type-control) var(--ui); padding:5px 9px; margin:4px; border:1px solid var(--border); border-radius:5px }
 #draftPreview:modal { display:flex; flex-direction:column; gap:10px; max-height:85dvh }
 #draftPreview :is(form,p,h2,ul) { margin:0; overflow-wrap:anywhere }
 #draftPreview h2 { font:600 var(--type-heading) var(--ui) }

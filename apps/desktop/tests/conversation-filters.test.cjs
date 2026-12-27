@@ -21,6 +21,7 @@ test("compact tabs keep key nouns and never introduce competing names",()=>{
   assert.deepEqual(compact([titles[0],"Verify the east pier instrument inventory"]),[]);
   assert.deepEqual(compact([titles[0],"East pier inventory"]),[]);
   assert.deepEqual(compact(["east pier inventory",titles[0]]),[]);
+  assert.deepEqual(compact(["Check automated jobs never run","Verify users cannot edit shared templates"]),[]);
 });
 
 test("compact chat titles preserve distinguishing words and the original text",()=>{

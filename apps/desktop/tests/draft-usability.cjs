@@ -171,6 +171,10 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   await attachments.locator("summary").click();
   assert.ok(await attachments.locator(".draft-files").isVisible());
   await attachments.locator("summary").click();
+  assert.ok(await drafts.locator(".draft-preview").evaluate(button=>{
+    const list=button.closest("ul,ol");
+    return list.scrollWidth<=list.clientWidth && button.getBoundingClientRect().right<=list.getBoundingClientRect().right;
+  }),"Preview fits without a horizontal scroll");
   const timestamp=await result.locator("time").getAttribute("aria-label");
   assert.ok(timestamp && (await page.locator("#draftsDetail").innerText()).includes(timestamp),
     "Keyboard focus reveals the exact save time on the same line as the path");
