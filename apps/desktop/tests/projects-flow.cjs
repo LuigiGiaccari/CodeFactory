@@ -12,6 +12,9 @@ module.exports = async function verifyProjects(app,page,home) {
   await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setContentSize(1180,720));
   await page.waitForFunction(() => innerWidth === 1180 && !document.body.classList.contains("side-collapsed"));
   const pane = page.locator("#sideProjectsPane");
+  assert.equal(await pane.locator("#sideProjectActions").count(),1);
+  assert.equal(await page.locator("#projectActions").count(),1,"The worktree action panel has a unique ID");
+  assert.equal(await page.locator("#projectActions #projectActionName").count(),1);
   const chats = pane.locator("#projectChats");
   const folders = pane.locator("#projectFolders");
   const projects = pane.locator("#projectList");

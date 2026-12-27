@@ -307,7 +307,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   const newSection = by("sideNewSection"), sectionHeading = newSection.parentElement;
   function placeSectionAction() {
     const focused = document.activeElement === newSection;
-    if (compact.matches) by("projectActions").moveBefore(newSection,null);
+    if (compact.matches) by("sideProjectActions").moveBefore(newSection,null);
     else sectionHeading.moveBefore(newSection,null);
     newSection.textContent = compact.matches ? "+ New custom section" : "+";
     if (focused && !newSection.offsetHeight) by("sideProjects").focus();

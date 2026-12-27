@@ -56,7 +56,7 @@ body.side-collapsed #workspaceSidebar { display:none }
   & #projectList { max-height:clamp(72px,19vh,13rem); overflow:auto; scrollbar-gutter:stable }
   & #projectList li + li, & #projectFolders li + li { border-top:1px solid var(--side-edge) }
   & #projectFolders li button[data-key] { flex:1 }
-  & #projectActions { gap:3px 8px; justify-content:start }
+  & #sideProjectActions { gap:3px 8px; justify-content:start }
   & #sideProjectsHeading { margin-inline-end:auto }
 }
 #sideProjectsPane:not([hidden]) {
