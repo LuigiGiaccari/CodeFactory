@@ -1463,6 +1463,28 @@ function queuedImage() {
   return {...ui,checks,open,runs:()=>ui.sent.filter(m=>m.type==="run")};
 }
 
+test("Desktop holds a queued image if another window takes the conversation during validation",async()=>{
+  const ui=queuedImage();
+  ui.click("pauseFollowups");
+  assert.equal(ui.checks.length,1);
+  ui.receive({type:"conversationTabs",peerRunning:true});
+  ui.checks[0].resolve();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(ui.runs().length,0);
+  assert.equal(ui.get("followupQueueState").textContent,"Held");
+  assert.equal(ui.get("pauseFollowups").disabled,true);
+
+  ui.receive({type:"conversationTabs",peerRunning:false});
+  assert.equal(ui.get("pauseFollowups").textContent,"Resume queue");
+  assert.equal(ui.get("pauseFollowups").disabled,false);
+  assert.equal(ui.checks.length,1);
+  ui.click("pauseFollowups");
+  assert.equal(ui.checks.length,2);
+  ui.checks[1].resolve();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(ui.runs().map(m=>[m.prompt,m.queueFiles.id]),[["Inspect this image","first"]]);
+});
+
 test("Desktop rechecks queued images on the latest route after a stale success or rejection",async()=>{
   for (const change of ["preset","model"]) {
     const ui=queuedImage();

@@ -200,6 +200,30 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     await page.waitForFunction(()=>document.querySelector("#attachmentText").textContent.startsWith("# Release notes"));
     assert.equal(await review.locator("#attachmentStart").inputValue(),"7");
     assert.equal(await review.locator("#attachmentEnd").inputValue(),"9");
+    await page.keyboard.press("Control+f");
+    await query.fill("invoice");
+    await review.locator("#findAllAttachments").check();
+    const position=review.locator("#attachmentMatchCount");
+    await position.getByText("1 of 20 · File 1 of 2 · Line 3",{exact:true}).waitFor();
+    // Capture the first rendered count before a delayed recount can mask a
+    // brief switch to local navigation on a busy desktop.
+    const firstCount=await position.evaluateHandle((counter,text)=>{
+      const state={};
+      const observer=new MutationObserver(()=>{
+        if (document.querySelector("#attachmentText").textContent!==text) return;
+        state.count=counter.textContent;
+        observer.disconnect();
+      });
+      observer.observe(counter,{childList:true});
+      return state;
+    },paragraph);
+    await query.press("Shift+F3");
+    await page.waitForFunction(state=>state.count,firstCount);
+    assert.equal(await firstCount.evaluate(state=>state.count),"20 of 20 · File 2 of 2 · Line 1");
+    await firstCount.dispose();
+    await query.press("F3");
+    await position.getByText("1 of 20 · File 1 of 2 · Line 3",{exact:true}).waitFor();
+    await query.press("Escape");
     await compactPicker.selectOption({label:"release-notes.txt"});
     await page.waitForFunction(()=>document.querySelector("#attachmentText").classList.contains("attachment-prose"));
     assert.ok(await sourceToggle.isHidden());
