@@ -260,7 +260,8 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.ok(await page.locator("#sideResetFilters").isVisible());
     await filters.click();
     await page.getByRole("button",{name:"Remove CodeFactory replies filter"}).click();
-    assert.equal(await source.inputValue(),"all");
+    assert.ok(await source.isHidden());
+    assert.equal(await page.locator("#sideChatMatch").inputValue(),"all");
     assert.equal(await scope.inputValue(),"archived");
     assert.equal(await query.inputValue(),"Archived entry");
     assert.ok(await query.evaluate(input=>input===document.activeElement));
