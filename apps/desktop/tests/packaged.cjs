@@ -84,6 +84,8 @@ async function checkComposerLayout(app, page) {
       const actions = page.locator("#conversationActionsToggle");
       await actions.focus();
       await actions.press("Enter");
+      // Wait for the native popover to enter the top layer before hit testing its items.
+      await page.locator("#conversationActionsMenu:popover-open #copyPrompt").waitFor();
       for (const id of ["copyPrompt","renameChat","exportChat","deleteChat","troubleshoot"]) await checkHeaderControl(id);
       const labelStarts = await page.locator("#conversationActionsMenu button:visible").evaluateAll(buttons=>buttons.map(button=>{
         const label=document.createRange();
