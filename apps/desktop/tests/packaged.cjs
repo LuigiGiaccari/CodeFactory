@@ -15,6 +15,29 @@ const actPermissions = require("../../../tests/act-permissions-fixture.cjs");
 
 async function checkComposerLayout(app, page) {
   const original = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
+  const actions = page.locator("#conversationActionsToggle");
+  const menu = page.locator("#conversationActionsMenu:popover-open");
+  async function pressActionKey(key) {
+    // Resizing while another window takes focus can lose a key. Only
+    // redispatch an undelivered key, never toggle an already open menu or
+    // conceal a handler that received the key and failed to act.
+    const receipt = await actions.evaluateHandle((button,key)=>{
+      let received=false;
+      const record=event=>{ if (event.key===key) received=true; };
+      button.addEventListener("keydown",record,true);
+      return ()=>{button.removeEventListener("keydown",record,true);return received;};
+    },key);
+    let received;
+    try { await page.keyboard.press(key); }
+    finally {
+      received=await receipt.evaluate(finish=>finish());
+      await receipt.dispose();
+    }
+    if (!received && (await menu.count()>0)!==(key==="Enter")) {
+      await page.bringToFront();
+      await actions.press(key);
+    }
+  }
   const resize = async size => {
     await app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setContentSize(width, height), size);
     // At the drawer breakpoint the sidebar's media-query listener updates
@@ -81,11 +104,10 @@ async function checkComposerLayout(app, page) {
         assert.ok(await button.getAttribute("aria-label"));
         if (compactHeader) assert.equal((await button.boundingBox()).width,32);
       }
-      const actions = page.locator("#conversationActionsToggle");
       await actions.focus();
-      await actions.press("Enter");
+      await pressActionKey("Enter");
       // Wait for the native popover to enter the top layer before hit testing its items.
-      await page.locator("#conversationActionsMenu:popover-open #copyPrompt").waitFor();
+      await menu.locator("#copyPrompt").waitFor();
       for (const id of ["copyPrompt","renameChat","exportChat","deleteChat","troubleshoot"]) await checkHeaderControl(id);
       const labelStarts = await page.locator("#conversationActionsMenu button:visible").evaluateAll(buttons=>buttons.map(button=>{
         const label=document.createRange();
@@ -94,7 +116,9 @@ async function checkComposerLayout(app, page) {
       }));
       assert.ok(Math.max(...labelStarts)-Math.min(...labelStarts)<1,"Conversation action labels must align");
       assert.match(await page.locator("#conversationRef").innerText(),/^#[0-9a-f]{8}$/);
-      await page.keyboard.press("Escape");
+      await pressActionKey("Escape");
+      // The trigger can own focus even while its popover is still open.
+      await menu.waitFor({state:"hidden"});
       assert.ok(await actions.evaluate(node => node === document.activeElement));
       const toolbar = page.locator(".composer-actions");
       const skills = page.locator("#customizations");

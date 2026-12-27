@@ -691,13 +691,17 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         check.setAttribute("aria-label","Select "+fullPath+", line "+match.line);
         check.title="Shift+click or Shift+arrow to select a range. Space toggles a line. Ctrl+Enter adds excerpts.";
         const key=lineKey(match);
-        check.checked=picked.has(key) && !picked.get(key).excluded && picked.get(key).revision===match.revision;
+        const saved=picked.get(key);
+        check.checked=!!saved && !saved.excluded && saved.revision===match.revision;
+        // A page can end in the middle of a line. Share its growing list
+        // of highlights with the selection, including on workspace replay.
+        const hits=[];
+        if (saved?.origin===match) saved.hits=hits;
         check.selectLine=enabled=>{
           check.checked=enabled;
           if (enabled) {
             const {path,repository,revision,line}=match;
-            const hits=matches.filter(item=>item.row===row).map(({match})=>({column:match.column,length:query.length}));
-            picked.set(key,{path,repository,revision,line,name:fullPath,hits,anchor:match.anchor});
+            picked.set(key,{path,repository,revision,line,name:fullPath,hits,anchor:match.anchor,origin:match});
           } else if (picked.has(key)) unselect(picked.get(key),true);
         };
         check.onclick=event=>{
@@ -712,10 +716,11 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         };
         wrap.append(check,row);
         group.append(wrap);
-        lines.set(match.line,{row,snippet,check,match});
+        lines.set(match.line,{row,snippet,check,match,hits});
         lineCount++;
       }
       const line = lines.get(match.line), {row,snippet} = line;
+      line.hits.push({column:match.column,length:query.length});
       const start = match.column-1, left = start-match.snippetOffset;
       let cursor = line.end ?? left;
       if (line.trailing) {
@@ -914,6 +919,16 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     entry.group.querySelector("button")?.focus({preventScroll:true});
   }
   fileIndex.onchange=()=>jumpFile(fileIndex.selectedIndex);
+  // Keyboard navigation and Back to matches can focus a different file
+  // without going through the file selector.
+  results.addEventListener("focusin",event=>{
+    const group=event.target.closest(".file-text-group");
+    if (!group) return;
+    const index=[...results.children].indexOf(group);
+    if (index<0 || index===fileIndex.selectedIndex) return;
+    fileIndex.selectedIndex=index;
+    fileButtons();
+  });
   prevFile.onclick=()=>jumpFile(fileIndex.selectedIndex-1);
   nextFile.onclick=()=>jumpFile(fileIndex.selectedIndex+1);
   function step(offset) {
