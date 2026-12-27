@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {filterConversationRows,conversationSearchTargets,groupActivity,conversationTitlePrefixes,
-  titlePieces,conversationStatus,reviewLineMatches} = require("../media/conversation-hierarchy.js");
+  compactTabTitles,titlePieces,conversationStatus,reviewLineMatches} = require("../media/conversation-hierarchy.js");
 
 test("review search keeps line boundaries and copies a matching line only once",()=>{
   const text="pier 1\r\nvalve\r\nvalve at pier 2 and pier 3";
@@ -13,6 +13,16 @@ test("review search keeps line boundaries and copies a matching line only once",
   assert.equal(grouped.hits[0].offset,text.indexOf("valve at"));
 });
 const {workspaceJumpEntries,workspaceJumpGroups} = require("../media/workspace-navigation.js");
+
+test("compact tabs keep key nouns and never introduce competing names",()=>{
+  const titles=["Review the east pier instrument inventory","Verify pier maintenance records","New conversation"];
+  const compact=list=>[...compactTabTitles(list,conversationTitlePrefixes(list)).values()];
+  assert.deepEqual(compact(titles),["East pier inventory","Pier maintenance"]);
+  assert.deepEqual(compact([titles[0],"Verify the east pier instrument inventory"]),[]);
+  assert.deepEqual(compact([titles[0],"East pier inventory"]),[]);
+  assert.deepEqual(compact(["east pier inventory",titles[0]]),[]);
+  assert.deepEqual(compact(["Check automated jobs never run","Verify users cannot edit shared templates"]),[]);
+});
 
 test("compact chat titles preserve distinguishing words and the original text",()=>{
   const titles=["east","west","north"].map(side=>"Review the "+side+" pier instrument inventory");
@@ -52,7 +62,10 @@ test("jump headings coalesce adjacent chats only when their locations agree",()=
   assert.deepEqual(workspaceJumpGroups(entries.slice(1,3)),[
     {heading:"Harbor / East",caption:""},{heading:"",caption:""}
   ]);
-  assert.deepEqual(workspaceJumpGroups(entries).map(entry=>entry.caption),["Project","East","East","West"]);
+  assert.deepEqual(workspaceJumpGroups(entries),[
+    {heading:"",caption:"Project"},{heading:"Harbor / East",caption:""},
+    {heading:"",caption:""},{heading:"Harbor",caption:"West"}
+  ]);
   assert.deepEqual(workspaceJumpGroups([entries[1],entries[0],entries[2]]).map(entry=>entry.heading),["Harbor","","Harbor"]);
 });
 

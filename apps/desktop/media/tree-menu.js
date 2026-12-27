@@ -5,7 +5,7 @@ function createTreeMenu(by) {
   const root = by("treeRootActions");
   let trigger, point, prefix = "", typedAt = 0;
   let resolveChanges;
-  const gap = 6;
+  const gap = 14;
   const clamp = (v,limit) => Math.max(gap,Math.min(v,limit-gap));
 
   function close(restore = false) {
@@ -22,6 +22,12 @@ function createTreeMenu(by) {
     prefix = "";
   });
 
+  function verticalSpace(rect) {
+    const above = point?.y ?? rect.top, below = point?.y ?? rect.bottom;
+    return above > innerHeight-below
+      ? {edge:above,up:true,room:above-gap}
+      : {edge:below,up:false,room:innerHeight-below-gap};
+  }
   function position() {
     if (!trigger) return;
     if (!trigger.getClientRects().length) return close();
@@ -29,17 +35,13 @@ function createTreeMenu(by) {
     const w = menu.offsetWidth, h = menu.offsetHeight;
     // Keep the entire row visible when the tree is docked on either side.
     // In a full-width tree, open beside the pointer, flipping near an edge.
-    let x = point?.x ?? rect.left;
-    let y = point?.y ?? rect.bottom;
-    if (trigger === root) {
-      x = rect.right - w;
-      y = rect.bottom + gap + h <= innerHeight ? rect.bottom + gap : rect.top - gap - h;
-    } else {
-      if (rect.right + w + 2*gap <= innerWidth) x = rect.right + gap;
-      else if (rect.left >= w + 2*gap) x = rect.left - gap - w;
-      else if (!point) x = rect.right - w;
-      else if (x + w + gap > innerWidth) x -= w;
-      if (y + h + gap > innerHeight && y >= h + gap) y -= h;
+    const {edge,up} = verticalSpace(rect);
+    const y = up ? edge-h : edge;
+    let x = rect.right-w;
+    if (trigger !== root) {
+      const left = rect.left, right = innerWidth-rect.right;
+      if (Math.max(left,right)>=w+gap+4) x = right>=left ? rect.right+4 : rect.left-w-4;
+      else if (point) x = point.x>innerWidth/2 ? point.x-w : point.x;
     }
     menu.style.left = clamp(x,innerWidth-w)+"px";
     menu.style.top = clamp(y,innerHeight-h)+"px";
@@ -50,10 +52,10 @@ function createTreeMenu(by) {
     if (!submenu) return;
     const rect = submenu.previousElementSibling.getBoundingClientRect();
     const w = submenu.offsetWidth, h = submenu.offsetHeight;
-    const x = rect.right + w + gap <= innerWidth ? rect.right : rect.left - w;
+    const x = innerWidth-rect.right >= rect.left ? rect.right : rect.left-w;
     // At very narrow widths overlap the menu, keeping the parent item visible.
     let y = rect.top - gap;
-    if (x < gap) y = rect.bottom + h + gap <= innerHeight ? rect.bottom : rect.top - h;
+    if (x < gap || x+w+gap > innerWidth) y = rect.bottom + h + gap <= innerHeight ? rect.bottom : rect.top - h;
     submenu.style.left = clamp(x,innerWidth-w)+"px";
     submenu.style.top = clamp(y,innerHeight-h)+"px";
   }
@@ -96,7 +98,7 @@ function createTreeMenu(by) {
         const caption = document.createElement("span");
         caption.textContent = label;
         button.append(sidebarGlyph("icon-"+icon),caption);
-        if (shortcut) {
+        if (shortcut && !disabled) {
           const key = document.createElement("kbd");
           key.setAttribute("aria-hidden","true");
           key.textContent = shortcut.replace("Control","Ctrl").replace("Delete","Del");
@@ -164,19 +166,43 @@ function createTreeMenu(by) {
     trigger.classList.add("tree-target");
     if (trigger === root) root.setAttribute("aria-expanded","true");
     trigger.focus({preventScroll:true});
+    menu.removeAttribute("data-compact");
     menu.showPopover({source:trigger});
+    // Measure with the current font size and zoom before moving focus. Reserve
+    // both Git actions while loading, so a reply cannot change the layout.
+    const {room}=verticalSpace(trigger.getBoundingClientRect());
+    if (menu.scrollHeight+2>room) menu.setAttribute("data-compact","");
+    if (menu.scrollHeight+2>room) {
+      const locationItems=groups.flat().filter(([key])=>["reveal","terminal","find"].includes(key));
+      if (locationItems.length) {
+        const fragment=document.createDocumentFragment();
+        appendItems(fragment,[["location","Location","folder",{children:locationItems}]]);
+        commands.querySelector('[data-command="reveal"]').before(fragment);
+        for (const [key] of locationItems) commands.querySelector(':scope > [data-command="'+key+'"]').remove();
+      }
+    }
     menu.scrollTop = 0;
     position();
     commands.querySelector("button:enabled").focus({preventScroll:true});
   }
 
   menu.addEventListener("keydown",event => {
-    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.isComposing || event.altKey) return;
     const level = document.activeElement.closest('[role="menu"]');
     const container = level === menu ? commands : level;
     const items = [...container.querySelectorAll(":scope > button:enabled")];
     const index = items.indexOf(document.activeElement);
     const key = event.key;
+    const modified=event.ctrlKey || event.metaKey;
+    const chord=modified ? "Control+"+key.toUpperCase() : key;
+    const shortcut=!event.shiftKey && items.find(item=>item.getAttribute("aria-keyshortcuts")===chord);
+    if (shortcut) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) shortcut.click();
+      return;
+    }
+    if (modified) return;
     if (key === "Tab") return close(true);
     if (level !== menu && (key === "Escape" || key === "ArrowLeft")) {
       level.hidePopover();

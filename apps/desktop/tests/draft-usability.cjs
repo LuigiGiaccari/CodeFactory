@@ -171,6 +171,10 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   await attachments.locator("summary").click();
   assert.ok(await attachments.locator(".draft-files").isVisible());
   await attachments.locator("summary").click();
+  assert.ok(await drafts.locator(".draft-preview").evaluate(button=>{
+    const list=button.closest("ul,ol");
+    return list.scrollWidth<=list.clientWidth && button.getBoundingClientRect().right<=list.getBoundingClientRect().right;
+  }),"Preview fits without a horizontal scroll");
   const timestamp=await result.locator("time").getAttribute("aria-label");
   assert.ok(timestamp && (await page.locator("#draftsDetail").innerText()).includes(timestamp),
     "Keyboard focus reveals the exact save time on the same line as the path");
@@ -240,10 +244,16 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   await filters.click();
   await scope.selectOption(project);
   assert.equal(await filters.innerText(),"Filters (1)");
+  await page.locator("#draftWords").check();
+  assert.equal(await filters.innerText(),"Filters (2)");
+  await page.locator("#draftWords").uncheck();
   await filters.click();
   assert.ok(await scope.isHidden());
+  assert.ok(await page.locator("#draftsStatus").isVisible());
   assert.equal(await result.count(),1);
   await resize(before);
+  assert.ok(await scope.isHidden());
+  await filters.click();
   assert.ok(await scope.isVisible());
   await drafts.getByRole("button",{name:"Close drafts"}).click();
   await page.getByRole("button",{name:"Remove context.txt",exact:true}).click();

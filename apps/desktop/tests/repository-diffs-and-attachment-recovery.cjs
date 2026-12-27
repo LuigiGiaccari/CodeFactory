@@ -105,10 +105,11 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.ok(await item.evaluate(row=>row.classList.contains("tree-target")));
     assert.ok(await action("Add to chat").evaluate(row=>row===document.activeElement));
     assert.ok(await action("Paste…").isDisabled());
+    assert.equal(await action("Paste…").locator("kbd").count(),0);
     assert.ok(await action("Copy").locator("kbd").evaluate(key=>{
       const style=getComputedStyle(key);
-      return style.backgroundColor==="rgba(0, 0, 0, 0)" && style.borderWidth==="0px";
-    }),"File shortcuts use plain text without separate keycaps");
+      return key.textContent==="Ctrl+C" && style.borderStyle==="solid" && style.borderWidth==="1px";
+    }),"Available file shortcuts use the same keycaps as the action menu");
     await page.keyboard.press("End");
     assert.ok(await action("Move to Trash…").evaluate(row=>row===document.activeElement));
     await page.keyboard.press("ArrowDown");
@@ -131,6 +132,36 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.ok(await create.evaluate(row=>row===document.activeElement));
     await page.keyboard.press("Escape");
     assert.ok(await item.evaluate(row=>row===document.activeElement && !row.classList.contains("tree-target")));
+    for (const right of [false,true]) {
+      await item.evaluate((row,right)=>row.dispatchEvent(new MouseEvent("contextmenu",{
+        clientX:right ? innerWidth-1 : 1,clientY:innerHeight-1,bubbles:true,cancelable:true
+      })),right);
+      assert.ok(await menu.evaluate(el=>{
+        const box=el.getBoundingClientRect();
+        return box.left>=13 && box.top>=13 && box.right<=innerWidth-13 && box.bottom<=innerHeight-13;
+      }),"A lower-corner click leaves room around the entire file menu");
+      await page.keyboard.press("Escape");
+    }
+    const normalWidth=await page.evaluate(()=>innerWidth);
+    await native.evaluate(win=>win.webContents.setZoomFactor(1.3));
+    await page.waitForFunction(width=>innerWidth<width*.8,normalWidth);
+    await item.evaluate(row=>row.dispatchEvent(new MouseEvent("contextmenu",{
+      clientX:36,clientY:innerHeight/2,bubbles:true,cancelable:true
+    })));
+    const location=action("Location");
+    await location.press("ArrowRight");
+    assert.ok(await action("Reveal in File Explorer").evaluate(row=>row===document.activeElement));
+    await page.keyboard.press("ArrowLeft");
+    assert.ok(await location.evaluate(row=>row===document.activeElement));
+    await page.keyboard.press("Escape");
+    await native.evaluate(win=>win.webContents.setZoomFactor(1));
+    await page.waitForFunction(width=>innerWidth===width,normalWidth);
+    await item.press("Shift+F10");
+    await action("Rename…").waitFor();
+    await page.keyboard.press("F2");
+    await edit.waitFor();
+    await page.keyboard.press("Escape");
+    await edit.waitFor({state:"hidden"});
     await item.press("F2");
     await edit.waitFor();
     assert.deepEqual(await edit.locator("#treeName").evaluate(input=>[input.selectionStart,input.selectionEnd]),[0,5]);
@@ -215,7 +246,9 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.getByRole("button",{name:"Open team/West/count.txt at working line 1",exact:true}).click();
     await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value==="Updated west count\n");
     await page.locator("#backToDiff").click();
-    await page.getByRole("button",{name:/^Add lines? \d/}).click();
+    const attachChange=page.locator("#projectDiffReview").getByRole("button",{name:"Add to draft",exact:true});
+    assert.match(await attachChange.getAttribute("aria-description"),/^Lines? \d/);
+    await attachChange.click();
     await page.getByRole("button",{name:"Added to draft",exact:true}).waitFor();
     if (await collapsedFiles.isVisible()) await collapsedFiles.click();
     await picker.selectOption(secondary);
@@ -253,7 +286,8 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.locator("#railDiffs").click();
     await selectStaged("old-count.txt");
     await page.locator("#projectDiffReview code").filter({hasText:"retired reading"}).waitFor();
-    await page.getByRole("button",{name:"Add removed line 1",exact:true}).press("Enter");
+    assert.equal(await attachChange.getAttribute("aria-description"),"Removed line 1");
+    await attachChange.press("Enter");
     const added=page.getByRole("button",{name:"Added to draft",exact:true});
     await added.waitFor();
     assert.ok(await added.isDisabled());
@@ -266,7 +300,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.equal(await page.locator("#prompt").inputValue(),"Review the retired count.");
     console.log("A staged deletion in the second repository attached the exact reviewed hunk and preserved the unsent prompt.");
 
-    const prompt=page.locator("#prompt"), add=page.getByRole("button",{name:/^Add lines \d+–\d+/});
+    const prompt=page.locator("#prompt"), add=attachChange;
     const openTides=async()=>{
       await page.locator("#railDiffs").click();
       await selectStaged("tide-log.txt");

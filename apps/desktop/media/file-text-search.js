@@ -55,7 +55,12 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   const prevFile=by("fileTextPreviousFile"),nextFile=by("fileTextNextFile");
   const more = by("fileTextMore"), groups = new Map(), skippedFiles = new Map(), unavailable = new Set();
   let continuation, lineCount = 0, skippedCount = 0;
-  let matches = [], selected = -1, scrollTop = 0;
+  let matches = [], selected = -1, scrollTop = 0, targetMark;
+  function showTarget(mark) {
+    if (targetMark) delete targetMark.dataset.target;
+    targetMark=mark;
+    if (mark) mark.dataset.target="";
+  }
   let selectedPath, selectedRepository;
   const batch=by("fileTextBatch"), context=by("fileTextContext"), add=by("fileTextAdd");
   const preview=by("fileTextPreview"), contents=by("fileTextExcerpts"), body=dialog.querySelector(".file-text-body");
@@ -190,7 +195,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     const source=selectedPath ? "Find in " +
       (selectedRepository ? [...repository.options].find(option=>option.value===selectedRepository)?.text + " · " : "") + selectedPath : "Find in files";
     const excluded=show ? picked.size-ranges.reduce((total,range)=>total+range.lines.length,0) : 0;
-    by("fileTextHeading").textContent=show ? "Preview · "+excerptCount()+(excluded ? " · "+excluded+" excluded" : "") :
+    by("fileTextHeading").textContent=show ? "Preview excerpts"+(excluded ? " · "+excluded+" excluded" : "") :
       (editing ? "Edit selection · " : "")+source;
     dialog.querySelector(".file-text-query").hidden=show;
     body.hidden=show;
@@ -654,14 +659,20 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
             contents.append(button);
           }
         }
-        let previousFile;
+        let previousFile, fileBlock;
         for (const [i,item] of selections.entries()) {
           const code=document.createElement("pre");
           const range=request[i], header=document.createElement("div");
           if (previousFile!==fileKey(range)) {
             const name=document.createElement("strong");
             name.textContent=item.name;
-            contents.append(name);
+            fileBlock=document.createElement("div");
+            fileBlock.className="excerpt-document";
+            const fileHeader=document.createElement("div");
+            fileHeader.className="excerpt-file";
+            fileHeader.append(name);
+            fileBlock.append(fileHeader);
+            contents.append(fileBlock);
             previousFile=fileKey(range);
           }
           header.className="excerpt-header";
@@ -742,7 +753,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
           }
           const section=document.createElement("section");
           section.append(header,code);
-          contents.append(section);
+          fileBlock.append(section);
         }
         notice.textContent=warning;
         contents.focus();
@@ -759,7 +770,14 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
             current=(current+step+marks.length)%marks.length;
             const mark=marks[current];
             mark.setAttribute("aria-current","true");
-            position.textContent=(current+1)+" of "+marks.length+" matches on page";
+            const header=mark.closest(".excerpt-document").firstElementChild;
+            if (all.length>1 && nav.parentNode!==header) {
+              // Keep keyboard focus when crossing a file boundary.
+              if (nav.isConnected) header.moveBefore(nav,null);
+              else header.append(nav);
+            }
+            position.textContent=(current+1)+" of "+marks.length+(previewRanges.length>16 ? " on page" : "");
+            position.setAttribute("aria-label","Match "+(current+1)+" of "+marks.length+" on this page");
             if (scroll) mark.scrollIntoView({block:"center",inline:"nearest"});
           }
           if (all.length>1) {
@@ -782,11 +800,15 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
             for (const [label,step] of [["Previous match",-1],["Next match",1]]) {
               const button=document.createElement("button");
               button.type="button";
-              button.textContent=label;
+              button.textContent=step<0 ? "‹" : "›";
+              button.title=label+(step<0 ? " (Shift+F3)" : " (F3)");
+              button.setAttribute("aria-label",label);
+              button.dataset.step=step;
               button.onclick=()=>reveal(step);
               nav.append(button);
             }
-            contents.prepend(nav);
+            nav.setAttribute("role","group");
+            nav.setAttribute("aria-label","Matches on this page");
           }
           reveal(0,!restoreMatch && !top);
         }
@@ -905,6 +927,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     continuation = undefined;
     more.hidden = true;
     more.disabled = false;
+    showTarget();
     matches = [];
     pages = [];
     selected = -1;
@@ -933,6 +956,9 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         heading.title = fullPath;
         group.open = true;
         group.className = "file-text-group";
+        group.ontoggle=()=>{
+          if (!targetMark?.closest("details[open]")) showTarget(results.querySelector("details[open] mark"));
+        };
         heading.append(name,directory,badge);
         group.append(heading);
         results.append(group);
@@ -958,7 +984,8 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         row.append(number,snippet);
         row.onclick = event => {
           const occurrence = event.target.closest("mark")?.dataset.occurrence;
-          choose(occurrence !== undefined ? Number(occurrence) : matches[selected]?.row === row ? selected : first);
+          const cursor=row.contains(targetMark) ? targetMark.dataset.occurrence : first;
+          choose(Number(occurrence ?? cursor));
         };
         const wrap=document.createElement("div"),check=document.createElement("input");
         wrap.className="file-text-match";
@@ -1027,6 +1054,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         occurrences + (occurrences === 1 ? " hit" : " hits") +
         (occurrences===lines.size ? "" : " · " + lines.size + (lines.size === 1 ? " line" : " lines"));
     }
+    if (!targetMark) showTarget(matches[0]?.mark);
     const count = matches.length, fileCount = groups.size;
     showFileCounts();
     continuation = found.continuation;
@@ -1115,6 +1143,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   matchCase.onchange = wholeWord.onchange = refresh;
   function markCurrent() {
     const item=matches[selected];
+    showTarget(item.mark);
     item.row.setAttribute("aria-current","true");
     item.mark.setAttribute("aria-current","true");
   }
@@ -1217,6 +1246,8 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   results.addEventListener("focusin",event=>{
     const group=event.target.closest(".file-text-group");
     if (!group) return;
+    const wrapper=event.target.closest(".file-text-match");
+    if (wrapper && !wrapper.contains(targetMark)) showTarget(wrapper.querySelector("mark"));
     const index=[...results.children].indexOf(group);
     if (index<0 || index===fileIndex.selectedIndex) return;
     fileIndex.selectedIndex=index;
@@ -1276,6 +1307,21 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       add.click();
       return;
     }
+    if (event.key==="F3" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      const direction=event.shiftKey ? -1 : 1;
+      if (!contents.hidden) {
+        contents.querySelector('[data-step="'+direction+'"]')?.click();
+      } else {
+        const marks=[...results.querySelectorAll("details[open] mark")];
+        if (!marks.length) return;
+        const mark=marks[(marks.indexOf(targetMark)+direction+marks.length)%marks.length];
+        showTarget(mark);
+        mark.closest("button").focus({preventScroll:true});
+        mark.scrollIntoView({block:"nearest"});
+      }
+      return;
+    }
     if (!contents.hidden) return;
     const rows = Array.from(results.querySelectorAll("details[open] button"));
     const index = rows.indexOf(event.target);
@@ -1298,7 +1344,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     if (!inField && index < 0) return;
     if (event.key===" " && index>=0) rows[index].previousElementSibling.click();
     else if (event.key === "Enter" && inField) {
-      if (rows.length) rows[0].click();
+      if (rows.length) (targetMark?.closest("details[open] button") || rows[0]).click();
       else if (!matches.length) acceptFirst = true;
     } else if (event.key === "ArrowDown" && rows.length) rows[Math.min(index+1,rows.length-1)].focus();
     else if (event.key === "ArrowUp" && index >= 0) (rows[index-1] || input).focus();

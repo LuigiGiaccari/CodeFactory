@@ -16,7 +16,7 @@ function actPermissionControls(by, post) {
   reset.type="button";
   reset.textContent="Ask every time";
   reset.id="permissionReset";
-  if (segmented) fields.append(reset);
+  if (segmented) by("permissionPresets").prepend(reset);
 
   const review=segmented && by("permissionReview");
   function reviewScopes() {
@@ -80,7 +80,8 @@ function actPermissionControls(by, post) {
     full.checked = count === categories.length;
     full.indeterminate = !segmented && count > 0 && !full.checked;
     if (segmented) {
-      by("permissionCount").textContent=count+" automatic · "+(categories.length-count)+" ask";
+      reset.setAttribute("aria-pressed",String(count===0));
+      by("permissionCount").textContent=(count && !full.checked ? "Custom · " : "")+count+" automatic · "+(categories.length-count)+" ask";
       for (const [key,input] of categories) {
         by(input.id+"Ask").checked=!input.checked;
         input.closest?.(".permission-row")?.toggleAttribute("data-changed",input.checked!==previous[key]);

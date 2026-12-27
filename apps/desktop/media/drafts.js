@@ -454,7 +454,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
     detail.textContent="";
     const needle=query.value.trim().toLowerCase();
     const words=terms(needle), mark=needle && allWords.checked ? pattern(needle) : needle;
-    const active=Number(!!project.value)+Number(!!folder.value);
+    const active=Number(!!project.value)+Number(!!folder.value)+Number(allWords.checked);
     filters.textContent=active ? "Filters ("+active+")" : "Filters";
     list.replaceChildren();
     const today=new Date().toDateString();

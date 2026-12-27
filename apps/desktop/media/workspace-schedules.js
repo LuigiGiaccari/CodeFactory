@@ -358,6 +358,7 @@
       heading.textContent=[prefix,dayFormat.format(date)].filter(Boolean).join(" · ");
       const closed=Array.from(section.querySelectorAll('li[data-paused="false"][data-readiness="closed"] time'))
         .filter(time=>new Date(time.dateTime)>now).length;
+      section.classList.toggle("all-need-chat",closed>0 && closed===section.querySelectorAll("li[data-readiness]").length);
       if (closed) {
         const warning=node("span",closed+(closed===1 ? " needs an open chat" : " need an open chat"));
         warning.className="agenda-blocked";

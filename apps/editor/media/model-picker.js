@@ -295,6 +295,10 @@ function modelPicker(by, post, onSelect, desktop) {
       // small rates or adding zeros to the accessible or copied value.
       const decimal=new Intl.NumberFormat().formatToParts(1.5).find(part=>part.type==="decimal").value;
       const amounts=rates.filter(Boolean);
+      // Avoid pushing a lone digit to the outer edge of each price column.
+      if (amounts.length && amounts.every(rate=>rate.input.length===1 && rate.output.length===1))
+        by("modelDialog").dataset.shortRates="";
+      else delete by("modelDialog").dataset.shortRates;
       for (const key of ["input","output"]) {
         const fraction=rate=>rate[key].split(decimal)[1]?.length || 0;
         // Very precise prices can wrap. Keep them from widening every row.

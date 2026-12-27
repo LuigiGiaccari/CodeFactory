@@ -66,6 +66,10 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await range.filter({hasText:/Calls 271–/}).waitFor();
   const comparison=section.locator("#callComparison");
   await comparison.filter({hasText:"#271"}).waitFor();
+  assert.ok(await comparison.evaluate(grid=>{
+    const tint=i=>getComputedStyle(grid.children[i]).backgroundColor;
+    return tint(2)!==tint(1) && tint(2)===tint(6);
+  }),"Selected call has a consistent, distinct column");
   assert.match(await comparison.textContent(),/Pinned #370.*Selected #271.*Tokens.*Duration.*Unknown.*Cost/);
   await section.locator("#locatePinned").filter({hasText:"#370"}).waitFor();
   await section.locator("#locatePinned").click();
@@ -74,6 +78,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await section.locator("#pinCall").click();
   assert.ok(await comparison.isHidden());
   await section.locator("#exportCalls").click();
+  assert.match(await section.locator("#comparedCallName").textContent(),/Pin a call first/);
   await section.locator("#singleCallExport").check();
   assert.equal(await section.locator("#exportCallRows").textContent(),"1 row · #271 · success");
   assert.equal(await section.locator("#singleCallName").textContent(),"Selected call #271");

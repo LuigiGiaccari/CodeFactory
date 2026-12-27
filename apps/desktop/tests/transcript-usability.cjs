@@ -52,6 +52,15 @@ exports.verify = async function verify({ app, page, workspace, sourceSession }) 
     assert.equal(await last.locator("pre code").textContent(), code);
     assert.equal(await last.locator("img").count(), 0);
     assert.ok(await chat.evaluate(element => element.scrollTop > 0 && element.scrollHeight - element.scrollTop - element.clientHeight <= 2));
+    const shrinkTranscript = () => chat.evaluate(async element=>{
+      element.style.maxHeight=(element.clientHeight-85)+"px";
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const {scrollHeight,scrollTop,clientHeight}=element;
+      element.style.maxHeight="";
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      return {scrollTop,gap:scrollHeight-scrollTop-clientHeight};
+    });
+    assert.ok((await shrinkTranscript()).gap<=2,"Keep the last reply visible as the composer grows");
     const height = await chat.evaluate(element => { element.scrollTop = 0; return element.clientHeight; });
     await jump.waitFor();
     const jumpBox = await jump.boundingBox(), chatBox = await chat.boundingBox();
@@ -59,6 +68,8 @@ exports.verify = async function verify({ app, page, workspace, sourceSession }) 
     assert.ok(stripHeight > 0 && stripHeight <= 40, "Jump reserves one compact row");
     assert.ok(jumpBox.y >= chatBox.y + chatBox.height - 1, "Jump must not cover transcript actions");
     assert.equal(await jump.getAttribute("aria-label"),"Jump to latest");
+    assert.equal((await shrinkTranscript()).scrollTop,0,"Keep a reader's place above the latest reply");
+    assert.notEqual(await chat.evaluate(element=>getComputedStyle(element).boxShadow),"none");
     sendMore();
     await last.locator("ol > li").last().waitFor({state: "attached"});
     assert.equal(await chat.evaluate(element => element.scrollTop), 0);

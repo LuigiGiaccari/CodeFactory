@@ -9,6 +9,7 @@
   <symbol id="cf-icon-browser-right" viewBox="0 0 20 20"><path d="M13.5 2.5H18v15h-4.5 M1.5 10h10 M6.5 5c-2.6 2.5-2.6 7.5 0 10 2.6-2.5 2.6-7.5 0-10Z"/><circle cx="6.5" cy="10" r="5.2"/></symbol>
   <symbol id="cf-icon-diff" viewBox="0 0 20 20"><path d="M4 2.5h8l4 4v11H4z M12 2.5v4h4 M7 9h5 M9.5 6.5v5 M7 14h5"/></symbol>
   <symbol id="cf-icon-staged" viewBox="0 0 20 20"><path d="M4 2.5h8l4 4v11H4z M12 2.5v4h4 M7 10h6 M7 13h4"/></symbol>
+  <symbol id="cf-icon-paperclip" viewBox="0 0 20 20"><path d="m17.5 9.5-7.2 7.2a5 5 0 0 1-7.1-7.1l7.1-7.1A3.35 3.35 0 0 1 15 7.2l-7.1 7.1a1.7 1.7 0 0 1-2.4-2.4l6.6-6.6"/></symbol>
   <symbol id="cf-icon-terminal" viewBox="0 0 20 20"><rect x="2" y="3.5" width="16" height="13" rx="2"/><path d="m5.5 7 3 3-3 3 M11 13h3"/></symbol>
   <symbol id="cf-icon-conversations" viewBox="0 0 20 20"><path d="M3 3.5h12.5v8H8l-3.5 3v-3H3z M9 14h3l3.5 2.5V14h2V7"/></symbol>
   <symbol id="cf-icon-new-chat" viewBox="0 0 20 20"><path d="M3 3.5h14v10H8L3 17z M10 6v5 M7.5 8.5h5"/></symbol>
@@ -290,9 +291,10 @@
     <label class="file-repository" id="sideTreeScope" hidden>Browse folder<select id="sideTreeRepository"></select></label>
     <p id="sideTreeNotice" class="side-muted" role="status" hidden></p>
     <div id="treeGitKey" role="group" aria-label="Git file states">
-      <span><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-staged"/></svg>Staged</span>
-      <span><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-rename"/></svg>Unstaged</span>
-      <span><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-new-file"/></svg>Untracked</span>
+      <span><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-staged"/></svg>Staged<b data-kind="staged"></b></span>
+      <span><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-rename"/></svg>Unstaged<b data-kind="unstaged"></b></span>
+      <span><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-new-file"/></svg>Untracked<b data-kind="untracked"></b></span>
+      <small hidden>Partial counts</small>
     </div>
     <div id="treeActions" class="workbench-menu" popover="auto" role="menu" aria-labelledby="treeTarget">
       <div id="treeTarget"></div>
@@ -317,6 +319,7 @@
   </section>
   <section id="sideBrowserPane" class="side-pane" aria-labelledby="sideBrowserHeading" hidden>
     <div class="side-heading"><h2 id="sideBrowserHeading">Browser</h2>
+      <button id="browserToChat" type="button" class="side-small" title="Return to chat and keep this page open">Back to chat</button>
       <div class="side-browser-tools">
         <button id="sideBack" type="button" aria-label="Back" title="Back" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
         <button id="sideForward" type="button" aria-label="Forward" title="Forward" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
@@ -433,7 +436,7 @@
       <button id="diffNextIncomplete" type="button" class="side-small" title="Go to the next incomplete or unavailable diff" hidden>Next incomplete</button>
       <div class="diff-review-actions">
         <button id="diffMarkReviewed" class="side-small" type="button" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reviewed"/></svg>Reviewed</button>
-        <button id="diffReviewedNext" class="side-small" type="button" title="Mark this patch reviewed and open the next unreviewed change">Mark reviewed &amp; next</button>
+        <button id="diffReviewedNext" class="side-small" type="button" title="Mark this patch reviewed and open the next unreviewed change">Review &amp; next</button>
         <button id="diffNextUnreviewed" class="side-small" type="button" aria-describedby="diffNextDestination">Skip to next</button>
         <small id="diffNextDestination"></small>
       </div>
@@ -966,12 +969,12 @@
   </div>
   <div class="draft-query">
     <input id="draftsQuery" type="search" autocomplete="off" placeholder="Search unsent text, chat titles or filenames" aria-label="Search drafts" aria-controls="draftsList" autofocus>
-    <label class="draft-words"><input type="checkbox" id="draftWords" title="Find each word anywhere in the title, text or filenames"> All words</label>
     <button id="draftsFilters" type="button" aria-expanded="false" aria-controls="draftsScopeFilters">Filters</button>
   </div>
   <div class="draft-filters" id="draftsScopeFilters">
     <select id="draftsProject" aria-label="Filter drafts by project"></select>
     <select id="draftsFolder" aria-label="Filter drafts by folder"></select>
+    <label class="draft-words"><input type="checkbox" id="draftWords" title="Find each word anywhere in the title, text or filenames"> All words</label>
   </div>
   <div class="draft-filters">
     <p id="draftsStatus" role="status" class="side-muted"></p>
@@ -1041,12 +1044,13 @@
   </div>
   <div id="workspaceScheduleAgenda">
     <div class="agenda-search">
-      <input id="workspaceScheduleQuery" type="search" aria-label="Search scheduled follow-ups" placeholder="Chat, date, time or message">
+      <input id="workspaceScheduleQuery" type="search" aria-label="Search scheduled follow-ups" aria-describedby="agendaQueryHelp" placeholder="Search follow-ups">
       <select id="workspaceScheduleProject" aria-label="Scheduled project"><option value="">All projects</option></select>
       <select id="workspaceScheduleReadiness" aria-label="Follow-up readiness">
         <option value="all">Any status</option><option value="ready">Ready</option><option value="closed">Chat closed</option>
         <option value="busy">Busy</option><option value="paused">Paused</option>
       </select>
+      <small id="agendaQueryHelp">Search by chat, message, project, date or local time (for example 08:30).</small>
     </div>
     <details id="scheduleWindow"><summary>Time range</summary>
       <label>From <input type="time" id="scheduleFrom"></label>

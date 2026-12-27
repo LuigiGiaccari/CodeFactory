@@ -83,7 +83,7 @@ module.exports=async function usageEditsAndProjectScope(executablePath) {
     assert.equal(await amount.inputValue(),"123.45");
     await save.click();
     await status.filter({hasText:"EUR 123.45"}).waitFor();
-    await page.locator("#insightCost").filter({hasText:"of EUR 123.45"}).waitFor();
+    await page.locator("#insightCost").filter({hasText:"Unknown of EUR 123.45"}).waitFor();
     assert.deepEqual((await readManifest(home,folders[0],id)).spendingBudget,{currency:"EUR",amount:123.45});
     await amount.fill("12");
     await page.locator("#closeInsights").click();

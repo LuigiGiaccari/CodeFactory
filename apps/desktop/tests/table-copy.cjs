@@ -164,7 +164,6 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   const right=region.getByRole("button",{name:"Scroll table right"});
   await right.waitFor();
   const range=region.locator(".table-range");
-  // The pinned first column also appears at the far right ("Cols 1, 5 of 5").
   // Wait for the scroll event to report the left edge before testing navigation.
   await region.locator(":scope[data-more-right]:not([data-more-left]) .table-range")
     .filter({hasText:/^Cols 1(?:–\d+)? of 5$/}).waitFor();
@@ -186,6 +185,8 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
     const scroller=document.querySelector("#chat .reply-table[data-more-left]");
     return scroller && scroller.querySelector(".table-range").textContent!==text;
   },firstRange);
+  assert.match(await range.innerText(),/pinned · .+ of 5/);
+  assert.ok(await range.locator("svg").isVisible());
   const aligned=await region.evaluate(wrapper=>wrapper.scrollLeft);
   await region.getByRole("button",{name:"Expand table"}).click();
   await expanded.waitFor();

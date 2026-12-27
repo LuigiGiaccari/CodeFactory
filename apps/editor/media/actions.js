@@ -928,7 +928,14 @@ function conversationActions(by,post,mailStore) {
   if (menu) menu.onclick = event => {
     if (event.target.closest("button")) menu.hidePopover();
   };
-  const say=(dialog,text)=>{by(dialog).querySelector("[role=status]").textContent=text;};
+  const say=(dialog,text,emptyHistory=false)=>{
+    const status=by(dialog).querySelector("[role=status]");
+    if (dialog==="jobsDialog" && desktopJobs) {
+      if (emptyHistory) status.dataset.emptyHistory="";
+      else delete status.dataset.emptyHistory;
+    }
+    status.textContent=text;
+  };
   const draft=text=>{by("prompt").value=text; by("prompt").oninput(); by("prompt").focus();};
   const dialogs=["jobsDialog","restartDialog","mailDialog"];
   const restoreSelection=window.createRestoreSelection?.(by);
@@ -1481,7 +1488,7 @@ function conversationActions(by,post,mailStore) {
         by("jobState").prepend(jobStatusIcon(selectedJob.state));
       }
       by("jobOutput").textContent=[m.output?.truncated && "[Earlier output omitted]",m.output?.output,m.output?.error].filter(Boolean).join("\n");
-      jobControls(false);say("jobsDialog",m.items.length?"":"No background jobs.");
+      jobControls(false);say("jobsDialog",m.items.length?"":"No background jobs.",desktopJobs && !m.items.length);
       if (reuseId) {
         if (reuseId===selectedJob?.id) reuseCommand();
         else say("jobsDialog","The inspected job is no longer available.");

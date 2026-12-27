@@ -44,7 +44,7 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await page.getByRole("option",{name:/Find and replace · Prompt editor/}).waitFor();
   await commands.press("Enter");
   await page.locator("#shortcutList").getByText("Find and replace",{exact:true}).waitFor();
-  await page.locator("#shortcutDialog").getByRole("button",{name:"Done"}).click();
+  await page.locator("#shortcutDialog").getByRole("button",{name:"Close keyboard shortcuts"}).click();
   await findAction("shortcuts");
   await commands.press("Enter");
   await page.locator("#shortcutSearch").fill("tabs");
@@ -56,11 +56,14 @@ module.exports = async function searchNavigationPalette(page,workspace) {
     await page.locator("#shortcutSearch").fill(query);
     assert.match(await page.locator("#shortcutList").innerText(),match);
   }
-  await page.locator("#shortcutDialog").getByRole("button",{name:"Done"}).click();
+  await page.locator("#shortcutDialog").getByRole("button",{name:"Close keyboard shortcuts"}).click();
   await findAction("");
   const list = page.getByRole("listbox",{name:"Matching actions"});
   const groups = list.getByRole("group");
-  assert.deepEqual(await groups.getByRole("heading").allTextContents(),["Workspace","Conversation","Settings","Unavailable"]);
+  assert.deepEqual(await groups.getByRole("heading").allTextContents(),[
+    "Workspace","Files and tools","Repository","Conversation","Composer","Tabs and import","Writing tools",
+    "Activity and context","Manage conversation","Settings","Preferences","Unavailable"
+  ]);
   const searchFieldStyle = field => {
     const style = getComputedStyle(field);
     return [style.minHeight,style.paddingInlineStart,style.borderRadius,style.outlineWidth,style.outlineOffset];
@@ -80,11 +83,14 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   assert.deepEqual(await expandKeys.locator("span").allTextContents(),["Ctrl","Shift","Enter"]);
   const rightEdge = keys => keys.getBoundingClientRect().right;
   assert.ok(Math.abs(await findKeys.evaluate(rightEdge) - await expandKeys.evaluate(rightEdge)) < 1);
-  const workspaceCommands = groups.filter({has:page.getByRole("heading",{name:"Workspace",exact:true})}).getByRole("option");
+  const workspaceCommands = groups.filter({has:page.getByRole("heading",{name:/^(Workspace|Files and tools|Repository)$/})}).getByRole("option");
   for (let i=0; i<await workspaceCommands.count(); i++) await commands.press("ArrowDown");
   assert.equal(await commands.getAttribute("aria-activedescendant"),"command-new");
   await commands.press("ArrowUp");
   assert.equal(await commands.getAttribute("aria-activedescendant"),"command-rules");
+  await commands.fill("file");
+  assert.equal(await list.locator("#command-filesPlacement .command-destination").innerText(),"Settings");
+  assert.equal(await list.locator("#command-attach .command-destination").innerText(),"Composer");
   await commands.fill("search");
   const first = list.getByRole("option").first();
   assert.equal(await first.getAttribute("id"),"command-sideFilterToggle","The label ranks ahead of the Find in files alias");

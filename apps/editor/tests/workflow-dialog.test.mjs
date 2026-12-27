@@ -63,6 +63,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
       showModal() { this.open=true; active=id; },
       close() { this.open=false; if (active===id) active=undefined; },
       replaceChildren(...children) { this.children=children; },
+      prepend(...children) { this.children.unshift(...children); },
       append(...children) { this.children.push(...children); }, add(option) { this.children.push(option); },
       get childElementCount() {return this.children.length;},
       querySelector:selector=>get(id+selector),
@@ -124,7 +125,8 @@ for (const client of ["editor","desktop"]) test(client+" keeps reopened Git revi
       coverage:{reviewed:1,changes:1,hunks:1,partial:0,skipped:0}});
     assert.equal(run.disabled,false);
     if (client==="desktop") {
-      assert.equal(ui.get("gitReviewSummary").textContent,"1 selected · 1 included");
+      assert.equal(ui.get("gitReviewSummary").textContent,"1 of 1 patch ready");
+      assert.equal(ui.get("gitReviewAllowance").hidden,true);
       assert.equal(ui.get("gitReviewIncluded").textContent,"1 hunk · ~450 input tokens");
       assert.equal(ui.get("gitReviewDeferred").hidden,true);
     } else assert.match(ui.get("gitReviewSummary").textContent,/1 selected.*450 input tokens/);
@@ -212,7 +214,8 @@ test("Desktop estimates filtered Git patches without replacing the checklist or 
       coverage:{reviewed:ids.length,changes:3,hunks:ids.length,partial:0,skipped:3-ids.length}});
   };
   show(["one","two","three"]);
-  assert.match(run.textContent,/3 patches in 2 files/);
+  assert.equal(run.textContent,"Review 3 patches");
+  assert.match(ui.get("gitReviewOther").textContent,/3 patches in 2 files selected/);
   show(["one","two"]);
   ui.get("gitReviewFilter").value="unchecked";
   ui.get("gitReviewFilter").onchange();
@@ -235,7 +238,8 @@ test("Desktop estimates filtered Git patches without replacing the checklist or 
   ui.click("gitReviewUseVisible");
   assert.deepEqual([...ui.sent.at(-1).selection],["one","two"]);
   show(["one","two"]);
-  assert.equal(run.textContent,"Review batch (2 patches in 1 file)");
+  assert.equal(run.textContent,"Review 2 patches");
+  assert.match(ui.get("gitReviewOther").textContent,/2 patches in 1 file included/);
   ui.click("gitReviewRestore");
   assert.deepEqual([...ui.sent.at(-1).selection],["one","two","three"]);
   assert.equal(path.value,"src/");
@@ -322,6 +326,16 @@ test("Desktop shows the effective Git input allowance and the limits blocking se
       ],coverage:{reviewed:1,changes:2,hunks:1,partial:0,skipped:1}});
     assert.equal(ui.get("gitReviewDeferred").textContent,"1 deferred · "+reason.toLowerCase());
     assert.match(ui.get("gitReviewIncluded").textContent,/450 of 740 input tokens/);
+    const meter=ui.get("gitReviewAllowance");
+    assert.deepEqual([meter.hidden,meter.value,meter.max],[false,450,740]);
+    const skipped=ui.get("gitReviewFiles").children[1];
+    let revealed=false;
+    skipped.scrollIntoView=()=>{revealed=true;};
+    assert.equal(skipped.children.at(-1).hidden,true);
+    ui.click("gitReviewDeferred");
+    assert.equal(revealed,true);
+    assert.equal(skipped.children.at(-1).hidden,false);
+    assert.equal(skipped.children.at(-1).textContent,reason);
   }
 });
 
@@ -359,8 +373,8 @@ test("Desktop distinguishes deferred, unavailable and partial Git changes in the
       {id:"blocked",scope:"staged",path:"d.txt",selected:false,blocked:true,hunks:0,reason:"private or unsupported path"}
     ],coverage:{reviewed:1,changes:5,hunks:1,partial:1,skipped:4}});
   const summary=ui.get("gitReviewSummary"), rows=ui.get("gitReviewFiles").children;
-  assert.equal(summary.textContent,"2 selected · 1 included · 0 full");
-  assert.equal(ui.get("runGitReview").textContent,"Review batch (1 file)");
+  assert.equal(summary.textContent,"1 of 2 patches ready");
+  assert.equal(ui.get("runGitReview").textContent,"Review 1 patch");
   assert.deepEqual(rows[0].children[2].children.map(part=>part.textContent || part),["a.txt","src/"]);
   assert.equal(rows[0].children[4].textContent,"1 of 2 hunks");
   assert.match(rows[0].children[4]["aria-label"],/Choose hunks for src\/a.txt/);
@@ -369,7 +383,7 @@ test("Desktop distinguishes deferred, unavailable and partial Git changes in the
   assert.equal(ui.get("gitReviewDeferred").textContent,"1 deferred");
   ui.click("gitReviewDeferred");
   assert.deepEqual(rows.map(row=>row.hidden),[true,true,false,true]);
-  assert.equal(ui.get("runGitReview").textContent,"Review batch (1 file)");
+  assert.equal(ui.get("runGitReview").textContent,"Review 1 patch");
   assert.equal(ui.get("gitReviewVisible").hidden,false);
   assert.equal(ui.get("gitReviewVisible").textContent,"Preview visible (1)");
   assert.equal(ui.get("gitBatchScope").textContent,"1 included · 0 full · 1 partial · all hidden by filter");
@@ -379,7 +393,8 @@ test("Desktop distinguishes deferred, unavailable and partial Git changes in the
   links[2].onclick();
   assert.equal(ui.get("gitReviewFilter").value,"excluded");
   assert.deepEqual(rows.map(row=>row.hidden),[true,true,true,false]);
-  assert.equal(rows[2].children[3].textContent,"Deferred · review limit");
+  assert.equal(rows[2].children[3].textContent,"Deferred");
+  assert.equal(rows[2].children.at(-1).textContent,"review limit");
   assert.equal(rows[2].children[3].className,"git-deferred");
   links[1].onclick();
   assert.deepEqual(rows.map(row=>row.hidden),[false,true,true,true]);
@@ -1776,7 +1791,7 @@ test("desktop meters recorded spending only in the threshold currency and keeps 
   const eur={cost:{source:"estimated",amount:12,currency:"EUR"}};
   const unknown={cost:{source:"unknown"}};
   update([usd]);
-  assert.equal(ui.get("insightCost").textContent,"USD 0.805 of USD 5");
+  assert.equal(ui.get("insightCost").textContent,"USD 0.805 / 5");
   assert.equal(ui.get("usageSpendingShare").textContent,"16.1%");
   assert.equal(ui.get("usageSpendingShare").hidden,false);
   assert.equal(meter["aria-valuetext"],"USD 0.805 of USD 5 · 16.1%");
@@ -1936,7 +1951,8 @@ test("desktop separates the next-request share from exact input and conversation
   assert.equal(parseFloat(fill["stroke-dasharray"]),1845/64000*100);
   assert.match(button["aria-label"],/~3% of context.*View conversation usage/);
   assert.match(button["aria-description"],/~3% of context.*1,845 estimated input tokens/);
-  assert.equal(ui.get("insightContext").textContent,"1,845 estimated input tokens of 64,000 usable");
+  assert.equal(ui.get("insightContext").textContent,"~1,845 / 64,000 tokens");
+  assert.equal(ui.get("insightContext").title,"1,845 estimated input tokens of 64,000 usable");
   assert.equal(ui.get("insightCost").textContent,"No charges recorded");
   for (const amount of [5,10]) {
     ui.receive({type:"cost",cost:{currencies:[{currency:"USD",total:.805}],budget:{currency:"USD",amount}}});
@@ -2197,6 +2213,15 @@ for (const client of ["editor","desktop"]) {
     assert.equal(selector.value,"expert");
     assert.equal(ui.get("models").value,"chat");
     assert.match(ui.get("promptHint").textContent,/Chat/);
+  });
+  if (client==="desktop") test("desktop distinguishes pinned profiles from following the default",()=>{
+    const ui=view(client);
+    ui.receive({type:"ready",sessions:[],modelCatalog:[],presets:["default","a","b"],defaultRoutingProfile:"default",
+      presetLabels:{default:"Default",a:"Review",b:"Review"},favoriteModels:[],conversationKey:"scope"});
+    const picker=ui.get("presets");
+    assert.deepEqual(Array.from(picker.children,o=>[o.text,o.value]),
+      [["Default",""],["Pin to default","default"],["Review · a","a"],["Review · b","b"]]);
+    assert.match(picker.title,/provider default · default/);
   });
   test(client+" edits one router's preferred models and preserves drafts on a concurrent change",()=>{
     const ui=view(client), conversationKey="scope";
@@ -2859,11 +2884,13 @@ for (const client of ["editor","desktop"]) {
     if (desktop) {
       assert.equal(ui.get("permissionEditAsk").checked,false);
       assert.equal(ui.get("permissionReadAsk").checked,true);
+      assert.equal(ui.get("permissionCount").textContent,"Custom · 1 automatic · 4 ask");
     }
     assert.equal(ui.get("savePermissions").textContent,"Apply to this chat");
     toggle("permissionEdit",false);
     assert.equal(ui.get("permissionSummary").textContent,"Ask every time");
     if (desktop) {
+      assert.equal(ui.get("permissionCount").textContent,"0 automatic · 5 ask");
       assert.equal(ui.get("permissionEditAsk").checked,true);
       toggle("permissionCommands",true);
       toggle("permissionFull",true);

@@ -30,7 +30,10 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   assert.deepEqual((await options.locator("span").allTextContents()).sort(),["examples/","src/"]);
   assert.deepEqual(await options.locator("strong mark").allTextContents(),[name,name]);
   assert.equal(await options.first().locator("strong small").innerText(),":8000");
+  const foldersAligned=()=>options.locator("span").evaluateAll(nodes=>new Set(nodes.map(node=>node.getBoundingClientRect().x)).size===1);
+  assert.ok(await foldersAligned());
   await input.press("ArrowDown");
+  assert.ok(await foldersAligned(),"Switching the active line keeps both folders in the same column");
   assert.equal(await options.nth(1).locator(".quick-open-action kbd").innerText(),"Enter");
   assert.equal(await options.first().locator(".quick-open-action").count(),0);
   await input.press("ArrowUp");
