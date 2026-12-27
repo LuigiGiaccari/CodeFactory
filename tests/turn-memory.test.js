@@ -6,6 +6,7 @@ import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
 import { turnDecisions, workflowStep } from "../packages/engine/turn-memory.js";
 import fixture from "./conversation-fixture.cjs";
+import { memoryFooterFilter } from "../packages/engine/memory-footer.js";
 
 test("completed turns teach a project, distill global preferences automatically, and support undo across clients",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-turn-memory-"));
@@ -36,11 +37,12 @@ test("completed turns teach a project, distill global preferences automatically,
   });
   const run=(engine,prompt,fields={})=>engine.run({workspace,prompt,approveCommand:()=>true,...fields});
   const result=await run(a,decision);
+  assert.deepEqual(result.memoryOutcome.counts,{project:1,global:0});
   const [note]=result.memoryUpdates;
   assert.equal(note.scope,"project");
   assert.equal(note.origin.sessionId,result.sessionId);
   assert.equal(note.origin.index,result.userMessageIndex);
-  assert.equal((await run(a,decision)).memoryUpdates,undefined);
+  assert.deepEqual((await run(a,decision)).memoryOutcome.reasons,["duplicate"]);
   await run(a,"Inspect the SQLite cache.");
   assert.ok(packet.messages[0].content.includes(decision));
   await run(b,"Inspect the SQLite cache.");
@@ -48,7 +50,7 @@ test("completed turns teach a project, distill global preferences automatically,
   assert.equal((await run(a,ambiguous)).memoryUpdates[0].text,"Store release manifests in packaging.");
   const reopen=await client("alpha");
   await reopen.removeMemory({workspace,...note,previousText:decision});
-  assert.equal((await run(a,decision)).memoryUpdates,undefined);
+  assert.deepEqual((await run(a,decision)).memoryOutcome.reasons,["removed"]);
   await run(a,"Inspect the SQLite cache.");
   assert.ok(!packet.messages[0].content.includes(decision));
 
@@ -65,7 +67,7 @@ test("completed turns teach a project, distill global preferences automatically,
   await fs.unlink(file);
   await run(a,"Which units?");
   assert.ok(!packet.messages[0].content.includes(revised));
-  assert.equal((await run(a,prefer)).memoryUpdates,undefined);
+  assert.deepEqual((await run(a,prefer)).memoryOutcome.reasons,["removed"]);
   const [distilled]=(await run(a,"That output is easier for me to read in columns.")).memoryUpdates;
   assert.equal(distilled.text,"Prefer columnar output.");
   assert.equal(distilled.scope,"user");
@@ -89,12 +91,41 @@ test("completed turns teach a project, distill global preferences automatically,
   await run(a,"Inspect atlas validation.",{workspace:other});
   assert.ok(!packet.messages[0].content.includes(workflow.text));
   await a.memorySettings({workspace,learnFromTurns:false});
-  assert.equal((await run(a,"We chose TOML for deployment.")).memoryUpdates,undefined);
+  assert.deepEqual((await run(a,"We chose TOML for deployment.")).memoryOutcome.reasons,["learningOff"]);
   await run(a,"Inspect atlas validation.");
   assert.ok(packet.messages[0].content.includes(workflow.text));
   await a.memorySettings({workspace,enabled:false,learnFromTurns:true});
-  assert.equal((await run(a,"We chose XML for deployment.")).memoryUpdates,undefined);
+  assert.deepEqual((await run(a,"We chose XML for deployment.")).memoryOutcome.reasons,["disabled"]);
   assert.ok(!packet.tools.some(tool=>tool.function.name==="save_memory"));
+  await a.memorySettings({workspace,enabled:true});
+  assert.deepEqual((await run(a,"Do not remember this.")).memoryOutcome.reasons,["optedOut"]);
+  assert.deepEqual((await run(a,decision,{toolsEnabled:false})).memoryOutcome.reasons,["toolsDisabled"]);
+  assert.deepEqual((await run(a,decision,{allowTurnMemory:false})).memoryOutcome.reasons,["restricted"]);
+  assert.deepEqual((await run(a,decision,{sideQuestion:true,sessionId:result.sessionId})).memoryOutcome.reasons,["sideQuestion"]);
+
+  // Fail the second destination after the on-disk project write has succeeded.
+  await fs.unlink(file);
+  const prompt="We chose TOML for deployment.\nI prefer short status reports.";
+  const sabotage=t.mock.method(globalThis,"fetch",async()=>{
+    await fs.mkdir(file,{recursive:true});
+    return Response.json({choices:[{message:{role:"assistant",content:"Done."},finish_reason:"stop"}]});
+  });
+  const partial=await run(a,prompt);
+  assert.equal(partial.memoryOutcome.status,"partial");
+  assert.deepEqual(partial.memoryOutcome.counts,{project:1,global:0});
+  assert.deepEqual(partial.memoryOutcome.reasons,["storageError"]);
+  assert.equal(partial.memoryUpdates[0].text,"We chose TOML for deployment.");
+  sabotage.mock.restore();
+});
+
+test("streamed memory claims are suppressed across chunk boundaries while quoted examples survive",()=>{
+  const claim="Memory notes: none were saved, because no memory tool was available in this session.";
+  const answer=["Report","> "+claim,"~~~text",claim,"~~~","Memory notes: a discussion topic.",claim].join("\n");
+  let visible="";
+  const filter=memoryFooterFilter(text=>{visible+=text;});
+  for (const character of answer) filter.write(character,false);
+  filter.finish();
+  assert.equal(visible,answer.slice(0,-claim.length));
 });
 
 test("turn learning excludes questions, quoted text, credentials, unsafe commands and declined collection",()=>{

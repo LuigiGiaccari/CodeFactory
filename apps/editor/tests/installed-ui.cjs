@@ -185,12 +185,16 @@ async function memory(frame) {
   await send(frame,flow.prompts.decision);
   await reply(frame,"Understood.");
   const receipt=frame.locator("#memoryNotices > div").filter({hasText:flow.prompts.decision});
+  await frame.locator("#chat .memory-outcome").filter({hasText:"1 project note"}).waitFor();
   await click(receipt,"View");
   await frame.waitForFunction(expected=>document.querySelector("#memoryText").value===expected,flow.prompts.decision);
   assert.equal(await frame.locator("#memoryOrigin").isEnabled(),true);
   await click(frame,"Close memory");
   await click(receipt,"Undo");
   await receipt.waitFor({state:"detached"});
+  await click(frame.locator("#chat .memory-outcome").filter({hasText:"1 project note"}),"View project note");
+  await frame.getByText("This note has been removed.",{exact:true}).waitFor();
+  await click(frame,"Close memory");
   await click(frame,"Conversation actions");
   await click(frame,"Memory");
   const dialog=frame.locator("#memoryDialog[open]");

@@ -306,8 +306,10 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.locator("#closeMemory").click();
   await page.locator("#new").click();
   await complete(fixture.prompts.remember,[fixture.userNote,fixture.workspaceNote].join(" "));
+  await page.locator("#chat .memory-outcome").filter({hasText:"No eligible decision"}).waitFor();
   await complete(fixture.prompts.preference,"Understood.");
   const globalNote=page.locator("#memoryNotices > div").filter({hasText:"Saved to global memory"});
+  await page.locator("#chat .memory-outcome").filter({hasText:"1 global note"}).waitFor();
   await globalNote.getByRole("button",{name:"View"}).click();
   await page.waitForFunction(expected=>document.querySelector("#memoryText").value===expected &&
     document.querySelector("#memoryScope").value==="user",fixture.prompts.preference);

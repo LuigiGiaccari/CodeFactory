@@ -28,6 +28,7 @@ export async function runSideQuestion(parent, save, answer, finishFailure, finis
       const {endedAt,outcome} = scratch.restartTurns.at(-1).metrics;
       const sideWork = scratch.restartTurns.at(-1).work;
       parent.messages.push({role:"assistant", content:messages.at(-1).content, sideQuestion:true, turnEnd:{endedAt,outcome},
+        memoryOutcome:scratch.restartTurns.at(-1).memoryOutcome,
         ...(sideWork && {sideWork})});
       answered = true;
     }
@@ -52,7 +53,7 @@ export async function runSideQuestion(parent, save, answer, finishFailure, finis
         const partial = messages.length > start+1 && last.role === "assistant" && !last.tool_calls && last.content;
         if (partial) error.replyIndex = parentStart+1;
         parent.messages.push({role:"assistant",content:partial || (outcome === "cancelled" ? "Turn stopped." : "Turn failed."),
-          sideQuestion:true,turnEnd:{endedAt,outcome},...(scratch.restartTurns.at(-1)?.work && {sideWork:scratch.restartTurns.at(-1).work})});
+          sideQuestion:true,turnEnd:{endedAt,outcome},memoryOutcome:error.memoryOutcome,...(scratch.restartTurns.at(-1)?.work && {sideWork:scratch.restartTurns.at(-1).work})});
         await save();
       }
     }

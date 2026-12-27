@@ -83,7 +83,7 @@ test("turn review retains applied diffs and observed command results at the same
   const {entries}=await reopened.conversationPage({...session,before:result.replyIndex+1,limit:1});
   assert.ok(Number.isFinite(Date.parse(result.lastTurn.endedAt)));
   assert.deepEqual(entries,[{role:"assistant",text:"Finished.",index:result.replyIndex,work:result.work,
-    turnEnd:{outcome:"complete",endedAt:result.lastTurn.endedAt}}]);
+    turnEnd:{outcome:"complete",endedAt:result.lastTurn.endedAt},memoryOutcome:result.memoryOutcome}]);
   const prior=await reopened.conversationPage({...session,before:result.replyIndex,limit:1});
   assert.equal(prior.entries[0].work,undefined);
   const revised = await reopened.run({...session,prompt:"Revise",approveEdit:()=>true});

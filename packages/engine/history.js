@@ -431,6 +431,7 @@ export async function* visibleMessages(home,manifest,before,signal,terminalTurns
             ...(row.sideQuestion && row.attachments && {attachments:row.attachments}),
             ...(row.sideQuestion && row.promptStamp && {promptStamp:row.promptStamp}),
             ...(row.sideQuestion && row.sideWork && {sideWork:row.sideWork}),
+            ...(row.sideQuestion && row.memoryOutcome && {memoryOutcome:row.memoryOutcome}),
             ...(row.sideQuestion && row.turnEnd && {turnEnd:row.turnEnd})};
         else if (terminalTurns?.has(index)) {
           // A turn may stop on a hidden tool result. Keep its outcome after
@@ -654,6 +655,7 @@ export async function historyPage(home,manifest,{before,limit=50}) {
     const agents = manifest.subagentTurns?.[entry.index];
     if (agents?.length) entry.subagents = agents.map(({part,...summary})=>summary).sort((a,b)=>a.sequence-b.sequence);
     if (turn?.metrics?.endedAt) entry.turnEnd = {endedAt:turn.metrics.endedAt,outcome:turn.metrics.outcome};
+    if (turn?.memoryOutcome) entry.memoryOutcome=turn.memoryOutcome;
     entries.push(entry);
     pageBytes += bytes;
   }
