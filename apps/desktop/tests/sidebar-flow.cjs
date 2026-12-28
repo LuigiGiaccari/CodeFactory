@@ -500,12 +500,8 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     const conversationWidth=await sideWidth();
     await conversationDivider.press("ArrowRight");
     assert.equal(await sideWidth(),conversationWidth+16);
-    await page.locator("#sideProjects").click();
-    assert.ok(await page.locator("#sideConversationPane #sideProjectsPane").isVisible());
-    const sheet=page.getByRole("separator",{name:"Project settings pane width"});
-    assert.equal(await sideWidth(),Math.max(Number(await sheet.getAttribute("aria-valuemin")),Math.min(420,Number(await sheet.getAttribute("aria-valuemax")))));
-    await sheet.press("ArrowLeft");
-    await page.locator("#sideConversations").click();
+    await page.getByRole("button",{name:"New project",exact:true}).click();
+    await page.locator("#newProjectCancel").click();
     assert.equal(await sideWidth(),conversationWidth+16);
     await page.locator("#sideBrowser").click();
     assert.equal(await sideWidth(),newWidth);

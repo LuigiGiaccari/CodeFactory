@@ -64,7 +64,7 @@ function undoProjectFolderRemoval(project, token) {
 }
 
 function reconnectProjectFolder(project, source, destination) {
-  if (!project.folders.includes(source)) throw Error("The project folder changed. Reopen Projects.");
+  if (!project.folders.includes(source)) throw Error("The project folder changed. Reopen Folders from its project in Chats.");
   if (project.folders.some(dir => sameFolder(dir,destination))) throw Error("That folder is already in this project.");
   const identities = {...project.folderIdentities};
   identities[destination] = identities[source] ?? source;
@@ -85,7 +85,7 @@ async function availableFolder(project, requested) {
   for (const dir of candidates) {
     if (dir && (await fs.stat(dir).catch(() => undefined))?.isDirectory()) return dir;
   }
-  if (requested !== undefined) throw Error("Project folder unavailable. Open Projects to locate the folder.");
+  if (requested !== undefined) throw Error("Project folder unavailable. Choose Folders from its project in Chats to locate it.");
 }
 
 function projectHome(home,project) {
