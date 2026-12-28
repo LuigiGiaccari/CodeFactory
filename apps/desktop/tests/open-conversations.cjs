@@ -69,10 +69,14 @@ module.exports=async function verifyOpenConversations(executablePath) {
     }
     await ask(["Build notes","Build notes","New conversation"]);
     await focusTab(app,peer);
-    await peer.locator("#conversationTitle").click();
+    // Multiple full-width titles use the tab as the heading. Rename stays
+    // available from the conversation actions menu at either header height.
+    await peer.locator("#conversationActionsToggle").click();
+    await peer.locator("#renameChat").click();
     await peer.locator("#renameChatTitle").fill("Installer review");
     await peer.locator("#saveChatTitle").click();
-    await peer.getByRole("heading",{name:"Installer review",exact:true}).waitFor();
+    await peer.locator('#openConversationTabs [role=tab][aria-selected="true"] .tab-title')
+      .getByText("Installer review",{exact:true}).waitFor();
     await ask(["Build notes","Installer review","New conversation"]);
     await focusTab(app,peer);
     await Promise.all([peer.waitForEvent("close"),closeTab(peer)]);

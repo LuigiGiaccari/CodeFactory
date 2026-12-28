@@ -1855,7 +1855,9 @@ function conversationActions(by,post,mailStore) {
     by("workspaceJobContent").hidden=true;
     by("chatJobContent").hidden=false;
     jobControls(true);
-    if (desktopJobs && !requested) jobDialogInitial=jobTicket+1;
+    // Only the first reply to an open action may set focus. Polling, refreshing
+    // and returning from another scope must leave the user's current control alone.
+    if (desktopJobs) jobDialogInitial={ticket:jobTicket+1,focus:document.activeElement};
     post("jobList",{ticket:++jobTicket,id:requested});
   }
   click("jobs",()=>openJobs(by("jobs").dataset.inspectedJob));
@@ -2189,8 +2191,9 @@ function conversationActions(by,post,mailStore) {
       }
       by("jobOutput").textContent=[m.output?.truncated && "[Earlier output omitted]",m.output?.output,m.output?.error].filter(Boolean).join("\n");
       jobControls(false);say("jobsDialog",m.items.length?"":"No background jobs.",desktopJobs && !m.items.length);
-      if (m.ticket===jobDialogInitial && !selectedJob && !by("jobLaunch").hidden &&
-          (document.activeElement===jobScope || document.activeElement===by("closeJobs"))) by("jobCommand").focus();
+      if (jobDialogInitial?.ticket===m.ticket && !selectedJob && !by("jobLaunch").hidden &&
+          (document.activeElement===jobDialogInitial.focus || document.activeElement===document.body))
+        by("jobCommand").focus();
       if (reuseId) {
         if (reuseId===selectedJob?.id) reuseCommand();
         else say("jobsDialog","The inspected job is no longer available.");

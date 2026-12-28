@@ -69,7 +69,10 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   assert.equal(await history.locator(".side-status-icon").count(),1);
   assert.ok(await history.locator(".side-open-here .side-status-icon").isVisible());
   await history.locator(".side-review-marker").waitFor();
-  await history.locator(".side-chat-meta time").waitFor();
+  const updated=history.locator(".side-chat-meta time");
+  await updated.waitFor({state:"attached"});
+  assert.ok((await history.getAttribute("aria-description")).includes(await updated.getAttribute("title")),
+    "The update time stays available when chat state occupies the metadata row");
   assert.equal(await page.locator("#sideHierarchy .side-session-list .side-title").count(),1);
   assert.notEqual(await history.evaluate(el=>getComputedStyle(el).boxShadow),"none");
   const sidebarWidth = () => page.locator("#workspaceSidebar").evaluate(side=>side.clientWidth);
@@ -313,7 +316,9 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     const pinned = peer.locator("#sidePinnedList").getByRole("button",{name:invoiceTitle,exact:true});
     await pinned.waitFor();
     assert.equal(await pinned.getAttribute("aria-current"),"true");
-    await pinned.locator(".side-chat-meta time").waitFor();
+    const pinnedTime=pinned.locator(".side-chat-meta time");
+    await pinnedTime.waitFor({state:"attached"});
+    assert.ok((await pinned.getAttribute("aria-description")).includes(await pinnedTime.getAttribute("title")));
     const layout = await pinned.evaluate(button=>{
       const title=button.querySelector(".side-title"), bounds=title.getBoundingClientRect();
       const meta=button.querySelector(".side-chat-meta").getBoundingClientRect();

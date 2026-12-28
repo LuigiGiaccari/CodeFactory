@@ -60,9 +60,12 @@ async function verify(frame,verifyFiles) {
   await filter.selectOption({label:"sample"});
   await dialog.locator('#inferenceChart [aria-pressed="true"][aria-label*=" · sample · "]').waitFor();
   assert.ok(await bars.count()<calls);
-  const rewrite=dialog.getByRole("button",{name:/ · sample · suggestion · success · .*Cache write 20 · /});
+  const desktop=await frame.locator("#workspaceSidebar").count();
+  const rewrite=dialog.getByRole("button",{name:desktop ?
+    / · sample · suggestion · success · .*Cache read 30 \+ Cache write 20 \+ Uncached input 50 \+ Output 10/ :
+    / · sample · suggestion · success · .*Cache write 20 · /});
   await rewrite.click();
-  if (await frame.locator("#workspaceSidebar").count()) {
+  if (desktop) {
     assert.equal(await dialog.locator("#inferenceChart").getAttribute("data-layout"),"rows");
     assert.equal(await rewrite.locator('[data-label="Tokens"]').innerText(),"110");
     assert.equal(await rewrite.locator('[data-label="Cost"]').innerText(),"USD 0.02 measured");

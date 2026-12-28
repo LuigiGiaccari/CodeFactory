@@ -170,6 +170,18 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   assert.ok((await changedRow.locator(".tree-change svg").last().boundingBox()).x<
     (await newRow.locator(".tree-change svg").boundingBox()).x,"Untracked files have a distinct status column");
   const treePreview=page.locator("#sideFilePreview");
+  await changedRow.press("Shift+F10");
+  const treeLocation=page.locator('#treeCommands [data-command="location"]');
+  await treeLocation.press("ArrowLeft");
+  assert.ok(await treeLocation.evaluate(row=>{
+    const menu=row.nextElementSibling;
+    return menu.matches(":popover-open") && menu.contains(document.activeElement) &&
+      menu.getBoundingClientRect().right<=row.getBoundingClientRect().left+1 &&
+      new DOMMatrix(getComputedStyle(row.lastElementChild).transform).b>0;
+  }),"The right Files drawer opens Location to the left and points to its submenu");
+  await page.keyboard.press("Escape");
+  assert.ok(await treeLocation.evaluate(row=>row===document.activeElement));
+  await page.keyboard.press("Escape");
   const marks=page.locator("#readerChanges button");
   await marks.nth(1).waitFor();
   assert.deepEqual(await page.locator(".reader-key:visible").allTextContents(),["Staged","Unstaged"]);
