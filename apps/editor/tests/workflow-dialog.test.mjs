@@ -2534,6 +2534,14 @@ for (const client of ["editor","desktop"]) {
     ui.click("mcpApplySplit");
     assert.equal(command.value,"C:/Program Files/tools/runner.exe");
     assert.deepEqual(Array.from(ui.get("mcpArgs").children,row=>row.firstElementChild.value),["--name","project notes"]);
+    command.value="runner -- --raw";
+    command.oninput();
+    ui.click("mcpSplit");
+    assert.equal(ui.get("mcpApplySplit").disabled,true);
+    ui.get("mcpBoundary").value="before";
+    ui.get("mcpBoundary").onchange();
+    assert.equal(ui.get("mcpApplySplit").disabled,false);
+    assert.match(ui.get("mcpPreview").textContent,/Argument 1 · --name · retained\nArgument 2 · project notes · retained\nArgument 3 · --\nArgument 4 · --raw · passed through/);
     command.value='runner --title "unfinished';
     command.oninput();
     assert.equal(ui.get("mcpQuote").hidden,false);

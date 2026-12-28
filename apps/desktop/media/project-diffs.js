@@ -329,7 +329,59 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     }
     return 0;
   }
+  const appliedFilters=by("projectDiffApplied"), stageChoice=appliedFilters.querySelector("select");
+  appliedFilters.querySelector("button").onclick=()=>clearFilters.click();
+  function lineFilter() {
+    const target=jumpLocation(filter.value.trim());
+    if (target?.path && target.first===target.last && target.first>0) return target;
+  }
+  function focusFilteredLine(focus=false) {
+    review.querySelector("[data-target-line]")?.removeAttribute("data-target-line");
+    const target=lineFilter();
+    if (!target || patch.hidden || !selected) return;
+    const numbers=[...review.querySelectorAll(".diff-code .diff-new-line")].filter(node=>node.textContent);
+    if (!numbers.length) {
+      if (focus) showJump(filter.value);
+      return;
+    }
+    const distance=node=>Math.abs(Number(node.textContent)-target.first);
+    const number=numbers.reduce((best,n)=>distance(n)<distance(best)?n:best);
+    const row=number.closest(".diff-code");
+    row.dataset.targetLine=number.textContent;
+    if (distance(number)) report("Line "+target.first+" is outside the patch. Showing nearby line "+number.textContent+".");
+    if (focus && !raw.hidden) setRaw(false);
+    if (!raw.hidden) return;
+    row.scrollIntoView({block:"center"});
+    if (focus) {row.tabIndex=-1; row.focus({preventScroll:true});}
+  }
+  stageChoice.onchange=async()=>{
+    const target=matches[Number(stageChoice.value)];
+    if (!target) return;
+    browsing=false;
+    collapsed.delete(target.kind);
+    updateListed();
+    offset=pageStart(listed.indexOf(target));
+    showPage(false,undefined,target);
+    await open(target,list.querySelector('[aria-current]'));
+    if (selected && reviewKey(selected)===reviewKey(target)) focusFilteredLine(true);
+  };
+  function updateFilterSummary() {
+    const coordinate=lineFilter();
+    const active=[filter.value,kindFilter.value!=="all" && labels[kindFilter.value],
+      reviewFilter.value!=="all" && reviewLabels.get(reviewFilter.value)].filter(Boolean);
+    appliedFilters.hidden=!groups || (!coordinate && (!shortWindow.matches || !active.length));
+    if (appliedFilters.hidden) return;
+    const count=Object.keys(labels).reduce((n,key)=>n+groups[key].length,0);
+    appliedFilters.querySelector("span").textContent=active.join(" · ")+" · "+matches.length+" of "+count+" changes";
+    stageChoice.hidden=!coordinate || !matches.length;
+    if (!stageChoice.hidden) {
+      const options=matches.map((item,i)=>new Option(labels[item.kind]+" · "+item.path,i));
+      stageChoice.replaceChildren(new Option("Jump to line "+coordinate.first,""),...options);
+      stageChoice.value="";
+    }
+  }
   function updateProgress() {
+    updateFilterSummary();
     const active=[];
     if (filter.value) active.push("Path: "+filter.value);
     if (kindFilter.value!=="all") active.push(labels[kindFilter.value]);
@@ -532,6 +584,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       nextFile.disabled = forward.disabled = index === matches.length-1;
     }
     fileBar.hidden = !shortWindow.matches || index < 0;
+    updateFilterSummary();
     pane.toggleAttribute("data-file-collapsed",!fileBar.hidden && !browsing);
     watchSelectedRow(list.querySelector('[aria-current="true"]'));
     if (fileBar.hidden) {
@@ -890,66 +943,6 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     find.refresh();
   };
 
-  // Align words and punctuation on paired replacement lines. Bound the work on
-  // minified sources; those lines still have their full +/- row treatment.
-  function emphasizeReplacement(before, after) {
-    if (before.textContent.length > 4096 || after.textContent.length > 4096) return;
-    const tokenize = text => text.match(/[\p{L}\p{M}\p{N}_$]+|\s+|[^\s]/gu) || [];
-    const old = tokenize(before.textContent), next = tokenize(after.textContent);
-    const stride = next.length + 1, cells = (old.length + 1) * stride;
-    if (!old.length || !next.length || cells > 16384) return;
-    const lengths = new Uint16Array(cells);
-    for (let i = old.length - 1; i >= 0; i--) {
-      for (let j = next.length - 1; j >= 0; j--) {
-        const k = i * stride + j;
-        lengths[k] = old[i] === next[j] ? 1 + lengths[k + stride + 1] : Math.max(lengths[k + stride], lengths[k + 1]);
-      }
-    }
-    if (!lengths[0]) return;
-    const oldMatches = new Set(), newMatches = new Set();
-    let i = 0, j = 0;
-    while (i < old.length && j < next.length) {
-      if (old[i] === next[j]) {
-        oldMatches.add(i++);
-        newMatches.add(j++);
-      } else if (lengths[(i + 1) * stride + j] > lengths[i * stride + j + 1]) i++;
-      else j++;
-    }
-    // Whitespace alone is not a useful anchor for unrelated replacements.
-    if (![...oldMatches].some(index => old[index].trim())) return;
-    for (const [code,tokens,matched] of [[before,old,oldMatches],[after,next,newMatches]]) {
-      // Replacement boundaries can fall inside a string or comment. Slice the
-      // already-colored line so its unchanged portions keep their token colors.
-      const content = document.createDocumentFragment();
-      let part = code.firstChild, offset = 0;
-      for (let start = 0; start < tokens.length;) {
-        const unchanged = matched.has(start);
-        let end = start + 1;
-        while (end < tokens.length && matched.has(end) === unchanged) end++;
-        const text = tokens.slice(start,end).join("");
-        if (!unchanged) {
-          const mark = document.createElement("mark");
-          mark.textContent = text;
-          content.append(mark);
-        }
-        for (let left = text.length; left > 0;) {
-          const value = part.textContent;
-          const take = Math.min(left,value.length-offset);
-          if (unchanged) {
-            const slice = part.cloneNode(false);
-            slice.textContent = value.slice(offset,offset+take);
-            content.append(slice);
-          }
-          left -= take;
-          offset += take;
-          if (offset === value.length) { part = part.nextSibling; offset = 0; }
-        }
-        start = end;
-      }
-      code.replaceChildren(content);
-    }
-  }
-
   function showDiff(diff,workingChanges=[],truncated=false,hunkKeys=[]) {
     if (jump.open) jump.close();
     workingMap=workingChanges;
@@ -1167,6 +1160,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       }
       const change=restoreHunk(saved || previous);
       if (change) report([notice,change].filter(Boolean).join(" "));
+      focusFilteredLine();
       find.loaded();
     } catch (error) {
       if (current === generation) {
@@ -1434,7 +1428,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     unfiltered=undefined;
     only.checked=false;
     showAll.hidden=true;
-    const query = filter.value.toLowerCase();
+    const query = (lineFilter()?.path || filter.value).toLowerCase();
     const oldIndex=selectedIndex();
     let total = 0;
     reviewScope = [];
@@ -1474,6 +1468,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     browsing = shortWindow.matches;
     collapsed.clear();
     filterChanges();
+    focusFilteredLine();
   }
   filter.oninput = kindFilter.onchange = reviewFilter.onchange = applyFilters;
   clearFilters.onclick=()=>{
@@ -1553,4 +1548,67 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       void reload();
     },
   };
+}
+
+// Align words and punctuation on paired replacement lines. Bound the work on
+// minified sources; those lines still have their full +/- row treatment.
+function emphasizeReplacement(before, after, comparison=false) {
+  if (before.textContent.length > 4096 || after.textContent.length > 4096) return;
+  const tokenize = text => text.match(/[\p{L}\p{M}\p{N}_$]+|\s+|[^\s]/gu) || [];
+  const old = tokenize(before.textContent), next = tokenize(after.textContent);
+  const stride = next.length + 1, cells = (old.length + 1) * stride;
+  if (!old.length || !next.length || cells > 16384) return;
+  const lengths = new Uint16Array(cells);
+  for (let i = old.length - 1; i >= 0; i--) {
+    for (let j = next.length - 1; j >= 0; j--) {
+      const k = i * stride + j;
+      lengths[k] = old[i] === next[j] ? 1 + lengths[k + stride + 1] : Math.max(lengths[k + stride], lengths[k + 1]);
+    }
+  }
+  if (!lengths[0]) return;
+  const oldMatches = new Set(), newMatches = new Set();
+  let i = 0, j = 0;
+  while (i < old.length && j < next.length) {
+    if (old[i] === next[j]) {
+      oldMatches.add(i++);
+      newMatches.add(j++);
+    } else if (lengths[(i + 1) * stride + j] > lengths[i * stride + j + 1]) i++;
+    else j++;
+  }
+  // Whitespace alone is not a useful anchor for unrelated replacements.
+  if (![...oldMatches].some(index => old[index].trim())) return;
+  for (const [code,tokens,matched] of [[before,old,oldMatches],[after,next,newMatches]]) {
+    // Replacement boundaries can fall inside a string or comment. Slice the
+    // already-colored line so its unchanged portions keep their token colors.
+    const content = document.createDocumentFragment();
+    let part = code.firstChild, offset = 0;
+    for (let start = 0; start < tokens.length;) {
+      const unchanged = matched.has(start);
+      let end = start + 1;
+      while (end < tokens.length && matched.has(end) === unchanged) end++;
+      const text = tokens.slice(start,end).join("");
+      let target = content;
+      if (!unchanged) {
+        target = document.createElement(comparison ? "span" : "mark");
+        if (comparison) target.className="changed-word";
+        else target.textContent = text;
+        content.append(target);
+      }
+      for (let left = text.length; left > 0;) {
+        const value = part.textContent;
+        const take = Math.min(left,value.length-offset);
+        // In comparisons, a Find hit may overlap the changed word.
+        if (take && (unchanged || comparison)) {
+          const slice = part.cloneNode(false);
+          slice.textContent = value.slice(offset,offset+take);
+          target.append(slice);
+        }
+        left -= take;
+        offset += take;
+        if (offset === value.length) { part = part.nextSibling; offset = 0; }
+      }
+      start = end;
+    }
+    code.replaceChildren(content);
+  }
 }

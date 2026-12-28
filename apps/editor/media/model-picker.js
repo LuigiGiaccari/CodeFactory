@@ -23,7 +23,13 @@ function modelPicker(by, post, onSelect, desktop) {
   let replyOnly=false;
   const minInput=desktop && by("modelMinInput"),minReply=desktop && by("modelMinReply");
   function threshold(field) {
-    const value=field?.value?.trim() || "";
+    let value=field?.value?.trim() || "";
+    const separator=new Intl.NumberFormat().formatToParts(12345).find(part=>part.type==="group")?.value;
+    if (separator && value.includes(separator)) {
+      const plain=value.split(separator).join("");
+      if (/^\d+$/.test(plain) && Number(plain).toLocaleString()===value) value=plain;
+    }
+    if (/^\d{1,3}(,\d{3})+$/.test(value)) value=value.replaceAll(",","");
     if (!value) return 0;
     const match=/^(\d+(?:\.\d+)?)\s*([km]?)$/i.exec(value);
     const count=match && Number(match[1])*({k:1000,m:1000000}[match[2].toLowerCase()] ?? 1);
@@ -184,7 +190,7 @@ function modelPicker(by, post, onSelect, desktop) {
     choice.setAttribute("aria-description",choice.title);
     // Focus must not insert a row above the pointer between press and release.
     const detail=by("modelCapacityDetail");
-    if (detail) choice.addEventListener("focus",()=>{detail.textContent=details;});
+    if (detail) choice.addEventListener("focus",()=>{detail.textContent=(model.displayName || model.id)+" · "+details;});
     if (draft) {
       let fit = "";
       if (!supportsImages(model)) fit = "No image support";
@@ -288,18 +294,23 @@ function modelPicker(by, post, onSelect, desktop) {
     return row;
   }
 
+  let lastMinimum=0,lastOutput=0;
   function render() {
     const focus = document.activeElement;
     const focusedRow = focus?.closest(".model-row");
     const ranks = new Map(favoriteModels.map((id, rank) => [id, rank]));
     const query = search.value.trim().toLowerCase();
     const terms = query.split(/\s+/);
-    const minimum=threshold(minInput),output=threshold(minReply);
+    const min=threshold(minInput),max=threshold(minReply),invalidLimit=Number.isNaN(min+max);
+    if (!invalidLimit) {lastMinimum=min;lastOutput=max;}
+    const minimum=lastMinimum,output=lastOutput;
+    const named=[];
     const limited=desktop && !imageChoices && (minimum!==0 || output!==0);
     let unknown=0;
     const matches = catalog.filter(model => {
       const description = [model.id,model.displayName,model.description,model.capabilitiesText,...(model.capabilities || [])].join(" ").toLowerCase();
       if (!terms.every(term=>description.includes(term))) return false;
+      named.push(model);
       if (!limited) return true;
       const limit=inputLimit(model);
       if ((minimum && limit==null) || (output && !model.maxOutputTokens)) {unknown++;return false;}
@@ -310,7 +321,9 @@ function modelPicker(by, post, onSelect, desktop) {
       by("modelLimits").hidden=imageChoices;
       by("modelLimitHeading").textContent=limited ?
         "Minimum tokens · "+(minInput.value || "Any")+" in · "+(minReply.value || "Any")+" out" : "Minimum token limits";
-      by("modelLimitStatus").textContent=Number.isNaN(minimum+output) ? "Use a token count such as 64000 or 64K." :
+      minInput?.setAttribute("aria-invalid",String(Number.isNaN(min)));
+      minReply?.setAttribute("aria-invalid",String(Number.isNaN(max)));
+      by("modelLimitStatus").textContent=invalidLimit ? "Use 64,000 or 64K. Showing the last valid limits." :
         unknown ? unknown+" excluded with unknown limits." : "";
     }
     const replyTokens=replyEstimate?.valueAsNumber;
@@ -324,8 +337,9 @@ function modelPicker(by, post, onSelect, desktop) {
       const unknown=matches.filter(model=>!model.maxOutputTokens).length;
       replyFilter.title="Show models that can reply with the estimated token count. "+unknown+" unknown limits excluded.";
     }
-    const visible = matches.filter(model => imageChoices ? imageRoutes.models.includes(model.id) :
-      (price === "all" || model.priceTier === price) && (!favoritesOnly || ranks.has(model.id)) && (!fitsOnly || fits(model)) && (!replyOnly || supportsReply(model)));
+    const eligible = model => imageChoices ? imageRoutes.models.includes(model.id) :
+      (price === "all" || model.priceTier === price) && (!favoritesOnly || ranks.has(model.id)) && (!fitsOnly || fits(model)) && (!replyOnly || supportsReply(model));
+    const visible=matches.filter(eligible);
     const exactName = model => query === model.id.toLowerCase() || query === model.displayName?.toLowerCase();
     visible.sort((a, b) => Number(exactName(b)) - Number(exactName(a)) || compareDraft(a,b) ||
       (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size));
@@ -396,6 +410,32 @@ function modelPicker(by, post, onSelect, desktop) {
       const relax=by("modelRelax");
       by("modelAlternatives").replaceChildren(relax);
       relax.hidden=imageChoices || !matches.length || empty.hidden;
+      if (!empty.hidden && limited && !invalidLimit) {
+        const candidates=named.filter(eligible);
+        function offer(field,label,value) {
+          const use=document.createElement("button");
+          use.type="button";
+          use.textContent=label;
+          use.onclick=()=>{field.value=value;render();search.focus();};
+          by("modelAlternatives").append(use);
+        }
+        const inputs=candidates.filter(m=>(inputLimit(m) ?? 0)>=minimum);
+        const best=Math.max(0,...inputs.map(m=>m.maxOutputTokens || 0));
+        if (output && best>0 && best<output) {
+          const count=inputs.filter(m=>m.maxOutputTokens===best).length;
+          offer(minReply,"Use "+best.toLocaleString()+" reply tokens · highest known fit · "+count+" available",String(best));
+        }
+        for (const [field,limit,name,other,read] of [
+          [minInput,minimum,"input",m=>(m.maxOutputTokens || 0)>=output,inputLimit],
+          [minReply,output,"reply",m=>(inputLimit(m) ?? 0)>=minimum,m=>m.maxOutputTokens]
+        ]) {
+          const options=candidates.filter(other);
+          if (!limit || !options.length) continue;
+          const one=options.length===1 && options[0];
+          const target=one ? (one.displayName || one.id)+" · "+(read(one)?.toLocaleString() || "unknown")+" "+name : options.length+" matches";
+          offer(field,"Clear "+name+" minimum · "+target,"");
+        }
+      }
       if (!relax.hidden) {
         if (replyOnly && validReply) {
           const best=matches.filter(m=>fits(m) && (price==="all" || m.priceTier===price) && (!favoritesOnly || ranks.has(m.id)))
@@ -440,7 +480,7 @@ function modelPicker(by, post, onSelect, desktop) {
         }
       }
     }
-    empty.textContent = limited ? "No models meet these filters. Lower the limits or clear filters." : query ? "No matching models in this view." : filterCount > 1 ? "No models match these filters." :
+    empty.textContent = invalidLimit ? "Check the token minimum above." : limited ? "No models meet these filters. Lower the limits or clear filters." : query ? "No matching models in this view." : filterCount > 1 ? "No models match these filters." :
       imageChoices ? "No image-capable models are configured." : favoritesOnly ? "Star a model to see it here." :
       replyOnly && validReply ? "No model fits the estimated reply." :
       fitsOnly ? "No model has a known limit that fits this draft." :

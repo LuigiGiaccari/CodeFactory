@@ -39,6 +39,21 @@ function actPermissionControls(by, post) {
         if (proposed[key]===original[key]) continue;
         const row=document.createElement("div");
         row.textContent=by(input.id+"Label").textContent+" · "+(proposed[key] ? "Ask → Auto" : "Auto → Ask");
+        const undo=document.createElement("button");
+        undo.type="button";
+        undo.textContent="Undo";
+        undo.setAttribute("aria-label","Undo "+by(input.id+"Label").textContent+" for "+label);
+        undo.onclick=()=>{
+          if (pending) return;
+          const restored={...proposed,[key]:original[key]};
+          if (categories.some(([name])=>restored[name]!==original[name])) edits.set(id,restored);
+          else edits.delete(id);
+          custom.set(id,restored);
+          showScope();
+          (review.querySelector('[data-scope="'+id+'"]') || scope).focus();
+        };
+        row.append(undo);
+        group.dataset.scope=id;
         group.append(row);
       }
       const revert=document.createElement("button");
@@ -175,7 +190,11 @@ function actPermissionControls(by, post) {
     const details=by("permissionDiscardList");
     details.replaceChildren(...Array.from(review.children,group=>{
       const section=document.createElement("section");
-      for (const row of group.children) if (row.tagName!=="BUTTON") section.append(row.cloneNode(true));
+      for (const row of group.children) if (row.tagName!=="BUTTON") {
+        const copy=row.cloneNode(true);
+        copy.querySelector("button")?.remove();
+        section.append(copy);
+      }
       return section;
     }));
     by("discardPermissions").onclick=()=>{leave.close();dialog.close();};

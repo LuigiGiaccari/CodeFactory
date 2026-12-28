@@ -202,10 +202,10 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   const nav=page.locator("#chatSearchNavigation");
   const batchId=await hits.nth(60).getAttribute("data-chat");
   await hits.nth(60).press("Enter");
-  // The title result counts in the list, but only messages in the transcript.
-  await nav.getByText("Message 60 of 72",{exact:true}).waitFor();
+  // Title and message hits share the same position in the list and navigation.
+  await nav.getByText("Result 61 of 73",{exact:true}).waitFor();
   await nav.getByRole("button",{name:"Next search match"}).click();
-  await nav.getByText("Message 61 of 72",{exact:true}).waitFor();
+  await nav.getByText("Result 62 of 73",{exact:true}).waitFor();
   await nav.getByRole("button",{name:"Back to search"}).click();
   await page.waitForFunction(()=>document.querySelectorAll("#projectChats button[data-chat]")[61]===document.activeElement);
   assert.equal(await hits.count(),73);

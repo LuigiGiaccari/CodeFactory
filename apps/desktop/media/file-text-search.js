@@ -135,7 +135,11 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   const setAside=by("fileTextSetAside");
   const split=by("fileTextSplitBatch"), nextBatch=by("fileTextNextBatch"), size=by("fileTextBatchSize");
   const inDraft=by("fileTextViewDraft"), skipAttached=by("fileTextSkipDraft");
-  let queued, pendingPicks;
+  let queued, pendingPicks, decisions;
+  function inQueue(key) {
+    const item=queued?.chat===chatKey() && queued.picks.get(key);
+    return !editing && item && !item.excluded;
+  }
   const earlier=by("fileTextEarlier"), visibleAdd=by("fileTextVisible");
   const notice=by("fileTextBatchNotice"), retry=by("fileTextRetry"), clear=by("fileTextClearSelection");
   const picked=new Map(), tray=by("fileTextSelectedLines"), batches=by("excerptBatches");
@@ -177,20 +181,47 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     const version=selectionVersion,chat=chatKey();
     beginReview("Review earlier selections","All selected lines are outside these results. Check the paths and ranges before adding to this draft.");
     const list=reviewNode("ol","");
-    for (const range of ranges) reviewNode("li",rangeName(range),list);
+    for (const range of ranges) {
+      const row=reviewNode("li","",list), details=reviewNode("details","",row);
+      const hits=range.lines.map(line=>picked.get(lineKey({...range,line})));
+      const summary=reviewNode("summary",rangeName(range)+" · "+range.padding+" surrounding lines",details);
+      summary.title="Inspect matching text and surrounding lines";
+      reviewNode("strong",[...new Set(hits.map(item=>item.term).filter(Boolean))].join(" · "),details);
+      const body=reviewNode("pre","Loading preview…",details);
+      details.ontoggle=async()=>{
+        if (!details.open) return;
+        try {
+          const [selection]=await excerpts([range],false);
+          body.textContent=selection.text.slice(0,2000)+(selection.text.length>2000?"…":"");
+        } catch {body.textContent="The selection changed. Verify the source before adding.";}
+      };
+      reviewAction("Uncheck",()=>{
+        if (version!==selectionVersion || chat!==chatKey()) return review.close();
+        hits.forEach(hit=>unselect(hit,true));
+        updateBatch();
+        if (ranges.length && !add.disabled) confirmEarlier();
+        else review.close();
+      },row);
+    }
     reviewAction("Cancel",()=>review.close()).focus();
     reviewAction(add.textContent.split(" · ")[0],()=>{
       review.close();
       if (version===selectionVersion && chat===chatKey() && dialog.open && !add.disabled) void collect(true);
     }).className="primary";
   }
-  queueReview.onclick=()=>{
+  queueReview.onclick=()=>showQueue();
+  function showQueue(focusKey) {
     if (!queued || queued.chat!==chatKey() || reading) return;
     const queue=queued,version=selectionVersion;
     const later=excerptPlan(queue.picks,Number(queue.padding),fileKey).ranges;
     const free=remaining()-ranges.length;
-    beginReview("Next draft · "+later.length+" queued",ranges.length+" now · "+Math.max(0,free)+" free slots. Exchange with a current excerpt or move into a free slot.");
+    beginReview("Next draft · "+later.length+" queued",ranges.length+" now · "+Math.max(0,free)+" free slots. "+
+      (free>0 ? "Move an excerpt into a free slot." : ranges.length ? "Exchange two excerpts or uncheck one in the current selection." :
+        "Remove an attachment in your draft to free a slot. The queue stays here."));
+    if (ranges.length) reviewNode("label","Outgoing excerpt").htmlFor="fileTextOutgoing";
+    const exchanges=[];
     const target=reviewNode("select","");
+    target.id="fileTextOutgoing";
     target.setAttribute("aria-label","Exchange with current excerpt");
     ranges.forEach((range,index)=>target.add(new Option(rangeName(range),index)));
     target.hidden=!ranges.length;
@@ -215,6 +246,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         review.querySelector("p").textContent="The new ranges need more slots. Try a different exchange.";
         return;
       }
+      const saved={...queue}, previous=new Map(picked);
       queue.picks=next;
       queue.count=excerptPlan(next,Number(queue.padding),fileKey).ranges.length;
       if (!queue.count) queued=undefined;
@@ -223,20 +255,44 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       review.close();
       syncChecks();
       updateBatch();
+      undo.hidden=false;
+      undo.textContent=exchange?"Undo exchange":"Undo move";
+      undo.title="Restore the previous queue and current selections";
+      undo.onclick=()=>{
+        if (saved.chat!==chatKey() || reading) return;
+        queued=saved;
+        picked.clear();
+        previous.forEach((v,k)=>picked.set(k,v));
+        syncChecks();
+        updateBatch();
+        if (picked.size) void collect(false);
+      };
       void collect(false);
     }
     const list=reviewNode("ol","");
     for (const range of later) {
       const row=reviewNode("li",rangeName(range,queue.picks),list);
       if (free>0) reviewAction("Move here",()=>transfer(range,false),row);
-      if (ranges.length) reviewAction("Exchange",()=>transfer(range,true),row);
+      if (ranges.length) {
+        const exchange=reviewAction("Exchange",()=>transfer(range,true),row);
+        exchanges.push(()=>exchange.textContent="Exchange "+rangeName(ranges[Number(target.value)])+" for "+rangeName(range,queue.picks));
+      }
+      if (focusKey && keys(range).includes(focusKey)) {
+        row.prepend("Selected queued result · ");
+        list.prepend(row);
+      }
     }
+    target.onchange=()=>exchanges.forEach(update=>update());
+    target.onchange();
+    if (!ranges.length && free<=0) reviewAction("Return to draft",()=>{review.close();dialog.close();by("prompt").focus();});
     reviewAction("Close",()=>review.close()).focus();
-  };
+  }
   function offerChanges(unresolved) {
-    const pending=unresolved.filter(item=>!item.excluded);
+    const pending=decisions?.chat===chatKey() ? decisions.pending : [];
+    for (const item of unresolved) if (!item.excluded && !pending.some(saved=>lineKey(saved)===lineKey(item))) pending.push(item);
     if (!pending.length) return;
     const chat=chatKey(), changes=by("fileTextChanges");
+    decisions={chat,pending};
     let index=0,request=0;
     async function compare() {
       const ticket=++request;
@@ -257,6 +313,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         if (chat!==chatKey() || !dialog.open || !review.open) return review.close();
         if (revision) picked.set(lineKey(item),revision);
         pending.splice(index,1);
+        if (!pending.length) decisions=undefined;
         syncChecks();
         updateBatch();
         if (!pending.length) return review.close();
@@ -275,15 +332,35 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         const offset=item.line-(file.firstLine || 1);
         const term=item.term?.toLowerCase();
         const candidates=term ? lines.flatMap((line,i)=>line.toLowerCase().includes(term) ? [i] : []) : [];
-        const at=candidates.length===1 ? candidates[0] : offset;
-        if (lines[at]===undefined) throw Error();
-        const line=at+(file.firstLine || 1), text=lines[at];
-        current.textContent=line+"  "+text;
-        const anchor={text,before:(lines[at-1] || "").slice(-64),after:(lines[at+1] || "").slice(0,64)};
-        const next={...item,line,revision:file.revision,anchor,origin:undefined,hits:[],column:undefined};
-        if (picked.has(lineKey(next))) {current.textContent+=" · Already selected";return;}
-        accept.disabled=false;
-        accept.onclick=()=>decide(next);
+        let at=candidates.length===1 ? candidates[0] : offset;
+        const origin=file.firstLine || 1;
+        const showLine=()=>{
+          const line=at+origin,text=lines[at];
+          accept.disabled=true;
+          if (text===undefined) { current.textContent="Line unavailable. Choose another line.";return; }
+          current.textContent=lines.slice(Math.max(0,at-1),at+2).map((s,i)=>{
+            const n=Math.max(0,at-1)+i+origin;
+            return (n===line?"› ":"  ")+n+"  "+s;
+          }).join("\n");
+          const anchor={text,before:(lines[at-1] || "").slice(-64),after:(lines[at+1] || "").slice(0,64)};
+          const next={...item,line,revision:file.revision,anchor,origin:undefined,hits:[],column:undefined};
+          if (picked.has(lineKey(next)) || inQueue(lineKey(next))) {current.textContent+=" · Already selected or queued";return;}
+          accept.textContent=candidates.length===1 && candidates[0]===at ? "Accept revision" : "Use current line "+line;
+          accept.disabled=false;
+          accept.onclick=()=>decide(next);
+        };
+        if (candidates.length!==1) {
+          const message=reviewNode("p",candidates.length ? candidates.length+" possible lines for “"+item.term+"”. Check the text." :
+            term ? "No match for “"+item.term+"” in this preview. Check the current line." : "Check the current line.");
+          const choose=reviewNode("select","",message);
+          choose.setAttribute("aria-label","Choose a replacement line");
+          const indexes=[...new Set([...candidates,...Array.from({length:51},(_,i)=>offset+i-25)])].filter(i=>lines[i]!==undefined);
+          for (const i of indexes.slice(0,256)) choose.add(new Option((i+origin)+" · "+lines[i].slice(0,78),i));
+          choose.value=String(at);
+          choose.onchange=()=>{at=Number(choose.value);showLine();};
+          current.before(message);
+        }
+        showLine();
       } catch { current.textContent="Line unavailable. Leave it out or check the source."; }
     }
     function show() {
@@ -394,7 +471,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
           if (!queued || queued.chat!==chatKey()) return;
           input.value=queued.query;
           showDialog();
-          nextBatch.focus();
+          showQueue();
         };
         row.append(inspect);
       }
@@ -459,6 +536,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     ++selectionVersion;
     showExcerpts(false);
     undo.hidden=true;
+    undo.textContent="Undo";
     undo.onclick=null;
     by("fileTextChanges").hidden=retry.hidden=restore.hidden=true;
     restore.onclick=null;
@@ -534,6 +612,13 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       nextBatch.title="Review queued selections for "+queued.query+" · "+[...new Set([...queued.picks.values()].map(item=>item.name))].join(", ");
     }
     batch.hidden=!picked.size && !editing && !queued;
+    if (decisions?.chat===chatKey() && decisions.pending.length) {
+      const changes=by("fileTextChanges");
+      changes.hidden=batch.hidden=false;
+      changes.textContent="Compare "+decisions.pending.length+" unresolved lines";
+    }
+    for (const {lines} of groups.values()) for (const {match,check} of lines.values())
+      check.parentElement.toggleAttribute("data-queued",!!inQueue(lineKey(match)));
     inDraft.hidden=skipAttached.hidden=split.hidden=size.hidden=true;
     add.textContent=(editing ? "Update " : "Add ")+excerptCount();
     add.title=editing ? "Replace only the original batch in this draft (Ctrl+Enter)" : "Attach these lines to the current draft without sending (Ctrl+Enter)";
@@ -1194,6 +1279,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         check.setAttribute("aria-label","Select "+fullPath+", line "+match.line);
         check.title="Shift+click or Shift+arrow to select a range. Space toggles a line. Ctrl+Enter adds excerpts.";
         const key=lineKey(match);
+        wrap.toggleAttribute("data-queued",!!inQueue(key));
         const saved=picked.get(key);
         check.checked=!!saved && !saved.excluded && saved.revision===match.revision;
         // A page can end in the middle of a line. Share its growing list
@@ -1201,6 +1287,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         const hits=[];
         if (saved?.origin===match) saved.hits=hits;
         check.selectLine=enabled=>{
+          if (enabled && inQueue(key)) { check.checked=false;return; }
           check.checked=enabled;
           if (enabled) {
             const {path,repository,revision,line}=match;
@@ -1208,6 +1295,11 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
           } else if (picked.has(key)) unselect(picked.get(key),true);
         };
         check.onclick=event=>{
+          if (check.checked && inQueue(key)) {
+            check.checked=false;
+            showQueue(key);
+            return;
+          }
           const checks=visibleChecks(),first=checks.indexOf(selectionAnchor),last=checks.indexOf(check);
           if (event.shiftKey && first>=0 && last>=0) {
             for (const target of checks.slice(Math.min(first,last),Math.max(first,last)+1)) target.selectLine(check.checked);
@@ -1317,11 +1409,13 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   }
   function refresh() {
     invalidate();
-    const parts=/^(?!\!)([^*?,{}]+)[/\\]([^/\\]+)$/.exec(pattern.value.trim());
+    const pasted=/^([^*?,{}]+)[/\\]([^/\\]*[*?][^/\\]*)$/.exec(folder.value.trim());
+    const parts=pasted || /^(?!\!)([^*?,{}]+)[/\\]([^/\\]+)$/.exec(pattern.value.trim());
     splitPattern.hidden=!!selectedPath || !parts;
     if (parts) {
       const proposed=parts[1].replaceAll("\\","/");
-      splitPattern.textContent=folder.value && folder.value!==proposed ?
+      splitPattern.textContent=pasted ? "Use folder "+proposed+" · "+(pattern.value?"Replace "+pattern.value+" with ":"Use ")+parts[2] :
+        folder.value && folder.value!==proposed ?
         "Replace folder with "+proposed+" and use "+parts[2]+"?" : "Use folder "+proposed+" and pattern "+parts[2];
       splitPattern.onclick=()=>{
         folder.value=proposed;
@@ -1341,14 +1435,15 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         const remove="!"+[...conflicts][0];
         status.textContent="This exclusion cancels an included pattern.";
         conflict.hidden=false;
-        conflict.textContent="Remove "+remove;
+        const partial=patterns.some(p=>p && !p.startsWith("!") && !conflicts.has(p));
+        conflict.textContent=(partial ? "Cancelled "+remove.slice(1)+" · " : "")+"Remove "+remove;
         conflict.onclick=()=>{
           pattern.value=patterns.filter(value=>value!==remove).join(", ");
           updateChips();
           refresh();
           input.focus();
         };
-        return;
+        if (!partial) return;
       }
     }
     const query = input.value, ticket = generation;
@@ -1631,6 +1726,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     }
   });
   function changeWorkspace(available) {
+    if (decisions?.chat!==chatKey() || !available) decisions=undefined;
     if (pendingPicks?.chat!==chatKey() || !available) pendingPicks=undefined;
     if (queued?.chat!==chatKey() || !available) queued=undefined;
     clearUndo=undefined;

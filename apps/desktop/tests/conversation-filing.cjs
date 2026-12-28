@@ -153,7 +153,15 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   await hit.click();
   await page.waitForFunction(({id,name})=>document.querySelector("#sessions").value === id &&
     document.querySelector("#activeProjectName").textContent === name,{id:sessionId,name:owner.name});
-  await page.locator("#chatSearchPosition").getByText("Message 1 of 1",{exact:true}).waitFor();
+  const position=page.locator("#chatSearchPosition");
+  await position.getByText("Result 2 of 2",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Previous search match",exact:true}).click();
+  await position.getByText("Result 1 of 2",{exact:true}).waitFor();
+  await page.locator("#chatSearchWithin").filter({hasText:"Title"}).waitFor();
+  assert.ok(await page.locator("#chatQuoteHit").isHidden());
+  await page.getByRole("button",{name:"Next search match",exact:true}).click();
+  await position.getByText("Result 2 of 2",{exact:true}).waitFor();
+  await page.locator("#chatQuoteHit").waitFor();
   await page.locator("#backToChatSearch").click();
   await page.locator("#projectChats button[data-chat]:focus .project-snippet mark").waitFor();
   assert.equal(await page.locator("#projectChatSearch").inputValue(),title);

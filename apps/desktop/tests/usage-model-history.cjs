@@ -85,6 +85,12 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
     const title=document.querySelector(".insights-titlebar").getBoundingClientRect();
     return nav.top>=title.bottom-1 && grid.firstElementChild.getBoundingClientRect().top>=nav.bottom-1;
   }),"Call navigation and comparison headings stay clear of the title bar");
+  await comparison.getByRole("button",{name:"Swap calls"}).click();
+  assert.match(await comparison.textContent(),/Pinned #271.*Selected #370/);
+  await comparison.getByRole("button",{name:"Swap calls"}).click();
+  await comparison.getByRole("button",{name:"Collapse comparison"}).click();
+  assert.match(await comparison.textContent(),/Pinned #370 → #271/);
+  await comparison.getByRole("button",{name:"Expand comparison"}).click();
   await comparison.getByRole("button",{name:"% vs pinned"}).click();
   assert.equal(await comparison.locator(".relative").count(),3);
   assert.ok(await comparison.getByRole("button",{name:"Copy comparison"}).isVisible());
@@ -162,6 +168,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await section.locator("#failedInferences").selectOption("failed");
   await waitSelected(370);
   assert.equal(await section.locator("#callNotice").innerText(),"");
+  assert.match(await section.locator("#filterSelectionNotice").innerText(),/#3 excluded by Failed only/);
   assert.ok(await section.locator("#returnToCalls").isVisible());
   await section.locator("#failedInferences").selectOption("all");
   await waitSelected(3);
@@ -206,7 +213,8 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
     assert.ok(await section.getByRole("button",{name:"Save matching calls as "+format,exact:true}).isVisible());
   await exportCalls.click();
   await model.selectOption({label:"All models"});
-  await waitSelected(370);
+  await section.locator('#callTotal').filter({hasText:"of 370"}).waitFor();
+  await waitSelected(252); // Still eligible when broadening the filter.
   await order.selectOption({label:"Slowest"});
   await waitSelected(9);
   assert.ok(await section.locator("#inferenceViewport").isHidden());
@@ -215,8 +223,14 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await bars.nth(1).click();
   assert.equal(JSON.parse(await section.locator("#inferenceJson").textContent()).index,370);
   await order.selectOption({label:"Most expensive"});
-  await waitSelected(4);
+  await section.locator('#inferenceChart [data-index="4"]').waitFor();
+  await waitSelected(370);
+  assert.equal(await bars.first().getAttribute("data-index"),"4");
   await order.selectOption({label:"Most tokens"});
+  await section.locator('#inferenceChart [data-index="6"]').waitFor();
+  await waitSelected(370);
+  assert.equal(await bars.first().getAttribute("data-index"),"6");
+  await bars.first().click();
   await waitSelected(6);
   assert.ok(await chart.evaluate(node=>node.scrollHeight>node.clientHeight && getComputedStyle(node).overflowY==="auto"),
     "Ranked rows scroll within the chart, keeping details below them visible");
@@ -236,6 +250,9 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await newer.click();
   await waitSelected(6);
   await order.selectOption({label:"Chronological"});
+  await section.locator('#inferenceChart[data-layout="chart"]').waitFor();
+  await waitSelected(6);
+  await section.locator("#latestInference").click();
   await waitSelected(370);
   const budget=page.locator("#usageBudgetDetails");
   if (await budget.getAttribute("open")===null) await page.locator("#usageEditThreshold").click();
@@ -295,6 +312,10 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await waitSelected(201);
   assert.equal(JSON.parse(await section.locator("#inferenceJson").textContent()).index,201);
   await failed.selectOption("all");
+  await section.locator('#callTotal').filter({hasText:"of 370"}).waitFor();
+  await waitSelected(201);
+  assert.equal(await bars.count(),100);
+  await section.locator("#latestInference").click();
   await section.locator('#inferenceChart [data-index="369"]').waitFor();
   assert.equal(await bars.count(),100);
   await page.locator("#closeInsights").click();

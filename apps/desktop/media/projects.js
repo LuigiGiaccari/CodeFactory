@@ -22,20 +22,21 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
   const whole=by("projectWholeWord"), words=by("projectAllWords");
   const archive=by("projectArchive"), archiveBack=by("projectArchiveBack"), allFolders=by("projectAllFolders");
   let activeSearch;
+  const match=by("projectMatchIn");
   const source=by("projectChatSource"), sameRow=by("projectSameRow");
   const outside=by("projectOutsideTables");
   outside.onclick=()=>{sameRow.checked=false;search.oninput();search.focus();};
   const rowOption=()=>words.checked && /\s/.test(search.value.trim());
-  const flags=()=>({wholeWord:whole.checked,allWords:words.checked,sameRow:rowOption() && sameRow.checked,
+  const flags=()=>({matchIn:match.value,wholeWord:whole.checked,allWords:words.checked,sameRow:rowOption() && sameRow.checked,
     ...(activeSearch && {archivedOnly:true})});
   const searchOptions=()=>({query:search.value.trim(),flags:flags()});
   function resetChoices() {
     outside.hidden=archive.hidden=allFolders.hidden=true;
     archiveBack.hidden=!activeSearch;
     source.value=activeSearch ? "archived" : "active";
-    source.hidden=!search.value.trim();
+    match.hidden=source.hidden=!search.value.trim();
     sameRow.parentElement.hidden=!rowOption();
-    const count=Number(!!searchScope.value)+Object.values(flags()).filter(Boolean).length;
+    const count=Number(!!searchScope.value)+Object.values(flags()).filter(value=>value && value!=='all').length;
     filterToggle.textContent=count ? "Filters ("+count+")" : "Filters";
     by("projectOrderLabel").hidden=!numberQuery();
   }
@@ -108,7 +109,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
         {...searchOptions(),refresh:()=>refreshHistory()});
       return;
     }
-    const searchContext=Number.isSafeInteger(chat.index) ? {
+    const searchContext=chat.snippet ? {
       projectId:project.id,scope:searchScope.value,query:search.value,pages,flags:flags(),
       resultOrder:sort.value,
       top:visible ? pane.scrollTop : navigation.current()?.top || 0,
@@ -136,6 +137,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     sourceProject=context.projectId;
     if (project?.id!==sourceProject && setup) setSetup(setup);
     search.value=context.query;
+    match.value=context.flags?.matchIn || "all";
     whole.checked=!!context.flags?.wholeWord;
     words.checked=!!context.flags?.allWords;
     sameRow.checked=!!context.flags?.sameRow;
@@ -478,6 +480,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     if (!activeSearch) return;
     search.value=activeSearch.query;
     searchScope.value=activeSearch.scope;
+    match.value=activeSearch.flags.matchIn || "all";
     whole.checked=activeSearch.flags.wholeWord;
     words.checked=activeSearch.flags.allWords;
     sameRow.checked=!!activeSearch.flags.sameRow;
@@ -500,7 +503,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     status.textContent = search.value.trim() ? "Searching…" : "";
     searchTimer = setTimeout(refreshHistory,140);
   };
-  whole.onchange=sameRow.onchange=search.oninput;
+  match.onchange=whole.onchange=sameRow.onchange=search.oninput;
   words.onchange=()=>{sameRow.checked=false;search.oninput();};
   searchScope.onchange = () => {
     navigation.clear();
@@ -690,7 +693,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
   return {
     openHit,resume,back,
     ordering:()=>numberQuery() && sort.value==="exact" ? "Exact numbers first" : "Newest first",
-    messages:()=>results.filter(row=>Number.isSafeInteger(row.index)).map(hit=>({group:hit,hit})),
+    messages:()=>results.map(hit=>({group:hit,hit})),
     get continuation(){ return continuation; },
     get pending(){ return !!pendingSearch; },
     loadMore:()=>refreshHistory(true),

@@ -118,9 +118,9 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await expanded.getByRole("button",{name:"Copy 1 row as Markdown",exact:true}).click();
   assert.equal(await readClipboard(),markdown.split("\r\n").slice(0,3).join("\r\n")+"\r\n");
   await filter.fill("Guide");
-  await expanded.getByLabel("Search column").selectOption({label:"Notes"});
+  await expanded.getByLabel("Search column").selectOption({label:"Notes · 0"});
   assert.equal(await expanded.locator("tbody tr:visible").count(),0);
-  await expanded.getByLabel("Search column").selectOption({label:"Item"});
+  await expanded.getByLabel("Search column").selectOption({label:"Item · 1"});
   await expanded.getByLabel("Cell matching").selectOption("exact");
   await filter.fill("Guid");
   assert.equal(await expanded.locator("tbody tr:visible").count(),0);

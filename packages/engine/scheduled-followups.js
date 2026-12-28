@@ -90,7 +90,7 @@ export async function editScheduledFollowup(home, input) {
         code:"SCHEDULE_CHANGED", latest:current ?? null
       });
     if (input.run!==undefined) return data.schedule=editOccurrence(current,input);
-    if (current.exceptions?.length && !input.replaceExceptions)
+    if (current.exceptions?.length && !input.replaceExceptions && input.preserveExceptions!==true)
       throw Error("This series has individual edits. Choose a run or review all remaining runs in Schedules.");
     // A replacement gets a new ID so any timer already offering the old run cannot claim it.
     let cron=current.cron;
@@ -103,9 +103,28 @@ export async function editScheduledFollowup(home, input) {
       const at=new Date(input.nextAt);
       cron=[at.getMinutes(),at.getHours(),...fields.slice(2)].join(" ");
     }
-    return data.schedule={...scheduleFields({...input,cron,model:current.model,profile:current.profile},
+    const edited={...scheduleFields({...input,cron,model:current.model,profile:current.profile},
       current.paused ? current.nextAt : undefined),
       seriesId:current.seriesId ?? current.id,...(current.paused && {paused:true})};
+    if (!current.exceptions?.length || input.replaceExceptions) return data.schedule=edited;
+    const changes=[],base={nextAt:edited.nextAt,prompt:edited.prompt};
+    let oldAt=current.series.nextAt,at=base.nextAt,previous=-Infinity;
+    const count=edited.remaining ?? 3;
+    if (current.exceptions.some(change=>change.run>count))
+      throw Error("The new run count drops individual edits. Keep those runs or explicitly replace the edits.");
+    for (let run=1;run<=count;run++) {
+      const prior=current.exceptions.find(change=>change.run===run);
+      const nextAt=prior && prior.nextAt!==oldAt ? prior.nextAt : at;
+      const prompt=prior && prior.prompt!==current.series.prompt ? prior.prompt : base.prompt;
+      if (nextAt<=previous) throw Error("Run "+run+" overlaps an individual edit. Check the times or replace the edits.");
+      if (prompt!==base.prompt || nextAt!==at) changes.push({run,prompt,nextAt});
+      previous=nextAt;
+      if (run<count) {
+        at=nextStart(edited,at);
+        oldAt=nextStart(current,oldAt);
+      }
+    }
+    return data.schedule=applyExceptions(edited,base,changes);
   },"Scheduled follow-up",1000));
 }
 

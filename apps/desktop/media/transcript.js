@@ -196,7 +196,17 @@ function createDesktopTranscript(chat, openRestart) {
       rows=scope.value==="all" ? visible : matches;
       show(Math.max(0,rows.indexOf(current)));
     };
-    nav.append(scope,previous,heading,next,source,selectedOnly,part,record,action("Close row",()=>details.close()),feedback);
+    let pinned;
+    const pin=action("Pin row",()=>{
+      pinned=pinned ? undefined : rows[position];
+      allFields.setAttribute("aria-pressed","false");
+      show(position);
+    });
+    const allFields=action("Show all fields",()=>{
+      allFields.setAttribute("aria-pressed",String(allFields.getAttribute("aria-pressed")!=="true"));
+      show(position);
+    });
+    nav.append(scope,previous,heading,next,source,pin,allFields,selectedOnly,part,record,action("Close row",()=>details.close()),feedback);
     heading.setAttribute("role","status");
     const cue=element("span","table-match-cue");
     nav.append(cue);
@@ -217,7 +227,15 @@ function createDesktopTranscript(chat, openRestart) {
       cue.hidden=!excluded.length;
       cue.textContent=excluded.map(cell=>"Matched "+(headers[cell.cellIndex]?.textContent || "Column "+(cell.cellIndex+1))+
         " · "+cell.textContent.trim().slice(0,64)+" · excluded from copy").join(" / ");
-      for (const header of grid.tHead.rows[0].cells) {
+      const compare=pinned && rows[i]!==pinned;
+      const changed=header=>pinned.cells[header.cellIndex]?.textContent!==rows[i].cells[header.cellIndex]?.textContent;
+      const different=compare ? headers.filter(changed) : [];
+      pin.textContent=pinned ? "Unpin source row "+(Number(pinned.dataset.sourceRow ?? pinned.sectionRowIndex)+1) : "Pin row";
+      allFields.hidden=!compare;
+      const all=allFields.getAttribute("aria-pressed")==="true";
+      allFields.textContent=all ? "Changes only" : "Show all fields";
+      if (compare) heading.textContent+=" · "+different.length+" changed";
+      for (const header of !compare ? headers : all ? [...different,...headers.filter(item=>!changed(item))] : different) {
         const value=rows[i].cells[header.cellIndex]?.textContent;
         const label=header.textContent || "Column "+(header.cellIndex+1);
         const copy=action("Copy value",()=>write(value || ""));
@@ -240,6 +258,11 @@ function createDesktopTranscript(chat, openRestart) {
             offset=end;
           }
           field.append(value.slice(offset));
+        }
+        if (compare && changed(header)) {
+          const prior=element("del",null,pinned.cells[header.cellIndex]?.textContent || "—");
+          prior.title="Pinned value";
+          field.prepend(prior," → ");
         }
         fields.append(term,field,copy);
       }
@@ -470,11 +493,35 @@ function createDesktopTranscript(chat, openRestart) {
       const offset=current?.offsets[index-current.first];
       const literal=RegExp.escape(query.value);
       const pattern=query.value && new RegExp(mode.value==="exact" ? "^"+literal+"$" : literal,"giu");
-      groups=mode.value==="words" ? groupedTextMatches(grid,query.value.trim().split(/\s+/).filter(Boolean).map(term=>
-        /^\d+$/.test(term) ? new RegExp("(?<!\\d)"+term+"(?!\\d)","gu") : literalFindPattern(term)),true,column.value) :
-        pattern ? renderedTextMatches(grid,pattern,"td,th") : [];
-      if (column.value) groups=groups.filter(group=>group.block.closest("td,th").cellIndex===Number(column.value));
-      const headings=groups.filter(group=>group.block.matches("th")).map(group=>group.block);
+      const value=column.value;
+      const rowMode=mode.value==="words";
+      const words=query.value.trim().split(/\s+/).filter(Boolean).map(term=>
+        /^\d+$/.test(term) ? new RegExp("(?<!\\d)"+term+"(?!\\d)","gu") : literalFindPattern(term));
+      groups=rowMode ? groupedTextMatches(grid,words,true) : pattern ? renderedTextMatches(grid,pattern,"td,th") : [];
+      // A word query can span cells. A single-column count includes only
+      // rows where all words occur in the same cell.
+      const counts=new Map();
+      for (const group of groups) {
+        if (rowMode) {
+          const cells=new Set(group.parts.map(part=>part.block.closest("td")));
+          for (const cell of cells) if (words.every(re=>cell.textContent.search(re)>=0))
+            counts.set(cell.cellIndex,(counts.get(cell.cellIndex)||0)+1);
+        } else {
+          const cell=group.block.closest("td,th");
+          if (only.checked && cell.matches("th")) continue;
+          counts.set(cell.cellIndex,(counts.get(cell.cellIndex)||0)+group.offsets.length);
+        }
+      }
+      const options=[...headers].sort((a,b)=>(counts.get(b.cellIndex)||0)-(counts.get(a.cellIndex)||0));
+      column.replaceChildren(new Option("All columns",""),...options.map(cell=>{
+        const title=cell.textContent.trim() || "Column "+(cell.cellIndex+1);
+        return new Option(title+(query.value ? " · "+(counts.get(cell.cellIndex)||0) : ""),String(cell.cellIndex));
+      }));
+      column.value=value;
+      if (value) groups=rowMode ? groupedTextMatches(grid,words,true,value) :
+        groups.filter(group=>group.block.closest("td,th").cellIndex===Number(value));
+      const headings=rowMode ? headers.filter(header=>words.length && (!value || header.cellIndex===Number(value)) &&
+        words.every(re=>header.textContent.search(re)>=0)) : groups.filter(group=>group.block.matches("th")).map(group=>group.block);
       const heading=headings[0];
       if (only.checked) groups=groups.filter(group=>group.block.closest("td"));
       total=0;
@@ -484,7 +531,7 @@ function createDesktopTranscript(chat, openRestart) {
       }
       const kept=groups.find(g=>g.block===current?.block && g.offsets.includes(offset));
       if (kept) index=kept.first+kept.offsets.indexOf(offset);
-      else if (current) index=0;
+      else if (current) index=groups.find(g=>g.block.closest("tr")===activeRow)?.first ?? 0;
       else index=Math.min(index,Math.max(0,total-1));
       if (origin && groups.length) {
         const match=groups.find(g=>g.block===origin.cell);
@@ -501,11 +548,11 @@ function createDesktopTranscript(chat, openRestart) {
       useHeader.hidden=!(heading && !matchingRows?.length);
       read.textContent=useHeader.hidden ? "Read row" : "Read first row";
       read.setAttribute("aria-label",read.textContent);
-      chooseHeader.hidden=useHeader.hidden || !only.checked || headings.length<2;
+      chooseHeader.hidden=useHeader.hidden || !only.checked && !rowMode || headings.length<2;
       if (!useHeader.hidden) {
         count.textContent=headings.length===1 ? "Column heading matched · 0 data rows" : headings.length+" headings · 0 data rows";
         const selected=headings.find(cell=>cell===current?.block || String(cell.cellIndex)===useHeader.dataset.column);
-        const target=only.checked ? selected || heading : groups.find(group=>index<group.first+group.offsets.length).block;
+        const target=only.checked || rowMode ? selected || heading : groups.find(group=>index<group.first+group.offsets.length).block;
         if (!chooseHeader.hidden) {
           chooseHeader.replaceChildren(...headings.map(cell=>new Option(cell.textContent.trim(),String(cell.cellIndex))));
           chooseHeader.value=String(target.cellIndex);
@@ -932,6 +979,53 @@ function createDesktopTranscript(chat, openRestart) {
       setCopyRows(filtered);
       trigger.focus();
     };
+    const preview=element("button","side-small","Preview selected columns");
+    preview.type="button";
+    preview.onclick=()=>{
+      const snapshot=element("dialog","table-record selected-columns");
+      const chosen=selectedColumns();
+      const scope=element("select");
+      scope.setAttribute("aria-label","Rows to preview");
+      if (filtered?.length) scope.add(new Option("Matching rows","matches"));
+      scope.add(new Option("All rows","all"));
+      scope.hidden=!filtered?.length;
+      const exit=element("button","side-small","Back to table");
+      const copy=element("button","side-small","Copy for spreadsheet");
+      copy.type=exit.type="button";
+      const table=element("table"), body=element("div","reply-table");
+      const omitted=Array.from(view.matchedColumns || []).filter(i=>!chosen.includes(i)).map(i=>columns[i].textContent);
+      const note=element("p",null,omitted.length ? "Matches omitted · "+omitted.join(", ") : "");
+      note.hidden=!omitted.length;
+      const rows=()=>scope.value==="matches" ? filtered : Array.from(grid.tBodies[0].rows);
+      scope.onchange=()=>{
+        table.replaceChildren();
+        const head=table.createTHead(), cells=table.createTBody();
+        for (const row of [grid.tHead.rows[0],...rows()]) {
+          const header=row===grid.tHead.rows[0];
+          const line=(header ? head : cells).insertRow();
+          for (const i of chosen) line.append(element(header ? "th" : "td",null,row.cells[i]?.textContent || ""));
+        }
+      };
+      scope.onchange();
+      body.append(table);
+      snapshot.setAttribute("aria-label","Selected columns");
+      snapshot.append(element("strong",null,"Selected columns · "+chosen.length),note,scope,copy,exit,body);
+      const {scrollLeft,scrollTop}=wrapper;
+      menu.hidePopover();
+      (grid.closest("dialog") || document.body).append(snapshot);
+      snapshot.onclose=()=>{
+        snapshot.remove();
+        trigger.focus({preventScroll:true});
+        wrapper.scrollTo(scrollLeft,scrollTop);
+      };
+      exit.onclick=()=>snapshot.close();
+      copy.onclick=async()=>{
+        try { await window.codefactory.copyText(spreadsheet(rows(),chosen)); copy.textContent="Copied"; }
+        catch {copy.textContent="Retry copy";}
+      };
+      snapshot.showModal();
+    };
+    resetCopy.before(preview);
     function setCopyRows(rows) {
       filtered=rows;
       const total=grid.tBodies[0].rows.length, distinct=!!rows && rows.length!==total;
@@ -964,6 +1058,7 @@ function createDesktopTranscript(chat, openRestart) {
         lastSource.textContent="Copy last "+quantity(view.matches.length)+" as Markdown";
         lastSheet.disabled=lastSource.disabled=!count;
       }
+      preview.hidden=!partial || !count;
       resetCopy.hidden=!partial;
       caption.textContent=!partial ? "All columns" : count+" of "+columns.length+" columns";
       selectAll.checked=!partial;

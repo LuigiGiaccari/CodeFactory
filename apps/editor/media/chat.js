@@ -163,6 +163,21 @@ function adoControls(by,post,confirmDiscard) {
       by("adoRepository").focus();
     };
     collectionHint.append("Collection · "+base+" · Project · "+project+" · Repository · "+(repo || "clear")+" ",use);
+    if (page) {
+      const only=document.createElement("button");
+      only.type="button";
+      only.textContent="Use collection only";
+      only.onclick=()=>{
+        // Keep the existing confirmation guard for carrying defaults across collections.
+        confirmedBase ||= baseline && destination(JSON.parse(baseline)[1]);
+        collection.value=base;
+        by("adoDefaults").open=true;
+        updateStatus();
+        showHints();
+        collection.focus();
+      };
+      collectionHint.append(" ",only);
+    }
   }
   collection.oninput=token.oninput=showHints;
   by("adoProject").oninput=by("adoRepository").oninput=event=>{
@@ -182,10 +197,19 @@ function adoControls(by,post,confirmDiscard) {
     const changes=labels.flatMap((label,i)=>{
       const value=by(Object.values(inputs)[i]).value;
       if (before[i]===value) return [];
-      if (![1,4,5].includes(i)) return [label];
+      if (i===2) {
+        const method=v=>v==="windows" ? "Windows integrated" : "Personal access token";
+        return [label+" · "+method(before[i])+" → "+method(value)];
+      }
+      if (![1,4,5,6].includes(i)) return [label];
       const show=v=>(i===1 ? destination(v) : v.trim()) || "unset";
       return [label+" · "+show(before[i])+" → "+show(value)];
     });
+    if ([1,4,5].some(i=>before[i]!==by(Object.values(inputs)[i]).value)) {
+      const [base,project,repo]=repositoryFields.map(field=>field.value.trim());
+      changes.push("Target · "+[destination(base),project || "No default project",repo || "No default repository"].join(" / ")+
+        (repo && repo===before[5] ? " (repository kept)" : ""));
+    }
     confirmDiscard(dialog,"Unsaved changes to "+(by("adoName").value.trim()||"new connection")+" · "+changes.join(", "),action,
       "Discard changes",()=>{
         form.requestSubmit();
@@ -432,9 +456,17 @@ function customizationControls(by,post,estimateDraft,desktop) {
           while (start<Math.min(end,stop) && a[start]===b[start]) start++;
           while (end>start && stop>start && a[end-1]===b[stop-1]) {end--;stop--;}
           if (start) body.append("… "+start+" common lines\n");
-          const mark=document.createElement("mark");
-          mark.textContent=a.slice(start,end).join("\n") || (start===stop ? "Identical instructions" : "No lines here");
-          body.append(mark);
+          const current=a.slice(start,end).join("\n");
+          if (!current) body.append(start===stop ? "Identical instructions" : "No lines here");
+          for (const part of changedWords(b.slice(start,stop).join("\n"),current)) {
+            if (part.same) body.append(part.same);
+            if (part.value) {
+              const mark=document.createElement("mark");
+              mark.textContent=part.value;
+              mark.style.textDecoration="underline";
+              body.append(mark);
+            }
+          }
           if (end<a.length) body.append("\n… "+(a.length-end)+" common lines");
         } else body.textContent=item.instructions || "No instructions available for comparison.";
         body.scrollTop=0;
@@ -503,7 +535,9 @@ function customizationControls(by,post,estimateDraft,desktop) {
     const applied=appliedChoices(), terms=title.includes("matching") ? resourceTerms() : [];
     const scope=by("resourceSearchScope").value, nameMatch=item=>terms.every(t=>item.name.toLocaleLowerCase().includes(t));
     const narrow=document.createElement("button"), impact=document.createElement("span");
-    const omitted=new Map();
+    const omitted=new Map(),groups=[],matchRows=new Map();
+    const excluded=document.createElement("details"),excludedLabel=document.createElement("summary");
+    excluded.append(excludedLabel);
     narrow.type="button";
     narrow.hidden=!terms.length || !entries.some(({item})=>!nameMatch(item));
     narrow.textContent="Name matches only";
@@ -517,16 +551,31 @@ function customizationControls(by,post,estimateDraft,desktop) {
         pick.onchange();
       }
       if (restore) omitted.clear();
+      for (const [id,row] of matchRows) (omitted.has(id) ? excluded : list).append(row);
+      if (restore) excluded.remove();
+      else {
+        excludedLabel.textContent=omitted.size+" excluded · matched outside the name";
+        list.append(excluded);
+      }
       narrow.textContent=restore ? "Name matches only" : "Include other matches";
       updateCount();
     };
     impactLabel.replaceChildren(impact," ",narrow);
     const updateCount=()=>{
       const active=entries.filter(({item})=>include.get(item.id)?.checked);
+      const eligible=entries.length-omitted.size;
+      for (const {pick,subset,caption,scope} of groups) {
+        const boxes=subset.filter(input=>!input.disabled), checked=boxes.filter(input=>input.checked).length;
+        pick.disabled=!boxes.length;
+        pick.checked=checked>0 && checked===boxes.length;
+        pick.indeterminate=checked>0 && checked<boxes.length;
+        caption.textContent=" "+scope+" ("+checked+"/"+boxes.length+") ";
+      }
+      by("resourceReviewHeading").textContent=title.replace(/matching \(\d+\)/,"matching ("+active.length+")");
       button.disabled=!active.length;
       button.textContent=action+" ("+active.length+")";
       const selected=predicate=>active.filter(({item})=>predicate(item)).length;
-      impact.textContent=(terms.length ? "“"+query.value.trim()+"” · " : "")+active.length+" of "+entries.length+
+      impact.textContent=(terms.length ? "“"+query.value.trim()+"” · " : "")+active.length+" of "+eligible+
         " switches · "+selected(item=>applied.has(item.id))+" applied · "+selected(isSelected)+" proposed for this chat";
     };
     let activeButton;
@@ -541,6 +590,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
         pick.checked=true;
         pick.onchange=updateCount;
         include.set(item.id,pick);
+        matchRows.set(item.id,row);
         label.append(pick," ",name);
         row.append(label);
         if (applied.has(item.id) || isSelected(item)) row.append(" · "+(applied.has(item.id) ?
@@ -609,12 +659,9 @@ function customizationControls(by,post,estimateDraft,desktop) {
           pick.type="checkbox";
           pick.checked=true;
           pick.onchange=()=>{ for (const row of subset) if (!row.disabled) row.checked=pick.checked; updateCount(); };
-          for (const row of subset) row.onchange=()=>{
-            pick.checked=subset.every(box=>box.checked);
-            pick.indeterminate=!pick.checked && subset.some(box=>box.checked);
-            updateCount();
-          };
-          label.append(pick," "+scope+" ("+subset.length+") ");
+          const caption=document.createElement("span");
+          groups.push({pick,subset,caption,scope});
+          label.append(pick,caption);
           controls.append(label);
         }
         list.prepend(controls);
@@ -728,6 +775,31 @@ function customizationControls(by,post,estimateDraft,desktop) {
     const list=by("resourceChoiceList");
     list.replaceChildren();
     by("resourceLeaveImpact").textContent=chatImpact();
+    const duplicates=new Map();
+    for (const item of catalog) if (item.kind==="skill" && isSelected(item)) {
+      if (!duplicates.has(item.name)) duplicates.set(item.name,[]);
+      duplicates.get(item.name).push(item);
+    }
+    for (const [name,copies] of duplicates) {
+      if (copies.length<2 || !copies.some(item=>!was(item))) continue;
+      const group=document.createElement("li");
+      group.textContent=name+" · All selected copies load their own instructions. Keep all or choose one. ";
+      for (const copy of copies) {
+        const only=document.createElement("button");
+        only.type="button";
+        only.textContent="Use "+copy.scope+" only";
+        only.title=copy.source;
+        only.onclick=()=>{
+          for (const item of copies) if (item!==copy) chosenSkills.delete(item.id);
+          render();
+          checkChoices();
+          if (!pending()) by("resourceLeave").close();
+          else leave();
+        };
+        group.append(only);
+      }
+      list.append(group);
+    }
     for (const item of catalog) {
       if (was(item)===isSelected(item)) continue;
       const li=document.createElement("li");
@@ -1284,6 +1356,7 @@ function conversationCitation(label,target) {
     const edited=isRecalling() && composerText()!==recall.prompts[recall.index].original;
     by("promptRecallEdited").hidden=!edited;
     by("revertRecalledPrompt").hidden=!edited;
+    if (!editor) by("swapPromptVersion").hidden=!isRecalling() || !recall.prompts[recall.index].alternative;
     if (pastes) by("insertRecalledPrompt").disabled=!isRecalling() || !prompt.value.trim();
   }
   function describeRecall() {
@@ -1317,8 +1390,14 @@ function conversationCitation(label,target) {
   // secondary tab writes only on explicit Save. Persist just the edited turns.
   const interruptedRecalls=new Map(), savedEdits=new Map();
   const editPrefix="codefactory.savedPrompt.", recoveryPrefix="codefactory.recoverPrompt.";
-  let discardedEdits, discardTimer;
-  const editedPrompt=item=>item?.state && item.state.text!==item.original;
+  const discardedEdits=new Map();
+  function rememberDiscard(record) {
+    const stack=discardedEdits.get(draftKey) || [];
+    stack.push(record);
+    if (stack.length>10) stack.shift();
+    discardedEdits.set(draftKey,stack);
+  }
+  const editedPrompt=item=>item?.state && (item.state.text!==item.original || item.alternative?.text!==undefined && item.alternative.text!==item.original);
   const editedTurns=entry=>entry?.prompts.filter(editedPrompt) || [];
   function loadSavedEdits(key) {
     if (editor || !key || interruptedRecalls.has(key)) return;
@@ -1355,7 +1434,9 @@ function conversationCitation(label,target) {
     if (editor) return;
     loadSavedEdits(draftKey);
     const count=editedTurns(interruptedRecalls.get(draftKey)).length;
-    by("undoDiscardRecall").hidden=!discardedEdits || discardedEdits.key!==draftKey || isRecalling();
+    const undo=by("undoDiscardRecall"), latest=discardedEdits.get(draftKey)?.at(-1);
+    undo.hidden=!latest || isRecalling();
+    if (latest) undo.textContent="Undo discard · "+latest.label;
     by("savedRecall").hidden=isRecalling() || !count;
     by("savedRecallCount").textContent=count===1 ? "Unsent prompt edit" : count+" unsent prompt edits";
     by("discardRecall").textContent=count>1 ? "Discard all edits" : "Discard edit";
@@ -1403,20 +1484,17 @@ function conversationCitation(label,target) {
     by("discardRecall").onclick=()=>{
       const entry=interruptedRecalls.get(draftKey);
       if (!entry) return;
-      clearTimeout(discardTimer);
-      discardedEdits={key:draftKey,entry,saved:savedEdits.get(draftKey)};
-      undoDiscard.textContent="Undo discard · "+editedTurns(entry).length+" prompt edit"+(editedTurns(entry).length===1 ? "" : "s");
-      discardTimer=setTimeout(()=>{discardedEdits=undefined;undoDiscard.hidden=true;},20000);
+      rememberDiscard({entry,saved:savedEdits.get(draftKey),label:editedTurns(entry).length+" prompt edit"+(editedTurns(entry).length===1 ? "" : "s")});
       recall=undefined;
       forgetEdits(draftKey);
       showInterruptedRecall();
       prompt.focus();
     };
     undoDiscard.onclick=()=>{
-      if (discardedEdits?.key!==draftKey || isRecalling()) return;
-      clearTimeout(discardTimer);
-      const {entry,saved,after}=discardedEdits;
-      discardedEdits=undefined;
+      const stack=discardedEdits.get(draftKey);
+      if (!stack?.length || isRecalling()) return;
+      const {entry,saved,after}=stack.pop();
+      if (!stack.length) discardedEdits.delete(draftKey);
       const current=interruptedRecalls.get(draftKey);
       if (current) {
         // Retain every newer edit, including another edit of the same turn.
@@ -1468,13 +1546,10 @@ function conversationCitation(label,target) {
           if (entry?.prompts[index]!==item) return;
           const saved=savedEdits.get(draftKey);
           const copy={...item};
-          clearTimeout(discardTimer);
           removeStoredTurn(item);
           entry.index=entry.prompts.findIndex(editedPrompt);
           recall=undefined;
-          discardedEdits={key:draftKey,entry:{prompts:[copy],index:0,before:copy.messageIndex},saved,after:savedEdits.get(draftKey)};
-          undoDiscard.textContent="Undo discard · "+turn;
-          discardTimer=setTimeout(()=>{discardedEdits=undefined;undoDiscard.hidden=true;},20000);
+          rememberDiscard({label:turn,entry:{prompts:[copy],index:0,before:copy.messageIndex},saved,after:savedEdits.get(draftKey)});
           recoverEdits(draftKey);
           picker.close();
           showInterruptedRecall();
@@ -1501,7 +1576,7 @@ function conversationCitation(label,target) {
           const copies=savedEdits.get(key)===localStorage.getItem(editPrefix+key) ? JSON.parse(savedEdits.get(key) || "[]") : [];
           entry.prompts.forEach((item,index)=>{
             if (editedPrompt(item)) rows.push({key,index,messageIndex:item.messageIndex,edited:item.edited,
-              number:item.number,text:item.state.text,saved:copies.some(copy=>copy.messageIndex===item.messageIndex && copy.state.text===item.state.text)});
+              number:item.number,text:item.state.text,original:item.original,saved:copies.some(copy=>copy.messageIndex===item.messageIndex && copy.state.text===item.state.text)});
           });
         }
         return rows;
@@ -1534,6 +1609,7 @@ function conversationCitation(label,target) {
   }
   function removeStoredTurn(item) {
     item.state=undefined;
+    delete item.alternative;
     // A reverted or used turn must not reappear after a restart. Remove it
     // from an explicit handoff without saving other edits made since then.
     const raw=savedEdits.get(draftKey);
@@ -1559,9 +1635,9 @@ function conversationCitation(label,target) {
   }
   by("restoreRecalledDraft").onclick=()=>{keepRecallEdit();restoreParkedDraft();prompt.focus();};
   if (pastes) by("insertRecalledPrompt").onclick=()=>insertRecall(false);
-  function insertRecall(sent) {
+  function insertRecall(sent,previewText) {
     if (!isRecalling() || prompt.readOnly || prompt.disabled) return;
-    const text=(sent ? recall.prompts[recall.index].original : composerText()).replace(/\r\n?/g,"\n"), draft=recall.draft;
+    const text=(previewText ?? (sent ? recall.prompts[recall.index].original : composerText())).replace(/\r\n?/g,"\n"), draft=recall.draft;
     // Work out the insertion before leaving history. An over-limit edit
     // must keep both versions available so the user can shorten it.
     const at=draft.sourceCaret;
@@ -1590,6 +1666,17 @@ function conversationCitation(label,target) {
     finishEditedTurn();
     item.state=undefined;
     displayRecall({text:item.original,sideQuestion:by("sideQuestion").checked});
+    prompt.focus();
+  };
+  if (!editor) by("swapPromptVersion").onclick=()=>{
+    if (!isRecalling()) return;
+    const item=recall.prompts[recall.index];
+    if (!item.alternative) return;
+    const next=item.alternative;
+    item.alternative=recallState();
+    item.state=next;
+    displayRecall(next);
+    keepRecallEdit();
     prompt.focus();
   };
   function showRecalledPrompt(index) {
@@ -1645,7 +1732,11 @@ function conversationCitation(label,target) {
       recall.ticket=undefined;
       if (index!==undefined && !prompt.readOnly && !prompt.disabled) {
         showRecalledPrompt(index);
-        if (insert) insertRecall(insert==="sent");
+        if (insert==="fresh") {
+          const item=recall.prompts[index];
+          item.alternative=recallState();
+          displayRecall({text:item.original,sideQuestion:item.alternative.sideQuestion});
+        } else if (insert) insertRecall(insert==="sent" || insert.source==="reply",insert.text);
       } else if (isRecalling()) describeRecall();
       else if (!recall.prompts.some(item=>item.state && item.state.text!==item.original)) recall=undefined;
       prompt.focus();
@@ -1706,6 +1797,7 @@ function conversationCitation(label,target) {
   const discardDialog = by("settingsDiscardDialog");
   let discardOwner;
   function confirmDiscard(owner, heading, discard, action="Discard changes", save) {
+    by("settingsOrderReview").hidden=true;
     const submit=by("settingsSaveClose");
     submit.hidden=!save;
     submit.textContent=owner===by("routerDialog") ? by("routerSave").textContent+" and close" : "Save and close";
@@ -2034,7 +2126,11 @@ function conversationCitation(label,target) {
     },
     continueQueue:()=>startNext(false)
   });
-  by("sideQuestion").onchange = () => {updateSend();estimateDraft();};
+  by("sideQuestion").onchange = () => {
+    if (!editor && draftKey && !isRecalling()) saveDraft(draftKey+".sideQuestion",by("sideQuestion").checked ? "1" : "");
+    updateSend();
+    estimateDraft();
+  };
   if (!editor) by("sideTurn").onclick=()=>{
     by("sideQuestion").checked=false;
     by("sideQuestion").onchange();
@@ -2317,6 +2413,7 @@ function conversationCitation(label,target) {
   function saveComposer(key) {
     if (!key) return;
     saveDraft(key,composerText());
+    if (!editor) saveDraft(key+".sideQuestion",by("sideQuestion").checked ? "1" : "");
     if (pastes) saveDraft(key+".pastes",pastes.metadata());
   }
   const closeTabDialog=by("closeConversationTabDialog");
@@ -2326,6 +2423,14 @@ function conversationCitation(label,target) {
   }
   if (closeTabDialog) {
     const requestClose=async save=>{
+      if (save && closeTabDialog.dataset.savedOnly==="true") {
+        if (privateDraftGuard.hasPending()) {
+          by("closeConversationTabStatus").textContent="The drafts changed. Review them before closing.";
+          return privateDraftGuard.describeClose(true);
+        }
+        post("closeConversationTab");
+        return;
+      }
       const sessionId=by("sessions").value;
       if (!save && !sessionId) {closeTabDialog.close();post("closeConversationTab");return;}
       if (save && imagePastePending?.()) {
@@ -2337,7 +2442,7 @@ function conversationCitation(label,target) {
         return;
       }
       if (save) {keepRecallEdit();restoreParkedDraft();}
-      const composer=save ? {text:composerText(),pastes:pastes?.metadata() || "",mentions:readDraft(draftKey+".mentions"),
+      const composer=save ? {text:composerText(),sideQuestion:readDraft(draftKey+".sideQuestion"),pastes:pastes?.metadata() || "",mentions:readDraft(draftKey+".mentions"),
         model:readDraft(draftKey+".model"),pending:readDraft(draftKey+".pending"),queuePaused:readDraft(draftKey+".queuePaused"),
         queueEdit:readDraft(draftKey+".queueEdit")} : undefined;
       setTabClosing(true);
@@ -2438,6 +2543,7 @@ function conversationCitation(label,target) {
     desktopQueue?.selectScope(location.draftKey,location.adoptFrom);
     queueRevision++;
     draftKey=location.draftKey;
+    if (!editor) by("sideQuestion").checked=readDraft(draftKey+".sideQuestion")==="1";
     showInterruptedRecall();
     context.links?.load(draftKey);
     drawWaiting();
@@ -3109,6 +3215,7 @@ function conversationCitation(label,target) {
       updateSend();
     } else if (m.type === "ready") {
       savedSession = !!m.sessionId;
+      if (!editor && !isRecalling()) by("sideQuestion").checked=!!(savedSession && draftKey && readDraft(draftKey+".sideQuestion")==="1");
       if (!editor) document.dispatchEvent(new CustomEvent("draft-ready",{detail:draftKey}));
       bookmarks?.select(savedSession ? draftKey : undefined);
       const firstDraft=!editor && !transport.secondary && m.sessions.find(row=>row.sessionId===m.sessionId && row.firstDraft);
@@ -3157,9 +3264,9 @@ function conversationCitation(label,target) {
       transcript?.setWorkspace(m.workspaceKey);
       by("location").textContent = m.workspace;
       if (m.savedComposer) {
-        const {text,pastes,mentions,model,id,pending,queuePaused,queueEdit}=m.savedComposer;
+        const {text,pastes,mentions,model,id,pending,queuePaused,queueEdit,sideQuestion}=m.savedComposer;
         try {
-          for (const [suffix,value] of [["",text],[".pastes",pastes],[".mentions",mentions],[".model",model]])
+          for (const [suffix,value] of [["",text],[".pastes",pastes],[".mentions",mentions],[".model",model],[".sideQuestion",sideQuestion]])
             saveDraft(m.draftKey+suffix,value);
           if (pending!==undefined) for (const [suffix,value] of [[".pending",pending],[".queuePaused",queuePaused],[".queueEdit",queueEdit]])
             saveDraft(m.draftKey+suffix,value);
@@ -3308,12 +3415,13 @@ function conversationCitation(label,target) {
     } else if (m.type === "deletedChatDraft") {
       bookmarks?.removeChat(m.draftKey);
       forgetEdits(m.draftKey);
+      discardedEdits.delete(m.draftKey);
       if (!editor) localStorage.removeItem(editPrefix+m.draftKey);
       readingPositions.delete(m.draftKey);
       readingReturns.delete(m.draftKey);
       // The clear event follows deletion and must not resave the old position.
       if (draftKey===m.draftKey) savedSession=false;
-      for (const suffix of ["",".failed",".failedSide",".failedIndex",".failedAttachments",".plan",".pastes",".mentions",".model",".pending",".queuePaused",".queueEdit",".scheduleNew",".scheduleEdit",".reading"]) {
+      for (const suffix of ["",".sideQuestion",".failed",".failedSide",".failedIndex",".failedAttachments",".plan",".pastes",".mentions",".model",".pending",".queuePaused",".queueEdit",".scheduleNew",".scheduleEdit",".reading"]) {
         saveDraft(m.draftKey+suffix,"");
         if (!editor && transport.secondary) localStorage.removeItem("codefactory.draft."+m.draftKey+suffix);
       }

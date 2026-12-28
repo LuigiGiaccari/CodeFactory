@@ -45,6 +45,8 @@ function renderDesktopMention(row,item,query) {
 }
 
 function quickLocation(query) {
+  const quoted=/^(["'])(.+)\1(:\d+(?:-\d+|:\d+)?(?:,\s*\d+(?:-\d+)?)*)$/.exec(query);
+  if (quoted) return quoted[2]+quoted[3];
   const stack=/^at\s+.*?\((.+:\d+:\d+)\)$/.exec(query);
   const wrapped=/^(["'`])(.+:\d+(?::\d+|-\d+)?)\1$/.exec(query);
   const compiler=/^(.+)\(([1-9]\d*),\s*([1-9]\d*)\)(?:\s*:.*)?$/.exec(query);
@@ -66,6 +68,50 @@ function quickRanges(query) {
     else ranges.push(part);
   }
   return [query,match[1],ranges[0].first,ranges.at(-1).last,ranges];
+}
+
+// Read-only CSV projection. Preserve physical source positions across quoted
+// newlines. Invalid, paged or very wide documents stay in the source reader.
+function csvRecords(text) {
+  const rows=[];
+  let line=1, start=1, quoted=false, value="", cells=[], closed=false;
+  for (let i=0;i<=text.length;i++) {
+    const ch=text[i];
+    if (quoted) {
+      if (ch==='"') {
+        if (text[i+1]==='"') {value+='"';i++;}
+        else { quoted=false;closed=true; }
+      } else {
+        if (ch===undefined) return;
+        if (ch==="\n") line++;
+        value+=ch;
+      }
+    } else if (ch===undefined || ch==="\n" || ch===",") {
+      cells.push(value);
+      if (cells.length>80) return;
+      value="";
+      closed=false;
+      if (ch!==",") {
+        if (ch!==undefined || i>0 && text[i-1]!=="\n") rows.push({cells,start,end:line});
+        if (rows.length>2000) return;
+        cells=[];
+        start=++line;
+      }
+    } else if (closed) return;
+    else if (ch==='"' && !value) quoted=true;
+    else value+=ch;
+  }
+  if (rows.length>1 && rows[0].cells.length>1 && rows.every(r=>r.cells.length===rows[0].cells.length)) return rows;
+}
+
+function combineAdjacent(parts) {
+  const combined=[];
+  for (const {first,last} of parts) {
+    const prior=combined.at(-1);
+    if (prior && prior.last+1===first && last-prior.first<256) prior.last=last;
+    else combined.push({first,last});
+  }
+  return combined;
 }
 
 function uncoveredLines({first,last},covered) {
@@ -102,7 +148,7 @@ function quickRelocation(text,lines,firstLine) {
   const matches=[];
   if (text?.length) for (let i=0;i<=lines.length-text.length;i++) {
     if (text.every((s,j)=>s===lines[i+j])) matches.push(i+firstLine);
-    if (matches.length===2) break;
+
   }
   return matches;
 }
@@ -165,6 +211,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     input.value=savedPlan.query;
     input.oninput();
     resuming=savedPlan;
+    if (splitRange) splitRange.inactive=savedPlan.inactive;
     input.focus();
   };
   const refresh=by("quickRefresh"), clamp=by("quickClamp"), partBar=by("quickParts");
@@ -220,20 +267,36 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
           const end=matches[0]+last-first;
           select.add(new Option("Follow to "+matches[0]+"–"+end,matches[0]+"-"+end));
         } else if (matches.length!==1) select.add(new Option(matches.length ? "Multiple matches · choose…" : "Text changed · choose…","?"));
-        if (current.length===text.length) select.add(new Option("Keep lines "+span,first+"-"+last));
+        if (matches.length>1) for (const at of matches) {
+          const end=at+last-first, offset=at-first;
+          select.add(new Option("Follow to "+at+"–"+end+" ("+(offset>0?"+":"")+offset+")",at+"-"+end));
+          const context=document.createElement("pre");
+          context.className="range-option";
+          context.textContent="Lines "+at+"–"+end+"\n"+lines.slice(Math.max(0,at-lo-1),end-lo+2).join("\n");
+          row.append(context);
+        }
+        if (current.length===text.length && !(matches.length>1 && matches.includes(first))) select.add(new Option("Keep lines "+span,first+"-"+last));
         select.add(new Option("Drop range",""));
         choices.push(select);
         summary.textContent="Compare "+span;
         const pre=document.createElement("pre");
         pre.textContent="Checked\n"+text.join("\n")+"\nCurrent\n"+current.join("\n");
         details.append(summary,pre);
-        row.append(select,details);
+        row.prepend(select,details);
         panel.append(row);
       }
       const apply=choice(panel,"Preview revised ranges",()=>{
         if (ticket!==previewVersion) return;
         const ranges=choices.map(c=>c.value).filter(Boolean);
-        if (ranges.length) navigate(referenceFor(1).slice(0,-1)+ranges.join(","));
+        if (ranges.length) {
+          // A checked revision review should never silently approve or erase an unchecked span.
+          const inactive=splitRange.pieces.filter(p=>!splitRange.choices.has(p.first));
+          const checks=ranges.map(r=>r.split("-").map(Number));
+          const inactiveRanges=inactive.filter(p=>!checks.some(([lo,hi])=>lo<=p.last && p.first<=hi));
+          const all=ranges.concat(inactiveRanges.map(p=>p.first+"-"+p.last));
+          navigate(referenceFor(1).slice(0,-1)+all.join(","));
+          if (splitRange) splitRange.inactive=inactiveRanges;
+        }
         else { splitRange.choices.clear(); updatePreview(results.children[selected]); }
       });
       const validate=()=>apply.disabled=choices.some(c=>c.value==="?") || !choices.some(c=>c.value);
@@ -330,6 +393,8 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       for (let first=range.first;first<=range.last;first+=256)
         pieces.push({first,last:Math.min(range.last,first+255)});
     }
+    for (const part of pieces)
+      if (splitRange.inactive?.some(p=>p.first===part.first && p.last===part.last)) part.review=true;
     splitRange.pieces=pieces;
     if (resuming?.path===path && resuming.repository===(repository || "")) {
       const match=pieces.find(p=>p.first===resuming.first);
@@ -438,7 +503,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       const id=JSON.stringify([chatKey(),repository,path,query]);
       plans.delete(id);
       if (pending.length) savedPlan={id,chat:chatKey(),scope:by("quickOpenRepository").value,query,
-        first:start,repository:repository||"",path,revision:file.revision};
+        first:start,repository:repository||"",path,revision:file.revision,inactive:split.inactive};
       else savedPlan=undefined;
       if (savedPlan) {
         plans.set(id,savedPlan);
@@ -456,7 +521,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       const restored=split.restore;
       split.restore=undefined;
       const resumeChecks=new Set(restored?.revision===file.revision ? restored.choices :
-        split.ranges && !restored && !split.initialized && allGaps.length<=slots ? pending.map(r=>r.first) : []);
+        split.ranges && !restored && !split.initialized && (allGaps.length<=slots || split.inactive) ? pending.filter(p=>!p.review).map(r=>r.first) : []);
       split.initialized=true;
       if (restored?.choices?.length && !resumeChecks.size) status.textContent+=" · File changed. Review your checks again.";
       const select=document.createElement("button");
@@ -466,7 +531,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       function syncSubset() {
         const used=checked().length;
         if (savedPlan && ticket===previewVersion) savedPlan.choices=[...choices.keys()];
-        add.disabled=present || slots<missing.length+used || choices.has(start);
+        add.disabled=!!current.review || present || slots<missing.length+used || choices.has(start);
         select.toggleAttribute("data-checked",!!used);
         add.textContent=used && !present ? "Add preview only" : single;
         add.title=used && !present ? choices.has(start) ? "This part is checked." : add.disabled ?
@@ -483,7 +548,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         button.type="button";
         const ranges=gaps(part);
         const name=part.first+"–"+part.last;
-        button.textContent=name+(ranges.length>1 ? " · "+ranges.length+" slots" : ranges.length ? "" : " · Attached");
+        button.textContent=name+(part.review?" · Review new text":"")+(ranges.length>1 ? " · "+ranges.length+" slots" : ranges.length ? "" : " · Attached");
         button.setAttribute("aria-pressed",String(part===current));
         button.onclick=()=>showPart(part);
         if (subset && ranges.length) {
@@ -491,8 +556,22 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
           box.type="checkbox";
           box.setAttribute("aria-label","Include "+name);
           box.dataset.slots=ranges.length;
+          if (part.review) box.dataset.review="true";
           box.checked=choices.has(part.first);
           box.onchange=async()=>{
+            if (part.review && box.checked) {
+              box.checked=false;
+              if (current!==part) { showPart(part); return; }
+              notice.textContent="This range was unchecked when the file changed. Check the current text before including it.";
+              choice(notice,"Use current "+name,()=>{
+                part.review=false;
+                split.inactive=split.inactive.filter(p=>p.first!==part.first);
+                box.checked=true;
+                void box.onchange();
+                updatePreview(results.children[selected]);
+              });
+              return;
+            }
             if (!box.checked) { choices.delete(part.first);syncSubset();return; }
             const entry={ranges};
             choices.set(part.first,entry);
@@ -556,7 +635,22 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         partBar.append(keep);
       } else if (subset) {
         by("quickSubset").hidden=false;
-        by("quickSubset").append(budget,select);
+        const bar=by("quickSubset");
+        if (allGaps.length>slots) {
+          const fill=choice(bar,"Preview first "+slots,()=>{
+            for (const box of partBar.querySelectorAll("input:checked")) box.click();
+            for (const box of partBar.querySelectorAll("input")) if (!box.disabled && !box.dataset.review) box.click();
+          });
+          fill.title="Check the first batch. Remaining spans stay in this plan for later. Uncheck a span to swap it.";
+          status.textContent+=" · Unchecked parts stay in the plan for later";
+        }
+        if (split.ranges && !split.inactive && !presentLines.size) {
+          const combined=combineAdjacent(split.pieces);
+          if (combined.length<split.pieces.length) choice(bar,"Combine adjacent · "+split.pieces.length+" → "+combined.length+" slots",()=>{
+            navigate(referenceFor(1).slice(0,-1)+combined.map(p=>p.first+"-"+p.last).join(","));
+          });
+        }
+        bar.append(budget,select);
         select.onclick=()=>submit(checked());
         split.syncSubset=syncSubset;
         syncSubset();
@@ -845,6 +939,20 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         return repairList(query,parts,reversed,"End is before start.","Swap to "+first+"–"+last,first+"-"+last);
       }
     }
+    const diagnostic=/^(.+:[1-9]\d*:[1-9]\d*):?\s+.+$/.exec(raw);
+    if (diagnostic && !raw.includes("://")) {
+      status.textContent="Diagnostic location";
+      choice(status,"Preview "+diagnostic[1],()=>navigate(diagnostic[1]));
+      return;
+    }
+    const partial=/^.+:(\d+(?:-\d*)?(?:,\s*\d+(?:-\d*)?)+)$/.exec(query);
+    if (partial) {
+      const parts=partial[1].split(","), i=parts.findIndex(p=>p.endsWith("-"));
+      if (i>=0) {
+        const first=parts[i].trim().slice(0,-1);
+        return repairList(query,parts,i,"Type an ending line or use this line alone.","Use line "+first,first);
+      }
+    }
     const ranges=quickRanges(query);
     const range=ranges || /^(.+):([1-9]\d*)-([1-9]\d*)$/.exec(query);
     if (ranges) splitRange={query,start:ranges[2],end:ranges[3],ranges:ranges[4]};
@@ -881,10 +989,28 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         if (found.unavailable?.length) status.textContent += " Unavailable: "+found.unavailable.join(", ")+".";
         if (files.length===2 && compare && !splitRange &&
             files[0].path.split("/").at(-1)===files[1].path.split("/").at(-1)) {
-          choice(status,"Compare these matches",()=>{
+          choice(status,"Compare these matches",async()=>{
             const page=line && {startLine:line,endLine:endLine||line};
-            dialog.close();
-            compare(files,page,()=>open(raw));
+            const start=request=>{dialog.close(); compare(files,request,()=>open(raw));};
+            if (!page) return start(page);
+            try {
+              const limits=await Promise.all(files.map(async f=>{
+                try {
+                  const end=page.endLine, data=await peek(f.path,f.repository,end,end);
+                  return Math.min(end,data.lastLine ?? (data.text ? data.text.replace(/(?:\r\n|\n|\r)$/,"").split(/\r\n?|\n/).length:0));
+                } catch (error) {
+                  const total=error.message.match(/Range starts beyond the end of the file \((\d+) lines\)/)?.[1];
+                  if (!total) throw error;
+                  return Number(total);
+                }
+              }));
+              if (generation!==ticket || !dialog.open) return;
+              if (limits.every(n=>n===page.endLine)) return start(page);
+              const pair=limits.map(endLine=>({startLine:Math.min(page.startLine,endLine),endLine}));
+              status.textContent=limits.map((n,i)=>n<page.endLine ? files[i].path+" ends at line "+n+". ":"").join("");
+              if (limits.every(Boolean)) choice(status,"Compare "+pair.map(r=>r.startLine+"–"+r.endLine).join(" / "),()=>start(pair));
+              choice(status,"Edit request",()=>input.focus());
+            } catch (error) {if (generation===ticket) status.textContent=error.message;}
           });
         }
         if (!files.length && !found.truncated) {
@@ -938,6 +1064,18 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   return {
     open,
     covered,review,
+    overlap(path,repository,revision,first,last) {
+      const covered=new Set(), ids=[];
+      for (const {id,coverage:c} of draft) {
+        if (!c || c.path!==path || (c.repository || "")!==(repository || "") || c.revision!==revision ||
+            c.lines[0]>last || c.lines.at(-1)<first) continue;
+        ids.push(id);
+        c.lines.forEach(n=>covered.add(n));
+      }
+      if (!ids.length) return;
+      return {ids,first:Math.min(first,...covered),last:Math.max(last,...covered),
+        gaps:uncoveredLines({first,last},covered)};
+    },
     attachments(items) {
       draft=items.map(item=>item.coverage ? {...item,excerpt:{...item.excerpt,...item.coverage}} : item);
     },
@@ -951,4 +1089,4 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   };
 }
 
-if (typeof module!=="undefined") module.exports={quickLocation,quickRanges,uncoveredLines,quickSpelling,quickRelocation};
+if (typeof module!=="undefined") module.exports={csvRecords,combineAdjacent,quickLocation,quickRanges,uncoveredLines,quickSpelling,quickRelocation};

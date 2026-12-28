@@ -167,7 +167,15 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await page.keyboard.press("Escape");
     await historyQuery.waitFor();
     assert.match(await page.locator("#historyPreview").textContent(),/Report reviewed\./);
+    assert.equal(await page.locator("#historyInsert").innerText(),"Insert reply");
+    const expand=page.locator("#historyExpand");
+    await expand.click();
+    assert.ok(await page.locator("#historyMatches").isHidden());
+    assert.match(await page.locator("#historyPreview").textContent(),/Report reviewed\./);
+    await expand.click();
+    assert.equal(await page.locator("#historyMatches small").first().innerText(),turnLabel);
     await page.locator("#historySource").selectOption("sent");
+    assert.ok(await page.locator("#editSentWording").isVisible());
     assert.equal(await page.locator("#historyPreview").textContent(),history);
     await page.locator("#historySource").selectOption("edit");
     assert.equal(await page.locator("#historyPreview").textContent(),edited);

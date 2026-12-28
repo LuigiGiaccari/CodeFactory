@@ -82,7 +82,18 @@ module.exports = async function memoryDrafts(page,app) {
   await page.keyboard.press("Escape");
   if (process.env.CODEFACTORY_QA_SCREENSHOT_DIR)
     await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"memory-unsaved-notes.png")});
-  assert.equal(await leave.locator("#memoryDraftReview button").count(),2);
+  assert.equal(await leave.locator("#memoryDraftReview .memory-choice button").count(),2);
+  const picks=leave.locator("#memoryDraftReview input");
+  await picks.first().uncheck();
+  await leave.getByRole("button",{name:"Keep editing"}).click();
+  await dialog.locator("#memoryPending").click();
+  assert.equal(await picks.first().isChecked(),false);
+  await leave.getByRole("button",{name:"Discard selected (1)"}).click();
+  assert.match(await dialog.locator("#memoryPending").innerText(),/1 unsaved/);
+  await dialog.locator("#memoryUndoDiscard").click();
+  await dialog.locator("#memoryPending").click();
+  await picks.first().check();
+  assert.equal(await leave.locator("#memoryDraftReview input:checked").count(),2);
   await leave.getByRole("button",{name:"Keep editing"}).click();
   await newNote.click();
   assert.equal(await text.inputValue(),fresh);
@@ -97,7 +108,7 @@ module.exports = async function memoryDrafts(page,app) {
   await noteButton(id).click();
   await text.fill("Discard this change.");
   await dialog.locator("#closeMemory").click();
-  await leave.getByRole("button",{name:"Discard",exact:true}).click();
+  await leave.getByRole("button",{name:"Discard all (1)",exact:true}).click();
   await dialog.waitFor({state:"hidden"});
   await open();
   await dialog.locator("#memoryFields:not(:disabled)").waitFor();

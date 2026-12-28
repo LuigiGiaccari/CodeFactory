@@ -15,6 +15,13 @@ function workspaceJumpEntries(snapshot,sections=[]) {
     }
     const detail = [archived ? "Archived chat" : "Chat",project || "Standalone",row.section,row.folder,row.treeLabel].filter(Boolean).join(" · ");
     add(archived ? "archive" : "chat",row.title || "Untitled conversation",detail,row,project || "Standalone");
+    if (!archived) {
+      const entry=entries.at(-1);
+      const outcome=row.status==="Running" || row.running ? "running" : ["Approval needed","Answer needed"].includes(row.status) ?
+        "waiting" : row.outcome==="cancelled" ? "stopped" : row.outcome;
+      entry.outcome=outcome;
+      if (outcome) entry.search+=" "+(outcome==="complete" ? "completed "+(row.reviewed ? "reviewed" : "ready for review") : outcome);
+    }
   }
   for (const name of sections) add("section",name,"Custom section",{name});
   for (const project of snapshot.projects) {
@@ -66,7 +73,7 @@ if (typeof module !== "undefined") module.exports = {workspaceJumpEntries,worksp
 
 function createWorkspaceJump(by,api,openResult,listSections) {
   const dialog = by("workspaceJumpDialog"), input = by("workspaceJumpInput"), list = by("workspaceJumpList");
-  const status = by("workspaceJumpStatus");
+  const status = by("workspaceJumpStatus"), hint=by("workspaceJumpHint"), outcome=by("jumpOutcome");
   let entries = [], matches = [], groups = [], selected = 0, request = 0, loaded = false, highlight;
   function select(index,scroll) {
     if (!matches.length) return;
@@ -76,7 +83,10 @@ function createWorkspaceJump(by,api,openResult,listSections) {
     const item = list.children[selected];
     item.setAttribute("aria-selected","true");
     input.setAttribute("aria-activedescendant",item.id);
-    const folder = matches[selected].row.folder;
+    const {row,kind}=matches[selected],folder=row.folder;
+    hint.textContent=kind==="archive" ? "Enter to preview archived chat" : kind==="section" ? "Enter to reveal section" :
+      kind==="project" ? "Enter to open project" : row.windowId ? "Enter to switch" :
+      "Enter to switch · "+(api.platform.startsWith("macOS") ? "⌘" : "Ctrl+")+"Enter to open or focus a separate chat tab";
     status.textContent = matches.length+(matches.length===1 ? " result" : " results");
     if (folder) {
       const path=document.createElement("details"), summary=document.createElement("summary");
@@ -136,7 +146,9 @@ function createWorkspaceJump(by,api,openResult,listSections) {
       const title = entry.title.toLowerCase();
       return title === query ? 0 : title.startsWith(query) ? 1 : title.includes(query) ? 2 : 3;
     };
-    matches = entries.filter(entry=>parts.every(part=>entry.search.includes(part))).sort((a,b)=>
+    hint.textContent="";
+    matches = entries.filter(entry=>outcome.value==="title" ? parts.every(part=>entry.title.toLowerCase().includes(part)) :
+      (!outcome.value || entry.outcome===outcome.value) && parts.every(part=>entry.search.includes(part))).sort((a,b)=>
       rank(a)-rank(b) || Number(b.kind==="project")-Number(a.kind==="project") ||
       (b.row.updatedAt || "").localeCompare(a.row.updatedAt || "") || a.title.localeCompare(b.title));
     groups=workspaceJumpGroups(matches);
@@ -150,7 +162,7 @@ function createWorkspaceJump(by,api,openResult,listSections) {
   list.onscroll = () => {
     if (matches.length > list.childElementCount && list.scrollTop+list.clientHeight >= list.scrollHeight-20) appendPage();
   };
-  input.oninput = filter;
+  input.oninput = outcome.onchange = filter;
   input.onkeydown = event => {
     if (event.isComposing || !["ArrowDown","ArrowUp","Enter"].includes(event.key)) return;
     event.preventDefault();
@@ -165,7 +177,7 @@ function createWorkspaceJump(by,api,openResult,listSections) {
     const ticket = ++request;
     entries = [];
     loaded = false;
-    input.value = "";
+    input.value = outcome.value = "";
     filter();
     status.textContent = "Loading projects and chats…";
     dialog.showModal();
@@ -189,7 +201,7 @@ function createWorkspaceJump(by,api,openResult,listSections) {
   });
 }
 
-function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches) {
+function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches,openMessageSearch) {
   let editing, undoTimer;
   const undo=by("workspaceFilterUndo");
   function action(rule,label,icon,onClick) {
@@ -216,16 +228,46 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
     return input;
   });
   const selected=()=>checks.filter(input=>input.checked && !input.disabled).map(input=>input.value);
-  const criteria=()=>({status:status.value,statuses:selected(),title:titleQuery.value.trim(),projectId:project.value});
+  const scope=by("titleScope"), every=by("titleEvery"), whole=by("titleWhole"), exact=by("titleCase");
+  let baseline, search;
+  const criteria=()=>search ? {status:"",projectId:"",search} : {status:status.value,statuses:selected(),
+    title:titleQuery.value.trim(),projectId:project.value,scope:scope.value,titleWords:every.checked,wholeWord:whole.checked,matchCase:exact.checked};
   rules.edit=id=>show(rules.get(id));
-  rules.createTitle=(title,projectId)=>show({name:title.slice(0,100),title,status:"",projectId});
+  rules.createTitle=(title,projectId,flags,results)=>show({name:title.slice(0,100),title,status:"",projectId,...flags},false,results);
+  rules.createMessage=search=>show({name:search.query.slice(0,100),search});
+  rules.fork=rule=>show(rule,true);
   function preview() {
-    const rows=matches(criteria()), region=by("workspaceRulePreview");
+    const region=by("workspaceRulePreview");
     region.replaceChildren();
+    if (search) {
+      const label=(id,value)=>Array.from(by(id).options).find(opt=>opt.value===value)?.textContent;
+      region.textContent=[search.query,label("sideChatMatch",search.match),label("sideChatScope",search.scope),
+        search.local && "This chat",search.flags.wholeWord && "Whole word",search.flags.matchCase && "Match case",
+        search.flags.titleWords && "All title words",search.flags.messageWords && "All message words"].filter(Boolean).join(" · ");
+      return;
+    }
+    const rows=matches(criteria());
     if (!rows) { region.textContent="Loading matches…";return; }
     const count=document.createElement("strong");
     count.textContent=rows.length ? rows.length+" matching chat"+(rows.length===1 ? "" : "s") : "No matches yet. Save to watch for future chats.";
     region.append(count);
+    if (baseline) {
+      const key=row=>JSON.stringify([row.projectId ?? null,row.folder,row.treeId ?? null,row.sessionId]);
+      const old=new Set(baseline.map(key)), current=new Set(rows.map(key));
+      for (const [label,group] of [["Gained",rows.filter(row=>!old.has(key(row)))],["Kept",rows.filter(row=>old.has(key(row)))],
+        ["Dropped",baseline.filter(row=>!current.has(key(row)))]]) {
+        const details=document.createElement("details"), summary=document.createElement("summary");
+        summary.textContent=label+" "+group.length+" · compared with loaded results";
+        details.append(summary);
+        for (const row of group) {
+          const item=document.createElement("p");
+          item.textContent=(row.title || "Untitled conversation")+(label==="Dropped" ?
+            !row.titleMatch && row.matches?.length ? " · Message hit outside the title rule" : " · Outside the current title, scope or status" : "");
+          details.append(item);
+        }
+        region.append(details);
+      }
+    }
     for (const row of rows.slice(0,3)) {
       const sample=document.createElement("div");
       sample.textContent=sample.title=row.title || "New conversation";
@@ -262,7 +304,11 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
       const count=document.createElement("small");
       count.dataset.filterId=rule.id;
       row.append(open,count);
-      open.onclick = () => { selectFilter(rule.id); by("workspaceFilterBack").focus(); };
+      open.onclick = () => {
+        if (rule.search) return openMessageSearch(rule.search);
+        selectFilter(rule.id);
+        by("workspaceFilterBack").focus();
+      };
 
       if (rule !== builtin) {
         const remove = document.createElement("button");
@@ -311,7 +357,13 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
   }
   rules.refreshCounts=()=>{
     for (const badge of list.querySelectorAll("small[data-filter-id]")) {
-      const count=matches(rules.get(badge.dataset.filterId))?.length;
+      const rule=rules.get(badge.dataset.filterId);
+      if (rule.search) {
+        badge.textContent="Search";
+        badge.title="Run the saved message search with current conversations";
+        continue;
+      }
+      const count=matches(rule)?.length;
       badge.textContent=String(count ?? "…");
       badge.title=count==null ? "Loading matches" : count+" matching chats";
       badge.previousElementSibling.setAttribute("aria-description",badge.title);
@@ -327,7 +379,18 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
       input.disabled=!status.value || input.value===status.value;
       input.parentElement.hidden=input.disabled;
     }
-    by("workspaceOtherStatuses").hidden=!status.value;
+    by("workspaceOtherStatuses").hidden=!status.value || !!search;
+    const picked=by("pickedStatuses");
+    picked.replaceChildren();
+    for (const option of checks.filter(input=>input.checked && !input.disabled && !search)) {
+      const remove=document.createElement("button");
+      remove.type="button";
+      remove.className="side-small";
+      remove.textContent=option.parentElement.textContent+" ×";
+      remove.setAttribute("aria-label","Remove "+option.parentElement.textContent);
+      remove.onclick=()=>{option.checked=false;suggestName();status.focus();};
+      picked.append(remove);
+    }
     const labels=[status.selectedOptions[0].textContent,...checks.filter(input=>input.checked && !input.disabled).map(input=>input.parentElement.textContent)];
     const next = (labels.join(" or ")+(project.value ? " in "+project.selectedOptions[0].textContent : "")).slice(0,100);
     preview();
@@ -336,7 +399,15 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
     name.setCustomValidity("");
   }
   by("workspaceFilterCreate").onclick = () => show();
-  function show(rule,duplicate=false) {
+  function show(rule,duplicate=false,results) {
+    baseline=results;
+    search=rule?.search;
+    for (const field of [status,titleQuery,project]) field.parentElement.hidden=!!search;
+    by("titleOptions").hidden=!!search;
+    scope.value=rule?.scope || "all";
+    every.checked=!!rule?.titleWords;
+    whole.checked=!!rule?.wholeWord;
+    exact.checked=!!rule?.matchCase;
     editing=duplicate ? undefined : rule?.id;
     by("workspaceFilterTitle").textContent=editing ? "Edit saved filter" : duplicate ? "Duplicate saved filter" : "Create saved filter";
     project.replaceChildren(new Option("All projects",""),...listProjects().map(item=>new Option(item.name,item.id)));
@@ -353,7 +424,7 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
     dialog.showModal();
   }
   project.onchange = status.onchange = suggestName;
-  titleQuery.oninput=preview;
+  titleQuery.oninput=scope.onchange=every.onchange=whole.onchange=exact.onchange=preview;
   name.oninput = () => name.setCustomValidity("");
   by("workspaceFilterCancel").onclick = () => dialog.close();
   by("workspaceFilterForm").onsubmit = event => {
@@ -369,6 +440,7 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
     reload();
     dialog.close();
     if (!by("sideSearch").hidden) by("sideFilterToggle").click();
+    if (search) return openMessageSearch(search);
     selectFilter(id);
     by("workspaceFilterBack").focus();
   };

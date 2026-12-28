@@ -114,10 +114,12 @@ function createAttachmentFind(by,dialog,requestCounts) {
   gutter.setAttribute("aria-hidden","true");
   let markdown, sourceDisabled, group, index, pre, position;
   const openSource=by("attachmentOpenSource"), copy=by("attachmentCopyReference"), feedback=by("attachmentCopyStatus");
-  let location, target;
+  let location, target, candidate, matchLine;
   // Use the source location recorded with the snapshot, never its display
   // label. Two excerpts from different repositories can have the same path.
   function pointTo(line) {
+    // Reuse the preview line when a delayed disk check changes the source path.
+    matchLine=line;
     feedback.textContent="";
     target=undefined;
     if (location?.excerptParts) {
@@ -127,7 +129,8 @@ function createAttachmentFind(by,dialog,requestCounts) {
     }
     openSource.hidden=copy.hidden=!location?.path;
     if (!location?.path) return;
-    const {path,repository=""}=location, folders=by("sideTreeRepository").options;
+    const path=candidate || location.path, repository=location.repository || "", folders=by("sideTreeRepository").options;
+    openSource.textContent=candidate?"Open candidate":"Open source";
     const folder=[...folders].find(option=>option.value===repository);
     const repositoryLabel=folders.length>1 ? folder?.text : "";
     const start=line ?? location.startLine, end=line ?? location.endLine;
@@ -141,6 +144,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
   openSource.onclick=()=>{
     if (!target || openSource.disabled) return;
     const detail=target;
+    if (candidate) dialog.dispatchEvent(new CustomEvent("visit-candidate",{detail}));
     dialog.close();
     document.dispatchEvent(new CustomEvent("open-attachment-source",{detail}));
   };
@@ -344,7 +348,8 @@ function createAttachmentFind(by,dialog,requestCounts) {
     if (!id || panel.hidden || !input.value) return false;
     jump={id,query:input.value,index,all:all.checked,...flags()};
     return true;
-  },setLocation(value) {
+  },setCandidate(path) { candidate=path;pointTo(matchLine); },repository:()=>location?.repository,
+  setLocation(value) {
     location=value;
     by("excerptWarning").hidden=!value?.excerptWarning;
     by("excerptWarning").textContent=value?.excerptWarning || "";

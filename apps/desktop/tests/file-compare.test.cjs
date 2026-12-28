@@ -18,6 +18,23 @@ test("refresh and swap retain the line of the active file or identify the neares
   assert.equal(comparisonAnchor(view,saved,false).missing,true);
 });
 
+test("line ending and trailing space options are independent and preserve source text",async t=>{
+  const {replacementDiff}=await import("../../../packages/engine/review-diff.js");
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-compare-normalize-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const before={repository:"",path:"a.txt"}, after={repository:"",path:"b.txt"};
+  await fs.writeFile(path.join(root,before.path),"ABC\r\nDEF\r\n\tGHI\r\n");
+  await fs.writeFile(path.join(root,after.path),"ABC\nDEF  \nGHI\n");
+  const check=async flags=>fileComparisonRows(await compareFiles({before,after,...flags},[{root,repository:""}],null,replacementDiff));
+  assert.equal((await check({})).removed,3);
+  assert.equal((await check({ignoreEndings:true})).removed,2);
+  const review=await check({ignoreEndings:true,ignoreTrailing:true});
+  assert.equal(review.removed,1);
+  assert.equal(review.rows[0].text,"ABC\r\n");
+  assert.equal(review.rows[2].text,"\tGHI\r\n");
+  assert.equal(review.rows[review.rows[2].paired].after,3);
+});
+
 test("comparison links retain each side's line numbers across insertions and gaps",async()=>{
   const {replacementDiff}=await import("../../../packages/engine/review-diff.js");
   const original=Array.from({length:20},(_,i)=>"row "+(i+1)+"\n");

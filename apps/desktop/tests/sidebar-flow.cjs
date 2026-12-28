@@ -520,6 +520,14 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await page.locator("#sidePageMatches").filter({hasText:"1 of 2"}).waitFor();
     await page.locator("#sidePageCase").check();
     await page.locator("#sidePageMatches").filter({hasText:"1 of 1"}).waitFor();
+    await page.locator("#sidePageQuery").fill("HarBor");
+    await page.locator("#sideRelaxCase").filter({hasText:"2 matches"}).waitFor();
+    await page.locator("#sideRelaxCase").click();
+    assert.ok(await page.locator("#sidePageWord").isChecked());
+    await page.locator("#sidePageMatches").filter({hasText:"1 of 2"}).waitFor();
+    await page.locator("#sidePageQuery").fill("Harbor");
+    await page.locator("#sidePageCase").check();
+    await page.locator("#sidePageMatches").filter({hasText:"1 of 1"}).waitFor();
     await page.locator("#sidePageWord").uncheck();
     await page.locator("#sidePageMatches").filter({hasText:"1 of 2"}).waitFor();
     await page.locator("#sidePageCase").uncheck();
