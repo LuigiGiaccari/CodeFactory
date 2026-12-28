@@ -139,7 +139,11 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   const top = (await search.boundingBox()).y;
   const footer = await page.locator("#modelDialog .model-footer").boundingBox();
   const last = await rows.last().boundingBox();
-  assert.ok(footer.y - last.y - last.height < 30, "The model picker fits the initial list without a large empty area");
+  const capacity=await page.locator("#modelCapacityDetail").boundingBox();
+  assert.ok(capacity && capacity.y>=last.y+last.height-1 && capacity.y+capacity.height<=footer.y+1,
+    "The capacity line follows the models and stays above the key hints");
+  assert.ok(footer.y - last.y - last.height - capacity.height < 30,
+    "The model picker keeps unused space around the capacity line compact");
   const header = await page.locator("#modelDialog .model-top").boundingBox();
   const automatic = await page.locator("#modelAutomatic").boundingBox();
   assert.ok(automatic.y >= header.y && automatic.y+automatic.height <= header.y+header.height,

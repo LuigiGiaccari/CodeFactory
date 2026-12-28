@@ -1099,7 +1099,11 @@ function customizationControls(by,post,estimateDraft,desktop) {
     // On desktop, keep the tab order aligned with Workspace then This chat.
     const usage=item.onDemand ? document.createElement("small") : pick;
     if (item.onDemand) {
-      usage.textContent="On demand";
+      usage.textContent=desktop && !available(item) ? "Off" : "On demand";
+      if (desktop && available(item)) {
+        usage.className="resource-on-demand";
+        usage.setAttribute("aria-label",item.name+" · On demand");
+      }
       usage.title=available(item) ? "Loaded only when needed. This skill does not count toward your chat selections." :
         "Enable this built-in skill in the workspace to make it available on demand.";
     }
@@ -1177,6 +1181,12 @@ function customizationControls(by,post,estimateDraft,desktop) {
       if (!group.length) continue;
       const heading=document.createElement("h3");
       heading.textContent=name+" "+kind+"s";
+      if (desktop && group.some(item=>item.onDemand && available(item))) {
+        const key=document.createElement("small");
+        key.className="resource-demand-key";
+        key.textContent="◇ On demand";
+        heading.append(key);
+      }
       rows.append(heading);
       for (const item of group) {
         const origin=desktop && names.get(item.name)>1 ? name+
@@ -1809,6 +1819,20 @@ function conversationCitation(label,target) {
   }
   const adoSettings = adoControls(by,post,confirmDiscard);
   const mcpSettings = mcpServerControls(by, post, estimateDraft, confirmDiscard, !editor);
+  // Read only the saved configuration when the desktop settings page opens.
+  // A separate ticket keeps the two editors and their unsaved form state untouched.
+  const settingsDialog=!editor && by("settingsDialog");
+  let summarySequence=0;
+  if (settingsDialog) settingsDialog.addEventListener("toggle",()=>{
+    summarySequence++;
+    if (!settingsDialog.open) return;
+    for (const kind of ["mcp","ado"]) {
+      by(kind+"Summary").textContent="";
+      if (!by(kind+"Settings").disabled && reportingKey)
+        post(kind==="ado" ? "getAdoSettings" : "getMcpSettings",{
+          conversationKey:reportingKey,ticket:"settings-count-"+kind+"-"+summarySequence});
+    }
+  });
   const routerSettings = routerSettingsControls(by, post, estimateDraft, confirmDiscard, !editor);
   let before;
   by("earlier").onclick=()=>{by("earlier").disabled=true;post("historyPage",{before,conversationKey:reportingKey});};
@@ -3104,6 +3128,14 @@ function conversationCitation(label,target) {
         updateScheduleDraft(scheduleDraft);
       }
       (by("scheduleDialog").open ? by("scheduleStatus") : status).textContent = m.message;
+    }
+    if (settingsDialog && typeof m.ticket==="string" && m.ticket.startsWith("settings-count-")) {
+      const kind=m.type==="adoSettings" ? "ado" : "mcp";
+      const items=kind==="ado" ? m.rows : m.servers;
+      if (settingsDialog.open && m.conversationKey===reportingKey &&
+          m.ticket==="settings-count-"+kind+"-"+summarySequence && Array.isArray(items))
+        by(kind+"Summary").textContent=items.length ? items.length+" configured" : "None configured";
+      return;
     }
     if (adoSettings(m) || routerSettings(m) || mcpSettings(m) || plans(m)) return;
     workflow(m);

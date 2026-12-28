@@ -20,6 +20,12 @@
   const conflict=by("workspaceScheduleConflict"), clearTime=by("workspaceScheduleClearTime");
   const summary=by("workspaceScheduleSummary"), pauseInstead=by("workspaceSchedulePauseInstead");
   const prompt=by("workspaceSchedulePrompt"), runs=by("workspaceScheduleRuns"), interval=by("workspaceScheduleInterval");
+  const frequency=by("scheduleRepeat");
+  const zone=Intl.DateTimeFormat().resolvedOptions().timeZone || "Local time";
+  by("scheduleZone").title=zone;
+  by("scheduleZone").textContent=new Intl.DateTimeFormat(undefined,{timeZoneName:"short"}).formatToParts(new Date())
+    .find(part=>part.type==="timeZoneName")?.value || "Local";
+  let previousRuns=2;
   const fields=by("workspaceScheduleFields"), conflicts=by("workspaceScheduleConflicts");
   const unsaved=by("scheduleUnsaved"), apply=by("scheduleApply");
   const scope=by("workspaceScheduleTimeScope");
@@ -163,6 +169,11 @@
   }
   function updatePreview() {
     interval.disabled=unit.disabled=singleRun() || runs.valueAsNumber<=1 || !!selected?.cron || action==="resume";
+    const once=runs.valueAsNumber===1;
+    frequency.parentElement.hidden=!!selected?.cron || singleRun() || action==="resume";
+    frequency.value=once ? "once" : "repeat";
+    runs.parentElement.hidden=!frequency.parentElement.hidden && once && document.activeElement!==runs;
+    unit.parentElement.hidden=interval.parentElement.hidden=!!selected?.cron || once;
     interval.max=String(43200/Number(unit.value));
     if (action==="cancel") return;
     const draft=readDraft();
@@ -184,7 +195,13 @@
     window.desktopSchedulePreview(preview,{...selected,...draft,...(singleRun() ? {remaining:1,cron:undefined}:{}),paused:action!=="resume" && selected.paused});
   }
   // A run change is only accepted after guarding the existing draft in onchange.
-  fields.oninput=event=>{ if (event.target!==runChoice) updatePreview(); };
+  fields.oninput=event=>{
+    if (event.target===frequency) {
+      if (frequency.value==="once" && runs.validity.valid && runs.valueAsNumber>1) previousRuns=runs.valueAsNumber;
+      runs.value=frequency.value==="once" ? 1 : previousRuns;
+    }
+    if (event.target!==runChoice) updatePreview();
+  };
   let revision=0, selected, action, timer, clock, saving=false;
   let visible=false;
   // Only scan for the active sidebar, on changes or when the next follow-up falls due.
@@ -423,7 +440,11 @@
       badge.dataset.state=paused ? "Paused" : late>=0 ? "Overdue" : readinessLabels[state];
       const needsOpen=!paused && late<0 && state==="closed";
       row.classList.toggle("needs-open",needsOpen);
-      badge.textContent=needsOpen ? "Needs open chat" : badge.dataset.state+(late>=0 ? " · "+readinessLabels[state] : "");
+      badge.textContent=needsOpen ? "Needs open chat" : late>=0 ? readinessLabels[state] : badge.dataset.state;
+      const title=row.querySelector(".agenda-details strong");
+      if (late>=0 && badge.previousElementSibling!==title) title.after(badge);
+      else if (late<0 && badge.previousElementSibling!==time) time.after(badge);
+      row.querySelector(".agenda-consequence").hidden=late<0;
       badge.title=paused ? "No follow-up will run until you resume. Time shown is the saved time." :
         late>=0 ? readinessLabels[state]+". The scheduled time has passed. Inspect to open without sending."
         : readinessHelp[state];
@@ -474,6 +495,7 @@
   function writeDraft(draft) {
     prompt.value=draft.prompt;
     runs.value=singleRun() ? 1 : draft.remaining ?? "";
+    previousRuns=runs.valueAsNumber>1 ? runs.valueAsNumber : 2;
     runs.readOnly=singleRun() || action==="resume";
     runs.required=!selected?.cron;
     runs.placeholder=selected?.cron ? "Until cancelled" : "";
@@ -694,7 +716,9 @@
     meta.className="agenda-meta";
     meta.append(location,node("small",count+repeat));
     details.append(title,prompt,toggle,meta);
-    if (row.heldForReview) details.append(node("small","Held for inspection. Run now sends one follow-up."));
+    const consequence=node("small",(row.heldForReview ? "Held for inspection. " : "")+"Run now sends once when idle and skips other missed times.");
+    consequence.className="agenda-consequence";
+    details.append(consequence);
     if (row.cron) {
       const rule=recurrence(row.cron);
       rule.open=!!previous?.querySelector(".agenda-cron[open]");
@@ -722,7 +746,7 @@
     run.type="button";
     run.dataset.action="run";
     run.dataset.due="true";
-    run.title="Open chat and run this follow-up now";
+    run.title=consequence.textContent;
     const navigate=async action=>{
       if (saving) return;
       saving=dialog.inert=true;
@@ -1157,9 +1181,6 @@
         entries.append(li);
       }
       list.replaceChildren(sections);
-      by("workspaceScheduleHelp").textContent=shown.some(row=>!row.paused && row.nextAt<=now) ?
-        "Local times · Reopening normally sends one overdue follow-up. Inspect holds it. Run now sends one when idle, skipping other missed times." :
-        "Local times · Keep chats open. Busy chats wait until idle.";
       updateTimes();
       updatePreviews();
       if (id) {

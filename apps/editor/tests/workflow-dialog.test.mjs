@@ -203,7 +203,7 @@ test("Desktop shows one directory heading for each visible group of Git changes"
   const visible=()=>ui.get("gitReviewFiles").children.filter(row=>!row.hidden).map(row=>row.dataset.directory);
   assert.deepEqual(visible(),["src/",undefined,undefined,undefined]);
   const first=ui.get("gitReviewFiles").children[0];
-  assert.equal(first.dataset.groupLabel,"src/ · Staged · 4 of 4 selected");
+  assert.equal(first.dataset.groupLabel,"src/ · Staged · 4 of 4 selected · 4 ready");
   assert.ok(first.children[1].hidden);
   assert.match(first.children[4]["aria-label"],/1 hunk .*Included lines \+3 −1/);
   assert.equal(first.children[4].textContent,"");
@@ -215,10 +215,31 @@ test("Desktop shows one directory heading for each visible group of Git changes"
   path.value="src/t";
   path.oninput();
   assert.deepEqual(visible(),["src/",undefined]);
+  assert.equal(ui.get("gitReviewFiles").children[1].dataset.groupLabel,"src/ · Staged · 4 of 4 selected · 4 ready · 2 visible");
   path.value="src/th";
   path.oninput();
-  assert.deepEqual(visible(),[undefined]);
+  assert.deepEqual(visible(),["src/ · 4 of 4 selected · 4 ready · 1 visible"]);
   assert.equal(ui.get("gitReviewFiles").children[2].children[1].hidden,false);
+  ui.click("closeGitReview");
+});
+
+test("Desktop directory scope includes partial and deferred files hidden by a filter",()=>{
+  const ui=view("desktop"), path=ui.get("gitReviewPath");
+  ui.get("gitReviewScope").value="uncommitted";
+  ui.click("gitReview");
+  const files=["one.js","two.js","three.js"].map((id,i)=>({
+    id,path:"src/"+id,scope:"staged",selected:true,hunks:i===2?0:1,available:i===1?2:1,reason:i?"input token limit":undefined
+  }));
+  ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,selected:3,tokens:450,files,
+    coverage:{reviewed:2,changes:3,hunks:2,partial:1,skipped:1}});
+  const rows=ui.get("gitReviewFiles").children;
+  assert.match(rows[0].dataset.groupLabel,/1 ready · 1 partial · 1 deferred/);
+  assert.equal(rows[2].children.at(-1).hidden,false);
+  path.value="one.js";
+  path.oninput();
+  assert.match(rows[0].dataset.directory,/1 ready · 1 partial · 1 deferred · 1 visible/);
+  assert.equal(ui.get("runGitReview").textContent,"Review 2 patches");
+  assert.ok(rows.every(row=>row.children[0].checked));
   ui.click("closeGitReview");
 });
 
@@ -351,7 +372,7 @@ test("Desktop shows the effective Git input allowance and the limits blocking se
     const skipped=ui.get("gitReviewFiles").children[1];
     let revealed=false;
     skipped.scrollIntoView=()=>{revealed=true;};
-    assert.equal(skipped.children.at(-1).hidden,true);
+    assert.equal(skipped.children.at(-1).hidden,false,"The reason is visible even before filtering");
     ui.click("gitReviewDeferred");
     assert.equal(revealed,true);
     assert.equal(skipped.children.at(-1).hidden,false);

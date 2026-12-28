@@ -118,14 +118,17 @@ body.side-collapsed #workspaceSidebar { display:none }
 #prWatchList .watch-failed { color:var(--review-error) }
 :is(.side-library-section,#sideArchive) > summary { cursor:pointer; padding:6px 8px; color:var(--secondary); font:400 var(--type-control) var(--ui) }
 #sideArchiveRows { margin:0; padding:0; list-style:none }
-#sideArchiveRows li { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 6px; padding:5px 6px; border-block-end:1px solid var(--side-edge) }
-#sideArchiveRows .side-archive-preview, #sideArchiveRows small { grid-column:1; overflow-wrap:anywhere }
-#workspaceSidebar #sideArchiveRows .side-archive-preview { grid-row:1; padding:3px 0; white-space:normal; text-align:left; color:var(--text); font-weight:600 }
+#sideArchiveRows li { display:grid; grid-template-columns:16px minmax(0,1fr) auto; align-items:center; gap:0 5px; padding:5px 6px }
+#sideArchiveRows li > svg { grid-area:1/1; color:var(--secondary) }
+#sideArchiveRows .side-archive-preview, #sideArchiveRows small { grid-column:2; overflow-wrap:anywhere }
+#workspaceSidebar #sideArchiveRows button { background:transparent; border:0 }
+#workspaceSidebar #sideArchiveRows button:hover { background:var(--hover) }
+#workspaceSidebar #sideArchiveRows .side-archive-preview { grid-row:1; padding:3px 0; white-space:normal; text-align:left; color:var(--text); font:400 var(--type-control) var(--ui) }
 #workspaceSidebar #sideArchiveRows .side-archive-preview:hover { color:var(--accent); text-decoration:underline }
 #sideArchiveRows small { color:var(--secondary); font:var(--type-meta) var(--ui); white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
 #workspaceSidebar #sideArchiveRows button:last-child { padding:4px 6px; font-size:var(--type-meta); color:var(--accent) }
 #sideArchiveRows li:focus-within small { white-space:normal }
-#sideArchiveRows button { grid-column:2; grid-row:1 / 3 }
+#sideArchiveRows button:last-child { grid-column:3; grid-row:1 / 3 }
 #sideAttentionCount { margin-inline-start:4px; padding:1px 5px; background:var(--side-selected); border-radius:6px; font-variant-numeric:tabular-nums }
 #sideWaiting { margin:4px 6px; color:var(--accent); font:600 var(--type-meta) var(--ui) }
 #reviewNotice:not([hidden]) {
@@ -195,6 +198,18 @@ body.side-collapsed #workspaceSidebar { display:none }
 #projectScopeCount { margin-inline-end:auto; color:var(--secondary); font:400 var(--type-control) var(--ui) }
 #startMultiChat:enabled { color:var(--on-accent); background:var(--accent); border-color:transparent }
 #projectChatSearch,#projectSearchScope { width:100%; min-width:0; margin:4px 0; padding:6px 8px; border:1px solid var(--side-edge); border-radius:5px; font:inherit; font-size:.8rem }
+#projectJump { display:none }
+#workspaceSidebar #projectFilterToggle[aria-expanded=true] { color:var(--accent); background:var(--side-selected) }
+@media (max-height:700px) {
+  #projectJump {
+    display:flex; flex-wrap:wrap; gap:4px; background:var(--side-bg); position:sticky; top:0;
+    z-index:1; padding-block:4px; border-bottom:1px solid var(--side-edge);
+  }
+  #workspaceSidebar #projectJump button { flex:auto; background:var(--field); color:var(--text); padding:4px }
+  #workspaceSidebar #projectJump button:hover { background:var(--hover) }
+  #projectContents :is(button,input,select) { scroll-margin-block-start:2.5rem }
+  #projectContents #projectChatSearch { scroll-margin-block-start:5rem }
+}
 #sideProjectsPane #projectChats .project-snippet { margin-top:4px; white-space:normal; overflow-wrap:anywhere; line-height:1.35; font-weight:400 }
 #projectChats li button { display:block }
 #projectChats li button > span, #projectChats small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
@@ -261,6 +276,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceJumpList li[aria-selected=false] > div:hover strong { text-decoration:underline }
 #workspaceJumpList [aria-selected=true] > div { background:var(--side-selected); box-shadow:inset 2px 0 var(--accent) }
 #workspaceJumpList small { grid-column:2; color:var(--secondary); font:var(--type-meta) var(--ui); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#workspaceJumpList .jump-kind { grid-column:3 }
+#workspaceJumpList li > div > span { grid-column:3; max-width:13em; text-align:end }
 #workspaceJumpList strong { font-weight:400; overflow-wrap:anywhere }
 #workspaceJumpList [aria-selected=true] strong { font-weight:600 }
 #workspaceFilterDialog { max-width:23rem }
@@ -504,6 +521,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSchedulesDialog #workspaceScheduleTarget { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin:0 }
 #workspaceScheduleNew { flex:none }
 #workspaceSchedulesDialog #workspaceScheduleHelp { overflow-wrap:anywhere; font:400 var(--type-meta) var(--ui); margin-bottom:3px }
+#workspaceScheduleHelp summary { color:var(--accent); cursor:pointer; width:fit-content }
+#scheduleZone { font-weight:400; max-width:9rem; text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
+@media (max-width:740px) { #scheduleZone { max-width:5rem } }
+@media (max-width:460px) { .agenda-view { flex-wrap:wrap } }
 #workspaceSchedulePreview { white-space:pre-line; overflow-wrap:anywhere }
 #workspaceScheduleConflict:not([hidden]), #workspaceScheduleSummary, #workspaceResumeTimes:not([hidden]) {
   margin:8px 0 14px; padding:10px 12px; background:var(--side-selected); border-radius:7px;
@@ -584,7 +605,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 .agenda-readiness[data-state="Ready"] { color:var(--accent) }
 .agenda-readiness[data-state="Busy"] { color:var(--text) }
-.agenda-readiness[data-state="Overdue"] { color:var(--review-error) }
+.agenda-readiness[data-state="Overdue"] { color:var(--review-error); margin-inline-start:8px; display:inline-block }
+.agenda-details .agenda-consequence { color:var(--secondary); margin-top:3px }
 .agenda-readiness[data-state="Overdue"]::before { content:"⚠ " / "" }
 .agenda-details small { display:block; font:400 var(--type-meta) var(--ui) }
 .agenda-meta { display:flex; flex-wrap:wrap; column-gap:8px }
@@ -611,6 +633,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 .agenda-actions { grid-column:2; justify-self:end; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:4px }
 .agenda-actions button { min-height:26px; padding:3px 7px; font:500 var(--type-meta) var(--ui) }
 .agenda-actions [data-due="true"] { color:var(--on-accent); background:var(--accent); border-color:transparent }
+.agenda-actions:has([data-action="run"]:not([hidden])) [data-action="open"] {
+  margin-inline-end:10px; color:var(--accent); font-weight:600; border-color:currentColor
+}
 @container agenda (min-width:32rem) {
   #workspaceScheduleList li { grid-template-columns:7.8rem minmax(0,1fr) max-content }
   .agenda-actions { grid-column:3 }
@@ -716,15 +741,18 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
   margin-top:10px; padding-top:10px; border-top:1px solid var(--side-edge);
   display:flex; flex-direction:column; gap:4px; min-height:0;
 }
-.quick-preview-heading { display:flex; flex:none; flex-wrap:wrap; gap:4px 10px; align-items:center }
+.quick-preview-heading { display:flex; flex:none; flex-wrap:wrap; gap:4px 7px; align-items:center }
 #quickOpenWrap { padding:2px 8px; font:500 var(--type-meta) var(--ui) }
 #quickOpenWrap[aria-pressed=true] { color:var(--accent); background:var(--side-selected); border-color:currentColor }
 #quickOpenPreview:has(#quickOpenPreviewText:empty) #quickOpenWrap { display:none }
-#quickOpenPreviewPath { flex:1 1 11rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:600 var(--type-control) var(--ui) }
+#quickOpenPreviewPath { flex:1 1 9rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:600 var(--type-control) var(--ui) }
+#quickOpenPreviewPath:focus-visible { white-space:normal; overflow-wrap:anywhere; outline-offset:1px }
 #quickOpenPreviewStatus { color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
 #quickOpenPreview:has(.quick-line-target) #quickOpenPreviewStatus { font-size:.8rem }
 .quick-repair { max-height:6rem; overflow:auto; display:flex; flex-wrap:wrap; gap:5px; margin-top:7px }
-#quickOpenRangeActions:not([hidden]) { display:flex; gap:5px; flex-wrap:wrap; flex:none }
+#quickOpenRangeActions:not([hidden]) { display:flex; gap:5px; flex-wrap:wrap; flex:none; max-width:100% }
+#quickOpenDialog :is(#quickOpenCopy,#quickOpenAttach,#quickOpenWrap) { min-height:28px; padding:3px 6px; font:500 var(--type-meta) var(--ui) }
+#quickOpenCopy .ui-icon { width:15px; height:15px; vertical-align:middle }
 #quickOpenRangeActions #quickSubset button[data-checked] { background:var(--accent); color:var(--on-accent) }
 #quickOpenPreviewText:empty { display:none }
 #quickOpenPreviewText {
@@ -776,9 +804,19 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #fileTextSkipped:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; align-items:center }
 .file-text-query,.draft-query { display:flex; align-items:stretch; gap:6px }
 :is(.file-text-query,.draft-query) input { flex:1; min-width:0 }
-.file-text-options { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; margin:6px 0 }
-.file-text-options label { display:inline-flex; align-items:center; gap:5px; min-height:28px; font:400 var(--type-control) var(--ui) }
-#fileTextDialog .file-text-options input[type="checkbox"] { min-height:0; padding:0 }
+.file-text-query { flex-wrap:wrap; margin-bottom:6px; align-items:center }
+.file-text-query #fileTextInput { flex:1 1 10rem }
+.file-text-options { display:flex; gap:4px }
+.file-text-options label {
+  display:inline-flex; align-items:center; gap:4px; min-height:32px; border:1px solid var(--side-edge);
+  border-radius:5px; padding-inline:6px; color:var(--secondary); cursor:pointer;
+}
+.file-text-options label:has(:checked) { border-color:currentColor; color:var(--accent); background:var(--side-selected) }
+.file-text-options label:focus-within { outline:2px solid var(--focus); outline-offset:1px }
+.file-text-options b { font:500 var(--type-meta) var(--ui) }
+#fileTextDialog .file-text-options input[type="checkbox"] { flex:none; min-height:0; width:13px; height:13px; margin:0; padding:0; accent-color:var(--accent) }
+#fileTextStatus { margin:0; overflow-wrap:anywhere }
+#fileTextStatus:empty { display:none }
 #fileTextFilters,#draftsFilters { display:inline-flex; align-items:center; gap:7px; background:var(--field); color:var(--secondary); font:500 var(--type-control) var(--ui) }
 #fileTextFilters[hidden] { display:none }
 :is(#fileTextFilters,#draftsFilters)::after { content:""; width:5px; height:5px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-1px) rotate(45deg) }
@@ -804,9 +842,12 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
   padding:4px 0; border-bottom:1px solid var(--side-edge); color:var(--secondary); font:500 var(--type-meta) var(--ui);
   overflow:hidden; scrollbar-gutter:stable;
 }
-#fileTextColumns span:first-child { text-align:center }
-#fileTextColumns span:nth-child(2) { text-align:right; padding-inline-end:9px }
-#fileTextColumns span:last-child { margin-inline-start:var(--search-indent) }
+#fileTextColumns { align-items:center }
+#fileTextColumns > span:first-child { text-align:center }
+#fileTextColumns > span:nth-child(2) { text-align:right; padding-inline-end:9px }
+.file-text-location { display:flex; align-items:center; gap:4px; flex-wrap:wrap; margin-inline-start:var(--search-indent) }
+#fileTextPosition { font-variant-numeric:tabular-nums; margin-inline-end:auto }
+#fileTextColumns .file-text-location button { min-width:28px; min-height:26px; font-size:18px; line-height:1; padding:1px 5px }
 #fileTextColumns:has(+ #fileTextResults:empty) { display:none }
 .file-text-body { display:flex; flex-direction:column; flex:1; min-height:0 }
 .file-text-body > :not(#fileTextResults) { flex:none }
@@ -840,8 +881,9 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #chatSearchNavigation button { font:500 var(--type-meta) var(--ui); padding:3px 6px }
 #chatLocalOption, #chatSearchWithin { font:var(--type-meta) var(--ui); color:var(--secondary) }
 #chatLocalOption:not([hidden]), #sideMatchRules label:not([hidden]) { display:flex; gap:4px; align-items:center }
-#sideMatchRules { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:5px 10px; align-items:center }
-#sideMatchRules .field-rule { flex:1 0 9rem }
+#sideMatchRules { grid-column:1/-1; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(7rem,100%),1fr)); gap:5px 10px; align-items:center }
+#sideMatchRules .field-rule { grid-column:1/-1 }
+#workspaceSidebar :is(#sideResetFilters,#saveTitleSearch) { grid-column:1/-1; justify-self:start }
 #sideMatchRules .field-rule span { min-width:5.2em; font-weight:600; color:var(--text) }
 #workspaceSidebar #sideResetFilters { color:var(--accent); min-height:24px; padding:2px 4px; margin-inline-start:auto }
 #sideSearchOptions:not([hidden]) + .side-search-applied :is(#sideClearScope,#sideClearMatch) { display:none }
@@ -929,6 +971,8 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #fileTextSetAside { max-width:min(16em,100%) }
 #fileTextExcerpts { min-height:0; flex:1; overflow:auto; overflow-wrap:anywhere; padding-block:4px }
 #fileTextExcerpts section { display:grid; grid-template-columns:minmax(0,1fr); border-block-start:1px solid var(--side-edge) }
+#fileTextExcerpts .excerpt-gap { padding:1px 10px; margin:0; color:var(--secondary); font:400 var(--type-meta) var(--ui); text-align:center; user-select:none }
+#fileTextExcerpts .excerpt-current-line { color:var(--secondary); font:500 var(--type-meta) var(--ui) }
 #fileTextDialog #fileTextExcerpts input[type=checkbox] { min-height:0; padding:0 }
 #fileTextExcerpts .excerpt-header input[type=checkbox] { justify-self:center; margin:0; accent-color:var(--accent) }
 #fileTextExcerpts .excerpt-file {
@@ -1059,9 +1103,9 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #workspaceSidebar .side-session-list button.side-chat-compact {
   display:grid; grid-template-columns:minmax(0,1fr) max-content; align-items:center; gap:6px;
 }
-/* The current title keeps the same width when the two action buttons replace the date. */
-#workspaceSidebar .side-session-list button.side-chat-compact[aria-current="true"]:has(> .side-chat-meta) {
-  grid-template-columns:minmax(0,1fr) 49px; padding-inline-end:3px;
+/* Let the date and hover controls share one slot without moving the title. */
+#workspaceSidebar .side-session-list button.side-chat-compact:has(> .side-chat-meta) {
+  grid-template-columns:minmax(0,1fr) minmax(var(--row-actions,49px),max-content); padding-inline-end:3px;
   & .side-chat-meta { justify-content:flex-end; padding-inline-end:4px }
   &:has(.side-review-marker) { padding-inline-end:26px }
 }
@@ -1086,16 +1130,11 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 }
 .side-session-row:has(> button[data-session-id]:not(.side-chat-compact)) > .side-row-tools { top:2px; transform:none }
 .side-session-row:has(.side-review-marker) > .side-row-tools { inset-inline-end:26px }
-.side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) > button[data-session-id]:not(.side-chat-compact) > .side-title { padding-inline-end:50px }
+.side-session-row > button[data-session-id]:not(.side-chat-compact) > .side-title { padding-inline-end:50px }
 .side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) > .side-chat-compact {
   & time { opacity:0 }
-  &:not([aria-current]) time { min-width:46px }
 }
 @media (hover:none) {
-  .side-session-row > button[data-session-id]:not(.side-chat-compact) > .side-title { padding-inline-end:50px }
-  #workspaceSidebar .side-session-row > .side-chat-compact { padding-inline-end:54px }
-  #workspaceSidebar .side-session-row > button.side-chat-compact:has(> .side-chat-meta .side-review-marker) { padding-inline-end:78px }
-  .side-session-row > .side-chat-compact .side-title { padding-inline-end:0 }
   .side-session-row > .side-chat-compact time { display:none }
 }
 @media (hover:hover) {
@@ -1259,7 +1298,11 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #archiveReader[open] { display:flex; flex-direction:column }
 #archiveReader[open]>:not(#archiveReaderMessages) { flex-shrink:0 }
 #archiveReaderMessages { min-height:5rem }
-#archiveReaderMessages button { float:right; margin-inline-start:8px }
+.archive-message-header { display:flex; align-items:center; flex-wrap:wrap; gap:5px; color:var(--secondary); font:var(--type-meta) var(--ui) }
+#archiveReaderMessages .archive-copy { display:grid; place-items:center; width:26px; height:26px; padding:0; border:0; background:transparent; color:var(--secondary) }
+#archiveReaderMessages .archive-copy:is(:hover,:focus-visible) { color:var(--accent); background:var(--hover) }
+.archive-copy:is(:hover,:focus-visible) + .archive-copy-feedback:empty::before { content:"Copy with source" }
+.archive-copy-feedback:not(:empty) { color:var(--accent) }
 #archiveReader .archive-footer { display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; margin-top:12px }
 #archiveCopyStatus:empty {display:none}
 #archiveReader :is(#archiveSpeaker,#archiveActive button) {font-size:var(--type-meta); width:auto}
@@ -1466,21 +1509,22 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 .ui-icon[data-file-icon="code"] { color:light-dark(#185b99,#9dcdff) }
 .ui-icon[data-file-icon="test"] { color:light-dark(#64479e,#c3b5ff) }
 .ui-icon[data-file-icon="config"] { color:light-dark(#854b0a,#f6cb86) }
-/* Align the two Git states across rows. The file's description names each state. */
-#sideTree .tree-change { flex:none; margin-inline-start:auto; display:grid; grid-template-columns:repeat(2,15px); gap:3px }
-#sideTree .tree-change .ui-icon { width:15px; height:15px }
-#sideTree .tree-entry-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-#sideTree .tree-folder-changes {
-  display:inline-flex; flex:none; margin-inline-start:auto; gap:2px; align-items:center;
+/* The legend and both row types share the same order, glyphs and colors. */
+#sideTree :is(.tree-change,.tree-folder-changes) {
+  display:grid; flex:none; margin-inline-start:auto; align-items:center;
+  grid-template-columns:var(--tree-staged,0px) var(--tree-unstaged,0px) var(--tree-untracked,0px);
   font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums; color:var(--secondary);
 }
-#sideTree .tree-folder-changes .ui-icon { margin-left:3px; width:13px; height:13px; color:var(--accent) }
-#sideTree .tree-folder-changes [data-kind=unstaged] { color:var(--text) }
-#sideTree :is([data-change="Both"],[data-change="Staged"],[data-change="New"]) .tree-change .ui-icon:first-child { color:var(--accent) }
-#sideTree :is([data-change="Both"],[data-change="Unstaged"]) .tree-change .ui-icon:last-child {
-  grid-column:2; color:light-dark(#854b0a,#f6cb86);
-}
-#sideTree :is([data-change="Chat"],[data-change="New"]) .tree-change .ui-icon { grid-column:2 }
+#sideTree :is(.tree-change,.tree-folder-changes) .ui-icon { width:15px; height:15px; color:var(--accent) }
+#sideTree .tree-folder-changes span { display:flex; gap:1px; align-items:center }
+#sideTree [data-change=Chat] .tree-change { display:flex }
+#sideTree [data-change=Chat] .tree-change .ui-icon { color:var(--secondary) }
+#sideTree :is([data-change=Both],[data-change=Unstaged]) .tree-change .ui-icon:last-child,
+#sideTree .tree-folder-changes [data-kind=unstaged] { grid-column:2 }
+#sideTree :is([data-change=Both],[data-change=Unstaged]) .tree-change .ui-icon:last-child,
+#sideTree .tree-folder-changes [data-kind=unstaged] .ui-icon { color:light-dark(#854b0a,#f6cb86) }
+#sideTree [data-change=New] .tree-change .ui-icon, #sideTree .tree-folder-changes [data-kind=untracked] { grid-column:3 }
+#sideTree .tree-entry-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #sideTree .tree-disclosure { width:13px; height:13px; stroke-width:2 }
 :is(#workspaceSidebar,#projectToolDrawer) #sideTree button[data-path] { gap:5px }
 #sideTree button[data-path]:not([aria-expanded])::before { content:""; flex:0 0 13px }
@@ -1523,11 +1567,19 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 #centralTabs #sideFileTabs button[aria-selected="true"] { color:var(--text) }
 #centralTabs #sideFileTabs button[data-pinned="false"] { font-style:italic }
 #sideFileTabs button:focus-visible { outline-offset:-3px }
-.side-code-preview { --gutter-width:4ch; position:relative; padding-left:var(--gutter-width); margin:5px 0; background:var(--field); border:1px solid var(--side-edge); border-radius:7px; font:400 var(--type-code) var(--mono) }
+.side-code-preview { --gutter-width:var(--number-gutter,4ch); position:relative; padding-left:var(--gutter-width); margin:5px 0; background:var(--field); border:1px solid var(--side-edge); border-radius:7px; font:400 var(--type-code) var(--mono) }
+.side-code-preview:has(#readerChanges [data-kind=staged]):has(#readerChanges [data-kind=unstaged]) {
+  --gutter-width:calc(var(--number-gutter,4ch) + 8px);
+}
 .side-code-preview:focus-within { outline:2px solid var(--focus); outline-offset:1px }
 #sideLineNumbers { position:absolute; inset:0 auto 0 0; width:var(--gutter-width); margin:0; padding:8px 1ch 28px 0; overflow:hidden; border-right:1px solid var(--side-edge); color:color-mix(in srgb,var(--secondary) 84%,var(--field)); font:inherit; text-align:right; user-select:none; cursor:pointer }
 #sideLineNumbers:hover { background:var(--hover); color:var(--text) }
 #readerChanges { position:absolute; inset:0 auto 0 0; width:12px; overflow:clip; pointer-events:none; font:inherit }
+.side-code-preview[data-change-hint]:has(#readerChanges :focus-visible)::after {
+  content:attr(data-change-hint) / ""; position:absolute; bottom:4px; right:14px; padding:3px 6px;
+  border:1px solid var(--side-edge); border-radius:4px; color:var(--text); background:var(--surface);
+  font:500 var(--type-meta) var(--ui); pointer-events:none;
+}
 #fileReader #readerChanges button {
   position:absolute; left:0; transform:translateY(calc(-1 * var(--scroll-y,0px)));
   margin:0; padding:0; width:10px; min-width:0; min-height:0; background:none; border:none;
@@ -1537,6 +1589,13 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 #readerChanges button::before { content:""; position:absolute; inset:0 auto 0 1px; width:4px; background:currentColor }
 #readerChanges button:not([data-end])::before { inset:-4px auto auto 1px; width:8px; height:9px; clip-path:polygon(0 0,100% 50%,0 100%) }
 #readerChanges button:is(:hover,:focus-visible)::before { width:8px }
+#fileReader #readerChanges:has([data-kind=staged]):has([data-kind=unstaged]) {
+  & button { width:6px }
+  & button[data-kind=unstaged] { left:6px }
+  & button::before { width:4px }
+  & button[data-kind=unstaged][data-end]::before { background:repeating-linear-gradient(currentColor 0 5px,transparent 5px 7px) }
+  & button:focus-visible { outline:2px solid var(--focus); outline-offset:-1px }
+}
 #readerHunk pre { max-height:60vh; padding:12px; overflow:auto; background:var(--field); font:400 var(--type-code) var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; tab-size:4 }
 #readerHunk .side-heading { justify-content:space-between }
 #sidePreviewInk { position:absolute; inset:0 0 0 var(--gutter-width); overflow:hidden; pointer-events:none; user-select:none }
@@ -1674,7 +1733,7 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #fileReader .side-code-preview { align-self:stretch; flex:1 0 8rem }
 #fileReader #sideFilePreview { height:100%; min-height:0; max-height:none; field-sizing:fixed }
 #fileReader .reader-location, #fileReader .side-selection-actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px 9px; align-self:stretch }
-#fileReader .reader-location:has(#sidePreviewStatus:empty):has(#matchNavigation[hidden]):has(#backToComparison[hidden]) { display:none }
+#fileReader .reader-location:has(#sidePreviewStatus:empty):has(#matchNavigation[hidden]):has(#backToComparison[hidden]):has(#backToCandidate[hidden]) { display:none }
 #fileReader .reader-location:has(#matchNavigation:not([hidden])), #fileReader .side-selection-actions { padding:3px 6px; border-radius:5px; background:var(--field) }
 #fileReader #matchNavigation { margin:0 0 0 auto; gap:2px }
 #fileReader #matchPosition { color:var(--secondary); font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums }
@@ -2013,12 +2072,12 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
   #projectDiffPatch .diff-hunk-actions { gap:2px 6px; align-items:center }
   #projectDiffPatch :is(.diff-add,.diff-remove) { --gutter:calc(6px + 2 * var(--line-track) + 3ch) }
 }
-@container patch (max-width:244px) {
+@container patch (max-width:440px) {
   #projectDiffReview:not([hidden]) { grid-template-columns:calc(6px + 1ch) var(--line-track) minmax(0,1fr) }
   #projectDiffPatch .diff-columns > span,
   #projectDiffPatch .diff-code:not(.diff-remove) .diff-old-line,
   #projectDiffPatch .diff-remove .diff-new-line { display:none }
-  #projectDiffPatch .diff-columns::before { content:"Line"; grid-column:1/3; text-align:end }
+  #projectDiffPatch .diff-columns::before { content:"#" / "Line number"; grid-column:1/3; text-align:end }
   #projectDiffPatch .diff-new-line + span { order:-1; text-align:end }
   #projectDiffPatch .diff-new-line + span::before { display:none }
   #projectDiffPatch .diff-hunk-actions { grid-column:3/-1 }
@@ -2180,24 +2239,24 @@ body.compact-diff #workspaceSidebar { display:none }
   .side-history-heading :is(#sideHistoryHeading,#sideUnreadFilter) { grid-row:2 }
   #sideConversationPane:not([data-search-results]):not(:has(#sideHierarchy[data-filtered])) #sideHistoryHeading { display:none }
   #sideUnreadFilter { justify-self:start }
-  @container conversation-pane (max-width:205px) {
-    /* Date and full title remain available on hover and keyboard focus. */
-    /* Reuse the status slot for Pin on hover. Keep the title clickable between both controls. */
-    #workspaceSidebar .side-session-list button.side-chat-compact[aria-current="true"]:has(> .side-chat-meta) {
-      grid-template-columns:minmax(0,1fr) 24px; padding-inline-end:3px;
-      &:has(.side-title-prefix):not(:has(.side-review-marker)) .side-title > span { white-space:nowrap; text-overflow:ellipsis }
-      &:has(.side-review-marker) { grid-template-columns:minmax(0,1fr) max-content; padding-inline-end:28px }
-    }
-    #workspaceSidebar .side-session-row:has(> .side-chat-compact[aria-current],.side-review-marker) > .side-row-tools {
-      inset-inline:2px; justify-content:space-between; background:transparent; pointer-events:none;
-      & button { pointer-events:auto; background:var(--side-bg) }
-      & button:hover { background:var(--hover) }
-    }
-    #workspaceSidebar .side-session-row:has(.side-review-marker) > .side-chat-compact time { min-width:0 }
-    #workspaceSidebar .side-session-row:has(.side-review-marker) > .side-chat-compact[aria-current] time { display:none }
-    .side-session-row:not(:hover,:focus-within,:has([aria-expanded="true"])) > .side-chat-compact[aria-current="true"] time { display:none }
-  }
   #sideFilePreview { min-height:min(100px,24vh) }
+}
+/* Reserve the same trailing column before and after hover. On narrow
+   panes Pin stays available in More, alongside the other filing actions. */
+@container conversation-pane (max-width:260px) {
+  #workspaceSidebar .side-session-list .side-row-tools .side-quick-pin { display:none }
+  .side-session-list { --row-actions:32px }
+  #workspaceSidebar .side-session-row > button[data-session-id]:not(.side-chat-compact) > .side-title { padding-inline-end:24px }
+  #workspaceSidebar .side-session-list .side-title[data-caption] {
+    & > span { display:none }
+    &::after { content:attr(data-caption) }
+  }
+}
+@media (max-width:1099px) {
+  @container conversation-pane (max-width:205px) {
+    .side-session-list { --row-actions:24px }
+    .side-session-list .side-chat-compact time { display:none }
+  }
 }
 @media (forced-colors:active) {
   #sideFileTabs > span:has([aria-selected="true"]) { border-bottom-color:Highlight }

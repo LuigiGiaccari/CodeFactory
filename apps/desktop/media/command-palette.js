@@ -204,15 +204,18 @@
   function showShortcuts() {
     const query=shortcutQuery(shortcutSearch.value).split(/\s+/);
     const here=row=>row[2]===localContext;
-    const rows=shortcutRows().sort((x,y)=>Number(here(y))-Number(here(x)));
+    const named=row=>query.every(term=>normalizeArrows(row[0]).includes(term));
+    const rows=shortcutRows().sort((x,y)=>Number(named(y))-Number(named(x)) || Number(here(y))-Number(here(x)));
+    const highlights=query.filter(Boolean).map(RegExp.escape);
+    const pattern=highlights.length ? new RegExp(highlights.join("|"),"giu") : undefined;
     const list = by("shortcutList");
     list.replaceChildren();
     for (const [label,keys,context] of rows) {
       if (!matchesBinding(query,label,keys,context)) continue;
       const item = document.createElement("li"), shortcut = document.createElement("kbd");
       const description=document.createElement("div"), name=document.createElement("span"), detail=document.createElement("small");
-      name.textContent=label;
-      detail.textContent=(context===localContext ? "Here · " : "")+context;
+      appendSearchHighlights(name,label,pattern);
+      appendSearchHighlights(detail,(context===localContext ? "Here · " : "In ")+context,pattern);
       description.append(name,detail);
       shortcut.textContent = keys;
       item.append(description,shortcut);

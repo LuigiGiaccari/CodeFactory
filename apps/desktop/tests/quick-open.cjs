@@ -44,6 +44,9 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   await input.fill("examples/"+name+":9:4");
   await target.locator("mark").waitFor();
   assert.equal(await page.locator("#quickOpenCopy").getAttribute("title"),"Copy examples/"+name+":9:4");
+  assert.ok(await page.locator("#quickOpenCopy").evaluate(button=>
+    button.closest(".quick-preview-heading")?.contains(document.getElementById("quickOpenWrap")) &&
+    button.getAttribute("aria-label")==="Copy reference"));
   await input.fill("examples/"+name+":9:900");
   await page.locator("#quickOpenLast").filter({hasText:"last column"}).click();
   await target.locator("mark").waitFor();

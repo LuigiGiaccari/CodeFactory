@@ -1,7 +1,14 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const {jobFailureTarget} = require("../../editor/media/turn-timeline.js");
-const {workFailureExcerpt} = require("../media/transcript.js");
+const {workFailureExcerpt,tableGroupStarts} = require("../media/transcript.js");
+
+test("table separators mark only adjacent groups with the same repeated qualifiers",()=>{
+  assert.deepEqual(tableGroupStarts(["Id","A (old)","A (new)","B (old)","B (new)"]),[3]);
+  assert.deepEqual(tableGroupStarts(["A (old)","A (new)","Notes","B (old)","B (new)"]),[]);
+  assert.deepEqual(tableGroupStarts(["A (old)","A (new)","B (old)","B (price)"]),[]);
+  assert.deepEqual(tableGroupStarts(["Date","Month (day)","Time (day)"]),[]);
+});
 
 test("the collapsed failure explains a missing input or a diagnostic in another stream",()=>{
   const missing=jobFailureTarget(["Build incomplete: missing tidal calibration sheet"]);

@@ -85,22 +85,27 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     };
     await page.locator('#sideTree [data-path="count.txt"][data-change="New"]').waitFor();
     // Reopen Files and request the menu in one renderer task, before Git can reply.
-    const revealTop=await item.evaluate(row=>{
+    const locationTop=await item.evaluate(row=>{
       document.getElementById("sideConversations").click();
       document.getElementById("sideFiles").click();
       row.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true}));
       const commands=document.getElementById("treeCommands");
       if (!commands.querySelector(".tree-git-loading")) throw new Error("Missing Git placeholder");
-      return commands.querySelector('[data-command="reveal"]').getBoundingClientRect().top;
+      return commands.querySelector('[data-command="location"]').getBoundingClientRect().top;
     });
     await action("View untracked file diff").waitFor();
     assert.ok(await action("Add to chat").evaluate(row=>row===document.activeElement));
-    assert.equal((await action("Reveal in File Explorer").boundingBox()).y,revealTop);
+    assert.equal((await action("Location").boundingBox()).y,locationTop);
     await page.keyboard.press("Escape");
     await item.press("Shift+F10");
     await menu.waitFor();
     assert.equal(await menu.locator("#treeTarget").textContent(),"count.txt");
-    assert.equal(await menu.getByRole("menuitem").count(),12);
+    assert.equal(await menu.getByRole("menuitem").count(),10);
+    assert.ok(await menu.evaluate(el=>{
+      const file=document.querySelector("#sideTree .tree-target").getBoundingClientRect();
+      const pane=document.getElementById("sideFilesPane").getBoundingClientRect(), box=el.getBoundingClientRect();
+      return (box.top>=file.bottom || box.bottom<=file.top) && box.left>=pane.left && box.right<=pane.right;
+    }),"The compact file menu stays inside the pane and clear of the filename");
     assert.equal(await menu.getByRole("menuitem").nth(1).textContent(),"View untracked file diff");
     assert.ok(await item.evaluate(row=>row.classList.contains("tree-target")));
     assert.ok(await action("Add to chat").evaluate(row=>row===document.activeElement));
@@ -210,7 +215,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.locator('#sideTree [data-path="count.txt"][data-change="New"]').waitFor();
     await item.click({button:"right"});
     await action("Add to chat").waitFor();
-    assert.equal(await menu.getByRole("menuitem").count(),6);
+    assert.equal(await menu.getByRole("menuitem").count(),4);
     await paths.click();
     assert.ok(await action("Copy full path").isVisible());
     await page.keyboard.press("Escape");

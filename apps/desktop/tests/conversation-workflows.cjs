@@ -159,10 +159,22 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     assert.equal(await marker.getAttribute("aria-hidden"),"true");
     assert.deepEqual(await marker.locator("svg use").evaluateAll(nodes=>nodes.map(node=>node.getAttribute("href"))),
       icons.map(icon=>"#cf-icon-"+icon));
-    assert.ok((await marker.boundingBox()).width<=36,"Two Git markers fit without a long status label");
+    assert.ok(await marker.evaluate(el=>{
+      const icons=el.querySelectorAll("svg");
+      return icons[icons.length-1].getBoundingClientRect().right-icons[0].getBoundingClientRect().left<=36;
+    }),"Two Git markers fit without a long status label");
     assert.ok(await marker.evaluate(icon=>icon.parentElement.lastElementChild===icon));
   }
+  assert.ok((await changedRow.locator(".tree-change svg").last().boundingBox()).x<
+    (await newRow.locator(".tree-change svg").boundingBox()).x,"Untracked files have a distinct status column");
   const treePreview=page.locator("#sideFilePreview");
+  const marks=page.locator("#readerChanges button");
+  await marks.nth(1).waitFor();
+  assert.ok(await marks.evaluateAll(nodes=>{
+    const staged=nodes.find(node=>node.dataset.kind==="staged");
+    const unstaged=nodes.find(node=>node.dataset.kind==="unstaged");
+    return staged.dataset.line===unstaged.dataset.line && staged.getBoundingClientRect().right<=unstaged.getBoundingClientRect().left;
+  }),"A replacement of an indexed line has two non-overlapping change markers");
   await treePreview.evaluate(el=>{el.focus();el.setSelectionRange(6,11);});
   await page.locator("#sideSelectionCount").filter({hasText:"Line 1 selected"}).waitFor();
   for (const [kind,text] of [["staged","index version"],["unstaged","working version"]]) {

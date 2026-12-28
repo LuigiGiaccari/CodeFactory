@@ -26,7 +26,8 @@
     // original title in visual help without duplicating the accessible name.
     const title = owner.id==="conversationTitle" ? owner : owner.querySelector(".side-title");
     if (title && (title.scrollWidth > title.clientWidth || title.scrollHeight > title.clientHeight ||
-        title.querySelector(".side-title-prefix") || [...title.querySelectorAll(".title-words, .title-words > span")].some(part=>part.scrollWidth>part.clientWidth)))
+        title.querySelector(".side-title-prefix") || (title.dataset.caption && getComputedStyle(title,"::after").content!=="none") ||
+        [...title.querySelectorAll(".title-words, .title-words > span")].some(part=>part.scrollWidth>part.clientWidth)))
       message = title.textContent+" · "+message;
     if (tip.textContent !== message) tip.textContent = message;
     const gap = 5, edge = 6;

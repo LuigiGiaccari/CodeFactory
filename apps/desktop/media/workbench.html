@@ -81,13 +81,19 @@
   <div class="side-heading"><h2 id="tabSwitcherHeading">Conversation tabs</h2>
     <form method="dialog"><button aria-label="Close tab search">×</button></form>
   </div>
-  <input id="tabQuery" type="search" role="combobox" aria-label="Search open and recently closed tabs" aria-expanded="true" aria-controls="tabChoices" aria-autocomplete="list" placeholder="Search by title, project, folder, worktree or status" autocomplete="off" autofocus>
-  <div class="tab-close-tools">
+  <div class="tab-search-line">
+    <input id="tabQuery" type="search" role="combobox" aria-label="Search open and recently closed tabs" aria-expanded="true" aria-controls="tabChoices" aria-autocomplete="list" placeholder="Search by title, project, folder, worktree or status" autocomplete="off" autofocus>
+    <button id="tabFilterToggle" type="button" aria-expanded="false" aria-controls="tabFilters">Filters</button>
+  </div>
+  <div class="tab-close-tools" id="tabFilters" hidden>
     <select id="tabLocationFilter" aria-label="Tab location"></select>
     <select id="tabStatusFilter" aria-label="Tab status"></select>
-    <button id="previousActiveChat" type="button" aria-keyshortcuts="Control+Shift+F6" title="Previous active chat (Ctrl+Shift+F6)">Previous active</button>
   </div>
-  <div id="tabMatchSummary" role="status"></div>
+  <div class="tab-search-summary">
+    <div id="tabMatchSummary" role="status"></div>
+    <div id="tabAppliedFilters"></div>
+    <button id="previousActiveChat" type="button" aria-keyshortcuts="Control+Shift+F6" title="Previous active chat (Ctrl+Shift+F6)" hidden>Previous active</button>
+  </div>
   <ul id="tabChoices" role="listbox" aria-label="Open and recently closed tabs"></ul>
   <div id="tabChoicePath" hidden></div>
   <button type="button" id="findTabDrafts" hidden></button>
@@ -331,10 +337,10 @@
         <button type="button" id="firstRecordedCall" hidden>First</button>
         <button type="button" id="lastRecordedCall" hidden>Last</button>
         <button type="button" id="revealCall" hidden>Show temporarily</button>
-        <div id="callComparison" role="status" hidden></div>
         <button type="button" id="returnToCalls" aria-describedby="callDestination" hidden>Back to results</button>
         <span id="callDestination"></span>
       </div>
+        <div id="callComparison" role="status" hidden></div>
       <div id="matchingUsage" role="status" hidden></div>
       <button id="latestInference" type="button" hidden>Latest calls</button>
       <p id="proposedThreshold" role="status" hidden></p>
@@ -355,7 +361,7 @@
         <span id="exportCallStatus" role="status"></span>
       </div>
       <details id="inferenceHistoryStats"><summary>History details</summary></details>
-      <p id="unknownBreakdown">The provider did not report a full token breakdown.</p>
+      <details id="unknownBreakdown"><summary>Why unclassified?</summary><p>The provider did not report a full token breakdown.</p></details>
       <div id="inferenceViewport" hidden>
         <button id="earlierFailure" type="button" aria-controls="inferenceChart" hidden></button>
         <span id="visibleInferences"></span>
@@ -419,17 +425,6 @@
     <div id="starter">
       <div id="starterHeading" hidden>
         <strong>What would you like to work on?</strong>
-        <div id="starterActions" role="group" aria-label="Start a draft">
-          <button type="button" data-starter="Explain how this project is organized and where I should start reading.">
-            <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-projects"/></svg>Explain project
-          </button>
-          <button type="button" data-starter="Review the current changes for bugs and missing tests. Summarize your findings without editing files.">
-            <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-diff"/></svg>Review changes
-          </button>
-          <button type="button" data-starter="Find the tests for this project and explain how to run them.">
-            <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file-test"/></svg>Find tests
-          </button>
-        </div>
       </div>
       <div id="suggestionRow" role="group" aria-label="Prompt suggestions">
         <span id="promptHint" role="status"></span>
@@ -447,17 +442,16 @@
       </div>
     </div>
     <div id="promptFind" role="search" aria-label="Find in draft" hidden>
-      <label class="prompt-field" for="promptQuery">Find</label>
+      <button id="promptReplaceToggle" type="button" aria-label="Toggle replacement field" title="Find and replace (Ctrl+H)" aria-keyshortcuts="Control+H" aria-controls="promptReplaceRow" aria-expanded="false"><span class="disclosure-arrow" aria-hidden="true"></span></button>
       <input id="promptQuery" type="text" placeholder="Find in draft" aria-label="Find in draft" aria-controls="prompt" autocomplete="off" maxlength="512">
+      <label class="find-option" title="Match case"><input id="promptCase" aria-label="Match case" type="checkbox">Aa</label>
+      <label class="find-option" title="Whole word"><input id="promptWord" aria-label="Whole word" type="checkbox"><u>ab</u></label>
       <span id="promptMatchCount" role="status"></span>
       <button id="promptPrevious" type="button" aria-label="Previous draft match" title="Previous match (Shift+Enter)" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
       <button id="promptNext" type="button" aria-label="Next draft match" title="Next match (Enter)" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
       <button id="promptEditMatch" type="button" title="Select this match in the draft (Alt+Enter)" disabled>Edit match</button>
-      <button id="promptReplaceToggle" type="button" title="Find and replace (Ctrl+H)" aria-keyshortcuts="Control+H" aria-controls="promptReplaceRow" aria-expanded="false"><span class="disclosure-arrow" aria-hidden="true"></span>Replace</button>
       <button id="promptFindClose" type="button" aria-label="Close draft search" title="Close and return to selection (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
       <div class="prompt-match-options">
-        <label><input id="promptCase" type="checkbox"> Match case</label>
-        <label><input id="promptWord" type="checkbox"> Whole word</label>
         <label hidden><input id="promptSelection" type="checkbox"><span id="promptScope"></span></label>
       </div>
       <div id="promptFolded" hidden>
@@ -468,9 +462,8 @@
         <button id="promptFoldedEdit" type="button">Edit paste…</button>
       </div>
       <div id="promptReplaceRow" hidden>
-        <label class="prompt-field" for="promptReplacement">Replace</label>
         <input id="promptReplacement" type="text" placeholder="Replace with" aria-label="Replace with" aria-controls="prompt" autocomplete="off" maxlength="200000">
-        <button id="promptReplace" type="button" title="Replace this match (Enter in replacement field)">Replace</button>
+        <button id="promptReplace" type="button" title="Replace this match (Enter in replacement field)">Replace match</button>
         <button id="promptPreview" type="button" aria-controls="promptChanges" aria-expanded="false">Preview</button>
         <button id="promptReplaceAll" type="button">Replace all</button>
         <button id="promptUndoReplace" type="button" title="Undo the last replacement (Ctrl+Z)" hidden>Undo</button>
@@ -669,6 +662,17 @@
         <button id="send" type="submit" title="Send (Ctrl+Enter)" aria-describedby="attachmentMessageHint" aria-keyshortcuts="Control+Enter"><span id="sendLabel">Send</span> <kbd aria-hidden="true">Ctrl+Enter</kbd></button>
       </div>
     </form>
+    <div id="starterActions" role="group" aria-label="Start a draft">
+      <button type="button" data-starter="Explain how this project is organized and where I should start reading.">
+        <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-projects"/></svg>Explain project
+      </button>
+      <button type="button" data-starter="Review the current changes for bugs and missing tests. Summarize your findings without editing files.">
+        <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-diff"/></svg>Review changes
+      </button>
+      <button type="button" data-starter="Find the tests for this project and explain how to run them.">
+        <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file-test"/></svg>Find tests
+      </button>
+    </div>
   </div>
 </main>
 <dialog id="aboutDialog" aria-labelledby="aboutHeading" data-commit="{{sourceCommit}}" data-modified="{{modified}}">
@@ -808,40 +812,24 @@
   <button type="button" id="quoteCancel">Cancel</button>
 </dialog>
 <dialog id="bookmarksDialog" aria-labelledby="bookmarksHeading">
-  <div class="checkout-heading"><h2 id="bookmarksHeading"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-bookmark"/></svg>Bookmarks</h2>
+  <div class="checkout-heading"><h2 id="bookmarksHeading"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-bookmark"/></svg><span id="bookmarksTitle">Bookmarks</span></h2>
     <button id="closeBookmarks" type="button" class="dialog-close" aria-label="Close bookmarks" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
-  <p>Saved on this device for this conversation only.</p>
   <div id="bookmarkTools">
     <input id="bookmarkSearch" type="search" aria-label="Filter bookmarks" placeholder="Label, passage or turn (Ctrl+F)">
-    <select id="bookmarkMode" aria-label="Bookmark search mode"><option value="phrase">Phrase</option><option value="words">All words</option></select>
-    <select id="bookmarkOrder" aria-label="Bookmark order"><option value="turn">Turn order</option><option value="recent">Recently edited</option></select>
-  </div>
-  <div id="bookmarkChoices">
-    <label><input id="bookmarkQuestions" type="checkbox"> Show question</label>
-    <button id="reviewPassages" disabled type="button">Preview selected</button>
-    <span id="passagesSelected" role="status"></span>
-    <button id="passagesOnly" type="button" hidden>Show selected</button>
-    <button id="passagesClear" type="button" hidden>Clear hidden selections</button>
-    <button id="passagesReset" type="button" hidden>Show all</button>
-    <div id="passageReview" hidden>
-      <button id="backToPassages" type="button">← Back to selection</button>
-      <select id="passageOrder" aria-label="Insertion order">
-        <option value="turn">Turn order</option><option value="selection">Selection order</option><option value="recent">Recently edited</option>
-      </select>
-      <label><input id="passageQuestions" type="checkbox"> Include questions</label>
-      <p id="passageSummary"></p>
-      <pre tabindex="0"></pre>
-      <button id="insertPassages" type="button">Insert at cursor</button> <small>Ctrl+Z to undo</small>
+    <button id="bookmarkDisplay" type="button" aria-expanded="false" aria-controls="bookmarkOptions">Display options</button>
+    <div id="bookmarkOptions">
+      <select id="bookmarkMode" aria-label="Bookmark search mode"><option value="phrase">Phrase</option><option value="words">All words</option></select>
+      <select id="bookmarkOrder" aria-label="Bookmark order"><option value="turn">Turn order</option><option value="recent">Recently edited</option></select>
+      <label><input id="bookmarkQuestions" type="checkbox"> Show question</label>
     </div>
   </div>
   <form id="bookmarkForm" hidden>
-    <p id="bookmarkSource"></p>
-    <details id="bookmarkDetails"><summary>Preview source</summary><p></p></details>
     <blockquote id="bookmarkPreview"></blockquote>
-    <label for="bookmarkLabel">Label (optional)</label>
+    <details id="bookmarkDetails"><summary id="bookmarkSource"></summary><p></p></details>
+    <div><label for="bookmarkLabel">Label (optional)</label><small id="bookmarkLimit" role="status"></small></div>
     <input id="bookmarkLabel" aria-describedby="bookmarkLimit" autocomplete="off" placeholder="What should you remember?">
-    <small id="bookmarkLimit" role="status"></small>
+    <p>Saved on this device for this conversation only.</p>
     <div id="bookmarkConfirm" hidden role="group" aria-label="Unsaved bookmark label">
       <span>Save this label before closing?</span>
       <button id="keepBookmark" type="button">Keep editing</button>
@@ -852,6 +840,25 @@
   </form>
   <p id="bookmarkNotice" role="status"></p>
   <ul id="bookmarkList" aria-label="Saved passages"></ul>
+  <div id="bookmarkChoices">
+    <span id="passagesSelected" role="status"></span>
+    <button id="passagesOnly" type="button" hidden>Show selected</button>
+    <button id="passagesClear" type="button" hidden>Clear hidden selections</button>
+    <button id="passagesReset" type="button" hidden>Show all</button>
+    <button id="reviewPassages" disabled type="button">Preview selected</button>
+  </div>
+  <div id="passageReview" hidden>
+    <button id="backToPassages" class="side-small" type="button">← Back to bookmarks</button>
+    <div class="passage-options">
+      <select id="passageOrder" aria-label="Insertion order">
+        <option value="turn">Turn order</option><option value="selection">Selection order</option><option value="recent">Recently edited</option>
+      </select>
+      <label><input id="passageQuestions" type="checkbox"> Include questions</label>
+    </div>
+    <p id="passageSummary"></p>
+    <pre tabindex="0" aria-label="Text to insert"></pre>
+    <div><small>Ctrl+Z to undo</small> <button id="insertPassages" type="button">Insert at cursor</button></div>
+  </div>
 </dialog>
 <dialog id="resumeTurnsDialog" aria-labelledby="resumeTurnsHeading">
   <h2 id="resumeTurnsHeading">Resume a prompt edit</h2>
@@ -864,7 +871,7 @@
     <button id="backToHistory" type="button" class="dialog-close" aria-label="Back to history" title="Back to history (Esc)" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
     <h2 id="historyHeading">Prompt history</h2>
     <button id="historyExpand" type="button" class="side-small" hidden>Expand preview</button>
-    <button id="exchangeInChat" type="button" hidden>Show in conversation</button>
+    <button id="exchangeInChat" type="button" hidden>Open in chat ↗</button>
     <button id="closePromptHistory" type="button" class="dialog-close" aria-label="Close prompt history" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
   <div class="history-search">
@@ -874,15 +881,20 @@
       <option value="prompts" selected>Prompts</option>
       <option value="replies">Replies</option>
     </select>
-    <label><input type="checkbox" id="historyWhole"> Whole word</label>
-    <label title="Match every term in the same prompt or reply, in any order"><input type="checkbox" id="historyAllWords"> All words</label>
-    <button id="resetHistorySearch" type="button" class="side-small">Reset</button>
+    <button id="historyMatch" type="button" aria-controls="historyOptions" aria-expanded="false">Match options</button>
+    <div id="historyOptions" hidden>
+      <label><input type="checkbox" id="historyWhole"> Whole word</label>
+      <label title="Match every term in the same prompt or reply, in any order"><input type="checkbox" id="historyAllWords"> All words</label>
+    </div>
+  </div>
+  <div class="history-stats">
+    <div id="historyCount" role="status"></div>
+    <button id="resetHistorySearch" type="button" class="side-small" hidden>Reset</button>
   </div>
   <div class="exchange-actions" id="turnLookup" hidden>
     <button id="goToPromptNumber" type="button">Go to turn</button>
     <label><input id="literalTurnSearch" type="checkbox"> Search as text</label>
   </div>
-  <div id="historyCount" role="status"></div>
   <div id="historyMatches" role="listbox" aria-label="Sent prompts, newest first" tabindex="0"></div>
   <button type="button" id="historyMore" hidden>Load older prompts</button>
   <div id="historyVersion" class="exchange-actions" hidden>
@@ -911,12 +923,14 @@
       <div id="exchangePrompt"></div>
       <div class="exchange-actions exchange-reply-heading">
         <h3>CodeFactory</h3>
-        <button id="exchangeQuote" type="button" disabled aria-keyshortcuts="Alt+Enter" title="Quote reply in the draft (Alt+Enter)">Quote reply</button>
-        <button id="exchangeQuoteSelection" type="button" hidden>Quote selection</button>
-        <button id="exchangeCopy" type="button" disabled>Copy reply</button>
+        <button id="exchangeCopy" type="button" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-copy"/></svg><span>Copy reply</span></button>
       </div>
       <div id="exchangeReply" class="reply-markdown"></div>
       <div id="exchangeNotice" role="status"></div>
+    </div>
+    <div class="exchange-actions exchange-footer">
+      <button id="exchangeQuoteSelection" type="button" hidden>Quote selection</button>
+      <button id="exchangeQuote" type="button" disabled aria-keyshortcuts="Alt+Enter" title="Quote reply in the draft (Alt+Enter)">Quote reply</button>
     </div>
   </div>
   <div class="history-actions">
@@ -1111,7 +1125,7 @@
   <span class="resource-tokens">Tokens</span>
   <div class="resource-totals">
     <span class="resource-bulk"><span><small class="scope-save">Saves immediately</small></span></span>
-    <span class="resource-summary" role="status"><strong>This chat<small class="scope-save">Apply to chat</small></strong><span id="resourceChatTokens"></span></span>
+    <span class="resource-summary" role="status"><strong>This chat<small class="scope-save">Apply changes below</small></strong><span id="resourceChatTokens"></span></span>
   </div>
 </template>
 <template id="desktopMailIcon"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-conversations"/></svg></template>
@@ -1134,8 +1148,8 @@
   </select>
   <div class="model-filter-row"></div>
   <details id="modelLimits"><summary id="modelLimitHeading">Minimum token limits</summary>
-    <label>Usable input <input type="text" id="modelMinInput" size="6" placeholder="64K"></label>
-    <label>Reply <input type="text" id="modelMinReply" size="6" placeholder="4K"></label>
+    <label>Usable input <input type="text" id="modelMinInput" size="6" placeholder="e.g. 64K"></label>
+    <label>Reply <input type="text" id="modelMinReply" size="6" placeholder="e.g. 4K"></label>
     <small id="modelLimitStatus" role="status"></small>
   </details>
   <small id="modelCapacityDetail"></small>
@@ -1168,8 +1182,8 @@
     </label>
     <button class="settings-row settings-link" id="routerSettings" type="button" aria-haspopup="dialog" aria-controls="routerDialog" disabled>Router settings<span class="disclosure-arrow" aria-hidden="true"></span></button>
     <h4>Integrations</h4>
-    <button class="settings-row settings-link" id="mcpSettings" type="button" aria-haspopup="dialog" aria-controls="mcpDialog" disabled>MCP servers<span class="disclosure-arrow" aria-hidden="true"></span></button>
-    <button class="settings-row settings-link" id="adoSettings" type="button" aria-haspopup="dialog" aria-controls="adoDialog" disabled>Azure DevOps<span class="disclosure-arrow" aria-hidden="true"></span></button>
+    <button class="settings-row settings-link" id="mcpSettings" type="button" aria-haspopup="dialog" aria-controls="mcpDialog" disabled>MCP servers<small class="settings-summary" id="mcpSummary"></small><span class="disclosure-arrow" aria-hidden="true"></span></button>
+    <button class="settings-row settings-link" id="adoSettings" type="button" aria-haspopup="dialog" aria-controls="adoDialog" disabled>Azure DevOps<small class="settings-summary" id="adoSummary"></small><span class="disclosure-arrow" aria-hidden="true"></span></button>
   </section>
   <section id="settingsFiles" class="settings-group" aria-labelledby="settingsFilesHeading" hidden>
     <h3 id="settingsFilesHeading" hidden>Files</h3>
@@ -1232,6 +1246,7 @@
       <button id="settings-install" type="button" hidden>Restart to update</button>
     </div>
     <p id="desktop-update-status" role="status"></p>
+    <small id="updateChecked" hidden></small>
     <button type="button" id="offeredNotes" hidden></button>
     <span id="notesError" role="status"></span>
   </section>

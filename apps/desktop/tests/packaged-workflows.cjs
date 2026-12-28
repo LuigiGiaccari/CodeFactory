@@ -384,7 +384,9 @@ async function main() {
     await peer.locator("#workspaceFilterBack").click();
     await peer.locator("#workspaceJump").click();
     const waitingOption=peer.locator('#workspaceJumpList [role=option]:has([data-status="waiting"])');
-    await waitingOption.getByText("Approval needed",{exact:true}).waitFor();
+    const approvalBadge=waitingOption.locator(".jump-open");
+    await approvalBadge.waitFor();
+    assert.match(await approvalBadge.innerText(),/^(?:Current|Tab \d+) · Approval needed$/);
     assert.equal(await waitingOption.count(),1);
     await peer.locator("#workspaceJumpInput").press("Escape");
     await clickTool(peer,"#reviewActivity");

@@ -94,7 +94,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.deepEqual(calls,[]);
     await filter.selectOption("all");
     await rows.nth(1).waitFor();
-    assert.match(await first.locator(".agenda-readiness").innerText(),/^Overdue · (Ready|Busy|Chat closed)$/);
+    assert.match(await first.locator(".agenda-details strong + .agenda-readiness").innerText(),/^(Ready|Busy|Chat closed)$/);
+    assert.ok(await first.locator(".agenda-consequence").isVisible());
     assert.ok(await first.locator(".agenda-readiness").evaluate(el=>getComputedStyle(el,"::before").content.includes("⚠")));
     assert.equal(await rows.last().locator(".agenda-readiness").innerText(),"Ready");
     const days=manager.locator("#workspaceScheduleList h3");
@@ -108,9 +109,10 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.ok(await rows.evaluateAll(items=>items.every(row=>{
       const bounds=selector=>row.querySelector(selector).getBoundingClientRect();
       const left=bounds(".agenda-details strong").left;
-      return bounds(".agenda-readiness").top>=bounds("time").bottom &&
+      return (row.querySelector("time.overdue") ? row.querySelector(".agenda-details .agenda-readiness") :
+        bounds(".agenda-readiness").top>=bounds("time").bottom) &&
         left===bounds(".schedule-prompt").left && left===bounds(".agenda-meta small").left;
-    })),"Readiness sits under the time and the title, message and recurrence line up");
+    })),"Overdue readiness follows the title and upcoming readiness sits under the time");
     const query=manager.locator("#workspaceScheduleQuery"), readiness=manager.locator("#workspaceScheduleReadiness");
     assert.equal(await query.getAttribute("placeholder"),"Search follow-ups");
     await query.focus();
@@ -168,7 +170,7 @@ module.exports = async function workspaceSchedules(executablePath) {
       });
     } finally { await app.evaluate(()=>{globalThis.resumeScheduleScan();delete globalThis.resumeScheduleScan;}); }
     await first.filter({hasText:"Weekly release"}).waitFor();
-    assert.match(await first.innerText(),/Delivery[\s\S]+Overdue[\s\S]+3 runs remaining/);
+    assert.match(await first.innerText(),/Delivery[\s\S]+\d+[mhd] late[\s\S]+3 runs remaining/);
     assert.equal(await first.locator("time").getAttribute("datetime"),new Date(overdue.nextAt).toISOString());
     await first.getByRole("button",{name:"Inspect without sending",exact:true}).waitFor();
     await first.getByRole("button",{name:"Run now",exact:true}).waitFor();
@@ -284,6 +286,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     await message.fill("Review the weekly release report.");
     await runs.fill("1");
     assert.ok(await interval.isDisabled());
+    assert.ok(await interval.isHidden());
+    assert.equal(await manager.locator("#scheduleRepeat").inputValue(),"once");
     await runs.fill("4");
     await interval.fill("60");
     const next=await page.evaluate(()=>{

@@ -10,6 +10,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
   const prompt=page.locator("#prompt"),expand=page.locator("#expandPrompt"),model=page.locator("#models");
   const starters=page.locator("#starterActions");
   await starters.waitFor();
+  assert.ok(await starters.evaluate(node=>node.getBoundingClientRect().top>=document.getElementById("composer").getBoundingClientRect().bottom));
   assert.equal(await page.locator("#starterHeading > strong").textContent(),"What would you like to work on?");
   assert.equal(await starters.locator("button svg[aria-hidden=true]").count(),3);
   assert.ok(await starters.locator("button").evaluateAll(buttons=>buttons.every(button=>
@@ -176,14 +177,10 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await page.locator('[data-model="sample"] .model-limit').filter({hasText:"Limit unknown"}).waitFor();
     await page.locator('[data-model="unpriced"] .model-fit').filter({hasText:"Draft too large"}).waitFor();
     const priced = page.locator('[data-model="sample"] .model-choice');
-    assert.ok(await page.locator('[data-model="quick-edit"] .model-price').evaluate(el=>{
-      const label=document.createRange();
-      label.selectNodeContents(el);
-      const box=el.getBoundingClientRect(), text=label.getBoundingClientRect();
-      return el.dataset.tier==="free" && el.textContent==="Free" && text.width>0 &&
-        Math.abs(text.left+text.width/2-box.left-box.width/2)<=1;
-    }),
-    "Free refers to both input and output.");
+    const free=page.locator('[data-model="quick-edit"]');
+    assert.equal(await free.locator(".model-free").textContent(),"Free");
+    assert.deepEqual(await free.locator(".model-price[data-tier=free] .model-rate span").allTextContents(),["0","0"],
+      "Confirmed free rates line up with the In and Out headings");
     assert.equal(await priced.locator(".model-price").getAttribute("title"),"USD 1 / 2 input / output per million tokens");
     assert.match(await priced.locator(".model-draft-cost").textContent(),/USD .+ input/);
     const replyEstimate=page.locator("#replyEstimate");

@@ -69,9 +69,20 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await page.waitForFunction(()=>{
       const bounds=document.querySelector("#chat").getBoundingClientRect();
       const command=document.querySelector(".work-command[data-failed]");
-      return command.querySelector(".work-output").getBoundingClientRect().top>=bounds.top &&
+      return command.querySelector(".work-exit").getBoundingClientRect().top>=bounds.top &&
         command.querySelector(".work-invocation").getBoundingClientRect().bottom<=bounds.bottom;
     });
+    assert.ok(await work.locator(".work-output").first().isHidden());
+    const raw=work.getByRole("button",{name:"Raw output",exact:true}).first();
+    assert.equal(await raw.getAttribute("aria-expanded"),"false");
+    assert.ok(await work.locator(".work-command[data-failed] .work-stream").first().isHidden());
+    await raw.click();
+    assert.equal(await raw.getAttribute("aria-expanded"),"true");
+    assert.ok(await work.locator(".work-output").first().isVisible());
+    assert.equal(await work.locator(".work-output").first().innerText(),"Build incomplete");
+    await raw.click();
+    assert.equal(await raw.getAttribute("aria-expanded"),"false");
+    assert.ok(await work.locator(".work-output").first().isHidden());
     await work.locator("summary").click({position:{x:12,y:12}});
     await chat.evaluate(el=>{el.style.maxHeight="";});
     await jump.click();
@@ -94,7 +105,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
       const links=panel.querySelector(".work-links").getBoundingClientRect();
       return failed.top>=viewport.top-1 && links.bottom<=viewport.bottom+1;
     }),"The first diagnostic, command and related files fit in the restored viewport");
-    assert.ok(await command.evaluate(button=>button.previousElementSibling.matches("pre.work-output")));
+    assert.ok(await command.evaluate(button=>button.parentElement.querySelector(".work-output").getBoundingClientRect().top>=button.getBoundingClientRect().bottom));
     assert.ok(await command.evaluate(button=>{
       const target=button.querySelector("code > span:last-child");
       return target.textContent==="harbor-nightly" && target.clientWidth>=target.scrollWidth &&

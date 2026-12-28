@@ -74,6 +74,35 @@ function tabCaptionOptions(titles,compact) {
   return options;
 }
 
+// The sidebar may have more neighbors than the tab strip. Apply the same
+// collision checks to the entire list, including titles with shared verbs.
+function sidebarCaptions(titles) {
+  const compact=compactTabTitles(titles,new Map(titles.map(title=>[title,""])));
+  const result=new Map();
+  for (const [title,options] of tabCaptionOptions(titles,compact)) {
+    const pair=options.find(option=>option.split(" ").length===2);
+    const distinctive=options.find(option=>!option.includes(" "));
+    const label=pair && pair.length<=14 ? pair : distinctive || pair;
+    if (label && label.length<title.length) result.set(title,label);
+  }
+  return result;
+}
+
+// Prefer a distinctive hit in a collapsed group. Keep the actual hit object
+// so activation always navigates to the displayed excerpt.
+function chatSearchPreviews(groups) {
+  const uses=new Map(), previews=new Map();
+  const signature=({snippet})=>[snippet.prefix,snippet.match,snippet.suffix].join("").toLowerCase();
+  for (const group of groups)
+    for (const text of new Set(group.matches.map(signature))) uses.set(text,(uses.get(text)||0)+1);
+  for (const group of groups) {
+    if (!group.matches.length) continue;
+    const distinct=group.matches.find(hit=>uses.get(signature(hit))===1);
+    previews.set(group,{hit:distinct || group.matches[0],repeated:!distinct});
+  }
+  return previews;
+}
+
 // Keep short word pairs (such as "east pier") together at an ellipsis.
 // Each piece includes its own separators so textContent stays lossless.
 function titlePieces(text) {
@@ -87,7 +116,9 @@ function titlePieces(text) {
   return parts;
 }
 
-function setConversationTitle(label,title,prefix="") {
+function setConversationTitle(label,title,prefix="",caption) {
+  if (caption) label.dataset.caption=caption;
+  else delete label.dataset.caption;
   if (label.textContent===title && (label.querySelector(".side-title-prefix")?.textContent || "")===prefix &&
       label.querySelector(".title-words")) return;
   const parts=[];
@@ -432,7 +463,7 @@ function reviewLineExcerpts(text,hits,context) {
 }
 
 if (typeof module !== "undefined") module.exports = {matchesWorkspaceRule,reviewLineExcerpts,reviewLineMatches,filterConversationRows,conversationSearchTargets,groupActivity,
-  conversationTitlePrefixes,compactTabTitles,tabCaptionOptions,titlePieces,conversationStatus,archiveBreadcrumbs};
+  conversationTitlePrefixes,compactTabTitles,tabCaptionOptions,sidebarCaptions,chatSearchPreviews,titlePieces,conversationStatus,archiveBreadcrumbs};
 
 function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapshot,closeDrawer,openArchive,openMessageSearch) {
   const groups = by("sideGroups"), local = by("sideLocalHistory");
@@ -786,7 +817,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
           by("sideOrganizeStatus").textContent = error.message;
         }
       };
-      item.append(name,location,restore);
+      item.append(sidebarGlyph("icon-archive"),name,location,restore);
       return item;
     }));
   }
@@ -1954,7 +1985,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     // Keep controls connected during background refreshes so keyboard focus
     // and a pointer-down on a conversation survive metadata updates.
     const existing = new Map([...list.children].map(item=>[item.dataset.key,item]));
-    const prefixes = conversationTitlePrefixes(rows.map(row=>row.title || "New conversation"));
+    const titles=rows.map(row=>row.title || "New conversation");
+    const prefixes=conversationTitlePrefixes(titles), captions=sidebarCaptions(titles);
     for (const [index,row] of rows.entries()) {
       const activeList = !row.sessionId;
       const key = activeList ? String(row.windowId) : JSON.stringify([row.folder,row.treeId,row.sessionId,row.projectId,row.archived]);
@@ -1973,7 +2005,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       }
       const open = item.firstElementChild, title = row.title || "New conversation";
       const name = open.querySelector(".side-title");
-      setConversationTitle(name,title,prefixes.get(title));
+      setConversationTitle(name,title,prefixes.get(title),captions.get(title));
       open.setAttribute("aria-label",title);
       if (row.currentWindow) open.setAttribute("aria-current","true");
       else open.removeAttribute("aria-current");

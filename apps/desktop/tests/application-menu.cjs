@@ -40,7 +40,7 @@ module.exports = async function checkApplicationMenu(app, page) {
     const compact=await settings.boundingBox();
     await picker.selectOption("settingsAppearance");
     const full=await settings.boundingBox();
-    assert.ok(compact.height<full.height && Math.abs(compact.y-full.y)<1);
+    assert.ok(Math.abs(compact.height-full.height)<1 && Math.abs(compact.y-full.y)<1,"Settings keeps its footprint across categories");
     const themes = settings.getByRole("group",{name:"Theme",exact:true});
     const placement = settings.getByRole("group",{name:"Tool placement",exact:true});
     assert.ok((await themes.boundingBox()).y < (await placement.boundingBox()).y);

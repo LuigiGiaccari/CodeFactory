@@ -173,6 +173,7 @@ function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, 
     return run(async () => {
       set("checking", automatic ? "" : "Checking GitHub Releases…");
       const update = await checkUpdate("desktop-windows", currentVersion);
+      state={...state,checkedAt:Date.now()};
       if (!update.available) return set("current", automatic ? "" : `CodeFactory ${currentVersion} is up to date.`);
       state={...state,offeredVersion:update.version};
       if (!destination) return set("available", `CodeFactory ${update.version} is available. Automatic installation requires the packaged Windows x64 Desktop.`);

@@ -43,6 +43,10 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.deepEqual(await legend.allTextContents(),["Output","Unclassified"]);
   const chart=section.locator("#inferenceChart");
   await section.locator("#unknownBreakdown").waitFor();
+  const explanation=section.locator("#unknownBreakdown summary").first();
+  await explanation.click();
+  assert.ok(await section.locator("#unknownBreakdown").evaluate(node=>node.open && node.innerText.length>24));
+  await explanation.click();
   assert.match(await section.locator(".usage-legend .mix-unknown").evaluate(el=>getComputedStyle(el).backgroundImage),/repeating-linear-gradient/);
   const range=section.locator("#visibleInferences");
   await range.filter({hasText:/–370 in view/}).waitFor();
@@ -73,6 +77,14 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
     return tint(2)!==tint(1) && tint(2)===tint(6);
   }),"Selected call has a consistent, distinct column");
   assert.match(await comparison.textContent(),/Pinned #370.*Selected #271.*Tokens.*Duration.*Unknown.*Cost/);
+  assert.ok(await comparison.locator(".numeric-change").count()>=1);
+  assert.ok(await comparison.locator(".category-change").count()>=2);
+  await comparison.evaluate(grid=>grid.scrollIntoView({block:"start"}));
+  assert.ok(await comparison.evaluate(grid=>{
+    const nav=document.querySelector("#callNavigation").getBoundingClientRect();
+    const title=document.querySelector(".insights-titlebar").getBoundingClientRect();
+    return nav.top>=title.bottom-1 && grid.firstElementChild.getBoundingClientRect().top>=nav.bottom-1;
+  }),"Call navigation and comparison headings stay clear of the title bar");
   await comparison.getByRole("button",{name:"Swap calls"}).click();
   assert.match(await comparison.textContent(),/Pinned #271.*Selected #370/);
   await comparison.getByRole("button",{name:"Swap calls"}).click();

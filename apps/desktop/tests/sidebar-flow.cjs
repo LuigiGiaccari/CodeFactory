@@ -204,6 +204,17 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     const peerSession = await actions.getAttribute("data-actions-for");
     const peerRow = page.locator('[data-session-id="'+peerSession+'"]');
     const rowControls = page.locator(".side-session-row").filter({has:peerRow});
+    const savedSize=await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getContentSize());
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(960,720));
+    await page.waitForFunction(()=>innerWidth===960);
+    await peerRow.hover();
+    assert.ok(await rowControls.locator(".side-quick-pin").isHidden());
+    await actions.click();
+    await page.locator("#sidePinAction:focus").waitFor();
+    await page.keyboard.press("Escape");
+    // Wide lists also expose a direct pin action for pointer users.
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1440,900));
+    await page.waitForFunction(()=>innerWidth===1440);
     const pin = rowControls.getByRole("button",{name:"Pin A second workspace conversation",exact:true});
     await page.locator("#prompt").focus();
     await page.locator("#prompt").hover();
@@ -216,6 +227,8 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await peerRow.hover();
     await rowControls.getByRole("button",{name:"Unpin A second workspace conversation",exact:true}).click();
     await page.locator('#sideSessionList [data-session-id="'+peerSession+'"]').waitFor();
+    await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),savedSize);
+    await page.waitForFunction(w=>innerWidth===w,savedSize[0]);
     assert.equal(await page.locator("#sessions").inputValue(),saved);
 
     await peerRow.click({button:"right"});

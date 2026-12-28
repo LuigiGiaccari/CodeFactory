@@ -305,11 +305,12 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     quoteExchange.onclick=()=>insertQuote(message.reply);
     quoteSelection.onclick=()=>insertQuote(selectedReply());
     if (quoteOnLoad===ticket) quoteExchange.click();
-    copy.textContent=message.truncated ? "Copy preview" : "Copy reply";
+    const copyLabel=copy.querySelector("span");
+    copyLabel.textContent=message.truncated ? "Copy preview" : "Copy reply";
     copy.onclick=async()=>{
       try {
         await window.codefactory.copyText(message.reply);
-        if (ticket===message.ticket) copy.textContent="Copied";
+        if (ticket===message.ticket) copyLabel.textContent="Copied";
       } catch {
         if (ticket===message.ticket) notice.textContent="Could not copy. Select the reply text to copy manually.";
       }
@@ -476,7 +477,18 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     count.textContent=error || (single ? "1 prompt" : matches ? rows.length+" of "+total(session)+" prompts · Newest first" :
       session.ticket ? "Searching…" : older ? "No matches in the prompts loaded so far." : "No matching prompts.");
   }
+  const match=by("historyMatch"), options=by("historyOptions");
+  match.onclick=()=>{
+    options.hidden=!options.hidden;
+    match.setAttribute("aria-expanded",String(!options.hidden));
+  };
+  function showCriteria() {
+    const active=Number(whole.checked)+Number(allWords.checked);
+    match.textContent="Match options"+(active ? " ("+active+")" : "");
+    by("resetHistorySearch").hidden=!query.value && scope.value==="prompts" && !active;
+  }
   function reset(saved) {
+    showCriteria();
     clearTimeout(timer);
     returnIndex=undefined;
     wanted=saved?.message;
@@ -499,6 +511,8 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     scope.value=saved?.scope || "prompts";
     whole.checked=!!saved?.whole;
     allWords.checked=!!saved?.all;
+    if (!options.hidden) match.click();
+    showCriteria();
     updateSearchLabel();
     query.focus();
     if (saved) {query.select();return reset(saved);}

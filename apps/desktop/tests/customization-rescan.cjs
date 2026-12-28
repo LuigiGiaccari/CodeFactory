@@ -38,7 +38,8 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     assert.match(await dialog.locator("#resourceChatTokens").textContent(),/~[\d,]+ tokens in chat/);
     const workspaceSummary=await dialog.locator(".resource-bulk").boundingBox();
     const chatSummary=await dialog.locator(".resource-summary").boundingBox();
-    assert.ok(chatSummary.x>=workspaceSummary.x+workspaceSummary.width && chatSummary.y===workspaceSummary.y);
+    assert.ok(chatSummary.y>=workspaceSummary.y+workspaceSummary.height && chatSummary.x===workspaceSummary.x);
+    assert.ok(await dialog.locator(".resource-demand-key").first().isVisible());
     assert.deepEqual(await dialog.locator(".resource-columns > *").allTextContents(),["Instructions","Tokens","Workspace","In chat"]);
     const bulk=dialog.getByRole("checkbox",{name:"Enable all skills in this workspace"});
     const aligned=async()=>{

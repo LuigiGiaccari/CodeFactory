@@ -211,14 +211,14 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await progress.innerText(),"0 of 2 reviewed");
     assert.ok(await find.isHidden());
     const skip=page.locator("#diffNextUnreviewed");
-    assert.equal(await skip.innerText(),"↩ First file");
+    assert.equal(await skip.innerText(),"↩ Go to first");
     assert.match(await skip.getAttribute("title"),/east\/guide.md/);
     for (const path of ["east/guide.md","west/guide.md"]) {
       await skip.press("Enter");
       await page.locator('#projectDiffList [aria-current][data-path="'+path+'"]').waitFor();
       assert.equal(await progress.innerText(),"0 of 2 reviewed","Skipping a patch leaves it unreviewed");
     }
-    await page.locator("#diffProgress").getByRole("button",{name:"Review & next",exact:true}).click();
+    await page.locator("#diffProgress").getByRole("button",{name:"Mark reviewed & go to first",exact:true}).click();
     await page.locator('#projectDiffList [aria-current][data-path="east/guide.md"]').waitFor();
     assert.equal(await progress.innerText(),"1 of 2 reviewed");
     await page.locator("#diffUndoReviewedNext").click();
@@ -257,6 +257,14 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await find.press("Enter");
     await expectCount("2 of 2 · 2 patches");
     assert.equal(await currentText(),"Item 22");
+    const removedLine=page.locator("#projectDiffReview .diff-remove").filter({hasText:"Item 22"});
+    await removedLine.waitFor();
+    assert.ok(await removedLine.evaluate(row=>{
+      const [oldLine,newLine,sign,code]=row.children;
+      const number=oldLine.getBoundingClientRect();
+      return oldLine.textContent==="22" && number.width>0 && !newLine.getClientRects().length &&
+        sign.textContent==="-" && sign.getBoundingClientRect().right<number.left && number.right<code.getBoundingClientRect().left;
+    }),"Docked deletions keep the sign, old line number and source on separate tracks");
     await setFilters({kind:"staged"});
     await expectCount("1 of 1 · 1 file");
     assert.equal(await page.locator("#projectDiffList [aria-current]").getAttribute("data-kind"),"staged");
@@ -300,12 +308,12 @@ module.exports=async function diffLinesAndJobs(executablePath) {
       return tops.length===3 && Math.max(...tops)-Math.min(...tops)<2;
     });
     assert.ok(await jump.evaluate(button=>{
-      const sign=button.nextElementSibling;
-      return button.previousElementSibling.getBoundingClientRect().right<button.getBoundingClientRect().left &&
-        button.previousElementSibling.getClientRects().length>0 &&
-        sign.getBoundingClientRect().left>button.getBoundingClientRect().right &&
-        button.getAttribute("aria-description").endsWith(" · New 111");
-    }),"Docked diff separates the Old and New gutters and retains the sign");
+      const sign=button.nextElementSibling, number=button.getBoundingClientRect();
+      return !button.previousElementSibling.getClientRects().length && number.width>0 &&
+        sign.textContent==="+" && sign.getBoundingClientRect().right<number.left &&
+        number.right<sign.nextElementSibling.getBoundingClientRect().left &&
+        button.getAttribute("aria-description")==="Old — · New 111";
+    }),"Docked additions keep a separate sign and one linked number, with both coordinates accessible");
     const drawer=page.locator("#projectToolDrawer");
     const sideWidth=(await drawer.boundingBox()).width;
     await page.getByRole("button",{name:"Expand diff",exact:true}).click();
@@ -318,7 +326,8 @@ module.exports=async function diffLinesAndJobs(executablePath) {
       const number=button.getBoundingClientRect(), sign=button.nextElementSibling.getBoundingClientRect();
       const code=button.nextElementSibling.nextElementSibling.getBoundingClientRect();
       const [oldLabel,newLabel,actions]=button.closest(".diff-section").querySelector(".diff-columns").children;
-      return sign.left-number.right>=6 && code.left-sign.right>=6 &&
+      const old=button.previousElementSibling.getBoundingClientRect();
+      return old.width>0 && old.right<number.left && sign.left-number.right>=6 && code.left-sign.right>=6 &&
         Math.abs(newLabel.getBoundingClientRect().right-number.right)<1 &&
         Math.abs(oldLabel.getBoundingClientRect().right-button.previousElementSibling.getBoundingClientRect().right)<1 &&
         Math.abs(actions.getBoundingClientRect().left-code.left)<1;

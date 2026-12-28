@@ -70,9 +70,15 @@ module.exports = async function verifyProjects(app,page,home) {
       return box.height>0 && box.top>=bounds.top && box.bottom<=bounds.bottom;
     });
   }),"Both project chat routes fit above the fold at 800 × 560");
+  await page.locator('#projectJump [aria-controls="projectChatSearch"]').click();
+  assert.ok(await page.locator("#projectChatSearch").evaluate(input=>document.activeElement===input &&
+    input.getBoundingClientRect().top>=document.querySelector("#projectJump").getBoundingClientRect().bottom));
+  await page.locator('#projectJump [aria-controls="projectFolders"]').click();
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1180,720));
   await page.waitForFunction(()=>innerWidth===1180);
   assert.notEqual(await selectedProject.evaluate(node=>getComputedStyle(node).boxShadow),"none");
+  assert.ok(await page.locator("#projectSearchFilters").isHidden());
+  await page.locator("#projectFilterToggle").click();
   await page.getByLabel("Search location",{exact:true}).waitFor();
   await projects.getByRole("button",{name:"Rename project Draft bench",exact:true}).press("Enter");
   const rename = page.locator("#sideNameDialog");
