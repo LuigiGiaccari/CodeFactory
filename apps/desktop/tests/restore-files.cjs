@@ -56,7 +56,7 @@ exports.verify=async function verify(page,workspace,engineHome) {
   await page.locator("#restartNew").press("ArrowRight");
   assert.ok(await page.locator("#restartSummary").isChecked());
   assert.ok(await page.locator("#summarizeThrough").isVisible());
-  assert.equal(await page.locator("#summarizeThrough").textContent(),"Summarize in this chat");
+  assert.equal(await page.locator("#summarizeThrough").textContent(),"Summarize all 2 turns");
   assert.ok(await page.locator("#restoreDiff").isHidden());
   assert.ok(await page.locator("#forkRestore").isHidden());
   await page.locator("#restartSummary").press("ArrowLeft");

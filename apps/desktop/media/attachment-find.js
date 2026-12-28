@@ -145,10 +145,14 @@ function createAttachmentFind(by,dialog,requestCounts) {
     if (!matchLine || openSource.disabled || !pre) return;
     const saved=target,text=pre.textContent.split(/\r\n?|\n/)[matchLine-(location.startLine||1)];
     if (!text) return;
+    // The first and last preview lines may contain only the selected
+    // characters. Interior lines still need to match the complete disk line.
+    const startColumn=line===location.startLine ? location.startColumn : undefined;
+    const endColumn=line===location.endLine ? location.endColumn : undefined;
     verify=action=>{
       const previous=target;
       openSource.disabled=copy.disabled=true;
-      document.dispatchEvent(new CustomEvent("verify-attachment-line",{detail:{path,repository,line:previous.line,text,
+      document.dispatchEvent(new CustomEvent("verify-attachment-line",{detail:{path,repository,line:previous.line,text,startColumn,endColumn,
         done:(matches,context={})=>{
           if (previous!==target || !dialog.open) return;
           openSource.disabled=copy.disabled=false;

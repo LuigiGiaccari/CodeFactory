@@ -1001,7 +1001,8 @@ function createAttachmentChips(by, post, review) {
       if (!candidate && !selected.excerptParts && selected.path) {
         const version=findVersion;
         document.dispatchEvent(new CustomEvent("verify-attachment-line",{detail:{path:selected.path,
-          repository:selected.repository,line:selected.startLine,text:by("attachmentText").textContent,done:matches=>{
+          repository:selected.repository,line:selected.startLine,startColumn:selected.startColumn,endColumn:selected.endColumn,
+          text:by("attachmentText").textContent,done:matches=>{
             if (!dialog.open || version!==findVersion || matches.length!==1 || matches[0]===selected.startLine) return;
             const follow=document.createElement("button"), line=matches[0];
             follow.type="button";

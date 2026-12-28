@@ -560,7 +560,7 @@
     } catch {done([]);}
   });
   document.addEventListener("verify-attachment-line",async event=>{
-    const {path,repository,line,text,done}=event.detail;
+    const {path,repository,line,text,startColumn,endColumn,done}=event.detail;
     if (!workspaceKey || repository && !previewRoots.has(repository)) return done([]);
     try {
       const block=text.replace(/[\r\n]+$/,"").split(/\r\n?|\n/);
@@ -568,8 +568,8 @@
         page:{startLine:Math.max(1,line-25),endLine:line+24+block.length}});
       const rows=file.text.split(/\r\n?|\n/), first=file.firstLine||1, context={};
       const found=[];
-      rows.forEach((value,i)=>{
-        if (value!==block[0] || !block.every((s,k)=>s===rows[i+k])) return;
+      rows.forEach((_,i)=>{
+        if (!block.every((s,k)=>s===rows[i+k]?.slice(k===0?startColumn:0,k===block.length-1?endColumn:undefined))) return;
         found.push(i+first);
         context[i+first]=[rows[i-1],rows[i+block.length]].map(s=>s?.trim().slice(0,68)||"…").join("  →  ");
       });

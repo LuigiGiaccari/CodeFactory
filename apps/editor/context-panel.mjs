@@ -1017,6 +1017,8 @@ export function contextPanel(api,getEngine,post) {
             const sourceLocation=api.readAttachmentSource && !isDiff(item) && item.kind!=="missing"
               ? {path:source?.path ?? item.sourcePath,repository:source?.repository,
                   startLine:item.startLine ?? 1,endLine:item.endLine,excerptParts:item.excerptParts,
+                  ...(source?.startColumn && {startColumn:source.startColumn}),
+                  ...(source?.endColumn!==undefined && {endColumn:source.endColumn}),
                   trimRanges:priorTrim(item)?.spans} : undefined;
             if (sourceLocation && item.excerptSource && item.excerptParts) {
               const lines=item.text.match(/[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$/g) || [];
