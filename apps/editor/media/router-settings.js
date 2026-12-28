@@ -37,6 +37,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
         mode(before)+" → "+mode(after))).join(" · ");
   }
   const expanded=new Set();
+  const repositioned=new Map();
   function showChanges() {
     const overview=by("routerChanges");
     for (const section of overview.children) {
@@ -44,6 +45,8 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
       else expanded.delete(section.dataset.target);
     }
     overview.replaceChildren();
+    const details=by("routerReviewDetails"),review=by("routerReviewOrders");
+    details.replaceChildren();
     for (const [key,label,group] of [["conversation","Conversation",selected],["subagents","Subagents",selected?.subagents]]) {
       if (!group || !changed(orders[key],group.priority)) continue;
       const before=group.priority.length ? group.priority : group.defaultOrder;
@@ -54,10 +57,15 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
       summary.open=expanded.has(key);
       summary.append(heading);
       const ranks=document.createElement("div");
-      const moves=[];
+      const moves=[],shifts=[];
+      const common=before.filter(id=>after.includes(id));
+      const reordered=after.filter(id=>before.includes(id));
       for (const id of new Set([...before,...after])) {
         const from=before.indexOf(id)+1, to=after.indexOf(id)+1;
-        if (from!==to) moves.push(displayName(id)+" "+(from || "Added")+" → "+(to || "Removed"));
+        if (from===to) continue;
+        const direct=repositioned.get(key);
+        const automatic=from && to && (direct?.size ? !direct.has(id) : common.indexOf(id)===reordered.indexOf(id));
+        (automatic ? shifts : moves).push(displayName(id)+" "+(from || "Added")+" → "+(to || "Removed"));
       }
       const added=after.filter(id=>!before.includes(id)).length;
       const removed=before.filter(id=>!after.includes(id)).length;
@@ -66,7 +74,20 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
       heading.textContent=label+(firstChanged ? " first · "+(displayName(before[0]) || "None")+" → "+(displayName(after[0]) || "None") : "")+
         " · "+(counts.join(", ") || "Order mode changed");
       ranks.textContent=moves.join(" · ") || "Same ranking · Mode changed";
+      if (shifts.length) {
+        const adjusted=document.createElement("div");
+        adjusted.textContent="Automatic rank shifts · "+shifts.join(" · ");
+        ranks.append(adjusted);
+      }
       summary.append(ranks);
+      const reviewHeading=document.createElement("h3");
+      reviewHeading.textContent=heading.textContent;
+      details.append(reviewHeading);
+      for (const change of [...moves,...(shifts.length ? ["Automatic rank shifts",...shifts] : [])]) {
+        const line=document.createElement(change==="Automatic rank shifts" ? "strong" : "div");
+        line.textContent=change;
+        details.append(line);
+      }
       if (key!==target.value) {
         const jump=document.createElement("button");
         jump.type="button";
@@ -80,6 +101,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
       revert.onclick=()=>{
         orders[key]=[...group.priority];
         delete removals[key];
+        repositioned.delete(key);
         delete drafts[key];
         render();
         status.textContent=label+" reverted.";
@@ -95,8 +117,24 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
       summary.append(revert);
       overview.append(summary);
     }
-    overview.hidden=!overview.childElementCount;
-    save.textContent=overview.childElementCount===2 ? "Save both orders" : "Save order";
+    review.hidden=overview.hidden=!overview.childElementCount;
+    review.onclick=()=>{
+      const pane=by("routerReviewPane");
+      pane.onclose=()=>list.querySelector("input:checked")?.focus();
+      pane.showModal();
+    };
+    const changedTarget=overview.firstElementChild?.dataset.target;
+    save.textContent=overview.childElementCount===2 ? "Save both orders" : changedTarget ?
+      "Save "+(changedTarget==="conversation"?"Conversation":"Subagents")+" order" : "Save order";
+    let inspect=by("routerInspectPending");
+    if (!inspect) {
+      inspect=document.createElement("button");
+      inspect.type="button";inspect.id="routerInspectPending";
+      save.before(inspect);
+    }
+    inspect.hidden=overview.childElementCount!==1 || changedTarget===target.value;
+    inspect.textContent="Inspect "+(changedTarget==="conversation"?"Conversation":"Subagents");
+    inspect.onclick=()=>{target.value=changedTarget;target.onchange();target.focus();};
     by("routerAutomatic").hidden=by("routerModeHint").hidden=!selected || !orders[target.value].length;
     by("routerResetOrder").hidden=!selected || !orders[target.value].length || !modelGroup().defaultOrder.length ||
       !changed(orders[target.value],modelGroup().defaultOrder);
@@ -224,6 +262,8 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     } else {
       const destination = action === first ? 0 : index + offset;
       order.splice(destination,0,id);
+      if (!repositioned.has(target.value)) repositioned.set(target.value,new Set());
+      repositioned.get(target.value).add(id);
       status.textContent = name + " is now number " + (destination + 1) + ".";
     }
     orders[target.value] = order;
@@ -286,6 +326,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     selected = profile;
     drafts={};
     selections={};
+    repositioned.clear();
     removals={};
     selectedModel = undefined;
     preset.value = profile.id;
@@ -338,11 +379,17 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
   };
   function leaveOrder(action) {
     if (pending?.write) return;
-    if (dirty()) confirmDiscard(dialog, "Discard unsaved model order? "+pendingTargets(), action);
+    if (dirty()) confirmDiscard(dialog, "Discard unsaved model order? "+pendingTargets(), action,"Discard changes",
+      action===closeOrder && !save.disabled ? ()=>{
+        if (save.disabled) return;
+        request(true);
+        if (pending?.write) pending.closeOnSuccess=true;
+      } : undefined);
     else action();
   }
   reload.onclick = () => leaveOrder(() => request(false));
-  close.onclick = () => leaveOrder(() => dialog.close());
+  const closeOrder=()=>dialog.close();
+  close.onclick = () => leaveOrder(closeOrder);
   dialog.oncancel = event => {
     event.preventDefault();
     close.onclick();
@@ -370,7 +417,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     if (typeof message.ticket !== "string" || !message.ticket.startsWith("router-settings-")) return false;
     if (!dialog.open || pending?.ticket !== message.ticket ||
         (message.conversationKey !== undefined && message.conversationKey !== conversationKey)) return true;
-    const {write, changeSuggestion, keep} = pending;
+    const {write, changeSuggestion, keep, closeOnSuccess} = pending;
     pending = undefined;
     if (message.type === "routerSettings" && message.conversationKey === conversationKey) {
       profiles = message.profiles;
@@ -401,6 +448,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
       }
       status.textContent = changeSuggestion ? "Saved. The next prompt suggestion uses this setting." : write ? "Saved. The next routed request uses these settings." : "";
       if (write) estimateDraft();
+      if (closeOnSuccess) {dialog.close();return true;}
       (keep ? target : changeSuggestion ? suggestion : preset).focus();
     } else {
       if (changeSuggestion) suggestion.value = savedSuggestionModel;

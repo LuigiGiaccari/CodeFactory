@@ -314,6 +314,30 @@ test("overdue schedules survive reopening, claim at most once and keep their int
   assert.equal(await engine.scheduledFollowup(scope),null);
 });
 
+test("an individual edit changes only the chosen dispatch and preserves the series clock",async t=>{
+  const {engine,scope,calls,open}=await fixture(t,async ()=>({content:"Done."}));
+  let now=Date.now();
+  t.mock.method(Date,"now",()=>now);
+  const first=now+60000;
+  const original=await engine.scheduleFollowup({...scope,prompt:"Watch",model:"sample",remaining:3,intervalMinutes:10,nextAt:first});
+  const change={...scope,run:2,prompt:"Inspect",expected:original};
+  for (const minute of [0,20])
+    await assert.rejects(engine.editScheduledFollowup({...change,nextAt:first+minute*60000}),/between/);
+  const edited=await engine.editScheduledFollowup({...change,nextAt:first+12*60000});
+  await assert.rejects(engine.editScheduledFollowup({...change,nextAt:first+9*60000}),/changed/);
+  const other=await open();
+  assert.deepEqual(await other.scheduledFollowup(scope),edited);
+  for (const [minute,prompt] of [[0,"Watch"],[12,"Inspect"],[20,"Watch"]]) {
+    const item=await other.scheduledFollowup(scope);
+    assert.equal(item.nextAt,first+minute*60000);
+    assert.equal(item.prompt,prompt);
+    now=item.nextAt;
+    await engine.run({...scope,scheduledId:item.id});
+    assert.equal(calls.at(-1).messages.at(-1).content,prompt);
+  }
+  assert.ok(!await engine.scheduledFollowup(scope));
+});
+
 test("pause invalidates timers across hosts, survives edits and skips missed occurrences on resume",async t=>{
   const {engine,scope,calls,open,home}=await fixture(t,async ()=>({content:"Done."}));
   let now=Date.now();

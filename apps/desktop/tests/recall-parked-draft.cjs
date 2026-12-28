@@ -159,6 +159,10 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await page.locator("#exchangeReply mark").filter({hasText:"Report reviewed."}).waitFor();
     await page.keyboard.press("Escape");
     await historyQuery.waitFor();
+    assert.match(await page.locator("#historyPreview").textContent(),/Report reviewed\./);
+    await page.locator("#historySource").selectOption("sent");
+    assert.equal(await page.locator("#historyPreview").textContent(),history);
+    await page.locator("#historySource").selectOption("edit");
     assert.equal(await page.locator("#historyPreview").textContent(),edited);
     await scope.selectOption("prompts");
     await historyQuery.fill("not in these prompts");

@@ -799,7 +799,7 @@ export function createChatHost(api) {
           const priorityId=preview ? message.priorityId : plan.priorityId;
           const snapshotIds=preview ? gitReviewEvidence.get(message.checkBatch)?.ids : undefined;
           const result=await instance.reviewGit({workspace,sessionId,target:message.target,ref:message.ref,
-            hunkSelection,snapshotIds,priorityId,expandFile:preview && message.expandFile,listRevisions:preview && message.listRevisions===true,
+            hunkSelection,snapshotIds,priorityId,expandFile:preview && message.expandFile,inspectLine:preview && message.inspectLine,listRevisions:preview && message.listRevisions===true,
             preview,selection:preview ? message.selection : plan.selection,revision:preview ? undefined : plan.revision,
             reviewedHunks:remaining ? reviewedHunks : undefined,
             mode,actPermissions:await permissionsForNewTurn(instance),model:message.model || undefined,profile:message.profile || undefined,
@@ -1674,6 +1674,10 @@ export function createChatHost(api) {
   function savePrivateDraft(source,location,composer) {
     return enqueue(async()=>{
       const options={parkedWorkspace:location.workspace};
+      // A named copy gets its own conversation, revision and attachment storage.
+      if (location.copyName) return api.publishFirstDraft({workspace:location.workspace,
+        projectId:location.projectId || null,title:location.copyName},
+        (id,publish)=>context.saveTab(source,composer,source.split(".")[0]+"."+id,publish,{...options,keepSource:true}));
       if (location.sessionId) return context.saveTab(source,composer,source,undefined,options);
       if (source===locationKey()+"."+(sessionId || "new")) throw Error("Use Save draft and close for the current first message.");
       const title=(composer.text.trim() || "Untitled draft").split(/\r?\n/,1)[0].slice(0,100);

@@ -34,7 +34,8 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
   function pinAction(session) {
     return session.pinned ? "unpin" : "pin";
   }
-  async function organize({target,status},options) {
+  async function organize({target,status,session},options) {
+    if (options.action==="moveSection") return hierarchy().moveSection([{target,session}],options.section);
     try {
       const notice = await api.organizeConversation({...target,...options});
       if (notice) status.textContent = notice;
@@ -182,7 +183,7 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
   function editName(section) {
     const {key,target,session} = current;
     close();
-    openName(target,section ? "" : session.title,() => triggerFor(key),section);
+    openName(target,section ? "" : session.title,() => triggerFor(key),section,session);
   }
   function submenu(item,options) {
     parentItem = item;

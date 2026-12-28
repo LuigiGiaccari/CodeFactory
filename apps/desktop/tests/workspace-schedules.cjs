@@ -305,9 +305,16 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.notEqual(edited.id,overdue.id);
     assert.equal(await page.locator("#sessions").inputValue(),local.owner.sessionId);
     const changeElsewhere=(snapshot,changes)=>editScheduledFollowup(projectHome,{...remote.owner,...snapshot,expected:snapshot,...changes});
-    const save=manager.getByRole("button",{name:"Save changes"});
+    const save=manager.locator("#workspaceScheduleSave");
     await row.getByRole("button",{name:"Edit follow-up"}).click();
+    assert.match(await save.textContent(),/Save 4 runs/);
     await message.fill("Compare the published release notes.");
+    const editRun=manager.locator("#scheduleEditRun");
+    await editRun.selectOption("2");
+    assert.equal(await editRun.inputValue(),"0");
+    assert.equal(await save.textContent(),"Save 4 runs");
+    assert.ok(await interval.isEnabled());
+    assert.equal(await message.inputValue(),"Compare the published release notes.");
     const moved=await changeElsewhere(edited,{nextAt:edited.nextAt+1800001});
     await save.click();
     await row.getByText("Compare the published release notes.").waitFor();

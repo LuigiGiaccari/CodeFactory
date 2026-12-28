@@ -263,6 +263,7 @@
       <div id="mcpProgram" hidden>
         <button id="mcpBrowse" type="button">Choose executable…</button>
         <button id="mcpSplit" type="button" hidden>Preview arguments</button>
+        <button id="mcpUndoSplit" type="button" hidden>Undo split</button>
         <div id="mcpQuote" role="status" hidden></div>
         <div id="mcpReview" hidden><p id="mcpSplitStatus" role="status"></p>
           <label id="mcpLauncherLabel" hidden>Choose how to read the executable
@@ -320,9 +321,15 @@
   <p id="routerTurnLock" aria-live="polite" hidden>Your model order is still here. Editing resumes when the current turn finishes.</p>
   </div>
   <div class="tools router-footer">
+    <button id="routerReviewOrders" type="button" hidden>Review changes</button>
     <button id="routerReload" type="button" hidden>Reload settings</button>
     <button id="routerClose" class="dialog-close" type="button" aria-label="Close router settings" title="Close router settings"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close</span></button><button id="routerSave" type="button" disabled>Save order</button>
   </div>
+</dialog>
+<dialog id="routerReviewPane" aria-labelledby="routerReviewTitle">
+  <h2 id="routerReviewTitle">Pending model orders</h2>
+  <div id="routerReviewDetails"></div>
+  <form method="dialog"><button autofocus>Return to order</button></form>
 </dialog>
 <dialog id="settingsDiscardDialog" aria-labelledby="settingsDiscardHeading">
   <h2 id="settingsDiscardHeading">Discard unsaved changes?</h2>

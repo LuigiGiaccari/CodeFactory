@@ -78,7 +78,36 @@ function uncoveredLines({first,last},covered) {
   return gaps;
 }
 
-function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, chatKey) {
+// Compare just the filename. Suggestions never change directory or open automatically.
+function quickSpelling(typed,files) {
+  const slash=typed.lastIndexOf("/")+1, folder=typed.slice(0,slash).toLowerCase(), word=typed.slice(slash).toLowerCase();
+  if (word.length<3 || word.length>160) return [];
+  const score=name=>{
+    let row=Array.from({length:word.length+1},(_,i)=>i);
+    for (const c of name) {
+      const next=[row[0]+1];
+      for (let i=0;i<word.length;i++)
+        next.push(Math.min(row[i]+(word[i]!==c),row[i+1]+1,next[i]+1));
+      row=next;
+    }
+    return row.at(-1);
+  };
+  return files.filter(f=>f.path.length<=slash+word.length+2 &&
+    f.path.slice(0,f.path.lastIndexOf("/")+1).toLowerCase()===folder)
+    .map(f=>({file:f,distance:score(f.path.slice(slash).toLowerCase())}))
+    .filter(x=>x.distance<=2).sort((a,b)=>a.distance-b.distance).slice(0,4).map(x=>x.file);
+}
+
+function quickRelocation(text,lines,firstLine) {
+  const matches=[];
+  if (text?.length) for (let i=0;i<=lines.length-text.length;i++) {
+    if (text.every((s,j)=>s===lines[i+j])) matches.push(i+firstLine);
+    if (matches.length===2) break;
+  }
+  return matches;
+}
+
+function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, chatKey, compare) {
   const dialog = by("quickOpenDialog");
   const input = by("quickOpenInput");
   const results = by("quickOpenResults");
@@ -146,6 +175,75 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   }
   refresh.onclick=()=>updatePreview(results.children[selected]);
 
+  function choice(parent,text,fn) {
+    const button=document.createElement("button");
+    button.type="button";
+    button.className="side-small";
+    button.textContent=text;
+    button.onclick=fn;
+    parent.append(" ",button);
+    return button;
+  }
+  function repairList(query,parts,index,problem,action,correction) {
+    status.textContent="Range "+(index+1)+" · "+parts[index].trim()+" · "+problem;
+    choice(status,action,()=>{
+      parts[index]=correction;
+      navigate(query.slice(0,query.lastIndexOf(":")+1)+parts.filter(Boolean).join(","));
+    });
+    const pos=query.lastIndexOf(":")+1+parts.slice(0,index).join(",").length+(index ? 1:0);
+    input.setSelectionRange(pos,pos+parts[index].length);
+  }
+  async function recoverRanges(entries,path,repository,ticket) {
+    const panel=document.createElement("div"), choices=[];
+    panel.className="quick-review";
+    panel.textContent="Review checked excerpts · matching up to 96 lines either side";
+    let revision;
+    try {
+      for (const {first,last,text} of entries) {
+        const lo=Math.max(1,first-96), lines=[];
+        for (let from=lo;from<=last+96;from+=256) {
+          const to=Math.min(last+96,from+255);
+          const file=await peek(path,repository,from,to);
+          if (!dialog.open || ticket!==previewVersion) return;
+          if (revision && revision!==file.revision) throw Error("File changed again. Refresh the preview.");
+          revision=file.revision;
+          const all=file.text.replace(/(?:\r\n|\n|\r)$/,"").split(/\r\n?|\n/);
+          const page=all.slice(from-(file.firstLine||1),from-(file.firstLine||1)+to-from+1);
+          lines.push(...page);
+          if (page.length<to-from+1 || !file.hasNext && file.lastLine===to) break;
+        }
+        const matches=quickRelocation(text,lines,lo), row=document.createElement("div");
+        const select=document.createElement("select"), details=document.createElement("details"), summary=document.createElement("summary");
+        const span=first+"–"+last, current=lines.slice(first-lo,last-lo+1);
+        select.setAttribute("aria-label","Refresh "+span);
+        if (matches.length===1 && matches[0]!==first) {
+          const end=matches[0]+last-first;
+          select.add(new Option("Follow to "+matches[0]+"–"+end,matches[0]+"-"+end));
+        } else if (matches.length!==1) select.add(new Option(matches.length ? "Multiple matches · choose…" : "Text changed · choose…","?"));
+        if (current.length===text.length) select.add(new Option("Keep lines "+span,first+"-"+last));
+        select.add(new Option("Drop range",""));
+        choices.push(select);
+        summary.textContent="Compare "+span;
+        const pre=document.createElement("pre");
+        pre.textContent="Checked\n"+text.join("\n")+"\nCurrent\n"+current.join("\n");
+        details.append(summary,pre);
+        row.append(select,details);
+        panel.append(row);
+      }
+      const apply=choice(panel,"Preview revised ranges",()=>{
+        if (ticket!==previewVersion) return;
+        const ranges=choices.map(c=>c.value).filter(Boolean);
+        if (ranges.length) navigate(referenceFor(1).slice(0,-1)+ranges.join(","));
+        else { splitRange.choices.clear(); updatePreview(results.children[selected]); }
+      });
+      const validate=()=>apply.disabled=choices.some(c=>c.value==="?") || !choices.some(c=>c.value);
+      choices.forEach(c=>c.onchange=validate);
+      validate();
+      status.replaceChildren(panel);
+    } catch (error) {
+      if (ticket===previewVersion) notice.textContent=error.message;
+    }
+  }
   function centerTarget() {
     const active=content.querySelector(".quick-line-target");
     if (!active || !content.clientHeight) return;
@@ -196,7 +294,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   function showPart(part) {
     line=part.first;
     endLine=part.last;
-    input.value=referenceFor(line,endLine);
+    input.value=splitRange.ranges ? splitRange.query : referenceFor(line,endLine);
     showDestination(results.children[selected]);
     status.textContent="";
     setPreview(true);
@@ -215,12 +313,16 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       available=Number(total);
     }
     if (ticket!==previewVersion || !dialog.open) return;
-    if (start>available) {
-      status.textContent=option.title+" ends at line "+available+". Change the starting line.";
+    if (splitRange.ranges && available<end) {
+      const parts=splitRange.query.slice(splitRange.query.lastIndexOf(":")+1).split(",");
+      const i=parts.findIndex(p=>+p.split("-").at(-1)>available);
+      const first=+parts[i].split("-")[0];
+      const trim=first<=available;
+      repairList(splitRange.query,parts,i,"File ends at "+available+".",trim ? "Trim to "+first+"–"+available : "Drop range",trim ? first+"-"+available : "");
       return;
     }
-    if (splitRange.ranges && available<end) {
-      status.textContent="File ends at "+available+". Review the requested ranges.";
+    if (start>available) {
+      status.textContent=option.title+" ends at line "+available+". Change the starting line.";
       return;
     }
     const pieces=[];
@@ -342,7 +444,9 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         plans.set(id,savedPlan);
         if (plans.size>40) plans.delete(plans.keys().next().value);
       }
-      status.textContent="Requested "+split.start+"–"+split.end+" · "+(split.pieces.length-pending.length)+
+      const requested=split.ranges ? split.ranges.length+" spans · "+split.ranges.reduce((n,r)=>n+r.last-r.first+1,0)+
+        " lines · Preview "+start+"–"+end : "Requested "+split.start+"–"+split.end;
+      status.textContent=requested+" · "+(split.pieces.length-pending.length)+
         " of "+split.pieces.length+" attached · "+slots+" free slots";
       const stale=old;
       const key=JSON.stringify([path,repository,file.revision]);
@@ -395,11 +499,14 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
             syncSubset();
             try {
               let bytes=0;
+              entry.saved=[];
               for (const range of ranges) {
                 const page=await peek(path,repository,range.first,range.last);
                 if (page.revision!==file.revision) throw Error("The file changed. Refresh the preview.");
                 const lines=page.text.split(/\r\n?|\n/), from=range.first-(page.firstLine || 1);
-                bytes+=new TextEncoder().encode(lines.slice(from,from+range.last-range.first+1).join("\n")).length;
+                const text=lines.slice(from,from+range.last-range.first+1);
+                entry.saved.push({...range,text});
+                bytes+=new TextEncoder().encode(text.join("\n")).length;
               }
               entry.tokens=Math.ceil(bytes/4);
             } catch (error) {
@@ -498,6 +605,10 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
           add.disabled=true;
           for (const button of actions.querySelectorAll("#quickParts button:not([aria-pressed]), #quickSubset button")) button.disabled=true;
           refresh.focus();
+          if (split?.ranges && split.choices?.size) {
+            const saved=[...split.choices.values()].flatMap(entry=>entry.saved||[]);
+            if (saved.length) void recoverRanges(saved,path,repository,ticket);
+          }
         }
       } finally {dialog.inert=false;}
     }
@@ -725,6 +836,15 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     const raw=input.value.trim(), normalized=quickLocation(raw);
     const query=normalized.replace(/^((?![a-z]+:\/\/).+)#L([1-9]\d*)(?:-L([1-9]\d*))?$/i,
       (_,path,first,last)=>path+":"+first+(last ? "-"+last : "")), ticket=generation;
+    const list=/^.+:(\d+(?:-\d+)?(?:,\s*\d+(?:-\d+)?)+)$/.exec(query);
+    if (list) {
+      const parts=list[1].split(",");
+      const reversed=parts.findIndex(part=>{const [a,b]=part.split("-");return Number(a)>Number(b);});
+      if (reversed>=0) {
+        const [last,first]=parts[reversed].trim().split("-");
+        return repairList(query,parts,reversed,"End is before start.","Swap to "+first+"–"+last,first+"-"+last);
+      }
+    }
     const ranges=quickRanges(query);
     const range=ranges || /^(.+):([1-9]\d*)-([1-9]\d*)$/.exec(query);
     if (ranges) splitRange={query,start:ranges[2],end:ranges[3],ranges:ranges[4]};
@@ -759,6 +879,26 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
           setPreview(true);
         }
         if (found.unavailable?.length) status.textContent += " Unavailable: "+found.unavailable.join(", ")+".";
+        if (files.length===2 && compare && !splitRange &&
+            files[0].path.split("/").at(-1)===files[1].path.split("/").at(-1)) {
+          choice(status,"Compare these matches",()=>{
+            const page=line && {startLine:line,endLine:endLine||line};
+            dialog.close();
+            compare(files,page,()=>open(raw));
+          });
+        }
+        if (!files.length && !found.truncated) {
+          const path=query.replace(/:\d+[-\d,: ]*$/,"").replaceAll("\\","/");
+          const slash=path.lastIndexOf("/");
+          if (slash>=0 && !path.includes(":")) {
+            const result=await search(path.slice(0,slash+1),repository.value);
+            if (generation!==ticket || !dialog.open) return;
+            for (const item of quickSpelling(path,result.files || result.paths.map(path=>({path})))) {
+              const location=item.path+query.slice(path.length);
+              choice(status,"Try "+location,()=>navigate(location));
+            }
+          }
+        }
         if (acceptFirst && selected >= 0) choose(selected);
       } catch (error) {
         if (generation === ticket && dialog.open) {
@@ -811,4 +951,4 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   };
 }
 
-if (typeof module!=="undefined") module.exports={quickLocation,quickRanges,uncoveredLines};
+if (typeof module!=="undefined") module.exports={quickLocation,quickRanges,uncoveredLines,quickSpelling,quickRelocation};

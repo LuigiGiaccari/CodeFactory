@@ -518,7 +518,7 @@ function attachmentControls(by,post,draft) {
         // A slow save must not move the reader away from a newer selection.
         const advance=m.resolvedId===by("pendingAttachments").value && m.resolvedRequest===previewRequest;
         const staying=advance && m.updatedSource && chips?.transferSearch(m.replacementId);
-        const next=advance && !staying && chips?.nextAffected();
+        const next=advance && !staying && chips?.nextAffected(true);
         list(next || (m.returnToSource || advance && m.updatedSource ? m.replacementId : undefined));
         if (next) chips.focusReview();
       }

@@ -573,6 +573,13 @@ async function treeOperation(workspace, request, services) {
     destination.toLowerCase()===item.file.toLowerCase() && !existing.isSymbolicLink() &&
     existing.dev===item.stat.dev && existing.ino===item.stat.ino;
   if (existing && !recase) {
+    if (command==="rename" && request.checkOnly && request.suggestRename) {
+      const ext=directory ? "" : path.extname(name), stem=name.slice(0,name.length-ext.length);
+      for (let i=2;i<=101;i++) {
+        const alternative=stem+"-"+i+ext;
+        if (allowedName(alternative) && !await statIfPresent(path.join(path.dirname(item.file),alternative))) return {alternative};
+      }
+    }
     if (command==="copy" && request.checkOnly && request.suggestCopy) {
       const extension=source?.directory ? "" : path.extname(name);
       const stem=name.slice(0,name.length-extension.length);

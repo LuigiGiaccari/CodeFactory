@@ -416,10 +416,10 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   const exact=by("transcriptCase"), whole=by("transcriptWord"), terms=by("transcriptTerms");
   const history=new Map();
   let openKey;
-  function collect(body,matchCase,word) {
-    if (!terms.value) return transcriptMatches(body,searchPattern(matchCase,word));
+  function collect(body,matchCase,word,mode=terms.value) {
+    if (!mode) return transcriptMatches(body,searchPattern(matchCase,word));
     const patterns=input.value.trim().split(/\s+/).filter(Boolean).map(term=>searchPattern(matchCase,word,term));
-    return groupedTextMatches(body,patterns,terms.value==="row");
+    return groupedTextMatches(body,patterns,mode==="row");
   }
   const list=by("transcriptResults"), loadPage=by("transcriptLoadPage"), pageInfo=by("transcriptResultPage");
   const pageBack=by("transcriptPageBack"), pageNext=by("transcriptPageNext");
@@ -456,11 +456,11 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   }
   function alternatives() {
     if (!input.value || error || pages().length) return;
-    const relax=(label,matchCase,word,scope=role.value)=>{
+    const relax=(label,matchCase,word,scope=role.value,mode=terms.value)=>{
       let count=0;
       for (const body of chat.querySelectorAll(bodies)) {
         if (scope!=="all" && scope!==kind(body)) continue;
-        for (const group of collect(body,matchCase,word)) count+=group.offsets.length;
+        for (const group of collect(body,matchCase,word,mode)) count+=group.offsets.length;
       }
       if (!count) return;
       const button=document.createElement("button");
@@ -469,6 +469,7 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
       button.textContent=label+" · "+count+(count===1 ? " match" : " matches");
       button.onclick=()=>{
         role.value=scope;
+        terms.value=mode;
         exact.checked=matchCase;
         whole.checked=word;
         exact.onchange();
@@ -476,6 +477,8 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
       };
       list.append(button);
     };
+    if (!terms.value && /\s/u.test(input.value.trim()))
+      relax("Try all words",exact.checked,whole.checked,role.value,"message");
     if (role.value!=="all") for (const option of role.options) {
       if (option.value!=="all" && option.value!==role.value)
         relax("Show in "+option.textContent,exact.checked,whole.checked,option.value);
@@ -569,7 +572,7 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
           }
           // Reclaim the space before revealing the range so the hit lands in
           // the resized transcript. Leave Enter and Shift+Enter on the query.
-          if (window.matchMedia("(max-width:760px)").matches) {
+          if (window.matchMedia("(max-width:760px), (max-height:600px)").matches) {
             listPosition=position(target);
             setDrawer(false);
             input.focus({preventScroll:true});
@@ -656,6 +659,15 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   }
   function update() {
     const gaps=pages();
+    const order=by("findReadingOrder");
+    const article=total && groupAt(selected)?.block.closest("article");
+    order.hidden=!article || (by("chatSearchNavigation").hidden && drawer.hidden);
+    if (!order.hidden) {
+      const current=Number(article.dataset.messageIndex);
+      const turn=Array.from(chat.querySelectorAll('article[data-role="user"]')).filter(el=>Number(el.dataset.messageIndex)<=current).length;
+      order.textContent="Find · reading order · "+(gaps.length ? "Message "+(current+1) : "Turn "+turn);
+      order.setAttribute("role","status");
+    }
     const available=!!input.value && (total>1 || gaps.length>0);
     previous.disabled=next.disabled=!available;
     loadPage.hidden=!input.value || !gaps.length;
@@ -831,6 +843,12 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   };
   pageBack.onclick=()=>drawList(listStart-pageSize);
   pageNext.onclick=()=>drawList(listStart+pageSize);
+  input.onkeydown=event=>{
+    if (drawer.hidden || event.defaultPrevented || event.isComposing || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.key!=="ArrowDown" && event.key!=="ArrowUp") return;
+    event.preventDefault();
+    move(event.key==="ArrowDown" ? 1 : -1);
+  };
   list.onkeydown=event=>{
     if (!["ArrowDown","ArrowUp"].includes(event.key) || event.isComposing || event.defaultPrevented) return;
     if (!event.target.hasAttribute("data-index")) return;

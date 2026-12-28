@@ -174,6 +174,9 @@
       ["Send prompt",shortcutText({target:by("send")}),"Prompt editor"],
       ["Use suggested follow-up","Tab","Prompt editor with a suggestion"],
       ["Find and replace","Ctrl+H","Prompt editor · compact or expanded"],
+      ["Filter bookmarks","Ctrl+F","Bookmarks"],
+      ["Copy selection","Ctrl+C","Selected text only"],
+      ["Copy reply","Tab → Enter","Focus Copy reply with Tab to copy the full original Markdown"],
       ["Find in draft","Ctrl+F","Expanded prompt editor"],
       ["Edit this match","Alt+Enter","Find in draft · search field"],
       ["Next or previous match","F3 / Shift+F3","Conversation, draft or attachment preview"],
@@ -195,9 +198,11 @@
         action.target.id==="findInConversation" ? "Transcript · prompt editor collapsed" : action.scope]),
     ];
   }
+  let localContext;
   function showShortcuts() {
     const query=shortcutQuery(shortcutSearch.value).split(/\s+/);
-    const rows=shortcutRows();
+    const here=row=>row[2]===localContext;
+    const rows=shortcutRows().sort((x,y)=>Number(here(y))-Number(here(x)));
     const list = by("shortcutList");
     list.replaceChildren();
     for (const [label,keys,context] of rows) {
@@ -205,7 +210,7 @@
       const item = document.createElement("li"), shortcut = document.createElement("kbd");
       const description=document.createElement("div"), name=document.createElement("span"), detail=document.createElement("small");
       name.textContent=label;
-      detail.textContent=context;
+      detail.textContent=(context===localContext ? "Here · " : "")+context;
       description.append(name,detail);
       shortcut.textContent = keys;
       item.append(description,shortcut);
@@ -430,6 +435,8 @@
   function open() {
     if (document.querySelector("dialog[open]")) return;
     input.value = "";
+    localContext=document.activeElement.closest("#sideBrowserPane") ? "Browser page" :
+      by("expandPrompt").getAttribute("aria-expanded")==="true" ? "Expanded prompt editor" : "Transcript · prompt editor collapsed";
     dialog.showModal();
     render();
     input.focus();

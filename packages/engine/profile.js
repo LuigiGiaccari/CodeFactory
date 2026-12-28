@@ -281,6 +281,7 @@ export function modelCatalog(profile) {
       priceTier: priceTier(model),
       ...(model.pricing && {pricing:{currency, inputPerMillion, outputPerMillion}}),
       ...(Number.isSafeInteger(model.maxOutputTokens) && {maxOutputTokens:model.maxOutputTokens}),
+      ...(Number.isSafeInteger(model.contextWindow) && {contextWindow:model.contextWindow}),
       ...(Number.isFinite(capacity) && {inputCapacity:capacity})
     };
   });

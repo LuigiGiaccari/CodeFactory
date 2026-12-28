@@ -19,10 +19,13 @@ function actPermissionControls(by, post) {
   if (segmented) by("permissionPresets").prepend(reset);
 
   const review=segmented && by("permissionReview");
+  const jump=review && document.createElement("div");
+  if (jump) { jump.id="permissionJump";status.after(jump); }
   function reviewScopes() {
     if (!review) return;
     review.hidden=!edits.size;
     review.replaceChildren();
+    jump.replaceChildren();
     for (const [id,label,original] of [
       ["conversation","This chat",settings.current],
       ["defaults",settings.inheritsDefaults ? "This and future chats" : "New chats",settings.defaults]
@@ -48,6 +51,13 @@ function actPermissionControls(by, post) {
         showScope();
         scope.focus();
       };
+      const changed=document.createElement("button");
+      changed.type="button";
+      changed.textContent=label+" · "+(group.childElementCount-1);
+      changed.setAttribute("aria-label","Review "+(group.childElementCount-1)+" changes for "+label);
+      group.tabIndex=-1;
+      changed.onclick=()=>{group.focus();group.scrollIntoView({block:"center"});};
+      jump.append(changed);
       group.append(revert);
       review.append(group);
     }
@@ -107,7 +117,10 @@ function actPermissionControls(by, post) {
     }
     reviewScopes();
     const other=scope.value==="conversation" ? "defaults" : "conversation";
-    status.textContent=edits.has(other) ? "Unsaved changes for "+(other==="defaults" ? "new chats" : "this chat")+". Save each scope separately." : "";
+    const label=id=>id==="defaults" ? "new chat defaults" : "this chat";
+    status.textContent=!edits.has(other) ? "" : edits.has(scope.value)
+      ? "Save applies to "+label(scope.value)+" only. Changes for "+label(other)+" will stay pending."
+      : "Unsaved changes for "+label(other)+". Switch scope to save.";
   }
   function showScope() {
     pending = undefined;
@@ -159,6 +172,12 @@ function actPermissionControls(by, post) {
     if (!edits.size || !leave?.showModal) return false;
     const names=[edits.has("conversation") && "this chat",edits.has("defaults") && "new chat defaults"].filter(Boolean);
     by("permissionLeaveScope").textContent="Unsaved changes for "+names.join(" and ")+". No permissions will be applied.";
+    const details=by("permissionDiscardList");
+    details.replaceChildren(...Array.from(review.children,group=>{
+      const section=document.createElement("section");
+      for (const row of group.children) if (row.tagName!=="BUTTON") section.append(row.cloneNode(true));
+      return section;
+    }));
     by("discardPermissions").onclick=()=>{leave.close();dialog.close();};
     leave.showModal();
     return true;

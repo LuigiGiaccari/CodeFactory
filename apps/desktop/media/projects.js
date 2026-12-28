@@ -6,6 +6,9 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
   const primary=by("projectPrimary"), choices=by("projectReadFolders");
   const undoFolder = by("undoProjectFolder"), folderStatus = by("projectFolderStatus");
   const search = by("projectChatSearch");
+  const sort=by("projectResultOrder");
+  const numberQuery=()=>/\d$/u.test(search.value.trim()) && !whole.checked && !words.checked;
+  sort.onchange=()=>search.oninput();
   const whole=by("projectWholeWord"), words=by("projectAllWords");
   const archive=by("projectArchive"), archiveBack=by("projectArchiveBack"), allFolders=by("projectAllFolders");
   let activeSearch;
@@ -22,6 +25,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     source.value=activeSearch ? "archived" : "active";
     source.hidden=!search.value.trim();
     sameRow.parentElement.hidden=!rowOption();
+    by("projectOrderLabel").hidden=!numberQuery();
   }
   const searchScope = by("projectSearchScope"), more = by("projectSearchMore");
   const pane = by("sideHierarchy");
@@ -94,6 +98,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     }
     const searchContext=Number.isSafeInteger(chat.index) ? {
       projectId:project.id,scope:searchScope.value,query:search.value,pages,flags:flags(),
+      resultOrder:sort.value,
       top:visible ? pane.scrollTop : navigation.current()?.top || 0,
       group:navigation.searchGroupKey(chat),occurrence
     } : undefined;
@@ -122,6 +127,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     whole.checked=!!context.flags?.wholeWord;
     words.checked=!!context.flags?.allWords;
     sameRow.checked=!!context.flags?.sameRow;
+    if (context.resultOrder) sort.value=context.resultOrder;
     if (context.scope && ![...searchScope.options].some(option=>option.value===context.scope))
       searchScope.add(new Option("Search location",context.scope));
     searchScope.value=context.scope;
@@ -255,11 +261,27 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
       if (!append) { chats.replaceChildren(); results=[]; resultGroups.clear(); }
       const options=searchOptions();
       pages=loaded;
+      // Keep each heading ahead of its excerpts. Reorder the actual rows
+      // used by Next and Previous, not just their visual presentation.
+      if (numberQuery() && sort.value==="exact") {
+        const boundary=new RegExp("(?<![\\p{L}\\p{M}\\p{N}_])"+RegExp.escape(query)+"(?![\\p{L}\\p{M}\\p{N}_])","iu");
+        const exact=item=>item.index!==undefined && boundary.test(item.snippet.prefix+item.snippet.match+item.snippet.suffix);
+        const grouped=new Map();
+        for (const hit of sessions) {
+          const key=navigation.searchGroupKey(hit);
+          if (!grouped.has(key)) grouped.set(key,[]);
+          grouped.get(key).push(hit);
+        }
+        sessions=Array.from(grouped.values()).sort((a,b)=>Number(b.some(exact))-Number(a.some(exact)))
+          .flatMap(rows=>rows.sort((a,b)=>a.index===undefined || b.index===undefined ? 0 : Number(exact(b))-Number(exact(a))));
+      }
       const prefixes = !query && conversationTitlePrefixes(sessions.map(chat=>chat.title || "Untitled conversation"));
       // The Folders section above already identifies a project's only location.
       const sharedFolder = project.folders.length === 1 && result.locations.length === 1 ? project.folders[0] : undefined;
       for (const chat of sessions) {
         const title = chat.title || "Untitled conversation";
+        const kind=chat.index===undefined ? "Title" :
+          (chat.turn ? "Turn "+chat.turn : "Message "+(chat.index+1))+" · "+(chat.role==="user" ? "You" : "Reply");
         const owner = chat.projectId === undefined ? project.id : chat.projectId;
         const hit={...chat,projectId:owner};
         const groupKey=query && navigation.searchGroupKey(hit);
@@ -289,9 +311,12 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
         if (group) {
           group.item.classList.add("project-match-group");
           group.count+=chat.snippet.occurrences || 1;
+          const countText=group.titleHit ? "1 title · "+(group.count-1)+(group.count===2 ? " message hit" : " message hits") : group.count+" matches";
+          group.countText=countText;
           button.parentElement.remove();
           button.firstChild.replaceChildren();
           button.firstChild.className="project-snippet";
+          button.firstChild.append(kind+" · ");
           navigation.matchText(button.firstChild,chat.snippet,options);
           // A title hit has no excerpt. Leave the first message visible and
           // independently navigable even if the title matched as well.
@@ -299,7 +324,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
             group.hasExcerpt=true;
             group.caption=document.createElement("span");
             group.caption.className="project-match-count";
-            group.caption.textContent=group.count+" matches";
+            group.caption.textContent=countText;
             button.prepend(group.caption);
             button.dataset.excerpt="1";
             button.classList.add("project-first-excerpt");
@@ -329,7 +354,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
                 const position=Number(focused || current?.dataset.excerpt || 0)-1;
                 text.textContent=group.details.open ?
                   title+" · "+(position>=0 ? "Excerpt "+(position+1)+" of "+(group.extra+1)+" · " : "")+"Collapse" :
-                  group.count+" matches · "+group.extra+" more";
+                  group.countText+" · "+group.extra+" more";
               };
               group.item.addEventListener("focusin",group.update);
               group.item.append(group.details);
@@ -344,7 +369,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
         }
         const actions=activeSearch ? null : actionsButton({...chat,projectId:owner},"project");
         if (query) resultGroups.set(groupKey,{item:button.parentElement,tools:actions,count:chat.snippet.occurrences || 1,
-          hasExcerpt:chat.index!==undefined,extra:0});
+          hasExcerpt:chat.index!==undefined,titleHit:chat.index===undefined,extra:0});
         if (chat.folder !== sharedFolder || chat.treeId) {
           const folder = document.createElement("small");
           folder.textContent = locationLabel(chat);
@@ -360,12 +385,14 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
         if (chat.snippet) {
           if (chat.index === undefined) {
             button.firstChild.replaceChildren();
+            button.firstChild.append(kind+" · ");
             navigation.matchText(button.firstChild,chat.snippet,options);
           }
           else {
             const snippet = document.createElement("span");
             snippet.className = "project-snippet";
             button.dataset.excerpt="1";
+            snippet.append(kind+" · ");
             if (chat.snippet.occurrences) snippet.append(chat.snippet.occurrences+" matches · ");
             navigation.matchText(snippet,chat.snippet,options);
             button.append(snippet);
@@ -650,6 +677,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
   window.addEventListener("focus",() => void refreshHistory());
   return {
     openHit,resume,back,
+    ordering:()=>numberQuery() && sort.value==="exact" ? "Exact numbers first" : "Newest first",
     messages:()=>results.filter(row=>Number.isSafeInteger(row.index)).map(hit=>({group:hit,hit})),
     get continuation(){ return continuation; },
     get pending(){ return !!pendingSearch; },

@@ -136,7 +136,11 @@ function createDesktopMemoryBrowser(by, describeNote) {
   const pattern=terms=>terms.length ? new RegExp([...terms].sort((a,b)=>b.length-a.length).map(RegExp.escape).join("|"),"giu") : null;
   let hits=[], index=-1;
   function showPosition() {
-    by("memoryPosition").textContent=index<0 ? hits.length+" matches" : (index+1)+" of "+hits.length+" hits";
+    by("memoryInlineSearch").value=query.value;
+    by("memoryPosition").textContent=hits.length===1 ? "1 match" :
+      index<0 ? hits.length+" matches" : (index+1)+" of "+hits.length+" hits";
+    by("memoryPrevious").hidden=hits.length<=1;
+    by("memoryNext").textContent=hits.length===1 ? "Go to match" : "Next match";
   }
   function navigate(step) {
     if (!hits.length) return;
@@ -156,6 +160,10 @@ function createDesktopMemoryBrowser(by, describeNote) {
     copy.remove();
     showPosition();
   }
+  by("memoryInlineSearch").oninput=event=>{
+    query.value=event.target.value;
+    query.dispatchEvent(new Event("input"));
+  };
   by("memoryPrevious").onclick=()=>navigate(-1);
   by("memoryNext").onclick=()=>navigate(1);
   function choose(id) {
@@ -355,21 +363,32 @@ function attachmentComparison(by) {
   // is one marker per change, even on the empty side of an insert or delete.
   function paint(pre,heading,lines,changes,side,tag) {
     let cursor=0, selected;
+    const startLine=Number(pre.dataset.startLine || 1);
     const fragment=document.createDocumentFragment();
+    function appendLines(parent,first,end) {
+      for (let i=first;i<end;i++) {
+        const node=document.createElement("span");
+        node.className="attachment-diff-line";
+        node.dataset.line=String(startLine+i);
+        node.textContent=lines[i];
+        parent.append(node);
+      }
+    }
     const markers=changes.map(change=>{
       const start=change[side+"Start"], end=change[side+"End"];
       const mark=document.createElement(tag);
-      mark.textContent=lines.slice(start,end).join("");
-      fragment.append(lines.slice(cursor,start).join(""),mark);
+      appendLines(fragment,cursor,start);
+      appendLines(mark,start,end);
+      fragment.append(mark);
       cursor=end;
       return mark;
     });
-    fragment.append(lines.slice(cursor).join(""));
+    appendLines(fragment,cursor,lines.length);
     pre.replaceChildren(fragment);
     return index=>{
       const change=changes[index], start=change[side+"Start"], end=change[side+"End"];
-      const range=start===end ? (start===lines.length ? "End of file" : "Before line "+(start+1)) :
-        end===start+1 ? "Line "+end : "Lines "+(start+1)+"–"+end;
+      const range=start===end ? (start===lines.length ? "End of file" : "Before line "+(start+startLine)) :
+        end===start+1 ? "Line "+(start+startLine) : "Lines "+(start+startLine)+"–"+(end+startLine-1);
       heading.textContent=" · "+range;
       selected?.removeAttribute("aria-current");
       selected=markers[index];
@@ -408,20 +427,32 @@ function attachmentComparison(by) {
     }
     reveal=(side,{row,pattern,highlight})=>{
       const hit=changes.findIndex(c=>row>=c[side+"Start"] && row<c[side+"End"]);
-      if (hit<0) return;
-      show(hit);
       const peer=side==="old" ? current : saved;
-      const mark=peer.querySelector("[aria-current]");
-      const matches=Array.from(mark.textContent.matchAll(pattern));
-      if (matches.length!==1 || !mark.firstChild) return;
-      const range=document.createRange(), first=matches[0].index;
-      range.setStart(mark.firstChild,first);
-      range.setEnd(mark.firstChild,first+matches[0][0].length);
+      let mark;
+      if (hit>=0) {
+        show(hit);
+        mark=peer.querySelector("[aria-current]");
+      } else {
+        const other=side==="old" ? "new" : "old";
+        const last=changes.filter(c=>c[side+"End"]<=row).at(-1);
+        const mapped=row+(last ? last[other+"End"]-last[side+"End"] : 0);
+        const first=Number(peer.dataset.startLine || 1);
+        mark=peer.querySelector('[data-line="'+(first+mapped)+'"]');
+        if (!mark) return;
+        const oldRow=side==="old" ? row : mapped;
+        const newRow=side==="old" ? mapped : row;
+        oldLines.textContent=" · Match on line "+(first+oldRow);
+        newLines.textContent=" · Match on line "+(first+newRow);
+        position.textContent="Match · Attached "+(first+oldRow)+" → Disk "+(first+newRow)+" · Change "+(index+1)+" of "+changes.length;
+      }
+      const [group]=renderedTextMatches(mark,pattern,"pre",undefined,true);
+      if (!group || group.offsets.length!==1) return;
+      const range=renderedTextRange(group,group.offsets[0],group.lengths[0]);
       highlight.add(range);
       const box=peer.parentElement, rect=box.getBoundingClientRect(), target=range.getBoundingClientRect();
       box.scrollTop+=target.top-rect.top-(box.clientHeight-target.height)/2;
       if (target.left<rect.left || target.right>rect.right) box.scrollLeft+=target.left-rect.left-50;
-      position.textContent+=" · Matching lines aligned";
+      if (hit>=0) position.textContent+=" · Matching lines aligned";
     };
     previous.onclick=()=>show(index-1);
     next.onclick=()=>show(index+1);
@@ -684,11 +715,14 @@ function createAttachmentChips(by, post, review) {
   const nextFile=by("nextAffectedAttachment");
   const warningLabels={changed:"Changed",unavailable:"Unavailable"};
   const chipFor=id=>[...list.children].find(node=>node.dataset.id===id);
-  function nextAffected() {
+  function nextAffected(advancing=false) {
     const options=Array.from(picker.options);
     for (let step=1;step<options.length;step++) {
       const {value}=options[(picker.selectedIndex+step)%options.length];
-      if (chipFor(value)?.dataset.sourceWarning) return value;
+      if (chipFor(value)?.dataset.sourceWarning) {
+        if (advancing) continueComparison={id:value,compare:!by("attachmentOnDisk").hidden};
+        return value;
+      }
     }
   }
   nextFile.onclick=()=>{
@@ -713,6 +747,7 @@ function createAttachmentChips(by, post, review) {
       if (warning) {
         const tag=badge || document.createElement("small");
         tag.className="attachment-badge";
+        tag.dataset.state=issue ? "warning" : warning==="Updated" ? "updated" : "kept";
         tag.textContent=warning;
         if (!badge) caption.append(tag);
         radio.setAttribute("aria-description",warning);
@@ -797,6 +832,17 @@ function createAttachmentChips(by, post, review) {
       if (restoreMarkdown) source.click();
       restoreMarkdown=false;
     }
+    dialog.dataset.version="attached";
+    const side=by("attachmentVersion");
+    side.value="attached";
+    side.onchange=()=>{
+      dialog.dataset.version=side.value;
+      const findSide=by("attachmentFindScope");
+      if (!by("attachmentFind").hidden && !findSide.disabled) {
+        findSide.value=side.value;
+        findSide.onchange();
+      }
+    };
     displayChanges(open ? comparison : undefined);
     search.update();
   }
@@ -810,8 +856,22 @@ function createAttachmentChips(by, post, review) {
   };
   function showSourceStatus(result) {
     const bar=by("attachmentSourceReview");
-    const status=result?.status;
-    if (status && status!=="failed") {
+    const status=result?.status, candidate=result?.candidate;
+    const locate=by("locateAttachment"), path=by("attachmentCandidate"), form=by("locateAttachmentForm");
+    const propose=by("compareCandidate"), cancel=by("cancelCandidate");
+    locate.hidden=!result || !!result.diff || status!=="unavailable";
+    form.hidden=!candidate && !result?.invalidLocation;
+    path.hidden=propose.hidden=!!candidate;
+    locate.onclick=()=>{form.hidden=false;locate.hidden=true;path.value="";path.focus();};
+    propose.onclick=()=>post("resolveAttachmentSource",{id:result.id,request:result.request,locate:path.value});
+    path.onkeydown=event=>{
+      if (event.key==="Enter") {event.preventDefault();propose.click();}
+    };
+    cancel.onclick=()=>{
+      showSourceStatus({id:result.id,request:result.request,status:"unavailable"});
+      locate.focus();
+    };
+    if (status && status!=="failed" && !candidate) {
       sourceWarning(result.id,status,result.diff);
       updateWarnings();
     }
@@ -825,12 +885,14 @@ function createAttachmentChips(by, post, review) {
       unavailable:"Git change unavailable. Your snapshot is preserved. Choose the change again in File diffs."});
     reselect.hidden=!diff || status!=="unavailable";
     keep.textContent=diff ? "Keep snapshot" : "Keep original";
-    updateSource.textContent=diff ? "Replace" : "Update";
+    updateSource.textContent=candidate ? "Confirm new source" : diff ? "Replace" : "Update";
     by("attachmentCurrentHeading").textContent=diff ? "Current Git change" : "On disk";
     by("attachmentSourceStatus").textContent=result?.changedAgain ?
       (diff ? "The diff changed again. Review the latest version." : "File changed again. Review the latest copy.") : descriptions[status] || "";
+    if (candidate) by("attachmentSourceStatus").textContent=(result.changedAgain ? "File changed again. Review " : "Check new source · ")+candidate;
+    if (result?.invalidLocation) by("attachmentSourceStatus").textContent="Cannot use that path. Check the file and its location in this repository.";
     const changed=status==="changed" || status==="kept";
-    keep.hidden=status!=="changed";
+    keep.hidden=!!candidate || status!=="changed";
     compare.hidden=updateSource.hidden=!changed;
     const refresh=changed && result.changedAgain && !by("attachmentOnDisk").hidden;
     showComparison(false);
@@ -847,12 +909,12 @@ function createAttachmentChips(by, post, review) {
       continueComparison=undefined;
     }
     if (!changed) return;
-    if (refresh) showComparison(true);
+    if (refresh || candidate) showComparison(true);
     const {id,request,revision}=result;
     keep.disabled=updateSource.disabled=false;
     keep.onclick=updateSource.onclick=event=>{
       keep.disabled=updateSource.disabled=true;
-      post("resolveAttachmentSource",{id,request,revision,keep:event.currentTarget===keep});
+      post("resolveAttachmentSource",{id,request,revision,keep:event.currentTarget===keep,...(candidate && {locate:candidate})});
     };
   }
   function syncReview() {
@@ -1008,10 +1070,17 @@ function createAttachmentChips(by, post, review) {
       if (pending.has(item.id)) add(item,list.children[index] || null,diffNames.get(item.id));
     });
     const updates=by("attachmentSourceUndo");
+    const history=document.createElement("details");
+    history.open=!!updates.querySelector("details[open]");
     updates.replaceChildren();
+    const undoHistory=items.filter(item=>item.updated).sort((a,b)=>b.updateOrder-a.updateOrder);
+    const summary=document.createElement("summary");
+    summary.textContent="Earlier updates ("+(undoHistory.length-1)+")";
+    history.append(summary);
     for (const item of items) {
       chipFor(item.id).toggleAttribute("data-updated",!!item.updated);
-      if (!item.updated) continue;
+    }
+    for (const item of undoHistory) {
       const undo=document.createElement("button"), dismiss=document.createElement("button");
       undo.type=dismiss.type="button";
       undo.className=dismiss.className="side-small";
@@ -1020,8 +1089,9 @@ function createAttachmentChips(by, post, review) {
       dismiss.setAttribute("aria-label","Dismiss undo for "+item.name);
       undo.onclick=()=>post("undoSourceUpdate",{draftKey,id:item.id});
       dismiss.onclick=()=>post("dismissSourceUpdate",{draftKey,id:item.id});
-      updates.append(undo,dismiss);
+      (item===undoHistory[0] ? updates : history).append(undo,dismiss);
     }
+    if (undoHistory.length>1) updates.append(history);
     updates.hidden=!updates.childElementCount;
     by("attachmentChips").hidden = !items.length;
     by("attachmentCapacity").hidden=!items.length;
@@ -1109,6 +1179,7 @@ function createAttachmentChips(by, post, review) {
       search.close();
       savings(format,location,canTrim);
       textPreview(format);
+      by("attachmentText").dataset.startLine=by("attachmentCurrentText").dataset.startLine=String(location?.startLine ?? 1);
       search.setLocation(location);
       search.update(Boolean(format));
       by("savedTrim").hidden=true;
@@ -1564,7 +1635,7 @@ function setupPermissionLayout(by) {
   by("modelFilters").before(filterRow);
   by("modelFilters").append(modelLayout.querySelector("#modelReplyFilter"));
   filterRow.append(by("modelFilters"),modelDialog.querySelector(".model-results"));
-  filterRow.after(routing);
+  filterRow.after(modelLayout.querySelector("#modelLimits"),routing,modelLayout.querySelector("#modelCapacityDetail"));
   by("closeModels").before(by("modelAutomatic"));
   footer.append(by("modelDraftEstimate"),by("modelKeys"));
   modelDialog.append(footer);
@@ -2668,6 +2739,7 @@ function setupPermissionLayout(by) {
             confirmClose.dataset.active=String(active);
             const saved=!!document.getElementById("sessions").value;
             const workspace=!!document.getElementById("welcomeWorkspace").hidden;
+            delete document.getElementById("saveCloseConversationTab").dataset.blocked;
             document.getElementById("saveCloseConversationTab").hidden=!workspace;
             document.getElementById("closeConversationTabStatus").textContent=parked.length
               ? "Save drafts to keep this tab’s private work. Discard removes the unsaved items below."

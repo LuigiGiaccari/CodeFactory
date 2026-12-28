@@ -91,6 +91,18 @@ body > header {
   padding-inline:calc(.65rem + 3px) calc(2.5rem + .65rem + 1px); margin-bottom:-.35rem;
   color:var(--secondary); font:600 var(--type-meta) var(--ui); text-align:end;
 }
+#modelLimits {margin-inline:14px;font-size:var(--type-meta);flex:none}
+#modelCapacityDetail { flex:none; height:1.5em; overflow:auto; color:var(--secondary); font:400 var(--type-meta)/1.5 var(--ui) }
+@media(max-width:520px) { #modelCapacityDetail { height:3em } }
+/* In short windows keep the capacity breakdown on the row tooltip and
+   accessible description, leaving room for the list and its action footer. */
+@media(max-height:560px) {
+  #modelCapacityDetail { display:none }
+  #modelDialog[open] { gap:4px }
+}
+#modelLimits summary {cursor:pointer;color:var(--accent)}
+#modelLimits input {width:5.2em;margin-right:10px}
+#modelLimits small {display:block}
 #modelColumns .model-name-heading { text-align:start }
 #modelColumns .model-prices { text-align:center }
 .model-capacity { font-variant-numeric:tabular-nums }
@@ -294,6 +306,8 @@ body > header {
 .mcp-arg-row::before { counter-increment:argument; content:counter(argument,decimal-leading-zero); font-variant-numeric:tabular-nums; color:var(--secondary) }
 #mcpDialog .mcp-env-row { padding:8px; margin:4px 0; background:var(--field); border:1px solid var(--side-edge); border-radius:6px }
 #mcpDialog #mcpStatus:empty { display:none }
+#mcpConflicts > :is(label,div) {display:flex;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid var(--side-edge);padding:5px 0;overflow-wrap:normal}
+#mcpConflicts label select {max-width:100%}
 #mcpConflicts:not(:empty) { font-size:var(--type-meta); overflow-wrap:anywhere; padding-block:4px; max-height:15vh; overflow:auto }
 #mcpLauncher { max-width:100% }
 #mcpEnv .mcp-conflict { color:var(--review-error); display:block }
@@ -437,6 +451,16 @@ body > header {
   #gitReviewFiles .git-change[data-shared] > span:last-of-type { grid-row:2 }
   #gitReviewFiles .git-change[data-group-label] > span:last-of-type { grid-row:3 }
 }
+.git-outgoing { display:block; font-size:var(--type-base); color:var(--accent); margin-bottom:8px }
+.git-outgoing+div { font-weight:600 }
+#gitReviewFiles .git-priority:has(.git-full[aria-expanded=true]) { position:sticky; top:0; z-index:1; padding:6px; background:var(--field) }
+.git-patch-title,.git-omissions { flex:1 0 100%; overflow-wrap:anywhere; color:var(--text) }
+.git-omissions button,.git-location button { margin:2px }
+.git-location { margin:6px 0 }
+dialog.git-reader { width:95vw; max-width:95vw; padding:12px; color:var(--text); background:var(--field); border-radius:12px; border:1px solid var(--side-edge) }
+.git-reader > button { margin:0 10px 6px }
+.git-reader .review-patch { white-space:pre-wrap; overflow-wrap:anywhere; max-height:76vh; overflow:auto; margin:0; font:var(--type-code)/1.45 var(--mono); user-select:text }
+.git-reader .review-patch.unwrapped { white-space:pre }
 #gitReviewFiles .review-displaced { outline:2px solid var(--accent); outline-offset:-2px }
 #gitReviewFiles .git-parts .review-patch { white-space:pre-wrap; overflow-wrap:anywhere; max-height:52vh; padding:0; font:var(--type-code)/1.45 var(--mono); user-select:text }
 #gitReviewFiles .git-parts .review-patch.unwrapped { white-space:pre }
@@ -566,6 +590,14 @@ body > header {
 #routerDialog .router-selectors label { min-width:0; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
 #routerDialog .router-selectors select { display:block; width:100%; min-width:0; margin-top:4px; color:var(--text); font:400 var(--type-control) var(--ui) }
 #routerChanges { font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere; margin-block:5px }
+@media(max-height:680px) {
+  #routerChanges {max-height:17dvh;overflow:auto;overscroll-behavior:contain}
+  #routerDialog #routerMoves {position:sticky;bottom:0;background:var(--field);z-index:2;flex-wrap:wrap}
+  #routerDialog #routerOrder {max-height:24dvh}
+}
+#routerReviewPane { max-width:min(36rem,94vw); overflow-wrap:anywhere }
+#routerReviewDetails { max-height:50dvh; overflow:auto; margin-block:12px; line-height:1.55 }
+#routerReviewDetails strong { display:block; margin-top:8px; color:var(--secondary) }
 #routerChanges summary { cursor:pointer; padding:3px 0 }
 #routerChanges button { font:inherit; margin:4px 5px 0 0 }
 #routerModeHint:not([hidden]) { display:block; margin-top:5px; color:var(--secondary) }
@@ -1299,7 +1331,13 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #memorySave:enabled { color:var(--on-accent); border-color:var(--accent); background:var(--accent) }
 #memoryRemove { margin-inline-start:auto; color:var(--secondary) }
 #memoryStatus { flex:none; max-height:16dvh; overflow:auto; margin:0; padding:8px 16px; border-top:1px solid var(--side-edge) }
+#memoryInlineSearch {display:none}
+#memoryDraftReview .memory-choice {display:flex;align-items:center;gap:8px}
+#memoryDraftReview .memory-choice button {flex:1}
+#memoryDraftReview details {overflow-wrap:anywhere;white-space:pre-wrap}
+#memoryDraftReview summary {cursor:pointer;color:var(--accent)}
 #memoryStatus:empty,#memoryBack { display:none }
+@media (max-width:700px) { #memoryInlineSearch {display:block;min-width:5rem;flex:1} }
 @media (width > 700px) {
   .memory-layout:has(#memoryIntro:not([hidden])):has(#memoryRemoval[hidden]) {
     grid-template-columns:minmax(0,1fr);
@@ -1496,9 +1534,37 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #attachmentCurrentText ins { --change:#48a868 }
 #attachmentsDialog pre :is(del,ins) { text-decoration:none; background:color-mix(in srgb,var(--change) 16%,var(--field)) }
 #attachmentsDialog pre :is(del,ins)[aria-current] { background:color-mix(in srgb,var(--change) 32%,var(--field)); outline:1px solid var(--change) }
-#attachmentsDialog pre :is(del,ins):empty { display:inline-block; width:1.2em; vertical-align:middle; border-bottom:2px dashed currentColor }
-#attachmentText del:not(:empty)::before { content:"− "; font-weight:700 }
-#attachmentCurrentText ins:not(:empty)::before { content:"+ "; font-weight:700 }
+#attachmentChoices .attachment-badge[data-state=updated] { color:var(--accent) }
+#attachmentChoices .attachment-badge[data-state=kept] { color:var(--secondary) }
+.attachment-badge[data-state=updated]::before { content:"✓ " / "" }
+.attachment-badge[data-state=kept]::before { content:"● " / "" }
+.attachment-badge[data-state=warning]::before { content:"⚠ " / "" }
+#attachmentSourceUndo { max-height:22vh; overflow:auto }
+#attachmentSourceUndo button { max-width:100%; overflow-wrap:anywhere; white-space:normal }
+#attachmentSourceUndo summary { cursor:pointer; padding:6px; color:var(--secondary) }
+#locateAttachmentForm:not([hidden]) { display:flex; flex-wrap:wrap; gap:4px; flex:1 1 100% }
+#attachmentCandidate { min-width:0; flex:1 1 140px }
+#attachmentVersion { display:none }
+#attachmentsDialog .attachment-preview-content > pre:has(.attachment-diff-line) { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.45 }
+#attachmentsDialog pre :is(del,ins):has(.attachment-diff-line) { display:block }
+#attachmentsDialog pre :is(del,ins):empty { display:block; width:100%; min-height:1lh; border-bottom:1px dashed var(--secondary) }
+.attachment-diff-line { display:block; position:relative; padding-inline-start:6.5ch; min-height:1lh }
+.attachment-diff-line::before { content:attr(data-line) / ""; position:absolute; inset-inline-start:0; width:5.5ch; color:var(--secondary); font-variant-numeric:tabular-nums; text-align:end; user-select:none }
+del .attachment-diff-line::before { content:"− " attr(data-line) / "" }
+ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
+@media (max-width:700px), (max-height:700px) {
+  #attachmentsDialog:has(#attachmentOnDisk:not([hidden])) {
+    & #attachmentFind:not([hidden]) { position:sticky; top:0; z-index:2; background:var(--field); padding:4px }
+    & #attachmentVersion { display:block }
+    &:has(#attachmentFind:not([hidden])) #attachmentVersion { display:none }
+    & .attachment-picker, & .attachment-review-preview { padding-block:5px }
+    & .attachment-preview-content { max-height:36vh; padding:6px }
+    & h4 { margin:5px 0 }
+    &[data-version=attached] #attachmentOnDisk,
+    &[data-version=current] #attachmentSavedHeading,
+    &[data-version=current] .attachment-review-preview > .attachment-preview-content { display:none }
+  }
+}
 .attachment-review-preview h4 { font:600 var(--type-control) var(--ui); margin:12px 0 6px }
 .attachment-review-preview:has(#attachmentOnDisk:not([hidden])) .attachment-preview-content { max-height:24vh }
 #attachmentCurrentImage { max-width:100%; height:auto }
@@ -1605,6 +1671,11 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #inferenceModel { flex:1 1 6rem; min-width:0; text-overflow:ellipsis }
 #callNavigation { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:3px 0; font-size:var(--type-meta) }
 #currentCall { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+#callNavigation:has(#findCall:not([hidden]), #revealCall:not([hidden])) #currentCall { position:static; width:auto; height:auto; clip-path:none; color:var(--accent) }
+#callNotice:empty { display:none }
+#callComparison .call-actions { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:4px; margin-top:4px }
+#callComparison .call-actions [aria-pressed=true] { background:var(--side-selected) }
+#callComparison .relative { display:block; font-size:var(--type-meta); color:var(--secondary) }
 #callNavigation label { display:flex; align-items:center; gap:6px; font-weight:600 }
 #callNavigation #callNumber { appearance:textfield; width:6.5ch; padding:3px; min-height:26px; margin:0;
   background:var(--field); color:var(--text); border:1px solid var(--side-edge); border-radius:5px;
@@ -2571,6 +2642,12 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #bookmarkList .bookmark-jump small { grid-column:1; font:400 var(--type-meta) var(--ui); color:var(--secondary) }
 #bookmarkPreview, #bookmarkList .bookmark-jump span:not(.bookmark-action) { white-space:pre-line }
 #bookmarkTools:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px }
+#bookmarkTools[hidden] + #bookmarkChoices {display:none}
+#bookmarkChoices {display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+#passageReview {flex-basis:100%}
+#passageReview pre {max-height:22vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+#bookmarkList li[data-outside] {border-left:3px solid var(--accent)}
+#bookmarkList mark {background:var(--accent); color:var(--on-accent,#122328)}
 #bookmarkTools input { flex:1; min-width:140px }
 #bookmarkDetails p { max-height:9em; overflow:auto; overflow-wrap:anywhere; white-space:pre-line }
 #bookmarkSource, #bookmarkLimit { color:var(--secondary); overflow-wrap:anywhere }
@@ -2871,6 +2948,9 @@ body > main:has(> .center-file[open]) { position:relative }
 }
 #resourceReview:has(.resource-copies) { width:880px; max-width:94vw }
 #resourceReviewList.resource-copies { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); gap:12px; max-height:54vh }
+.resource-copies pre { max-height:34vh; overflow:auto }
+.resource-copies label { position:sticky; top:0; background:var(--field); padding:6px; }
+#resourceImpact { overflow-wrap:anywhere; }
 .resource-copies pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--field); padding:8px }
 #resourcePreview mark[aria-current] { outline:2px solid var(--accent) }
 #customizationsDialog .resource-filters { gap:5px }
@@ -2883,3 +2963,20 @@ body > main:has(> .center-file[open]) { position:relative }
 
 :is(#schedulePreview,#workspaceSchedulePreview,#scheduledDetails) summary {cursor:pointer;color:var(--accent)}
 :is(#schedulePreview,#workspaceSchedulePreview,#scheduledDetails) ol {max-height:23vh; overflow:auto; margin:4px 0; padding-left:28px}
+
+#historyAlternative { min-width:0; max-width:100%; overflow-wrap:anywhere; max-height:12vh; overflow:auto }
+#historyAlternative div,#turnPreview { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text }
+#turnPreview { max-height:19vh; overflow:auto; font:inherit; border-top:1px solid var(--border); padding-top:8px }
+#resumeTurnList > div { display:flex; gap:6px; align-items:center }
+#resumeTurnList .turn-discard { width:auto; flex:none }
+#historyPreview mark { color:inherit; background:var(--side-selected); outline:1px solid var(--accent) }
+
+#permissionJump:not(:empty) { display:flex; flex-wrap:wrap; gap:5px; padding:0 12px 6px }
+#permissionJump button { padding:3px 6px; font-size:var(--type-meta) }
+#permissionReview [tabindex]:focus { outline:2px solid var(--accent) }
+#permissionDiscardList { max-height:40vh; overflow:auto }
+#permissionDiscardList section { margin-block:8px; padding:6px; background:var(--field); border-radius:6px }
+#composer:not(:has(#sideQuestion:checked)) #sideTurn,
+#composer:has(#sideQuestion:checked) :is(#mode,#actPermissions,#send kbd) { display:none }
+#composer .composer-options #sideTurn { color:var(--accent); font-size:var(--type-meta); line-height:1.2; white-space:normal; padding:4px; border-radius:6px }
+#composer:has(#sideQuestion:checked) #send { white-space:normal; line-height:1.15; padding:6px 9px; max-width:142px }

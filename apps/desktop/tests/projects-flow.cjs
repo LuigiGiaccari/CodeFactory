@@ -238,7 +238,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await search.fill("Review the");
   await page.waitForFunction(()=>document.querySelector("#projectChatStatus").textContent === "4 matches · 2 titles · 2 message hits");
   assert.deepEqual(new Set(await chats.locator("small").allTextContents()),new Set(["calibration","measurements"]));
-  assert.deepEqual(await chats.locator(".project-match-count").allTextContents(),["2 matches","2 matches"]);
+  assert.deepEqual(await chats.locator(".project-match-count").allTextContents(),["1 title · 1 message hit","1 title · 1 message hit"]);
   await page.locator("#projectWholeWord").check();
   await page.locator("#projectAllWords").check();
   await search.fill("kPa reference");

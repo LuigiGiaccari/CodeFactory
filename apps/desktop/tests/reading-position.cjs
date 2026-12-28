@@ -137,6 +137,7 @@ module.exports=async function verifyReadingPosition(executablePath) {
     }));
     await page.locator("#bookmarkSearch").fill("no matching saved passage");
     assert.ok(await page.locator("#bookmarkOrder").isVisible());
+    assert.ok(await page.locator("#bookmarkChoices").isVisible());
     await page.locator("#bookmarkNotice").getByRole("button",{name:"Clear filter"}).click();
     await jump.waitFor();
     assert.equal(await page.locator("#bookmarkSearch").inputValue(),"");
@@ -220,6 +221,7 @@ module.exports=async function verifyReadingPosition(executablePath) {
     await page.locator("#bookmarkList .bookmark-remove").click();
     assert.equal(await page.locator("#bookmarkList li").count(),0);
     assert.ok(await page.locator("#bookmarkTools").isHidden());
+    assert.ok(await page.locator("#bookmarkChoices").isHidden());
     await page.locator("#bookmarkNotice button").click();
     assert.equal(await page.locator("#bookmarkList .bookmark-jump strong").textContent(),"Cross-check the log");
     assert.ok(await page.locator("#bookmarkList .bookmark-jump").evaluate(node=>node===document.activeElement));

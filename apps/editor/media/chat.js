@@ -16,7 +16,26 @@ function adoControls(by,post,confirmDiscard) {
   });
   const snapshot=()=>JSON.stringify(Object.values(inputs).map(id=>by(id).value));
   const collection=by("adoCollection"), token=by("adoPatEnv");
-  let projectBase="", confirmedBase="", confirmedName="", afterSave;
+  let projectBase="", confirmedBase="", confirmedName="", afterSave, reviewedProject="";
+  function reviewProject(project,repo) {
+    if (!baseline || !repo) return;
+    const [,base,,,savedProject,savedRepo]=JSON.parse(baseline);
+    const key=JSON.stringify([project,repo]);
+    if (project===savedProject.trim() || repo!==savedRepo.trim() || destination(base)!==destination(collection.value) || reviewedProject===key) return;
+    collectionHint.hidden=false;
+    collectionHint.append("Repository "+repo+" came from "+(savedProject||"the previous defaults")+". ");
+    for (const clear of [true,false]) {
+      const button=document.createElement("button");
+      button.type="button";
+      button.textContent=clear ? "Clear repository" : "Keep "+repo+" for "+(project || "this connection");
+      button.onclick=()=>{
+        if (clear) by("adoRepository").value="";
+        else reviewedProject=key;
+        showHints();updateStatus();by("adoDefaults").open=true;by("adoRepository").focus();
+      };
+      collectionHint.append(button);
+    }
+  }
   const nameHint=by("adoNameHint");
   function destination(text) {
     try {
@@ -72,7 +91,7 @@ function adoControls(by,post,confirmDiscard) {
     const page=git>=1 && path[git].toLowerCase()!=="_git";
     if (git<1 || !page && !path[git+1]) {
       const next=destination(collection.value), [project,repo]=repositoryFields.slice(1).map(field=>field.value.trim());
-      if (!confirmedBase || next===confirmedBase || !project && !repo) return;
+      if (!confirmedBase || next===confirmedBase || !project && !repo) return reviewProject(project,repo);
       collectionHint.hidden=false;
       collectionHint.append("From "+confirmedBase+" · Project "+(project||"unset")+" · Repository "+(repo||"unset")+". ");
       for (const clear of [false,true]) {
@@ -160,7 +179,13 @@ function adoControls(by,post,confirmDiscard) {
     focus.focus();
     const before=JSON.parse(baseline);
     const labels=["Name","Collection","Sign-in","PAT variable","Project","Repository","API version"];
-    const changes=labels.filter((_,i)=>before[i]!==by(Object.values(inputs)[i]).value);
+    const changes=labels.flatMap((label,i)=>{
+      const value=by(Object.values(inputs)[i]).value;
+      if (before[i]===value) return [];
+      if (![1,4,5].includes(i)) return [label];
+      const show=v=>(i===1 ? destination(v) : v.trim()) || "unset";
+      return [label+" · "+show(before[i])+" → "+show(value)];
+    });
     confirmDiscard(dialog,"Unsaved changes to "+(by("adoName").value.trim()||"new connection")+" · "+changes.join(", "),action,
       "Discard changes",()=>{
         form.requestSubmit();
@@ -177,6 +202,7 @@ function adoControls(by,post,confirmDiscard) {
     lastField=undefined;
     undo.hidden=true;
     baseline=snapshot();
+    reviewedProject="";
     confirmedBase=destination(collection.value);
     confirmedName="";
     projectBase=projectOrigin();
@@ -368,9 +394,52 @@ function customizationControls(by,post,estimateDraft,desktop) {
     const target=[...rows.querySelectorAll(".resource-row")].find(row=>row.dataset.id===item.id);
     target?.querySelector("summary")?.focus();
   }
+  function appliedChoices() {
+    return new Set(JSON.parse(originalChoices || '[""]').filter(Boolean));
+  }
+  function tokenImpact(selection) {
+    return catalog.filter(item=>available(item) && selection(item)).reduce((sum,item)=>sum+item.tokens,0);
+  }
+  function chatImpact() {
+    const before=appliedChoices(), total=tokenImpact(isSelected), delta=total-tokenImpact(item=>before.has(item.id));
+    if (!Number.isFinite(delta)) return "Token estimate unavailable";
+    return "~"+total.toLocaleString()+" tokens in chat ("+(delta>0 ? "+" : "")+delta.toLocaleString()+")";
+  }
   function compareCopies(copies) {
     const list=by("resourceReviewList");
     reviewResources("Compare copies",copies.map(item=>({item})));
+    const impact=by("resourceImpact"),toggle=document.createElement("button"),total=document.createElement("span");
+    impact.hidden=false;
+    toggle.type="button";
+    toggle.textContent="Differences";
+    const update=()=>{
+      const count=tokenImpact(item=>copies.includes(item) && isSelected(item));
+      total.textContent=(Number.isFinite(count) ? "~"+count.toLocaleString()+" tokens from these copies" : "Estimate unavailable")+" · "+chatImpact();
+    };
+    update();
+    impact.replaceChildren(toggle," ",total);
+    let diff=false;
+    const bodies=[];
+    toggle.onclick=()=>{
+      diff=!diff;
+      toggle.textContent=diff ? "Full text" : "Differences";
+      for (const [index,body] of bodies.entries()) {
+        const item=copies[index],other=copies[index ? 0 : 1];
+        body.replaceChildren();
+        if (diff && item.instructions && other?.instructions) {
+          const a=item.instructions.split(/\r?\n/), b=other.instructions.split(/\r?\n/);
+          let start=0,end=a.length,stop=b.length;
+          while (start<Math.min(end,stop) && a[start]===b[start]) start++;
+          while (end>start && stop>start && a[end-1]===b[stop-1]) {end--;stop--;}
+          if (start) body.append("… "+start+" common lines\n");
+          const mark=document.createElement("mark");
+          mark.textContent=a.slice(start,end).join("\n") || (start===stop ? "Identical instructions" : "No lines here");
+          body.append(mark);
+          if (end<a.length) body.append("\n… "+(a.length-end)+" common lines");
+        } else body.textContent=item.instructions || "No instructions available for comparison.";
+        body.scrollTop=0;
+      }
+    };
     list.className="resource-copies";
     list.replaceChildren();
     for (const item of copies) {
@@ -386,7 +455,9 @@ function customizationControls(by,post,estimateDraft,desktop) {
         else chosenSkills.delete(item.id);
         checkChoices();
         render();
+        update();
       };
+      bodies.push(body);
       label.append(use,["Use "+item.scope,item.source,tokens(item)].join(" · "));
       body.textContent=item.instructions || "No instructions available for comparison.";
       row.append(label,body);
@@ -429,11 +500,34 @@ function customizationControls(by,post,estimateDraft,desktop) {
     by("resourcePreview").hidden=by("resourcePreviewName").hidden=true;
     const include=new Map(), impactLabel=by("resourceImpact");
     impactLabel.hidden=!accept;
+    const applied=appliedChoices(), terms=title.includes("matching") ? resourceTerms() : [];
+    const scope=by("resourceSearchScope").value, nameMatch=item=>terms.every(t=>item.name.toLocaleLowerCase().includes(t));
+    const narrow=document.createElement("button"), impact=document.createElement("span");
+    const omitted=new Map();
+    narrow.type="button";
+    narrow.hidden=!terms.length || !entries.some(({item})=>!nameMatch(item));
+    narrow.textContent="Name matches only";
+    narrow.onclick=()=>{
+      const restore=omitted.size>0;
+      for (const {item} of entries) if (!nameMatch(item)) {
+        const pick=include.get(item.id);
+        if (!restore) omitted.set(item.id,pick.checked);
+        pick.checked=restore && omitted.get(item.id);
+        pick.disabled=!restore;
+        pick.onchange();
+      }
+      if (restore) omitted.clear();
+      narrow.textContent=restore ? "Name matches only" : "Include other matches";
+      updateCount();
+    };
+    impactLabel.replaceChildren(impact," ",narrow);
     const updateCount=()=>{
       const active=entries.filter(({item})=>include.get(item.id)?.checked);
       button.disabled=!active.length;
       button.textContent=action+" ("+active.length+")";
-      impactLabel.textContent=active.length+" of "+entries.length+" switches · "+active.filter(({item})=>isSelected(item)).length+" selected in this chat";
+      const selected=predicate=>active.filter(({item})=>predicate(item)).length;
+      impact.textContent=(terms.length ? "“"+query.value.trim()+"” · " : "")+active.length+" of "+entries.length+
+        " switches · "+selected(item=>applied.has(item.id))+" applied · "+selected(isSelected)+" proposed for this chat";
     };
     let activeButton;
     list.hidden=!accept && entries.length===1 && !entries[0].change;
@@ -449,6 +543,20 @@ function customizationControls(by,post,estimateDraft,desktop) {
         include.set(item.id,pick);
         label.append(pick," ",name);
         row.append(label);
+        if (applied.has(item.id) || isSelected(item)) row.append(" · "+(applied.has(item.id) ?
+          isSelected(item) ? "Applied and proposed" : "Applied only" : "Pending addition")+
+          (action==="Disable" ? " · will be inactive" : ""));
+        for (const term of terms) {
+          const source=Object.entries({name:item.name,source:item.source,description:item.summary || item.description,instructions:item.instructions})
+            .find(([key,value])=>(scope==="all" || scope===key) && value?.toLocaleLowerCase().includes(term));
+          if (!source) continue;
+          const [field,value]=source,index=value.toLocaleLowerCase().indexOf(term);
+          const excerpt=document.createElement("small");
+          excerpt.style.display="block";
+          excerpt.append(field+" · "+(index>32 ? "…" : ""));
+          appendSearchHighlights(excerpt,value.slice(Math.max(index-32,0),index+term.length+52),new RegExp(RegExp.escape(term),"giu"));
+          row.append(excerpt);
+        }
       } else row.append(name);
       if (!accept && !item.missing) {
         const open=document.createElement("button");
@@ -500,7 +608,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
           const subset=entries.filter(({item})=>item.scope===scope).map(({item})=>include.get(item.id));
           pick.type="checkbox";
           pick.checked=true;
-          pick.onchange=()=>{ for (const row of subset) row.checked=pick.checked; updateCount(); };
+          pick.onchange=()=>{ for (const row of subset) if (!row.disabled) row.checked=pick.checked; updateCount(); };
           for (const row of subset) row.onchange=()=>{
             pick.checked=subset.every(box=>box.checked);
             pick.indeterminate=!pick.checked && subset.some(box=>box.checked);
@@ -619,6 +727,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
     const was=item=>item.kind==="agent" ? item.id===agent : skills.includes(item.id);
     const list=by("resourceChoiceList");
     list.replaceChildren();
+    by("resourceLeaveImpact").textContent=chatImpact();
     for (const item of catalog) {
       if (was(item)===isSelected(item)) continue;
       const li=document.createElement("li");
@@ -628,11 +737,24 @@ function customizationControls(by,post,estimateDraft,desktop) {
       visit.type="button";
       visit.textContent="Show row";
       visit.onclick=()=>visitResource(item);
-      li.append(" ",visit);
+      const undo=document.createElement("button");
+      undo.type="button";
+      undo.textContent="Undo choice";
+      undo.onclick=()=>{
+        if (item.kind==="agent") chosenAgent=agent;
+        else if (was(item)) chosenSkills.add(item.id);
+        else chosenSkills.delete(item.id);
+        render();
+        checkChoices();
+        if (!pending()) {by("resourceLeave").close();query.focus();return;}
+        leave();
+        list.querySelector("button")?.focus();
+      };
+      li.append(" ",visit," ",undo);
       list.append(li);
     }
     by("resourceApply").disabled=apply.disabled;
-    by("resourceLeave").showModal();
+    if (!by("resourceLeave").open) by("resourceLeave").showModal();
   }
   by("cancelCustomizations").onclick=leave;
   if (desktop) {
@@ -692,7 +814,8 @@ function customizationControls(by,post,estimateDraft,desktop) {
       const selected=catalog.filter(item=>isSelected(item) && available(item));
       by("resourceSelected").dataset.active=String(selected.length>0);
       const breakdown=chosenSkills.size+" skill"+(chosenSkills.size===1 ? "" : "s")+" · "+Number(!!chosenAgent)+" agent"+(chosenAgent ? "" : "s");
-      by("resourceActive").textContent=" · "+selected.length+" active"+(chosenSkills.size||chosenAgent ? " · "+breakdown : "");
+      const applied=appliedChoices();
+      by("resourceActive").textContent=(pending() ? " · "+applied.size+" applied · "+(chosenSkills.size+Number(!!chosenAgent))+" proposed" : "")+" · "+selected.length+" active"+(chosenSkills.size||chosenAgent ? " · "+breakdown : "");
       by("resourcePending").hidden=!pending();
       const inactive=catalog.filter(item=>isSelected(item) && !available(item));
       by("resourceInactive").hidden=!inactive.length;
@@ -1159,7 +1282,11 @@ function conversationCitation(label,target) {
     showInterruptedRecall();
     updateRecallEdit();
     if (!active) return;
-    if (historyPicker) by("historyPosition").textContent=historyPicker.position(recall);
+    if (historyPicker) {
+      by("historyPosition").textContent=historyPicker.position(recall);
+      const number=recall.prompts[recall.index].number;
+      by("recalledTurn").textContent=number ? "Recalled turn "+number : "Recalled prompt";
+    }
     const files=attachedItems.map(item=>item.label || item.name);
     by("promptRecallDetail").textContent=files.length
       ? "Your draft keeps "+files.join(", ")+"."
@@ -1278,7 +1405,7 @@ function conversationCitation(label,target) {
     undoDiscard.onclick=()=>{
       if (discardedEdits?.key!==draftKey || isRecalling()) return;
       clearTimeout(discardTimer);
-      const {entry,saved}=discardedEdits;
+      const {entry,saved,after}=discardedEdits;
       discardedEdits=undefined;
       const current=interruptedRecalls.get(draftKey);
       if (current) {
@@ -1291,7 +1418,7 @@ function conversationCitation(label,target) {
         entry.index=entry.prompts.findIndex(editedPrompt);
       }
       interruptedRecalls.set(draftKey,entry);
-      if (saved && !localStorage.getItem(editPrefix+draftKey)) {
+      if (saved && localStorage.getItem(editPrefix+draftKey)===(after ?? null)) {
         localStorage.setItem(editPrefix+draftKey,saved);
         savedEdits.set(draftKey,saved);
       }
@@ -1306,12 +1433,45 @@ function conversationCitation(label,target) {
       if (choices.length<2) return resumeEdit();
       const picker=by("resumeTurnsDialog");
       choices.sort((a,b)=>(b.item.edited || 0)-(a.item.edited || 0));
-      by("resumeTurnList").replaceChildren(...choices.map(({item,index})=>{
-        const choice=document.createElement("button"), text=item.state.text.trim().replace(/\s+/g," ");
+      const texts=choices.map(({item})=>item.state.text.trim().replace(/\s+/g," "));
+      let start=0;
+      while (start<texts[0].length && texts.every(text=>text[start]===texts[0][start])) start++;
+      start=start>36 ? Math.max(0,start-12) : 0;
+      by("resumeTurnList").replaceChildren(...choices.map(({item,index},i)=>{
+        const row=document.createElement("div"), choice=document.createElement("button"), text=texts[i];
+        const turn="Turn "+(item.number ?? index+1);
         choice.type="button";
-        choice.textContent="Turn "+(item.number ?? index+1)+" · "+(text.slice(0,84) || "Empty edit")+(text.length>84 ? "…" : "");
+        choice.textContent=turn+" · "+(start ? "…" : "")+(text.slice(start,start+84) || "Empty edit")+(text.length>start+84 ? "…" : "");
         choice.onclick=()=>{picker.close();resumeEdit(index);};
-        return choice;
+        row.onmouseenter=()=>{
+          by("turnPreview").textContent=item.state.text || "Empty edit";
+          by("turnPreview").scrollTop=0;
+        };
+        row.addEventListener("focusin",row.onmouseenter);
+        const discard=document.createElement("button");
+        discard.type="button";
+        discard.className="turn-discard";
+        discard.textContent="Discard";
+        discard.setAttribute("aria-label","Discard edit for "+turn);
+        discard.onclick=()=>{
+          const entry=interruptedRecalls.get(draftKey);
+          if (entry?.prompts[index]!==item) return;
+          const saved=savedEdits.get(draftKey);
+          const copy={...item};
+          clearTimeout(discardTimer);
+          removeStoredTurn(item);
+          entry.index=entry.prompts.findIndex(editedPrompt);
+          recall=undefined;
+          discardedEdits={key:draftKey,entry:{prompts:[copy],index:0,before:copy.messageIndex},saved,after:savedEdits.get(draftKey)};
+          undoDiscard.textContent="Undo discard · "+turn;
+          discardTimer=setTimeout(()=>{discardedEdits=undefined;undoDiscard.hidden=true;},20000);
+          recoverEdits(draftKey);
+          picker.close();
+          showInterruptedRecall();
+          undoDiscard.focus();
+        };
+        row.append(choice,discard);
+        return row;
       }));
       picker.showModal();
     };
@@ -1359,7 +1519,10 @@ function conversationCitation(label,target) {
   }
   function finishEditedTurn() {
     if (editor || !isRecalling()) return;
-    const item=recall.prompts[recall.index];
+    removeStoredTurn(recall.prompts[recall.index]);
+    keepRecallEdit(false);
+  }
+  function removeStoredTurn(item) {
     item.state=undefined;
     // A reverted or used turn must not reappear after a restart. Remove it
     // from an explicit handoff without saving other edits made since then.
@@ -1375,7 +1538,6 @@ function conversationCitation(label,target) {
         savedEdits.delete(draftKey);
       }
     }
-    keepRecallEdit(false);
   }
   function restoreParkedDraft() {
     historyPicker?.dismiss();
@@ -1386,9 +1548,10 @@ function conversationCitation(label,target) {
     return true;
   }
   by("restoreRecalledDraft").onclick=()=>{keepRecallEdit();restoreParkedDraft();prompt.focus();};
-  if (pastes) by("insertRecalledPrompt").onclick=()=>{
+  if (pastes) by("insertRecalledPrompt").onclick=()=>insertRecall(false);
+  function insertRecall(sent) {
     if (!isRecalling() || prompt.readOnly || prompt.disabled) return;
-    const text=composerText().replace(/\r\n?/g,"\n"), draft=recall.draft;
+    const text=(sent ? recall.prompts[recall.index].original : composerText()).replace(/\r\n?/g,"\n"), draft=recall.draft;
     // Work out the insertion before leaving history. An over-limit edit
     // must keep both versions available so the user can shorten it.
     const at=draft.sourceCaret;
@@ -1400,7 +1563,8 @@ function conversationCitation(label,target) {
       prompt.focus();
       return;
     }
-    finishEditedTurn();
+    if (sent) keepRecallEdit();
+    else finishEditedTurn();
     restoreParkedDraft();
     selectDraftRange(at,at);
     const start=prompt.selectionStart;
@@ -1408,7 +1572,7 @@ function conversationCitation(label,target) {
     const end=start+prefix.length+text.length;
     prompt.focus();
     prompt.setSelectionRange(end,end);
-  };
+  }
   by("revertRecalledPrompt").onclick=()=>{
     if (!isRecalling()) return;
     recall.ticket=undefined;
@@ -1471,7 +1635,7 @@ function conversationCitation(label,target) {
       recall.ticket=undefined;
       if (index!==undefined && !prompt.readOnly && !prompt.disabled) {
         showRecalledPrompt(index);
-        if (insert) by("insertRecalledPrompt").click();
+        if (insert) insertRecall(insert==="sent");
       } else if (isRecalling()) describeRecall();
       else if (!recall.prompts.some(item=>item.state && item.state.text!==item.original)) recall=undefined;
       prompt.focus();
@@ -1534,6 +1698,7 @@ function conversationCitation(label,target) {
   function confirmDiscard(owner, heading, discard, action="Discard changes", save) {
     const submit=by("settingsSaveClose");
     submit.hidden=!save;
+    submit.textContent=owner===by("routerDialog") ? by("routerSave").textContent+" and close" : "Save and close";
     submit.onclick=()=>{discardDialog.close();if (owner.open) save?.();};
     by("settingsDiscard").textContent=action;
     discardOwner = owner;
@@ -1845,7 +2010,12 @@ function conversationCitation(label,target) {
     },
     continueQueue:()=>startNext(false)
   });
-  by("sideQuestion").onchange = () => estimateDraft();
+  by("sideQuestion").onchange = () => {updateSend();estimateDraft();};
+  if (!editor) by("sideTurn").onclick=()=>{
+    by("sideQuestion").checked=false;
+    by("sideQuestion").onchange();
+    prompt.focus();
+  };
   function writeWaiting() {
     queueRevision++;
     if (draftKey) saveDraft(draftKey+".pending",waiting.length ? JSON.stringify(waiting) : "");
