@@ -388,17 +388,20 @@
           output.append(info);
           if (!cron) output.append(timeSuggestion(freeSeriesStart(times,rows,gap),"Shift series to "));
         }
-        const others=otherStarts();
-        if (others.length) {
-          const incomplete=others.some(row=>!occurrences.has(row));
+        const others=otherStarts(), unavailable=latest?.unavailable.length;
+        if (others.length || unavailable) {
+          const limitations=[];
+          if (unavailable) limitations.push("Some locations were unavailable. Their follow-ups could not be checked.");
+          if (others.some(row=>!occurrences.has(row)))
+            limitations.push("Some calendar dates were unavailable. Only the next start of those schedules was checked.");
           const clear=!conflicts.length && by("scheduleOverlap").hidden;
           const checked=node("details","");
           checked.className="schedule-check";
-          const result=clear ? (gap ? "No gap conflicts found" : "No overlaps found") : "Timing conflict";
-          checked.append(node("summary",result+(incomplete ? " · Partial check" : "")),incomplete ?
-            "Some calendar dates were unavailable. Only the next start of those schedules was checked." :
+          const result=!others.length ? "No other schedules available" :
+            clear ? (gap ? "No gap conflicts found" : "No overlaps found") : "Timing conflict";
+          checked.append(node("summary",result+(limitations.length ? " · Partial check" : "")),limitations.join(" ") ||
             "Checked up to 10 dates per series, 3 for open-ended schedules.");
-          checked.open=incomplete;
+          checked.open=limitations.length>0;
           output.append(checked);
         }
       }
@@ -695,7 +698,7 @@
     };
     return [button,menu];
   }
-  function makeRow(row,previous) {
+  function makeRow(row,previous,displayAt) {
     const li=document.createElement("li"), details=document.createElement("div");
     details.className="agenda-details";
     li.dataset.scheduleId=row.id;
@@ -717,8 +720,8 @@
     expand(!!previous?.querySelector(".schedule-prompt.expanded"));
     toggle.onclick=()=>expand(!prompt.classList.contains("expanded"));
     const next=document.createElement("time");
-    next.dateTime=new Date(row.nextAt).toISOString();
-    next.title=localFormat.format(row.nextAt);
+    next.dateTime=new Date(displayAt).toISOString();
+    next.title=localFormat.format(displayAt);
     next.tabIndex=0;
     next.dataset.action="time";
     const repeat=!row.cron && row.remaining>1 ? " · every "+window.scheduleDuration(row.intervalMinutes) : "";
@@ -1122,18 +1125,27 @@
         activeCounts.set(key,(activeCounts.get(key) || 0)+1);
       }
       for (const row of shown) {
+        const specific=terms.length && !matchesByRow.has(row) && row.exceptions?.filter(change=>
+          terms.every(term=>has(change.prompt,term)) && !terms.every(term=>has(row.series?.prompt,term)));
+        if (specific?.length) {
+          const hits=specific.map(change=>({run:change.run,at:change.nextAt,excerpt:change.prompt}));
+          matchesByRow.set(row,hits);
+          hitsBySchedule.set(row,hits);
+        }
         if (row.paused || row.nextAt<=now) continue;
         const key=second(row.nextAt);
         if (!byStart.has(key)) byStart.set(key,[]);
         byStart.get(key).push(row);
       }
-      const matchTime=row=>matchesByRow.get(row)?.[0]?.at ?? row.nextAt;
-      if (any && clock) shown.sort((a,b)=>matchTime(a)-matchTime(b));
+      // Delivery actions operate on the overdue start. Keep later matches on their run buttons.
+      const displayTime=row=>!row.paused && row.nextAt<=now ? row.nextAt : matchesByRow.get(row)?.[0]?.at ?? row.nextAt;
+      if (any && clock) shown.sort((a,b)=>displayTime(a)-displayTime(b));
       const allRuns=any && clock ? active.flatMap(row=>datesFor(row).map(at=>({row,at}))) : [];
       let group, entries, lastLocation, locationId;
       for (const row of shown) {
         // Differentiate today's overdue and upcoming runs, even on the same local date.
-        const key=(row.paused ? "paused" : row.nextAt<=now ? "overdue" : "next")+new Date(matchTime(row)).toDateString();
+        const displayAt=displayTime(row);
+        const key=(row.paused ? "paused" : row.nextAt<=now ? "overdue" : "next")+new Date(displayAt).toDateString();
         if (group!==key) {
           group=key;
           lastLocation=undefined;
@@ -1144,14 +1156,7 @@
           section.append(heading,entries);
           sections.append(section);
         }
-        const specific=terms.length && !matchesByRow.has(row) && row.exceptions?.filter(change=>
-          terms.every(term=>has(change.prompt,term)) && !terms.every(term=>has(row.series?.prompt,term)));
-        if (specific?.length) {
-          const hits=specific.map(change=>({run:change.run,at:change.nextAt,excerpt:change.prompt}));
-          matchesByRow.set(row,hits);
-          hitsBySchedule.set(row,hits);
-        }
-        const li=makeRow(row,previous.get(row.id));
+        const li=makeRow(row,previous.get(row.id),displayAt);
         // Only coalesce adjacent locations. Sorting by folder would obscure the next run.
         const locationKey=JSON.stringify([row.projectId,row.folder,row.treeId,row.location,row.label]);
         const location=li.querySelector(".agenda-meta small");
@@ -1167,10 +1172,7 @@
         lastLocation=locationKey;
         const detail=li.querySelector(".agenda-details");
         if (row.exceptions?.length) detail.append(node("small","Individual edits · Run "+row.exceptions.map(x=>x.run).join(", ")));
-        if (matchTime(row)!==row.nextAt) {
-          li.querySelector("time").dateTime=new Date(matchTime(row)).toISOString();
-          detail.append(node("small","Series starts "+localFormat.format(row.nextAt)));
-        }
+        if (displayAt!==row.nextAt) detail.append(node("small","Series starts "+localFormat.format(row.nextAt)));
         for (const {run,at,excerpt} of matchesByRow.get(row) || []) {
           const collisions=row.paused ? [] : allRuns.filter(other=>other.row.id!==row.id && second(other.at)===second(at));
           const link=node("button","Run "+run+" · "+localFormat.format(at)+(collisions.length ?
@@ -1190,7 +1192,7 @@
         if (phrase && terms.some(term=>!direct(row,term)))
           li.querySelector(".agenda-details").append(node("small","Location match · "+row.location));
         const simultaneous=byStart.get(second(row.nextAt));
-        if (matchTime(row)===row.nextAt && simultaneous?.[0]===row && activeCounts.get(second(row.nextAt))>1) {
+        if (displayAt===row.nextAt && simultaneous?.[0]===row && activeCounts.get(second(row.nextAt))>1) {
           const count=activeCounts.get(second(row.nextAt));
           const label=count===simultaneous.length ? count+" at the same time" : simultaneous.length+" of "+count+" starts visible";
           const stagger=node("button",label+" · Preview staggered starts");

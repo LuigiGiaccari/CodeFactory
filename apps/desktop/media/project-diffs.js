@@ -548,7 +548,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const step=advance && !reviewed.has(key) ? nextReviewStep(false) : 0;
     const target=step && matches[selectedIndex()+step];
     if (advance && !target) return;
-    lastReview=reviewed.has(key) ? undefined : {key,revision,position:rememberHunk()};
+    lastReview=reviewed.has(key) ? undefined : {key,revision,position:rememberHunk(),
+      matchedSearch:hitCounts.has(key) ? find.searchKey() : undefined};
     if (lastReview) {
       const label=by("diffReviewSaved");
       label.textContent=label.title="Reviewed "+labels[selected.kind].toLowerCase()+" · "+selected.path;
@@ -574,7 +575,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   advanceReview.onclick=()=>toggleReview(true);
   undoReview.onclick=()=>{
     if (!groups || !lastReview) return;
-    const {key,revision:expected,position}=lastReview;
+    const {key,revision:expected,position,matchedSearch}=lastReview;
     lastReview=undefined;
     const marks=readMarks(groups.storage);
     const item=reviewScope.find(row=>reviewKey(row)===key);
@@ -586,8 +587,11 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     marks.delete(key);
     writeMarks(groups.storage,marks);
     reviewed.delete(key);
-    collapsed.delete(item.kind);
-    filterChanges(true,position,false,item);
+    if (unfiltered && matchedSearch!==find.searchKey()) filterChanges();
+    else {
+      collapsed.delete(item.kind);
+      filterChanges(true,position,false,item);
+    }
     undoReview.hidden=true;
     (filtersToggle.getClientRects().length ? filtersToggle : fileToggle).focus({preventScroll:true});
   };
@@ -1407,14 +1411,17 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     return Math.floor(Math.max(0,index)/pageSize)*pageSize;
   }
   function showBadge(button) {
+    const {path,kind}=button.dataset, counts=groups?.lineCounts?.[kind]?.[path];
     const count=hitCounts.get(reviewKey(button.dataset));
+    const stats=counts?.added || counts?.removed ? counts.added+" added, "+counts.removed+" removed" : "";
+    const hits=count ? count+(count===1 ? " hit" : " hits") : "";
     button.querySelector(".diff-hit-badge")?.remove();
-    button.removeAttribute("aria-description");
+    if (stats || hits) button.setAttribute("aria-description",[stats,hits].filter(Boolean).join(" · "));
+    else button.removeAttribute("aria-description");
     if (!count) return;
     const badge=document.createElement("small");
     badge.className="diff-hit-badge";
-    badge.textContent=count+(count===1 ? " hit" : " hits");
-    button.setAttribute("aria-description",badge.textContent);
+    badge.textContent=hits;
     button.append(badge);
   }
   const showAll=by("projectShowAllPatches");
@@ -1445,17 +1452,21 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       for (const kind of unfiltered.collapsed) collapsed.add(kind);
       offset=unfiltered.offset;
     } else return;
+    updateGroupCounts();
+    const top=only.checked ? 0 : unfiltered.top;
+    if (!only.checked) unfiltered=undefined;
+    updateListed();
+    offset=Math.min(offset,pageStart(listed.length-1));
+    showPage();
+    list.scrollTop=top;
+    updateProgress();
+  }
+  function updateGroupCounts() {
     for (const button of groupBar.children) {
       const kind=button.dataset.kind, count=matches.filter(row=>row.kind===kind).length;
       button.hidden=only.checked && !count;
       button.lastChild.textContent=labels[kind]+" ("+count+")";
     }
-    const top=only.checked ? 0 : unfiltered.top;
-    if (!only.checked) unfiltered=undefined;
-    updateListed();
-    showPage();
-    list.scrollTop=top;
-    updateProgress();
   }
   only.onchange=restrictList;
   function updateListed() {
@@ -1519,7 +1530,6 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
           value.textContent=sign+count;
           stats.append(value);
         }
-        button.setAttribute("aria-description",counts.added+" added, "+counts.removed+" removed");
         button.append(stats);
       }
       button.onclick = () => {
@@ -1559,9 +1569,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
 
   function filterChanges(reloadPatch = false,saved,advance=false,target) {
     if (!groups) return;
-    unfiltered=undefined;
-    only.checked=false;
-    showAll.hidden=true;
+    // Review decisions change the search scope. Keep navigation on the known
+    // matches (and an explicit undo destination) until Find rescans that scope.
+    const matching=unfiltered && new Set(matches.map(reviewKey));
+    if (target) matching?.add(reviewKey(target));
     const query = (lineFilter()?.path || filter.value).toLowerCase();
     const oldIndex=selectedIndex();
     let total = 0;
@@ -1585,6 +1596,11 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       }
     }
     kindFilter.options[0].textContent = "All changes (" + total + ")";
+    if (unfiltered) {
+      unfiltered.rows=matches;
+      matches=matches.filter(item=>matching.has(reviewKey(item)));
+      updateGroupCounts();
+    }
     let current=target ? matches.find(item=>reviewKey(item)===reviewKey(target)) : matches[selectedIndex()];
     const moved=advance && !current && matches.length;
     if (moved) {
@@ -1598,6 +1614,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (moved || target) list.querySelector('[aria-current]')?.scrollIntoView({block:"nearest"});
   }
   function applyFilters() {
+    unfiltered=undefined;
+    only.checked=false;
+    showAll.hidden=true;
     lastReview=undefined;
     browsing = shortWindow.matches;
     collapsed.clear();

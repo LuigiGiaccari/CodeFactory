@@ -116,10 +116,12 @@ function createDraftBrowser(by,api,storage,showComposer) {
   function resumeComposer(match) {
     showComposer();
     if (!match?.text) return;
-    const prompt=by("prompt");
-    if (!prompt.dispatchEvent(new CustomEvent("reveal-folded-match",{detail:match,cancelable:true}))) return;
-    const {text}=match;
-    let start=match.start;
+    // The paste controller reveals a folded hit or translates the source
+    // offset to a textarea offset. Keep the preview's source match intact.
+    const prompt=by("prompt"), detail={...match};
+    if (!prompt.dispatchEvent(new CustomEvent("reveal-folded-match",{detail,cancelable:true}))) return;
+    const {text}=detail;
+    let start=detail.start;
     if (prompt.value.slice(start,start+text.length)!==text) {
       start=prompt.value.indexOf(text);
       if (start<0) {
