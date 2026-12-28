@@ -567,7 +567,7 @@ function composerMentions(by,post,links,draft) {
 function attachmentControls(by,post,draft) {
   const click=(id,fn)=>{by(id).onclick=fn;};
   const say=(dialog,text)=>{by(dialog).querySelector("[role=status]").textContent=text;};
-  let items=[],sourceToken,resultToken,matches=[],pendingQuery,conversationKey,previewRequest=0,previewSource;
+  let items=[],sourceToken,resultToken,matches=[],pendingQuery,conversationKey,previewRequest=0,previewDiff;
   const chosen=()=>matches[Number(by("contextResults").value)];
   const links=mentionAttachmentLinks(by,post,draft);
   const mentions=composerMentions(by,post,links,draft);
@@ -604,7 +604,7 @@ function attachmentControls(by,post,draft) {
   }
   function clearPreview() {
     previewRequest++;
-    previewSource=undefined;
+    previewDiff=undefined;
     chips?.showSourceStatus();
     by("attachmentImage").hidden=true;
     by("attachmentImage").removeAttribute("src");
@@ -692,8 +692,8 @@ function attachmentControls(by,post,draft) {
         const next=advance && !staying && chips?.nextAffected(true);
         // Keep already rechecked the source and saved the exact revision.
         // Acknowledge it in place instead of clearing the preview for another Git read.
-        if (advance && !next && m.keptRevision && previewSource?.revision===m.keptRevision) {
-          chips?.showSourceStatus({...previewSource,status:"kept",changedAgain:false});
+        if (advance && !next && m.keptRevision && previewDiff?.revision===m.keptRevision) {
+          chips.showSourceStatus({...previewDiff,status:"kept",changedAgain:false});
         } else list(next || (m.returnToSource || advance && m.updatedSource ? m.replacementId : undefined));
         if (next) chips.focusReview();
       }
@@ -709,7 +709,7 @@ function attachmentControls(by,post,draft) {
       by("attachmentProjection").textContent=m.message;
       by("applyAttachmentLines").disabled=false;
     } else if (m.type==="attachmentSource" && by("attachmentsDialog").open && m.id===by("pendingAttachments").value && m.request===previewRequest) {
-      previewSource=m;
+      previewDiff=m.diff ? m : undefined;
       chips?.showSourceStatus(m);
     } else if (m.type==="attachmentPreview" && by("attachmentsDialog").open && m.id===by("pendingAttachments").value) {
       if (m.image) {
