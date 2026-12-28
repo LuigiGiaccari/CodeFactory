@@ -470,11 +470,17 @@ async function compareFiles(request,folders,checkRoot,replacementDiff,readTextPa
       range:{startLine:page.startLine,endLine:page.startLine+selected.length-1}};
   }
   const [before,after]=await Promise.all([read(request.before,"Before"),read(request.after,"After")]);
-  const diff=replacementDiff(before.text,after.text);
+  // Compare normalized keys but retain the raw rows for rendering and navigation.
+  const normalize=text=>{
+    if (request.ignoreEndings) text=text.replace(/\r\n?/g,"\n");
+    if (request.ignoreTrailing) text=text.replace(/[ \t]+(?=[\r\n]|$)/g,"");
+    return text;
+  };
+  const diff=replacementDiff(normalize(before.text),normalize(after.text));
   // Identical ranges still need their unchanged context for All lines search.
-  if (!diff.notice && !diff.changes.length) {
+  if (!diff.notice && (!diff.changes.length || request.ignoreEndings || request.ignoreTrailing)) {
     diff.before=before.text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) || [];
-    diff.after=diff.before;
+    diff.after=after.text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) || [];
   }
   return {...diff,more:[before.more,after.more],beforeRange:before.range,afterRange:after.range,
     revisions:[before.revision,after.revision]};

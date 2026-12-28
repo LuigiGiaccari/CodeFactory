@@ -321,7 +321,14 @@ export function contextPanel(api,getEngine,post) {
     // Re-read on confirmation. Bind the token to the path as well as the bytes,
     // including the case where a file was simply renamed.
     const action=message.type==="resolveAttachmentSource" && (!locate || !!message.revision);
-    if (action && message.revision===revision) {
+    const identity=value=>process.platform==="win32"?value.toLowerCase():value;
+    const duplicate=locate && [...attachments].find(([key,other])=>{
+      const relative=other.sourceRange?.path || other.sourcePath;
+      return key!==id && relative && !isDiff(other) &&
+        (other.sourceRange?.repository || "")===(source.sourceRange?.repository || "") &&
+        identity(relative.replaceAll("\\","/"))===identity(ref);
+    });
+    if (action && message.revision===revision && (!duplicate || message.keepBoth===duplicate[0])) {
       const resolution={resolvedId:id,resolvedRequest:request};
       try {
         if (message.keep===true) {
@@ -352,7 +359,7 @@ export function contextPanel(api,getEngine,post) {
     // still exchange status alone, and keep/update still verify the revision.
     if (api.compareAttachment && !current.bytes && !item.bytes)
       data.comparison=api.compareAttachment(item.text,current.text);
-    send({status,revision,changedAgain:action,...(locate && {candidate:ref}),...data});
+    send({status,revision,changedAgain:action,...(locate && {candidate:ref}),...(duplicate && {duplicate:duplicate[0]}),...data});
   }
   async function applyLines({id,draftKey:key,startLine,endLine,ranges=[[startLine,endLine]],combine=false}) {
     const item=attachments.get(id);
@@ -445,6 +452,25 @@ export function contextPanel(api,getEngine,post) {
   }
   async function replaceExcerpts(items,replacing) {
     if (!replacing) return addAll(items);
+    if (Array.isArray(replacing.extend) && replacing.extend.length && items.length===1) {
+      const ids=new Set(replacing.extend), next=new Map(), incoming=items[0], candidate=incoming.sourceRange;
+      let replacementId;
+      for (const [id,item] of attachments) {
+        if (!ids.has(id)) { next.set(id,item);continue; }
+        const original=item.sourceRange;
+        if (!candidate?.excerpt?.revision || original?.path!==candidate.path ||
+            (original.repository || "")!==(candidate.repository || "") ||
+            candidate.excerpt.revision!==(original.excerpt?.revision || original.revision) ||
+            original.startColumn || original.endColumn!==undefined ||
+            item.startLine<incoming.startLine || item.endLine>incoming.endLine)
+          throw Error("The selected excerpts changed. Review them again.");
+        if (!replacementId) replacementId=append(next,incoming);
+        ids.delete(id);
+      }
+      if (ids.size) throw Error("An excerpt left this draft. Review the selection again.");
+      return replace(next,{id:replacing.extend[0],previous:attachments,replacementIds:[replacementId],
+        batch:true,label:"extended selection"});
+    }
     // Compare the entire original batch before touching the draft. Replacing
     // it in place preserves unrelated files added before or after the search.
     const ids=[];
@@ -549,6 +575,9 @@ export function contextPanel(api,getEngine,post) {
   }
   return {
     add,addAll,replaceExcerpts,addFiles,findMentions,clearMentions,
+    draftSnapshots(key) {
+      return key===draftKey ? attachments : parkedAttachments.get(key);
+    },
     discardParked(key) {parkedAttachments.delete(key);restoredTabs.delete(key);},
     async saveTab(source,composer,target=source,publish,{parkedWorkspace,keepSource}={}) {
       // Only a draft resolved against the desktop catalogue may address a parked chat.

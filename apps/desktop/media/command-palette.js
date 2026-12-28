@@ -156,7 +156,8 @@
       partial ? chord.startsWith(term.replace(/\+?$/,"+")) : chord===term);
   }
   function matchesBinding(terms,name,keys,where) {
-    const binding=normalizeArrows(name+" "+shortcutQuery(keys)+" "+where).replace(/\breturn\b/g,"enter");
+    const aliases=/\b(?:next|previous)\b.*\bmatch\b/i.test(name) ? " find result" : "";
+    const binding=normalizeArrows(name+" "+shortcutQuery(keys)+" "+where+aliases).replace(/\breturn\b/g,"enter");
     return terms.every(term=>isArrow(term) ? normalizeArrows(keys).split(/\W+/).includes(term) : binding.includes(term) && matchesChord(term,keys));
   }
   function shortcutQuery(text) {
@@ -175,6 +176,7 @@
       ["Use suggested follow-up","Tab","Prompt editor with a suggestion"],
       ["Find and replace","Ctrl+H","Prompt editor · compact or expanded"],
       ["Filter bookmarks","Ctrl+F","Bookmarks"],
+      ["Undo typing or inserted passages","Ctrl+Z","Prompt editor · includes bookmark inserts. To restore a removed bookmark use Undo in Bookmarks."],
       ["Copy selection","Ctrl+C","Selected text only"],
       ["Copy reply","Tab → Enter","Focus Copy reply with Tab to copy the full original Markdown"],
       ["Find in draft","Ctrl+F","Expanded prompt editor"],

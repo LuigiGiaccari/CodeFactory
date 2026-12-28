@@ -203,17 +203,22 @@
         <button id="expandCellQuote" type="button" title="Replace this quoted cell in the draft, keeping its position" hidden>Expand quote to row</button>
         <button id="useFindRow" type="button" hidden>Use Find row</button>
         <button id="chatQuoteRow" type="button" title="Add the entire row to your draft with column names" hidden>Quote row</button>
+        <span class="chat-hit-controls">
         <button id="previousChatHit" type="button" aria-label="Previous search match" title="Previous search match">Previous</button>
         <button id="nextChatHit" type="button" aria-label="Next search match" title="Next search match">Next</button>
+        </span>
       </nav>
       <div id="transcriptFind" role="search" aria-label="Find in this conversation" hidden>
         <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>
         <input id="transcriptQuery" type="text" placeholder="Find in this conversation" aria-label="Find in this conversation" autocomplete="off" maxlength="512">
-        <span id="transcriptMatchCount" role="status"></span><small id="findReadingOrder" hidden></small>
+        <button id="transcriptMatchCount" type="button" aria-live="polite" title="Go to result number"></button>
+        <input id="transcriptGo" type="text" inputmode="numeric" hidden aria-label="Go to result number">
+        <small id="transcriptGoHint" role="status" hidden></small><small id="findReadingOrder" hidden></small>
         <button id="transcriptShowMatches" type="button" aria-controls="transcriptMatchPanel" aria-expanded="false">Show matches</button>
         <button id="transcriptPrevious" type="button" aria-label="Previous conversation match" title="Previous match (Shift+Enter or Shift+F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <button id="transcriptNext" type="button" aria-label="Next conversation match" title="Next match (Enter or F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <button id="transcriptFindClose" type="button" aria-label="Close conversation search" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+        <div id="transcriptRecovery" hidden></div>
       </div>
       <section id="transcriptMatchPanel" aria-label="Conversation matches" hidden>
         <div class="transcript-match-tools">
@@ -223,7 +228,7 @@
             <option value="assistant">Replies</option>
             <option value="work">Commands and files</option>
           </select>
-          <select id="transcriptTerms" aria-label="Match terms"><option value="">Phrase</option><option value="message">All words</option><option value="row">Same row</option></select>
+          <select id="transcriptTerms" aria-label="Match terms"><option value="">Phrase</option><option value="message">All words</option><option value="row">Same table row</option><option value="turn">Entire turn</option></select>
           <label title="Match case"><input type="checkbox" id="transcriptCase" aria-label="Match case"><span>Match case</span><abbr>Aa</abbr></label>
           <label title="Whole word"><input type="checkbox" id="transcriptWord" aria-label="Whole word"><span>Whole word</span><abbr>Word</abbr></label>
           <button type="button" id="transcriptLoadPage" hidden>Search earlier</button>
@@ -322,6 +327,7 @@
         <button type="button" id="cancelCallEdit" title="Restore the selected call number (Esc)" hidden>Cancel edit</button>
         <button type="button" id="pinCall" title="Pin this call as a baseline for comparison">Pin call</button>
         <span role="status" id="callNotice"></span>
+        <span role="status" id="filterSelectionNotice"></span>
         <button type="button" id="firstRecordedCall" hidden>First</button>
         <button type="button" id="lastRecordedCall" hidden>Last</button>
         <button type="button" id="revealCall" hidden>Show temporarily</button>
@@ -559,6 +565,7 @@
       </div>
       <div id="promptRecall" hidden>
         <span id="promptRecallDetail" role="status"></span>
+        <button type="button" id="swapPromptVersion" title="Swap between your two edits of this turn. Sending or reverting keeps only the chosen version." hidden>Swap edits</button>
         <button type="button" id="revertRecalledPrompt" title="Restore the originally sent text for this prompt" hidden>Revert</button>
         <button type="button" id="openPromptHistory" aria-haspopup="dialog" title="Search previous prompts in this conversation">History <span id="historyPosition"></span></button>
         <button type="button" id="restoreRecalledDraft" title="Return to the draft and keep your edits in this tab">Return to draft</button>
@@ -759,7 +766,7 @@
         <div id="memoryRemoval" role="status" hidden><select id="memoryRemoved" aria-label="Recently removed notes"></select><button type="button" id="memoryUndoRemove">Undo</button></div>
         <select id="memoryList" aria-label="Saved notes" hidden></select>
         <p id="memoryMatches" role="status" hidden></p>
-        <button type="button" id="memoryPending" hidden></button>
+        <button type="button" id="memoryUndoDiscard" hidden></button><button type="button" id="memoryPending" hidden></button>
         <button type="button" id="memoryReset" hidden>Clear search and filters</button>
         <ul id="memoryRows" aria-labelledby="memoryListHeading"></ul>
       </section>
@@ -813,7 +820,20 @@
   <div id="bookmarkChoices">
     <label><input id="bookmarkQuestions" type="checkbox"> Show question</label>
     <button id="reviewPassages" disabled type="button">Preview selected</button>
-    <div id="passageReview" hidden><pre></pre><button id="insertPassages" type="button">Insert at cursor</button> <small>Ctrl+Z to undo</small></div>
+    <span id="passagesSelected" role="status"></span>
+    <button id="passagesOnly" type="button" hidden>Show selected</button>
+    <button id="passagesClear" type="button" hidden>Clear hidden selections</button>
+    <button id="passagesReset" type="button" hidden>Show all</button>
+    <div id="passageReview" hidden>
+      <button id="backToPassages" type="button">← Back to selection</button>
+      <select id="passageOrder" aria-label="Insertion order">
+        <option value="turn">Turn order</option><option value="selection">Selection order</option><option value="recent">Recently edited</option>
+      </select>
+      <label><input id="passageQuestions" type="checkbox"> Include questions</label>
+      <p id="passageSummary"></p>
+      <pre tabindex="0"></pre>
+      <button id="insertPassages" type="button">Insert at cursor</button> <small>Ctrl+Z to undo</small>
+    </div>
   </div>
   <form id="bookmarkForm" hidden>
     <p id="bookmarkSource"></p>
@@ -843,6 +863,7 @@
   <div class="checkout-heading">
     <button id="backToHistory" type="button" class="dialog-close" aria-label="Back to history" title="Back to history (Esc)" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
     <h2 id="historyHeading">Prompt history</h2>
+    <button id="historyExpand" type="button" class="side-small" hidden>Expand preview</button>
     <button id="exchangeInChat" type="button" hidden>Show in conversation</button>
     <button id="closePromptHistory" type="button" class="dialog-close" aria-label="Close prompt history" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
@@ -857,11 +878,16 @@
     <label title="Match every term in the same prompt or reply, in any order"><input type="checkbox" id="historyAllWords"> All words</label>
     <button id="resetHistorySearch" type="button" class="side-small">Reset</button>
   </div>
+  <div class="exchange-actions" id="turnLookup" hidden>
+    <button id="goToPromptNumber" type="button">Go to turn</button>
+    <label><input id="literalTurnSearch" type="checkbox"> Search as text</label>
+  </div>
   <div id="historyCount" role="status"></div>
   <div id="historyMatches" role="listbox" aria-label="Sent prompts, newest first" tabindex="0"></div>
   <button type="button" id="historyMore" hidden>Load older prompts</button>
   <div id="historyVersion" class="exchange-actions" hidden>
     <select id="historySource" aria-label="Preview version"></select>
+    <button id="editSentWording" type="button" hidden>Edit sent wording</button>
     <button id="insertSent" type="button" hidden>Insert sent wording</button>
     <details id="historyAlternative" hidden><summary>Unsent edit</summary><div></div></details>
   </div>
@@ -871,6 +897,7 @@
       <span id="exchangePosition" role="status" hidden></span>
       <button id="exchangePrevious" type="button" hidden>Newer</button>
       <button id="exchangeNext" type="button" hidden>Older</button>
+      <button id="returnGroup" type="button" hidden>Return to previous group</button>
       <button id="skipReplies" type="button" hidden>Skip group</button>
     </div>
     <div id="exchangeHits" class="exchange-actions" hidden>
@@ -921,15 +948,15 @@
   <div class="attachment-review-header">
     <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file"/></svg>
     <h2 id="attachmentReviewHeading">Attachments for the next message</h2>
+    <div id="attachmentReviewProgress" hidden>
+      <span id="attachmentRemaining" role="status"></span>
+      <button id="nextAffectedAttachment" type="button" class="side-small">Next affected file</button>
+    </div>
     <button id="backToUsage" type="button" class="side-small" hidden>Back to Usage</button>
     <button id="closeAttachments" type="button" class="dialog-close" aria-label="Close attachment preview" title="Close attachment preview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
   <div class="attachment-review-layout">
     <div class="attachment-picker"><span>Attachments <span id="attachmentPosition"></span></span>
-      <div id="attachmentReviewProgress" hidden>
-        <span id="attachmentRemaining" role="status"></span>
-        <button id="nextAffectedAttachment" type="button" class="side-small">Next affected file</button>
-      </div>
       <div id="attachmentSourceUndo" hidden></div>
       <select id="pendingAttachments" aria-label="Attachments for the next message" aria-describedby="attachmentPosition"></select>
       <div id="attachmentChoices" role="radiogroup" aria-label="Attachments for the next message"></div>
@@ -952,6 +979,8 @@
         <button id="locateAttachment" type="button" class="side-small" hidden>Locate source</button>
         <div id="locateAttachmentForm" hidden>
           <input id="attachmentCandidate" aria-label="New relative path in this repository" placeholder="New path in this repository" maxlength="4096" spellcheck="false">
+          <button type="button" id="findCandidate" class="side-small">Find by name</button>
+          <span id="candidateMatches" role="status"></span>
           <button type="button" id="compareCandidate" class="side-small">Compare file</button>
           <button type="button" id="cancelCandidate" class="side-small">Cancel</button>
         </div>
@@ -1246,7 +1275,18 @@
   <p id="settingsFilePath"></p>
   <button id="settingsRawMemory" type="button" hidden>Raw Markdown</button>
   <section id="settingsMemoryNotes" tabindex="0" aria-label="Memory notes" hidden></section>
-  <pre id="settingsFileContents" tabindex="0" aria-label="File contents"></pre>
+  <div id="profileTools" class="tools" hidden>
+        <button id="profileFormat" type="button" aria-pressed="false">Format JSON</button>
+        <button id="profileSearch" type="button">Find in file</button>
+        <div class="tools" id="profileFind" hidden>
+          <input type="search" aria-label="Find in this file" id="profileTerm">
+          <span id="profileCount" role="status"></span>
+          <button type="button" id="profileBack">Previous</button>
+          <button type="button" id="profileNext">Next</button>
+          <button type="button" id="profileEnd">Done finding</button>
+        </div>
+      </div>
+      <pre id="settingsFileContents" tabindex="0" aria-label="File contents"></pre>
   <p id="settingsFileStatus" role="status"></p>
   <form method="dialog">
     <button id="createMemoryFromFile" type="button" hidden>Create personal note</button>

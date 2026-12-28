@@ -82,7 +82,31 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
       summary.append(ranks);
       const reviewHeading=document.createElement("h3");
       reviewHeading.textContent=heading.textContent;
-      details.append(reviewHeading);
+      const edit=document.createElement("button"), final=document.createElement("details");
+      const caption=document.createElement("summary"), ranking=document.createElement("ol");
+      caption.textContent="Final order · "+after.length;
+      for (const id of after) {
+        const row=document.createElement("li");
+        row.textContent=displayName(id);
+        ranking.append(row);
+      }
+      final.append(caption,ranking);
+      edit.type="button";
+      edit.textContent="Edit "+label.toLowerCase()+" order";
+      edit.onclick=()=>{
+        const pane=by("routerReviewPane");
+        pane.onclose=null;
+        pane.close();
+        target.value=key;
+        const missing=before.find(id=>!after.includes(id));
+        selections[key]=after.find(id=>before.indexOf(id)!==after.indexOf(id)) ?? after[0];
+        target.onchange();
+        if (missing && [...candidate.options].some(option=>option.value===missing)) {
+          candidate.value=missing;
+          candidate.focus();
+        } else list.querySelector("input:checked")?.focus();
+      };
+      details.append(reviewHeading,edit,final);
       for (const change of [...moves,...(shifts.length ? ["Automatic rank shifts",...shifts] : [])]) {
         const line=document.createElement(change==="Automatic rank shifts" ? "strong" : "div");
         line.textContent=change;
@@ -113,6 +137,12 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
         one.textContent="Save "+label+" only";
         one.onclick=()=>request(true,false,key);
         summary.append(one);
+        const saveGroup=one.cloneNode(true);
+        saveGroup.onclick=()=>{
+          by("routerReviewPane").close();
+          if (!save.disabled) request(true,false,key);
+        };
+        details.append(saveGroup);
       }
       summary.append(revert);
       overview.append(summary);
@@ -379,13 +409,22 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
   };
   function leaveOrder(action) {
     if (pending?.write) return;
-    if (dirty()) confirmDiscard(dialog, "Discard unsaved model order? "+pendingTargets(), action,"Discard changes",
+    if (!dirty()) return action();
+    const impact=desktop ? Array.from(by("routerChanges").children,row=>row.children[0].textContent).join(" · ") : "";
+    confirmDiscard(dialog, "Discard unsaved model order? "+pendingTargets()+(impact ? " · "+impact : ""), action,"Discard changes",
       action===closeOrder && !save.disabled ? ()=>{
         if (save.disabled) return;
         request(true);
         if (pending?.write) pending.closeOnSuccess=true;
       } : undefined);
-    else action();
+    if (desktop && action===closeOrder && !save.disabled) {
+      const picker=by("settingsOrderReview");
+      picker.hidden=false;
+      picker.onclick=()=>{
+        by("settingsDiscardDialog").close();
+        by("routerReviewOrders").click();
+      };
+    }
   }
   reload.onclick = () => leaveOrder(() => request(false));
   const closeOrder=()=>dialog.close();

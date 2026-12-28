@@ -161,11 +161,16 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     const beforeFocus=await choice.boundingBox();
     const clickY=beforeFocus.y+beforeFocus.height/2;
     await choice.focus();
-    assert.equal(await page.locator("#modelCapacityDetail").textContent(),capacityDescription.slice("quick-edit · ".length));
+    const capacityDetail=page.locator("#modelCapacityDetail");
+    const expectedDetail="Quick edit · "+capacityDescription.slice("quick-edit · ".length);
+    assert.equal(await capacityDetail.textContent(),expectedDetail);
     const focused=await choice.boundingBox();
     assert.ok(focused.y<=clickY && focused.y+focused.height>=clickY,"focusing a model kept it under the pointer");
     assert.equal(await choices.locator(".model-id").innerText(),"quick-edit");
     assert.ok(await choices.locator(".model-id").isVisible());
+    await page.locator("#modelSearch").focus();
+    assert.equal(await capacityDetail.textContent(),expectedDetail,"The capacity stays attributed after focus leaves the model");
+    await choice.focus();
     assert.match(await page.locator("#modelDraftEstimate").innerText(),/Estimated input for this draft: .+ tokens/);
     await page.getByRole("button",{name:"Clear filters",exact:true}).click();
     await page.locator('[data-model="sample"] .model-limit').filter({hasText:"Limit unknown"}).waitFor();

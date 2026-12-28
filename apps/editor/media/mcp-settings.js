@@ -229,7 +229,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     const row = document.createElement("div"), arg = input("Program argument", value);
     arg.maxLength = 8192;
     row.className = "mcp-arg-row";
-    row.append(arg, button("Remove", () => { forgetSplit(); row.remove(); showDirty(); by("mcpAddArg").focus(); }, "Remove argument"));
+    row.append(arg, button("Remove", () => { changedArguments(); row.remove(); showDirty(); by("mcpAddArg").focus(); }, "Remove argument"));
     args.append(row);
     return arg;
   }
@@ -281,9 +281,18 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
   const launcher=by("mcpLauncher"), conflicts=by("mcpConflicts");
   const droppedPairs=new Map(), repeatedChoices=new Map();
   let lastSplit;
+  function changedArguments() {
+    if (!lastSplit) return;
+    lastSplit.corrected=true;
+    by("mcpUndoSplit").textContent="Review undo split";
+    by("mcpRestoreReview").hidden=true;
+  }
   function forgetSplit() {
     lastSplit=undefined;
-    if (desktop) by("mcpUndoSplit").hidden=true;
+    if (desktop) {
+      by("mcpUndoSplit").hidden=by("mcpRestoreReview").hidden=true;
+      by("mcpBoundary").value="";
+    }
   }
   function argumentFlags(values) {
     const end=values.indexOf("--");
@@ -296,7 +305,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       return [{name,index:i,length,ambiguous:length===2 && !signed.test(next),label:values.slice(i,i+length).join(" ")}];
     });
   }
-  function selectedParts() {
+  function selectedParts(removed) {
     const [executable,...values]=previewParts() || [program.value.trim()];
     const groups=new Map(), skip=new Set();
     for (const flag of argumentFlags(values)) {
@@ -312,18 +321,33 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       label.append("Repeated in command · "+name+" ",pick);
       pick.append(new Option("Keep all","all"),new Option("Keep first · "+flags[0].label,"first"),
         ...flags.slice(1,-1).map((flag,i)=>new Option("Keep #"+(i+2)+" · "+flag.label,String(i+1))),
-        new Option("Keep last · "+flags.at(-1).label,"last"));
-      pick.value=repeatedChoices.get(key) || "all";
+        new Option("Keep last · "+flags.at(-1).label,"last"),new Option("Choose several…","some"));
+      const decision=repeatedChoices.get(key) || "all";
+      pick.value=Array.isArray(decision) ? "some" : decision;
       pick.onchange=()=>{
-        repeatedChoices.set(key,pick.value);
+        repeatedChoices.set(key,pick.value==="some" ? flags.map(()=>true) : pick.value);
         drawArguments();
         conflicts.querySelectorAll("select")[[...current].indexOf(key)]?.focus();
       };
       conflicts.append(label);
       if (pick.value==="all") continue;
       const selected=pick.value==="last" ? flags.at(-1) : flags[Number(pick.value) || 0];
-      for (const f of flags) {
-        if (f===selected) continue;
+      for (const [index,f] of flags.entries()) {
+        if (Array.isArray(decision)) {
+          const choice=document.createElement("label"), box=document.createElement("input");
+          box.type="checkbox";
+          box.checked=decision[index];
+          box.onchange=()=>{
+            const order=[...conflicts.querySelectorAll("input")].indexOf(box);
+            repeatedChoices.set(key,decision.map((state,i)=>i===index ? box.checked : state));
+            drawArguments();
+            conflicts.querySelectorAll("input")[order]?.focus();
+          };
+          choice.append(box," "+f.label);
+          conflicts.append(choice);
+          if (decision[index]) continue;
+        } else if (f===selected) continue;
+        removed.push(f.label);
         for (let j=0;j<f.length;j++) skip.add(f.index+j);
       }
     }
@@ -335,7 +359,8 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
   }
   function drawArguments() {
     conflicts.replaceChildren();
-    const parts=selectedParts();
+    const removed=[];
+    const parts=selectedParts(removed);
     const previous=Array.from(args.children,row=>row.firstElementChild.value);
     by("mcpRetainLabel").hidden=!previous.length;
     by("mcpApplySplit").disabled=!by("mcpLauncherLabel").hidden && !launcher.value;
@@ -396,12 +421,38 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     }
     const positional=new Set([...standalone].map(index=>parts.length+index-[...omitted].filter(n=>n<index).length));
     for (const key of droppedPairs.keys()) if (!current.has(key)) droppedPairs.delete(key);
-    const all=retain.value==="replace" ? parts : [...parts,...previous.filter((_,i)=>!omitted.has(i))];
+    const keep=retain.value==="keep", boundary=by("mcpBoundary");
+    const crossing=keep && parts.includes("--") && oldFlags.length>0;
+    by("mcpBoundaryLabel").hidden=!crossing;
+    if (crossing && !boundary.value) by("mcpApplySplit").disabled=true;
+    const insert=crossing && boundary.value==="before" ? parts.indexOf("--") : parts.length;
+    const earlier=[],tail=[];
+    const oldEnd=previous.indexOf("--");
+    for (const [i,value] of previous.entries()) {
+      if (!keep || omitted.has(i)) removed.push(value);
+      else if (insert!==parts.length && oldEnd>=0 && i>=oldEnd) {
+        if (i!==oldEnd) tail.push(value);
+      } else earlier.push(value);
+    }
+    const all=[...parts.slice(0,insert),...earlier,...parts.slice(insert),...tail];
+    const retained=i=>i>=insert && i<insert+earlier.length || i>=all.length-tail.length;
+    by("mcpOmitted").textContent=removed.length ? "Omitted · "+removed.join(" · ") : "";
+    by("mcpOmitted").hidden=!removed.length;
+    by("mcpJump").hidden=!earlier.length && !tail.length;
     by("mcpSplitStatus").textContent="Preview · "+(all.length-1)+(all.length===2 ? " argument" : " arguments")+(retain.value==="replace" && previous.length ?
       " · Replace all "+previous.length+" previous fields" : "")+". Nothing will run.";
     const separator=all.indexOf("--",1);
-    by("mcpPreview").textContent=all.map((part,i)=>(i ? "Argument "+i : "Executable")+" · "+
-      (part || "“”")+(separator>0 && i>separator ? " · passed through" : "")+(positional.has(i) ? " · standalone positional value" : i>=parts.length ? " · retained" : "")).join("\n");
+    const preview=by("mcpPreview");
+    const lines=all.map((part,i)=>(i ? "Argument "+i : "Executable")+" · "+
+      (part || "“”")+(separator>0 && i>separator ? " · passed through" : "")+(positional.has(i) ? " · standalone positional value" : retained(i) ? " · retained" : ""));
+    preview.textContent=lines.join("\n");
+    by("mcpJump").onclick=()=>{
+      const index=lines.findIndex((_,i)=>retained(i));
+      const mark=document.createElement("mark");
+      mark.textContent=lines[index];
+      preview.replaceChildren(lines.slice(0,index).join("\n")+"\n",mark,"\n"+lines.slice(index+1).join("\n"));
+      mark.scrollIntoView({block:"center"});
+    };
     return all;
   }
   function refreshProgram() {
@@ -454,10 +505,30 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       } catch (error) {status.textContent=error.message;}
     };
     program.oninput=()=>{forgetSplit();refreshProgram();};
-    args.addEventListener("input",forgetSplit);
+    args.addEventListener("input",changedArguments);
+    by("mcpBoundary").onchange=drawArguments;
+    by("mcpExpand").onclick=()=>{
+      const expanded=by("mcpReview").classList.toggle("expanded");
+      by("mcpExpand").textContent=expanded ? "Compact preview" : "Show full command";
+      by("mcpExpand").setAttribute("aria-expanded",String(expanded));
+      by("mcpOmitted").hidden=!expanded || !by("mcpOmitted").textContent;
+    };
+    by("mcpKeepEdits").onclick=()=>{by("mcpRestoreReview").hidden=true;by("mcpUndoSplit").focus();};
+    by("mcpRestore").onclick=()=>{
+      if (!lastSplit) return;
+      lastSplit.corrected=false;
+      by("mcpUndoSplit").click();
+    };
     by("mcpUndoSplit").onclick=()=>{
       if (!lastSplit || pending) return;
       const snapshot=lastSplit;
+      if (snapshot.corrected) {
+        by("mcpRestoreText").textContent="Original · "+snapshot.command+"\nCurrent arguments · "+
+          Array.from(args.children,row=>row.firstElementChild.value).join(" · ");
+        by("mcpRestoreReview").hidden=false;
+        by("mcpKeepEdits").focus();
+        return;
+      }
       forgetSplit();
       args.replaceChildren();
       for (const value of snapshot.args) addArgument(value);
@@ -466,6 +537,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       refreshProgram();
       launcher.value=snapshot.launcher;
       retain.value=snapshot.retain;
+      by("mcpBoundary").value=snapshot.boundary;
       for (const [k,v] of snapshot.dropped) droppedPairs.set(k,v);
       for (const [k,v] of snapshot.repeated) repeatedChoices.set(k,v);
       split.click();
@@ -481,7 +553,9 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     retain.onchange=launcher.onchange=drawArguments;
     by("mcpApplySplit").onclick=()=>{
       const parts=drawArguments();
-      lastSplit={args:Array.from(args.children,row=>row.firstElementChild.value),command:program.value,acceptedCommand,
+      if (by("mcpApplySplit").disabled) return;
+      by("mcpUndoSplit").textContent="Undo split";
+      lastSplit={boundary:by("mcpBoundary").value,args:Array.from(args.children,row=>row.firstElementChild.value),command:program.value,acceptedCommand,
         launcher:launcher.value,retain:retain.value,dropped:new Map(droppedPairs),repeated:new Map(repeatedChoices)};
       by("mcpUndoSplit").hidden=false;
       args.replaceChildren();
@@ -537,7 +611,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     displayList(name);
   }
   by("mcpAdd").onclick = () => editServer();
-  by("mcpAddArg").onclick = () => { forgetSplit(); addArgument().focus(); showDirty(); };
+  by("mcpAddArg").onclick = () => { changedArguments(); addArgument().focus(); showDirty(); };
   by("mcpAddEnv").onclick = () => { addVariable().focus(); showDirty(); };
   by("mcpCancel").onclick = () => leaveForm(cancelEdit);
   function closePanel() {
