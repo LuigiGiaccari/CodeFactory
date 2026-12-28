@@ -212,7 +212,9 @@ export function draftAttachmentStore(home) {
       const items = manifest?.version===1 ? manifest.items : manifest;
       if (!Array.isArray(items) || items.length>8 || (tabSavesOnly && !manifest.composer)) continue;
       const files = items.filter(item=>typeof item?.name==="string")
-        .map(item=>({id:item.id,name:item.name,sourcePath:draftSourcePath(item)}));
+        .map(item=>({id:item.id,name:item.name,sourcePath:draftSourcePath(item),
+          ...(item.kind==="selection" && Number.isSafeInteger(item.startLine) && Number.isSafeInteger(item.endLine) &&
+            {range:"lines "+item.startLine+"–"+item.endLine})}));
       const text = typeof manifest.composer?.text==="string" ? manifest.composer.text : "";
       const queued=manifest.composer?.pending && manifest.composer.pending!=="[]";
       if (files.length || text.trim() || queued) result.set(key,{files,text,revision:manifest.composer?.id,edited:stat.mtimeMs,...(queued && {queued:true})});

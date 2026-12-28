@@ -556,6 +556,13 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     const source=pathFilter.value.trim();
     const diagnostic=/^(.+?:[1-9]\d*(?::[1-9]\d*)?):?\s+(?:warning|error|fatal error|note|info)\b.*/i.exec(source);
     const raw=diagnostic?.[1]||source;
+    const span=/^(.+):([1-9]\d*):([1-9]\d*)[-–]([1-9]\d*):([1-9]\d*)$/.exec(raw);
+    if (span) {
+      const first=Number(span[2]),last=Number(span[4]);
+      if (!span.slice(2).every(value=>Number.isSafeInteger(Number(value))) || last<first ||
+          first===last && Number(span[3])>Number(span[5])) return;
+      return {path:span[1],label:first+"–"+last,column:span[3],endColumn:span[5],spans:[{first,last}]};
+    }
     const hit=/^(.+?)(?:#L|:)([1-9]\d*(?:[-–]L?[1-9]\d*)?(?:,\s*(?:L)?[1-9]\d*(?:[-–]L?[1-9]\d*)?)*)(?::([1-9]\d*))?$/i.exec(raw);
     if (!hit) return;
     const spans=[];
@@ -690,11 +697,11 @@ function gitReviewControls(by,post,appendFinding,desktop) {
         inspect.type="button";
         inspect.className="side-small";
         inspect.textContent=row.scope+(last>line?" · lines "+target.label.replaceAll("-","–"):" · line "+line)+
-          (target.column?" · column "+target.column:"");
+          (target.column?" · column "+target.column+(target.endColumn?"–"+target.endColumn:""):"");
         inspect.title=row.fullPath;
         inspect.onclick=()=>{
           expandFile=row.id;
-          requestedLocation={id:row.id,line,last,spans:target.spans,column:target.column,value:pathFilter.value};
+          requestedLocation={...target,id:row.id,line,last,value:pathFilter.value};
           preview(selected());
         };
         box.append(" ",inspect);
@@ -745,7 +752,11 @@ function gitReviewControls(by,post,appendFinding,desktop) {
         delete label.dataset.location;
         label.querySelector("mark")?.remove();
       }
-      row.parts.querySelector(".git-location")?.remove();
+      row.parts.querySelectorAll(".git-location").forEach(note=>note.remove());
+      for (const code of row.parts.querySelectorAll("[data-requested]")) {
+        delete code.dataset.requested;
+        code.textContent=code.textContent;
+      }
     }
   }
   pathFilter.oninput=()=>{invalidateLocation();applyFilters();};
@@ -996,6 +1007,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
           if (!large) return;
           const hit=hits[active]?.parentElement;
           patchSearches.set(item.id,{term:search.value,scope:scope.value,outgoing,active,stamp:item.stamp,
+            sensitive:sensitive.getAttribute("aria-pressed"),words:words.getAttribute("aria-pressed"),
             line:hit?.dataset.current,old:hit?.dataset.old});
           large=undefined;
           panel.close();
@@ -1053,16 +1065,20 @@ function gitReviewControls(by,post,appendFinding,desktop) {
           showAllLines();
           hits=[];active=hiddenHits=0;
           matching.hidden=true;
-          const term=findBar.hidden?"":search.value.toLowerCase();
+          const term=findBar.hidden?"":search.value;
+          const escaped=term.replace(/[.*+?^\x24{}()|[\]\\]/g,"\\$&"),edge="[\\p{L}\\p{M}\\p{N}_]";
+          const pattern=new RegExp(words.getAttribute("aria-pressed")==="true"?"(?<!"+edge+")"+escaped+"(?!"+edge+")":escaped,
+            sensitive.getAttribute("aria-pressed")==="true"?"gu":"giu");
           for (const node of lines) {
             node.hidden=outgoing && !node.hasAttribute("data-included");
             if (!term || !node.hasAttribute("data-old") ||
                 scope.value && !node.classList.contains(scope.value)) continue;
-            const source=node.textContent, lower=source.toLowerCase();
-            if (node.hidden) {hiddenHits+=lower.split(term).length-1;continue;}
+            const source=node.textContent;
             let from=0;
             const content=document.createDocumentFragment();
-            for (let i=lower.indexOf(term);i>=0 && hits.length<10000;i=lower.indexOf(term,from)) {
+            for (const {index:i} of source.matchAll(pattern)) {
+              if (node.hidden) {hiddenHits++;continue;}
+              if (hits.length>=10000) break;
               const mark=document.createElement("mark");
               mark.textContent=source.slice(i,i+term.length);
               content.append(source.slice(from,i),mark);
@@ -1088,6 +1104,8 @@ function gitReviewControls(by,post,appendFinding,desktop) {
           if (saved) {
             search.value=saved.term;
             scope.value=saved.scope;
+            sensitive.setAttribute("aria-pressed",saved.sensitive);
+            words.setAttribute("aria-pressed",saved.words);
             if (saved.outgoing!==outgoing) include.click();
           }
           findBar.hidden=false;
@@ -1101,6 +1119,15 @@ function gitReviewControls(by,post,appendFinding,desktop) {
           }
         });
         findBar.append(search,scope,count);
+        function toggleOption(label) {
+          const button=action(findBar,label,()=>{
+            button.setAttribute("aria-pressed",String(button.getAttribute("aria-pressed")!=="true"));
+            find();
+          });
+          button.setAttribute("aria-pressed","false");
+          return button;
+        }
+        const sensitive=toggleOption("Match case"),words=toggleOption("Whole word");
         const previousHit=action(findBar,"Previous",()=>move(-1));
         const nextHit=action(findBar,"Next",()=>move(1));
         const reveal=action(findBar,"Reveal omitted matches",()=>{include.click();search.focus();});
@@ -1168,7 +1195,21 @@ function gitReviewControls(by,post,appendFinding,desktop) {
           code.textContent=line;
           code.dataset.hunk=index;
           code.toggleAttribute("data-included",included);
-          if (requested(Number(code.dataset.current))) code.dataset.requested=code.dataset.current;
+          const n=Number(code.dataset.current);
+          if (requestedLocation?.id===item.id && requested(n)) {
+            code.dataset.requested=String(n);
+            const {column,endColumn}=requestedLocation;
+            if (column && (endColumn || n===requestedLocation.line)) {
+              const from=n===requestedLocation.line ? Number(column) : 1;
+              const to=endColumn ? (n===requestedLocation.last ? Number(endColumn) : line.length) : from;
+              const end=Math.min(to+1,line.replace(/[\r\n]+$/,"").length);
+              if (from<end) {
+                const mark=document.createElement("mark");
+                mark.textContent=line.slice(from,end);
+                code.replaceChildren(line.slice(0,from),mark,line.slice(end));
+              }
+            }
+          }
           fragment.append(code);
         }
       }
@@ -1286,6 +1327,52 @@ function gitReviewControls(by,post,appendFinding,desktop) {
           hint.textContent="Lines "+label+" · "+changed.length+" of "+total+" added or replaced in "+item.scope+
             " · "+included+" included · "+omitted+" omitted · "+(changed.length-included-omitted)+" deferred"+
             (removed?" · "+removed+" deletions at insertion points":"");
+          const sourceRows=new Map();
+          for (const part of item.parts) {
+            let at;
+            for (const row of part.patch.split("\n")) {
+              const start=/^@@ -\d+(?:,\d+)? \+(\d+)/.exec(row);
+              if (start) at=Number(start[1]);
+              else if (at && /^[ +]/.test(row)) sourceRows.set(at++,row.slice(1).replace(/\r$/,""));
+            }
+          }
+          const target=requestedLocation;
+          const inspect=(n,col)=>{
+            pathFilter.value=target.path+":"+n+(col?":"+col:"");
+            invalidateLocation();
+            requestedLocation={id:item.id,path:target.path,column:col,line:n,last:n,spans:[{first:n,last:n}],value:pathFilter.value};
+            applyFilters();
+            preview(selected());
+          };
+          const show=(label,action)=>{
+            const button=document.createElement("button");
+            button.type="button";button.textContent=label;button.onclick=action;hint.append(" ",button);
+          };
+          if (spans.length>1) for (const span of spans) {
+            for (let n=span.first;n<=Math.min(span.first+31,span.last);n++) {
+              if (sourceRows.has(n)) show(n+(changed.some(edit=>edit.at===n)?" edited":" context"),()=>{
+                if (patch.hidden) full.click();
+                patch.querySelector('[data-current="'+n+'"]')?.scrollIntoView({block:"center"});
+              });
+              else if (item.location && n>item.location.total) hint.append(" · "+n+" past line "+item.location.total);
+              else show(n+" outside patch",()=>inspect(n));
+            }
+            if (span.last-span.first>=32) hint.append(" · First 32 shown");
+          }
+          let invalid=false;
+          if (target.column) {
+            for (const [n,col] of [[line,target.column],[last,target.endColumn]]) {
+              const length=sourceRows.get(n)?.length;
+              if (col && length!==undefined && Number(col)>length) {
+                invalid=true;
+                hint.append(" · Line "+n+" · Column "+col+" exceeds "+length+" characters");
+                show(length?"Use column "+length:"Use line "+n,()=>inspect(n,length));
+              }
+            }
+            const present=[...sourceRows.keys()].filter(requested).length;
+            if (target.endColumn && present<total) hint.append(" · Patch shows "+present+" of "+total+" requested lines");
+            if (!invalid) show("Show columns",()=>{if (patch.hidden) full.click();});
+          }
           const matching=new Set(edits.map(edit=>edit.index));
           const skip=item.parts.filter(part=>!matching.has(part.index)).map(part=>part.index);
           if (located && !matching.size) {
@@ -1300,7 +1387,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
             };
             hint.append(" ",show);
           }
-          if (matching.size) {
+          if (matching.size && !invalid) {
             const limit=document.createElement("button");
             limit.type="button";
             limit.textContent="Preview matching hunks only";
@@ -1355,7 +1442,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
             note.append(show,excerpt);
           }
         }
-        const first=located || parts.querySelector(".git-part");
+        const first=parts.querySelector(".git-location") || located || parts.querySelector(".git-part");
         if (first) first.scrollIntoView({block:"center",inline:"nearest"});
       });
     }
@@ -2032,7 +2119,7 @@ function inferenceHistory(by,desktop) {
   }
   function tokens(call) { return number(numericTokens(call)); }
   let baseline, onSelectionChange, showPercentage=false, folded=false, swapCall, swapping;
-  let showTokenDetails=false, showMissing=false, comparingFailure, clearedMarks;
+  let showTokenDetails=false, showMissing=false, comparingFailure, clearedMarks, removedId, successPair;
   const marked=new Map();
   function markControls(call) {
     const action=by("markForExport");
@@ -2052,6 +2139,16 @@ function inferenceHistory(by,desktop) {
   }
   function compare(call) {
     const pin=by("pinCall"), comparison=by("callComparison");
+    if (desktop && successPair) {
+      const note=by("callNotice");
+      if (call && baseline && call.index!==baseline.index &&
+          successPair.includes(call.index) && successPair.includes(baseline.index)) {
+        note.textContent="Calls #"+successPair.join(" and #")+" · May be different requests.";
+      } else {
+        successPair=undefined;
+        if (/May be (a different request|different requests)\.$/.test(note.textContent)) note.textContent="";
+      }
+    }
     pin.hidden=!call && !baseline;
     pin.textContent=baseline ? "Unpin #"+baseline.index : call ? "Pin" : "Pin call";
     pin.setAttribute("aria-label",baseline ? pin.textContent : call ? "Pin call #"+call.index : "Pin call");
@@ -2106,9 +2203,9 @@ function inferenceHistory(by,desktop) {
     }
     const rows=[], complete=[], unreported=[];
     function relative(a,b) {
-      if (!Number.isFinite(a)) return "No baseline";
+      if (!Number.isFinite(a)) return Number.isFinite(b) ? "Unreported by #"+baseline.index : "Both unreported";
+      if (!Number.isFinite(b)) return "Unreported by #"+call.index;
       if (!a) return "Zero baseline";
-      if (!Number.isFinite(b)) return "Unknown";
       return ((b-a)/a).toLocaleString(undefined,{style:"percent",maximumFractionDigits:2,signDisplay:"exceptZero"});
     }
     function row(name,a,b,difference,percentage="",heading=false,hidden=false) {
@@ -2639,14 +2736,15 @@ function inferenceHistory(by,desktop) {
     buttons[next].click();
   };
   return {
-    location(key) { if (key!==activeKey) {baseline=undefined;folded=false;marked.clear();clearedMarks=undefined;} activeKey=key; },
+    location(key) { if (key!==activeKey) {baseline=undefined;folded=false;marked.clear();clearedMarks=successPair=undefined;} activeKey=key; },
     markedIds() { return [...marked.keys()].sort((a,b)=>a-b); },
     hiddenMarks() { return [...marked.values()].filter(outsideFilter).length; },
-    markedCalls() { return [...marked.values()].map(call=>({id:call.index,
+    markedCalls() { return [...marked.values()].sort((a,b)=>a.index-b.index).map(call=>({id:call.index,
       label:"#"+call.index+" · "+(call.model || "Unattributed")+" · "+call.status+" · "+duration(call.durationMs)+
         (outsideFilter(call) ? " · outside filter" : "")})); },
-    removeMark(id) { marked.delete(id);compare(page.find(item=>item.index===selected)); },
-    clearMarks() { clearedMarks=new Map(marked);marked.clear();compare(page.find(item=>item.index===selected)); },
+    removeMark(id) { removedId=id;clearedMarks=new Map([[id,marked.get(id)]]);marked.delete(id);compare(page.find(item=>item.index===selected)); },
+    lastRemoved() { return removedId; },
+    clearMarks() { removedId=undefined;clearedMarks=new Map(marked);marked.clear();compare(page.find(item=>item.index===selected)); },
     canUndoClear() { return !!clearedMarks; },
     undoClear() {
       for (const [index,entry] of clearedMarks || []) marked.set(index,entry);
@@ -2920,6 +3018,7 @@ function inferenceHistory(by,desktop) {
       };
       if (source) {
         reveal.onclick();
+        successPair=[source.index,call.index];
         note.textContent="Next success on "+source.model+" after #"+source.index+" · May be a different request.";
         by("callComparison").scrollIntoView({block:"nearest"});
       } else if ((swapping && outsideFilter(call)) || (!blocked.length && !order.value && !selector.value && !failedOnly)) reveal.onclick();
@@ -3129,6 +3228,14 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     filters.dataset.expanded=active ? "Filters ("+active+") ▴" : "Filters ▴";
     filters.textContent=filters.getAttribute?.("aria-expanded")==="true" ? filters.dataset.expanded : filters.dataset.scope;
     filters.title="Filter calls · "+scope;
+    const shortcut=by("callScopeShortcut");
+    shortcut.hidden=!active;
+    shortcut.textContent=scope;
+    shortcut.onclick=()=>{
+      if (!by("inferenceModel").offsetHeight && filters.getAttribute("aria-expanded")!=="true") filters.click();
+      by("inferenceModel").focus();
+      by("inferenceModel").scrollIntoView({block:"center"});
+    };
     by("exportCallScope").textContent=scope;
     const count=history.matchingCalls() ?? cost?.calls ?? 0;
     const {kind,index,pinned,pair,unavailable}=exportRows();
@@ -3143,6 +3250,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     const marked=history.markedIds(), hidden=history.hiddenMarks();
     by("markedCallLabel").hidden=by("clearMarkedCalls").hidden=by("reviewMarkedCalls").hidden=!marked.length;
     by("undoClearMarks").hidden=!history.canUndoClear();
+    by("undoClearMarks").textContent=history.lastRemoved() ? "Undo remove #"+history.lastRemoved() : "Undo clear marks";
     by("markedRows").replaceChildren(...history.markedCalls().map(({label,id})=>{
       const row=document.createElement("div"), remove=document.createElement("button");
       remove.type="button";
@@ -3150,7 +3258,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
       remove.onclick=()=>{
         history.removeMark(id);
         describeExport();
-        (by("markedRows").querySelector("button") || by("matchingCallExport")).focus();
+        by("undoClearMarks").focus();
       };
       row.append(label,remove);
       return row;
@@ -3188,6 +3296,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     by("undoClearMarks").onclick=()=>{
       history.undoClear();
       describeExport();
+      by("markedCallExport").focus();
     };
     toggle.onclick=describeExport;
     toggle.popoverTargetElement=options;

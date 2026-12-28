@@ -108,7 +108,9 @@
   }
   function searchPattern(value,flags=searchFlags(),words=false) {
     const escape=text=>conversationLiteralSource(text,flags.exactNumbers);
-    const term=words ? "(?:"+value.trim().split(/\s+/).sort((a,b)=>b.length-a.length).map(escape).join("|")+")" : escape(value);
+    const terms=words && (flags.allWords || chatMatch.value==="turn" || flags.matchIn==="turn" ?
+      conversationSearchTerms(value.trim()).filter(word=>word!=="OR" || !/^"[^"]+" OR "[^"]+"$/.test(value.trim())) : value.trim().split(/\s+/));
+    const term=words ? "(?:"+terms.sort((a,b)=>b.length-a.length).map(escape).join("|")+")" : escape(value);
     const word="[\\p{L}\\p{M}\\p{N}_]";
     return new RegExp(flags.wholeWord ? "(?<!"+word+")"+term+"(?!"+word+")" : term,flags.matchCase ? "gu" : "giu");
   }
@@ -546,7 +548,7 @@
     (query,selectedPath,scope,repo) => api.files({action:"findText",query,workspaceKey,selectedPath,...scope,...searchScope(repo)}),
     (match,query) => preview(match.path,{line:match.line,column:match.column,repository:match.repository,
       repositoryLabel:match.repositoryLabel,match:{...match,query},focus:true}),
-    () => previewId && {path:selectedFile,repository:selectedRepository,repositoryLabel:selectedRepositoryLabel,largeFile},
+    () => previewId && {path:selectedFile,repository:selectedRepository,repositoryLabel:selectedRepositoryLabel,largeFile,firstLine:previewLines?.first},
     draftExcerpts,
     count => {
       if (!fileReader.hidden) setReader(false);
@@ -902,6 +904,20 @@
   let renaming;
   const conversationMenu = createConversationMenu({by,api,workspace:() => workspaceKey,
     hierarchy:() => hierarchy,openName:openRename,errorText});
+  document.addEventListener("palette-current-chat",({detail})=>{
+    const current=sessionItems.find(session=>session.sessionId===activeId);
+    if (!current) return;
+    detail.pinned=!!current.pinned;
+    detail.toggle=()=>actionsButton(current).querySelector(".side-quick-pin").click();
+  });
+  document.addEventListener("palette-library",({detail})=>{
+    showProjects();
+    const archived=detail==="archive";
+    if (archived) by("sideArchive").open=true;
+    const target=archived ? by("sideArchive").querySelector("summary") : by("newProject");
+    target.scrollIntoView({block:"start"});
+    target.focus({preventScroll:true});
+  });
   function actionsButton(session,source) {
     return conversationMenu.controls(session,source);
   }
@@ -972,7 +988,7 @@
     by("sideSessionList").querySelector('.side-match[aria-current]')?.removeAttribute("aria-current");
     updateSidebarMatch();
     searchNavigation.hidden = true;
-    by("chatQuoteHit").hidden=by("chatQuoteRow").hidden=by("useFindRow").hidden=true;
+    by("chatQuoteExtent").hidden=by("chatQuoteHit").hidden=by("chatQuoteRow").hidden=by("useFindRow").hidden=true;
     delete by("chat").projectMatch;
     by("suggestionOrigin").hidden=true;
     by("suggestionOrigin").textContent="";
@@ -1003,7 +1019,7 @@
   }
   function searchMessages() {
     if (readingSearch?.projectId) return projectPane.messages();
-    return (searchResult?.groups || []).filter(group=>!group.archived).flatMap(group=>group.matches.map(hit=>({group,hit})));
+    return visibleSearchGroups().filter(group=>!group.archived).flatMap(group=>group.matches.map(hit=>({group,hit})));
   }
   function messagePosition(messages) {
     return messages.findIndex(({group,hit})=>hit.index===readingSearch.index && searchGroupKey(group)===readingSearch.group);
@@ -1143,6 +1159,10 @@
     const excerpt=group.nodes.map(node=>node.data).join(""), start=group.offsets[index-group.first], end=start+text.length;
     const quote=by("chatQuoteHit"), output=group.block.closest(".work-output");
     delete quote.dataset.reference;
+    delete quote.dataset.matchedLine;
+    const extent=by("chatQuoteExtent");
+    extent.hidden=!output;
+    extent.onchange=null;
     if (output || group.block.closest(".work-command")) {
       const line=excerpt.slice(0,start).split(/\r\n|\n|\r/).length;
       const reference=output ? output.dataset.source+" · line "+line : "Invocation · "+excerpt;
@@ -1150,7 +1170,23 @@
       if (failure) failure.closest(".turn-work")?.querySelector(".work-failure-picker")?.syncSelection(failure,reference);
       quote.dataset.reference=reference.slice(0,320);
     }
-    by("chatQuoteHit").dataset.excerpt=(start>120 ? "…" : "")+excerpt.slice(Math.max(start-120,0),end+240)+(end+240<excerpt.length ? "…" : "");
+    if (output) {
+      // The reference and hover preview always describe the hit, even when
+      // the draft also contains surrounding output.
+      const lineStart=Math.max(excerpt.lastIndexOf("\n",start-1),excerpt.lastIndexOf("\r",start-1))+1;
+      const after=excerpt.slice(end).search(/[\r\n]/);
+      const lineEnd=after<0 ? excerpt.length : end+after;
+      const hit=excerpt.slice(lineStart,lineEnd);
+      quote.dataset.matchedLine=excerpt.slice(Math.max(lineStart,start-80),Math.min(lineEnd,end+200));
+      const before=excerpt.slice(Math.max(0,lineStart-360),lineStart).split(/\r\n?|\n/).slice(-5,-1);
+      const following=excerpt.slice(lineEnd,lineEnd+360).split(/\r\n?|\n/).slice(1,5);
+      const context=[...before,hit,...following].join("\n");
+      const lines=value=>value.split(/\r\n?|\n/).length;
+      extent.options[0].textContent="With context · "+lines(context)+(lines(context)===1 ? " line" : " lines");
+      extent.options[1].textContent=lines(hit)>1 ? "Matched lines · "+lines(hit) : "Matched line · 1";
+      extent.onchange=()=>{quote.dataset.excerpt=extent.value==="line" ? hit : context;};
+      extent.onchange();
+    } else quote.dataset.excerpt=(start>120 ? "…" : "")+excerpt.slice(Math.max(start-120,0),end+240)+(end+240<excerpt.length ? "…" : "");
     const cell=group.block.closest("td"), row=cell?.closest("tr");
     quoteRow.hidden=!row;
     if (row) {
@@ -1165,16 +1201,13 @@
       const matchIn=readingSearch.matchIn || readingSearch.flags?.matchIn;
       by("chat").projectMatch={range,block:group.block,offset:start,query:readingSearch.query.trim(),
         flags:readingSearch.flags,matchIn,global:!readingSearch.projectId};
-      if (!readingSearch.projectId && selectedMatch.groups.length && (row || selectedMatch.groups.length>1)) {
-        const currentRow=searchResults.querySelector(".side-match[aria-current] .side-snippet");
-        if (currentRow) {
-          const label=row ? "Row "+(row.sectionRowIndex+1)+" · "+row.cells[0].textContent.trim().slice(0,20)+" · " :
-            quote.dataset.reference ? quote.dataset.reference+" · " : "";
-          const mark=document.createElement("mark");
-          mark.textContent=excerpt.slice(start,end);
-          mark.setAttribute("data-current","");
-          currentRow.replaceChildren(label,excerpt.slice(Math.max(start-16,0),start),mark,excerpt.slice(end,end+40));
-        }
+      if (!readingSearch.projectId && (row || quote.dataset.reference)) {
+        const label=row ? "Row "+(row.sectionRowIndex+1)+" · "+row.cells[0].textContent.trim().slice(0,20)+" · " :
+          quote.dataset.reference+" · ";
+        const before=excerpt.slice(Math.max(start-40,0),start).split(/[\r\n]/).at(-1);
+        const after=excerpt.slice(end,end+40).split(/[\r\n]/)[0];
+        selectedMatch.preview={label,before,match:excerpt.slice(start,end),after};
+        updateSidebarMatch();
       }
     }
     syncFindRow();
@@ -1208,7 +1241,7 @@
     const groups=[];
     let first=0;
     const rowTerms=readingSearch?.flags?.sameRow &&
-      readingSearch.query.trim().split(/\s+/).map(term=>searchPattern(term,readingSearch.flags));
+      conversationSearchTerms(readingSearch.query).map(term=>searchPattern(term,readingSearch.flags));
     const matchingRows=new Map(), visitedRows=new Set();
     function includeRow(group) {
       if (!rowTerms) return true;
@@ -1254,7 +1287,7 @@
               highlights.add(renderedTextRange(group,group.offsets[i],group.lengths[i]));
       }
     } else if (readingSearch?.flags?.allWords || readingSearch?.flags?.messageWords) {
-      const terms=new Set(readingSearch.query.trim().split(/\s+/).slice(1));
+      const terms=new Set((readingSearch.flags.allWords ? conversationSearchTerms(readingSearch.query) : readingSearch.query.trim().split(/\s+/)).slice(1));
       for (const term of terms) {
         const extra=searchPattern(term,readingSearch.flags);
         for (const body of article.querySelectorAll(bodies)) {
@@ -1277,6 +1310,17 @@
         const speaker=document.createElement("span");
         speaker.className="exchange-speaker";
         speaker.append(part.role==="user" ? "You · " : "Reply · ");
+        if (part.field) {
+          speaker.classList.add("exchange-table");
+          const fields=[part,...part.cells || []];
+          for (const field of fields) {
+            if (field!==part) speaker.append(" · ");
+            speaker.append(field.field+" · ");
+            appendSearchHighlights(speaker,field.prefix+field.match+field.suffix,pattern);
+          }
+          container.append(speaker);
+          continue;
+        }
         const prefix=part.prefix.length>7 ? "…"+part.prefix.slice(-7).replace(/^\S+/,"") : part.prefix;
         appendSearchHighlights(speaker,prefix+part.match+part.suffix,pattern);
         container.append(speaker);
@@ -1426,12 +1470,13 @@
       }
       list.selectedIndex=index;
       list.title=list.selectedOptions[0]?.textContent || "Matching messages";
-      toggle.textContent="Options"+(whole.checked || words.checked ? " · "+(Number(whole.checked)+Number(words.checked)) : "");
+      const activeCount=Number(whole.checked)+Number(words.checked)+Number(who.value!=="all");
+      toggle.textContent="Options"+(activeCount ? " · "+activeCount : "");
       const grouped=!!(saved && (required.length || match?.exchange));
       if (position && grouped) {
         const count=match.exchange ? match.termCount : marks.get(match.index)?.length || 0;
         positionLabel.textContent=(match.exchange ? "Turn "+match.turn+" · "+position+" of "+total : total===1 ? "1 message" : "Message "+position+" of "+total)+
-          " · "+count+" highlighted term"+(count===1 ? "" : "s");
+          " · "+count+" occurrence"+(count===1 ? "" : "s");
       } else if (position) positionLabel.textContent="Match "+position+" of "+total+(more()?" loaded":"");
       else if (saved) positionLabel.textContent=pattern ? "No matches" : "";
       else positionLabel.textContent=total+" message match"+(total===1?"":"es");
@@ -1898,6 +1943,20 @@
   function updateSidebarMatch() {
     searchResults.querySelector("mark[data-current]")?.removeAttribute("data-current");
     const active = searchResults.querySelector(".side-match[aria-current]");
+    // Opening a source resumes the chat and can rebuild the list after the
+    // transcript has already painted its selected occurrence.
+    if (active && readingSearch && selectedMatch?.preview) {
+      const current=active.querySelector(".side-snippet");
+      if (current) {
+        const {label,before,match,after}=selectedMatch.preview;
+        const mark=document.createElement("mark");
+        mark.textContent=match;
+        mark.setAttribute("data-current","");
+        current.replaceChildren(label,before,mark,after);
+        active.title=current.textContent;
+        return;
+      }
+    }
     const source = active?.classList.contains("side-match-jump") ? active.closest("li").querySelector(".side-match-heading") : active;
     const mark = source && !source.closest("[hidden]") ?
       source.querySelectorAll("mark")[readingSearch?.occurrence || 0] : readingSearch ? null : searchResults.querySelector("mark");
@@ -1906,10 +1965,16 @@
   const expandedRepeats=new Set();
   let refinedScroll, expandedQuery;
   const speakerMark=document.querySelector("#workspaceSidebar .side-brandmark");
+  // Keep the journal order in searchResult for page merging. Both the
+  // sidebar and Next / Previous use the same display order.
+  function visibleSearchGroups() {
+    return searchResult?.ranked || searchResult?.groups || [];
+  }
   function renderSearch(fragment,oldFocus) {
     let refocus, lastWorkspace;
-    const previews=chatSearchPreviews(searchResult?.groups || []);
-    for (const group of searchResult?.groups || []) {
+    const groups=visibleSearchGroups();
+    const previews=chatSearchPreviews(groups);
+    for (const group of groups) {
       const workspace = JSON.stringify([group.projectId,group.folder,group.treeId]);
       if (workspace !== lastWorkspace) {
         const divider = document.createElement("li"), location = document.createElement("h3");
@@ -2176,6 +2241,11 @@
         results.groups.shift();
       }
       searchResult = {...results,groups:[...previous,...results.groups],pages:(continuation ? searchResult.pages : 0)+1};
+      if (request.matchIn==="turn" && /\d/.test(query)) {
+        const priority=hit=>Number(!!hit?.snippet.exactPhrase);
+        for (const group of searchResult.groups) group.matches.sort((a,b)=>priority(b)-priority(a));
+        searchResult.ranked=searchResult.groups.toSorted((a,b)=>priority(b.matches[0])-priority(a.matches[0]));
+      }
       const count = searchResult.groups.reduce((sum,group) => sum + Number(!!group.titleMatch) + matchCount(group.matches),0);
       const chats = searchResult.groups.length;
       searchNotice = count ? count + (count===1 ? " match in " : " matches in ") + chats +
@@ -2192,6 +2262,19 @@
     }
     const pane = searchScrollArea(), top = pane.scrollTop;
     renderSessions(true);
+    if (!continuation && searchResult?.groups.length===0 && !searchResult.continuation &&
+        ["all","turn","user","assistant"].includes(request.matchIn) && !["archived","inclusive"].includes(request.scope)) {
+      // Only offer commands after the main search ends. Both requests
+      // share a cancellation controller and a continuation slot.
+      void api.searchConversations({...request,matchIn:"work",messageWords:false,titleWords:false}).then(results=>{
+        if (ticket!==searchTicket) return;
+        const hits=results.groups.reduce((n,group)=>n+matchCount(group.matches),0);
+        const offer=by("sideSearchWork");
+        offer.hidden=!hits;
+        offer.textContent="Recorded commands · "+hits+(results.truncated ? "+" : "");
+        offer.onclick=()=>{chatMatch.value="work";filter.oninput();filter.focus();};
+      }).catch(()=>{});
+    }
     if (continuation) pane.scrollTop = top;
     else if (refinedScroll!==undefined) {pane.scrollTop=refinedScroll;refinedScroll=undefined;}
     if (readingSearch && !readingSearch.projectId && searchResult?.continuation && readingSearch.pages>searchResult.pages && searchResult.continuation!==continuation)
@@ -2211,7 +2294,21 @@
   };
   function updateSearch() {
     checkArchive.disabled=false;
-    checkArchive.textContent="Check archived matches";
+    checkArchive.textContent="Count archive matches only";
+    by("sideSearchWork").hidden=true;
+    const either=by("sideSearchEither"), text=filter.value.trim();
+    const parts=chatMatch.value==="turn" && /^([^"]+?)\s+or\s+([^"]+)$/i.exec(text);
+    const expanded=chatMatch.value==="turn" && /^"([^"]+)" OR "([^"]+)"$/.exec(text);
+    either.hidden=true;
+    if (parts || expanded) {
+      const first=(parts || expanded)[1];
+      const prefix=/^(.+?\s+)\d+$/.exec(first)?.[1];
+      const second=parts ? (prefix && /^\d+$/.test(parts[2]) ? prefix : "")+parts[2] : expanded[2];
+      const target=parts ? '"'+first+'" OR "'+second+'"' : first+" or "+(prefix && second.startsWith(prefix) ? second.slice(prefix.length) : second);
+      either.hidden=target.length>256;
+      either.textContent=parts ? "Search either “"+first+"” or “"+second+"”" : "Use literal “"+target+"”";
+      either.onclick=()=>{filter.value=target;filter.oninput();filter.focus();};
+    }
     clearTimeout(searchTimer);
     const query = filter.value.trim();
     if (expandedQuery!==query) {
@@ -2424,7 +2521,7 @@
       const result=await api.searchConversations({workspaceKey,query:filter.value.trim(),scope:"archived",matchIn:chatMatch.value,...searchFlags()});
       if (ticket!==searchTicket) return;
       const total=result.groups.reduce((n,group)=>n+Number(!!group.titleMatch)+matchCount(group.matches),0);
-      checkArchive.textContent=total+(result.continuation ? "+" : "")+" archived "+(total===1 ? "match" : "matches");
+      checkArchive.textContent=total+(result.continuation ? "+" : "")+" archived "+(total===1 ? "match" : "matches")+" · Count again";
     } catch {
       if (ticket===searchTicket) checkArchive.textContent="Archive unavailable · Retry";
     } finally {if (ticket===searchTicket) checkArchive.disabled=false;}
@@ -2681,7 +2778,24 @@
           }
           const duplicate=!full && quickOpen.exactSpan(selectedFile,selectedRepository,previewLines.revision,from,to,
             col,lastCol,filePreview.value[end-1]==="\n");
-          if (full && !slots) extend=!!overlap?.gaps.length && overlap.last-overlap.first<256;
+          if (full && overlap?.gaps.length) {
+            const missing=overlap.gaps.reduce((sum,gap)=>sum+gap.last-gap.first+1,0);
+            message+=" · "+(count-missing)+" already attached";
+            if (overlap.last-overlap.first<256) {
+              extend=true;
+              alternate.hidden=false;
+              alternate.disabled=locked || addingSelection || !by("promptRecall").hidden;
+              alternate.textContent="Extend to "+overlap.first+"–"+overlap.last;
+              alternate.onclick=()=>attachHighlight(false,false,true,"combine");
+            }
+          } else if (full && !overlap && quickOpen.containedPartials(selectedFile,selectedRepository,previewLines.revision,from,to).length) {
+            extend=true;
+            message+=" · Contains attached text";
+            alternate.hidden=false;
+            alternate.disabled=locked || addingSelection || !by("promptRecall").hidden;
+            alternate.textContent=count===1?"Replace with full line":"Replace with full lines";
+            alternate.onclick=()=>attachHighlight(false,false,true,"expandPartial");
+          }
           const id=quickOpen.covered({path:selectedFile,repository:selectedRepository,revision:previewLines.revision,
             startLine:first+firstIndex,endLine:first+lastIndex});
           if (duplicate || !id && overlap && !overlap.gaps.length) {
@@ -2715,7 +2829,9 @@
       else {
         const source=filePreview.textContent;
         const excerpt=source.slice(sourceOffset(source,start),sourceOffset(source,end));
-        if (!excerpt.isWellFormed() || new TextEncoder().encode(excerpt).length>64*1024) {
+        const bytes=new TextEncoder().encode(excerpt).length;
+        if (excerpt.isWellFormed() && bytes<=64*1024) message+=" · ≈"+Math.ceil(bytes/4)+" text tokens";
+        else {
           valid=false;
           message+=" · Select complete characters within 64 KiB.";
         }
@@ -2962,7 +3078,7 @@
   }
   async function attachHighlight(ask,savedSnapshot=false,stay=false,choice) {
     updateSelection();
-    if (choice==="copy" || choice==="combine") {
+    if (choice==="copy" || choice==="combine" || choice==="expandPartial") {
       const alternate=by("sideConsolidate");
       if (alternate.hidden || alternate.disabled) return;
       if (choice==="combine") choice="extend";
@@ -2975,7 +3091,12 @@
     const last=base+offsets.findLastIndex(offset=>offset<filePreview.selectionEnd);
     const full=filePreview.selectionStart===offsets[first-base] && (filePreview.selectionEnd===(offsets[last-base+1] ?? filePreview.value.length) ||
       filePreview.value[filePreview.selectionEnd]==="\n");
-    const overlap=full && !savedSnapshot ? quickOpen.overlap(selectedFile,selectedRepository,revision,first,last) : undefined;
+    const partials=choice==="expandPartial" && full && quickOpen.containedPartials(selectedFile,selectedRepository,revision,first,last);
+    if (choice==="expandPartial" && !partials?.length) return;
+    const overlap=partials ? {first,last,ids:partials,gaps:[]} :
+      full && !savedSnapshot ? quickOpen.overlap(selectedFile,selectedRepository,revision,first,last) : undefined;
+    if (partials) choice="extend";
+    const coordinates=by("sideSelectionColumns").textContent.replace(/^Partial text · /,"");
     const gaps=overlap?.gaps.map(({first,last})=>first===last?String(first):first+"–"+last).join(", ");
     const exact=full?undefined:{offset:filePreview.selectionStart-offsets[first-base],
       text:filePreview.value.slice(filePreview.selectionStart,filePreview.selectionEnd)};
@@ -3009,7 +3130,7 @@
         await draftExcerpts(parts.map(({first:startLine,last:endLine})=>({
           path:selectedFile,repository:selectedRepository,revision,startLine,endLine,padding:0,
           lines:Array.from({length:endLine-startLine+1},(_,i)=>startLine+i)
-        })),true,choice==="extend"?{extend:overlap.ids}:undefined);
+        })),true,choice==="extend"?{extend:overlap.ids,expandPartial:!!partials}:undefined);
       } else result=await api.addFileSelection({...request,savedSnapshot});
       if (request.conversationKey === conversationKey && request.previewId === previewId) {
         if (result?.changed) {
@@ -3036,7 +3157,8 @@
         }
         clearHighlight();
         if (stay) {
-          selectionStatus.textContent="Attached "+(choice==="missing"?gaps:choice==="extend"?overlap.first+"–"+overlap.last:first+"–"+last)+" · "+Math.max(0,8-by("attachment").childElementCount)+" slots left. ";
+          const span=choice==="missing"?gaps:choice==="extend"?overlap.first+"–"+overlap.last:full?first+"–"+last:coordinates;
+          selectionStatus.textContent="Attached "+span+" · "+Math.max(0,8-by("attachment").childElementCount)+" slots left. ";
           selectionStatus.append(button("Return to draft",()=>{setReader(false,true);by("prompt").focus();}));
           return;
         }
@@ -3144,6 +3266,12 @@
     rememberTable=undefined;
     const delimiter=by("sideCsvDelimiter"),pages=by("sideCsvPage"), expand=by("sideCsvExpand");
     const include=by("sideCsvInclude"), attach=include.querySelector("button");
+    const another=button("Add another copy",()=>saveBatch(true));
+    another.hidden=true;
+    include.querySelector("[data-another]")?.remove();
+    another.dataset.another="";
+    include.append(another);
+    let saveBatch;
     include.open=false;
     include.hidden=expand.hidden=pages.hidden=delimiter.parentElement.hidden=true;
     tools.hidden=toggle.hidden=pane.hidden=header.parentElement.hidden=pin.parentElement.hidden=true;
@@ -3152,12 +3280,13 @@
     pane.replaceChildren();
     syncCsv=undefined;
     toggle.onclick=header.onchange=pin.onchange=null;
-    if (!/\.csv$/i.test(path)) return;
+    if (!/\.(?:csv|tsv)$/i.test(path)) return;
     tools.hidden=false;
     if (paged) { issue.textContent="Table view unavailable for a partial file.";return; }
     const key=JSON.stringify([workspaceKey,selectedRepository,path]);
     const state=csvViews.get(key) || {};
-    const detected=csvDelimiter(filePreview.value);
+    const detected=/\.tsv$/i.test(path)?"\t":csvDelimiter(filePreview.value);
+    let skipBlank=!!state.skipBlank, chosen=!!state.chosen;
     delimiter.parentElement.hidden=false;
     delimiter.value=state.delimiter ?? (detected==="\t"?"tab":detected);
     let anchor,links=[],selection,rows=[],moving;
@@ -3168,7 +3297,7 @@
     pane.toggleAttribute("data-pin",pin.checked);
     rememberTable=()=>{
       csvViews.delete(key);
-      csvViews.set(key,{header:header.checked,pin:pin.checked,delimiter:delimiter.value,
+      csvViews.set(key,{header:header.checked,pin:pin.checked,delimiter:delimiter.value,skipBlank,chosen,
         open:!pane.hidden,page,top:pane.scrollTop,left:pane.scrollLeft});
       if (csvViews.size>48) csvViews.delete(csvViews.keys().next().value);
     };
@@ -3216,7 +3345,9 @@
           tr.append(td);
         }
       };
-      addRow(header.checked?rows[0].cells:rows[0].cells.map((_,i)=>"Column "+(i+1)));
+      const headings=rows[0].cells;
+      addRow(headings.map((label,i)=>!header.checked || !label.trim() ? "Column "+(i+1) :
+        headings.indexOf(label)!==headings.lastIndexOf(label) ? label+" ("+(i+1)+")" : label));
       for (let i=first;i<last;i++) addRow(rows[i].cells,i);
       pane.replaceChildren(table);
       pane.style.setProperty("--lines-width",table.rows[0].cells[0].offsetWidth+"px");
@@ -3230,7 +3361,7 @@
     by("sideCsvPrevious").onclick=()=>changePage(-1);
     by("sideCsvNext").onclick=()=>changePage(1);
     syncCsv=(start,end,changingPage=false)=>{
-      if (pane.hidden || !previewLines || selection===start+":"+end) return;
+      if (pane.hidden || !previewLines || selection===start+":"+end+":"+by("attachment").childElementCount) return;
       const {offsets,revision}=previewLines;
       const first=start<end ? rows.findIndex(row=>(offsets[row.end]??filePreview.value.length)>start) : -1;
       const last=first<0?-1:rows.findLastIndex(row=>offsets[row.start-1]<end);
@@ -3240,7 +3371,7 @@
         page=Math.floor((target-firstRecord())/limit);
         render();
       }
-      selection=start+":"+end;
+      selection=start+":"+end+":"+by("attachment").childElementCount;
       links.forEach((action,i)=>action.closest("tr").toggleAttribute("data-selected",first>=0 && i>=first && i<=last));
       if (!changingPage && links[target]) {
         const node=links[target],rect=node.getBoundingClientRect(),box=pane.getBoundingClientRect();
@@ -3251,6 +3382,16 @@
       expand.hidden=include.hidden=true;
       if (first<0 || last<first) return;
       const from=rows[first].start,to=rows[last].end;
+      const total=last-Math.max(first,firstRecord())+1;
+      const visible=links.filter((node,i)=>node && i>=first && i<=last).length;
+      if (visible<total) {
+        const target=!links[first] && first>=firstRecord()?first:last;
+        status.append(visible+" of "+total+" selected records on this page · ",
+          button("Show line "+rows[target].start,()=>{
+            changePage(Math.floor((target-firstRecord())/limit)-page);
+            links[target]?.scrollIntoView({block:"center"});
+          }));
+      }
       const stop=offsets[to]??filePreview.value.length;
       if (start>offsets[from-1] || stop>end && !(stop===end+1 && filePreview.value[end]==="\n")) {
         status.textContent="Partial record · only highlighted text will be attached";
@@ -3259,25 +3400,32 @@
         return;
       }
       if (!header.checked || !first || !previewId || to-from>=256 || rows[0].end>256) return;
-      const ranges=[[1,rows[0].end],[from,to]].map(([startLine,endLine])=>({
+      const ranges=[[rows[0].start,rows[0].end],[from,to]].map(([startLine,endLine])=>({
         path,repository:selectedRepository,revision,startLine,endLine,padding:0,
         lines:Array.from({length:endLine-startLine+1},(_,i)=>startLine+i)
       }));
-      const preview=filePreview.value.slice(0,offsets[rows[0].end])+filePreview.value.slice(start,end);
+      const covered=ranges.map(range=>quickOpen.covered(range)), missing=ranges.filter((_,i)=>!covered[i]);
+      const text=items=>items.map(({startLine,endLine})=>filePreview.value.slice(offsets[startLine-1],offsets[endLine])).join("");
+      const slots=8-by("attachment").childElementCount;
       include.hidden=false;
-      include.querySelector("pre").textContent=preview;
-      attach.textContent="Add header and records · 2 slots · ≈"+Math.ceil(new TextEncoder().encode(preview).length/4)+" text tokens";
-      attach.disabled=by("attachment").childElementCount>6 || addingSelection || locked;
-      if (by("attachment").childElementCount>6) attach.textContent+=" · Free two slots first";
-      attach.onclick=async()=>{
+      include.querySelector("pre").textContent=text(ranges);
+      const label=covered[0]?"Reuse header · Add records":covered[1]?"Add header only":"Add header and records";
+      attach.textContent=!missing.length?"Already in draft · View in draft":
+        label+" · "+missing.length+(missing.length===1?" slot":" slots")+" · ≈"+Math.ceil(new TextEncoder().encode(text(missing)).length/4)+" text tokens";
+      attach.disabled=slots<missing.length || addingSelection || locked;
+      another.hidden=!!missing.length;
+      another.disabled=slots<2 || addingSelection || locked;
+      if (slots<missing.length) attach.textContent+=" · Free "+(missing.length-slots)+" more";
+      attach.onclick=()=>missing.length ? saveBatch(false) : quickOpen.review(covered[1]);
+      saveBatch=async copy=>{
         const id=previewId, chat=conversationKey;
-        if (addingSelection || attach.disabled) return;
-        addingSelection=attach.disabled=true;
+        if (addingSelection || (copy ? another : attach).disabled) return;
+        addingSelection=attach.disabled=another.disabled=true;
         try {
-          await draftExcerpts(ranges,true);
+          await draftExcerpts(copy?ranges:missing,true);
           if (previewId!==id || chat!==conversationKey) return;
           clearHighlight();
-          selectionStatus.textContent="Attached column names and records "+from+"–"+to+".";
+          selectionStatus.textContent=(!copy && covered[0]?"Reused column names and attached records ":"Attached column names and records ")+from+"–"+to+".";
         } catch (error) {
           if (id===previewId && chat===conversationKey) selectionStatus.textContent=errorText(error);
         } finally {addingSelection=false;selection=undefined;updateSelection();}
@@ -3293,16 +3441,38 @@
     }
     function parse(open) {
       issue.replaceChildren();
-      rows=csvRecords(filePreview.value,(line,reason)=>{
+      const separator=delimiter.value==="tab"?"\t":delimiter.value;
+      rows=csvRecords(filePreview.value,(line,reason,uneven)=>{
         issue.append(reason+" · ",button("Go to line "+line,()=>highlightLines(line,line)));
-      },delimiter.value==="tab"?"\t":delimiter.value);
+        if (uneven?.length>1) {
+          let current=0;
+          const item=document.createElement("span");
+          issue.append(" · "+uneven.length+" inconsistent rows ",button("Next issue",()=>{
+            const row=uneven[++current%uneven.length];
+            item.textContent=" Line "+row.start+" · "+row.cells.length+" fields";
+            highlightLines(row.start,row.end);
+          }),item);
+        }
+        if (!skipBlank && uneven && csvRecords(filePreview.value,()=>{},separator,true))
+          issue.append(button("Skip blank rows",()=>{skipBlank=true;parse(true);}));
+      },separator,skipBlank);
+      if (skipBlank) issue.append(button("Show blank rows",()=>{skipBlank=false;parse(open);}));
+      if (rows && !chosen) for (const option of delimiter.options) {
+        if (option.selected) continue;
+        const alternate=csvRecords(filePreview.value,()=>{},option.value==="tab"?"\t":option.value,skipBlank);
+        if (!alternate) continue;
+        issue.append(" Check delimiter ",button("Use "+option.text+" · "+alternate[0].cells.slice(0,3).join(" / ").slice(0,64),()=>{
+          delimiter.value=option.value;
+          delimiter.onchange();
+        }));
+      }
       toggle.hidden=!rows;
       show(!!rows && open);
     }
     header.onchange=()=>{anchor=undefined;show(true);};
     pin.onchange=()=>pane.toggleAttribute("data-pin",pin.checked);
     toggle.onclick=()=>show(pane.hidden);
-    delimiter.onchange=()=>{page=0;anchor=undefined;parse(true);};
+    delimiter.onchange=()=>{page=0;anchor=undefined;chosen=true;parse(true);};
     parse(state.open);
     if (state.open) requestAnimationFrame(()=>{
       if (!pane.hidden && path===selectedFile && rows) pane.scrollTo(state.left||0,state.top||0);
@@ -5134,6 +5304,7 @@
       attachmentDrafts = new Set(m.attachmentDrafts);
       if (conversationKey !== m.conversationKey) {
         fileComparison.close();
+        document.dispatchEvent(new Event("forget-annotation"));
         pickerOrigin=undefined;
         clearHighlight();
       }
@@ -5260,6 +5431,7 @@
       if (recordedFile) closePreview();
       else if (!fileReader.hidden) setReader(false);
       setPreviewRepositories([]);
+      document.dispatchEvent(new Event("forget-annotation"));
       conversationKey = undefined;
       restartOrigin = returnToRestart = undefined;
       showRestartLinks();

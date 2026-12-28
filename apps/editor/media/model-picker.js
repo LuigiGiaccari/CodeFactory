@@ -42,7 +42,7 @@ function modelPicker(by, post, onSelect, desktop) {
   function updateFilters() {
     for (const button of filters.querySelectorAll("button[data-filter]")) {
       const value = button.dataset.filter;
-      const pressed = value === "reply" ? replyOnly : value === "fit" ? fitsOnly : value === "favorites" ? favoritesOnly : price === value;
+      const pressed = value==="sample" ? sampleOnly : value === "reply" ? replyOnly : value === "fit" ? fitsOnly : value === "favorites" ? favoritesOnly : price === value;
       button.setAttribute("aria-pressed", String(pressed));
     }
   }
@@ -61,7 +61,45 @@ function modelPicker(by, post, onSelect, desktop) {
     if (currency && Number.isFinite(inputPerMillion))
       return {currency,amount:draft.tokens*inputPerMillion/1e6};
   }
+  let sampleOnly=false, sample;
+  function sampleEstimate(model) {
+    if (!sample) return;
+    const {input,output}=sample, limit=inputLimit(model), max=model.maxOutputTokens;
+    const warnings=[];
+    if (limit!==null && input>limit) warnings.push("Exceeds input limit by "+(input-limit).toLocaleString()+" (max "+limit.toLocaleString()+")");
+    if (max && output>max) warnings.push("Exceeds reply limit by "+(output-max).toLocaleString()+" (max "+max.toLocaleString()+")");
+    if (warnings.length) return {group:3,note:warnings.join(" · ")};
+    if (limit===null || !max) return {group:2,note:"Limits unknown"};
+    if (model.priceTier==="free") return {group:0,note:"Free",currency:"",amount:0};
+    const rate=desktopModelRates(model);
+    if (!rate || rate.cacheOnly) return {group:1,note:"Price unknown"};
+    const amount=(model.pricing.inputPerMillion*input+model.pricing.outputPerMillion*output)/1e6;
+    return {group:0,currency:rate.currency,amount,note:rate.currency+" "+amount.toLocaleString(undefined,{maximumSignificantDigits:6})};
+  }
+  function updateSample() {
+    const input=by("sampleInput"), output=by("sampleOutput");
+    if (!input?.validity || !output?.validity) return;
+    const invalid=[];
+    for (const [field,label] of [[input,"Input"],[output,"Reply"]]) {
+      field.setAttribute("aria-invalid",String(!field.validity.valid));
+      if (!field.validity.valid) invalid.push(label);
+    }
+    const active=input.value || output.value || invalid.length;
+    sample=!invalid.length && input.value && output.value?{input:input.valueAsNumber,output:output.valueAsNumber}:undefined;
+    by("sampleStatus").textContent=invalid.length?invalid.join(" and ")+" tokens must be whole numbers from 0 to 1,000,000,000.":
+      "Enter both lengths to estimate standard rates without cache charges.";
+    if (active) by("modelLimitHeading").textContent+=" · Sample "+(input.value||"—")+" in · "+(output.value||"—")+" out"+(invalid.length?" · Check values":"");
+    by("resetSample").hidden=imageChoices || !active;
+    by("modelSampleFilter").hidden=!sample && !sampleOnly;
+    by("modelSampleFilter").textContent=sample?"Fits sample":"Fits sample (paused)";
+    for (const option of sort.options) option.disabled=option.value==="sample"?!sample:!!option.value && !draft;
+    if (sort.selectedOptions[0]?.disabled) sort.value="";
+  }
   function compareDraft(a,b) {
+    if (sample && sort?.value==="sample") {
+      const left=sampleEstimate(a), right=sampleEstimate(b);
+      return left.group-right.group || (left.group?0:left.currency.localeCompare(right.currency) || left.amount-right.amount);
+    }
     if (!draft || !sort?.value) return 0;
     if (sort.value==="room") return (inputLimit(b) ?? -1)-(inputLimit(a) ?? -1);
     const left=inputCost(a), right=inputCost(b);
@@ -272,16 +310,8 @@ function modelPicker(by, post, onSelect, desktop) {
         price.append(total);
       }
     }
-    const sample=by("sampleInput"), response=by("sampleOutput");
-    if (sample?.value && response?.value && sample.validity.valid && response.validity.valid) {
-      const input=sample.valueAsNumber, output=response.valueAsNumber, limit=inputLimit(model);
-      const note=limit!==null && input>limit ? "Exceeds input limit" :
-        model.maxOutputTokens && output>model.maxOutputTokens ? "Exceeds reply limit" :
-        model.priceTier==="free" ? "Free" : pricing && !pricing.cacheOnly ?
-        pricing.currency+" "+((model.pricing.inputPerMillion*input+model.pricing.outputPerMillion*output)/1e6)
-          .toLocaleString(undefined,{maximumSignificantDigits:6}) : "Price unknown";
-      identity.append(span("model-draft-cost","Sample · "+note));
-    }
+    const estimate=sampleEstimate(model);
+    if (estimate) identity.append(span("model-draft-cost","Sample · "+estimate.note));
     choice.append(identity, price, capacity);
   }
 
@@ -350,6 +380,7 @@ function modelPicker(by, post, onSelect, desktop) {
       by("modelLimits").hidden=imageChoices;
       by("modelLimitHeading").textContent=limited ?
         "Minimum tokens · "+(minInput.value || "Any")+" in · "+(minReply.value || "Any")+" out" : "Minimum token limits";
+      updateSample();
       minInput?.setAttribute("aria-invalid",String(Number.isNaN(min)));
       minReply?.setAttribute("aria-invalid",String(Number.isNaN(max)));
       by("modelLimitStatus").textContent=invalidLimit ? "Use 64,000 or 64K. Showing the last valid limits." :
@@ -366,8 +397,9 @@ function modelPicker(by, post, onSelect, desktop) {
       const unknown=matches.filter(model=>!model.maxOutputTokens).length;
       replyFilter.title="Show models that can reply with the estimated token count. "+unknown+" unknown limits excluded.";
     }
+    const fitsSample=model=>!sample || sampleEstimate(model).group<2;
     const eligible = model => imageChoices ? imageRoutes.models.includes(model.id) :
-      (price === "all" || model.priceTier === price) && (!favoritesOnly || ranks.has(model.id)) && (!fitsOnly || fits(model)) && (!replyOnly || supportsReply(model));
+      (price === "all" || model.priceTier === price) && (!favoritesOnly || ranks.has(model.id)) && (!fitsOnly || fits(model)) && (!replyOnly || supportsReply(model)) && (!sampleOnly || fitsSample(model));
     const visible=matches.filter(eligible);
     const exactName = model => query === model.id.toLowerCase() || query === model.displayName?.toLowerCase();
     visible.sort((a, b) => Number(exactName(b)) - Number(exactName(a)) || compareDraft(a,b) ||
@@ -410,7 +442,7 @@ function modelPicker(by, post, onSelect, desktop) {
     }
     const rows = visible.map((model, index) => rowFor(model, ranks.has(model.id), rates[index], sharedCurrency));
     list.replaceChildren(...rows);
-    const filterCount = imageChoices ? 0 : Number(price !== "all") + Number(favoritesOnly) + Number(fitsOnly) + Number(replyOnly) + Number(limited);
+    const filterCount = imageChoices ? 0 : Number(price !== "all") + Number(favoritesOnly) + Number(fitsOnly) + Number(replyOnly) + Number(sampleOnly) + Number(limited);
     by("modelMatchCount").textContent = rows.length + (rows.length === 1 ? " model" : " models");
     if (desktop && !imageChoices && route?.shortfall) {
       by("modelRouteAction").hidden=fitsOnly && !route.directive;
@@ -427,7 +459,7 @@ function modelPicker(by, post, onSelect, desktop) {
       problem.textContent=invalid ? "Enter a whole number from 1 to 10,000,000." : "";
       clear.onclick=()=>{replyEstimate.value="";render();replyEstimate.focus();};
       clearSearch.hidden=!search.value;
-      sort.hidden=!draft;
+      sort.hidden=!draft && !sample;
       autoMatch = !automatic.hidden && !visible.some(exactName) &&
         terms.some(term => ["auto", "automatic", "router", "routing"].includes(term)) &&
         terms.every(term => ["auto", "automatic", "model", "router", "routing", "profile"].includes(term));
@@ -484,6 +516,7 @@ function modelPicker(by, post, onSelect, desktop) {
           [labels[price],m=>price!=="all" && m.priceTier!==price,()=>{price="all";}],
           ["Favorites",m=>favoritesOnly && !ranks.has(m.id),()=>{favoritesOnly=false;}],
           ["Fits this draft",m=>fitsOnly && !fits(m),()=>{fitsOnly=false;}],
+          ["Fits sample",m=>sampleOnly && !fitsSample(m),()=>{sampleOnly=false;}],
           ["Fits reply",m=>replyOnly && !supportsReply(m),()=>{replyOnly=false;}],
         ];
         const excluded=matches.map(model=>rules.filter(([,test])=>test(model)));
@@ -563,6 +596,10 @@ function modelPicker(by, post, onSelect, desktop) {
     closePicker();
   };
   if (desktop && by("sampleInput")) {
+    by("resetSample").onclick=()=>{
+      by("sampleInput").value=by("sampleOutput").value="";
+      sampleOnly=false;updateFilters();render();by("modelLimitHeading").focus();
+    };
     by("sampleInput").oninput=by("sampleOutput").oninput=()=>render();
     by("modelKeys").textContent="↓ from filters opens the first result · ↑ ↓ browse · Enter selects · Esc closes";
   }
@@ -617,7 +654,7 @@ function modelPicker(by, post, onSelect, desktop) {
     if (minInput && minReply) minInput.value=minReply.value="";
     if (!imageChoices) {
       price = "all";
-      favoritesOnly = fitsOnly = replyOnly = false;
+      favoritesOnly = fitsOnly = sampleOnly = replyOnly = false;
       updateFilters();
     }
     if (!desktop) search.value = "";
@@ -631,6 +668,7 @@ function modelPicker(by, post, onSelect, desktop) {
     const value = button.dataset.filter;
     if (value === "favorites") favoritesOnly = !favoritesOnly;
     else if (value === "fit") fitsOnly = !fitsOnly;
+    else if (value === "sample") sampleOnly=!sampleOnly;
     else if (value === "reply") replyOnly = !replyOnly;
     else price = value;
     updateFilters();

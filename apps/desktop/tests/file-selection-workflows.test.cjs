@@ -13,6 +13,15 @@ test("disjoint selections merge overlapping spans and preserve skipped lines",()
   assert.equal(excerptLineRanges([7,3,2,4,4,5,8,11,15],3),"2–5, 7–8, 11 +1 more");
 });
 
+test("path filters resolve compiler warnings and visit only requested lines in a patch",()=>{
+  const {diffCoordinates}=require("../media/project-diffs.js");
+  assert.deepEqual(jumpLocation("east/test.js:27:8: warning: missing gauge"),jumpLocation("east/test.js:27:8"));
+  const request=jumpLocation("east/test.js:28,26,28");
+  assert.deepEqual(request.lines,[26,28]);
+  const hunks=[{source:["@@ -26,3 +26,3 @@","+first","+middle","+last"]}];
+  assert.deepEqual(diffCoordinates(hunks,request).map(point=>point.text),["first","last"]);
+});
+
 test("jump references accept compiler locations, respect literal paths first and retain ambiguous matches",()=>{
   assert.deepEqual(jumpLocation("east/test.js(27,8): error"),{path:"east/test.js",first:27,last:27,column:"8",explicit:true});
   assert.deepEqual(jumpLocation("27:8-27:14"),{first:27,last:27,column:"8",endColumn:"14",explicit:true});

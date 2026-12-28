@@ -41,6 +41,16 @@ exports.verify=async function verify(page,workspace,engineHome) {
   await turn.getByRole("button",{name:"Restart from here",disabled:false}).press("Enter");
   await page.locator("#forkKeep:enabled").waitFor();
   assert.equal(await page.locator("#forkKeep").textContent(),"Open draft in new chat");
+  await page.locator("#restartSummary").check();
+  await page.locator("#restartQuery").fill("export settings");
+  assert.equal(await page.locator("#restartTurn").inputValue(),"1");
+  assert.equal(await page.locator("#summarizeThrough").textContent(),"Summarize all 2 turns");
+  assert.equal(await page.locator("#restartUse").textContent(),"Use turn 1");
+  await page.locator("#restartClear").click();
+  assert.equal(await page.locator("#restartTurn").inputValue(),"2");
+  await page.locator("#restartNew").check();
+  await page.locator("#forkKeep:enabled").waitFor();
+  assert.match(await page.locator("#restartBoundary").textContent(),/unsent draft/);
   assert.match(await page.locator("#restartBoundary").innerText(),/Draft from turn 2 · Original chat unchanged/);
   assert.ok(await page.locator("#restartNext").isHidden());
   const restore=page.getByRole("checkbox",{name:"Restore rounding.json",exact:true});

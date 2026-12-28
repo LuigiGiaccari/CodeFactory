@@ -134,14 +134,15 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.equal(await rows.count(),0);
     assert.ok(await manager.locator("#scheduleClearFilters").isVisible());
     await manager.locator("#scheduleOccurrence").selectOption("any");
-    assert.match(await first.innerText(),/Run 2/);
+    await first.getByRole("button",{name:/^Edit run 2 · /}).waitFor();
+    await first.getByRole("button",{name:"Edit series",exact:true}).waitFor();
     assert.equal(await first.locator("time").getAttribute("datetime"),new Date(local.schedule.nextAt+45*60000).toISOString());
     const matchedTime=await first.locator("time").getAttribute("title");
     assert.ok((await first.locator(".agenda-occurrence").textContent()).includes(matchedTime),
       "The time tooltip must describe the matched run");
     assert.ok((await first.locator("time").getAttribute("aria-label")).endsWith(matchedTime));
     await query.fill("Weekly release "+clockAt(overdue.nextAt+90*60000));
-    assert.match(await first.locator(".agenda-occurrence").innerText(),/Run 3/);
+    await first.getByRole("button",{name:/^Edit run 3 · /}).waitFor();
     assert.equal(await first.locator("time").getAttribute("datetime"),new Date(overdue.nextAt).toISOString());
     assert.ok((await first.locator("time").getAttribute("aria-label")).endsWith(overdueTitle));
     assert.equal(await first.locator('[data-action="open"]').textContent(),"Inspect without sending");

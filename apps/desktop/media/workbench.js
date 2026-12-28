@@ -928,12 +928,12 @@ function createAttachmentChips(by, post, review) {
     suggestions.replaceChildren();
     path.oninput=()=>{++findVersion;suggestions.replaceChildren();};
     find.onclick=()=>{
-      const name=(path.value.trim() || chipFor(result.id)?.querySelector(".attachment-open").dataset.hint || "").split(/[/\\]/).at(-1);
+      const name=(path.value.trim() || search.location()?.path || chipFor(result.id)?.querySelector(".attachment-open").dataset.hint || "").split(/[/\\]/).at(-1);
       const ticket=++findVersion;
-      suggestions.textContent="Searching repository…";
+      suggestions.textContent="Searching for "+name+"…";
       document.dispatchEvent(new CustomEvent("find-attachment-source",{detail:{name,repository:search.repository(),saved:by("attachmentText").textContent,location:search.location(),done:paths=>{
         if (ticket!==findVersion || !dialog.open) return;
-        suggestions.textContent=paths.length?"Compare a match":"No similar filenames found. Try the relative path.";
+        suggestions.textContent=paths.length?"Results for "+name:"No similar filenames for "+name+". Try the relative path.";
         for (const {path:ref,label} of paths) {
           const button=document.createElement("button");
           button.type="button";
@@ -1011,6 +1011,41 @@ function createAttachmentChips(by, post, review) {
       if (continueComparison.compare && changed) showComparison(true);
       if (continueComparison.find) search.resume(continueComparison.find);
       continueComparison=undefined;
+    }
+    if (result?.parts) {
+      keep.hidden=compare.hidden=updateSource.hidden=true;
+      const status=by("attachmentSourceStatus");
+      status.textContent="Review "+result.parts.length+(result.parts.length===1?" section":" sections");
+      for (const {start,end,at,text,part,revision} of result.parts) {
+        const details=document.createElement("details"), summary=document.createElement("summary");
+        summary.textContent="Lines "+start+"–"+end+(text?" changed":" unavailable");
+        details.append(summary);
+        if (text) {
+          const preview=document.createElement("pre"), refresh=document.createElement("button");
+          preview.textContent="Attached\n"+part+"\nOn disk\n"+text;
+          preview.className="attachment-part-comparison";
+          refresh.textContent="Refresh lines "+start+"–"+end;
+          refresh.type="button";
+          refresh.onclick=()=>post("resolveAttachmentSource",{id:result.id,request:result.request,part:at,revision});
+          details.append(refresh,preview);
+        }
+        status.append(details);
+      }
+      return;
+    }
+    if (result?.group) {
+      const status=by("attachmentSourceStatus"), {rows,token}=result.group;
+      const related=document.createElement("button");
+      related.type="button";
+      related.className="side-small";
+      related.textContent=(candidate?"Relink ":"Follow ")+rows.filter(row=>row.to).length+" exact matches";
+      related.onclick=()=>{
+        related.disabled=true;
+        post("resolveAttachmentSource",{id:result.id,request:result.request,revision:result.revision,group:token,
+          ...(candidate && {locate:candidate,keepBoth:result.duplicate})});
+      };
+      status.append(" · "+rows.map(({from,end,to})=>from+"–"+end+
+        (to ? candidate?" exact":" → "+to+"–"+(to+end-from) : " needs review")).join(", ")+" ",related);
     }
     if (!changed) return;
     if (refresh || candidate) showComparison(true);
@@ -1104,12 +1139,22 @@ function createAttachmentChips(by, post, review) {
     if (picker.options.length===1) by("closeAttachments").focus();
     else (compact.matches ? picker : choices.querySelector(":checked"))?.focus();
   }
+  let reviewWidth=0;
+  const measureName=document.createElement("canvas").getContext("2d");
+  new ResizeObserver(()=>{
+    if (!dialog.open || !picker.options.length || reviewWidth===(choices.clientWidth || picker.clientWidth)) return;
+    listReview();reviewWarnings();
+  }).observe(choices);
   function listReview() {
     const options=Array.from(picker.options);
+    reviewWidth=choices.clientWidth || picker.clientWidth;
+    const style=getComputedStyle(choices);
+    measureName.font="600 "+style.getPropertyValue("--type-control")+" "+style.fontFamily;
+    const fits=option=>measureName.measureText(option.textContent).width+24<=reviewWidth;
     // Drop a shared prefix only through a complete word or path boundary.
     const first=options[0]?.textContent || "";
     let prefix="";
-    if (options.length>1) for (const match of first.matchAll(/[-_./\\\s]+/g)) {
+    if (options.length>1 && !options.every(fits)) for (const match of first.matchAll(/[-_./\\\s]+/g)) {
       const next=first.slice(0,match.index+match[0].length);
       if (!options.every(o=>o.textContent.startsWith(next) && o.textContent.length>next.length)) break;
       prefix=next;
@@ -1267,7 +1312,7 @@ function createAttachmentChips(by, post, review) {
       const undo=document.createElement("button"), dismiss=document.createElement("button");
       undo.type=dismiss.type="button";
       undo.className=dismiss.className="side-small";
-      undo.textContent="Undo update · "+item.name;
+      undo.textContent="Undo update · "+(item.updateCount>1 ? item.updateCount+" excerpts" : item.name);
       dismiss.textContent="Dismiss";
       dismiss.setAttribute("aria-label","Dismiss undo for "+item.name);
       undo.onclick=()=>post("undoSourceUpdate",{draftKey,id:item.id});
@@ -1887,9 +1932,9 @@ function setupPermissionLayout(by) {
   searchRow.append(modelLayout.querySelector("#modelSort"));
   const filterRow = modelLayout.querySelector(".model-filter-row");
   by("modelFilters").before(filterRow);
-  by("modelFilters").append(modelLayout.querySelector("#modelReplyFilter"));
+  by("modelFilters").append(modelLayout.querySelector("#modelReplyFilter"),modelLayout.querySelector("#modelSampleFilter"));
   filterRow.append(by("modelFilters"),modelDialog.querySelector(".model-results"));
-  filterRow.after(modelLayout.querySelector("#modelLimits"),routing);
+  filterRow.after(modelLayout.querySelector("#modelLimits"),modelLayout.querySelector("#resetSample"),routing);
   by("modelList").after(modelLayout.querySelector("#modelCapacityDetail"));
   by("closeModels").before(by("modelAutomatic"));
   footer.append(by("modelDraftEstimate"),by("modelKeys"));
@@ -2805,7 +2850,7 @@ function setupPermissionLayout(by) {
     const owner=tab || otherTabs.find(item=>"tabChoice-"+item.id===choice?.id);
     const parked=document.getElementById("tabParked");
     parked.hidden=!owner?.parkedCount;
-    parked.textContent=owner?.privateCount ? "Review "+owner.privateCount+" private" : "Open drafts";
+    parked.textContent=owner?.privateCount ? "Review "+owner.privateCount+" only in this tab" : "Open drafts";
     parked.onclick=async()=>{
       switcher.close();
       try { await api.focusSidebarConversation(owner.id,owner.privateCount ? "private" : true); }
@@ -2881,7 +2926,7 @@ function setupPermissionLayout(by) {
       const state = tabStatus(tab);
       const eligibility=remote || current ? "" : tab.finishedBlock || "Ready to close";
       const parked=tab.parkedCount ? tab.parkedCount+" parked draft"+(tab.parkedCount===1 ? "" : "s")+
-        (Number.isInteger(tab.privateCount) ? (tab.privateCount ? " · "+tab.privateCount+" private" : "")+
+        (Number.isInteger(tab.privateCount) ? (tab.privateCount ? " · "+tab.privateCount+" only in this tab" : "")+
           (tab.parkedCount>tab.privateCount ? " · "+(tab.parkedCount-tab.privateCount)+" saved" : "") : "") : "";
       const read = state.symbol === "complete" && !tab.reviewed && !state.unread;
       const visibleLabels = read ? state.labels.filter(label=>label!=="Reply read") : [...state.labels];
@@ -3416,7 +3461,7 @@ function renderSnapshotPair(by,m,find,parent) {
       const block=blocks.at(-1);
       block.end=changes.length;
       row.className="different";
-      changes.push({row,pair,numbers,block:blocks.length-1});
+      changes.push({row,pair,numbers,following:[...starts],block:blocks.length-1});
     }
     contiguous=different;
     const a=pair[0] || "", b=pair[1] || "";
@@ -3453,7 +3498,7 @@ function renderSnapshotPair(by,m,find,parent) {
         const mark=document.createElement("mark");
         mark.textContent=hit[0];
         cell.append(mark);
-        hits.push({mark,line:numbers[i],change:different ? changes.length-1 : -1,side:i});
+        hits.push({mark,line:numbers[i],change:different ? changes.length-1 : -1,side:i,next:changes.length});
         at+=hit[0].length;
       }
       append(text.length);
@@ -3462,8 +3507,11 @@ function renderSnapshotPair(by,m,find,parent) {
   }
   lines.replaceChildren(fragment);
   const position=by("snapshotPosition"), blockLabel=by("snapshotBlock"), insert=by("snapshotInsert");
+  const insertBlock=by("snapshotInsertBlock");
+  const blocked=()=>by("prompt").readOnly || !by("promptRecall").hidden;
   let at=0, match=0;
   function show(index) {
+    insert.disabled=insertBlock.disabled=!changes.length || blocked();
     changes[at]?.row.classList.remove("current");
     hits[match]?.mark.classList.remove("snapshot-active");
     if (!changes.length) {
@@ -3491,6 +3539,14 @@ function renderSnapshotPair(by,m,find,parent) {
     const next=(index+hits.length)%hits.length;
     const {mark,change}=hits[next];
     if (change>=0) show(change);
+    else if (changes.length) {
+      changes[at]?.row.classList.remove("current");
+      at=-1;
+      panel.dataset.change="";
+      insert.disabled=insertBlock.disabled=true;
+      position.textContent="Unchanged match · Choose a change to insert";
+      blockLabel.textContent="";
+    }
     hits[match].mark.classList.remove("snapshot-active");
     match=next;
     mark.classList.add("snapshot-active");
@@ -3500,20 +3556,31 @@ function renderSnapshotPair(by,m,find,parent) {
   for (const direction of [-1,1]) {
     const prev=direction<0, change=by(prev ? "snapshotPrevious" : "snapshotNext");
     const block=by(prev ? "snapshotBlockBack" : "snapshotBlockNext"), target=by(prev ? "snapshotHitBack" : "snapshotHitNext");
-    change.disabled=changes.length<2;
-    block.disabled=blocks.length<2;
+    const unchanged=hits.some(hit=>hit.change<0);
+    change.disabled=!changes.length || changes.length===1 && !unchanged;
+    block.disabled=!blocks.length || blocks.length===1 && !unchanged;
     target.disabled=hits.length<2;
-    change.onclick=()=>show(at+direction);
-    block.onclick=()=>show(blocks[(changes[at].block+direction+blocks.length)%blocks.length].start);
+    const adjacent=()=>hits[match].next+(prev ? -1 : 0);
+    change.onclick=()=>show(at<0 ? adjacent() : at+direction);
+    block.onclick=()=>show(at<0 ? adjacent() : blocks[(changes[at].block+direction+blocks.length)%blocks.length].start);
     target.onclick=()=>hitAt(match+direction);
   }
   by("snapshotSwap").disabled=false;
-  insert.disabled=!changes.length || by("prompt").readOnly || !by("promptRecall").hidden;
-  insert.onclick=()=>{
-    const {pair,numbers}=changes[at];
-    const text=views.map((view,i)=>view.selectedOptions[0].textContent+(numbers[i] ? "#L"+numbers[i]+" · "+(pair[i] || "Empty line") : " · No line")).join("\n");
+  function insertSelection(whole) {
+    if (at<0 || !changes.length || blocked()) return;
+    const {start,end}=blocks[changes[at].block];
+    const chosen=whole ? changes.slice(start,end+1) : [changes[at]];
+    const text=chosen.map(({pair,numbers,following,row})=>views.map((view,i)=>{
+      const name=view.selectedOptions[0].textContent;
+      if (numbers[i]) return name+"#L"+numbers[i]+" · "+(pair[i] || row.children[i].dataset.empty);
+      const next=following[i];
+      const gap=next===m.starts[i] ? "before L"+next : next>ends[i] ? "after L"+(next-1) : "between L"+(next-1)+" and L"+next;
+      return name+" · No line ("+gap+")";
+    }).join("\n")).join("\n");
     by("prompt").dispatchEvent(new CustomEvent("insert-snapshot-change",{detail:{text,done:()=>{panel.close();parent.close();}}}));
-  };
+  }
+  insert.onclick=()=>insertSelection(false);
+  insertBlock.onclick=()=>insertSelection(true);
   const saved=panel.dataset.change;
   show(Number(saved) || 0);
   if (find) {

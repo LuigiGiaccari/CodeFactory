@@ -38,6 +38,10 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
       patch.scrollTop+=hit.top-view.top-inset-(patch.clientHeight-inset-hit.height)/2;
     if (hit.left<view.left || hit.right>view.right)
       patch.scrollLeft+=hit.left-view.left-(patch.clientWidth-hit.width)/2;
+    const hunks=getHunks();
+    const hunk=raw.hidden ? hunks.findIndex(item=>item.section?.contains(group.block)) :
+      hunks.findLastIndex(item=>item.range.startOffset<=range.startOffset);
+    changes.focusMatch(hunk);
   }
   // Match source text, including context when requested. Ignore Git metadata,
   // hunk headers and the +/- prefix in both the scan and the raw patch view.
@@ -57,8 +61,15 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
   }
   function matches(pattern) {
     const all=scope.value==="all", added=scope.value!=="removed", removed=scope.value!=="added";
+    const requested=searchRange.value==="requested" && changes.requested();
+    const accepts=n=>!requested || (requested.lines ? requested.lines.includes(n) : n>=requested.first && n<=requested.last);
     if (raw.hidden) {
       const rows=renderedTextMatches(review,pattern,"code,.diff-note",".diff-columns,.diff-code > :not(code)");
+      if (requested) return rows.filter(({block})=>{
+        const row=block.closest(".diff-code");
+        return row && accepts(Number(row.dataset.sourceLine)) &&
+          (all || added && row.matches(".diff-add") || removed && row.matches(".diff-remove"));
+      });
       if (all) return search ? rows.filter(({block})=>block.closest(".diff-code")) : rows;
       return rows.filter(({block})=>
         (added && block.closest(".diff-add")) || (removed && block.closest(".diff-remove")));
@@ -67,15 +78,17 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
       const text=raw.textContent, offsets=codeOffsets(text,pattern);
       return offsets.length ? [{block:raw,nodes:[raw.firstChild],ends:[text.length],offsets}] : [];
     }
-    if (all) return renderedTextMatches(raw,pattern,"pre");
+    if (all && !requested) return renderedTextMatches(raw,pattern,"pre");
     // Use the parsed hunks so +++ and --- file headers never count as edits.
     // Keep offsets in the original raw text, including any CRLF line endings.
     const text=raw.textContent, offsets=[];
     for (const hunk of getHunks()) {
       let start=hunk.range.startOffset;
+      let number=Number(/^@@ -\d+(?:,\d+)? \+(\d+)/.exec(hunk.source[0])?.[1]);
       for (const line of hunk.source) {
-        if ((added && line.startsWith("+")) || (removed && line.startsWith("-")))
-          for (const hit of line.matchAll(pattern)) offsets.push(start+hit.index);
+        if (accepts(number) && (added && line.startsWith("+") || removed && line.startsWith("-") || all && line.startsWith(" ")))
+          for (const hit of line.slice(1).matchAll(pattern)) offsets.push(start+1+hit.index);
+        if (line.startsWith("+") || line.startsWith(" ")) number++;
         start=text.indexOf("\n",start)+1;
       }
     }
@@ -83,6 +96,10 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
   }
   function refresh(at=0) {
     if (panel.hidden) return;
+    const requested=changes.requested();
+    const option=searchRange.querySelector('[value="requested"]');
+    option.disabled=!requested;
+    if (!requested && searchRange.value==="requested") searchRange.value="current";
     groups=[];
     total=0;
     if (query.value && !patch.hidden) {
@@ -94,7 +111,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
       }
     }
     CSS.highlights.set("diff-results",transcriptHighlights(groups,query.value.length));
-    select(total ? Math.min(at,total-1) : -1);
+    select(total ? Math.max(0,Math.min(at,total-1)) : -1);
   }
 
   function cancelSearch(keepFilter=false) {
@@ -270,6 +287,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     }
   });
   return {refresh,loaded,close,cancelSearch,
+    toggleView() { refresh(selected); },
     selectHunkMatch(index) {
       if (panel.hidden || !total) return;
       const hunks=getHunks(), hunk=hunks[index];
@@ -283,7 +301,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
         if (offset>=0) select(offset);
       }
     },
-    refilter() { if (searchRange.value==="all") start(); },
+    refilter() { if (searchRange.value==="all") start(); else refresh(selected); },
     searchKey() { return scope.value+":"+patternForQuery().toString(); },
     resume() { if (search?.deferred) start(); },
     expandedRevision() { return search?.ready ? search.rows[changes.current()]?.revision : undefined; }

@@ -417,8 +417,9 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
     occurrence=0;lastSearchPosition=undefined;
     if (!snapshot) return;
     rebuild();
-    difference=match=0;
+    match=0;
     if (view.matches.length) showMatch(0);
+    else if (view.differences.length) showDifference(0);
     else showPage(0);
   };
   dialog.addEventListener("keydown",event=>{
@@ -427,7 +428,7 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
       query.focus();query.select();
     } else if (event.altKey && event.key==="ArrowUp") previousChange.click();
     else if (event.altKey && event.key==="ArrowDown") nextChange.click();
-    else if (event.target===query && event.key==="Enter") showMatch(event.shiftKey ? -1 : 1);
+    else if (event.key==="F3" || event.target===query && event.key==="Enter") showMatch(event.shiftKey ? -1 : 1);
     else return;
     event.preventDefault();
     event.stopPropagation();
@@ -575,6 +576,13 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
       difference=match=0;
       status.textContent=view.removed+" removed · "+view.added+" added"+
         (result.grouped ? " · Large changes grouped" : "")+" · Select a line number to open its file.";
+      const left=result.before,right=result.after;
+      if (!applied.some(Boolean) && view.removed===1 && view.added===1 && left.length===right.length &&
+          left.slice(0,-1).every((line,i)=>line===right[i])) {
+        const a=left.at(-1), b=right.at(-1),strip=s=>s.replace(/(?:\r\n|\r|\n)$/,"");
+        if (strip(a)===strip(b) && (strip(a)===a || strip(b)===b))
+          status.textContent="Final newline "+(strip(a)===a?"added":"removed")+" · Ignore line endings only normalizes line ending styles.";
+      }
       navigation.hidden=false;
       if (!result.changes.length) {
         status.textContent=ignoreEndings.checked || ignoreTrailing.checked ? "No differences with these options." : applied.some(Boolean) ? "The selected text is identical." : "The files have identical text.";

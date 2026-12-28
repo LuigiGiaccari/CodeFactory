@@ -381,6 +381,10 @@ test("attachment comparison rereads the selected columns, including a partial CR
   const sourceRange=attachmentRange({path:ref,text},start,end);
   const item={kind:"selection",startLine:2,endLine:3,sourceRange};
   assert.equal((await attachmentSource(workspace,item)).text,"margin = 0.25\r\nend");
+  const needle={...item,text:"margin = 0.25\r\nend"};
+  const moved="margin = 0.25\r\nend and more\r\n";
+  await fs.writeFile(file,"Heading\r\nInserted\r\n"+moved+moved);
+  assert.deepEqual((await attachmentSource(workspace,needle,undefined,undefined,true)).matches,[3,5]);
   await fs.writeFile(file,"Heading\r\nabbreviated\r\n");
   await assert.rejects(attachmentSource(workspace,item),/no longer/);
   await assert.rejects(attachmentSource(workspace,{sourcePath:"../reading.txt"}),/inside/);

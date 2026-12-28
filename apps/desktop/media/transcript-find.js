@@ -12,9 +12,22 @@ function createPromptFind(by,pastes,links) {
   const word=by("promptWord"), sensitive=by("promptCase");
   const selection=by("promptSelection"), skipped=by("promptSkipped"), priorExclusions=new Set();
   const selectedOnly=by("promptSelected"), identical=by("promptUnchanged");
+  const preserve=by("promptPreserve"), outside=by("promptOutside"), reveal=by("promptRevealTarget");
+  function wording(original) {
+    const value=replacement.value;
+    if (!preserve.checked || !original || !value) return value;
+    const lower=original.toLowerCase(), upper=original.toUpperCase();
+    const result=upper===lower ? value : original===upper ? value.toUpperCase() :
+      original===lower ? value.toLowerCase() : original===original[0].toUpperCase()+lower.slice(1) ?
+      value[0].toUpperCase()+value.slice(1).toLowerCase() : value;
+    // Expanding characters would move subsequent offsets by a different amount.
+    return result.length===value.length ? result : value;
+  }
+  const beyond=hit=>scope && !selection.checked && (hit.start<scope.start || hit.start+input.value.length>scope.end);
   let view="all";
   function visibleHit(hit) {
     if (unchanged.has(hit)) return view==="unchanged";
+    if (view==="outside") return beyond(hit) && actionable(hit);
     return view==="all" || (excluded.has(hit) ? view==="skipped" : view==="selected");
   }
   let matches=[], current=0, original, applying=false, compact=false, scope, undoScope, lastCheck, scrollBefore=0;
@@ -41,7 +54,7 @@ function createPromptFind(by,pastes,links) {
     unchanged.clear();
     const text=prompt.value, length=input.value.length;
     if (length===replacement.value.length)
-      for (const hit of matches) if (text.startsWith(replacement.value,hit.start)) unchanged.add(hit);
+      for (const hit of matches) if (text.startsWith(wording(text.slice(hit.start,hit.start+length)),hit.start)) unchanged.add(hit);
     notice.hidden=true;
   }
   function actionable(hit) {return !excluded.has(hit) && !unchanged.has(hit);}
@@ -81,7 +94,7 @@ function createPromptFind(by,pastes,links) {
   }
   by("promptIncludeAll").onclick=()=>bulk(true);
   by("promptExcludeAll").onclick=()=>bulk(false);
-  for (const [button,mode] of [[skipped,"skipped"],[selectedOnly,"selected"],[identical,"unchanged"]]) {
+  for (const [button,mode] of [[skipped,"skipped"],[selectedOnly,"selected"],[identical,"unchanged"],[outside,"outside"]]) {
     button.onclick=()=>{
       if (view==="all") scrollBefore=changes.scrollTop;
       view=view===mode ? "all" : mode;
@@ -91,7 +104,14 @@ function createPromptFind(by,pastes,links) {
       changes.scrollTop=view==="all" ? scrollBefore : 0;
     };
   }
-  const displayReplacement=()=>replacement.value.length>240 ? replacement.value.slice(0,240)+"…" : replacement.value || "(delete)";
+  reveal.onclick=()=>{
+    view="all";
+    pageLimit=Math.max(pageLimit,current+1);
+    updateButtons();showChanges();
+    const target=changes.querySelector('input[data-index="'+current+'"]')?.closest("div")?.querySelector("button");
+    target?.focus();
+    target?.scrollIntoView({block:"nearest"});
+  };
   function showChanges() {
     changes.replaceChildren();
     by("promptIncludeTools").hidden=changes.hidden;
@@ -110,7 +130,7 @@ function createPromptFind(by,pastes,links) {
         for (;cursor<start;cursor++) if (source[cursor]==="\n") line++;
         const entry=document.createElement("div"), link=document.createElement("button");
         link.type="button";
-        link.textContent="Line "+line;
+        link.textContent="Line "+line+(beyond(hit) ? " · Outside" : "");
         link.title="Show match "+(index+1)+" in the draft";
         link.onclick=()=>{show(index);updateButtons();};
         const label=document.createElement("label"), check=document.createElement("input");
@@ -137,7 +157,8 @@ function createPromptFind(by,pastes,links) {
         const content=document.createElement("span");
         const removed=document.createElement("del"), inserted=document.createElement("ins");
         removed.textContent=source.slice(start,stop);
-        inserted.textContent=displayReplacement();
+        const value=wording(removed.textContent);
+        inserted.textContent=value.length>240 ? value.slice(0,240)+"…" : value || "(delete)";
         content.append(source.slice(Math.max(0,start-48),start).split("\n").pop(),removed," → ",inserted,
           source.slice(stop,stop+48).split("\n")[0]);
         label.append(check,content);
@@ -206,17 +227,22 @@ function createPromptFind(by,pastes,links) {
     by("promptExcludeAll").disabled=by("promptIncludeAll").disabled=matches.length===unchanged.size;
     const skippedCount=matches.length-selected-unchanged.size;
     const reach=by("promptReach");
+    reach.hidden=!scope || selection.checked || !selected;
+    const others=reach.hidden ? 0 : matches.filter(hit=>actionable(hit) && beyond(hit)).length;
+    outside.hidden=!others;
     if (scope && !reach.hidden) {
-      const inside=matches.filter(hit=>actionable(hit) && hit.start>=scope.start && hit.start+input.value.length<=scope.end).length;
-      reach.textContent=inside+" inside · "+(selected-inside)+" outside · Limit to selection";
+      const inside=selected-others;
+      reach.textContent="Pending changes · "+inside+" inside · "+(selected-inside)+" outside · Limit to selection";
     }
-    for (const [button,mode,count] of [[skipped,"skipped",skippedCount],[selectedOnly,"selected",selected],[identical,"unchanged",unchanged.size]]) {
+    for (const [button,mode,count] of [[skipped,"skipped",skippedCount],[selectedOnly,"selected",selected],[identical,"unchanged",unchanged.size],[outside,"outside",others]]) {
       if (!count && view===mode) view="all";
       button.textContent=(view===mode ? "Show all · " : "")+count+" "+mode;
       button.disabled=!count;
       button.setAttribute("aria-pressed",String(view===mode));
     }
     identical.hidden=!unchanged.size;
+    reveal.hidden=changes.hidden || !matches.length || visibleHit(matches[current]) || !actionable(matches[current]);
+    if (!reveal.hidden) reveal.textContent="Show target · line "+prompt.value.slice(0,matches[current].start).split("\n").length;
     by("promptIncludeAll").title="Select every editable change across all pages and filters";
     by("promptExcludeAll").title="Clear every selected change across all pages and filters";
     by("promptBulkHint").textContent=view==="all" ? "Shift-click a range" : "Selection tools apply to all pages";
@@ -277,7 +303,7 @@ function createPromptFind(by,pastes,links) {
     const line=pos=>source.slice(0,pos).split("\n").length;
     const first=line(targets[0].start), last=line(targets.at(-1).start);
     undoSelection={query:input.value,starts:[...priorExclusions],current:hit.start};
-    try { pastes.replaceMatches(targets,input.value.length,replacement.value,links,original); }
+    try { pastes.replaceMatches(targets,input.value.length,replacement.value,links,original,preserve.checked ? wording : undefined); }
     finally { applying=false; }
     const end=batch ? targets[0].start+replacement.value.length : caret;
     undoScope=scope;
@@ -346,7 +372,7 @@ function createPromptFind(by,pastes,links) {
     undoScope=undoSelection=undefined;
     preview.setAttribute("aria-expanded","false");
     changes.replaceChildren();
-    word.checked=sensitive.checked=false;
+    word.checked=sensitive.checked=preserve.checked=false;
     excluded.clear();
     if (restore && compact && !select && by("expandPrompt").getAttribute("aria-expanded")==="true")
       by("expandPrompt").click();
@@ -386,7 +412,7 @@ function createPromptFind(by,pastes,links) {
     scope.active=selection.checked;
     search(0,true);
   };
-  replacement.oninput=()=>{
+  preserve.onchange=replacement.oninput=()=>{
     checkChanges();
     updateButtons();
     showChanges();
@@ -448,7 +474,7 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   const history=new Map();
   let openKey;
   function findTurns(matchCase,word,scope) {
-    const patterns=input.value.trim().split(/\s+/).filter(Boolean).map(term=>searchPattern(matchCase,word,term));
+    const patterns=conversationSearchTerms(input.value).map(term=>searchPattern(matchCase,word,term));
     const turns=[];
     if (!patterns.length) return turns;
     let parts;
@@ -469,7 +495,7 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   }
   function collect(body,matchCase,word,mode=terms.value) {
     if (!mode) return transcriptMatches(body,searchPattern(matchCase,word));
-    const tokens=mode==="row" ? Array.from(input.value.matchAll(/"([^"]+)"|\S+/g),match=>match[1] || match[0]) :
+    const tokens=mode==="row" ? conversationSearchTerms(input.value) :
       input.value.trim().split(/\s+/).filter(Boolean);
     const patterns=tokens.map(term=>searchPattern(matchCase,word,term));
     return groupedTextMatches(body,patterns,mode==="row");
@@ -1060,7 +1086,8 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     go.focus();
     go.select();
   };
-  go.onblur=exitJump;
+  go.onblur=event=>{if (!goHint.contains(event.relatedTarget)) exitJump();};
+  goHint.onfocusout=event=>{if (event.relatedTarget!==go && !goHint.contains(event.relatedTarget)) exitJump();};
   go.onkeydown=event=>{
     if (!["Escape","Enter"].includes(event.key)) return;
     event.preventDefault();
@@ -1070,7 +1097,20 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
       if (turn) {
         const target=chat.querySelectorAll('article[data-role="user"]')[Number(turn[1])-1];
         if (!target || pages().length) {
-          goHint.textContent=pages().length ? "Load earlier messages to use turn numbers" : "Turn not found";
+          const count=chat.querySelectorAll('article[data-role="user"]').length;
+          goHint.textContent=pages().length ? "Load earlier messages to use turn numbers" :
+            count ? "Turn not found · T1–T"+count : "No turns yet";
+          if (count && !pages().length) for (const [label,n] of [["First",1],["Last",count]]) {
+            const jump=document.createElement("button");
+            jump.type="button";
+            jump.textContent=label;
+            jump.onclick=()=>{
+              go.value="T"+n;
+              go.focus();
+              go.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter"}));
+            };
+            goHint.append(jump);
+          }
           go.select();
           return;
         }
