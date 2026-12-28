@@ -229,15 +229,34 @@ async function worktree(frame,workspace,vscode,checkpoint) {
   await frame.locator(".chat-toolbar").evaluate(toolbar=>{toolbar.scrollTop=0;});
   await click(frame,"Worktrees");
   const dialog=frame.locator("#treesDialog[open]");
+  // Opening the form before the checkout loads invalidates its preview when
+  // the list arrives. Let the initial Git scan finish before changing the title.
+  await dialog.locator("#treeCurrentBranch").filter({hasText:/\S/}).waitFor({state:"attached",timeout:60_000});
+  async function waitForBase() {
+    await dialog.locator('#treeCreate:enabled, #treeBase[aria-invalid="true"], #treeInitial:not([hidden])')
+      .first().waitFor({state:"attached",timeout:60_000});
+    assert.ok(await dialog.locator("#treeCreate").isEnabled(),await dialog.locator("#treeSource").textContent());
+  }
   await dialog.locator("#treeCreateForm summary").click();
+  await waitForBase();
   await dialog.getByRole("textbox",{name:"Worktree title",exact:true}).fill("Workflow isolation");
+  await waitForBase();
+  const destination=await dialog.locator("#treeCreateDestination").textContent();
+  assert.match(destination,/\/workflow-isolation-/);
+  await checkpoint("Verified worktree base and destination");
   await click(dialog,"Create worktree");
   await frame.waitForFunction(base=>document.querySelector("#treesDialog[open] #treeList option:checked") &&
-    !document.querySelector("#treeApply").disabled && document.querySelector("#location").textContent!==base,path.basename(workspace));
+    !document.querySelector("#treeApply").disabled && document.querySelector("#location").textContent!==base,
+    path.basename(workspace),{timeout:60_000});
   const id=await dialog.locator("#treeList").inputValue();
   const registry=path.join(process.env.CODEFACTORY_HOME,"task-worktrees");
   const tree=JSON.parse(await fs.readFile(path.join(registry,id+".json"),"utf8"));
   assert.equal(path.dirname(await fs.realpath(tree.workspace)),await fs.realpath(workspace+".worktrees"));
+  assert.ok(destination.includes(tree.branch));
+  // The open form refreshes the consumed destination after creation. Its Git
+  // work shares the host queue with the next turn and its native approval.
+  await waitForBase();
+  assert.notEqual(await dialog.locator("#treeCreateDestination").textContent(),destination);
   await click(dialog,"Close worktrees");
   await send(frame,flow.prompts.write);
   await native("TaskWorktree","ApproveEdit");

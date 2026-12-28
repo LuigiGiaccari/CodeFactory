@@ -1619,6 +1619,8 @@ function conversationCitation(label,target) {
       }));
       picker.showModal();
     };
+    // A first-message draft has a ready composer before it has a saved session.
+    const composerReady=key=>key===draftKey && !awaitingDraftReady;
     window.promptEdits={
       list() {
         keepRecallEdit();
@@ -1659,8 +1661,9 @@ function conversationCitation(label,target) {
         recoverEdits(key);
         document.dispatchEvent(new Event("private-draft-saved"));
       },
-      ready:key=>key===draftKey && savedSession && !awaitingDraftReady,
-      resume:(key,index)=>key===draftKey && !awaitingDraftReady && resumeEdit(index)
+      composerReady,
+      ready:key=>savedSession && composerReady(key),
+      resume:(key,index)=>composerReady(key) && resumeEdit(index)
     };
   }
   function finishEditedTurn() {

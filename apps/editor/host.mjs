@@ -28,6 +28,7 @@ export function createChatHost(api) {
   const reportsByChat=new Map();
   let reportPath, reportId, issuePreview, issueUrl, draftIssueRepository, uncertainSubmission;
   let pending = Promise.resolve();
+  let treePreviewRevision = 0;
   let runRequested = false;
   let steering = [], settledOutcome, acceptsSteering = false;
   let cleanupTimer;
@@ -1652,7 +1653,11 @@ export function createChatHost(api) {
     if (changesContext || ["saveMcpServer","setMcpServerEnabled"].includes(message.type)) connectionTest?.controller.abort();
     // Keep reports, previews and workspace changes in arrival order, including
     // while a native dialog is open. Stop remains available outside this queue.
+    // The form discards older base checks when its title, ref or workspace
+    // changes. Skip their Git reads if they haven't started yet.
+    const preview = message.type==="treeBase" ? ++treePreviewRevision : undefined;
     const result = enqueue(() => {
+      if (preview!==undefined && preview!==treePreviewRevision) return;
       if (message.type==="queryContext" && (origin!==conversationKey || originWorkspace!==workspace)) {
         contextQueryError(message,"The workspace or conversation changed. Search again.");
         return;

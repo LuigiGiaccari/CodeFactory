@@ -91,6 +91,8 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
       element.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
     },raw);
     await peer.locator("#pastedText summary").waitFor();
+    await prompt.press("Control+End");
+    await peer.keyboard.insertText(" Review the results.");
     if (!await peer.locator("#attach").isVisible()) await peer.locator("#attachToggle").click();
     await app.evaluate(({dialog},file)=>{
       const original=dialog.showOpenDialog;
@@ -129,9 +131,18 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     await mainRows.locator(".draft-preview").click();
     assert.ok((await page.locator("#draftPreviewText").innerText()).includes(title));
     assert.match(await page.locator("#draftPreviewFiles").innerText(),/release\.txt/);
+    await page.locator("#draftPreviewNeedle").fill("Review");
+    await page.locator("#draftPreviewNext").click();
     await page.locator("#draftResume").click();
     await active(peer);
     assert.equal(await prompt.inputValue(),display);
+    await peer.waitForFunction(()=>{
+      const field=document.getElementById("prompt");
+      return field.selectionEnd>field.selectionStart;
+    });
+    const at=display.lastIndexOf("Review");
+    assert.deepEqual(await prompt.evaluate(node=>[node.selectionStart,node.selectionEnd]),[at,at+"Review".length],
+      "Resuming the second match after a folded log must skip the identical first match");
     await peer.locator("#pastedText summary").waitFor();
     await peer.getByRole("button",{name:"Preview release.txt"}).waitFor();
     assert.equal(requests.length,0);

@@ -223,9 +223,11 @@ test("background attachment checks report only source status and respect the exa
   assert.deepEqual(posts,[{type:"attachmentChecked",draftKey,request:7,
     results:[{id,status:"changed"},{id:gone.id,status:"unavailable"}]}]);
   await panel.handle({type:"attachmentPreview",id});
-  await panel.handle({type:"resolveAttachmentSource",id,revision:posts.at(-1).revision,keep:true,request:5});
+  const revision=posts.at(-1).revision;
+  await panel.handle({type:"resolveAttachmentSource",id,revision,keep:true,request:5});
   assert.equal(posts.at(-1).resolvedId,id);
   assert.equal(posts.at(-1).resolvedRequest,5);
+  assert.equal(posts.at(-1).keptRevision,revision);
   assert.equal((await check(2)).status,"kept");
   text="third";
   assert.equal((await check(3)).status,"changed");

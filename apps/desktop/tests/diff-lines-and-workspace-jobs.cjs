@@ -229,6 +229,35 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await progress.innerText(),"0 of 2 reviewed");
     await setFilters({kind:"untracked",review:"remaining"});
     assert.equal(await filterCount.innerText(),"3","Path, change type and review status are active");
+    // Review decisions refilter Remaining. Keep Find restricted, including when
+    // the final hit leaves the queue and Undo brings it back.
+    await page.locator("#projectDiffFindToggle").click();
+    await range.selectOption("all");
+    await find.fill("g"); // One hit in both "east guide" and "updated again".
+    await expectCount("2 of 2 · 2 files");
+    await onlyHits.check();
+    await page.locator("#diffReviewedNext").click();
+    await expectCount("1 of 1 · 1 file");
+    assert.ok(await onlyHits.isChecked());
+    await find.fill("east");
+    await expectCount("1 of 1 · 1 file");
+    assert.equal(await page.locator("#diffUndoReviewedNext").evaluate(button=>{
+      button.click();
+      return document.querySelector("#projectDiffList [aria-current]")?.dataset.path;
+    }),"east/guide.md","Undo after a query change must not briefly open an unrelated patch");
+    await expectCount("1 of 1 · 1 file");
+    await find.fill("updated again");
+    await expectCount("1 of 1 · 1 file");
+    await reviewButton.click();
+    await expectCount("No matches");
+    assert.ok(await onlyHits.isChecked());
+    const listedPatches=page.locator("#projectDiffList button[data-path]");
+    assert.equal(await listedPatches.count(),0);
+    await page.locator("#diffUndoReviewedNext").click();
+    await expectCount("1 of 1 · 1 file");
+    assert.ok(await onlyHits.isChecked());
+    assert.equal(await listedPatches.count(),1);
+    await find.press("Escape");
     await reviewButton.click();
     await page.locator('#projectDiffList [aria-current][data-path="east/guide.md"]').waitFor();
     assert.equal(await progress.innerText(),"1 of 2 reviewed");
@@ -254,6 +283,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await range.selectOption("all");
     await find.fill("Item 22");
     await expectCount("1 of 2 · 2 patches");
+    assert.equal(await listed.nth(1).getAttribute("aria-description"),"2 added, 1 removed · 1 hit");
     assert.deepEqual(await results.locator("option:enabled").allTextContents(),[
       "Staged · checklist.md · 1 match","Unstaged · checklist.md · 1 match"
     ]);
@@ -272,6 +302,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await expectCount("1 of 1 · 1 file");
     assert.equal(await page.locator("#projectDiffList [aria-current]").getAttribute("data-kind"),"staged");
     await find.press("Escape");
+    assert.equal(await listed.first().getAttribute("aria-description"),"135 added, 0 removed");
     await setFilters({kind:"all"});
     await reviewButton.click();
     assert.equal(await progress.innerText(),"1 of 2 reviewed");

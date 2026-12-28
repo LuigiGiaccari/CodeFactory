@@ -681,6 +681,39 @@ test("chat host handles setup, write consent, failed runs, reporting and workspa
   await hostFlow.verifyHostFlow({createEngine,createChatHost,dir});
 });
 
+test("worktree previews skip superseded queued checks without dropping active work or the worktree list",async t=>{
+  const started=Promise.withResolvers(), release=Promise.withResolvers(), calls=[], events=[];
+  const engine={
+    models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>[],
+    actPermissions:async()=>({current:{},defaults:{}}),
+    worktreeBase:async({title,baseRef})=>{
+      calls.push(title);
+      if (title==="Initial") {
+        started.resolve();
+        await release.promise;
+      }
+      return {base:baseRef,subject:title};
+    },
+    worktrees:async()=>{calls.push("List");return [];},
+  };
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>os.tmpdir(),getProfile:()=>null,
+    post:m=>events.push(m)});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  const preview=(ticket,title,baseRef="HEAD")=>host.handle({type:"treeBase",ticket,title,baseRef,details:true});
+  const active=preview(1,"Initial");
+  await started.promise;
+  const queued=[host.handle({type:"trees"}),preview(2,"W"),preview(3,"Work"),preview(4,"Workflow","release")];
+  release.resolve();
+  await Promise.all([active,...queued]);
+  assert.deepEqual(calls,["Initial","List","Workflow"]);
+  assert.equal(events.filter(event=>event.type==="worktrees").length,1);
+  assert.deepEqual(events.filter(event=>event.type==="treeBaseResult"),[
+    {type:"treeBaseResult",ticket:1,base:"HEAD",subject:"Initial"},
+    {type:"treeBaseResult",ticket:4,base:"release",subject:"Workflow"}
+  ]);
+});
+
 test("MCP settings messages can only update the active profile in a trusted, current window", async t=>{
   const events=[], writes=[];
   let trusted=true;

@@ -13,6 +13,7 @@
   "Reviewed plan, execution and compaction",
   "Saved scoped memory",
   "Recalled memory and resumed imported conversation",
+  "Verified worktree base and destination",
   "Verified isolated worktree edit",
   "Verified applied worktree file",
   "Confirmed removal of the applied worktree",

@@ -96,6 +96,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     await rows.nth(1).waitFor();
     assert.match(await first.locator(".agenda-details strong + .agenda-readiness").innerText(),/^(Ready|Busy|Chat closed)$/);
     assert.ok(await first.locator(".agenda-delivery .agenda-consequence").isVisible());
+    const overdueTitle=await first.locator("time").getAttribute("title");
     assert.ok(await first.locator('.agenda-delivery [data-action="run"] + [data-action="open"]').isVisible());
     const effect=await first.locator('[data-action="run"]').getAttribute("aria-description");
     assert.match(effect,/Skips other missed runs/);
@@ -136,6 +137,18 @@ module.exports = async function workspaceSchedules(executablePath) {
     await manager.locator("#scheduleOccurrence").selectOption("any");
     await first.getByRole("button",{name:/^Edit run 2 · /}).waitFor();
     await first.getByRole("button",{name:"Edit series",exact:true}).waitFor();
+    assert.equal(await first.locator("time").getAttribute("datetime"),new Date(local.schedule.nextAt+45*60000).toISOString());
+    const matchedTime=await first.locator("time").getAttribute("title");
+    assert.ok((await first.locator(".agenda-occurrence").textContent()).includes(matchedTime),
+      "The time tooltip must describe the matched run");
+    assert.ok((await first.locator("time").getAttribute("aria-label")).endsWith(matchedTime));
+    await query.fill("Weekly release "+clockAt(overdue.nextAt+90*60000));
+    await first.getByRole("button",{name:/^Edit run 3 · /}).waitFor();
+    assert.equal(await first.locator("time").getAttribute("datetime"),new Date(overdue.nextAt).toISOString());
+    assert.ok((await first.locator("time").getAttribute("aria-label")).endsWith(overdueTitle));
+    assert.equal(await first.locator('[data-action="open"]').textContent(),"Inspect without sending");
+    assert.ok(await first.getByRole("button",{name:"Run now"}).isVisible());
+    assert.ok(await first.getByRole("button",{name:"Snooze"}).isVisible());
     await manager.locator("#scheduleOccurrence").selectOption("next");
     await query.fill("delivery release");
     assert.equal(await rows.count(),1);
@@ -270,6 +283,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     const message=manager.getByLabel("Message",{exact:true}), runs=manager.getByLabel("Runs remaining");
     const interval=manager.getByLabel("Interval",{exact:true});
     assert.match(await manager.locator("#workspaceSchedulePreview").innerText(),/ · 3 runs[\s\S]+Final run/);
+    assert.match(await manager.locator("#workspaceSchedulePreview .schedule-check").innerText(),
+      /Partial check[\s\S]+Some locations were unavailable/);
     assert.equal(await message.inputValue(),renewed.prompt);
     const unsaved=page.locator("#scheduleUnsaved");
     await manager.locator("#workspaceScheduleUnit").selectOption("1440");

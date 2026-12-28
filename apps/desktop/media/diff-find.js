@@ -317,6 +317,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
       }
     },
     refilter() { if (searchRange.value==="all") start(); else refresh(selected); },
+    searchKey() { return scope.value+":"+patternForQuery().toString(); },
     resume() { if (search?.deferred) start(); },
     expandedRevision() { return search?.ready ? search.rows[changes.current()]?.revision : undefined; }
   };

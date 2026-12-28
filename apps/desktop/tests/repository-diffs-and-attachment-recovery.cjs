@@ -466,8 +466,18 @@ module.exports = async function verifyRepositoryReview(executablePath) {
         await page.locator("#attachmentSourceStatus").filter({hasText:"Git diff changed"}).waitFor();
         await page.locator("#compareAttachment").click();
         await page.locator("#attachmentCurrentText").filter({hasText:"+Evening low tide at the pier"}).waitFor();
+        // Closing the comparison replaces the highlighted spans with plain
+        // text. The saved text must stay visible through that transition.
+        const preview=await page.locator("#attachmentText").evaluateHandle(el=>{
+          let cleared=false;
+          const observer=new MutationObserver(()=>{ if (!el.textContent) cleared=true; });
+          observer.observe(el,{childList:true});
+          return ()=>{ observer.disconnect(); return cleared; };
+        });
         await page.locator("#keepAttachment").click();
         await page.locator("#attachmentSourceStatus").filter({hasText:"Original kept"}).waitFor();
+        assert.equal(await preview.evaluate(wasCleared=>wasCleared()),false,"Keep should preserve the reviewed snapshot without clearing and reloading it");
+        await preview.dispose();
       } else await page.locator("#attachmentSourceStatus").filter({hasText:"Matches current Git change"}).waitFor();
       await page.keyboard.press("Escape");
     }

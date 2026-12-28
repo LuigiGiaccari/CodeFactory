@@ -917,12 +917,17 @@ function compactPasteControls(prompt,list,status,by) {
       restore(full,metadata(kept));
       prompt.dispatchEvent(new Event("input",{bubbles:true}));
     }
+    const at=displayOffset(start);
+    prompt.setSelectionRange(at,at+finish-start);
+  }
+  // For editable text, subtract the space saved by each preceding badge.
+  function displayOffset(start) {
     let delta=0;
     for (const block of blocks) {
       if (block.start+delta>=start) break;
       delta+=block.text.length-block.label.length;
     }
-    prompt.setSelectionRange(start-delta,finish-delta);
+    return start-delta;
   }
   function sourceOffset(at) {
     reconcile();
@@ -994,6 +999,7 @@ function compactPasteControls(prompt,list,status,by) {
   }
   prompt.addEventListener("reveal-folded-match",event=>{
     if (revealFolded(event.detail)) event.preventDefault();
+    else event.detail.start=displayOffset(event.detail.start);
   });
   // Apply a batch in one pass so unchanged references between edits keep
   // their IDs, original line endings, and positions in both representations.
