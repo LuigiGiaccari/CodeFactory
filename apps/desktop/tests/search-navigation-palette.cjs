@@ -64,7 +64,7 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   const groups = list.getByRole("group");
   assert.deepEqual(await groups.getByRole("heading").allTextContents(),[
     "Workspace","Files and tools","Repository","Conversation","Composer","Tabs and import","Writing tools",
-    "Activity and context","Manage conversation","Settings","Preferences","Unavailable"
+    "Activity and context","Manage conversation","Settings","Preferences","Navigation","Unavailable"
   ]);
   const searchFieldStyle = field => {
     const style = getComputedStyle(field);
@@ -88,6 +88,8 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   const workspaceCommands = groups.filter({has:page.getByRole("heading",{name:/^(Workspace|Files and tools|Repository)$/})}).getByRole("option");
   for (let i=0; i<await workspaceCommands.count(); i++) await commands.press("ArrowDown");
   assert.equal(await commands.getAttribute("aria-activedescendant"),"command-new");
+  await commands.press("ArrowUp");
+  assert.equal(await commands.getAttribute("aria-activedescendant"),"command-memoryLessons");
   await commands.press("ArrowUp");
   assert.equal(await commands.getAttribute("aria-activedescendant"),"command-rules");
   await commands.fill("file");

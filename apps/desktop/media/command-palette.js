@@ -121,7 +121,7 @@
     prompt:"search", sideConversations:"conversations",
     workspaceJump:"switch", chooseWorkspace:"folder", newProject:"projects", workspaceSchedules:"clock", sideFindFile:"search-file",
     sideFindText:"search", railDiffs:"diff", railFiles:"files-right", railBrowser:"browser-right",
-    railTerminal:"terminal", trees:"branch", rules:"file",
+    railTerminal:"terminal", trees:"branch", rules:"file", memoryLessons:"bookmark",
     new:"conversations", draftsToggle:"rename", sideFilterToggle:"search", findInConversation:"search", expandPrompt:"expand",
     attach:"file", attachImage:"image", attachSelection:"search-file", attachHighlighted:"copy",
     manageSchedule:"clock", newConversationTab:"conversations", previousActiveChat:"back", switchConversationTab:"search", reopenConversationTab:"restart", importChat:"share",
