@@ -2609,7 +2609,7 @@ body.compact-diff #workspaceSidebar { display:none }
   margin-inline-start:23px; border-radius:4px; color:var(--accent); padding:2px 5px 4px; width:auto;
   font:500 var(--type-meta) var(--ui);
 }
-#workspaceSidebar .side-session-list button:has(+ .side-other-draft) { padding-block-end:1px }
+#workspaceSidebar .side-session-list button:has(+ .side-other-draft) { min-height:24px; padding-block-end:1px }
 
 #workspaceJumpList .jump-open { color:var(--accent); font:600 var(--type-meta) var(--ui); white-space:nowrap; padding-inline:5px; border:1px solid currentColor; border-radius:4px }
 

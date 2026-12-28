@@ -2535,13 +2535,24 @@ function setupPermissionLayout(by) {
   const insert=by("insertFollowup");
   const editor=prompt.parentElement, tools=expand.parentElement;
   const header=by("draftItemsToggle").parentElement;
+  function multilineDraft() {
+    // Measure against the full line before moving either control. Measuring
+    // the textarea itself can alternate between two and four wrapped lines.
+    const sample=document.createElement("div");
+    sample.className="draft-match-measure";
+    sample.style.width="100%";
+    sample.style.bottom="auto";
+    sample.style.maxHeight="4lh";
+    sample.setAttribute("aria-hidden","true");
+    sample.textContent=prompt.value.slice(0,512)+"\u200b";
+    editor.append(sample);
+    const multiline=sample.offsetHeight>2.5*parseFloat(getComputedStyle(sample).lineHeight);
+    sample.remove();
+    return multiline;
+  }
   function fitDraftTools() {
-    const line=parseFloat(getComputedStyle(prompt).lineHeight);
-    // Leave a line of tolerance before moving back, so a wrap at the
-    // narrower width cannot make the controls oscillate between rows.
-    const multiline=prompt.scrollHeight>(tools.parentElement===editor ? 3.5 : 2.5)*line;
-    const dock=multiline && !!prompt.value && expand.ariaExpanded!=="true" &&
-      !by("draftItemsToggle").hidden && by("promptRecall").hidden;
+    const dock=!!prompt.value && expand.ariaExpanded!=="true" &&
+      !by("draftItemsToggle").hidden && by("promptRecall").hidden && multilineDraft();
     const container=dock ? header : editor;
     if (tools.parentElement!==container) container.moveBefore(tools,null);
     showDraftEdge();
@@ -2549,7 +2560,7 @@ function setupPermissionLayout(by) {
   function showDraftEdge() {
     editor.toggleAttribute("data-more-text",prompt.scrollTop+prompt.clientHeight+1<prompt.scrollHeight);
   }
-  new ResizeObserver(fitDraftTools).observe(prompt);
+  new ResizeObserver(()=>requestAnimationFrame(fitDraftTools)).observe(prompt);
   const draftLayout=new MutationObserver(fitDraftTools);
   for (const id of ["promptRecall","draftItemsToggle"])
     draftLayout.observe(by(id),{attributes:true,attributeFilter:["hidden"]});
