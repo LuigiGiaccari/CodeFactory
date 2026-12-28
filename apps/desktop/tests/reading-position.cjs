@@ -128,16 +128,19 @@ module.exports=async function verifyReadingPosition(executablePath) {
     await page.locator("#saveBookmark").click();
     const jump=page.locator("#bookmarkList .bookmark-jump");
     await jump.getByText("Jump",{exact:true}).waitFor();
-    await page.locator("#bookmarkSearch").fill("no matching saved passage");
-    assert.ok(await page.locator("#bookmarkOrder").isVisible());
-    await page.locator("#bookmarkNotice").getByRole("button",{name:"Clear filter"}).click();
-    await jump.waitFor();
+    assert.equal(await page.locator("#bookmarkNotice").textContent(),"Bookmark saved.");
     assert.ok(await page.locator("#bookmarksHeading svg").isVisible());
     assert.ok(await jump.evaluate(button=>{
       const start=id=>document.querySelector(id).getBoundingClientRect().left;
       return Math.abs(start("#bookmarksHeading")-start("#bookmarkNotice"))<1 &&
         Math.abs(start("#bookmarkNotice")-button.querySelector("strong").getBoundingClientRect().left)<1;
     }));
+    await page.locator("#bookmarkSearch").fill("no matching saved passage");
+    assert.ok(await page.locator("#bookmarkOrder").isVisible());
+    await page.locator("#bookmarkNotice").getByRole("button",{name:"Clear filter"}).click();
+    await jump.waitFor();
+    assert.equal(await page.locator("#bookmarkSearch").inputValue(),"");
+    assert.ok(await page.locator("#bookmarkNotice").isHidden());
     await page.locator("#closeBookmarks").click();
     // Move again, then quit directly without navigating to a different chat.
     // The restart must read this updated position from the disposable profile.
