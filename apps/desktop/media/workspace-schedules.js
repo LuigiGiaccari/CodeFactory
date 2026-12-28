@@ -33,7 +33,9 @@
   const singleRun=()=>action==="edit" && !!Number(runChoice.value);
   const replace=by("scheduleReplace"), transfer=by("scheduleTransfer"), defaults=by("scheduleDefaults");
   const baseDates=new WeakMap();
-  const hitsBySchedule=new WeakMap();
+  const pickedChats=new Set(), openGroup=by("scheduleOpenGroup"), openPicked=by("openScheduleChats");
+  let visibleClosed=[], suggestedAt;
+  const later=by("scheduleLaterRuns"), drafts=by("scheduleDrafts");
   const effectiveRun=(row,run)=>row.exceptions?.find(change=>change.run===run);
   const editValues=()=>{
     const minutes=window.scheduleMinutes(interval,unit);
@@ -488,7 +490,7 @@
   function updatePreviews() {
     for (const message of list.querySelectorAll(".schedule-prompt")) {
       const toggle=message.nextElementSibling;
-      toggle.hidden=!message.classList.contains("expanded") && message.scrollHeight<=message.clientHeight;
+      toggle.hidden=!message.dataset.short && !message.classList.contains("expanded") && message.scrollHeight<=message.clientHeight;
     }
   }
   new ResizeObserver(updatePreviews).observe(list);
@@ -679,7 +681,56 @@
     };
     return [button,menu];
   }
-  function makeRow(row,previous) {
+  function showHits(element,text,terms,short=false) {
+    element.textContent=text;
+    if (!terms.length || !text) return;
+    const keys=[...new Set(terms)].sort((a,b)=>b.length-a.length);
+    const matcher=new RegExp(keys.map(key=>/^\d+$/.test(key) ? "(?<!\\d)"+key+"(?!\\d)" : RegExp.escape(key)).join("|"),"giu");
+    const hits=[...text.matchAll(matcher)];
+    if (!hits.length) return;
+    const snippets=short && text.length>165;
+    element.classList.add("with-hits");
+    if (snippets) element.dataset.short="true";
+    else delete element.dataset.short;
+    element.replaceChildren();
+    let end=0;
+    const seen=new Set();
+    for (const {0:word,index} of hits) {
+      if (snippets && seen.has(word.toLowerCase())) continue;
+      seen.add(word.toLowerCase());
+      const gap=text.slice(end,index);
+      if (snippets && gap.length>65) element.append((end ? gap.slice(0,32) : "")+"…"+gap.slice(-32));
+      else element.append(gap);
+      element.append(node("mark",word));
+      end=index+word.length;
+    }
+    element.append(snippets && text.length-end>65 ? text.slice(end,end+40)+"…" : text.slice(end));
+  }
+  function updatePicks() {
+    openGroup.hidden=!pickedChats.size;
+    openPicked.textContent="Open "+pickedChats.size+" selected chat"+(pickedChats.size===1 ? "" : "s")+" in tabs";
+  }
+  by("clearScheduleChats").onclick=()=>{pickedChats.clear();renderRows();};
+  openPicked.onclick=async()=>{
+    if (saving || !pickedChats.size) return;
+    const batch=visibleClosed.filter(row=>pickedChats.has(row.id));
+    let opened=0;
+    const failures=[];
+    saving=dialog.inert=true;
+    try {
+      for (const row of batch) {
+        const {id,nextAt,remaining,sessionId,projectId,folder,treeId}=row;
+        try {
+          await api.workspaceSchedules({action:"open",sessionId,projectId,folder,treeId,
+            expected:{id,nextAt,remaining},due:nextAt<=Date.now(),returnToAgenda:true});
+          pickedChats.delete(id);
+          opened++;
+        } catch (error) {failures.push(rowTitle(row)+" · "+readableError(error));}
+      }
+    } finally {saving=dialog.inert=false;}
+    await load(["Opened "+opened+" of "+batch.length+" chats.",...failures].join(" "));
+  };
+  function makeRow(row,previous,terms,hasRun) {
     const li=document.createElement("li"), details=document.createElement("div");
     details.className="agenda-details";
     li.dataset.scheduleId=row.id;
@@ -688,12 +739,14 @@
     const location=node("small",row.label);
     location.title=row.location;
     const title=node("strong",row.title || "Untitled conversation");
+    showHits(title,title.textContent,terms);
     const prompt=node("p",row.prompt);
     prompt.className="schedule-prompt";
     const toggle=document.createElement("button");
     toggle.type="button";
     toggle.dataset.action="message";
     const expand=expanded=>{
+      showHits(prompt,row.prompt,terms,!expanded);
       prompt.classList.toggle("expanded",expanded);
       toggle.setAttribute("aria-expanded",String(expanded));
       toggle.textContent=expanded ? "Show less" : "Show full message";
@@ -712,6 +765,20 @@
     const timing=document.createElement("div");
     timing.className="agenda-timing";
     timing.append(next,readiness);
+    if (!row.paused && row.readiness==="closed") {
+      const pick=document.createElement("input"), label=node("label","Select");
+      pick.type="checkbox";
+      pick.checked=pickedChats.has(row.id);
+      pick.setAttribute("aria-label","Select "+title.textContent+" to open in a tab");
+      pick.onchange=()=>{
+        if (pick.checked) pickedChats.add(row.id);
+        else pickedChats.delete(row.id);
+        updatePicks();
+      };
+      label.className="schedule-pick";
+      label.prepend(pick);
+      timing.append(label);
+    }
     const meta=document.createElement("div");
     meta.className="agenda-meta";
     meta.append(location,node("small",count+repeat));
@@ -724,12 +791,12 @@
       rule.open=!!previous?.querySelector(".agenda-cron[open]");
       details.append(rule);
     }
-    const editButton=node("button",row.paused ? "Resume" : "Edit");
-    if (!row.paused) editButton.setAttribute("aria-label","Edit follow-up");
+    const editButton=node("button",row.paused ? "Resume" : hasRun ? "Edit series" : "Edit");
+    if (!row.paused && !hasRun) editButton.setAttribute("aria-label","Edit follow-up");
     editButton.type="button";
     editButton.dataset.action="edit";
     editButton.onclick=async()=>{
-      if (!row.paused) return edit(row,"edit",undefined,hitsBySchedule.get(row)?.[0]?.run ?? 0);
+      if (!row.paused) return edit(row,"edit");
       const ticket=revision;
       const {id,nextAt,remaining,sessionId,projectId,folder,treeId}=row;
       try {
@@ -1044,10 +1111,10 @@
         overnight.textContent="Overnight · "+(day || "Each day")+" "+hm(lo)+" to "+(day ? localISO(date) : "the next day")+" "+hm(hi);
       }
       const terms=phrase ? phrase.split(/\s+/) : [];
+      const laterMatches=new Map();
       function timeMatches(row) {
-        hitsBySchedule.delete(row);
         if (!clock) return true;
-        const dates=any ? datesFor(row) : [row.nextAt];
+        const dates=datesFor(row);
         const hits=dates.flatMap((at,i)=>{
           const date=new Date(at);
           const minute=date.getHours()*60+date.getMinutes();
@@ -1058,7 +1125,11 @@
             (!exact[3] || date.getSeconds()===Number(exact[3]))) ?
             [{run:i+1,at}] : [];
         });
-        if (any) { matchesByRow.set(row,hits); hitsBySchedule.set(row,hits); }
+        if (!any) {
+          if (hits.length && hits[0].run>1) laterMatches.set(row,hits.length);
+          return hits[0]?.run===1;
+        }
+        matchesByRow.set(row,hits);
         return !!hits.length;
       }
       const has=(text,term)=>/^\d+$/.test(term) ? (text?.match(/\d+/g) || []).includes(term) :
@@ -1066,9 +1137,9 @@
       const direct=(row,term)=>[row.title,row.prompt,row.label,...(row.exceptions || []).map(x=>x.prompt)].some(text=>has(text,term));
       // A standalone digit in a generated folder name must not make
       // "Bay 1" match every chat in the same project.
-      const matches=row=>timeMatches(row) && (!project.value || (row.projectId ?? "standalone")===project.value) &&
+      const matches=row=>(!project.value || (row.projectId ?? "standalone")===project.value) &&
         terms.every(term=>direct(row,term) || (has(row.location,term) &&
-          (!/^\d+$/.test(term) || terms.length===1 || row.location.toLowerCase().includes(phrase))));
+          (!/^\d+$/.test(term) || terms.length===1 || row.location.toLowerCase().includes(phrase)))) && timeMatches(row);
       const scope=attention ? blocked : overdue ? active.filter(row=>row.nextAt<=now) : [...active,...rows.filter(row=>row.paused)];
       const candidates=scope.filter(matches), readiness=row=>row.paused ? "paused" : row.readiness;
       for (const option of state.options) {
@@ -1077,6 +1148,28 @@
         option.textContent=option.value==="all" ? "All chat states" : label+" ("+count+")";
       }
       const shown=candidates.filter(row=>state.value==="all" || readiness(row)===state.value);
+      visibleClosed=shown.filter(row=>readiness(row)==="closed");
+      for (const id of pickedChats) if (!visibleClosed.some(row=>row.id===id)) pickedChats.delete(id);
+      updatePicks();
+      const count=[...laterMatches].reduce((n,[row,hits])=>n+(state.value==="all" || readiness(row)===state.value ? hits : 0),0);
+      later.hidden=!!shown.length || !count;
+      later.textContent="Show "+count+" later run"+(count===1 ? "" : "s")+" in this range";
+      later.onclick=()=>{
+        by("scheduleOccurrence").value="any";
+        renderRows();
+        list.querySelector(".agenda-occurrence")?.focus();
+      };
+      // Walk local minutes instead of adding 24 hours, including across clock changes.
+      suggestedAt=undefined;
+      if (Number.isFinite(lo) || Number.isFinite(hi)) {
+        const reserved=new Set(active.flatMap(row=>datesFor(row).map(at=>Math.floor(at/60000))));
+        for (let t=Math.floor(now/60000)+1;t<=Math.floor(now/60000)+3*1440;t++) {
+          const d=new Date(t*60000), m=d.getHours()*60+d.getMinutes();
+          if ((lo>hi ? m>=lo || m<=hi : !(m<lo || m>hi)) && !reserved.has(t)) {
+            suggestedAt=d.getTime();break;
+          }
+        }
+      }
       if (phrase) {
         const rank=row=>[row.title,row.prompt].some(text=>text?.toLowerCase().includes(phrase)) ? 0 :
           terms.every(term=>direct(row,term)) ? 1 : 2;
@@ -1128,9 +1221,9 @@
         if (specific?.length) {
           const hits=specific.map(change=>({run:change.run,at:change.nextAt,excerpt:change.prompt}));
           matchesByRow.set(row,hits);
-          hitsBySchedule.set(row,hits);
         }
-        const li=makeRow(row,previous.get(row.id));
+        const hasRun=!!matchesByRow.get(row)?.length && (row.remaining!==1 || row.exceptions?.length);
+        const li=makeRow(row,previous.get(row.id),terms,hasRun);
         // Only coalesce adjacent locations. Sorting by folder would obscure the next run.
         const locationKey=JSON.stringify([row.projectId,row.folder,row.treeId,row.location,row.label]);
         const location=li.querySelector(".agenda-meta small");
@@ -1152,19 +1245,23 @@
         }
         for (const {run,at,excerpt} of matchesByRow.get(row) || []) {
           const collisions=row.paused ? [] : allRuns.filter(other=>other.row.id!==row.id && second(other.at)===second(at));
-          const link=node("button","Run "+run+" · "+localFormat.format(at)+(collisions.length ?
-            " · Overlaps "+collisions.map(x=>rowTitle(x.row)).join(", ")+" · Check spacing" : " · Edit"));
+          const link=node("button","Edit run "+run+" · "+localFormat.format(at)+(collisions.length ?
+            " · Overlaps "+collisions.map(x=>rowTitle(x.row)).join(", ")+" · Check spacing" : ""));
           link.type="button";link.className="agenda-occurrence";
           link.onclick=()=>edit(row,"edit",undefined,run);
           if (excerpt) {
             link.append(" · ");
-            const at=excerpt.toLowerCase().indexOf(terms[0]);
-            link.append(excerpt.slice(Math.max(0,at-28),at),node("mark",excerpt.slice(at,at+terms[0].length)),excerpt.slice(at+terms[0].length,at+90));
+            const snippet=node("span","");
+            showHits(snippet,excerpt,terms,true);
+            link.append(snippet);
+          }
+          detail.append(link);
+          if (row.paused && hasRun && run===matchesByRow.get(row)[0].run) {
             const series=node("button","Edit series");
             series.type="button";
             series.onclick=()=>edit(row,"edit");
-            detail.append(link,series);
-          } else detail.append(link);
+            detail.append(series);
+          }
         }
         if (phrase && terms.some(term=>!direct(row,term)))
           li.querySelector(".agenda-details").append(node("small","Location match · "+row.location));
@@ -1293,6 +1390,64 @@
     return false;
   }
   const readableError=error=>error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/,"");
+  async function showDrafts() {
+    drafts.hidden=true;
+    const prefix="codefactory.draft.", suffix=".scheduleNew";
+    const keys=Object.keys(localStorage).filter(key=>key.startsWith(prefix) && key.endsWith(suffix))
+      .map(key=>key.slice(prefix.length,-suffix.length));
+    if (!keys.length) return;
+    const rows=await api.listDrafts(keys,false);
+    if (!dialog.open) return;
+    const content=drafts.querySelector("div");
+    content.replaceChildren();
+    for (const {key,title,targetId} of rows) {
+      if (!keys.includes(key)) continue;
+      const source=prefix+key+suffix, raw=localStorage.getItem(source);
+      let values;
+      try {values=JSON.parse(raw)?.values;} catch {continue;}
+      if (!values) continue;
+      const line=node("div",""), caption=node("span",title || "Untitled conversation");
+      const at=new Date(values.scheduleAt);
+      const start=Number.isFinite(at.getTime()) ? localFormat.format(at) : "Choose a start";
+      const count=values.scheduleFrequency==="once" ? 1 : Number(values.scheduleCount);
+      caption.append(node("small",start+(count>1 ? " · "+count+" runs" : "")+" · "+(values.schedulePrompt || "No message").slice(0,120)));
+      const resume=node("button","Resume"), discard=node("button","Discard");
+      resume.type=discard.type="button";
+      const current=()=>{
+        if (localStorage.getItem(source)===raw) return true;
+        status.textContent="The draft changed. Review it again.";
+        void showDrafts();return false;
+      };
+      resume.onclick=async()=>{
+        if (!current()) return;
+        try {
+          await api.resumeDraft(targetId);
+          if (dialog.open && !window.promptEdits.ready(key)) {
+            const stop=new AbortController();
+            await new Promise(resolve=>{
+              const finish=()=>{clearTimeout(timer);stop.abort();resolve();};
+              const timer=setTimeout(finish,10000);
+              dialog.addEventListener("close",finish,{signal:stop.signal});
+              document.addEventListener("draft-ready",event=>{if (event.detail===key) finish();},{signal:stop.signal});
+            });
+          }
+          if (!dialog.open || !current()) return;
+          if (!window.promptEdits.ready(key)) throw Error("The conversation is still loading. Resume again when ready.");
+          if (manage.disabled || manage.hidden) throw Error("This conversation is unavailable for scheduling.");
+          dialog.close();manage.click();
+        } catch (error) {status.textContent=readableError(error);}
+      };
+      discard.onclick=()=>{
+        if (!current()) return;
+        if (discard.textContent==="Discard") {discard.textContent="Confirm discard";return;}
+        localStorage.removeItem(source);
+        line.remove();drafts.hidden=!content.childElementCount;
+        status.textContent="Unscheduled draft discarded.";
+      };
+      line.append(caption,resume,discard);content.append(line);
+    }
+    drafts.hidden=!content.childElementCount;
+  }
   function updateDestination() {
     create.disabled=manage.hidden || manage.disabled;
     create.textContent=manage.dataset.hasSchedule==="true" ? "Current follow-up" : "New follow-up";
@@ -1304,6 +1459,10 @@
   destinationObserver.observe(by("conversationTitle"),{childList:true});
   function openAgenda(scope) {
     latest=undefined;
+    suggestedAt=undefined;
+    pickedChats.clear();
+    updatePicks();
+    later.hidden=true;
     conflict.hidden=true;
     // Undo belongs to this window, even after the agenda closes.
     undoStagger.hidden=true;
@@ -1321,6 +1480,7 @@
     by("workspaceScheduleUnavailable").hidden=true;
     status.textContent="Checking schedules…";
     dialog.showModal();
+    void showDrafts().catch(error=>{status.textContent=readableError(error);});
     clearInterval(clock);
     clock=setInterval(updateTimes,1000*30);
     void load();
@@ -1330,7 +1490,11 @@
   create.onclick=()=>{
     if (manage.hidden || manage.disabled) return;
     dialog.close();
+    if (suggestedAt && suggestedAt>Date.now()) manage.dataset.suggestedAt=String(suggestedAt);
     manage.click();
+    delete manage.dataset.suggestedAt;
+    if (suggestedAt && by("scheduleDraftStatus").hidden && !by("scheduleForm").hidden)
+      by("scheduleStatus").textContent="Suggested from your agenda range · "+localFormat.format(suggestedAt)+". You can change the start.";
   };
   by("scheduleReset").onclick=()=>{from.value=to.value="";renderRows();};
   from.oninput=to.oninput=by("scheduleOccurrence").onchange=query.oninput=state.onchange=project.onchange=()=>{
@@ -1358,9 +1522,17 @@
     const impact=singleRun() ? "Only run "+runChoice.value : runs.value ? runs.value+" affected run"+(runs.value==="1"?"":"s") : "All remaining runs";
     const warning=[by("scheduleOverlap").hidden ? "" : by("scheduleOverlap").querySelector("summary")?.textContent,
       preview.querySelector("#scheduleRepeatConflicts summary")?.textContent].filter(Boolean).join(" · ");
-    by("scheduleUnsavedDetail").textContent=save.disabled ?
-      "Keep editing to resolve the schedule changes, or discard your edits." :
-      [selected.title || "Untitled conversation",!singleRun() && selected.exceptions?.length && exceptionSummary(),impact+" · "+time.value.replace("T"," "),fieldsChanged.join(", "),fieldsChanged.includes("Message") ? prompt.value.slice(0,200)+(prompt.value.length>200?"…":"") : "",warning].filter(Boolean).join("\n");
+    const timeLabel=value=>Number.isFinite(new Date(value).getTime()) ? localFormat.format(new Date(value)) : "No valid time";
+    const before=originalValues[0], after=prompt.value;
+    let start=0;
+    while (start<before.length && before[start]===after[start]) start++;
+    const snippet=value=>(start>40 ? "…" : "")+value.slice(Math.max(start-40,0),start+140)+(value.length>start+140 ? "…" : "");
+    by("scheduleUnsavedDetail").textContent=[
+      selected.title || "Untitled conversation",!singleRun() && selected.exceptions?.length && exceptionSummary(),impact,
+      fieldsChanged.join(", "),"Saved · "+timeLabel(originalValues[1]),fieldsChanged.includes("Message") && snippet(before),
+      "Proposed · "+timeLabel(time.value),fieldsChanged.includes("Message") && (snippet(after) || "Empty message"),warning,
+      save.disabled && "Keep editing to resolve the schedule changes, or discard your edits."
+    ].filter(Boolean).join("\n");
     const resolve=by("scheduleResolve");
     resolve.hidden=!warning && conflicts.hidden;
     resolve.textContent=conflicts.hidden ? "Review spacing" : "Resolve conflicting edits";

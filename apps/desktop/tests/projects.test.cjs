@@ -147,6 +147,20 @@ test("all words can span a reply, but Same row retains only a single rendered ta
   assert.equal(snippet.prefix,"Sensor: ");
   assert.doesNotMatch(snippet.suffix,/Pier 8/);
   assert.equal((await find("West Pier",true))[0].matches[0].snippet.occurrences,2);
+  const bound=await find('West "Pier 3"',true);
+  assert.equal(bound[0].matches.length,1);
+  assert.match(bound[0].matches[0].snippet.suffix,/Pier 3/);
+  const turn=async query=>(await searchSessions(home,workspace,query,undefined,
+    {replyBlocks:replySearchBlocks,matchIn:"turn"})).groups[0]?.matches[0].snippet;
+  const exact=await turn("Pier 3");
+  assert.equal(exact.exactPhrase,true);
+  assert.equal(exact.exchange[1].field,"Row 2 · Location");
+  assert.equal(exact.exchange[1].match,"Pier 3");
+  const across=await turn("West 170");
+  assert.equal(across.exchange[1].field,"Row 1 · Name");
+  assert.equal(across.exchange[1].cells?.[0].field,"Row 1 · Sensor");
+  assert.equal(await turn("Pier 3 or 9"),undefined);
+  assert.equal((await turn('"Pier 3" OR "Pier 9"')).match,"Pier 3");
 });
 
 test("filing a chat under another project preserves its owner in the destination list and search", async t => {

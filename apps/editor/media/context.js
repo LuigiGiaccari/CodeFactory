@@ -3,9 +3,17 @@
 function mentionAttachmentLinks(by,post,draft) {
   const field=by("prompt"), choice=by("mentionAttachmentChoice");
   let scope, records=[], previous="", selection, removed, undoEdit, pendingId, swapped, mentionUndo;
-  const removals=new Map(), queue=[];
+  const removals=new Map(), receipts=new Map();
   let group, chips=[], costs=new Map(), project;
   const summary=by("mentionGroup");
+  function restoreChoices(one) {
+    if (!group || pendingId) return;
+    if (!group.ids.length) return finishGroup();
+    pendingId=group.ids[0];
+    summary.hidden=true;
+    post("undoAttachmentRemoval",{id:pendingId,draftKey:scope,one});
+    draft.refresh();
+  }
   function finishGroup() {
     const restored=group.saved;
     group=undefined;
@@ -18,20 +26,29 @@ function mentionAttachmentLinks(by,post,draft) {
     if (summary) {
       summary.hidden=!group || !!pendingId;
       if (group) {
-        summary.querySelector("span").textContent=group.label;
-        by("undoMentionGroup").onclick=()=>{
-          if (!group || pendingId) return;
-          if (!group.ids.length) return finishGroup();
-          group.undoing=true;
-          summary.hidden=true;
-          sendAction("undoAttachmentRemoval",{id:group.ids.pop(),draftKey:scope});
-        };
+        summary.querySelector("span").textContent="Removed "+group.ids.length+" · Kept "+group.keep.length;
+        by("undoMentionGroup").onclick=()=>restoreChoices();
+        by("mentionReceipt").querySelector("div").replaceChildren(...[...group.ids,...group.keep].map(id=>{
+          const row=document.createElement("div"), removed=group.ids.includes(id);
+          const name=group.saved.find(item=>item.id===id).token;
+          row.append((removed ? "Removed " : "Kept ")+name);
+          if (removed) {
+            const restore=document.createElement("button");
+            restore.type="button";restore.textContent="Restore";
+            restore.setAttribute("aria-label","Restore "+name);
+            restore.onclick=()=>restoreChoices(id);
+            row.append(restore);
+          }
+          return row;
+        }));
       }
     }
     const item=unresolved();
     choice.hidden=!item;
     const many=by("mentionDecisions"), apply=by("applyMentionDecisions");
     if (many) {
+      const restore=by("restoreMentionPath");
+      restore.hidden=true;
       const missing=new Map(records.filter(row=>row.at===null && !records.some(s=>s.id===row.id && s.at!==null)).map(row=>[row.id,row]));
       const multiple=missing.size>1;
       many.hidden=apply.hidden=by("mentionBulk").hidden=by("mentionProjection").hidden=!multiple;
@@ -72,15 +89,37 @@ function mentionAttachmentLinks(by,post,draft) {
           if (apply.disabled) return;
           const keep=new Set(controls.filter(s=>s.value==="keep").map(s=>s.dataset.id));
           const ids=controls.filter(s=>s.value==="remove").map(s=>s.dataset.id);
-          group={saved:records.map(row=>({...row,decision:""})),ids,label:"Removed "+ids.length+" · Kept "+keep.size};
-          records=records.filter(row=>!keep.has(row.id));
-          queue.push(...ids);
-          if (queue.length) sendAction("removeAttachment",{id:queue.shift()});
-          save();draft.refresh();field.focus();
+          group={saved:records.map(row=>({...row,decision:""})),ids,keep:[...keep]};
+          by("mentionReceipt").open=false;
+          if (ids.length) {
+            pendingId=ids[0];
+            apply.disabled=true;
+            post("removeAttachment",{id:pendingId,draftKey:scope,choiceIds:ids});
+          } else {
+            records=records.filter(row=>!keep.has(row.id));
+            save();
+          }
+          draft.refresh();field.focus();
         };
         return;
       }
       many.replaceChildren();
+      const changed=item?.editedAt;
+      const duplicate=Number.isInteger(changed) && records.find(other=>other.at!==null && other.at!==changed &&
+        previous.startsWith(other.token,changed) && !/[\w/\\.#-]/u.test(previous[changed+other.token.length] || ""));
+      if (duplicate) {
+        by("mentionAttachmentMessage").textContent=duplicate.token+" appears twice. It replaced "+item.token+".";
+        restore.hidden=false;
+        restore.textContent="Restore "+item.token;
+        restore.onclick=()=>{
+          if (draft.text()!==previous || !previous.startsWith(duplicate.token,changed)) return;
+          replace(changed,changed+duplicate.token.length,item.token);
+          item.at=changed;
+          delete item.editedAt;
+          save();draft.refresh();field.focus();
+        };
+        return;
+      }
     }
     by("mentionAttachmentMessage").textContent=item ? "The mention "+item.token+" was edited or removed. Send its attachment anyway?" : "";
   }
@@ -89,10 +128,16 @@ function mentionAttachmentLinks(by,post,draft) {
     draw();
   }
   function load(key) {
+    if (group && !pendingId && scope) {
+      receipts.set(scope,{group,text:previous});
+      if (receipts.size>8) receipts.delete(receipts.keys().next().value);
+    }
     scope=key;
-    group=undefined;chips=[];costs.clear();
+    const receipt=receipts.get(key);
+    receipts.delete(key);
+    group=receipt?.text===draft.text() ? receipt?.group : undefined;
+    chips=[];costs.clear();
     removals.clear();
-    queue.length=0;
     try { records=JSON.parse(draft.read(key+".mentions") || "[]"); } catch { records=[]; }
     if (!Array.isArray(records)) records=[];
     records=records.filter(item=>item && typeof item.id==="string" && typeof item.token==="string" &&
@@ -116,7 +161,10 @@ function mentionAttachmentLinks(by,post,draft) {
     const next=draft.text(), edit=selection;
     selection=undefined;
     if (next===previous) return;
-    if (group) {group=undefined;draw();}
+    if (group) {
+      if (pendingId) group.edited=true;
+      else {group=undefined;draw();}
+    }
     if (!records.length) {previous=next;return;}
     // Constrain the common prefix and suffix to the native edit range. An
     // identical, manually typed @path elsewhere in the draft never takes over.
@@ -128,13 +176,22 @@ function mentionAttachmentLinks(by,post,draft) {
     let changed=false;
     const lost=[];
     for (const item of records) {
-      if (item.at===null) continue;
+      if (item.at===null) {
+        if (item.editedAt>=previous.length-suffix) {
+          item.editedAt+=next.length-previous.length;
+          changed=true;
+        } else if (item.editedAt>first) {
+          delete item.editedAt;
+          changed=true;
+        }
+        continue;
+      }
       const old=item.at;
       if (old>=previous.length-suffix) item.at+=next.length-previous.length;
       else if (old+item.token.length>first) item.at=null;
       if (item.at!==null && (item.at && !/\s/.test(next[item.at-1]) ||
           /[\w/\\.#-]/u.test(next[item.at+item.token.length] || ""))) item.at=null;
-      if (item.at===null) lost.push([item,old]);
+      if (item.at===null) {item.editedAt=old;lost.push([item,old]);}
       changed ||= old!==item.at;
     }
     if (edit?.type==="historyUndo" && undoEdit?.text===next) {
@@ -146,9 +203,11 @@ function mentionAttachmentLinks(by,post,draft) {
     if (lost.length) undoEdit={text:previous,lost};
     previous=next;
     if (changed) save();
+    else if (unresolved()) draw();
   }
   function add(id,token,at) {
     sync();
+    if (at!==null) records=records.filter(item=>item.id!==id || item.at!==null);
     records.push({id,token,at});
     save();draft.refresh();
   }
@@ -161,17 +220,24 @@ function mentionAttachmentLinks(by,post,draft) {
   function attached(message) {
     if (message.draftKey!==scope) return;
     if (message.items) chips=message.items;
-    if (group && message.restoredId && group.undoing && pendingId===message.restoredId) {
+    if (group && pendingId && message.removedChoices) {
+      records=records.filter(row=>!group.ids.includes(row.id) && !group.keep.includes(row.id));
       pendingId=removed=undefined;
-      removals.delete(message.restoredId);
-      if (group.ids.length) sendAction("undoAttachmentRemoval",{id:group.ids.pop(),draftKey:scope});
-      else finishGroup();
+      if (group.edited) group=undefined;
+      save();draft.refresh();
       return;
     }
-    if (group && (!message.removedId || message.removedId!==pendingId)) {group=undefined;draw();}
+    if (group && pendingId && message.restoredChoices) {
+      pendingId=undefined;
+      if (group.edited) {group=undefined;draw();draft.refresh();return;}
+      group.ids=group.ids.filter(id=>!message.restoredChoices.includes(id));
+      if (!group.ids.length) finishGroup();
+      else {group.keep.push(...message.restoredChoices);draw();draft.refresh();}
+      return;
+    }
+    if (group && (message.undoRemoval?.id!==group.ids[0] || message.removedId || message.replacedId)) {group=undefined;draw();}
     if (pendingId && (message.removedId===pendingId || message.restoredId===pendingId)) {
       pendingId=undefined;
-      if (queue.length) sendAction("removeAttachment",{id:queue.shift()});
     }
     if (!message.removedId && !message.restoredId && !message.undoRemoval) removals.clear();
     if (message.swaps) {
@@ -314,9 +380,12 @@ function mentionAttachmentLinks(by,post,draft) {
       previous=draft.text();save();
     },
     orphan:token=>records.find(row=>row.token===token && row.at===null)?.id,
+    editedId:at=>records.find(row=>row.at===null && row.editedAt===draft.offset(at) &&
+      !records.some(other=>other.id===row.id && other.at!==null))?.id,
+    groupActive:()=>!!group,
     costs(rows) { costs=new Map(rows.map(row=>[row.attachmentId,row.tokens]));project?.(); },
-    failed() {if (pendingId) {group=mentionUndo=pendingId=undefined;queue.length=0;draw();draft.refresh();}},
-    take() {const saved=records;records=[];save();return saved;},
+    failed() {if (pendingId) {group=mentionUndo=pendingId=undefined;draw();draft.refresh();}},
+    take() {const saved=records;records=[];group=undefined;save();return saved;},
     restore(saved) {records=saved || [];previous=draft.text();save();}};
 }
 
@@ -364,7 +433,7 @@ function composerMentions(by,post,links,draft) {
     panel.hidden=false;
     status.textContent=active.query ? (desktop ? "Searching for @"+active.query+"…" : "Searching…") : "Type a filename or symbol after @.";
     const query=active.query;
-    if (query) timer=setTimeout(()=>post("findMentions",{query,request,draftKey}),150);
+    if (query) timer=setTimeout(()=>post("findMentions",{query,request,draftKey,editedId:desktop ? links.editedId(active.start) : undefined}),150);
   }
   function highlight(next) {
     if (preview) preview.hidden=true;
@@ -472,7 +541,9 @@ function composerMentions(by,post,links,draft) {
         const ref="@"+(/\s/u.test(item.path) ? '"'+item.path+'"' : item.path)+(item.line ? "#L"+item.line+(item.endLine>item.line ? "-L"+item.endLine : "") : "");
         if (links.orphan(ref)) row.lastElementChild.append(" · Reconnect if unchanged");
         if (item.kind==="file" && item.line) {
-          const detail=item.combine ? "Combine "+item.line+"–"+item.endLine+" · ≈"+item.tokens+" tokens" :
+          const detail=item.update ? "Update excerpt "+item.update.from+"–"+item.update.to+" → "+item.line+"–"+item.endLine+
+            " · ≈"+(item.update.delta>=0 ? "+" : "")+item.update.delta+" tokens" :
+            item.combine ? "Combine "+item.line+"–"+item.endLine+" · ≈"+item.tokens+" tokens" :
             item.clipped ? "Use "+item.line+"–"+item.endLine+" · End of file" : " · Lines "+item.line+"–"+item.endLine;
           if (item.combine || item.clipped) row.lastElementChild.replaceChildren();
           row.lastElementChild.append(detail);
@@ -608,7 +679,7 @@ function attachmentControls(by,post,draft) {
       links.attached(m);
       items=m.items||[];
       if (chips && m.draftPaths) items=items.map((item,index)=>({...item,path:m.draftPaths[index]}));
-      if (chips) chips.update(items,m.undoRemoval,m.draftKey,m.resolvedId);
+      if (chips) chips.update(items,links.groupActive() || m.undoRemoval?.choices ? undefined : m.undoRemoval,m.draftKey,m.resolvedId);
       else {
         by("attachment").textContent=m.name || "";
         by("reviewAttachments").hidden=!items.length;

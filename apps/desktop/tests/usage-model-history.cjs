@@ -249,7 +249,16 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   for (const id of ["exportCallsCsv","exportCallsMarkdown"]) assert.ok(await section.locator("#"+id).isDisabled());
   await section.locator("#undoClearMarks").click();
   assert.ok(await section.locator("#exportCallsMarkdown").isEnabled());
-  assert.equal(await section.locator("#markedRows button").textContent(),"Remove #6");
+  const removeMark=section.locator("#markedRows button");
+  assert.equal(await removeMark.textContent(),"Remove #6");
+  if (await removeMark.isHidden()) await section.locator("#reviewMarkedCalls summary").click();
+  await removeMark.click();
+  const undo=section.locator("#undoClearMarks");
+  assert.equal(await undo.innerText(),"Undo remove #6");
+  assert.ok(await section.locator("#exportCallsMarkdown").isDisabled());
+  await undo.click();
+  assert.equal(await removeMark.textContent(),"Remove #6");
+  assert.ok(await section.locator("#exportCallsMarkdown").isEnabled());
   await page.keyboard.press("Escape");
   await section.locator("#markForExport").click();
   assert.ok(await chart.evaluate(node=>node.scrollHeight>node.clientHeight && getComputedStyle(node).overflowY==="auto"),

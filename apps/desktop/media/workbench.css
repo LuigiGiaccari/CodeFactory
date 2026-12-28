@@ -1444,6 +1444,9 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #mentionDecisions { max-height:8rem; overflow:auto }
 #mentionDecisions label,.snapshot-toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-block:5px; overflow-wrap:anywhere }
 #mentionDecisions select { margin-left:auto }
+#mentionReceipt>div { max-height:8rem; overflow:auto }
+#mentionReceipt>div>div { display:flex; align-items:center; justify-content:space-between; padding-block:2px; gap:.5rem }
+#mentionReceipt button { flex-shrink:0 }
 #snapshotComparison { width:min(64rem,92vw); max-width:94vw }
 #snapshotComparison select { flex:1; min-width:0 }
 #snapshotInsert { margin-inline-start:auto }
@@ -1616,6 +1619,7 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #attachmentInfo:empty, .attachment-review-preview p:empty { display:none }
 #attachmentSourceReview:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:6px 0 10px }
 #attachmentSourceStatus { flex:1 1 130px; font:500 var(--type-control) var(--ui); color:var(--secondary) }
+#attachmentSourceStatus:has(button) { flex-basis:100% }
 #attachmentSourceReview[data-status="changed"] #attachmentSourceStatus { color:var(--review-error) }
 #compareAttachment[aria-expanded=true] { border-color:var(--accent); background:var(--side-selected) }
 #updateAttachment { color:var(--accent); border-color:var(--accent) }
@@ -2856,6 +2860,10 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #bookmarksDialog #passageSummary { flex:1; min-width:0 }
 #bookmarksDialog:has(#passageReview:not([hidden])) #bookmarkNotice { display:none }
 #passageEdit { max-width:min(100%,18em) }
+#passageDestination { white-space:pre-wrap; overflow-wrap:anywhere; max-height:3em; overflow:auto; color:var(--secondary) }
+#passageDestination strong { color:var(--accent) }
+#passageReview pre span { cursor:pointer }
+#passageReview pre span[aria-current=true] { background:var(--side-selected); text-decoration:underline; text-decoration-color:var(--accent); text-underline-offset:3px }
 #passageReview pre { margin:0; min-height:min(5rem,15dvh); max-height:54dvh; overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text; font:400 var(--type-body,1rem)/1.55 var(--ui) }
 #insertPassages, #reviewPassages:enabled { color:var(--on-accent); background:var(--accent) }
 #bookmarkChoices { justify-content:flex-start; gap:4px 6px }
@@ -3255,6 +3263,9 @@ body > main:has(> .center-file[open]) { position:relative }
 
 #ruleSources li details {grid-column:3 / -1;min-width:0}
 #commandStatus button {margin:4px}
+.palette-count { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
+.palette-count #commandsOnly { margin-inline-start:auto }
+.palette-count #shortcutCount { color:var(--secondary) }
 #jobsDialog .job-footer {align-items:center; flex-wrap:wrap}
 #jobsDialog .job-footer #jobPreview {flex:1 1 11rem;min-width:0;margin:0;max-height:24vh;overflow:auto}
 #jobsDialog #jobArgs button {min-width:2rem;padding-inline:.5em}
@@ -3306,3 +3317,20 @@ body > main:has(> .center-file[open]) { position:relative }
 #compactReview { display:none; gap:5px; flex-wrap:wrap; padding-block:4px; align-items:center }
 body:has(#sideToggle[aria-expanded=false]) #compactReview:not([hidden]) { display:flex }
 #compactReview button { font-size:var(--type-meta); padding:4px 8px; color:var(--accent) }
+#modelDialog #resetSample {align-self:flex-start;flex:none;padding:.2em .5em}
+#actPermissionsDialog:has(#permissionCompare[open]), #actPermissionsDialog[data-review] {width:min(43rem,calc(100vw - 24px))}
+#actPermissionsDialog:has(#permissionCompare[open]) :is(.decision-body,#permissionJump),
+#actPermissionsDialog[data-review] .decision-body > :not(#permissionReview),
+#actPermissionsDialog[data-review] :is(#permissionStatus,#permissionJump button:not(#reviewPermissions)) {display:none}
+#permissionCompare[open] {min-height:0;overflow:auto}
+#permissionCompare[open] summary {padding:.6em 0}
+#permissionCompare table {table-layout:fixed;border-collapse:collapse}
+#permissionCompare table :is(td,th) {padding:.65em .4em;border-bottom:1px solid var(--side-edge);overflow-wrap:anywhere}
+#permissionCompare td:first-child {position:sticky;left:0;background:var(--field)}
+#actPermissionsDialog[data-review] #permissionReview {margin:0}
+#actPermissionsDialog[data-review] #permissionReview > div {flex:1 1 13em}
+#actPermissionsDialog[data-review] #permissionReview > div > button {display:none}
+#treesDialog .worktrees-body:has(#treeList:empty):has(#treeCreateForm[open]) {grid-template-columns:1fr;gap:.5rem}
+#treesDialog .worktrees-body:has(#treeList:empty):has(#treeCreateForm[open]) .tree-target:first-child {padding:.4rem .8rem}
+#treesDialog .worktrees-body:has(#treeList:empty):has(#treeCreateForm[open]) .tree-branch {grid-column:auto}
+#treesDialog .worktrees-body:has(#treeList:empty):has(#treeCreateForm[open]) .tree-location {display:flex;flex-wrap:wrap;align-items:center}

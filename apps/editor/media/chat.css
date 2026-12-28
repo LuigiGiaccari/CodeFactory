@@ -626,3 +626,19 @@ input.resource-switch:checked { background:var(--accent,var(--vscode-button-back
 #treeEditFilter {margin:.3em .6em;white-space:normal;overflow-wrap:anywhere}
 #treeSearch label {display:inline-flex;align-items:center;gap:.45em;white-space:nowrap}
 #treeSearch #treeSearchAll {width:auto;min-width:0}
+#reportPicks label[hidden] {display:none}
+#reportValidation:empty {display:none}
+#mailRecoveries button {display:block;white-space:normal;text-align:left;overflow-wrap:anywhere}
+#sentTools>* {flex:1;min-width:9em}
+#inbox article:focus {outline:2px solid currentColor;outline-offset:-2px}
+#jobSavedPreview {display:block;overflow-wrap:anywhere;white-space:pre-wrap}
+#jobSaved {max-width:100%}
+#planChecklist h4 {margin:.8em 0 .25em}
+#lessonFields #lessonEarlier {width:auto}
+#lessonLocked {user-select:text;font-weight:bold}
+#lessonChanges > *, .ruleWords > * {display:block;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+#lessonChanges strong,.ruleWords strong {margin-top:.7em}
+.ruleWords ins {background:rgba(30,170,98,.24)}
+.ruleWords del {background:rgba(222,60,55,.2)}
+#reportPickTools #reportPickFind {flex:1 1 14em;min-width:0}
+#reportPickTools {gap:.6em}

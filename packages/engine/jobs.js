@@ -93,8 +93,9 @@ export function jobActions(home, activeTurn, worker=defaultWorker) {
         return {};
       } catch (error) {
         const parts=folder.split(/[\\/]/).filter(Boolean);
+        const suffix=[];
         while (parts.length) {
-          const missing=parts.pop().toLowerCase();
+          const component=parts.pop(), missing=component.toLowerCase();
           try {
             const parent=await jobDirectory(root,parts.join("/"));
             const result={error:error.message,parent:parent.folder || "."};
@@ -108,9 +109,18 @@ export function jobActions(home, activeTurn, worker=defaultWorker) {
             };
             const names=await fs.readdir(parent.cwd,{withFileTypes:true}).catch(()=>[]);
             const candidates=names.filter(e=>e.isDirectory() && e.name.toLowerCase()!==".git" && close(e.name)).slice(0,3);
-            if (candidates.length) result.nearby=candidates.map(e=>[...parts,e.name].join("/"));
+            if (candidates.length) {
+              const nearby=candidates.map(e=>[...parts,e.name].join("/"));
+              const complete=[];
+              if (suffix.length) for (const name of nearby) {
+                const target=[name,...suffix].join("/");
+                if (await jobDirectory(root,target).catch(()=>null)) complete.push(target);
+              }
+              result.nearby=complete.length?complete:nearby;
+              if (complete.length) result.parents=nearby;
+            }
             return result;
-          } catch { /* Continue up to a usable directory. */ }
+          } catch { suffix.unshift(component); }
         }
         return {error:error.message};
       }

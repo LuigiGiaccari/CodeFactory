@@ -177,6 +177,13 @@ function jumpPaths(paths,requested,windows) {
 }
 
 function jumpLocation(query) {
+  query=query.replace(/^(.+?:\d+:\d+):\s*(?:warning|error|note|fatal error)\b.*$/i,"$1");
+  const list=/^(.+):([1-9]\d*(?:,\s*[1-9]\d*)+)$/.exec(query);
+  if (list) {
+    const lines=[...new Set(list[2].split(",").map(Number))].sort((a,b)=>a-b);
+    if (lines.length<=100 && lines.every(Number.isSafeInteger))
+      return {first:lines[0],last:lines.at(-1),lines,path:list[1].replaceAll("\\","/"),explicit:true};
+  }
   const compiler=/^(.+)\(([1-9]\d*),\s*([1-9]\d*)\)(?:\s*:.*)?$/.exec(query);
   if (compiler) query=compiler[1]+":"+compiler[2]+":"+compiler[3];
   const span=/^(?:(.+):)?([1-9]\d*):([1-9]\d*)[-–]([1-9]\d*):([1-9]\d*)$/.exec(query);
@@ -233,6 +240,7 @@ function changedFolders(edits) {
 }
 // Track patch positions without splitting the raw text node used by Find.
 function diffCoordinates(hunks,target) {
+  if (target.lines) return target.lines.flatMap(n=>diffCoordinates(hunks,{first:n,last:n}).filter(point=>point.number===n));
   const matches=[];
   let closest,delta=Infinity;
   for (const [index,{source}] of hunks.entries()) {
@@ -281,6 +289,12 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const searchRows=()=>unfiltered?.rows || matches;
   const find = createDiffFind(by,pane,patch,review,raw,()=>hunks,{
     rows:searchRows,
+    requested:lineFilter,
+    focusMatch(index) {
+      if (!hunks[index]) return;
+      selectHunk(index);
+      trackedTop=patch.scrollTop;
+    },
     current:()=>unfiltered && selected ? searchRows().findIndex(item=>reviewKey(item)===reviewKey(selected)) : selectedIndex(),
     revision:()=>revision,
     labels,
@@ -396,6 +410,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const message=outside ? "Outside the "+selected.kind+" revision · "+(sourceLines?"Last line "+sourceLines:"Empty file") :
       context ? "Lines "+target.first+"–"+target.last+" · "+(wanted?"Unchanged context":"Outside the patch")+
         " · No edits in range"+(closest?" · Nearest edit "+closest:"") :
+      target.lines ? "Requested "+target.lines.join(", ")+" · "+(at+1)+" of "+points.length+" · line "+number :
       range ? "Lines "+target.first+"–"+target.last+" · "+(at+1)+" of "+points.length+" patches · line "+number :
       !wanted ? "Line "+target.first+" is outside the patch. Showing nearby line "+number+"." :
       "Line "+number+(column ? " · Column "+column+(located?"":" exceeds "+text.length+" characters."):"");
@@ -1070,7 +1085,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (saved && !saved.atStart) seek(saved.index,saved.fraction);
     else selectHunk(activeHunk);
     if (locationBar?.isConnected && !locationBar.dataset.outside) focusFilteredLine(false,coordinateIndex);
-    find.refresh();
+    find.toggleView();
   };
 
   function showDiff(diff,workingChanges=[],truncated=false,hunkKeys=[]) {
@@ -1165,6 +1180,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
           old.className = "diff-old-line";
           current.className = "diff-new-line";
           if (line[0] !== "+") old.textContent = oldLine++;
+          row.dataset.sourceLine=String(newLine);
           if (line[0] !== "-") current.textContent = newLine++;
           row.setAttribute("role","group");
           row.setAttribute("aria-label",[old.textContent && "Old line "+old.textContent,current.textContent && "New line "+current.textContent].filter(Boolean).join(" · "));

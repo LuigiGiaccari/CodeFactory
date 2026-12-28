@@ -537,6 +537,7 @@ async function initialize() {
         type:projectId ? "openProject" : "openSidebarConversation",id:projectId,folder,treeId,sessionId,openInTab:true
       }));
       if (request.action==="run") await hold(false);
+      if (request.action==="open" && request.returnToAgenda===true && conversations.has(chat.contents)) focusChat(chat);
       return;
     }
     let movedId;
@@ -960,7 +961,8 @@ async function initialize() {
           if (excluded!==undefined && (!Array.isArray(excluded) || excluded.length>10 ||
               !excluded.every(line=>Number.isSafeInteger(line) && line>0 && (line<range.startLine || line>range.endLine))))
             throw Error("Invalid excerpt exclusions.");
-          excerpt.sourceRange.excerpt={batch,lines,padding,revision,...(excluded?.length && {excluded})};
+          if (range.endColumn!==undefined) excerpt.sourceRange.revision=revision;
+          else excerpt.sourceRange.excerpt={batch,lines,padding,revision,...(excluded?.length && {excluded})};
         }
         excerpts.push(excerpt);
       }
@@ -1737,11 +1739,11 @@ async function initialize() {
           rows.push({...entry,key,targetId,remote,tab:index+1,edit,private:!edit.saved,edited:edit.edited || 0,files:[],text:""});
         }
         rows.push({...entry,key,targetId,remote,tab:all ? index+1 : undefined,ownerTab:tabsIn(chat.win).indexOf(owner)+1,
-          copyKey:snapshot?.copyKey,sideQuestion:!!(snapshot?.sideQuestion || saved.get(key)?.sideQuestion==="1"),
+          pendingMentions:snapshot?.pendingMentions,copyKey:snapshot?.copyKey,sideQuestion:!!(snapshot?.sideQuestion || saved.get(key)?.sideQuestion==="1"),
           revision:snapshot?.revision || (!snapshot?.text && !snapshot?.files && saved.get(key)?.revision),
           private:owner.secondary && !!snapshot && !snapshot.saved,queued:!!(snapshot?.queued || saved.get(key)?.queued),
           text:snapshot?.text || text,edited:Math.max(snapshot?.edited || 0,edited),
-          files:snapshot?.files || files.map((file,i)=>({id:file.id,name:names[i],path:file.sourcePath}))});
+          files:snapshot?.files || files.map((file,i)=>({id:file.id,name:names[i],range:file.range,path:file.sourcePath}))});
       }
       return rows;
     }));
@@ -2195,7 +2197,9 @@ async function initialize() {
       if (key) return text=>host.attachSelection({kind:"text",name:"Web selection",text},workspace,key);
     }, () => send({type:"openQuickFile"}), () => {
       const key=host.selectionTarget(), workspace=host.activeWorkspace();
-      if (key) return (bytes, caption) => host.attachSelection(reviewImage("Preview region.png",bytes,caption),workspace,key);
+      if (key) return (bytes, caption, id) => host.attachSelection(bytes ?
+        reviewImage("Preview region.png",bytes,caption) : {kind:"text",name:"Preview comment",text:caption},
+        workspace,key,false,{annotation:true,id});
     },contents);
     let revision = 0, locationRevision = 0;
     async function refreshHistory() {
@@ -2299,7 +2303,7 @@ async function initialize() {
       savedTabDrafts: secondary ? primaryAttachments : undefined,
       imageDrafts: true,
       compareAttachment: replacementDiff,
-      async readAttachmentSource(workspace,item) {
+      async readAttachmentSource(workspace,item,nearby=false) {
         if (!workspace || workspace!==publishedWorkspace(chat)) throw Error("The workspace changed.");
         const diff=item.sourceDiff;
         const request={repository:diff?.repository ?? item.sourceRange?.repository,sessionId:host.activeSession()};
@@ -2312,7 +2316,7 @@ async function initialize() {
           if (diff.subfolder) await diffRepositoryRoot(folder,diff.subfolder);
           const hunk=matchProjectHunk(result,item.text.slice(item.text.indexOf("\n")+1));
           current=diffSnapshot(entry,diff,hunk);
-        } else current=await attachmentSource(folder,item,readTextPage,readImage);
+        } else current=await attachmentSource(folder,item,readTextPage,readImage,nearby);
         if (entry) await readRepository(chat,workspace,request);
         if (workspace!==publishedWorkspace(chat) || host.activeSession()!==request.sessionId)
           throw Error("The conversation changed.");

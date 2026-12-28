@@ -57,3 +57,21 @@ test("split recognizes unquoted Windows application paths before treating spaces
   assert.equal(splitJobCommand(program),undefined);
   assert.deepEqual(splitJobCommand(program+' --file "a b"'),{command:program,args:["--file","a b"]});
 });
+
+test("adjacent plan replacements allow mixed choices but unequal blocks stay together",()=>{
+  const review=reconcilePlan("noon\nresults","9 am\nboth","11 am\nall");
+  assert.equal(review.spans.length,2);
+  review.spans[0].use="disk";
+  assert.equal(review.merged(),undefined);
+  assert.equal(review.merged(true),"11 am\nboth");
+  review.spans[1].use="mine";
+  assert.equal(review.merged(),"11 am\nboth");
+  assert.equal(reconcilePlan("a\nb","one","i\nii").spans.length,1);
+});
+
+test("repeated checklist titles keep distinct sections and ignore fenced headings",()=>{
+  const rows=planTasks("# First\n- [x] Check\n~~~\n## Skip\n~~~\n- [ ] Verify\n# Last\n- [ ] Check",true);
+  assert.deepEqual(rows.map(row=>row.section.title),["First","First","Last"]);
+  assert.deepEqual(rows[0].section.tasks,rows.slice(0,2).map(row=>row.at));
+  assert.deepEqual(rows[2].section.tasks,[rows[2].at]);
+});

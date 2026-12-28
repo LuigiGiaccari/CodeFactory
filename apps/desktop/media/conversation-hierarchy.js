@@ -113,7 +113,7 @@ function chatSearchPreviews(groups) {
     for (const text of new Set(group.matches.map(signature))) uses.set(text,(uses.get(text)||0)+1);
   for (const group of groups) {
     if (!group.matches.length) continue;
-    const score=hit=>uses.get(signature(hit))+(shown.has(signature(hit)) ? groups.length : 0);
+    const score=hit=>hit.snippet.exactPhrase ? 0 : uses.get(signature(hit))+(shown.has(signature(hit)) ? groups.length : 0);
     const hit=group.matches.reduce((best,next)=>score(next)<score(best) ? next : best);
     const key=signature(hit);
     previews.set(group,{hit,repeated:uses.get(key)>1,shared:shown.has(key)});
@@ -626,10 +626,18 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     const notice=by("filingNotice"), label=by("filingStatus"), undo=by("undoFiling");
     if (!filingHistory.length) {notice.hidden=true;return;}
     const {moved,section}=filingHistory.at(-1);
+    const receipt=by("filingReceipt");
+    receipt.hidden=moved.length<2;
+    receipt.open=false;
+    receipt.querySelector("ul").replaceChildren(...moved.map(({session})=>{
+      const row=document.createElement("li");
+      row.textContent=(session.title || "Untitled")+" · From "+(session.section || "No section");
+      return row;
+    }));
     clearTimeout(moveTimer);
     label.textContent=(moved.length===1 ? moved[0].session.title : moved.length+" chats")+" → "+(section || "No section");
     notice.hidden=false;
-    moveTimer=setTimeout(()=>{if (!notice.matches(":focus-within")) notice.hidden=true;},15000);
+    if (receipt.hidden) moveTimer=setTimeout(()=>{if (!notice.matches(":focus-within")) notice.hidden=true;},15000);
     undo.onclick=async()=>{
       clearTimeout(moveTimer);
       undo.disabled=true;
@@ -688,15 +696,33 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     const manage=by("manageSectionMembers"), all=by("selectSectionMatches"), clear=by("clearSectionMatches");
     let reviewing=false, removing=false, matching=[], picks=new Set();
     const views=[{picks,query:""},{picks:new Set(),query:""}];
+    const filter=by("sectionStatus"), hidden=by("clearHiddenSection"), moveShown=by("transferVisible");
+    filter.value="";
+    let cleared;
+    filter.onchange=()=>query.oninput();
+    hidden.onclick=()=>{
+      if (cleared) {
+        for (const row of cleared) picks.add(row);
+        cleared=undefined;
+      } else {
+        const shown=new Set(matching);
+        cleared=[...picks].filter(row=>!shown.has(row));
+        for (const row of cleared) picks.delete(row);
+      }
+      query.oninput();
+    };
     const visibleOnly=by("moveVisible"), destination=by("moveMembersTo"), transfer=by("moveMembers");
     destination.replaceChildren(...destinations().sections.filter(name=>name!==section).map(name=>new Option(name,name)));
     manage.hidden=!savedRows().some(row=>row.section===section);
     manage.onclick=()=>{
       views[Number(removing)].query=query.value;
+      views[Number(removing)].filter=filter.value;
+      cleared=undefined;
       removing=!removing;
       reviewing=false;
       const view=views[Number(removing)];
       query.value=view.query;
+      filter.value=view.filter || "";
       picks=view.picks;
       query.hidden=false;
       query.oninput();
@@ -727,7 +753,12 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       by("sectionSummary").textContent=filed+" already here · "+picks.size+" selected"+(other ? " · "+other+" moving from another section" : "");
       const outside=picks.size-count;
       if (outside) by("sectionSummary").append(" · "+count+" visible · "+outside+" hidden");
+      filter.hidden=reviewing;
+      hidden.hidden=reviewing || !outside && !cleared;
+      hidden.textContent=cleared ? "Undo clear ("+cleared.length+")" : "Clear hidden ("+outside+")";
       visibleOnly.hidden=!outside || !count;
+      moveShown.hidden=visibleOnly.hidden || !removing || !destination.value;
+      moveShown.textContent="Move visible ("+count+")";
       visibleOnly.textContent=(removing ? "Remove " : "Move ")+"visible only ("+count+")";
       transfer.hidden=destination.hidden=!removing || !destination.value;
       transfer.disabled=!picks.size;
@@ -742,6 +773,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       matching=[];
       for (const row of candidates) {
         if (removing && row.section!==section) continue;
+        if (!reviewing && filter.value && row.outcome!==filter.value) continue;
         const name=row.title || "Untitled conversation", location=[activityLocation(row,true),row.section].filter(Boolean).join(" · ");
         if (reviewing ? !picks.has(row) : !(name+" "+location).toLowerCase().includes(query.value.toLowerCase().trim())) continue;
         const label=document.createElement("label"), input=document.createElement("input"), caption=document.createElement("span");
@@ -752,6 +784,8 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
         input.checked=input.disabled || picks.has(row);
         input.onchange=()=>{if (input.checked) picks.add(row);else picks.delete(row);update();};
         detail.textContent=removing ? activityLocation(row,true)+" · Project unchanged" : reviewing ? [activityLocation(row,true),row.section || "No section"].filter(Boolean).join(" · ")+" → "+section : location;
+        const outcome=row.outcome==="complete" ? "Completed" : reviewLabels[row.outcome];
+        if (outcome) detail.prepend(outcome+" · ");
         caption.append(name,detail);
         label.append(input,caption);
         list.append(label);
@@ -775,6 +809,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     }
     submit.onclick=()=>file([...picks],removing ? "" : section);
     transfer.onclick=()=>file([...picks],destination.value);
+    moveShown.onclick=()=>file(matching.filter(row=>picks.has(row)),destination.value);
     visibleOnly.onclick=()=>file(matching.filter(row=>picks.has(row)),removing ? "" : section);
     query.oninput();
     dialog.showModal();
@@ -1184,7 +1219,10 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
         returnHit.onclick=()=>{move(0);field.focus();};
       }
       back.disabled=next.disabled=total ? total<2 : !names;
-      if (hit && reveal) hit.scrollIntoView({block:"nearest"});
+      if (hit && reveal) {
+        field.closest(".review-search").scrollIntoView({block:"start"});
+        hit.scrollIntoView({block:"nearest"});
+      }
       else {
         output.scrollTop=state.top;
         if (!reveal && state.outer!==undefined) body.scrollTop=state.outer;
@@ -1234,7 +1272,11 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       lineCount=0;
       offsets=found.map(({hits,lines},i)=>{
         const offset=total;
-        picker.options[i].textContent=(i+1)+" · "+(patterns.length ? hits.length+(hits.length===1 ? " hit" : " hits")+" · " : "")+
+        const metadata=patterns.length && patterns.every(pattern=>failures[i].command.search(pattern)>=0 || failures[i].reason.search(pattern)>=0);
+        const reason=!metadata ? "" : patterns.every(pattern=>failures[i].command.search(pattern)>=0) ? "Name match" :
+          patterns.every(pattern=>failures[i].reason.search(pattern)>=0) ? "Exit match" : "Name and exit match";
+        const foundIn=reason ? reason+" · "+lines.length+(lines.length===1 ? " output line" : " output lines") : hits.length+(hits.length===1 ? " hit" : " hits");
+        picker.options[i].textContent=(i+1)+" · "+(patterns.length ? foundIn+" · " : "")+
           failures[i].command+" · "+failures[i].reason;
         if (id==="all" || id===i) {
           total+=hits.length;
@@ -1507,12 +1549,15 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
           }
         }
         reveal.hidden=!hits.length;
+        const replacing=mode.value==="replace";
+        const unit=n=>replacing ? n===1 ? " change" : " changes" : n===1 ? " hit" : " hits";
         for (const item of entries) {
-          const n=item.querySelectorAll("mark").length, here=item.contains(hits[index] || null);
-          item.firstChild.textContent=item.dataset.path+(n ? " · "+n+(n===1?" hit":" hits")+(here?" · current":"") : "");
+          const n=replacing ? item.querySelectorAll(".work-remove:has(mark)").length : item.querySelectorAll("mark").length;
+          const here=item.contains(hits[index] || null);
+          item.firstChild.textContent=item.dataset.path+(n ? " · "+n+unit(n)+(here?" · current":"") : "");
         }
         by("reviewFilesCount").textContent=shown+" of "+entries.length+" files"+
-          (mode.value!=="path" && field.value ? " · "+(hits.length ? (index+1)+" of "+hits.length+" hits" : "No hits") : "");
+          (mode.value!=="path" && field.value ? " · "+(hits.length ? (index+1)+" of "+hits.length+unit(hits.length) : replacing ? "No changes" : "No hits") : "");
         change.hidden=copy.hidden=true;
         const row=hits[index]?.closest("[data-old]");
         if (row) {
@@ -1548,7 +1593,8 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       const otherSide=by("reviewOtherSide"), allPaths=by("reviewAllPaths");
       const filter=(resume=false)=>{
         const patch=mode.value!=="path", needle=field.value.trim(), replace=mode.value==="replace";
-        replacement.hidden=!replace;
+        replacement.parentElement.hidden=replacement.hidden=by("reviewOldLabel").hidden=!replace;
+        const oldFiles=new Set(),newFiles=new Set();
         pairs=new Map();
         const newText=replace && replacement.value.trim();
         const newPattern=newText && reviewPattern(newText,word.checked,sensitive.checked);
@@ -1572,6 +1618,8 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
           for (const line of item.querySelectorAll("pre span")) {
             let pattern=combined && parts.every(part=>line.textContent.search(part)>=0) && combined;
             if (replace) {
+              if (include && pattern && line.matches(".work-remove")) oldFiles.add(item);
+              if (include && newPattern && line.matches(".work-add") && line.textContent.search(newPattern)>=0) newFiles.add(item);
               const pair=include && line.matches(".work-remove") && pattern && newPattern &&
                 blocks.get(line)?.find(el=>el.matches(".work-add") && el.textContent.search(newPattern)>=0);
               if (pair) pairs.set(line,pair);
@@ -1605,6 +1653,15 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
             appendSearchHighlights(pair,text,newPattern);
           }
         }
+        const report=by("reviewPairCount"), inspectOld=by("reviewInspectOld");
+        report.hidden=!replace || !needle || !newText || !!hits.length;
+        report.textContent="Old in "+oldFiles.size+(oldFiles.size===1 ? " file" : " files")+" · New in "+newFiles.size+(newFiles.size===1 ? " file" : " files");
+        inspectOld.hidden=report.hidden || !oldFiles.size;
+        inspectOld.onclick=()=>{
+          side.value="work-remove";
+          mode.value="text";
+          mode.onchange();
+        };
         const rows=[...new Set(hits.map(hit=>hit.closest("[data-old]")).filter(Boolean))];
         const indices=new Map();
         for (const [i,hit] of hits.entries()) {
@@ -1878,6 +1935,33 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     skippedReviews=readSkipped();
     onSnapshot();
   });
+  function returnToQueue(returned) {
+    const keys=returned.map(skipKey);
+    skippedReviews=readSkipped();
+    for (const key of keys) skippedReviews.delete(key);
+    localStorage.setItem(skippedKey,JSON.stringify([...skippedReviews]));
+    const undo=by("undoReturned"), detail=by("returnedDetails");
+    const names=returned.map(row=>row.title || "Untitled");
+    undo.hidden=false;
+    undo.textContent="Undo return from Skipped · "+(keys.length===1 ? names[0] : keys.length+" chats");
+    undo.title=undo.textContent;
+    detail.hidden=keys.length===1;
+    detail.open=false;
+    detail.querySelector("ul").replaceChildren(...names.map(name=>{
+      const item=document.createElement("li");item.textContent=name;return item;
+    }));
+    undo.onclick=()=>{
+      skippedReviews=readSkipped();
+      const active=new Set(reviewRows(savedRows(),snapshot.active).map(skipKey));
+      for (const key of keys) if (active.has(key)) skippedReviews.add(key);
+      localStorage.setItem(skippedKey,JSON.stringify([...skippedReviews]));
+      undo.hidden=detail.hidden=true;
+      renderAttention(snapshot);
+      const row=[...attentionList.querySelectorAll(".return-queue")].find(button=>button.dataset.key===keys[0]);
+      (row || activityFilter).focus();
+    };
+    renderAttention(snapshot);
+  }
   function setReviewNext(rows,selection) {
     // Review only saved outcomes, in the same order as the filtered list.
     // Running chats, approvals and questions have their own navigation.
@@ -1886,25 +1970,13 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     const start=by("startReview");
     const pending=rows.filter(row=>!skippedReviews.has(skipKey(row)));
     const skipped=rows.filter(row=>skippedReviews.has(skipKey(row)));
-    const returnedAll=by("returnSkipped"), undoAll=by("undoReturned");
+    const returnedAll=by("returnSkipped");
     returnedAll.hidden=selection!=="skipped" || !skipped.length;
     returnedAll.textContent="Return all to queue ("+skipped.length+")";
-    returnedAll.onclick=()=>{
-      const keys=skipped.map(skipKey);
-      skippedReviews=readSkipped();
-      for (const key of keys) skippedReviews.delete(key);
-      localStorage.setItem(skippedKey,JSON.stringify([...skippedReviews]));
-      undoAll.hidden=false;
-      undoAll.textContent="Undo return · "+keys.length;
-      undoAll.onclick=()=>{
-        skippedReviews=readSkipped();
-        const active=new Set(reviewRows(savedRows(),snapshot.active).map(skipKey));
-        for (const key of keys) if (active.has(key)) skippedReviews.add(key);
-        localStorage.setItem(skippedKey,JSON.stringify([...skippedReviews]));
-        undoAll.hidden=true;renderAttention(snapshot);
-      };
-      renderAttention(snapshot);
-    };
+    const pass=by("reviewPass");
+    pass.hidden=!skipped.length || selection==="skipped";
+    pass.textContent=pending.length+" unvisited · "+skipped.length+" skipped";
+    returnedAll.onclick=()=>returnToQueue(skipped);
     const compact=by("compactQueue"), compactNext=by("compactNext"), compactSkip=by("compactSkip");
     compact.textContent=activityFilter.selectedOptions[0].textContent+" · Queue";
     compact.onclick=()=>reviewFilter.click();
@@ -2139,9 +2211,9 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
         back.className="side-small return-queue";
         back.textContent="Return to queue";
         back.title="Keep pending and clear the skipped marker";
+        back.dataset.key=skipKey(row);
         back.onclick=()=>{
-          deferReview(row,false);
-          activityFilter.onchange();
+          returnToQueue([row]);
           activityFilter.focus();
         };
         item.append(back);

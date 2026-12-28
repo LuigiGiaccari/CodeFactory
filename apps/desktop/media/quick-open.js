@@ -48,7 +48,8 @@ function quickLocation(query) {
   // Normalize only numeric locations, leaving punctuation in filenames intact.
   query=query.replace(/:\s*\d+(?:\s*[-–]\s*\d+)?(?:\s*,\s*\d+(?:\s*[-–]\s*\d+)?)*$/,suffix=>
     suffix.replaceAll("–","-").replace(/\s/g,""));
-  const quoted=/^(["'])(.+)\1(:\d+(?:-\d+|:\d+)?(?:,\s*\d+(?:-\d+)?)*)$/.exec(query);
+  query=query.replace(/(:\d+:\d+)\s*–\s*(\d+:\d+)$/,"$1-$2");
+  const quoted=/^(["'])(.+)\1(:\d+:\d+-\d+:\d+|:\d+(?:-\d+|:\d+)?(?:,\s*\d+(?:-\d+)?)*)$/.exec(query);
   if (quoted) return quoted[2]+quoted[3];
   const stack=/^at\s+.*?\((.+:\d+:\d+)\)$/.exec(query);
   const wrapped=/^(["'`])(.+:\d+(?::\d+|-\d+)?)\1$/.exec(query);
@@ -60,9 +61,10 @@ function quickColumns(query) {
   const match=/^(.+):(\d+):(\d+)-(\d+):(\d+)$/.exec(query);
   if (!match) return;
   const [line,column,endLine,endColumn]=match.slice(2).map(Number);
-  if (![line,column,endLine,endColumn].every(n=>Number.isSafeInteger(n) && n>0) ||
-      line>endLine || line===endLine && column>endColumn || endLine-line>=256)
+  if (![line,column,endLine,endColumn].every(n=>Number.isSafeInteger(n) && n>0) || Math.abs(endLine-line)>=256)
     return {error:"Use positive lines and columns, in order, within 256 lines."};
+  if (line>endLine || line===endLine && column>endColumn)
+    return {error:"End is before start.",swap:match[1]+":"+endLine+":"+endColumn+"-"+line+":"+column};
   return {path:match[1],line,column,endLine,endColumn};
 }
 
@@ -90,7 +92,7 @@ function csvDelimiter(text) {
   return ",";
 }
 
-function csvRecords(text,problem=()=>{},delimiter=",") {
+function csvRecords(text,problem=()=>{},delimiter=",",skipBlank=false) {
   const rows=[];
   let line=1, start=1, quoted=false, value="", cells=[], closed=false;
   for (let i=0;i<=text.length;i++) {
@@ -110,7 +112,8 @@ function csvRecords(text,problem=()=>{},delimiter=",") {
       value="";
       closed=false;
       if (ch!==delimiter) {
-        if (ch!==undefined || i>0 && text[i-1]!=="\n") rows.push({cells,start,end:line});
+        if ((ch!==undefined || i>0 && text[i-1]!=="\n") && !(skipBlank && cells.length===1 && cells[0]==="" && start===line && (i===0 || text[i-1]==="\n")))
+          rows.push({cells,start,end:line});
         cells=[];
         start=++line;
       }
@@ -119,8 +122,8 @@ function csvRecords(text,problem=()=>{},delimiter=",") {
     else value+=ch;
   }
   const width=rows[0]?.cells.length;
-  const uneven=rows.find(row=>row.cells.length!==width);
-  if (uneven) return problem(uneven.start,"Expected "+width+" columns, found "+uneven.cells.length);
+  const uneven=rows.filter(row=>row.cells.length!==width);
+  if (uneven.length) return problem(uneven[0].start,"Expected "+width+" columns, found "+uneven[0].cells.length,uneven);
   if (rows.length>1 && width>1) return rows;
   problem(1,"Table view needs at least two records with multiple fields");
 }
@@ -201,7 +204,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     marker.toggleAttribute("data-unavailable",unavailable);
     option.setAttribute("aria-label",[verb,option.title,marker.textContent].filter(Boolean).join(" "));
   }
-  const exclusions=new Set();
+  const exclusions=new Map();
   let generation = 0, timer, pending, selected = -1, line, column, endLine, endColumn, validColumns, acceptFirst = false;
   let recent = [];
   let awaitingWorkspace = false;
@@ -403,11 +406,12 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   }
   async function planRange(option,ticket) {
     const {path,repository}=option.dataset, {start,end}=splitRange;
-    let available=end;
+    let available=end,tailRevision;
     status.textContent="Checking lines in "+option.title+"…";
     try {
       // A one-line read at the requested end bounds the plan even for paged files.
       const tail=await peek(path,repository,end,end);
+      tailRevision=tail.revision;
       available=Math.min(end,tail.lastLine ?? (tail.text ? tail.text.replace(/(?:\r\n|\n|\r)$/,"").split(/\r\n?|\n/).length : 0));
     } catch (error) {
       const total=error.message.match(/Range starts beyond the end of the file \((\d+) lines\)/)?.[1];
@@ -448,6 +452,21 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     for (const range of splitRange.ranges || [{first:start,last:available}]) {
       for (let first=range.first;first<=range.last;first+=256)
         pieces.push({first,last:Math.min(range.last,first+255)});
+    }
+    // Split a consolidated range at prior exclusions so the newly added
+    // lines remain selectable without silently rechecking their neighbours.
+    const skipped=exclusions.get(JSON.stringify([path,repository,tailRevision]));
+    if (skipped?.size && splitRange.ranges) {
+      const partition=[];
+      for (const {first,last} of pieces) {
+        let start=first;
+        for (let i=first+1;i<=last;i++) if (skipped.has(i)!==skipped.has(start)) {
+          partition.push({first:start,last:i-1});
+          start=i;
+        }
+        partition.push({first:start,last});
+      }
+      pieces.splice(0,pieces.length,...partition);
     }
     for (const part of pieces)
       if (splitRange.inactive?.some(p=>p.first===part.first && p.last===part.last)) part.review=true;
@@ -571,7 +590,8 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         " of "+split.pieces.length+" attached · "+slots+" free slots";
       const stale=old;
       const key=JSON.stringify([path,repository,file.revision]);
-      const exclusion=p=>JSON.stringify([key,p.first,p.last]);
+      if (!exclusions.has(key)) exclusions.set(key,new Set());
+      const excludedLines=exclusions.get(key);
       if (pending.length) choice(status,"Next unattached range · "+pending.length,()=>
         showPart(pending.find(p=>p.first>start) || pending[0]));
       if (split.ranges) {
@@ -605,8 +625,8 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
             source.filter(p=>included.has(p)).map(p=>p.label).join(",")));
           status.append(details);
         }
-        const excluded=pending.filter(p=>exclusions.has(exclusion(p)));
-        if (excluded.length) status.append(" · Kept "+excluded.length+" unchecked");
+        const excluded=pending.filter(p=>excludedLines.has(p.first));
+        if (excluded.length) status.append(" · Kept "+excluded.length+" unchecked · "+excluded.map(p=>p.first+"–"+p.last).join(", "));
       }
       if (split.key!==key) {split.key=key;split.choices=new Map();}
       const choices=split.choices, subset=(allGaps.length>slots || !!split.ranges) && slots>0 && !stale;
@@ -614,7 +634,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       const restored=split.restore;
       split.restore=undefined;
       const resumeChecks=new Set(restored?.revision===file.revision ? restored.choices :
-        split.ranges && !restored && !split.initialized && (allGaps.length<=slots || split.inactive) ? pending.filter(p=>!p.review && !exclusions.has(exclusion(p))).map(r=>r.first) : []);
+        split.ranges && !restored && !split.initialized && (allGaps.length<=slots || split.inactive) ? pending.filter(p=>!p.review && !excludedLines.has(p.first)).map(r=>r.first) : []);
       split.initialized=true;
       if (restored?.choices?.length && !resumeChecks.size) status.textContent+=" · File changed. Review your checks again.";
       const select=document.createElement("button");
@@ -667,8 +687,11 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
               });
               return;
             }
-            if (!box.checked) { exclusions.add(exclusion(part));choices.delete(part.first);syncSubset();return; }
-            exclusions.delete(exclusion(part));
+            for (let n=part.first;n<=part.last;n++) {
+              if (box.checked) excludedLines.delete(n);
+              else excludedLines.add(n);
+            }
+            if (!box.checked) { choices.delete(part.first);syncSubset();return; }
             const entry={ranges};
             choices.set(part.first,entry);
             syncSubset();
@@ -864,7 +887,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     // Keep the result list responsive even for generated files with long lines.
     const from=Math.max(first,start-10), to=Math.min(last,Math.max(end,start+19));
     const language=results.children[selected].dataset.path.split(".").at(-1);
-    let columnNotice="";
+    let columnNotice="", repair;
     const rows=[];
     for (let n=from;n<=to;n++) {
       const row=document.createElement("span"), text=lines[n-first];
@@ -875,8 +898,10 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       if (left) row.append("…");
       if (endColumn && n>=start && n<=end) {
         const lo=n===start?column-1:0, hi=n===end?endColumn:text.length;
-        if (lo>=text.length && n===start || hi>text.length)
+        if (lo>=text.length && n===start || hi>text.length) {
           columnNotice=" · Check line "+n+" · "+text.length+" characters available.";
+          if (text.length) repair={n,length:text.length};
+        }
         const mark=document.createElement("mark");
         mark.textContent=text.slice(lo,Math.min(hi,lo+1024));
         row.append(text.slice(left,lo),mark,text.slice(hi,left+1024));
@@ -903,7 +928,36 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     notice.textContent=[position,partial && "Loaded "+range(from,to).toLowerCase(),"Read only"].filter(Boolean).join(" · ")+columnNotice;
     if (endColumn) {
       validColumns=!columnNotice;
-      if (validColumns) notice.append(" · Selected "+start+":"+column+"–"+end+":"+endColumn+" · Enter opens this text");
+      if (validColumns) {
+        notice.append(" · Selected "+start+":"+column+"–"+end+":"+endColumn+" · Enter opens this text");
+        const {path,repository}=results.children[selected].dataset, ticket=previewVersion;
+        const duplicate=draft.some(({partial:p})=>p && p.path===path && (p.repository||"")===(repository||"") &&
+          p.revision===file.revision && p.startLine===start && p.endLine===end && p.first===column && p.last===endColumn);
+        actions.hidden=add.hidden=false;
+        add.textContent=duplicate ? "Already in draft" : draft.length>=8 ? "No free slots" : "Add selected text";
+        add.disabled=duplicate || draft.length>=8;
+        add.title="Attach only the highlighted characters";
+        add.onclick=async()=>{
+          if (ticket!==previewVersion || !dialog.open) return;
+          dialog.inert=true;
+          try {
+            await attach([{path,repository,revision:file.revision,startLine:start,endLine:end,column,endColumn,
+              lines:Array.from({length:end-start+1},(_,i)=>start+i),padding:0}]);
+            if (ticket===previewVersion) dialog.close();
+          } catch (error) {
+            if (ticket===previewVersion) {notice.textContent=error.message;refresh.hidden=false;add.disabled=true;}
+          } finally {dialog.inert=false;}
+        };
+      } else {
+        action.textContent="Check columns";
+        if (repair) {
+          actions.hidden=clamp.hidden=false;
+          clamp.textContent="Use column "+repair.length+" on line "+repair.n;
+          const from=repair.n===start ? Math.min(column,repair.length) : column;
+          const through=repair.n===end ? Math.min(endColumn,repair.length) : endColumn;
+          clamp.onclick=()=>navigate(referenceFor(start)+":"+from+"-"+end+":"+through);
+        }
+      }
       return;
     }
     if (columnNotice) {
@@ -1112,7 +1166,11 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       }
     }
     const columns=quickColumns(query);
-    if (columns?.error) {status.textContent=columns.error;return;}
+    if (columns?.error) {
+      status.textContent=columns.error;
+      if (columns.swap) choice(status,"Swap endpoints",()=>navigate(columns.swap));
+      return;
+    }
     const ranges=quickRanges(query);
     const range=ranges || /^(.+):([1-9]\d*)-([1-9]\d*)$/.exec(query);
     if (ranges) splitRange={query,start:ranges[2],end:ranges[3],ranges:ranges[4]};
@@ -1230,6 +1288,10 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       return draft.find(({partial:p})=>p && p.path===path && (p.repository||"")===(repository||"") &&
         p.revision===revision && p.startLine===startLine && p.endLine===endLine &&
         p.first===first && p.last===last && p.includeBreak===includeBreak)?.id;
+    },
+    containedPartials(path,repository,revision,first,last) {
+      return draft.filter(({partial:p})=>p && p.path===path && (p.repository||"")===(repository||"") &&
+        p.revision===revision && p.startLine>=first && p.endLine<=last).map(item=>item.id);
     },
     overlap(path,repository,revision,first,last) {
       const covered=new Set(), ids=[];

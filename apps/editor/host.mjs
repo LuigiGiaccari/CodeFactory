@@ -1689,6 +1689,7 @@ export function createChatHost(api) {
     return enqueue(()=>{
       if (lifetime.signal.aborted || !workspace || !expectedWorkspace || relative(workspace,expectedWorkspace)!=="" || conversationKey!==expectedKey)
         throw Error("The conversation changed. Select the text again.");
+      if (replacing?.annotation) return context.addAnnotation(snapshot,replacing.id);
       return Array.isArray(snapshot) ? context.replaceExcerpts(snapshot,replacing) : context.add(snapshot,unique);
     });
   }

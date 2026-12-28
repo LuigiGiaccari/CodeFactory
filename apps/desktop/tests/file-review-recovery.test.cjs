@@ -75,6 +75,13 @@ test("Quick Open preserves names and does not combine through an unchecked line"
   assert.deepEqual(combineAdjacent(parts,new Set([2,7,8])),[{first:2,last:4},{first:5,last:6},{first:7,last:8}]);
 });
 
+test("CSV reports every inconsistent record but retains source rows after blank separators",()=>{
+  const issues=[];
+  csvRecords("name,number\n\nwest\n\neast,7,8",(_n,_reason,rows)=>issues.push(...rows.map(row=>row.start)),",",true);
+  assert.deepEqual(issues,[3,5]);
+  assert.deepEqual(csvRecords("name,number\n\neast,8",undefined,",",true)[1],{start:3,end:3,cells:["east","8"]});
+});
+
 test("CSV reports the physical start of incompatible records",()=>{
   const issues=[];
   csvRecords('name,number\n"west\npier",5\nmissing',(line,reason)=>issues.push([line,reason]));
@@ -108,6 +115,8 @@ test("Formatting counts follow aligned lines and compact replacements keep the e
 
 test("Quick Open checks both columns before previewing a bounded selection",()=>{
   const {quickColumns}=require("../media/quick-open.js");
+  assert.equal(quickLocation('"east/report log.js":27:3–31:8'),"east/report log.js:27:3-31:8");
+  assert.equal(quickColumns("east/log.js:31:8-27:3").swap,"east/log.js:27:3-31:8");
   assert.deepEqual(quickColumns("src/info.js:27:3-31:8"),
     {path:"src/info.js",line:27,column:3,endLine:31,endColumn:8});
   for (const suffix of ["1:0-2:1","1:3-1:2","3:1-1:2","1:1-257:1"])

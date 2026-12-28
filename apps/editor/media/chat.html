@@ -392,7 +392,13 @@
 <dialog id="restartDialog" aria-labelledby="restartHeading"><div class="decision-heading"><h2 id="restartHeading">Restart or summarize from a message</h2></div>
   <div class="decision-body"><p>Restart opens a new conversation with the selected message as its draft. Summarize through the selected turn to keep later messages in the current conversation’s model context.</p><label>Find a message <input id="restartQuery" type="search" placeholder="Turn number or text"></label>
 <label>Search in <select id="restartScope"><option value="both">Questions and replies</option><option value="ask">Questions</option><option value="reply">Replies</option></select></label>
-  <label>Earlier message <select id="restartTurn" autofocus></select></label>
+  <div class="tools" id="restartSearchActions" hidden>
+      <span id="restartResults" aria-live="polite"></span>
+      <button type="button" id="restartPrevious">Previous</button><button type="button" id="restartForward">Next</button>
+      <button type="button" id="restartUse"></button><button type="button" id="restartBoth">Search both</button>
+      <button type="button" id="restartClear">Clear search</button>
+    </div>
+    <label>Earlier message <select id="restartTurn" autofocus></select></label>
   <div id="restartContext"><strong id="restartBoundary"></strong><p id="restartQuestion"></p><details id="restartAnswer"><summary></summary><p></p></details><p id="restartNext"></p><button id="restartKeepOne" hidden>Keep the last exchange</button></div><p role="status"></p>
   <fieldset id="restoreSelection" hidden><legend>Workspace files</legend>
     <div class="restore-toolbar"><span id="restoreCount" role="status"></span><button type="button" id="toggleRestoreFiles">Select all available</button></div>
@@ -437,8 +443,8 @@
 <label>Working folder in workspace <input id="jobFolder" placeholder=". (workspace root)"></label>
 <button id="jobBrowseFolder" type="button" hidden>Browse folders…</button>
 <div id="jobCorrection" hidden><button type="button" id="jobUseParent"></button><span id="jobNearby"></span></div>
-    <div id="jobSplitOffer" hidden><code id="jobSplitPreview"></code> <button type="button" id="jobSplit">Split command</button></div>
-    <div id="jobArgs"></div><button id="addJobArg" type="button">Add argument</button> <button id="jobClear" type="button">Clear draft</button><span id="jobRecovery" hidden><button type="button" id="jobUndoClear">Undo clear</button><button type="button" id="jobForgetClear">Dismiss</button></span></fieldset>
+    <div id="jobSplitOffer" hidden><code id="jobSplitPreview"></code> <button type="button" id="jobSplit">Split command</button> <button type="button" id="jobLiteral">Use literal program</button></div>
+    <div id="jobArgs"></div><button id="addJobArg" type="button">Add argument</button> <button id="jobClear" type="button">Clear draft</button><span id="jobRecovery" hidden><select id="jobSaved" aria-label="Cleared drafts"></select><code id="jobSavedPreview"></code><button type="button" id="jobUndoClear">Undo clear</button><button type="button" id="jobForgetClear">Dismiss</button></span></fieldset>
 <dl id="jobPreview"><dt>Working directory</dt><dd id="jobDirectory"></dd><dt>Command preview</dt><dd><code id="jobCommandPreview"></code></dd></dl>
 <button id="jobStart">Review and start</button><hr></div>
 <label id="jobListLabel">Jobs <select id="jobList"></select></label>
@@ -476,6 +482,12 @@
   <div class="mail-toolbar"><h3>Inbox</h3><button type="button" id="mailFresh" hidden>New message</button><button type="button" id="newMail" aria-controls="mailCompose" aria-expanded="false" hidden>New message</button></div>
   <details id="mailDraftList" hidden><summary id="mailDraftCount">Drafts</summary><div id="mailDraftItems"></div></details>
   <div class="tools"><button id="mailUndo" type="button" hidden>Undo discarded draft</button><button type="button" id="mailSentToggle">Sent</button></div>
+<details id="mailRecovery" hidden><summary>Recently discarded · Undo for 60 seconds</summary><div id="mailRecoveries"></div></details>
+<div class="tools" id="sentTools" hidden><select id="sentTo" aria-label="Sent recipient"></select>
+  <input type="search" id="sentText" aria-label="Sent text" placeholder="Sent text">
+  <input type="search" id="sentQuote" aria-label="Original question" placeholder="Original question">
+</div>
+<button type="button" id="mailBack" hidden>Back to results</button>
 <div id="mailSent" hidden></div>
 <div id="mailFilters"><select id="mailSender" aria-label="Filter by sender"></select><input type="search" id="mailQuery" aria-label="Search messages" placeholder="Search messages"><small id="mailMatches" aria-live="polite"></small></div>
   <button id="mailReset" hidden>Show all loaded messages</button><div id="inbox"></div><button id="olderMail" hidden>Older messages</button></div>
@@ -511,6 +523,11 @@
       <select id="reportScope" aria-label="Conversation text to include"><option value="all">All messages</option><option value="last">Last exchange</option><option value="range">Message range</option><option value="pick">Choose messages</option></select>
       <span id="reportRange" hidden>From <input id="reportFrom" aria-label="First message" type="number" min="1"> to <input id="reportTo" aria-label="Last message" type="number" min="1"></span>
     </div>
+    <div id="reportPickTools" hidden class="tools">
+      <input type="search" id="reportPickFind" placeholder="Search eligible messages" aria-label="Search eligible messages">
+      <label><input id="reportCheckedOnly" type="checkbox"> Selected only</label><small id="reportVisible" role="status"></small>
+    </div>
+    <div class="tools"><span id="reportValidation" role="status"></span><button type="button" id="reportSwap" hidden>Swap</button></div>
     <div id="reportPicks" hidden></div>
     <div class="tools"><input type="search" id="reportFind" placeholder="Find in preview" aria-label="Find in preview"><button type="button" id="reportPrev">Previous</button><button type="button" id="reportNext">Next</button><small id="reportHits" role="status"></small></div>
     <pre id="reportTranscriptText" tabindex="0" aria-label="Conversation text in local JSON"></pre>
@@ -594,7 +611,7 @@
 </dialog>
 <dialog id="rulesDialog"><h2>Instructions</h2><label>Workspace path <input id="rulesPath" placeholder="Current conversation" maxlength="1024"></label> <button id="lookupRules">Show sources</button><div id="ruleTools">
   <div class="tools"><select id="ruleRecent" aria-label="Recent lookups"></select><button id="rulePin">Pin lookup</button><button id="ruleInspect" hidden></button></div>
-  <div class="tools"><input type="search" id="ruleFind" placeholder="Find in instructions" aria-label="Find in instructions"><button id="rulePrev">Previous</button><button id="ruleNext">Next</button><small id="ruleCount" aria-live="polite"></small></div>
+  <div class="tools"><select id="ruleSide" aria-label="Search instruction versions" hidden><option value="both">Both</option><option value="current">Current</option><option value="pinned">Pinned</option></select><input type="search" id="ruleFind" placeholder="Find in instructions" aria-label="Find in instructions"><button id="rulePrev">Previous</button><button id="ruleNext">Next</button><small id="ruleCount" aria-live="polite"></small></div>
   <div id="ruleComparison"></div>
 </div><ol id="ruleSources"></ol><p role="status"></p><button id="closeRules" aria-label="Close instructions">Close</button></dialog>
 <dialog id="planDialog" aria-labelledby="planHeading">
@@ -621,7 +638,7 @@
     <button id="closePlan" class="dialog-close" aria-label="Close saved plan" title="Close saved plan"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close</span></button>
   </div>
 </dialog>
-<dialog id="planNoteDialog"><h3 id="planNoteTitle"></h3><pre id="planNoteText"></pre><form method="dialog"><button>Back to plan</button></form></dialog>
+<dialog id="planNoteDialog"><h3 id="planNoteTitle"></h3><pre id="planNoteText"></pre><button type="button" id="planEditLink" hidden>Edit link</button><form method="dialog"><button>Back to plan</button></form></dialog>
 <dialog id="planLeave" aria-labelledby="planLeaveHeading"><h2 id="planLeaveHeading">Save your changes to this plan?</h2>
 <div class="tools"><button id="planKeep" autofocus>Keep editing</button><button id="planDiscard">Discard changes</button><button id="planSaveClose">Save and close</button></div></dialog>
 <dialog id="memoryDialog" aria-labelledby="memoryHeading"><h2 id="memoryHeading">Memory</h2>
@@ -646,7 +663,7 @@
 <dialog id="lessonDialog" aria-labelledby="lessonHeading"><h2 id="lessonHeading">Project lessons</h2>
   <p id="lessonProject"></p>
   <fieldset id="lessonFields">
-    <label>Find a lesson <input type="search" id="lessonQuery" placeholder="Target, error or remedy"></label> <small id="lessonCount" role="status"></small>
+    <label>Find a lesson <input type="search" id="lessonQuery" placeholder="Target, error or remedy"></label> <label><input id="lessonEarlier" type="checkbox"> Include earlier remedies</label> <small id="lessonCount" role="status"></small>
 <label>Recorded checks <select id="lessonList"></select></label>
     <p id="lessonInfo"></p>
 <label id="lessonCompare" hidden>Compare with <select id="lessonRevision"></select></label>
@@ -654,7 +671,8 @@
 <details id="lessonHistory"><summary>Evidence and history</summary><pre id="lessonEvidence"></pre></details>
     <div class="tools"><button id="lessonNew">Add correction</button><button id="lessonEdit">Correct remedy</button><button id="lessonForget">Forget lesson</button></div>
     <form id="lessonForm" hidden novalidate>
-      <label>Check or target <input id="lessonTarget" maxlength="200" required></label>
+      <label>Check or target <input id="lessonTarget" maxlength="200" required><span id="lessonLocked" hidden></span></label>
+    <div id="lessonDuplicate" hidden><small>The saved target is fixed. Edit the observed error or remedy below.</small> <button type="button" id="lessonCopy">Start a new check from these details</button></div>
       <label>Observed error <input id="lessonSymptom" maxlength="320" required></label>
       <label>Confirmed remedy <textarea rows="4" id="lessonRemedy" aria-describedby="lessonLimit" required></textarea></label>
 <small id="lessonLimit"></small><mark id="lessonExcess" hidden></mark><p id="lessonWarning" role="status"></p>

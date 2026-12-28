@@ -117,6 +117,10 @@
     {id:"recallPrevious",label:"Previous prompt",aliases:"recall earlier prompt history Up arrow at first line",scope:"Conversation",section:"Composer",target:by("prompt")},
     {id:"findDraft",label:"Find in current draft",aliases:"search draft prompt composer",scope:"Conversation",section:"Composer",target:by("prompt")},
     {id:"filters",label:"Manage saved filters",aliases:"saved filter rules sidebar",scope:"Conversation",section:"Navigation",target:by("sideConversations")},
+    {id:"pinCurrent",label:"Pin current chat",aliases:"pin unpin conversation",scope:"Conversation",section:"Navigation",target:by("sideConversations")},
+    {id:"browseArchive",label:"Browse archived chats",aliases:"archive historical conversations",scope:"Workspace",section:"Navigation",target:by("sideConversations")},
+    {id:"browseProjects",label:"Projects",aliases:"project go to workspace groups",scope:"Workspace",section:"Navigation",target:by("sideConversations")},
+    {id:"failedCommands",label:"Review failed commands",aliases:"errors logs command output",scope:"Conversation",section:"Activity and context",target:by("sideConversations")},
     {id:"filing",label:"Add chats to a section",aliases:"file chats move organize sections",scope:"Conversation",section:"Navigation",target:by("sideConversations")}
   );
   const actionId = action => action.id || action.target.id;
@@ -170,7 +174,15 @@
   by("toolsMenu").addEventListener("toggle",updateTools);
   window.addEventListener("resize",updateTools);
 
+  const currentChat=()=>{
+    const detail={};
+    document.dispatchEvent(new CustomEvent("palette-current-chat",{detail}));
+    return detail;
+  };
+  const failedCommands=()=>Array.from(by("chat").querySelectorAll(".work-failures"));
   function actionName({id,label,target}) {
+    if (id==="pinCurrent") return (currentChat().pinned ? "Unpin" : "Pin")+" current chat";
+    if (id==="failedCommands") return label+" · "+failedCommands().reduce((n,node)=>n+parseInt(node.textContent,10),0);
     if (id==="searchProject") return label+" · "+(by("projectChatSearch").dataset.activeProject || "Choose a project");
     if (target.id==="sideLabel") return by("sideQuestion").checked ?
       "Return to "+by("mode").selectedOptions[0].textContent+" · Side question is on" : "Turn on side question · Currently off";
@@ -195,7 +207,7 @@
   }
   function matchesBinding(terms,name,keys,where) {
     const aliases=/\b(?:next|previous)\b.*\bmatch\b/i.test(name) ? " find result" : "";
-    const binding=normalizeArrows(name+" "+shortcutQuery(keys)+" "+where+aliases).replace(/\breturn\b/g,"enter");
+    const binding=normalizeArrows(name+" "+shortcutQuery(keys.replace(/\s+\/\s+/g," "))+" "+where+aliases).replace(/\breturn\b/g,"enter");
     return terms.every(term=>isArrow(term) ? normalizeArrows(keys).split(/\W+/).includes(term) : binding.includes(term) && matchesChord(term,keys));
   }
   function shortcutQuery(text) {
@@ -262,6 +274,9 @@
   }
   shortcutSearch.oninput = showShortcuts;
   function unavailable({target,requirement,setting,id}) {
+    if (id==="pinCurrent" && !currentChat().toggle) return conversation;
+    if (id==="browseArchive" && by("sideArchive").hidden) return "No archived chats.";
+    if (id==="failedCommands" && !failedCommands().length) return "No failed commands in the loaded conversation.";
     if (id==="startPlan" && by("mode").disabled) return "Wait for mode switching to become available.";
     if (setting) {
       const control = document.querySelector(setting);
@@ -307,6 +322,12 @@
     const reader = by("fileReader");
     if (action.scope === "Conversation" && action.target.id !== "attachHighlighted" && !reader.contains(action.target))
       window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
+    if (action.id==="pinCurrent") { currentChat().toggle?.();return; }
+    if (action.id==="browseProjects" || action.id==="browseArchive") {
+      document.dispatchEvent(new CustomEvent("palette-library",{detail:action.id==="browseArchive" ? "archive" : "projects"}));
+      return;
+    }
+    if (action.id==="failedCommands") {failedCommands().at(-1)?.click();return;}
     if (action.id==="searchProject") {
       document.dispatchEvent(new Event("search-current-project"));return;
     }
@@ -374,6 +395,7 @@
       mail:"Inbox · "+by("location").textContent,
       findInConversation:"Current transcript · "+by("sessions").selectedOptions[0]?.textContent,
       searchProject:"Project conversations",
+      browseArchive:"All projects · Current "+(by("projectChatSearch").dataset.activeProject || "workspace"),
       restart:"Current chat · Restart or summarize"
     }[actionId(action)];
     if (scopeHint) {
@@ -421,6 +443,12 @@
     group.append(heading);
     return group;
   }
+  const commandsOnly=by("commandsOnly"), shortcutCount=by("shortcutCount");
+  commandsOnly.onclick=()=>{
+    commandsOnly.setAttribute("aria-pressed",String(commandsOnly.getAttribute("aria-pressed")!=="true"));
+    render();
+    input.focus();
+  };
   function render(keepSelection = false) {
     const previous = keepSelection && runnable[selected];
     // Resolve previous command names before matching aliases shared with Jump or other reports.
@@ -439,13 +467,15 @@
         (action.target.querySelector(".action-label") || action.target).textContent : "";
       const text = visible + " " + action.aliases + " " + action.scope.toLowerCase() + " " +
         (menuText+" "+(action.target.getAttribute("aria-label") || "")).toLowerCase();
-      if (!terms.every(term => text.includes(term) && matchesChord(term,shortcutText(action))) || terms.length===1 && isArrow(terms[0]) &&
+      const matches=(target,term)=>target.includes(term) || /^(projects|folders|files|chats|messages|commands|tabs)$/.test(term) && target.includes(term.slice(0,-1));
+      if (!terms.every(term => matches(text,term) && matchesChord(term,shortcutText(action))) || terms.length===1 && isArrow(terms[0]) &&
           !text.split(/\W+/).includes(terms[0])) continue;
       const reason = unavailable(action);
       if (reason) {
         if (!blocked.has(reason)) blocked.set(reason,[]);
         blocked.get(reason).push(action);
-      } else if (terms.every(term => visible.includes(term))) direct.push(action);
+      } else if (terms.every(term => matches(visible,term)) ||
+          action.id==="failedCommands" && /^(errors?|logs?)$/.test(phrase)) direct.push(action);
       else related.push(action);
     }
     if (phrase) {
@@ -458,12 +488,23 @@
     }
     function rank(action) {
       const label = actionName(action).toLowerCase();
+      if (action.id==="failedCommands" && /^(errors?|logs?)$/.test(phrase)) return -1;
+      if (action.id==="browseArchive" && /^archived?$/.test(phrase)) return -1;
+      if (action.id==="browseProjects" && /^projects?$/.test(phrase)) return -1;
+      if (action.id==="pinCurrent" && /^(un)?pin$/.test(phrase)) return -1;
       if (action.id==="findDraft" && phrase==="find in draft") return -1;
       if (isArrow(phrase) && action.lookup) return 0;
       return label === phrase ? 0 : label.startsWith(phrase) ? 1 : 2;
     }
     // Flatten in display order so arrow keys and Enter always follow the visible results.
-    const ranked = direct.sort((a,b)=>rank(a)-rank(b)).concat(related);
+    const shortcuts=direct.filter(item=>item.lookup).length;
+    const executable=direct.length+related.length-shortcuts;
+    commandsOnly.hidden=!shortcuts || !executable;
+    const hideHelp=!commandsOnly.hidden && commandsOnly.getAttribute("aria-pressed")==="true";
+    commandsOnly.textContent=hideHelp ? "Show shortcuts" : "Actions only";
+    shortcutCount.hidden=!shortcuts;
+    shortcutCount.textContent=shortcuts+(shortcuts===1 ? " shortcut" : " shortcuts")+(hideHelp ? " hidden" : "");
+    const ranked = direct.filter(action=>!hideHelp || !action.lookup).sort((a,b)=>rank(a)-rank(b)).concat(related);
     const destination = action => action.setting ? "Settings" : action.section==="Files and tools" ? "Panel" :
       action.section || "Keyboard shortcuts";
     const sections = phrase ? {"Best match":ranked.slice(0,1), ...Object.groupBy(ranked.slice(1),destination)}
@@ -492,17 +533,23 @@
     else input.removeAttribute("aria-describedby");
     if (!keepSelection) list.scrollTop = 0;
     by("commandStatus").textContent = !runnable.length && !blocked.size ? "No matching actions." :
-      phrase && runnable.length ? runnable.length+(runnable.length===1 ? " action" : " actions") : "";
-    if (!runnable.length && !blocked.size && /^[a-z]{4,24}$/.test(phrase)) {
+      phrase && runnable.length ? executable+(executable===1 ? " action" : " actions") : "";
+    if (!runnable.length && !blocked.size && terms.length && terms.every(term=>/^[a-z]{1,24}$/.test(term))) {
       // Only offer a single insertion, deletion, substitution or transposition.
-      const close=word=>{
+      const close=(phrase,word)=>{
         const i=[...phrase].findIndex((c,j)=>word[j]!==c);
         if (i<0) return word.length===phrase.length+1;
         const a=phrase.slice(i), b=word.slice(i);
         return a.slice(1)===b || b.slice(1)===a || a.slice(1)===b.slice(1) ||
           a[0]===b[1] && a[1]===b[0] && a.slice(2)===b.slice(2);
       };
-      for (const action of actions.filter(a=>actionName(a).toLowerCase().split(/\W+/).some(word=>close(word) || word.endsWith("s") && close(word.slice(0,-1)))).slice(0,3)) {
+      const suggest=action=>{
+        const words=actionName(action).toLowerCase().split(/\W+/);
+        const missing=terms.filter(term=>!words.includes(term));
+        return missing.length===1 && missing[0].length>=4 && words.some(word=>close(missing[0],word) ||
+          word.endsWith("s") && close(missing[0],word.slice(0,-1)));
+      };
+      for (const action of actions.filter(suggest).slice(0,3)) {
         const button=document.createElement("button");
         button.type="button";
         button.textContent=actionName(action);
@@ -528,6 +575,7 @@
   function open() {
     if (document.querySelector("dialog[open]")) return;
     cursor=by("prompt").selectionStart;
+    commandsOnly.setAttribute("aria-pressed","false");
     input.value = "";
     localContext=document.activeElement.closest("#sideBrowserPane") ? "Browser page" :
       by("expandPrompt").getAttribute("aria-expanded")==="true" ? "Expanded prompt editor" : "Transcript · prompt editor collapsed";

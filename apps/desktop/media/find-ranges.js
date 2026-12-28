@@ -77,6 +77,10 @@ function revealTranscriptMatch(chat,group,range) {
   chat.scrollTop += box.top-chat.getBoundingClientRect().top-inset-(chat.clientHeight-inset-box.height)/2;
 }
 
+function conversationSearchTerms(query) {
+  return Array.from(query.matchAll(/"([^"]+)"|\S+/g),match=>match[1] || match[0]);
+}
+
 // Keep one navigation stop per qualifying message or row. Paint all of
 // the matching terms separately, including terms in other table cells.
 function groupedTextMatches(body,patterns,rowsOnly,column="") {

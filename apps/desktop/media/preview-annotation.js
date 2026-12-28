@@ -2,7 +2,37 @@
   const by = id => document.getElementById(id);
   const api = window.codefactory, dialog = by("annotationDialog"), canvas = by("annotationCanvas");
   const ctx = canvas.getContext("2d"), comment = by("annotationComment"), submit = by("stageAnnotation");
-  let token, image, region, start, saving = false;
+  const edit=by("editAnnotation"), text=by("annotationText"), pixels=by("annotationPixels");
+  let token, image, region, start, staged, paused, saving = false;
+  function show() {
+    submit.textContent=staged?"Update annotation":"Add to message";
+    text.hidden=!!staged;
+    by("annotationError").textContent=paused || staged?"Using the saved capture. The live page may have changed.":"";
+    paused=false;
+    dialog.showModal();
+    draw();
+    canvas.focus();
+  }
+  function forget() {
+    if (token) void api.annotatePreview({action:"cancel",token}).catch(()=>{});
+    token=image=region=start=staged=paused=undefined;
+    canvas.width=canvas.height=pixels.width=pixels.height=1;
+    edit.hidden=true;
+    comment.value="";
+  }
+  document.addEventListener("forget-annotation",()=>{forget();dialog.close();});
+  const attachments=by("attachment");
+  new MutationObserver(()=>{
+    if (staged && !saving && ![...attachments.children].some(node=>node.dataset.id===staged.id)) forget();
+  }).observe(attachments,{childList:true});
+  edit.onclick=()=>{
+    if (!staged) return;
+    if (!paused) {
+      comment.value=staged.comment;
+      region={...staged.region};
+    }
+    show();
+  };
 
   function draw() {
     ctx.drawImage(image, 0, 0);
@@ -16,6 +46,14 @@
       ctx.strokeRect(x,y,width,height);
       ctx.setLineDash([]);
     }
+    by("annotationCrop").hidden=!region;
+    if (region) {
+      const {x,y,width,height}=region;
+      pixels.width=width;
+      pixels.height=height;
+      pixels.getContext("2d").drawImage(image,x,y,width,height,0,0,width,height);
+    }
+    text.disabled=saving || !comment.value.trim();
     by("annotationRegion").textContent = region
       ? `Selected ${region.width} × ${region.height} pixels at (${region.x}, ${region.y}).` : "Choose a region.";
     submit.disabled = saving || !region || !comment.value.trim();
@@ -59,6 +97,8 @@
     draw();
   };
   by("annotatePreview").onclick = async () => {
+    if (paused) return show();
+    forget();
     by("annotatePreview").disabled = true;
     try {
       const snapshot = await api.annotatePreview({action:"begin"});
@@ -70,25 +110,32 @@
       canvas.height = snapshot.height;
       region = start = undefined;
       comment.value = by("annotationError").textContent = "";
-      dialog.showModal();
-      draw();
-      canvas.focus();
+      show();
     } catch (error) {
       if (token) await api.annotatePreview({action:"cancel",token}).catch(()=>{});
       token = image = undefined;
       by("sideBrowserStatus").textContent = error.message;
     } finally { by("annotatePreview").disabled = false; }
   };
-  comment.oninput = () => { submit.disabled = saving || !region || !comment.value.trim(); };
-  by("annotationForm").onsubmit = async event => {
-    event.preventDefault();
-    if (!region || saving) return;
-    saving = true;
+  comment.oninput=()=>{
+    submit.disabled=saving || !region || !comment.value.trim();
+    text.disabled=saving || !comment.value.trim();
+  };
+  by("annotationForm").onsubmit=event=>{event.preventDefault();void save(false);};
+  text.onclick=()=>save(true);
+  async function save(textOnly) {
+    if (saving || !comment.value.trim() || !textOnly && !region) return;
+    saving=true;
+    text.disabled=true;
     submit.disabled = true;
     by("cancelAnnotation").disabled = true;
     try {
-      await api.annotatePreview({action:"stage",token,rect:region,comment:comment.value});
-      token = undefined;
+      const result=await api.annotatePreview({action:textOnly?"text":"stage",token,rect:region,comment:comment.value});
+      if (result?.id) {
+        token=result.token;
+        staged={id:result.id,region:{...region},comment:comment.value};
+        edit.hidden=false;
+      } else forget();
       dialog.close();
     } catch (error) { by("annotationError").textContent = error.message; }
     finally {
@@ -96,13 +143,15 @@
       by("cancelAnnotation").disabled = false;
       comment.oninput();
     }
+  }
+  by("cancelAnnotation").onclick=()=>{
+    if (!staged) forget();
+    dialog.close();
   };
-  by("cancelAnnotation").onclick = () => dialog.close();
-  dialog.addEventListener("cancel", event => { if (saving) event.preventDefault(); });
-  dialog.addEventListener("close", () => {
-    if (token) void api.annotatePreview({action:"cancel",token}).catch(()=>{});
-    token = image = region = start = undefined;
-    canvas.width = canvas.height = 1;
-    comment.value = "";
+  dialog.addEventListener("cancel",event=>{
+    if (saving) event.preventDefault();
+    else if (region || comment.value) paused=true;
+    else if (!staged) forget();
   });
+  dialog.addEventListener("close",()=>{start=undefined;});
 })();

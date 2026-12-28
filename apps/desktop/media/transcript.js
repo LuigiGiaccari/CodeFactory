@@ -565,8 +565,8 @@ function createDesktopTranscript(chat, openRestart) {
       const pattern=query.value && new RegExp(mode.value==="exact" ? "^"+literal+"$" : literal,"giu");
       const value=column.value;
       const rowMode=mode.value==="words";
-      const words=query.value.trim().split(/\s+/).filter(Boolean).map(term=>
-        /^\d+$/.test(term) ? new RegExp("(?<!\\d)"+term+"(?!\\d)","gu") : literalFindPattern(term));
+      const words=conversationSearchTerms(query.value).map(term=>
+        new RegExp(conversationLiteralSource(term,true),"giu"));
       groups=rowMode ? groupedTextMatches(grid,words,true) : pattern ? renderedTextMatches(grid,pattern,"td,th") : [];
       // A word query can span cells. A single-column count includes only
       // rows where all words occur in the same cell.
@@ -988,6 +988,7 @@ function createDesktopTranscript(chat, openRestart) {
     menu.setAttribute("role","group");
     menu.setAttribute("aria-label","Copy table format");
     trigger.popoverTargetElement = menu;
+    menu.addEventListener("toggle",()=>{if (menu.matches(":popover-open")) menu.scrollTop=0;});
     const {feedback,write} = clipboardFeedback();
     function spreadsheet(rows,indices) {
       return Array.from(rows ? [...grid.tHead.rows,...rows] : grid.rows,row =>
@@ -1135,6 +1136,7 @@ function createDesktopTranscript(chat, openRestart) {
     pickRows.type="button";
     function summarizePicks() {
       const hidden=[...picks].filter(row=>row.hidden).length;
+      for (const row of grid.tBodies[0].rows) row.toggleAttribute("data-picked",picks.has(row));
       pickRows.hidden=!grid.closest(".expanded-table");
       pickRows.disabled=!selectedColumns().length;
       pickRows.textContent=picks.size ? "Review "+picks.size+" picked"+(hidden ? " · "+hidden+" hidden" : "") : "Pick rows";
@@ -1150,7 +1152,12 @@ function createDesktopTranscript(chat, openRestart) {
         btn.onclick=onClick;
         return btn;
       };
-      const copy=read=>write(read(rows.filter(row=>picks.has(row)),chosen));
+      const copy=read=>{
+        const chosenRows=rows.filter(row=>picks.has(row));
+        const count=chosenRows.length, hidden=chosenRows.filter(row=>row.hidden).length;
+        const format=read===markdown ? "Markdown" : "Spreadsheet";
+        void write(read(chosenRows,chosen),format+" copied · "+count+(count===1 ? " row" : " rows")+" · "+hidden+" outside filter");
+      };
       const sheet=action("Copy for spreadsheet",()=>copy(spreadsheet)), source=action("Copy as Markdown",()=>copy(markdown));
       const preview=action("Preview picks",()=>{
         preview.setAttribute("aria-pressed",String(preview.getAttribute("aria-pressed")!=="true"));
@@ -1158,15 +1165,37 @@ function createDesktopTranscript(chat, openRestart) {
       });
       const close=action("Back to table",()=>dialog.close());
       const actions=element("div","expanded-table-tools");
-      actions.append(total,preview,sheet,source,close,feedback);
+      let removed=[];
+      const keep=action("",()=>{
+        removed=rows.filter(row=>row.hidden && picks.delete(row));
+        sync();
+        undo.focus();
+      });
+      const undo=action("Undo removal",()=>{
+        for (const row of removed) picks.add(row);
+        removed=[];
+        sync();
+        keep.focus();
+      });
+      actions.append(total,preview,keep,undo,sheet,source,close,feedback);
       const sync=()=>{
         summarizePicks();
+        preview.disabled=!picks.size;
+        if (!picks.size) preview.setAttribute("aria-pressed","false");
         const filtered=preview.getAttribute("aria-pressed")==="true";
         preview.textContent=filtered ? "Edit picks" : "Preview picks";
         const hidden=rows.filter(row=>row.hidden && picks.has(row)).length;
         total.textContent=picks.size+" picked"+(hidden ? " · includes "+hidden+" outside filter" : "");
         sheet.disabled=source.disabled=!picks.size;
-        for (const tr of body.rows) tr.hidden=filtered && !tr.querySelector("input").checked;
+        keep.hidden=!hidden;
+        keep.textContent="Keep matching picks · remove "+hidden;
+        undo.hidden=!removed.length;
+        feedback.textContent="";
+        for (const tr of body.rows) {
+          const check=tr.querySelector("input");
+          check.checked=picks.has(tr.source);
+          tr.hidden=filtered && !check.checked || tr.source.hidden && !check.checked;
+        }
       };
       head.append(element("th",null,"Source row"),...chosen.map(i=>element("th",null,columns[i].textContent)));
       for (const row of rows) {
@@ -1174,14 +1203,28 @@ function createDesktopTranscript(chat, openRestart) {
         const tr=body.insertRow(), label=element("label"), pick=element("input");
         pick.type="checkbox";
         pick.checked=picks.has(row);
-        pick.onchange=()=>{if (pick.checked) picks.add(row);else picks.delete(row);sync();};
+        tr.source=row;
+        pick.setAttribute("aria-label","Pick source row "+(Number(row.dataset.sourceRow ?? row.sectionRowIndex)+1));
+        pick.onchange=()=>{
+          if (pick.checked) picks.add(row);
+          else picks.delete(row);
+          removed=[];
+          sync();
+          if (tr.hidden) {
+            const available=Array.from(body.rows).filter(r=>!r.hidden);
+            const next=available.find(r=>r.rowIndex>tr.rowIndex) || available.at(-1);
+            (next?.querySelector("input") || close).focus();
+          }
+        };
         label.append(pick," "+(Number(row.dataset.sourceRow ?? row.sectionRowIndex)+1)+(row.hidden ? " · hidden" : ""));
         tr.insertCell().append(label);
         for (const i of chosen) tr.insertCell().textContent=row.cells[i]?.textContent;
       }
       dialog.setAttribute("aria-label","Pick rows to copy");
       sync();
-      dialog.append(actions,table);
+      const viewport=element("div","pick-viewport");
+      viewport.append(table);
+      dialog.append(actions,viewport);
       grid.closest("dialog").append(dialog);
       dialog.onclose=()=>{dialog.remove();pickRows.focus({preventScroll:true});};
       dialog.showModal();
@@ -1238,7 +1281,7 @@ function createDesktopTranscript(chat, openRestart) {
       for (const [format,matching,all,verb] of [["Spreadsheet",sheet,allSheet," for spreadsheet"],["Markdown",source,allSource," as Markdown"]]) {
         matching.textContent=format;
         matching.setAttribute("aria-label",label+verb);
-        all.textContent=rows ? format : "Copy"+verb;
+        all.textContent=rows ? format+" · all "+quantity(total) : "Copy"+verb;
         all.setAttribute("aria-label",(rows ? "Copy all "+quantity(total) : "Copy")+verb);
       }
     }

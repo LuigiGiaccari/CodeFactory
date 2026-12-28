@@ -269,6 +269,9 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await source.selectOption("title");
     await query.fill(archiveTitle);
     await page.locator("#sideSessionEmpty").getByText("No matching conversations.",{exact:true}).waitFor();
+    await page.locator("#sideCheckArchive").click();
+    await page.locator("#sideCheckArchive").filter({hasText:"1 archived match"}).waitFor();
+    assert.equal(await scope.inputValue(),"all");
     await page.locator("#sideIncludeArchived").click();
     assert.equal(await scope.inputValue(),"inclusive");
     await results.locator(".archived-match .side-archive-label").waitFor();
@@ -414,7 +417,9 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await findLog.fill("Exit 1");
     assert.equal(await page.locator("#reviewLogCount").innerText(),"1 command · 0 output lines");
     assert.match(await page.locator("#reviewCommandMatches").innerText(),/check-release.*Exit 1/);
+    assert.match(await page.locator("#reviewCommandPicker option:checked").innerText(),/Exit match/);
     await findLog.fill("check-release");
+    assert.match(await page.locator("#reviewCommandPicker option:checked").innerText(),/Name match/);
     assert.equal(await page.locator("#reviewLogCount").innerText(),"1 command · 0 output lines");
     await page.locator("#reviewCommandMatches button").filter({hasText:"check-release"}).waitFor();
     if (await page.locator("#reviewLogWord").isHidden()) await page.locator("#reviewLogOptions").click();

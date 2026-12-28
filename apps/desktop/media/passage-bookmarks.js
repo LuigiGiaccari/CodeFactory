@@ -78,7 +78,7 @@ function bookmarkMatches(fields,terms) {
   return terms.every(t=>fields.some(f=>f?.toLowerCase().includes(t.toLowerCase())));
 }
 
-function passageText(items,order,questions) {
+function passageBlocks(items,order,questions) {
   const ordered=order==="turn" ? [...items].sort((a,b)=>a.index-b.index || a.start-b.start) : items;
   const included=new Set();
   return ordered.map(item=>{
@@ -86,7 +86,11 @@ function passageText(items,order,questions) {
     const question=questions && item.prompt && !included.has(source) ? "Question · "+item.prompt+"\n" : "";
     included.add(source);
     return source+(item.label ? " · "+item.label : "")+"\n"+question+(item.excerpt||item.text);
-  }).join("\n\n");
+  });
+}
+
+function passageText(items,order,questions) {
+  return passageBlocks(items,order,questions).join("\n\n");
 }
 
 function createPassageBookmarks({by,chat,status,goTo}) {
@@ -140,9 +144,15 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     reset.hidden=!search.value && !picked;
     undoHidden.hidden=!priorSelections;
   }
+  const undoRemoval=by("undoPassageRemoval");
+  let customOrder=[], removed;
   function previewText() {
     copyNotice.textContent="";
-    const items=sort.value==="recent" ? active().filter(p=>selected.some(item=>samePassage(p,item))) :
+    const custom=sort.querySelector('[value="custom"]');
+    custom.disabled=!customOrder.length;
+    const manual=customOrder.map(entry=>selected.find(p=>samePassage(entry,p))).filter(Boolean);
+    const items=sort.value==="custom" ? manual.concat(selected.filter(p=>!manual.includes(p))) :
+      sort.value==="recent" ? active().filter(p=>selected.some(item=>samePassage(p,item))) :
       sort.value==="turn" ? [...selected].sort((a,b)=>a.index-b.index || a.start-b.start) : [...selected];
     const hidden=items.filter(p=>!visible(p)).length;
     sort.hidden=items.length<2;
@@ -151,27 +161,63 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     const current=Math.max(0,Math.min(editPassage.selectedIndex,items.length-1));
     editPassage.replaceChildren(...items.map((item,i)=>new Option((i+1)+". "+source(item)+" · "+(item.label || item.text).slice(0,42))));
     editPassage.selectedIndex=current;
+    const text=review.querySelector("pre");
+    const blocks=passageBlocks(items,sort.value,include.checked).map((value,index)=>{
+      const block=document.createElement("span");
+      block.textContent=value;
+      block.onclick=()=>{
+        if (window.getSelection()?.isCollapsed===false) return;
+        editPassage.selectedIndex=index;
+        editPassage.onchange();
+      };
+      return block;
+    });
+    text.replaceChildren(...blocks.flatMap((block,index)=>index ? ["\n\n",block] : [block]));
     editPassage.onchange=()=>{
       by("passageUp").disabled=editPassage.selectedIndex<=0;
       by("passageDown").disabled=editPassage.selectedIndex>=items.length-1;
+      blocks.forEach((block,index)=>block.setAttribute("aria-current",String(editPassage.selectedIndex===index)));
+      blocks[editPassage.selectedIndex]?.scrollIntoView({block:"nearest"});
     };
     editPassage.onchange();
     const amend=step=>{
       const from=editPassage.selectedIndex;
       const [item]=items.splice(from,1);
-      if (step) items.splice(from+step,0,item);
-      selected=items;
-      if (!items.length) {render();search.focus();return;}
-      if (step) sort.value="custom";
+      if (step) {
+        items.splice(from+step,0,item);
+        customOrder=items;
+        sort.value="custom";
+      } else {
+        removed={item,from,selection:selected.findIndex(p=>samePassage(p,item)),customOrder,order:sort.value};
+        selected=selected.filter(p=>!samePassage(item,p));
+      }
       editPassage.selectedIndex=from+step;
       previewText();
+      (selected.length ? editPassage : undoRemoval).focus();
+    };
+    undoRemoval.hidden=!removed;
+    undoRemoval.onclick=()=>{
+      if (!removed) return;
+      selected.splice(Math.max(0,removed.selection),0,removed.item);
+      customOrder=removed.customOrder;
+      sort.value=removed.order;
+      const from=removed.from;
+      removed=undefined;
+      previewText();
+      editPassage.selectedIndex=from;
+      editPassage.onchange();
       editPassage.focus();
     };
+    by("copyPassages").disabled=by("passageRemove").disabled=editPassage.disabled=!selected.length;
     by("passageUp").onclick=()=>amend(-1);
     by("passageDown").onclick=()=>amend(1);
     by("passageRemove").onclick=()=>amend(0);
-    review.querySelector("pre").textContent=passageText(items,sort.value,include.checked);
-    by("insertPassages").disabled=prompt.readOnly || prompt.disabled;
+    const destination=by("passageDestination"), marker=document.createElement("strong"), at=prompt.selectionEnd;
+    marker.textContent=" [Insert here] ";
+    const prefix=prompt.selectionStart!==at ? "After selection · " : "Draft · ";
+    destination.replaceChildren(prefix+(at>32 ? "…" : "")+prompt.value.slice(Math.max(0,at-32),at),marker,
+      prompt.value.slice(at,at+32)+(prompt.value.length>at+32 ? "…" : ""));
+    by("insertPassages").disabled=!selected.length || prompt.readOnly || prompt.disabled;
   }
   only.onclick=()=>{picked=!picked;render();};
   clear.onclick=()=>{
@@ -199,13 +245,15 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       reviewOptions=true;
     }
     previewText();
-    review.querySelector("pre").scrollTop=0;
+    editPassage.selectedIndex=0;
+    editPassage.onchange();
     (sort.hidden ? include : sort).focus();
   };
   by("backToPassages").onclick=()=>{
+    removed=undefined;
     render();
     list.scrollTop=scroll;
-    showSelected.focus({preventScroll:true});
+    (showSelected.disabled ? search : showSelected).focus({preventScroll:true});
   };
   by("insertPassages").onclick=()=>{
     if (prompt.disabled || prompt.readOnly || !selected.length) return;
@@ -240,6 +288,12 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     outside=undefined; picked=false; render();
   };
   document.addEventListener("keydown",event=>{
+    if (dialog.open && !review.hidden && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase()==="z") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (removed) undoRemoval.click();
+      return;
+    }
     if (dialog.open && !editing && (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase()==="f") {
       event.preventDefault(); event.stopPropagation();
       if (!review.hidden) by("backToPassages").click();
@@ -502,6 +556,8 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   }
   function show() {
     reviewOptions=false;
+    removed=undefined;
+    customOrder=[];
     priorSelections=undefined;
     selectionSession++;
     editing=undefined;

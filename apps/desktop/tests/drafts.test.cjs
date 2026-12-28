@@ -42,6 +42,21 @@ test("Drafts reads filenames and saved first messages without exposing primary s
   assert.ok(!(await store.summaries(known,false)).has("project.new"));
 });
 
+test("draft summaries distinguish saved excerpts from whole files without sharing the contents",async t=>{
+  const {draftAttachmentStore}=await import("../../../packages/engine/draft-attachments.js");
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-draft-ranges-")), workspace=path.join(tmp,"workspace");
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  await fs.mkdir(workspace);
+  const store=draftAttachmentStore(path.join(tmp,"settings"));
+  const items=new Map([[randomUUID(),{kind:"text",name:"entire.txt",text:"entire file"}],
+    [randomUUID(),{kind:"selection",name:"forecast.js",startLine:4,endLine:6,text:"four\nfive\nsix"}]]);
+  await store.save("ws.test",workspace,items,new Map());
+  const rows=await store.summaries(new Map([["ws.test",{workspace}]]),false);
+  const {files}=rows.get("ws.test");
+  assert.deepEqual(files.map(item=>item.range),[undefined,"lines 4–6"]);
+  assert.doesNotMatch(JSON.stringify(files),/entire file|four/);
+});
+
 test("combining draft changes keeps empty lines and excludes only gaps",()=>{
   const {alignDraftLines,mixDraftLines}=require("../media/drafts.js");
   const a="Keep\n\nSHIP\nnotes\n", b="Keep\nextra\n\nHOLD\nnotes\nend";

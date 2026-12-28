@@ -1815,8 +1815,10 @@ function conversationCitation(label,target) {
         return;
       }
       keepRecallEdit();
+      const draft=recall?.draft;
       restoreParkedDraft();
-      pastes.addQuote(text,index);
+      if (draft) selectDraftRange(draft.sourceCaret,draft.sourceCaret);
+      pastes.addQuote(text,index,undefined,draft && {links:context.links,scroll:draft.scroll});
     },
     showInChat(index,onReveal) {
       return goToReadingPosition({index,offset:12,promptOpen:true,onReveal});
@@ -2113,7 +2115,8 @@ function conversationCitation(label,target) {
     scheduleFormRevision=draft?.revision;
     updateScheduleDraft(item ? item.prompt : composerText());
     by("schedulePrompt").value=scheduleDraft;
-    by("scheduleAt").value=localScheduleTime(item?.nextAt ?? Math.ceil((Date.now()+20*60000)/60000)*60000);
+    const suggested=!editor && Number(by("manageSchedule").dataset.suggestedAt);
+    by("scheduleAt").value=localScheduleTime(item?.nextAt ?? (suggested || Math.ceil((Date.now()+20*60000)/60000)*60000));
     by("scheduleUntilCancelled").hidden=by("scheduleUntilCancelled").disabled=!item?.cron;
     by("scheduleTimeScope").value="next";
     by("scheduleFrequency").value=item?.remaining===null ? "open" : item?.remaining>1 ? "repeat" : "once";
@@ -2481,6 +2484,8 @@ function conversationCitation(label,target) {
     const model = requested || by("models").value;
     const incompatible = hasImages && imageRoutes && !checking && !unknown &&
       !(model ? imageRoutes.models.includes(model) : imageRoutes.profiles.includes(by("presets").value));
+    if (!editor) document.documentElement?.toggleAttribute?.("data-image-warning",!!imageRoutes &&
+      !(model ? imageRoutes.models.includes(model) : imageRoutes.profiles.includes(by("presets").value)));
     const warning = by("imageCompatibility");
     if (!needsEstimate) checkedImageDraft=false;
     else if (imageEstimate) checkedImageDraft=true;
@@ -3704,13 +3709,26 @@ function conversationCitation(label,target) {
       by("cost").textContent = "Conversation cost: " + m.cost.display;
     } else if (m.type==="reportTranscript" && m.conversationKey===reportingKey && m.ticket===transcriptTicket &&
         by("reportDialog").open && by("includeTranscript").checked) {
+      if (m.error) {
+        by("reportTranscriptSize").textContent=m.error;
+        return;
+      }
+      const previous=transcriptRevision;
       transcriptRevision=m.revision;
       localMessages=m.transcript || [];
-      by("reportFrom").max=by("reportTo").max=by("reportTo").value=String(localMessages.length);
-      by("reportFrom").value="1";
-      if (m.error) by("reportTranscriptSize").textContent=m.error;
-      else selectTranscript();
-      reportChanges();
+      if (previous && previous!==transcriptRevision) {
+        by("reportPicks").replaceChildren();
+        reportScope.value="pick";
+        by("reportCheckedOnly").checked=false;
+        by("reportPickFind").value="";
+        selectionChanged=true;
+      }
+      if (!previous || previous!==transcriptRevision) {
+        by("reportFrom").max=by("reportTo").max=by("reportTo").value=String(localMessages.length);
+        by("reportFrom").value="1";
+      }
+      reportScope.disabled=false;
+      reportScope.onchange();
     } else if (m.type === "reported" && m.conversationKey === reportingKey) {
       lastIssueUrl = "";
       reportStatus("");
@@ -3731,6 +3749,7 @@ function conversationCitation(label,target) {
     } else if (m.type === "reportError" && m.conversationKey === reportingKey) {
       savingReport=undefined;
       by("saveLocalReport").disabled = by("reviewReportIssue").disabled = false;
+      reportChanges();
       reportStatus(m.message);
     } else if (m.type === "troubleshooting" && m.conversationKey === reportingKey && by("reportDialog").open) {
       showDiagnostics(m);
@@ -3938,9 +3957,32 @@ function conversationCitation(label,target) {
       event.preventDefault();by("reportTranscriptPreview").open=true;reportFind.focus();reportFind.select();
     }
   });
+  let selectionChanged=false;
+  function filterPicks() {
+    const term=by("reportPickFind").value.trim().toLowerCase(), only=by("reportCheckedOnly").checked;
+    let visible=0;
+    Array.from(by("reportPicks").children).forEach((row,i)=>{
+      const m=localMessages[i], start=m.text.toLowerCase().indexOf(term);
+      const match=start>=0 || (i+1+" "+m.role).toLowerCase().includes(term);
+      row.hidden=!match || (only && !row.firstChild.checked);
+      if (!row.hidden) {
+        visible++;
+        const offset=Math.max(0,start-28);
+        row.lastChild.textContent=" "+(i+1)+" · "+m.role+" · "+(offset?"…":"")+m.text.slice(offset,offset+Math.max(80,term.length+40));
+      }
+    });
+    by("reportVisible").textContent=visible+" shown";
+  }
+  by("reportPickFind").oninput=by("reportCheckedOnly").onchange=filterPicks;
+  by("reportSwap").onclick=()=>{
+    const from=by("reportFrom"),to=by("reportTo");
+    [from.value,to.value]=[to.value,from.value];
+    selectTranscript();
+  };
   function selectTranscript() {
     const mode=reportScope.value, picks=by("reportPicks"), n=localMessages.length;
-    picks.hidden=mode!=="pick";
+    picks.hidden=by("reportPickTools").hidden=mode!=="pick";
+    if (!picks.hidden) filterPicks();
     by("reportRange").hidden=mode!=="range";
     const from=by("reportFrom"),to=by("reportTo");
     from.disabled=to.disabled=mode!=="range";
@@ -3950,6 +3992,11 @@ function conversationCitation(label,target) {
     included=localMessages.map((_,i)=>i).filter(i=>mode==="all" || (mode==="last" && i>=last) ||
       (mode==="range" && from.validity.valid && to.validity.valid && i+1>=start && i+1<=end) ||
       (mode==="pick" && chosen.has(i)));
+    const reverse=mode==="range" && start>end;
+    by("reportSwap").hidden=!reverse;
+    if (included.length) selectionChanged=false;
+    by("reportValidation").textContent=included.length?"":reverse?"First message must come before the last.":mode==="range"?
+      "Enter whole message numbers from 1 to "+n+".":selectionChanged?"Conversation changed. Choose messages again.":"Choose at least one message.";
     previewText=JSON.stringify(included.map(i=>localMessages[i]),null,2);
     by("reportTranscriptSize").textContent="Local transcript · "+included.length+" messages"+(mode==="all"?"":" of "+n)+" · "+
       new TextEncoder().encode(previewText).length.toLocaleString()+" bytes of JSON";
@@ -3971,7 +4018,8 @@ function conversationCitation(label,target) {
     by("reportVersions").replaceChildren(...entries.map(entry=>{
       const button=document.createElement("button");
       button.type="button";
-      button.textContent="Open · "+entry.when+" · "+(entry.includeTranscript?"With conversation":"No conversation")+" · "+entry.description.slice(0,86);
+      button.textContent="Open · "+entry.when+" · "+(entry.includeTranscript?entry.scope+" · "+entry.count+" messages":"No conversation")+
+        " · "+entry.path.split(/[\\/]/).pop().replace(/\.json$/i,"").slice(-10)+" · "+entry.description.slice(0,86);
       button.title=entry.path;
       button.onclick=()=>post("showReport",{conversationKey:reportingKey,previousPath:entry.path});
       return button;
@@ -3981,6 +4029,8 @@ function conversationCitation(label,target) {
   let savedReport,savingReport,transcriptTicket=0,transcriptRevision;
   const reportKey=()=>draftKey || reportingKey;
   function reportChanges() {
+    by("saveLocalReport").disabled=by("reviewReportIssue").disabled=!!savingReport ||
+      (by("includeTranscript").checked && (reportScope.disabled || !transcriptRevision || !included.length));
     const key=reportKey(), description=by("description").value.trim();
     const saved=savedReport?.key===key?savedReport:undefined;
     const changes=[];
@@ -4015,6 +4065,9 @@ function conversationCitation(label,target) {
     transcriptRevision=undefined;
     previewText="";included=[];localMessages=[];
     by("reportPicks").replaceChildren();reportScope.value="all";
+    selectionChanged=reportScope.disabled=by("reportCheckedOnly").checked=false;
+    by("reportPickFind").value=by("reportValidation").textContent="";
+    by("reportPickTools").hidden=by("reportSwap").hidden=true;
     by("reportRange").hidden=by("reportPicks").hidden=true;
     by("reportFrom").disabled=by("reportTo").disabled=true;
     by("reportHits").textContent="";
@@ -4028,10 +4081,11 @@ function conversationCitation(label,target) {
   });
   by("includeTranscript").onchange=()=>{
     const enabled=by("includeTranscript").checked;
-    resetReportPreview();
+    transcriptTicket++;
+    by("reportTranscriptPreview").hidden=!enabled;
     if (enabled) {
-      by("includeTranscript").checked=true;
-      by("reportTranscriptPreview").hidden=false;
+      reportScope.disabled=true;
+      by("reportTranscriptText").textContent="";
       by("reportTranscriptPreview").open=true;
       by("reportTranscriptSize").textContent="Preparing local preview…";
       post("previewReportTranscript",{conversationKey:reportingKey,ticket:transcriptTicket});
@@ -4162,7 +4216,7 @@ function conversationCitation(label,target) {
     const includeTranscript=by("includeTranscript").checked;
     if (includeTranscript && !transcriptRevision) return reportStatus("Wait for the local transcript preview or uncheck conversation text.");
     if (includeTranscript && !included.length) return reportStatus("Choose at least one message or uncheck conversation text.");
-    savingReport={key:reportKey(),description,includeTranscript,revision:transcriptRevision,selection:included.join(",")};
+    savingReport={key:reportKey(),description,includeTranscript,scope:reportScope.selectedOptions?.[0]?.text || reportScope.value,count:included.length,revision:transcriptRevision,selection:included.join(",")};
     by("saveLocalReport").disabled = by("reviewReportIssue").disabled = true;
     reportStatus("Saving local report…");
     post("report", { description, includeTranscript,...(includeTranscript && {transcriptRevision,transcriptIndices:included}),
@@ -4401,7 +4455,9 @@ function workflowUI(by,post) {
     batch=undefined;
     const label=by("treeTotals");
     label.textContent="";
+    for (const button of fileButtons) button.textContent=JSON.parse(button.dataset.change)[1];
     if (!allFiles.checked || !needle.value) return;
+    for (const button of fileButtons) button.append(" · Scanning…");
     const todo=fileButtons.slice(), found=new Set(), term=needle.value.toLowerCase();
     let omitted=0;
     label.textContent="Searching…";
@@ -4410,22 +4466,30 @@ function workflowUI(by,post) {
       const button=todo.shift();
       if (!button) {
         label.textContent=found.size+" of "+fileButtons.length+" files match"+(omitted?" · "+omitted+" incomplete":"");
-        by("treeEarlier").disabled=by("treeLater").disabled=!found.size && !matches.length;
+        batch.done=true;
+        batch.ticket=undefined;
+        if (!by("treeSourcePreview").hidden) focusMatch(currentMatch);
         return;
       }
       const [kind,path]=JSON.parse(button.dataset.change);
       const ticket=batch.ticket="search-"+(++batchId);
       batch.receive=m=>{
         if (m.error || m.notice || m.truncated) omitted++;
-        if (m.diff?.toLowerCase().includes(term)) found.add(button);
+        const text=(m.diff || "").toLowerCase();
+        let hits=0;
+        for (let i=text.indexOf(term);i>=0;i=text.indexOf(term,i+term.length)) hits++;
+        if (hits) found.add(button);
+        batch.counts.set(button,hits);
+        button.textContent=path+" · "+hits+(hits===1?" match":" matches")+(m.error || m.notice || m.truncated?" · Incomplete":"");
         next();
       };
       post("treeSourceDiff",{kind,path,ticket});
     }
-    batch={found};
+    batch={found,counts:new Map()};
     batchTimer=setTimeout(next,220);
   }
   function stepMatch(direction) {
+    if (batch && !batch.done) return;
     const next=currentMatch+direction;
     if (batch?.found.size && (next<0 || next>=matches.length)) {
       const index=fileButtons.indexOf(treeOpener), count=fileButtons.length;
@@ -4448,8 +4512,15 @@ function workflowUI(by,post) {
   function focusMatch(index) {
     const n=matches.length;
     currentMatch=n?(index+n)%n:0;
-    by("treeHits").textContent=needle.value?(n?currentMatch+1+" of "+n:"No matches"):"";
-    by("treeEarlier").disabled=by("treeLater").disabled=!n && !batch?.found.size;
+    let overall="";
+    if (batch?.done && n) {
+      const counts=fileButtons.map(button=>batch.counts.get(button) || 0);
+      const sum=values=>values.reduce((a,b)=>a+b,0);
+      const before=sum(counts.slice(0,fileButtons.indexOf(treeOpener)));
+      overall=" · Overall "+(before+currentMatch+1)+" of "+sum(counts);
+    }
+    by("treeHits").textContent=needle.value?(n?"This file "+(currentMatch+1)+" of "+n+overall:"No matches in this file"):"";
+    by("treeEarlier").disabled=by("treeLater").disabled=!!(batch && !batch.done) || (!n && !batch?.found.size);
     if (!n) {preview.textContent=sourceText;return;}
     const start=matches[currentMatch], end=start+needle.value.length;
     const mark=document.createElement("mark");
@@ -4469,7 +4540,7 @@ function workflowUI(by,post) {
   allFiles.onchange=()=>{indexPatches();focusMatch(currentMatch);};
   click("treeEarlier",()=>stepMatch(-1));
   click("treeLater",()=>stepMatch(1));
-  click("treeEditFilter",()=>{showSourceList();by("treePath").focus();});
+  click("treeEditFilter",()=>{showSourceList(true);by("treePath").focus();});
   click("treeFind",()=>{
     by("treeSearch").hidden=false;
     needle.focus();needle.select();
@@ -4495,19 +4566,22 @@ function workflowUI(by,post) {
     if (by("railDiffs")?.getAttribute("aria-expanded")!=="true") by("railDiffs")?.click();
   });
   click("treeRecheck",refreshTreeChanges);
-  function showSourceList() {
-    diffTicket++;batch=arriving=undefined;clearTimeout(batchTimer);positions.clear();
-    by("treeTotals").textContent="";
-    allFiles.checked=false;
-    by("treeSearch").hidden=true;
+  function showSourceList(keepSearch=false) {
+    diffTicket++;arriving=undefined;positions.clear();matches=[];sourceText="";
+    if (!keepSearch) {
+      batch=undefined;clearTimeout(batchTimer);
+      by("treeTotals").textContent="";
+      allFiles.checked=false;
+      needle.value="";
+      by("treeSearch").hidden=true;
+    }
     by("treeFilter").hidden=false;
-    needle.value="";sourceText="";
     by("treeSourcePreview").hidden=true;
     by("treeSourceText").textContent="";
     by("treeSourceList").hidden=false;
   }
   by("treeSourceBack").onclick=()=>{
-    showSourceList();
+    showSourceList(true);
     treeOpener?.focus();
   };
   function refreshTreeChanges() {
@@ -4533,7 +4607,7 @@ function workflowUI(by,post) {
   function sourceFiles(m) {
     lastSources=m;
     const selected=!by("treeSourcePreview").hidden && !by("treeSources").hidden && treeOpener?.dataset.change;
-    showSourceList();
+    showSourceList(true);
     const list=by("treeSourceList"), all=m.sources || [];
     const term=by("treePath").value.toLowerCase().trim(), type=by("treeKind").value;
     const sources=all.filter(entry=>(!type || type===entry.kind) && entry.path.toLowerCase().includes(term));
@@ -4567,6 +4641,9 @@ function workflowUI(by,post) {
           by("treeNext").disabled=position===fileButtons.length-1;
           by("treeFilter").hidden=true;
           sourceText="";
+          by("treeHits").textContent="";
+          by("treeEarlier").disabled=by("treeLater").disabled=true;
+          matches=[];
           by("treeSourceText").textContent="Loading diff…";
           by("treeSourceBack").focus();
           post("treeSourceDiff",{kind,path,ticket:++diffTicket});
@@ -4574,6 +4651,7 @@ function workflowUI(by,post) {
         list.append(button);
       }
     }
+    indexPatches();
     if (selected) Array.from(list.children).find(button=>button.dataset.change===selected)?.click();
     if (total>all.length) list.append((total-all.length)+" outside this workspace.");
   }
@@ -4674,15 +4752,18 @@ function workflowUI(by,post) {
     post("trees");
   });
   let requestedPath, rulesTicket=0, pinnedRules, currentRules;
+  const pinnedLookups=new Map();
+  let restoreLookup=false;
   const recentRules=new Map(), ruleQuery=by("ruleFind");
   const sourceKey=source=>JSON.stringify([source.kind,source.scope,source.path]);
   function compareRules() {
     const panel=by("ruleComparison");
     panel.replaceChildren();
+    by("ruleSide").hidden=!pinnedRules;
     by("rulePin").disabled=!currentRules || !!currentRules.error;
     by("rulePin").textContent=pinnedRules?"Unpin lookup":"Pin lookup";
     if (!currentRules) return;
-    if (pinnedRules) panel.append("Compared with "+(pinnedRules.lookup?.name || "current conversation"));
+    if (pinnedRules) panel.append("Pinned · "+(pinnedRules.lookup?.name || "current conversation")+" · Current · "+(currentRules.lookup?.name || "current conversation"));
     const sources=currentRules.sources;
     sources.forEach((source,index)=>{
       const label=by("ruleSources").children[index].querySelector("summary");
@@ -4693,16 +4774,27 @@ function workflowUI(by,post) {
     });
     pinnedRules?.sources.forEach((source,i)=>{
       const other=sources.find(s=>sourceKey(s)===sourceKey(source));
-      if (other && source.text===other.text) return;
+      const shared=other && source.text===other.text;
       const item=document.createElement("details"), title=document.createElement("summary"), pre=document.createElement("pre");
-      title.textContent=(other?"Earlier":"Removed")+" · "+(i+1)+" · "+source.path;
+      title.textContent=(shared?"Shared":other?"Changed":"Removed")+" · "+(i+1)+" · "+source.path;
       pre.textContent=source.text || "Text unavailable";
-      item.append(title,pre);panel.append(item);
+      pre.dataset.path=source.path;
+      item.append(title);
+      if (other && !shared) {
+        const words=document.createElement("div");
+        words.className="ruleWords";
+        compareSentences(words,source.text || "",other.text || "",["Pinned","Current"]);
+        item.append(words);
+      }
+      pre.hidden=!!other;
+      item.hidden=!!shared;
+      item.append(pre);panel.append(item);
     });
   }
   function showRules(m) {
     if (pinnedRules?.folder!==m?.folder && m) pinnedRules=undefined;
     currentRules=m?.error?undefined:m;
+    if (pinnedRules && currentRules?.folder) pinnedLookups.set(currentRules.folder,{pinnedRules,path:requestedPath});
     const select=by("ruleRecent");
     if (m?.folder) {
       let paths=recentRules.get(m.folder)||[];
@@ -4725,24 +4817,45 @@ function workflowUI(by,post) {
   let ruleHit=0;
   function findRule(step=0) {
     const term=ruleQuery.value.toLowerCase(), hits=[];
-    for(const pre of by("ruleSources").querySelectorAll("pre")) {
-      const original=pre.textContent, text=original.toLowerCase();
-      if (pre.firstElementChild) pre.textContent=original;
-      if (term) for(let i=text.indexOf(term);i>=0;i=text.indexOf(term,i+term.length)) hits.push({pre,i,original});
+    const scope=pinnedRules?by("ruleSide").value:"current";
+    for (const [side,id] of [["current","ruleSources"],["pinned","ruleComparison"]]) {
+      for (const pre of by(id).querySelectorAll("pre")) {
+        const original=pre.textContent, text=original.toLowerCase();
+        if (pre.firstElementChild) pre.textContent=original;
+        if (side==="pinned") {
+          const item=pre.parentElement;
+          item.hidden=item.firstChild.textContent.startsWith("Shared");
+          pre.hidden=item.hidden || !!item.querySelector(".ruleWords");
+        }
+        if (term && (scope==="both" || scope===side)) {
+          for (let i=text.indexOf(term);i>=0;i=text.indexOf(term,i+term.length)) hits.push({pre,i,original,side});
+        }
+      }
     }
     const count=hits.length;
     ruleHit=step && count?(ruleHit+step+count)%count:0;
     by("rulePrev").disabled=by("ruleNext").disabled=count<2;
-    by("ruleCount").textContent=term?(count?(ruleHit+1)+" of "+count:"No matches"):"";
+    by("ruleCount").textContent=term && !currentRules?"Waiting for lookup…":term?(count?(ruleHit+1)+" of "+count:"No matches"):"";
     if (!count) return;
-    const {pre,i,original}=hits[ruleHit], mark=document.createElement("mark");
+    const {pre,i,original,side}=hits[ruleHit], mark=document.createElement("mark");
+    by("ruleCount").textContent+=" · "+(side==="pinned"?"Pinned":"Current")+" · "+pre.dataset.path;
+    pre.hidden=pre.parentElement.hidden=false;
     mark.textContent=original.slice(i,i+term.length);
     pre.parentElement.open=true;
     pre.replaceChildren(original.slice(0,i),mark,original.slice(i+term.length));
     mark.scrollIntoView({block:"nearest"});
   }
   click("rulePrev",()=>findRule(-1));click("ruleNext",()=>findRule(1));
-  click("rulePin",()=>{pinnedRules=pinnedRules?undefined:currentRules;compareRules();});
+  click("rulePin",()=>{
+    if (pinnedRules) {pinnedLookups.delete(pinnedRules.folder);pinnedRules=undefined;}
+    else {
+      pinnedRules=currentRules;
+      pinnedLookups.set(currentRules.folder,{pinnedRules,path:requestedPath});
+    }
+    by("ruleSide").value="both";
+    compareRules();findRule();
+  });
+  by("ruleSide").onchange=()=>findRule();
   ruleQuery.oninput=()=>findRule();
   by("rulesDialog").addEventListener("keydown",event=>{
     if (event.ctrlKey && event.key.toLowerCase()==="f") {event.preventDefault();ruleQuery.focus();ruleQuery.select();}
@@ -4750,6 +4863,7 @@ function workflowUI(by,post) {
   });
   by("rulesDialog").addEventListener("close",()=>{pinnedRules=currentRules=undefined;ruleQuery.value="";by("ruleRecent").replaceChildren();});
     by("rulesPath").oninput=()=>{
+      restoreLookup=false;
       ++rulesTicket;
       requestedPath=undefined;
       by("ruleSources").replaceChildren();showRules();
@@ -4766,6 +4880,7 @@ function workflowUI(by,post) {
     post("rules",{path:requestedPath,rulesTicket:++rulesTicket});
   }
   click("rules",()=>{
+    restoreLookup=true;
     by("rulesPath").value="";
     open("rulesDialog");
     loadRules();
@@ -4791,6 +4906,13 @@ function workflowUI(by,post) {
       by("workflowState").textContent=[m.tree,m.state.compactionCount ? "Compactions: "+m.state.compactionCount : ""].filter(Boolean).join(" · ");
     } else if (m.type==="ruleSources") {
       if (!by("rulesDialog").open || (m.rulesTicket!==undefined && m.rulesTicket!==rulesTicket) || (m.inspectedPath!==undefined && m.inspectedPath!==requestedPath)) return;
+      if (restoreLookup) {
+        restoreLookup=false;
+        const entry=m.folder && pinnedLookups.get(m.folder);
+        pinnedRules=entry?.pinnedRules;
+        by("ruleSide").value="both";
+        if (entry?.path && entry.path!==requestedPath) return inspectPath(entry.path);
+      }
       const caption=by("rulesScope");
       if (caption) {
         caption.textContent=m.lookup ? m.lookup.name+(m.lookup.blocked?" · Blocked by file "+m.lookup.blocked:m.lookup.exists?" · Exists":" · Missing · Inherits from "+(m.lookup.parent==="."?"workspace root":m.lookup.parent)) : requestedPath;
@@ -4818,6 +4940,7 @@ function workflowUI(by,post) {
             const preview=document.createElement("details"), title=document.createElement("summary"), content=document.createElement("pre");
             title.textContent=source.truncated?"Preview included portion":"Preview instructions";
             content.textContent=source.text;
+            content.dataset.path=source.path;
             content.tabIndex=0;
             preview.append(title,content);
             item.append(preview);
