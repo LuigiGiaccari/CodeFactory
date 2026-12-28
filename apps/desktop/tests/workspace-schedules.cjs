@@ -127,7 +127,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     await query.fill("Build review "+clockAt(local.schedule.nextAt+45*60000));
     assert.equal(await rows.count(),0);
     await manager.locator("#scheduleOccurrence").selectOption("any");
-    assert.match(await first.innerText(),/Run 2/);
+    await first.getByRole("button",{name:/^Edit run 2 · /}).waitFor();
+    await first.getByRole("button",{name:"Edit series",exact:true}).waitFor();
     await manager.locator("#scheduleOccurrence").selectOption("next");
     await query.fill("delivery release");
     assert.equal(await rows.count(),1);

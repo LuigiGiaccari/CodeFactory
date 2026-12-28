@@ -2029,14 +2029,16 @@ function conversationActions(by,post,mailStore) {
     renderCommand();
     jobControls(jobPending);
   }
+  const jobInputs=()=>Array.from(argRows.querySelectorAll("input"));
   function renderCommand() {
     const preview=by("jobCommandPreview"), {command,args}=jobValues();
     preview.replaceChildren();
     if (chooseProgram) {preview.textContent="Choose Split command or Use literal program before review.";return;}
     if (!command.trim()) {preview.textContent=desktopJobs?"":"Enter a program.";return;}
-    const inputs=Array.from(argRows.querySelectorAll("input"));
+    const inputs=jobInputs();
     [command,...args].forEach((value,i)=>{
-      const part=document.createElement(i && inputs[i-1]===document.activeElement?"mark":"span");
+      const part=document.createElement("span");
+      if (i && inputs[i-1]===document.activeElement) part.className="job-highlight";
       part.textContent=formatJobCommand({command:value,args:[]});
       const role=!i?"Program":value.startsWith("-")?"Option":i>1 && args[i-2].startsWith("-")?"Value after "+args[i-2]:"Argument";
       part.title=role;
@@ -2129,8 +2131,16 @@ function conversationActions(by,post,mailStore) {
     if (event?.target===by("jobCommand")) literalJob=false;
     undoSplit=undefined;updateJobPreview();
   };
-  argRows.addEventListener("focusin",renderCommand);
-  argRows.addEventListener("focusout",renderCommand);
+  // The preview is also the disclosure target. Replacing the clicked span on blur
+  // would interrupt the pointer event before the disclosure receives the click.
+  function focusArgument(event) {
+    const index=event.type==="focusin"?jobInputs().indexOf(event.target):-1;
+    by("jobCommandPreview").querySelectorAll("span").forEach((part,i)=>{
+      part.classList.toggle("job-highlight",index>=0 && i===index+1);
+    });
+  }
+  argRows.addEventListener("focusin",focusArgument);
+  argRows.addEventListener("focusout",focusArgument);
   click("jobLiteral",()=>{literalJob=true;updateJobPreview();});
   if (window.codefactory?.pickJobFolder) {
     by("jobBrowseFolder").hidden=false;

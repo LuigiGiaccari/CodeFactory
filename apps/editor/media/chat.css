@@ -642,3 +642,4 @@ input.resource-switch:checked { background:var(--accent,var(--vscode-button-back
 .ruleWords del {background:rgba(222,60,55,.2)}
 #reportPickTools #reportPickFind {flex:1 1 14em;min-width:0}
 #reportPickTools {gap:.6em}
+#jobCommandPreview .job-highlight {background:Mark;color:MarkText;border-radius:2px}
