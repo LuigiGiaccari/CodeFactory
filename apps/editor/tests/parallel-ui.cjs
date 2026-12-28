@@ -221,7 +221,14 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     await text.fill("Draft reply to the sender");
     await address.selectOption("");
     assert.equal(await text.inputValue(),"Draft for another conversation");
-    if (separateComposer) await compose.click();
+    if (separateComposer) {
+      await compose.click();
+      await recipient.locator("#mailSentToggle").click();
+      assert.equal(await recipient.locator("#mailSentToggle").getAttribute("aria-pressed"),"true");
+      assert.ok(await recipient.locator(".mail-subject").isVisible());
+      await recipient.locator("#mailInboxToggle").click();
+      assert.equal(await text.inputValue(),"Draft for another conversation");
+    }
     const resumeReply=recipient.locator("#inbox article").filter({hasText:note}).getByRole("button",{name:/^Continue reply to /});
     assert.match(await resumeReply.innerText(),/Reply draft/);
     await resumeReply.click();

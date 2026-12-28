@@ -144,7 +144,7 @@ for (const client of ["editor","desktop"]) test(client+" keeps reopened Git revi
       coverage:{reviewed:1,changes:1,hunks:1,partial:0,skipped:0}});
     assert.equal(run.disabled,false);
     if (client==="desktop") {
-      assert.equal(ui.get("gitReviewSummary").textContent,"1 of 1 patch ready");
+      assert.equal(ui.get("gitReviewSummary").textContent,"1 ready");
       assert.equal(ui.get("gitReviewAllowance").hidden,true);
       assert.equal(ui.get("gitReviewIncluded").textContent,"1 hunk · ~450 input tokens");
       assert.equal(ui.get("gitReviewDeferred").hidden,true);
@@ -227,10 +227,10 @@ test("Desktop shows one directory heading for each visible group of Git changes"
   path.value="src/t";
   path.oninput();
   assert.deepEqual(visible(),["src/",undefined]);
-  assert.equal(ui.get("gitReviewFiles").children[1].dataset.groupLabel,"src/ · Staged · 4 of 4 selected · 4 ready · 2 visible");
+  assert.equal(ui.get("gitReviewFiles").children[1].dataset.groupLabel,"src/ · Staged · 2 here · 2 selected outside filter · Folder · 4 of 4 selected · 4 ready");
   path.value="src/th";
   path.oninput();
-  assert.deepEqual(visible(),["src/ · 4 of 4 selected · 4 ready · 1 visible"]);
+  assert.deepEqual(visible(),["src/ · 1 here · 3 selected outside filter · Folder · 4 of 4 selected · 4 ready"]);
   assert.equal(ui.get("gitReviewFiles").children[2].children[1].hidden,false);
   ui.click("closeGitReview");
 });
@@ -249,7 +249,7 @@ test("Desktop directory scope includes partial and deferred files hidden by a fi
   assert.equal(rows[2].children.at(-1).hidden,false);
   path.value="one.js";
   path.oninput();
-  assert.match(rows[0].dataset.directory,/1 ready · 1 partial · 1 deferred · 1 visible/);
+  assert.match(rows[0].dataset.directory,/1 here · 2 selected outside filter · Folder · 3 of 3 selected · 1 ready · 1 partial · 1 deferred/);
   assert.equal(ui.get("runGitReview").textContent,"Review 2 ready patches");
   assert.ok(rows.every(row=>row.children[0].checked));
   ui.click("closeGitReview");
@@ -378,10 +378,10 @@ test("Desktop shows the effective Git input allowance and the limits blocking se
         {id:"outside",scope:"staged",path:"c.txt",selected:true,hunks:0,limitReason:reason}
       ],coverage:{reviewed:1,changes:2,hunks:1,partial:0,skipped:1}});
     assert.equal(ui.get("gitReviewDeferred").textContent,"1 deferred · "+reason.toLowerCase());
-    assert.match(ui.get("gitReviewIncluded").textContent,/450 of 740 input tokens/);
+    assert.match(ui.get("gitReviewOther").textContent,/450 of 740 input tokens/);
     const meter=ui.get("gitReviewAllowance");
     assert.deepEqual([meter.hidden,meter.value,meter.max],[false,450,740]);
-    assert.match(ui.get("gitReviewIncluded").textContent,/290 free/);
+    assert.match(ui.get("gitReviewIncluded").textContent,/290 tokens free/);
     assert.equal(meter.dataset.limited,"true");
     const skipped=ui.get("gitReviewFiles").children[1];
     let revealed=false;
@@ -428,7 +428,7 @@ test("Desktop distinguishes deferred, unavailable and partial Git changes in the
       {id:"blocked",scope:"staged",path:"d.txt",selected:false,blocked:true,hunks:0,reason:"private or unsupported path"}
     ],coverage:{reviewed:1,changes:5,hunks:1,partial:1,skipped:4}});
   const summary=ui.get("gitReviewSummary"), rows=ui.get("gitReviewFiles").children;
-  assert.equal(summary.textContent,"1 of 2 patches ready");
+  assert.equal(summary.textContent,"1 ready");
   assert.equal(ui.get("runGitReview").textContent,"Review 1 ready patch");
   assert.deepEqual(rows[0].children[2].children.map(part=>part.textContent || part),["a.txt","src/"]);
   assert.equal(rows[0].children[4].textContent,"1 of 2 hunks");
@@ -591,7 +591,7 @@ test("Git batches prioritize deferred files, retain explicit exclusions and rest
   ui.click("gitReviewDeferred");
   assert.equal(ui.get("gitReviewDeferred").textContent,"1 deferred");
   assert.equal(ui.get("gitReviewNextBatch").textContent,"Preview 1 deferred patch");
-  assert.match(ui.get("gitReviewFiles").children[1].dataset.groupLabel,/^Repository root · Unstaged .*1 visible/);
+  assert.match(ui.get("gitReviewFiles").children[1].dataset.groupLabel,/^Repository root · Unstaged · 1 here · 1 selected outside filter · Folder · 2 of 3 selected/);
   assert.deepEqual(ui.get("gitReviewFiles").children.map(item=>item.hidden),[true,false,true]);
   ui.click("gitReviewNextBatch");
   assert.deepEqual([...ui.sent.at(-1).selection],["b"]);

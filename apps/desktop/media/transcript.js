@@ -20,10 +20,21 @@ async function refreshDesktopBranchChecks(button, result) {
   finally { button.disabled = false; }
 }
 
-// Decorate only literal verdicts. Leave links, code, prose and the text
-// used by search and both clipboard formats untouched.
-function decorateDesktopVerdict(cell, heading) {
+// Keep links, code, prose and the text used by search and both clipboard
+// formats untouched when adding visual cues to plain values.
+function decorateDesktopCell(cell, heading) {
   if (heading.hasAttribute("data-column-group")) cell.dataset.columnGroup="";
+  // The Markdown scanner can tag a clock like 10:30 as file “10” line 30.
+  // Discard only that tentative link in a complete plain timestamp.
+  if (cell.childElementCount && cell.querySelector(":not(span[data-reply-path])")) return;
+  const stamp=/^((?:[A-Za-z]{3} \d{1,2}|\d{4}-\d{2}-\d{2})\s+)(\d{1,2}:\d{2}(?::\d{2})?(?: (?:AM|PM|UTC|GMT))?)$/u.exec(cell.textContent);
+  if (stamp) {
+    const date=document.createElement("span");
+    date.className="table-date";
+    date.textContent=stamp[1];
+    cell.replaceChildren(date,stamp[2]);
+    return;
+  }
   if (cell.childElementCount || !/^(?:result|status)$/i.test(heading.textContent.trim())) return;
   const value = cell.textContent.trim().toLowerCase();
   if (["pass","passed","review","fail","failed"].includes(value))
@@ -493,9 +504,15 @@ function createDesktopTranscript(chat, openRestart) {
     function arrangeActions() {
       if (menu.matches(":popover-open")) menu.hidePopover();
       more.hidden=!compact.matches;
-      (compact.matches ? menu : navigation).append(resetView);
+      if (compact.matches) menu.prepend(read,resetView);
+      else {
+        toggle.after(read);
+        navigation.append(resetView);
+      }
     }
-    resetView.addEventListener("click",()=>menu.hidePopover());
+    for (const action of [resetView,read]) action.addEventListener("click",()=>{
+      if (menu.matches(":popover-open")) menu.hidePopover();
+    },{capture:true});
     menu.append(element("small",null,"↑ ↓ Select row · Enter to read"));
     navigation.append(more,menu);
     arrangeActions();
@@ -883,7 +900,7 @@ function createDesktopTranscript(chat, openRestart) {
       grid.style.clipPath=clip;
       const visible=left ? first : 1;
       const label=pinned.length>18 ? pinned.slice(0,17)+"…" : pinned;
-      const text=(left ? label+" pinned · " : "Cols ")+
+      const text=(left ? label+" pinned · " : "")+(visible ? "Cols " : "")+
         (visible ? visible+(last>visible ? "–"+last : "") : "Partial column")+" of "+columns.length;
       if (rangeText.data!==text) rangeText.data=text;
       range.title=left ? pinned+" stays pinned while scrolling" : "";
@@ -1459,6 +1476,7 @@ function createDesktopTranscript(chat, openRestart) {
       invocation.append(element("span","",argv[0]));
       if (argv.length>1) {
         const middle=argv.slice(1,-1).join(" ");
+        if (middle) invocation.dataset.middle="";
         const tail=element("span"), argument=element("bdi",null,argv.at(-1));
         argument.dir="ltr";
         tail.append(argument);
@@ -1519,7 +1537,7 @@ function createDesktopTranscript(chat, openRestart) {
         show.type="button";
         show.title="Raw output";
         show.setAttribute("aria-label",show.title);
-        show.append(sidebarGlyph("icon-terminal"),element("span","","Raw output"),sidebarGlyph("icon-chevron-down"));
+        show.append(element("span","work-raw-prefix","Raw "),element("span","","Output"),sidebarGlyph("icon-chevron-down"));
         show.setAttribute("aria-expanded","false");
         show.onclick=()=>{
           raw.hidden=!raw.hidden;
@@ -1546,8 +1564,9 @@ function createDesktopTranscript(chat, openRestart) {
       let target=failures[0];
       target.id="work-failure-"+ ++nextFailureId;
       target.tabIndex=-1;
-      const jump=element("button","work-failures",failures.length+" failed");
-      jump.append(element("span","work-detail",failures.length===1 ? " command" : " commands"));
+      const jump=element("button","work-failures",failures.length>1 ? failures.length+" failed" : "");
+      jump.setAttribute("aria-label",failures.length===1 ? "1 failed command" : failures.length+" failed commands");
+      if (failures.length===1) jump.classList.add("single-failure");
       jump.type="button";
       jump.title="Jump to the first failed command and its recorded output";
       jump.setAttribute("aria-controls",target.id);
@@ -1737,7 +1756,7 @@ function createDesktopTranscript(chat, openRestart) {
     } else {
       body.classList.add("reply-markdown");
       const markdown = markdownReply(body, {
-        fileReference, codeBlock, tableControls, decorateCell:decorateDesktopVerdict, headingOffset:2,
+        fileReference, codeBlock, tableControls, decorateCell:decorateDesktopCell, headingOffset:2,
       });
       // The rendered DOM drops Markdown delimiters and contains UI labels.
       // Preserve the original stream, including its line endings, for copying.

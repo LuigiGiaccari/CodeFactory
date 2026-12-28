@@ -110,11 +110,11 @@ module.exports = async function verifyPasteAndFilters(page) {
   await favorite.click();
   await match.getByRole("button",{name:"Favorite Quick edit",pressed:true}).waitFor();
   const filter = name => filters.getByRole("button",{name,exact:true});
-  for (const name of ["Free","Favorites","Fits this draft"]) await filter(name).click();
+  for (const name of ["Free","Starred only","Fits this draft"]) await filter(name).click();
   assert.ok(await filters.evaluate(group=>[...group.querySelectorAll("button[data-filter]")].every(button=>
     (getComputedStyle(button,"::before").visibility==="visible")===(button.getAttribute("aria-pressed")==="true")
   )),"Every selected model filter has a visible check");
-  for (const name of ["Free","Favorites","Fits this draft"]) assert.equal(await filter(name).getAttribute("aria-pressed"),"true");
+  for (const name of ["Free","Starred only","Fits this draft"]) assert.equal(await filter(name).getAttribute("aria-pressed"),"true");
   const ids = () => page.locator("#modelList li").evaluateAll(rows=>rows.map(row=>row.dataset.model));
   assert.deepEqual(await ids(),["quick-edit"]);
   assert.equal(await page.locator("#modelMatchCount").textContent(),"1 model");
@@ -130,7 +130,7 @@ module.exports = async function verifyPasteAndFilters(page) {
   await page.locator("#modelClearSearch").click();
   assert.ok((await ids()).length>1);
   assert.equal(await page.locator("#modelMatchCount").textContent(),(await ids()).length+" models");
-  assert.equal(await filter("Favorites").getAttribute("aria-pressed"),"false");
+  assert.equal(await filter("Starred only").getAttribute("aria-pressed"),"false");
   assert.equal(await filter("Fits this draft").getAttribute("aria-pressed"),"false");
   await match.getByRole("button",{name:"Favorite Quick edit",pressed:true}).click();
   await match.getByRole("button",{name:"Favorite Quick edit",pressed:false}).waitFor();

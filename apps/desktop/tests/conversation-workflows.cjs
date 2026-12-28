@@ -167,8 +167,9 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     }),"Two Git markers fit without a long status label");
     assert.ok(await marker.evaluate(icon=>icon.parentElement.lastElementChild===icon));
   }
-  assert.ok((await changedRow.locator(".tree-change svg").last().boundingBox()).x<
-    (await newRow.locator(".tree-change svg").boundingBox()).x,"Untracked files have a distinct status column");
+  const mixedEnd=await changedRow.locator(".tree-change svg").last().boundingBox();
+  const singleEnd=await newRow.locator(".tree-change svg").boundingBox();
+  assert.ok(Math.abs(mixedEnd.x-singleEnd.x)<2,"Each file uses only the status slots it needs");
   const treePreview=page.locator("#sideFilePreview");
   await changedRow.press("Shift+F10");
   const treeLocation=page.locator('#treeCommands [data-command="location"]');
@@ -184,7 +185,10 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.keyboard.press("Escape");
   const marks=page.locator("#readerChanges button");
   await marks.nth(1).waitFor();
-  assert.deepEqual(await page.locator(".reader-key:visible").allTextContents(),["Staged","Unstaged"]);
+  const keys=page.locator(".reader-key:visible");
+  assert.deepEqual(await keys.evaluateAll(rows=>rows.map(row=>row.dataset.kind)),["staged","unstaged"]);
+  await keys.last().getByRole("button",{name:"Next unstaged change in loaded lines"}).click();
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.kind),"unstaged");
   assert.ok(await marks.evaluateAll(nodes=>{
     const staged=nodes.find(node=>node.dataset.kind==="staged");
     const unstaged=nodes.find(node=>node.dataset.kind==="unstaged");
@@ -484,6 +488,10 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   assert.equal(await page.locator("#rulesScope").textContent(),catalog.target+" · Exists");
   const source=page.locator("#ruleSources li").filter({hasText:"catalog/AGENTS.md"}).first();
   assert.ok(await page.locator("#rulesFolder").isVisible());
+  assert.equal(await page.locator(".rule-source-heading + #ruleSources").count(),1);
+  await page.locator(".rule-search summary").click();
+  assert.ok(await page.locator("#ruleFind").isVisible());
+  await page.locator(".rule-search summary").click();
   assert.ok(await source.locator("svg").isVisible());
   assert.ok(await source.locator("span").isVisible());
   assert.ok(await page.locator("#closeRules svg").isVisible());

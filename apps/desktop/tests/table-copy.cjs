@@ -188,7 +188,7 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
     const scroller=document.querySelector("#chat .reply-table[data-more-left]");
     return scroller && scroller.querySelector(".table-range").textContent!==text;
   },firstRange);
-  assert.match(await range.innerText(),/pinned · .+ of 5/);
+  assert.match(await range.innerText(),/pinned · (?:Cols \d+(?:–\d+)?|Partial column) of 5/);
   assert.ok(await range.locator("svg").isVisible());
   const aligned=await region.evaluate(wrapper=>wrapper.scrollLeft);
   await region.getByRole("button",{name:"Expand table"}).click();
@@ -311,14 +311,18 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await dialog.waitFor({state:"detached"});
   assert.ok(await expand.evaluate(el=>document.activeElement===el));
   assert.equal(await region.locator("tbody tr").count(),50);
-  const results="| Notes | Result | Status |\n| --- | --- | --- |\n| Pass | Pass | Review |\n| Review | Failed | Needs review |\n| Fail | `Pass` | 0.01 |";
+  const results="| Notes | Result | Status |\n| --- | --- | --- |\n| Pass | Pass | Review |\n| Review | Failed | Needs review |\n| Fail | `Pass` | 0.01 |\n| Dec 23 10:30 | 2026-12-24 03:10 | `Dec 23 21:00` |";
   await emit({type:"clear"},{type:"running"},{type:"delta",text:results},{type:"finished"});
-  await region.locator("tbody tr").nth(2).waitFor();
+  await region.locator("tbody tr").nth(3).waitFor();
+  assert.deepEqual(await region.locator(".table-date").allTextContents(),["Dec 23 ","2026-12-24 "],
+    "Date styling preserves both sides of midnight and skips inline code");
+  assert.equal(await region.locator("tbody tr").last().locator("td > span[data-reply-path]").count(),0,
+    "The hours in a clock value must not become a file link");
   assert.deepEqual(await region.locator("td[data-verdict]").evaluateAll(cells=>cells.map(cell=>[cell.dataset.verdict,cell.textContent])),
     [["pass","Pass"],["review","Review"],["fail","Failed"]],"Only explicit verdicts in result columns get an icon");
   await region.getByRole("button",{name:"Copy table",exact:true}).press("Space");
   await region.getByRole("button",{name:"Copy for spreadsheet",exact:true}).click();
   await region.getByText("Copied",{exact:true}).waitFor();
-  assert.equal(await readClipboard(),"Notes\tResult\tStatus\r\nPass\tPass\tReview\r\nReview\tFailed\tNeeds review\r\nFail\tPass\t0.01");
+  assert.equal(await readClipboard(),"Notes\tResult\tStatus\r\nPass\tPass\tReview\r\nReview\tFailed\tNeeds review\r\nFail\tPass\t0.01\r\nDec 23 10:30\t2026-12-24 03:10\tDec 23 21:00");
   console.log("Table copy preserved spreadsheet cells and original Markdown for each table by mouse and keyboard.");
 };

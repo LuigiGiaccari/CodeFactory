@@ -41,7 +41,7 @@ async function verify({app,page,root,calls,waitIdle}) {
   const stack=page.getByRole("button",{name:"3 files",exact:true});
   await stack.waitFor();
   assert.equal(await stack.locator("#draftItemsCount").innerText(),"3 files");
-  assert.equal(await stack.locator("#draftFileOthers").innerText(),"+2");
+  assert.doesNotMatch(await stack.locator("#draftFileOthers").textContent(),/^\+/);
   assert.ok((await stack.getAttribute("title")).includes(names[2]));
   assert.ok(await stack.locator(".file-share").isHidden());
   await stack.click();
@@ -82,8 +82,9 @@ async function verify({app,page,root,calls,waitIdle}) {
   assert.ok(await page.locator("#draftFileNames").isHidden());
   const largest=await share.evaluate(part=>part.closest(".attachment-chip").querySelector(".attachment-open").dataset.hint);
   await page.locator("#draftItemsToggle").click();
-  assert.equal(await page.locator("#draftFileOthers").innerText(),"+3");
-  assert.equal(await page.locator("#draftFileNames").innerText(),names.find(name=>largest.includes(name)));
+  const dominates=Math.max(...costs)>total/2;
+  assert.equal(await page.locator("#draftFileOthers").textContent(),dominates ? Math.round(100*Math.max(...costs)/total)+"%" : "");
+  assert.equal(await page.locator("#draftFileNames").textContent(),dominates ? names.find(name=>largest.includes(name)) : "");
   await page.locator("#draftItemsToggle").click();
   await page.locator("#openInsights").click();
   const sources=page.locator("#draftTokenSources");

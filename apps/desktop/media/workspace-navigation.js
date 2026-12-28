@@ -80,6 +80,17 @@ if (typeof module !== "undefined") module.exports = {workspaceJumpEntries,worksp
 function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
   const dialog = by("workspaceJumpDialog"), input = by("workspaceJumpInput"), list = by("workspaceJumpList");
   const status = by("workspaceJumpStatus"), hint=by("workspaceJumpHint"), outcome=by("jumpOutcome");
+  const location=by("workspaceJumpLocation"), path=location.querySelector("details");
+  const actions={filter:"Open saved filter",archive:"Preview archive",section:"Reveal section",project:"Open project"};
+  function shortcut(keys,action) {
+    const label=document.createElement("span"), key=document.createElement("kbd");
+    key.textContent=keys;
+    label.append(key," "+action);
+    hint.append(label);
+  }
+  path.ontoggle=()=>{
+    if (path.open) list.children[selected]?.scrollIntoView({block:"nearest"});
+  };
   let entries = [], matches = [], groups = [], selected = 0, request = 0, loaded = false, highlight;
   function select(index,scroll) {
     if (!matches.length) return;
@@ -89,17 +100,19 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
     const item = list.children[selected];
     item.setAttribute("aria-selected","true");
     input.setAttribute("aria-activedescendant",item.id);
-    const {row,kind}=matches[selected],folder=row.folder;
-    hint.textContent=kind==="filter" ? "Enter to open saved filter" : kind==="archive" ? "Enter to preview archived chat" : kind==="section" ? "Enter to reveal section" :
-      kind==="project" ? "Enter to open project" : row.windowId ? "Enter to switch" :
-      "Enter to switch · "+(api.platform.startsWith("macOS") ? "⌘" : "Ctrl+")+"Enter to open or focus a separate chat tab";
+    const {row,kind,group,caption}=matches[selected],folder=row.folder;
+    hint.replaceChildren();
+    shortcut("Enter",actions[kind] || "Switch here");
+    if (kind==="chat" && !row.windowId)
+      shortcut(api.platform.startsWith("macOS") ? "⌘Enter" : "Ctrl+Enter","Open or focus tab");
     status.textContent = matches.length+(matches.length===1 ? " result" : " results");
-    if (folder) {
-      const path=document.createElement("details"), summary=document.createElement("summary");
-      summary.textContent="Full path";
-      path.append(summary,folder);
-      status.append(path);
-    }
+    // Keep the disclosure outside the listbox. A disclosure inside a list
+    // option would share its activation target and lose keyboard semantics.
+    location.hidden=false;
+    location.firstElementChild.textContent=folder ? [group,caption].filter(Boolean).join(" / ") : group || "Workspace";
+    path.hidden=!folder;
+    path.lastElementChild.textContent=folder || "";
+    if (!folder) path.open=false;
     if (scroll) item.scrollIntoView({block:"nearest"});
   }
   function choose(index,openInTab=false) {
@@ -125,8 +138,8 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
       item.setAttribute("aria-label",item.title);
       // Chats start with a location heading. Give project-first results the
       // same inset so filtering cannot move the first title under the pointer.
-      if (groups[index].heading) item.dataset.group = groups[index].heading;
-      else if (index===0) item.dataset.group = "Workspace";
+      if (groups[index].heading && (index || groups.slice(1).some(group=>group.heading)))
+        item.dataset.group = groups[index].heading;
       appendSearchHighlights(title,entry.title,highlight);
       detail.textContent = groups[index].caption;
       const body=document.createElement("div");
@@ -154,6 +167,8 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
       return title === query ? 0 : title.startsWith(query) ? 1 : title.includes(query) ? 2 : 3;
     };
     hint.textContent="";
+    location.hidden=true;
+    path.open=false;
     matches = entries.filter(entry=>outcome.value==="title" ? parts.every(part=>entry.title.toLowerCase().includes(part)) :
       (!outcome.value || entry.outcome===outcome.value) && parts.every(part=>entry.search.includes(part))).sort((a,b)=>
       rank(a)-rank(b) || Number(b.kind==="project")-Number(a.kind==="project") ||

@@ -192,6 +192,14 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   const firstTop=(await firstTitle.boundingBox()).y;
   await input.fill("Archived handoff");
   assert.equal((await firstTitle.boundingBox()).y,firstTop);
+  const disclosure=page.locator("#workspaceJumpLocation summary");
+  const fullPath=page.locator("#workspaceJumpLocation details > div");
+  assert.equal(await fullPath.isVisible(),false);
+  await disclosure.click();
+  assert.equal(await fullPath.isVisible(),true);
+  assert.equal(path.basename(await fullPath.innerText()),"delivery");
+  await disclosure.click();
+  assert.equal((await firstTitle.boundingBox()).y,firstTop);
   await input.fill("Delivery");
   assert.equal(await page.locator("#workspaceJumpList [aria-selected=true] strong mark").innerText(),"Delivery");
   assert.notEqual(await page.locator("#workspaceJumpList [aria-selected=true] strong mark").evaluate(

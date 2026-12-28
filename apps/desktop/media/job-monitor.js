@@ -383,7 +383,18 @@ if (typeof document !== "undefined") (() => {
         badge.className="turn-job-state";
         const command=document.createElement("code");
         command.id="turn-job-command-"+job.id;
-        command.textContent=formatJobCommand(job);
+        // Keep flags and hyphenated verbs intact. Preserve every original
+        // character for copying and add soft wrap opportunities in long paths.
+        const text=formatJobCommand(job);
+        for (const token of text.split(/(\s+)/u)) {
+          if (!token || /^\s/u.test(token)) { command.append(token); continue; }
+          const word=document.createElement("span");
+          for (const part of token.split(/(?<=[/\\])/u)) {
+            if (word.firstChild) word.append(document.createElement("wbr"));
+            word.append(part);
+          }
+          command.append(word);
+        }
         const disclosure=document.createElement("button");
         disclosure.type="button"; disclosure.className="turn-job-toggle";
         disclosure.setAttribute("aria-label","Background job command");

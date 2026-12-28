@@ -85,7 +85,9 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   await input.fill("examples/"+name+":9000");
   await page.locator("#quickOpenPreviewStatus").filter({hasText:"Available lines 1–8100"}).waitFor();
   assert.match(await options.first().locator("strong small").innerText(),/unavailable/);
-  assert.ok(await page.locator("#quickOpenFile").isVisible());
+  assert.ok(await page.locator("#quickOpenFile").isHidden());
+  assert.equal(await page.locator("#quickOpenLast").innerText(),"Go to line 8100");
+  assert.match(await page.locator(".quick-open-action").innerText(),/Open file/);
   assert.equal(await input.inputValue(),"examples/"+name+":9000");
   await page.locator("#quickOpenLast").click();
   await target.filter({hasText:"Line 8100 in examples/"+name}).waitFor();

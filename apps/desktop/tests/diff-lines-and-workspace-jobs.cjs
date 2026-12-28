@@ -133,7 +133,9 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     const find=page.locator("#projectDiffQuery"), findScope=page.locator("#projectDiffFindScope");
     const hits=page.locator("#projectDiffMatchCount");
     await page.locator("#projectDiffFindToggle").click();
+    await page.locator('#diffFindOptions[aria-expanded=false]').click();
     await findScope.selectOption("added");
+    assert.equal(await page.locator("#diffFindOptions").innerText(),"Added");
     await find.fill("west");
     await hits.getByText("1 of 1",{exact:true}).waitFor();
     await page.locator("#projectDiffReview button.diff-new-line").first().click();

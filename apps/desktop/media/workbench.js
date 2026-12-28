@@ -248,12 +248,13 @@ function createDesktopMemoryBrowser(by, describeNote) {
     query.hidden = filter.hidden = originFilter.hidden = empty;
     intro.hidden = !empty;
     const options=Array.from(by("memoryScope").options);
-    personal.querySelector("span").textContent=options.find(option=>option.value==="user")?.textContent || "Personal";
+    personal.querySelector("small").textContent=options.find(option=>option.value==="user")?.textContent || "All projects";
     const target=options.find(option=>option.value==="project") || options.find(option=>option.value==="workspace");
     project.hidden=!target;
     if (target) {
       project.value=target.value;
-      project.querySelector("span").textContent=target.textContent;
+      project.querySelector("span").textContent=target.value==="project" ? "Add project note" : "Add folder note";
+      project.querySelector("small").textContent=target.textContent;
     }
     reset.hidden = !noResults || empty;
     by("memoryListHeading").textContent = empty ? "No saved notes" : "Saved notes";
@@ -323,7 +324,7 @@ function attachmentTextPreview(source,toggle,rendered) {
 function draftItemDisclosure(by) {
   const toggle = by("draftItemsToggle"), panel = by("draftItems");
   const attachments = by("attachment"), excerpts = by("pastedText");
-  let draft, expanded = false, items = [], largestId;
+  let draft, expanded = false, items = [], largestId, largestShare;
   const info=by("composerInfo"), settings=info.parentElement, header=toggle.parentElement;
   let compact=false;
   // Use one set of live budget controls and preserve focus as the side pane changes width.
@@ -358,11 +359,12 @@ function draftItemDisclosure(by) {
     ].filter(Boolean).join(" · ");
     const count = by("draftItemsCount");
     if (count.textContent !== label) count.textContent = label;
-    // Fall back to the first file until token estimates are available.
+    // A name earns space in the summary only when a single file accounts
+    // for a majority of all estimated file tokens.
     const names = grouped && files===total && !pastes && !expanded ? items.map(item=>item.name) : [];
     const largest=names.length && items.find(item=>item.id===largestId);
-    by("draftFileNames").textContent = largest?.name || names[0] || "";
-    by("draftFileOthers").textContent = names.length>1 ? "+"+(names.length-1) : "";
+    by("draftFileNames").textContent=largest?.name || "";
+    by("draftFileOthers").textContent=largest ? largestShare : "";
     toggle.setAttribute("aria-describedby",expanded ? "draftFileCost" : "draftFileCost draftFileNames draftFileOthers");
     toggle.title = [label,...names].join("\n");
     if (!grouped && document.activeElement===toggle) by("prompt").focus();
@@ -381,9 +383,10 @@ function draftItemDisclosure(by) {
       largestId=undefined;
       render();
     },
-    setLargest(id) {
-      if (id===largestId) return;
+    setLargest(id,share) {
+      if (id===largestId && share===largestShare) return;
       largestId=id;
+      largestShare=share;
       render();
     }
   };
@@ -1284,6 +1287,12 @@ function createAttachmentChips(by, post, review) {
     by("removedAttachment").hidden=!undo;
     const pending = new Map(items.map(item => [item.id,item]));
     const diffNames=diffChipNames(items);
+    const starter=by("attachmentMessageHint").dataset;
+    const filename=diffNames.size===1 && diffNames.values().next().value.path.split("/").at(-1);
+    // Keep unusual paths out of the suggestion. The attachment itself retains the exact path.
+    if (!diffNames.size) delete starter.change;
+    else if (diffNames.size>1) starter.change="Review the attached changes and suggest a focused test.";
+    else starter.change="Review the attached change"+(filename && /^[\p{L}\p{N}_.-]{1,96}$/u.test(filename) ? " in "+filename : "")+" and suggest a focused test.";
     const previous = [...list.children];
     const focused = previous.findIndex(chip => chip.contains(document.activeElement));
     for (const chip of previous) {
@@ -1416,7 +1425,8 @@ function createAttachmentChips(by, post, review) {
         open.dataset.share=mark.title;
         describeAttachment(open);
       }
-      disclosure.setLargest(total ? largest.dataset.id : undefined);
+      if (complete && total && max>total/2) disclosure.setLargest(largest.dataset.id,Math.round(100*max/total)+"%");
+      else disclosure.setLargest();
     },
     textPreview(format,location,canTrim) {
       savings.beforeClose();
@@ -1535,7 +1545,8 @@ function setupInferenceViewport(by) {
     for (const item of visible) {
       const {bar}=item;
       item.priority=bar.matches(":hover") ? 5 : bar.matches(":focus-visible") ? 4 : bar===current ? 3 :
-        bar===pinned ? 2 : bar.hasAttribute("data-failed") ? 1.5 : bar.dataset.index===first ? 1 : 0;
+        bar===pinned ? 2 : bar.hasAttribute("data-failed") ? 1.5 : bar.dataset.index===first || bar.dataset.index===last ? 1 :
+          !order.value && Number(bar.dataset.index)%5===0 ? .5 : 0;
     }
     const candidates=visible.filter(item=>item.priority).sort((a,b)=>b.priority-a.priority);
     const markers=candidates.map(({bar})=>{
@@ -1734,21 +1745,17 @@ function setupWorkflowDialogs(by) {
   by("rulesPath").closest("label").firstChild.textContent="Path ";
   by("rulesPath").placeholder="e.g. src/main.js";
   rules.querySelector(".rule-lookup").append(by("rulesPath").closest("label"),by("lookupRules"));
-  rules.append(by("ruleTools"),by("ruleSources"),by("rulesDialog").querySelector("[role=status]"));
+  const tools=by("ruleTools"), heading=rules.querySelector("h3");
+  const find=document.createElement("details"), summary=document.createElement("summary");
+  summary.textContent="Find in instructions";
+  find.className="rule-search";
+  find.append(summary,by("ruleFind").parentElement);
+  find.ontoggle=()=>{if (find.open) by("ruleFind").focus();};
+  const sourceHeader=document.createElement("div");
+  sourceHeader.className="rule-source-heading";
+  sourceHeader.append(heading,find);
+  rules.append(tools,sourceHeader,by("ruleSources"),by("rulesDialog").querySelector("[role=status]"));
   by("rulesDialog").append(rules);
-}
-
-function alignJumpLatest(by) {
-  const jump=by("jumpLatest"), actions=jump.parentElement, suggestions=by("suggestionRow");
-  const followup=by("useFollowup"), back=by("readingReturn");
-  // Share the suggestion row only while it is actually on screen. The return
-  // control still needs a row of its own for navigating back to a passage.
-  const observer=new ResizeObserver(()=>{
-    const parent=followup.offsetHeight && !back.offsetHeight ? suggestions : actions;
-    if (jump.parentElement!==parent) parent.moveBefore(jump,parent===actions ? back : null);
-  });
-  observer.observe(followup);
-  observer.observe(back);
 }
 
 function setupConversationDialogs(by) {
@@ -1766,6 +1773,10 @@ function setupConversationDialogs(by) {
   dialog.querySelector(".decision-body > p").remove();
   by("forkKeep").before(layout.querySelector("#cancelRestart"));
   by("cancelRestart").onclick = () => dialog.close();
+  const search=document.createElement("div"), query=by("restartQuery").closest("label");
+  search.className="restart-search";
+  query.before(search);
+  search.append(query,by("restartScope").closest("label"));
   by("restartContext").before(layout);
   dialog.addEventListener("close", () => { by("restartNew").checked = true; });
 }
@@ -1823,7 +1834,6 @@ function setupPermissionLayout(by) {
   setupWorkflowDialogs(by);
   setupPermissionLayout(by);
   setupConversationDialogs(by);
-  alignJumpLatest(by);
   const titleButton = by("conversationTitle"), rename = by("renameChat");
   titleButton.onclick = () => rename.click();
   const syncTitle = () => { titleButton.disabled = rename.hidden || rename.disabled; };
@@ -1879,7 +1889,10 @@ function setupPermissionLayout(by) {
   bulk.className="resource-enable-all";
   bulk.prepend("Workspace");
   const all=document.createElement("span");
-  all.append(by("toggleResourceGroup"),"All");
+  const bulkCount=document.createElement("span");
+  bulkCount.id="resourceBulkCount";
+  bulkCount.textContent="All";
+  all.append(by("toggleResourceGroup"),bulkCount);
   bulk.append(all);
   columns.removeAttribute("aria-hidden");
   columns.replaceChildren(name,resourceLayout.querySelector(".resource-tokens"),bulk,inChat);
@@ -1932,12 +1945,23 @@ function setupPermissionLayout(by) {
   searchRow.append(modelLayout.querySelector("#modelSort"));
   const filterRow = modelLayout.querySelector(".model-filter-row");
   by("modelFilters").before(filterRow);
-  by("modelFilters").append(modelLayout.querySelector("#modelReplyFilter"),modelLayout.querySelector("#modelSampleFilter"));
+  const restrictions=document.createElement("span");
+  restrictions.className="model-restrictions";
+  restrictions.setAttribute("role","group");
+  restrictions.setAttribute("aria-label","Additional filters");
+  const favorites=by("modelFilters").querySelector('[data-filter="favorites"]');
+  favorites.textContent="Starred only";
+  favorites.setAttribute("aria-description","Show only models saved to Favorites.");
+  restrictions.append(favorites,by("modelFitFilter"),modelLayout.querySelector("#modelReplyFilter"),modelLayout.querySelector("#modelSampleFilter"));
+  by("modelFilters").append(restrictions);
   filterRow.append(by("modelFilters"),modelDialog.querySelector(".model-results"));
   filterRow.after(modelLayout.querySelector("#modelLimits"),modelLayout.querySelector("#resetSample"),routing);
   by("modelList").after(modelLayout.querySelector("#modelCapacityDetail"));
   by("closeModels").before(by("modelAutomatic"));
-  footer.append(by("modelDraftEstimate"),by("modelKeys"));
+  const draftFields=document.createElement("div");
+  draftFields.className="model-draft-fields";
+  draftFields.append(by("modelDraftEstimate"),footer.querySelector("#replyEstimateLabel"));
+  footer.append(draftFields,by("modelKeys"));
   modelDialog.append(footer);
 
   const usageDetails = by("desktopUsageDetails");
@@ -1948,7 +1972,19 @@ function setupPermissionLayout(by) {
   const inboxTitle=mailToolbar.querySelector("h3"), refresh=by("refreshMail");
   const subject=document.createElement("span");
   subject.className="mail-subject";
-  inboxTitle.after(subject);
+  const mailbox=document.createElement("div"), inbox=document.createElement("button"), sent=by("mailSentToggle");
+  mailbox.className="mailbox-switch";
+  mailbox.setAttribute("role","group");
+  mailbox.setAttribute("aria-label","Mailbox");
+  inbox.id="mailInboxToggle";
+  inbox.type="button";
+  inbox.textContent=inboxTitle.textContent;
+  inbox.setAttribute("aria-controls","inbox");
+  sent.setAttribute("aria-controls","mailSent");
+  inbox.setAttribute("aria-pressed","true");
+  sent.setAttribute("aria-pressed","false");
+  mailbox.append(inbox,sent);
+  inboxTitle.replaceWith(mailbox,subject);
   const syncInbox=()=>{
     subject.title=subject.textContent=by("conversationTitle").textContent;
     subject.tabIndex=0;
@@ -2073,6 +2109,7 @@ function setupPermissionLayout(by) {
   filters.onclick=()=>{
     filters.setAttribute("aria-expanded",String(filters.getAttribute("aria-expanded")!=="true"));
     filters.textContent=filters.getAttribute("aria-expanded")==="true" ? filters.dataset.expanded || "Filters ▴" : filters.dataset.scope;
+    by("callComparison").classList.remove("metrics-open");
     if (filters.getAttribute("aria-expanded")==="true") revealUsageControls(historyHeader);
   };
   by("failedInferences").after(by("exportCalls"));
@@ -2515,10 +2552,14 @@ function setupPermissionLayout(by) {
     workspaceMemory.disabled = !message.activePath || !message.profileName;
     const path = message.activePath || "Choose a workspace";
     const split = Math.max(0,path.lastIndexOf("/"),path.lastIndexOf("\\"));
-    const parent = document.createElement("span");
-    parent.textContent = path.slice(0,split);
+    const prefix=path.slice(0,split);
+    const parentStart=Math.max(0,prefix.lastIndexOf("/"),prefix.lastIndexOf("\\"));
+    const pathStart=document.createElement("span"), parentName=document.createElement("span"), folderName=document.createElement("span");
+    pathStart.textContent=prefix.slice(0,parentStart);
+    parentName.textContent=prefix.slice(parentStart);
+    folderName.textContent=path.slice(split);
     by("memoryWorkspace").title=path;
-    by("memoryWorkspace").replaceChildren(parent,path.slice(split));
+    by("memoryWorkspace").replaceChildren(pathStart,parentName,folderName);
     workspaceMemory.title = !message.profileName ? "Choose a provider profile" : message.activePath || "Choose a workspace";
     const projectMemory = settings.querySelector('[data-settings-file="project"]');
     projectMemory.hidden = !project;
@@ -2580,39 +2621,13 @@ function setupPermissionLayout(by) {
   const prompt = by("prompt"), expand = by("expandPrompt");
   // Keep the original suggestion control, including its cursor and draft handlers.
   const insert=by("insertFollowup");
-  const editor=prompt.parentElement, tools=expand.parentElement;
-  const header=by("draftItemsToggle").parentElement;
-  function multilineDraft() {
-    // Measure against the full line before moving either control. Measuring
-    // the textarea itself can alternate between two and four wrapped lines.
-    const sample=document.createElement("div");
-    sample.className="draft-match-measure";
-    sample.style.width="100%";
-    sample.style.bottom="auto";
-    sample.style.maxHeight="4lh";
-    sample.setAttribute("aria-hidden","true");
-    sample.textContent=prompt.value.slice(0,512)+"\u200b";
-    editor.append(sample);
-    const multiline=sample.offsetHeight>2.5*parseFloat(getComputedStyle(sample).lineHeight);
-    sample.remove();
-    return multiline;
-  }
-  function fitDraftTools() {
-    const dock=!!prompt.value && expand.ariaExpanded!=="true" &&
-      !by("draftItemsToggle").hidden && by("promptRecall").hidden && multilineDraft();
-    const container=dock ? header : editor;
-    if (tools.parentElement!==container) container.moveBefore(tools,null);
-    showDraftEdge();
-  }
+  const editor=prompt.parentElement;
   function showDraftEdge() {
     editor.toggleAttribute("data-more-text",prompt.scrollTop+prompt.clientHeight+1<prompt.scrollHeight);
   }
-  new ResizeObserver(()=>requestAnimationFrame(fitDraftTools)).observe(prompt);
-  const draftLayout=new MutationObserver(fitDraftTools);
-  for (const id of ["promptRecall","draftItemsToggle"])
-    draftLayout.observe(by(id),{attributes:true,attributeFilter:["hidden"]});
+  new ResizeObserver(showDraftEdge).observe(prompt);
   prompt.addEventListener("scroll",showDraftEdge);
-  prompt.addEventListener("input",fitDraftTools);
+  prompt.addEventListener("input",showDraftEdge);
   const suggestion=by("suggestionText"), reveal=by("expandSuggestion");
   const short=matchMedia("(max-height:680px)");
   function fitSuggestion() {
@@ -2620,7 +2635,7 @@ function setupPermissionLayout(by) {
     const expanded=compact && reveal.ariaExpanded==="true";
     reveal.ariaExpanded=String(expanded);
     reveal.ariaLabel=reveal.title=expanded ? "Collapse suggestion" : "Expand suggestion";
-    reveal.hidden=!compact || (!expanded && suggestion.scrollWidth<=suggestion.clientWidth && !suggestion.textContent.includes("\n"));
+    reveal.hidden=!compact || (!expanded && suggestion.scrollHeight<=suggestion.clientHeight+1 && suggestion.scrollWidth<=suggestion.clientWidth && !suggestion.textContent.includes("\n"));
   }
   reveal.onclick=()=>{
     reveal.ariaExpanded=String(reveal.ariaExpanded!=="true");
@@ -2643,7 +2658,7 @@ function setupPermissionLayout(by) {
   function expandEditor(expanded,focus=true) {
     if (expanded && !by("jobMonitorPanel").hidden) by("jobMonitorClose").click();
     expand.setAttribute("aria-expanded",String(expanded));
-    fitDraftTools();
+    showDraftEdge();
     expand.textContent=expanded ? "Collapse" : "Expand";
     expand.setAttribute("aria-label",expanded ? "Collapse editor" : "Expand editor");
     expand.title=expanded ? "Collapse editor (Esc)" : "Expand editor (Ctrl+Shift+Enter)";
@@ -2846,7 +2861,7 @@ function setupPermissionLayout(by) {
     shortFolder.title=selectedFolder;
     shortFolder.textContent=folderSuffix(selectedFolder);
     const tab = localTabs.find(item=>"tabChoice-"+item.id===choice?.id);
-    closeSelected.disabled = !tab || !!tab.closeBlock;
+    closeSelected.hidden = closeSelected.disabled = !tab || !!tab.closeBlock;
     const owner=tab || otherTabs.find(item=>"tabChoice-"+item.id===choice?.id);
     const parked=document.getElementById("tabParked");
     parked.hidden=!owner?.parkedCount;
@@ -2856,8 +2871,10 @@ function setupPermissionLayout(by) {
       try { await api.focusSidebarConversation(owner.id,owner.privateCount ? "private" : true); }
       catch (error) { document.getElementById("status").textContent=error.message; }
     };
-    reason.textContent = tab ? (tab.closeBlock ? tab.closeBlock+" · Select an idle background tab to close it." :
-      "Close “"+tab.title+"” without switching chats.") : choice && !choice.hasAttribute("data-closed") ? "Switch to the other window to close this tab." : "";
+    reason.textContent = tab ? tab.closeBlock || "" :
+      choice && !choice.hasAttribute("data-closed") ? "Close in its own window" : "";
+    reason.hidden=!reason.textContent;
+    closeSelected.title=closeSelected.hidden ? "" : "Close “"+tab.title+"” without switching chats.";
     if (!choice) return query.removeAttribute("aria-activedescendant");
     choice.setAttribute("aria-selected","true");
     query.setAttribute("aria-activedescendant",choice.id);
@@ -3017,23 +3034,22 @@ function setupPermissionLayout(by) {
       position.textContent=number || "";
       position.setAttribute("aria-hidden","true");
       row.append(position,label);
-      if (needsReview(tab)) {
-        const eye=sidebarGlyph("icon-review");
-        eye.classList.add("review-marker");
-        eye.removeAttribute("aria-hidden");
-        eye.setAttribute("role","img");
-        eye.setAttribute("aria-label","Needs review");
-        row.append(eye);
-      }
       if (!read && state.symbol!=="draft" && !(state.symbol==="complete" && needsReview(tab))) row.append(sidebarStatusGlyph(state.symbol));
       for (const text of status.split(" · ")) {
-        if (detail.childNodes.length) detail.append(" · ");
+        if (!text || text==="Needs review") continue;
+        const label=document.createElement("span");
         if (text==="Unsent draft") {
-          const draft=document.createElement("span");
-          draft.className="tab-choice-draft";
-          draft.append(sidebarStatusGlyph("draft"),"Draft");
-          detail.append(draft);
-        } else detail.append(text);
+          label.className="tab-choice-draft";
+          label.append(sidebarStatusGlyph("draft"),"Draft");
+        } else label.textContent=text;
+        detail.append(label);
+      }
+      if (needsReview(tab)) {
+        const review=document.createElement("span"), eye=sidebarGlyph("icon-review");
+        review.className="tab-choice-review";
+        eye.classList.add("review-marker");
+        review.append(eye,"Needs review");
+        detail.append(review);
       }
       if (detail.textContent) row.append(detail);
       item.append(row);
@@ -3229,7 +3245,7 @@ function setupPermissionLayout(by) {
     strip.hidden = !show;
   }
   new MutationObserver(()=>{ updateTabStrip(); markSelected(); }).observe(files,{childList:true});
-  const overflow=document.createElement("span"), pendingEye=sidebarGlyph("icon-review");
+  const overflow=document.createElement("span"), stack=sidebarGlyph("icon-tab-stack"), pendingEye=sidebarGlyph("icon-review");
   overflow.className="tab-overflow";
   showTabs.prepend(overflow);
   const header=document.querySelector("body > header");
@@ -3250,7 +3266,7 @@ function setupPermissionLayout(by) {
       group.hidden=true;
       const tab=localTabs.find(item=>String(item.id)===group.dataset.id);
       if (tab && needsReview(tab)) reviews++;
-      overflow.textContent="+"+(++hidden);
+      overflow.replaceChildren(stack,String(++hidden));
       if (reviews) overflow.append(pendingEye);
     }
     if (hidden) showTabs.setAttribute("aria-description",hidden+" hidden tabs · "+reviews+" need review");
@@ -3327,6 +3343,7 @@ function setupPermissionLayout(by) {
       return;
     }
     if (message.type === "backgroundCloseFailed") {
+      reason.hidden=false;
       (switcher.open ? reason : document.getElementById("status")).textContent = "The tabs changed. Nothing closed. Check the tabs and try again.";
       return;
     }
@@ -3424,7 +3441,13 @@ function setupPermissionLayout(by) {
       if (!alsoDraft) pencil?.remove();
       group.classList.toggle("unread",!!unread);
       group.classList.toggle("draft-tab",!!tab.draft);
-      select.title = [tab.title,description].filter(Boolean).join(" · ");
+      const review=!selected && needsReview(tab), marker=group.querySelector(".review-marker");
+      if (review && !marker) {
+        const eye=sidebarGlyph("icon-review");
+        eye.classList.add("review-marker");
+        group.append(eye);
+      } else if (!review) marker?.remove();
+      select.title = [tab.title,description,review && "Needs review"].filter(Boolean).join(" · ");
       select.setAttribute("aria-label",select.title);
       group.classList.toggle("running",!!tab.running);
       dismiss.className = selected ? "close-conversation-tab" : "close-background-tab";

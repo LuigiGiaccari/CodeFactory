@@ -12,7 +12,7 @@
     // Use the entire grid track, independent of the width reserved for actions.
     const tabs=by("centralTabs");
     document.body.classList.toggle("room-for-file-tools",tabs.offsetWidth>=
-      164+29*parseFloat(getComputedStyle(document.documentElement).fontSize));
+      164+20*parseFloat(getComputedStyle(document.documentElement).fontSize));
     const height=header.getBoundingClientRect().bottom;
     if (height) by("workspaceSidebar").style.setProperty("--sidebar-header",height+"px");
   });
@@ -651,7 +651,7 @@
     label(expandDiff, expand ? "Return diff to side pane" : "Expand diff");
     updateLayout();
   };
-  function setProjectTool(name) {
+  function setProjectTool(name,folded=false) {
     // Measure the outgoing patch before the hidden drawer loses its layout.
     if (projectTool==="diffs" && name!=="diffs") {
       projectDiffs.setVisible(false);
@@ -665,6 +665,7 @@
     if (!projectTool && name) priorSideView = view;
     if (!name && projectTool && priorSideView && view === "conversations") view = priorSideView;
     if (projectTool!==name) browserHomeRequested=false;
+    const foldedTool=folded ? projectTool : undefined;
     projectTool = name;
     drawer.dataset.tool = name || "";
     drawer.hidden = !name;
@@ -677,8 +678,9 @@
     }
     for (const [tool, button] of Object.entries(railButtons)) {
       button.setAttribute("aria-expanded", String(tool === name));
+      button.toggleAttribute("data-folded",tool===foldedTool);
       if (tool === "files" || tool === "browser") {
-        const action = tool === name ? "Close" : "Open";
+        const action = tool===foldedTool ? "Show" : tool === name ? "Close" : "Open";
         button.setAttribute("aria-label",action + (tool === "files" ? " Files" : " Browser") + " on right");
       }
     }
@@ -775,7 +777,7 @@
     }
   };
   function updateLayout() {
-    if (projectTool && expanded && narrow.matches) setProjectTool(undefined);
+    if (projectTool && expanded && narrow.matches) setProjectTool(undefined,true);
     const paneHeading = views[view][1].querySelector(".side-heading");
     if (viewPicker.parentElement !== paneHeading) {
       const wasFocused = viewPicker === document.activeElement;
@@ -853,13 +855,13 @@
   };
   by("sideScrim").onclick = by("sideClose").onclick = collapse;
   compactDrawer.addEventListener("change",() => {
-    if (!fileReader.hidden && projectTool !== "diffs" && toolOverlays()) setProjectTool(undefined);
+    if (!fileReader.hidden && projectTool !== "diffs" && toolOverlays()) setProjectTool(undefined,true);
     updateLayout();
   });
   narrow.addEventListener("change", () => {
     setFileFocus(false);
     expanded = !narrow.matches;
-    if (!fileReader.hidden && projectTool && projectTool !== "diffs" && narrow.matches) setProjectTool(undefined);
+    if (!fileReader.hidden && projectTool && projectTool !== "diffs" && narrow.matches) setProjectTool(undefined,true);
     updateLayout();
   });
   document.addEventListener("keydown", event => {
@@ -1798,7 +1800,8 @@
     const path=by("archivePath"), location=by("archiveReaderLocation");
     path.open=false;
     const folder=group.folderLabel || group.folder?.split(/[\\/]/).filter(Boolean).at(-1) || group.folder;
-    location.textContent=["Archived · Read only",group.projectName,folder,group.treeLabel].filter(Boolean).join(" · ");
+    const describeArchive=range=>["Archived · Read only",range,group.projectName,folder,group.treeLabel].filter(Boolean).join(" · ");
+    location.textContent=describeArchive();
     location.title=path.querySelector("code").textContent=group.folder || "";
     messages.replaceChildren();
     earlier.hidden = newer.hidden = true;
@@ -1837,6 +1840,13 @@
     }
     function render(page,pages) {
       displayed={page,pages};
+      const first=page.entries[0], last=page.entries.at(-1);
+      const range=first?.turn && last.turn ? (first.turn===last.turn ? turnLabel(first) : "Turns "+first.turn+"–"+last.turn) : "";
+      location.textContent=describeArchive(range);
+      // Page cursors are journal offsets, not counts of visible messages.
+      // A partial turn can start with an answer from the previous page.
+      const remaining=first?.role==="user" && first.turn>1 ? first.turn-1 : 0;
+      earlier.textContent=remaining ? "Load earlier · "+remaining+" turn"+(remaining===1 ? "" : "s")+" left" : "Load earlier";
       const fragment = document.createDocumentFragment();
       marks.clear();
       let previousTurn;
@@ -2074,25 +2084,38 @@
         return row;
       }
       const preview=previews.get(group);
+      const grouped=preview?.startsRun || preview?.shared;
       let firstRow, previewRow;
       if (group.matches.length) {
         firstRow=matchButton(group.matches[0]);
         previewRow=preview.hit===group.matches[0] ? firstRow : matchButton(preview.hit);
-        if (preview.shared) {
+        if (preview.startsRun) {
+          const intro=document.createElement("li"), speaker=document.createElement("strong");
+          intro.className="shared-excerpt-heading";
+          intro.setAttribute("role","presentation");
+          speaker.textContent=preview.hit.snippet.exchange ? "Exchange" : preview.hit.role==="user" ? "You" : "CodeFactory";
+          intro.append(speaker," ",previewRow.querySelector(".side-snippet").cloneNode(true));
+          fragment.append(intro);
+        }
+        if (grouped) {
           previewRow.classList.add("shared-excerpt");
           const linkLabel=document.createElement("span");
           linkLabel.className="shared-excerpt-link";
-          const speaker=preview.hit.snippet.exchange ? "Exchange" : preview.hit.role==="user" ? "You" : "CodeFactory";
           const destination=preview.hit.turn ? "Turn "+preview.hit.turn : "Message "+(preview.hit.index+1);
-          linkLabel.textContent=speaker+" · "+destination+" · Shared text";
+          linkLabel.textContent=group.titleMatch ? "Jump to "+destination.toLowerCase() : name;
+          previewRow.title=name+" · "+destination;
+          if (!group.titleMatch) {
+            item.classList.add("shared-chat");
+            showSidebarUnread(previewRow,group.unread);
+          }
           previewRow.append(linkLabel);
         }
-        if (preview.repeated && !preview.shared) {
+        if (preview.repeated && !grouped) {
           const turn=preview.hit.turn;
           previewRow.querySelector(".side-match-role")?.append(turn ? " Turn "+turn+" ·" : " Message "+(preview.hit.index+1)+" ·");
         }
         const row = firstRow, snippet = row.querySelector(".side-snippet");
-        if (group.matches.length !== 1 || snippet.textContent !== group.title) metadata.prepend(row);
+        if (grouped || group.matches.length !== 1 || snippet.textContent !== group.title) metadata.prepend(row);
         else if (group.titleMatch) {
           // All-text searches have two destinations. Keep both keyboard stops
           // and highlight the matching text once, including repeated hits.
@@ -2113,7 +2136,7 @@
       const total = document.createElement(group.matches.length > 1 ? "button" : "small");
       total.className = "side-match-total";
       total.textContent = countLabel;
-      item.append(total);
+      if (!grouped || count>1) item.append(total);
       for (const hit of group.matches) if (hit.snippet.streams) {
         const sources=document.createElement("details"), summary=document.createElement("summary");
         sources.className="command-stream-hits";
@@ -2141,7 +2164,7 @@
           const expanded = expandedSearchGroups.has(key);
           total.setAttribute("aria-expanded",String(expanded));
           more.hidden = !expanded;
-          previewRow.classList.toggle("shared-excerpt",preview.shared && !expanded);
+          previewRow.classList.toggle("shared-excerpt",grouped && !expanded);
           if (previewRow!==firstRow) {
             if (expanded) previewRow.replaceWith(firstRow);
             else firstRow.replaceWith(previewRow);
@@ -3540,6 +3563,26 @@
       };
       readerChanges.append(mark);
     }
+    for (const key of by("sidePreviewPane").querySelectorAll(".reader-key")) {
+      const kind=key.dataset.kind;
+      const targets=[...readerChanges.querySelectorAll('[data-kind="'+kind+'"]')];
+      const label=kind==="staged" ? "Staged" : "Unstaged";
+      key.replaceChildren(label+" "+targets.length);
+      let current=-1;
+      for (const step of [-1,1]) {
+        const jump=document.createElement("button");
+        jump.type="button";
+        jump.textContent=step===1 ? "↓" : "↑";
+        jump.title=(step===1 ? "Next " : "Previous ")+kind+" change in loaded lines";
+        jump.setAttribute("aria-label",jump.title);
+        jump.onclick=()=>{
+          current=current===-1 && step===-1 ? targets.length-1 : (current+step+targets.length)%targets.length;
+          targets[current].focus({preventScroll:true});
+          scrollToSourceLine(Number(targets[current].dataset.line)-previewLines.first);
+        };
+        key.append(jump);
+      }
+    }
     alignChanges();
   }
   function renderGutter() {
@@ -4510,7 +4553,9 @@
       ["terminal","Open in terminal","terminal",{tooltip:terminalHint([repository || primaryPath,folder].filter(Boolean).join("/"))}],
       ["find","Find in folder…","search"]
     ];
-    const paths = [["relative","Copy relative path","relative"],["path","Copy full path","link"]];
+    const root=repository || primaryPath;
+    const full=root && ref ? root.replace(/[\\/]+$/,"")+(root.includes("\\") ? "\\"+ref.replaceAll("/","\\") : "/"+ref) : root;
+    const paths = [["relative","Copy relative path","relative",{sample:ref || "."}],["path","Copy full path","link",{sample:full}]];
     const editItems = [["cut","Cut","cut",{shortcut:"Control+X"}],["copy","Copy","copy",{shortcut:"Control+C"}],paste,["rename","Rename…","rename",{shortcut:"F2"}]];
     const remove = [["delete","Move to Trash…","delete",{shortcut:"Delete"}]];
     let groups;
@@ -4582,6 +4627,9 @@
     const glyph = directory ? by("sideDirectoryGlyph").content.cloneNode(true) : fileGlyph(entry.path);
     const name=document.createElement("span");
     name.className="tree-entry-name";
+    row.title=entry.path;
+    row.addEventListener("focus",()=>by("treeFocusPath").textContent=entry.path);
+    row.addEventListener("blur",()=>by("treeFocusPath").textContent="");
     const stem=document.createElement("span");
     const extension=directory ? undefined : fileExtension(entry.name);
     const keep=extension ? Math.min(4,Math.max(0,extension.index-4)) + extension[0].length : 0;

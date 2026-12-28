@@ -24,6 +24,7 @@
   <symbol id="cf-icon-folder-open" viewBox="0 0 20 20"><path d="M2 15.5V4.5h5.5l2 2H16V9M2 15.5 5 9h13.5l-3 6.5z"/></symbol>
   <symbol id="cf-icon-globe" viewBox="0 0 20 20"><path d="M10 2.2a7.8 7.8 0 1 1-.01 0 M2.5 10h15 M10 2.5c-4.1 3.4-4.1 11.6 0 15 M10 2.5c4.1 3.4 4.1 11.6 0 15"/></symbol>
   <symbol id="cf-icon-bug" viewBox="0 0 20 20"><path d="M7 6.5 5 4 M13 6.5l2-2 M6 8.5h8v4a4 4 0 0 1-8 0z M6 10H3 M14 10h3 M6 14l-2.5 2 M14 14l2.5 2 M8 8V7a2 2 0 0 1 4 0v1 M10 10v5"/></symbol>
+  <symbol id="cf-icon-tab-stack" viewBox="0 0 20 20"><rect x="2" y="6" width="13" height="11" rx="1.5"/><path d="M2 9h13M5 3h11.5A1.5 1.5 0 0 1 18 4.5V14"/></symbol>
   <symbol id="cf-icon-copy" viewBox="0 0 20 20"><rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M4.5 13H4a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 4 2.5h7.5A1.5 1.5 0 0 1 13 4v.5"/></symbol>
   <symbol id="cf-icon-rename" viewBox="0 0 20 20"><path d="m3 13 9.5-9.5a1.8 1.8 0 0 1 2.6 0l1.4 1.4a1.8 1.8 0 0 1 0 2.6L7 17l-4.5.5z M10.5 5.5l4 4"/></symbol>
   <symbol id="cf-icon-export" viewBox="0 0 20 20"><path d="M10 2.5v10 M6.5 9l3.5 3.5L13.5 9 M3 12.5v4h14v-4"/></symbol>
@@ -384,6 +385,7 @@
         <footer><button id="treeConfirm" value="ok"></button><button id="treeCancel" value="cancel" formnovalidate>Cancel</button></footer>
       </form>
     </dialog>
+    <small id="treeFocusPath"></small>
     <ul id="sideTree" aria-label="Workspace files"></ul>
     <div id="fileTreeDivider" role="separator" aria-label="File tree height" aria-controls="sideTree" aria-orientation="horizontal" tabindex="0" hidden></div>
     <template id="sideTabPin"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></template>
@@ -563,11 +565,12 @@
     </div>
     <div id="projectDiffFind" role="search" aria-label="Find in diff" hidden>
       <input id="projectDiffQuery" type="search" aria-label="Find in diff" placeholder="Find in diff" aria-controls="projectDiffPatch">
-      <span id="projectDiffMatchCount" role="status"></span>
+      <span id="projectDiffMatchCount" role="status" aria-label="Match"></span>
       <button id="projectDiffFindPrevious" type="button" class="side-small" aria-label="Previous diff match" title="Previous match (Shift+Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
       <button id="projectDiffFindNext" type="button" class="side-small" aria-label="Next diff match" title="Next match (Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
       <button id="projectDiffFindClose" type="button" class="side-small" aria-label="Close diff search" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
       <div class="diff-find-filters">
+        <button type="button" class="side-small" id="diffFindOptions" aria-controls="projectDiffFindRange projectDiffFindScope" aria-expanded="false">Scope</button>
         <select id="projectDiffFindRange" aria-label="Files to search" title="Search the current patch or the code in all filtered changes, including folded groups">
           <option value="current">Current file</option>
           <option value="requested" disabled>Requested lines</option>
@@ -585,8 +588,8 @@
         </div>
       </div>
       <div class="diff-match-controls">
-        <label><input id="projectDiffCase" type="checkbox">Match case</label>
-        <label><input id="projectDiffWord" type="checkbox">Whole word</label>
+        <label><input id="projectDiffCase" type="checkbox" aria-label="Match case"><span title="Match case">Aa</span></label>
+        <label><input id="projectDiffWord" type="checkbox" aria-label="Whole word"><span title="Whole word">Word</span></label>
         <label id="projectDiffMatchedLabel" hidden><input type="checkbox" id="projectDiffMatchedOnly"> Matching patches only</label>
         <button id="projectShowAllPatches" type="button" class="side-small" hidden>Show all patches</button>
       </div>
@@ -732,9 +735,15 @@
     <button id="clearJumpOutcome" type="button" class="side-small" aria-label="Clear status filter" title="Clear status filter" hidden>×</button>
     </div>
   </div>
+  <div id="workspaceJumpLocation" hidden>
+    <strong></strong>
+    <details><summary>Full path</summary><div></div></details>
+  </div>
   <ul id="workspaceJumpList" role="listbox" aria-label="Projects and chats"></ul>
-  <div class="side-muted" id="workspaceJumpStatus" role="status"></div>
-  <div class="side-muted" id="workspaceJumpHint"></div>
+  <div class="jump-footer">
+    <div class="side-muted" id="workspaceJumpStatus" role="status"></div>
+    <div class="side-muted" id="workspaceJumpHint"></div>
+  </div>
 </dialog>
 <dialog id="readerHunk" class="workspace-dialog" aria-labelledby="readerHunkTitle">
   <div class="side-heading">
@@ -841,15 +850,18 @@
         <span>Match</span>
         <div class="file-text-step">
         <span id="fileTextPosition" role="status"></span>
+        <button id="fileTextReturn" type="button" class="side-small" aria-label="Return to current match" title="Return to current match" hidden>↩</button>
         <button id="fileTextPrevHit" type="button" class="side-small" aria-label="Previous search hit" aria-keyshortcuts="Shift+F3" title="Previous search hit (Shift+F3)" hidden>‹</button>
         <button id="fileTextNextHit" type="button" class="side-small" aria-label="Next search hit" aria-keyshortcuts="F3" title="Next search hit (F3)" hidden>›</button>
+        </div>
+        <div class="file-text-page">
+          <button id="fileTextMore" type="button" class="side-small" aria-label="Load more matches" hidden>Load more</button>
         </div>
       </div>
     </div>
     <div id="fileTextResults"></div>
-    <div class="file-text-page">
+    <div class="file-text-shortcuts">
       <button id="fileTextOpen" type="button" class="side-small" aria-keyshortcuts="Enter" hidden></button>
-      <button id="fileTextMore" type="button" class="side-small" hidden>Load more matches</button>
       <div id="fileTextHint" hidden></div>
     </div>
     <div id="fileTextSkipped" hidden>
@@ -862,7 +874,7 @@
   <div id="fileTextExcerpts" role="region" aria-label="Selected excerpts" tabindex="0" hidden></div>
   <div id="fileTextBatch" hidden>
     <div id="fileTextSelectedLines" role="group" aria-label="Selected lines from all searches"></div>
-    <span id="fileTextSelection" role="status"></span>
+    <button id="fileTextDetails" type="button" aria-controls="fileTextSelectedLines fileTextClearSelection fileTextContext" aria-expanded="false"><span id="fileTextSelection" role="status"></span><span id="fileTextPadding"></span></button>
     <button id="fileTextSkipDraft" type="button" hidden>Skip attached excerpts</button>
     <button id="fileTextViewDraft" type="button" hidden>View in draft</button>
     <select id="fileTextBatchSize" aria-label="Excerpts for this draft" hidden></select>
@@ -1427,10 +1439,10 @@
       <label hidden><input type="checkbox" id="scheduleReplace"> Replace individual edits with series defaults</label>
       <div id="scheduleTransfer" hidden></div>
       <div id="scheduleDefaults" hidden></div>
-      <label>Message <textarea id="workspaceSchedulePrompt" rows="3" maxlength="8000" required></textarea></label>
+      <label><span class="schedule-message-label">Message <small id="workspaceScheduleLength" aria-hidden="true"></small></span><textarea id="workspaceSchedulePrompt" aria-label="Message" aria-describedby="workspaceScheduleLength" rows="3" maxlength="8000" required></textarea></label>
       <div class="schedule-timing">
         <label>Next run (local time) <input type="datetime-local" step="1" id="workspaceScheduleAt" required></label>
-        <label>Frequency <select id="scheduleRepeat"><option value="once">Once</option><option value="repeat">Repeat</option></select></label>
+        <label>Frequency <select id="scheduleRepeat"><option value="once">Run once</option><option value="repeat">Repeat</option></select></label>
         <label id="scheduleSpacing" hidden>Minimum gap
           <select id="scheduleGap" aria-label="Minimum gap from other starts"><option value="0">Avoid exact overlaps</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select>
         </label>

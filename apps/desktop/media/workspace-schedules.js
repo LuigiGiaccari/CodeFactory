@@ -170,6 +170,7 @@
     warning.replaceChildren(matches,offer,node("small"," Closest to suggestion · "+describeStart(closest)));
   }
   function updatePreview() {
+    by("workspaceScheduleLength").textContent=prompt.value.length.toLocaleString()+" of 8,000 characters";
     interval.disabled=unit.disabled=singleRun() || runs.valueAsNumber<=1 || !!selected?.cron || action==="resume";
     const once=runs.valueAsNumber===1;
     frequency.parentElement.hidden=!!selected?.cron || singleRun() || action==="resume";
@@ -462,7 +463,11 @@
       const title=row.querySelector(".agenda-details strong");
       if (late>=0 && badge.previousElementSibling!==title) title.after(badge);
       else if (late<0 && badge.previousElementSibling!==time) time.after(badge);
-      row.querySelector(".agenda-consequence").hidden=late<0;
+      const consequence=row.querySelector(".agenda-consequence");
+      consequence.hidden=late<0;
+      const delivery=consequence.parentElement;
+      if (late>=0 && open.parentElement!==delivery) consequence.before(open);
+      if (late<0 && open.parentElement===delivery) delivery.after(open);
       badge.title=paused ? "No follow-up will run until you resume. Time shown is the saved time." :
         late>=0 ? readinessLabels[state]+". The scheduled time has passed. Inspect to open without sending."
         : readinessHelp[state];

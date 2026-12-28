@@ -24,6 +24,9 @@ exports.start = async function start(page,review,root,browse) {
   assert.ok(await page.locator("#jobCommand").evaluate(input=>document.activeElement===input));
   assert.ok(await page.locator("#addJobArg").evaluate(button=>
     button.getBoundingClientRect().bottom<=document.getElementById("jobFolder").getBoundingClientRect().top));
+  assert.ok(await page.locator("#jobCommand").evaluate(input=>
+    Math.abs(input.getBoundingClientRect().right-document.getElementById("jobFolder").getBoundingClientRect().right)<1),
+  "Program and working folder share the same action column");
   const configure=page.locator("#jobScopeControls #jobConfigure");
   assert.ok(await page.locator("#jobScopeControls #jobRefresh").isVisible());
   assert.ok(await page.locator("#jobScopeControls").getByRole("button",{name:"Refresh jobs",exact:true}).isVisible());

@@ -28,6 +28,14 @@ test("differences in line wrapping do not repeat a shared excerpt",()=>{
   assert.ok(chatSearchPreviews([first,second]).get(second).shared);
 });
 
+test("shared search excerpts restart at changes of speaker, folder or intervening text",()=>{
+  const row=(folder="east",role="user",match="tide")=>({folder,matches:[{role,snippet:{match}}]});
+  const groups=[row(),row(),row("west"),row("west","assistant"),row(),row("east","user","wave"),row(),row()];
+  const items=[...chatSearchPreviews(groups).values()];
+  assert.deepEqual(items.map(item=>item.shared),[false,true,false,false,false,false,false,true]);
+  assert.deepEqual(items.flatMap((item,i)=>item.startsRun ? [i] : []),[0,6]);
+});
+
 test("duplicate leading excerpts choose the first distinct hit without touching journal order",()=>{
   const match=(index,match)=>({index,snippet:{match}});
   const prompt=match(0,"Refunds"), reply=match(1,"Late refunds");

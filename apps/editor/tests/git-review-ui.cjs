@@ -28,13 +28,13 @@ exports.verify=async (frame,expected)=>{
   await frame.locator("#gitReviewClear").click();
   const estimate=frame.locator("#gitReviewCoverage").filter({hasText:"input tokens"});
   const desktop=await frame.locator("#workspaceSidebar").count();
-  await estimate.filter({hasText:desktop ? "0 of 0 patches ready" : "0 selected"}).waitFor();
+  await estimate.filter({hasText:desktop ? "0 ready" : "0 selected"}).waitFor();
   assert.equal(await frame.locator("#runGitReview").isEnabled(),false);
   await frame.locator("#gitReviewRefresh").click();
   await frame.locator("#gitReviewUpdates").filter({hasText:"Selection kept"}).waitFor();
   assert.equal(await file.isChecked(),false);
   await file.check();
-  await estimate.filter({hasText:desktop ? "1 of 1 patch ready" : "1 selected"}).waitFor();
+  await estimate.filter({hasText:desktop ? "1 ready" : "1 selected"}).waitFor();
   await frame.locator("#gitReviewRefresh").click();
   await frame.locator("#gitReviewUpdates").filter({hasText:"Selection kept"}).waitFor();
   assert.equal(await frame.locator("#gitReviewFiles input:checked").count(),1);
