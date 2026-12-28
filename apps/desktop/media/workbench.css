@@ -32,7 +32,14 @@ body > header {
 #tabSwitcher:modal { display:flex; flex-direction:column; box-sizing:border-box; overflow:hidden }
 #tabSwitcher > :not(#tabChoices) { flex-shrink:0 }
 #tabSwitcher #tabChoices { min-height:0; overflow:auto }
-#tabChoices .review-marker, #switchConversationTab .tab-overflow .ui-icon { flex:none; width:16px; height:16px; color:var(--accent) }
+#tabChoices .review-marker, #openConversationTabs .review-marker, #switchConversationTab .tab-overflow .ui-icon { flex:none; width:16px; height:16px; color:var(--accent) }
+/* The close slot is already reserved. A background tab can show its
+   review state there without shrinking a compact caption on hover. */
+#openConversationTabs .review-marker { position:absolute; inset-inline-end:9px; pointer-events:none }
+#openConversationTabs > span:is(:hover,:focus-within) .review-marker { visibility:hidden }
+#tabSwitcher .tab-close-tools { align-items:center }
+#tabSwitcher #tabCloseReason { flex:1 1 7em; margin:0 }
+#tabSwitcher #reviewMatchedTabs { margin-inline-start:auto; background:var(--accent); color:var(--on-accent) }
 #tabFolder:not([hidden]) { display:flex; align-items:start; gap:8px; font:var(--type-meta) var(--ui) }
 #tabFolder details { flex:1; min-width:0 }
 #tabFolder summary { padding-block:5px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
@@ -49,7 +56,6 @@ body > header {
   #tabSwitcher .tab-close-tools select { flex:1; width:0 }
   #tabSwitcher #tabFolder { margin-top:3px; padding-top:3px }
   #tabSwitcher kbd { display:none }
-  #tabSwitcher #tabCloseReason { max-height:2.8em; overflow:hidden }
 }
 #closeConversationTabDialog form { display:flex; flex-wrap:wrap; gap:.5rem }
 .conversation-heading { min-width: 0; flex: 1 1 10rem }
@@ -235,7 +241,12 @@ body > header {
 #scheduleForm :is(select,input) { display:block; min-width:0; width:100%; height:36px; margin-top:4px; padding:5px 8px; border:1px solid var(--border); border-radius:5px }
 .interval-conversion { font-size:var(--type-meta); color:var(--secondary) }
 .interval-conversion button {padding:3px 6px; margin:2px; font-size:inherit}
-#scheduleDialog #schedulePreview { color:var(--secondary); white-space:pre-line; overflow-wrap:anywhere }
+#scheduleDialog #schedulePreview {
+  display:block; color:var(--secondary); white-space:pre-line; overflow-wrap:anywhere;
+  background:var(--field); padding:8px 10px; border-radius:6px; font:400 var(--type-control)/1.5 var(--ui);
+  font-variant-numeric:tabular-nums;
+}
+#scheduleDialog #schedulePreview:empty { display:none }
 #scheduleDialog #schedulePreview::first-line, #workspaceSchedulePreview::first-line { color:var(--text); font-size:var(--type-body,14px); font-weight:600 }
 #scheduleDialog #scheduledDetails { white-space:pre-wrap; overflow:auto; padding:14px 16px; font:400 var(--type-control) var(--ui); color:var(--text) }
 #scheduleDialog #scheduleStatus { padding:6px 16px; overflow:auto; max-height:18vh; color:var(--text) }
@@ -363,7 +374,6 @@ body > header {
 #adoFields input:disabled { opacity:.65 }
 #adoFields #adoPatEnv { font-family:var(--mono) }
 #adoCollection::placeholder { font-style:italic; color:var(--secondary) }
-#adoFields label:has(input:required:enabled) .ado-label::after { content:" *" / ""; color:var(--accent) }
 #adoFields input:user-invalid { border-color:var(--review-error) }
 #adoFields small { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #adoPatEnv:disabled + small { display:none }
@@ -380,9 +390,8 @@ body > header {
 #adoStatus:empty,#adoFields :is(#adoTest,#adoRemove)[disabled] { display:none }
 #adoStatus { max-height:44px; margin:0; padding:0 16px 8px; overflow:auto; overflow-wrap:anywhere; color:var(--secondary) }
 #adoRequired,#mcpProfile { color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
-#adoRequired { flex:1 1 11rem; padding:2px 0; text-align:start; background:none; border:0 }
-#adoRequired:hover { text-decoration:underline }
-#adoFields label:has(input:required:enabled) .ado-label:has(.ado-required:not([hidden]))::after { content:none }
+#adoRequired { flex:1 1 11rem; padding:4px 0; text-align:start; background:none; border:0; color:var(--accent); text-decoration:underline; text-underline-offset:3px }
+#adoRequired:hover { color:var(--text) }
 #adoFields .ado-required { margin-inline-start:.5em; color:var(--secondary) }
 #adoFields .ado-problem, #adoFields [aria-invalid=true] ~ small.ado-problem { color:var(--review-error) }
 #adoFields input[aria-invalid=true] { border-color:var(--review-error) }
@@ -548,7 +557,7 @@ dialog.git-reader { width:95vw; max-width:95vw; padding:12px; color:var(--text);
 #gitReviewLimits details:not([open]) { margin-inline-start:auto }
 #gitReviewLimits details[open] { flex-basis:100% }
 #gitReviewLimits summary { color:var(--accent); cursor:pointer }
-#gitReviewAllowance { flex:1 1 4rem; min-width:3rem; height:7px; align-self:center; accent-color:var(--accent) }
+#gitReviewAllowance { flex:1 1 4rem; min-width:3rem; height:14px; align-self:center; accent-color:var(--accent) }
 #gitReviewFiles .git-delay-reason { grid-column:3/-1; font:var(--type-meta) var(--ui); color:light-dark(#8a4904,#ffc16a) }
 @media (max-width:480px) { #gitReviewFiles .git-delay-reason { grid-column:2/-1 } }
 #gitReviewFiles .git-change:has(.git-deferred) { scroll-margin-block:4px }
@@ -645,13 +654,14 @@ dialog.git-reader { width:95vw; max-width:95vw; padding:12px; color:var(--text);
 #routerDialog #routerEditor.single-model :is(.router-columns,#routerPool) { display:none }
 #routerEditor.single-model #routerOrder { scrollbar-gutter:auto; margin:5px 0 0; max-width:32rem }
 #routerEditor.single-model #routerProfileFile { display:block; width:min(32rem,100%); background:var(--field); text-align:start; padding:6px 8px; border-radius:0 0 6px 6px }
-#routerOrder .router-caption { display:block; font:400 var(--type-meta) var(--ui); color:var(--secondary); margin-bottom:4px }
+
 #routerEditor.single-model #routerOrder .router-row {
-  display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1.25fr) minmax(0,1fr);
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
   align-items:baseline; gap:8px; cursor:default; background:var(--field);
 }
 #routerEditor.single-model .router-model { margin-inline-end:auto; min-width:0; overflow-wrap:anywhere }
-#routerEditor.single-model #routerOrder :is(.router-tier,.router-capacity) { display:block }
+#routerEditor.single-model #routerOrder :is(.router-model,.router-tier) { display:block; font:600 var(--type-body) var(--ui); color:inherit }
+#routerEditor.single-model #routerOrder .router-capacity { grid-column:1/-1; display:block; text-align:start }
 #routerPool:not([hidden]) { display:inline; margin-inline-end:6px }
 #routerProfileFile, .settings-back { color:var(--accent); background:transparent; border:0; font:500 var(--type-control) var(--ui); padding:4px }
 #routerProfileFile:hover, .settings-back:hover { text-decoration:underline }
@@ -712,7 +722,12 @@ dialog.git-reader { width:95vw; max-width:95vw; padding:12px; color:var(--text);
 :is(#routerSave,#mcpSave,#editPlan,#savePlan,#saveChatTitle):enabled { color:var(--on-accent); border-color:var(--accent); background:var(--accent) }
 :root[data-theme="light"] #restartDialog { --restore-added:#216535; --restore-removed:#993b3b }
 #restartDialog .decision-body > p { color:var(--secondary); font:400 var(--type-control) var(--ui) }
-#restartDialog .decision-body > label { display:grid; gap:4px; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
+#restartDialog .decision-body > label, .restart-search label {
+  display:grid; gap:4px; color:var(--secondary); font:500 var(--type-meta) var(--ui); min-width:0;
+}
+.restart-search { display:flex; flex-wrap:wrap; gap:10px 12px; margin-bottom:10px }
+.restart-search label { flex:1 1 12rem }
+.restart-search :is(input,select) { width:100%; min-width:0; min-height:36px }
 #restartTurn { min-width:0; min-height:34px; padding:6px 10px; border-radius:6px; font:400 var(--type-control) var(--ui) }
 #restartDialog .decision-body > [role="status"]:empty { display:none }
 #restartDestination { display:flex; gap:6px; flex-wrap:wrap; margin:12px 0; min-width:0; border:0; padding:0 }
@@ -847,6 +862,8 @@ dialog.git-reader { width:95vw; max-width:95vw; padding:12px; color:var(--text);
 }
 #conversationTitle:disabled { opacity:1; cursor:default }
 #conversationTitle:has(.title-words) { display:flex }
+#conversationTitle .title-words > span { display:inline }
+.conversation-title-row > :is(#newConversationTab,#switchConversationTab) { flex:none }
 #conversationTitle:is(:hover,:focus-visible):enabled { text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:3px }
 .workspace-picker {
   display: flex;
@@ -896,8 +913,18 @@ dialog.git-reader { width:95vw; max-width:95vw; padding:12px; color:var(--text);
 #toolsToggle { height:32px; anchor-name:--tools-trigger; border-color:var(--side-edge) }
 #conversationActionsToggle { height:32px; anchor-name:--conversation-actions; color:var(--secondary); border-color:transparent; background:transparent }
 #conversationActionsToggle:hover:enabled { color:var(--text); background:var(--hover) }
+#conversationActionsToggle:has(+ #conversationActionsMenu:popover-open),
+#toolsToggle:has(+ #toolsMenu:popover-open) {
+  color:var(--accent); background:var(--side-selected); border-color:var(--accent);
+  & .disclosure-arrow { transform:translateY(2px) rotate(225deg) }
+}
+#conversationActionsToggle:has(+ #conversationActionsMenu:popover-open) ~ #toolsToggle {
+  color:var(--secondary); background:transparent; border-color:transparent;
+}
 :is(#conversationActionsToggle,#toolsToggle) > .ui-icon { display:none }
 @container conversation-header (max-width:620px) {
+  .conversation-title-row { column-gap:5px }
+  #conversationTitle { font-size:1.3rem }
   #conversationActionsToggle,#toolsToggle { flex:none; width:32px; padding:0 }
   :is(#conversationActionsToggle,#toolsToggle) > span { display:none }
   :is(#conversationActionsToggle,#toolsToggle) > .ui-icon { display:block; width:18px; height:18px }
@@ -1022,7 +1049,9 @@ body > main {
 .job-location :is(.job-folder,#jobArgs) { grid-column:1/-1 }
 .job-location #jobArgs:empty { display:none }
 #jobsDialog #jobFields .job-location input { font-family:var(--mono) }
-.job-folder, .rule-lookup { display:flex; align-items:end; gap:8px }
+.job-location .job-folder { display:grid; grid-template-columns:subgrid; align-items:end }
+.job-location #jobArgs:not(:empty) { padding-inline-start:14px; border-inline-start:2px solid var(--side-edge) }
+.rule-lookup { display:flex; align-items:end; gap:8px }
 .job-folder label, .rule-lookup label { flex:1; min-width:0 }
 #jobsDialog #jobFields label, .rule-lookup label { min-width:0; margin:0; font:600 var(--type-control) var(--ui) }
 #jobsDialog #jobFields input, #rulesPath {
@@ -1031,8 +1060,8 @@ body > main {
 }
 #jobsDialog #jobArgs > div { align-items:end; gap:8px; margin:10px 0 0 }
 #jobFields button, #lookupRules { min-height:36px; flex:none }
-#jobFields #addJobArg, #jobScopeControls :is(#jobRefresh,#workspaceJobRefresh) { min-height:30px; padding:4px 6px; border-color:transparent; background:transparent; color:var(--accent) }
-#jobFields #addJobArg { margin-top:6px }
+#jobScopeControls :is(#jobRefresh,#workspaceJobRefresh) { min-height:30px; padding:4px 6px; border-color:transparent; background:transparent; color:var(--accent) }
+#jobFields #addJobArg::before { content:"+ " / ""; color:var(--accent) }
 #jobFields #addJobArg:hover, #jobScopeControls :is(#jobRefresh,#workspaceJobRefresh):hover { background:var(--hover) }
 #jobPreview { margin:8px 0; padding:10px 12px; background:var(--field); border:1px solid var(--side-edge); border-radius:6px }
 #jobPreview, #chatJobContent [role=status] { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
@@ -1267,8 +1296,13 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #treesDialog:has(#treeList:empty) #treeCreateForm:not([open]) .tree-new > span { display:inline }
 #rulesDialog { width:min(38rem,calc(100vw - 24px)); max-width:calc(100vw - 24px); font:400 var(--type-control) var(--ui) }
 #rulesScope { display:block; color:var(--text); overflow-wrap:anywhere; margin-top:3px }
-#rulesDialog h3 { margin:8px -16px 0; padding:5px 16px; background:var(--field); color:var(--secondary); font:600 var(--type-meta) var(--ui) }
-#rulesDialog:not(:has(#ruleSources li)) h3, #rulesDialog [role=status]:empty { display:none }
+.rule-source-heading { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; margin:8px -16px 0; padding:5px 16px; background:var(--field) }
+#rulesDialog h3 { flex:1 1 auto; margin:0; color:var(--secondary); font:600 var(--type-meta) var(--ui); overflow-wrap:anywhere }
+.rule-search summary { cursor:pointer; color:var(--accent) }
+.rule-search[open] { flex:1 1 100%; min-width:0 }
+.rule-search .tools { display:flex; flex-wrap:wrap; gap:6px; margin-block:6px; align-items:center }
+.rule-search input { flex:1; min-width:min(100%,8em) }
+#rulesDialog:not(:has(#ruleSources li)) .rule-source-heading, #rulesDialog [role=status]:empty { display:none }
 #rulesFolder { font-weight:600; color:var(--accent); overflow-wrap:anywhere; margin-bottom:8px }
 #ruleSources { counter-reset:source; margin:0; padding:0 }
 #ruleSources li { display:grid; grid-template-columns:2ch auto minmax(0,1fr) fit-content(40%); align-items:center; gap:10px; padding:12px 0; overflow-wrap:anywhere }
@@ -1296,14 +1330,16 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #closeMail:hover { background:var(--hover); color:var(--text) }
 #closeMail svg { display:block; width:16px; height:16px }
 .mail-toolbar { flex:none; padding:8px 16px; border-bottom:1px solid var(--side-edge) }
-.mail-toolbar h3 { flex:1 1 auto; margin:0 auto 0 0; font:600 var(--type-control) var(--ui) }
+.mailbox-switch { display:flex; gap:4px; margin-inline-end:auto }
+.mailbox-switch button { background:transparent; color:var(--secondary); border:0; border-radius:0; border-bottom:2px solid transparent }
+.mailbox-switch button[aria-pressed=true] { border-color:currentColor; color:var(--accent); font-weight:600 }
+#mailDialog .tools:has(> #mailUndo[hidden]) { display:none }
 .mail-subject {
   order:1; flex-basis:100%; min-width:0; color:var(--secondary); font:500 var(--type-control) var(--ui);
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere;
 }
 .mail-subject:focus { display:block; max-height:6em; overflow:auto }
-.mail-toolbar:has(#newMail[aria-expanded=true]) .mail-subject,
-#mailDialog:has(#mailSent:not([hidden])) .mail-subject { display:none }
+.mail-toolbar:has(#newMail[aria-expanded=true]) :is(.mail-subject,.mailbox-switch) { display:none }
 .mail-toolbar button,#inbox .mail-reply { min-height:30px; padding:4px 8px; font:500 var(--type-control) var(--ui) }
 #mailDialog .mail-body,.report-body { min-height:0; overflow:auto; overscroll-behavior:contain; padding:0 16px }
 #mailCompose { padding:2px 0 8px }
@@ -1388,10 +1424,11 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
   margin-top:6px; padding:7px 16px; font-weight:600; color:var(--on-accent); background:var(--accent);
 }
 #memoryBrowser:has(#memoryIntro:not([hidden])) #memoryNew:hover { text-decoration:underline }
-#memoryIntro { margin:0; max-width:36ch; color:var(--secondary); line-height:1.45 }
+#memoryIntro { margin:0; max-width:100%; color:var(--secondary); line-height:1.45 }
 #memoryChoices:not([hidden]) { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin-top:6px }
-#memoryChoices button { display:inline-flex; align-items:center; gap:5px; padding:6px 9px; max-width:100%; overflow-wrap:anywhere }
-#memoryChoices .ui-icon { flex:none; color:var(--accent) }
+#memoryChoices button { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:2px 7px; padding:6px 9px; max-width:100%; overflow-wrap:anywhere; text-align:start }
+#memoryChoices .ui-icon { grid-row:1/3; color:var(--accent) }
+#memoryChoices small { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #memoryRows:empty { display:none }
 #memoryRows button { width:100%; display:grid; gap:3px; padding:7px 9px; text-align:start; border:0; border-inline-start:2px solid transparent; border-radius:4px; background:transparent }
 #memoryRows button:hover { background:var(--hover) }
@@ -1800,7 +1837,7 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
 /* A long edit notice must leave the results reachable at high zoom. */
 #callNavigation:has(#callNotice:not(:empty), #findCall:not([hidden]), #returnToCalls:not([hidden])) { position:static }
 #callComparison .numeric-change { font-weight:600; font-variant-numeric:tabular-nums }
-#callComparison .category-change { color:var(--secondary); font:400 var(--type-meta) var(--ui); align-self:center }
+#callComparison .category-change { color:var(--secondary); font:400 var(--type-meta) var(--ui); align-self:baseline }
 #currentCall { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
 #callNavigation:has(#findCall:not([hidden]), #revealCall:not([hidden])) #currentCall { position:static; width:auto; height:auto; clip-path:none; color:var(--accent) }
 #callNotice:empty { display:none }
@@ -1812,6 +1849,17 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
 #callComparison :is(.comparison-fold,#pinCall):hover { text-decoration:underline }
 #callComparison strong #pinCall { display:block; margin-inline-start:auto; background:transparent; border:0; padding:2px 0; font:500 var(--type-meta) var(--ui) }
 #callComparison .comparison-summary { display:none }
+#callComparison .call-actions details summary { cursor:pointer; padding:4px 6px; color:var(--accent); font-size:var(--type-meta) }
+#callComparison .call-actions details[open] { flex-basis:100% }
+#callComparison .call-actions details[open] summary { display:inline list-item; margin-inline-end:6px }
+@media (max-height:640px) {
+  #usageInferenceDetails:has(#usageFilters[aria-expanded=true]) #callComparison:not(.metrics-open):has(.comparison-summary) {
+    > :not(.comparison-summary) { display:none }
+    .comparison-summary { display:flex; flex-wrap:wrap; gap:4px; justify-content:space-between; align-items:center; grid-column:1/-1 }
+    .comparison-summary button { padding:3px 6px; font-size:inherit }
+  }
+}
+#usageInferenceDetails:has(#exportCallOptions[data-inline]) #callComparison .comparison-summary button { display:none }
 #usageInferenceDetails:has(#exportCallOptions[data-inline]) #callComparison:has(.comparison-summary) > :not(.comparison-summary) { display:none }
 #usageInferenceDetails:has(#exportCallOptions[data-inline]) #callComparison .comparison-summary { display:block; grid-column:1/-1 }
 #inferenceDetails small { display:block; font-size:var(--type-meta); color:var(--secondary) }
@@ -1823,8 +1871,13 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
   font:inherit; font-variant-numeric:tabular-nums; text-align:center }
 #callNavigation #callNumber::-webkit-inner-spin-button { appearance:none }
 #callNavigation #callNumber:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
-#callComparison:not([hidden]) { display:grid; width:100%; box-sizing:border-box; grid-template-columns:minmax(5rem,1.15fr) repeat(2,minmax(0,1.25fr)) minmax(min(5em,24%),.82fr); gap:0 6px; padding:6px; background:var(--field); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; border-radius:6px }
+#callComparison:not([hidden]) { display:grid; width:100%; box-sizing:border-box; grid-template-columns:fit-content(24%) repeat(2,minmax(0,1fr)) minmax(min(5em,23%),.8fr); gap:0 6px; padding:6px; background:var(--field); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; border-radius:6px }
 #callComparison:not([hidden]):not(:has(strong)) { display:block }
+@media (max-width:560px) {
+  #callComparison:not([hidden]) { grid-template-columns:fit-content(23%) repeat(2,minmax(0,1fr)) minmax(min(4.5em,21%),.72fr); column-gap:4px }
+  #callComparison:not([hidden]) > :is(strong,span) { padding-inline:2px }
+  #callComparison > span[title][tabindex="0"]:not(.category-change) { font-size:var(--type-control) }
+}
 #callComparison > :is(strong,span):not(:nth-child(4n+1)) { text-align:right }
 #callComparison > strong {
   position:sticky; top:var(--call-nav-height,0); z-index:1; background:var(--field);
@@ -1922,6 +1975,7 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
 #inferenceLabels .selected.failed { color:var(--canvas); background:var(--review-error) }
 #inferenceChart[data-layout="chart"]:not(:empty) {
   margin-inline-start:var(--inference-axis,0px); padding:24px 4px 5px; gap:3px; scroll-padding-inline:4px;
+  background:linear-gradient(var(--side-edge),var(--side-edge)) 0 calc(24px + var(--bar-height)/2)/100% 1px no-repeat;
 }
 /* Allow modest compression before scrolling. Only explicit Fit all uses tiny bars. */
 #inferenceChart[data-layout="chart"] button { position:relative; border-radius:2px; height:var(--bar-height); flex-shrink:1; min-width:.7rem; background:color-mix(in srgb,var(--secondary) 4%,transparent) }
@@ -2249,9 +2303,6 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   border-inline-start:2px solid light-dark(#8598a7,#708697);
   & .suggestion-symbol { display:block; flex:none; width:15px; height:15px; margin-inline-start:8px }
 }
-#suggestionRow #jumpLatest { color:var(--accent); margin-inline-start:4px; background:var(--surface); border:1px solid var(--side-edge) }
-#suggestionRow #jumpLatest span { display:none }
-#suggestionRow #jumpLatest:hover { background:var(--hover) }
 #starter #useFollowup {
   flex:1; min-width:0; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 8px; align-items:center;
   padding:7px 10px; border-radius:7px; text-align:start; white-space:normal;
@@ -2260,15 +2311,15 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #starter #useFollowup:hover { background:color-mix(in srgb,var(--accent) 14%,var(--surface)) }
 #suggestionCaption { display:none }
 #expandSuggestion[aria-expanded=true] svg { transform:rotate(180deg) }
-/* Keep the suggestion disclosure distinct from the neighboring jump arrow. */
-#suggestionRow:has(#jumpLatest:not([hidden])) #expandSuggestion {
+#suggestionRow #expandSuggestion {
   & svg { display:none }
   &::after { content:"More" / ""; font:500 var(--type-meta) var(--ui) }
   &[aria-expanded=true]::after { content:"Less" / "" }
 }
 @media (max-height:680px) {
   main:not(.new-conversation) #starter:has(#expandSuggestion[aria-expanded=false]) #suggestionText {
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical;
+    white-space:normal; overflow:hidden; text-wrap-style:auto;
   }
   main:not(.new-conversation) #starter #useFollowup { padding-block:4px }
   #suggestionRow #expandSuggestion { color:var(--accent) }
@@ -2305,13 +2356,6 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   font:500 var(--type-control) var(--ui); font-variant-numeric:tabular-nums;
 }
 #draftItemsToggle:hover { background:var(--hover) }
-.draft-items-header:has(> .prompt-tools) {
-  display:flex; align-items:center; gap:4px; flex-wrap:wrap;
-  & #draftItemsToggle { max-width:calc(100% - 9rem); min-width:0 }
-  & #draftItemsToggle[aria-expanded=true] { flex:1; width:auto }
-  & .prompt-tools { margin:0 0 0 auto; flex:none }
-  & .prompt-tools #insertFollowup span { display:none }
-}
 .draft-items-header:has(> #composerInfo) {
   display:flex; flex-wrap:wrap; align-items:center; gap:4px;
   & #draftFileNames, & #draftFileOthers, & #draftFileCost, & #composerContextGauge { display:none }
@@ -2393,7 +2437,14 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 .attachment-name { display:flex; min-width:0; overflow:hidden; white-space:nowrap; color:var(--text) }
 .attachment-name > span { overflow:hidden; text-overflow:ellipsis }
 .attachment-name > span:first-child { flex-shrink:5 }
-.attachment-name .attachment-folder { color:var(--accent); font-weight:600 }
+/* Keep the basename in the same column as files with a type label.
+   The slash is part of the folder's accessible name. */
+.attachment-name .attachment-folder {
+  flex:0 1 2.25rem; margin-inline-end:4px; color:var(--accent); font-weight:600;
+  text-align:center;
+}
+.attachment-name:has(.attachment-folder) { align-items:center; flex-grow:1 }
+.attachment-name > .attachment-folder:first-child { flex-shrink:1 }
 .attachment-open:has(.attachment-folder) .attachment-symbol { display:none }
 .attachment-range { flex:none; white-space:pre; font:400 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums }
 .attachment-remove { flex: none; width: 26px; padding: 0; font-weight: 500 }
@@ -2730,7 +2781,6 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 @media (min-width:45rem) {
   #settingsDialog #settingsFiles { padding:12px 16px }
   #settingsDialog #settingsFiles .settings-link { padding-block:5px }
-  #settingsDialog #settingsFiles #memoryWorkspace > span { max-width:unset }
   #settingsDialog #terminalSetting > span { flex-basis:15rem }
 }
 #settingsDialog #settingsUpdates { height:auto; max-height:var(--settings-body) }
@@ -2752,16 +2802,17 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #settingsDialog .settings-link:hover:enabled { background:var(--hover) }
 .settings-link .disclosure-arrow { margin-right:6px; transform:rotate(-45deg); color:var(--secondary) }
 #settingsFiles .settings-link { padding-block:7px }
-#settingsFiles .settings-link > span:not(.disclosure-arrow) { min-width:0; margin-inline-end:auto }
+#settingsFiles .settings-link > span:not(.disclosure-arrow) { flex:1; min-width:0; margin-inline-end:auto }
 #settingsFiles .settings-link > svg { color:var(--secondary); flex:none }
 #settingsFiles:has([data-settings-file=project]:not([hidden])) [data-settings-file=workspace] { padding-inline-start:24px }
-#settingsFiles .settings-link:not(:focus) #memoryWorkspace > span { max-width:32ch }
 #settingsFiles small {
   display:block; margin-top:2px; font:400 var(--type-meta) var(--ui); color:var(--secondary);
   overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
 }
 #settingsFiles #memoryWorkspace { display:flex; min-width:0 }
 #memoryWorkspace span { overflow:hidden; text-overflow:ellipsis }
+#memoryWorkspace span:nth-child(2) { flex-shrink:0; max-width:55% }
+#memoryWorkspace span:last-child { flex-shrink:0; max-width:45% }
 #settingsFiles .settings-link:focus small { white-space:normal; overflow-wrap:anywhere }
 #settingsFiles .settings-link:focus #memoryWorkspace { display:block }
 #settingsFileDialog { width:min(48rem,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto }
@@ -2839,6 +2890,9 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 @container composer-toolbar (25rem < width <= 50rem) {
   #composerInfo .composer-usage button { padding-inline:3px }
 }
+@container composer-toolbar (25rem < width <= 38rem) {
+  #composerInfo .composer-usage button { padding-inline:1px }
+}
 @container composer-toolbar (38rem < width <= 50rem) {
   .composer-settings:has(#openInsights[data-includes-files=true]) .composer-options { flex-basis:14rem }
   #composerInfo .composer-usage #editConversationBudget { padding-inline-start:8px }
@@ -2851,9 +2905,12 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 }
 /* The permission summary varies by policy. Measure the actual model control
    before adding the second word beside its icon and disclosure arrow. */
-@container compact-model (max-width:4.5rem) {
-  /* Preserve the model name when the adjacent permission policy needs more room. */
-  #models .disclosure-arrow, .composer-options #models .ui-icon { display:none }
+@container composer-options (max-width:15rem) {
+  .composer-options #models { gap:1px; padding-inline:1px; margin-inline-start:2px }
+  .composer-options #models .ui-icon { width:13px; height:13px }
+  .composer-options #mode { padding-inline:2px }
+  .composer-options #actPermissions { padding-inline:2px }
+  #models .disclosure-arrow { margin-inline:1px }
 }
 @container compact-model (min-width:7rem) {
   #models[data-compact="Auto"]:not([data-compact=""])::before { content:"Auto model" / "" }
@@ -2862,11 +2919,10 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   .composer-options #actPermissions { gap:2px; padding-inline:3px }
 }
 @container composer-options (max-width:12rem) {
-  .composer-options #models { flex:1; padding-inline:3px; gap:2px }
-  .composer-options #mode { padding-inline:3px }
+  .composer-options #models { flex:1 }
 }
-@container composer-options (max-width:13rem) {
-  #models .disclosure-arrow { display:none }
+@container compact-model (max-width:3.25rem) {
+  #models[data-compact="Auto"]:not([data-compact=""])::before { display:none }
 }
 @media (max-width:620px) and (max-height:520px) {
   .conversation-heading { flex-basis:4rem }
@@ -2922,7 +2978,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #bookmarkLabel { width:100%; min-height:36px; border:1px solid var(--border); border-radius:6px; background:var(--field); color:var(--text); padding:6px 10px }
 #saveBookmark { background:var(--accent); color:var(--on-accent,#122328) }
 #bookmarkList { margin:0; padding:0; list-style:none; overflow:auto; max-height:56dvh; min-height:min(6rem,20dvh) }
-#bookmarkList li { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:6px; border-top:1px solid var(--side-edge); padding:6px 0; align-items:start }
+#bookmarkList li { display:grid; anchor-scope:--bookmark-quote; position:relative; grid-template-columns:auto minmax(0,1fr) 42px; gap:6px; border-top:1px solid var(--side-edge); padding:6px 0; align-items:start }
 #bookmarkList li > input { margin:11px 1px 0 }
 #bookmarkList .bookmark-more { padding:7px; min-height:32px }
 #bookmarkList .bookmark-actions { grid-column:2 / -1; text-align:end }
@@ -2947,10 +3003,13 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #bookmarkList .bookmark-jump :is(.bookmark-excerpt,.bookmark-question) { margin-inline-start:var(--turn-gutter) }
 #bookmarkList .bookmark-jump .bookmark-excerpt {
   color:var(--text); padding-inline-start:8px; border-inline-start:2px solid var(--side-edge);
+  anchor-name:--bookmark-quote;
 }
 #bookmarkList .bookmark-question { min-width:0; text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
-#bookmarkList .bookmark-expand { grid-area:2/3; padding:4px; justify-self:center }
-#bookmarkList .bookmark-expand[aria-expanded=true] svg { transform:rotate(180deg) }
+#bookmarkList .bookmark-expand {
+  position:absolute; position-anchor:--bookmark-quote; inset-inline-end:0; bottom:anchor(bottom);
+  min-height:24px; width:42px; padding:2px; color:var(--accent); font-weight:600;
+}
 #bookmarkList li[data-expanded] .bookmark-question { white-space:pre-wrap }
 #bookmarkTools:not([hidden]), #bookmarkOptions { display:flex; flex-wrap:wrap; gap:6px; align-items:center }
 #bookmarkOptions { flex-basis:100% }
@@ -2983,7 +3042,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #bookmarkChoices button:not(#reviewPassages) { padding:4px 6px; font:500 var(--type-meta) var(--ui) }
 #reviewPassages { margin-inline-start:auto }
 #passagesSelected { font:500 var(--type-meta) var(--ui); color:var(--secondary) }
-.passage-options { display:flex; flex-wrap:wrap; gap:8px; align-items:center; font:400 var(--type-control) var(--ui) }
+.passage-options:not([hidden]) { display:flex; flex-wrap:wrap; gap:8px; align-items:center; font:400 var(--type-control) var(--ui) }
+.passage-options:has(#passageQuestions) #passageRemove { margin-inline-start:auto }
 #passageSummary { max-height:4.5em; overflow:auto }
 @media (max-height:660px) {
   #bookmarksDialog #passageReview pre { max-height:calc(90dvh - 270px); min-height:3em }
@@ -3052,6 +3112,9 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   flex:none; color:var(--secondary); font:400 var(--type-meta) var(--ui);
   font-variant-numeric:tabular-nums; min-width:4.5ch; text-align:end;
   padding-inline-end:8px; border-inline-end:1px solid var(--side-edge);
+}
+#historyMatches [data-numeric-difference] small {
+  order:1; margin-inline-start:auto; padding-inline-end:0; border:0;
 }
 #historyMatches span { min-width:0; overflow-wrap:anywhere; user-select:text }
 #historyMatches mark { color:inherit; font-weight:400; background:color-mix(in srgb,var(--accent) 18%,transparent) }
@@ -3419,29 +3482,38 @@ body > main:has(> .center-file[open]) { position:relative }
 #mentionBulk button { padding:2px 6px; margin-inline-start:.35rem }
 
 .mail-toolbar {flex-wrap:wrap}
-#mailDialog:has(#mailSent:not([hidden])) :is(#inbox,#mailFilters,#olderMail,#mailReset,.mail-toolbar h3),
-#mailDialog:has(#mailCompose:not([hidden])) #mailSentToggle {display:none}
+#mailDialog:has(#mailSent:not([hidden])) :is(#inbox,#mailFilters,#olderMail,#mailReset) {display:none}
 #mailDialog #mailQuote {max-height:14em;overflow:auto}
 #inbox .mail-reply {white-space:normal;max-width:10em}
 
 #detailBadge { color:var(--accent); font-weight:600 }
 #recallDestination:not([hidden]) { display:block; flex-basis:100%; overflow-wrap:anywhere; color:var(--accent); white-space:pre-wrap; max-height:3.3em; overflow:auto }
 
-#permissionCompare {margin:.5em 0;overflow:auto}
+#permissionCompare {margin:.5em 0}
 #permissionCompare table {width:100%;text-align:left;font-size:var(--type-meta)}
 #permissionCompare td,#permissionCompare th {padding:.25em .4em}
 #permissionCompare td[data-changed],#permissionCompare summary {color:var(--accent)}
 #permissionCompare summary {cursor:pointer}
-#modelSample {margin:.5em 0}
+#modelSample {margin:.5em 0; padding:5px 8px; border-radius:6px; background:color-mix(in srgb,var(--accent) 7%,var(--field))}
+#modelDialog .model-restrictions { display:inline-flex; flex-wrap:wrap; gap:4px; align-items:center }
+.model-draft-fields { display:flex; flex:1 0 100%; gap:4px 12px; align-items:center; flex-wrap:wrap }
+.model-draft-fields > * { flex:1 1 10rem }
+.model-draft-fields #replyEstimateLabel { flex:1.35 1 13rem }
+#modelDialog .model-draft-fields:not(:has(> :not([hidden]))) { display:none }
+#modelDialog #replyEstimateLabel:not([hidden]) { display:flex; align-items:center; gap:6px; color:inherit; font:400 var(--type-control) var(--ui) }
+#modelDialog #replyEstimate { width:6.5em; flex:none }
 #modelSample strong {margin-right:1em}
 @media (max-width:560px) {
   #modelDialog #modelLimits label { display:inline-flex; align-items:center; gap:4px; font:400 var(--type-control) var(--ui) }
   #modelSample { display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px }
   #modelSample :is(strong,small) { flex-basis:100% }
   #modelLimits #modelSample input { margin-inline-end:0 }
+  #modelLimits > label input { width:5.25em; margin-inline-end:3px }
+  #modelLimits #modelSample { margin-block:4px; line-height:1.35 }
+  #modelLimits #modelSample strong { font-size:var(--type-control) }
 }
 
-#permissionCompare {margin-inline:1rem}
+#permissionCompare tr[data-difference] td:first-child { font-weight:600 }
 #ruleFind,#reportFind {border-radius:4px;padding:.45em;border:1px solid var(--border);background:var(--field);color:var(--text)}
 
 #compactReview { display:none; gap:5px; flex-wrap:wrap; padding-block:4px; align-items:center }
@@ -3449,10 +3521,9 @@ body:has(#sideToggle[aria-expanded=false]) #compactReview:not([hidden]) { displa
 #compactReview button { font-size:var(--type-meta); padding:4px 8px; color:var(--accent) }
 #modelDialog #resetSample {align-self:flex-start;flex:none;padding:.2em .5em}
 #actPermissionsDialog:has(#permissionCompare[open]), #actPermissionsDialog[data-review] {width:min(43rem,calc(100vw - 24px))}
-#actPermissionsDialog:has(#permissionCompare[open]) :is(.decision-body,#permissionJump),
+#actPermissionsDialog:has(#permissionCompare[open]):not([data-review]) #permissionJump,
 #actPermissionsDialog[data-review] .decision-body > :not(#permissionReview),
 #actPermissionsDialog[data-review] :is(#permissionStatus,#permissionJump button:not(#reviewPermissions)) {display:none}
-#permissionCompare[open] {min-height:0;overflow:auto}
 #permissionCompare[open] summary {padding:.6em 0}
 #permissionCompare table {table-layout:fixed;border-collapse:collapse}
 #permissionCompare table :is(td,th) {padding:.65em .4em;border-bottom:1px solid var(--side-edge);overflow-wrap:anywhere}
@@ -3478,7 +3549,8 @@ body:has(#sideToggle[aria-expanded=false]) #compactReview:not([hidden]) { displa
 }
 :root[data-theme=light] {
   --pane-edge:#a8b7bd;
-  & #centralTabs, & #workspaceSidebar .side-heading, & #sideFilesPane > .side-heading { background:#edf2f4 }
+  & #centralTabs { background:#edf2f4 }
+  & #workspaceSidebar .side-heading { border-bottom:1px solid var(--side-edge) }
   & #centralTabs [aria-selected=true] { color:var(--text) }
   & body > :is(#fileReader,main) { box-shadow:inset 1px 0 var(--pane-edge),inset -1px 0 var(--pane-edge) }
   & #fileReader .side-code-preview { border-color:var(--pane-edge) }

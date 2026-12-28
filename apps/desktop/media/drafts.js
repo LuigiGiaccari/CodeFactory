@@ -1192,6 +1192,10 @@ function createDraftBrowser(by,api,storage,showComposer) {
         inspect.setAttribute("aria-label","Resume "+title+" in tab "+row.tab);
         inspect.removeAttribute("aria-haspopup");
         inspect.onclick=open;
+      } else {
+        const resumeLabel=text("bdi",row.remote ? "Switch" : "Resume");
+        resumeLabel.className="draft-resume";
+        button.append(resumeLabel);
       }
       actions.append(inspect);
       if (row.edit?.alternate && !row.remote) {

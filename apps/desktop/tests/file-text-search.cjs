@@ -137,6 +137,8 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
     await results.locator("button").first().press("Space");
     await results.locator("input").nth(1).check();
     await results.locator("input").nth(2).check();
+    const collapsed=page.locator('#fileTextDetails[aria-expanded=false]');
+    if (await collapsed.isVisible()) await collapsed.click();
     await page.locator("#fileTextContext").selectOption("1");
     await page.locator("#fileTextSelection").filter({hasText:"3 selected · 2 excerpts"}).waitFor();
   };
@@ -260,7 +262,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.locator("#fileTextPattern").fill("");
   await pick("body",3);
   const choices=page.locator("#fileTextSelectedLines .excerpt-source");
-  assert.deepEqual(await choices.allTextContents(),["batch-a.txt:1","batch-a.txt:3","batch-a.txt:5"]);
+  assert.deepEqual(await choices.allTextContents(),["L1","L3","L5"]);
   await choices.first().click();
   await page.locator("#fileTextExcerpts mark").filter({hasText:/heading/i}).waitFor();
   await page.locator("#fileTextPreview").click();
@@ -338,7 +340,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   const firstGap=excerpts.locator(".excerpt-gap").first();
   await firstGap.locator("summary").click();
   await firstGap.locator('[data-line="2"]').waitFor();
-  assert.equal(await firstGap.locator("summary").textContent(),"1 line omitted");
+  assert.equal(await firstGap.locator("summary").textContent(),"Hide line 2");
   assert.equal(await firstGap.locator("input").count(),0);
   await firstGap.locator("summary").click();
   assert.equal(await excerpts.locator(".excerpt-current-line").innerText(),"Line 1");
@@ -392,10 +394,10 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   const more = page.getByRole("button",{name:"Load more matches",exact:true});
   await more.waitFor();
   assert.ok(await results.evaluate(list=>{
-    const footer=document.getElementById("fileTextMore").parentElement;
-    return getComputedStyle(footer).borderTopWidth!=="0px" &&
-      list.getBoundingClientRect().bottom<=footer.getBoundingClientRect().top;
-  }),"Pagination has a separate footer below the scrollable results");
+    const header=document.getElementById("fileTextColumns");
+    return header.contains(document.getElementById("fileTextMore")) &&
+      header.getBoundingClientRect().bottom<=list.getBoundingClientRect().top;
+  }),"Pagination stays with the match count above the scrolling results");
   assert.equal(await results.locator("mark").count(),50);
   assert.equal(await results.locator("mark").first().innerText(),upper);
   assert.equal(await page.locator("#fileTextPosition").innerText(),"1 of 50 loaded");

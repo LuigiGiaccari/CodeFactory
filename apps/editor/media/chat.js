@@ -30,7 +30,7 @@ function adoControls(by,post,confirmDiscard) {
       const problem=by(field.id+"Problem");
       if (!problem) continue;
       const invalid=missing.includes(label), empty=!field.value.trim();
-      field.previousElementSibling.querySelector(".ado-required").hidden=!invalid || !empty;
+      field.previousElementSibling.querySelector(".ado-required").hidden=field.disabled;
       const show=invalid && touched.has(field);
       if (show) field.setAttribute("aria-invalid","true");
       else field.removeAttribute("aria-invalid");
@@ -39,7 +39,8 @@ function adoControls(by,post,confirmDiscard) {
     }
     const first=fields.find(([label])=>missing.includes(label));
     if (first) hint.dataset.first=first[1].id;
-    hint.textContent=missing.length ? "Required · "+missing.join(", ") : "";
+    const hasInvalid=fields.some(([label,field])=>missing.includes(label) && field.value.trim());
+    hint.textContent=first ? missing.length+(hasInvalid ? " to fix" : " missing")+" · Go to "+first[0]+" →" : "";
     hint.hidden=!missing.length;
   }
   function updateStatus() {
@@ -1184,9 +1185,10 @@ function customizationControls(by,post,estimateDraft,desktop) {
       const limited=items.filter(item=>!item.instructions).length;
       if (field==="all" && limited) by("resourceCount").textContent+=" · "+limited+" metadata only";
       by("resourceClear").hidden=!filtered;
+      by("resourceBulkCount").textContent="All "+usable.length.toLocaleString();
       if (filtered) {
         const visible=shown.filter(item=>!item.disabled);
-        by("resourceCount").textContent+=" · "+visible.length+" shown · All requires clearing filters";
+        by("resourceCount").textContent+=" · "+visible.length+" shown";
       }
       const batch=lastSwitch();
       by("resourceUndo").hidden=!batch;

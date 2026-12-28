@@ -97,6 +97,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.match(await first.locator(".agenda-details strong + .agenda-readiness").innerText(),/^(Ready|Busy|Chat closed)$/);
     assert.ok(await first.locator(".agenda-delivery .agenda-consequence").isVisible());
     const overdueTitle=await first.locator("time").getAttribute("title");
+    assert.ok(await first.locator('.agenda-delivery [data-action="run"] + [data-action="open"]').isVisible());
     const effect=await first.locator('[data-action="run"]').getAttribute("aria-description");
     assert.match(effect,/Skips other missed runs/);
     const dueState=await first.getAttribute("data-readiness");
@@ -256,6 +257,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     await manager.locator("#workspaceResumeTimes").waitFor();
     assert.equal(await manager.locator("#workspaceSavedTime").innerText(),await manager.locator("#workspaceProposedTime").innerText());
     assert.match(await manager.locator("#workspaceSchedulePreview").innerText(),/fixture/);
+    const length=(await manager.locator("#workspaceSchedulePrompt").inputValue()).length;
+    assert.equal(await manager.locator("#workspaceScheduleLength").innerText(),length.toLocaleString()+" of 8,000 characters");
     await manager.locator("#workspaceScheduleSave").click();
     await manager.locator("#workspaceScheduleStatus").filter({hasText:"Resumed."}).waitFor();
     const resumed=await scheduledFollowup(projectHome,remote.owner);

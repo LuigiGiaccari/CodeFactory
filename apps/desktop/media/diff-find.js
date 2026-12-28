@@ -3,6 +3,8 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
   const scope=by("projectDiffFindScope");
   const searchRange=by("projectDiffFindRange"), files=by("projectDiffFindFiles"), skipped=by("projectDiffSkipped");
   const count=by("projectDiffMatchCount"), previous=by("projectDiffFindPrevious"), next=by("projectDiffFindNext");
+  new MutationObserver(()=>count.toggleAttribute("data-position",/^\d+ of /.test(count.textContent)))
+    .observe(count,{childList:true});
   let groups=[], total=0, selected=-1, opener;
   let search, delay;
   const sensitive=by("projectDiffCase"), word=by("projectDiffWord"), retry=by("diffRetry");
@@ -197,7 +199,19 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     else if (total && run.rows[current]) changes.jump(current);
     else select(-1);
   }
+  const options=by("diffFindOptions");
+  function describeScope() {
+    const active=[];
+    if (searchRange.value!=="current") active.push(searchRange.selectedOptions[0].text);
+    if (scope.value!=="all") active.push(scope.selectedOptions[0].text);
+    options.textContent=active.join(" · ") || "Scope";
+    options.title=searchRange.selectedOptions[0].text+" · "+scope.selectedOptions[0].text;
+  }
+  options.onclick=()=>{
+    options.setAttribute("aria-expanded",String(options.getAttribute("aria-expanded")!=="true"));
+  };
   function start() {
+    describeScope();
     const across=!panel.hidden && searchRange.value==="all" && !!query.value;
     cancelSearch(across && by("projectDiffMatchedOnly").checked);
     if (across) {
@@ -233,6 +247,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
       opener=origin;
       panel.hidden=false;
       if (patch.hidden) searchRange.value="all";
+      describeScope();
       toggle.setAttribute("aria-expanded","true");
       refresh();
     }

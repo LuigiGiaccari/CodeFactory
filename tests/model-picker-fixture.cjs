@@ -8,7 +8,7 @@ const models = [
   {id:longModel},
 ];
 
-async function verify(frame, reply) {
+async function verify(frame, reply, {favoritesLabel = "Favorites"} = {}) {
   const trigger = frame.locator("#models");
   const list = frame.locator("#modelList");
   const free = list.locator('[data-model="quick-edit"]');
@@ -46,7 +46,7 @@ async function verify(frame, reply) {
   assert.deepEqual(await ids(), ["unpriced","quick-edit"]);
   await search.fill("");
   assert.equal(await frame.locator("#modelAutomatic").getAttribute("aria-pressed"), "true");
-  await filter("Favorites");
+  await filter(favoritesLabel);
   assert.deepEqual(await ids(), ["quick-edit"]);
   await free.locator(".model-choice").click();
   assert.equal((await trigger.textContent()).trim(), "Quick edit");

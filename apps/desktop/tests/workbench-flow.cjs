@@ -185,9 +185,11 @@ module.exports = async function verifyWorkbench(app, page) {
   await showTabs([{sessionId:"a",outcome:"complete",draft:true,folder:"C:/East/Harbor"},
     {sessionId:"b",outcome:"complete",folder:"C:/West/Harbor"},{},{}]);
   await tabs.nth(0).locator('[data-status="draft"]').waitFor();
+  assert.equal(await page.locator('#openConversationTabs [aria-label*="Needs review"] + .close-background-tab + .review-marker').count(),2);
   await page.locator("#switchConversationTab").click();
   const picker=page.locator("#tabChoices");
   assert.equal(await picker.locator(".review-marker").count(),2);
+  assert.equal(await picker.locator(".tab-choice-review").filter({hasText:"Needs review"}).count(),2);
   assert.equal(await picker.locator('[aria-label*="Needs review"] > .tab-choice-row').count(),2);
   assert.ok(await picker.locator(".tab-choice-row").first().locator('[data-status="draft"]').isVisible());
   assert.deepEqual(await picker.locator(".tab-choice-number").allTextContents(),["Tab 1","Tab 2","Tab 3","Tab 4"]);
@@ -251,7 +253,8 @@ module.exports = async function verifyWorkbench(app, page) {
         const hidden=bar.querySelectorAll(":scope > span[hidden]").length;
         const overflow=document.querySelector("#switchConversationTab .tab-overflow");
         return bar.scrollWidth<=bar.clientWidth && bar.querySelector('[aria-selected="true"]')?.offsetWidth>0 &&
-          overflow.textContent===(hidden ? "+"+hidden : "");
+          overflow.textContent===(hidden ? String(hidden) : "") &&
+          !!overflow.querySelector('[href="#cf-icon-tab-stack"]')===!!hidden;
       }),"Whole tabs and an accurate overflow count at "+width);
       assert.ok(await preview.isVisible());
       assert.ok(await dismiss.evaluate(button=>{

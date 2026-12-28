@@ -116,6 +116,27 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   let continuation, lineCount = 0, skippedCount = 0;
   let matches = [], selected = -1, scrollTop = 0, targetMark;
   const prevHit=by("fileTextPrevHit"), nextHit=by("fileTextNextHit"), position=by("fileTextPosition");
+  const returnHit=by("fileTextReturn");
+  function offscreen() {
+    if (!targetMark?.isConnected || !results.clientHeight) return false;
+    const rect=targetMark.getBoundingClientRect(), box=results.getBoundingClientRect();
+    const header=targetMark.closest("details")?.querySelector("summary");
+    return rect.top<box.top+(header?.offsetHeight || 0) || rect.bottom>box.bottom;
+  }
+  function updateReturn() { returnHit.hidden=!offscreen(); }
+  function revealTarget() {
+    if (offscreen()) targetMark.scrollIntoView({block:"center",inline:"nearest"});
+    updateReturn();
+  }
+  returnHit.onclick=()=>{
+    revealTarget();
+    targetMark?.closest("button")?.focus({preventScroll:true});
+  };
+  results.addEventListener("scroll",updateReturn);
+  new ResizeObserver(()=>{
+    if (returnHit.hidden) revealTarget();
+    else updateReturn();
+  }).observe(results);
   function showPosition() {
     const multiple=targetMark && matches.length>1;
     prevHit.hidden=nextHit.hidden=!multiple;
@@ -125,6 +146,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   function showTarget(mark) {
     if (targetMark) delete targetMark.dataset.target;
     targetMark=mark;
+    returnHit.hidden=true;
     if (mark) mark.dataset.target="";
     showPosition();
     showShortcut();
@@ -746,9 +768,13 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   function selectedHere(item) {
     return groups.get(fileKey(item))?.lines.get(item.line)?.match.revision===item.revision;
   }
+  const details=by("fileTextDetails");
+  details.onclick=()=>details.setAttribute("aria-expanded",String(details.getAttribute("aria-expanded")!=="true"));
   function scopeSummary() {
     const active=[...picked.values()].filter(item=>!item.excluded);
     const outside=active.filter(item=>!selectedHere(item)).length;
+    details.hidden=!picked.size;
+    by("fileTextPadding").textContent=" · "+context.selectedOptions[0].text;
     by("fileTextSelection").textContent=active.length+" selected · "+excerptCount()+
       (picked.size>active.length ? " · "+(picked.size-active.length)+" excluded" : "")+
       (outside ? " · "+outside+" outside results" : "");
@@ -781,6 +807,13 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     let count=0;
     tray.replaceChildren();
     for (const lines of files.values()) {
+      const file=lines.find(item=>!item.excluded);
+      if (file) {
+        const heading=document.createElement("strong");
+        heading.textContent=file.name;
+        heading.title=file.path || file.name;
+        tray.append(heading);
+      }
       for (const item of lines) {
         if (item.excluded) continue;
         count++;
@@ -791,11 +824,12 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         source.className="excerpt-source";
         remove.className="excerpt-remove";
         remove.type=source.type="button";
-        label.textContent=name+":"+line;
+        label.textContent="L"+line;
         source.append(label);
-        source.title="Inspect "+label.textContent+" with surrounding lines";
+        source.title="Inspect "+name+":"+line+" with surrounding lines";
+        source.setAttribute("aria-label",source.title);
         source.onclick=()=>collect(false,item);
-        remove.title="Unselect "+label.textContent;
+        remove.title="Unselect "+name+":"+line;
         remove.setAttribute("aria-label",remove.title);
         remove.onclick=()=>{
           const index=[...tray.children].indexOf(chip);
@@ -821,7 +855,8 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
           chip.className="excerpt-chip";
           toggle.type=remove.type="button";
           toggle.className="excerpt-source";
-          toggle.textContent=label;
+          toggle.textContent="L"+first.line+"–"+selected[end-1].line;
+          toggle.setAttribute("aria-label",label);
           function expand(open) {
             toggle.setAttribute("aria-expanded",String(open));
             for (const child of children) child.hidden=!open;
@@ -1137,12 +1172,13 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   // checkboxes and never contributes lines to the attachment request.
   function excerptGap(range,start,end) {
     const gap=document.createElement("details"), summary=document.createElement("summary");
-    const count=end-start+1;
+    const interval=start===end ? "line "+start : "lines "+start+"–"+end;
     gap.className="excerpt-gap";
-    summary.textContent=count+(count===1 ? " line omitted" : " lines omitted");
+    summary.textContent="Show "+interval;
     summary.title="Preview context without attaching it";
     gap.append(summary);
     gap.ontoggle=()=>{
+      summary.textContent=(gap.open ? "Hide " : "Show ")+interval;
       if (!gap.open || gap.childElementCount>1) return;
       const code=document.createElement("pre"), more=document.createElement("button");
       more.type="button";
@@ -1653,7 +1689,8 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     showPosition();
     updateFileIndex();
     more.hidden = !continuation;
-    more.textContent = "Load more matches";
+    more.textContent = "Load more";
+    more.setAttribute("aria-label","Load more matches");
     showShortcut();
     const summarized = fileCount===1 && count>1 && count===lineCount;
     status.textContent = summarized ? "" : count ? lineCount + " matching line" + (lineCount === 1 ? "" : "s") +
@@ -1812,6 +1849,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       if (!dialog.open && !navigation.hidden) dialog.showModal();
       status.textContent = error.message.replace(/^Error invoking remote method 'codefactory:files': Error: /,"");
       more.textContent = "Search again";
+      more.removeAttribute("aria-label");
       more.hidden = false;
     } finally {
       if (pending === ticket) { pending = undefined; more.disabled = false; }
@@ -1839,6 +1877,8 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       nextFile.setAttribute("aria-label","Cancel loading more files");
       return;
     }
+    const destination=fileIndex.selectedIndex>=0 && [...groups.values()][fileIndex.selectedIndex+1]?.fullPath;
+    nextFile.title=destination ? "Next file · "+destination : "Search remaining results for the next file";
     nextFile.setAttribute("aria-label","Next matching file");
     prevFile.disabled=fileIndex.selectedIndex<=0;
     nextFile.disabled=fileIndex.selectedIndex+1>=groups.size && !continuation;

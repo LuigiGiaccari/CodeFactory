@@ -635,6 +635,10 @@ async function main() {
     await page.locator("#permissionScope:enabled").waitFor();
     assert.ok(await page.locator("#permissionSummary").evaluate(summary =>
       summary.getBoundingClientRect().bottom <= document.querySelector("#permissionScope").getBoundingClientRect().top));
+    const comparison=page.locator("#actPermissionsDialog .decision-body #permissionCompare");
+    await comparison.locator("summary").click();
+    assert.ok(await comparison.evaluate(node=>node.clientHeight===node.scrollHeight && node.open));
+    await comparison.locator("summary").click();
     const presetCheck=async expected=>{
       const selected=await page.locator("#permissionReset, #permissionCount, .permission-master").evaluateAll(nodes=>
         nodes.filter(el=>getComputedStyle(el,"::before").borderRightWidth==="2px").map(el=>el.id || el.className));
