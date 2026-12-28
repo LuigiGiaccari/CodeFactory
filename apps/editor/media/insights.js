@@ -358,8 +358,11 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding,drafts
     clear.hidden=badge.hidden=!valid(value);
     badge.textContent=valid(value) ? label(value) : "";
     clear.textContent="Use default · "+label(shared);
-    by("writingTools").title=valid(value) ? "This chat · "+label(value)+" · Default · "+label(shared) : "Options";
-    by("writingTools").setAttribute("aria-description",by("writingTools").title);
+    // Keep the scope in the accessible name. A separate focus tooltip on
+    // this menu trigger would consume Escape before it could close the menu.
+    const options=by("writingTools");
+    options.title=valid(value) ? "This chat · "+label(value)+" · Default · "+label(shared) : "Options";
+    options.setAttribute("aria-label",valid(value) ? "Options · "+options.title : "Options");
   }
   if (scope) by("clearChatDetail").onclick=()=>{
     if (!scopedKey) return;

@@ -149,9 +149,6 @@ async function checkComposerLayout(app, page) {
         await page.locator("#customizationsDialog[open]").waitFor();
         await page.keyboard.press("Escape");
         assert.ok(await options.evaluate(node=>node===document.activeElement));
-        // A keyboard tooltip stays open while Options has focus, even after
-        // moving the pointer away. Finish this interaction before resizing.
-        await options.blur();
       }
       assert.ok(await page.evaluate(()=>{
         const chat=document.getElementById("chat"), status=document.getElementById("status");
