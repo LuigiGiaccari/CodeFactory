@@ -1,10 +1,21 @@
-function recordedDiffBlock(diff) {
+function recordedDiffBlock(diff,numbered=false) {
   const pre = document.createElement("pre");
   pre.className = "work-diff";
+  let before, after;
   for (const line of diff.split(/\r?\n/)) {
     const row = document.createElement("span");
     if (line.startsWith("+")) row.className = "work-add";
     if (line.startsWith("-")) row.className = "work-remove";
+    if (numbered===true) {
+      const match=/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+      if (match) {
+        before=Number(match[1]);
+        after=Number(match[2]);
+      } else if (before!==undefined && /^[ +\-]/.test(line)) {
+        row.dataset.old=line.startsWith("+") ? "" : String(before++);
+        row.dataset.new=line.startsWith("-") ? "" : String(after++);
+      }
+    }
     row.textContent = line + "\n";
     pre.append(row);
   }

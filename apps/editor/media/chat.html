@@ -264,6 +264,10 @@
         <button id="mcpBrowse" type="button">Choose executable…</button>
         <button id="mcpSplit" type="button" hidden>Preview arguments</button>
         <button id="mcpUndoSplit" type="button" hidden>Undo split</button>
+        <div id="mcpRestoreReview" hidden><p>Restore the original command and arguments? Later command edits will be replaced. Timeout and environment settings stay as edited.</p><pre id="mcpRestoreText"></pre>
+        <button type="button" id="mcpRestore">Restore original</button>
+        <button type="button" id="mcpKeepEdits">Keep edits</button>
+        </div>
         <div id="mcpQuote" role="status" hidden></div>
         <div id="mcpReview" hidden><p id="mcpSplitStatus" role="status"></p>
           <label id="mcpLauncherLabel" hidden>Choose how to read the executable
@@ -273,7 +277,13 @@
           <label id="mcpRetainLabel" hidden>Previous arguments
             <select id="mcpRetain"><option value="keep">Keep at the end</option><option value="replace">Replace all previous arguments</option></select>
           </label>
-          <pre id="mcpPreview"></pre>
+          <label id="mcpBoundaryLabel" hidden>Previous options move past “--” and may change meaning
+          <select id="mcpBoundary"><option value="">Choose how to keep options…</option><option value="before">Keep options before --</option><option value="through">Pass them through after --</option></select>
+        </label>
+        <button type="button" id="mcpExpand" aria-expanded="false">Show full command</button>
+        <button type="button" id="mcpJump" hidden>Go to retained arguments</button>
+        <pre id="mcpPreview"></pre>
+        <div id="mcpOmitted" hidden></div>
           <button type="button" id="mcpApplySplit">Use these fields</button>
           <button type="button" id="mcpKeepCommand">Keep as typed</button>
         </div>
@@ -333,7 +343,7 @@
 </dialog>
 <dialog id="settingsDiscardDialog" aria-labelledby="settingsDiscardHeading">
   <h2 id="settingsDiscardHeading">Discard unsaved changes?</h2>
-  <div class="tools"><button id="settingsKeepEditing" type="button" autofocus>Keep editing</button><button id="settingsSaveClose" type="button" hidden>Save and close</button><button id="settingsDiscard" type="button">Discard changes</button></div>
+  <div class="tools"><button id="settingsKeepEditing" type="button" autofocus>Keep editing</button><button id="settingsOrderReview" type="button" hidden>Review and save separately</button><button id="settingsSaveClose" type="button" hidden>Save and close</button><button id="settingsDiscard" type="button">Discard changes</button></div>
 </dialog>
 <dialog id="actPermissionsDialog" aria-labelledby="permissionHeading">
   <div class="decision-heading"><h2 id="permissionHeading">Act permissions</h2></div>
@@ -609,7 +619,7 @@
   </fieldset><p role="status" id="lessonStatus"></p><button id="lessonClose">Close lessons</button>
 </dialog>
 <dialog id="memoryLeave" aria-labelledby="memoryLeaveTitle"><h2 id="memoryLeaveTitle">Save unsaved notes?</h2>
-<p id="memoryLeaveSummary"></p><div id="memoryDraftReview"></div><div class="tools"><button id="memoryKeep" autofocus>Keep editing</button><button id="memoryDiscard">Discard</button><button id="memorySaveAll">Save</button></div></dialog>
+<p id="memoryLeaveSummary"></p><div id="memoryDraftReview"></div><div class="tools"><button id="memoryKeep" autofocus>Keep editing</button><button id="memoryDiscardAll" hidden></button><button id="memoryDiscard">Discard</button><button id="memorySaveAll">Save</button></div></dialog>
 <dialog id="treesDialog" aria-labelledby="worktreesHeading">
   <div class="checkout-heading"><h2 id="worktreesHeading">Task worktrees</h2><button type="button" class="dialog-close" id="closeTrees" aria-label="Close worktrees" title="Close worktrees"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close</span></button></div>
   <div class="worktrees-body">

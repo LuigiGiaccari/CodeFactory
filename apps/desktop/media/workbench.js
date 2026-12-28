@@ -140,6 +140,7 @@ function createDesktopMemoryBrowser(by, describeNote) {
     by("memoryPosition").textContent=hits.length===1 ? "1 match" :
       index<0 ? hits.length+" matches" : (index+1)+" of "+hits.length+" hits";
     by("memoryPrevious").hidden=hits.length<=1;
+    by("memoryNext").hidden=!hits.length;
     by("memoryNext").textContent=hits.length===1 ? "Go to match" : "Next match";
   }
   function navigate(step) {
@@ -262,7 +263,7 @@ function createDesktopMemoryBrowser(by, describeNote) {
     const matching=[...buttons.keys()].filter(id=>!describeNote(id).outside);
     const pos=matching.indexOf(picker.value);
     const others=!!re && matching.length>(pos<0 ? 0 : 1);
-    by("memoryFind").hidden=!hits.length && !others;
+    by("memoryFind").hidden=!re && document.activeElement!==by("memoryInlineSearch");
     for (const [id,step] of [["memoryPriorNote",-1],["memoryNextNote",1]]) {
       const control=by(id);
       control.hidden=!others;
@@ -854,6 +855,17 @@ function createAttachmentChips(by, post, review) {
     if (diffs.getAttribute("aria-expanded")==="true") by("projectDiffRefresh").click();
     else diffs.click();
   };
+  let resumeSource, findVersion=0;
+  dialog.addEventListener("visit-candidate",event=>{
+    const key=sourceDraft, id=picker.value, path=event.detail.path, back=by("backToCandidate");
+    back.hidden=false;
+    back.onclick=()=>{
+      back.hidden=true;
+      if (key!==sourceDraft || !chipFor(id)) return;
+      resumeSource={id,path};
+      review(id);
+    };
+  });
   function showSourceStatus(result) {
     const bar=by("attachmentSourceReview");
     const status=result?.status, candidate=result?.candidate;
@@ -861,7 +873,28 @@ function createAttachmentChips(by, post, review) {
     const propose=by("compareCandidate"), cancel=by("cancelCandidate");
     locate.hidden=!result || !!result.diff || status!=="unavailable";
     form.hidden=!candidate && !result?.invalidLocation;
-    path.hidden=propose.hidden=!!candidate;
+    const find=by("findCandidate"), suggestions=by("candidateMatches");
+    path.hidden=find.hidden=propose.hidden=!!candidate;
+    ++findVersion;
+    suggestions.replaceChildren();
+    path.oninput=()=>{++findVersion;suggestions.replaceChildren();};
+    find.onclick=()=>{
+      const name=(path.value.trim() || chipFor(result.id)?.querySelector(".attachment-open").dataset.hint || "").split(/[/\\]/).at(-1);
+      const ticket=++findVersion;
+      suggestions.textContent="Searching repository…";
+      document.dispatchEvent(new CustomEvent("find-attachment-source",{detail:{name,repository:search.repository(),done:paths=>{
+        if (ticket!==findVersion || !dialog.open) return;
+        suggestions.textContent=paths.length?"Compare a match":"No similar filenames found. Try the relative path.";
+        for (const ref of paths) {
+          const button=document.createElement("button");
+          button.type="button";
+          button.className="side-small";
+          button.textContent=ref;
+          button.onclick=()=>{path.value=ref;propose.click();};
+          suggestions.append(" ",button);
+        }
+      }}}));
+    };
     locate.onclick=()=>{form.hidden=false;locate.hidden=true;path.value="";path.focus();};
     propose.onclick=()=>post("resolveAttachmentSource",{id:result.id,request:result.request,locate:path.value});
     path.onkeydown=event=>{
@@ -891,6 +924,27 @@ function createAttachmentChips(by, post, review) {
       (diff ? "The diff changed again. Review the latest version." : "File changed again. Review the latest copy.") : descriptions[status] || "";
     if (candidate) by("attachmentSourceStatus").textContent=(result.changedAgain ? "File changed again. Review " : "Check new source · ")+candidate;
     if (result?.invalidLocation) by("attachmentSourceStatus").textContent="Cannot use that path. Check the file and its location in this repository.";
+    if (candidate && result.duplicate) {
+      const inspect=document.createElement("button");
+      inspect.type="button";
+      inspect.className="side-small";
+      inspect.textContent="Inspect existing attachment";
+      inspect.onclick=()=>{
+        picker.value=result.duplicate;
+        picker.dispatchEvent(new Event("change"));
+      };
+      suggestions.append("Already attached · "+candidate+" ",inspect);
+      updateSource.textContent="Confirm and keep both";
+    }
+    search.setCandidate(candidate);
+    if (resumeSource && result) {
+      const returning=resumeSource;
+      resumeSource=undefined;
+      if (returning.id===result.id && status==="unavailable") {
+        path.value=returning.path;
+        propose.click();
+      }
+    }
     const changed=status==="changed" || status==="kept";
     keep.hidden=!!candidate || status!=="changed";
     compare.hidden=updateSource.hidden=!changed;
@@ -914,7 +968,7 @@ function createAttachmentChips(by, post, review) {
     keep.disabled=updateSource.disabled=false;
     keep.onclick=updateSource.onclick=event=>{
       keep.disabled=updateSource.disabled=true;
-      post("resolveAttachmentSource",{id,request,revision,keep:event.currentTarget===keep,...(candidate && {locate:candidate})});
+      post("resolveAttachmentSource",{id,request,revision,keep:event.currentTarget===keep,...(candidate && {locate:candidate,keepBoth:result.duplicate})});
     };
   }
   function syncReview() {
@@ -924,7 +978,9 @@ function createAttachmentChips(by, post, review) {
     reviewWarnings();
     by("attachmentPosition").textContent = (picker.selectedIndex+1)+" of "+count;
     dialog.toggleAttribute("data-single",count===1);
-    heading.textContent = count===1 ? current.textContent : defaultHeading;
+    const selectedPath=chipFor(current.value)?.querySelector(".attachment-open").dataset.path;
+    heading.textContent=selectedPath || current.textContent || defaultHeading;
+    heading.title=heading.textContent;
     by("selectedAttachmentName").textContent = current.textContent;
     if (count===1 && !actions.contains(sourceBar)) actions.prepend(sourceBar);
     else if (count>1 && actions.contains(sourceBar)) actions.after(sourceBar);
@@ -1107,6 +1163,7 @@ function createAttachmentChips(by, post, review) {
       chipSizes.observe(name);
       fitChip(name);
     }
+    if (sourceDraft!==draftKey) by("backToCandidate").hidden=true;
     sourceDraft=draftKey;
     if (resolvedId) sourceWarning(resolvedId);
     updateWarnings();
@@ -1858,6 +1915,81 @@ function setupPermissionLayout(by) {
     delete memory.dataset.newScope;
   };
   const filePath = by("settingsFilePath"), fileContents = by("settingsFileContents"), fileStatus = by("settingsFileStatus");
+  const profileTools=by("profileTools"), format=by("profileFormat"), find=by("profileFind"), term=by("profileTerm");
+  let rawProfile="", formattedProfile, formatted=false, matches=[], hit=-1;
+  function showHit(step) {
+    matches[hit]?.removeAttribute("aria-current");
+    hit=matches.length ? (hit+matches.length+step)%matches.length : -1;
+    by("profileCount").textContent=term.value ? (hit+1)+" of "+matches.length : "";
+    by("profileBack").disabled=by("profileNext").disabled=hit<0;
+    const mark=matches[hit];
+    if (!mark) return;
+    for (let parent=mark.closest("details");parent;parent=parent.parentElement.closest("details")) parent.open=true;
+    mark.setAttribute("aria-current","true");
+    mark.scrollIntoView({block:"nearest"});
+  }
+  function drawProfile() {
+    const top=fileContents.scrollTop;
+    matches=[];
+    hit=-1;
+    const needle=find.hidden ? "" : term.value;
+    const re=needle && new RegExp(RegExp.escape(needle),"giu");
+    function write(node,text) {
+      let last=0;
+      if (re) for (const match of text.matchAll(re)) {
+        const mark=document.createElement("mark");
+        mark.textContent=match[0];
+        node.append(text.slice(last,match.index),mark);
+        matches.push(mark);
+        last=match.index+match[0].length;
+      }
+      node.append(text.slice(last));
+    }
+    fileContents.replaceChildren();
+    format.textContent=formatted ? "Raw JSON" : "Format JSON";
+    format.setAttribute("aria-pressed",String(formatted));
+    if (!formatted) write(fileContents,rawProfile);
+    else {
+      let node=fileContents;
+      for (const line of formattedProfile.split("\n")) {
+        if (/[{[]$/.test(line)) {
+          const block=document.createElement("details"), title=document.createElement("summary");
+          block.open=true;
+          block.append(title);
+          node.append(block);
+          node=block;
+          write(title,line);
+        } else {
+          write(node,line+"\n");
+          if (/^\s*[}\]],?$/.test(line)) node=node.parentElement;
+        }
+      }
+    }
+    fileContents.scrollTop=top;
+    showHit(1);
+  }
+  format.onclick=()=>{formatted=!formatted;drawProfile();};
+  const openFind=()=>{find.hidden=false;term.focus();term.select();};
+  by("profileSearch").onclick=openFind;
+  by("profileBack").onclick=()=>showHit(-1);
+  by("profileNext").onclick=()=>showHit(1);
+  term.oninput=drawProfile;
+  by("profileEnd").onclick=()=>{
+    find.hidden=true;
+    term.value="";
+    for (const mark of matches) mark.replaceWith(mark.textContent);
+    matches=[];
+    fileContents.focus({preventScroll:true});
+  };
+  window.addEventListener("keydown",event=>{
+    if (!fileDialog.open || profileTools.hidden) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==="f") openFind();
+    else if (!find.hidden && event.key==="Escape") by("profileEnd").click();
+    else if (!find.hidden && (event.key==="F3" || event.key==="Enter" && event.target===term)) showHit(event.shiftKey ? -1 : 1);
+    else return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  },true);
   const rawMemory=by("settingsRawMemory"), notesView=by("settingsMemoryNotes");
   function showMemoryFile(raw) {
     fileContents.hidden=!raw;
@@ -1933,6 +2065,11 @@ function setupPermissionLayout(by) {
     if (event.newState !== "closed") return;
     selectedFile = undefined;
     fileDialog.classList.remove("center-file");
+    profileTools.hidden=find.hidden=true;
+    term.value=rawProfile="";
+    formattedProfile=undefined;
+    formatted=false;
+    matches=[];
     createNote.hidden = true;
     notesView.hidden=rawMemory.hidden=true;
     notesView.replaceChildren();
@@ -1962,6 +2099,14 @@ function setupPermissionLayout(by) {
         if (selectedFile !== request) return;
         filePath.textContent = request.path = result.file;
         fileContents.textContent = result.text || "";
+        if (request.kind==="profile" && result.text) {
+          profileTools.hidden=false;
+          rawProfile=result.text;
+          try { formattedProfile=JSON.stringify(JSON.parse(rawProfile),null,2); }
+          catch { formattedProfile=undefined; }
+          format.hidden=!formattedProfile;
+          drawProfile();
+        }
         if (result.notes) displayNotes(result.notes,request.kind);
         fileStatus.textContent = result.missing ? (request.kind === "profile"
           ? "This profile file does not exist. Use Choose profile in Settings to select a file."
@@ -2515,24 +2660,28 @@ function setupPermissionLayout(by) {
   const privateFiles = new Set();
   let parkedDraft = false, parkedQueue = false, parkedCount=0, privateCount=0;
   document.addEventListener("private-draft-saved",checkParkedDrafts);
+  if (!api.secondary) window.addEventListener("storage",event=>{
+    if (event.key?.startsWith("codefactory.draft.")) checkParkedDrafts();
+  });
   function checkParkedDrafts() {
     parkedDraft = parkedQueue = false;
     const parked=new Set(privateFiles);
     parked.delete(tabDraftKey);
-    for (let i=0;api.secondary && i<sessionStorage.length;i++) {
-      const key = sessionStorage.key(i);
+    const storage=api.secondary ? sessionStorage : localStorage;
+    for (let i=0;i<storage.length;i++) {
+      const key = storage.key(i);
       const match = /^codefactory\.draft\.([a-f0-9]{64}\.[^.]+)(\.pending)?$/.exec(key);
       if (!match || match[1]===tabDraftKey) continue;
-      const value = sessionStorage.getItem(key)?.trim();
+      const value = storage.getItem(key)?.trim();
       if (!value) continue;
       if (!match[2]) parkedDraft = true;
       else if (value !== "[]") parkedQueue = true;
       if (!match[2] || value!=="[]") parked.add(match[1]);
     }
-    const edits=api.secondary ? privateDraftGuard?.edits().length || 0 : 0;
-    parkedCount=parked.size+edits;
+    const turns=window.promptEdits?.list() || [], edits=turns.filter(row=>!row.saved).length;
+    parkedCount=parked.size+turns.length;
     parkedDraft ||= !!edits;
-    privateCount=api.secondary ? edits+Math.min(parked.size,privateDraftGuard?.keys().length ?? parked.size) : 0;
+    privateCount=edits+(api.secondary ? Math.min(parked.size,privateDraftGuard?.keys().length ?? parked.size) : 0);
     reportDraftTitle();
   }
   function reportDraftTitle() {
@@ -2659,7 +2808,7 @@ function setupPermissionLayout(by) {
       if (message.type === "ready") hasSavedTitle = message.sessions?.some(row=>row.sessionId === message.sessionId && row.title);
       queueMicrotask(checkParkedDrafts);
     }
-    if (api.secondary && message.draftKey && (message.type==="attached" || message.type==="deletedChatDraft")) {
+    if (message.draftKey && (message.type==="attached" || message.type==="deletedChatDraft")) {
       if (message.items?.length) privateFiles.add(message.draftKey);
       else privateFiles.delete(message.draftKey);
       queueMicrotask(checkParkedDrafts);

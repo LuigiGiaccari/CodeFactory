@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld("codefactory", {
   sidebarConversations: () => ipcRenderer.invoke("codefactory:sidebar-conversations"),
   savePrivateDraft: (key,composer,copyName) => ipcRenderer.invoke("codefactory:save-private-draft",key,composer,copyName),
   listDrafts: (keys,allTabs,search) => ipcRenderer.invoke("codefactory:list-drafts",keys,allTabs,search),
+  draftSnapshots:(key,tab)=>ipcRenderer.invoke("codefactory:draft-snapshots",key,tab),
   checkDraftDestinations: keys=>ipcRenderer.invoke("codefactory:check-draft-destinations",keys),
   replyDrafts: (ticket,rows) => ipcRenderer.send("codefactory:tab-drafts",ticket,rows),
   draftView: view => ipcRenderer.invoke("codefactory:draft-view",view),

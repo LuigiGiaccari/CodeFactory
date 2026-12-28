@@ -1712,7 +1712,7 @@ export function createChatHost(api) {
       return discarded;
     });
   }
-  return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, closeSavedTab, savePrivateDraft, discardAttachmentDraft:context.discardParked,
+  return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, closeSavedTab, savePrivateDraft, draftSnapshots:context.draftSnapshots, discardAttachmentDraft:context.discardParked,
     reconnectExcerpts(key,change) {
       return enqueue(()=>{
         if (!key || key!==selectionTarget()) throw Error("Return to the draft to reconnect the excerpts.");

@@ -546,7 +546,7 @@ async function initialize() {
         return setFollowupPaused(home,scope,expected,request.action==="pause",request.nextAt);
       const fields=request.action==="reschedule" ? await scheduledFollowup(home,scope) :
         {prompt:request.prompt,remaining:request.remaining,intervalMinutes:request.intervalMinutes,
-          run:request.run,replaceExceptions:request.replaceExceptions===true,changeRecurringTime:request.changeRecurringTime===true};
+          run:request.run,preserveExceptions:request.preserveExceptions===true,replaceExceptions:request.replaceExceptions===true,changeRecurringTime:request.changeRecurringTime===true};
       const updated=await editScheduledFollowup(home,{...fields,...scope,expected,nextAt:request.nextAt});
       if (request.action==="reschedule") movedId=updated.id;
     })); } catch (error) {
@@ -1206,10 +1206,10 @@ async function initialize() {
             if (msg.sessionId && other!==chat && other.workspaceKey===chat.workspaceKey && other.host.activeSession()===msg.sessionId)
               throw Error("This conversation is open in another tab. Keep editing to preserve both drafts.");
           }
-          const {text,pastes,mentions,model,pending="",queuePaused="",queueEdit=""}=msg.composer;
-          if (typeof pending!=="string" || typeof queueEdit!=="string" || !["","1"].includes(queuePaused))
+          const {text,pastes,mentions,model,pending="",queuePaused="",queueEdit="",sideQuestion=""}=msg.composer;
+          if (typeof pending!=="string" || typeof queueEdit!=="string" || !["","1"].includes(queuePaused) || !["","1"].includes(sideQuestion))
             throw Error("Unable to save the follow-up queue.");
-          composer={text,pastes,mentions,model,pending,queuePaused,queueEdit};
+          composer={text,pastes,mentions,model,pending,queuePaused,queueEdit,sideQuestion};
         }
         // Discarding a first message removes the row during the awaited save.
         const discardedFirst = !composer && chat.firstDraft;
@@ -1648,6 +1648,20 @@ async function initialize() {
       draftViews.set(win,{query:view.query,all:view.all});
     return draftViews.get(win);
   });
+  // A comparison can request bounded text from an existing draft in this window.
+  // Never read from the paths supplied by the UI or open the live source files.
+  ipcMain.handle("codefactory:draft-snapshots",async (event,key,tab)=>{
+    const origin=fromChat(event);
+    if (!origin || !Number.isSafeInteger(tab)) return [];
+    const owner=tabsIn(origin.win)[tab-1];
+    if (!owner) return [];
+    const entry=draftCandidates(owner,await sidebarGroups()).get(key);
+    if (!entry || !conversations.has(owner.contents)) return [];
+    const items=owner.host.draftSnapshots(key) || (!owner.secondary && await primaryAttachments.load(key,entry.workspace));
+    if (!items) return [];
+    return [...items].map(([id,item])=>[id,typeof item.text==="string" ?
+      {text:item.text.slice(0,8000),truncated:item.text.length>8000,revision:createHash("sha256").update(item.text).digest("hex")} : null]);
+  });
   ipcMain.handle("codefactory:check-draft-destinations",async (event,keys)=>{
     const chat=fromChat(event);
     if (!chat?.secondary || !Array.isArray(keys)) throw Error("Open a private tab to compare drafts.");
@@ -1656,7 +1670,9 @@ async function initialize() {
     const saved=await primaryAttachments.summaries(selected,false);
     return [...selected].map(([key,row])=>{
       const active=!!row.sessionId && [...conversations.values()].some(other=>other!==chat && other.draftKey===key);
-      return [key,{active,...(row.sessionId && saved.get(key))}];
+      return [key,{active,folder:row.folder,projectName:row.projectName,treeLabel:row.treeLabel,
+        tab:tabsIn(chat.win).findIndex(tab=>!tab.secondary)+1,sourceTab:tabsIn(chat.win).indexOf(chat)+1,
+        ...(row.sessionId && saved.get(key))}];
     });
   });
   ipcMain.handle("codefactory:save-private-draft",async (event,key,composer,copyName)=>{
@@ -1665,7 +1681,7 @@ async function initialize() {
       throw Error("Return to an idle tab before saving its drafts.");
     const entry=draftCandidates(chat,await sidebarGroups()).get(key);
     if (!entry || !composer || !["text","pastes","mentions","model","pending","queuePaused","queueEdit"]
-      .every(name=>typeof composer[name]==="string" && composer[name].length<=2000000) || !["","1"].includes(composer.queuePaused))
+      .every(name=>typeof composer[name]==="string" && composer[name].length<=2000000) || !["","1"].includes(composer.queuePaused) || !["","1",undefined].includes(composer.sideQuestion))
       throw Error("This draft cannot be saved. Return to its conversation and try again.");
     if (copyName!==undefined) {
       if (!entry.sessionId || typeof copyName!=="string" || !copyName.trim() || copyName.length>100 || /[\r\n]/.test(copyName) || copyName.trim()===entry.title)
@@ -1721,7 +1737,8 @@ async function initialize() {
           targets.set(targetId,{...entry,key,owner:owner.contents.id,editIndex:edit.messageIndex});
           rows.push({...entry,key,targetId,remote,tab:index+1,edit,private:!edit.saved,edited:edit.edited || 0,files:[],text:""});
         }
-        rows.push({...entry,key,targetId,remote,tab:all ? index+1 : undefined,
+        rows.push({...entry,key,targetId,remote,tab:all ? index+1 : undefined,ownerTab:tabsIn(chat.win).indexOf(owner)+1,
+          copyKey:snapshot?.copyKey,
           revision:snapshot?.revision || (!snapshot?.text && !snapshot?.files && saved.get(key)?.revision),
           private:owner.secondary && !!snapshot && !snapshot.saved,queued:!!(snapshot?.queued || saved.get(key)?.queued),
           text:snapshot?.text || text,edited:Math.max(snapshot?.edited || 0,edited),
@@ -1906,7 +1923,8 @@ async function initialize() {
     const controller = new AbortController();
     chat.projectSearch = controller;
     try {
-      const flags={wholeWord:options?.wholeWord===true,allWords:options?.allWords===true,
+      const flags={matchIn:["title","user","assistant"].includes(options?.matchIn) ? options.matchIn : "all",
+        wholeWord:options?.wholeWord===true,allWords:options?.allWords===true,
         sameRow:options?.allWords===true && options.sameRow===true && /\s/.test(query.trim()),archivedOnly:options?.archivedOnly===true};
       const key = JSON.stringify([id,query,scope,flags]);
       const cursor = searchContinuation(chat,"projectSearchPage",key,continuation);

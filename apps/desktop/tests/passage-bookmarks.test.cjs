@@ -1,6 +1,17 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {bookmarkTerms,bookmarkMatches,samePassage,readBookmarks,selectedPassage,bookmarkExcerpt,restoreBookmark}=require("../media/passage-bookmarks.js");
+const {passageText,bookmarkTerms,bookmarkMatches,samePassage,readBookmarks,selectedPassage,bookmarkExcerpt,restoreBookmark}=require("../media/passage-bookmarks.js");
+
+test("passage insertion uses the preview order and includes each source question at most once",()=>{
+  const picked=[
+    {turn:13,index:25,start:1,prompt:"Question 13",text:"Tide"},
+    {turn:7,index:13,start:10,prompt:"Question 7",text:"Harbor"},
+    {turn:7,index:13,start:0,prompt:"Question 7",text:"Dock"}
+  ];
+  assert.equal(passageText(picked,"turn",true),
+    "Turn 7\nQuestion · Question 7\nDock\n\nTurn 7\nHarbor\n\nTurn 13\nQuestion · Question 13\nTide");
+  assert.equal(passageText(picked,"selection",false),"Turn 13\nTide\n\nTurn 7\nHarbor\n\nTurn 7\nDock");
+});
 
 test("all words can span the label, passage and turn without changing phrase searches",()=>{
   const fields=["Service records","Calibration requested","Turn 13"];

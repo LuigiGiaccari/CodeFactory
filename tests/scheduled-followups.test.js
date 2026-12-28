@@ -314,6 +314,21 @@ test("overdue schedules survive reopening, claim at most once and keep their int
   assert.equal(await engine.scheduledFollowup(scope),null);
 });
 
+test("series edits preserve individual overrides by request and never silently drop a run",async t=>{
+  const {engine,scope}=await fixture(t,async ()=>({content:"Done."}));
+  const nextAt=Date.now()+60000;
+  const series={...scope,prompt:"Watch",model:"sample",remaining:3,intervalMinutes:10,nextAt};
+  const first=await engine.scheduleFollowup(series);
+  const edited=await engine.editScheduledFollowup({...scope,expected:first,run:2,prompt:"Inspect",nextAt:nextAt+600000});
+  const update={...series,expected:edited,prompt:"Observe",preserveExceptions:true,nextAt:nextAt+1000};
+  await assert.rejects(engine.editScheduledFollowup({...update,remaining:1}),/drops individual/);
+  const saved=await engine.editScheduledFollowup(update);
+  assert.equal(saved.prompt,"Observe");
+  assert.deepEqual(saved.exceptions,[{run:2,prompt:"Inspect",nextAt:nextAt+601000}]);
+  const cleared=await engine.editScheduledFollowup({...series,expected:saved,replaceExceptions:true});
+  assert.equal(cleared.exceptions,undefined);
+});
+
 test("an individual edit changes only the chosen dispatch and preserves the series clock",async t=>{
   const {engine,scope,calls,open}=await fixture(t,async ()=>({content:"Done."}));
   let now=Date.now();

@@ -87,10 +87,12 @@ function findWholeWord(text,matchCase,ordinal) {
   if (!text || !document.body) return [0,0];
   const pattern=new RegExp("(?<![\\p{L}\\p{M}\\p{N}_])"+RegExp.escape(text)+"(?![\\p{L}\\p{M}\\p{N}_])",matchCase?"gu":"giu");
   const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
-  let group, content="", nodes=[], count=0, first, last, target;
+  const ignoreCase=matchCase && new RegExp(pattern.source,"giu");
+  let group, content="", nodes=[], count=0, first, last, target, alternate=0;
   function flush() {
     // Match through inline formatting without joining separate paragraphs.
     let i=0;
+    if (ignoreCase && !count) for (const _ of content.matchAll(ignoreCase)) alternate++;
     for (const match of content.matchAll(pattern)) {
       count++;
       while (nodes[i].end<=match.index) i++;
@@ -113,7 +115,7 @@ function findWholeWord(text,matchCase,ordinal) {
     content+=node.data;
   }
   flush();
-  if (!count) return [0,0];
+  if (!count) return [0,0,alternate];
   if (!target) {
     ordinal=ordinal<=0 ? count : 1;
     target=ordinal===1 ? first : last;
@@ -138,7 +140,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   let selectionEpoch = 0, selectionMenu, snapshot;
   let rejected=false, popupRequest=0, gesture=0, lastPopupGesture=-1;
   let typed, popup, requestingUrl, requestingTitle, findId, findText="", findCount="", stopped=false;
-  let matchCase=false, wholeWord=false, wordTicket=0;
+  let matchCase=false, wholeWord=false, wordTicket=0, caseHits=0;
   // Match positions stay in this browser session and are never shared between history entries.
   const positions=new Map(), queries=new Map();
   const entryKey=contents=>JSON.stringify([contents.navigationHistory.getActiveIndex(),contents.getURL()]);
@@ -148,8 +150,9 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     const ticket=++wordTicket;
     const args=JSON.stringify([clear?"":findText,matchCase,ordinal]);
     try {
-      const [at,total]=await contents.executeJavaScriptInIsolatedWorld(1002,[{code:"("+findWholeWord.toString()+")(..."+args+")"}]);
+      const [at,total,alternate]=await contents.executeJavaScriptInIsolatedWorld(1002,[{code:"("+findWholeWord.toString()+")(..."+args+")"}]);
       if (ticket!==wordTicket || disposed || clear) return;
+      caseHits=Number.isSafeInteger(alternate) ? alternate : 0;
       findCount=total ? at+" of "+total : "No matches";
       lastMatch=total ? {text:findText,ordinal:at,total,matchCase,wholeWord} : undefined;
       const key=matchKey(contents);
@@ -168,6 +171,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     restoring=lastMatch=undefined;
     findId=undefined;
     findText=findCount="";
+    caseHits=0;
     view?.webContents.stopFindInPage("clearSelection");
   }
 
@@ -181,7 +185,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     if (disposed || win.isDestroyed()) return;
     const contents = view?.webContents;
     const history = contents?.navigationHistory;
-    notify({url, title, error, notice, popup, popupRequest, requestingTitle, requestingUrl, rejected, findCount,findText,
+    notify({url, title, error, notice, popup, popupRequest, requestingTitle, requestingUrl, rejected, findCount,findText,caseHits,
       retry:failedUrl && webAddress(typed,true)===failedUrl ? httpRetry(typed) : undefined, loading: !!contents?.isLoadingMainFrame(),
       canAnnotate:localPreview(contents?.getURL()) && !failedUrl && !contents.isLoadingMainFrame(),
       canGoBack: !!history?.canGoBack(), canGoForward: !!history?.canGoForward()});

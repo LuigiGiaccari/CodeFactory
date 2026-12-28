@@ -459,6 +459,43 @@ test("locating missing attachments preserves the original through cancel, invali
   assert.notEqual(panel.references()[0].id,id);
 });
 
+test("relinking to a duplicate requires naming the current peer attachment",async()=>{
+  const posts=[];
+  const panel=contextPanel({async readAttachmentSource(workspace,item){
+    if (item.sourcePath==="old") throw Error("missing");
+    return {text:"new text"};
+  }},async()=>{},(type,message)=>posts.push({type,...message}));
+  await panel.selectDraft("ws.saved");
+  await panel.add({kind:"text",name:"old",text:"copy",sourcePath:"old"});
+  await panel.add({kind:"text",name:"new",text:"same file",sourcePath:"new"});
+  const [first,peer]=panel.references();
+  const locate=(revision,keepBoth)=>panel.handle({type:"resolveAttachmentSource",id:first.id,locate:"new",revision,keepBoth});
+  await locate();
+  assert.equal(posts.at(-1).duplicate,peer.id);
+  await locate(posts.at(-1).revision,"another-id");
+  assert.equal(panel.values()[0].sourcePath,"old");
+  await locate(posts.at(-1).revision,peer.id);
+  assert.deepEqual(panel.values().map(item=>item.sourcePath),["new","new"]);
+});
+
+test("extending full line selections verifies the revision and restores prior ranges on undo",async()=>{
+  const posts=[], key="ws.saved";
+  const panel=contextPanel({},async()=>{},(type,message)=>posts.push({type,...message}));
+  await panel.selectDraft(key);
+  const range=(startLine,endLine,revision)=>({kind:"selection",startLine,endLine,text:"some lines",name:"test",
+    sourceRange:{path:"test",startColumn:0,excerpt:{revision,lines:[startLine],padding:0,batch:"sample"}}});
+  await panel.add(range(5,30,"stable"));
+  const [prior]=panel.references();
+  const options={extend:[prior.id]};
+  await assert.rejects(panel.replaceExcerpts([range(5,38,"changed")],options),/changed/);
+  await assert.rejects(panel.replaceExcerpts([range(17,38,"stable")],options),/changed/);
+  await panel.replaceExcerpts([range(5,38,"stable")],options);
+  assert.equal(panel.values().length,1);
+  assert.equal(panel.values()[0].endLine,38);
+  await panel.handle({type:"undoAttachmentRemoval",draftKey:key,id:posts.at(-1).undoRemoval.id});
+  assert.deepEqual(panel.references(),[prior]);
+});
+
 test("a slow attachment source cannot publish a warning into another draft",async()=>{
   let finish;
   const posts=[];

@@ -416,6 +416,26 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   const exact=by("transcriptCase"), whole=by("transcriptWord"), terms=by("transcriptTerms");
   const history=new Map();
   let openKey;
+  function findTurns(matchCase,word,scope) {
+    const patterns=input.value.trim().split(/\s+/).filter(Boolean).map(term=>searchPattern(matchCase,word,term));
+    const turns=[];
+    if (!patterns.length) return turns;
+    let parts;
+    for (const article of chat.querySelectorAll("article.chat-turn")) {
+      if (!parts || article.dataset.role==="user" || article.previousElementSibling?.classList.contains("history-gap")) {
+        parts=patterns.map(()=>[]);
+        turns.push(parts);
+      }
+      for (const body of article.querySelectorAll(".turn-body")) {
+        if (scope!=="all" && scope!==kind(body)) continue;
+        patterns.forEach((pattern,i)=>parts[i].push(...transcriptMatches(body,pattern,true)));
+      }
+    }
+    return turns.filter(termHits=>termHits.every(part=>part.length)).map(termHits=>{
+      const first=termHits[0][0];
+      return {...first,offsets:first.offsets.slice(0,1),parts:termHits.flat()};
+    });
+  }
   function collect(body,matchCase,word,mode=terms.value) {
     if (!mode) return transcriptMatches(body,searchPattern(matchCase,word));
     const patterns=input.value.trim().split(/\s+/).filter(Boolean).map(term=>searchPattern(matchCase,word,term));
@@ -454,11 +474,12 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     const term=RegExp.escape(value), boundary="[\\p{L}\\p{M}\\p{N}_]";
     return new RegExp(word ? "(?<!"+boundary+")"+term+"(?!"+boundary+")" : term,matchCase ? "gu" : "giu");
   }
+  const recovery=by("transcriptRecovery");
   function alternatives() {
     if (!input.value || error || pages().length) return;
     const relax=(label,matchCase,word,scope=role.value,mode=terms.value)=>{
-      let count=0;
-      for (const body of chat.querySelectorAll(bodies)) {
+      let count=mode==="turn" ? findTurns(matchCase,word,scope).length : 0;
+      if (mode!=="turn") for (const body of chat.querySelectorAll(bodies)) {
         if (scope!=="all" && scope!==kind(body)) continue;
         for (const group of collect(body,matchCase,word,mode)) count+=group.offsets.length;
       }
@@ -477,13 +498,25 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
       };
       list.append(button);
     };
+    if (exact.checked) relax("Ignore case",false,whole.checked);
+    if (terms.value==="row") relax("Search messages",exact.checked,whole.checked,role.value,"message");
+    if (terms.value==="message" && role.value==="all") relax("Search entire turn",exact.checked,whole.checked,"all","turn");
+    if (role.value==="work") {
+      const button=document.createElement("button");
+      button.type="button";
+      button.className="relax-find";
+      button.textContent="Search recorded changes";
+      button.onclick=()=>panel.dispatchEvent(new CustomEvent("searchRecordedChanges",{
+        detail:{patchText:input.value,sensitive:exact.checked,word:whole.checked,terms:terms.value!==""}
+      }));
+      list.append(button);
+    }
     if (!terms.value && /\s/u.test(input.value.trim()))
       relax("Try all words",exact.checked,whole.checked,role.value,"message");
     if (role.value!=="all") for (const option of role.options) {
       if (option.value!=="all" && option.value!==role.value)
         relax("Show in "+option.textContent,exact.checked,whole.checked,option.value);
     }
-    if (exact.checked) relax("Ignore case",false,whole.checked);
     if (whole.checked) relax("Match partial words",exact.checked,false);
     if (exact.checked && whole.checked && !list.childElementCount) relax("Ignore case and match partial words",false,false);
     if (!list.childElementCount && role.value!=="all" && (exact.checked || whole.checked)) {
@@ -499,7 +532,9 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     }
   }
   function drawList(start) {
-    if (drawer.hidden) return;
+    recovery.replaceChildren();
+    recovery.hidden=true;
+    if (drawer.hidden && total) return;
     const active=list.contains(document.activeElement) && document.activeElement.dataset.index;
     listStart=Math.max(0,start);
     const end=Math.min(total,listStart+pageSize);
@@ -514,6 +549,17 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     if (!total) {
       if (!input.value) list.textContent="Type a search above to see matches by turn.";
       else alternatives();
+      if (drawer.hidden && list.childElementCount) {
+        recovery.hidden=false;
+        recovery.append(list.firstElementChild);
+        if (list.childElementCount) {
+          const more=document.createElement("button");
+          more.type="button";
+          more.textContent="More options ("+list.childElementCount+")";
+          more.onclick=()=>showList(true);
+          recovery.append(more);
+        }
+      }
       return;
     }
     // Keep the list bounded even when a short query matches thousands of
@@ -528,7 +574,7 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
       turns.set(article,turn);
     }
     let last, container;
-    const repeated=new Map();
+    const repeated=new Map(), commands=new Map();
     for (const group of groups) {
       if (group.first>=end) break;
       if (group.first+group.offsets.length<=listStart) continue;
@@ -580,10 +626,14 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
           show(target,true);
           update();
         };
+        if (log && role.value==="work") {
+          if (!commands.has(log)) commands.set(log,{label:what,rows:[]});
+          commands.get(log).rows.push(row);
+        }
         container.append(row);
         // The same sentence can contain several distinct hits. Collapse only
         // identical excerpts with the highlight in the same position.
-        const key=JSON.stringify([what,excerpt.textContent,Math.min(offset,36)]);
+        const key=JSON.stringify([what,excerpt.textContent,Math.min(offset,36),log ? index : null]);
         if (!repeated.has(key)) repeated.set(key,[]);
         repeated.get(key).push(row);
       }
@@ -611,6 +661,29 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
       button.keepCurrent=()=>{if (button.getAttribute("aria-expanded")==="false") expand(false);};
       for (const row of items.slice(1)) row.reveal=()=>expand(true);
       expand(false);
+    }
+    const clusters=[...commands.values()];
+    for (const [j,{label,rows}] of clusters.entries()) {
+      const button=document.createElement("button");
+      button.className="find-command";
+      button.type="button";
+      const fold=collapsed=>{
+        button.textContent=(collapsed ? "▸ " : "▾ ")+label+" · "+rows.length+(rows.length===1 ? " hit" : " hits");
+        button.setAttribute("aria-expanded",String(!collapsed));
+        for (const row of rows) row.hidden=collapsed;
+      };
+      button.onclick=()=>fold(button.getAttribute("aria-expanded")==="true");
+      for (const row of rows) row.reveal=()=>fold(false);
+      rows[0].before(button);
+      fold(false);
+      if (clusters.length>1) {
+        const jump=document.createElement("button");
+        jump.type="button";
+        jump.textContent="Next command";
+        jump.className="find-command";
+        jump.onclick=()=>clusters[(j+1)%clusters.length].rows[0].click();
+        button.after(jump);
+      }
     }
     if (active) list.querySelector('[data-index="'+active+'"]')?.focus({preventScroll:true});
     drawer.scrollTop=0;
@@ -672,8 +745,10 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     previous.disabled=next.disabled=!available;
     loadPage.hidden=!input.value || !gaps.length;
     loadPage.disabled=!by("cancel").hidden || gaps.at(-1)?.disabled || gaps.at(-1)?.getAttribute("aria-busy")==="true";
+    status.disabled=!total;
     status.textContent=error || (!input.value ? "" : total ? (selected+1)+" of "+total+(gaps.length ? " in loaded messages" : "") :
-      gaps.length ? "Searching earlier messages…" : "No matches");
+      gaps.length ? "Searching earlier messages…" : terms.value==="row" && !chat.querySelector(".turn-body tbody td") ?
+        "No tables in this chat" : "No matches");
   }
   function advance() {
     const gaps=pages();
@@ -708,7 +783,10 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     if (panel.hidden || chat.querySelector(".expanded-table[open]")) return;
     const old=projectHit || groupAt(selected), offset=projectHit?.offset ?? old?.offsets[selected-old.first];
     groups=[]; total=0;
-    if (input.value) {
+    if (input.value && terms.value==="turn") {
+      groups=findTurns(exact.checked,whole.checked,role.value);
+      for (const group of groups) group.first=total++;
+    } else if (input.value) {
       for (const body of chat.querySelectorAll(bodies)) {
         if (role.value!=="all" && role.value!==kind(body)) continue;
         if (!cache.has(body)) cache.set(body,collect(body,exact.checked,whole.checked));
@@ -747,6 +825,8 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
       if (history.size>40) history.delete(history.keys().next().value);
     }
     terms.value="";
+    recovery.hidden=go.hidden=goHint.hidden=true;
+    status.hidden=false;
     panel.hidden=true; observer.disconnect(); clearTimeout(timer);
     listPosition=undefined;
     oneLine(false);
@@ -830,8 +910,44 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     }
     if (open) listPosition=undefined;
   }
+  const go=by("transcriptGo"), goHint=by("transcriptGoHint");
+  function exitJump() {
+    go.hidden=goHint.hidden=true;
+    status.hidden=false;
+  }
+  status.onclick=()=>{
+    if (!total) return;
+    go.value=String(selected+1);
+    goHint.textContent="Result 1–"+total;
+    status.hidden=true;
+    go.hidden=goHint.hidden=false;
+    go.focus();
+    go.select();
+  };
+  go.onblur=exitJump;
+  go.onkeydown=event=>{
+    if (!["Escape","Enter"].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key==="Enter") {
+      const value=Number(go.value);
+      if (!Number.isInteger(value) || value<1 || value>total) {
+        goHint.textContent="Enter a result number from 1 to "+total;
+        go.select();
+        return;
+      }
+      show(value-1,true);
+      update();
+    }
+    input.focus();
+  };
   toggle.onclick=()=>showList(drawer.hidden);
   exact.onchange=whole.onchange=role.onchange=terms.onchange=()=>{
+    if (terms.value==="turn" && role.value!=="all") {
+      if (document.activeElement===role) terms.value="message";
+      else role.value="all";
+    }
+    setDrawer(!drawer.hidden);
     cache=new WeakMap();
     clearTimeout(timer);
     step=0; error="";

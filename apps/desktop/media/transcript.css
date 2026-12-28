@@ -750,4 +750,17 @@
 #transcriptMatchPanel.one-line #transcriptResults > div { grid-template-columns:minmax(0,1fr) }
 #transcriptMatchPanel.one-line #transcriptResults button[data-compact-row] { grid-column:1 }
 #transcriptResults:empty { display:none }
+dialog.selected-columns[open] {display:block; width:min(52rem,92vw); max-height:88dvh}
+dialog.selected-columns .reply-table {margin-top:10px;overflow:auto;max-height:58dvh}
+dialog.selected-columns :is(select,button) {margin:4px}
+dialog.selected-columns :is(th,td) {text-align:left;padding:5px 10px;border:1px solid var(--side-edge)}
+dialog.selected-columns table {border-collapse:collapse}
+.table-record dd del {color:var(--secondary)}
+#transcriptFind #transcriptMatchCount { background:none; color:var(--text); width:auto; height:auto }
+#transcriptFind #transcriptMatchCount:enabled { color:var(--accent); text-decoration:underline; text-underline-offset:2px }
+#transcriptFind #transcriptGo { flex:none; width:6ch; border:1px solid var(--focus) }
+#transcriptFind:has(#transcriptRecovery:not([hidden])) { flex-wrap:wrap }
+#transcriptRecovery { flex-basis:100% }
+#transcriptRecovery button, #transcriptResults .find-command { color:var(--accent); width:auto; height:auto; padding:4px; display:inline-block; text-align:left }
+#transcriptResults .find-command { grid-column:2; font-weight:550; overflow-wrap:anywhere; max-width:100% }
 #transcriptResults button.relax-find { color:var(--accent); display:inline-flex; width:auto; padding:5px 8px }

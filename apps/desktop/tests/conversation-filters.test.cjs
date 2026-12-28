@@ -17,6 +17,45 @@ test("review search keeps line boundaries and copies a matching line only once",
   assert.equal(grouped.hits[0].offset,text.indexOf("valve at"));
 });
 const {workspaceJumpEntries,workspaceJumpGroups} = require("../media/workspace-navigation.js");
+const {alignDraftLines}=require("../media/drafts.js");
+
+test("comparing drafts realigns after inserted lines and preserves blank lines",()=>{
+  const a=Array.from({length:24},(_,i)=>"Gauge "+i+" ready");
+  const b=a.map((line,i)=>i===19 || i===22 ? "Hold "+i : line);
+  b.splice(1,0,"");
+  const paired=alignDraftLines(a.join("\n"),b.join("\n"));
+  assert.deepEqual(paired.filter(([left,right])=>left!==right),
+    [[undefined,""],["Gauge 19 ready","Hold 19"],["Gauge 22 ready","Hold 22"]]);
+  assert.deepEqual(alignDraftLines("a\n\nb\n","a\nb\n"),[["a","a"],["",undefined],["b","b"],["",""]]);
+});
+
+test("large draft comparisons keep the common suffix and both complete texts",()=>{
+  const sides=["Header\n"+"first\n".repeat(1400)+"Tail","Header\n"+"second\n".repeat(1500)+"Tail"];
+  const rows=alignDraftLines(...sides);
+  assert.deepEqual(rows.at(-1),["Tail","Tail"]);
+  sides.forEach((text,i)=>assert.equal(rows.map(row=>row[i]).filter(s=>s!==undefined).join("\n"),text));
+});
+
+test("saved title filters retain literal terms, folder scope, case and word boundaries",()=>{
+  const row={title:"West station · inventory [1]",currentWorkspace:true};
+  const rule={scope:"folder",title:"[1] West",titleWords:true,matchCase:true,wholeWord:true};
+  assert.ok(matchesWorkspaceRule(row,rule));
+  assert.ok(!matchesWorkspaceRule({...row,currentWorkspace:false},rule));
+  assert.ok(!matchesWorkspaceRule({...row,title:"West 1"},rule));
+  assert.ok(!matchesWorkspaceRule({...row,title:"west [1]"},rule));
+  assert.ok(matchesWorkspaceRule({...row,title:"west [1]"},{...rule,matchCase:false}));
+  assert.ok(!matchesWorkspaceRule({...row,title:"Westé [1]"},rule));
+  assert.ok(!matchesWorkspaceRule(row,{...rule,titleWords:false}));
+});
+
+test("jump search separates failed, stopped and running outcomes from the titles",()=>{
+  const unassigned=[{outcome:"failed"},{outcome:"cancelled"},{status:"Running",outcome:"failed"}]
+    .map(row=>({...row,title:"Inventory",section:"Station"}));
+  const entries=workspaceJumpEntries({projects:[],unassigned,archived:[]});
+  assert.deepEqual(entries.map(row=>row.outcome),["failed","stopped","running"]);
+  assert.deepEqual(entries.filter(row=>row.search.includes("station") && row.search.includes("failed")).map(row=>row.row),[unassigned[0]]);
+});
+
 
 test("compact tabs keep key nouns and never introduce competing names",()=>{
   const titles=["Review the east pier instrument inventory","Verify pier maintenance records","New conversation"];
