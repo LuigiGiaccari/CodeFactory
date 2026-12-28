@@ -87,7 +87,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   function showShortcut() {
     const active=document.activeElement;
     const row=currentLine();
-    openLine.hidden=!row || !batch.hidden;
+    openLine.hidden=!row || !!picked.size;
     if (!openLine.hidden) openLine.textContent="Open line "+row.dataset.line+" ↵";
     const shortcut=!batch.hidden && !add.disabled ? ["Ctrl+Enter",editing ? "update" : "add"] :
       active?.closest(".file-text-match") ? ["Space","select"] : null;

@@ -72,6 +72,8 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   await page.getByLabel("Section name",{exact:true}).fill("Release queue");
   await page.locator("#sideNameSave").click();
   const recent = () => page.locator("#sideRecentChats");
+  const library=page.locator("#sideLibrary");
+  if (!await library.evaluate(node=>node.open)) await library.locator(":scope > summary").click();
   await page.locator("#sideRecents summary").click();
   const recentChat = name => recent().getByRole("button",{name,exact:true});
   await recentChat(otherTitle).waitFor();

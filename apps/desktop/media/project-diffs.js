@@ -976,7 +976,6 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
             await addChange({...snapshot,hunk:source.join("\n")});
             // Success is already visible on the action. Keep the patch anchored.
             if (button.isConnected) {
-              report();
               by("projectDiffAnnouncement").textContent="Change attached to your next message. "+location+".";
             }
           }

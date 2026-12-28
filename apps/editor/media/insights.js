@@ -403,6 +403,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     by("gitReviewFiltersToggle").setAttribute("aria-expanded",String(open));
   }
   if (desktop) {
+    showReviewFilters(false);
     by("gitReviewFiltersToggle").onclick=()=>showReviewFilters(by("gitReviewFilters").hidden);
     visibleOnly.textContent="Preview visible";
     runVisible.onclick=()=>{

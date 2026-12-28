@@ -485,7 +485,13 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSchedulePauseInstead { background:var(--accent); color:var(--on-accent); border-color:transparent }
 .schedule-field-issue { display:block; font:500 var(--type-meta) var(--ui); color:var(--review-error); overflow-wrap:anywhere }
 #workspaceScheduleFields input[aria-invalid=true], #scheduleForm input[aria-invalid=true] { border-color:var(--review-error) }
-#workspaceScheduleBody { overflow:auto; min-height:0; scroll-padding:6px; padding-inline:5px; margin-inline:-5px; overscroll-behavior:contain }
+#workspaceScheduleBody { position:relative; overflow:auto; min-height:0; scroll-padding:6px; padding-inline:5px; margin-inline:-5px; overscroll-behavior:contain }
+#workspaceScheduleBody .agenda-start { margin-bottom:3px }
+@media (max-height:620px) {
+  #workspaceSchedulesDialog { padding-block:9px }
+  #workspaceScheduleBody #workspaceScheduleNew { min-height:30px; padding-block:4px }
+  #workspaceSchedulesDialog .side-heading { margin-bottom:4px }
+}
 #workspaceScheduleBody:has(#workspaceScheduleAgenda:not([hidden])) { scroll-padding-top:2.5rem }
 #workspaceScheduleList { container:agenda / inline-size }
 #workspaceScheduleList ul { list-style:none; padding:0; margin:0 }

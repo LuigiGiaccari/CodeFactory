@@ -962,7 +962,7 @@ body > main {
 #jobsDialog #jobScopeLabel { margin:0; display:flex; gap:8px; align-items:center; flex-wrap:wrap; max-width:100% }
 #jobsDialog #jobScope { max-width:100% }
 #jobsDialog #jobRefresh { min-width:32px; min-height:32px; display:inline-grid; place-items:center }
-#jobsDialog #jobConfigure { white-space:nowrap; margin-left:auto }
+#jobsDialog #jobConfigure { white-space:nowrap }
 #chatJobContent:has(#jobLaunch:not([hidden])) [data-empty-history] { display:none }
 #chatJobContent:has([data-empty-history]) #jobLaunch { padding-top:8px; border-top:none }
 @media (max-width:740px) {
@@ -2461,7 +2461,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 }
 @container composer-toolbar (25rem < width <= 38rem) {
   /* Reserve the active permission label and compact model before wrapping usage. */
-  .composer-options { flex-basis:12rem }
+  .composer-options { flex-basis:11.5rem }
   .composer-options:has(#actPermissions[hidden]) { flex-basis:8rem }
 }
 @container composer-toolbar (max-width:25rem) {
@@ -2485,7 +2485,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 @container composer-toolbar (38rem < width <= 50rem) {
   #composerInfo .composer-usage #editConversationBudget { padding-inline-start:8px }
 }
-@container composer-options (max-width:20rem) {
+.composer-options:has(#actPermissions:not([hidden])) { --show-policy:active }
+@container composer-options (max-width:16rem) or ((max-width:20rem) and style(--show-policy:active)) {
   #models[data-compact]:not([data-compact=""]) { width:8.5rem; container:compact-model / inline-size; font-size:0 }
   #models[data-compact]:not([data-compact=""])::before { content:attr(data-compact) / ""; font:500 .8rem/1 var(--ui); overflow:hidden; text-overflow:ellipsis }
   #models[data-compact]:not([data-compact=""]) #modelLabel { display:none }

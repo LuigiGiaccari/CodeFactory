@@ -374,6 +374,8 @@ async function main() {
     if (await peer.locator("#sideToggle").getAttribute("aria-expanded")==="false") await peer.locator("#sideToggle").click();
     await peer.locator("#sideConversations").click();
     const attention = peer.locator("#sideAttentionReview");
+    const library=peer.locator("#sideLibrary");
+    if (!await library.evaluate(node=>node.open)) await library.locator(":scope > summary").click();
     const savedFilters = peer.locator("#workspaceFilters");
     if (!await savedFilters.evaluate(node=>node.open)) await savedFilters.locator("summary").click();
     await savedFilters.getByRole("button",{name:"Waiting for my approval",exact:true}).click();

@@ -1478,7 +1478,6 @@ function setupPermissionLayout(by) {
   gitRefresh.before(by("gitReviewPath"),by("gitReviewFiltersToggle"));
   gitRefresh.setAttribute("aria-label","Refresh");
   gitRefresh.replaceChildren(sidebarGlyph("icon-reload"));
-  by("gitReviewFilters").hidden=true;
   by("gitReviewFiltersToggle").hidden=false;
   by("gitReviewFilter").querySelector('[value="excluded"]').textContent="Unavailable";
   const bounds=document.createElement("details"), caption=document.createElement("summary");
