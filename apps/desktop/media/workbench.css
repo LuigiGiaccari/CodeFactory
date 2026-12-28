@@ -2493,6 +2493,10 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 }
 /* The permission summary varies by policy. Measure the actual model control
    before adding the second word beside its icon and disclosure arrow. */
+@container compact-model (max-width:4.5rem) {
+  /* Preserve the model name when the adjacent permission policy needs more room. */
+  #models .disclosure-arrow, .composer-options #models .ui-icon { display:none }
+}
 @container compact-model (min-width:7rem) {
   #models[data-compact="Auto"]:not([data-compact=""])::before { content:"Auto model" / "" }
 }

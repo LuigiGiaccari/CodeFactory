@@ -47,7 +47,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 /* The project sheet replaces the library while retaining the regular sidebar
    navigation. Only its contents scroll, keeping Done in view. */
 #sideConversationPane:has(#sideProjectsPane:not([hidden])) {
-  & > :is(#new,#workspaceJump), & #sideSavedViews > :not(#workspaceProjects), & #sideArchive { display:none }
+  & > .side-chat-shortcuts, & #sideSavedViews > :not(#workspaceProjects), & #sideArchive { display:none }
   & #sideHierarchy { display:flex; flex-direction:column; overflow:hidden }
   & :is(#sideSavedViews,#workspaceProjects) { display:flex; flex-direction:column; min-height:0; flex:1 }
   & #workspaceProjectTools { flex:none; margin-bottom:5px }
@@ -273,9 +273,21 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSidebar #sideAddMenu button { text-align:start; width:100%; min-height:32px; padding:6px 10px; color:var(--text); background:transparent }
 #workspaceSidebar #sideAddMenu button:is(:hover,:focus-visible) { background:var(--hover) }
 #sideLibrary > summary { display:none }
+.side-chat-shortcuts { display:contents }
 @media (max-height:680px) {
   #sideLibrary > summary { display:list-item }
   #sideLibrary > details { margin-inline-start:10px }
+  @container conversation-pane (min-width:155px) {
+    .side-chat-shortcuts { display:flex; gap:4px; align-items:center }
+    #workspaceSidebar .side-chat-shortcuts #new { flex:1; width:auto; padding:4px 6px; margin:0; text-align:center }
+    #workspaceSidebar .side-chat-shortcuts #workspaceJump { padding-inline:4px; gap:4px }
+    .side-chat-shortcuts #workspaceJump > span > span { display:none }
+  }
+  @container conversation-pane (max-width:245px) {
+    .side-chat-shortcuts #workspaceJump kbd { display:none }
+    #sideSavedViews > #sideLibrary > summary { padding-block:3px }
+    #sideHierarchy .side-library-heading h3 { margin-block:3px }
+  }
   #sideConversationPane { gap:6px; padding-block:8px }
   #sideSavedViews > .side-library-section { margin:0; padding:0 }
   #sidePins:has(> #sidePinsEmpty:not([hidden])), #sideRecents[data-empty], #sideSections:has(> #sideSectionGroups:empty) { display:none }
@@ -486,7 +498,6 @@ body.side-collapsed #workspaceSidebar { display:none }
 .schedule-field-issue { display:block; font:500 var(--type-meta) var(--ui); color:var(--review-error); overflow-wrap:anywhere }
 #workspaceScheduleFields input[aria-invalid=true], #scheduleForm input[aria-invalid=true] { border-color:var(--review-error) }
 #workspaceScheduleBody { position:relative; overflow:auto; min-height:0; scroll-padding:6px; padding-inline:5px; margin-inline:-5px; overscroll-behavior:contain }
-#workspaceScheduleBody .agenda-start { margin-bottom:3px }
 @media (max-height:620px) {
   #workspaceSchedulesDialog { padding-block:9px }
   #workspaceScheduleBody #workspaceScheduleNew { min-height:30px; padding-block:4px }
@@ -1316,7 +1327,7 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
      the second line for a complete status instead of fragments of the time. */
   .side-session-list .side-review-label,
   .side-session-list .side-chat-meta:has(.side-state-label,.side-draft-marker) time { display:none }
-  #workspaceSidebar .side-session-list button:has(.side-review-marker,.side-state-label,.side-draft-marker) > .side-title {
+  #workspaceSidebar .side-session-list button:has(> .side-chat-meta):has(.side-review-marker,.side-state-label,.side-draft-marker) > .side-title {
     display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
     white-space:normal; overflow-wrap:anywhere; line-height:1.22;
     & > .title-words { white-space:normal }
@@ -2090,11 +2101,13 @@ body.compact-diff #workspaceSidebar { display:none }
       &:has(.side-title-prefix):not(:has(.side-review-marker)) .side-title > span { white-space:nowrap; text-overflow:ellipsis }
       &:has(.side-review-marker) { grid-template-columns:minmax(0,1fr) max-content; padding-inline-end:28px }
     }
-    #workspaceSidebar .side-session-row:has(> .side-chat-compact[aria-current]) > .side-row-tools {
-      inset-inline-start:2px; justify-content:space-between; background:transparent; pointer-events:none;
-      & button { pointer-events:auto; background:var(--side-selected) }
+    #workspaceSidebar .side-session-row:has(> .side-chat-compact[aria-current],.side-review-marker) > .side-row-tools {
+      inset-inline:2px; justify-content:space-between; background:transparent; pointer-events:none;
+      & button { pointer-events:auto; background:var(--side-bg) }
       & button:hover { background:var(--hover) }
     }
+    #workspaceSidebar .side-session-row:has(.side-review-marker) > .side-chat-compact time { min-width:0 }
+    #workspaceSidebar .side-session-row:has(.side-review-marker) > .side-chat-compact[aria-current] time { display:none }
     .side-session-row:not(:hover,:focus-within,:has([aria-expanded="true"])) > .side-chat-compact[aria-current="true"] time { display:none }
   }
   #sideFilePreview { min-height:min(100px,24vh) }

@@ -1954,7 +1954,7 @@
     by("sideTryWords").hidden=!(titles && !titleWords.checked && /\s/.test(query) && searchResult?.groups.length===0 && !pendingSearch);
     const activeOptions=Number(sideCase.checked)+Number(sideWhole.checked)+Number(titles && titleWords.checked)+Number(!messageWords.parentElement.hidden && messageWords.checked)
       +Number(chatScope.value!=="all")+Number(chatMatch.value!=="all");
-    by("sideResetFilters").hidden = !activeOptions && chatScope.value === "all" && chatMatch.value === "all";
+    by("sideResetFilters").hidden = !activeOptions;
     searchFilters.textContent=activeOptions ? "Filters ("+activeOptions+")" : "Filters";
     updateRuleChips();
     (oldAction ? conversationMenu.triggerFor(oldAction) : refocus)?.focus({ preventScroll:true });
