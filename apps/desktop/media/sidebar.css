@@ -60,7 +60,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 #projectContents .project-action { flex:none; padding:4px 6px; background:transparent; font-size:.77rem; color:var(--accent); font-weight:600 }
 #projectContents { border-top:1px solid var(--side-edge) }
 #projectContents .side-heading { margin-top:0; flex-wrap:nowrap }
-#projectContents .project-detail-heading { position:sticky; top:0; z-index:3; background:var(--side-bg) }
+#projectContents .project-detail-heading { position:sticky; top:0; z-index:3; background:var(--side-rail) }
+#projectContents .project-folder-bar { position:sticky; top:var(--detail-height); z-index:2; background:var(--side-rail) }
+#projectContents #projectFolders button { scroll-margin-top:calc(var(--detail-height) + var(--folder-bar-height) + 4px) }
 #projectContents #projectNewChat { flex:1; min-width:0; overflow-wrap:anywhere; white-space:normal; text-align:start }
 #projectContents #projectDetailTitle { margin:2px 6px; min-width:0 }
 #projectDetailTabs,.project-query-bar,.project-folder-bar,.project-new-chat { display:flex; align-items:center; gap:4px }
@@ -471,7 +473,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSchedulesDialog:not(.empty-agenda) #emptyScheduleZone { display:none }
 #workspaceSchedulesDialog.empty-agenda .agenda-start { margin:14px 0 10px; flex-wrap:wrap }
 #workspaceSchedulesDialog.empty-agenda #workspaceScheduleTarget { white-space:normal; overflow-wrap:anywhere }
-#workspaceSchedulesDialog.empty-agenda #workspaceScheduleHelp { font:400 var(--type-meta)/1.5 var(--ui) }
+#workspaceSchedulesDialog.empty-agenda #workspaceScheduleHelp summary { font:400 var(--type-meta)/1.5 var(--ui) }
+#workspaceSchedulesDialog.empty-agenda #workspaceScheduleNew:enabled {
+  background:var(--accent); color:var(--on-accent); border-color:transparent
+}
 #emptyScheduleZone { color:var(--secondary) }
 #workspaceScheduleHelp #workspaceScheduleRefresh { display:block; margin-top:6px }
 #workspaceSchedulesDialog .side-heading {
@@ -603,7 +608,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 .agenda-delivery { display:flex; flex:1 0 100%; gap:8px; align-items:center; padding-bottom:4px }
 .agenda-delivery:has([data-action="run"][hidden]) { display:none }
 .agenda-delivery button { flex:none }
-.agenda-delivery .agenda-consequence { font:400 var(--type-meta)/1.35 var(--ui) }
+#workspaceScheduleList .agenda-delivery .agenda-consequence { font:400 var(--type-control) var(--ui); line-height:1.35 }
 #workspaceScheduleList li:has(time.overdue) .agenda-actions { width:100%; min-width:0 }
 .agenda-readiness[data-state="Overdue"]::before { content:"⚠ " / "" }
 .agenda-details small { display:block; font:400 var(--type-meta) var(--ui) }
@@ -1728,7 +1733,8 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
      controls. Do not trade tab overflow or background job access for space. */
   &.room-for-file-tools:has(#centralTabs:not([hidden]) #sideFileTabs > span:only-child):not(:has(#openConversationTabs > span:nth-child(2),#restartLinks:not([hidden]),#jobMonitorToggle:not([hidden]),#desktop-update-notice:not([hidden]))) {
     & > #centralTabs { padding-inline-end:164px }
-    & > header { grid-area:tabs; justify-self:end; align-self:stretch; align-items:center;
+    & > header { grid-area:tabs; justify-self:end; width:164px; box-sizing:border-box; z-index:1;
+      justify-content:flex-end; align-self:stretch; align-items:center;
       padding-block:0; min-height:0; border-bottom:1px solid var(--side-edge); flex-wrap:nowrap }
   }
   & #fileReader { padding:8px 12px; gap:2px }
@@ -2058,7 +2064,9 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #projectToolDrawer #diffNextUnreviewed:hover { background:var(--hover); color:var(--text) }
 #diffWrap { font:500 var(--type-meta) var(--ui); color:var(--secondary) }
 #diffNextDestination { display:none; flex-basis:100%; overflow-wrap:anywhere; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
-.diff-review-actions:has(:is(#diffNextUnreviewed,#diffReviewedNext):focus-visible) #diffNextDestination { display:block }
+/* Let the destination take its own row without redistributing the buttons
+   when a keyboard user switches to the mouse during a review. */
+.diff-review-actions:has(:is(#diffNextUnreviewed,#diffReviewedNext):focus-visible) + #diffNextDestination { display:block }
 #projectToolDrawer #diffProgress #diffReviewedNext:enabled { color:var(--on-accent); background:var(--accent); font-weight:600 }
 #projectToolDrawer #diffProgress #diffReviewedNext:enabled:hover { background:color-mix(in srgb,var(--accent) 88%,var(--on-accent)) }
 #projectToolDrawer #diffUndoReviewedNext { color:var(--accent) }
@@ -2520,8 +2528,10 @@ body.compact-diff #workspaceSidebar { display:none }
 #savePickedDrafts { align-self:start; background:var(--accent); color:var(--canvas); font-weight:600 }
 #draftsList .draft-storage { text-align:end; align-self:center; white-space:normal; overflow-wrap:anywhere }
 #draftsList .draft-attachments { grid-column:1/-1; margin:0 8px 8px; min-width:0; font:500 var(--type-meta) var(--ui); color:var(--accent) }
-#draftsList .draft-attachments summary { width:fit-content; max-width:100%; cursor:pointer; padding-block:3px; white-space:nowrap }
-#draftsList .draft-attachments summary bdi { display:inline-block; max-width:calc(100% - 9em); overflow:hidden; text-overflow:ellipsis; vertical-align:bottom }
+#draftsList .draft-attachments summary { cursor:pointer; padding-block:3px; white-space:nowrap }
+#draftsList .draft-attachments summary > span { display:inline-flex; max-width:calc(100% - 2em); vertical-align:bottom }
+#draftsList .draft-attachments summary bdi { overflow:hidden; text-overflow:ellipsis }
+#draftsList .draft-attachments summary small { white-space:pre; flex:none; font:inherit; color:inherit }
 #draftsList .draft-attachments .draft-files { display:block; padding:3px 0 }
 #draftsList button.original-editor { grid-column:1/-1; display:block; padding:3px 8px 8px; overflow-wrap:anywhere; color:var(--secondary); font-size:var(--type-meta) }
 #draftsList .draft-save { display:block; font-size:var(--type-meta); color:var(--accent); padding:5px 8px }
@@ -2639,12 +2649,21 @@ body.compact-diff #workspaceSidebar { display:none }
   white-space:normal; overflow:hidden; overflow-wrap:anywhere; line-height:1.24;
 }
 #sideGroups [data-project] > .side-group-heading .side-group-toggle[aria-expanded=true] > .side-title { -webkit-line-clamp:2 }
+#sideGroups [data-project] .side-group-toggle > .side-title > span {
+  display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom;
+}
+@container conversation-pane (max-width:215px) {
+  /* Make space for a second word without moving the review count. */
+  #sideGroups [data-project] .side-group-toggle[aria-expanded=true]:has(~ .side-group-review:not([hidden])) > .ui-icon:nth-child(2) { display:none }
+}
 #sideGroups .side-group-heading .project-menu-button { flex:none }
 #sideHierarchy #sideGroups .side-group-review:not([hidden]) {
   display:inline-flex; align-items:center; gap:3px; flex:none; padding-inline:4px;
 }
 #sideGroups .side-group-review .ui-icon { width:15px; height:15px }
 #sideHierarchy #sideGroups button { scroll-margin-block-start:calc(var(--project-heading-height,2.5rem) + 5px) }
+/* Keep room for the archive without squeezing the titles or action columns. */
+#sideHierarchy:has(#sideArchive[open]) #sideGroups .side-session-list button:has(> .side-chat-meta) { padding-block:3.5px }
 #sideHierarchy #sideGroups .side-group-heading { container-type:scroll-state }
 @container scroll-state(stuck: top) {
   #sideGroups .side-group-heading .side-group-toggle::after {

@@ -131,6 +131,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.equal(await rows.count(),1);
     await query.fill("Build review "+clockAt(local.schedule.nextAt+45*60000));
     assert.equal(await rows.count(),0);
+    assert.ok(await manager.locator("#scheduleClearFilters").isVisible());
     await manager.locator("#scheduleOccurrence").selectOption("any");
     assert.match(await first.innerText(),/Run 2/);
     await manager.locator("#scheduleOccurrence").selectOption("next");

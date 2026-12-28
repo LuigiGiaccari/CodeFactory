@@ -1430,7 +1430,7 @@ function setupInferenceViewport(by) {
   function failureLink(button,bar,count) {
     button.hidden=!bar;
     if (!bar) return;
-    const text="#"+bar.dataset.index+" failed"+(count>1 ? " +"+(count-1) : "");
+    const text="#"+bar.dataset.index+" failed · "+bar.dataset.tokens+" tokens"+(count>1 ? " +"+(count-1) : "");
     button.textContent=button===earlier ? "← "+text : text+" →";
     button.title=(count===1 ? "Show the failed call" : "Show the nearest of "+count+" failed calls")+
       (button===earlier ? " to the left" : " to the right");

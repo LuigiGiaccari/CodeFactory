@@ -259,13 +259,20 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
         const {rates,capacity,description} = modelDetails(id);
         const limit = document.createElement("small");
         limit.className = "router-capacity";
-        limit.textContent = fixed ? (capacity ? "Context "+capacity : "Context unknown") : capacity || "Unknown";
+        limit.textContent = capacity || "Unknown";
         tier.textContent = fixed && price==="paid" && !rates.includes("unknown") ? rates+" per 1M" : rates;
         tier.dataset.tier = price || "unknown";
         row.append(limit);
         row.title = description;
         pick.setAttribute("aria-description",description);
-        if (!fixed) for (const cell of [tier,limit]) cell.setAttribute("aria-hidden","true");
+        if (fixed) {
+          for (const [cell,caption] of [[info,"Model"],[tier,"Price"],[limit,"Input context"]]) {
+            const label=document.createElement("span");
+            label.className="router-caption";
+            label.textContent=caption;
+            cell.prepend(label);
+          }
+        } else for (const cell of [tier,limit]) cell.setAttribute("aria-hidden","true");
       } else tier.textContent = price === "paid" ? "Paid" : price === "free" ? "Free" : "";
       item.append(row);
       list.append(item);

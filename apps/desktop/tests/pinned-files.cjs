@@ -154,6 +154,12 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   const prompt=page.locator("#prompt"), initialDraft=await prompt.inputValue();
   const stripTop=async()=>(await page.locator("#centralTabs").boundingBox()).y;
   const readerTabsTop=await stripTop();
+  assert.ok(await page.locator("#toolsToggle").evaluate(button=>{
+    const rect=button.getBoundingClientRect();
+    const tab=document.querySelector("#sideFileTabs").getBoundingClientRect();
+    return (rect.left>=tab.right || rect.top>=tab.bottom) &&
+      button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
+  }),"File header controls remain reachable without covering tabs");
   await back.click();
   await prompt.fill("Review the selected ledger lines.");
   assert.equal(await stripTop(),readerTabsTop,"Returning to chat preserves the tab strip's position");

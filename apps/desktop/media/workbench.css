@@ -382,7 +382,7 @@ body > header {
 #adoRequired,#mcpProfile { color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
 #adoRequired { flex:1 1 11rem; padding:2px 0; text-align:start; background:none; border:0 }
 #adoRequired:hover { text-decoration:underline }
-#adoFields .ado-label:has(.ado-required)::after { content:none }
+#adoFields label:has(input:required:enabled) .ado-label:has(.ado-required:not([hidden]))::after { content:none }
 #adoFields .ado-required { margin-inline-start:.5em; color:var(--secondary) }
 #adoFields .ado-problem, #adoFields [aria-invalid=true] ~ small.ado-problem { color:var(--review-error) }
 #adoFields input[aria-invalid=true] { border-color:var(--review-error) }
@@ -442,6 +442,9 @@ body > header {
 #gitReviewFiles .git-change > span:first-of-type { color:var(--secondary) }
 #gitReviewFiles .git-change .git-deferred, #gitReviewSummary #gitReviewDeferred {
   color:light-dark(#8a4904,#ffc16a); font-weight:550;
+}
+#gitReviewSummary #gitReviewDeferred:not(:empty)::before {
+  content:"⚠︎" / ""; display:inline-block; margin-inline-end:.4em; text-decoration:none;
 }
 #gitReviewFiles .git-change .git-deferred::before {
   content:"◷" / ""; margin-inline-end:.35em; font-size:1.15em;
@@ -642,7 +645,7 @@ dialog.git-reader { width:95vw; max-width:95vw; padding:12px; color:var(--text);
 #routerDialog #routerEditor.single-model :is(.router-columns,#routerPool) { display:none }
 #routerEditor.single-model #routerOrder { scrollbar-gutter:auto; margin:5px 0 0; max-width:32rem }
 #routerEditor.single-model #routerProfileFile { display:block; width:min(32rem,100%); background:var(--field); text-align:start; padding:6px 8px; border-radius:0 0 6px 6px }
-#routerEditor.single-model #routerOrder .router-tier::before { content:"Price"; display:block; color:var(--secondary) }
+#routerOrder .router-caption { display:block; font:400 var(--type-meta) var(--ui); color:var(--secondary); margin-bottom:4px }
 #routerEditor.single-model #routerOrder .router-row {
   display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1.25fr) minmax(0,1fr);
   align-items:baseline; gap:8px; cursor:default; background:var(--field);
@@ -1512,10 +1515,10 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
   margin-inline-start:auto; text-align:end;
 }
 .attachment-tokens .file-share {
-  display:inline-flex; align-items:center; gap:4px; margin-inline-end:.65em; color:var(--accent); font-weight:500;
+  display:inline-flex; align-items:center; gap:3px; margin-inline-end:.45em; color:var(--accent); font-weight:500;
 }
 .attachment-tokens .file-share::before {
-  content:""; width:2.25em; height:5px; border-radius:2px;
+  content:""; width:1.3em; height:5px; border-radius:2px;
   background:linear-gradient(to right,currentColor var(--file-share),var(--side-edge) var(--file-share));
 }
 .attachment-review-layout { display:grid; grid-template-columns:minmax(0,30%) minmax(0,1fr) }
@@ -1801,8 +1804,9 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
 #filterSelectionNotice:empty {display:none}
 #callComparison .call-actions { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin-top:4px; border-top:1px solid var(--side-edge); padding-top:5px }
 #callComparison .call-actions button { padding:4px 6px; font-size:var(--type-meta) }
-#callComparison .comparison-fold { font:600 var(--type-meta) var(--ui); padding:2px; text-align:start; background:transparent }
-#callComparison strong #pinCall { display:block; margin-inline-start:auto; background:transparent; padding:2px 0; font:500 var(--type-meta) var(--ui) }
+#callComparison .comparison-fold { font:600 var(--type-meta) var(--ui); padding:2px 0; text-align:start; border:0; background:transparent }
+#callComparison :is(.comparison-fold,#pinCall):hover { text-decoration:underline }
+#callComparison strong #pinCall { display:block; margin-inline-start:auto; background:transparent; border:0; padding:2px 0; font:500 var(--type-meta) var(--ui) }
 #callComparison .comparison-summary { display:none }
 #usageInferenceDetails:has(#exportCallOptions[data-inline]) #callComparison:has(.comparison-summary) > :not(.comparison-summary) { display:none }
 #usageInferenceDetails:has(#exportCallOptions[data-inline]) #callComparison .comparison-summary { display:block; grid-column:1/-1 }
@@ -1815,7 +1819,7 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
   font:inherit; font-variant-numeric:tabular-nums; text-align:center }
 #callNavigation #callNumber::-webkit-inner-spin-button { appearance:none }
 #callNavigation #callNumber:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
-#callComparison:not([hidden]) { display:grid; width:100%; box-sizing:border-box; grid-template-columns:minmax(5rem,.96fr) repeat(2,minmax(0,1.34fr)) minmax(min(5em,24%),.82fr); gap:0 6px; padding:6px; background:var(--field); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; border-radius:6px }
+#callComparison:not([hidden]) { display:grid; width:100%; box-sizing:border-box; grid-template-columns:minmax(5rem,1.15fr) repeat(2,minmax(0,1.25fr)) minmax(min(5em,24%),.82fr); gap:0 6px; padding:6px; background:var(--field); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; border-radius:6px }
 #callComparison:not([hidden]):not(:has(strong)) { display:block }
 #callComparison > :is(strong,span):not(:nth-child(4n+1)) { text-align:right }
 #callComparison > strong {
@@ -2113,7 +2117,8 @@ main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
   flex:1; min-width:0;
   field-sizing: content;
   min-height: 4.5em;
-  max-height: min(24vh, 13rem);
+  /* Leave the overflow edge below a complete line, including block padding. */
+  max-height: calc(4px + round(down, min(24vh, 13rem) - 4px, 1lh));
   margin: 0;
   resize: none;
   border: 0;
@@ -2251,6 +2256,12 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #starter #useFollowup:hover { background:color-mix(in srgb,var(--accent) 14%,var(--surface)) }
 #suggestionCaption { display:none }
 #expandSuggestion[aria-expanded=true] svg { transform:rotate(180deg) }
+/* Keep the suggestion disclosure distinct from the neighboring jump arrow. */
+#suggestionRow:has(#jumpLatest:not([hidden])) #expandSuggestion {
+  & svg { display:none }
+  &::after { content:"More" / ""; font:500 var(--type-meta) var(--ui) }
+  &[aria-expanded=true]::after { content:"Less" / "" }
+}
 @media (max-height:680px) {
   main:not(.new-conversation) #starter:has(#expandSuggestion[aria-expanded=false]) #suggestionText {
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
@@ -2715,6 +2726,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 @media (min-width:45rem) {
   #settingsDialog #settingsFiles { padding:12px 16px }
   #settingsDialog #settingsFiles .settings-link { padding-block:5px }
+  #settingsDialog #settingsFiles #memoryWorkspace > span { max-width:unset }
   #settingsDialog #terminalSetting > span { flex-basis:15rem }
 }
 #settingsDialog #settingsUpdates { height:auto; max-height:var(--settings-body) }
@@ -2824,6 +2836,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   #composerInfo .composer-usage button { padding-inline:3px }
 }
 @container composer-toolbar (38rem < width <= 50rem) {
+  .composer-settings:has(#openInsights[data-includes-files=true]) .composer-options { flex-basis:14rem }
   #composerInfo .composer-usage #editConversationBudget { padding-inline-start:8px }
 }
 .composer-options:has(#actPermissions:not([hidden])) { --show-policy:active }
@@ -3410,6 +3423,12 @@ body > main:has(> .center-file[open]) { position:relative }
 #permissionCompare summary {cursor:pointer}
 #modelSample {margin:.5em 0}
 #modelSample strong {margin-right:1em}
+@media (max-width:560px) {
+  #modelDialog #modelLimits label { display:inline-flex; align-items:center; gap:4px; font:400 var(--type-control) var(--ui) }
+  #modelSample { display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px }
+  #modelSample :is(strong,small) { flex-basis:100% }
+  #modelLimits #modelSample input { margin-inline-end:0 }
+}
 
 #permissionCompare {margin-inline:1rem}
 #ruleFind,#reportFind {border-radius:4px;padding:.45em;border:1px solid var(--border);background:var(--field);color:var(--text)}

@@ -122,7 +122,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.doesNotMatch(await labels.innerText(),/#370/);
   assert.deepEqual(await legend.allTextContents(),["Output","Unclassified"]);
   assert.ok(await section.locator("#laterFailure").isVisible());
-  await section.locator("#laterFailure").filter({hasText:"#370 failed"}).click();
+  await section.locator("#laterFailure").filter({hasText:"#370 failed · 20 tokens"}).click();
   await range.filter({hasText:/Showing \d+–370 of 370/}).waitFor();
   assert.equal(await latest.getAttribute("aria-pressed"),"true");
   assert.ok(await latest.evaluate(node=>document.activeElement===node));

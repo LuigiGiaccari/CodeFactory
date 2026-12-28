@@ -44,6 +44,15 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   }
   const searchScope = by("projectSearchScope"), more = by("projectSearchMore");
   const pane = by("sideHierarchy");
+  const controls=detail.querySelector(".project-folder-bar"), detailHeader=detail.querySelector(".project-detail-heading");
+  const detailSize=new ResizeObserver(entries=>{
+    for (const {target,borderBoxSize} of entries)
+      detail.style.setProperty(target===controls ? "--folder-bar-height" : "--detail-height",borderBoxSize[0].blockSize+"px");
+    if (controls.contains(document.activeElement) || detailHeader.contains(document.activeElement))
+      detail.scrollIntoView({block:"start"});
+  });
+  detailSize.observe(detailHeader);
+  detailSize.observe(controls);
   const resultGroups=new Map();
   const summary=by("projectSearchSummary"), editSearch=by("projectEditSearch"), returnExcerpt=by("projectReturnExcerpt");
   let previousExcerpt;

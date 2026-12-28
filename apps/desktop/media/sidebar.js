@@ -159,8 +159,8 @@
   const focusFile = by("focusFile");
   let focusOrigin;
   const compactDrawer = matchMedia("(min-width:761px) and (max-width:1199px)");
-  let browserRail=false;
-  function needsBrowserRail() {
+  let browserRail=false, browserHomeRequested=false;
+  function needsBrowserRail(explicit=browserHomeRequested) {
     if (projectTool!=="browser" || narrow.matches) return false;
     if (compactDrawer.matches) return true;
     // Measure the full track even while the automatic rail is showing.
@@ -172,12 +172,13 @@
     const available=innerWidth-drawer.offsetWidth-by("projectToolRail").offsetWidth-width;
     const rem=parseFloat(getComputedStyle(document.documentElement).fontSize);
     if (available<37*rem) return true;
+    if (explicit) return false;
     // Do not reopen Home at the expense of an in-progress draft. Resolve
     // the same reading width and gutters as the composer, including Expand.
     if (!by("prompt").value && !by("attachment").childElementCount && !by("pastedText").childElementCount) return false;
     const column=getComputedStyle(by("prompt").closest(".composer-dock")).getPropertyValue("--reading-width").trim();
     const readingWidth=parseFloat(column)*(column.endsWith("rem") ? rem : 1);
-    return available<readingWidth+72;
+    return available<readingWidth+2*36; // --workbench-gutter caps at 36px on each side.
   }
   window.addEventListener("resize",()=>{
     if (projectTool==="browser" && browserRail!==needsBrowserRail()) updateLayout();
@@ -661,6 +662,7 @@
     }
     if (!projectTool && name) priorSideView = view;
     if (!name && projectTool && priorSideView && view === "conversations") view = priorSideView;
+    if (projectTool!==name) browserHomeRequested=false;
     projectTool = name;
     drawer.dataset.tool = name || "";
     drawer.hidden = !name;
@@ -834,8 +836,15 @@
       setFileFocus(false);
       if (sidebarContentVisible()) return;
     }
-    if (compactSideTool() || compactDiff()) { setProjectTool(undefined); expanded = false; }
-    if (expanded) return collapse();
+    if (projectTool==="browser" && !needsBrowserRail(true)) {
+      // If both panes fit, an explicit Home request takes precedence over
+      // the draft width until Browser closes or the user collapses Home.
+      browserHomeRequested=!sidebarContentVisible();
+      if (!browserHomeRequested) return collapse();
+    } else {
+      if (compactSideTool() || compactDiff()) { setProjectTool(undefined); expanded = false; }
+      if (expanded) return collapse();
+    }
     expanded = true;
     updateLayout();
     (viewPicker.offsetWidth ? viewPicker : views[view][0]).focus();

@@ -58,7 +58,12 @@ module.exports = async function checkApplicationMenu(app, page) {
     const compact=await settings.boundingBox();
     await settings.locator('#settingsCategories [value="settingsAppearance"]').click();
     const full=await settings.boundingBox();
-    assert.ok(Math.abs(compact.height-full.height)<1 && Math.abs(compact.y-full.y)<1,"Settings keeps its footprint across categories");
+    assert.ok(compact.height<=full.height+1 && Math.abs(compact.y-full.y)<1 &&
+      Math.abs(compact.width-full.width)<1,"Updates fits its content while keeping category navigation in place");
+    await updatesCategory.click();
+    assert.ok(await settings.locator("#settingsUpdates").evaluate(panel=>panel.scrollHeight<=panel.clientHeight+1),
+      "Installed highlights and update actions fit the compact panel");
+    await settings.locator('#settingsCategories [value="settingsAppearance"]').click();
     const themes = settings.getByRole("group",{name:"Theme",exact:true});
     const placement = settings.getByRole("group",{name:"Tool placement",exact:true});
     assert.ok((await themes.boundingBox()).y < (await placement.boundingBox()).y);

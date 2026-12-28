@@ -205,6 +205,7 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   await page.keyboard.press("Escape");
   assert.equal(await query.inputValue(),"unfinished next message");
   await drafts.locator(".draft-preview").click();
+  assert.equal(await activeHit(),"unfinished next message","Reopening the preview retains the selected draft text");
   await page.locator("#draftResume").click();
   await drafts.waitFor({state:"hidden"});
   await waitDraft(newer);

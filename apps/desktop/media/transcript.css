@@ -801,7 +801,7 @@
 #chat .turn-job:is([data-state="starting"],[data-state="running"]) .turn-job-state { color:var(--accent) }
 #chat .turn-job[data-state="failed"] .turn-job-state { color:var(--review-error) }
 #chat .turn-job[data-state="failed"] { background:color-mix(in srgb,var(--review-error) 8%,var(--field)) }
-#chat .turn-job[data-state="failed"] .turn-job-state::before { content:"!" / ""; position:absolute; margin-inline-start:-.65em; font-weight:700 }
+#chat .turn-job[data-state="failed"] .turn-job-state::before { content:"!" / ""; display:inline-block; width:.65em; margin-inline-start:-.65em; font-weight:700 }
 #chat .turn-job .work-path { margin-top:0; white-space:nowrap; min-width:6.25em; min-height:28px; text-align:end }
 #chat .turn-job:not([data-state="failed"]) .work-path:not(:hover,:focus-visible) {
   font-weight:500; text-decoration:none; color:var(--secondary);

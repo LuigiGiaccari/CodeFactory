@@ -251,6 +251,12 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
         input.selectionStart===42 && input.selectionEnd===42 && document.querySelector("#send").offsetWidth>0),
         "Home stays compact without moving the caret at "+width);
     }
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1440,720));
+    await page.waitForFunction(()=>innerWidth===1440 && document.body.classList.contains("side-rail-only"));
+    await page.locator("#sideToggle").click();
+    assert.ok(await drawer.isVisible());
+    assert.equal(await page.locator("#sideToggle").getAttribute("aria-expanded"),"true");
+    assert.equal(await page.locator("body.side-rail-only").count(),0);
     await editor.fill(initial);
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(960,720));
     await page.waitForFunction(()=>innerWidth===960);
