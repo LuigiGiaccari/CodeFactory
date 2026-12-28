@@ -172,7 +172,9 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   await projectRow(destination).waitFor();
   await move(projectRow(destination),owner);
   await projectAction(page,"search",destination.name);
-  await inProject(page).waitFor({state:"detached"});
+  await page.locator("#projectChatSearch").fill(title);
+  await page.locator("#projectChatStatus").getByText("No matching active conversations in this project.",{exact:true}).waitFor();
+  assert.equal(await inProject(page).count(),0);
   await page.locator("#sideConversations").click();
   await page.locator("#sideToggle[aria-expanded=true]").click();
   await page.keyboard.press("Control+k");
