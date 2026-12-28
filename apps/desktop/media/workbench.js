@@ -1449,20 +1449,6 @@ function alignJumpLatest(by) {
   observer.observe(back);
 }
 
-function alignComposerUsage(by) {
-  const usage=by("composerInfo"), settings=usage.parentElement, toolbar=settings.parentElement;
-  const options=settings.querySelector(".composer-options");
-  // Flex wrapping depends on actual model, permission and cost labels. Once
-  // wrapped, align to the toolbar edge, including the space above Send.
-  const observer=new ResizeObserver(()=>{
-    const row=settings.getBoundingClientRect();
-    const wrapped=row.width && usage.getBoundingClientRect().bottom<=options.getBoundingClientRect().top;
-    usage.style.translate=wrapped ? (toolbar.getBoundingClientRect().right-row.right)+"px" : "";
-  });
-  observer.observe(toolbar);
-  observer.observe(settings);
-}
-
 function setupConversationDialogs(by) {
   const heading = by("desktopRenameLayout").content.querySelector(".decision-heading");
   by("renameChatForm").prepend(heading);
@@ -1535,7 +1521,6 @@ function setupPermissionLayout(by) {
   setupWorkflowDialogs(by);
   setupPermissionLayout(by);
   setupConversationDialogs(by);
-  alignComposerUsage(by);
   alignJumpLatest(by);
   const titleButton = by("conversationTitle"), rename = by("renameChat");
   titleButton.onclick = () => rename.click();

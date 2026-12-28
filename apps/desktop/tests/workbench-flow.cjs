@@ -23,6 +23,17 @@ module.exports = async function verifyWorkbench(app, page) {
   await cost.filter({hasText:/Est\. < \$0[.,]001 \/ \$5/}).waitFor();
   assert.match(await cost.getAttribute("aria-description"),/USD 0[.,]000632 estimated/);
   assert.match(await cost.getAttribute("title"),/USD 0[.,]000632 estimated/);
+  // Moving from two rows to one must leave Send clickable before the next paint.
+  assert.ok(await page.locator(".composer-actions").evaluate(async toolbar=>{
+    const previous=toolbar.style.width;
+    try {
+      toolbar.style.width="414px";
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      toolbar.style.width="580px";
+      const send=toolbar.querySelector("#send"), rect=send.getBoundingClientRect();
+      return send.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+    } finally { toolbar.style.width=previous; }
+  }),"The budget button cannot intercept Send while the toolbar unwraps");
   for (const width of [772,548,528,504,436,416]) assert.ok(await page.locator(".composer-actions").evaluate((toolbar,width)=>{
     const budget=toolbar.querySelector("#editConversationBudget"), context=toolbar.querySelector("#usageContextLabel");
     const gauge=toolbar.querySelector("#composerContextGauge");

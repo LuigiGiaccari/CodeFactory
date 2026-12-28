@@ -2220,6 +2220,7 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 .composer-options button { margin-inline-start:-1px }
 .composer-options button:hover:enabled { color:var(--text); background:var(--hover) }
 .composer-options option { color:var(--text); background:var(--surface) }
+/* Keep wrapped usage within its own flex row, even during a live drawer resize. */
 #composerInfo {
   display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-inline-start:auto; min-width:0;
 }
