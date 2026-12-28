@@ -1,4 +1,4 @@
-const openProjectSettings = require("./open-project-settings.cjs");
+const {projectAction} = require("./project-actions.cjs");
 const assert=require("node:assert/strict");
 const {randomUUID}=require("node:crypto");
 const fs=require("node:fs/promises");
@@ -105,10 +105,9 @@ module.exports=async function usageEditsAndProjectScope(executablePath) {
     await status.filter({hasText:"Unsaved threshold changes"}).waitFor();
     assert.equal(await amount.inputValue(),"333");
     await page.locator("#closeInsights").click();
-    await openProjectSettings(page);
-    await page.locator("#projectList").getByRole("button",{name:project.name,exact:true}).click();
+    await projectAction(page,"folders",project.name);
     await page.locator("#projectFolders").getByRole("button",{name:"Locate folder: "+missing}).waitFor();
-    await page.locator("#projectMultiChat").click();
+    await projectAction(page,"multi",project.name);
     const dialog=page.locator("#multiFolderDialog"),primary=dialog.getByLabel("Writable folder for edits and commands");
     const start=dialog.getByRole("button",{name:"Create conversation"});
     assert.equal(await primary.inputValue(),folders[0]);

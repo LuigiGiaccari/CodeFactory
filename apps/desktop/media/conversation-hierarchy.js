@@ -465,14 +465,14 @@ function reviewLineExcerpts(text,hits,context) {
 if (typeof module !== "undefined") module.exports = {matchesWorkspaceRule,reviewLineExcerpts,reviewLineMatches,filterConversationRows,conversationSearchTargets,groupActivity,
   conversationTitlePrefixes,compactTabTitles,tabCaptionOptions,sidebarCaptions,chatSearchPreviews,titlePieces,conversationStatus,archiveBreadcrumbs};
 
-function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapshot,closeDrawer,openArchive,openMessageSearch) {
+function createConversationHierarchy(by,api,projectActions,actionsButton,onSnapshot,closeDrawer,openArchive,openMessageSearch) {
   const groups = by("sideGroups"), local = by("sideLocalHistory");
   const unreadFilter = by("sideUnreadFilter"), nextUnread = by("sideNextUnread");
   const hierarchy = by("sideHierarchy"), reviewFilter = by("reviewActivity");
   let filter, temporaryRule;
   const scrollPositions = new Map();
   function setFilter(mode,override) {
-    if (mode && !by("sideProjectsPane").hidden) by("sideProjects").click();
+    if (mode) projectActions.closeDetail();
     scrollPositions.set(filter,hierarchy.scrollTop);
     filter = mode;
     temporaryRule=override;
@@ -516,7 +516,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   // refreshes, searches and deliberate scrolling keep their own positions.
   let lastCurrent, lastTop = 0;
   function revealCurrent(resized = false) {
-    if (filter || hierarchy.hidden || !by("sideProjectsPane").hidden) return;
+    if (filter || hierarchy.hidden || !by("projectContents").hidden) return;
     const row = hierarchy.querySelector(":is(#sideGroups,#sidePins,#sideSectionGroups) .side-session-list button[aria-current]");
     if (!row) return;
     const key = row.dataset.sessionId || row.parentElement.dataset.key;
@@ -558,7 +558,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     onSnapshot();
   });
   function showSection(name) {
-    if (!by("sideProjectsPane").hidden) by("sideProjects").click();
+    projectActions.closeDetail();
     setFilter();
     const state=sections.get(name);
     if (!state) return;
@@ -1896,7 +1896,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     if (local.parentNode !== parent) parent.moveBefore(local,parent.firstChild);
   }
   function setRowControl(parent,edit) {
-    const previous = parent.querySelector(".side-rename-button,.side-row-tools");
+    const previous = parent.querySelector(".side-row-tools");
     if (!previous) { parent.append(edit); return; }
     const focused = previous.contains(document.activeElement) && document.activeElement;
     previous.replaceWith(edit);
@@ -1932,7 +1932,33 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     button.append(activity);
     header.append(button,review);
     const add = id && !section && newProjectConversationButton(id,() => { closeDrawer(); by("prompt").focus(); });
-    if (add) header.append(add);
+    let menuButton, reconnect;
+    if (add) {
+      menuButton=document.createElement("button");
+      menuButton.type="button";
+      menuButton.className="side-small project-menu-button";
+      menuButton.textContent="…";
+      menuButton.dataset.projectMenu=id;
+      menuButton.setAttribute("aria-haspopup","menu");
+      menuButton.setAttribute("aria-controls","projectRowMenu");
+      menuButton.setAttribute("aria-expanded","false");
+      const showMenu=()=>projectActions.showMenu(id,menuButton,snapshot.projects.find(row=>row.id===id)?.missing);
+      menuButton.onclick=showMenu;
+      header.oncontextmenu=event=>{event.preventDefault();showMenu();};
+      header.onkeydown=event=>{
+        if (event.key==="ContextMenu" || (event.shiftKey && event.key==="F10")) {
+          event.preventDefault();
+          showMenu();
+        }
+      };
+      header.append(add,menuButton);
+      reconnect=document.createElement("button");
+      reconnect.type="button";
+      reconnect.className="side-small";
+      reconnect.textContent="Locate missing folders…";
+      reconnect.hidden=true;
+      reconnect.onclick=()=>projectActions.inspect(id,"folders");
+    }
     const children = document.createElement("div"), list = document.createElement("ul");
     children.className = "side-group-children";
     children.id = section ? "sideSection-"+crypto.randomUUID() : "sideGroup-"+(id || "unassigned");
@@ -1940,6 +1966,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const notice = document.createElement("p");
     notice.className = "side-muted";
     children.append(list,notice);
+    if (reconnect) children.append(reconnect);
     group.append(header,children);
     button.setAttribute("aria-expanded","true");
     button.setAttribute("aria-controls",children.id);
@@ -1979,7 +2006,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       }
       setExpanded(filter ? expanded.get(filter) ?? true : historyExpanded);
     }
-    return {group,header,button,add,name,children,list,notice,showRows};
+    return {group,header,button,add,menuButton,reconnect,name,children,list,notice,showRows};
   }
   function updateRows(list,rows,source="group") {
     // Keep controls connected during background refreshes so keyboard focus
@@ -2241,7 +2268,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
           localStorage.removeItem(sectionPrefix+section);
           namedSections.delete(section);
           onSnapshot();
-          (newSection.offsetHeight ? newSection : by("sideProjects")).focus();
+          (newSection.offsetHeight ? newSection : by("newProject")).focus();
         };
         const file=document.createElement("button");
         file.type="button";
@@ -2288,7 +2315,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         state.list.setAttribute("aria-label",project.name+" conversations");
         if (project.id) {
           labelProjectConversationButton(state.add,project.name);
-          setRowControl(state.header,renameButton({projectId:project.id},project.name));
+          state.menuButton.title="Actions for project "+project.name;
+          state.menuButton.setAttribute("aria-label",state.menuButton.title);
         }
       }
       const next = groups.children[index] || null;
@@ -2310,7 +2338,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         // the group gains its first conversation or loses its last one.
         state.showRows(empty,conversations.filter(row=>!row.section && filingProject(row,row.projectId)===project.id));
       }
-      state.notice.textContent = project.missing?.length ? "Reconnect missing folders in Projects." :
+      if (state.reconnect) {
+        state.reconnect.hidden=!project.missing?.length;
+        if (project.missing) projectActions.updateAvailability(project.id,project.missing);
+      }
+      state.notice.textContent = project.missing?.length ? "" :
         rows.length || (isCurrent && localCount) ? "" : project.sessions ? "No saved conversations." : "Loading…";
     }
     const ids = new Set(all.map(project=>project.id));

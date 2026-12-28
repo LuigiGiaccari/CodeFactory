@@ -1,4 +1,4 @@
-const openProjectSettings = require("./open-project-settings.cjs");
+const {showChats,projectAction} = require("./project-actions.cjs");
 const {clickTool} = require("../../editor/tests/conversation-tools.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -11,13 +11,13 @@ module.exports = async function verifyProjects(app,page,home) {
   await fs.writeFile(path.join(second,"results.txt"),"Test fixture measurements");
   await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setContentSize(1180,720));
   await page.waitForFunction(() => innerWidth === 1180 && !document.body.classList.contains("side-collapsed"));
-  const pane = page.locator("#sideProjectsPane");
-  assert.equal(await pane.locator("#sideProjectActions").count(),1);
+  const pane = page.locator("#projectContents");
+  assert.equal(await page.getByRole("button",{name:"Manage projects"}).count(),0);
   assert.equal(await page.locator("#projectActions").count(),1,"The worktree action panel has a unique ID");
   assert.equal(await page.locator("#projectActions #projectActionName").count(),1);
   const chats = pane.locator("#projectChats");
   const folders = pane.locator("#projectFolders");
-  const projects = pane.locator("#projectList");
+  const currentGroup=page.locator("#sideGroups .side-group").filter({has:page.locator(".side-group-toggle[data-current-project]")});
   async function pickFolders(paths,action) {
     await app.evaluate(({dialog},paths) => {
       const original = dialog.showOpenDialog;
@@ -31,80 +31,62 @@ module.exports = async function verifyProjects(app,page,home) {
     await action();
   }
   async function createProject(title,paths) {
-    await page.locator("#sideAdd").click();
     await page.locator("#newProject").click();
     assert.equal(await page.locator("#newProjectChoose").isDisabled(),true);
     await page.getByLabel("Project name",{exact:true}).fill(title);
     await pickFolders(paths,() => page.locator("#newProjectChoose").click());
-    await projects.locator('[aria-current="true"]').filter({hasText:title}).waitFor();
+    await currentGroup.locator(".side-group-toggle").filter({hasText:title}).waitFor();
     await page.waitForFunction(title => document.querySelector("#activeProjectName").textContent === title,title);
   }
   async function send(text) {
     await page.locator("#prompt").fill(text);
     await page.locator("#send").click();
+    await projectAction(page,"search");
     await chats.getByText(text,{exact:true}).waitFor();
     await page.waitForFunction(() => document.querySelector("#cancel").disabled);
   }
   const design = "Cold bench", other = "Cali-bration";
-  await openProjectSettings(page);
+  await showChats(page);
   await createProject("Draft bench",[first,second]);
   const projectLabel = page.locator("#activeProjectName");
   assert.ok(await projectLabel.evaluate(label=>[...label.children].every(part=>part.scrollWidth<=part.clientWidth+1)),
     "The breadcrumb uses available header space for the whole project name");
-  const selectedProject=projects.locator('[aria-current="true"]');
-  assert.equal(await selectedProject.locator("svg use").getAttribute("href"),"#cf-icon-projects");
-  assert.equal(await page.locator("#sideAdd").innerText(),"+ Add");
-  await page.locator("#sideAdd").press("Enter");
-  await page.locator("#newSectionFromProjects").click();
-  await page.locator("#sideNameDialog #sideNameCancel").click();
-  await page.locator("#sideAdd:focus").waitFor();
-  const addChat=pane.getByRole("button",{name:"New chat in calibration",exact:true});
-  assert.equal(await addChat.locator("svg use").getAttribute("href"),"#cf-icon-new-chat");
-  assert.equal(await projects.locator("[data-new-project-chat]").count(),0);
+  const heading=currentGroup.locator(".side-group-toggle");
+  await heading.press("Shift+F10");
+  const menu=page.getByRole("menu",{name:"Actions for project Draft bench"});
+  await menu.getByRole("menuitem",{name:"Open project",exact:true}).waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(":focus").getAttribute("aria-label"),"Actions for project Draft bench");
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(800,560));
   await page.waitForFunction(()=>innerWidth===800 && innerHeight===560);
-  assert.ok(await pane.evaluate(panel=>{
-    const bounds=panel.getBoundingClientRect();
-    return [...panel.querySelectorAll(".project-chat-actions button")].every(button=>{
-      const box=button.getBoundingClientRect();
-      return box.height>0 && box.top>=bounds.top && box.bottom<=bounds.bottom;
-    });
-  }),"Both project chat routes fit above the fold at 800 × 560");
-  await page.locator('#projectJump [aria-controls="projectChatSearch"]').click();
-  assert.ok(await page.locator("#projectChatSearch").evaluate(input=>document.activeElement===input &&
-    input.getBoundingClientRect().top>=document.querySelector("#projectJump").getBoundingClientRect().bottom));
-  await page.locator('#projectJump [aria-controls="projectFolders"]').click();
+  await heading.click({button:"right"});
+  assert.ok(await menu.evaluate(list=>{
+    const box=list.getBoundingClientRect();
+    return box.top>=0 && box.bottom<=innerHeight && box.left>=0 && box.right<=innerWidth;
+  }));
+  await menu.getByRole("menuitem",{name:"Search project chats…"}).click();
+  assert.ok(await page.locator("#projectChatSearch").evaluate(input=>document.activeElement===input));
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1180,720));
   await page.waitForFunction(()=>innerWidth===1180);
-  assert.notEqual(await selectedProject.evaluate(node=>getComputedStyle(node).boxShadow),"none");
   assert.ok(await page.locator("#projectSearchFilters").isHidden());
   await page.locator("#projectFilterToggle").click();
   await page.getByLabel("Search location",{exact:true}).waitFor();
-  await projects.getByRole("button",{name:"Rename project Draft bench",exact:true}).press("Enter");
+  await projectAction(page,"rename");
   const rename = page.locator("#sideNameDialog");
   await rename.getByLabel("Project name").fill(" ");
   assert.ok(await rename.getByRole("button",{name:"Save"}).isDisabled());
   await rename.getByLabel("Project name").fill(design);
   await rename.getByLabel("Project name").press("Enter");
   await page.waitForFunction(title => document.querySelector("#activeProjectName").textContent === title,design);
-  await page.waitForFunction(title => document.activeElement?.getAttribute("aria-label") === "Rename project "+title,design);
-  // A queued close from New project must not take focus back from a project action.
-  await page.locator("#sideAdd").click();
+  await page.waitForFunction(title => document.activeElement?.getAttribute("aria-label") === "Actions for project "+title,design);
   await page.locator("#newProject").click();
-  const focusAfterClose=await page.locator("#newProjectDialog").evaluate(async (dialog,title)=>{
-    const closed=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
-    document.getElementById("newProjectCancel").click();
-    const restored=document.activeElement.id;
-    const rename=document.querySelector('#projectList button[aria-label="Rename project '+title+'"]');
-    rename.focus();
-    await closed;
-    return [restored,document.activeElement?.getAttribute("aria-label")];
-  },design);
-  assert.deepEqual(focusAfterClose,["sideAdd","Rename project "+design]);
+  await page.locator("#newProjectCancel").click();
+  await page.locator("#newProject:focus").waitFor();
+  await projectAction(page,"folders");
   assert.equal(JSON.parse(await fs.readFile(path.join(home,"desktop","settings.json"),"utf8")).projects[0].name,design);
   assert.equal(await folders.locator("button[data-key]").count(),2);
   const {projectHome} = require("../projects.cjs");
-  const id = await projects.locator('[aria-current="true"]').getAttribute("data-key");
+  const id = await currentGroup.getAttribute("data-project");
   const {privateActions} = await import("../../../packages/engine/private-state.js");
   const memory = privateActions({home,config:{},projectMemoryHome:projectHome(home,{id})});
   const projectNote = await memory.addMemory({workspace:first,scope:"project",text:"Shared bench procedures"});
@@ -134,10 +116,11 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#sideFiles").click();
   await page.locator('#sideTree [data-path="results.txt"]').click();
   await page.waitForFunction(() => document.querySelector("#sideFilePreview").value === "Test fixture measurements");
-  await openProjectSettings(page);
+  await projectAction(page,"folders");
   await pickFolders([extra],() => page.locator("#projectAddFolder").click());
   await folders.getByTitle(extra,{exact:true}).waitFor();
-  await pane.getByRole("button",{name:"New chat in measurements",exact:true}).click();
+  await projectAction(page,"chat");
+  await projectAction(page,"search");
   await page.waitForFunction(()=>!document.querySelector("#prompt").readOnly);
   await page.getByText("This chat can also read " + [first,extra].join(", "),{exact:true}).waitFor();
   await send("Review the measurements");
@@ -161,6 +144,7 @@ module.exports = async function verifyProjects(app,page,home) {
   });
   const quickInput = page.locator("#quickOpenInput");
   try {
+    await projectAction(page,"folders");
     await folders.getByTitle(first,{exact:true}).click();
     await folders.locator('[aria-current="true"]').filter({hasText:"calibration"}).waitFor();
     await page.waitForFunction(() => !document.querySelector("#chat article"));
@@ -198,7 +182,8 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.waitForFunction(()=>!document.getElementById("prompt").value);
   assert.equal(await chooser.getAttribute("title"),first);
   assert.notEqual(await page.locator("#sessions").inputValue(),calibrationId);
-  await projects.getByRole("button",{name:design,exact:true}).click();
+  await projectAction(page,"open",design);
+  await projectAction(page,"search",design);
   await chats.getByText("Review the calibration",{exact:true}).click();
   await page.waitForFunction(()=>document.getElementById("prompt").value==="Keep this calibration note");
   await page.locator("#prompt").fill("");
@@ -226,7 +211,6 @@ module.exports = async function verifyProjects(app,page,home) {
   const renamed = chats.getByRole("button",{name:"Actions for Review the measurements log",exact:true});
   await renamed.waitFor();
   await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Actions for Review the measurements log");
-  await folders.locator('[aria-current="true"]').filter({hasText:"calibration"}).waitFor();
   await renamed.press("Enter");
   await page.getByRole("menuitem",{name:"Rename",exact:true}).press("Enter");
   await rename.getByLabel("Conversation title").fill("Review the measurements");
@@ -256,7 +240,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await chats.locator("mark").filter({hasText:"reference pressure"}).waitFor();
   await search.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await folders.locator('[aria-current="true"]').filter({hasText:"measurements"}).waitFor();
+  await page.waitForFunction(()=>document.querySelector("#location").textContent.includes("measurements"));
   const hit = page.locator("#chat article.search-hit:focus");
   await hit.waitFor();
   assert.equal(await hit.getAttribute("data-message-index"),"17");
@@ -264,14 +248,16 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.getByRole("button",{name:"Load messages between these turns"}).waitFor();
   const batchId = await require("./search-scopes.cjs").projectSearch(page,{home:projectHome(home,{id}),first,second});
   await search.fill("");
+  await projectAction(page,"folders");
   await folders.getByTitle(first,{exact:true}).click();
   await folders.locator('[aria-current="true"]').filter({hasText:"calibration"}).waitFor();
   // The second-page search result replaced calibration as this folder's last chat.
   await page.waitForFunction(id => document.getElementById("sessions").value === id,batchId);
+  await projectAction(page,"search");
   await chats.locator('button[data-chat="'+calibrationId+'"]').click();
   await page.locator('#chat article[data-role="user"]').getByText("Review the calibration",{exact:true}).waitFor();
   const draft = "Which calibration table needs review?";
-  await page.locator("#projectNewChat").click();
+  await projectAction(page,"chat");
   await page.waitForFunction(() => !document.querySelector("#sessions").value && !document.querySelector("#send").disabled);
   await page.locator("#mode").selectOption("ask");
   await page.locator("#prompt").fill(draft);
@@ -288,17 +274,29 @@ module.exports = async function verifyProjects(app,page,home) {
   await projectGroup.locator(":scope > .side-group-heading").hover();
   await groupNewChat.click();
   await page.waitForFunction(text => document.querySelector("#prompt").value === text && document.querySelector("#mode").value === "ask",draft);
-  await openProjectSettings(page);
+  await showChats(page);
   await createProject(other,[first]);
+  await projectAction(page,"search",other);
   await page.locator("#location").waitFor({state:"hidden"});
   assert.equal(await page.locator("#workspaceMenuToggle").getAttribute("title"),first);
   await page.locator("#projectSearchLocation").waitFor({state:"hidden"});
   await page.getByText("No conversations in this project yet.",{exact:true}).waitFor();
   assert.equal(await chats.locator("button[data-chat]").count(),0);
-  const otherId = await projects.locator('[aria-current="true"]').getAttribute("data-key");
+  const otherId = await currentGroup.getAttribute("data-project");
   await assert.rejects(page.evaluate(request => window.codefactory.organizeConversation(request),
     {projectId:otherId,folder:first,sessionId:calibrationId,action:"rename",title:"Foreign conversation"}),/Session not found/);
   await page.waitForFunction(() => !document.querySelector("#prompt").value && document.querySelector("#mode").value === "act");
+  const retainedDraft="Keep editing the other project";
+  await page.locator("#prompt").fill(retainedDraft);
+  await projectAction(page,"rename",design);
+  await rename.getByLabel("Project name").fill("Bench inspection");
+  await rename.getByLabel("Project name").press("Enter");
+  await projectAction(page,"rename","Bench inspection");
+  await rename.getByLabel("Project name").fill(design);
+  await rename.getByLabel("Project name").press("Enter");
+  assert.equal(await page.locator("#prompt").inputValue(),retainedDraft);
+  assert.equal(await projectLabel.textContent(),other);
+  await page.locator("#prompt").fill("");
   await page.locator("#sideConversations").click();
   const standalone = hierarchy.locator('[data-project=""]');
   await projectGroup.getByRole("button",{name:"Review the calibration",exact:true}).waitFor();
@@ -359,21 +357,21 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#conversationTitle").filter({hasText:"Archived design discussion"}).waitFor();
   await projectGroup.getByRole("button",{name:"Review the measurements",exact:true}).click();
   await page.locator('#chat article[data-role="user"]').getByText("Review the measurements",{exact:true}).waitFor();
-  await openProjectSettings(page);
+  await projectAction(page,"folders");
   await folders.getByTitle(first,{exact:true}).click();
   await folders.locator('[aria-current="true"]').filter({hasText:"calibration"}).waitFor();
-  await projects.getByRole("button",{name:design,exact:true}).click();
+  await projectAction(page,"open",design);
+  await projectAction(page,"search",design);
   await page.waitForFunction(text => document.querySelector("#prompt").value === text && document.querySelector("#mode").value === "ask",draft);
   await chats.getByText("Review the measurements",{exact:true}).click();
-  await folders.locator('[aria-current="true"]').filter({hasText:"measurements"}).waitFor();
   await page.locator('#chat article[data-role="user"]').getByText("Review the measurements",{exact:true}).waitFor();
   await page.locator("#sideConversations").click();
   await page.locator("#sideSessionList").getByRole("button",{name:"Review the measurements",exact:true}).waitFor();
   await fs.writeFile(path.join(extra,"spec.txt"),"Drawing fixture uses 14 mm bolts.");
-  await openProjectSettings(page);
-  await page.getByRole("button",{name:"Choose multiple folders…"}).click();
+  await projectAction(page,"multi");
   await page.getByLabel(extra,{exact:true}).check();
   await page.getByRole("button",{name:"Create conversation",exact:true}).click();
+  await projectAction(page,"search");
   await page.getByText("This chat can also read " + extra,{exact:true}).waitFor();
   assert(!(await page.locator("#projectChatScope").innerText()).includes(first));
   await page.locator("#mode").selectOption("ask");
@@ -553,7 +551,7 @@ module.exports = async function verifyProjects(app,page,home) {
   console.log("Projects isolate conversations and New draft modes in shared folders, restore a project draft with its + control and reopen chats across folders.");
   const moved = path.join(home,"calibration-renamed");
   await fs.rename(first,moved);
-  await openProjectSettings(page);
+  await projectAction(page,"folders");
   const locate = folders.getByRole("button",{name:"Locate folder: "+first,exact:true});
   await locate.waitFor();
   assert.ok((await locate.innerText()).includes(first));
@@ -568,9 +566,10 @@ module.exports = async function verifyProjects(app,page,home) {
   await locate.click();
   await folders.getByTitle(moved,{exact:true}).waitFor();
   await page.waitForFunction(text=>document.querySelector("#prompt").value === text && document.querySelector("#mode").value === "ask",draft);
+  await projectAction(page,"search",design);
   await chats.getByText("Review the calibration",{exact:true}).click();
   await page.locator('#chat article[data-role="user"]').getByText("Review the calibration",{exact:true}).waitFor();
-  await openProjectSettings(page);
+  await showChats(page);
   const retained = "Keep editing this calibration draft";
   await page.locator("#prompt").fill(retained);
   await page.locator("#sideConversations").click();
@@ -579,10 +578,10 @@ module.exports = async function verifyProjects(app,page,home) {
     !document.getElementById("prompt").readOnly && !document.getElementById("send").disabled);
   assert.equal(await page.locator("#sessions").inputValue(),calibrationId);
   assert.equal(await page.locator("#prompt").inputValue(),retained);
-  await openProjectSettings(page);
-  await projects.getByRole("button",{name:other,exact:true}).click();
+  await projectAction(page,"folders",other);
   await locate.waitFor();
-  assert.equal(await chats.locator("button[data-chat]").count(),0);
+  assert.equal(await page.locator("#prompt").inputValue(),retained);
+  assert.equal(await projectLabel.textContent(),design);
   console.log("Locate folder restored the draft, mode and saved chat at the moved path, and kept the other project's missing folder separate.");
   const undoFolder = page.getByRole("button",{name:"Undo removal",exact:true});
   const calibrationMenu = folders.getByRole("button",{name:"Folder actions for calibration",exact:true});
@@ -592,10 +591,15 @@ module.exports = async function verifyProjects(app,page,home) {
   await calibrationMenu.press("Enter");
   await folders.getByRole("button",{name:"Remove calibration from project",exact:true}).press("Enter");
   await page.getByText(/Add a folder to start a conversation/).waitFor();
-  assert.ok(await page.locator("#projectNewChat").isDisabled());
+  await page.getByRole("button",{name:"Actions for project "+other,exact:true}).click();
+  assert.ok(await page.locator('#projectRowMenu [data-command="chat"]').isDisabled());
+  await page.keyboard.press("Escape");
   await undoFolder.press("Enter");
   await locate.waitFor();
-  await projects.getByRole("button",{name:design,exact:true}).click();
+  assert.equal(await page.locator("#prompt").inputValue(),retained);
+  assert.equal(await projectLabel.textContent(),design);
+  await projectAction(page,"open",design);
+  await projectAction(page,"folders",design);
   await folders.getByTitle(second,{exact:true}).click();
   await folders.locator('[aria-current="true"]').filter({hasText:"measurements"}).waitFor();
   const savedSelection = await page.locator("#sessions").inputValue();
@@ -605,7 +609,9 @@ module.exports = async function verifyProjects(app,page,home) {
   await chats.getByText("Review the measurements",{exact:true}).waitFor({state:"detached"});
   assert.equal(await fs.readFile(path.join(second,"results.txt"),"utf8"),"Test fixture measurements");
   await undoFolder.press("Enter");
+  await projectAction(page,"search");
   await chats.getByText("Review the measurements",{exact:true}).waitFor();
+  await projectAction(page,"folders");
   await folders.getByTitle(second,{exact:true}).click();
   await page.waitForFunction(id=>document.querySelector("#sessions").value===id,savedSelection);
   console.log("Removing an active or last project folder kept files and chats, and Undo restored membership and the saved conversation.");
