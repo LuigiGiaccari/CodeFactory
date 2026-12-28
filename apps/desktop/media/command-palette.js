@@ -126,7 +126,7 @@
     attach:"file", attachImage:"image", attachSelection:"search-file", attachHighlighted:"copy",
     manageSchedule:"clock", newConversationTab:"conversations", previousActiveChat:"back", switchConversationTab:"search", reopenConversationTab:"restart", importChat:"share",
     models:"settings", writingTools:"rename", customizations:"layers", improve:"wand", browsePrompts:"clock",
-    improveWithPastes:"rename", responseDetail:"settings", openInsights:"usage", memory:"bookmark",
+    improveWithPastes:"rename", responseDetail:"settings", detailScope:"conversations", openInsights:"usage", memory:"bookmark",
     showPlan:"file", executePlan:"play", jobs:"terminal", mail:"conversations", restart:"restart",
     compact:"compact", exportChat:"export", showReport:"file", openIssue:"bug",
     toggleSuggestions:"suggestion", settingsToggle:"settings", routerSettings:"branch", mcpSettings:"terminal",
