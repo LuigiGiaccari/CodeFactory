@@ -252,7 +252,7 @@
     if (!open && projectScroll !== undefined) {
       // Restore the original position once the regular sidebar width is back.
       const saved=projectScroll;
-      requestAnimationFrame(()=>{ if (projectSettings.hidden) history.scrollTop=saved; });
+      requestAnimationFrame(()=>{ if (projectSettings.hidden && !by("sideSections").contains(document.activeElement)) history.scrollTop=saved; });
     }
   }
   function showProjects() {
@@ -282,7 +282,12 @@
     if (narrow.matches) collapse();
   },openArchive);
   createWorkspaceJump(by,api,({kind,row},openInTab)=>{
-    if (kind==="section") {closeFilter();return hierarchy.showSection(row.name);}
+    if (kind==="section") {
+      if (!search.hidden) closeFilter();
+      if (!expanded) toggle.click();
+      by("sideConversations").click();
+      return hierarchy.showSection(row.name);
+    }
     if (kind==="chat" && row.openTab && (openInTab || !row.currentWindow)) return api.postMessage({type:"selectConversationTab",id:row.openTab.id});
     if (kind === "archive") return openArchive({...row,matches:[]});
     window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
@@ -887,7 +892,10 @@
       }
       else if (request.target.sessionId) await api.organizeConversation({...request.target,action:"rename",title});
       else await api.renameProject(request.target.projectId,title);
-      if (renaming === request && renameDialog.open) closeRename();
+      if (renaming === request && renameDialog.open) {
+        closeRename();
+        if (!request.target && request.newSection) hierarchy.showSection(title);
+      }
     } catch (error) {
       if (renaming === request) {
         request.saving = false;
