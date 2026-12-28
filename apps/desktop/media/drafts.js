@@ -239,8 +239,10 @@ function createDraftBrowser(by,api,storage,showComposer) {
     discard.hidden=plain;
     dialog.dataset.savedOnly=String(plain);
     discard.textContent=keys.size>1 && label ? "Discard "+label+" and close" : "Discard and close";
-    if (plain) by("closeConversationTabStatus").textContent="All drafts are saved.";
-    by("saveCloseConversationTab").textContent=plain ? "Close tab" : keys.size>1 ? "Save drafts and close" : "Save draft and close";
+    if (plain) {
+      by("closeConversationTabStatus").textContent="All drafts are saved.";
+      by("saveCloseConversationTab").textContent="Close tab";
+    }
     list.replaceChildren();
     const available=by("saveAvailableDrafts"), all=by("saveCloseConversationTab");
     const noWorkspace=all.hidden && !all.hasAttribute("data-blocked");

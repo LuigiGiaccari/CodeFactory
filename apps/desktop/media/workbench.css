@@ -600,7 +600,8 @@ dialog.git-reader { width:95vw; max-width:95vw; padding:12px; color:var(--text);
 #routerDialog .router-selectors select { display:block; width:100%; min-width:0; margin-top:4px; color:var(--text); font:400 var(--type-control) var(--ui) }
 #routerChanges { font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere; margin-block:5px }
 @media(max-height:680px) {
-  #routerDialog #routerChanges,#routerDialog #routerModeHint,#routerDialog #routerUnsaved {display:none}
+  #routerDialog #routerChanges,#routerDialog #routerModeHint {display:none}
+  #routerDialog #routerUnsaved {margin:2px 0;font-size:var(--type-meta);line-height:1.3;overflow-wrap:anywhere}
   #routerDialog #routerOrder {min-height:min(28dvh,9rem)}
   #routerDialog #routerEditor {overflow:auto}
   #routerDialog #routerMoves {position:static;flex-wrap:wrap}
