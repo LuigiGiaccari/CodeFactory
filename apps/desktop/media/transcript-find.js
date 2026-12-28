@@ -207,9 +207,10 @@ function createPromptFind(by,pastes,links) {
     preview.disabled=disabled && changes.hidden;
     all.disabled=disabled || !review.hidden || !selected || delta*selected>room;
     const deleting=!replacement.value && matches.length;
-    replace.textContent=deleting ? "Delete match" : "Replace match";
+    row.toggleAttribute("data-delete",!!deleting);
+    replace.textContent=deleting ? "Delete one" : "Replace match";
     all.textContent=matches.length && unchanged.size===matches.length ? "No changes" :
-      deleting ? "Delete "+selected+(selected===1 ? " match" : " matches") :
+      deleting ? (excluded.size ? "Delete selected" : "Delete all")+" ("+selected+")" :
       (excluded.size || unchanged.size ? "Replace selected" : "Replace all")+(matches.length ? " ("+selected+")" : "");
     undo.hidden=!pastes.canUndoReplacement();
     by("promptReviewReason").hidden=review.hidden;

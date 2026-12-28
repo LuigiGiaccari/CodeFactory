@@ -13,6 +13,7 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   const tables = page.getByRole("region",{name:"Table",exact:true});
   const first = tables.first(), trigger = first.getByRole("button",{name:"Copy table",exact:true});
   await tables.nth(1).waitFor();
+  assert.equal(await first.locator("tbody code").evaluate(code=>getComputedStyle(code).fontWeight),"400");
   const row=first.locator("tbody tr").last();
   await row.hover();
   assert.ok(await row.evaluate(node=>{
@@ -215,6 +216,12 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
     const [identifier,...cells]=el.querySelector("thead tr").cells;
     return el.scrollLeft>0 && cells.some(cell=>Math.abs(cell.getBoundingClientRect().left-identifier.getBoundingClientRect().right)<1.1);
   }),"Keyboard paging also preserves the frozen edge");
+  await scroller.evaluate(el=>{el.scrollLeft-=12;});
+  await scroller.press("ArrowDown");
+  assert.ok(await scroller.evaluate(el=>{
+    const [identifier,...cells]=el.querySelector("thead tr").cells;
+    return el.scrollLeft>0 && cells.some(cell=>Math.abs(cell.getBoundingClientRect().left-identifier.getBoundingClientRect().right)<1.1);
+  }),"Keyboard selection after a free pan restores an intact column");
   await scroller.press("ArrowLeft");
   assert.equal(await scroller.evaluate(el=>el.scrollLeft),0);
   await scroller.evaluate(el=>{el.scrollLeft=el.scrollWidth;});

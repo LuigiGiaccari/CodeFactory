@@ -164,7 +164,8 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   await page.locator("#backToChatSearch").click();
   await page.locator("#projectChats button[data-chat]:focus .project-snippet mark").waitFor();
   assert.equal(await page.locator("#projectChatSearch").inputValue(),title);
-  assert.equal(await page.locator("#projectDetailTitle").innerText(),"Search · "+destination.name);
+  assert.equal(await page.locator("#projectDetailTitle").innerText(),destination.name);
+  assert.equal(await page.locator("#projectSearchTab").getAttribute("aria-selected"),"true");
   await page.locator("#sideConversations").click();
   await sectionRow().and(page.locator(":not([data-unread])")).waitFor();
   await action(sectionRow(),"Move");

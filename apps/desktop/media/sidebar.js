@@ -7,11 +7,13 @@
   const heading = by("conversationTitle");
   const selectResizablePane = createPaneResizer(updateBrowserBounds);
   header.prepend(toggle);
-  // Match the divider even when a wrapped title or a file tab changes the top row.
-  new ResizeObserver(([entry])=>{
-    const height=entry.borderBoxSize[0].blockSize;
+  // Align the sidebar divider with the bottom of both header tracks.
+  const alignHeader=new ResizeObserver(()=>{
+    const height=header.getBoundingClientRect().bottom;
     if (height) by("workspaceSidebar").style.setProperty("--sidebar-header",height+"px");
-  }).observe(header,{box:"border-box"});
+  });
+  alignHeader.observe(header,{box:"border-box"});
+  alignHeader.observe(by("centralTabs"),{box:"border-box"});
 
   const views = {
     conversations: [by("sideConversations"), by("sideConversationPane")],
@@ -151,6 +153,22 @@
   const focusFile = by("focusFile");
   let focusOrigin;
   const compactDrawer = matchMedia("(min-width:761px) and (max-width:1199px)");
+  let browserRail=false;
+  function needsBrowserRail() {
+    if (projectTool!=="browser" || narrow.matches) return false;
+    if (compactDrawer.matches) return true;
+    // Measure the full track even while the automatic rail is showing.
+    // The user's explicit collapse and saved width stay independent.
+    const pane=!search.hidden ? "chatSearch" : view;
+    const saved=localStorage.getItem("codefactory.paneWidth."+pane) ??
+      (pane==="chatSearch" ? localStorage.getItem("codefactory.paneWidth.conversations") : null);
+    const width=Number(saved) || parseFloat(getComputedStyle(by("sideDivider")).left);
+    const available=innerWidth-drawer.offsetWidth-by("projectToolRail").offsetWidth-width;
+    return available<37*parseFloat(getComputedStyle(document.documentElement).fontSize);
+  }
+  window.addEventListener("resize",()=>{
+    if (projectTool==="browser" && browserRail!==needsBrowserRail()) updateLayout();
+  });
   const treeSplit = createFileTreeSplit(fileTree,by("fileTreeDivider"),fileReader);
   const previewInk = by("sidePreviewInk");
   const syntaxText = by("sideSyntax");
@@ -592,7 +610,7 @@
     return expanded && !compactSideTool() && !compactDiff();
   }
   function compactSideTool() {
-    return (projectTool === "files" || projectTool === "browser") && compactDrawer.matches;
+    return projectTool==="browser" ? browserRail : projectTool==="files" && compactDrawer.matches;
   }
   function compactDiff() {
     return projectTool === "diffs" && (compactDrawer.matches || narrow.matches);
@@ -742,6 +760,7 @@
     }
     viewPicker.value = view;
     document.body.dataset.sideView = view;
+    browserRail=needsBrowserRail();
     const sidebarOpen = sidebarContentVisible();
     document.body.classList.toggle("side-collapsed", !expanded);
     document.body.classList.toggle("side-rail-only",compactSideTool() && expanded);
@@ -777,6 +796,7 @@
     hierarchy.setVisible(sidebarOpen && view === "conversations");
     refreshVisibleWatches();
     updateBrowserBounds();
+    showBrowserLinks();
   }
   function collapse() {
     expanded = false;
@@ -1427,7 +1447,10 @@
       let before, partialCount=0, otherRole=0, together=0;
       try {
         do {
-          const page=before===saved.displayed.pages.at(-1) ? saved.displayed.page : await fetchPage(before);
+          // Load earlier prepends to the visible transcript. Reusing that
+          // combined view as a single page would count newer hits twice.
+          const cached=saved.displayed;
+          const page=cached.pages.length===1 && before===cached.pages[0] ? cached.page : await fetchPage(before);
           if (!current() || ticket!==generation) return;
           for (const entry of page.entries.toReversed()) {
             let occurrences=0;
@@ -1651,15 +1674,29 @@
     dialog.showModal();
     const pagePositions=new Map();
     async function read(pages,paging=false) {
-      if (paging) pagePositions.set(displayed.pages.at(-1),messages.scrollTop);
+      if (paging) pagePositions.set(displayed.pages.at(-1),{
+        top:messages.scrollTop,first:displayed.page.entries[0]?.index
+      });
       const ticket=++generation;
       loading(true);
       status.textContent = "Loading messages…";
       try {
         const page = await fetchPage(pages.at(-1));
         if (current() && ticket===generation) {
-          render(page,pages);
-          if (paging && pagePositions.has(pages.at(-1))) messages.scrollTop=pagePositions.get(pages.at(-1));
+          // Keep the passage under the reader's eyes as older turns arrive.
+          // A jump to a search hit still requests only the page containing it.
+          if (paging && pages.length>displayed.pages.length && displayed.page.entries.length) {
+            const anchor=messages.firstElementChild.offsetTop-messages.scrollTop;
+            const first=displayed.page.entries[0].index;
+            const prefix=page.entries.filter(entry=>entry.index<first);
+            render({...page,entries:[...prefix,...displayed.page.entries]},pages);
+            messages.scrollTop=messages.children[prefix.length].offsetTop-anchor;
+          } else {
+            const previous=paging && pagePositions.get(pages.at(-1));
+            const offset=previous ? displayed.page.entries.findIndex(entry=>entry.index===previous.first) : -1;
+            render(offset>0 ? {...page,entries:displayed.page.entries.slice(offset)} : page,pages);
+            if (previous) messages.scrollTop=previous.top;
+          }
         }
       } catch (error) {
         if (current() && ticket===generation) status.textContent = errorText(error);
@@ -1869,7 +1906,14 @@
       if (group.matches.length) {
         firstRow=matchButton(group.matches[0]);
         previewRow=preview.hit===group.matches[0] ? firstRow : matchButton(preview.hit);
-        if (preview.repeated) {
+        if (preview.shared) {
+          previewRow.classList.add("shared-excerpt");
+          const linkLabel=document.createElement("span");
+          linkLabel.className="shared-excerpt-link";
+          linkLabel.textContent=preview.hit.turn ? "Jump to turn "+preview.hit.turn : "Jump to message "+(preview.hit.index+1);
+          previewRow.append(linkLabel);
+        }
+        if (preview.repeated && !preview.shared) {
           const turn=preview.hit.turn;
           previewRow.querySelector(".side-match-role").append(turn ? " Turn "+turn+" ·" : " Message "+(preview.hit.index+1)+" ·");
         }
@@ -1910,6 +1954,7 @@
           const expanded = expandedSearchGroups.has(key);
           total.setAttribute("aria-expanded",String(expanded));
           more.hidden = !expanded;
+          previewRow.classList.toggle("shared-excerpt",preview.shared && !expanded);
           if (previewRow!==firstRow) {
             if (expanded) previewRow.replaceWith(firstRow);
             else firstRow.replaceWith(previewRow);
@@ -3523,8 +3568,7 @@
     if (row.hasAttribute("aria-expanded")) {
       const counts=folderEdits.get(path);
       row.querySelector(".tree-folder-changes")?.remove();
-      row.title=path;
-      row.removeAttribute("aria-description");
+      row.setAttribute("aria-description",path);
       if (!counts) return;
       const badge=document.createElement("span"), labels=[];
       badge.className="tree-folder-changes";
@@ -3538,7 +3582,6 @@
         labels.push(counts[kind]+" "+kind);
       }
       if (partialEdits) labels.push("Partial results");
-      row.removeAttribute("title");
       row.setAttribute("aria-description",[path,...labels].join(" · "));
       row.append(badge);
       return;
@@ -3548,8 +3591,7 @@
     if (!kinds.length && !inChat) {
       if (row.dataset.change) row.querySelector(".tree-change")?.remove();
       delete row.dataset.change;
-      row.title = path;
-      row.removeAttribute("aria-description");
+      row.setAttribute("aria-description",path);
       return;
     }
     const staged=kinds.includes("staged"), unstaged=kinds.includes("unstaged");
@@ -3571,7 +3613,6 @@
       row.dataset.change = change;
     }
     // The shared help popover reads the same description on hover and keyboard focus.
-    row.removeAttribute("title");
     row.setAttribute("aria-description",[state,change==="Both" && "Right-click to view the staged changes or the remaining unstaged edits.",
       inChat && "changed in this chat",path].filter(Boolean).join(" · "));
   }
@@ -3659,7 +3700,7 @@
       void refreshFileChanges();
     }
   }
-  function showTreeActions(trigger, ref = "", directory = true, {point,shortcut} = {}) {
+  function showTreeActions(trigger, ref = "", directory = true, {shortcut} = {}) {
     const scope = workspaceKey, repository = treeRepository, sessionId = fileSessionId;
     const valid = () => scope === workspaceKey && repository === treeRepository && sessionId === fileSessionId;
     const base = ref.split("/").pop();
@@ -4025,7 +4066,7 @@
       groups = [[attach],[["location","Location","folder",{children:explore}],["paths","Copy path","link",{children:paths}]]];
       if (!repository) groups.push([...editItems,["create","New","new-folder",{children:create}]],remove);
     }
-    treeMenu.open(trigger,point,ref || treeWorkspace.textContent,directory,groups,run,gitPending ? null : gitEdits.get(ref));
+    treeMenu.open(trigger,ref || treeWorkspace.textContent,directory,groups,run,gitPending ? null : gitEdits.get(ref));
   }
   by("treeRootActions").onclick=event=>{
     event.preventDefault();
@@ -4052,7 +4093,6 @@
       }
     });
     row.dataset.path = entry.path;
-    row.title = entry.path;
     row.setAttribute("aria-haspopup","menu");
     row.addEventListener("keydown",event=>{
       if (event.altKey || event.isComposing) return;
@@ -4071,14 +4111,19 @@
     });
     row.addEventListener("contextmenu",event=>{
       event.preventDefault();
-      showTreeActions(row,entry.path,directory,{point:{x:event.clientX,y:event.clientY}});
+      showTreeActions(row,entry.path,directory);
     });
     if (directory) row.setAttribute("aria-expanded", "false");
     if (!directory && repository === selectedRepository && entry.path === selectedFile) row.setAttribute("aria-current", "true");
     const glyph = directory ? by("sideDirectoryGlyph").content.cloneNode(true) : fileGlyph(entry.path);
     const name=document.createElement("span");
     name.className="tree-entry-name";
-    name.textContent=entry.name;
+    const stem=document.createElement("span");
+    const extension=directory ? undefined : fileExtension(entry.name);
+    const keep=extension ? Math.min(4,Math.max(0,extension.index-4)) + extension[0].length : 0;
+    stem.textContent=entry.name.slice(0,entry.name.length-keep);
+    name.append(stem);
+    if (keep) name.append(entry.name.slice(-keep));
     row.append(glyph,name);
     markEdited(row);
     item.append(row);
@@ -4404,6 +4449,41 @@
     api.browser({ action:"navigate", url });
   }
   by("sideAddressForm").onsubmit=event=>{event.preventDefault();openAddress(true);};
+  // Use only visible chat turns. Keep no URL history across conversations,
+  // and wait for an explicit click before handing a URL to the browser.
+  const browserLinks=by("sideBrowserLinks");
+  function showBrowserLinks() {
+    if (currentURL || !isPaneVisible("browser")) {
+      if (browserLinks.childElementCount) browserLinks.replaceChildren();
+      return;
+    }
+    const links=new Set();
+    for (const link of Array.from(by("chat").querySelectorAll(".chat-turn a[href]")).reverse()) {
+      const url=conversationWebURL(link.getAttribute("href"));
+      if (url) links.add(url);
+      if (links.size===4) break;
+    }
+    const urls=[...links];
+    if (browserLinks.childElementCount===urls.length && urls.every((url,i)=>browserLinks.children[i].title===url)) return;
+    browserLinks.replaceChildren(...urls.map(url=>{
+      const button=document.createElement("button");
+      button.type="button";
+      button.title=url;
+      button.textContent=url.replace(/^https?:\/\//i,"");
+      button.onclick=()=>{
+        rememberAddress();
+        address.value=url;
+        openAddress();
+      };
+      return button;
+    }));
+  }
+  const linkUpdates=new MutationObserver(changes=>{
+    if (!currentURL && isPaneVisible("browser") && changes.some(change=>
+      [...change.addedNodes,...change.removedNodes].some(node=>node.nodeType===Node.ELEMENT_NODE &&
+        (node.matches("a[href]") || node.querySelector("a[href]"))))) showBrowserLinks();
+  });
+  linkUpdates.observe(by("chat"),{childList:true,subtree:true});
   async function openConversationLink(event) {
     let url;
     try { url = await api.openConversationLink(event.detail); }
@@ -4581,6 +4661,7 @@
     by("sidePageTitle").title = m.title || "";
     by("sideBrowserStatus").textContent = ((!addressDraft || m.rejected) && (!m.popup || !popup.hidden) && m.error) || (m.loading ? "Loading page…" : m.notice || "");
     by("sideBrowserHint").hidden = !!url;
+    showBrowserLinks();
     by("sideBrowserSelectionHint").hidden = !url;
   }
   let batchQuote;

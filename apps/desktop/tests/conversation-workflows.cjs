@@ -89,6 +89,8 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
       assert.equal(await removed.locator(".syntax-keyword").textContent(),"const");
       assert.deepEqual(await removed.locator("code mark").allTextContents(),["index"]);
       assert.deepEqual(await added.locator("code mark").allTextContents(),["working"]);
+      assert.equal(await added.locator("code mark .syntax-string").textContent(),"working");
+      assert.equal(await removed.locator("code mark .syntax-string").textContent(),"index");
       await require("./find-diff-and-customizations.cjs").findDiff(page);
     }
     if (kind === "staged") {
@@ -170,6 +172,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   const treePreview=page.locator("#sideFilePreview");
   const marks=page.locator("#readerChanges button");
   await marks.nth(1).waitFor();
+  assert.deepEqual(await page.locator(".reader-key:visible").allTextContents(),["Staged","Unstaged"]);
   assert.ok(await marks.evaluateAll(nodes=>{
     const staged=nodes.find(node=>node.dataset.kind==="staged");
     const unstaged=nodes.find(node=>node.dataset.kind==="unstaged");
@@ -215,10 +218,10 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     await page.locator("#closeProjectTool").click();
     assert.equal(await page.locator("#sideToggle").getAttribute("aria-expanded"),"true");
     await page.locator("#railBrowser").click();
-    for (const width of [800,940,1024,1080,1180,1280,960]) {
+    for (const width of [800,940,1024,1080,1180,1200,1280,1440,960]) {
       await app.evaluate(({BrowserWindow},width)=>BrowserWindow.getAllWindows()[0].setContentSize(width,720),width);
       await page.waitForFunction(width=>innerWidth===width &&
-        document.body.classList.contains("side-rail-only")===(width<1200),width);
+        document.body.classList.contains("side-rail-only")===(width<1400),width);
       assert.ok(await page.locator("#send").evaluate(button=>{
         const bounds=button.getBoundingClientRect();
         return bounds.width>0 && bounds.right<=document.querySelector("#projectToolDrawer").getBoundingClientRect().left &&

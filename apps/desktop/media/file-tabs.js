@@ -8,6 +8,11 @@ function fileIconKind(path) {
   return /^(test_|spec_)|(?:^|[._-])(?:tests?|spec)\.[^.]+$/.test(name) ? "test" : "code";
 }
 
+function fileExtension(name) {
+  const found=/(?:\.(?:tests?|spec|d|tar))?\.[\p{L}\p{N}]{1,10}$/iu.exec(name);
+  return found?.index ? found : undefined;
+}
+
 function fileGlyph(path) {
   const kind=fileIconKind(path);
   const icon=sidebarGlyph(kind==="file" ? "icon-file" : "icon-file-"+kind);
@@ -102,7 +107,7 @@ function createFileTabs(by,storage,open,comparison) {
       const label=document.createElement("span");
       // Ellipsize only the stem. Keep suffixes that distinguish a test or declaration from its source.
       const text=tabLabel(location,list), name=basename(location.path);
-      const extension=/(?:\.(?:test|spec|d|tar))?\.[\p{L}\p{N}]{1,10}$/iu.exec(name);
+      const extension=fileExtension(name);
       if (extension?.index) {
         const stem=document.createElement("span"), suffix=document.createElement("span");
         // Keep the shortest unique ending if similar stems compete for space.

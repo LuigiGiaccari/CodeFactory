@@ -49,7 +49,9 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await explanation.click();
   assert.match(await section.locator(".usage-legend .mix-unknown").evaluate(el=>getComputedStyle(el).backgroundImage),/repeating-linear-gradient/);
   const range=section.locator("#visibleInferences");
-  await range.filter({hasText:/–370 in view/}).waitFor();
+  assert.match(await section.locator("#inferenceDetails").textContent(),/Output 4 \+ Unclassified 16/);
+  assert.match(await section.locator("#inferenceDetails small").textContent(),/Recorded input 16 .*Do not add/);
+  await range.filter({hasText:/Showing \d+–370 of 370/}).waitFor();
   assert.equal(await section.locator("#inferencePage").textContent(),"100 of 370 calls loaded");
   assert.ok(await section.locator("#inferenceScale").isVisible());
   const scaleHeight=(await section.locator("#inferenceScale").boundingBox()).height;
@@ -69,7 +71,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await latest.getAttribute("data-pinned"),"true");
   await labels.locator(".pinned.selected.failed").waitFor();
   await latest.press("Home");
-  await range.filter({hasText:/Calls 271–/}).waitFor();
+  await range.filter({hasText:/Showing 271–/}).waitFor();
   const comparison=section.locator("#callComparison");
   await comparison.filter({hasText:"#271"}).waitFor();
   assert.ok(await comparison.evaluate(grid=>{
@@ -92,6 +94,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.match(await comparison.textContent(),/Pinned #271.*Selected #370/);
   await comparison.getByRole("button",{name:"Swap calls"}).click();
   await comparison.getByRole("button",{name:"Collapse comparison"}).click();
+  assert.ok(await comparison.getByRole("button",{name:"Expand comparison"}).evaluate(el=>el===document.activeElement));
   assert.match(await comparison.textContent(),/Pinned #370 → #271/);
   await comparison.getByRole("button",{name:"Expand comparison"}).click();
   await comparison.getByRole("button",{name:"% vs pinned"}).click();
@@ -116,11 +119,11 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   const fit=section.locator("#fitInferences");
   assert.ok(await section.locator("#laterFailure").isVisible());
   await section.locator("#laterFailure").filter({hasText:"#370 failed"}).click();
-  await range.filter({hasText:/–370 in view/}).waitFor();
+  await range.filter({hasText:/Showing \d+–370 of 370/}).waitFor();
   assert.equal(await latest.getAttribute("aria-pressed"),"true");
   assert.ok(await latest.evaluate(node=>document.activeElement===node));
   await fit.click();
-  await range.filter({hasText:"Calls 271–370 in view"}).waitFor();
+  await range.filter({hasText:"Showing 271–370 of 370"}).waitFor();
   assert.equal(await fit.getAttribute("aria-pressed"),"true");
   assert.ok(await chart.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
   assert.equal(await bars.count(),100);
@@ -129,11 +132,11 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await fit.getAttribute("aria-pressed"),"false");
   assert.ok(await chart.evaluate(node=>node.scrollWidth>node.clientWidth));
   await bars.first().press("End");
-  await range.filter({hasText:/–370 in view/}).waitFor();
+  await range.filter({hasText:/Showing \d+–370 of 370/}).waitFor();
   await chart.evaluate(node=>{node.scrollLeft=0;});
-  await range.filter({hasText:/Calls 271–/}).waitFor();
+  await range.filter({hasText:/Showing 271–/}).waitFor();
   await section.getByRole("button",{name:"Selected · #370"}).click();
-  await range.filter({hasText:/–370 in view/}).waitFor();
+  await range.filter({hasText:/Showing \d+–370 of 370/}).waitFor();
   assert.ok(await latest.evaluate(node=>document.activeElement===node));
   const chartTop=(await chart.boundingBox()).y;
   assert.ok(chartTop-(await section.locator("#inferenceModel").boundingBox()).y<75);

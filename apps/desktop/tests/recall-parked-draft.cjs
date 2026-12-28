@@ -151,6 +151,7 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await page.locator("#historyMatches .history-origin").filter({hasText:history}).first().waitFor();
     await historyQuery.press("Enter");
     await page.locator("#exchangeReply mark").filter({hasText:"Report reviewed."}).waitFor();
+    assert.ok(await page.locator("#exchangeHits").isHidden());
     assert.equal(await captureCopy(app,async()=>{
       await page.locator("#exchangeCopy").click();
       await page.locator("#exchangeCopy").filter({hasText:"Copied"}).waitFor();

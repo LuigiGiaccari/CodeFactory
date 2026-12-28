@@ -76,10 +76,24 @@ document.addEventListener("DOMContentLoaded", () => {
     categories.append(button);
   }
   category.onchange = () => showCategory(category.value);
+  // Keep the actual labels measurable even when the compact selector replaces the row.
+  function fitCategories() {
+    if (!settings.open) return;
+    const compact=matchMedia("(max-width:680px)").matches;
+    const focused=document.activeElement;
+    const select=compact && categories.scrollWidth>categories.clientWidth;
+    settings.toggleAttribute("data-category-select",select);
+    if (select && categories.contains(focused)) category.focus();
+    if (!select && focused===category) categories.querySelector("[aria-current]")?.focus();
+  }
+  const categorySize=new ResizeObserver(fitCategories);
+  categorySize.observe(categories);
+  for (const button of categories.children) categorySize.observe(button);
   document.getElementById("settingsToggle").addEventListener("click", () => {
     if (settings.open) return;
     showCategory("settingsModels");
     settings.showModal();
+    fitCategories();
     (category.offsetWidth ? category : categories.firstElementChild).focus();
   });
   const version = document.getElementById("desktop-version");

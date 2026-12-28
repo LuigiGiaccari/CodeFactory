@@ -146,6 +146,7 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
     }
   }
   function filter() {
+    by("clearJumpOutcome").hidden=!outcome.value;
     const query = input.value.trim().toLowerCase(), parts = query.split(/\s+/);
     highlight = query ? new RegExp(parts.map(RegExp.escape).join("|"),"giu") : undefined;
     const rank = entry => {
@@ -169,6 +170,7 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
     if (matches.length > list.childElementCount && list.scrollTop+list.clientHeight >= list.scrollHeight-20) appendPage();
   };
   input.oninput = outcome.onchange = filter;
+  by("clearJumpOutcome").onclick=()=>{ outcome.value=""; filter(); input.focus(); };
   input.onkeydown = event => {
     if (event.isComposing || !["ArrowDown","ArrowUp","Enter"].includes(event.key)) return;
     event.preventDefault();

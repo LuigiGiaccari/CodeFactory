@@ -108,7 +108,9 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.ok(await command.evaluate(button=>button.parentElement.querySelector(".work-output").getBoundingClientRect().top>=button.getBoundingClientRect().bottom));
     assert.ok(await command.evaluate(button=>{
       const target=button.querySelector("code > span:last-child");
-      return target.textContent==="harbor-nightly" && target.clientWidth>=target.scrollWidth &&
+      const executable=button.querySelector("code > span:first-child");
+      return executable.textContent==="check-release" && executable.clientWidth>=executable.scrollWidth &&
+        target.textContent==="harbor-nightly" && target.clientWidth>=target.scrollWidth &&
         !!button.parentElement.querySelector('[aria-label="Copy command"] svg');
     }),"Collapsed commands preserve a short target and expose a named copy action");
     const copied=await require("./capture-copy.cjs")(app,async()=>{
@@ -222,13 +224,23 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.equal(await messages.evaluate(el=>el.scrollTop),top);
     await reader.getByText("Archived entry 111",{exact:true}).waitFor();
     assert.equal(await reader.locator("mark").count(),0);
-    await reader.getByRole("button",{name:"Earlier messages"}).click();
+    const earlier=reader.getByRole("button",{name:"Load earlier"});
+    assert.equal(await earlier.evaluate(button=>!!button.closest(".side-heading")),true);
+    const oldStart=await messages.evaluate(box=>box.firstElementChild.getBoundingClientRect().top-box.getBoundingClientRect().top);
+    const firstLoaded=await messages.locator("article p").first().innerText();
+    await earlier.click();
     await reader.getByText("Archived entry 12",{exact:true}).waitFor();
+    const shift=await messages.getByText(firstLoaded,{exact:true}).evaluate(node=>node.closest("article").getBoundingClientRect().top-
+      node.closest("#archiveReaderMessages").getBoundingClientRect().top);
+    assert.ok(Math.abs(shift-oldStart)<2,"Prepending older messages preserves the current passage");
     // Send shortcuts to the actual focused element after each page change.
     await page.keyboard.press("Control+f");
     assert.ok(await local.evaluate(el=>document.activeElement===el));
     await local.fill("Archived entry");
     await position.getByText("Match 1 of 111",{exact:true}).waitFor();
+    const hits=reader.locator("#archiveHits option");
+    assert.equal(await hits.count(),111);
+    assert.equal(new Set(await hits.allTextContents()).size,111,"Every matching message appears once after prepending");
     await reader.getByRole("button",{name:"Previous archived match"}).click();
     await position.getByText("Match 111 of 111",{exact:true}).waitFor();
     await page.keyboard.press("F3");
@@ -237,7 +249,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.ok(await local.isHidden());
     assert.ok(await messages.evaluate(el=>document.activeElement===el));
     await reader.getByText("Archived entry 12",{exact:true}).waitFor();
-    await reader.getByRole("button",{name:"Earlier messages"}).click();
+    await earlier.click();
     await reader.getByText("Archived entry 0",{exact:true}).waitFor();
     await reader.press("Escape");
     assert.ok(await preview.evaluate(button=>document.activeElement===button));
@@ -348,7 +360,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await reader.press("F3");
     await position.getByText("Match 2 of 2",{exact:true}).waitFor();
     assert.equal(await reader.locator("mark[aria-current]").textContent(),"BAROMETER");
-    await reader.getByRole("button",{name:"Earlier messages"}).click();
+    await earlier.click();
     await reader.getByText("Archived entry 0",{exact:true}).waitFor();
     await reader.getByRole("button",{name:"Newer messages"}).click();
     await reader.locator("mark[aria-current]").waitFor();
