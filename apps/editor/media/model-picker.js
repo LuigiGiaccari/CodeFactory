@@ -182,11 +182,9 @@ function modelPicker(by, post, onSelect, desktop) {
     capacity.title=details;
     choice.title=model.id+" · "+details;
     choice.setAttribute("aria-description",choice.title);
-    if (desktop && by("modelCapacityDetail")) {
-      const detail=by("modelCapacityDetail");
-      choice.addEventListener("focus",()=>{detail.textContent=details;detail.hidden=false;});
-      choice.addEventListener("blur",()=>{detail.hidden=true;});
-    }
+    // Focus must not insert a row above the pointer between press and release.
+    const detail=by("modelCapacityDetail");
+    if (detail) choice.addEventListener("focus",()=>{detail.textContent=details;});
     if (draft) {
       let fit = "";
       if (!supportsImages(model)) fit = "No image support";
@@ -297,7 +295,7 @@ function modelPicker(by, post, onSelect, desktop) {
       return (limit ?? 0)>=minimum && (model.maxOutputTokens ?? 0)>=output;
     });
     if (desktop && by("modelLimits")) {
-      by("modelCapacityDetail").hidden=true;
+      by("modelCapacityDetail").textContent="Focus a model to see the total context and reply reserve.";
       by("modelLimits").hidden=imageChoices;
       by("modelLimitHeading").textContent=limited ?
         "Minimum tokens · "+(minInput.value || "Any")+" in · "+(minReply.value || "Any")+" out" : "Minimum token limits";

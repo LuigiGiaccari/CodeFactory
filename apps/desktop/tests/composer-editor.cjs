@@ -158,7 +158,12 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.ok(capacityDescription.endsWith(capacity));
     assert.equal(await choice.getAttribute("title"),capacityDescription);
     assert.ok(await choices.locator(".model-id").isHidden());
+    const beforeFocus=await choice.boundingBox();
+    const clickY=beforeFocus.y+beforeFocus.height/2;
     await choice.focus();
+    assert.equal(await page.locator("#modelCapacityDetail").textContent(),capacityDescription.slice("quick-edit · ".length));
+    const focused=await choice.boundingBox();
+    assert.ok(focused.y<=clickY && focused.y+focused.height>=clickY,"focusing a model kept it under the pointer");
     assert.equal(await choices.locator(".model-id").innerText(),"quick-edit");
     assert.ok(await choices.locator(".model-id").isVisible());
     assert.match(await page.locator("#modelDraftEstimate").innerText(),/Estimated input for this draft: .+ tokens/);

@@ -1600,7 +1600,7 @@ function setupPermissionLayout(by) {
   by("modelFilters").before(filterRow);
   by("modelFilters").append(modelLayout.querySelector("#modelReplyFilter"));
   filterRow.append(by("modelFilters"),modelDialog.querySelector(".model-results"));
-  filterRow.after(modelLayout.querySelector("#modelLimits"),routing);
+  filterRow.after(modelLayout.querySelector("#modelLimits"),routing,modelLayout.querySelector("#modelCapacityDetail"));
   by("closeModels").before(by("modelAutomatic"));
   footer.append(by("modelDraftEstimate"),by("modelKeys"));
   modelDialog.append(footer);

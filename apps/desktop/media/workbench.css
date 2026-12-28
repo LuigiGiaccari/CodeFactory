@@ -92,6 +92,14 @@ body > header {
   color:var(--secondary); font:600 var(--type-meta) var(--ui); text-align:end;
 }
 #modelLimits {margin-inline:14px;font-size:var(--type-meta);flex:none}
+#modelCapacityDetail { flex:none; height:1.5em; overflow:auto; color:var(--secondary); font:400 var(--type-meta)/1.5 var(--ui) }
+@media(max-width:520px) { #modelCapacityDetail { height:3em } }
+/* In short windows keep the capacity breakdown on the row tooltip and
+   accessible description, leaving room for the list and its action footer. */
+@media(max-height:560px) {
+  #modelCapacityDetail { display:none }
+  #modelDialog[open] { gap:4px }
+}
 #modelLimits summary {cursor:pointer;color:var(--accent)}
 #modelLimits input {width:5.2em;margin-right:10px}
 #modelLimits small {display:block}
