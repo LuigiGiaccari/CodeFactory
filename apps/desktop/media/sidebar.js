@@ -2600,7 +2600,7 @@
     const last=base+offsets.findLastIndex(offset=>offset<filePreview.selectionEnd);
     const full=filePreview.selectionStart===offsets[first-base] && (filePreview.selectionEnd===(offsets[last-base+1] ?? filePreview.value.length) ||
       filePreview.value[filePreview.selectionEnd]==="\n");
-    const overlap=full && !savedSnapshot && quickOpen.overlap(selectedFile,selectedRepository,revision,first,last);
+    const overlap=full && !savedSnapshot ? quickOpen.overlap(selectedFile,selectedRepository,revision,first,last) : undefined;
     if (!choice && overlap?.gaps.length) {
       const missing=overlap.gaps.reduce((n,r)=>n+r.last-r.first+1,0);
       const choose=mode=>()=>{
