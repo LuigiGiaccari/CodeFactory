@@ -166,7 +166,9 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await section.locator("#callNotice").textContent(),"");
   await section.locator("#returnToCalls").click();
   await waitSelected(252);
-  await range.filter({hasText:"Calls 211–252 in view"}).waitFor();
+  await page.waitForFunction(()=>document.querySelector("#visibleInferences").textContent==="");
+  assert.equal(await section.locator("#callTotal").innerText(),"Match 42 of 42");
+  assert.equal(await bars.count(),42);
   assert.ok(await chart.evaluate(node=>node.scrollWidth<=node.clientWidth && !node.hasAttribute("data-fit")),
     "All 42 calls fit without needing the manual zoom override");
   assert.ok(await fit.isHidden());
