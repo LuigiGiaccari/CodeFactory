@@ -196,7 +196,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await section.locator("#callNotice").textContent(),"");
   await section.locator("#returnToCalls").click();
   await waitSelected(252);
-  await page.waitForFunction(()=>document.querySelector("#visibleInferences").textContent==="");
+  await range.filter({hasText:"Showing 1–42 of 42"}).waitFor();
   assert.equal(await section.locator("#callTotal").innerText(),"Match 42 of 42");
   assert.equal(await bars.count(),42);
   assert.ok(await chart.evaluate(node=>node.scrollWidth<=node.clientWidth && !node.hasAttribute("data-fit")),

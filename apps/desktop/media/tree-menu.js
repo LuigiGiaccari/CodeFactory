@@ -244,5 +244,8 @@ function createTreeMenu(by) {
   return {open,close,finishChanges(map) {
     resolveChanges?.(map);
     resolveChanges = undefined;
+    // The Git summary above the tree can appear after the menu opened.
+    // Re-anchor to the moved row, including when its actions were already available.
+    if (trigger) position();
   }};
 }
