@@ -1,3 +1,14 @@
+// Compare the displayed snippets only. The recall session and its exact
+// insertion text stay untouched, even when either snippet is truncated.
+function promptDifference(text,other) {
+  const words=[...text.matchAll(/\S+/gu)], peers=other.match(/\S+/gu) || [];
+  if (words.length<3 || words.length!==peers.length) return;
+  const i=words.findIndex(([word],index)=>word!==peers[index]);
+  if (i<0 || words.some(([word],index)=>index!==i && word!==peers[index])) return;
+  return {start:words[i].index,length:words[i][0].length};
+}
+if (typeof module!=="undefined") module.exports={promptDifference};
+
 // Share the recall session and its bounded history pages with arrow navigation.
 // Browsing changes only the preview until a prompt is selected.
 function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,quote}) {
@@ -162,7 +173,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
   let occurrence=0;
   function showHit(change) {
     const hits=view.querySelectorAll("mark");
-    by("exchangeHits").hidden=!hits.length;
+    by("exchangeHits").hidden=hits.length<2;
     if (!hits.length) return;
     view.querySelector("mark[aria-current]")?.removeAttribute("aria-current");
     occurrence=change ? (occurrence+change+hits.length)%hits.length : 0;
@@ -423,6 +434,24 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
       rows.push(row);
     });
     matchOrder=rows.map(row=>+row.dataset.index);
+    if (term && !scan && !turn) rows.forEach((row,i)=>{
+      const snippet=row.lastElementChild, text=snippet.textContent;
+      const difference=promptDifference(text,rows[i-1]?.lastElementChild.textContent || "") ||
+        promptDifference(text,rows[i+1]?.lastElementChild.textContent || "");
+      if (!difference) return;
+      // Avoid splitting a search highlight or changing the accessible text.
+      let offset=difference.start;
+      for (const node of snippet.childNodes) {
+        if (offset>=node.textContent.length) { offset-=node.textContent.length; continue; }
+        if (node.nodeType===Node.TEXT_NODE && offset+difference.length<=node.length) {
+          const range=new Range();
+          range.setStart(node,offset);
+          range.setEnd(node,offset+difference.length);
+          range.surroundContents(document.createElement("strong"));
+        }
+        break;
+      }
+    });
     const visible=[];
     for (let i=0;i<rows.length;) {
       const row=rows[i], index=+row.dataset.index, answer=scan?.snippets[index];

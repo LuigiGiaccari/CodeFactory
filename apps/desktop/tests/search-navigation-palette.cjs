@@ -93,8 +93,10 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await commands.press("ArrowUp");
   assert.equal(await commands.getAttribute("aria-activedescendant"),"command-rules");
   await commands.fill("file");
-  assert.equal(await list.locator("#command-filesPlacement .command-destination").innerText(),"Settings");
-  assert.equal(await list.locator("#command-attach .command-destination").innerText(),"Composer");
+  assert.match(await list.locator("#command-filesPlacement").evaluate(node=>node.closest('[role="group"]').querySelector('h3').textContent),/Settings/);
+  assert.match(await list.locator("#command-attach").evaluate(node=>node.closest('[role="group"]').querySelector('h3').textContent),/Composer/);
+  assert.match(await list.locator("h3").first().innerText(),/^Best match/);
+  assert.match(await page.locator("#commandStatus").innerText(),/^\d+ actions$/);
   await commands.fill("search");
   const first = list.getByRole("option").first();
   assert.equal(await first.getAttribute("id"),"command-sideFilterToggle","The label ranks ahead of the Find in files alias");
@@ -215,6 +217,12 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   assert.ok(await menu.getByRole("group",{name:"Conversation",exact:true}).isVisible());
   assert.equal(await menu.locator("#openCommandPalette kbd").innerText(),"Ctrl+Shift+P");
   assert.ok(await menu.getByRole("button",{name:"Inline suggestions",exact:true}).isVisible());
+  const section=menu.locator("details").filter({has:page.locator("#conversationToolsHeading")});
+  assert.equal(Number(await section.locator(".tool-count").textContent()),await section.locator("button:not([hidden])").count());
+  await section.locator("summary").press("Enter");
+  assert.ok(await menu.locator("#toggleSuggestions").isHidden());
+  await section.locator("summary").press("Enter");
+  assert.ok(await menu.locator("#toggleSuggestions").isVisible());
   await page.locator("#openCommandPalette").click();
   await commands.fill("search workspace contents");
   await commands.press("Enter");

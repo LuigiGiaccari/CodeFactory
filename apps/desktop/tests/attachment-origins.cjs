@@ -43,7 +43,7 @@ async function verify({app,page,root,calls,waitIdle}) {
   assert.equal(await stack.locator("#draftItemsCount").innerText(),"3 files");
   assert.equal(await stack.locator("#draftFileOthers").innerText(),"+2");
   assert.ok((await stack.getAttribute("title")).includes(names[2]));
-  assert.ok(await stack.locator("#draftLargestFile").isHidden());
+  assert.ok(await stack.locator(".file-share").isHidden());
   await stack.click();
   await page.getByRole("button",{name:"Remove "+names[2],exact:true}).click();
   await page.getByRole("button",{name:"Preview sample.txt",exact:true}).waitFor();
@@ -67,16 +67,16 @@ async function verify({app,page,root,calls,waitIdle}) {
   }
   await page.locator("#prompt").fill(prompt);
   await page.locator("#attachment .attachment-tokens:visible").nth(3).waitFor();
-  await page.locator("#draftLargestFile").filter({hasText:/Largest · /}).waitFor();
-  const shares=await page.locator("#draftFileShares > span").evaluateAll(parts=>
-    parts.map(part=>parseFloat(part.style.width)));
-  assert.equal(await page.locator("#draftFileShares > span.largest:visible").count(),1);
-  assert.equal(await page.locator(".attachment-tokens[data-share]").getAttribute("data-share"),Math.round(Math.max(...shares))+"%");
+  const share=page.locator("#attachment .file-share");
+  await share.waitFor();
+  const costs=await page.locator("#attachment .attachment-tokens").evaluateAll(parts=>
+    parts.map(part=>Number(part.lastChild.textContent.replace(/\D/g,""))));
+  const total=costs.reduce((sum,value)=>sum+value,0);
+  assert.equal(await share.getAttribute("title"),Math.round(100*Math.max(...costs)/total)+"% of file tokens");
   assert.ok(await page.locator(".attachment-folder").count()>=2);
-  assert.ok(Math.abs(shares.reduce((sum,value)=>sum+value,0)-100)<.01);
-  assert.ok((await page.locator("#draftLargestFile").textContent()).endsWith(Math.round(Math.max(...shares))+"% of file tokens"));
+  assert.equal(await page.locator("#draftFileCost").textContent(),"· ≈"+total.toLocaleString()+" tokens");
   assert.ok(await page.locator("#draftFileNames").isHidden());
-  const largest=(await page.locator("#draftLargestFile > span").textContent()).slice("Largest · ".length);
+  const largest=await share.evaluate(part=>part.closest(".attachment-chip").querySelector(".attachment-open").dataset.hint);
   await page.locator("#draftItemsToggle").click();
   assert.equal(await page.locator("#draftFileOthers").innerText(),"+3");
   assert.equal(await page.locator("#draftFileNames").innerText(),names.find(name=>largest.includes(name)));

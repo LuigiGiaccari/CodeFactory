@@ -21,6 +21,9 @@ exports.start = async function start(page,review,root,browse) {
   const emptyHistory=page.getByText("No background jobs.",{exact:true});
   await page.locator("#jobFields:enabled #jobCommand").waitFor();
   assert.ok(await emptyHistory.isHidden());
+  assert.ok(await page.locator("#jobCommand").evaluate(input=>document.activeElement===input));
+  assert.ok(await page.locator("#addJobArg").evaluate(button=>
+    button.getBoundingClientRect().bottom<=document.getElementById("jobFolder").getBoundingClientRect().top));
   const configure=page.locator("#jobScopeControls #jobConfigure");
   assert.ok(await page.locator("#jobScopeControls #jobRefresh").isVisible());
   assert.ok(await page.locator("#jobScopeControls").getByRole("button",{name:"Refresh jobs",exact:true}).isVisible());

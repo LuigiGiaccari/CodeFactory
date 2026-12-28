@@ -62,6 +62,11 @@ exports.verify=async ({app,page,workspace,openReview,send,waitIdle})=>{
     assert.equal(await second.locator(".turn-job-toggle").getAttribute("aria-expanded"),"false");
     assert.ok((await first.boundingBox()).height>compact.height);
     assert.equal(await command.innerText(),"node job-links.cjs first "+"long-argument-".repeat(18));
+    assert.ok(await first.locator(".turn-job-preview").isVisible());
+    assert.equal(await require("./capture-copy.cjs")(app,async()=>{
+      await first.getByRole("button",{name:"Copy command"}).click();
+      await first.getByText("Copied",{exact:true}).waitFor();
+    }),await command.innerText());
     assert.ok(await command.evaluate(el=>el.scrollWidth<=el.clientWidth && getComputedStyle(el).userSelect==="text"));
     await disclosure.press("Space");
     assert.equal((await first.boundingBox()).height,compact.height);
@@ -84,7 +89,7 @@ exports.verify=async ({app,page,workspace,openReview,send,waitIdle})=>{
     await fs.writeFile(release,"finish");
     await page.getByText(done,{exact:true}).waitFor();
     await first.getByText("Failed · exit 3",{exact:true}).waitFor();
-    await second.getByText("Passed · exit 0",{exact:true}).waitFor();
+    await second.getByText("Passed",{exact:true}).waitFor();
     await waitIdle(page);
     await page.locator("#turnJobsHint").waitFor({state:"hidden"});
     assert.equal(await page.locator("#turnActivity").getAttribute("data-elapsed"),null);
@@ -93,7 +98,7 @@ exports.verify=async ({app,page,workspace,openReview,send,waitIdle})=>{
     await panel.waitFor({state:"hidden"});
     assert.equal(await page.locator(".turn-job").count(),0);
     await page.locator('[data-session-id="'+owner+'"]').click();
-    await second.getByText("Passed · exit 0",{exact:true}).waitFor();
+    await second.getByText("Passed",{exact:true}).waitFor();
     assert.equal(await toggle.getAttribute("data-state"),"failed");
     assert.equal(await toggle.getAttribute("aria-label"),"Background jobs · 1 failed · 1 passed");
     const size=await app.evaluate(({BrowserWindow})=>{

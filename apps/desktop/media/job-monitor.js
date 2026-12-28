@@ -145,16 +145,24 @@ function workspaceJobSearchControls(by,refresh) {
 
 // Compare literal arguments for display only. Do not interpret shell syntax
 // or pass this shortened text to approval, rerun or copy operations.
+function jobCommandLabel(job) {
+  const exe=job.command.split(/[\\/]/).at(-1);
+  if (/^(powershell|pwsh|cmd|bash|sh)(\.exe)?$/i.test(exe)) {
+    const flag=job.args.findIndex(arg=>/^(-command|-c|\/c)$/i.test(arg));
+    if (flag>=0) {
+      const command=job.args.slice(flag+1).join(" ").trim();
+      const operation=command.match(/^[\w.-]+(?=\s|$)/)?.[0];
+      if (operation) return {operation,detail:command.slice(operation.length).trim()};
+    }
+  }
+  return {operation:exe,detail:job.args.join(" ")};
+}
+
 function jobCommandPreviews(jobs) {
   const groups=new Map(), previews=new Map();
   for (const job of jobs) {
     if (!Number.isSafeInteger(job.turnStart)) continue;
-    const exe=job.command.split(/[\\/]/).at(-1);
-    let operation=exe;
-    if (/^(powershell|pwsh|cmd|bash|sh)(\.exe)?$/i.test(exe)) {
-      const flag=job.args.findIndex(arg=>/^(-command|-c|\/c)$/i.test(arg));
-      if (flag>=0) operation=job.args[flag+1]?.trim().match(/^[\w.-]+(?=\s|$)/)?.[0] || exe;
-    }
+    const {operation}=jobCommandLabel(job);
     const key=JSON.stringify([job.turnStart,job.command]);
     if (!groups.has(key)) groups.set(key,[]);
     groups.get(key).push({job,operation,text:job.args.join(" ")});
@@ -217,7 +225,7 @@ function jobSummary(items) {
   return {item,label:parts.join(" · "),compact};
 }
 
-if (typeof module !== "undefined") module.exports = {jobLogMatches,jobCommandPreviews,jobSummary};
+if (typeof module !== "undefined") module.exports = {jobLogMatches,jobCommandLabel,jobCommandPreviews,jobSummary};
 if (typeof document !== "undefined") (() => {
   const api = window.codefactory;
   const by = id => document.getElementById(id);
@@ -349,9 +357,10 @@ if (typeof document !== "undefined") (() => {
     tick();
     turnTimer=setInterval(tick,1000);
   }
-  function status(item, subject = "") {
+  function status(item, subject = "", compact = false) {
     let text = labels[item.state] || item.state;
     if (subject) text = subject + " " + text.toLowerCase();
+    if (compact && item.state==="succeeded" && item.exitCode===0) return text;
     if (item.exitCode!=null) text += " · exit " + item.exitCode;
     else if (item.signal) text += " · " + item.signal;
     return text;
@@ -384,47 +393,66 @@ if (typeof document !== "undefined") (() => {
         const preview=document.createElement("span");
         preview.className="turn-job-preview";
         preview.setAttribute("aria-hidden","true");
-        disclosure.append(preview,command);
+        disclosure.append(preview);
+        const detail=document.createElement("div");
+        detail.className="turn-job-detail";
+        detail.hidden=true;
+        const copy=document.createElement("button");
+        copy.type="button"; copy.className="transcript-copy";
+        copy.textContent="Copy";
+        copy.setAttribute("aria-label","Copy command");
+        const feedback=document.createElement("span");
+        feedback.setAttribute("role","status");
+        let reset;
+        copy.onclick=async()=>{
+          try { await api.copyText(command.textContent); feedback.textContent="Copied"; }
+          catch { feedback.textContent="Copy failed"; }
+          clearTimeout(reset);
+          reset=setTimeout(()=>feedback.textContent="",2200);
+        };
+        detail.append(command,copy,feedback);
         disclosure.addEventListener("click",()=>{
           const expand=disclosure.getAttribute("aria-expanded")==="false";
           disclosure.setAttribute("aria-expanded",String(expand));
           // Keep the original argument list independently selectable and copyable.
-          command.hidden=!expand && !!preview.textContent;
+          detail.hidden=!expand;
           if (expand) {
-            card.append(command);
             const height=chat.clientHeight;
             card.scrollIntoView({block:"nearest"});
             // The first scroll can reveal Jump to latest, reducing the reading area.
             requestAnimationFrame(()=>{
-              if (chat.clientHeight<height && card.isConnected && command.parentNode===card)
+              if (chat.clientHeight<height && card.isConnected && !detail.hidden)
                 card.scrollIntoView({block:"nearest"});
             });
-          } else disclosure.append(command);
+          }
         });
         const open=document.createElement("button");
         open.type="button"; open.className="work-path";
         open.dataset.openJob=job.id; open.setAttribute("aria-controls","jobMonitorPanel");
         open.textContent="Open output";
-        card.append(disclosure,badge,open);
+        card.append(disclosure,badge,open,detail);
       }
       // A sibling may have arrived after the first command was painted.
-      const preview=card.querySelector(".turn-job-preview"), parts=previews.get(job.id);
-      if (preview.textContent!==(parts ? parts.operation+parts.detail : "")) {
+      const preview=card.querySelector(".turn-job-preview");
+      const sibling=previews.get(job.id);
+      const parts=sibling?.operation ? sibling : jobCommandLabel(job);
+      if (preview.textContent!==parts.operation+parts.detail) {
         preview.replaceChildren();
-        if (parts?.operation) {
+        if (parts.operation) {
           const operation=document.createElement("span");
           operation.textContent=parts.operation;
           preview.append(operation);
         }
-        if (parts) preview.append(parts.detail);
-        const collapsed=card.querySelector(".turn-job-toggle code");
-        if (collapsed) collapsed.hidden=!!parts;
+        const target=document.createElement("strong");
+        target.textContent=parts.detail;
+        preview.append(target);
       }
       if (card.parentNode!==owner)
         owner.insertBefore(card,owner.dataset.role==="assistant" ? owner.querySelector(":scope > .turn-body") : null);
-      if (card.dataset.state!==job.state || card.querySelector(".turn-job-state").textContent!==status(job)) {
+      const summary=status(job,"",true);
+      if (card.dataset.state!==job.state || card.querySelector(".turn-job-state").textContent!==summary) {
         card.dataset.state=job.state;
-        card.querySelector(".turn-job-state").textContent=status(job);
+        card.querySelector(".turn-job-state").textContent=summary;
       }
     }
   }

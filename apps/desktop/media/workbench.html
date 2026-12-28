@@ -41,15 +41,16 @@
   </button>
   <div id="toolsMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="toolsToggle">
     <button id="openCommandPalette" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+Shift+P">Find an action…<kbd aria-hidden="true">Ctrl+Shift+P</kbd></button>
-    <div class="menu-section" role="group" aria-labelledby="workspaceToolsHeading">
-      <h3 id="workspaceToolsHeading">Workspace</h3>
+    <div id="toolSections">
+    <details class="menu-section" open aria-labelledby="workspaceToolsHeading">
+      <summary><span id="workspaceToolsHeading">Workspace</span> <span class="tool-count"></span></summary>
       <button id="rules" type="button">Instructions</button>
       <button id="memory" type="button">Memory</button>
       <button id="trees" type="button">Worktrees</button>
       <button id="gitReview" type="button">Review Git changes</button>
-    </div>
-    <div class="menu-section" role="group" aria-labelledby="conversationToolsHeading">
-      <h3 id="conversationToolsHeading">Conversation</h3>
+    </details>
+    <details class="menu-section" open aria-labelledby="conversationToolsHeading">
+      <summary><span id="conversationToolsHeading">Conversation</span> <span class="tool-count"></span></summary>
       <button id="toggleSuggestions" type="button" aria-pressed="true" title="Generate follow-ups for this conversation using the model in Router settings"><span class="action-label">Inline suggestions</span></button>
       <button id="showPlan" type="button" hidden>View plan</button>
       <button id="executePlan" type="button" hidden>Execute plan</button>
@@ -61,8 +62,10 @@
       <button id="mail" type="button" hidden>Conversation messages</button>
       <button id="showReport" type="button" hidden>Open report file</button>
       <button id="openIssue" type="button" hidden>Open GitHub issue</button>
-    </div>
+    </details>
     <div id="workflowState"></div>
+    </div>
+    <div id="moreTools" hidden>↓ More actions</div>
   </div>
   <output id="cost" hidden></output>
   <button id="desktop-install" type="button" aria-describedby="desktop-restart-status" hidden>Restart to update</button>
@@ -475,8 +478,8 @@
       </div>
       <div id="promptReplaceRow" hidden>
         <input id="promptReplacement" type="text" placeholder="Replace with" aria-label="Replace with" aria-controls="prompt" autocomplete="off" maxlength="200000">
-        <button id="promptReplace" type="button" title="Replace this match (Enter in replacement field)">Replace match</button>
         <button id="promptPreview" type="button" aria-controls="promptChanges" aria-expanded="false">Preview</button>
+        <button id="promptReplace" type="button" title="Replace this match (Enter in replacement field)">Replace match</button>
         <button id="promptReplaceAll" type="button">Replace all</button>
         <button id="promptUndoReplace" type="button" title="Undo the last replacement (Ctrl+Z)" hidden>Undo</button>
         <button id="promptReach" type="button" title="Restrict replacements to the selected lines" hidden></button>
@@ -514,8 +517,6 @@
           <span id="draftFileCost"></span>
           <span id="draftFileNames"></span>
           <span id="draftFileOthers"></span>
-          <span id="draftLargestFile"></span>
-          <span id="draftFileShares" aria-hidden="true"></span>
           <span id="pasteReferencePreview" role="status"></span>
           <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg>
         </button>
@@ -734,7 +735,7 @@
   <div class="decision-body">
     <div id="rulesFolder" hidden></div>
     <div class="rule-lookup"></div>
-    <h3>Sources in precedence order <span id="rulesScope" hidden></span></h3>
+    <h3>Sources in precedence order <span id="rulesSourceCount"></span> <span id="rulesScope" hidden></span></h3>
   </div>
 </template>
 <template id="desktopScheduleLayout">
@@ -763,7 +764,7 @@
 </dialog>
 <template id="desktopPermissionLayout">
   <button type="button" id="dismissPermissions" class="dialog-close" aria-label="Close Act permissions" title="Close Act permissions"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
-  <small>Allow all five</small>
+  <small>Allow all five actions</small>
 </template>
 <template id="desktopMemoryLayout">
   <div class="memory-heading">
@@ -781,6 +782,10 @@
           <h3 id="memoryListHeading">Saved notes</h3>
           <p id="memoryIntro" hidden></p>
           <button type="button" id="memoryNew">New note</button>
+          <div id="memoryChoices" hidden>
+            <button type="button" id="memoryPersonal"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="6" r="3"/><path d="M4 17v-2a6 5 0 0 1 12 0v2"/></svg>Personal</button>
+            <button type="button" id="memoryProjectDraft"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg><span></span></button>
+          </div>
         </div>
         <input id="memoryQuery" type="search" aria-label="Search notes" placeholder="All words or &quot;exact phrase&quot;" title="Search the full note. Use quotes for an exact phrase.">
         <select id="memoryFilter" aria-label="Filter by scope"><option value="">All scopes</option></select>
@@ -833,7 +838,10 @@
   <button type="button" id="quoteCancel">Cancel</button>
 </dialog>
 <dialog id="bookmarksDialog" aria-labelledby="bookmarksHeading">
-  <div class="checkout-heading"><h2 id="bookmarksHeading"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-bookmark"/></svg><span id="bookmarksTitle">Bookmarks</span></h2>
+  <div class="checkout-heading">
+    <button id="backToPassages" class="side-small" type="button" aria-label="Back to bookmarks" title="Back to bookmarks"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
+    <h2 id="bookmarksHeading"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-bookmark"/></svg><span id="bookmarksTitle">Bookmarks</span></h2>
+    <p id="passageSummary" role="status"></p>
     <button id="closeBookmarks" type="button" class="dialog-close" aria-label="Close bookmarks" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
   <div id="bookmarkTools">
@@ -871,7 +879,6 @@
     <button id="reviewPassages" disabled type="button">Preview selected</button>
   </div>
   <div id="passageReview" hidden>
-    <button id="backToPassages" class="side-small" type="button">← Back to bookmarks</button>
     <div class="passage-options">
       <select id="passageOrder" aria-label="Insertion order">
         <option value="turn">Turn order</option><option value="selection">Selection order</option><option value="custom" disabled>Custom</option><option value="recent">Recently edited</option>
@@ -883,7 +890,6 @@
       <button type="button" id="passageUp">Move up</button><button type="button" id="passageDown">Move down</button>
       <button type="button" id="passageRemove">Remove</button>
     </div>
-    <p id="passageSummary" role="status"></p>
     <pre tabindex="0" aria-label="Text to insert"></pre>
     <div><button id="copyPassages" type="button">Copy preview</button> <span id="passageCopyNotice" role="status"></span> <small>Ctrl+Z to undo</small> <button id="insertPassages" type="button">Insert at cursor</button></div>
   </div>

@@ -40,11 +40,14 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     const chatSummary=await dialog.locator(".resource-summary").boundingBox();
     assert.ok(chatSummary.y>=workspaceSummary.y+workspaceSummary.height && chatSummary.x===workspaceSummary.x);
     assert.ok(await dialog.locator(".resource-demand-key").first().isVisible());
-    assert.deepEqual(await dialog.locator(".resource-columns > *").allTextContents(),["Instructions","Tokens","Workspace","In chat"]);
+    assert.deepEqual(await dialog.locator(".resource-columns > *").allTextContents(),["Instructions","Tokens","WorkspaceAll","In chat"]);
     const bulk=dialog.getByRole("checkbox",{name:"Enable all skills in this workspace"});
     const aligned=async()=>{
-      const all=await bulk.boundingBox(), individual=await dialog.locator("#resourceRows [role=switch]").first().boundingBox();
-      assert.ok(Math.abs((all.x+all.width/2)-(individual.x+individual.width/2))<1,"Bulk checkbox aligns with switches");
+      const group=bulk.locator("..");
+      assert.equal(await group.innerText(),"All");
+      assert.ok(await bulk.isVisible());
+      const all=await group.boundingBox(), individual=await dialog.locator("#resourceRows [role=switch]").first().boundingBox();
+      assert.ok(Math.abs((all.x+all.width/2)-(individual.x+individual.width/2))<1,"The labeled All control aligns with individual switches");
     };
     await aligned();
     assert.ok(await check("fixture-keep").evaluate(input=>{

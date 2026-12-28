@@ -9,6 +9,19 @@ test("short sidebar names agree with tabs and stay distinct across similar chats
   assert.equal(sidebarCaptions(["Review the east pier","East pier"]).size,0);
 });
 
+test("narrow libraries distinguish the suffix of longer requests",()=>{
+  const titles=["Add a test for a late refund","Isolate refunds from the summary","Compare refunds with the prior quarter"];
+  assert.deepEqual(titles.map(title=>sidebarCaptions(titles).get(title)),["Late refund","Summary","Prior quarter"]);
+  assert.equal(sidebarCaptions(["Add a test for a late refund","Compare costs for a late refund"]).size,0);
+});
+
+test("shared previews retain their own passage destinations",()=>{
+  const groups=Array.from({length:6},(_,index)=>({matches:[{index,snippet:{match:"partial refunds"}}]}));
+  const previews=chatSearchPreviews(groups);
+  assert.equal([...previews.values()].filter(item=>!item.shared).length,1);
+  groups.forEach((group,i)=>assert.equal(previews.get(group).hit.index,i));
+});
+
 test("duplicate leading excerpts choose the first distinct hit without touching journal order",()=>{
   const match=(index,match)=>({index,snippet:{match}});
   const prompt=match(0,"Refunds"), reply=match(1,"Late refunds");

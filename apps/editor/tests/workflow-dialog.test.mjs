@@ -248,7 +248,7 @@ test("Desktop directory scope includes partial and deferred files hidden by a fi
   path.value="one.js";
   path.oninput();
   assert.match(rows[0].dataset.directory,/1 ready · 1 partial · 1 deferred · 1 visible/);
-  assert.equal(ui.get("runGitReview").textContent,"Review 2 patches");
+  assert.equal(ui.get("runGitReview").textContent,"Review 2 ready patches");
   assert.ok(rows.every(row=>row.children[0].checked));
   ui.click("closeGitReview");
 });
@@ -265,7 +265,7 @@ test("Desktop estimates filtered Git patches without replacing the checklist or 
       coverage:{reviewed:ids.length,changes:3,hunks:ids.length,partial:0,skipped:3-ids.length}});
   };
   show(["one","two","three"]);
-  assert.equal(run.textContent,"Review 3 patches");
+  assert.equal(run.textContent,"Review 3 ready patches");
   assert.match(ui.get("gitReviewOther").textContent,/3 patches in 2 files selected/);
   show(["one","two"]);
   ui.get("gitReviewFilter").value="unchecked";
@@ -289,7 +289,7 @@ test("Desktop estimates filtered Git patches without replacing the checklist or 
   ui.click("gitReviewUseVisible");
   assert.deepEqual([...ui.sent.at(-1).selection],["one","two"]);
   show(["one","two"]);
-  assert.equal(run.textContent,"Review 2 patches");
+  assert.equal(run.textContent,"Review 2 ready patches");
   assert.match(ui.get("gitReviewOther").textContent,/2 patches in 1 file included/);
   ui.click("gitReviewRestore");
   assert.deepEqual([...ui.sent.at(-1).selection],["one","two","three"]);
@@ -425,7 +425,7 @@ test("Desktop distinguishes deferred, unavailable and partial Git changes in the
     ],coverage:{reviewed:1,changes:5,hunks:1,partial:1,skipped:4}});
   const summary=ui.get("gitReviewSummary"), rows=ui.get("gitReviewFiles").children;
   assert.equal(summary.textContent,"1 of 2 patches ready");
-  assert.equal(ui.get("runGitReview").textContent,"Review 1 patch");
+  assert.equal(ui.get("runGitReview").textContent,"Review 1 ready patch");
   assert.deepEqual(rows[0].children[2].children.map(part=>part.textContent || part),["a.txt","src/"]);
   assert.equal(rows[0].children[4].textContent,"1 of 2 hunks");
   assert.match(rows[0].children[4]["aria-label"],/Choose hunks for src\/a.txt/);
@@ -434,7 +434,7 @@ test("Desktop distinguishes deferred, unavailable and partial Git changes in the
   assert.equal(ui.get("gitReviewDeferred").textContent,"1 deferred");
   ui.click("gitReviewDeferred");
   assert.deepEqual(rows.map(row=>row.hidden),[true,true,false,true]);
-  assert.equal(ui.get("runGitReview").textContent,"Review 1 patch");
+  assert.equal(ui.get("runGitReview").textContent,"Review 1 ready patch");
   assert.equal(ui.get("gitReviewVisible").hidden,false);
   assert.equal(ui.get("gitReviewVisible").textContent,"Preview visible (1)");
   assert.equal(ui.get("gitBatchScope").textContent,"1 included · 0 full · 1 partial · all hidden by filter");
@@ -577,12 +577,17 @@ test("Git batches prioritize deferred files, retain explicit exclusions and rest
   ui.click("gitReview");
   ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,selected:2,tokens:300,
     coverage:{changes:3,reviewed:1,hunks:1,skipped:2,partial:0},files:[
-      {id:"a",scope:"unstaged",path:"a.js",selected:true,hunks:1},
+      {id:"a",scope:"unstaged",path:"a.js",selected:true,hunks:1,available:1,additions:3,deletions:0},
       {id:"b",scope:"unstaged",path:"b.js",selected:true,hunks:0,reason:"context or hunk limit"},
       {id:"c",scope:"unstaged",path:"c.js",selected:false,hunks:0}
     ]});
+  const first=ui.get("gitReviewFiles").children[0];
+  assert.match(first.dataset.groupLabel,/^Repository root · Unstaged · 2 of 3 selected/);
+  assert.deepEqual(first.children[4].children[0].children.map(cell=>cell.textContent),["+3",""]);
   ui.click("gitReviewDeferred");
   assert.equal(ui.get("gitReviewDeferred").textContent,"1 deferred");
+  assert.equal(ui.get("gitReviewNextBatch").textContent,"Preview 1 deferred patch");
+  assert.match(ui.get("gitReviewFiles").children[1].dataset.groupLabel,/^Repository root · Unstaged .*1 visible/);
   assert.deepEqual(ui.get("gitReviewFiles").children.map(item=>item.hidden),[true,false,true]);
   ui.click("gitReviewNextBatch");
   assert.deepEqual([...ui.sent.at(-1).selection],["b"]);
@@ -602,6 +607,7 @@ test("Git suggests a second batch for a single partial file only after review",(
   ui.click("runGitReview");
   ui.receive({type:"gitReviewResult",ticket:ui.sent.at(-1).ticket,model:"fixture",coverage,findings:[]});
   assert.equal(next.hidden,false);
+  assert.equal(next.textContent,"Preview 1 remaining patch");
   ui.click("gitReviewNextBatch");
   assert.equal(ui.sent.at(-1).remaining,true);
   assert.deepEqual([...ui.sent.at(-1).selection],["large"]);

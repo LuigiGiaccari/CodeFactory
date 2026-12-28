@@ -1517,6 +1517,7 @@ function conversationActions(by,post,mailStore) {
   let review, jobTimer, selectedJob, reuseId, mailCursor, running=false, jobTicket=0, jobPending=false;
   let jobWorkspace, jobDialogVisit=0, jobWorkspaceKey, hasJobSession=false;
   const jobScope=by("jobScope");
+  let jobDialogInitial;
   const workspaceJobs=window.codefactory?.workspaceJobs;
   const desktopJobs=!!workspaceJobs;
   // Until the first explicit toggle, only an empty chat starts with the form open.
@@ -1984,6 +1985,9 @@ function conversationActions(by,post,mailStore) {
     by("workspaceJobContent").hidden=true;
     by("chatJobContent").hidden=false;
     jobControls(true);
+    // Only the first reply to an open action may set focus. Polling, refreshing
+    // and returning from another scope must leave the user's current control alone.
+    if (desktopJobs) jobDialogInitial={ticket:jobTicket+1,focus:document.activeElement};
     post("jobList",{ticket:++jobTicket,id:requested});
   }
   click("jobs",()=>openJobs(by("jobs").dataset.inspectedJob));
@@ -2086,6 +2090,7 @@ function conversationActions(by,post,mailStore) {
   };
   function mailControls() {
     by("refreshMail").disabled=by("olderMail").disabled=!!pendingMail;
+    by("refreshMail").setAttribute("aria-busy",String(pendingMail?.type==="inbox"));
     const text=by("mailText").value, bytes=mailBytes(text), to=recipientOf(mailRecipient);
     by("sendMail").disabled=!!pendingMail || bytes>4096 || !mailRecipients.has(to) || !text.trim();
     by("mailLimit").textContent=bytes+" / 4096 bytes"+(bytes>4096?" · Remove "+(bytes-4096)+" bytes to send":text && !mailRecipients.has(to)?" · Choose an available recipient":"");
@@ -2259,7 +2264,7 @@ function conversationActions(by,post,mailStore) {
   }
   function requestMail(type,fields={}) {
     if (pendingMail) return;
-    pendingMail={ticket:"mail-"+ ++mailTicket,to:mailRecipient,text:fields.text};
+    pendingMail={type,ticket:"mail-"+ ++mailTicket,to:mailRecipient,text:fields.text};
     mailControls();
     say("mailDialog",type==="sendMessage"?"Sending message…":"Loading messages…");
     post(type,{...fields,conversationKey:actionConversationKey,ticket:pendingMail.ticket});
@@ -2401,6 +2406,9 @@ function conversationActions(by,post,mailStore) {
       }
       by("jobOutput").textContent=[m.output?.truncated && "[Earlier output omitted]",m.output?.output,m.output?.error].filter(Boolean).join("\n");
       jobControls(false);say("jobsDialog",m.items.length?"":"No background jobs.",desktopJobs && !m.items.length);
+      if (jobDialogInitial?.ticket===m.ticket && !selectedJob && !by("jobLaunch").hidden &&
+          (document.activeElement===jobDialogInitial.focus || document.activeElement===document.body))
+        by("jobCommand").focus();
       if (reuseId) {
         if (reuseId===selectedJob?.id) reuseCommand();
         else say("jobsDialog","The inspected job is no longer available.");

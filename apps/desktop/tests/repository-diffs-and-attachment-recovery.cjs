@@ -104,7 +104,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.ok(await menu.evaluate(el=>{
       const file=document.querySelector("#sideTree .tree-target").getBoundingClientRect();
       const pane=document.getElementById("sideFilesPane").getBoundingClientRect(), box=el.getBoundingClientRect();
-      return (box.top>=file.bottom || box.bottom<=file.top) && box.left>=pane.left && box.right<=pane.right;
+      return (box.top>=file.bottom+4 || box.bottom<=file.top-4) && box.left>=pane.left && box.right<=pane.right;
     }),"The compact file menu stays inside the pane and clear of the filename");
     assert.equal(await menu.getByRole("menuitem").nth(1).textContent(),"View untracked file diff");
     assert.ok(await item.evaluate(row=>row.classList.contains("tree-target")));
@@ -125,6 +125,12 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     const paths=action("Copy path"), create=action("New");
     await paths.press("ArrowRight");
     assert.equal(await paths.getAttribute("aria-expanded"),"true");
+    assert.ok(await paths.evaluate(row=>{
+      const arrow=new DOMMatrix(getComputedStyle(row.lastElementChild).transform);
+      const child=row.nextElementSibling.getBoundingClientRect();
+      const rect=row.getBoundingClientRect();
+      return child.right<=rect.left+1 ? arrow.b>0 : child.left>=rect.right-1 && arrow.b<0;
+    }),"The arrow points toward the active submenu");
     assert.ok(await action("Copy relative path").evaluate(row=>row===document.activeElement));
     await page.keyboard.press("ArrowUp");
     assert.ok(await action("Copy full path").evaluate(row=>row===document.activeElement));
@@ -143,7 +149,9 @@ module.exports = async function verifyRepositoryReview(executablePath) {
       })),right);
       assert.ok(await menu.evaluate(el=>{
         const box=el.getBoundingClientRect();
-        return box.left>=13 && box.top>=13 && box.right<=innerWidth-13 && box.bottom<=innerHeight-13;
+        const file=document.querySelector("#sideTree .tree-target").getBoundingClientRect();
+        return (box.top>=file.bottom+4 || box.bottom<=file.top-4) &&
+          box.left>=13 && box.top>=13 && box.right<=innerWidth-13 && box.bottom<=innerHeight-13;
       }),"A lower-corner click leaves room around the entire file menu");
       await page.keyboard.press("Escape");
     }

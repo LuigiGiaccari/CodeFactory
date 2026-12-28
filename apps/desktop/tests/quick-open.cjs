@@ -29,10 +29,12 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   assert.equal(await page.locator('#sideFileTitle svg[data-file-icon="code"]').count(),1);
   assert.deepEqual((await options.locator("span").allTextContents()).sort(),["examples/","src/"]);
   assert.deepEqual(await options.locator("strong mark").allTextContents(),[name,name]);
-  assert.equal(await options.first().locator("strong small").innerText(),":8000");
+  assert.equal(await options.first().locator("strong small").innerText(),"L8000");
   const foldersAligned=()=>options.locator("span").evaluateAll(nodes=>new Set(nodes.map(node=>node.getBoundingClientRect().x)).size===1);
   assert.ok(await foldersAligned());
   await input.press("ArrowDown");
+  assert.equal(await options.nth(1).locator("strong small").innerText(),"L8000");
+  assert.equal(await options.first().locator("strong small").textContent(),"");
   assert.ok(await foldersAligned(),"Switching the active line keeps both folders in the same column");
   assert.equal(await options.nth(1).locator(".quick-open-action kbd").innerText(),"Enter");
   assert.equal(await options.first().locator(".quick-open-action").count(),0);
@@ -54,7 +56,7 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   await input.fill("examples/"+name+"#L42-L46");
   await target.filter({hasText:"Line 46 in examples/"+name}).waitFor();
   assert.equal(await target.count(),5);
-  assert.equal(await options.first().locator("strong small").innerText(),":42-46");
+  assert.equal(await options.first().locator("strong small").innerText(),"L42–46");
   await input.fill("examples/"+name+":8097-8123");
   await page.locator("#quickClamp").click();
   await target.filter({hasText:"Line 8100 in examples/"+name}).waitFor();
@@ -82,6 +84,7 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   assert.equal(await input.inputValue(),"examples/"+name+":9-264");
   await input.fill("examples/"+name+":9000");
   await page.locator("#quickOpenPreviewStatus").filter({hasText:"Available lines 1–8100"}).waitFor();
+  assert.match(await options.first().locator("strong small").innerText(),/unavailable/);
   assert.ok(await page.locator("#quickOpenFile").isVisible());
   assert.equal(await input.inputValue(),"examples/"+name+":9000");
   await page.locator("#quickOpenLast").click();
@@ -132,6 +135,9 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   assert.ok(await page.locator("#quickOpenPreview").isHidden());
   assert.equal(await input.inputValue(),name+":8000");
   assert.equal(await options.last().getAttribute("aria-selected"),"true");
+  await input.fill("examples/"+name+":9000");
+  await options.first().locator("strong small[data-unavailable]").waitFor();
+  assert.equal(await options.first().locator("strong small").innerText(),"L9000 unavailable");
   await input.fill("EXAMPLES/"+name+":8000");
   await options.locator("span mark").waitFor();
   assert.equal(await options.locator("span mark").textContent(),"examples/");

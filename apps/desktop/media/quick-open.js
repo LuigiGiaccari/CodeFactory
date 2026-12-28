@@ -191,13 +191,15 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   action.className="quick-open-action";
   action.setAttribute("aria-hidden","true");
   enter.textContent="Enter";
-  function showDestination(option) {
-    const suffix=line ? ":"+line+(endLine ? "-"+endLine : column ? ":"+column : "") : "";
+  function showDestination(option,unavailable=false) {
+    const suffix=line ? "L"+line+(endLine ? "–"+endLine : column ? ":"+column : "") : "";
     const verb=splitRange && !line ? "Preview part" : "Open";
     action.replaceChildren(verb,enter);
     option.append(action);
-    option.querySelector("small").textContent=suffix;
-    option.setAttribute("aria-label",verb+" "+option.title+suffix);
+    const marker=option.querySelector("small");
+    marker.textContent=suffix+(unavailable ? " unavailable" : "");
+    marker.toggleAttribute("data-unavailable",unavailable);
+    option.setAttribute("aria-label",[verb,option.title,marker.textContent].filter(Boolean).join(" "));
   }
   const exclusions=new Set();
   let generation = 0, timer, pending, selected = -1, line, column, endLine, endColumn, validColumns, acceptFirst = false;
@@ -837,11 +839,15 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     }
   }
   function showExcerpt(file,target) {
-    if (!file.text) { notice.textContent="Empty file."; recover(0);return; }
     const lines=file.text.split(/\r\n?|\n/);
     if (!lines.at(-1)) lines.pop();
     const first=file.firstLine ?? 1, last=file.lastLine ?? first+lines.length-1-Number(file.truncated);
     const start=target ?? first, end=endLine ?? start;
+    // Closed previews read only the requested endpoint. Small files return
+    // the whole text without firstLine or lastLine metadata in either mode.
+    if (line) showDestination(results.children[selected],!file.text || (preview.hidden ? end : start)<first || end>last);
+    if (preview.hidden) return;
+    if (!file.text) { notice.textContent="Empty file."; recover(0);return; }
     if (start<first || end>last) {
       notice.textContent=(endLine ? "Lines "+start+"–"+end+" are" : "Line "+start+" is")+
         (file.truncated && file.hasNext!==false ? " outside this preview." : " outside this file.");
@@ -932,16 +938,22 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       }),100);
       return;
     }
-    if (preview.hidden) return;
-    heading.textContent=heading.title=option.title;
-    notice.textContent="Loading preview…";
+    if (preview.hidden && !line) return;
+    if (!preview.hidden) {
+      heading.textContent=heading.title=option.title;
+      notice.textContent="Loading preview…";
+    }
     const target=line ?? recent[selected]?.atLine;
     previewTimer=setTimeout(async()=>{
       try {
-        const file=await peek(option.dataset.path,option.dataset.repository,target,endLine);
-        if (ticket===previewVersion && dialog.open) showExcerpt(file,target);
+        const end=endLine || target;
+        const file=await peek(option.dataset.path,option.dataset.repository,preview.hidden ? end : target,preview.hidden ? end : endLine);
+        if (ticket!==previewVersion || !dialog.open) return;
+        showExcerpt(file,target);
       } catch (error) {
         if (ticket===previewVersion && dialog.open) {
+          if (line) showDestination(option,true);
+          if (preview.hidden) return;
           notice.textContent=error.message.replace(/^Error invoking remote method 'codefactory:files': Error: /,"");
           const total=notice.textContent.match(/Range starts beyond the end of the file \((\d+) lines\)/)?.[1];
           if (total) recover(Number(total));
@@ -1031,7 +1043,9 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       option.setAttribute("aria-selected","false");
       const name = document.createElement("strong"), parent = document.createElement("span");
       const hits = pattern ? [...path.matchAll(pattern)] : [];
-      appendPickerMatch(name,path,split+1,path.length,hits);
+      const base=document.createElement("bdi");
+      appendPickerMatch(base,path,split+1,path.length,hits);
+      name.append(base);
       name.append(document.createElement("small"));
       if (repositoryLabel) parent.append(repositoryLabel+" · ");
       let start = 0;

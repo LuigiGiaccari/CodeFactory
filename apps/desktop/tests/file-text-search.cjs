@@ -321,9 +321,11 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
       Math.abs(center(attach)-center(row.querySelector("input")))<1 &&
       Math.abs(box(line).right-box(row.querySelector("small")).right)<1 &&
       Math.abs(box(match).x-box(row.querySelector("code")).x)<1);
-  }),"Attach, Line and Match share their tracks with every result");
+  }),"Select, Line and Match share their tracks with every result");
+  assert.equal(await page.locator("#fileTextPickCount").textContent(),"0","Arrow navigation does not select an excerpt");
   assert.ok(await page.locator("#fileTextNavigation").isHidden());
   for (let i=0;i<17;i++) await checks.nth(i).check();
+  assert.equal(await page.locator("#fileTextPickCount").textContent(),"17");
   assert.match(await results.locator("summary small").first().innerText(),/17 selected/);
   assert.ok(await page.locator("#fileTextColumns").isVisible());
   await page.locator("#fileTextContext").selectOption("0");
@@ -331,6 +333,12 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await excerpts.locator("section").nth(15).waitFor();
   assert.equal(await excerpts.locator("strong").count(),1);
   assert.equal(await excerpts.locator(".excerpt-gap").count(),15);
+  const firstGap=excerpts.locator(".excerpt-gap").first();
+  await firstGap.locator("summary").click();
+  await firstGap.locator('[data-line="2"]').waitFor();
+  assert.equal(await firstGap.locator("summary").textContent(),"1 line omitted");
+  assert.equal(await firstGap.locator("input").count(),0);
+  await firstGap.locator("summary").click();
   assert.equal(await excerpts.locator(".excerpt-current-line").innerText(),"Line 1");
   assert.equal(await excerpts.locator(".excerpt-find [role=status]").innerText(),"Excerpt 1 of 16 on page");
   await excerpts.getByRole("button",{name:"Next match",exact:true}).click();
@@ -388,9 +396,9 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   }),"Pagination has a separate footer below the scrollable results");
   assert.equal(await results.locator("mark").count(),50);
   assert.equal(await results.locator("mark").first().innerText(),upper);
-  assert.equal(await page.locator("#fileTextPosition").innerText(),"Match 1 of 50 loaded");
+  assert.equal(await page.locator("#fileTextPosition").innerText(),"1 of 50 loaded");
   await page.locator("#fileTextNextHit").click();
-  assert.equal(await page.locator("#fileTextPosition").innerText(),"Match 2 of 50 loaded");
+  assert.equal(await page.locator("#fileTextPosition").innerText(),"2 of 50 loaded");
   const manyLine=results.locator("input").first();
   await manyLine.check();
   assert.ok(await page.locator("#fileTextOpen").isHidden());
@@ -399,7 +407,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.locator("#fileTextStatus").filter({hasText:"Showing the first 100 occurrences."}).waitFor();
   assert.equal(await results.locator("button").count(),1);
   assert.equal(await results.locator("mark").count(),100);
-  assert.equal(await page.locator("#fileTextPosition").innerText(),"Match 2 of 100 loaded");
+  assert.equal(await page.locator("#fileTextPosition").innerText(),"2 of 100 loaded");
   assert.equal(await results.locator("summary small").textContent(),"100 hits · 1 line · 1 selected");
   await page.locator("#fileTextPreview").click();
   await excerpts.waitFor();

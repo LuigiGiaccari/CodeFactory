@@ -145,7 +145,8 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     const items=sort.value==="recent" ? active().filter(p=>selected.some(item=>samePassage(p,item))) :
       sort.value==="turn" ? [...selected].sort((a,b)=>a.index-b.index || a.start-b.start) : [...selected];
     const hidden=items.filter(p=>!visible(p)).length;
-    by("passageSummary").textContent="Insert "+items.length+(items.length===1 ? " passage" : " passages")+
+    sort.hidden=items.length<2;
+    by("passageSummary").textContent=(items.length===1 ? "Insert 1 selected passage" : "Insert "+items.length+" passages")+
       (hidden ? " · "+hidden+" outside filter “"+search.value+"”" : "");
     const current=Math.max(0,Math.min(editPassage.selectedIndex,items.length-1));
     editPassage.replaceChildren(...items.map((item,i)=>new Option((i+1)+". "+source(item)+" · "+(item.label || item.text).slice(0,42))));
@@ -190,6 +191,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   showSelected.onclick=()=>{
     scroll=list.scrollTop;
     heading.textContent="Preview insertion";
+    sort.hidden=selected.length<2;
     review.hidden=false;
     if (!reviewOptions) {
       sort.value=order.value;
@@ -198,7 +200,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     }
     previewText();
     review.querySelector("pre").scrollTop=0;
-    sort.focus();
+    (sort.hidden ? include : sort).focus();
   };
   by("backToPassages").onclick=()=>{
     render();
@@ -317,6 +319,16 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     preview.textContent=item.excerpt || item.text;
     label.focus();
   }
+  const measureExcerpts=new ResizeObserver(entries=>{
+    for (const {target:jump} of entries) {
+      const li=jump.parentElement;
+      if (!li || li.hasAttribute("data-expanded")) continue;
+      const excerpt=jump.querySelector(".bookmark-excerpt");
+      const question=jump.querySelector(".bookmark-question");
+      li.querySelector(".bookmark-expand").hidden=excerpt.scrollHeight<=excerpt.clientHeight &&
+        (!question || question.scrollWidth<=question.clientWidth);
+    }
+  });
   function row(item,index,terms,extra,duplicates=[]) {
     const li=document.createElement("li");
     li.passage=item;
@@ -348,6 +360,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     const title=document.createElement("strong"), excerpt=document.createElement("span");
     title.textContent=item.label || "Message "+(item.index+1);
     excerpt.textContent=item.excerpt || item.text;
+    excerpt.className="bookmark-excerpt";
     const context=document.createElement("small");
     context.textContent=(item.turn ? "Turn "+item.turn : "Message "+(item.index+1))+
       (item.context ? " · "+item.context : "");
@@ -368,6 +381,8 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     if (questions.checked && item.prompt) {
       const question=document.createElement("small");
       question.textContent="Question · "+item.prompt;
+      question.className="bookmark-question";
+      question.title=item.prompt;
       jump.append(question);
     }
     if (terms.length && !extra) {
@@ -385,6 +400,10 @@ function createPassageBookmarks({by,chat,status,goTo}) {
         field.append(text.slice(pos));
       }
     }
+    const caption=document.createElement("span");
+    caption.className="bookmark-caption";
+    caption.append(title,context);
+    jump.prepend(caption);
     jump.append(cue);
     li.prepend(pick);
     const more=action("•••","more",()=>{
@@ -395,6 +414,18 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     more.setAttribute("aria-label","More actions for "+title.textContent);
     more.title="More actions";
     more.setAttribute("aria-expanded","false");
+    const expand=action("","expand",()=>{
+      const open=expand.getAttribute("aria-expanded")==="false";
+      expand.setAttribute("aria-expanded",String(open));
+      expand.title=open ? "Collapse passage" : "Expand passage";
+      expand.setAttribute("aria-label",expand.title+" · "+source(item));
+      li.toggleAttribute("data-expanded",open);
+    });
+    expand.append(sidebarGlyph("icon-chevron-down"));
+    expand.title="Expand passage";
+    expand.setAttribute("aria-expanded","false");
+    expand.setAttribute("aria-label",expand.title+" · "+source(item));
+    measureExcerpts.observe(jump);
     const actions=document.createElement("div");
     actions.className="bookmark-actions";
     actions.hidden=true;
@@ -413,6 +444,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     return li;
   }
   function render() {
+    measureExcerpts.disconnect();
     by("bookmarkCount").textContent="";
     list.replaceChildren();
     if (!key) return;

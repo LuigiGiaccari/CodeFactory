@@ -311,7 +311,7 @@ function createDesktopTranscript(chat, openRestart) {
     details.showModal();
   }
 
-  function tableSearch(dialog, grid, wrapper, close, setCopyRows, view, resetColumns, selectedColumns, origin) {
+  function tableSearch(dialog, grid, wrapper, close, setCopyRows, view, resetColumns, selectedColumns, origin, columnStops) {
     const toolbar=element("div","expanded-table-tools");
     const button=(label,title,action)=>{
       const control=element("button","side-small",label);
@@ -459,7 +459,12 @@ function createDesktopTranscript(chat, openRestart) {
         }
         CSS.highlights.delete("table-current");
         activeRow.setAttribute("data-table-match","");
+        // A whole row is wider than the viewport. Keep keyboard selection
+        // aligned even when the previous trackpad pan ended between columns.
+        const left=wrapper.scrollLeft;
+        const {stops}=columnStops();
         row.scrollIntoView({block:"center",inline:"nearest"});
+        wrapper.scrollLeft=stops.reduce((best,x)=>Math.abs(x-left)<Math.abs(best-left) ? x : best);
       }
     }
     const read=button("Read row","Read row",()=>readRecord(activeRow));
@@ -822,14 +827,13 @@ function createDesktopTranscript(chat, openRestart) {
     function pageColumns(sign) {
       const {stops,available}=columnStops(), start=wrapper.scrollLeft;
       // Repeat the last column if the trailing cue covered part of it.
-      // Prefer a boundary even for a column that only just fits. Pan inside
-      // a value only when a whole column is wider than the viewport.
+      // Page to a whole column. Free scrolling can still pan inside a value.
       const page=Math.max(1,available-24);
       const step=sign>0 ? stops.findLast(x=>x>start+1 && x<=start+page+1) :
         stops.find(x=>x<start-1 && x>=start-page-1);
       const edge=sign>0 ? stops.find(x=>x>start+1) : stops.findLast(x=>x<start-1);
       if (edge===undefined) return;
-      wrapper.scrollLeft=step ?? (Math.abs(edge-start)<=available+1 ? edge : start+sign*page);
+      wrapper.scrollLeft=step ?? edge;
     }
     wrapper.addEventListener("keydown",event=>{
       if ((event.target!==wrapper && !event.target.matches("tbody tr")) || event.defaultPrevented || event.isComposing ||
@@ -953,7 +957,7 @@ function createDesktopTranscript(chat, openRestart) {
       view.inlineLeft=scrollLeft;
       wrapper.replaceWith(spacer);
       spacer.after(dialog);
-      const tools=tableSearch(dialog,grid,wrapper,close,setCopyRows,view,resetColumns,selectedColumns,origin);
+      const tools=tableSearch(dialog,grid,wrapper,close,setCopyRows,view,resetColumns,selectedColumns,origin,columnStops);
       tools.prepend(title);
       dialog.append(tools,wrapper);
       expand.hidden = true;
@@ -1404,13 +1408,15 @@ function createDesktopTranscript(chat, openRestart) {
       // can elide text, with the final argument protected from trailing clipping.
       const invocation=element("code");
       invocation.dataset.commandIndex=commandIndex;
-      const end=argv.at(-1), prefix=argv.length>1 ? argv.slice(0,-1).join(" ")+" " : "";
-      const cut=prefix.length || Math.ceil(end.length/2);
-      const original=prefix+end;
-      const tail=element("span"), argument=element("bdi",null,original.slice(cut));
-      argument.dir="ltr";
-      tail.append(argument);
-      invocation.append(element("span","",original.slice(0,cut)),tail);
+      const original=argv.join(" ");
+      invocation.append(element("span","",argv[0]));
+      if (argv.length>1) {
+        const middle=argv.slice(1,-1).join(" ");
+        const tail=element("span"), argument=element("bdi",null,argv.at(-1));
+        argument.dir="ltr";
+        tail.append(argument);
+        invocation.append(element("span","",middle ? " "+middle+" " : " "),tail);
+      }
       const failed=!command.cancelled && (command.timedOut || command.terminationSignal ||
         (Number.isInteger(command.exitCode) && command.exitCode!==0));
       const heading=element(failed ? "section" : "h4","work-command");
@@ -1462,9 +1468,11 @@ function createDesktopTranscript(chat, openRestart) {
       else heading.prepend(toggle,copy,feedback);
       if (raw) {
         raw.hidden=true;
-        const show=element("button","work-raw-toggle","Raw output");
+        const show=element("button","work-raw-toggle");
         show.type="button";
-        show.prepend(sidebarGlyph("icon-chevron-down"));
+        show.title="Raw output";
+        show.setAttribute("aria-label",show.title);
+        show.append(sidebarGlyph("icon-terminal"),element("span","","Raw output"),sidebarGlyph("icon-chevron-down"));
         show.setAttribute("aria-expanded","false");
         show.onclick=()=>{
           raw.hidden=!raw.hidden;

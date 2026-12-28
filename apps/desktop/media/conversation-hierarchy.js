@@ -85,20 +85,39 @@ function sidebarCaptions(titles) {
     const label=pair && pair.length<=14 ? pair : distinctive || pair;
     if (label && label.length<title.length) result.set(title,label);
   }
+  // A long request often starts with a generic action. Keep its distinguishing
+  // final phrase only if no other row would use the same name.
+  const endings=new Map(), reserved=new Set([...titles,...result.values()].map(text=>text.toLowerCase()));
+  const lastPhrase=title=>title.trim().split(/\s+/).slice(-2).join(" ").replace(/^(?:the|an?)\s+/iu,"");
+  for (const title of titles) {
+    const key=lastPhrase(title).toLowerCase();
+    endings.set(key,(endings.get(key)||0)+1);
+  }
+  for (const title of titles) {
+    if (result.has(title) || title.length<=22 || !/^(?:add|isolate|compare|verify|update|check|review|investigate|inspect)\s/iu.test(title) ||
+        /\b(?:no|not|never|cannot|without|except|unless)\b|n['’]t\b/iu.test(title)) continue;
+    const tail=lastPhrase(title), key=tail.toLowerCase();
+    if (!tail || endings.get(key)!==1 || reserved.has(key)) continue;
+    result.set(title,tail.charAt(0).toUpperCase()+tail.slice(1));
+    reserved.add(key);
+  }
   return result;
 }
 
 // Prefer a distinctive hit in a collapsed group. Keep the actual hit object
 // so activation always navigates to the displayed excerpt.
 function chatSearchPreviews(groups) {
-  const uses=new Map(), previews=new Map();
+  const uses=new Map(), previews=new Map(), shown=new Set();
   const signature=({snippet})=>[snippet.prefix,snippet.match,snippet.suffix].join("").toLowerCase();
   for (const group of groups)
     for (const text of new Set(group.matches.map(signature))) uses.set(text,(uses.get(text)||0)+1);
   for (const group of groups) {
     if (!group.matches.length) continue;
-    const distinct=group.matches.find(hit=>uses.get(signature(hit))===1);
-    previews.set(group,{hit:distinct || group.matches[0],repeated:!distinct});
+    const score=hit=>uses.get(signature(hit))+(shown.has(signature(hit)) ? groups.length : 0);
+    const hit=group.matches.reduce((best,next)=>score(next)<score(best) ? next : best);
+    const key=signature(hit);
+    previews.set(group,{hit,repeated:uses.get(key)>1,shared:shown.has(key)});
+    shown.add(key);
   }
   return previews;
 }
@@ -469,6 +488,14 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
   const groups = by("sideGroups"), local = by("sideLocalHistory");
   const unreadFilter = by("sideUnreadFilter"), nextUnread = by("sideNextUnread");
   const hierarchy = by("sideHierarchy"), reviewFilter = by("reviewActivity");
+  // A sticky heading is pushed upwards at the end of its own project.
+  // Hide only the clipped portion of that transition, keeping controls tabbable.
+  const stickyProjects=new IntersectionObserver(entries=>{
+    for (const entry of entries) {
+      const clipped=entry.rootBounds && entry.boundingClientRect.top<entry.rootBounds.top-.5;
+      entry.target.toggleAttribute("data-leaving",!!clipped);
+    }
+  },{root:hierarchy,threshold:[0,.999]});
   let filter, temporaryRule;
   const scrollPositions = new Map();
   function setFilter(mode,override) {
@@ -1984,8 +2011,8 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     // Keep requests for a decision separate from unread and unreviewed replies.
     const categories = [
       {label:"Waiting for you",kinds:["approval","answer"]},
-      {label:"Failed or stopped",kinds:["failed","cancelled"]},
-      {label:"Ready for review",kinds:["complete"]},
+      {label:"Failed or stopped chats",kinds:["failed","cancelled"]},
+      {label:"Completed replies",kinds:["complete"]},
       {label:"Running",kinds:["running"]}
     ];
     for (const group of categories) group.rows = all.filter(row=>group.kinds.includes(kind(row)));
@@ -2144,7 +2171,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
           evidence.className="command-failure";
           evidence.type="button";
           evidence.title="Preview the failed command and output";
-          evidence.append(sidebarGlyph("icon-terminal"),row.commandFailed===1 ? "Command failed" : row.commandFailed+" commands failed");
+          evidence.append(sidebarGlyph("icon-terminal"),row.commandFailed===1 ? "1 command failed" : row.commandFailed+" commands failed");
           evidence.onclick=()=>void previewResult(row,true);
           item.append(evidence);
         }
@@ -2257,6 +2284,12 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     if (section) group.dataset.section = id;
     else group.dataset.project = id || "";
     header.className = "side-group-heading";
+    if (!section) {
+      stickyProjects.observe(header);
+      header.addEventListener("focusin",()=>{
+        if (header.hasAttribute("data-leaving")) group.scrollIntoView({block:"start"});
+      });
+    }
     const button = document.createElement("button"), name = document.createElement("span");
     button.type = "button";
     button.className = "side-group-toggle";
@@ -2269,9 +2302,10 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     review.type="button";
     review.className="side-group-review side-small";
     review.hidden=true;
+    let includeSections=false;
     review.onclick=()=>{
       const name=section ? id : projects.find(project=>project.id===id)?.name || "Standalone chats";
-      const rule={name:name+" · Pending review",reviewGroup:true,section:section ? id : "",projectId:section ? undefined : id,includeSections:!section && review.textContent==="Review filed chats"};
+      const rule={name:name+" · Pending review",reviewGroup:true,section:section ? id : "",projectId:section ? undefined : id,includeSections};
       setFilter("pending-group",rule);
       by("workspaceFilterBack").focus();
     };
@@ -2332,11 +2366,20 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     function showRows(empty,rows) {
       const counts=groupActivity(rows);
       const pending=rows.filter(needsConversationReview).length;
-      review.hidden=!pending && (section || !savedRows().some(row=>row.section && filingProject(row,row.projectId)===id && needsConversationReview(row)));
-      const summary=counts.map(([kind,count])=>count+" "+kind).concat(pending ? [pending+" to review"] : []).join(" · ");
+      // When only filed replies remain, the compact count opens that same scope.
+      includeSections=!pending && !section;
+      const total=includeSections ? matchingRows({reviewGroup:true,projectId:id,includeSections},false).length : pending;
+      const reviewLabel=total+" to review"+(includeSections ? " in sections" : "");
+      review.hidden=!total;
+      const summary=counts.map(([kind,count])=>count+" "+kind).concat(total ? [reviewLabel] : []).join(" · ");
       if (summary!==activity.dataset.summary) {
         activity.dataset.summary=summary;
-        review.textContent=pending ? pending+" to review" : "Review filed chats";
+        review.replaceChildren();
+        if (total) {
+          review.append(sidebarGlyph("icon-review"),String(total));
+          review.title=reviewLabel;
+          review.setAttribute("aria-label",reviewLabel);
+        }
         activity.replaceChildren(...counts.map(([kind,count])=>{
           const label=document.createElement("span");
           label.dataset.kind=kind;
@@ -2716,7 +2759,11 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
         rows.length || (isCurrent && localCount) ? "" : project.sessions ? "No saved conversations." : "Loading…";
     }
     const ids = new Set(all.map(project=>project.id));
-    for (const [id,state] of states) if (!ids.has(id)) { state.group.remove(); states.delete(id); }
+    for (const [id,state] of states) if (!ids.has(id)) {
+      stickyProjects.unobserve(state.header);
+      state.group.remove();
+      states.delete(id);
+    }
     updateRows(by("sideScopedPins"),sortRows(pins));
     const noPins = !pins.length && !by("sidePinnedList").childElementCount;
     const pinnedSection = by("sidePins");

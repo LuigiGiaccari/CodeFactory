@@ -163,6 +163,17 @@ function modelPicker(by, post, onSelect, desktop) {
     }
   }
 
+  function capacitySummary(model) {
+    const format=value=>value==null ? "unknown" : value.toLocaleString();
+    return "Total context "+format(model.contextWindow)+" · Reply reserve "+format(model.maxOutputTokens)+
+      " · Usable input "+format(inputLimit(model));
+  }
+  function previewCapacity() {
+    const expected=catalog.find(model=>isExpected(model.id));
+    by("modelCapacityDetail").textContent=expected && !route.shortfall ?
+      "Estimated route · "+(expected.displayName || expected.id)+" · "+capacitySummary(expected) :
+      "Tab to a model for context and reply limits.";
+  }
   function desktopChoice(choice, model, name, pricing, sharedCurrency) {
     const identity = span("model-identity", "");
     identity.append(span("model-name", name), span("model-expected", "Expected for this draft"));
@@ -182,9 +193,7 @@ function modelPicker(by, post, onSelect, desktop) {
     const amount = span("model-limit", limit === null ? "Limit unknown" : limit.toLocaleString());
     if (limit !== null) amount.append(span("model-unit", " tokens"));
     capacity.append(amount);
-    const capacityText=value=>value==null ? "unknown" : value.toLocaleString();
-    const details="Total context "+capacityText(model.contextWindow)+" · Reply reserve "+capacityText(model.maxOutputTokens)+
-      " · Usable input "+capacityText(limit);
+    const details=capacitySummary(model);
     capacity.title=details;
     choice.title=model.id+" · "+details;
     choice.setAttribute("aria-description",choice.title);
@@ -327,7 +336,7 @@ function modelPicker(by, post, onSelect, desktop) {
       return (limit ?? 0)>=minimum && (model.maxOutputTokens ?? 0)>=output;
     });
     if (desktop && by("modelLimits")) {
-      by("modelCapacityDetail").textContent="Focus a model to see the total context and reply reserve.";
+      previewCapacity();
       by("modelLimits").hidden=imageChoices;
       by("modelLimitHeading").textContent=limited ?
         "Minimum tokens · "+(minInput.value || "Any")+" in · "+(minReply.value || "Any")+" out" : "Minimum token limits";
@@ -683,6 +692,7 @@ function modelPicker(by, post, onSelect, desktop) {
     showTrigger(selected, Boolean(trigger.value && !selected));
     if (dialog.open) {
       for (const row of list.children) row.dataset.expected = String(isExpected(row.dataset.model));
+      if (desktop && !list.contains(document.activeElement)) previewCapacity();
     }
   }
   return {receive, setDraft, setRoute};

@@ -119,8 +119,8 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   function showPosition() {
     const multiple=targetMark && matches.length>1;
     prevHit.hidden=nextHit.hidden=!multiple;
-    position.textContent=multiple ? "Match "+(Number(targetMark.dataset.occurrence)+1)+" of "+matches.length+
-      (continuation ? " loaded" : "") : "Match";
+    position.textContent=targetMark ? (Number(targetMark.dataset.occurrence)+1)+" of "+matches.length+
+      (continuation ? " loaded" : "") : "";
   }
   function showTarget(mark) {
     if (targetMark) delete targetMark.dataset.target;
@@ -678,11 +678,14 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   }
   function showFileCounts() {
     const counts=new Map();
+    let selectedHereCount=0;
     for (const hit of picked.values()) {
       if (hit.excluded) continue;
+      if (selectedHere(hit)) selectedHereCount++;
       const key=fileKey(hit);
       counts.set(key,(counts.get(key) || 0)+1);
     }
+    by("fileTextPickCount").textContent=selectedHereCount;
     for (const [key,file] of groups) {
       const count=counts.get(key);
       file.badge.textContent=file.caption+(count ? " · "+count+" selected" : "");
@@ -1063,6 +1066,50 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       notice.textContent=problem;
     } else pendingPicks={chat,picks:hidden,query:input.value,padding:context.value};
   };
+  // Read context separately from the excerpt plan. The preview has no
+  // checkboxes and never contributes lines to the attachment request.
+  function excerptGap(range,start,end) {
+    const gap=document.createElement("details"), summary=document.createElement("summary");
+    const count=end-start+1;
+    gap.className="excerpt-gap";
+    summary.textContent=count+(count===1 ? " line omitted" : " lines omitted");
+    summary.title="Preview context without attaching it";
+    gap.append(summary);
+    gap.ontoggle=()=>{
+      if (!gap.open || gap.childElementCount>1) return;
+      const code=document.createElement("pre"), more=document.createElement("button");
+      more.type="button";
+      gap.append(code,more);
+      async function load() {
+        more.disabled=true;
+        more.textContent="Loading context…";
+        const last=Math.min(start+199,end);
+        try {
+          const file=await peek({...range,line:start},last);
+          if (!gap.isConnected) return;
+          if (file.revision!==range.revision) {
+            more.textContent="File changed. Refresh excerpts to see context.";
+            return;
+          }
+          const offset=start-(file.firstLine || 1);
+          const lines=file.text.split(/(?<=\n)/).slice(offset,offset+last-start+1);
+          if (offset<0 || lines.length!==last-start+1) throw Error("Incomplete preview");
+          for (const text of lines) {
+            const line=document.createElement("span");
+            line.dataset.line=start++;
+            line.textContent=text;
+            code.append(line);
+          }
+          more.hidden=start>end;
+          more.textContent="More context";
+        } catch { more.textContent="Retry context preview"; }
+        more.disabled=false;
+      }
+      more.onclick=load;
+      void load();
+    };
+    return gap;
+  }
   async function collect(attach,source,page=0,top=0,restoreMatch) {
     if (reading || (attach ? add : preview).disabled) return;
     const version=selectionVersion;
@@ -1124,10 +1171,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
             contents.append(fileBlock);
             previousFile=fileKey(range);
           } else if (item.startLine>selections[i-1].endLine+1) {
-            const gap=document.createElement("div"), skipped=item.startLine-selections[i-1].endLine-1;
-            gap.className="excerpt-gap";
-            gap.textContent="⋯ "+skipped+(skipped===1 ? " line omitted" : " lines omitted")+" ⋯";
-            fileBlock.append(gap);
+            fileBlock.append(excerptGap(range,selections[i-1].endLine+1,item.startLine-1));
           }
           header.className="excerpt-header";
           const label=item.name+" · "+(item.startLine===item.endLine ? "line "+item.startLine : "lines "+item.startLine+"–"+item.endLine);

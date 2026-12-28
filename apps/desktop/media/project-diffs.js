@@ -1741,14 +1741,14 @@ function emphasizeReplacement(before, after, comparison=false) {
       if (!unchanged) {
         target = document.createElement(comparison ? "span" : "mark");
         if (comparison) target.className="changed-word";
-        else target.textContent = text;
+
         content.append(target);
       }
       for (let left = text.length; left > 0;) {
         const value = part.textContent;
         const take = Math.min(left,value.length-offset);
-        // In comparisons, a Find hit may overlap the changed word.
-        if (take && (unchanged || comparison)) {
+        // Preserve syntax spans and Find hits even inside a changed word.
+        if (take) {
           const slice = part.cloneNode(false);
           slice.textContent = value.slice(offset,offset+take);
           target.append(slice);

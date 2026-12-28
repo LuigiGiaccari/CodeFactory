@@ -16,7 +16,13 @@ function actPermissionControls(by, post) {
   reset.type="button";
   reset.textContent="Ask every time";
   reset.id="permissionReset";
-  if (segmented) by("permissionPresets").prepend(reset);
+  if (segmented) {
+    const effect=document.createElement("small");
+    effect.textContent="Confirm each action";
+    reset.setAttribute("aria-label","Ask every time");
+    reset.append(effect);
+    by("permissionPresets").prepend(reset);
+  }
 
   const review=segmented && by("permissionReview");
   const jump=review && document.createElement("div");

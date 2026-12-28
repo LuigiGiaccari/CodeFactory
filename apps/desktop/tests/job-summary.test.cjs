@@ -1,6 +1,13 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {jobCommandPreviews,jobSummary}=require("../media/job-monitor.js");
+const {jobCommandLabel,jobCommandPreviews,jobSummary}=require("../media/job-monitor.js");
+
+test("a single shell job leads with the operation while retaining quoted arguments",()=>{
+  const detail="-LiteralPath 'D:\\Project Files' -Recurse";
+  const job={command:"pwsh.exe",args:["-NoProfile","-Command","Get-ChildItem "+detail]};
+  assert.deepEqual(jobCommandLabel(job),{operation:"Get-ChildItem",detail});
+  assert.deepEqual(jobCommandLabel({command:"C:\\bin\\check.exe",args:["east"]}),{operation:"check.exe",detail:"east"});
+});
 
 test("sibling commands show the differing path without changing literal arguments",()=>{
   const jobs=["americas","emea","apac"].map(region=>({

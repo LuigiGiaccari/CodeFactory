@@ -19,7 +19,7 @@ if (typeof module!=="undefined") module.exports={trashChanges};
 function createTreeMenu(by) {
   const menu = by("treeActions"), title = by("treeTarget"), commands = by("treeCommands");
   const root = by("treeRootActions");
-  let trigger, point, prefix = "", typedAt = 0;
+  let trigger, prefix = "", typedAt = 0;
   let resolveChanges;
   const gap = 14;
   const clamp = (v,limit) => Math.max(gap,Math.min(v,limit-gap));
@@ -33,52 +33,44 @@ function createTreeMenu(by) {
     if (event.newState !== "closed") return;
     trigger?.classList.remove("tree-target");
     root.setAttribute("aria-expanded","false");
-    trigger = point = undefined;
+    trigger = undefined;
     resolveChanges = undefined;
     prefix = "";
   });
 
   function verticalSpace(rect) {
-    // Keep an entire file row visible. The pointer can be in its middle.
-    if (trigger !== root) {
-      const pane=by("sideFilesPane").getBoundingClientRect();
-      const top=Math.max(gap,pane.top+4),bottom=Math.min(innerHeight-gap,pane.bottom-4);
-      const above=rect.top-top-4, below=bottom-rect.bottom-4;
-      const left=Math.max(gap,pane.left+4), right=Math.min(innerWidth-gap,pane.right-4);
-      if (right-left>=menu.offsetWidth && Math.max(above,below)>=Math.min(200,menu.scrollHeight+2)) {
-        return {edge:above>below ? rect.top-4 : rect.bottom+4, up:above>below,
-          room:Math.floor(Math.max(above,below)),x:Math.min(right-menu.offsetWidth,Math.max(left,point?.x ?? rect.left))};
-      }
-    }
-    const above = point?.y ?? rect.top, below = point?.y ?? rect.bottom;
-    return above > innerHeight-below
-      ? {edge:above,up:true,room:above-gap}
-      : {edge:below,up:false,room:innerHeight-below-gap};
+    // Anchor to the row even at high zoom or in a narrow pane. Never use
+    // the pointer as a vertical anchor, since it can be inside the filename.
+    const pane=by("sideFilesPane").getBoundingClientRect();
+    const top=Math.max(gap,pane.top+4), bottom=Math.min(innerHeight-gap,pane.bottom-4);
+    const above=rect.top-5, below=rect.bottom+5;
+    const inside=Math.max(above-top,bottom-below)>=Math.min(200,menu.scrollHeight+2);
+    const upRoom=above-(inside ? top : gap), downRoom=(inside ? bottom : innerHeight-gap)-below;
+    return {edge:upRoom>downRoom ? above : below, up:upRoom>downRoom,
+      room:Math.floor(Math.max(upRoom,downRoom)),pane};
   }
   function position() {
     if (!trigger) return;
     if (!trigger.getClientRects().length) return close();
     const rect = trigger.getBoundingClientRect();
-    const {edge,up,room,x:inside} = verticalSpace(rect);
-    menu.style.maxHeight=inside===undefined ? "" : room+"px";
+    const {edge,up,room,pane} = verticalSpace(rect);
+    menu.style.maxHeight=room+"px";
     const w = menu.offsetWidth, h = menu.offsetHeight;
     const y = up ? edge-h : edge;
-    let x = inside ?? rect.right-w;
-    if (inside===undefined && trigger !== root) {
-      const left = rect.left, right = innerWidth-rect.right;
-      if (Math.max(left,right)>=w+gap+4) x = right>=left ? rect.right+4 : rect.left-w-4;
-      else if (point) x = point.x>innerWidth/2 ? point.x-w : point.x;
-    }
+    const x = trigger===root ? rect.right-w : Math.min(pane.right-w-4,Math.max(pane.left+4,rect.left));
     menu.style.left = clamp(x,innerWidth-w)+"px";
     menu.style.top = clamp(y,innerHeight-h)+"px";
     positionSubmenu();
   }
   function positionSubmenu() {
+    const bounds=menu.getBoundingClientRect();
+    const left=bounds.left>innerWidth-bounds.right;
+    commands.toggleAttribute("data-open-left",left);
     const submenu = commands.querySelector(":popover-open");
     if (!submenu) return;
     const rect = submenu.previousElementSibling.getBoundingClientRect();
     const w = submenu.offsetWidth, h = submenu.offsetHeight;
-    const x = innerWidth-rect.right >= rect.left ? rect.right : rect.left-w;
+    const x = left ? rect.left-w : rect.right;
     // At very narrow widths overlap the menu, keeping the parent item visible.
     let y = rect.top - gap;
     if (x < gap || x+w+gap > innerWidth) y = rect.bottom + h + gap <= innerHeight ? rect.bottom : rect.top - h;
@@ -96,10 +88,9 @@ function createTreeMenu(by) {
     if (kinds.includes("untracked")) items.push(["newDiff","View untracked file diff","new-file"]);
     return items;
   }
-  function open(source,location,path,directory,groups,run,changes) {
+  function open(source,path,directory,groups,run,changes) {
     close();
     trigger = source;
-    point = location;
     title.title = path;
     const name = document.createElement("bdi");
     const slash = path.lastIndexOf("/");
@@ -231,10 +222,11 @@ function createTreeMenu(by) {
     }
     if (modified) return;
     if (key === "Tab") return close(true);
-    if (level !== menu && (key === "Escape" || key === "ArrowLeft")) {
+    const flipped=commands.hasAttribute("data-open-left");
+    if (level !== menu && (key === "Escape" || key === "ArrowLeft" || (flipped && key === "ArrowRight"))) {
       level.hidePopover();
       level.previousElementSibling.focus();
-    } else if (key === "ArrowRight" && items[index]?.hasAttribute("aria-haspopup")) items[index].click();
+    } else if ((key === "ArrowRight" || (flipped && key === "ArrowLeft")) && items[index]?.hasAttribute("aria-haspopup")) items[index].click();
     else if (key === "Escape") close(true);
     else if (key === "Home") items[0].focus();
     else if (key === "End") items.at(-1).focus();
@@ -252,5 +244,8 @@ function createTreeMenu(by) {
   return {open,close,finishChanges(map) {
     resolveChanges?.(map);
     resolveChanges = undefined;
+    // The Git summary above the tree can appear after the menu opened.
+    // Re-anchor to the moved row, including when its actions were already available.
+    if (trigger) position();
   }};
 }

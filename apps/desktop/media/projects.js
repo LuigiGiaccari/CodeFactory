@@ -185,6 +185,10 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     return true;
   }
   function renderFolders() {
+    const available=project?.folders.filter(folder=>!missing.has(folder)).length || 0;
+    by("projectNewChat").disabled=!available;
+    by("projectMultiChat").hidden=(project?.folders.length || 0)<2;
+    by("projectMultiChat").disabled=available<2;
     const focused = document.activeElement.dataset;
     const undoFocused = document.activeElement === undoFolder;
     const previousRemoval = undoFolder.dataset.path;
@@ -599,7 +603,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     if (previousId !== project?.id) missing.clear();
     if (!detail.hidden) {
       if (!project) closeDetail();
-      else by("projectDetailTitle").textContent = (by("projectFolderDetail").hidden ? "Search · " : "Folders · ")+project.name;
+      else by("projectDetailTitle").textContent = project.name;
     }
     by("projectChatScope").hidden = !chatRoots.length || project?.id!==message.projectId;
     renderFolders();
@@ -727,13 +731,38 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     if (focus) navigation.clear();
     sourceProject=undefined;
     detail.dataset.projectId=id;
+    for (const [tab,value] of detailTabs) {
+      tab.setAttribute("aria-selected",String(value===kind));
+      tab.tabIndex=value===kind ? 0 : -1;
+    }
     by("projectFolderDetail").hidden=kind!=="folders";
     by("projectSearchDetail").hidden=kind!=="search";
     detail.hidden=false;
     visible=true;
     setSetup(setup);
-    if (focus) (kind==="folders" ? by("projectAddFolder") : search).focus();
+    if (focus) {
+      detail.scrollIntoView({block:"start"});
+      (kind==="folders" ? by("projectAddFolder") : search).focus({preventScroll:true});
+    }
   }
+  const detailTabs=[[by("projectFolderTab"),"folders"],[by("projectSearchTab"),"search"]];
+  for (const [tab,kind] of detailTabs) {
+    tab.onclick=()=>inspect(detail.dataset.projectId,kind);
+    tab.onkeydown=event=>{
+      if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
+      event.preventDefault();
+      const [next,value]=event.key==="Home" ? detailTabs[0] : event.key==="End" ? detailTabs[1] :
+        detailTabs.find(([button])=>button!==tab);
+      inspect(detail.dataset.projectId,value);
+      next.focus();
+    };
+  }
+  function newChat(item,unavailable) {
+    const folder=item.id===setup.projectId && !unavailable.includes(setup.workspace) ? setup.workspace : undefined;
+    startProjectDraft({id:item.id,folder},openChat);
+  }
+  by("projectNewChat").onclick=()=>newChat(project,[...missing]);
+  by("projectMultiChat").onclick=()=>openMulti(project,[...missing]);
   by("closeProjectDetail").onclick=()=>closeDetail(true);
   document.addEventListener("search-current-project",()=>{
     const open=id=>{showProjects();inspect(id,"search");};
@@ -816,10 +845,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     trigger.focus({preventScroll:true});
     if (!item) return;
     if (command==="open") api.postMessage({type:"openProject",id:item.id});
-    else if (command==="chat") {
-      const folder=item.id===setup.projectId && !unavailable.includes(setup.workspace) ? setup.workspace : undefined;
-      startProjectDraft({id:item.id,folder},openChat);
-    }
+    else if (command==="chat") newChat(item,unavailable);
     else if (command==="multi") openMulti(item,unavailable);
     else if (command==="rename") openRename({projectId:item.id},item.name,()=>origin(item.id));
     else inspect(item.id,command);

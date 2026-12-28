@@ -146,6 +146,30 @@
   }
   let runnable = [], selected = -1;
 
+  const toolSections=by("toolSections");
+  function updateTools() {
+    if (!by("toolsMenu").matches(":popover-open")) return;
+    const offset=Math.ceil(by("toolsToggle").getBoundingClientRect().bottom)+24;
+    by("toolsMenu").style.setProperty("--tools-top",offset+"px");
+    for (const section of toolSections.querySelectorAll("details")) {
+      const count=String(section.querySelectorAll("button:not([hidden])").length);
+      const badge=section.querySelector(".tool-count");
+      if (badge.textContent!==count) badge.textContent=count;
+    }
+    updateToolsCue();
+  }
+  function updateToolsCue() {
+    const cue=by("moreTools");
+    const remaining=toolSections.scrollHeight-toolSections.clientHeight-toolSections.scrollTop;
+    cue.hidden=remaining<=1;
+  }
+  toolSections.addEventListener("scroll",updateToolsCue,{passive:true});
+  toolSections.addEventListener("toggle",updateToolsCue,true);
+  new ResizeObserver(updateToolsCue).observe(toolSections);
+  new MutationObserver(updateTools).observe(toolSections,{subtree:true,attributeFilter:["hidden"]});
+  by("toolsMenu").addEventListener("toggle",updateTools);
+  window.addEventListener("resize",updateTools);
+
   function actionName({id,label,target}) {
     if (id==="searchProject") return label+" · "+(by("projectChatSearch").dataset.activeProject || "Choose a project");
     if (target.id==="sideLabel") return by("sideQuestion").checked ?
@@ -227,12 +251,11 @@
     for (const [label,keys,context] of rows) {
       if (!matchesBinding(query,label,keys,context)) continue;
       const item = document.createElement("li"), shortcut = document.createElement("kbd");
-      const description=document.createElement("div"), name=document.createElement("span"), detail=document.createElement("small");
+      const name=document.createElement("span"), detail=document.createElement("small");
       appendSearchHighlights(name,label,pattern);
       appendSearchHighlights(detail,(context===localContext ? "Here · " : "In ")+context,pattern);
-      description.append(name,detail);
       shortcut.textContent = keys;
-      item.append(description,shortcut);
+      item.append(name,shortcut,detail);
       list.append(item);
     }
     by("shortcutEmpty").hidden = !!list.childElementCount;
@@ -370,13 +393,6 @@
       }
       descriptions.push(keys.id);
       row.append(keys);
-    } else if (!scopeHint && terms.length && !reasonId && (action.setting || ["Composer","Files and tools"].includes(action.section))) {
-      const destination=document.createElement("span");
-      destination.className="command-destination";
-      destination.id=row.id+"-destination";
-      destination.textContent=action.setting ? "Settings" : action.section==="Composer" ? "Composer" : "Panel";
-      descriptions.push(destination.id);
-      row.append(destination);
     }
     if (reasonId) {
       row.setAttribute("aria-disabled","true");
@@ -447,11 +463,15 @@
       return label === phrase ? 0 : label.startsWith(phrase) ? 1 : 2;
     }
     // Flatten in display order so arrow keys and Enter always follow the visible results.
-    const sections = phrase ? {Matches:direct.sort((a,b)=>rank(a)-rank(b)), "Related actions":related}
+    const ranked = direct.sort((a,b)=>rank(a)-rank(b)).concat(related);
+    const destination = action => action.setting ? "Settings" : action.section==="Files and tools" ? "Panel" :
+      action.section || "Keyboard shortcuts";
+    const sections = phrase ? {"Best match":ranked.slice(0,1), ...Object.groupBy(ranked.slice(1),destination)}
                             : Object.groupBy(direct, action => action.section);
     runnable = Object.values(sections).flat();
     list.replaceChildren(...Object.entries(sections).filter(([,items])=>items.length).map(([scope,items]) => {
       const group = section(scope);
+      if (phrase) group.firstElementChild.append(" · "+(scope==="Best match" ? destination(items[0]) : items.length));
       group.append(...items.map(action => commandOption(action,terms)));
       return group;
     }));
@@ -471,7 +491,8 @@
     if (!runnable.length && reasons.length) input.setAttribute("aria-describedby",reasons.join(" "));
     else input.removeAttribute("aria-describedby");
     if (!keepSelection) list.scrollTop = 0;
-    by("commandStatus").textContent = runnable.length || blocked.size ? "" : "No matching actions.";
+    by("commandStatus").textContent = !runnable.length && !blocked.size ? "No matching actions." :
+      phrase && runnable.length ? runnable.length+(runnable.length===1 ? " action" : " actions") : "";
     if (!runnable.length && !blocked.size && /^[a-z]{4,24}$/.test(phrase)) {
       // Only offer a single insertion, deletion, substitution or transposition.
       const close=word=>{
