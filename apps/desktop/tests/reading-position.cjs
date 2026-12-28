@@ -144,6 +144,9 @@ module.exports=async function verifyReadingPosition(executablePath) {
     assert.match(await page.locator("#passagesSelected").innerText(),/1 hidden/);
     await page.locator("#reviewPassages").click();
     assert.ok(await page.locator("#bookmarkSearch").isHidden());
+    assert.ok(await page.locator("#passageOrder").isHidden());
+    assert.ok(await page.locator("#passageQuestions").isVisible());
+    assert.match(await page.locator("#passageSummary").innerText(),/1 selected/);
     assert.ok((await page.locator("#passageReview pre").textContent()).endsWith(passage));
     await page.locator("#backToPassages").click();
     assert.equal(await page.locator("#bookmarkSearch").inputValue(),"no matching saved passage");

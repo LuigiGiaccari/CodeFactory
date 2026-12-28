@@ -35,10 +35,24 @@ module.exports = async function checkApplicationMenu(app, page) {
   });
   try {
     const picker = settings.getByRole("combobox",{name:"Settings category"});
+    const tabs=settings.locator("#settingsCategories button");
+    await page.waitForFunction(()=>innerWidth===560);
+    assert.deepEqual(await tabs.evaluateAll(items=>[items.length,new Set(items.map(item=>item.offsetTop)).size]),[4,1]);
+    assert.ok(await updatesCategory.isVisible() && await picker.isHidden());
+    // Simulate translated labels that no longer fit in the compact row.
+    const first=tabs.first(), label=await first.textContent();
+    await updatesCategory.focus();
+    await first.evaluate(button=>button.textContent=button.textContent.repeat(8));
     await picker.waitFor();
     assert.equal(await picker.inputValue(),"settingsUpdates");
-    const compact=await settings.boundingBox();
+    assert.ok(await picker.evaluate(el=>document.activeElement===el));
     await picker.selectOption("settingsAppearance");
+    await first.evaluate((button,label)=>button.textContent=label,label);
+    await updatesCategory.waitFor();
+    assert.equal(await page.evaluate(()=>document.activeElement.value),"settingsAppearance");
+    await updatesCategory.click();
+    const compact=await settings.boundingBox();
+    await settings.locator('#settingsCategories [value="settingsAppearance"]').click();
     const full=await settings.boundingBox();
     assert.ok(Math.abs(compact.height-full.height)<1 && Math.abs(compact.y-full.y)<1,"Settings keeps its footprint across categories");
     const themes = settings.getByRole("group",{name:"Theme",exact:true});
@@ -70,7 +84,7 @@ module.exports = async function checkApplicationMenu(app, page) {
     assert.equal(await themes.getByRole("radio",{checked:true}).inputValue(),other);
     await themes.getByRole("radio",{checked:true}).press("ArrowLeft");
     await page.waitForFunction(value=>document.documentElement.dataset.theme === value,original);
-    await picker.selectOption("settingsUpdates");
+    await updatesCategory.click();
     const close = await settings.getByRole("button",{name:"Close settings"}).boundingBox();
     assert.ok(close && close.y >= 0 && close.y + close.height <= 480);
   } finally {

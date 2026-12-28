@@ -2,6 +2,15 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const {jobFailureTarget} = require("../../editor/media/turn-timeline.js");
 const {workFailureExcerpt,tableGroupStarts} = require("../media/transcript.js");
+const {promptDifference}=require("../media/prompt-history.js");
+
+test("adjacent matching prompts emphasize just the differing token",()=>{
+  const first="Please check sensor 18 at the western pier.";
+  const diff=promptDifference(first,first.replace("18","9"));
+  assert.equal(first.slice(diff.start,diff.start+diff.length),"18");
+  assert.equal(promptDifference(first,first),undefined);
+  assert.equal(promptDifference(first,first.replace("sensor 18","gauge 17")),undefined);
+});
 
 test("table separators mark only adjacent groups with the same repeated qualifiers",()=>{
   assert.deepEqual(tableGroupStarts(["Id","A (old)","A (new)","B (old)","B (new)"]),[3]);

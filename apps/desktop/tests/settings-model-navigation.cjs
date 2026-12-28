@@ -14,11 +14,14 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   await openSettings("mcpSettings");
   await page.locator("#mcpAdd:enabled").waitFor();
   assert.ok(await page.locator("#settingsDialog").isHidden());
+  const profile=await page.locator("#settingsProfile").textContent();
+  assert.equal(await page.locator("#mcpProfile").textContent()," · "+profile);
   await page.locator("#mcpDialog").getByRole("button",{name:"Back to settings"}).click();
   await page.locator("#settingsDialog").waitFor();
   assert.ok(await active(page.locator("#mcpSettings")));
   await openSettings("mcpSettings");
   await page.locator("#mcpAdd:enabled").click();
+  assert.equal(await page.locator("#mcpProfile").textContent()," · "+profile);
   const name = page.locator("#mcpName"), badge = page.locator("#mcpUnsaved");
   assert.ok(await badge.isHidden());
   assert.ok(await page.locator("#mcpAddArg").evaluate(button=>{

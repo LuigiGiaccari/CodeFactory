@@ -69,7 +69,10 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   assert.equal(await history.locator(".side-status-icon").count(),1);
   assert.ok(await history.locator(".side-open-here .side-status-icon").isVisible());
   await history.locator(".side-review-marker").waitFor();
-  await history.locator(".side-chat-meta time").waitFor();
+  const updated=history.locator(".side-chat-meta time");
+  await updated.waitFor({state:"attached"});
+  assert.ok((await history.getAttribute("aria-description")).includes(await updated.getAttribute("title")),
+    "The update time stays available when chat state occupies the metadata row");
   assert.equal(await page.locator("#sideHierarchy .side-session-list .side-title").count(),1);
   assert.notEqual(await history.evaluate(el=>getComputedStyle(el).boxShadow),"none");
   const sidebarWidth = () => page.locator("#workspaceSidebar").evaluate(side=>side.clientWidth);
@@ -135,7 +138,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     const activity=page.locator("#sideAttentionReview");
     await clickTool(page,"#reviewActivity");
     assert.ok(await page.locator("#sideGroups").isHidden(),"Review replaces the normal chat list");
-    const review=activity.getByRole("list",{name:"Ready for review"});
+    const review=activity.getByRole("list",{name:"Completed replies"});
     await review.locator(".attention-review").nth(1).waitFor();
     assert.deepEqual(await review.locator(".attention-workspace").allTextContents(),[path.basename(workspace)]);
     assert.equal(await review.locator(".attention-open small").count(),0);
@@ -313,7 +316,9 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     const pinned = peer.locator("#sidePinnedList").getByRole("button",{name:invoiceTitle,exact:true});
     await pinned.waitFor();
     assert.equal(await pinned.getAttribute("aria-current"),"true");
-    await pinned.locator(".side-chat-meta time").waitFor();
+    const pinnedTime=pinned.locator(".side-chat-meta time");
+    await pinnedTime.waitFor({state:"attached"});
+    assert.ok((await pinned.getAttribute("aria-description")).includes(await pinnedTime.getAttribute("title")));
     const layout = await pinned.evaluate(button=>{
       const title=button.querySelector(".side-title"), bounds=title.getBoundingClientRect();
       const meta=button.querySelector(".side-chat-meta").getBoundingClientRect();
@@ -435,6 +440,18 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   }
   try {
     await page.locator("#sideBrowser").click();
+    await page.locator("#sideBrowserHint").waitFor();
+    await page.locator("#chat").evaluate((chat,url)=>{
+      const article=document.createElement("article");
+      article.className="chat-turn";
+      article.id="sampleLink";
+      article.append(conversationWebLink(url),conversationWebLink(url));
+      chat.append(article);
+    },base+"/first");
+    await page.locator("#sideBrowserLinks button").filter({hasText:"/first"}).waitFor();
+    assert.deepEqual(visits,[]);
+    await page.locator("#sampleLink").evaluate(article=>article.remove());
+    await page.locator("#sideBrowserLinks button").filter({hasText:"/first"}).waitFor({state:"detached"});
     await page.locator("#sideAddress").fill(base+"/first");
     await page.locator("#sideGo").click();
     await eventually(async()=> (await webPage(base+"/first"))?.title==="First");
@@ -481,15 +498,16 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     const timestamp=datedRow.locator("time");
     await conversationDivider.press("End");
     await timestamp.waitFor();
-    await conversationDivider.press("Home");
-    await timestamp.waitFor();
     assert.ok(await timestamp.evaluate(stamp=>{
       const time=stamp.getBoundingClientRect(), meta=stamp.parentElement.getBoundingClientRect();
       const compact=stamp.closest(".side-chat-compact");
       if (compact && (compact.querySelector(".side-title").getBoundingClientRect().right > time.left+1 ||
         !compact.getAttribute("aria-description").includes(stamp.title))) return false;
       return time.left >= meta.left-1 && time.right <= meta.right+1 && time.bottom <= meta.bottom+1;
-    }),"The timestamp fits beside the title at minimum sidebar width");
+    }),"The timestamp fits beside the title when there is room");
+    await conversationDivider.press("Home");
+    assert.ok(await timestamp.isHidden(),"Minimum sidebar width gives preference to title and status");
+    assert.ok((await datedRow.getAttribute("aria-description")).includes(await timestamp.getAttribute("title")));
     const dateHelp=page.getByRole("tooltip").filter({hasText:"Updated "+await timestamp.getAttribute("title")});
     await datedRow.focus();
     await dateHelp.waitFor();

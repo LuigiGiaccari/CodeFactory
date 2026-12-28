@@ -5,6 +5,14 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(require.resolve("../media/file-tabs.js"),"utf8");
 
+test("Compound file endings survive tree and tab truncation",()=>{
+  const extension=vm.runInNewContext(source+"\nfileExtension");
+  for (const suffix of [".test.ts",".spec.mjs",".d.ts",".tar.gz",".json"]) {
+    assert.equal(extension("reconcile-invoices"+suffix)[0],suffix);
+  }
+  for (const name of [".gitignore","README","README."]) assert.equal(extension(name),undefined);
+});
+
 function openWindow(storage,comparison) {
   const document = {createElement:()=>({
     dataset:{}, children:[], setAttribute(name,value) { this[name]=value; },

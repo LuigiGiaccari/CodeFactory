@@ -66,6 +66,15 @@ module.exports = async function verifyProjects(app,page,home) {
   }));
   await menu.getByRole("menuitem",{name:"Search project chats…"}).click();
   assert.ok(await page.locator("#projectChatSearch").evaluate(input=>document.activeElement===input));
+  assert.equal(await pane.locator("#projectSearchTab").getAttribute("aria-selected"),"true");
+  await pane.locator("#projectSearchTab").press("ArrowLeft");
+  assert.equal(await pane.locator("#projectFolderTab").getAttribute("aria-selected"),"true");
+  assert.ok(await pane.locator("#projectMultiChat").isVisible());
+  assert.equal(await folders.locator("li").count(),2);
+  assert.ok(await folders.evaluate(ul=>ul.lastElementChild.getBoundingClientRect().bottom<=
+    document.getElementById("sideHierarchy").getBoundingClientRect().bottom+1));
+  await pane.locator("#projectSearchTab").click();
+  assert.ok(await page.locator("#projectChatSearch").evaluate(input=>document.activeElement===input));
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1180,720));
   await page.waitForFunction(()=>innerWidth===1180);
   assert.ok(await page.locator("#projectSearchFilters").isHidden());
@@ -389,7 +398,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#sideAttentionFilter").selectOption("complete");
   assert.equal(await attention.locator("#sideNextDecision").isVisible(),false);
   assert.ok(await attention.locator("#sideWaiting").isHidden());
-  await attention.getByRole("list",{name:"Ready for review"}).waitFor();
+  await attention.getByRole("list",{name:"Completed replies"}).waitFor();
   assert.ok(await page.locator("#sideGroups").isHidden());
   await page.locator("#sideFilterToggle").click();
   const queueFilter=page.locator("#sideQueueFilter"), queueQuery=page.locator("#sideSessionFilter");

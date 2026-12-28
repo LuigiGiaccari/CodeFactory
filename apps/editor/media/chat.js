@@ -6,7 +6,24 @@ function adoControls(by,post,confirmDiscard) {
   let baseline, lastField, removedName;
   const undo=by("adoUndoDefaults");
   const repositoryFields=["adoCollection","adoProject","adoRepository"].map(by);
+  function requiredFields() {
+    const hint=by("adoRequired");
+    if (!hint) return;
+    const missing=[];
+    const name=by("adoName").value.trim();
+    if (!name || (!saved.value && rows.some(row=>row.name===name))) missing.push("Name");
+    try {
+      const url=new URL(collection.value);
+      if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash)
+        missing.push("Collection URL");
+    } catch {missing.push("Collection URL");}
+    if (by("adoAuth").value==="pat" && !/^[a-z_]\w{0,127}$/i.test(token.value.trim())) missing.push("PAT variable name");
+    if (!by("adoVersion").value.trim()) missing.push("API version");
+    hint.textContent=missing.length ? "Required · "+missing.join(", ") : "";
+    hint.hidden=!missing.length;
+  }
   function updateStatus() {
+    requiredFields();
     status.textContent=baseline && snapshot()!==baseline ? "Unsaved changes" : "";
   }
   form.addEventListener("input",event=>{
@@ -66,6 +83,7 @@ function adoControls(by,post,confirmDiscard) {
   }
   const collectionHint=by("adoCollectionHint"),tokenHint=by("adoTokenHint");
   function showHints() {
+    requiredFields();
     checkName();
     collectionHint.hidden=tokenHint.hidden=true;
     tokenHint.replaceChildren();
@@ -1136,6 +1154,10 @@ function customizationControls(by,post,estimateDraft,desktop) {
       const limited=items.filter(item=>!item.instructions).length;
       if (field==="all" && limited) by("resourceCount").textContent+=" · "+limited+" metadata only";
       by("resourceClear").hidden=!filtered;
+      if (filtered) {
+        const visible=shown.filter(item=>!item.disabled);
+        by("resourceCount").textContent+=" · "+visible.length+" shown · All requires clearing filters";
+      }
       const batch=lastSwitch();
       by("resourceUndo").hidden=!batch;
       by("resourceUndo").textContent=batch?.name ? "Undo · "+batch.name : "Undo switches ("+(batch?.ids.length || 0)+")"+(batch?.query ? " · "+batch.query.slice(0,30) : "");
@@ -4459,15 +4481,16 @@ function workflowUI(by,post) {
       if (!by("rulesDialog").open || (m.rulesTicket!==undefined && m.rulesTicket!==rulesTicket) || (m.inspectedPath!==undefined && m.inspectedPath!==requestedPath)) return;
       const caption=by("rulesScope");
       if (caption) {
-        caption.textContent=m.lookup ? m.lookup.name+(m.lookup.exists?" · Exists":" · Missing · Inherits from "+(m.lookup.parent==="."?"workspace root":m.lookup.parent)) : requestedPath ? "For "+requestedPath : "For current conversation";
-        caption.hidden=false;
+        caption.textContent=m.lookup ? m.lookup.name+(m.lookup.exists?" · Exists":" · Missing · Inherits from "+(m.lookup.parent==="."?"workspace root":m.lookup.parent)) : requestedPath;
+        caption.hidden=!caption.textContent;
+        by("rulesSourceCount").textContent="("+m.sources.length+")";
       }
       if (m.folder && by("rulesFolder")) {
         const crumb=by("rulesFolder");
         crumb.hidden=false;
         crumb.title=m.folder;
         crumb.textContent="Workspace  /  "+(m.folder.split(/[\\/]/).filter(Boolean).at(-1) || m.folder);
-        by("rulesPath").placeholder="Current conversation · enter a relative path to inspect";
+
       }
       by("ruleSources").replaceChildren(...m.sources.map((source,index)=>{
         const item=document.createElement("li");

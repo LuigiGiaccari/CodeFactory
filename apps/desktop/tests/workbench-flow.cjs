@@ -182,6 +182,19 @@ module.exports = async function verifyWorkbench(app, page) {
   await tabs.nth(0).locator('[data-status="waiting"]').waitFor();
   assert.deepEqual(await visibleSymbols(),["waiting","failed","stopped"]);
   assert.match(await tabs.nth(3).getAttribute("aria-label"),/Reviewed$/);
+  await showTabs([{sessionId:"a",outcome:"complete",draft:true},{sessionId:"b",outcome:"complete"},{},{}]);
+  await tabs.nth(0).locator('[data-status="draft"]').waitFor();
+  await page.locator("#switchConversationTab").click();
+  const picker=page.locator("#tabChoices");
+  assert.equal(await picker.locator(".review-marker").count(),2);
+  assert.equal(await picker.locator('[aria-label*="Needs review"] > .tab-choice-row').count(),2);
+  assert.ok(await picker.locator(".tab-choice-row").first().locator('[data-status="draft"]').isVisible());
+  assert.equal(await picker.locator(".tab-choice-row strong").evaluateAll(nodes=>
+    new Set(nodes.map(name=>name.getBoundingClientRect().left)).size),1);
+  await page.locator("#tabQuery").fill("refunds");
+  assert.equal(await picker.locator(".review-marker").count(),1);
+  await page.keyboard.press("Escape");
+  if (await picker.isVisible()) await page.keyboard.press("Escape");
   await showTabs();
   await statusTabs.first().waitFor({state:"detached"});
   await app.evaluate(({BrowserWindow})=>{
@@ -218,6 +231,18 @@ module.exports = async function verifyWorkbench(app, page) {
   // At 560px the three chat tabs should fit when they have the strip to themselves.
   const preview=page.locator('#sideFileTabs [role=tab][data-pinned="false"]');
   if (await preview.count()) {
+    for (const width of [500,560,800]) {
+      await app.evaluate(({BrowserWindow},width)=>BrowserWindow.getAllWindows()[0].setContentSize(width,560),width);
+      await page.waitForFunction(width=>innerWidth===width,width);
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      assert.ok(await strip.evaluate(bar=>{
+        const hidden=bar.querySelectorAll(":scope > span[hidden]").length;
+        const overflow=document.querySelector("#switchConversationTab .tab-overflow");
+        return bar.scrollWidth<=bar.clientWidth && bar.querySelector('[aria-selected="true"]')?.offsetWidth>0 &&
+          overflow.textContent===(hidden ? "+"+hidden : "");
+      }),"Whole tabs and an accurate overflow count at "+width);
+      assert.ok(await preview.isVisible());
+    }
     await preview.click();
     await page.locator("#sideCloseFile").click();
     await preview.waitFor({state:"detached"});
@@ -309,8 +334,10 @@ module.exports = async function verifyWorkbench(app, page) {
     return !stamp.offsetWidth && row.getAttribute("aria-description").includes(stamp.title);
   }),"The selected title can use the timestamp space while the full time remains in contextual help");
   const heights=await rows.evaluateAll(items=>items.map(row=>row.getBoundingClientRect().height));
-  assert.ok(heights.every(height=>height===heights[0] && height>=34 && height<=36),
-    "Selecting a chat must not change its row height");
+  assert.ok(heights.slice(0,sidebarSuffixes.length).every(height=>height===heights[0] && height>=34 && height<=36),
+    "Selecting a chat must keep single-line rows equally high");
+  assert.ok(heights.slice(sidebarSuffixes.length).every(height=>height>=34 && height<=52),
+    "Ambiguous titles can occupy at most a second line");
   assert.equal(await rows.locator(".side-title-prefix:visible").count(),0,
     "The compact sidebar keeps the distinctive title visible on every row");
   assert.ok(await rows.evaluateAll(items=>{

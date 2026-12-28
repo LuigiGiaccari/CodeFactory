@@ -152,10 +152,14 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   await page.locator("#sideNextLines:enabled").click();
   await page.waitForFunction(()=>document.getElementById("sideFilePreview").value.startsWith("const total129 ="));
   const prompt=page.locator("#prompt"), initialDraft=await prompt.inputValue();
+  const stripTop=async()=>(await page.locator("#centralTabs").boundingBox()).y;
+  const readerTabsTop=await stripTop();
   await back.click();
   await prompt.fill("Review the selected ledger lines.");
+  assert.equal(await stripTop(),readerTabsTop,"Returning to chat preserves the tab strip's position");
   await tab(ledger).click();
   await search.waitFor();
+  assert.equal(await stripTop(),readerTabsTop,"Opening the preview preserves the tab strip's position");
   await preview.focus();
   const location=await preview.evaluate(node=>{
     const start=node.value.indexOf("const total139");

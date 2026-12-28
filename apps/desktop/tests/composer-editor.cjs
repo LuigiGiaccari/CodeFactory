@@ -259,8 +259,12 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await page.locator("#promptReplaceAll").innerText(),"No changes");
     assert.ok(await page.locator("#promptReplaceAll").isDisabled());
     await page.locator("#promptReplacement").fill("");
-    assert.equal(await page.locator("#promptReplace").textContent(),"Delete match");
-    assert.equal(await page.locator("#promptReplaceAll").textContent(),"Delete 2 matches");
+    assert.equal(await page.locator("#promptReplace").textContent(),"Delete one");
+    assert.equal(await page.locator("#promptReplaceAll").textContent(),"Delete all (2)");
+    await page.locator("#promptPreview").click();
+    assert.ok(await page.locator("#promptReplaceAll").isVisible());
+    assert.equal(await prompt.inputValue(),ports);
+    await page.locator("#promptPreview").click();
     await page.locator("#promptReplacement").fill("socket");
     await page.locator("#promptPreview").click();
     assert.equal(await page.locator("#promptChanges input").count(),2);
