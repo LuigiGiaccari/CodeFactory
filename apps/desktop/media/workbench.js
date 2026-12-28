@@ -2515,7 +2515,9 @@ function setupPermissionLayout(by) {
     const trigger = by(id);
     const panel = trigger.popoverTargetElement;
     panel.addEventListener("click", event => {
-      if (!panel.matches(":popover-open") || !event.target.closest("button")) return;
+      // Copy confirms in place and leaves the conversation ID available.
+      const action=event.target.closest("button");
+      if (!panel.matches(":popover-open") || !action || action.id==="copyConversationId") return;
       panel.hidePopover();
       trigger.focus({ preventScroll: true });
     }, { capture: true });

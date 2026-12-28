@@ -124,7 +124,7 @@ async function checkComposerLayout(app, page) {
       if (size[0]===1180) {
         const id=await page.locator("#conversationRef").getAttribute("title");
         await menu.getByRole("button",{name:"Copy full conversation ID"}).press("Enter");
-        await menu.locator("#copyIdStatus").getByText("Copied",{exact:true}).waitFor();
+        await menu.locator("#copyIdStatus").filter({hasText:/^Copied$/}).waitFor();
         assert.equal(await app.evaluate(({clipboard})=>clipboard.readText()),id);
         assert.equal(await page.locator("#conversationRef").innerText(),"#"+id.slice(0,8));
         await actions.focus();
