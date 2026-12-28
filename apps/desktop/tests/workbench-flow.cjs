@@ -214,14 +214,23 @@ module.exports = async function verifyWorkbench(app, page) {
   await strip.locator(".close-background-tab").first().waitFor();
   assert.deepEqual(await tabs.evaluateAll(items=>items.map(tab=>tab.offsetWidth)),widths,
     "Revealing the background close button must not shift tab labels");
+  // The earlier transcript test leaves a file preview in the shared strip.
+  // At 560px the three chat tabs should fit when they have the strip to themselves.
+  const preview=page.locator('#sideFileTabs [role=tab][data-pinned="false"]');
+  if (await preview.count()) {
+    await preview.click();
+    await page.locator("#sideCloseFile").click();
+    await preview.waitFor({state:"detached"});
+  }
+  assert.equal(await page.locator("#centralTabs [role=tab]").count(),3);
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(560,560));
-  await page.waitForFunction(()=>innerWidth===560);
-  await page.waitForFunction(()=>Array.from(document.querySelectorAll("#openConversationTabs [data-short]"))
-    .some(node=>node.dataset.short.includes("maintenance") || node.dataset.short==="Maintenance"));
+  await page.waitForFunction(()=>innerWidth===560 && document.querySelector('#openConversationTabs [data-id="12"] [data-short]'));
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   assert.ok(await tabs.nth(1).locator("[data-short]").evaluate(node=>{
     const measure=document.createElement("canvas").getContext("2d");
     measure.font=getComputedStyle(node).font;
-    return measure.measureText(node.dataset.short).width<=node.getBoundingClientRect().width+1;
+    return /maintenance/i.test(node.dataset.short) &&
+      measure.measureText(node.dataset.short).width<=node.getBoundingClientRect().width+1;
   }),"The compact maintenance caption is fully visible at 560 px");
   assert.ok(await strip.evaluate(bar=>bar.scrollWidth<=bar.clientWidth));
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1440,900));
