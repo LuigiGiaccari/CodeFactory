@@ -3850,7 +3850,7 @@
     if (treeRepository===selectedRepository) void loadReaderChanges();
   }
   const treeMenu = createTreeMenu(by);
-  let treeClipboard, draftSources=[], draftFiles=[];
+  let treeClipboard, treeEditClosing, draftSources=[], draftFiles=[];
   function offerReconnect({from,to,directory},token) {
     const count=draftSources.filter(path=>path===from || directory && path.startsWith(from+"/")).length;
     if (!token || !count) return;
@@ -3970,6 +3970,11 @@
     }
     async function edit(command,value="",source) {
       const dialog=by("treeEdit"), input=by("treeName"), confirm=by("treeConfirm"), notice=by("treeEditNotice");
+      // A closed dialog becomes hidden before its close event runs. Let the
+      // previous action clean up its listeners and checks before reusing it.
+      if (dialog.open) return;
+      if (treeEditClosing) await treeEditClosing;
+      if (!valid() || dialog.open) return;
       const deleting=command==="delete", origin=by("treeOrigin"), destination=by("treeDestination");
       let verb={copy:"Copy",move:"Move",rename:"Rename",delete:"Move to Trash",newFile:"Create file",newFolder:"Create folder"}[command];
       let renaming=command==="rename";
@@ -4078,8 +4083,8 @@
         },120);
       }
       input.oninput=checkName;
-      const closed=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
       dialog.showModal();
+      treeEditClosing=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
       if (deleting) {
         by("treeCancel").focus();
         summary.hidden=false;
@@ -4211,11 +4216,12 @@
         input.setSelectionRange(0,dot > 0 ? dot : value.length);
         checkName();
       }
-      await closed;
+      await treeEditClosing;
       confirm.onclick=null;
       clearTimeout(timer);
       revision++;
       input.oninput=null;
+      treeEditClosing=undefined;
       if (dialog.returnValue!=="ok" || confirm.disabled || !valid()) return;
       await perform(command,{name:input.value,source,folders,impact,...pathOptions()});
       if (command==="move" && moveTo===undefined) treeClipboard=undefined;

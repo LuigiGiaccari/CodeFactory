@@ -169,6 +169,16 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await edit.waitFor({state:"hidden"});
     await item.press("F2");
     await edit.waitFor();
+    // Reopen before the previous close event arrives, as can happen with
+    // Escape followed by F2 in a background or busy window. The handler
+    // validating the new name must survive cleanup of the previous dialog.
+    await item.evaluate(row=>new Promise(resolve=>{
+      const dialog=document.getElementById("treeEdit");
+      dialog.addEventListener("close",()=>resolve(),{once:true});
+      dialog.close();
+      row.dispatchEvent(new KeyboardEvent("keydown",{key:"F2",code:"F2",bubbles:true,cancelable:true}));
+    }));
+    await edit.waitFor();
     assert.deepEqual(await edit.locator("#treeName").evaluate(input=>[input.selectionStart,input.selectionEnd]),[0,5]);
     assert.ok(await edit.locator("#treeConfirm").isDisabled());
     assert.ok(await edit.locator("#treeDestination").isHidden());
