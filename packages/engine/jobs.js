@@ -85,6 +85,24 @@ export function jobActions(home, activeTurn, worker=defaultWorker) {
     return {dir,request,state:await snapshot(dir,request)};
   }
   return {
+    async checkJobFolder({workspace,folder}) {
+      if (!workspace) throw Error("Choose a workspace.");
+      const root=await fs.realpath(workspace);
+      try {
+        await jobDirectory(root,folder);
+        return {};
+      } catch (error) {
+        const parts=folder.split(/[\\/]/).filter(Boolean);
+        while (parts.length) {
+          parts.pop();
+          try {
+            const parent=await jobDirectory(root,parts.join("/"));
+            return {error:error.message,parent:parent.folder || "."};
+          } catch { /* Continue up to a usable directory. */ }
+        }
+        return {error:error.message};
+      }
+    },
     async startJob(input) {
       const {root,session,parent} = await scope(input);
       checkMode(session);

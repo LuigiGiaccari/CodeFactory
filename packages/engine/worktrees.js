@@ -461,7 +461,7 @@ export function worktreeActions({home, config={}, now=Date.now}) {
           return {name,sha,subject:subject.slice(0,100)};
         });
       }
-      if (!head) return {...result,error:"Make an initial commit in the primary checkout before creating a worktree."};
+      if (!head) return {...result,initialCommitRequired:true,error:"Make an initial commit in the primary checkout before creating a worktree."};
       try {
         result.base=await resolveWorktreeBase({root,base:head},baseRef);
         if (typeof title==="string") {

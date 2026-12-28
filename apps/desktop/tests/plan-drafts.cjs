@@ -56,7 +56,10 @@ module.exports = async function planDrafts(page,home,original,reviewed) {
   assert.equal(await fs.readFile(savedPath,"utf8"),competingEdit);
   assert.equal(await field.inputValue(),recovered);
   await dialog.getByRole("button",{name:"Review latest saved plan"}).click();
+  await dialog.locator("#planOriginal summary").click();
   await dialog.locator("#planText").filter({hasText:"Another window reviewed"}).waitFor();
+  assert.ok(await dialog.locator("#savePlan").isDisabled());
+  await dialog.locator("#planMine").click();
   assert.equal(await field.inputValue(),recovered);
   await page.keyboard.press("Escape");
   await leave.getByRole("button",{name:"Save and close"}).click();

@@ -562,3 +562,37 @@ input.resource-switch:checked { background:var(--accent,var(--vscode-button-back
 #memoryNotices { max-height:6rem; overflow:auto; overflow-wrap:anywhere; font-size:.9em }
 #memoryNotices > div { padding:.25em 0 }
 #memoryNotices button { margin-inline-start:.35em }
+
+#planComparison,#planChecklist,#planNotes:not([hidden]),#restartContext,#lessonChanges { margin:.6em 0; overflow-wrap:anywhere }
+#planLines,#planChecklist,#planNoteText,#restartQuestion,#restartAnswer p,#ruleSources pre,#restartNext { white-space:pre-wrap; overflow:auto; overflow-wrap:anywhere; max-height:min(22vh,14em);user-select:text }
+#planNoteText { max-height:60vh }
+#planLines > *,#planChecklist label { display:block; padding:.25em }
+#planLines del,#lessonChanges del { background:rgba(222,60,55,.2) }
+#planLines ins,#lessonChanges ins { background:rgba(30,170,98,.24) }
+#planChecklist input { margin-inline-end:.4em }
+#planOriginal summary,#ruleSources summary,#restartAnswer summary,#lessonHistory summary {cursor:pointer}
+#lessonDetail {white-space:pre-wrap; overflow-wrap:anywhere}
+#lessonRemedy { resize:vertical;min-height:4.5em;font:inherit }
+#lessonForm .tools {display:flex;flex-wrap:wrap;gap:.4em}
+#restartContext p { margin:.4em 0 }
+#restartAnswer summary { white-space:normal }
+#jobSplitPreview {white-space:pre-wrap;overflow-wrap:anywhere}
+#jobArgs > div {flex-wrap:wrap}
+#jobArgs label {min-width:9em}
+#jobArgs button {padding-inline:.5em}
+#ruleSources pre {font-size:.95em}
+
+
+#mailQuote { margin:.4em 0; padding:.45em; border-left:3px solid currentColor;overflow-wrap:anywhere;white-space:pre-wrap }
+#mailDraftItems > div,#mailFilters {display:flex;align-items:center;gap:.4em;flex-wrap:wrap;margin:.4em 0}
+#mailDraftItems > div > :first-child {flex:1;min-width:9em;overflow-wrap:anywhere;white-space:normal;text-align:left}
+#mailFilters select,#mailFilters input {min-width:0;max-width:100%;flex:1 1 10em}
+#mailFilters small {flex-basis:100%}
+#mailDraftCount {cursor:pointer}
+#mailText[aria-invalid=true]+* {font-weight:bold}
+
+#treeTitle {font:inherit;width:100%; min-height:2em; max-height:9em; resize:vertical;box-sizing:border-box}
+#treeFilter:not([hidden]),#treeSearch:not([hidden]) {display:flex;flex-wrap:wrap;gap:.45em;align-items:center;margin:.45em 0}
+#treePath,#treeNeedle {flex:1;min-width:8em}
+#treeFullTitle,#treeCreateDestination {white-space:pre-wrap;user-select:text;overflow-wrap:anywhere}
+#treeFullTitle:empty {display:none}

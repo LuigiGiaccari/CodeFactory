@@ -171,15 +171,21 @@ function rankedPage(order, cursor, upper) {
 }
 
 // Accumulate the same recorded calls as the filtered export while scanning
-// the journal. Keep only the page and one subtotal per currency in memory.
+// the journal. Keep the page, currency subtotals and duration counts for an exact median.
 function inferenceTotals(order) {
   const score=order && inferenceMetric(order);
-  const costs=new Map();
+  const costs=new Map(), durations=new Map();
+  let durationMs=0, timed=0;
   const totals={calls:0,failed:0,tokens:0,missingTokens:0,unpriced:0};
   return {
     add(call) {
       if (score && !Number.isFinite(score(call))) return;
       totals.calls++;
+      if (Number.isFinite(call.durationMs) && call.durationMs>=0) {
+        durations.set(call.durationMs,(durations.get(call.durationMs) || 0)+1);
+        durationMs+=call.durationMs;
+        timed++;
+      }
       if (call.status==="failed") totals.failed++;
       const tokens=call.usage?.totalTokens ?? call.usage?.inputTokens+call.usage?.outputTokens;
       if (Number.isFinite(tokens)) totals.tokens+=tokens;
@@ -191,7 +197,15 @@ function inferenceTotals(order) {
       row.estimated ||= source==="estimated";
       costs.set(currency,row);
     },
-    result() {return {...totals,costs:[...costs.values()]};}
+    result() {
+      let median, count=0, lower;
+      for (const ms of [...durations.keys()].sort((a,b)=>a-b)) {
+        count+=durations.get(ms);
+        if (count>=timed/2) lower??=ms;
+        if (count>timed/2) { median=(lower+ms)/2;break; }
+      }
+      return {...totals,costs:[...costs.values()],durationMs,medianMs:median,missingDuration:totals.calls-timed};
+    }
   };
 }
 
@@ -422,6 +436,17 @@ export async function suggestionEntries(session,followup,signal,home) {
 
 // Yield only the records shown in chat. Both paging and search use the raw
 // journal index so links survive segmentation and skipped tool messages.
+// Load recorded output only for an explicit command search. No tools run.
+export async function* recordedCommands(home,manifest,before=Infinity,signal) {
+  const turns=Array.from(terminalTurnsByIndex(manifest)).sort(([a],[b])=>b-a);
+  for (const [index,turn] of turns) {
+    if (!turn.work || index>=before) continue;
+    signal?.throwIfAborted();
+    const [work]=await readPart(home,turn.work.part);
+    if (work.commands?.length) yield {index,commands:work.commands};
+  }
+}
+
 export async function* visibleMessages(home,manifest,before,signal,terminalTurns,first=0) {
   const parts = descriptors(manifest,"messages");
   let end = partCount(parts) + manifest.messages.length;

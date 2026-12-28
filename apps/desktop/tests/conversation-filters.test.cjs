@@ -35,6 +35,17 @@ test("review search keeps line boundaries and copies a matching line only once",
 const {workspaceJumpEntries,workspaceJumpGroups} = require("../media/workspace-navigation.js");
 const {alignDraftLines}=require("../media/drafts.js");
 
+test("Jump lists saved rules with distinguishable scopes and the exact opening identity",()=>{
+  const snapshot={projects:[{id:"north",name:"North pier",sessions:[]}],unassigned:[],archived:[]};
+  const rules=[{id:"one",name:"Shift handoff",projectId:"north",status:"complete"},
+    {id:"two",name:"Shift handoff 2",search:{scope:"archived",query:"cracked"}}];
+  const filters=workspaceJumpEntries(snapshot,[],rules).filter(row=>row.kind==="filter");
+  assert.deepEqual(filters.map(row=>row.row.id),["one","two"]);
+  assert.ok(filters.every(row=>row.group==="Saved filters" && row.search.includes("handoff")));
+  assert.match(filters[0].caption,/North pier/);
+  assert.match(filters[1].caption,/Archived chats.*cracked/);
+});
+
 test("comparing drafts realigns after inserted lines and preserves blank lines",()=>{
   const a=Array.from({length:24},(_,i)=>"Gauge "+i+" ready");
   const b=a.map((line,i)=>i===19 || i===22 ? "Hold "+i : line);

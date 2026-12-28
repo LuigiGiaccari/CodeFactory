@@ -160,6 +160,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
       if (!owner.open || signal.aborted) return false;
       if (!window.promptEdits.resume(row.key,row.edit.index))
         throw Error("This edit is unavailable. Reopen Drafts and try again.");
+      if (row.alternate) by("swapPromptVersion").click();
       return true;
     } finally {
       clearTimeout(timer);
@@ -350,7 +351,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
     const queue=storage.getItem(prefix+key+".pending");
     const files=privateFiles.get(key)?.map(({id,name,path})=>({id,name,path}));
     const saved=isSaved(key);
-    return {text:storage.getItem(prefix+key) || "",files,saved,copyName:saved && savedCopies.get(key).copyName,
+    return {text:storage.getItem(prefix+key) || "",sideQuestion:storage.getItem(prefix+key+".sideQuestion")==="1",files,saved,copyName:saved && savedCopies.get(key).copyName,
       copyKey:saved && savedCopies.get(key).copyName ? savedCopies.get(key).savedKey : undefined,revision:saved ? savedCopies.get(key).revision : undefined,queued:!!queue && queue!=="[]",
       edited:Number(storage.getItem(prefix+key+".edited")) || 0};
   }
@@ -568,7 +569,10 @@ function createDraftBrowser(by,api,storage,showComposer) {
           if (hasLine) area.append("\n");
           hasLine=true;
         }
-        if (!changed.has(i)) {area.append(value);continue;}
+        if (!changed.has(i)) {
+          const line=text("span",value);
+          area.append(line);markers.set(i,line);continue;
+        }
         const span=text("span",value ?? "");
         span.className="changed-line";
         if (value===undefined) {
@@ -608,6 +612,23 @@ function createDraftBrowser(by,api,storage,showComposer) {
       section.append(copyButton);
       copies.append(section);
     }
+    const linked=by("draftScrollLinked");
+    linked.checked=true;
+    for (const [index,pane] of panes.entries()) {
+      pane.area.onscroll=()=>{
+        if (!linked.checked || pane.area.scrollTop===pane.alignedAt) return;
+        const peer=panes[1-index], origin=pane.area.getBoundingClientRect().top;
+        let low=0, high=aligned.length-1;
+        while (low<high) {
+          const mid=(low+high)>>1;
+          if (pane.markers.get(mid).getBoundingClientRect().bottom<origin) low=mid+1;
+          else high=mid;
+        }
+        const offset=pane.markers.get(low).getBoundingClientRect().top-origin;
+        peer.area.scrollTop+=peer.markers.get(low).getBoundingClientRect().top-peer.area.getBoundingClientRect().top-offset;
+        peer.alignedAt=peer.area.scrollTop;
+      };
+    }
     const previous=by("previousDraftDifference"), next=by("nextDraftDifference");
     let current=0;
     function jump(index) {
@@ -623,6 +644,47 @@ function createDraftBrowser(by,api,storage,showComposer) {
         area.scrollTop=selected ? selected.getBoundingClientRect().top-area.getBoundingClientRect().top+area.scrollTop-area.clientHeight/3 : line===undefined ? 0 : area.scrollHeight;
       }
     }
+    const query=by("findDraftCopies"), attachments=by("findDraftFiles"), report=by("draftCopyMatches");
+    let hits=[], at=0;
+    function move(step) {
+      CSS.highlights.delete("draft-current");
+      by("nextCopyMatch").disabled=by("previousCopyMatch").disabled=hits.length<2;
+      if (!hits.length) {report.textContent=query.value ? "No matches" : "";return;}
+      at=(at+step+hits.length)%hits.length;
+      const {group,index,area,side}=hits[at];
+      const range=renderedTextRange(group,group.offsets[index],group.lengths[index]);
+      CSS.highlights.set("draft-current",new Highlight(range));
+      report.textContent=side+" · "+(at+1)+" of "+hits.length;
+      area.scrollIntoView({block:"nearest"});
+      revealTranscriptMatch(area,group,range);
+    }
+    query.value="";
+    attachments.checked=false;
+    query.oninput=attachments.onchange=()=>{
+      at=0;hits=[];
+      const files=by("draftAttachmentComparison");
+      if (attachments.checked && files.querySelector("details")) files.querySelector("details").open=true;
+      const areas=[...copies.querySelectorAll("pre"),...(attachments.checked ? files.querySelectorAll("pre") : [])];
+      if (query.value) areas.forEach((area,i)=>{
+        const side=(i%2 ? "Right" : "Left")+(i>1 ? " file" : " draft");
+        for (const group of renderedTextMatches(area,new RegExp(RegExp.escape(query.value),"giu"),"li",undefined,true))
+          for (let index=0;index<group.offsets.length;index++) hits.push({group,index,area,side});
+      });
+      move(0);
+    };
+    by("nextCopyMatch").onclick=()=>move(1);
+    by("previousCopyMatch").onclick=()=>move(-1);
+    compare.onkeydown=event=>{
+      if (event.key==="Escape" && query.value) {
+        event.preventDefault();event.stopPropagation();
+        query.value="";query.oninput();jump(current);panes[0].area.focus();
+      } else if (event.key==="Enter" && event.target===query) {
+        event.preventDefault();move(event.shiftKey ? -1 : 1);
+      } else if (event.key==="f" && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();event.stopPropagation();query.focus();query.select();
+      }
+    };
+    query.oninput();
     previous.onclick=()=>jump(current-1);
     next.onclick=()=>jump(current+1);
     const name=by("separateDraftName"), keep=by("saveSeparateDraft");
@@ -682,6 +744,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
     jump(0);
   }
   compare.onclose=()=>{
+    CSS.highlights.delete("draft-current");
     ++comparisonId;
     by("draftCopies").replaceChildren();
     by("draftAttachmentComparison").replaceChildren();
@@ -768,10 +831,14 @@ function createDraftBrowser(by,api,storage,showComposer) {
     list.replaceChildren();
     const today=new Date().toDateString();
     let previous,privateCount=0;
-    for (const row of rows) {
+    for (const result of rows) {
+      const row=!result.remote && needle && result.edit?.alternate &&
+        !words.every(term=>result.text.toLowerCase().includes(term)) && words.every(term=>result.edit.alternate.toLowerCase().includes(term))
+        ? {...result,alternate:true,text:result.edit.alternate} : result;
       if ((project.value && project.value!==projectKey(row)) || (folder.value && folder.value!==row.folder)) continue;
       const base=row.title || (row.first ? "New conversation" : "Untitled conversation");
-      const title=row.edit ? "Prompt edit · Turn "+row.edit.number+" · "+base : base;
+      const title=row.edit ? "Prompt edit · Turn "+row.edit.number+(row.alternate ? " · Alternate" : "")+" · "+base :
+        (row.sideQuestion ? "Side question · Read-only · " : "")+base;
       const body=row.text.toLowerCase(), fileNeedle=needle.replaceAll("\\","/");
       const inFile=(file,term)=>file.name.toLowerCase().includes(term) || file.path?.toLowerCase().includes(term);
       const matchesFile=file=>terms(fileNeedle).some(term=>inFile(file,term));
@@ -820,6 +887,10 @@ function createDraftBrowser(by,api,storage,showComposer) {
         button.append(text("span",(start ? "…" : "")+snippet+(start+snippet.length<row.text.length ? "…" : ""),mark));
       }
       button.append(heading,privacy);
+      if (row.originalEditor) {
+        button.classList.add("named-copy");
+        button.prepend(heading);
+      }
       let attachments;
       if (row.files.length) {
         const files=text("small","Files · ");
@@ -828,7 +899,15 @@ function createDraftBrowser(by,api,storage,showComposer) {
         for (const [i,file] of (matching.length ? matching : row.files).entries()) {
           if (i) files.append(", ");
           const hit=needle && matchesFile(file);
-          const label=hit && file.path && !file.name.toLowerCase().includes(fileNeedle) ? file.path : file.name;
+          let label=file.name;
+          if (hit && file.path) {
+            const peers=rows.flatMap(row=>row.files).map(item=>item.path).filter(path=>path && path!==file.path);
+            const parts=file.path.split("/");
+            for (let i=1;i<=parts.length;i++) {
+              label=parts.slice(-i).join("/");
+              if (matchesFile({name:label}) && !peers.some(path=>path===label || path.endsWith("/"+label))) break;
+            }
+          }
           const part=text("bdi",label,hit ? pattern(fileNeedle) : "");
           part.title=file.path || file.name;
           files.append(part);
@@ -852,6 +931,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
             if (!await resumePromptEdit(row,target.targetId,hit)) return;
           } else await api.resumeDraft(target.targetId,hit);
           if (preview.open) preview.close();
+          if (by("tabSwitcher").open) by("tabSwitcher").close();
           dialog.close();
           if (!target.remote) resumeComposer(hit);
         } catch (error) {(preview.open ? by("draftPreviewStatus") : status).textContent=error.message;}
@@ -952,9 +1032,9 @@ function createDraftBrowser(by,api,storage,showComposer) {
       actions.append(inspect);
       if (row.originalEditor) {
         const original=row.originalEditor;
-        const back=text("button","Original editor · "+original.title);
+        const back=text("button","Original editor · "+(original.tab ? "Tab "+original.tab+" · " : "This tab · ")+original.title);
         back.type="button";
-        back.className="draft-save";
+        back.className="original-editor";
         back.onclick=async()=>{
           try {
             await api.resumeDraft(original.targetId);
@@ -1051,6 +1131,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
         }
       }
       li.append(button,actions);
+      if (row.originalEditor) li.append(actions.querySelector(".original-editor"));
       if (attachments) li.append(attachments);
       list.append(li);
     }
@@ -1091,7 +1172,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
         if (row.remote) return row;
         const local=localDraft(row.key);
         return {...row,copyName:local.copyName,copyKey:local.copyKey,revision:local.revision || (!local.text && !local.files && row.revision),
-          private:row.private && !local.saved,queued:local.queued || row.queued,
+          sideQuestion:local.sideQuestion || row.sideQuestion,private:row.private && !local.saved,queued:local.queued || row.queued,
           text:local.text || row.text,files:local.files || row.files,edited:Math.max(local.edited,row.edited)};
       }).filter(row=>row.edit || row.text.trim() || row.files.length || row.queued);
       for (const edit of edits) {
@@ -1139,7 +1220,6 @@ function createDraftBrowser(by,api,storage,showComposer) {
     } catch (error) {if (ticket===generation) status.textContent=error.message;}
   }
   by("findTabDrafts").onclick=()=>{
-    by("tabSwitcher").close();
     tabs.value="all";
     query.value=by("tabQuery").value;
     privacyFilter.ariaPressed="false";

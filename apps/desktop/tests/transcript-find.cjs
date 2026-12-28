@@ -91,7 +91,7 @@ module.exports = async function verifyTranscriptFind(app,page,workspace) {
     await resize([540,505]);
     const drawer=page.locator("#transcriptMatchPanel");
     assert.ok(await chat.evaluate(panel=>panel.clientHeight>0 && getComputedStyle(panel).visibility==="visible"));
-    await page.locator("#transcriptCompact").click();
+    await page.locator('#transcriptCompact[aria-pressed="true"]').waitFor();
     assert.equal(await list.locator("button:visible").count(),1);
     await page.locator("#transcriptCompact").click();
     assert.equal(await field.inputValue(),"Entry ");

@@ -184,6 +184,7 @@ export async function correctLesson(file,input,config) {
         (!platform || item.platform===platform) && (!version || item.version===version));
       if (matching.length>1) throw Error("Several lessons match. Select the specific lesson to correct.");
       [lesson]=matching;
+      if (lesson && input.createOnly) throw Error("A matching lesson already exists. Reopen Project lessons to review it.");
       if (!lesson) {
         lesson={id:randomUUID(),target,symptom,checkKey:target,signature:signature(symptom),
           platform,version,occurrences:0,paths:[],evidence:[],status:"open",remedy:""};

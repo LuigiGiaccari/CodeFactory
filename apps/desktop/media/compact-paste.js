@@ -689,10 +689,12 @@ function compactPasteControls(prompt,list,status,by) {
           if (result.dataset.cell || !article || Number(article.dataset.messageIndex)===source)
             return addQuote(result.dataset.excerpt,source);
           const dialog=by("quoteTarget");
+          const pair=[];
           function choice(button,where,index,text) {
             const turn=Array.from(chat.querySelectorAll('article[data-role="user"]')).filter(el=>Number(el.dataset.messageIndex)<=index).length;
             const label=turn && by("earlier").hidden && !chat.querySelector(".history-gap") ? "turn "+turn : "message "+(index+1);
             const strong=document.createElement("strong");
+            pair.push({index,label,text});
             strong.textContent="Quote "+where+" "+label;
             button.replaceChildren(strong,text);
             button.onclick=()=>{
@@ -700,13 +702,29 @@ function compactPasteControls(prompt,list,status,by) {
               if (Number(result.dataset.index)===source && chat.contains(article)) addQuote(text,index);
             };
           }
-          choice(by("quoteProjectTurn"),chat.projectMatch ? "project" : "search",source,result.dataset.excerpt);
+          choice(by("quoteProjectTurn"),chat.projectMatch && !chat.projectMatch.global ? "project" : "search",source,result.dataset.excerpt);
           const body=range.startContainer.parentElement.closest(".turn-body,pre,code") || range.startContainer.parentElement;
           const prefix=new Range();
           prefix.selectNodeContents(body);
           prefix.setEnd(range.startContainer,range.startOffset);
           const at=prefix.toString().length;
           choice(by("quoteFindTurn"),"Find",Number(article.dataset.messageIndex),body.textContent.slice(Math.max(at-120,0),at+range.toString().length+240));
+          pair.sort((a,b)=>a.index-b.index);
+          const both=by("quoteBothTurns");
+          both.hidden=pair[0].text===pair[1].text;
+          both.textContent="Quote both · "+pair.map(item=>item.label).join(" then ");
+          both.onclick=()=>{
+            dialog.close();
+            if (Number(result.dataset.index)!==source || !chat.contains(article) || prompt.readOnly || prompt.disabled) return;
+            const value=(display ? "\n\n" : "")+pair.map(item=>"> "+item.label+"\n"+item.text.replace(/^/gm,"> ")).join("\n\n")+"\n";
+            if (text().length+value.length>limit) {
+              status.textContent="The two quotes exceed the draft limit.";
+              return;
+            }
+            prompt.focus();
+            prompt.setSelectionRange(display.length,display.length);
+            if (!document.execCommand("insertText",false,value)) status.textContent="Could not insert both quotes.";
+          };
           by("quoteCancel").onclick=()=>dialog.close();
           dialog.showModal();
           return;

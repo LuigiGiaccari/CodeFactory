@@ -1,4 +1,4 @@
-function conversationInsights(by,post,estimateDraft,desktop,appendFinding) {
+function conversationInsights(by,post,estimateDraft,desktop,appendFinding,drafts) {
   const dialog = by("insightsDialog"), detail = by("responseDetail");
   const format = number => Number.isFinite(number) ? number.toLocaleString() : "Unavailable";
   const percent = ratio => ratio.toLocaleString(undefined,{style:"percent",maximumFractionDigits:1});
@@ -347,8 +347,38 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding) {
   budgetButton.onclick = () => openUsage(true);
   openButton.disabled = false;
   by("closeInsights").onclick = () => dialog.close();
-  detail.onchange = () => post("setResponseDetail",{value:detail.value});
+  const scope=desktop && by("detailScope");
+  const valid=value=>["compact","default","detailed"].includes(value);
+  let scopedKey, shared="compact";
+  function selectDetail(key,from) {
+    if (!scope) return;
+    scopedKey=key && key+".responseDetail";
+    if (from && scopedKey && from!==key) {
+      const previous=drafts.read(from+".responseDetail");
+      if (valid(previous) && !drafts.read(scopedKey)) drafts.save(scopedKey,previous);
+      drafts.save(from+".responseDetail","");
+    }
+    const value=scopedKey && drafts.read(scopedKey);
+    scope.disabled=!key;
+    scope.value=valid(value) ? "chat" : "all";
+    detail.value=valid(value) ? value : shared;
+  }
+  if (scope) scope.onchange=()=>{
+    if (!scopedKey) return;
+    if (scope.value==="chat") drafts.save(scopedKey,detail.value);
+    else {
+      drafts.save(scopedKey,"");
+      detail.value=shared;
+    }
+    estimateDraft();
+  };
+  detail.onchange=()=>{
+    if (scope && scope.value==="chat" && scopedKey) scope.onchange();
+    else post("setResponseDetail",{value:detail.value});
+  };
   return {
+    selectDetail,
+    detailOverride:()=>scope && scopedKey && scope.value==="chat" ? {detailOverride:detail.value} : {},
     estimate(value) { estimate=value; render(); },
     receive(message) {
       gitReview(message);
@@ -362,7 +392,8 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding) {
       if (message.type === "cost") cost=message.cost;
       if (message.type === "workflowState") compact=message.state?.compaction;
       if (message.type === "ready" || message.type === "responseDetail") {
-        detail.value=message.responseDetail ?? message.value ?? "compact";
+        shared=message.responseDetail ?? message.value ?? "compact";
+        if (!scope || scope.value!=="chat") detail.value=shared;
         if (message.type === "responseDetail") estimateDraft();
       }
       if (message.type === "ready") budgetButton.disabled=!message.canEditConversationBudget;
@@ -799,6 +830,29 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     const line=requestedLocation?.id===item.id && requestedLocation.value===pathFilter.value ? requestedLocation.line : undefined;
     const last=line ? requestedLocation.last : undefined;
     const requested=n=>line && n>=line && n<=last;
+    // Git headers include unchanged context. Pair replacements on the new
+    // side and give deletion-only runs an explicit insertion point.
+    function editLocations() {
+      const result=[];
+      for (const {index,patch} of item.parts) {
+        let at,removed=0;
+        for (const text of patch.split("\n")) {
+          const header=/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))?/.exec(text);
+          if (header) at=Number(header[1])+(header[2]==="0"?1:0);
+          else if (at && text[0]==="-") removed++;
+          else if (at && text[0]==="+") {
+            result.push({index,at:at++});
+            removed=0;
+          } else if (at && text[0]===" ") {
+            if (removed) result.push({index,at,removed});
+            removed=0;
+            at++;
+          }
+        }
+        if (removed) result.push({index,at,removed});
+      }
+      return result;
+    }
     const actions=document.createElement("div"), estimate=document.createElement("span"), full=document.createElement("button");
     const prioritize=document.createElement("button"), patch=document.createElement("pre");
     actions.className="git-priority";
@@ -881,7 +935,8 @@ function gitReviewControls(by,post,appendFinding,desktop) {
         tools.className="git-reader-tools";
         count.setAttribute("role","status");
         const lines=Array.from(patch.children);
-        let hits=[], active=0, outgoing=false;
+        let hits=[], active=0, outgoing=false, hiddenHits=0;
+        const hiddenLabel=()=>hiddenHits?" · "+hiddenHits+" hidden":"";
         function showAllLines() {
           for (const node of lines) {
             node.hidden=false;
@@ -894,17 +949,24 @@ function gitReviewControls(by,post,appendFinding,desktop) {
           active=(active+step+hits.length)%hits.length;
           hits[active].setAttribute("aria-current","true");
           hits[active].scrollIntoView({block:"center"});
-          count.textContent=(active+1)+" of "+hits.length;
+          const index=Number(hits[active].parentElement.dataset.hunk);
+          count.textContent=(active+1)+" of "+hits.length+hiddenLabel();
+          matching.hidden=false;
+          matching.textContent="Go to matching hunk "+(index+1)+" · "+
+            (excluded.includes(index)?"Omitted":selectedParts.has(index)?"Included":"Deferred");
+          matching.onclick=()=>panel.restore(index);
         }
         function find() {
           showAllLines();
-          hits=[];active=0;
+          hits=[];active=hiddenHits=0;
+          matching.hidden=true;
           const term=findBar.hidden?"":search.value.toLowerCase();
           for (const node of lines) {
             node.hidden=outgoing && !node.hasAttribute("data-included");
-            if (node.hidden || !term || !node.hasAttribute("data-old") ||
+            if (!term || !node.hasAttribute("data-old") ||
                 scope.value && !node.classList.contains(scope.value)) continue;
             const source=node.textContent, lower=source.toLowerCase();
+            if (node.hidden) {hiddenHits+=lower.split(term).length-1;continue;}
             let from=0;
             const content=document.createDocumentFragment();
             for (let i=lower.indexOf(term);i>=0 && hits.length<10000;i=lower.indexOf(term,from)) {
@@ -916,7 +978,9 @@ function gitReviewControls(by,post,appendFinding,desktop) {
             }
             if (from) node.replaceChildren(content,source.slice(from));
           }
-          count.textContent=term?"No matches":"";
+          count.textContent=term?"No matches"+hiddenLabel():"";
+          previousHit.disabled=nextHit.disabled=!hits.length;
+          reveal.hidden=!hiddenHits;
           move(0);
         }
         const include=action(tools,"Included only",()=>{
@@ -931,8 +995,10 @@ function gitReviewControls(by,post,appendFinding,desktop) {
           find();
         });
         findBar.append(search,scope,count);
-        action(findBar,"Previous",()=>move(-1));
-        action(findBar,"Next",()=>move(1));
+        const previousHit=action(findBar,"Previous",()=>move(-1));
+        const nextHit=action(findBar,"Next",()=>move(1));
+        const reveal=action(findBar,"Reveal omitted matches",()=>{include.click();search.focus();});
+        const matching=action(findBar,"Go to matching hunk",()=>{});
         const dismiss=action(findBar,"Close Find",()=>{
           findBar.hidden=true;
           find();
@@ -1091,26 +1157,44 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       label.append(box,code);
       return label;
     }));
-    if (desktop && !active && typeof requestAnimationFrame==="function") {
+    if (desktop && (line || !active) && typeof requestAnimationFrame==="function") {
       requestAnimationFrame(()=>{
         if (parts.hidden || !parts.isConnected) return;
         const located=parts.querySelector("[data-location]");
         if (last>line && requestedLocation?.value===pathFilter.value && requestedLocation?.id===item.id) {
-          const changed=new Set();
-          for (const part of item.parts) {
-            let at;
-            for (const text of part.patch.split("\n")) {
-              const header=/^@@ -\d+(?:,\d+)? \+(\d+)/.exec(text);
-              if (header) at=Number(header[1]);
-              else if (at && (text[0]==="+" || text[0]===" ")) {
-                if (requested(at) && text[0]==="+") changed.add(at);
-                at++;
-              }
-            }
-          }
+          const edits=editLocations().filter(edit=>requested(edit.at));
+          const changed=edits.filter(edit=>!edit.removed);
+          const included=changed.filter(edit=>selectedParts.has(edit.index)).length;
+          const omitted=changed.filter(edit=>excluded.includes(edit.index)).length;
+          const removed=edits.reduce((sum,edit)=>sum+(edit.removed||0),0);
           const hint=document.createElement("div");
           hint.className="git-location";
-          hint.textContent="Lines "+line+"–"+last+" · "+changed.size+" of "+(last-line+1)+" added or replaced in "+item.scope;
+          hint.textContent="Lines "+line+"–"+last+" · "+changed.length+" of "+(last-line+1)+" added or replaced in "+item.scope+
+            " · "+included+" included · "+omitted+" omitted · "+(changed.length-included-omitted)+" deferred"+
+            (removed?" · "+removed+" deletions at insertion points":"");
+          const matching=new Set(edits.map(edit=>edit.index));
+          const skip=item.parts.filter(part=>!matching.has(part.index)).map(part=>part.index);
+          const previous=requestedLocation.restore;
+          if (previous || matching.size) {
+            const limit=document.createElement("button");
+            limit.type="button";
+            limit.textContent=previous?"Restore previous selection":"Preview matching hunks only";
+            if (!previous) hint.append(" · Would omit "+skip.length+" of "+item.parts.length+" hunks in this patch and all other patches. ");
+            limit.onclick=()=>{
+              if (previous) {
+                requestedLocation.restore=undefined;
+                omissions.clear();
+                for (const [id,choice] of previous.choices) omissions.set(id,choice);
+                preview(previous.ids);
+              } else {
+                requestedLocation.restore={ids:selected(),choices:new Map(omissions)};
+                if (skip.length) omissions.set(item.id,{stamp:item.stamp,excluded:skip,keys:item.parts.map(part=>[part.index,part.key])});
+                else omissions.delete(item.id);
+                preview([item.id]);
+              }
+            };
+            hint.append(" ",limit);
+          }
           actions.after(hint);
         }
         if (line && !located && requestedLocation?.line===line && requestedLocation.id===item.id) {
@@ -1122,12 +1206,12 @@ function gitReviewControls(by,post,appendFinding,desktop) {
             (location.total ? "Lines 1–"+location.total : "Empty file");
           else {
             note.textContent="Line "+line+" unchanged · "+item.scope+" · ";
-            const anchors=item.parts.map(({index,text})=>({index,at:Number(/^@@ -\d+(?:,\d+)? \+(\d+)/.exec(text)?.[1])}));
+            const anchors=editLocations();
             for (const [label,target] of [["Previous change",anchors.filter(a=>a.at<line).at(-1)],["Next change",anchors.find(a=>a.at>line)]]) {
               if (!target) continue;
               const button=document.createElement("button");
               button.type="button";
-              button.textContent=label+" · "+target.at;
+              button.textContent=label+" · "+(target.removed?"Deleted before ":"")+target.at;
               button.onclick=()=>{
                 const node=parts.querySelector('[data-index="'+target.index+'"]');
                 node.focus();
@@ -1418,6 +1502,26 @@ function gitReviewControls(by,post,appendFinding,desktop) {
           run.focus();
         };
         status.append(" ",keep," ",accept);
+        for (const row of promoted) {
+          const item=m.files.find(file=>file.id===row.id);
+          const details=document.createElement("details"), summary=document.createElement("summary");
+          summary.textContent="Inspect "+row.scope+" · "+row.fullPath;
+          details.append(summary);
+          if (item?.parts) {
+            const patch=document.createElement("pre");
+            const included=new Set(item.includedParts);
+            patch.textContent=item.parts.filter(part=>included.has(part.index)).map(part=>part.patch).join("\n");
+            patch.tabIndex=0;
+            patch.className="review-patch";
+            details.append("~"+item.aloneTokens.toLocaleString()+" input tokens alone",patch);
+            details.open=true;
+          } else details.ontoggle=()=>{
+            if (!details.open || !details.isConnected) return;
+            expandFile=row.id;
+            preview(selected());
+          };
+          status.append(details);
+        }
       }
     }
     if (m.files.some(item=>item.resetHunks)) {
@@ -1764,6 +1868,12 @@ function inferenceHistory(by,desktop) {
     for (const group of totals.costs) details.push((group.estimated ? "≈ " : "")+group.currency+" "+
       group.amount.toLocaleString(undefined,{maximumSignificantDigits:6}));
     if (totals.unpriced) details.push(number(totals.unpriced)+" unpriced");
+    if (Number.isFinite(totals.medianMs)) {
+      const seconds=ms=>(ms/1000).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:3})+" s";
+      details.push("Summed call time "+seconds(totals.durationMs),"median "+seconds(totals.medianMs));
+    }
+    if (totals.missingDuration) details.push(number(totals.missingDuration)+" missing duration");
+    text.title="Recorded call times are added together and can overlap. Elapsed conversation time may differ.";
     text.textContent=details.join(" · ");
   }
   let rankStart,rankedCount,rankPrevious,ledgerSize,currencyList;
@@ -1804,6 +1914,21 @@ function inferenceHistory(by,desktop) {
   }
   function tokens(call) { return number(numericTokens(call)); }
   let baseline, onSelectionChange, showPercentage=false, folded=false, swapCall, swapping;
+  let showTokenDetails=false, comparingFailure;
+  const marked=new Map();
+  function markControls(call) {
+    const action=by("markForExport");
+    action.hidden=!call;
+    action.setAttribute("aria-pressed",String(marked.has(call?.index)));
+    action.textContent=(marked.has(call?.index) ? "Unmark" : "Mark for export")+(marked.size ? " · "+marked.size : "");
+    action.title="Add or remove this call from the set available under Export calls";
+    action.onclick=()=>{
+      if (marked.has(call.index)) marked.delete(call.index);
+      else marked.set(call.index,call);
+      compare(call);
+      onSelectionChange?.();
+    };
+  }
   function compare(call) {
     const pin=by("pinCall"), comparison=by("callComparison");
     pin.hidden=!call && !baseline;
@@ -1815,8 +1940,21 @@ function inferenceHistory(by,desktop) {
       baseline=baseline ? undefined : call;
       compare(call); editActions(); onSelectionChange?.();
     };
+    if (desktop) markControls(call);
     for (const bar of chart.children) {
-      if (baseline && Number(bar.dataset.index)===baseline.index) {
+      const index=Number(bar.dataset.index);
+      if (desktop && chart.dataset.layout==="rows") {
+        const labels=[baseline?.index===index && "Pinned",selected===index && "Selected",marked.has(index) && "Marked"].filter(Boolean);
+        bar.querySelector(".call-role")?.remove();
+        if (labels.length) {
+          const label=document.createElement("small");
+          label.className="call-role";
+          label.textContent=labels.join(" · ");
+          bar.firstElementChild.append(label);
+        }
+        bar.setAttribute("aria-label",[bar.title,"Tokens "+bar.children[3].textContent,...labels].join(" · "));
+      }
+      if (baseline && index===baseline.index) {
         bar.dataset.pinned="true";
         bar.setAttribute("aria-description","Pinned for comparison");
       } else if (bar.dataset.pinned) {
@@ -1892,6 +2030,17 @@ function inferenceHistory(by,desktop) {
       change.tabIndex=0;
     }
     row("Tokens",tokens(baseline),tokens(call),delta(numericTokens(baseline),numericTokens(call)),relative(numericTokens(baseline),numericTokens(call)));
+    if (desktop && showTokenDetails) {
+      // Cache counts describe portions of recorded input. They are never added to it.
+      for (const [label,key] of [["Recorded input","inputTokens"],["Output","outputTokens"],
+          ["Cache read","cachedInputTokens"],["Cache write","cacheWriteTokens"]]) {
+        const a=baseline.usage?.[key], b=call.usage?.[key];
+        row(label,number(a),number(b),delta(a,b),relative(a,b));
+      }
+      const uncached=item=>item.tokenMix?.inputReported ? item.tokenMix.input : undefined;
+      const a=uncached(baseline), b=uncached(call);
+      row("Uncached input",number(a),number(b),delta(a,b),relative(a,b));
+    }
     const values=[baseline.durationMs,call.durationMs];
     const seconds=values.some(ms=>ms>=1000);
     const precision=seconds ? 3 : 0;
@@ -1943,7 +2092,18 @@ function inferenceHistory(by,desktop) {
       swap.textContent="Swap calls";
       swap.title=outsideFilter(baseline) ? "Open the pinned call temporarily outside this filter" : "Make the selected call the baseline";
       swap.onclick=()=>swapCall(call,baseline);
-      actions.append(toggle,swap,copy,toggleFold());
+      const tokens=document.createElement("button");
+      tokens.type="button";
+      tokens.id="compareCallTokens";
+      tokens.textContent=showTokenDetails ? "Hide token details" : "Token details";
+      tokens.title="Cache reads, writes and uncached input break down recorded input. Missing counts remain unreported.";
+      tokens.setAttribute("aria-expanded",String(showTokenDetails));
+      tokens.onclick=()=>{
+        showTokenDetails=!showTokenDetails;
+        compare(call);
+        by("compareCallTokens").focus();
+      };
+      actions.append(toggle,swap,copy,toggleFold(),tokens);
       comparison.append(actions);
     }
     const outside=outsideFilter(baseline);
@@ -2043,7 +2203,7 @@ function inferenceHistory(by,desktop) {
     by("revealCall").hidden=true;
     by("callNotice").textContent="";
     by("revealCall").onclick=null;
-    lookup=pendingPin=filteredPages=swapping=retaining=undefined;
+    lookup=pendingPin=filteredPages=swapping=retaining=comparingFailure=undefined;
     by("filterSelectionNotice").textContent="";
   }
   function showDestination(temporary=false) {
@@ -2130,6 +2290,10 @@ function inferenceHistory(by,desktop) {
         pendingPin=undefined;
       }
       compare(call);
+      const success=by("compareSuccess");
+      success.hidden=call?.status!=="failed";
+      success.title=call?.model ? "Find the first later successful call on "+call.model+". It may be a different request." : "A recorded model is required";
+      success.disabled=!call?.model;
       by("currentCall").textContent=call ? "Selected #"+call.index : "";
       onSelectionChange?.();
       const position=page.indexOf(call), ranked=!!order.value;
@@ -2292,7 +2456,10 @@ function inferenceHistory(by,desktop) {
     buttons[next].click();
   };
   return {
-    location(key) { if (key!==activeKey) {baseline=undefined;folded=false;} activeKey=key; },
+    location(key) { if (key!==activeKey) {baseline=undefined;folded=false;marked.clear();} activeKey=key; },
+    markedIds() { return [...marked.keys()].sort((a,b)=>a-b); },
+    hiddenMarks() { return [...marked.values()].filter(outsideFilter).length; },
+    clearMarks() { marked.clear();compare(page.find(item=>item.index===selected)); },
     selectedCall() { return selected; },
     baselineIndex() { return baseline?.index; },
     exportLabel(pinned) {
@@ -2406,6 +2573,16 @@ function inferenceHistory(by,desktop) {
           } else if (order.value ? delta>0 : delta<0) fetchPage(earlier,"stepOlder");
           else fetchPage(nextPageCursor(),"stepNewer");
         }
+        by("compareSuccess").onclick=()=>{
+          clearLookup();
+          const source=page.find(call=>call.index===selected);
+          const note=by("callNotice");
+          if (selected>=ledgerSize) { note.textContent="No later calls recorded."; return; }
+          comparingFailure=source;
+          lookup=selected;
+          note.textContent="Looking for a later success on "+source.model+"…";
+          fetchPage(ledgerSize-100*Math.floor((ledgerSize-selected-1)/100),"locate");
+        };
         by("previousCall").onclick=()=>step(-1);
         by("nextCall").onclick=()=>step(1);
         function jumpTo(index) {
@@ -2471,6 +2648,7 @@ function inferenceHistory(by,desktop) {
         views.set(activeKey,{...remember(),priorFailures});
         if (views.size>100) views.delete(views.keys().next().value);
       }
+      marked.clear();
       baseline=activeKey=priorFailures=restoring=lastScroll=keep=undefined;
       clearJump();
       showTotals();
@@ -2482,6 +2660,7 @@ function inferenceHistory(by,desktop) {
     },
     filterError(message) { loadingFilter=false;draw();by("inferencePage").textContent=message; },
     lookupFailed() {
+      if (comparingFailure) { clearLookup();by("callNotice").textContent="Could not check later calls. Try again.";return; }
       pendingPin=filteredPages=swapping=undefined;
       if (lookup) by("callNotice").textContent="Call number outside the recorded history.";
     },
@@ -2501,8 +2680,25 @@ function inferenceHistory(by,desktop) {
     },
     locate(m,fetchPage) {
       if (!lookup) return;
-      const call=m.inferences?.find(row=>row.index===lookup);
       const note=by("callNotice"), reveal=by("revealCall");
+      const source=comparingFailure;
+      if (source) {
+        const next=m.inferences?.find(row=>row.index>source.index && row.status==="success" && row.model===source.model);
+        if (!next && m.requestedBefore<ledgerSize) {
+          fetchPage(Math.min(ledgerSize,m.requestedBefore+100),"locate");
+          return;
+        }
+        comparingFailure=undefined;
+        if (!next) {
+          lookup=undefined;
+          note.textContent="No later successful call recorded for "+source.model+".";
+          return;
+        }
+        baseline=source;
+        folded=false;
+        lookup=next.index;
+      }
+      const call=m.inferences?.find(row=>row.index===lookup);
       if (!call) { pendingPin=undefined; note.textContent="No individual record for #"+lookup+"."; return; }
       const blocked=[selector.value && modelKey(call.model)!==selector.value && "model",
         failedOnly && call.status!=="failed" && "failed calls"].filter(Boolean);
@@ -2521,7 +2717,11 @@ function inferenceHistory(by,desktop) {
           by("usageFilters").textContent=by("usageFilters").dataset.scope;
         chart.querySelector('[aria-pressed=true]')?.scrollIntoView({block:"nearest"});
       };
-      if ((swapping && outsideFilter(call)) || (!blocked.length && !order.value && !selector.value && !failedOnly)) reveal.onclick();
+      if (source) {
+        reveal.onclick();
+        note.textContent="Next success on "+source.model+" after #"+source.index+" · May be a different request.";
+        by("callComparison").scrollIntoView({block:"nearest"});
+      } else if ((swapping && outsideFilter(call)) || (!blocked.length && !order.value && !selector.value && !failedOnly)) reveal.onclick();
       else if (!blocked.length && !order.value) {
         // Keep only cursors while seeking a page in the current filtered
         // chronology. Install the new page and its navigation together.
@@ -2713,7 +2913,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     const kind=saved?.kind || "matching";
     const index=history.selectedCall(), pinned=history.baselineIndex();
     const pair=pinned && index && index!==pinned;
-    const unavailable=kind!=="matching" && (!index || index!==saved.index ||
+    const unavailable=kind==="marked" ? !history.markedIds().length : kind!=="matching" && (!index || index!==saved.index ||
       kind==="compared" && (!pair || pinned!==saved.pinned));
     return {kind,index,pinned,pair,unavailable};
   }
@@ -2733,13 +2933,17 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     by("comparedCallName").textContent="Compared calls"+(pair ? " #"+pinned+" and #"+index :
       !pinned ? " · Pin a call first" : " · Select a different call");
     by("exportCallScope").hidden=kind!=="matching" || unavailable;
-    for (const choice of ["matching","single","compared"]) by(choice+"CallExport").checked=!unavailable && kind===choice;
+    for (const choice of ["matching","single","compared","marked"]) by(choice+"CallExport").checked=!unavailable && kind===choice;
     by("singleCallExport").disabled=!index;
     by("comparedCallExport").disabled=!pair;
-    const n=kind==="single" ? 1 : kind==="compared" ? 2 : count;
+    const marked=history.markedIds(), hidden=history.hiddenMarks();
+    by("markedCallLabel").hidden=by("clearMarkedCalls").hidden=!marked.length;
+    by("markedCallName").textContent="Marked calls · "+marked.length+(hidden ? " ("+hidden+" outside filter)" : "");
+    const n=kind==="single" ? 1 : kind==="compared" ? 2 : kind==="marked" ? marked.length : count;
     const rows=n.toLocaleString()+(n===1 ? " row" : " rows");
     by("exportCallRows").textContent=unavailable ? "Selection changed. Choose which rows to save." :
-      rows+" · "+(kind==="single" ? history.exportLabel(false) : kind==="compared" ?
+      rows+" · "+(kind==="marked" ? "#"+marked.slice(0,8).join(", #")+(marked.length>8 ? "…" : "") :
+        kind==="single" ? history.exportLabel(false) : kind==="compared" ?
         history.exportLabel(true)+" → "+history.exportLabel(false) : ["All matching pages",
           by("inferenceModel").value && by("inferenceModel").selectedOptions?.[0]?.textContent,
           failures && "Failed only",by("inferenceOrder").value && by("inferenceOrder").selectedOptions?.[0]?.textContent
@@ -2754,9 +2958,14 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
   }
   if (desktop) {
     const toggle=by("exportCalls"), options=by("exportCallOptions");
-    for (const choice of ["matching","single","compared"]) by(choice+"CallExport").onchange=()=>{
+    for (const choice of ["matching","single","compared","marked"]) by(choice+"CallExport").onchange=()=>{
       exportScopes.set(exportKey,{kind:choice,index:history.selectedCall(),pinned:history.baselineIndex()});
       if (exportScopes.size>100) exportScopes.delete(exportScopes.keys().next().value);
+      describeExport();
+    };
+    by("clearMarkedCalls").onclick=()=>{
+      history.clearMarks();
+      if (exportScopes.get(exportKey)?.kind==="marked") exportScopes.delete(exportKey);
       describeExport();
     };
     toggle.onclick=describeExport;
@@ -2769,7 +2978,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
         const {kind,index,pinned,unavailable}=exportRows();
         if (unavailable || pending) { describeExport(); return; }
         post("exportInferenceCalls",{conversationKey,format,...(kind==="single" ? {callIndex:index} :
-          kind==="compared" ? {comparedCalls:[pinned,index]} : history.filter())});
+          kind==="compared" ? {comparedCalls:[pinned,index]} : kind==="marked" ? {markedCalls:history.markedIds()} : history.filter())});
       };
     }
   }

@@ -17,6 +17,7 @@ export function createChatHost(api) {
   let promptDrafts = {...api.promptDrafts};
   let draftPermissions, displayedDraftPermissions;
   let responseDetail = "compact";
+  const detailFor=message=>["compact","default","detailed"].includes(message.detailOverride) ? message.detailOverride : responseDetail;
   let draftCustomizations;
   let followups = true, eligibleTurn, suggestionRequest;
   let connectionTest;
@@ -120,7 +121,7 @@ export function createChatHost(api) {
       const instance = await getEngine();
       const refs = message.recalled ? [] : context.references(message.retryAttachments);
       const estimate = await instance.estimateContext({workspace,sessionId,mode,prompt:message.prompt.trim(),
-        responseDetail,customizations:draftCustomizations,sideQuestion:message.sideQuestion === true,contextOnly:message.contextOnly === true,
+        responseDetail:detailFor(message),customizations:draftCustomizations,sideQuestion:message.sideQuestion === true,contextOnly:message.contextOnly === true,
         model:message.model || undefined,profile:message.profile || undefined,attachments:message.recalled ? [] : context.values(message.retryAttachments),
         editorTools:api.editorContext?.tools,listOpenConversations:api.listOpenConversations,signal:controller.signal});
       if (key === conversationKey && !controller.signal.aborted) {
@@ -581,7 +582,7 @@ export function createChatHost(api) {
         if (message.conversationKey !== conversationKey) return;
         restartReview=undefined;
         post("restartPoints",{restartTicket:message.restartTicket,
-          points:await (await getEngine()).restartPoints({workspace,sessionId,includeIndices:true})});
+          points:await (await getEngine()).restartPoints({workspace,sessionId,includeIndices:true,includeMessages:true})});
       } else if (message.type === "forkLatest") {
         if (!sessionId || message.conversationKey !== conversationKey) return;
         const instance = await getEngine();
@@ -658,7 +659,7 @@ export function createChatHost(api) {
         if (sent) {
           const draftKey=locationKey()+"."+scope.sessionId;
           await instance.sendMessage({...scope,to:message.to,text:message.text});
-          post("mailDelivered",{draftKey,to:message.to,text:message.text,ticket:message.ticket});
+          post("mailDelivered",{draftKey,to:message.to,replyId:message.replyId,text:message.text,ticket:message.ticket});
         }
         let result;
         try {
@@ -671,7 +672,12 @@ export function createChatHost(api) {
           result={refreshFailed:true};
         }
         if (key===conversationKey) post("inbox",{...result,ticket:message.ticket,sent});
-      } else if (["jobList","jobStart","jobCancel"].includes(message.type)) {
+      } else if (message.type==="checkJobFolder") {
+      const root=workspace;
+      if (!root || message.conversationKey!==conversationKey) return;
+      const check=await (await getEngine()).checkJobFolder({workspace:root,folder:message.folder});
+      if (workspace===root && message.conversationKey===conversationKey) post("jobFolderCheck",{...check,ticket:message.ticket});
+    } else if (["jobList","jobStart","jobCancel"].includes(message.type)) {
         const monitor=message.monitorTicket!==undefined && message.type!=="jobStart";
         const scope={workspace,sessionId:sessionId || (monitor && activeJobSession)};
         if (monitor && (!scope.sessionId || message.sessionId!==scope.sessionId ||
@@ -699,8 +705,13 @@ export function createChatHost(api) {
         const instance = await getEngine();
         const paths = message.path ? [message.path] : undefined;
         const folder=workspace;
-        const rules=await instance.effectiveRules({workspace:folder,sessionId,paths});
-        if (workspace===folder) post("ruleSources",{...rules,folder,inspectedPath:message.path || ""});
+        const reply={folder,inspectedPath:message.path || "",rulesTicket:message.rulesTicket};
+        try {
+          const rules=await instance.effectiveRules({workspace:folder,sessionId,paths,inspect:true});
+          if (workspace===folder) post("ruleSources",{...rules,...reply});
+        } catch(error) {
+          if (workspace===folder) post("ruleSources",{...reply,sources:[],error:error.message});
+        }
       } else if (message.type === "setMode") {
         if (message.conversationKey && message.conversationKey !== conversationKey) return;
         if (!["act","ask","plan"].includes(message.mode)) throw Error("Choose a conversation mode.");
@@ -712,14 +723,19 @@ export function createChatHost(api) {
       } else if (message.type === "readPlan" || message.type === "savePlan") {
         if (message.conversationKey!==conversationKey) throw Error("Reopen the plan in its conversation.");
         const instance = await getEngine();
-        const text = message.type === "readPlan" ? await instance.readPlan({workspace,sessionId})
+        const text = message.type === "readPlan" ? await instance.readPlan({workspace,sessionId,companion:message.companion})
           : await instance.savePlan({workspace,sessionId,text:message.text,previousText:message.previousText});
         post("plan",{ticket:message.ticket,text});
       } else if (message.type==="exportInferenceCalls" && api.saveCallReport) {
         const key=message.conversationKey;
         if (!workspace || key!==conversationKey) return;
         const filter={model:message.model,failures:message.failures===true,order:message.order};
-        if (message.comparedCalls!==undefined) {
+        if (message.markedCalls!==undefined) {
+          const ids=message.markedCalls;
+          if (!Array.isArray(ids) || !ids.length || new Set(ids).size!==ids.length ||
+              !ids.every(n=>Number.isSafeInteger(n) && n>0)) return;
+          filter.markedCalls=ids;
+        } else if (message.comparedCalls!==undefined) {
           const pair=message.comparedCalls;
           if (!Array.isArray(pair) || pair.length!==2 || pair[0]===pair[1] ||
               !pair.every(n=>Number.isSafeInteger(n) && n>0)) return;
@@ -733,6 +749,7 @@ export function createChatHost(api) {
           const instance=await getEngine();
           const snapshot=await instance.conversationUsageSummary({workspace,sessionId:activeUsageSession || sessionId,filter});
           if (key!==conversationKey || lifetime.signal.aborted) return;
+          if (filter.markedCalls && snapshot.inferences.length!==filter.markedCalls.length) throw Error("Some marked calls are no longer available.");
           if (filter.comparedCalls && snapshot.inferences.length!==2) throw Error("A compared call is no longer available.");
           if (filter.callIndex && snapshot.inferences.length!==1) throw Error("The selected call is no longer available.");
           const csv=message.format==="csv";
@@ -937,12 +954,12 @@ export function createChatHost(api) {
           const fields={workspace:folder,id:message.id,previousUpdatedAt:message.previousUpdatedAt};
           let selected=message.id;
           if (message.type==="lessonCorrect") {
-            const lesson=await instance.correctProjectLesson({...fields,target:message.target,symptom:message.symptom,remedy:message.remedy,confirmed:true});
+            const lesson=await instance.correctProjectLesson({...fields,createOnly:!message.id,target:message.target,symptom:message.symptom,remedy:message.remedy,confirmed:true});
             selected=lesson.id;
           }
           if (message.type==="lessonForget") await instance.forgetProjectLesson(fields);
           const entries=await instance.listProjectLessons({workspace:folder});
-          if (owner===conversationKey) post("projectLessons",{ticket:message.ticket,selected,entries});
+          if (owner===conversationKey) post("projectLessons",{ticket:message.ticket,selected,entries,folder});
           return;
         }
         const fields={workspace:folder,scope:message.scope,id:message.id,text:message.text,applyMode:message.applyMode,
@@ -1122,6 +1139,15 @@ export function createChatHost(api) {
         const [items,checkoutBranch,checkoutRoot]=await Promise.all([instance.worktrees({workspace:baseWorkspace}),
           instance.checkoutBranch?.({workspace}),instance.checkoutRoot?.({workspace:baseWorkspace})]);
         post("worktrees",{items,active:tree?.id,checkoutBranch,checkoutRoot,workspace,actions,notice});
+      } else if (message.type === "previewReportTranscript") {
+        if (!workspace || !sessionId || message.conversationKey!==conversationKey) return;
+        const key=conversationKey, ticket=message.ticket;
+        try {
+          const preview=await (await getEngine()).reportConversation({workspace,sessionId,previewTranscript:true});
+          if (key===conversationKey) post("reportTranscript",{...preview,conversationKey:key,ticket});
+        } catch {
+          if (key===conversationKey) post("reportTranscript",{conversationKey:key,ticket,error:"Could not preview conversation text. Turn it off to save without it."});
+        }
       } else if (message.type === "troubleshooting") {
         if (message.conversationKey !== conversationKey) return;
         draftIssueRepository = undefined;
@@ -1162,6 +1188,7 @@ export function createChatHost(api) {
           sessionId,
           description: message.description.trim(),
           includeTranscript: message.includeTranscript === true,
+          ...(message.transcriptRevision && {transcriptRevision:message.transcriptRevision}),
         });
         reportPath = report.path;
         reportId = report.reportId;
@@ -1322,7 +1349,7 @@ export function createChatHost(api) {
             },
             mode: message.type==="executePlan" ? "act" : mode,
             actPermissions:await permissionsForNewTurn(instance),
-            responseDetail,
+            responseDetail:detailFor(message),
             executePlan: message.type==="executePlan",
             attachments: queuedFiles ? queuedFiles.values(refs) : usesAttachments ? context.values(retryAttachments) : [],
             attachmentHeadings: queuedFiles ? queuedFiles.receiptHeadings(refs) : usesAttachments ? context.receiptHeadings(retryAttachments) : undefined,

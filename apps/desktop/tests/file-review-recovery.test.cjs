@@ -59,3 +59,40 @@ test("queued and current excerpt plans agree on line order and exclusions across
   assert.deepEqual(result.ranges[0].excluded,[5]);
   assert.equal(picks[0].line,7);
 });
+
+test("Quick Open preserves names and does not combine through an unchecked line",()=>{
+  assert.equal(quickLocation("west–pier/one.txt: 2 – 4, 5 – 6"),"west–pier/one.txt:2-4,5-6");
+  const parts=quickRanges("one.txt:2-4,5-6,7,8")[4];
+  assert.deepEqual(combineAdjacent(parts,new Set([2,7,8])),[{first:2,last:4},{first:5,last:6},{first:7,last:8}]);
+});
+
+test("CSV reports the physical start of incompatible records",()=>{
+  const issues=[];
+  csvRecords('name,number\n"west\npier",5\nmissing',(line,reason)=>issues.push([line,reason]));
+  assert.deepEqual(issues,[[4,"Expected 2 columns, found 1"]]);
+});
+
+test("Changed selections retain literal, case and whole-word constraints",()=>{
+  const {revisionMatches}=require("../media/file-text-search.js");
+  const lines=["alert.value","ALERTxvalue","ALERT.value2","éALERT.value","ALERT.value!"];
+  assert.deepEqual(revisionMatches(lines,{term:"ALERT.value",matchCase:true,wholeWord:true}),[4]);
+  assert.deepEqual(revisionMatches(lines,{term:"ALERT.value",wholeWord:true}),[0,4]);
+  assert.deepEqual(revisionMatches(lines,{term:"ALERT.value",matchCase:true}),[2,3,4]);
+});
+
+test("Diff coordinates target new lines on replacements and distinct edits across hunks",()=>{
+  const {diffCoordinates}=require("../media/project-diffs.js");
+  const hunks=[{source:["@@ -12,2 +12,2 @@"," hello","-world","+moon"]},{source:["@@ -25,1 +25,2 @@"," earth","+mars"]}];
+  assert.deepEqual(diffCoordinates(hunks,{first:13,last:13}),[{index:0,number:13,position:3,text:"moon"}]);
+  assert.deepEqual(diffCoordinates(hunks,{first:12,last:27}).map(x=>x.number),[13,26]);
+});
+
+test("Formatting counts follow aligned lines and compact replacements keep the edit",()=>{
+  const {hiddenFormatting,compactReplacement}=require("../media/file-compare.js");
+  const result=hiddenFormatting({before:["x\r\n","a \n","b\n","c \r\n"],after:["a\n","b\r\n","c\n"],
+    changes:[{oldStart:0,oldEnd:1,newStart:0,newEnd:0}]});
+  assert.deepEqual([result.spaces,result.endings,result.both],[1,1,1]);
+  const padding="z".repeat(90);
+  assert.match(compactReplacement(padding+"123"+padding,padding+"456"+padding),/^… .*123.* …$/);
+  assert.equal(compactReplacement("old","new"),undefined);
+});

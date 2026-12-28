@@ -213,6 +213,11 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     assert.equal(await address.inputValue(),senderId);
     assert.equal(await recipient.evaluate(()=>document.activeElement.id),"mailText");
     assert.equal(await text.inputValue(),"");
+    await text.fill("é".repeat(2048));
+    assert.ok(await recipient.locator("#sendMail").isEnabled());
+    await text.fill("é".repeat(2049));
+    assert.ok(await recipient.locator("#sendMail").isDisabled());
+    assert.match(await recipient.locator("#mailLimit").textContent(),/4098/);
     await text.fill("Draft reply to the sender");
     await address.selectOption("");
     assert.equal(await text.inputValue(),"Draft for another conversation");

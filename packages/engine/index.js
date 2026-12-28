@@ -5,7 +5,7 @@ import { decideRoute, decisionCompletion } from "./decision-router.js";
 import { fileTurnFailure, issueReporting, issueRepository, prepareIssue, publishIssue } from "./issues.js";
 import { defaultProfilePath, loadProfile, listModels, modelCatalog, priceTier } from "./profile.js";
 import { affordableOutputTokens, budgetPause, checkedBudget, DEFAULT_CONVERSATION_BUDGET, requestInspector } from "./request-insights.js";
-import { providerReportPath, turnDiagnostics, writeReport } from "./reports.js";
+import { providerReportPath, reportTranscript, turnDiagnostics, writeReport } from "./reports.js";
 import { recordEmptyOutputLimit, recordOperationFailure, recordProviderFailure, safeFallbackDecision, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
 import { maxReportedFinishReasons, safeProviderDetails, safeTransportDiagnostics } from "./provider-details.js";
 import { automaticInputLimit, isModelExcluded, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
@@ -31,7 +31,7 @@ import { jobTools, turnJobTools } from "./agent-jobs.js";
 import { investigationTool, turnInvestigations } from "./investigation.js";
 import {applySemanticRename} from "./semantic-rename.js";
 import { captureEdit, captureEdits, inspectExternalChanges, restartActions, turnPoints } from "./restart.js";
-import { collectRules, focusOn, instructionsChanged, privateRuleFilter, privateToolArguments, rulePaths } from "./rules.js";
+import { collectRules, inspectRulePath, focusOn, instructionsChanged, privateRuleFilter, privateToolArguments, rulePaths } from "./rules.js";
 import fs from "node:fs/promises";
 import { mailActions, pendingMail } from "./mail.js";
 import { attachmentLayout, selection, readSelection, readImage, readWorkspaceImage, turnAttachments, viewImageTool } from "./attachments.js";
@@ -1618,7 +1618,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     return withRouterPriorities(active,orders);
   }
   return {
-    selection, readSelection, readImage, listWorkflows, expandWorkflow, appMemoryGuide,
+    selection, readSelection, readImage, turnAttachments, listWorkflows, expandWorkflow, appMemoryGuide,
     async reviewGit(input) {
       if (input.toolsEnabled===false) throw Error("Workspace tools are disabled for Git review.");
       return withWorktreeRun(home,input.workspace,()=>withActiveSession(home,input.workspace,input.sessionId,async (session,root,save)=>{
@@ -1668,8 +1668,10 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         ? await expandJournal(home,await readManifest(home,workspace,sessionId),["ledger"])
         : {ledger:[],spendingBudget:{...DEFAULT_CONVERSATION_BUDGET}};
       const inferences = [], matching=[];
+      const marked=filter?.markedCalls && new Set(filter.markedCalls);
       const score=filter?.order && inferenceMetric(filter.order);
       for (const [index,entry] of (session.ledger ?? []).entries()) {
+        if (marked && !marked.has(index+1)) continue;
         if (filter?.comparedCalls && !filter.comparedCalls.includes(index+1)) continue;
         if (entry.kind === "import-total" || filter?.callIndex!==undefined && index+1!==filter.callIndex) continue;
         const call=inferenceUsage(entry,index+1);
@@ -1801,11 +1803,12 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         return {defaults,current:next,...(!sessionId && {draftSessionId:session.sessionId})};
       },preferencesHome));
     },
-    async effectiveRules({ workspace, paths, sessionId }) {
+    async effectiveRules({ workspace, paths, sessionId, inspect=false }) {
       const active = paths ?? (sessionId ? (await readManifest(home,workspace,sessionId)).rulePaths : []) ?? [];
       const root = await fs.realpath(workspace || process.cwd());
-      const {sources,truncated} = await collectRules({config,root,paths:rulePaths(active)});
-      return {sources,truncated};
+      const lookup=inspect && paths?.length===1 ? await inspectRulePath(root,paths[0]) : undefined;
+      const {sources,truncated} = await collectRules({config,root,paths:rulePaths(lookup?[lookup.name]:active),inspect});
+      return {sources,truncated,...(lookup && {lookup})};
     },
     async sessionState({ workspace, sessionId }) {
       const root = await fs.realpath(workspace || process.cwd());
@@ -1813,8 +1816,8 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       await inheritProjectRoots(session,root,sessionId);
       return stateOf(home,root,session);
     },
-    async readPlan({ workspace, sessionId }) {
-      return planContents(home, await fs.realpath(workspace || process.cwd()), await readManifest(home, workspace, sessionId));
+    async readPlan({ workspace, sessionId, companion }) {
+      return planContents(home, await fs.realpath(workspace || process.cwd()), await readManifest(home, workspace, sessionId), companion);
     },
     async savePlan({ workspace, sessionId, text, previousText }) {
       if (!sessionId) throw new Error("Select a conversation.");
@@ -1955,12 +1958,13 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       const session = sessionId && await readManifest(home,workspace,sessionId);
       return {repository:issueRepository(config),diagnostics:session && !session.promptDraft ? turnDiagnostics(session) : undefined};
     },
-    async reportConversation({ workspace, sessionId, description, includeTranscript }) {
+    async reportConversation({ workspace, sessionId, description, includeTranscript, previewTranscript, transcriptRevision }) {
       const session = await readSession(home, workspace, sessionId);
       const root = await fs.realpath(workspace || process.cwd());
       const config = await mcpSettings.forWorkspace(root);
       const {privateLines} = await collectRules({config,root,includeProject:false});
-      return writeReport({ home, config, workspace, session, description, includeTranscript, privateLines,cost: conversationCost(session) });
+      if (previewTranscript===true) return reportTranscript({home,config,workspace,session,privateLines});
+      return writeReport({ home, config, workspace, session, description, includeTranscript, transcriptRevision, privateLines,cost: conversationCost(session) });
     },
     async providerReportPath({workspace,sessionId}) {
       return providerReportPath(home,await readManifest(home,workspace,sessionId));

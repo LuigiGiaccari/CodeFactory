@@ -40,6 +40,12 @@ module.exports = async function checkMemoryLevels(page) {
   assert.equal(await list.inputValue(),lessonId);
   assert.match(await lessons.locator("#lessonInfo").textContent(),/Restore the lint fixture configuration/);
   await lessons.getByRole("button",{name:"Forget lesson"}).click();
+  await page.locator("#lessonConfirm[open]").getByText(/fixture lint/).waitFor();
+  await page.locator("#lessonKeep").click();
+  assert.equal(await list.inputValue(),lessonId);
+  assert.match(await lessons.locator("#lessonInfo").textContent(),/Restore the lint fixture configuration/);
+  await lessons.getByRole("button",{name:"Forget lesson"}).click();
+  await page.locator("#lessonCommit").click();
   await finish("Forgetting lesson");
   const remaining=await ids();
   assert.ok(!remaining.includes(lessonId),"Forgotten lesson "+lessonId+" still present among "+remaining.join(", "));

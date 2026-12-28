@@ -581,7 +581,7 @@ async function initialize() {
       const currentProject = settings.projects?.find(item => item.id === chat.projectId());
       const scope = request.scope ?? "folder";
       const matchIn = request.matchIn ?? "all";
-      if (!["all","title","user","assistant"].includes(matchIn)) throw Error("Choose where to match the search text.");
+      if (!["all","title","user","assistant","turn","work"].includes(matchIn)) throw Error("Choose where to match the search text.");
       if (!["all","project","folder","archived","inclusive"].includes(scope) || (scope === "project" && !currentProject))
         throw Error("Choose an available conversation search scope.");
       const locationsToSearch = [];
@@ -1738,7 +1738,7 @@ async function initialize() {
           rows.push({...entry,key,targetId,remote,tab:index+1,edit,private:!edit.saved,edited:edit.edited || 0,files:[],text:""});
         }
         rows.push({...entry,key,targetId,remote,tab:all ? index+1 : undefined,ownerTab:tabsIn(chat.win).indexOf(owner)+1,
-          copyKey:snapshot?.copyKey,
+          copyKey:snapshot?.copyKey,sideQuestion:!!(snapshot?.sideQuestion || saved.get(key)?.sideQuestion==="1"),
           revision:snapshot?.revision || (!snapshot?.text && !snapshot?.files && saved.get(key)?.revision),
           private:owner.secondary && !!snapshot && !snapshot.saved,queued:!!(snapshot?.queued || saved.get(key)?.queued),
           text:snapshot?.text || text,edited:Math.max(snapshot?.edited || 0,edited),
@@ -1923,7 +1923,7 @@ async function initialize() {
     const controller = new AbortController();
     chat.projectSearch = controller;
     try {
-      const flags={matchIn:["title","user","assistant"].includes(options?.matchIn) ? options.matchIn : "all",
+      const flags={matchIn:["title","user","assistant","turn"].includes(options?.matchIn) ? options.matchIn : "all",
         wholeWord:options?.wholeWord===true,allWords:options?.allWords===true,
         sameRow:options?.allWords===true && options.sameRow===true && /\s/.test(query.trim()),archivedOnly:options?.archivedOnly===true};
       const key = JSON.stringify([id,query,scope,flags]);

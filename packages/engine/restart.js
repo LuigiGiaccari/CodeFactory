@@ -351,10 +351,17 @@ export function restartActions(home,preferencesHome=home) {
         return {sessionId:forkId};
       }));
     },
-    async restartPoints({workspace,sessionId,includeIndices=false}) {
-      return turnPoints(await readSession(home,workspace,sessionId)).map(({turn,start,text})=>({
-        turn,text:text.length>160?text.slice(0,159)+"…":text,...(includeIndices && {index:start})
-      }));
+    async restartPoints({workspace,sessionId,includeIndices=false,includeMessages=false}) {
+      const session=await readSession(home,workspace,sessionId), points=turnPoints(session);
+      return points.map(({turn,start,text},i)=>{
+        const point={turn,text:includeMessages || text.length<=160?text:text.slice(0,159)+"…",...(includeIndices && {index:start})};
+        if (includeMessages) {
+          const messages=session.messages.slice(start+1,points[i+1]?.start);
+          point.answer=messages.filter(m=>m.role==="assistant" && !m.sideQuestion && typeof m.content==="string")
+            .map(m=>m.content).join("\n\n");
+        }
+        return point;
+      });
     },
     async previewRestart({workspace,sessionId,turn}) {
       const root=await fs.realpath(workspace || process.cwd());

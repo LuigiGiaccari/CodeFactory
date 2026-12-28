@@ -77,6 +77,9 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
     return tint(2)!==tint(1) && tint(2)===tint(6);
   }),"Selected call has a consistent, distinct column");
   assert.match(await comparison.textContent(),/Pinned #370.*Selected #271.*Tokens.*Duration.*Unknown.*Cost/);
+  await page.locator("#compareCallTokens").click();
+  assert.match(await comparison.textContent(),/Recorded input.*Output.*Cache read.*Cache write.*Uncached input/);
+  await page.locator("#compareCallTokens").click();
   assert.ok(await comparison.locator(".numeric-change").count()>=1);
   assert.ok(await comparison.locator(".category-change").count()>=2);
   await comparison.evaluate(grid=>grid.scrollIntoView({block:"start"}));
@@ -232,6 +235,9 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await bars.first().getAttribute("data-index"),"6");
   await bars.first().click();
   await waitSelected(6);
+  await section.locator("#markForExport").click();
+  assert.match(await bars.first().getAttribute("aria-label"),/Selected · Marked/);
+  await section.locator("#markForExport").click();
   assert.ok(await chart.evaluate(node=>node.scrollHeight>node.clientHeight && getComputedStyle(node).overflowY==="auto"),
     "Ranked rows scroll within the chart, keeping details below them visible");
   await earlier.click();

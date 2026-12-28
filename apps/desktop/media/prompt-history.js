@@ -72,9 +72,17 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     else preview.textContent=value;
     preview.scrollTop=0;
     insert.disabled=!value.trim();
-    insert.textContent=source.value==="reply" ? "Insert reply" : "Insert at cursor";
+    const edited=textOf(item)!==item.original;
+    const lookup=!literal.checked && /^(?:turn\s*#?|#)\s*[1-9]\d*$/i.test(query.value.trim());
+    if (lookup && edited && source.value!=="reply") {
+      const row=by("historyOption-"+selected);
+      if (row) row.lastElementChild.textContent=(source.value==="sent" ? "Sent" : "Edited")+" · "+value.slice(0,180);
+    }
+    sent.hidden=!edited || source.value==="sent";
+    insert.textContent=source.value==="reply" ? "Insert reply" : source.value==="sent" && edited ? "Insert sent wording" :
+      lookup && edited ? "Insert unsent edit" : "Insert at cursor";
     insert.title="Insert the "+(source.value==="reply" ? "visible reply as plain text" : "selected wording")+" at the saved cursor (Ctrl+Enter)";
-    edit.textContent=source.value==="sent" && !sent.hidden ? "Resume unsent edit" : "Edit a copy";
+    edit.textContent=source.value==="sent" && edited ? "Resume unsent edit" : "Edit a copy";
     preview.setAttribute("aria-label",source.selectedOptions[0].textContent);
     fitPreview();
   }
@@ -120,7 +128,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
       row && new Option("Sent prompt","sent"),
       edited && new Option("Unsent edit","edit")
     ].filter(Boolean));
-    if (edited && !reply && (!query.value.trim() || findPrompt(text,query.value.trim().toLowerCase())>=0))
+    if (edited && !reply && (!query.value.trim() || !goToTurn.hidden || findPrompt(text,query.value.trim().toLowerCase())>=0))
       source.value="edit";
     if (row) showPreview(); else preview.textContent="";
     resize.disconnect();
@@ -455,6 +463,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     // Keep requests serial and stop after ten pages even for a sparse query.
     const older=(scan || session).before!==null;
     goToTurn.disabled=!rows.length;
+    goToTurn.onclick=()=>showExchange();
     if (!error && older && !timer && !session.ticket && remainingPages>0 && matches<limit && !(turn && matches)) {
       remainingPages--;
       load(scan);
@@ -476,6 +485,19 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     const single=matches===1 && !older && session.prompts.length===1;
     count.textContent=error || (single ? "1 prompt" : matches ? rows.length+" of "+total(session)+" prompts · Newest first" :
       session.ticket ? "Searching…" : older ? "No matches in the prompts loaded so far." : "No matching prompts.");
+    if (turn && !matches && !session.ticket && !error) {
+      const turns=session.prompts.map(item=>item.number).filter(Number.isSafeInteger);
+      if (!turns.length) return;
+      const nearest=turns.reduce((a,b)=>Math.abs(a-turn)<=Math.abs(b-turn) ? a : b);
+      count.textContent=(older ? "Loaded turns " : "Available turns ")+Math.min(...turns)+"–"+Math.max(...turns)+". No turn "+turn+" in this range.";
+      goToTurn.disabled=false;
+      goToTurn.textContent="Go to nearest · #"+nearest;
+      goToTurn.onclick=()=>{
+        // Keep the original query intact for Search as text.
+        selected=session.prompts.findIndex(item=>item.number===nearest);
+        showExchange();
+      };
+    }
   }
   const match=by("historyMatch"), options=by("historyOptions");
   match.onclick=()=>{
@@ -556,7 +578,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
   more.onclick=()=>{limit+=40;remainingPages=10;refresh();};
   edit.onclick=()=>close(selected);
   insert.onclick=()=>close(selected,source.value==="reply" ? {source:"reply",text:preview.textContent} :
-    source.value==="sent" && !sent.hidden ? "sent" : true);
+    source.value==="sent" ? "sent" : true);
   dialog.addEventListener("keydown",event=>{
     if (event.isComposing || event.defaultPrevented) return;
     if (event.altKey && event.key==="Enter" && (!view.hidden || !quoteRow.hidden)) {

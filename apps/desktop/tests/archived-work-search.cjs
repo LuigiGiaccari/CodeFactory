@@ -405,6 +405,12 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await findLog.fill("check-release");
     assert.equal(await page.locator("#reviewLogCount").innerText(),"1 command · 0 output lines");
     await page.locator("#reviewCommandMatches button").filter({hasText:"check-release"}).waitFor();
+    if (await page.locator("#reviewLogWord").isHidden()) await page.locator("#reviewLogOptions").click();
+    await findLog.fill("scanning");
+    await page.locator("#reviewLogCase").check();
+    assert.equal(await page.locator("#reviewLogCount").innerText(),"No matches");
+    await page.locator("#reviewLogCase").uncheck();
+    assert.equal(await page.locator("#reviewLogCount").innerText(),"1 of 80");
     await findLog.fill("Scan");
     await page.locator("#reviewLogWord").check();
     assert.equal(await page.locator("#reviewLogCount").innerText(),"No matches");
