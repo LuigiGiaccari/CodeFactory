@@ -42,6 +42,11 @@
 :is(#transcriptFind,#promptFind) .ui-icon { flex:none; width:15px; height:15px }
 #transcriptPrevious svg,#promptPrevious svg { transform:rotate(180deg) }
 #transcriptFind:not([hidden]) { width:min(36rem,calc(100% - 16px)); flex-wrap:wrap }
+#quoteTarget {width:min(36rem,90vw);overflow:auto}
+#quoteTarget button:not(#quoteCancel) {display:block;text-align:left;width:100%;margin-block:10px;overflow-wrap:anywhere;white-space:pre-wrap;max-height:27vh;overflow:auto}
+#quoteTarget strong {display:block;margin-bottom:4px}
+#findReadingOrder {color:var(--secondary);font-size:var(--type-meta)}
+@media(max-height:600px){ body:has(#transcriptFind:not([hidden])) #suggestionRow {display:none!important} }
 #transcriptFind #transcriptQuery { min-width:5rem; outline:none }
 #transcriptFind:has(#transcriptQuery:focus) { outline:2px solid var(--focus); outline-offset:-1px }
 #transcriptFind #transcriptShowMatches, #transcriptMatchPanel .transcript-match-tools button {
@@ -236,6 +241,13 @@
 #chat .expanded-table .table-toolbar .table-range { margin-inline-end:0 }
 #chat .expanded-table .table-toolbar .table-step + .table-step { margin-inline-end:auto }
 #chat .expanded-table .table-toolbar .side-small { font:500 var(--type-meta) var(--ui); padding:3px 8px; min-height:26px }
+#chat .table-query-controls, #chat .table-query-options {display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+#chat .table-query-controls {flex-wrap:nowrap;min-width:0}
+#chat .table-query-controls input[type=search] {min-width:60px}
+#chat .table-search [aria-label="Reveal match"], #chat .include-hit-columns {max-width:min(26em,55vw);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#chat .expanded-table th[data-excluded] {text-decoration:line-through}
+#chat .expanded-table th[data-excluded]::before {content:"Excluded · ";font-size:var(--type-meta)}
+#chat .table-record mark {background:Highlight;color:HighlightText}
 #chat .table-search input[type=search] { font:var(--type-control) var(--ui); width:clamp(8rem,22vw,22rem); padding:6px }
 #chat .table-search select { max-width:min(36vw,12rem); padding:5px; font-size:var(--type-control) }
 #chat .table-filter { display:flex; gap:5px; align-items:center; font:var(--type-control) var(--ui); cursor:pointer }

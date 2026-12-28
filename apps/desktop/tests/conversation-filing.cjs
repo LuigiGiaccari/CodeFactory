@@ -111,6 +111,7 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   await action(filteredChat(),"Mark as read");
   await page.locator("#workspaceFilterEmpty").waitFor();
   await page.locator("#workspaceFilterBack").click();
+  await page.getByLabel("Actions for filter Unread in Delivery").click();
   await page.getByRole("button",{name:"Delete filter Unread in Delivery",exact:true}).click();
   await page.getByRole("button",{name:"Unread in Delivery",exact:true}).waitFor({state:"detached"});
   await action(sectionRow(),"Mark as unread");
@@ -140,7 +141,7 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   await hit.waitFor();
   assert.equal(await page.locator("#projectChats li").count(),1);
   assert.equal(await inProject(page).count(),2);
-  assert.match(await hit.innerText(),/2 matches/);
+  assert.match(await hit.innerText(),/1 title · 1 message hit/);
   await hit.click();
   await page.waitForFunction(({id,name})=>document.querySelector("#sessions").value === id &&
     document.querySelector("#activeProjectName").textContent === name,{id:sessionId,name:owner.name});

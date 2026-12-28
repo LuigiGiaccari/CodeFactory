@@ -432,6 +432,33 @@ test("Git attachments persist scoped source metadata and accept only a reviewed 
   assert.deepEqual(panel.values()[0],snapshot("third"));
 });
 
+test("locating missing attachments preserves the original through cancel, invalid paths and a second edit",async()=>{
+  let latest="copy";
+  const posts=[];
+  const panel=contextPanel({async readAttachmentSource(workspace,item){
+    if (item.sourcePath==="old") throw Error("missing");
+    assert.equal(item.sourcePath,"new/report.txt");
+    return {text:latest};
+  }},async()=>{},(type,message)=>posts.push({type,...message}));
+  await panel.selectDraft("ws.saved");
+  await panel.add({kind:"text",name:"old",text:"copy",sourcePath:"old"});
+  const [{id}]=panel.references();
+  const locate=(revision,path="new/report.txt")=>panel.handle({type:"resolveAttachmentSource",id,request:1,locate:path,revision});
+  await locate(undefined,"../outside");
+  assert.equal(posts.at(-1).invalidLocation,true);
+  await locate();
+  assert.equal(posts.at(-1).candidate,"new/report.txt");
+  assert.equal(panel.values()[0].sourcePath,"old");
+  latest="replacement";
+  await locate(posts.at(-1).revision);
+  assert.equal(posts.at(-1).changedAgain,true);
+  assert.equal(panel.values()[0].text,"copy");
+  await locate(posts.at(-1).revision);
+  assert.equal(panel.values()[0].sourcePath,"new/report.txt");
+  assert.equal(panel.values()[0].text,"replacement");
+  assert.notEqual(panel.references()[0].id,id);
+});
+
 test("a slow attachment source cannot publish a warning into another draft",async()=>{
   let finish;
   const posts=[];

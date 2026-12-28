@@ -682,7 +682,35 @@ function compactPasteControls(prompt,list,status,by) {
       if (typeof MutationObserver==="function") new MutationObserver(refreshQuote).observe(result,{attributes:true,attributeFilter:["hidden","data-index","data-excerpt","data-cell"]});
       result.onclick=()=>{
         const existing=currentQuote();
-        if (!existing) return addQuote(result.dataset.excerpt,Number(result.dataset.index));
+        if (!existing) {
+          const source=Number(result.dataset.index);
+          const range=CSS.highlights.get("transcript-current")?.values().next().value;
+          const article=range?.startContainer.parentElement?.closest("article[data-message-index]");
+          if (result.dataset.cell || !article || Number(article.dataset.messageIndex)===source)
+            return addQuote(result.dataset.excerpt,source);
+          const dialog=by("quoteTarget");
+          function choice(button,where,index,text) {
+            const turn=Array.from(chat.querySelectorAll('article[data-role="user"]')).filter(el=>Number(el.dataset.messageIndex)<=index).length;
+            const label=turn && by("earlier").hidden && !chat.querySelector(".history-gap") ? "turn "+turn : "message "+(index+1);
+            const strong=document.createElement("strong");
+            strong.textContent="Quote "+where+" "+label;
+            button.replaceChildren(strong,text);
+            button.onclick=()=>{
+              dialog.close();
+              if (Number(result.dataset.index)===source && chat.contains(article)) addQuote(text,index);
+            };
+          }
+          choice(by("quoteProjectTurn"),chat.projectMatch ? "project" : "search",source,result.dataset.excerpt);
+          const body=range.startContainer.parentElement.closest(".turn-body,pre,code") || range.startContainer.parentElement;
+          const prefix=new Range();
+          prefix.selectNodeContents(body);
+          prefix.setEnd(range.startContainer,range.startOffset);
+          const at=prefix.toString().length;
+          choice(by("quoteFindTurn"),"Find",Number(article.dataset.messageIndex),body.textContent.slice(Math.max(at-120,0),at+range.toString().length+240));
+          by("quoteCancel").onclick=()=>dialog.close();
+          dialog.showModal();
+          return;
+        }
         const item=list.querySelector('[data-paste-id="'+existing.id+'"]');
         if (item) {item.open=true;item.querySelector("summary").focus();}
       };

@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {filterConversationRows,conversationSearchTargets,groupActivity,conversationTitlePrefixes,
-  compactTabTitles,titlePieces,conversationStatus,reviewLineMatches} = require("../media/conversation-hierarchy.js");
+const {matchesWorkspaceRule,filterConversationRows,conversationSearchTargets,groupActivity,conversationTitlePrefixes,
+  compactTabTitles,titlePieces,conversationStatus,reviewLineExcerpts,reviewLineMatches} = require("../media/conversation-hierarchy.js");
 
 test("review search keeps line boundaries and copies a matching line only once",()=>{
   const text="pier 1\r\nvalve\r\nvalve at pier 2 and pier 3";
@@ -9,6 +9,10 @@ test("review search keeps line boundaries and copies a matching line only once",
   assert.deepEqual(single.hits.map(hit=>hit.start),[0,text.indexOf("pier 2"),text.indexOf("pier 3")]);
   assert.deepEqual(single.lines,["pier 1","valve at pier 2 and pier 3"]);
   const grouped=reviewLineMatches(text,[/pier/gi,/valve/gi],true);
+  assert.deepEqual(reviewLineExcerpts(text,single.hits,true),[
+    {number:1,text:"pier 1",index:0},{number:2,text:"valve"},{number:3,text:"valve at pier 2 and pier 3",index:1}
+  ]);
+  assert.deepEqual(reviewLineExcerpts(text,single.hits,false).map(line=>line.number),[1,3]);
   assert.deepEqual(grouped.lines,["valve at pier 2 and pier 3"]);
   assert.equal(grouped.hits[0].offset,text.indexOf("valve at"));
 });
@@ -120,4 +124,34 @@ test("Next unread skips the active chat, wraps, and can return to the sole remai
   assert.equal(next([other,current]),other);
   assert.equal(next([current]),current);
   assert.equal(next([{sessionId:"not-reviewed",outcome:"complete"}]),undefined);
+});
+
+test("saved filters OR statuses, apply project and title, and return a matching chat just once",()=>{
+  const rule={projectId:"quay",title:"WEST",status:"failed",statuses:["cancelled","unread"]};
+  const rows=[
+    {sessionId:"1",title:"West gate",outcome:"failed",unread:true},
+    {sessionId:"2",title:"Stopped at west",outcome:"cancelled"},
+    {sessionId:"3",title:"West gate",outcome:"cancelled",reviewed:true},
+    {sessionId:"4",title:"East gate",outcome:"failed"}
+  ];
+  const {rows:all}=filterConversationRows(rows,[rows[0]]);
+  assert.deepEqual(all.filter(item=>matchesWorkspaceRule(item,rule,"quay")).map(item=>item.sessionId),["1","2"]);
+  assert.ok(!matchesWorkspaceRule(rows[0],rule,"other"));
+  assert.ok(matchesWorkspaceRule(rows[2],{...rule,status:""},"quay"));
+});
+
+test("filed pending chats belong to the section review count even when pinned",()=>{
+  const project={reviewGroup:true,projectId:"harbor"}, section={reviewGroup:true,section:"Handover"};
+  const row={title:"West pier",outcome:"complete",section:"Handover",pinned:true};
+  assert.ok(matchesWorkspaceRule(row,section,"harbor"));
+  assert.ok(!matchesWorkspaceRule(row,project,"harbor"));
+  assert.ok(matchesWorkspaceRule({...row,section:""},project,"harbor"));
+  assert.ok(!matchesWorkspaceRule({...row,reviewed:true},section,"harbor"));
+});
+
+test("Jump indexes empty sections and combines filed section names with chat titles",()=>{
+  const saved={title:"West pier",section:"Handover",folder:"/harbor",sessionId:"1"};
+  const entries=workspaceJumpEntries({projects:[],unassigned:[saved],archived:[]},["Empty","Handover"]);
+  assert.deepEqual(entries.filter(entry=>entry.kind==="section").map(entry=>entry.title),["Empty","Handover"]);
+  assert.deepEqual(entries.filter(entry=>["handover","west"].every(word=>entry.search.includes(word))).map(entry=>entry.row),[saved]);
 });

@@ -79,10 +79,10 @@ test("builds picker metadata for priced, unpriced and legacy models from the ext
   raw.models.push({id:"cache-fee", pricing:{...zeroRates, cacheReadPerMillion:1}},
     {id:"included", priceTier:"free"}, {id:"metered", priceTier:"paid"});
   const catalog = modelCatalog(normalizeProfile(raw));
-  assert.deepEqual(catalog[0], {id:"sample-text", displayName:"Writer", description:"Drafts and edits text.", priceTier:"free",pricing:zeroRates,maxOutputTokens:100,inputCapacity:900});
+  assert.deepEqual(catalog[0], {id:"sample-text", displayName:"Writer", description:"Drafts and edits text.", priceTier:"free",pricing:zeroRates,maxOutputTokens:100,contextWindow:1000,inputCapacity:900});
   assert.deepEqual(catalog[1], {id:"sample-image", displayName:"sample-image", priceTier:"unknown",
     description:"Text and image input · tool use · reasoning · 1,600-token context",
-    capabilitiesText:"Text and image input · tool use · reasoning",capabilities:["tools","reasoning","images"],inputCapacity:1400});
+    capabilitiesText:"Text and image input · tool use · reasoning",capabilities:["tools","reasoning","images"],contextWindow:1600,inputCapacity:1400});
   assert.deepEqual(catalog.slice(2).map(model => model.priceTier), ["paid", "free", "paid"]);
   assert.equal(catalog[2].description, "Text input");
   assert.ok(!Object.hasOwn(catalog[2],"maxOutputTokens"));

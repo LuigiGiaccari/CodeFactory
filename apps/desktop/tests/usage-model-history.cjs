@@ -71,6 +71,9 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
     return tint(2)!==tint(1) && tint(2)===tint(6);
   }),"Selected call has a consistent, distinct column");
   assert.match(await comparison.textContent(),/Pinned #370.*Selected #271.*Tokens.*Duration.*Unknown.*Cost/);
+  await comparison.getByRole("button",{name:"% vs pinned"}).click();
+  assert.equal(await comparison.locator(".relative").count(),3);
+  assert.ok(await comparison.getByRole("button",{name:"Copy comparison"}).isVisible());
   await section.locator("#locatePinned").filter({hasText:"#370"}).waitFor();
   await section.locator("#locatePinned").click();
   await labels.locator(".pinned.failed").waitFor();
@@ -159,7 +162,9 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await waitSelected(70);
   await number.fill("400");
   await number.press("Enter");
-  await section.locator("#callNotice").filter({hasText:"outside the recorded history"}).waitFor();
+  await section.locator("#callNotice").filter({hasText:"Enter a call from 1 to 370"}).waitFor();
+  assert.ok(await section.locator("#findCall").isDisabled());
+  assert.equal(await section.locator("#lastRecordedCall").textContent(),"Last · #370");
   await bars.first().click();
   assert.equal(await section.locator("#callNotice").textContent(),"");
   await section.locator("#returnToCalls").click();

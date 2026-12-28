@@ -66,7 +66,26 @@ function comparisonProblem(start,end) {
   if (end-start>=256) return {text:"This range exceeds 256 lines.",action:"Use "+start+"–"+(start+255),values:[start,start+255]};
 }
 
-function createFileComparison(by,compare,open,errorText,workspace=()=>"") {
+// Use only unambiguous anchors. Repeated boilerplate is not evidence for a shift.
+function rangeOffset(before,after,start,end) {
+  const anchors=page=>{
+    const found=new Map();
+    for (const [i,text] of page.text.split(/\r\n?|\n/).entries()) {
+      if (text.trim()) found.set(text,found.has(text) ? 0 : (page.firstLine||1)+i);
+    }
+    return found;
+  };
+  const right=anchors(after), votes=new Map();
+  for (const [text,line] of anchors(before)) {
+    if (!line || line<start-5 || line>end+5 || !right.get(text)) continue;
+    const shift=right.get(text)-line;
+    votes.set(shift,(votes.get(shift)||0)+1);
+  }
+  const [best,second]=[...votes].sort((a,b)=>b[1]-a[1]);
+  if (best && best[1]>=2 && (!second || best[1]>2*second[1]) && start+best[0]>0) return best[0];
+}
+
+function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,peek) {
   const button=by("sideCompareFile"), dialog=by("fileCompareDialog"), base=by("fileCompareBase");
   const status=by("fileCompareStatus"), diff=by("fileCompareDiff"), pages=by("fileComparePages");
   const previous=by("fileComparePrevious"), next=by("fileCompareNext"), pageSize=160;
@@ -86,7 +105,37 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"") {
   let current, pins=[], generation=0, snapshot, resume;
   let pinnedFiles, active, reversed, before, after, applied, view, page, difference, match;
   const records=new Map(), restore=by("fileCompareResume"), broaden=by("fileCompareBroaden");
-  let previousRanges;
+  let previousRanges, returnToSearch;
+  const align=by("fileCompareAlign");
+  let alignmentTicket=0;
+  align.onclick=async()=>{
+    const [start,end]=fields[0].map(input=>input.valueAsNumber);
+    if (comparisonProblem(start,end)) { pending.textContent="Enter a valid Before range.";return; }
+    const token=++alignmentTicket, version=generation;
+    try {
+      const pair=await Promise.all([before,after].map(item=>peek(item.path,item.repository,Math.floor((start+end)/2))));
+      if (token!==alignmentTicket || version!==generation) return;
+      const offset=rangeOffset(...pair,start,end);
+      if (offset===undefined) {pending.textContent="No unique alignment nearby. Set the After range manually.";return;}
+      link.checked=false;
+      independent=undefined;
+      fields[1][0].value=start+offset;
+      fields[1][1].value=end+offset;
+      validate();
+      pending.textContent="Offset "+(offset>0?"+":"")+offset+" lines · After "+(start+offset)+"–"+(end+offset)+" · Compare ranges to apply";
+      by("fileCompareApply").focus();
+    } catch (error) {
+      if (token===alignmentTicket && version===generation) pending.textContent=errorText(error);
+    }
+  };
+  const compact=matchMedia("(max-height:680px)");
+  function centerMatch() {
+    if (!dialog.open) return;
+    if (compact.matches && ranges.open && !ranges.contains(document.activeElement)) ranges.open=false;
+    diff.querySelector("mark[aria-current]")?.scrollIntoView({block:"center",inline:"nearest"});
+  }
+  compact.addEventListener("change",centerMatch);
+  new ResizeObserver(()=>{ if (!ranges.open) centerMatch(); }).observe(diff);
   const pairKey=()=>JSON.stringify([workspace(),...[active,pinnedFiles[base.selectedIndex]].map(i=>JSON.stringify([i.repository,i.path])).sort()]);
   function remember() {
     if (!view || !snapshot || !successful || !dialog.open) return;
@@ -318,7 +367,38 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"") {
       restore.hidden=true;
       void load(position());
     };
-    status.append(" ",field,action);
+    const choose=document.createElement("button"), list=document.createElement("div"), preview=document.createElement("pre");
+    choose.type="button";
+    choose.textContent="Find replacement";
+    let search=0;
+    field.oninput=()=>{search++;list.replaceChildren();preview.replaceChildren();};
+    choose.onclick=async()=>{
+      const n=++search, term=field.value.trim();
+      list.textContent="Searching…";
+      preview.replaceChildren();
+      try {
+        const result=await find(term,target.repository);
+        if (!choose.isConnected || search!==n) return;
+        const paths=result.paths||result.files.map(item=>item.path);
+        list.textContent=paths.length ? "" : "No files found. Try part of the name.";
+        for (const name of paths.slice(0,20)) {
+          const button=document.createElement("button");
+          button.type="button";
+          button.textContent=name;
+          button.onclick=async()=>{
+            const ticket=++search;
+            field.value=name;
+            preview.textContent="Loading…";
+            try {
+              const page=await peek(name,target.repository,1);
+              if (ticket===search) preview.textContent=page.text.slice(0,800);
+            } catch (error) {if (ticket===search) preview.textContent=errorText(error);}
+          };
+          list.append(button);
+        }
+      } catch (error) {if (n===search) list.textContent=errorText(error);}
+    };
+    status.append(" ",field,choose,action,list,preview);
   }
   async function load(saved,swapped=false,revisions) {
     const id=++generation, pinned=pinnedFiles[base.selectedIndex];
@@ -458,9 +538,11 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"") {
     endAction.hidden=true;
     const selection=fields.map(([start,end])=>!start.value && !end.value && !start.validity.badInput && !end.validity.badInput
       ? undefined : {startLine:start.valueAsNumber,endLine:end.valueAsNumber});
+    alignmentTicket++;
     const dirty=JSON.stringify(selection)!==JSON.stringify(applied,["startLine","endLine"]);
     const problems=selection.map(range=>range && comparisonProblem(range.startLine,range.endLine));
     const i=problems.findIndex(Boolean), problem=problems[i];
+    ranges.querySelector("summary").textContent=dirty ? "Pending ranges · "+fields.map(pair=>pair.map(el=>el.value||"…").join("–")).join(" / ") : "Compare line ranges";
     revert.hidden=!dirty;
     repair.hidden=!problem?.values;
     if (problem?.values) {
@@ -566,7 +648,12 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"") {
   by("fileCompareRefresh").onclick=()=>load(position());
   by("fileCompareBack").onclick=close;
   dialog.onclose=()=>{
-    if (!dialog.open && !resume) discard();
+    if (!dialog.open && !resume) {
+      discard();
+      const done=returnToSearch;
+      returnToSearch=undefined;
+      done?.();
+    }
   };
   back.onclick=async()=>{
     if (!resume || !snapshot) return;
@@ -592,7 +679,24 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"") {
       }
     }
   };
-  return {close,update(newActive,available) {
+  return {close,fromSearch(files,range,done) {
+    discard();
+    pinnedFiles=[files[0]];
+    active=files[1];
+    base.replaceChildren(new Option(label(files[0])));
+    reversed=false;
+    returnToSearch=done;
+    dialog.showModal();
+    previousRanges=independent=lastSearchPosition=undefined;
+    restore.hidden=true;
+    query.value="";
+    scope.value="all";
+    form.reset();
+    cursor=0;
+    const pair=[range && {...range},range && {...range}];
+    history.splice(0,history.length,pair);
+    applyPair(pair);
+  },update(newActive,available) {
     if (dialog.open && (current!==newActive || available.length!==pins.length || pins.some((pin,i)=>pin!==available[i]))) close();
     current=newActive;
     pins=available;
@@ -600,4 +704,4 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"") {
   }};
 }
 
-if (typeof module!=="undefined") module.exports={fileComparisonRows,comparisonAnchor,comparisonStep,comparisonProblem};
+if (typeof module!=="undefined") module.exports={fileComparisonRows,comparisonAnchor,comparisonStep,comparisonProblem,rangeOffset};

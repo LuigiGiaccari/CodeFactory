@@ -102,6 +102,7 @@
           <option value="user">My messages</option>
           <option value="assistant">CodeFactory replies</option>
         </select></label>
+        <button id="saveTitleSearch" class="side-small" type="button" aria-haspopup="dialog">Save title search…</button>
         <div id="sideMatchRules">
           <label><input id="sideMatchCase" type="checkbox"> Match case</label>
           <label><input id="sideWholeWord" type="checkbox"> Whole word</label>
@@ -140,14 +141,18 @@
             <option value="failed">Failed</option>
             <option value="cancelled">Stopped</option>
             <option value="complete">Ready for review</option>
-            <option value="commands">Failed commands</option>
+            <option value="commands">Unreviewed failures</option>
+            <option value="reviewedCommands">Reviewed failures</option>
             <option value="tabs" hidden>Matching tabs</option>
             <option value="running">Running</option>
           </select>
           <button type="button" class="side-small" id="sideNextDecision" aria-description="Focus the next chat waiting for an approval or an answer. You decide how to respond.">Next decision</button>
+          <button type="button" class="side-small" id="skipReview" hidden>Skip</button>
           <button type="button" class="side-small" id="sideReviewNext" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reviewed"/></svg>Mark reviewed &amp; next<svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
         </div>
+        <div id="skipReviewStatus" role="status" class="side-muted" hidden></div>
         <div id="reviewScan" hidden><span id="reviewScanCounts" role="status" class="side-muted"></span>
+          <button type="button" class="side-small" id="inspectReviewed" hidden>Inspect reviewed failures</button>
           <button type="button" class="side-small" id="retryUnavailable" hidden>Retry unavailable</button></div>
         <div id="sideAttentionRows"></div>
         <p id="sideAttentionEmpty" class="side-muted" role="status" hidden></p>
@@ -216,6 +221,9 @@
             </div>
             <input id="projectChatSearch" type="search" aria-label="Search project conversations" placeholder="Search titles and messages" maxlength="256" autocomplete="off" aria-controls="projectChats">
             <button type="button" class="side-small" id="projectArchiveBack" hidden>← Back to project search</button>
+            <label id="projectOrderLabel" hidden>Numbered results
+              <select id="projectResultOrder"><option value="exact">Exact numbers first</option><option value="latest">Newest first</option></select>
+            </label>
             <ul id="projectChats" aria-label="Project conversations"></ul>
             <p id="projectChatStatus" class="side-muted" role="status"></p>
             <button type="button" class="side-small" id="projectOutsideTables" hidden></button>
@@ -256,6 +264,7 @@
     <div id="sideLocalHistory">
       <ul id="sideSessionList" class="side-session-list" aria-label="Saved conversations"></ul>
     </div>
+    <div id="filingNotice" hidden><span role="status" id="filingStatus"></span> <button class="side-small" id="undoFiling">Undo move</button></div>
     <p id="sideOrganizeStatus" class="side-muted" role="alert"></p>
     <button id="sideSearchMore" type="button" class="side-small" aria-controls="sideSessionList" hidden>Load more matches</button>
     <div class="side-footer">
@@ -331,12 +340,16 @@
     <form id="sideAddressForm"><input id="sideAddress" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-label="Web address" placeholder="Enter a web address"><button id="sideGo" type="submit">Go</button></form>
     <span id="sidePageTitle"></span>
     <div id="sideAddressNote" class="side-muted" hidden></div>
+    <button id="sideShowLoaded" class="side-small" type="button" hidden>Show loaded URL</button>
     <select id="sideAddressDrafts" aria-label="Interrupted addresses" hidden></select>
+    <div id="sideDraftPreview" class="side-muted" hidden></div>
     <button id="sideRestoreTyped" class="side-small" type="button" hidden>Restore typed address</button>
     <p id="sideBrowserStatus" class="side-muted" role="status"></p>
     <button id="sideRetryHttp" type="button" class="side-small" hidden>Try HTTP</button>
     <div id="sidePopup" hidden>
       <select id="sidePendingLinks" aria-label="Pending links" hidden></select>
+      <div id="sidePopupSource" class="side-muted"></div>
+      <button id="sidePopupReturn" type="button" hidden>Return to requesting page</button>
       <div id="sidePopupLink"></div>
       <button id="sideOpenLink" type="button">Open here</button>
       <button id="sideCopyLink" type="button">Copy link</button>
@@ -348,6 +361,10 @@
       <button type="button" id="sidePagePrevious" aria-label="Previous page match">↑</button>
       <button type="button" id="sidePageNext" aria-label="Next page match">↓</button>
       <button type="button" id="sidePageClose" aria-label="Close page search">×</button>
+      <div class="project-search-options">
+        <label><input type="checkbox" id="sidePageWord"> Whole word</label>
+        <label><input type="checkbox" id="sidePageCase"> Match case</label>
+      </div>
     </div>
     <p id="sideBrowserSelectionHint" class="side-muted" hidden>Right-click highlighted page text to add it to the conversation.</p>
     <div id="sideViewport" aria-label="Web page"><span id="sideBrowserHint">Enter an address to open a page.</span></div>
@@ -582,9 +599,10 @@
 </section>
 <dialog id="workspaceJumpDialog" class="workspace-dialog" aria-labelledby="workspaceJumpTitle">
   <div class="side-heading"><h2 id="workspaceJumpTitle">Jump to chat or project</h2><form method="dialog"><button class="dialog-close" aria-label="Close Jump" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form></div>
-  <input id="workspaceJumpInput" type="search" role="combobox" aria-label="Find a project or saved chat" aria-autocomplete="list" aria-expanded="true" aria-controls="workspaceJumpList" placeholder="Search projects and chats…" autofocus>
+  <input id="workspaceJumpInput" type="search" role="combobox" aria-label="Find a project or saved chat" aria-autocomplete="list" aria-expanded="true" aria-controls="workspaceJumpList" placeholder="Search projects, sections and chats…" autofocus>
   <ul id="workspaceJumpList" role="listbox" aria-label="Projects and chats"></ul>
   <div class="side-muted" id="workspaceJumpStatus" role="status"></div>
+  <div class="side-muted">Enter to switch · Ctrl+Enter to open or focus a separate chat tab</div>
 </dialog>
 <dialog id="readerHunk" class="workspace-dialog" aria-labelledby="readerHunkTitle">
   <div class="side-heading">
@@ -596,8 +614,11 @@
 <dialog id="workspaceFilterDialog" class="workspace-dialog" aria-labelledby="workspaceFilterTitle">
   <form id="workspaceFilterForm">
     <h2 id="workspaceFilterTitle">Create saved filter</h2>
-    <label>Status<select id="workspaceFilterStatus"><option value="unread">Unread</option><option value="approval">Waiting for my approval</option><option value="answer">Waiting for my answer</option><option value="running">Running</option><option value="failed">Failed</option></select></label>
+    <label>Status<select id="workspaceFilterStatus"><option value="unread">Unread</option><option value="approval">Waiting for my approval</option><option value="answer">Waiting for my answer</option><option value="running">Running</option><option value="failed">Failed</option><option value="cancelled">Stopped</option><option value="complete">Ready for review</option><option value="">Any status</option></select></label>
+    <details id="workspaceOtherStatuses"><summary>Also match any of these statuses</summary><div id="workspaceStatuses"></div></details>
+    <label>Title contains<input id="workspaceTitleQuery" maxlength="256" placeholder="Optional words or phrase"></label>
     <label>Project<select id="workspaceFilterProject"></select></label>
+    <div id="workspaceRulePreview" class="side-muted" role="status"></div>
     <label>Name<input id="workspaceFilterName" maxlength="100" required></label>
     <div class="workspace-filter-actions"><button type="button" class="side-small" id="workspaceFilterCancel">Cancel</button><button type="submit">Save filter</button></div>
   </form>
@@ -627,6 +648,7 @@
     <div><button id="newProjectCancel" type="button">Cancel</button><button id="newProjectChoose" type="submit" disabled>Choose folders…</button></div>
   </form>
 </dialog>
+<dialog id="fileTextReview" aria-labelledby="fileTextReviewHeading"></dialog>
 <dialog id="fileTextDialog" aria-labelledby="fileTextHeading">
   <div class="side-heading"><h2 id="fileTextHeading">Find in files</h2>
     <form method="dialog"><button type="submit" class="dialog-close" aria-label="Close Find in files" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
@@ -649,6 +671,8 @@
       <label>Folder<input id="fileTextFolder" placeholder="Entire workspace" maxlength="1024" autocomplete="off" spellcheck="false"></label>
       <label>Filename pattern<input id="fileTextPattern" placeholder="*.ts, *.js" title="Use commas between patterns. Exclude files with !, for example *.js, !east/alerts.js. Use workspace-relative paths for exclusions." maxlength="256" autocomplete="off" spellcheck="false"></label>
     </div>
+    <button id="fileTextConflict" type="button" hidden></button>
+    <button id="fileTextRetryCase" type="button" hidden>Retry with Match case off</button>
     <button id="fileTextSplitPattern" type="button" hidden></button>
       <button id="fileTextClearPaths" type="button" hidden>Clear path filters</button>
     <div id="fileTextNavigation" hidden>
@@ -676,6 +700,7 @@
     <button id="fileTextViewDraft" type="button" hidden>View in draft</button>
     <select id="fileTextBatchSize" aria-label="Excerpts for this draft" hidden></select>
     <button id="fileTextSplitBatch" type="button" hidden></button>
+    <button id="fileTextQueueReview" type="button" hidden>Review queue</button>
     <button id="fileTextNextBatch" type="button" hidden></button>
     <button id="fileTextUndo" type="button" hidden>Undo</button>
     <select id="fileTextSetAside" aria-label="Set aside a file to free excerpt slots" hidden></select>
@@ -693,6 +718,7 @@
     <button id="fileTextVisible" type="button" hidden>Add visible only</button>
     <button id="fileTextAdd" type="button" title="Attach these lines to the current draft without sending (Ctrl+Enter)">Add excerpts</button>
     <p id="fileTextBatchNotice" role="alert"></p>
+    <button id="fileTextChanges" type="button" hidden></button>
     <button id="fileTextRetry" type="button" title="Repeat the search and keep unchanged selections" hidden>Refresh results</button>
   </div>
 </dialog>
@@ -730,6 +756,7 @@
       <label><input id="fileCompareLink" type="checkbox"> Link ranges</label>
       <div>Before <input id="fileCompareBeforeStart" type="number" aria-label="Before first line" min="1" placeholder="First">–<input id="fileCompareBeforeEnd" type="number" aria-label="Before last line" min="1" placeholder="Last"></div>
       <div>After <input id="fileCompareAfterStart" type="number" aria-label="After first line" min="1" placeholder="First">–<input id="fileCompareAfterEnd" type="number" aria-label="After last line" min="1" placeholder="Last"></div>
+      <button id="fileCompareAlign" type="button" title="Suggest an After range from unique nearby lines">Align by content</button>
       <button id="fileCompareApply" type="submit">Compare ranges</button>
       <button id="fileCompareReset" type="button">Whole files</button>
       <button id="fileCompareEarlier" type="button" hidden>Earlier lines</button>
@@ -871,7 +898,9 @@
           <button type="button" class="side-small" id="reviewLogNext" aria-label="Next output match">↓</button>
           <button type="button" class="side-small" id="reviewNextCommand" hidden>Next matching command</button>
           <button type="button" class="side-small" id="reviewCopyHits" hidden>Copy matching lines</button>
-          <button type="button" class="side-small" id="reviewLogCopy">Copy output</button>
+          <button type="button" class="side-small" id="reviewLogCopy">Copy this command’s output</button>
+          <label hidden><input type="checkbox" id="reviewOnlyHits"> Matching lines only</label>
+          <label hidden><input type="checkbox" id="reviewWithContext"> Include surrounding lines</label>
         </div>
         <button type="button" class="side-small" id="reviewReturnHit" hidden></button>
         <button type="button" class="side-small" id="reviewRestoreQuery" hidden></button>
@@ -881,6 +910,11 @@
       </details>
     </div>
   </section>
+  <div id="reviewUnopenedPrompt" class="review-preview-actions" role="group" aria-labelledby="reviewUnopenedCount" hidden>
+    <strong id="reviewUnopenedCount"></strong>
+    <button type="button" id="reviewInspectRemaining">Inspect remaining</button>
+    <button type="button" id="reviewAnyway">Mark chat reviewed anyway</button>
+  </div>
   <div class="review-preview-actions">
     <button type="button" id="reviewUnopened" hidden></button>
     <button type="button" id="reviewPreviewOpen">Open chat</button>
@@ -906,6 +940,7 @@
     <button type="button" class="side-small" id="reviewCollapse">Collapse visible</button>
     <span id="reviewFilesCount" role="status"></span>
     <button type="button" id="reviewSearchPaths" class="side-small" hidden></button>
+    <button type="button" id="reviewAllPaths" class="side-small" hidden></button>
     <button type="button" id="reviewOtherSide" class="side-small" hidden></button>
     <button type="button" id="reviewRevealHit" class="side-small" hidden>Reveal current hit</button>
   </div>
@@ -931,12 +966,16 @@
       <input id="archiveQuery" type="search" aria-label="Find in archived conversation" aria-controls="archiveReaderMessages" placeholder="Find in archive" maxlength="512" autocomplete="off" hidden>
       <button id="archiveClear" type="button" aria-label="Clear archive search" title="Clear search" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
     </div>
+    <button type="button" class="side-small" id="archiveOptionsToggle" aria-controls="archiveSearchOptions" aria-expanded="false" hidden>Options</button>
     <div id="archiveSearchOptions" class="project-search-options" hidden>
       <label><input id="archiveWholeWord" type="checkbox"> Whole word</label>
       <label title="Match every word in the same message"><input id="archiveAllWords" type="checkbox"> All words</label>
     </div>
+    <button type="button" class="side-small" id="archiveSummary" title="Edit archive search" hidden></button>
+    <button type="button" class="side-small" id="archiveRemove" hidden>Clear</button>
     <button id="archivePartial" type="button" class="side-small" hidden></button>
     <button id="archiveBack" type="button" class="side-small" hidden>Back to project match</button>
+    <select id="archiveHits" aria-label="Matching messages" hidden></select>
     <span id="archiveMatchPosition" role="status"></span>
     <span id="archiveWrap" role="status" class="side-muted"></span>
     <span class="archive-navigation">
@@ -947,9 +986,18 @@
   </div>
   <div id="archiveReaderMessages" tabindex="0" aria-label="Archived conversation messages"></div>
   <p id="archiveReaderStatus" role="status"></p>
+  <div class="archive-footer">
   <button id="archiveReaderEarlier" type="button" hidden>Earlier messages</button>
   <button id="archiveReaderNewer" type="button" hidden>Newer messages</button>
   <button id="archiveRestore" type="button">Restore conversation</button>
+  </div>
+</dialog>
+<dialog id="sectionChats" class="workspace-dialog" aria-labelledby="sectionChatsTitle">
+  <h2 id="sectionChatsTitle"></h2>
+  <input type="search" id="sectionChatSearch" aria-label="Find chats to file" placeholder="Search titles, projects or sections" autofocus>
+  <p class="side-muted" role="status" id="sectionSummary"></p>
+  <div id="sectionCandidates"></div>
+  <form method="dialog" class="workspace-filter-actions"><button>Cancel</button><button type="button" id="fileSelected"></button></form>
 </dialog>
 <dialog id="sideNameDialog" aria-labelledby="sideNameHeading">
   <h2 id="sideNameHeading">Rename conversation</h2>
@@ -957,6 +1005,7 @@
     <label for="sideNameInput" id="sideNameLabel">Conversation title</label>
     <input id="sideNameInput" type="text" maxlength="100" required autocomplete="off">
     <p id="sideNameError" class="side-muted" role="alert"></p>
+    <button id="showExistingSection" type="button" hidden></button>
     <div><button id="sideNameCancel" type="button">Cancel</button><button id="sideNameSave" type="submit">Save</button></div>
   </form>
 </dialog>
@@ -981,6 +1030,8 @@
     <button id="draftPrivateOnly" type="button" aria-pressed="false" aria-controls="draftsList" hidden>Private only</button>
   </div>
   <div id="pickedDraftTools">
+    <button id="selectVisibleDrafts" type="button" hidden></button>
+    <button id="clearVisibleDrafts" type="button" hidden></button>
     <button id="savePickedDrafts" type="button" hidden>Save selected</button>
     <button id="reviewPickedDrafts" type="button" hidden>Review selected</button>
   </div>
@@ -998,7 +1049,15 @@
 </dialog>
 <dialog id="draftCompare" class="workspace-dialog" aria-labelledby="draftCompareTitle">
   <h2 id="draftCompareTitle">Compare copies</h2>
+  <div class="tools" id="draftDifferences">
+    <button id="previousDraftDifference">Previous change</button><span id="draftDifferenceCount" role="status"></span>
+    <button id="nextDraftDifference">Next change</button>
+  </div>
   <div id="draftCopies"></div>
+  <div class="tools" id="separateDraft" hidden>
+    <label>New chat in this workspace <input id="separateDraftName" maxlength="100" autocomplete="off"></label>
+    <button id="saveSeparateDraft">Save as separate draft</button>
+  </div>
   <p id="draftCopyStatus" role="status">Copy a selection to paste into either draft. Neither copy is overwritten.</p>
   <form method="dialog" class="tools"><button autofocus>Keep separate</button></form>
 </dialog>
@@ -1008,6 +1067,10 @@
     <button id="draftPreviewFind" type="button" aria-controls="draftPreviewMatches" title="Find in draft (Ctrl+F)">Find</button>
     <button id="previewDraftFile" type="button" hidden>Preview attachment</button>
     <button id="draftResume" type="button">Resume in chat</button>
+  </div>
+  <div class="tools" id="draftSteps">
+    <button id="previousDraft">Previous draft</button><span id="draftPosition" role="status"></span>
+    <button id="nextDraft">Next draft</button><button id="savePreviewDraft" hidden>Save a copy</button>
   </div>
   <h2 id="draftPreviewTitle"></h2>
   <p id="draftPreviewLocation" class="side-muted"></p>
@@ -1025,12 +1088,13 @@
 </dialog>
 <dialog id="scheduleStagger" aria-labelledby="staggerTitle">
   <h2 id="staggerTitle">Stagger upcoming follow-ups</h2>
+  <div class="stagger-body">
   <p>Check spacing across all filters, including repeat runs. Open-ended schedules use the next three runs.</p>
   <label>Keep at original time <select id="staggerKeep"></select></label>
   <label>Minimum spacing <select id="staggerGap"><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select></label>
   <div id="staggerScope" role="status" hidden></div>
   <div id="staggerException" role="status" hidden></div>
-  <ol id="staggerPlan"></ol>
+  <ol id="staggerPlan"></ol></div><small id="staggerSummary" role="status"></small>
   <form method="dialog"><button autofocus>Cancel</button><button type="button" id="staggerApply">Apply new times</button></form>
 </dialog>
 <dialog id="workspaceSchedulesDialog" aria-labelledby="workspaceSchedulesHeading">
@@ -1052,6 +1116,7 @@
       </select>
       <small id="agendaQueryHelp">Search by chat, message, project, date or local time (for example 08:30).</small>
     </div>
+    <small id="overnightRange" hidden></small>
     <details id="scheduleWindow"><summary>Time range</summary>
       <label>From <input type="time" id="scheduleFrom"></label>
       <label>To <input type="time" id="scheduleTo"></label>
@@ -1084,6 +1149,8 @@
       <div>Next run<strong id="workspaceProposedTime"></strong></div>
     </div>
     <fieldset id="workspaceScheduleFields" aria-label="Follow-up details">
+      <label hidden>Apply changes to <select id="scheduleEditRun"></select></label>
+      <small id="scheduleEditHint"></small>
       <label>Message <textarea id="workspaceSchedulePrompt" rows="3" maxlength="8000" required></textarea></label>
       <label>Next run (local time) <input type="datetime-local" step="1" id="workspaceScheduleAt" required></label>
       <label hidden>Apply time change to<select id="workspaceScheduleTimeScope"><option value="next">Next run only</option><option value="series">Change recurring time</option></select></label>
@@ -1110,6 +1177,7 @@
 <dialog id="scheduleUnsaved" aria-labelledby="scheduleUnsavedTitle" aria-describedby="scheduleUnsavedDetail">
   <h2 id="scheduleUnsavedTitle">Save changes to this follow-up?</h2>
   <p id="scheduleUnsavedDetail"></p>
+  <button type="button" id="scheduleResolve" hidden>Review conflict</button>
   <div>
     <button id="scheduleDiscard" type="button">Discard</button>
     <button id="scheduleKeep" type="button" autofocus>Keep editing</button>

@@ -173,6 +173,23 @@ function unreadDescription(unread) {
 
 function showSidebarStatus(button,row,draftHelp="",location="") {
   const [symbol,label] = conversationStatus(row,draftHelp || row.hasDraft);
+  let tab=button.nextElementSibling?.classList.contains("side-other-draft") && button.nextElementSibling;
+  if (row.draftTab) {
+    if (!tab) {
+      tab=document.createElement("button");
+      tab.type="button";
+      tab.className="side-other-draft";
+      button.after(tab);
+    }
+    tab.textContent="Draft · Tab "+row.draftTab.number;
+    tab.title="Switch to the unsent draft in tab "+row.draftTab.number;
+    tab.onclick=async()=>{
+      try {
+        if (row.draftTab.targetId) await window.codefactory.resumeDraft(row.draftTab.targetId);
+        else window.codefactory.postMessage({type:"selectConversationTab",id:row.draftTab.id});
+      } catch (error) { document.getElementById("sideOrganizeStatus").textContent=error.message; }
+    };
+  } else if (tab) tab.remove();
   let status = button.querySelector(".side-row-status");
   if (!status) {
     status = document.createElement("span");
@@ -188,7 +205,7 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
     else status.append(icon);
   }
   // Chats already has a visible marker. Project rows use the status label.
-  if (symbol === "draft" && draftHelp) delete status.dataset.label;
+  if (symbol === "draft" && (draftHelp || row.draftTab)) delete status.dataset.label;
   else status.dataset.label = label;
   let meta = button.querySelector(".side-chat-meta");
   if (!meta) {
@@ -200,7 +217,7 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
   const updated = time ? new Date(row.updatedAt).toLocaleString() : "";
   const marker = button.querySelector(".side-draft-marker");
   // Model and precise time remain available on focus and hover via aria-description.
-  const compact = time && quiet && !location && !row.lineChanges;
+  const compact = time && quiet && !row.draftTab && !location && !row.lineChanges;
   button.classList.toggle("side-chat-compact",!!compact);
   const needsReview = needsConversationReview(row);
   const reviewHint=needsReview && (row.outcome==="complete" ? reviewLabels.complete : reviewLabels[row.outcome]+" · Needs review");
@@ -286,12 +303,22 @@ const reviewLabels = {failed:"Failed",cancelled:"Stopped",complete:"Ready for re
 function needsConversationReview(row) {
   return !row.status && !row.reviewed && !!reviewLabels[row.outcome];
 }
-function reviewRows(saved,active) {
+function reviewRows(saved,active,selection) {
+  if (selection==="reviewedCommands")
+    return saved.filter(row=>!row.status && row.reviewed && !!reviewLabels[row.outcome]);
   const live = active.filter(row=>row.status && row.status !== "Open");
   return [...live,...saved.filter(needsConversationReview)];
 }
 function reviewKind(row) {
   return ({"Approval needed":"approval","Answer needed":"answer",Running:"running"})[row.status] || row.outcome;
+}
+function matchesWorkspaceRule(row,rule,projectId) {
+  if (rule.projectId && rule.projectId!==projectId) return false;
+  if (rule.reviewGroup) return needsConversationReview(row) && (rule.section ? row.section===rule.section : !row.section && projectId===rule.projectId);
+  if (rule.title && !row.title?.toLowerCase().includes(rule.title.toLowerCase())) return false;
+  if (!rule.status) return true;
+  return [rule.status,...rule.statuses || []].some(condition=>condition==="unread" ? row.unread :
+    (row.status && row.status!=="Open" || needsConversationReview(row)) && reviewKind(row)===condition);
 }
 function groupActivity(rows) {
   const counts={waiting:0,running:0,unread:0,failed:0};
@@ -304,7 +331,7 @@ function groupActivity(rows) {
   return Object.entries(counts).filter(([,n])=>n);
 }
 function conversationSearchTargets(saved,active,filter,selection,matches=row=>selection==="all" || reviewKind(row)===selection) {
-  const rows = filter === "review" ? reviewRows(saved,active).filter(matches) :
+  const rows = filter === "review" ? reviewRows(saved,active,selection).filter(matches) :
     filterConversationRows(saved,active,filter).rows;
   // Unsaved tabs have no searchable history. Keep project and worktree identities
   // even when a chat has been filed under a different sidebar project.
@@ -326,7 +353,32 @@ function reviewLineMatches(text,patterns,allWords) {
   return {hits,lines};
 }
 
-if (typeof module !== "undefined") module.exports = {reviewLineMatches,filterConversationRows,conversationSearchTargets,groupActivity,
+// Preserve original line numbers, including blank lines and Windows line endings.
+function reviewLineExcerpts(text,hits,context) {
+  if (!hits.length) return [];
+  const lines=text.split(/\r\n|\n|\r/), result=[];
+  let index=0, offset=0, previous=-1;
+  for (const [i,line] of lines.entries()) {
+    if (hits[index]?.offset===offset) {
+      if (context && i>0 && previous<i-1) result.push({number:i,text:lines[i-1]});
+      result.push({number:i+1,text:line,index});
+      while (hits[index]?.offset===offset) index++;
+      previous=i;
+      const end=offset+line.length;
+      const next=end+(text.startsWith("\r\n",end)?2:1);
+      if (context && i+1<lines.length && hits[index]?.offset!==next) {
+        result.push({number:i+2,text:lines[i+1]});
+        previous++;
+      }
+      if (index===hits.length) break;
+    }
+    offset+=line.length;
+    offset+=text.startsWith("\r\n",offset)?2:1;
+  }
+  return result;
+}
+
+if (typeof module !== "undefined") module.exports = {matchesWorkspaceRule,reviewLineExcerpts,reviewLineMatches,filterConversationRows,conversationSearchTargets,groupActivity,
   conversationTitlePrefixes,compactTabTitles,titlePieces,conversationStatus};
 
 function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapshot,closeDrawer,openArchive) {
@@ -335,11 +387,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   const hierarchy = by("sideHierarchy"), reviewFilter = by("reviewActivity");
   let filter, temporaryRule;
   const scrollPositions = new Map();
-  function setFilter(mode) {
+  function setFilter(mode,override) {
     if (mode && !by("sideProjectsPane").hidden) by("sideProjects").click();
     scrollPositions.set(filter,hierarchy.scrollTop);
     filter = mode;
-    temporaryRule=undefined;
+    temporaryRule=override;
     if (mode!=="review" && tabKeys) {
       if (activityFilter.value==="tabs") activityFilter.value="all";
       tabKeys=undefined;
@@ -361,7 +413,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   };
   let workspaceKey, projectId = null, projects = [], snapshot = {active:[],projects:[]};
   const savedFilters = createWorkspaceFilters(by,()=>projects,setFilter,()=>filter,
-    rule=>snapshot.unassigned ? matchingRows(rule,false).length : undefined);
+    rule=>snapshot.unassigned ? matchingRows(rule) : undefined);
   let visible = false, loading, dirty = true;
   let localStatuses = new Map();
   const states = new Map(), sections = new Map();
@@ -423,12 +475,104 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     loadSectionNames();
     onSnapshot();
   });
+  function showSection(name) {
+    if (!by("sideProjectsPane").hidden) by("sideProjects").click();
+    setFilter();
+    const state=sections.get(name);
+    if (!state) return;
+    if (state.button.ariaExpanded!=="true") state.button.click();
+    state.button.focus();
+    state.button.scrollIntoView({block:"center"});
+  }
   function createSection(name,fromChat=false) {
     if (!name || name.length > 100 || /[\p{Cc}]/u.test(name)) throw Error("Enter a section name of up to 100 characters.");
     if (!fromChat && destinations().sections.includes(name)) throw Error("A section with that name already exists.");
     localStorage.setItem(sectionPrefix+name,"1");
     namedSections.add(name);
     onSnapshot();
+  }
+  let moveTimer;
+  async function moveSection(entries,section) {
+    const moved=[];
+    const notice=by("filingNotice"), label=by("filingStatus"), undo=by("undoFiling");
+    for (const {target,session} of entries) {
+      try {
+        await api.organizeConversation({...target,action:"moveSection",section});
+        moved.push({target,session});
+      } catch (error) {
+        by("sideOrganizeStatus").textContent=error.message;
+        break;
+      }
+    }
+    if (!moved.length) return;
+    clearTimeout(moveTimer);
+    label.textContent=(moved.length===1 ? moved[0].session.title : moved.length+" chats")+" → "+(section || "No section");
+    notice.hidden=false;
+    moveTimer=setTimeout(()=>{if (!notice.matches(":focus-within")) notice.hidden=true;},15000);
+    undo.onclick=async()=>{
+      clearTimeout(moveTimer);
+      undo.disabled=true;
+      try {
+        await refresh();
+        for (const {target,session} of moved) {
+          const latest=savedRows().find(row=>row.sessionId===target.sessionId && (target.workspaceKey ? row.currentWorkspace :
+            row.folder===target.folder && row.treeId===target.treeId && (row.projectId ?? null)===target.projectId));
+          if (!latest || (latest.section || "")!==section) throw Error("Filing changed again. Review the chat before moving it.");
+          await api.organizeConversation({...target,action:"moveSection",section:session.section || ""});
+        }
+        await refresh();
+        const {target,session}=moved[0];
+        if (session.section) showSection(session.section);
+        const row=[...hierarchy.querySelectorAll(".side-more-actions")].find(button=>{
+          const item=button.chatAction?.target;
+          return item?.sessionId===target.sessionId && (!target.folder || !item.folder || item.folder===target.folder);
+        })?.closest("li")?.firstElementChild;
+        row?.focus();
+      } catch (error) { by("sideOrganizeStatus").textContent=error.message; }
+      finally { notice.hidden=true;undo.disabled=false; }
+    };
+  }
+  function chooseSectionChats(section) {
+    const dialog=by("sectionChats"), list=by("sectionCandidates"), query=by("sectionChatSearch");
+    const submit=by("fileSelected"), candidates=savedRows(), picks=new Set();
+    const filed=candidates.filter(row=>row.section===section).length;
+    by("sectionChatsTitle").textContent="Add chats to "+section;
+    query.value="";
+    function update() {
+      const other=[...picks].filter(row=>row.section).length;
+      by("sectionSummary").textContent=filed+" already here · "+picks.size+" selected"+(other ? " · "+other+" moving from another section" : "");
+      submit.textContent="Move "+picks.size+" here";
+      submit.disabled=!picks.size;
+    }
+    query.oninput=()=>{
+      list.replaceChildren();
+      for (const row of candidates) {
+        const name=row.title || "Untitled conversation", location=[activityLocation(row,true),row.section].filter(Boolean).join(" · ");
+        if (!(name+" "+location).toLowerCase().includes(query.value.toLowerCase().trim())) continue;
+        const label=document.createElement("label"), input=document.createElement("input"), caption=document.createElement("span");
+        const detail=document.createElement("small");
+        input.type="checkbox";
+        input.disabled=row.section===section;
+        input.checked=input.disabled || picks.has(row);
+        input.onchange=()=>{if (input.checked) picks.add(row);else picks.delete(row);update();};
+        detail.textContent=location;
+        caption.append(name,detail);
+        label.append(input,caption);
+        list.append(label);
+      }
+      if (!list.childElementCount) list.textContent="No matching chats.";
+      update();
+    };
+    submit.onclick=async()=>{
+      submit.disabled=true;
+      const selection=[...picks].map(session=>({session,target:{projectId:session.projectId ?? null,folder:session.folder,treeId:session.treeId,sessionId:session.sessionId}}));
+      dialog.close();
+      await moveSection(selection,section);
+      await refresh();
+      showSection(section);
+    };
+    query.oninput();
+    dialog.showModal();
   }
   const attentionList = by("sideAttentionRows");
   const activityFilter = by("sideAttentionFilter"), nextDecision = by("sideNextDecision");
@@ -470,7 +614,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     else dismissReview();
     await refresh();
   }
-  function resumeReview({selection,target,title,matchingTabs}) {
+  function resumeReview({selection,target,title,matchingTabs,skipped}) {
+    if (skipped) skippedReviews=new Set(skipped);
     if (selection==="tabs") {
       tabKeys=new Set(matchingTabs);
       activityFilter.querySelector('[value="tabs"]').hidden=false;
@@ -478,7 +623,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     activityFilter.value=selection;
     if (filter!=="review") reviewFilter.click();
     else activityFilter.onchange();
-    showUndo(target,title);
+    if (!skipped) showUndo(target,title);
   }
   undo.onclick=async()=>{
     const target=lastReview;
@@ -587,11 +732,14 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     return new RegExp(whole ? "(?<!"+boundary+")"+term+"(?!"+boundary+")" : term,"giu");
   }
   const logViews=new Map();
-  function unopenedFailures(key,count,open) {
+  function unopenedFailures(key,count,open,failures,at) {
     const button=by("reviewUnopened"), seen=logViews.get(key)?.seen;
     const remaining=count-(seen?.size || 0);
-    button.hidden=!(remaining>0 && count>1);
-    button.textContent="Next unopened ("+remaining+")";
+    by("reviewUnopenedPrompt").hidden=true;
+    const here=failures && !seen.has(at), next=failures?.find((_,i)=>!seen.has(i));
+    button.hidden=remaining<=0;
+    button.textContent=here ? "Mark this opened" : "Next unopened ("+remaining+")"+(next ? " · "+next.command : "");
+    button.title=button.textContent;
     button.onclick=open;
   }
   function outputControls(output,failures,key) {
@@ -599,7 +747,10 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const back=by("reviewLogPrev"), next=by("reviewLogNext"), picker=by("reviewCommandPicker"), scope=by("reviewLogScope");
     const body=by("reviewPreviewBody"), other=by("reviewLogOther");
     const whole=by("reviewLogWord"), restore=by("reviewRestoreQuery"), commands=by("reviewCommandMatches");
-    const returnHit=by("reviewReturnHit");
+    const returnHit=by("reviewReturnHit"), only=by("reviewOnlyHits"), context=by("reviewWithContext");
+    only.parentElement.hidden=context.parentElement.hidden=true;
+    only.checked=context.checked=false;
+    only.onchange=context.onchange=null;
     const words=by("reviewLogWords"), jump=by("reviewNextCommand"), copyHits=by("reviewCopyHits");
     output.locationForReview=null;
     returnHit.hidden=restore.hidden=commands.hidden=other.hidden=jump.hidden=copyHits.hidden=by("reviewUnopened").hidden=true;
@@ -611,7 +762,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     body.onscroll=output.onscroll=null;
     output.replaceChildren();
     field.value=count.textContent="";
-    copy.textContent="Copy output";
+    copy.textContent="Copy this command’s output";
     picker.replaceChildren(...failures.map((entry,i)=>new Option((i+1)+" · "+entry.command+" · "+entry.reason,String(i))));
     picker.hidden=scope.hidden=failures.length<2;
     field.disabled=copy.disabled=back.disabled=next.disabled=true;
@@ -636,31 +787,69 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       body.onscroll=output.onscroll=null;
       saved.at=at;
       unopenedFailures(key,failures.length,()=>{
+        if (!saved.seen.has(at)) {
+          saved.seen.add(at);
+          render(false);
+          (by("reviewUnopened").hidden ? by("reviewPreviewOpen") : by("reviewUnopened")).focus();
+          return;
+        }
         const first=failures.findIndex((_,i)=>!saved.seen.has(i));
         if (first<0) return;
         picker.value=String(first);
         picker.onchange();
         by("reviewPreviewEvidence").open=true;
         picker.focus();
-      });
+      },failures,at);
       picker.value=String(at);
       const entry=failures[at], failure=by("reviewPreviewFailure");
       failure.querySelector("span").textContent=entry.reason;
       failure.querySelector("code").textContent=entry.command;
       by("reviewFailureLabel").textContent=failures.length===1 ? "Failed command" : "Failure "+(at+1)+" of "+failures.length;
-      copy.textContent="Copy output";
+      copy.textContent="Copy this command’s output";
       copy.title="Copy only the displayed command output";
       output.replaceChildren();
-      let start=0;
-      for (const hit of found[at].hits) {
-        const mark=document.createElement("mark");
-        const end=hit.start+(hit.length || field.value.length);
-        mark.textContent=entry.output.slice(hit.start,end);
-        output.append(entry.output.slice(start,hit.start),mark);
-        start=end;
+      only.parentElement.hidden=!total;
+      context.parentElement.hidden=!total || !only.checked;
+      const condensed=only.checked && total;
+      let hit;
+      if (condensed) {
+        for (const [i,result] of found.entries()) {
+          if (!result.hits.length || scope.value!=="all" && i!==at) continue;
+          const name=document.createElement("strong");
+          name.className="review-source";
+          name.textContent=failures[i].command;
+          output.append(name);
+          for (const line of reviewLineExcerpts(failures[i].output,result.hits,context.checked)) {
+            const match=line.index!==undefined;
+            const row=document.createElement(match ? "button" : "span");
+            row.className=match ? "review-line" : "review-context";
+            row.textContent=line.number+" │ "+line.text;
+            if (match) {
+              row.type="button";
+              row.title="Show line "+line.number+" in full output";
+              row.onclick=()=>{
+                only.checked=false;
+                state.index=offsets[i]+line.index;
+                move(0);
+                field.focus({preventScroll:true});
+              };
+              if (i===at && result.hits[state.index-offsets[i]]?.offset===result.hits[line.index].offset) hit=row;
+            }
+            output.append(row);
+          }
+        }
+      } else {
+        let start=0;
+        for (const hit of found[at].hits) {
+          const mark=document.createElement("mark");
+          const end=hit.start+(hit.length || field.value.length);
+          mark.textContent=entry.output.slice(hit.start,end);
+          output.append(entry.output.slice(start,hit.start),mark);
+          start=end;
+        }
+        output.append(entry.output.slice(start));
+        hit=output.querySelectorAll("mark")[state.index-offsets[at]];
       }
-      output.append(entry.output.slice(start));
-      const hit=output.querySelectorAll("mark")[state.index-offsets[at]];
       if (hit) hit.setAttribute("aria-current","true");
       const names=commands.childElementCount;
       const summary=names ? names+(names===1 ? " command" : " commands")+" · "+lineCount+
@@ -739,7 +928,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         move(0);
       };
       copyHits.hidden=!lineCount;
-      copyHits.textContent="Copy matching lines ("+lineCount+")";
+      copyHits.textContent="Copy matching lines · "+lineCount+(lineCount===1?" line":" lines")+" · "+
+        matching.length+(matching.length===1?" command":" commands");
       const copyMatching=copyHits.onclick=async()=>{
         try {
           await api.copyText(matching.map(i=>failures[i].command+" · "+failures[i].reason+"\n"+found[i].lines.join("\n")).join("\n\n"));
@@ -793,9 +983,9 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       delete state.inspecting;
       state.index=(state.index+step+total)%total;
       at=offsets.findLastIndex(offset=>offset<=state.index);
-      saved.seen.add(at);
       render();
     }
+    only.onchange=context.onchange=()=>render();
     field.oninput=whole.onchange=words.onchange=()=>search();
     field.onkeydown=event=>{
       if (event.key==="Enter") {event.preventDefault();move(event.shiftKey ? -1 : 1);}
@@ -933,7 +1123,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         by("reviewFilesCount").textContent=shown+" of "+entries.length+" files"+
           (mode.value==="text" && field.value ? " · "+(hits.length ? (index+1)+" of "+hits.length+" hits" : "No hits") : "");
       };
-      const otherSide=by("reviewOtherSide");
+      const otherSide=by("reviewOtherSide"), allPaths=by("reviewAllPaths");
       const filter=(resume=false)=>{
         const patch=mode.value==="text", needle=field.value.trim();
         const opposite=side.value==="work-add" ? "work-remove" : "work-add";
@@ -942,7 +1132,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         pathField.parentElement.hidden=word.parentElement.hidden=!patch;
         const path=pathField.value.trim().toLowerCase();
         const pattern=patch && reviewPattern(needle,word.checked);
-        let elsewhere=0;
+        let elsewhere=0, excluded=0;
         side.hidden=!patch;
         field.placeholder=patch ? "Find in patches" : "Filter by path";
         field.setAttribute("aria-label",field.placeholder);
@@ -952,6 +1142,9 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         for (const item of entries) {
           const include=item.dataset.path.toLowerCase().includes(path);
           for (const line of item.querySelectorAll("pre span")) {
+            if (pattern && !include && (!side.value || line.classList.contains(side.value))) {
+              for (const _ of line.textContent.matchAll(pattern)) excluded++;
+            }
             if ((!pattern || !include) && !line.querySelector("mark")) continue;
             const text=line.textContent;
             line.replaceChildren();
@@ -970,6 +1163,10 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         paths.hidden=!pathCount;
         paths.textContent="Search "+pathCount+(pathCount===1 ? " matching path" : " matching paths");
         paths.onclick=()=>{pathField.value=needle;mode.value="path";mode.onchange();};
+        allPaths.hidden=!excluded;
+        const count=excluded+hits.length;
+        allPaths.textContent="Search all paths · "+count+(count===1 ? " hit" : " hits");
+        allPaths.onclick=()=>{pathField.value="";filter();field.focus();};
         otherSide.hidden=!!hits.length || !elsewhere;
         otherSide.textContent=elsewhere+(elsewhere===1 ? " hit in " : " hits in ")+(opposite==="work-add" ? "Added" : "Removed");
         otherSide.onclick=()=>{side.value=opposite;filter();field.focus();};
@@ -1008,6 +1205,26 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const previous=by("reviewPreviewPrevious"), next=by("reviewPreviewNext"), advance=by("reviewPreviewAdvance");
     const target=reviewTarget(row), key=activityKey(row);
     const index=previewRows.findIndex(item=>activityKey(item)===key);
+    const prompt=by("reviewUnopenedPrompt");
+    prompt.hidden=true;
+    mark.hidden=!!row.reviewed;
+    let failureCount=0;
+    function confirmReview(action) {
+      return ()=>{
+        const remaining=failureCount-(logViews.get(JSON.stringify(target))?.seen.size || 0);
+        if (!remaining) return action();
+        by("reviewUnopenedCount").textContent=remaining+(remaining===1 ? " failure unopened" : " failures unopened");
+        prompt.hidden=false;
+        const inspect=by("reviewInspectRemaining");
+        inspect.onclick=()=>{
+          prompt.hidden=true;
+          by("reviewUnopened").click();
+          evidence.open=true;
+        };
+        by("reviewAnyway").onclick=()=>{prompt.hidden=true;return action();};
+        inspect.focus();
+      };
+    }
     const other=step=>previewRows[(index+step+previewRows.length)%previewRows.length];
     const multiple=index>=0 && previewRows.length>1;
     dialog.onkeydown=event=>{
@@ -1017,7 +1234,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       event.preventDefault();
       (event.key==="ArrowLeft" ? previous : next).click();
     };
-    by("reviewPreviewNavigation").hidden=advance.hidden=!multiple;
+    by("reviewPreviewNavigation").hidden=!multiple;
+    advance.hidden=!multiple || !!row.reviewed;
     by("reviewPreviewPosition").textContent=index<0 ? "Saved result" : (index+1)+" of "+previewRows.length;
     if (multiple) {
       const before=other(-1), after=other(1);
@@ -1029,7 +1247,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const findRow=()=>[...attentionList.querySelectorAll("li")].find(item=>item.dataset.key===key);
     by("reviewPreviewTitle").textContent=row.title || "Untitled conversation";
     by("reviewPreviewTitle").title=by("reviewPreviewTitle").textContent;
-    by("reviewPreviewContext").textContent=[reviewLabels[row.outcome],activityLocation(row)].filter(Boolean).join(" · ");
+    by("reviewPreviewContext").textContent=[row.reviewed ? "Already reviewed" : reviewLabels[row.outcome],activityLocation(row)].filter(Boolean).join(" · ");
     // Keep arrow navigation in the dialog while the new result loads.
     // Disabling or hiding the focused control would move focus to the page.
     if (dialog.open && ![previous,next,by("reviewPreviewOpen"),by("reviewPreviewClose")].includes(document.activeElement))
@@ -1051,13 +1269,13 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       dialog.close("open");
       void openActivity(row,false,undefined,location && {...location,row:{...target,title:row.title,outcome:row.outcome}});
     };
-    mark.onclick=async()=>{
+    mark.onclick=confirmReview(async()=>{
       dialog.close("reviewed");
       // Reuse the queue's next-row focus handling and revision-checked Undo.
       (findRow()?.querySelector(".attention-review") || activityFilter).focus({preventScroll:true});
       try { await setReviewed(target,row.title,true); }
       catch (error) { by("sideHierarchyStatus").textContent=error.message; }
-    };
+    });
     dialog.onclose=()=>{
       if (dialog.open || dialog.returnValue) return;
       (findRow()?.querySelector(".attention-open") || activityFilter).focus({preventScroll:true});
@@ -1087,7 +1305,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         if (active()) output.textContent=error.message;
       }
     };
-    advance.onclick=async()=>{
+    advance.onclick=confirmReview(async()=>{
       const upcoming=[...previewRows.slice(index+1),...previewRows.slice(0,index)].map(activityKey);
       mark.disabled=advance.disabled=previous.disabled=next.disabled=true;
       try {
@@ -1106,7 +1324,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
           previous.disabled=next.disabled=false;
         }
       }
-    };
+    });
     try {
       const result=await api.organizeConversation({...target,action:"previewResult"});
       if (!active()) return;
@@ -1118,7 +1336,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       files.onclick=()=>void inspectFiles(target,row.title);
       if (result.failure) {
         const viewKey=JSON.stringify(target);
-        unopenedFailures(viewKey,result.failureCount,()=>{
+        failureCount=result.failureCount;
+        unopenedFailures(viewKey,failureCount,()=>{
           const seen=logViews.get(viewKey)?.seen;
           let pending=0;
           while (seen?.has(pending)) pending++;
@@ -1141,14 +1360,25 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       if (active()) reply.textContent=error.message;
     }
   }
+  let skippedReviews=new Set();
   function setReviewNext(rows,selection) {
     // Review only saved outcomes, in the same order as the filtered list.
     // Running chats, approvals and questions have their own navigation.
     const current=rows.findIndex(row=>row.currentWindow);
-    reviewNext.hidden=current<0 || rows.length<2;
+    const skip=by("skipReview"), status=by("skipReviewStatus");
+    skip.hidden=reviewNext.hidden=current<0 || rows.length<2;
+    const returned=current>=0 && skippedReviews.has(activityKey(rows[current]));
+    status.hidden=!returned;
+    status.textContent=returned ? "Back to a skipped chat · Still pending review" : "";
     reviewNext.onclick=null;
     if (reviewNext.hidden) return;
     const row=rows[current], next=rows[(current+1)%rows.length], target=reviewTarget(row);
+    skip.title="Keep this chat pending and open “"+next.title+"”";
+    skip.onclick=()=>{
+      if (reviewNext.disabled || filter!=="review" || selection!==activityFilter.value) return;
+      skippedReviews.add(activityKey(row));
+      void openActivity(next,false,{selection,skipped:[...skippedReviews],matchingTabs:selection==="tabs" ? [...tabKeys] : undefined});
+    };
     reviewNext.title="Mark “"+row.title+"” reviewed and open “"+next.title+"”. Skips running chats and requests for a decision.";
     reviewNext.onclick=async()=>{
       if (reviewNext.disabled) return;
@@ -1176,7 +1406,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   let checkingCommands=false;
   function matchesActivity(row,selection) {
     if (selection==="tabs") return tabKeys?.has(activityKey(row));
-    if (selection==="commands") {
+    if (selection==="commands" || selection==="reviewedCommands") {
       const state=commandStates.get(activityKey(row));
       return state?.failed && state.revision===row.updatedAt;
     }
@@ -1196,11 +1426,13 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     } finally { checkingCommands=false; }
     if (filter==="review") {
       renderAttention(snapshot);
-      if (activityFilter.value==="commands") onSnapshot();
+      if (["commands","reviewedCommands"].includes(activityFilter.value)) onSnapshot();
     }
   }
   function renderAttention({active}) {
-    const all = reviewRows(savedRows(),active).map(row=>({...row})), kind = reviewKind;
+    const saved=savedRows(), selection=activityFilter.value, history=selection==="reviewedCommands";
+    const pending=reviewRows(saved,active), reviewed=reviewRows(saved,active,"reviewedCommands");
+    const all = (history ? reviewed : pending).map(row=>({...row})), kind = reviewKind;
     // Keep requests for a decision separate from unread and unreviewed replies.
     const categories = [
       {label:"Waiting for you",kinds:["approval","answer"]},
@@ -1236,16 +1468,23 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       if (decisions.length) void openActivity(decisions[(current+1)%decisions.length]);
     };
     for (const [i,option] of Array.from(activityFilter.options).entries()) {
-      const count = i ? all.filter(row=>matchesActivity(row,option.value)).length : all.length;
-      option.textContent = activityLabels[i]+" ("+count+")";
+      const count = i ? pending.filter(row=>matchesActivity(row,option.value)).length : pending.length;
+      option.textContent = activityLabels[i]+(option.value==="reviewedCommands" ? "" : " ("+count+")");
     }
-    const selection = activityFilter.value;
     const scanned=all.filter(row=>!row.windowId).length-unchecked.length-unavailable;
     const retry=by("retryUnavailable");
-    by("reviewScan").hidden=selection!=="commands" && !unavailable;
+    by("reviewScan").hidden=selection!=="commands" && !history && !unavailable;
+    const inspect=by("inspectReviewed");
+    inspect.hidden=selection!=="commands" && !history || !history && !reviewed.length;
+    inspect.textContent=history ? "Back to unreviewed failures" : "Inspect reviewed failures";
+    inspect.onclick=()=>{
+      activityFilter.value=history ? "commands" : "reviewedCommands";
+      activityFilter.onchange();
+      activityFilter.focus();
+    };
     const failures=all.filter(row=>row.commandFailed);
     const commands=failures.reduce((sum,row)=>sum+row.commandFailed,0);
-    activityFilter.querySelector('[value="commands"]').textContent="Failed commands ("+commands+")";
+    if (!history) activityFilter.querySelector('[value="commands"]').textContent="Unreviewed failures ("+commands+")";
     by("reviewScanCounts").textContent=scanned+" checked · "+failures.length+(failures.length===1 ? " chat" : " chats")+
       " · "+commands+(commands===1 ? " failed command" : " failed commands")+" · "+unavailable+" unavailable"+
       (unchecked.length ? " · "+unchecked.length+" pending" : "");
@@ -1268,8 +1507,10 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     by("reviewRemaining").textContent="Show "+all.length+" remaining";
     by("reviewCommands").hidden=!all.some(row=>row.commandFailed);
     by("sideAttentionEmpty").textContent =
-      selection==="commands" && unchecked.length ? "Checking commands…" :
-      selection==="commands" && unavailable ? "Some command summaries are unavailable." :
+      (selection==="commands" || history) && unchecked.length ? "Checking commands…" :
+      (selection==="commands" || history) && unavailable ? "Some command summaries are unavailable." :
+      history ? "No failures recorded in reviewed chats." :
+      selection==="commands" && reviewed.length ? "No unreviewed failures. Reviewed chats stay out of this queue." :
       all.length ? "No conversations match this filter." : "No conversations to review.";
     const signature = JSON.stringify([selection,visible]);
     if (signature === attentionSignature) return;
@@ -1280,7 +1521,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     previewRows=reviewable;
     const oldIndex=focused?.classList.contains("attention-review") ?
       [...attentionList.querySelectorAll(".attention-review")].indexOf(focused) : -1;
-    setReviewNext(reviewable,selection);
+    setReviewNext(history ? [] : reviewable,selection);
     function activityRow(row) {
       const {folder,sessionId} = row;
       const item = document.createElement("li"), open = document.createElement("button");
@@ -1331,7 +1572,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
             await setReviewed(reviewTarget(row),row.title,true);
           } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
         };
-        item.append(review);
+        if (!row.reviewed) item.append(review);
         if (row.commandFailed) {
           const evidence=document.createElement("button");
           evidence.className="command-failure";
@@ -1458,11 +1699,18 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const activity=document.createElement("span");
     activity.className="side-group-activity";
     activity.setAttribute("aria-hidden","true");
-    const review=document.createElement("span");
-    review.className="side-group-review";
-    review.setAttribute("aria-hidden","true");
-    button.append(activity,review);
-    header.append(button);
+    const review=document.createElement("button");
+    review.type="button";
+    review.className="side-group-review side-small";
+    review.hidden=true;
+    review.onclick=()=>{
+      const name=section ? id : projects.find(project=>project.id===id)?.name || "Standalone chats";
+      const rule={name:name+" · Pending review",reviewGroup:true,section:section ? id : "",projectId:section ? undefined : id};
+      setFilter("pending-group",rule);
+      by("workspaceFilterBack").focus();
+    };
+    button.append(activity);
+    header.append(button,review);
     const add = id && !section && newProjectConversationButton(id,() => { closeDrawer(); by("prompt").focus(); });
     if (add) header.append(add);
     const children = document.createElement("div"), list = document.createElement("ul");
@@ -1490,7 +1738,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     };
     function showRows(empty,rows) {
       const counts=groupActivity(rows);
-      const pending=id && !section ? rows.filter(needsConversationReview).length : 0;
+      const pending=rows.filter(needsConversationReview).length;
+      review.hidden=!pending;
       const summary=counts.map(([kind,count])=>count+" "+kind).concat(pending ? [pending+" to review"] : []).join(" · ");
       if (summary!==activity.dataset.summary) {
         activity.dataset.summary=summary;
@@ -1576,9 +1825,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   }
   function renderCriteria(rule) {
     const box=by("workspaceFilterCriteria"), label=document.createElement("strong");
-    const status=Array.from(by("workspaceFilterStatus").options).find(option=>option.value===rule.status)?.textContent;
+    const status=Array.from(by("workspaceFilterStatus").options).filter(option=>[rule.status,...rule.statuses || []].includes(option.value)).map(option=>option.textContent).join(" or ");
     const project=projects.find(item=>item.id===rule.projectId)?.name;
-    label.textContent=(status || "Any status")+" · "+(rule.projectId ? project || "Unavailable project" : "All projects")+(temporaryRule ? " · Temporary" : "");
+    label.textContent=rule.reviewGroup ? rule.name :
+      (status || "Any status")+" · "+(rule.projectId ? project || "Unavailable project" : "All projects")+
+        (rule.title ? " · Title contains “"+rule.title+"”" : "")+(temporaryRule ? " · Temporary changes" : "");
     box.replaceChildren(label);
     function broaden(name,next) {
       const button=document.createElement("button");
@@ -1592,15 +1843,24 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       };
       box.append(button);
     }
-    if (rule.status) broaden("Any status",{...rule,status:""});
+    if (rule.reviewGroup) return;
+    if (savedFilters.get(filter)?.projectId!==undefined) {
+      const edit=document.createElement("button");
+      edit.type="button";
+      edit.className="side-small";
+      edit.textContent="Edit filter";
+      edit.title="Edit the saved criteria. Temporary changes are excluded.";
+      edit.onclick=()=>savedFilters.edit(filter);
+      box.append(edit);
+    }
+    if (rule.status) broaden("Any status",{...rule,status:"",statuses:[]});
+    if (rule.title) broaden("Any title",{...rule,title:""});
     if (rule.projectId) broaden("All projects",{...rule,projectId:""});
     if (temporaryRule) broaden("Restore filter");
   }
   function matchingRows(rule,sort=true) {
-    const rows = !rule.status ? filterConversationRows(savedRows(),snapshot.active).rows :
-      rule.status === "unread" ? savedRows().filter(row=>row.unread) :
-      reviewRows(savedRows(),snapshot.active).filter(row=>reviewKind(row) === rule.status);
-    const matches=rows.filter(row=>!rule.projectId || filingProject(row,row.projectId) === rule.projectId);
+    const rows=filterConversationRows(savedRows(),snapshot.active).rows;
+    const matches=rows.filter(row=>matchesWorkspaceRule(row,rule,filingProject(row,row.projectId)));
     if (!sort) return matches;
     return matches.sort((a,b)=>(b.updatedAt || "").localeCompare(a.updatedAt || "") || (a.title || "").localeCompare(b.title || ""));
   }
@@ -1685,12 +1945,20 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
           onSnapshot();
           (newSection.offsetHeight ? newSection : by("sideProjects")).focus();
         };
-        state.header.append(remove);
+        const file=document.createElement("button");
+        file.type="button";
+        file.className="side-small";
+        file.textContent="Add chats";
+        file.setAttribute("aria-label","Add chats to "+section);
+        file.onclick=()=>chooseSectionChats(section);
+        state.header.append(file,remove);
+        state.file=file;
         state.remove = remove;
       }
+      state.file.hidden=!!filter;
       state.remove.hidden = !!filter || assigned.has(section);
       state.notice.textContent = rows.length ? "" : assigned.has(section) ? "See these chats in Pinned." : "Use a chat’s menu to move it here.";
-      state.showRows(false,rows);
+      state.showRows(false,conversations.filter(row=>row.section===section));
       updateRows(state.list,sortRows(rows));
     }
     for (const [name,state] of sections) if (!bySection.has(name)) {
@@ -1727,7 +1995,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         const empty = !rows.length && !(isCurrent && localCount) && !project.missing?.length;
         // Keep the user's choice on refresh. Reconsider the default only when
         // the group gains its first conversation or loses its last one.
-        state.showRows(empty,filed);
+        state.showRows(empty,conversations.filter(row=>!row.section && filingProject(row,row.projectId)===project.id));
       }
       state.notice.textContent = project.missing?.length ? "Reconnect missing folders in Projects." :
         rows.length || (isCurrent && localCount) ? "" : project.sessions ? "No saved conversations." : "Loading…";
@@ -1747,6 +2015,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     revealCurrent();
   }
   return {setSetup,setWorkspace,refresh,setVisible,render,setReviewed,resumeReview,revealReviewFailure,previewResult,openActivity,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,searchQueue,createSection,
+    showSection, moveSection, saveTitleSearch:savedFilters.createTitle,
     showAll() { if (filter) setFilter(); },
     get unreadOnly() { return filter === "unread" || (temporaryRule || savedFilters.get(filter))?.status === "unread"; }};
 }

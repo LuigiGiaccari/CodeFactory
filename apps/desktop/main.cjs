@@ -545,7 +545,8 @@ async function initialize() {
       if (request.action==="pause" || request.action==="resume")
         return setFollowupPaused(home,scope,expected,request.action==="pause",request.nextAt);
       const fields=request.action==="reschedule" ? await scheduledFollowup(home,scope) :
-        {prompt:request.prompt,remaining:request.remaining,intervalMinutes:request.intervalMinutes,changeRecurringTime:request.changeRecurringTime===true};
+        {prompt:request.prompt,remaining:request.remaining,intervalMinutes:request.intervalMinutes,
+          run:request.run,replaceExceptions:request.replaceExceptions===true,changeRecurringTime:request.changeRecurringTime===true};
       const updated=await editScheduledFollowup(home,{...fields,...scope,expected,nextAt:request.nextAt});
       if (request.action==="reschedule") movedId=updated.id;
     })); } catch (error) {
@@ -668,8 +669,8 @@ async function initialize() {
       return result;
     }
     if (request.action === "readArchive") {
-      const page = await readHistoryPage(home,{workspace,sessionId:request.sessionId,before:request.before});
-      return {before:page.before,entries:page.entries.map(({index,role,text})=>({index,role,text:role === "assistant" ? replySearchBlocks(text).join("\n\n") : text}))};
+      const page = await readHistoryPage(home,{workspace,sessionId:request.sessionId,before:request.before,includeTurns:true});
+      return {before:page.before,entries:page.entries.map(({index,role,text,turn})=>({index,role,turn,text:role === "assistant" ? replySearchBlocks(text).join("\n\n") : text}))};
     }
     if (request.action === "copyTitle" || request.action === "copyId") {
       const {sessionId} = request;
@@ -937,12 +938,19 @@ async function initialize() {
       if (!valid()) throw Error("Return to the active draft after the current turn finishes.");
       if (!Array.isArray(ranges) || ranges.length>8 || (!ranges.length && !(request.undo && request.attach && replacing)))
         throw Error("Choose up to eight excerpts.");
-      const excerpts=[], batch=randomUUID();
+      const excerpts=[], failures=[], batch=randomUUID();
       for (const range of ranges) {
         const scope={sessionId,repository:range.repository};
-        const entry=(range.repository || request.qualifyRepository) && await readRepository(chat,workspace,scope);
-        const excerpt=await searchExcerpt(entry?.root || workspace,range,readTextPage,selectionFromPreview,entry?.repositoryLabel);
-        if (entry) await readRepository(chat,workspace,scope);
+        let excerpt;
+        try {
+          const entry=(range.repository || request.qualifyRepository) && await readRepository(chat,workspace,scope);
+          excerpt=await searchExcerpt(entry?.root || workspace,range,readTextPage,selectionFromPreview,entry?.repositoryLabel);
+          if (entry) await readRepository(chat,workspace,scope);
+        } catch (error) {
+          if (!valid()) throw Error("The conversation changed. Search again.");
+          failures.push({path:[range.repository,range.path].filter(Boolean).join(" / "),error});
+          continue;
+        }
         if (request.attach) {
           const {lines,padding,revision}=range;
           if (![0,1,2,3,5].includes(padding) || !Array.isArray(lines) || !lines.length || lines.length>256 ||
@@ -957,6 +965,8 @@ async function initialize() {
         excerpts.push(excerpt);
       }
       if (!valid()) throw Error("The conversation changed. Search again.");
+      if (new Set(failures.map(item=>item.path)).size===1) throw failures[0].error;
+      if (failures.length) throw Error("Changed or unavailable files · "+[...new Set(failures.map(item=>item.path))].join(", ")+". Refresh results to review.");
       if (!request.attach) return excerpts;
       // One host operation validates the entire batch before replacing the draft.
       await trackAction("attachSelectedLines",chat.host.attachSelection(excerpts,workspace,conversationKey,false,replacing));
@@ -1138,6 +1148,11 @@ async function initialize() {
     if (msg?.type === "peerPromptResult") {
       const delivery = pendingPrompts.get(msg.id);
       if (delivery?.owner === chat) delivery.finish(msg.queued === true ? undefined : "The recipient could not queue the prompt. Check the chat and its queue.");
+    } else if (msg?.type === "parkedDraftKeys") {
+      if (Array.isArray(msg.keys) && msg.keys.every(key=>typeof key==="string" && /^[a-f0-9]{64}\.[a-zA-Z0-9_-]{1,128}$/.test(key))) {
+        chat.parkedDraftKeys=msg.keys;
+        announceProjectHistory();
+      }
     } else if (msg?.type === "draftTabTitle") {
       if (msg.conversationKey === chat.tabLocation && typeof msg.title === "string" && msg.title.length <= 160 &&
           typeof msg.hasDraft === "boolean" && typeof msg.queued === "boolean" && typeof msg.editing === "boolean" &&
@@ -1454,6 +1469,20 @@ async function initialize() {
       physicalWorkspace(chat === origin ? origin.publishedRoot : publishedWorkspace(chat))))]);
     const saved = new Map();
     const current = roots[peers.indexOf(origin)];
+    const parked=new Map(), localTabs=tabsIn(origin.win);
+    const filingKey=({projectId,folder,treeId,sessionId})=>JSON.stringify([projectId,folder,treeId,sessionId]);
+    origin.sidebarDrafts=new Map();
+    for (const [index,tab] of localTabs.entries()) {
+      if (tab===origin || !tab.parkedDraftKeys?.length) continue;
+      const candidates=draftCandidates(tab,groups);
+      for (const key of tab.parkedDraftKeys) {
+        const entry=candidates.get(key);
+        if (!entry?.sessionId || tab.draftKey===key) continue;
+        const id=tab.contents.id, targetId="parked/"+id+"/"+key;
+        origin.sidebarDrafts.set(targetId,{...entry,key,owner:id});
+        parked.set(filingKey(entry),{id,number:index+1,targetId});
+      }
+    }
     const archived = [];
     const [standalone,...projects] = groups.map(group => ({id:group.id,name:group.name,missing:group.missing,sessions:group.sessions.flatMap(({physical,...session}) => {
       const row = {...withReadState(session,group.id),projectId:group.id,currentWorkspace:group.id === projectId &&
@@ -1462,6 +1491,7 @@ async function initialize() {
         archived.push({...row,projectName:group.name});
         return [];
       }
+      row.draftTab=parked.get(filingKey(row));
       saved.set(rowKey(group.id,physical,row.sessionId),row);
       return [row];
     })}));
@@ -1474,6 +1504,7 @@ async function initialize() {
       if (!row && !chat.attention) continue;
       if (row) {
         row.open = true;
+        if (chat.win===origin?.win && chat!==origin) row.openTab={id:chat.contents.id,number:tabsIn(chat.win).indexOf(chat)+1};
         // Reuse the sidebar's saved outcome and review marker. Plain history
         // snapshots only carry titles and cannot distinguish these states.
         const key = replyKey(location.projectId,location,location.sessionId);
@@ -1485,7 +1516,11 @@ async function initialize() {
         }
       }
       if (row && chat.attention) row.status = chat.attention.status;
-      if (row && chat.hasDraft) row.hasDraft = true;
+      if (row && chat.hasDraft) {
+        row.hasDraft = true;
+        if (chat!==origin && chat.win===origin?.win)
+          row.draftTab={id:chat.contents.id,number:tabsIn(chat.win).indexOf(chat)+1};
+      }
       const activeKey = row ? key : chat.contents.id;
       const previous = active.get(activeKey);
       // When two windows show the same chat, focus the one running the turn.
@@ -1624,7 +1659,7 @@ async function initialize() {
       return [key,{active,...(row.sessionId && saved.get(key))}];
     });
   });
-  ipcMain.handle("codefactory:save-private-draft",async (event,key,composer)=>{
+  ipcMain.handle("codefactory:save-private-draft",async (event,key,composer,copyName)=>{
     const chat=fromChat(event);
     if (!chat?.secondary || chat!==activeByWindow.get(chat.win) || chat.host.isRunning())
       throw Error("Return to an idle tab before saving its drafts.");
@@ -1632,17 +1667,23 @@ async function initialize() {
     if (!entry || !composer || !["text","pastes","mentions","model","pending","queuePaused","queueEdit"]
       .every(name=>typeof composer[name]==="string" && composer[name].length<=2000000) || !["","1"].includes(composer.queuePaused))
       throw Error("This draft cannot be saved. Return to its conversation and try again.");
+    if (copyName!==undefined) {
+      if (!entry.sessionId || typeof copyName!=="string" || !copyName.trim() || copyName.length>100 || /[\r\n]/.test(copyName) || copyName.trim()===entry.title)
+        throw Error("Choose a different name for the separate draft.");
+      if (composer.pending && composer.pending!=="[]" || composer.queueEdit)
+        throw Error("Resolve queued messages before creating a separate copy.");
+    }
     for (const other of conversations.values()) {
-      if (entry.sessionId && other!==chat && other.draftKey===key)
+      if (!copyName && entry.sessionId && other!==chat && other.draftKey===key)
         throw Error("This conversation is open in another tab. Keep editing to preserve both drafts.");
     }
-    const saved=await trackAction("closeSavedConversationTab",chat.host.savePrivateDraft(key,entry,composer),chat.win);
+    const saved=await trackAction("closeSavedConversationTab",chat.host.savePrivateDraft(key,{...entry,copyName:copyName?.trim()},composer),chat.win);
     if (!entry.sessionId) chat.newDraftIds.delete(key.split(".")[0]);
     for (const other of conversations.values()) {
       other.send({type:"savedTabDraft",...saved});
-      if (!entry.sessionId && other.workspaceKey===key.split(".")[0]) void other.refreshHistory();
+      if ((!entry.sessionId || copyName) && other.workspaceKey===key.split(".")[0]) void other.refreshHistory();
     }
-    if (!entry.sessionId) announceProjectHistory(entry.projectId,true);
+    if (!entry.sessionId || copyName) announceProjectHistory(entry.projectId,true);
     return {draftKey:saved.draftKey,revision:saved.revision};
   });
   ipcMain.handle("codefactory:list-drafts",async (event,keys,allTabs,search) => {
@@ -1692,7 +1733,7 @@ async function initialize() {
     return drafts.flat();
   });
   ipcMain.handle("codefactory:resume-draft",async (event,targetId,match) => {
-    const origin=fromChat(event), target=origin?.draftTargets?.get(targetId);
+    const origin=fromChat(event), target=origin?.draftTargets?.get(targetId) || origin?.sidebarDrafts?.get(targetId);
     const chat=target && tabsIn(origin.win).find(tab=>tab.contents.id===target.owner);
     if (!chat) throw Error("This tab or draft is no longer available. Reopen Drafts.");
     const {folder,treeId,projectId,sessionId,key}=target;
