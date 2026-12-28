@@ -225,7 +225,7 @@ const patchSalt=randomUUID();
 // Use the very same excerpts and token accounting for the local preview and
 // the paid review. Never trust paths or diff contents from a view.
 export async function reviewChanges({root,target,ref,config,model,clean,trackedCall,signal,preview=false,selection,revision,reviewedHunks,
-    hunkSelection,expandFile,snapshotIds,priorityId}) {
+    hunkSelection,expandFile,inspectLine,snapshotIds,priorityId}) {
   checkedTarget(target,ref);
   if (selection!==undefined && (!Array.isArray(selection) || selection.length>checklistLimit ||
       selection.some(id=>typeof id!=="string" || !/^[a-f0-9]{64}$/.test(id)) ||
@@ -392,6 +392,30 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
       inspect.available=pieces.length;
       showParts(inspect,pieces,undefined,new Set());
     }
+  }
+  // A line request is limited to the currently expanded, reviewable revision.
+  // Never send this source to the reviewer or include it in the paid plan.
+  const source=preview && Number.isSafeInteger(inspectLine) && inspectLine>0 &&
+    files.find(file=>file.id===expandFile && file.parts?.length && !file.blocked);
+  if (source) {
+    const set=sets.find(s=>s.name===source.scope);
+    const path=groups[sets.indexOf(set)].find(name=>fingerprint([root,target,ref,set.name,name])===source.id);
+    try {
+      const bound=1024*1024;
+      let text;
+      if (set.head || set.name==="staged") {
+        text=await run(["cat-file","blob",(set.head || "")+":"+path],bound);
+      } else {
+        const {file,stat}=await targetFile(root,path,{literalGitPath:true});
+        if (stat?.nlink===1) text=await readText(file,stat,{},signal,bound);
+      }
+      if (text!==undefined && validText(text)) {
+        const lines=text ? text.replace(/\r?\n$/,"").split(/\r?\n/) : [];
+        const first=Math.max(1,inspectLine-4);
+        source.location={line:inspectLine,total:lines.length,first,
+          excerpt:lines.slice(first-1,inspectLine+4).map(line=>clean(line).slice(0,1000))};
+      }
+    } catch { signal?.throwIfAborted(); }
   }
   // Explicit refresh verifies the displayed batch even if the user has since
   // unchecked its files. The extra stamps never enter the paid review input.

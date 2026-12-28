@@ -151,10 +151,12 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal((await choices.locator(".model-unit").boundingBox()).width,1);
     assert.equal(await choices.locator(".model-fit").count(),0);
     assert.match(await choices.locator(".model-room").textContent(),/left$/);
-    assert.deepEqual(await page.locator("#modelColumns > span").allTextContents(),["Model","Price","Context (tokens)"]);
+    assert.deepEqual(await page.locator("#modelColumns > span").allTextContents(),["Model","Price","Usable input"]);
     const choice = choices.locator(".model-choice");
-    assert.equal(await choice.getAttribute("aria-description"),"quick-edit");
-    assert.equal(await choice.getAttribute("title"),"quick-edit");
+    const capacityDescription=await choice.getAttribute("aria-description");
+    assert.match(capacityDescription,/^quick-edit · Total context .+ · Reply reserve .+ · Usable input /);
+    assert.ok(capacityDescription.endsWith(capacity));
+    assert.equal(await choice.getAttribute("title"),capacityDescription);
     assert.ok(await choices.locator(".model-id").isHidden());
     await choice.focus();
     assert.equal(await choices.locator(".model-id").innerText(),"quick-edit");

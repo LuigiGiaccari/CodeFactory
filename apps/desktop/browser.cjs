@@ -76,6 +76,60 @@ function annotationRegion(rect, size) {
   return {x:rect.x, y:rect.y, width:rect.width, height:rect.height};
 }
 
+// Chromium's native Find supports case sensitivity but has no end-of-word
+// boundary. Run only the whole-word search in the sandboxed page's isolated
+// world. Return ordinals, never page text or references to the page.
+function findWholeWord(text,matchCase,ordinal) {
+  const prior=globalThis.cfWordRange;
+  const selection=window.getSelection();
+  if (prior && selection.rangeCount && selection.getRangeAt(0)===prior) selection.removeAllRanges();
+  globalThis.cfWordRange=undefined;
+  if (!text || !document.body) return [0,0];
+  const pattern=new RegExp("(?<![\\p{L}\\p{M}\\p{N}_])"+RegExp.escape(text)+"(?![\\p{L}\\p{M}\\p{N}_])",matchCase?"gu":"giu");
+  const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+  let group, content="", nodes=[], count=0, first, last, target;
+  function flush() {
+    // Match through inline formatting without joining separate paragraphs.
+    let i=0;
+    for (const match of content.matchAll(pattern)) {
+      count++;
+      while (nodes[i].end<=match.index) i++;
+      const start=nodes[i], endIndex=match.index+match[0].length;
+      while (nodes[i].end<endIndex) i++;
+      last={start,from:match.index-start.start,end:nodes[i],to:endIndex-nodes[i].start};
+      first??=last;
+      if (count===ordinal) target=last;
+    }
+    nodes=[];
+    content="";
+  }
+  while (walker.nextNode()) {
+    const node=walker.currentNode, parent=node.parentElement;
+    if (!node.length || !parent || !parent.checkVisibility({visibilityProperty:true,opacityProperty:true})) continue;
+    let block=parent;
+    while (block.parentElement && getComputedStyle(block).display==="inline") block=block.parentElement;
+    if (block!==group) {flush();group=block;}
+    nodes.push({node,start:content.length,end:content.length+node.length});
+    content+=node.data;
+  }
+  flush();
+  if (!count) return [0,0];
+  if (!target) {
+    ordinal=ordinal<=0 ? count : 1;
+    target=ordinal===1 ? first : last;
+  }
+  const range=document.createRange();
+  range.setStart(target.start.node,target.from);
+  range.setEnd(target.end.node,target.to);
+  selection.removeAllRanges();
+  selection.addRange(range);
+  globalThis.cfWordRange=range;
+  target.start.node.parentElement.scrollIntoView({block:"nearest",inline:"nearest"});
+  const rect=range.getBoundingClientRect();
+  if (rect.top<0 || rect.bottom>innerHeight) window.scrollBy(0,rect.top-innerHeight/2);
+  return [ordinal,count];
+}
+
 function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, captureAnnotationTarget, chatContents = win.webContents) {
   const {Menu, WebContentsView, session, nativeImage} = require("electron");
   let active = true;
@@ -83,13 +137,34 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   let url = "", title = "", error = "", notice = "", failedUrl;
   let selectionEpoch = 0, selectionMenu, snapshot;
   let rejected=false, popupRequest=0, gesture=0, lastPopupGesture=-1;
-  let typed, popup, findId, findText="", findCount="", stopped=false;
+  let typed, popup, requestingUrl, requestingTitle, findId, findText="", findCount="", stopped=false;
+  let matchCase=false, wholeWord=false, wordTicket=0;
   // Match positions stay in this browser session and are never shared between history entries.
   const positions=new Map(), queries=new Map();
   const entryKey=contents=>JSON.stringify([contents.navigationHistory.getActiveIndex(),contents.getURL()]);
-  const matchKey=contents=>JSON.stringify([contents.navigationHistory.getActiveIndex(),contents.getURL(),findText]);
+  const matchKey=contents=>JSON.stringify([contents.navigationHistory.getActiveIndex(),contents.getURL(),findText,matchCase,wholeWord]);
   let bookmarked, restoring, lastMatch;
+  async function wordSearch(contents,ordinal,clear=false) {
+    const ticket=++wordTicket;
+    const args=JSON.stringify([clear?"":findText,matchCase,ordinal]);
+    try {
+      const [at,total]=await contents.executeJavaScriptInIsolatedWorld(1002,[{code:"("+findWholeWord.toString()+")(..."+args+")"}]);
+      if (ticket!==wordTicket || disposed || clear) return;
+      findCount=total ? at+" of "+total : "No matches";
+      lastMatch=total ? {text:findText,ordinal:at,total,matchCase,wholeWord} : undefined;
+      const key=matchKey(contents);
+      positions.delete(key);
+      if (lastMatch) positions.set(key,lastMatch);
+      if (positions.size>40) positions.delete(positions.keys().next().value);
+    } catch {
+      if (ticket!==wordTicket || disposed || clear) return;
+      findCount="Find unavailable";
+    }
+    restoring=undefined;
+    report();
+  }
   function clearFind() {
+    if (wholeWord && view) void wordSearch(view.webContents,0,true);
     restoring=lastMatch=undefined;
     findId=undefined;
     findText=findCount="";
@@ -106,7 +181,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     if (disposed || win.isDestroyed()) return;
     const contents = view?.webContents;
     const history = contents?.navigationHistory;
-    notify({url, title, error, notice, popup, popupRequest, rejected, findCount,findText,
+    notify({url, title, error, notice, popup, popupRequest, requestingTitle, requestingUrl, rejected, findCount,findText,
       retry:failedUrl && webAddress(typed,true)===failedUrl ? httpRetry(typed) : undefined, loading: !!contents?.isLoadingMainFrame(),
       canAnnotate:localPreview(contents?.getURL()) && !failedUrl && !contents.isLoadingMainFrame(),
       canGoBack: !!history?.canGoBack(), canGoForward: !!history?.canGoForward()});
@@ -153,14 +228,14 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
         const {activeMatchOrdinal:at,matches}=result;
         const distance=(restoring.ordinal-at+matches)%matches;
         if (restoring.total===matches && at>0 && distance && restoring.steps-- > 0) {
-          findId=contents.findInPage(findText,{forward:distance<=matches/2,findNext:false});
+          findId=contents.findInPage(findText,{forward:distance<=matches/2,findNext:false,matchCase});
           return;
         }
       }
       if (result.finalUpdate) {
         if (restoring && restoring.total!==result.matches) notice="Match count changed. Find restarted.";
         restoring=undefined;
-        lastMatch=result.matches ? {text:findText,ordinal:result.activeMatchOrdinal,total:result.matches} : undefined;
+        lastMatch=result.matches ? {text:findText,ordinal:result.activeMatchOrdinal,total:result.matches,matchCase,wholeWord} : undefined;
         const key=matchKey(contents);
         positions.delete(key);
         if (lastMatch) positions.set(key,lastMatch);
@@ -231,6 +306,8 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
       if (lastPopupGesture!==gesture || !popup) popupRequest++;
       lastPopupGesture=gesture;
       popup=webAddress(url);
+      requestingUrl=webAddress(contents.getURL());
+      requestingTitle=contents.getTitle().slice(0,256);
       fail(popup ? "This link requested a new window." : "This pane only opens HTTP and HTTPS links without credentials.");
       return {action:"deny"};
     });
@@ -247,6 +324,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
       const target = event.isMainFrame && webAddress(event.url);
       if (target) {
         // Preserve the open query, invalidate responses from the previous page.
+        wordTicket++;
         bookmarked=restoring=lastMatch=undefined;
         findId=undefined;
         findCount="";
@@ -260,14 +338,16 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
       if (stopped || failedUrl || disposed) return;
       const previous=queries.get(entryKey(contents));
       if (previous!==undefined) {
-        if (findText) findText=previous;
-        notify({restorePageQuery:previous});
+        if (findText) findText=previous.text;
+        ({wholeWord,matchCase}=previous);
+        notify({restorePageQuery:previous.text,wholeWord,matchCase});
       }
       if (!findText) return;
       findCount="";
       const saved=positions.get(matchKey(contents));
       if (saved) restoring={...saved,steps:Math.ceil(saved.total/2)};
-      findId=contents.findInPage(findText,{forward:true,findNext:true});
+      if (wholeWord) return void wordSearch(contents,saved?.ordinal || 1);
+      findId=contents.findInPage(findText,{forward:true,findNext:true,matchCase});
     };
     contents.on("did-finish-load",refreshFind);
     contents.on("did-navigate", (_event, target) => {
@@ -329,19 +409,27 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
           report();
         }
         break;
-      case "find":
+      case "find": {
         if (!mounted || typeof message.text!=="string" || message.text.length>512) break;
-        restoring=bookmarked?.text===message.text ? {...bookmarked,steps:Math.ceil(bookmarked.total/2)} : undefined;
+        const reset=message.text!==findText || !!message.matchCase!==matchCase || !!message.wholeWord!==wholeWord;
+        if (reset) clearFind();
+        matchCase=message.matchCase===true;
+        wholeWord=message.wholeWord===true;
+        restoring=bookmarked?.text===message.text && bookmarked.matchCase===matchCase && bookmarked.wholeWord===wholeWord ?
+          {...bookmarked,steps:Math.ceil(bookmarked.total/2)} : undefined;
         bookmarked=undefined;
         const key=entryKey(contents);
         queries.delete(key);
-        queries.set(key,message.text);
+        queries.set(key,{text:message.text,matchCase,wholeWord});
         if (queries.size>40) queries.delete(queries.keys().next().value);
         if (!message.text) {clearFind(); report(); break;}
-        if (findText!==message.text) {findCount="";lastMatch=undefined;}
-        findId=contents.findInPage(message.text,{forward:message.forward!==false,findNext:message.text!==findText});
         findText=message.text;
+        if (wholeWord) {
+          const ordinal=restoring?.ordinal ?? (lastMatch ? lastMatch.ordinal+(message.forward===false ? -1 : 1) : 1);
+          void wordSearch(contents,ordinal);
+        } else findId=contents.findInPage(findText,{forward:message.forward!==false,findNext:reset,matchCase});
         break;
+      }
       case "closeFind":
         bookmarked=lastMatch;
         clearFind();

@@ -53,6 +53,35 @@ export async function scheduleFollowup(home, input) {
   },"Scheduled follow-up",1000));
 }
 
+// Exceptions count from the next unclaimed run. Keep the public timer and
+// prompt effective so existing hosts always show what will actually run.
+function nextStart(schedule,at) {
+  return schedule.cron ? nextCronTime(schedule.cron,at) : at+schedule.intervalMinutes*60000;
+}
+
+function applyExceptions(schedule,base,changes) {
+  const {exceptions,series,...item}=schedule;
+  if (!changes.length) return {...item,...base};
+  const first=changes.find(change=>change.run===1);
+  return {...item,series:base,exceptions:changes,prompt:first?.prompt ?? base.prompt,nextAt:first?.nextAt ?? base.nextAt};
+}
+
+function editOccurrence(current,{run,prompt,nextAt}) {
+  if (!Number.isInteger(run) || run<1 || run>(current.remaining ?? 3)) throw Error("Select an upcoming run.");
+  const validated=scheduleFields({...current,prompt,nextAt},current.paused ? current.nextAt : undefined);
+  const base=current.series ?? {prompt:current.prompt,nextAt:current.nextAt};
+  const changes=(current.exceptions ?? []).filter(change=>change.run!==run);
+  let at=base.nextAt,previous=-Infinity;
+  for (let n=1;n<=(current.remaining ?? 3);n++) {
+    if (n===run && (validated.prompt!==base.prompt || nextAt!==at)) changes.push({run,prompt:validated.prompt,nextAt});
+    const actual=changes.find(change=>change.run===n)?.nextAt ?? at;
+    if (actual<=previous) throw Error("Keep the selected run between its previous and following runs.");
+    previous=actual;
+    if (n<(current.remaining ?? 3)) at=nextStart(current,at);
+  }
+  return applyExceptions({...current,id:validated.id,seriesId:current.seriesId ?? current.id},base,changes);
+}
+
 export async function editScheduledFollowup(home, input) {
   return withSessionMetadata(home,input.workspace,input.sessionId,stem=>updateFile(stem+".schedule",{},data=>{
     const current=data.schedule, expected=input.expected;
@@ -60,6 +89,9 @@ export async function editScheduledFollowup(home, input) {
       throw Object.assign(Error("The schedule changed while you were editing. Review its latest details."), {
         code:"SCHEDULE_CHANGED", latest:current ?? null
       });
+    if (input.run!==undefined) return data.schedule=editOccurrence(current,input);
+    if (current.exceptions?.length && !input.replaceExceptions)
+      throw Error("This series has individual edits. Choose a run or review all remaining runs in Schedules.");
     // A replacement gets a new ID so any timer already offering the old run cannot claim it.
     let cron=current.cron;
     if (input.changeRecurringTime===true) {
@@ -115,6 +147,11 @@ export async function setFollowupPaused(home,scope,expected,paused,nextAt) {
     if (paused) item.paused=true;
     else {
       delete item.paused;
+      if (item.exceptions) {
+        const delta=nextAt-item.nextAt;
+        item.series.nextAt+=delta;
+        for (const change of item.exceptions) change.nextAt+=delta;
+      }
       item.nextAt=nextAt;
     }
     return item;
@@ -150,6 +187,20 @@ export async function claimScheduledFollowup(home, scope, id) {
     const now = Date.now(), current = data.schedule;
     if (!current || current.id !== id || current.nextAt > now || current.heldForReview || current.paused) return null;
     if (current.remaining === 1) delete data.schedule;
+    else if (current.exceptions?.length) {
+      const remaining=current.remaining===null ? null : current.remaining-1;
+      const changes=current.exceptions.filter(x=>x.run>1).map(x=>({...x,run:x.run-1}));
+      const nextAt=nextStart(current,current.series.nextAt);
+      data.schedule=applyExceptions({...current,remaining},{...current.series,nextAt},changes);
+      // A missed occurrence must never dispatch a burst of overdue turns.
+      if (data.schedule.nextAt<=now) {
+        const future=nextStart(current,now);
+        const delta=future-data.schedule.nextAt;
+        data.schedule.nextAt=future;
+        if (data.schedule.series) data.schedule.series.nextAt+=delta;
+        for (const change of changes) change.nextAt+=delta;
+      }
+    }
     else data.schedule = {...current,remaining:current.remaining===null ? null : current.remaining-1,
       nextAt:current.cron ? nextCronTime(current.cron,now) : now + current.intervalMinutes*60000};
     return current;

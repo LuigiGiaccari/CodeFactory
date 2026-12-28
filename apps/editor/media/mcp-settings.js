@@ -71,7 +71,15 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
   }
   function leaveForm(action) {
     if (pending) return;
-    if (dirty()) confirmDiscard(dialog, "Discard unsaved server changes?", action);
+    if (dirty()) {
+      const current=JSON.parse(formState()), before=JSON.parse(originalForm);
+      const fields=["name","command","timeout","status","arguments","environment"].filter((_,i)=>
+        JSON.stringify(current[i])!==JSON.stringify(before[i]));
+      const profile=desktop ? " · "+(by("activeProfile")?.textContent || "Current profile") : "";
+      const preview=desktop && !review.hidden ? " Argument preview has not been applied." : "";
+      confirmDiscard(dialog,"Discard unsaved server changes? "+(current[0] || editingName || "New server")+profile+
+        " — "+fields.join(", ")+"."+preview,action);
+    }
     else action();
   }
   form.oninput = form.onchange = showDirty;
@@ -92,6 +100,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     return node;
   }
   function clearDraft() {
+    forgetSplit();
     originalForm = undefined;
     by("mcpUnsaved").hidden = true;
     form.reset();
@@ -220,7 +229,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     const row = document.createElement("div"), arg = input("Program argument", value);
     arg.maxLength = 8192;
     row.className = "mcp-arg-row";
-    row.append(arg, button("Remove", () => { row.remove(); showDirty(); by("mcpAddArg").focus(); }, "Remove argument"));
+    row.append(arg, button("Remove", () => { forgetSplit(); row.remove(); showDirty(); by("mcpAddArg").focus(); }, "Remove argument"));
     args.append(row);
     return arg;
   }
@@ -271,6 +280,11 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
   const retain=by("mcpRetain"), quote=by("mcpQuote");
   const launcher=by("mcpLauncher"), conflicts=by("mcpConflicts");
   const droppedPairs=new Map(), repeatedChoices=new Map();
+  let lastSplit;
+  function forgetSplit() {
+    lastSplit=undefined;
+    if (desktop) by("mcpUndoSplit").hidden=true;
+  }
   function argumentFlags(values) {
     const end=values.indexOf("--");
     return values.slice(0,end<0 ? values.length : end).flatMap((text,i)=>{
@@ -325,7 +339,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     const previous=Array.from(args.children,row=>row.firstElementChild.value);
     by("mcpRetainLabel").hidden=!previous.length;
     by("mcpApplySplit").disabled=!by("mcpLauncherLabel").hidden && !launcher.value;
-    const omitted=new Set();
+    const omitted=new Set(),standalone=new Set();
     const incoming=argumentFlags(parts.slice(1)), current=new Set();
     const oldFlags=argumentFlags(previous);
     const occurrences=new Map();
@@ -352,20 +366,42 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
           conflicts.children[index]?.querySelector("button")?.focus();
         },title+" "+old.name));
       }
-      if (count) choose("Restore previous",0);
+      if (count) {
+        choose("Restore previous",0);
+        if (count===1 && old.length===2) {
+          standalone.add(old.index+1);
+          row.append(" “"+previous[old.index+1]+"” stays as a positional value. ");
+          choose("Drop value too",2);
+        }
+      }
       else if (old.ambiguous) {
         choose("Drop switch only · "+old.name,1);
         choose("Drop both · "+old.label,2);
       } else choose("Drop previous",old.length);
       conflicts.append(row);
     }
+    if (parts[1] && !parts[1].startsWith("-") && parts[1]===previous[0] && retain.value==="keep") {
+      const key=JSON.stringify(["leading",parts[1]]);
+      current.add(key);
+      const omit=droppedPairs.has(key);
+      if (omit) omitted.add(0);
+      const row=document.createElement("div");
+      row.append("Repeated “"+parts[1]+"” · New argument 1 and "+(omit?"previous argument 1 (omitted)":"argument "+parts.length)+" ",
+        button(omit?"Restore earlier copy":"Omit earlier copy",()=>{
+          if (omit) droppedPairs.delete(key); else droppedPairs.set(key,1);
+          drawArguments();
+          conflicts.lastElementChild.querySelector("button").focus();
+        }));
+      conflicts.append(row);
+    }
+    const positional=new Set([...standalone].map(index=>parts.length+index-[...omitted].filter(n=>n<index).length));
     for (const key of droppedPairs.keys()) if (!current.has(key)) droppedPairs.delete(key);
     const all=retain.value==="replace" ? parts : [...parts,...previous.filter((_,i)=>!omitted.has(i))];
     by("mcpSplitStatus").textContent="Preview · "+(all.length-1)+(all.length===2 ? " argument" : " arguments")+(retain.value==="replace" && previous.length ?
       " · Replace all "+previous.length+" previous fields" : "")+". Nothing will run.";
     const separator=all.indexOf("--",1);
     by("mcpPreview").textContent=all.map((part,i)=>(i ? "Argument "+i : "Executable")+" · "+
-      (part || "“”")+(separator>0 && i>separator ? " · passed through" : "")+(i>=parts.length ? " · retained" : "")).join("\n");
+      (part || "“”")+(separator>0 && i>separator ? " · passed through" : "")+(positional.has(i) ? " · standalone positional value" : i>=parts.length ? " · retained" : "")).join("\n");
     return all;
   }
   function refreshProgram() {
@@ -410,13 +446,31 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       try {
         const path=await window.codefactory.chooseMcpProgram();
         if (!path || pending || !dialog.open || form.hidden || snapshot!==program.value) return;
+        forgetSplit();
         acceptedCommand=program.value=path;
         refreshProgram();
         showDirty();
         program.focus();
       } catch (error) {status.textContent=error.message;}
     };
-    program.oninput=refreshProgram;
+    program.oninput=()=>{forgetSplit();refreshProgram();};
+    args.addEventListener("input",forgetSplit);
+    by("mcpUndoSplit").onclick=()=>{
+      if (!lastSplit || pending) return;
+      const snapshot=lastSplit;
+      forgetSplit();
+      args.replaceChildren();
+      for (const value of snapshot.args) addArgument(value);
+      program.value=snapshot.command;
+      acceptedCommand=snapshot.acceptedCommand;
+      refreshProgram();
+      launcher.value=snapshot.launcher;
+      retain.value=snapshot.retain;
+      for (const [k,v] of snapshot.dropped) droppedPairs.set(k,v);
+      for (const [k,v] of snapshot.repeated) repeatedChoices.set(k,v);
+      split.click();
+      showDirty();
+    };
     split.onclick=()=>{
       if (split.hidden) return;
       if (!retain.value) retain.value="keep";
@@ -427,6 +481,9 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     retain.onchange=launcher.onchange=drawArguments;
     by("mcpApplySplit").onclick=()=>{
       const parts=drawArguments();
+      lastSplit={args:Array.from(args.children,row=>row.firstElementChild.value),command:program.value,acceptedCommand,
+        launcher:launcher.value,retain:retain.value,dropped:new Map(droppedPairs),repeated:new Map(repeatedChoices)};
+      by("mcpUndoSplit").hidden=false;
       args.replaceChildren();
       acceptedCommand=program.value=parts.shift();
       for (const arg of parts) addArgument(arg);
@@ -480,7 +537,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     displayList(name);
   }
   by("mcpAdd").onclick = () => editServer();
-  by("mcpAddArg").onclick = () => { addArgument().focus(); showDirty(); };
+  by("mcpAddArg").onclick = () => { forgetSplit(); addArgument().focus(); showDirty(); };
   by("mcpAddEnv").onclick = () => { addVariable().focus(); showDirty(); };
   by("mcpCancel").onclick = () => leaveForm(cancelEdit);
   function closePanel() {

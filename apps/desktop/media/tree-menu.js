@@ -1,3 +1,19 @@
+function trashChanges(before,current) {
+  function states({paths,changes}) {
+    const rows=new Map(paths.map(path=>[path,[]]));
+    for (const {path,kind} of changes) rows.get(path)?.push(kind);
+    return new Map([...rows].map(([path,kinds])=>[path,kinds.sort().join(", ")]));
+  }
+  const old=states(before), now=states(current), changes=[];
+  for (const [path,state] of now) {
+    if (!old.has(path)) changes.push({path,reason:state ? "Added · "+state : "Added"});
+    else if (old.get(path)!==state) changes.push({path,reason:(old.get(path)||"Clean")+" → "+(state||"clean")});
+  }
+  for (const path of old.keys()) if (!now.has(path)) changes.push({path,reason:"Removed"});
+  return changes.sort((a,b)=>Number(b.reason==="Added · untracked")-Number(a.reason==="Added · untracked"));
+}
+if (typeof module!=="undefined") module.exports={trashChanges};
+
 // The menu has its own target. Opening it must not select a different preview
 // or overwrite aria-expanded, which describes the folder's children.
 function createTreeMenu(by) {

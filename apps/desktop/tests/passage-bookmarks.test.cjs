@@ -1,6 +1,15 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {samePassage,readBookmarks,selectedPassage,bookmarkExcerpt,restoreBookmark}=require("../media/passage-bookmarks.js");
+const {bookmarkTerms,bookmarkMatches,samePassage,readBookmarks,selectedPassage,bookmarkExcerpt,restoreBookmark}=require("../media/passage-bookmarks.js");
+
+test("all words can span the label, passage and turn without changing phrase searches",()=>{
+  const fields=["Service records","Calibration requested","Turn 13"];
+  const query="service CALIBRATION 13";
+  assert.ok(bookmarkMatches(fields,bookmarkTerms(query,true)));
+  assert.ok(!bookmarkMatches(fields,bookmarkTerms(query,false)));
+  assert.ok(!bookmarkMatches(fields,bookmarkTerms("sensor 13",true)));
+  assert.ok(bookmarkMatches([...fields,"Check sensor 13"],bookmarkTerms("sensor 13",true)));
+});
 
 test("passage positions preserve repeated text and inline formatting",()=>{
   const text="calibrate twice then calibrate twice";

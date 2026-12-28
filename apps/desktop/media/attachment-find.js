@@ -218,6 +218,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
   }
   // Find and range selection share the same source, gutter and Markdown state.
   function numberLines(source) {
+    if (source.querySelector(".attachment-diff-line")) { gutter.remove();return; }
     const lines=source.textContent.match(/[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$/g)?.length || 0;
     const start=location?.startLine ?? 1;
     const length=location?.endLine ? Math.min(lines,location.endLine-start+1) : lines;
@@ -247,16 +248,17 @@ function createAttachmentFind(by,dialog,requestCounts) {
     const box=pre.parentElement;
     gutter.remove();
     box.classList.remove("numbered");
-    box.scrollTo(position.left,position.top);
+    if (scope.hidden || panel.hidden) box.scrollTo(position.left,position.top);
     clear();
     pre=undefined;
   }
   function choose() {
     restore();
     pre=scope.value==="current" ? current : attached;
+    dialog.dataset.version=by("attachmentVersion").value=scope.value;
     const box=pre.parentElement;
     position={top:box.scrollTop,left:box.scrollLeft};
-    box.classList.add("numbered");
+    if (!pre.querySelector(".attachment-diff-line")) box.classList.add("numbered");
     numberLines(pre);
     search();
   }
@@ -289,7 +291,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
       source.disabled=true;
       scope.hidden=by("attachmentOnDisk").hidden || current.hidden;
       scope.options[1].textContent=by("attachmentCurrentHeading").textContent;
-      scope.value="attached";
+      scope.value=scope.hidden ? "attached" : by("attachmentVersion").value;
       by("sourceHitsOnly").hidden=!location?.excerptParts;
       sourceOnly.disabled=all.checked;
       by("allAttachmentFind").hidden=picker.options.length<2;

@@ -1,4 +1,4 @@
-function workspaceJumpEntries(snapshot) {
+function workspaceJumpEntries(snapshot,sections=[]) {
   const entries = [];
   const suffixes = new Map(), counts = new Map();
   function add(kind,title,detail,row,group) {
@@ -13,9 +13,10 @@ function workspaceJumpEntries(snapshot) {
       suffixes.set(row.folder,parts);
       for (const part of parts) counts.set(part,(counts.get(part) || 0)+1);
     }
-    const detail = [archived ? "Archived chat" : "Chat",project || "Standalone",row.folder,row.treeLabel].filter(Boolean).join(" · ");
+    const detail = [archived ? "Archived chat" : "Chat",project || "Standalone",row.section,row.folder,row.treeLabel].filter(Boolean).join(" · ");
     add(archived ? "archive" : "chat",row.title || "Untitled conversation",detail,row,project || "Standalone");
   }
+  for (const name of sections) add("section",name,"Custom section",{name});
   for (const project of snapshot.projects) {
     add("project",project.name,"Project",project);
     for (const row of project.sessions) addChat(row,project.name);
@@ -31,8 +32,8 @@ function workspaceJumpEntries(snapshot) {
   for (const entry of entries) {
     const {folder,treeLabel} = entry.row;
     const short = suffixes.get(folder)?.find(part=>counts.get(part)===1) || folder;
-    entry.caption = entry.kind==="project" ? "Project" :
-      [entry.kind==="archive" && "Archived chat",short,treeLabel].filter(Boolean).join(" · ") || "Chat";
+    entry.caption = entry.kind==="project" ? "Project" : entry.kind==="section" ? "Custom section" :
+      [entry.kind==="archive" && "Archived chat",entry.row.section,short,treeLabel].filter(Boolean).join(" · ") || "Chat";
   }
   return entries;
 }
@@ -60,7 +61,7 @@ function workspaceJumpGroups(matches) {
 }
 if (typeof module !== "undefined") module.exports = {workspaceJumpEntries,workspaceJumpGroups};
 
-function createWorkspaceJump(by,api,openResult) {
+function createWorkspaceJump(by,api,openResult,listSections) {
   const dialog = by("workspaceJumpDialog"), input = by("workspaceJumpInput"), list = by("workspaceJumpList");
   const status = by("workspaceJumpStatus");
   let entries = [], matches = [], groups = [], selected = 0, request = 0, loaded = false, highlight;
@@ -82,11 +83,11 @@ function createWorkspaceJump(by,api,openResult) {
     }
     if (scroll) item.scrollIntoView({block:"nearest"});
   }
-  function choose(index) {
+  function choose(index,openInTab=false) {
     const entry = matches[index];
     if (!entry) return;
     dialog.close();
-    openResult(entry);
+    openResult(entry,openInTab);
   }
   function appendPage() {
     const start = list.childElementCount;
@@ -100,7 +101,8 @@ function createWorkspaceJump(by,api,openResult) {
       const title = document.createElement("strong"), detail = document.createElement("small");
       const state = entry.kind==="chat" && conversationStatus(entry.row,false);
       const exceptional = state && ["waiting","failed","stopped"].includes(state[0]);
-      item.title = [entry.title,exceptional && state[1],entry.detail].filter(Boolean).join(" · ");
+      const open=entry.row.currentWindow ? "Current" : entry.row.openTab ? "Tab "+entry.row.openTab.number : "";
+      item.title = [entry.title,open,exceptional && state[1],entry.detail].filter(Boolean).join(" · ");
       item.setAttribute("aria-label",item.title);
       // Chats start with a location heading. Give project-first results the
       // same inset so filtering cannot move the first title under the pointer.
@@ -114,9 +116,15 @@ function createWorkspaceJump(by,api,openResult) {
         label.textContent=state[1];
         body.append(sidebarStatusGlyph(state[0]),title,label);
       } else body.append(sidebarGlyph(entry.kind === "project" ? "icon-projects" : "icon-conversations"),title);
+      if (open) {
+        const badge=document.createElement("span");
+        badge.className="jump-open";
+        badge.textContent=open;
+        title.append(" ",badge);
+      }
       if (detail.textContent) body.append(detail);
       item.append(body);
-      item.onclick = () => choose(index);
+      item.onclick = event => choose(index,event.ctrlKey || event.metaKey);
       list.append(item);
     }
   }
@@ -136,7 +144,7 @@ function createWorkspaceJump(by,api,openResult) {
     input.removeAttribute("aria-activedescendant");
     appendPage();
     select(0,false);
-    if (loaded && !matches.length) status.textContent = "No matching projects or chats.";
+    if (loaded && !matches.length) status.textContent = "No matching projects, sections or chats.";
   }
   list.onscroll = () => {
     if (matches.length > list.childElementCount && list.scrollTop+list.clientHeight >= list.scrollHeight-20) appendPage();
@@ -145,7 +153,7 @@ function createWorkspaceJump(by,api,openResult) {
   input.onkeydown = event => {
     if (event.isComposing || !["ArrowDown","ArrowUp","Enter"].includes(event.key)) return;
     event.preventDefault();
-    if (event.key === "Enter") choose(selected);
+    if (event.key === "Enter") choose(selected,event.ctrlKey || event.metaKey);
     else select(selected+(event.key === "ArrowDown" ? 1 : -1),true);
   };
   const button = by("workspaceJump");
@@ -163,7 +171,7 @@ function createWorkspaceJump(by,api,openResult) {
     try {
       const snapshot = await api.sidebarConversations();
       if (ticket !== request || !dialog.open) return;
-      entries = workspaceJumpEntries(snapshot);
+      entries = workspaceJumpEntries(snapshot,listSections());
       loaded = true;
       filter();
     } catch (error) {
@@ -179,7 +187,7 @@ function createWorkspaceJump(by,api,openResult) {
   });
 }
 
-function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,countMatches) {
+function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches) {
   let editing, undoTimer;
   const undo=by("workspaceFilterUndo");
   function action(rule,label,icon,onClick) {
@@ -195,6 +203,33 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,countMa
   const rules = new Map(), dialog = by("workspaceFilterDialog"), list = by("workspaceFilterList");
   const status = by("workspaceFilterStatus"), project = by("workspaceFilterProject"), name = by("workspaceFilterName");
   const conditions = new Set(Array.from(status.options,option=>option.value));
+  const titleQuery=by("workspaceTitleQuery"), extra=by("workspaceStatuses");
+  const checks=Array.from(status.options).filter(option=>option.value).map(option=>{
+    const label=document.createElement("label"), input=document.createElement("input");
+    input.type="checkbox";
+    input.value=option.value;
+    input.onchange=suggestName;
+    label.append(input,option.textContent);
+    extra.append(label);
+    return input;
+  });
+  const selected=()=>checks.filter(input=>input.checked && !input.disabled).map(input=>input.value);
+  const criteria=()=>({status:status.value,statuses:selected(),title:titleQuery.value.trim(),projectId:project.value});
+  rules.edit=id=>show(rules.get(id));
+  rules.createTitle=(title,projectId)=>show({name:title.slice(0,100),title,status:"",projectId});
+  function preview() {
+    const rows=matches(criteria()), region=by("workspaceRulePreview");
+    region.replaceChildren();
+    if (!rows) { region.textContent="Loading matches…";return; }
+    const count=document.createElement("strong");
+    count.textContent=rows.length ? rows.length+" matching chat"+(rows.length===1 ? "" : "s") : "No matches yet. Save to watch for future chats.";
+    region.append(count);
+    for (const row of rows.slice(0,3)) {
+      const sample=document.createElement("div");
+      sample.textContent=sample.title=row.title || "New conversation";
+      region.append(sample);
+    }
+  }
   function reload() {
     rules.clear();
     rules.set(builtin.id,builtin);
@@ -204,14 +239,23 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,countMa
       try {
         const rule = JSON.parse(localStorage.getItem(key));
         if (typeof rule?.name === "string" && conditions.has(rule.status) && typeof rule.projectId === "string")
-          rules.set(key,{...rule,id:key});
+          rules.set(key,{...rule,id:key,title:typeof rule.title==="string" ? rule.title : "",statuses:Array.isArray(rule.statuses) ? rule.statuses.filter(value=>value && conditions.has(value)) : []});
       } catch { /* Skip an unreadable filter so the other filters remain available. */ }
     }
     const items = [...rules.values()].sort((a,b)=>a === builtin ? -1 : b === builtin ? 1 : a.name.localeCompare(b.name));
     list.replaceChildren(...items.map(rule=>{
       const row = document.createElement("div"), open = document.createElement("button");
       open.type = "button";
-      open.textContent = rule.name;
+      open.title=rule.name;
+      if (rule.name.length>28) {
+        const first=document.createElement("span"), last=document.createElement("span");
+        const head=rule.name.slice(0,18), tail=rule.name.slice(-16);
+        first.textContent=(head.replace(/\s+\S*$/,"") || head)+"…";
+        last.textContent="…"+(tail.replace(/^\S*\s+/,"") || tail);
+        open.append(first,last);
+        open.onfocus=()=>{open.textContent=rule.name;};
+        open.onblur=()=>open.replaceChildren(first,last);
+      } else open.textContent = rule.name;
       open.setAttribute("aria-label",rule.name);
       const count=document.createElement("small");
       count.dataset.filterId=rule.id;
@@ -243,7 +287,20 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,countMa
           undo.focus();
           undoTimer=setTimeout(()=>{if (document.activeElement===undo) by("workspaceFilterCreate").focus();undo.hidden=true;},15000);
         };
-        row.append(action(rule,"Edit","rename",()=>show(rule)),action(rule,"Duplicate","copy",()=>show(rule,true)),remove);
+        const tools=document.createElement("details"), more=document.createElement("summary");
+        more.textContent="•••";
+        more.setAttribute("aria-label","Actions for filter "+rule.name);
+        more.title="Filter actions";
+        const buttons=[action(rule,"Edit","rename",()=>show(rule)),action(rule,"Duplicate","copy",()=>show(rule,true)),remove];
+        tools.append(more,...buttons);
+        for (const item of buttons) {
+          item.append(item.title.split(" ")[0]);
+          item.addEventListener("click",()=>{tools.open=false;});
+        }
+        tools.onkeydown=event=>{
+          if (event.key==="Escape") {event.stopPropagation();tools.open=false;more.focus();}
+        };
+        row.append(tools);
       }
       return row;
     }));
@@ -252,7 +309,7 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,countMa
   }
   rules.refreshCounts=()=>{
     for (const badge of list.querySelectorAll("small[data-filter-id]")) {
-      const count=countMatches(rules.get(badge.dataset.filterId));
+      const count=matches(rules.get(badge.dataset.filterId))?.length;
       badge.textContent=String(count ?? "…");
       badge.title=count==null ? "Loading matches" : count+" matching chats";
       badge.previousElementSibling.setAttribute("aria-description",badge.title);
@@ -264,7 +321,14 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,countMa
   });
   let suggested = "";
   function suggestName() {
-    const next = status.selectedOptions[0].textContent+(project.value ? " in "+project.selectedOptions[0].textContent : "");
+    for (const input of checks) {
+      input.disabled=!status.value || input.value===status.value;
+      input.parentElement.hidden=input.disabled;
+    }
+    by("workspaceOtherStatuses").hidden=!status.value;
+    const labels=[status.selectedOptions[0].textContent,...checks.filter(input=>input.checked && !input.disabled).map(input=>input.parentElement.textContent)];
+    const next = (labels.join(" or ")+(project.value ? " in "+project.selectedOptions[0].textContent : "")).slice(0,100);
+    preview();
     if (!name.value.trim() || name.value === suggested) name.value = next;
     suggested = next;
     name.setCustomValidity("");
@@ -277,13 +341,17 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,countMa
     if (rule?.projectId && !listProjects().some(item=>item.id===rule.projectId))
       project.add(new Option("Unavailable project",rule.projectId));
     project.value=rule?.projectId || "";
-    status.value = rule?.status || "unread";
+    status.value = rule?.status ?? "unread";
+    titleQuery.value=rule?.title || "";
+    for (const input of checks) input.checked=!!rule?.statuses?.includes(input.value);
+    by("workspaceOtherStatuses").open=!!rule?.statuses?.length;
     suggested="";
     name.value = rule ? rule.name+(duplicate ? " copy" : "") : "";
     suggestName();
     dialog.showModal();
   }
   project.onchange = status.onchange = suggestName;
+  titleQuery.oninput=preview;
   name.oninput = () => name.setCustomValidity("");
   by("workspaceFilterCancel").onclick = () => dialog.close();
   by("workspaceFilterForm").onsubmit = event => {
@@ -295,9 +363,10 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,countMa
       return;
     }
     const id = editing || prefix+crypto.randomUUID();
-    localStorage.setItem(id,JSON.stringify({name:title,status:status.value,projectId:project.value}));
+    localStorage.setItem(id,JSON.stringify({name:title,...criteria()}));
     reload();
     dialog.close();
+    if (!by("sideSearch").hidden) by("sideFilterToggle").click();
     selectFilter(id);
     by("workspaceFilterBack").focus();
   };

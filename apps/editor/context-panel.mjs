@@ -221,7 +221,10 @@ export function contextPanel(api,getEngine,post) {
     // Keep search metadata local to the composer, out of receipts and retries.
     for (const ref of items) {
       const item=attachments.get(ref.id), range=item.sourceRange;
-      if (sourceUpdates.has(ref.id)) ref.updated=true;
+      if (sourceUpdates.has(ref.id)) {
+        ref.updated=true;
+        ref.updateOrder=Array.from(sourceUpdates.keys()).indexOf(ref.id);
+      }
       if (range && !range.repository) ref.workspacePath=range.path;
       const excerpt=range?.excerpt;
       if (item.kind==="selection" && typeof excerpt?.batch==="string" && Array.isArray(excerpt.lines) &&
@@ -264,7 +267,7 @@ export function contextPanel(api,getEngine,post) {
     item.name.startsWith("Diff · ") && /\n@@ -\d/.test(item.text));
   const canCheck=item=>api.readAttachmentSource && item && item.kind!=="missing" && (item.sourceRange || item.sourcePath || isDiff(item));
   const fingerprint=value=>createHash("sha256").update(value.bytes || value.text).digest("hex");
-  async function compareSource(item) {
+  async function compareSource(item,relocating=false) {
     // Older Git snapshots contain only a display label. Never guess the
     // original repository or read a path parsed from that label.
     if (isDiff(item) && !item.sourceDiff) return {status:"unavailable"};
@@ -272,6 +275,7 @@ export function contextPanel(api,getEngine,post) {
     try { current=await api.readAttachmentSource(draftWorkspace,item); }
     catch { return {status:"unavailable"}; }
     const revision=fingerprint(current);
+    if (relocating) return {status:"changed",current,revision:fingerprint({text:JSON.stringify([item.sourceRange?.path || item.sourcePath,revision])})};
     if (revision===fingerprint(item)) return {status:"current"};
     return {status:item.keptRevision===revision ? "kept" : "changed",revision,current};
   }
@@ -293,12 +297,30 @@ export function contextPanel(api,getEngine,post) {
     if (!canCheck(item)) return;
     const {id,request}=message, key=draftKey;
     const send=data=>post("attachmentSource",{id,request,...(isDiff(item) && {diff:true}),...data});
-    const {status,current,revision}=await compareSource(item);
+    const locate=message.type==="resolveAttachmentSource" && typeof message.locate==="string" && !isDiff(item);
+    const ref=locate && message.locate.trim().replaceAll("\\","/");
+    let source=item;
+    if (locate) {
+      // Only a missing source can be rebound. All reads use the original
+      // workspace/repository checks, including range and file size limits.
+      const original=await compareSource(item);
+      if (key!==draftKey || attachments.get(id)!==item) return;
+      if (original.status!=="unavailable" || !ref || ref.length>4096 || /[:\p{Cc}]/u.test(ref) ||
+          ref.split("/").some(part=>!part || part==="." || part===".." || part.toLowerCase()===".git")) {
+        send({status:"unavailable",invalidLocation:true});
+        return;
+      }
+      source={...item,name:item.sourceRange ? ref : path.posix.basename(ref),
+        sourcePath:item.sourcePath && ref,
+        sourceRange:item.sourceRange && {...item.sourceRange,path:ref,excerpt:undefined}};
+    }
+    const result=await compareSource(source,locate);
+    const {status,current,revision}=result;
     if (key!==draftKey || attachments.get(id)!==item) return;
-    if (!current) { send({status});return; }
-    // Re-read the same source when acting. A second edit requires a fresh
-    // review. The renderer never supplies replacement content or a path.
-    const action=message.type==="resolveAttachmentSource";
+    if (!current) { send({status,invalidLocation:locate});return; }
+    // Re-read on confirmation. Bind the token to the path as well as the bytes,
+    // including the case where a file was simply renamed.
+    const action=message.type==="resolveAttachmentSource" && (!locate || !!message.revision);
     if (action && message.revision===revision) {
       const resolution={resolvedId:id,resolvedRequest:request};
       try {
@@ -309,9 +331,9 @@ export function contextPanel(api,getEngine,post) {
           const replacementId=randomUUID(), next=new Map();
           for (const [key,value] of attachments) {
             if (key===id) {
-              const replacement={...item,...current,keptRevision:undefined};
+              const replacement={...source,...current,keptRevision:undefined};
               // An updated snapshot no longer represents the original search result.
-              if (item.sourceRange?.excerpt) replacement.sourceRange={...item.sourceRange,excerpt:undefined};
+              if (source.sourceRange?.excerpt) replacement.sourceRange={...source.sourceRange,excerpt:undefined};
               next.set(replacementId,replacement);
             }
             else next.set(key,value);
@@ -330,7 +352,7 @@ export function contextPanel(api,getEngine,post) {
     // still exchange status alone, and keep/update still verify the revision.
     if (api.compareAttachment && !current.bytes && !item.bytes)
       data.comparison=api.compareAttachment(item.text,current.text);
-    send({status,revision,changedAgain:action,...data});
+    send({status,revision,changedAgain:action,...(locate && {candidate:ref}),...data});
   }
   async function applyLines({id,draftKey:key,startLine,endLine,ranges=[[startLine,endLine]],combine=false}) {
     const item=attachments.get(id);
@@ -528,7 +550,7 @@ export function contextPanel(api,getEngine,post) {
   return {
     add,addAll,replaceExcerpts,addFiles,findMentions,clearMentions,
     discardParked(key) {parkedAttachments.delete(key);restoredTabs.delete(key);},
-    async saveTab(source,composer,target=source,publish,{parkedWorkspace}={}) {
+    async saveTab(source,composer,target=source,publish,{parkedWorkspace,keepSource}={}) {
       // Only a draft resolved against the desktop catalogue may address a parked chat.
       if (!savedTabs || (source!==draftKey && !parkedWorkspace))
         throw Error("The conversation changed. Keep editing and try again.");
@@ -545,7 +567,7 @@ export function contextPanel(api,getEngine,post) {
         }
       }
       if (source===target) restoredTabs.set(target,id);
-      else parkedAttachments.delete(source);
+      else if (!keepSource) parkedAttachments.delete(source);
       return {draftKey:target,revision:id,hasText:!!(composer.text.trim() || composer.pending),hasAttachments:!!items.size};
     },
     async finishRestore(key,id) {

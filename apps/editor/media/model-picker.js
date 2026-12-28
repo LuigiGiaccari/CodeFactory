@@ -21,6 +21,14 @@ function modelPicker(by, post, onSelect, desktop) {
   const fitFilter = by("modelFitFilter"), draftEstimate = by("modelDraftEstimate");
   const replyEstimate=desktop && by("replyEstimate"), replyFilter=desktop && by("modelReplyFilter");
   let replyOnly=false;
+  const minInput=desktop && by("modelMinInput"),minReply=desktop && by("modelMinReply");
+  function threshold(field) {
+    const value=field?.value?.trim() || "";
+    if (!value) return 0;
+    const match=/^(\d+(?:\.\d+)?)\s*([km]?)$/i.exec(value);
+    const count=match && Number(match[1])*({k:1000,m:1000000}[match[2].toLowerCase()] ?? 1);
+    return Number.isSafeInteger(count) ? count : NaN;
+  }
   const labels = {free: "Free", paid: "Paid", unknown: "Price unknown"};
   let catalog = [], favoriteModels = [], price = "all", favoritesOnly = false, fitsOnly = false;
   let imageRoutes, imageChoices = false, draft, route, routePending = false;
@@ -168,7 +176,17 @@ function modelPicker(by, post, onSelect, desktop) {
     const amount = span("model-limit", limit === null ? "Limit unknown" : limit.toLocaleString());
     if (limit !== null) amount.append(span("model-unit", " tokens"));
     capacity.append(amount);
-    capacity.title = limit === null ? "Usable input capacity unknown" : limit.toLocaleString() + " usable input tokens";
+    const capacityText=value=>value==null ? "unknown" : value.toLocaleString();
+    const details="Total context "+capacityText(model.contextWindow)+" · Reply reserve "+capacityText(model.maxOutputTokens)+
+      " · Usable input "+capacityText(limit);
+    capacity.title=details;
+    choice.title=model.id+" · "+details;
+    choice.setAttribute("aria-description",choice.title);
+    if (desktop && by("modelCapacityDetail")) {
+      const detail=by("modelCapacityDetail");
+      choice.addEventListener("focus",()=>{detail.textContent=details;detail.hidden=false;});
+      choice.addEventListener("blur",()=>{detail.hidden=true;});
+    }
     if (draft) {
       let fit = "";
       if (!supportsImages(model)) fit = "No image support";
@@ -267,10 +285,25 @@ function modelPicker(by, post, onSelect, desktop) {
     const ranks = new Map(favoriteModels.map((id, rank) => [id, rank]));
     const query = search.value.trim().toLowerCase();
     const terms = query.split(/\s+/);
+    const minimum=threshold(minInput),output=threshold(minReply);
+    const limited=desktop && !imageChoices && (minimum!==0 || output!==0);
+    let unknown=0;
     const matches = catalog.filter(model => {
       const description = [model.id,model.displayName,model.description,model.capabilitiesText,...(model.capabilities || [])].join(" ").toLowerCase();
-      return terms.every(term=>description.includes(term));
+      if (!terms.every(term=>description.includes(term))) return false;
+      if (!limited) return true;
+      const limit=inputLimit(model);
+      if ((minimum && limit==null) || (output && !model.maxOutputTokens)) {unknown++;return false;}
+      return (limit ?? 0)>=minimum && (model.maxOutputTokens ?? 0)>=output;
     });
+    if (desktop && by("modelLimits")) {
+      by("modelCapacityDetail").hidden=true;
+      by("modelLimits").hidden=imageChoices;
+      by("modelLimitHeading").textContent=limited ?
+        "Minimum tokens · "+(minInput.value || "Any")+" in · "+(minReply.value || "Any")+" out" : "Minimum token limits";
+      by("modelLimitStatus").textContent=Number.isNaN(minimum+output) ? "Use a token count such as 64000 or 64K." :
+        unknown ? unknown+" excluded with unknown limits." : "";
+    }
     const replyTokens=replyEstimate?.valueAsNumber;
     const validReply=draft && replyEstimate?.validity?.valid && Number.isFinite(replyTokens);
     const supportsReply=model=>!validReply || model.maxOutputTokens>=replyTokens;
@@ -315,11 +348,11 @@ function modelPicker(by, post, onSelect, desktop) {
         pair.append(span("model-input", "In"), span("model-output", "Out"));
         heading.append(pair);
       }
-      by("modelColumns").replaceChildren(span("model-name-heading", "Model"), heading, span("model-context", "Context (tokens)"));
+      by("modelColumns").replaceChildren(span("model-name-heading", "Model"), heading, span("model-context", "Usable input"));
     }
     const rows = visible.map((model, index) => rowFor(model, ranks.has(model.id), rates[index], sharedCurrency));
     list.replaceChildren(...rows);
-    const filterCount = imageChoices ? 0 : Number(price !== "all") + Number(favoritesOnly) + Number(fitsOnly) + Number(replyOnly);
+    const filterCount = imageChoices ? 0 : Number(price !== "all") + Number(favoritesOnly) + Number(fitsOnly) + Number(replyOnly) + Number(limited);
     by("modelMatchCount").textContent = rows.length + (rows.length === 1 ? " model" : " models");
     if (desktop && !imageChoices && route?.shortfall) {
       by("modelRouteAction").hidden=fitsOnly && !route.directive;
@@ -394,7 +427,7 @@ function modelPicker(by, post, onSelect, desktop) {
         }
       }
     }
-    empty.textContent = query ? "No matching models in this view." : filterCount > 1 ? "No models match these filters." :
+    empty.textContent = limited ? "No models meet these filters. Lower the limits or clear filters." : query ? "No matching models in this view." : filterCount > 1 ? "No models match these filters." :
       imageChoices ? "No image-capable models are configured." : favoritesOnly ? "Star a model to see it here." :
       replyOnly && validReply ? "No model fits the estimated reply." :
       fitsOnly ? "No model has a known limit that fits this draft." :
@@ -476,6 +509,7 @@ function modelPicker(by, post, onSelect, desktop) {
     choices[index].focus();
   };
   search.oninput = render;
+  if (minInput && minReply) minInput.oninput=minReply.oninput=render;
   if (desktop) {
     sort.onchange=render;
     if (replyEstimate) replyEstimate.oninput=render;
@@ -486,6 +520,7 @@ function modelPicker(by, post, onSelect, desktop) {
     };
   }
   by("modelClearFilters").onclick = () => {
+    if (minInput && minReply) minInput.value=minReply.value="";
     if (!imageChoices) {
       price = "all";
       favoritesOnly = fitsOnly = replyOnly = false;
@@ -559,8 +594,9 @@ function modelPicker(by, post, onSelect, desktop) {
       by("draftCapacity").hidden=!visible || !estimate?.overBudget || !Number.isFinite(estimate.inputLimit) || !(extra>0);
       const resolve=!by("draftCapacity").hidden, send=by("send");
       by("draftShortfall").textContent=resolve ? "≈ "+extra.toLocaleString()+" tokens over" : "";
-      by("sendLabel").textContent=resolve ? "Resolve limit" : "Send";
-      send.title=resolve ? "Estimated input exceeds usable context. Review options (Ctrl+Enter)" : "Send (Ctrl+Enter)";
+      const side=by("sideQuestion").checked;
+      by("sendLabel").textContent=resolve ? "Resolve limit" : side ? "Ask side question" : "Send";
+      send.title=resolve ? "Estimated input exceeds usable context. Review options (Ctrl+Enter)" : side ? "Ask one read-only question outside chat history (Ctrl+Enter)" : "Send (Ctrl+Enter)";
       send.dataset.resolveLimit=String(resolve);
       if (resolve && route) {
         const name=catalog.find(model=>model.id===route.model)?.displayName || route.model || trigger.value || "Automatic";

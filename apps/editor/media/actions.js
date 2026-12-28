@@ -227,6 +227,49 @@ function memoryControls(by,post) {
   notices.hidden=true;
   const lessons=projectLessonControls(by,post,()=>conversationKey);
   const drafts=new Map();
+  let saveQueue=[],recoveryKey;
+  function rememberDrafts() {
+    if (!browser || !recoveryKey) return;
+    try {
+      if (drafts.size) sessionStorage.setItem(recoveryKey,JSON.stringify([...drafts]));
+      else sessionStorage.removeItem(recoveryKey);
+    } catch { status.textContent="Keep this tab open. Note recovery is unavailable."; }
+    showPending();
+  }
+  function showPending() {
+    if (!browser) return;
+    const pendingButton=by("memoryPending");
+    const count=[...drafts.keys()].filter(id=>![...list.options].some(option=>option.value===id)).length;
+    pendingButton.hidden=!drafts.size;
+    pendingButton.textContent=drafts.size+" unsaved"+(count ? " · "+count+" hidden" : "")+" · Review";
+    pendingButton.onclick=close;
+  }
+  function restoreDrafts(message) {
+    recoveryKey="codefactory.noteEdits."+JSON.stringify([message.location, message.project,message.folder]);
+    try {
+      const restored=JSON.parse(sessionStorage.getItem(recoveryKey) || "[]");
+      for (const [id,draft] of restored) {
+        if (typeof id!=="string" || typeof draft?.text!=="string") continue;
+        drafts.set(id,draft);
+      }
+    } catch { status.textContent="Could not read the previous note edits."; }
+  }
+  function noteDifference(before,after) {
+    let start=0,end=0;
+    while (start<before.length && before[start]===after[start]) start++;
+    while (end<Math.min(before.length,after.length)-start && before.at(-1-end)===after.at(-1-end)) end++;
+    const fragment=document.createDocumentFragment();
+    if (start) fragment.append((start>28?"…":"")+after.slice(Math.max(0,start-28),start));
+    for (const [tag,source] of [["del",before],["ins",after]]) {
+      const part=source.slice(start,source.length-end);
+      if (!part) continue;
+      const span=document.createElement(tag);
+      span.textContent=part.length>100 ? part.slice(0,100)+"…" : part;
+      fragment.append(" ",span);
+    }
+    if (end) fragment.append(after.slice(-end).slice(0,24)+(end>24?"…":""));
+    return fragment;
+  }
   let entries=new Map(), sequence=0, pending, saveAndClose=false, preferredNote="";
   const query=by("memoryQuery"), filter=by("memoryFilter"), matches=by("memoryMatches");
   const noteFor=id=>entries.get(id);
@@ -283,6 +326,7 @@ function memoryControls(by,post) {
     if (!active && !ids.length && browser) matches.textContent="No saved notes.";
     browser?.render();
     showSelected();
+    showPending();
   }
   function showSelected() {
     const id=list.value;
@@ -329,6 +373,7 @@ function memoryControls(by,post) {
     if (text.value!==previousText || changedMode)
       drafts.set(id,{text:text.value,scope:scope.value,applyMode:applyMode.value,previousText,previousApplyMode});
     else drafts.delete(id);
+    rememberDrafts();
     showDestination();
     if (noteFor(id)?.origin) updateSource(noteFor(id).origin);
     list.selectedOptions[0].text=optionLabel(id);
@@ -369,6 +414,11 @@ function memoryControls(by,post) {
     if (browser) {
       const review=by("memoryDraftReview");
       review.replaceChildren();
+      const updateCount=()=>{
+        const count=review.querySelectorAll("input:checked").length;
+        by("memorySaveAll").disabled=!count;
+        by("memorySaveAll").textContent=count===drafts.size ? "Save" : "Save selected ("+count+")";
+      };
       for (const [id,draft] of drafts) {
         const hidden=![...list.options].some(option=>option.value===id);
         const row=document.createElement("button");
@@ -378,16 +428,28 @@ function memoryControls(by,post) {
         const invalid=invalidNote(draft);
         const label=draft.previousText.trim().slice(0,55) || "New note";
         row.textContent=[invalid && "Fix note · Enter 1–8,000 characters",destination(draft.scope),hidden && "Outside filter",
-          label,change,draft.previousText!==draft.text && "→ "+(draft.text.trim().slice(0,100) || "Empty note")].filter(Boolean).join(" · ");
+          change,draft.previousText===draft.text && label].filter(Boolean).join(" · ");
+        if (draft.previousText!==draft.text) row.append(" · ",noteDifference(draft.previousText,draft.text));
         if (invalid) row.setAttribute("aria-invalid","true");
         row.onclick=()=>{
           leave.close();
-          if (hidden) query.value=filter.value=originFilter.value="";
-          filterNotes(id);
+          filterNotes(id,true);
           browser.choose(id);
         };
-        review.append(row);
+        const pair=document.createElement("div"),pick=document.createElement("input");
+        pair.className="memory-choice";
+        pick.type="checkbox";pick.checked=true;pick.value=id;
+        pick.setAttribute("aria-label","Save "+label);
+        pick.onchange=updateCount;
+        pair.append(pick,row);review.append(pair);
+        if (draft.previousText!==draft.text) {
+          const detail=document.createElement("details"),caption=document.createElement("summary");
+          caption.textContent="Full change";
+          detail.append(caption,"Before\n"+draft.previousText+"\nAfter\n"+draft.text);
+          review.append(detail);
+        }
       }
+      updateCount();
     }
     leave.showModal();
     if (browser) by("memoryDraftReview").querySelector('[aria-invalid="true"]')?.focus();
@@ -431,9 +493,11 @@ function memoryControls(by,post) {
   by("closeMemory").onclick=close;
   dialog.oncancel=event=>{event.preventDefault();close();};
   by("memoryKeep").onclick=()=>leave.close();
-  by("memoryDiscard").onclick=()=>{drafts.clear();leave.close();close();};
+  by("memoryDiscard").onclick=()=>{drafts.clear();rememberDrafts();leave.close();close();};
   by("memorySaveAll").onclick=()=>{
-    const failed=[...drafts].find(([,note])=>invalidNote(note));
+    saveQueue=browser ? [...by("memoryDraftReview").querySelectorAll("input:checked")].map(x=>x.value) : [...drafts.keys()];
+    if (!saveQueue.length) return;
+    const failed=saveQueue.map(id=>[id,drafts.get(id)]).find(([,note])=>invalidNote(note));
     leave.close();
     if (failed) {
       filterNotes(failed[0],!!browser);
@@ -444,7 +508,7 @@ function memoryControls(by,post) {
     }
     savedBatch.length=0;
     saveAndClose=true;
-    save(drafts.keys().next().value);
+    save(saveQueue.shift());
   };
   return message=>{
     if (["ready","running","location"].includes(message.type)) conversationKey=message.conversationKey;
@@ -489,6 +553,7 @@ function memoryControls(by,post) {
     if (action==="memorySave") {
       if (saveAndClose) savedBatch.push("“"+drafts.get(id).text.slice(0,36)+"”");
       drafts.delete(id);
+      rememberDrafts();
     }
     if (browser) {
       projectName=message.project;
@@ -522,8 +587,16 @@ function memoryControls(by,post) {
     by("lessonProject").textContent="Current folder · "+(message.folder || "");
     by("memoryLessons").disabled=!message.folder;
     by("memoryLearning").disabled=!message.folder || !settings.enabled;
+    if (browser && action==="memory") restoreDrafts(message);
     const pickFirst=browser && (action==="memory" || action==="memoryRemove");
     filterNotes(viewId || (pickFirst ? null : (browser && message.savedId) || id));
+    if (browser && action==="memory" && drafts.size) {
+      const first=drafts.keys().next().value;
+      const newer=[...drafts].some(([key,value])=>key && (entries.get(key)?.text!==value.previousText ||
+        (entries.get(key)?.applyMode ?? "relevant")!==value.previousApplyMode));
+      if (!viewId) filterNotes(first,true);
+      status.textContent="Recovered "+drafts.size+" unsaved note edit(s)."+(newer ? " Saved notes changed. Review before saving." : "");
+    }
     if (browser && message.savedId && entries.has(message.savedId)) {
       if (list.value!==message.savedId) {
         filterNotes(message.savedId,true);
@@ -550,8 +623,17 @@ function memoryControls(by,post) {
       if (message.removals?.length) by("memoryUndoRemove").focus();
     }
     if (saveAndClose) {
-      if (drafts.size) save(drafts.keys().next().value);
-      else {saveAndClose=false;close();}
+      if (saveQueue.length) save(saveQueue.shift());
+      else {
+        saveAndClose=false;
+        if (!drafts.size) close();
+        else {
+          const next=drafts.keys().next().value;
+          filterNotes(next,true);
+          browser?.choose(next);
+          status.textContent="Saved selected notes. "+drafts.size+" still unsaved.";
+        }
+      }
     }
     return true;
   };

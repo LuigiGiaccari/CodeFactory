@@ -1639,7 +1639,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
           onUsageChanged:input.onUsageChanged,previewFilter:()=>clean});
         try {
           const result=await reviewChanges({root,target:input.target,ref:input.ref,config:active,model,clean,trackedCall,signal:input.signal,
-            hunkSelection:input.hunkSelection,expandFile:input.expandFile,snapshotIds:input.snapshotIds,priorityId:input.priorityId,
+            hunkSelection:input.hunkSelection,expandFile:input.expandFile,inspectLine:input.inspectLine,snapshotIds:input.snapshotIds,priorityId:input.priorityId,
             preview:input.preview,selection:input.selection,revision:input.revision,reviewedHunks:input.reviewedHunks});
           if (input.preview) return result;
           await save();

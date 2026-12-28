@@ -24,6 +24,12 @@ test("Git coverage distinguishes stages and only reviews selected, current chang
       return {text:'{"findings":[]}'};
     }};
   const preview=await reviewChanges({...input,preview:true});
+  const inspect=async(index,line)=>(await reviewChanges({...input,preview:true,expandFile:preview.files[index].id,inspectLine:line})).files[index].location;
+  assert.deepEqual((await inspect(0,1)).excerpt,["staged evidence"]);
+  assert.deepEqual((await inspect(1,1)).excerpt,["unstaged evidence"]);
+  assert.equal((await inspect(1,999)).total,1);
+  assert.equal(await inspect(2,1),undefined);
+  assert.deepEqual((await inspect(3,1)).excerpt,["[redacted]"]);
   assert.equal(preview.inputAllowance,8192-256);
   const small=await reviewChanges({...input,preview:true,config:{...input.config,compaction:{inputTokens:300}}});
   assert.equal(small.inputAllowance,44);

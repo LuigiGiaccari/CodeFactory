@@ -70,6 +70,14 @@ function readBookmarks(value) {
   return items;
 }
 
+function bookmarkTerms(query,all) {
+  const clean=query.trim();
+  return clean ? (all ? clean.split(/\s+/) : [clean]) : [];
+}
+function bookmarkMatches(fields,terms) {
+  return terms.every(t=>fields.some(f=>f?.toLowerCase().includes(t.toLowerCase())));
+}
+
 function createPassageBookmarks({by,chat,status,goTo}) {
   const trigger=by("showBookmarks"), add=by("bookmarkPassage"), dialog=by("bookmarksDialog");
   const list=by("bookmarkList"), notice=by("bookmarkNotice"), close=by("closeBookmarks");
@@ -78,7 +86,34 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   const removals=new Map(), confirm=by("bookmarkConfirm");
   const search=by("bookmarkSearch"), order=by("bookmarkOrder"), tools=by("bookmarkTools");
   const source=item=>item.turn ? "Turn "+item.turn : "Message "+(item.index+1);
-  let key, editing;
+  const questions=by("bookmarkQuestions"), mode=by("bookmarkMode"), review=by("passageReview"), showSelected=by("reviewPassages");
+  const prompt=by("prompt");
+  let key, editing, outside, scroll, selected=[];
+  function prepareReview() {
+    review.hidden=true;
+    showSelected.disabled=!selected.length;
+    showSelected.textContent="Preview selected ("+selected.length+")";
+  }
+  showSelected.onclick=()=>{
+    review.hidden=!review.hidden;
+    review.querySelector("pre").textContent=selected.map(item=>source(item)+(item.label ? " · "+item.label : "")+"\n"+(item.excerpt||item.text)).join("\n\n");
+    by("insertPassages").disabled=prompt.readOnly || prompt.disabled;
+  };
+  by("insertPassages").onclick=()=>{
+    if (prompt.disabled || prompt.readOnly || !selected.length) return;
+    const value=review.querySelector("pre").textContent;
+    const at=prompt.selectionEnd;
+    const text=(at ? "\n\n" : "")+value+(at<prompt.value.length ? "\n\n" : "");
+    if (prompt.maxLength>0 && prompt.value.length+text.length>prompt.maxLength) {
+      notice.textContent="The selection exceeds the prompt limit. Select fewer passages.";
+      return;
+    }
+    dialog.close();
+    prompt.focus();
+    prompt.setSelectionRange(at,at);
+    // A single native edit gives Ctrl+Z the exact insertion boundary.
+    if (!document.execCommand("insertText",false,text)) status.textContent="Could not insert the selected passages.";
+  };
   function focusItem(item) {
     const target=Array.from(list.children).find(li=>samePassage(li.passage,item));
     if (target) target.querySelector(".bookmark-jump").focus();
@@ -93,7 +128,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     return extra<=0;
   }
   label.oninput=validate;
-  search.oninput=order.onchange=render;
+  search.oninput=mode.onchange=questions.onchange=order.onchange=()=>{outside=undefined;render();};
   document.addEventListener("keydown",event=>{
     if (dialog.open && !editing && (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase()==="f") {
       event.preventDefault(); event.stopPropagation(); search.focus(); search.select();
@@ -142,6 +177,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   }
   function edit(item) {
     editing=item;
+    scroll=list.scrollTop;
     list.hidden=tools.hidden=true;
     const article=chat.querySelector('article[data-message-index="'+item.index+'"]');
     const prompt=Array.from(chat.querySelectorAll('article[data-role="user"]'))
@@ -157,7 +193,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     preview.textContent=item.excerpt || item.text;
     label.focus();
   }
-  function row(item,index) {
+  function row(item,index,terms,extra) {
     const li=document.createElement("li");
     li.passage=item;
     function action(text,name,run) {
@@ -169,6 +205,16 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       li.append(button);
       return button;
     }
+    const pick=document.createElement("input");
+    pick.type="checkbox";
+    pick.setAttribute("aria-label","Select "+source(item)+" "+item.label);
+    pick.checked=selected.some(p=>samePassage(p,item));
+    pick.onchange=()=>{
+      selected=selected.filter(p=>!samePassage(p,item));
+      if (pick.checked) selected.push(item);
+      prepareReview();
+    };
+    li.append(pick);
     const jump=action("","jump",()=>{
       dialog.close();
       goTo(item.index,article=>reveal(item,article));
@@ -183,7 +229,32 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     const cue=document.createElement("span");
     cue.className="bookmark-action";
     cue.append("Jump",sidebarGlyph("icon-forward"));
-    jump.append(title,context,excerpt,cue);
+    if (extra) {
+      li.dataset.outside="";
+      context.prepend("Outside search · ");
+    }
+    jump.append(title,context,excerpt);
+    if (questions.checked && item.prompt) {
+      const question=document.createElement("small");
+      question.textContent="Question · "+item.prompt;
+      jump.append(question);
+    }
+    if (terms.length && !extra) {
+      const pattern=new RegExp(terms.map(term=>RegExp.escape(term)).join("|"),"giu");
+      for (const field of jump.children) {
+        const text=field.textContent;
+        let pos=0;
+        field.replaceChildren();
+        for (const match of text.matchAll(pattern)) {
+          const mark=document.createElement("mark");
+          mark.textContent=match[0];
+          field.append(text.slice(pos,match.index),mark);
+          pos=match.index+match[0].length;
+        }
+        field.append(text.slice(pos));
+      }
+    }
+    jump.append(cue);
     action("Edit","edit",()=>edit(item));
     action("Remove","remove",()=>{
       if (!change(items=>items.filter(entry=>!samePassage(entry,item)))) return;
@@ -207,9 +278,14 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       if (!dialog.open || editing) return;
       list.hidden=tools.hidden=false;
       const term=search.value.trim().toLowerCase();
-      const matches=items.filter(item=>[item.label,item.text,item.excerpt,source(item)].some(t=>t?.toLowerCase().includes(term)));
+      selected=selected.map(p=>items.find(item=>samePassage(p,item))).filter(Boolean);
+      prepareReview();
+      const terms=bookmarkTerms(term,mode.value==="words");
+      const matches=items.filter(item=>bookmarkMatches([item.label,item.text,item.excerpt,source(item),questions.checked ? item.prompt : ""],terms));
       if (order.value==="turn") matches.sort((a,b)=>a.index-b.index || a.start-b.start);
-      list.replaceChildren(...matches.map(row));
+      list.replaceChildren(...matches.map((item,index)=>row(item,index,terms,false)));
+      if (outside && items.some(p=>samePassage(p,outside.item)) && !matches.some(p=>samePassage(p,outside.item)))
+        list.insertBefore(row(outside.item,outside.index,[],true),list.children[outside.index] || null);
       showUndo(term ? matches.length+" of "+items.length+" bookmarks. " : "");
       if (!items.length && !removals.has(key)) {
         const heading=document.createElement("strong");
@@ -237,6 +313,8 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   function show() {
     editing=undefined;
     form.hidden=true;
+    selected=[];
+    outside=undefined;
     search.value="";
     dialog.showModal();
     render();
@@ -267,13 +345,12 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     event.preventDefault();
     if (!editing || !key || !validate()) return;
     const saved={...editing,label:label.value.trim()};
+    const index=Array.from(list.children).findIndex(li=>samePassage(li.passage,saved));
+    outside={item:saved,index:Math.max(0,index)};
     if (change(items=>[saved,...items.filter(entry=>!samePassage(saved,entry))])) {
       if (!confirm.hidden) { dialog.close(); return; }
-      if (!Array.from(list.children).some(li=>samePassage(li.passage,saved))) {
-        search.value="";
-        render();
-      }
-      showUndo("Bookmark saved.");
+      showUndo("Bookmark saved. "+(search.value.trim() ? list.querySelectorAll("li:not([data-outside])").length+" matches." : ""));
+      list.scrollTop=scroll;
       focusItem(saved);
     }
   };
@@ -329,4 +406,4 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   };
 }
 
-if (typeof module!=="undefined") module.exports={selectedPassage,samePassage,readBookmarks,bookmarkExcerpt,restoreBookmark};
+if (typeof module!=="undefined") module.exports={bookmarkTerms,bookmarkMatches,selectedPassage,samePassage,readBookmarks,bookmarkExcerpt,restoreBookmark};

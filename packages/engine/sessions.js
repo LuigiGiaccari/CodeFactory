@@ -298,7 +298,7 @@ export async function listSessionSchedules(home,workspace) {
       const stem = path.join(dir,sessionId);
       const {title} = await readSessionHeader(stem+".json");
       const displayTitle = entries.has(sessionId+".title") ? await fs.readFile(stem+".title","utf8") : title;
-      rows.push({sessionId,title:displayTitle,id,prompt,nextAt,remaining,...(schedule.cron ? {cron:schedule.cron} : {intervalMinutes}),
+      rows.push({sessionId,title:displayTitle,id,prompt,nextAt,remaining,...(schedule.exceptions && {exceptions:schedule.exceptions,series:schedule.series}),...(schedule.cron ? {cron:schedule.cron} : {intervalMinutes}),
         ...(schedule.paused && {paused:true}),...(schedule.heldForReview && {heldForReview:true}),
         ...(schedule.model && {model:schedule.model}),...(schedule.profile && {profile:schedule.profile}),
         ...(schedule.seriesId && {seriesId:schedule.seriesId})});
@@ -646,8 +646,14 @@ export async function readAccounting(home, workspace, id) {
   return expandJournal(home,await readManifest(home,workspace,id),["ledger"],true);
 }
 
-export async function readHistoryPage(home,{workspace,sessionId,...page}) {
-  return historyPage(home,await readManifest(home,workspace,sessionId),page);
+export async function readHistoryPage(home,{workspace,sessionId,includeTurns=false,...page}) {
+  const manifest=await readManifest(home,workspace,sessionId);
+  const result=await historyPage(home,manifest,page);
+  if (includeTurns) {
+    const turns=await journalTurns(home,manifest,result.entries.map(entry=>entry.index));
+    result.entries.forEach((entry,i)=>{entry.turn=turns[i];});
+  }
+  return result;
 }
 
 // Publish a complete import once. Repeating an import never overwrites later turns.

@@ -58,6 +58,9 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
     if (!elements.has(id)) elements.set(id,{
       id,replaceWith(node) { elements.set(id,node); },
       value:"",open:false,disabled:false,children:[],style:{},dataset:{},getBoundingClientRect:()=>({top:0,bottom:0}),
+      before(...nodes){for (const node of nodes) if (node.id) elements.set(node.id,node);},
+      after(...nodes){this.before(...nodes);},
+      get firstElementChild(){return this.children[0];},
       focus(){}, reset(){}, setAttribute(name,value) { this[name]=value; }, removeAttribute(name) { delete this[name]; },
       addEventListener(name,fn){ this["on"+name]=fn; },
       showModal() { this.open=true; active=id; },
@@ -96,6 +99,11 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
     append(...children){this.children.push(...children);},prepend(...children){this.children.unshift(...children);},add(option){this.children.push(option);},
     get firstElementChild(){return this.children[0];},
     get options(){return this.children;},
+    cloneNode(){return {...this};},
+    addEventListener(name,fn){this["on"+name]=fn;},
+    querySelectorAll(selector){
+      return this.children.filter(node=>selector==="[data-location]" && node?.dataset?.location);
+    },
     get childElementCount(){return this.children.length;},
     querySelector(selector){return this.children.find(node=>"."+node.className===selector);},
   })};
@@ -175,7 +183,8 @@ test("Desktop distinguishes omitted Git hunks from deferred selected hunks",asyn
   last.onchange();
   await new Promise(resolve=>setTimeout(resolve,200));
   show(4);
-  const breakdown=()=>viewParts.children[0].children[0].textContent;
+  assert.match(viewParts.children[0].children[0].textContent,/file\.js · unstaged · 4 of 5 selected/);
+  const breakdown=()=>viewParts.children[0].children[1].textContent;
   assert.match(breakdown(),/4 of 5 selected · all 4 fit · 1 omitted/);
   show(3);
   assert.match(breakdown(),/4 of 5 selected · 3 fit · 1 deferred · 1 omitted/);
@@ -865,7 +874,7 @@ test("desktop keeps two interrupted prompt edits independent from the parked dra
   ui.click("resumeRecall");
   const turns=ui.get("resumeTurnList").children;
   assert.equal(turns.length,2);
-  turns.find(button=>button.textContent.includes("second edit")).onclick();
+  turns.map(row=>row.firstElementChild).find(button=>button.textContent.includes("second edit")).onclick();
   assert.equal(prompt.value,"second edit");
   ui.click("revertRecalledPrompt");
   ui.click("restoreRecalledDraft");

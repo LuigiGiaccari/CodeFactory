@@ -425,6 +425,9 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await page.locator("#reviewPatchWord").check();
     assert.equal(await page.locator("#reviewFilesList mark").count(),0);
     await page.locator("#reviewFileQuery").fill("new");
+    await page.locator("#reviewPatchPath").fill("missing");
+    await page.locator("#reviewAllPaths").filter({hasText:"1 hit"}).click();
+    assert.equal(await page.locator("#reviewLineSide").inputValue(),"work-add");
     assert.equal(await page.locator("#reviewFilesList mark").count(),1);
     await page.locator("#reviewCollapse").click();
     await page.keyboard.press("Escape");
@@ -458,6 +461,10 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await current.click({button:"right"});
     await page.locator("#sidePreviewResultAction:focus").waitFor();
     await page.keyboard.press("Space");
+    await page.locator("#reviewPreviewAdvance").click();
+    assert.match(await page.locator("#reviewUnopenedCount").innerText(),/1 failure/);
+    await page.locator("#reviewInspectRemaining").click();
+    await page.locator("#reviewCommandPicker").locator("option:checked").filter({hasText:"publish-preview"}).waitFor({state:"attached"});
     await page.locator("#reviewPreviewAdvance").click();
     await page.locator("#reviewPreviewTitle").filter({hasText:archiveTitle}).waitFor();
     assert.match(await page.locator("#reviewPreviewContext").textContent(),/Delivery/);
