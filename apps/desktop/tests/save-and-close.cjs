@@ -114,8 +114,16 @@ module.exports = async function verify({app,page,home,selectPath,pass,images,bef
   await alternate.waitForFunction(id=>document.querySelector("#sessions").value===id,id);
   await alternate.locator("#prompt").fill("Independent tab draft.");
   await alternate.getByRole("button",{name:"Close conversation tab",exact:true}).click();
-  await alternate.getByRole("button",{name:"Save draft and close"}).click();
-  await alternate.getByText("This conversation already has a draft in the main tab.",{exact:false}).waitFor();
+  // Detect collisions before the user attempts to save, then verify both drafts.
+  const conflict=alternate.locator("#closeDraftList li").filter({hasText:"Main tab has a draft"});
+  await conflict.waitFor();
+  assert.ok(await alternate.locator("#saveCloseConversationTab").isHidden());
+  await conflict.getByRole("button",{name:"Compare",exact:true}).click();
+  const copies=alternate.locator("#draftCopies pre");
+  assert.equal(await copies.first().textContent(),"Independent tab draft.");
+  assert.match(await copies.last().textContent(),/Compare these release checks/);
+  await alternate.keyboard.press("Escape");
+  await alternate.locator("#draftCompare").waitFor({state:"hidden"});
   await clickAndWaitForTabClose(alternate,alternate.getByRole("button",{name:"Discard and close"}));
   await page.locator(row).first().click();
   await page.locator("#pastedText summary").waitFor();

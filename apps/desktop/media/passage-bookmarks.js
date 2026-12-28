@@ -214,7 +214,6 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       if (pick.checked) selected.push(item);
       prepareReview();
     };
-    li.append(pick);
     const jump=action("","jump",()=>{
       dialog.close();
       goTo(item.index,article=>reveal(item,article));
@@ -255,6 +254,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       }
     }
     jump.append(cue);
+    li.append(pick);
     action("Edit","edit",()=>edit(item));
     action("Remove","remove",()=>{
       if (!change(items=>items.filter(entry=>!samePassage(entry,item)))) return;
