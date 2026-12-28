@@ -1929,14 +1929,6 @@ async function initialize() {
       const key = JSON.stringify([id,query,scope,flags]);
       const cursor = searchContinuation(chat,"projectSearchPage",key,continuation);
       const catalog = filedProjectHistory(await sidebarGroups(),id,flags.archivedOnly);
-      // Following a filed result opens its original journal. Keep searching the
-      // project that lists it only while this exact chat is still filed there.
-      if (chat.projectId() !== id) {
-        const {folder,treeId}=chatLocation(chat);
-        const sessionId=chat.host.activeSession({includeRunning:true});
-        if (!catalog.sessions.some(row=>row.sessionId===sessionId && row.projectId===(chat.projectId() ?? null) &&
-            row.folder===folder && row.treeId===treeId)) throw Error("Choose a project to search its conversations.");
-      }
       const results = await searchProjectSessions(project,home,query,controller.signal,searchSessions,worktreeActions({home}).worktrees,scope,cursor,catalog,flags);
       controller.signal.throwIfAborted();
       results.rows = results.rows.map(row=>withReadState(row));
