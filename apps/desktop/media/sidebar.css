@@ -60,6 +60,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 #projectContents .project-action { flex:none; padding:4px 6px; background:transparent; font-size:.77rem; color:var(--accent); font-weight:600 }
 #projectContents { border-top:1px solid var(--side-edge) }
 #projectContents .side-heading { margin-top:0; flex-wrap:nowrap }
+#projectContents .project-detail-heading { position:sticky; top:0; z-index:3; background:var(--side-bg) }
+#projectContents #projectNewChat { flex:1; min-width:0; overflow-wrap:anywhere; white-space:normal; text-align:start }
 #projectContents #projectDetailTitle { margin:2px 6px; min-width:0 }
 #projectDetailTabs,.project-query-bar,.project-folder-bar,.project-new-chat { display:flex; align-items:center; gap:4px }
 #projectDetailTabs { border-bottom:1px solid var(--side-edge) }
@@ -68,7 +70,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 #projectContents #projectDetailTabs [aria-selected=true] { border-color:var(--accent); color:var(--accent) }
 .project-folder-bar { margin:4px 0; justify-content:space-between; flex-wrap:wrap }
-.project-new-chat { gap:0; background:var(--side-selected); border-radius:4px }
+.project-new-chat { max-width:100%; min-width:0; gap:0; background:var(--side-selected); border-radius:4px }
 #projectContents #projectMultiChat { display:grid; place-items:center; border-inline-start:1px solid var(--side-edge); min-width:24px; min-height:24px }
 #projectContents .project-action:hover { background:var(--hover) }
 .project-query-bar #projectFilterToggle { flex:none }
@@ -435,13 +437,17 @@ body.side-collapsed #workspaceSidebar { display:none }
 #tabChoices li { list-style:none; overflow-wrap:anywhere }
 #tabChoices .tab-choice-row { display:flex; align-items:center; gap:9px; padding:8px; cursor:pointer; border-radius:5px; border:1px solid transparent; color:var(--secondary) }
 #tabChoices .side-status-icon { flex:none }
+#tabChoices .tab-choice-number { flex:0 0 3.6em; white-space:nowrap; font:var(--type-meta) var(--ui); font-variant-numeric:tabular-nums }
+#tabChoices .tab-choice-draft { white-space:nowrap }
+#tabChoices .tab-choice-row strong { margin-inline-end:auto }
+#tabChoices .tab-choice-row small { margin-inline-start:0 }
 #tabChoices strong { font-weight:600; color:var(--text) }
 #tabChoices .tab-location,#tabChoicePath { font:var(--type-meta) var(--ui); color:var(--secondary); overflow-wrap:anywhere }
 #tabChoices .tab-location { display:block; padding:6px 9px 3px }
 #tabChoices .tab-group-title { display:block; padding:4px 9px; color:var(--secondary); font:600 var(--type-control) var(--ui) }
 #tabChoices [data-closed] .tab-group-title { border-top:1px solid var(--side-edge); padding-top:10px; margin-top:6px; color:var(--accent) }
 #tabChoices [data-closed] .ui-icon { flex:none; width:15px; height:15px }
-#tabChoices li + li .tab-location,#tabChoicePath { border-top:1px solid var(--side-edge); margin-top:6px; padding-top:9px }
+#tabChoices li + li .tab-location,#tabFolder { border-top:1px solid var(--side-edge); margin-top:6px; padding-top:9px }
 #tabChoices .tab-choice-row:hover { background:var(--hover) }
 #tabChoices li[aria-selected=true] .tab-choice-row { border-color:var(--accent); background:var(--side-selected) }
 #tabChoices small { margin-left:auto; color:var(--secondary); flex:none; max-width:42%; text-align:right }
@@ -461,6 +467,13 @@ body.side-collapsed #workspaceSidebar { display:none }
   font:500 var(--type-meta) var(--ui); min-width:0
 }
 .agenda-view:has(select[hidden]) { display:none }
+#workspaceSchedulesDialog.empty-agenda :is(.agenda-view,.agenda-search),
+#workspaceSchedulesDialog:not(.empty-agenda) #emptyScheduleZone { display:none }
+#workspaceSchedulesDialog.empty-agenda .agenda-start { margin:14px 0 10px; flex-wrap:wrap }
+#workspaceSchedulesDialog.empty-agenda #workspaceScheduleTarget { white-space:normal; overflow-wrap:anywhere }
+#workspaceSchedulesDialog.empty-agenda #workspaceScheduleHelp { font:400 var(--type-meta)/1.5 var(--ui) }
+#emptyScheduleZone { color:var(--secondary) }
+#workspaceScheduleHelp #workspaceScheduleRefresh { display:block; margin-top:6px }
 #workspaceSchedulesDialog .side-heading {
   flex:none; display:grid; grid-template-columns:minmax(0,1fr) auto auto auto;
   gap:8px; margin-bottom:6px;
@@ -499,7 +512,12 @@ body.side-collapsed #workspaceSidebar { display:none }
 #scheduleZone { font-weight:400; max-width:9rem; text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
 @media (max-width:740px) { #scheduleZone { max-width:5rem } }
 @media (max-width:460px) { .agenda-view { flex-wrap:wrap } }
-#workspaceSchedulePreview { white-space:pre-line; overflow-wrap:anywhere }
+#workspaceScheduleForm #workspaceSchedulePreview {
+  white-space:pre-line; overflow-wrap:anywhere; background:var(--field); padding:8px 10px; border-radius:6px;
+  color:var(--secondary); font:400 var(--type-control)/1.5 var(--ui); font-variant-numeric:tabular-nums;
+}
+#workspaceSchedulePreview:empty { display:none }
+#workspaceSchedulePreview .schedule-check { margin-top:3px; color:var(--text) }
 #workspaceScheduleConflict:not([hidden]), #workspaceScheduleSummary, #workspaceResumeTimes:not([hidden]) {
   margin:8px 0 14px; padding:10px 12px; background:var(--side-selected); border-radius:7px;
   font:400 var(--type-control) var(--ui); overflow-wrap:anywhere
@@ -569,6 +587,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 #staggerPlan strong { color:var(--accent) }
 .agenda-timing { display:flex; flex-direction:column; gap:4px; align-items:flex-end; text-align:end }
 #workspaceScheduleList time { color:var(--secondary); font:600 var(--type-control) var(--ui); font-variant-numeric:tabular-nums; position:relative }
+#workspaceScheduleList time:not(.overdue) { color:var(--text); white-space:nowrap }
+#workspaceScheduleList time .agenda-seconds { font-weight:400; font-size:.9em; color:var(--secondary) }
 #workspaceScheduleList time.overdue { color:var(--review-error) }
 #workspaceScheduleList time:focus-visible::after { content:attr(title); position:absolute; z-index:1; top:100%; left:0; width:max-content; max-width:80vw; padding:4px 8px; border:1px solid var(--border); border-radius:4px; background:var(--surface); color:var(--text) }
 .agenda-details { min-width:0; padding-inline-end:4px }
@@ -580,7 +600,11 @@ body.side-collapsed #workspaceSidebar { display:none }
 .agenda-readiness[data-state="Ready"] { color:var(--accent) }
 .agenda-readiness[data-state="Busy"] { color:var(--text) }
 .agenda-readiness[data-state="Overdue"] { color:var(--review-error); margin-inline-start:8px; display:inline-block }
-.agenda-details .agenda-consequence { color:var(--secondary); margin-top:3px }
+.agenda-delivery { display:flex; flex:1 0 100%; gap:8px; align-items:center; padding-bottom:4px }
+.agenda-delivery:has([data-action="run"][hidden]) { display:none }
+.agenda-delivery button { flex:none }
+.agenda-delivery .agenda-consequence { font:400 var(--type-meta)/1.35 var(--ui) }
+#workspaceScheduleList li:has(time.overdue) .agenda-actions { width:100%; min-width:0 }
 .agenda-readiness[data-state="Overdue"]::before { content:"⚠ " / "" }
 .agenda-details small { display:block; font:400 var(--type-meta) var(--ui) }
 .agenda-meta { display:flex; flex-wrap:wrap; column-gap:8px }
@@ -655,8 +679,13 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #workspaceScheduleFields:not([hidden]) { display:grid; gap:10px }
 #workspaceScheduleFields label { display:grid; gap:4px; min-width:0; font:500 var(--type-control) var(--ui) }
 .schedule-timing,.schedule-edit-actions { display:flex; flex-wrap:wrap; align-items:end; justify-content:flex-end; gap:10px }
-.schedule-timing label:first-child { flex:2 1 18rem }
-.schedule-timing label:last-child { flex:1 1 8rem }
+.schedule-timing label:first-child { flex:2 1 15rem }
+.schedule-timing label:has(#scheduleRepeat) { flex:1 1 6rem }
+.schedule-timing #scheduleSpacing { flex:1 1 11rem; margin:0 }
+@media (max-height:620px) {
+  #workspaceScheduleFields:not([hidden]) { gap:6px; margin-bottom:6px }
+  .schedule-edit-actions { position:sticky; bottom:0; background:var(--surface); padding-block:5px }
+}
 .schedule-recurrence:not(:has(> :not([hidden]))) { display:none }
 .schedule-recurrence { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap:10px }
 #workspaceScheduleFields :is(input,textarea,select) {
@@ -699,7 +728,14 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #quickOpenResults .quick-open-action kbd { font:inherit; border:1px solid currentColor; padding-inline:3px; border-radius:3px }
 #quickOpenResults li > :is(strong,span) { min-width:0 }
 #quickOpenResults span { color:var(--secondary); font:400 var(--type-control) var(--ui) }
-#quickOpenResults mark { color:var(--accent); background:transparent; font-weight:650; text-decoration:underline; text-underline-offset:2px }
+#quickOpenResults mark {
+  color:inherit; background:transparent; font-weight:inherit;
+  text-decoration:underline 1px var(--secondary); text-underline-offset:2px;
+}
+#quickOpenResults li[aria-selected="true"] { box-shadow:inset 3px 0 var(--accent) }
+#quickOpenResults [aria-selected="true"] mark {
+  color:var(--match-ink); background:var(--match-bg); text-decoration:none; border-radius:2px;
+}
 @media (max-width:520px) {
   #quickOpenResults { grid-template-columns:28px minmax(0,1fr) max-content }
   #quickOpenResults .quick-open-action { grid-column:3; grid-row:1/3 }
@@ -728,7 +764,9 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #quickOpenPreviewPath { flex:1 1 9rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:600 var(--type-control) var(--ui) }
 #quickOpenPreviewPath:focus-visible { white-space:normal; overflow-wrap:anywhere; outline-offset:1px }
 #quickOpenPreviewStatus { color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
-#quickOpenPreview:has(.quick-line-target) #quickOpenPreviewStatus { font-size:.8rem }
+#quickOpenPreview:has(.quick-line-target) #quickOpenPreviewStatus {
+  font-size:.8rem; border-inline-start:3px solid var(--accent); padding-inline-start:6px; color:var(--text);
+}
 .quick-repair { max-height:6rem; overflow:auto; display:flex; flex-wrap:wrap; gap:5px; margin-top:7px }
 #quickOpenRangeActions:not([hidden]) { display:flex; gap:5px; flex-wrap:wrap; flex:none; max-width:100% }
 #quickOpenDialog :is(#quickOpenCopy,#quickOpenAttach,#quickOpenWrap) { min-height:28px; padding:3px 6px; font:500 var(--type-meta) var(--ui) }
@@ -742,8 +780,8 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 }
 #quickOpenPreviewText > span { display:block; min-width:100%; width:max-content; min-height:1lh }
 #quickOpenPreview:has(#quickOpenWrap[aria-pressed=true]) #quickOpenPreviewText > span {
-  position:relative; box-sizing:border-box; width:100%; padding:0 6px 0 calc(var(--line-digits) + 20px + 2ch);
-  white-space:pre-wrap; overflow-wrap:anywhere; text-indent:-2ch;
+  position:relative; box-sizing:border-box; width:100%; padding:0 6px 0 calc(var(--line-digits) + 20px + var(--continuation));
+  white-space:pre-wrap; overflow-wrap:anywhere; text-indent:calc(-1 * var(--continuation));
   &::before, &::after { position:absolute; inset-inline-start:0; text-indent:0 }
   &::after {
     content:"↳" / ""; top:1lh; bottom:0; overflow:hidden; width:calc(var(--line-digits) + 8px);
@@ -770,7 +808,11 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 }
 #commandList .ui-icon { width:16px; height:16px; color:var(--secondary) }
 #commandList [aria-selected="true"] .ui-icon { color:var(--accent) }
-#commandList ::highlight(action-match) { background-color:color-mix(in srgb,var(--accent) 25%,transparent); color:var(--text) }
+#commandList ::highlight(action-match) { text-decoration:underline 1px var(--secondary) }
+#commandList [aria-selected="true"] ::highlight(action-match),
+#commandList [aria-selected="true"]::highlight(action-match) {
+  background-color:var(--match-bg); color:var(--match-ink); text-decoration:none;
+}
 #commandList [role="option"]:not([aria-disabled]):not([aria-selected="true"]):hover { background:var(--side-bg) }
 #commandList [aria-selected="true"] { border-inline-start-color:var(--accent); background:var(--side-selected); font-weight:600 }
 #commandList [aria-disabled="true"] { color:var(--secondary); cursor:default }
@@ -825,7 +867,7 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #fileTextColumns > span:first-child { text-align:center }
 #fileTextColumns > span:nth-child(2) { text-align:right; padding-inline-end:9px }
 .file-text-location { display:flex; align-items:center; gap:4px; flex-wrap:wrap; margin-inline-start:var(--search-indent) }
-#fileTextPosition, #fileTextPickCount { font-variant-numeric:tabular-nums }
+#fileTextPosition { font-variant-numeric:tabular-nums }
 .file-text-step { display:inline-flex; align-items:center; gap:4px; margin-inline-start:auto; white-space:nowrap }
 #fileTextColumns .file-text-location button { min-width:28px; min-height:26px; font-size:18px; line-height:1; padding:1px 5px }
 #fileTextColumns:has(+ #fileTextResults:empty) { display:none }
@@ -997,7 +1039,7 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 }
 @media (forced-colors:none) {
   #fileTextResults mark:not([data-target]), #fileTextExcerpts mark:not([aria-current]) {
-    background:color-mix(in srgb,var(--match-bg) 32%,transparent); color:inherit;
+    background:transparent; color:inherit; font-weight:inherit; text-decoration-color:var(--secondary);
     text-decoration-color:color-mix(in srgb,var(--text) 58%,var(--match-bg));
   }
 }
@@ -1054,7 +1096,13 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
   .side-search-filters {max-height:34vh;overflow:auto}
   .side-search-filters label {grid-template-columns:minmax(0,1fr)}
 }
-.side-search-applied { display:flex; flex-wrap:wrap; gap:0 4px }
+.side-search-applied { display:flex; gap:0 4px; min-width:0 }
+#workspaceSidebar #sideAppliedFilters button { flex:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#workspaceSidebar #sideAppliedFilters button[data-folded] { display:none }
+#workspaceSidebar #sideAppliedFilters button:not(#sideFilterOverflow,#sideClearApplied) {
+  flex-shrink:1; min-width:min(6em,40%);
+}
+#workspaceSidebar #sideClearApplied { background:transparent; padding-inline:4px; margin-inline-start:auto }
 .side-search-applied:not(:has(button:not([hidden]))) { display:none }
 #workspaceSidebar .side-search-applied button { max-width:100%; margin:0 0 4px; padding:4px 8px; border-radius:12px; color:var(--accent); background:var(--side-selected); font:600 var(--type-meta) var(--ui); white-space:normal }
 #workspaceSidebar :is(.side-search-applied button,#sideSearchFilters):hover { background:var(--hover) }
@@ -1286,9 +1334,17 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #archivePath summary { cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 #archivePath code { display:block; margin-top:4px; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text) }
 #archiveReaderMessages { max-height:52dvh; overflow:auto }
-#archiveReaderMessages article { display:flow-root; padding:6px 12px; margin:10px 6px; max-width:68ch }
+#archiveReaderMessages article { display:flow-root; margin:6px; border:0; padding:0 }
+#archiveReaderMessages .archive-bubble { padding:5px 12px; max-width:68ch }
+#archiveReaderMessages .archive-turn-heading {
+  display:flex; align-items:center; justify-content:space-between; gap:5px; padding:6px 0;
+  color:var(--secondary); font:600 var(--type-meta) var(--ui);
+}
+#archiveReaderMessages article + article .archive-turn-heading { border-top:1px solid var(--side-edge) }
+#archiveReaderMessages .archive-turn-heading button { background:transparent; color:var(--accent); min-height:24px; padding:3px 6px; font:inherit }
+#archiveReaderMessages .archive-turn-heading button:hover { background:var(--hover) }
 #archiveReaderMessages strong { color:var(--secondary); font:600 var(--type-meta) var(--ui) }
-#archiveReaderMessages .archive-user {
+#archiveReaderMessages .archive-user .archive-bubble {
   margin-inline-start:auto; max-width:min(85%,60ch); width:fit-content;
   background:var(--side-selected); border-radius:12px 12px 4px 12px;
 }
@@ -1378,6 +1434,7 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #workspaceSidebar #sideSessionList .side-match:has(.exchange-speaker) { white-space:normal; max-width:100%; min-width:0 }
 .shared-excerpt-link { display:none }
 .side-match.shared-excerpt:not(.side-match-heading,[aria-current],:focus-visible) {
+  & .side-match-role { display:none }
   & .side-snippet { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
   & .shared-excerpt-link { display:inline; color:var(--accent); font-size:var(--type-meta) }
 }
@@ -1621,7 +1678,9 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 #sideFilePreview:focus-visible { outline:none }
 .side-code-preview[data-wrapped] :is(#sideFilePreview,#sideSyntax,.wrapped-line) {
   white-space:pre-wrap; overflow-wrap:break-word; tab-size:4; unicode-bidi:plaintext;
-  text-indent:2ch hanging each-line;
+  /* The first two columns are commonly already occupied by block indentation.
+     Keep the native text, syntax layer and measuring gutter in lockstep. */
+  text-indent:4ch hanging each-line;
 }
 .side-code-preview[data-wrapped] #sideSyntax { width:var(--wrap-width); box-sizing:border-box }
 .wrapped-line { display:block; position:relative; width:calc(var(--wrap-width) - 20px); min-height:1lh; visibility:hidden; text-align:start }
@@ -1665,6 +1724,13 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
   & :is(#conversationActionsToggle,#toolsToggle) { width:32px; padding:0 }
   & :is(#conversationActionsToggle,#toolsToggle) > span { display:none }
   & :is(#conversationActionsToggle,#toolsToggle) > .ui-icon { display:block; width:18px; height:18px }
+  /* One chat and one preview can share the strip with the four global
+     controls. Do not trade tab overflow or background job access for space. */
+  &.room-for-file-tools:has(#centralTabs:not([hidden]) #sideFileTabs > span:only-child):not(:has(#openConversationTabs > span:nth-child(2),#restartLinks:not([hidden]),#jobMonitorToggle:not([hidden]),#desktop-update-notice:not([hidden]))) {
+    & > #centralTabs { padding-inline-end:164px }
+    & > header { grid-area:tabs; justify-self:end; align-self:stretch; align-items:center;
+      padding-block:0; min-height:0; border-bottom:1px solid var(--side-edge); flex-wrap:nowrap }
+  }
   & #fileReader { padding:8px 12px; gap:2px }
   & #sidePreviewHeader { border:0; padding:0 }
 }
@@ -1780,7 +1846,14 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
   display:block; text-align:start; min-width:0; overflow:auto; background:transparent; border-color:transparent;
 }
 #sideBrowserHint { padding:2px 6px; font:400 var(--type-meta) var(--ui) }
-#sideBrowserHint kbd { border:1px solid var(--side-edge); padding:0 4px; border-radius:4px; font:inherit }
+#sideBrowserPane:has(#sideBrowserHint:not([hidden])) .side-browser-tools:not(:has(button:enabled)) { display:none }
+#sideAddressForm .address-entry { position:relative; flex:1; min-width:0; display:flex; align-items:center }
+#sideAddressHint {
+  position:absolute; inset-inline-end:6px; border:1px solid var(--side-edge); padding:0 4px; border-radius:4px;
+  color:var(--secondary); font:var(--type-meta) var(--ui); pointer-events:none;
+}
+#sideAddress:placeholder-shown { padding-inline-end:4em }
+#sideAddress:not(:placeholder-shown) + #sideAddressHint { display:none }
 #sideBrowserHint strong { display:block; margin:18px 0 6px; color:var(--text); font-weight:600 }
 #sideBrowserHint strong:has(+ #sideBrowserLinks:empty) { display:none }
 #sideBrowserPane #sideBrowserLinks button {
@@ -1981,7 +2054,9 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #diffMarkReviewed .ui-icon { border:1px solid currentColor; border-radius:3px }
 #diffMarkReviewed[aria-pressed=false] use { visibility:hidden }
 #projectToolDrawer #diffProgress button[aria-pressed=true] { color:var(--accent); background:var(--side-selected) }
-#projectToolDrawer #diffNextUnreviewed { margin-inline-start:auto }
+#projectToolDrawer #diffNextUnreviewed { background:transparent; color:var(--secondary) }
+#projectToolDrawer #diffNextUnreviewed:hover { background:var(--hover); color:var(--text) }
+#diffWrap { font:500 var(--type-meta) var(--ui); color:var(--secondary) }
 #diffNextDestination { display:none; flex-basis:100%; overflow-wrap:anywhere; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
 .diff-review-actions:has(:is(#diffNextUnreviewed,#diffReviewedNext):focus-visible) #diffNextDestination { display:block }
 #projectToolDrawer #diffProgress #diffReviewedNext:enabled { color:var(--on-accent); background:var(--accent); font-weight:600 }
@@ -2092,7 +2167,7 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #projectDiffPatch .diff-new-line + span { position:relative; text-align:center }
 #projectDiffPatch .diff-new-line + span::before { content:""; position:absolute; inset-block:0; left:-.5ch; border-inline-start:1px solid color-mix(in srgb,var(--secondary) 30%,transparent) }
 #projectDiffPatch .diff-code code {
-  white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; text-indent:var(--continuation) hanging;
+  white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; padding-inline-start:var(--continuation); text-indent:calc(-1 * var(--continuation));
 }
 #projectDiffPatch .diff-note { grid-column:1/-1; padding:4px 8px; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--secondary) }
 :is(#projectDiffList,#projectDiffPatch) .diff-add { --diff-tint:#48a868; --diff-sign:light-dark(#175938,#acf0be) }
@@ -2105,9 +2180,11 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 }
 #projectDiffPatch .diff-code .diff-new-line + span { color:var(--diff-sign,inherit); font-weight:700 }
 #projectDiffPatch .diff-code mark {
-  color:inherit; border-radius:2px; box-decoration-break:clone;
-  outline:1px solid color-mix(in srgb,var(--diff-sign) 75%,transparent);
-  background:color-mix(in srgb,var(--diff-tint) 13%,transparent);
+  color:inherit; box-decoration-break:clone;
+  background:color-mix(in srgb,var(--diff-tint) 22%,transparent);
+  text-decoration:underline 1px color-mix(in srgb,var(--diff-sign) 70%,transparent);
+  text-underline-offset:2px; text-decoration-skip-ink:none;
+  box-shadow:inset 0 -1px color-mix(in srgb,var(--diff-tint) 40%,transparent);
 }
 @container patch (max-width:30rem) {
   #projectDiffReview:not([hidden]) { --line-track:max(3ch,var(--number-width)); column-gap:.65ch }
@@ -2353,6 +2430,13 @@ body.compact-diff #workspaceSidebar { display:none }
 #treeCommands button[aria-expanded="true"] { background:var(--side-selected); box-shadow:inset -2px 0 var(--accent) }
 #treeCommands[data-open-left] button[aria-expanded="true"] { box-shadow:inset 2px 0 var(--accent) }
 #treeCommands[data-open-left] [aria-haspopup] .ui-icon:last-child { transform:rotate(90deg) }
+#treeCommands[data-open-left] button[aria-expanded=true] {
+  position:relative; box-shadow:inset 3px 0 var(--accent);
+}
+#treeCommands[data-open-left] button[aria-expanded=true] .ui-icon:first-child { visibility:hidden }
+#treeCommands[data-open-left] button[aria-expanded=true] .ui-icon:last-child {
+  position:absolute; inset-inline-start:9px; color:var(--accent); stroke-width:2;
+}
 #treeActions #treeCommands button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
 #treeCommands button[data-command="delete"], #treeCommands button[data-command="delete"] .ui-icon { color:light-dark(#a6262b,#ffaaa0) }
 #treeActions #treeCommands:not(:has(button:enabled:hover)) button:focus, #treeActions #treeCommands button:enabled:hover { background:var(--side-selected) }
@@ -2435,8 +2519,9 @@ body.compact-diff #workspaceSidebar { display:none }
 #draftsList li:has(.draft-pick:checked) { background:var(--side-selected) }
 #savePickedDrafts { align-self:start; background:var(--accent); color:var(--canvas); font-weight:600 }
 #draftsList .draft-storage { text-align:end; align-self:center; white-space:normal; overflow-wrap:anywhere }
-#draftsList .draft-attachments { grid-column:1/-1; margin:0 8px 8px; font:500 var(--type-meta) var(--ui); color:var(--accent) }
-#draftsList .draft-attachments summary { width:fit-content; cursor:pointer; padding-block:3px }
+#draftsList .draft-attachments { grid-column:1/-1; margin:0 8px 8px; min-width:0; font:500 var(--type-meta) var(--ui); color:var(--accent) }
+#draftsList .draft-attachments summary { width:fit-content; max-width:100%; cursor:pointer; padding-block:3px; white-space:nowrap }
+#draftsList .draft-attachments summary bdi { display:inline-block; max-width:calc(100% - 9em); overflow:hidden; text-overflow:ellipsis; vertical-align:bottom }
 #draftsList .draft-attachments .draft-files { display:block; padding:3px 0 }
 #draftsList button.original-editor { grid-column:1/-1; display:block; padding:3px 8px 8px; overflow-wrap:anywhere; color:var(--secondary); font-size:var(--type-meta) }
 #draftsList .draft-save { display:block; font-size:var(--type-meta); color:var(--accent); padding:5px 8px }
@@ -2510,9 +2595,11 @@ body.compact-diff #workspaceSidebar { display:none }
 #projectChats .project-match-count { color:var(--accent); font-size:var(--type-meta) }
 #projectChats .project-match-group details button[data-chat], #projectChats .project-first-excerpt { width:100%; text-align:left }
 
-#workspaceSidebar .side-session-list .side-other-draft { position:absolute; inset-inline-end:4px; bottom:1px; border-radius:4px; background:var(--side-bg); color:var(--accent); padding:3px 5px; width:auto; font:500 var(--type-meta) var(--ui) }
-#workspaceSidebar .side-session-list button:has(+ .side-other-draft) { min-height:54px }
-#workspaceSidebar .side-session-list button:has(+ .side-other-draft) .side-chat-meta { padding-inline-end:7em }
+#workspaceSidebar .side-session-list .side-other-draft {
+  margin-inline-start:23px; border-radius:4px; color:var(--accent); padding:2px 5px 4px; width:auto;
+  font:500 var(--type-meta) var(--ui);
+}
+#workspaceSidebar .side-session-list button:has(+ .side-other-draft) { padding-block-end:1px }
 
 #workspaceJumpList .jump-open { color:var(--accent); font:600 var(--type-meta) var(--ui); white-space:nowrap; padding-inline:5px; border:1px solid currentColor; border-radius:4px }
 
@@ -2547,11 +2634,24 @@ body.compact-diff #workspaceSidebar { display:none }
 }
 #sideHierarchy #sideGroups .side-group-heading[data-leaving]:not(:focus-within) { opacity:0; pointer-events:none }
 #sideHierarchy #sideGroups .side-group-toggle { min-inline-size:0 }
+#sideGroups [data-project] > .side-group-heading .side-group-toggle > .side-title {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:1;
+  white-space:normal; overflow:hidden; overflow-wrap:anywhere; line-height:1.24;
+}
+#sideGroups [data-project] > .side-group-heading .side-group-toggle[aria-expanded=true] > .side-title { -webkit-line-clamp:2 }
+#sideGroups .side-group-heading .project-menu-button { flex:none }
 #sideHierarchy #sideGroups .side-group-review:not([hidden]) {
   display:inline-flex; align-items:center; gap:3px; flex:none; padding-inline:4px;
 }
 #sideGroups .side-group-review .ui-icon { width:15px; height:15px }
-#sideHierarchy #sideGroups button { scroll-margin-block-start:2.5rem }
+#sideHierarchy #sideGroups button { scroll-margin-block-start:calc(var(--project-heading-height,2.5rem) + 5px) }
+#sideHierarchy #sideGroups .side-group-heading { container-type:scroll-state }
+@container scroll-state(stuck: top) {
+  #sideGroups .side-group-heading .side-group-toggle::after {
+    content:""; position:absolute; inset:100% 0 auto; height:5px; pointer-events:none;
+    background:linear-gradient(to bottom,var(--side-bg),transparent);
+  }
+}
 #workspaceSidebar .side-group-toggle { min-inline-size:min(100%,8.5em) }
 #workspaceSidebar .side-group[data-section] .side-group-toggle { flex-basis:100% }
 #workspaceSidebar .side-group[data-section] .side-group-heading { padding-bottom:3px }

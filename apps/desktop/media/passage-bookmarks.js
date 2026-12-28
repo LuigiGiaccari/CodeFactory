@@ -78,15 +78,19 @@ function bookmarkMatches(fields,terms) {
   return terms.every(t=>fields.some(f=>f?.toLowerCase().includes(t.toLowerCase())));
 }
 
-function passageText(items,order,questions) {
+function passageSections(items,order,questions) {
   const ordered=order==="turn" ? [...items].sort((a,b)=>a.index-b.index || a.start-b.start) : items;
   const included=new Set();
   return ordered.map(item=>{
     const source=item.turn ? "Turn "+item.turn : "Message "+(item.index+1);
     const question=questions && item.prompt && !included.has(source) ? "Question · "+item.prompt+"\n" : "";
     included.add(source);
-    return source+(item.label ? " · "+item.label : "")+"\n"+question+(item.excerpt||item.text);
-  }).join("\n\n");
+    return {heading:source+(item.label ? " · "+item.label : ""),question,excerpt:item.excerpt||item.text};
+  });
+}
+
+function passageText(items,order,questions) {
+  return passageSections(items,order,questions).map(({heading,question,excerpt})=>heading+"\n"+question+excerpt).join("\n\n");
 }
 
 function createPassageBookmarks({by,chat,status,goTo}) {
@@ -170,7 +174,21 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     by("passageUp").onclick=()=>amend(-1);
     by("passageDown").onclick=()=>amend(1);
     by("passageRemove").onclick=()=>amend(0);
-    review.querySelector("pre").textContent=passageText(items,sort.value,include.checked);
+    // Copy and Insert both read this sample's textContent, including each newline.
+    const sample=review.querySelector("pre");
+    sample.replaceChildren();
+    for (const {heading,question,excerpt} of passageSections(items,sort.value,include.checked)) {
+      if (sample.hasChildNodes()) sample.append("\n\n");
+      const source=document.createElement("strong");
+      source.textContent=heading;
+      sample.append(source,"\n");
+      if (question) {
+        const original=document.createElement("span");
+        original.textContent=question;
+        sample.append(original);
+      }
+      sample.append(excerpt);
+    }
     by("insertPassages").disabled=prompt.readOnly || prompt.disabled;
   }
   only.onclick=()=>{picked=!picked;render();};
@@ -362,25 +380,27 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     excerpt.textContent=item.excerpt || item.text;
     excerpt.className="bookmark-excerpt";
     const context=document.createElement("small");
-    context.textContent=(item.turn ? "Turn "+item.turn : "Message "+(item.index+1))+
-      (item.context ? " · "+item.context : "");
+    const number=document.createElement("small");
+    number.className="bookmark-turn";
+    number.textContent=item.turn ? "Turn "+item.turn : "Message "+(item.index+1);
+    context.textContent=item.context || "";
     const cue=document.createElement("span");
     cue.className="bookmark-action";
     cue.append("Jump",sidebarGlyph("icon-forward"));
     if (extra) {
       li.dataset.outside="";
-      context.prepend("Outside search · ");
+      context.prepend("Outside search"+(context.textContent ? " · " : ""));
     }
     if (!questions.checked && item.prompt && duplicates.length>1) {
       const prompts=duplicates.map(other=>other.prompt?.split(/\s+/));
       const words=item.prompt.split(/\s+/);
       const n=words.findIndex((word,i)=>prompts.some(other=>other?.[i]!==word));
-      if (n>=0) context.append(" · "+words.slice(Math.max(0,n-2),n+2).join(" ").slice(0,80));
+      if (n>=0) context.append((context.textContent ? " · " : "")+words.slice(Math.max(0,n-2),n+2).join(" ").slice(0,80));
     }
-    jump.append(title,context,excerpt);
+    jump.append(number,title,context,excerpt);
     if (questions.checked && item.prompt) {
       const question=document.createElement("small");
-      question.textContent="Question · "+item.prompt;
+      question.textContent="Source question · "+item.prompt;
       question.className="bookmark-question";
       question.title=item.prompt;
       jump.append(question);
@@ -402,7 +422,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     }
     const caption=document.createElement("span");
     caption.className="bookmark-caption";
-    caption.append(title,context);
+    caption.append(number,title,context);
     jump.prepend(caption);
     jump.append(cue);
     li.prepend(pick);

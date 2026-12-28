@@ -9,6 +9,10 @@
   header.prepend(toggle);
   // Align the sidebar divider with the bottom of both header tracks.
   const alignHeader=new ResizeObserver(()=>{
+    // Use the entire grid track, independent of the width reserved for actions.
+    const tabs=by("centralTabs");
+    document.body.classList.toggle("room-for-file-tools",tabs.offsetWidth>=
+      164+29*parseFloat(getComputedStyle(document.documentElement).fontSize));
     const height=header.getBoundingClientRect().bottom;
     if (height) by("workspaceSidebar").style.setProperty("--sidebar-header",height+"px");
   });
@@ -166,7 +170,14 @@
       (pane==="chatSearch" ? localStorage.getItem("codefactory.paneWidth.conversations") : null);
     const width=Number(saved) || parseFloat(getComputedStyle(by("sideDivider")).left);
     const available=innerWidth-drawer.offsetWidth-by("projectToolRail").offsetWidth-width;
-    return available<37*parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const rem=parseFloat(getComputedStyle(document.documentElement).fontSize);
+    if (available<37*rem) return true;
+    // Do not reopen Home at the expense of an in-progress draft. Resolve
+    // the same reading width and gutters as the composer, including Expand.
+    if (!by("prompt").value && !by("attachment").childElementCount && !by("pastedText").childElementCount) return false;
+    const column=getComputedStyle(by("prompt").closest(".composer-dock")).getPropertyValue("--reading-width").trim();
+    const readingWidth=parseFloat(column)*(column.endsWith("rem") ? rem : 1);
+    return available<readingWidth+72;
   }
   window.addEventListener("resize",()=>{
     if (projectTool==="browser" && browserRail!==needsBrowserRail()) updateLayout();
@@ -1708,7 +1719,7 @@
       if (!selection || selection.isCollapsed) return;
       const body=selection.anchorNode?.parentElement?.closest("p");
       if (body && messages.contains(body) && body.contains(selection.focusNode))
-        return {article:body.parentElement,text:selection.toString()};
+        return {article:body.closest("article"),text:selection.toString()};
     };
     const syncSelection=()=>{
       const source=selectedSource();
@@ -1752,11 +1763,11 @@
           // Keep the passage under the reader's eyes as older turns arrive.
           // A jump to a search hit still requests only the page containing it.
           if (paging && pages.length>displayed.pages.length && displayed.page.entries.length) {
-            const anchor=messages.firstElementChild.offsetTop-messages.scrollTop;
+            const anchor=messages.querySelector(".archive-message-header").offsetTop-messages.scrollTop;
             const first=displayed.page.entries[0].index;
             const prefix=page.entries.filter(entry=>entry.index<first);
             render({...page,entries:[...prefix,...displayed.page.entries]},pages);
-            messages.scrollTop=messages.children[prefix.length].offsetTop-anchor;
+            messages.scrollTop=messages.children[prefix.length].querySelector(".archive-message-header").offsetTop-anchor;
           } else {
             const previous=paging && pagePositions.get(pages.at(-1));
             const offset=previous ? displayed.page.entries.findIndex(entry=>entry.index===previous.first) : -1;
@@ -1774,6 +1785,7 @@
       displayed={page,pages};
       const fragment = document.createDocumentFragment();
       marks.clear();
+      let previousTurn;
       for (const entry of page.entries) {
         const article = document.createElement("article"), author = document.createElement("strong"), body = document.createElement("p");
         author.textContent=speaker(entry);
@@ -1812,10 +1824,18 @@
             copied.textContent="";
           },3200);
         }
-        const copy=button("",()=>copyArchive(false)), exchange=button("Copy turn",()=>copyArchive(true));
-        exchange.className="side-small";
+        if (!entry.turn || previousTurn!==entry.turn) {
+          const heading=document.createElement("div"), exchange=button("Copy turn",()=>copyArchive(true));
+          heading.className="archive-turn-heading";
+          exchange.className="side-small";
+          heading.append(turnLabel(entry),exchange);
+          article.append(heading);
+        }
+        previousTurn=entry.turn;
+        const copy=button("",()=>copyArchive(false));
         copy.className="archive-copy";
         copy.setAttribute("aria-label","Copy with source");
+        copy.title="Copy "+speaker(entry)+" message with source";
         copy.append(sidebarGlyph("icon-copy"));
         copy.addEventListener("blur",()=>{feedback.textContent="";});
         const found=[];
@@ -1846,8 +1866,11 @@
         selection.className="side-small archive-selection";
         selection.hidden=true;
         selection.onmousedown=event=>event.preventDefault();
-        header.append(author," · "+turnLabel(entry),copy,exchange,selection,feedback);
-        article.append(header,body);
+        header.append(author,copy,selection,feedback);
+        const message=document.createElement("div");
+        message.className="archive-bubble";
+        message.append(header,body);
+        article.append(message);
         fragment.append(article);
       }
       messages.replaceChildren(fragment);
@@ -1985,7 +2008,9 @@
           previewRow.classList.add("shared-excerpt");
           const linkLabel=document.createElement("span");
           linkLabel.className="shared-excerpt-link";
-          linkLabel.textContent=preview.hit.turn ? "Jump to turn "+preview.hit.turn : "Jump to message "+(preview.hit.index+1);
+          const speaker=preview.hit.snippet.exchange ? "Exchange" : preview.hit.role==="user" ? "You" : "CodeFactory";
+          const destination=preview.hit.turn ? "Turn "+preview.hit.turn : "Message "+(preview.hit.index+1);
+          linkLabel.textContent=speaker+" · "+destination+" · Shared text";
           previewRow.append(linkLabel);
         }
         if (preview.repeated && !preview.shared) {
@@ -2407,12 +2432,35 @@
     filter.oninput();
     filter.focus();
   };
+  const appliedRow=by("sideAppliedFilters"), overflowFilters=by("sideFilterOverflow");
+  function fitAppliedFilters() {
+    // Prioritize the speaker, then the active queue and location. Keep a
+    // route back to the full editor even in a very narrow search pane.
+    const chips=[...appliedRow.querySelectorAll("button:not([hidden],#sideFilterOverflow,#sideClearApplied)")];
+    for (const chip of chips) chip.removeAttribute("data-folded");
+    overflowFilters.hidden=true;
+    if (!searchOptions.hidden || !appliedRow.clientWidth) return;
+    let count=0;
+    while (chips.length>1 && appliedRow.scrollWidth>appliedRow.clientWidth) {
+      chips.pop().setAttribute("data-folded","");
+      overflowFilters.hidden=false;
+      overflowFilters.textContent="+"+(++count);
+      overflowFilters.setAttribute("aria-label","Show "+count+" more filters");
+    }
+  }
+  new ResizeObserver(fitAppliedFilters).observe(appliedRow);
+  overflowFilters.onclick=()=>{
+    showSearchFilters(true);
+    chatMatch.focus();
+  };
   function updateRuleChips() {
     for (const [field,id] of [[sideCase,"sideClearCase"],[sideNumbers,"sideClearNumbers"],[sideWhole,"sideClearWhole"],[titleWords,"sideClearWords"],[messageWords,"sideClearMessageWords"]]) {
       const chip=by(id);
       chip.hidden=!searchOptions.hidden || field.parentElement.hidden || !field.checked;
       chip.onclick=()=>{field.checked=false;filter.oninput();filter.focus();};
     }
+    by("sideClearApplied").hidden=!searchOptions.hidden || by("sideResetFilters").hidden;
+    fitAppliedFilters();
   }
   function showSearchFilters(show) {
     searchOptions.hidden=!show;
@@ -2420,7 +2468,7 @@
     searchFilters.setAttribute("aria-expanded",String(show));
   }
   searchFilters.onclick = () => showSearchFilters(searchOptions.hidden);
-  by("sideResetFilters").onclick=()=>{
+  by("sideClearApplied").onclick=by("sideResetFilters").onclick=()=>{
     chatScope.value = chatMatch.value = "all";
     restoreFlags();
     filter.oninput();
@@ -4279,7 +4327,7 @@
     const paste = ["paste","Paste…","paste",{shortcut:"Control+V",disabled:!canPaste}];
     const attach = ["attach",directory ? "Add folder path to chat" : "Add to chat","add-chat"];
     const explore = [
-      ["reveal","Reveal in File Explorer","folder"],
+      ["reveal","Reveal in File Explorer","reveal"],
       ["terminal","Open in terminal","terminal",{tooltip:terminalHint([repository || primaryPath,folder].filter(Boolean).join("/"))}],
       ["find","Find in folder…","search"]
     ];

@@ -108,7 +108,7 @@ function sidebarCaptions(titles) {
 // so activation always navigates to the displayed excerpt.
 function chatSearchPreviews(groups) {
   const uses=new Map(), previews=new Map(), shown=new Set();
-  const signature=({snippet})=>[snippet.prefix,snippet.match,snippet.suffix].join("").toLowerCase();
+  const signature=({snippet})=>[snippet.prefix,snippet.match,snippet.suffix].join("").trim().replace(/\s+/g," ").toLowerCase();
   for (const group of groups)
     for (const text of new Set(group.matches.map(signature))) uses.set(text,(uses.get(text)||0)+1);
   for (const group of groups) {
@@ -490,6 +490,10 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
   const hierarchy = by("sideHierarchy"), reviewFilter = by("reviewActivity");
   // A sticky heading is pushed upwards at the end of its own project.
   // Hide only the clipped portion of that transition, keeping controls tabbable.
+  const projectHeadingSize=new ResizeObserver(entries=>{
+    for (const {target,borderBoxSize} of entries)
+      target.parentElement?.style.setProperty("--project-heading-height",borderBoxSize[0].blockSize+"px");
+  });
   const stickyProjects=new IntersectionObserver(entries=>{
     for (const entry of entries) {
       const clipped=entry.rootBounds && entry.boundingClientRect.top<entry.rootBounds.top-.5;
@@ -2286,6 +2290,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     header.className = "side-group-heading";
     if (!section) {
       stickyProjects.observe(header);
+      projectHeadingSize.observe(header);
       header.addEventListener("focusin",()=>{
         if (header.hasAttribute("data-leaving")) group.scrollIntoView({block:"start"});
       });
@@ -2761,6 +2766,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     const ids = new Set(all.map(project=>project.id));
     for (const [id,state] of states) if (!ids.has(id)) {
       stickyProjects.unobserve(state.header);
+      projectHeadingSize.unobserve(state.header);
       state.group.remove();
       states.delete(id);
     }

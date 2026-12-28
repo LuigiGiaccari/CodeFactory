@@ -981,12 +981,14 @@ function createDraftBrowser(by,api,storage,showComposer) {
           if (i) files.append(", ");
           const hit=needle && matchesFile(file);
           let label=file.name;
-          if (hit && file.path) {
-            const peers=rows.flatMap(row=>row.files).map(item=>item.path).filter(path=>path && path!==file.path);
-            const parts=file.path.split("/");
+          const duplicateName=row.files.some(other=>other!==file && other.name===file.name);
+          if ((hit || duplicateName) && file.path) {
+            const peers=(hit ? rows.flatMap(row=>row.files) : row.files)
+              .map(item=>item.path).filter(path=>path && path!==file.path).map(path=>path.replaceAll("\\","/"));
+            const parts=file.path.split(/[\\/]/);
             for (let i=1;i<=parts.length;i++) {
               label=parts.slice(-i).join("/");
-              if (matchesFile({name:label}) && !peers.some(path=>path===label || path.endsWith("/"+label))) break;
+              if ((!hit || matchesFile({name:label})) && !peers.some(path=>path===label || path.endsWith("/"+label))) break;
             }
           }
           const part=text("bdi",label,hit ? pattern(fileNeedle) : "");
@@ -997,7 +999,17 @@ function createDraftBrowser(by,api,storage,showComposer) {
         else {
           attachments=document.createElement("details");
           attachments.className="draft-attachments";
-          attachments.append(text("summary",row.files.length+(row.files.length===1 ? " attachment" : " attachments")),files);
+          // Match the composer's estimated largest file when available.
+          // Parked drafts have only filenames, in their original order.
+          const active=!row.remote && row.key===currentKey && by("draftFileNames").textContent;
+          const file=row.files.find(item=>item.name===active) || row.files[0];
+          const summary=document.createElement("summary");
+          const suffix=file.name.lastIndexOf(".");
+          const split=suffix>0 ? suffix : file.name.length;
+          const name=text("bdi",file.name.slice(0,split));
+          summary.title=file.path || file.name;
+          summary.append(name,file.name.slice(split),row.files.length>1 ? " +"+(row.files.length-1) : "");
+          attachments.append(summary,files);
         }
       }
       const open=async()=>{

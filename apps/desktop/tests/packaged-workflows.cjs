@@ -510,9 +510,9 @@ async function main() {
     }),"The summary fills the timeline's content width");
     assert.ok(await work.evaluate(panel=>{
       const file=panel.querySelector(".work-links .work-file").getBoundingClientRect();
-      const status=panel.querySelector(".work-links .work-checks").getBoundingClientRect();
-      return file.right<=status.left && Math.abs(file.top-status.top)<=2;
-    }),"The changed file and PR status share a row");
+      const status=panel.querySelector(".work-repository .work-checks").getBoundingClientRect();
+      return file.bottom<status.top && status.right<=panel.getBoundingClientRect().right;
+    }),"PR status is a separate repository action beneath the changed files");
     await work.getByRole("button",{name:"Check PR status"}).click();
     await work.getByRole("button",{name:"Refresh PR status"}).waitFor();
     assert.match(await work.locator(".delivery-remote").textContent(),/checkout unavailable|no GitHub HTTPS origin|Select a branch/);

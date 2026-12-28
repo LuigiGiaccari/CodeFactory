@@ -49,8 +49,8 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await explanation.click();
   assert.match(await section.locator(".usage-legend .mix-unknown").evaluate(el=>getComputedStyle(el).backgroundImage),/repeating-linear-gradient/);
   const range=section.locator("#visibleInferences");
-  assert.match(await section.locator("#inferenceDetails").textContent(),/Output 4 \+ Unclassified 16/);
-  assert.match(await section.locator("#inferenceDetails small").textContent(),/Recorded input 16 .*Do not add/);
+  assert.match(await section.locator("#inferenceDetails").textContent(),/Output 4 \+ Unclassified 16 = 20 tokens/);
+  assert.match(await section.locator("#inferenceDetails small").textContent(),/Recorded input 16 .*Already accounted for/);
   await range.filter({hasText:/Showing \d+–370 of 370/}).waitFor();
   assert.equal(await section.locator("#inferencePage").textContent(),"100 of 370 calls loaded");
   assert.ok(await section.locator("#inferenceScale").isVisible());
@@ -72,8 +72,11 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await labels.locator(".pinned.selected.failed").waitFor();
   await latest.press("Home");
   await range.filter({hasText:/Showing 271–/}).waitFor();
-  const comparison=section.locator("#callComparison");
+  const comparison=section.locator("#callComparison"), fit=section.locator("#fitInferences");
   await comparison.filter({hasText:"#271"}).waitFor();
+  assert.equal(await comparison.locator("strong #pinCall").innerText(),"Unpin #370");
+  assert.match(await comparison.locator(".comparison-fold").innerText(),/Compare calls/);
+  if (await fit.getAttribute("aria-pressed")==="true") await fit.click();
   assert.ok(await comparison.evaluate(grid=>{
     const tint=i=>getComputedStyle(grid.children[i]).backgroundColor;
     return tint(2)!==tint(1) && tint(2)===tint(6);
@@ -93,6 +96,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   }),"Call navigation and comparison headings stay clear of the title bar");
   await comparison.getByRole("button",{name:"Swap calls"}).click();
   assert.match(await comparison.textContent(),/Pinned #271.*Selected #370/);
+  assert.equal(await comparison.locator("strong #pinCall").innerText(),"Unpin #271");
   await comparison.getByRole("button",{name:"Swap calls"}).click();
   await comparison.getByRole("button",{name:"Collapse comparison"}).click();
   assert.ok(await comparison.getByRole("button",{name:"Expand comparison"}).evaluate(el=>el===document.activeElement));
@@ -117,7 +121,6 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await labels.getByText("#271",{exact:true}).waitFor();
   assert.doesNotMatch(await labels.innerText(),/#370/);
   assert.deepEqual(await legend.allTextContents(),["Output","Unclassified"]);
-  const fit=section.locator("#fitInferences");
   assert.ok(await section.locator("#laterFailure").isVisible());
   await section.locator("#laterFailure").filter({hasText:"#370 failed"}).click();
   await range.filter({hasText:/Showing \d+–370 of 370/}).waitFor();

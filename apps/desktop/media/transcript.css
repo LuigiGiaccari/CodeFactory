@@ -316,6 +316,12 @@
 #chat .reply-table tbody tr:is(:hover,:focus-within,[data-table-match]) td { border-bottom-color:color-mix(in srgb,var(--accent) 55%,var(--canvas)) }
 #chat .reply-table tbody tr:is(:hover,:focus-within,[data-table-match]) td:first-child { box-shadow:inset 3px 0 var(--accent) }
 #chat .expanded-table tbody tr:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
+/* The opaque sticky cell paints over the row outline while panning. Continue
+   its three visible edges, leaving just a faint rule beside the identifier. */
+#chat .expanded-table .reply-table tbody tr:focus-visible td:first-child {
+  border-bottom-color:var(--focus);
+  box-shadow:inset 2px 0 var(--focus), inset 0 2px var(--focus), inset 0 -1px var(--focus), inset -1px 0 var(--side-edge);
+}
 #chat .reply-table th:first-child { z-index:3 }
 :is(#chat,#exchangeReply) .reply-table td[data-numeric] { white-space:nowrap; font-variant-numeric:tabular-nums }
 :is(#chat,#exchangeReply) .reply-table td[data-numeric="auto"] { text-align:end }
@@ -714,7 +720,9 @@
   display:flex; align-items:center; gap:7px; max-width:100%; min-height:28px; padding:3px 7px;
   color:var(--accent); font:500 var(--type-control) var(--ui); text-align:start; overflow-wrap:anywhere;
 }
-#chat .work-checks { margin-inline-start:auto; border:0; background:transparent; font-size:var(--type-meta) }
+#chat .work-repository { display:flex; flex-direction:column; align-items:start; gap:3px }
+#chat .work-links + .work-repository { margin-top:.4rem; border-top:1px solid var(--side-edge); padding-top:.35rem }
+#chat .work-checks { border:0; background:transparent; font-size:var(--type-meta) }
 #chat .work-file { color:var(--text); background:transparent; border:0 }
 #chat :is(.work-file,.work-checks) .ui-icon { flex:none; color:var(--accent) }
 #chat :is(.work-file,.work-checks):hover { background:var(--hover) }
@@ -758,6 +766,8 @@
   margin:.35rem 0; padding:3px .65rem 3px .3rem; border:1px solid var(--side-edge);
   border-radius:7px; background:var(--field); font:var(--type-control) var(--ui);
 }
+#chat .turn-job:has(+ .turn-job) { margin-bottom:0; border-end-start-radius:0; border-end-end-radius:0 }
+#chat .turn-job + .turn-job { margin-top:0; border-top:none; border-start-start-radius:0; border-start-end-radius:0 }
 #chat .turn-job-toggle {
   display:flex; align-items:center; gap:.65rem; min-width:0; min-height:28px; padding:3px .45rem;
   border:0; background:transparent; color:var(--text); font:600 var(--type-control) var(--ui);
@@ -787,10 +797,15 @@
   #chat .turn-job { column-gap:.5rem }
   #chat .turn-job .turn-job-state { font-size:var(--type-meta) }
 }
-#chat .turn-job-state { color:var(--secondary); white-space:nowrap }
+#chat .turn-job-state { color:var(--secondary); white-space:nowrap; min-width:7em; font-variant-numeric:tabular-nums }
 #chat .turn-job:is([data-state="starting"],[data-state="running"]) .turn-job-state { color:var(--accent) }
 #chat .turn-job[data-state="failed"] .turn-job-state { color:var(--review-error) }
-#chat .turn-job .work-path { margin-top:0; white-space:nowrap }
+#chat .turn-job[data-state="failed"] { background:color-mix(in srgb,var(--review-error) 8%,var(--field)) }
+#chat .turn-job[data-state="failed"] .turn-job-state::before { content:"!" / ""; position:absolute; margin-inline-start:-.65em; font-weight:700 }
+#chat .turn-job .work-path { margin-top:0; white-space:nowrap; min-width:6.25em; min-height:28px; text-align:end }
+#chat .turn-job:not([data-state="failed"]) .work-path:not(:hover,:focus-visible) {
+  font-weight:500; text-decoration:none; color:var(--secondary);
+}
 #chat .work-exit, #chat .work-stream { font: var(--type-meta) var(--ui); color: var(--secondary) }
 #chat .work-exit { font-weight: normal }
 #chat .work-stream { margin-top: .35rem }

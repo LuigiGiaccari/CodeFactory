@@ -22,6 +22,12 @@ test("shared previews retain their own passage destinations",()=>{
   groups.forEach((group,i)=>assert.equal(previews.get(group).hit.index,i));
 });
 
+test("differences in line wrapping do not repeat a shared excerpt",()=>{
+  const first={matches:[{snippet:{match:"Saved\n result"}}]};
+  const second={matches:[{snippet:{match:"saved result "}}]};
+  assert.ok(chatSearchPreviews([first,second]).get(second).shared);
+});
+
 test("duplicate leading excerpts choose the first distinct hit without touching journal order",()=>{
   const match=(index,match)=>({index,snippet:{match}});
   const prompt=match(0,"Refunds"), reply=match(1,"Late refunds");

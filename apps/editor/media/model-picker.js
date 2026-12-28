@@ -168,11 +168,21 @@ function modelPicker(by, post, onSelect, desktop) {
     return "Total context "+format(model.contextWindow)+" · Reply reserve "+format(model.maxOutputTokens)+
       " · Usable input "+format(inputLimit(model));
   }
+  function showCapacity(model,prefix="") {
+    const detail=by("modelCapacityDetail"), label=prefix+(model.displayName || model.id);
+    if (model.contextWindow!=null || model.maxOutputTokens!=null || inputLimit(model)!==null) {
+      detail.textContent=label+" · "+capacitySummary(model);
+      return;
+    }
+    const limits=document.createElement("details"), summary=document.createElement("summary");
+    summary.textContent=label+" · Limits unavailable";
+    limits.append(summary,capacitySummary(model));
+    detail.replaceChildren(limits);
+  }
   function previewCapacity() {
     const expected=catalog.find(model=>isExpected(model.id));
-    by("modelCapacityDetail").textContent=expected && !route.shortfall ?
-      "Estimated route · "+(expected.displayName || expected.id)+" · "+capacitySummary(expected) :
-      "Tab to a model for context and reply limits.";
+    if (expected && !route.shortfall) showCapacity(expected,"Estimated route · ");
+    else by("modelCapacityDetail").textContent="Tab to a model for context and reply limits.";
   }
   function desktopChoice(choice, model, name, pricing, sharedCurrency) {
     const identity = span("model-identity", "");
@@ -199,7 +209,7 @@ function modelPicker(by, post, onSelect, desktop) {
     choice.setAttribute("aria-description",choice.title);
     // Focus must not insert a row above the pointer between press and release.
     const detail=by("modelCapacityDetail");
-    if (detail) choice.addEventListener("focus",()=>{detail.textContent=(model.displayName || model.id)+" · "+details;});
+    if (detail) choice.addEventListener("focus",()=>showCapacity(model));
     if (draft) {
       let fit = "";
       if (!supportsImages(model)) fit = "No image support";
@@ -388,13 +398,15 @@ function modelPicker(by, post, onSelect, desktop) {
         }
       }
       if (currencies.size === 1) [sharedCurrency] = currencies;
-      const heading = span("model-prices", currencies.size ? (sharedCurrency || "Rates")+" / 1M" : "Price");
+      const identity=span("model-name-heading","Model");
+      const heading = span("model-prices", currencies.size ? "" : "Price");
+      if (currencies.size) identity.append(span("model-rate-caption",(sharedCurrency || "Rates")+" / 1M"));
       if (currencies.size) {
         const pair = span("model-rate", "");
         pair.append(span("model-input", "In"), span("model-output", "Out"));
         heading.append(pair);
       }
-      by("modelColumns").replaceChildren(span("model-name-heading", "Model"), heading, span("model-context", "Usable input"));
+      by("modelColumns").replaceChildren(identity, heading, span("model-context", "Usable input"));
     }
     const rows = visible.map((model, index) => rowFor(model, ranks.has(model.id), rates[index], sharedCurrency));
     list.replaceChildren(...rows);
@@ -521,10 +533,11 @@ function modelPicker(by, post, onSelect, desktop) {
     by("modelStatus").textContent = "";
     search.value = "";
     render();
-    // Measure the initial list on each open, then keep search stationary as filters change.
-    if (desktop) dialog.style.height = "";
+    // Keep search stationary as filters shorten the list, but leave enough room
+    // for the optional limit fields and sample prices when they expand.
+    if (desktop) dialog.style.minHeight = "";
     dialog.showModal();
-    if (desktop) dialog.style.height = dialog.offsetHeight + "px";
+    if (desktop) dialog.style.minHeight = "min("+dialog.offsetHeight+"px, var(--model-max-height))";
     post("getModelFavorites");
   }
   trigger.onclick = () => open(false);

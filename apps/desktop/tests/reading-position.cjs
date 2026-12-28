@@ -147,7 +147,13 @@ module.exports=async function verifyReadingPosition(executablePath) {
     assert.ok(await page.locator("#passageOrder").isHidden());
     assert.ok(await page.locator("#passageQuestions").isVisible());
     assert.match(await page.locator("#passageSummary").innerText(),/1 selected/);
-    assert.ok((await page.locator("#passageReview pre").textContent()).endsWith(passage));
+    const sample=page.locator("#passageReview pre");
+    const heading=await sample.locator("strong").textContent();
+    assert.match(heading,/Cross-check the log/);
+    await page.locator("#passageQuestions").uncheck();
+    assert.equal(await sample.textContent(),heading+"\n"+passage);
+    await page.locator("#passageQuestions").check();
+    assert.equal(await sample.textContent(),heading+"\nQuestion · Reading 14 — Check the instrument log for this station.\n"+passage);
     await page.locator("#backToPassages").click();
     assert.equal(await page.locator("#bookmarkSearch").inputValue(),"no matching saved passage");
     if (await page.locator("#bookmarkDisplay").isVisible()) await page.locator("#bookmarkDisplay").click();

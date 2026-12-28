@@ -41,6 +41,8 @@ exports.verify=async function verify(page,workspace,engineHome) {
   await turn.getByRole("button",{name:"Restart from here",disabled:false}).press("Enter");
   await page.locator("#forkKeep:enabled").waitFor();
   assert.equal(await page.locator("#forkKeep").textContent(),"Open draft in new chat");
+  assert.match(await page.locator("#restartBoundary").innerText(),/Draft from turn 2 · Original chat unchanged/);
+  assert.ok(await page.locator("#restartNext").isHidden());
   const restore=page.getByRole("checkbox",{name:"Restore rounding.json",exact:true});
   const remove=page.getByRole("checkbox",{name:"Remove december-audit.csv",exact:true});
   const changed=page.getByRole("checkbox",{name:"Restore export-notes.md",exact:true});
@@ -55,6 +57,8 @@ exports.verify=async function verify(page,workspace,engineHome) {
   assert.ok(await page.locator("#forkKeep").isHidden());
   await page.locator("#restartNew").press("ArrowRight");
   assert.ok(await page.locator("#restartSummary").isChecked());
+  assert.equal(await page.locator("#restartBoundary").innerText(),"2 summarized · 0 kept");
+  assert.equal(await page.locator("#restartNext").innerText(),"No later turns to keep");
   assert.ok(await page.locator("#summarizeThrough").isVisible());
   assert.equal(await page.locator("#summarizeThrough").textContent(),"Summarize all 2 turns");
   assert.ok(await page.locator("#restoreDiff").isHidden());

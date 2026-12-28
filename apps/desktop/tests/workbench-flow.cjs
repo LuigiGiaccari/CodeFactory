@@ -182,22 +182,31 @@ module.exports = async function verifyWorkbench(app, page) {
   await tabs.nth(0).locator('[data-status="waiting"]').waitFor();
   assert.deepEqual(await visibleSymbols(),["waiting","failed","stopped"]);
   assert.match(await tabs.nth(3).getAttribute("aria-label"),/Reviewed$/);
-  await showTabs([{sessionId:"a",outcome:"complete",draft:true},{sessionId:"b",outcome:"complete"},{},{}]);
+  await showTabs([{sessionId:"a",outcome:"complete",draft:true,folder:"C:/East/Harbor"},
+    {sessionId:"b",outcome:"complete",folder:"C:/West/Harbor"},{},{}]);
   await tabs.nth(0).locator('[data-status="draft"]').waitFor();
   await page.locator("#switchConversationTab").click();
   const picker=page.locator("#tabChoices");
   assert.equal(await picker.locator(".review-marker").count(),2);
   assert.equal(await picker.locator('[aria-label*="Needs review"] > .tab-choice-row').count(),2);
   assert.ok(await picker.locator(".tab-choice-row").first().locator('[data-status="draft"]').isVisible());
+  assert.deepEqual(await picker.locator(".tab-choice-number").allTextContents(),["Tab 1","Tab 2","Tab 3","Tab 4"]);
   assert.equal(await picker.locator(".tab-choice-row strong").evaluateAll(nodes=>
     new Set(nodes.map(name=>name.getBoundingClientRect().left)).size),1);
   await page.locator("#tabQuery").fill("refunds");
   assert.equal(await picker.locator(".review-marker").count(),1);
+  assert.equal(await page.locator("#tabFolderShort").textContent(),"East/Harbor");
+  await page.locator("#tabFolderShort").click();
+  assert.equal(await page.locator("#tabChoicePath").innerText(),"C:/East/Harbor");
+  await page.locator("#copyTabFolder").click();
+  await page.locator("#copyTabFolder").getByText("Copied",{exact:true}).waitFor();
+  assert.equal(await app.evaluate(({clipboard})=>clipboard.readText()),"C:/East/Harbor");
+  await page.locator("#tabQuery").focus();
   await page.keyboard.press("Escape");
   if (await picker.isVisible()) await page.keyboard.press("Escape");
   await showTabs();
   await statusTabs.first().waitFor({state:"detached"});
-  await app.evaluate(({BrowserWindow})=>{
+  const showPierTabs=current=>app.evaluate(({BrowserWindow},current)=>{
     const target=BrowserWindow.getAllWindows().find(win=>win.webContents.getURL().endsWith("/index.html"));
     target.setContentSize(740,570);
     const tabs=[
@@ -205,8 +214,9 @@ module.exports = async function verifyWorkbench(app, page) {
       {id:12,title:"Verify pier maintenance records"},
       {id:13,title:"New conversation"}
     ];
-    target.webContents.send("codefactory:response",{type:"conversationTabs",tabs,current:13,active:13});
-  });
+    target.webContents.send("codefactory:response",{type:"conversationTabs",tabs,current,active:current});
+  },current);
+  await showPierTabs(13);
   await page.waitForFunction(()=>innerWidth===740 && document.querySelector("#openConversationTabs").dataset.current==="13");
   const strip=page.locator("#openConversationTabs");
   await page.waitForFunction(()=>document.querySelectorAll("#openConversationTabs [data-short]").length===2);
@@ -231,7 +241,9 @@ module.exports = async function verifyWorkbench(app, page) {
   // At 560px the three chat tabs should fit when they have the strip to themselves.
   const preview=page.locator('#sideFileTabs [role=tab][data-pinned="false"]');
   if (await preview.count()) {
-    for (const width of [500,560,800]) {
+    await showPierTabs(11);
+    await page.waitForFunction(()=>document.querySelector("#openConversationTabs").dataset.current==="11");
+    for (const width of [480,500,540,560,580,800]) {
       await app.evaluate(({BrowserWindow},width)=>BrowserWindow.getAllWindows()[0].setContentSize(width,560),width);
       await page.waitForFunction(width=>innerWidth===width,width);
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
@@ -242,7 +254,19 @@ module.exports = async function verifyWorkbench(app, page) {
           overflow.textContent===(hidden ? "+"+hidden : "");
       }),"Whole tabs and an accurate overflow count at "+width);
       assert.ok(await preview.isVisible());
+      assert.ok(await dismiss.evaluate(button=>{
+        const {left,top,width,height}=button.getBoundingClientRect();
+        return width===28 && Array.from({length:28},(_,x)=>x+.5).every(x=>
+          button.contains(document.elementFromPoint(left+x,top+height/2)));
+      }),"The full 28px active-tab close button is reachable at "+width);
+      if (width===560) {
+        assert.ok(await page.locator("body > header.tab-names-chat").isVisible(),
+          "The distinctive compact caption replaces the duplicate heading");
+        assert.match(await tabs.first().getAttribute("title"),/Review the east pier instrument inventory/);
+      }
     }
+    await showPierTabs(13);
+    await page.waitForFunction(()=>document.querySelector("#openConversationTabs").dataset.current==="13");
     await preview.click();
     await page.locator("#sideCloseFile").click();
     await preview.waitFor({state:"detached"});

@@ -2,7 +2,18 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const {jobFailureTarget} = require("../../editor/media/turn-timeline.js");
 const {workFailureExcerpt,tableGroupStarts} = require("../media/transcript.js");
-const {promptDifference}=require("../media/prompt-history.js");
+const {promptDifference,promptRuns}=require("../media/prompt-history.js");
+
+test("prompt captions group only runs that can be reconstructed exactly",()=>{
+  const texts=["18","9","007","2"].map(n=>"Please check sensor "+n+" at the western pier.");
+  const group={start:0,end:4,before:"Please check sensor ",after:" at the western pier."};
+  assert.deepEqual(promptRuns(texts),[group]);
+  assert.deepEqual(promptRuns([...texts,null,...texts]),[group,{...group,start:5,end:9}]);
+  assert.deepEqual(promptRuns([texts[0],texts[1],null,texts[3]]),[]);
+  assert.deepEqual(promptRuns([texts[0],texts[1],texts[2].replace(" at","  at")]),[]);
+  assert.deepEqual(promptRuns(["Update meter 1","Update meter 2","Update meter 3"]),
+    [{start:0,end:3,before:"Update meter ",after:""}]);
+});
 
 test("adjacent matching prompts emphasize just the differing token",()=>{
   const first="Please check sensor 18 at the western pier.";

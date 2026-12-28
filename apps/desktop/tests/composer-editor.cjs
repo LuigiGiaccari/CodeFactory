@@ -205,7 +205,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
       for (const columns of positions) columns.forEach((value,i)=>assert.ok(Math.abs(value-edges[i])<=1,"Model columns must align with their headings"));
       if (size[0] < 520) {
         assert.deepEqual(await page.locator("#modelColumns .model-rate span:visible").allTextContents(),["In","Out"]);
-        assert.match(await page.locator("#modelColumns .model-prices").innerText(),/USD \/ 1M/);
+        assert.match(await page.locator("#modelColumns .model-rate-caption").innerText(),/USD \/ 1M/);
         assert.ok(await choices.evaluateAll(rows=>rows.every(row=>{
           const columns=Array.from(row.querySelector(".model-choice").children,cell=>cell.getBoundingClientRect());
           return columns.every((cell,i)=>!i || columns[i-1].right<=cell.left) &&
@@ -333,6 +333,10 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
       await query.press("Shift+Enter");
       assert.equal(await match.innerText(),"2 of 2");
       assert.equal(await page.locator("#promptFindHighlight mark").innerText(),"draft");
+      const other=page.locator("#promptFindHighlight > span");
+      assert.equal(await other.count(),1);
+      assert.equal(await other.evaluate(node=>getComputedStyle(node).textDecorationLine),"underline");
+      assert.equal(await page.locator("#promptFindHighlight").textContent(),sample+"\n");
       await page.locator("#promptNext").click();
       assert.equal(await match.innerText(),"1 of 2");
       await page.keyboard.press("Escape");

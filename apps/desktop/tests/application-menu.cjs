@@ -28,6 +28,10 @@ module.exports = async function checkApplicationMenu(app, page) {
   const updatesCategory = settings.getByRole("button",{name:"Updates",exact:true});
   await updatesCategory.press("Enter");
   assert.equal(await updatesCategory.getAttribute("aria-current"),"true");
+  const highlights=settings.locator("#installedHighlights");
+  assert.ok(await highlights.locator("li").count()<=3);
+  if (await highlights.isVisible())
+    assert.equal(await highlights.getAttribute("data-version"),require("../package.json").version);
   const bounds = await app.evaluate(({BrowserWindow}) => {
     const window = BrowserWindow.getAllWindows()[0], previous = window.getBounds();
     window.setContentSize(560,480);

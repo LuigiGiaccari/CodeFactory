@@ -194,7 +194,8 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
       const only=modelGroup().pool.length===1 && order.length===1;
       pool.hidden=!only && modelGroup().pool.length>0;
       by("routerEditor").classList.toggle("single-model",only);
-      by("routerOrderHeading").textContent=only ? "Eligible model" : "Model order";
+      const task=target.selectedOptions?.[0]?.textContent || (editingSubagents() ? "Subagents" : "Conversation");
+      by("routerOrderHeading").textContent=only ? "Eligible model · "+task+" · "+selected.id : "Model order";
       pool.textContent=only ? "Only one eligible model." : "No eligible models for this task.";
       by("routerProfileFile").hidden=pool.hidden;
       const label = by("routerSelectedName");
