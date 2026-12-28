@@ -6,6 +6,16 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
   const primary=by("projectPrimary"), choices=by("projectReadFolders");
   const undoFolder = by("undoProjectFolder"), folderStatus = by("projectFolderStatus");
   const search = by("projectChatSearch");
+  const filterToggle=by("projectFilterToggle"), filters=by("projectSearchFilters");
+  filterToggle.onclick=()=>{
+    filters.hidden=!filters.hidden;
+    filterToggle.setAttribute("aria-expanded",String(!filters.hidden));
+  };
+  for (const jump of by("projectJump").children) jump.onclick=()=>{
+    const target=jump.getAttribute("aria-controls")===search.id ? search : by("projectAddFolder");
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:"start"});
+  };
   const sort=by("projectResultOrder");
   const numberQuery=()=>/\d$/u.test(search.value.trim()) && !whole.checked && !words.checked;
   sort.onchange=()=>search.oninput();
@@ -25,6 +35,8 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     source.value=activeSearch ? "archived" : "active";
     source.hidden=!search.value.trim();
     sameRow.parentElement.hidden=!rowOption();
+    const count=Number(!!searchScope.value)+Object.values(flags()).filter(Boolean).length;
+    filterToggle.textContent=count ? "Filters ("+count+")" : "Filters";
     by("projectOrderLabel").hidden=!numberQuery();
   }
   const searchScope = by("projectSearchScope"), more = by("projectSearchMore");

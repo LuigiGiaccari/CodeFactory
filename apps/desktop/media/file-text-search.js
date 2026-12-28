@@ -98,12 +98,34 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   const more = by("fileTextMore"), groups = new Map(), skippedFiles = new Map(), unavailable = new Set();
   let continuation, lineCount = 0, skippedCount = 0;
   let matches = [], selected = -1, scrollTop = 0, targetMark;
+  const prevHit=by("fileTextPrevHit"), nextHit=by("fileTextNextHit"), position=by("fileTextPosition");
+  function showPosition() {
+    const multiple=targetMark && matches.length>1;
+    prevHit.hidden=nextHit.hidden=!multiple;
+    position.textContent=multiple ? "Match "+(Number(targetMark.dataset.occurrence)+1)+" of "+matches.length+
+      (continuation ? " loaded" : "") : "Match";
+  }
   function showTarget(mark) {
     if (targetMark) delete targetMark.dataset.target;
     targetMark=mark;
     if (mark) mark.dataset.target="";
+    showPosition();
     showShortcut();
   }
+  function stepHit(direction,focus) {
+    const marks=[...results.querySelectorAll("details[open] mark")];
+    if (!marks.length) return;
+    const mark=marks[(marks.indexOf(targetMark)+direction+marks.length)%marks.length];
+    showTarget(mark);
+    if (focus) mark.closest("button").focus({preventScroll:true});
+    else {
+      fileIndex.selectedIndex=[...results.children].indexOf(mark.closest("details"));
+      fileButtons();
+    }
+    mark.scrollIntoView({block:"nearest"});
+  }
+  prevHit.onclick=()=>stepHit(-1,false);
+  nextHit.onclick=()=>stepHit(1,false);
   let selectedPath, selectedRepository;
   const batch=by("fileTextBatch"), context=by("fileTextContext"), add=by("fileTextAdd");
   const preview=by("fileTextPreview"), contents=by("fileTextExcerpts"), body=dialog.querySelector(".file-text-body");
@@ -837,6 +859,11 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
             fileBlock.append(fileHeader);
             contents.append(fileBlock);
             previousFile=fileKey(range);
+          } else if (item.startLine>selections[i-1].endLine+1) {
+            const gap=document.createElement("div"), skipped=item.startLine-selections[i-1].endLine-1;
+            gap.className="excerpt-gap";
+            gap.textContent="⋯ "+skipped+(skipped===1 ? " line omitted" : " lines omitted")+" ⋯";
+            fileBlock.append(gap);
           }
           header.className="excerpt-header";
           const label=item.name+" · "+(item.startLine===item.endLine ? "line "+item.startLine : "lines "+item.startLine+"–"+item.endLine);
@@ -927,6 +954,9 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         if (all.length) {
           const nav=document.createElement("div"), position=document.createElement("span");
           nav.className="excerpt-find";
+          const currentLine=document.createElement("span");
+          currentLine.className="excerpt-current-line";
+          const onePerExcerpt=selections.length===all.length && new Set(all.map(mark=>mark.closest("section"))).size===all.length;
           let current=Math.max(0,marks.indexOf(all[restoreMatch?.index]));
           function reveal(step,scroll=true) {
             marks[current].removeAttribute("aria-current");
@@ -934,13 +964,16 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
             const mark=marks[current];
             mark.setAttribute("aria-current","true");
             const header=mark.closest(".excerpt-document").firstElementChild;
+            if (currentLine.parentNode!==header) header.append(currentLine);
+            currentLine.textContent="Line "+mark.closest("[data-line]").dataset.line;
             if (all.length>1 && nav.parentNode!==header) {
               // Keep keyboard focus when crossing a file boundary.
               if (nav.isConnected) header.moveBefore(nav,null);
               else header.append(nav);
             }
-            position.textContent=(current+1)+" of "+marks.length+(previewRanges.length>16 ? " on page" : "");
-            position.setAttribute("aria-label","Match "+(current+1)+" of "+marks.length+" on this page");
+            const noun=onePerExcerpt && marks===all ? "Excerpt" : "Match";
+            position.textContent=noun+" "+(current+1)+" of "+marks.length+(previewRanges.length>16 ? " on page" : "");
+            position.setAttribute("aria-label",position.textContent+" · "+currentLine.textContent);
             if (scroll) mark.scrollIntoView({block:"center",inline:"nearest"});
           }
           if (all.length>1) {
@@ -1049,9 +1082,9 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       catch { /* Keep invalid input editable as a single filter. */ }
     }
     const conflicts=cancelledPatterns(parts);
-    const filters=[[folder,"Folder",folder.value.trim()],...parts.map(value=>[pattern,
+    const paths=[[folder,"Folder",folder.value.trim()],...parts.map(value=>[pattern,
       value.startsWith("!") ? "Exclude" : "Filename pattern",value])];
-    for (const [index,[field,label,value]] of filters.entries()) {
+    for (const [index,[field,label,value]] of paths.entries()) {
       if (!value) continue;
       const chip = document.createElement("button"), caption = document.createElement("span");
       chip.type = "button";
@@ -1068,6 +1101,9 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       };
       chips.append(chip);
     }
+    const count=chips.childElementCount;
+    filters.textContent=count ? "Filters ("+count+")" : "Filters";
+    filters.setAttribute("aria-description",count+" active path "+(count===1 ? "filter" : "filters"));
   }
 
   function invalidate() {
@@ -1223,6 +1259,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     const count = matches.length, fileCount = groups.size;
     showFileCounts();
     continuation = found.continuation;
+    showPosition();
     updateFileIndex();
     more.hidden = !continuation;
     more.textContent = "Load more matches";
@@ -1369,7 +1406,11 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       render(found,query);
       if (selected >= 0) updatePosition();
       if (advance && !navigation.hidden && !dialog.open && previous === selected && matches[before]) choose(before);
-      else if (!scan && dialog.open && matches[before]) resultFocus(matches[before].row).focus();
+      else if (!scan && dialog.open && matches[before]) {
+        // Loading another page is not a request to change the active match.
+        const row=targetMark?.closest("button") || matches[before].row;
+        resultFocus(row).focus({preventScroll:true});
+      }
     } catch (error) {
       if (ticket !== generation) return;
       continuation = undefined;
@@ -1503,14 +1544,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       const direction=event.shiftKey ? -1 : 1;
       if (!contents.hidden) {
         contents.querySelector('[data-step="'+direction+'"]')?.click();
-      } else {
-        const marks=[...results.querySelectorAll("details[open] mark")];
-        if (!marks.length) return;
-        const mark=marks[(marks.indexOf(targetMark)+direction+marks.length)%marks.length];
-        showTarget(mark);
-        mark.closest("button").focus({preventScroll:true});
-        mark.scrollIntoView({block:"nearest"});
-      }
+      } else stepHit(direction,true);
       return;
     }
     if (!contents.hidden) return;

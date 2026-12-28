@@ -39,6 +39,17 @@ function createTreeMenu(by) {
   });
 
   function verticalSpace(rect) {
+    // Keep an entire file row visible. The pointer can be in its middle.
+    if (trigger !== root) {
+      const pane=by("sideFilesPane").getBoundingClientRect();
+      const top=Math.max(gap,pane.top+4),bottom=Math.min(innerHeight-gap,pane.bottom-4);
+      const above=rect.top-top-4, below=bottom-rect.bottom-4;
+      const left=Math.max(gap,pane.left+4), right=Math.min(innerWidth-gap,pane.right-4);
+      if (right-left>=menu.offsetWidth && Math.max(above,below)>=Math.min(200,menu.scrollHeight+2)) {
+        return {edge:above>below ? rect.top-4 : rect.bottom+4, up:above>below,
+          room:Math.floor(Math.max(above,below)),x:Math.min(right-menu.offsetWidth,Math.max(left,point?.x ?? rect.left))};
+      }
+    }
     const above = point?.y ?? rect.top, below = point?.y ?? rect.bottom;
     return above > innerHeight-below
       ? {edge:above,up:true,room:above-gap}
@@ -48,13 +59,12 @@ function createTreeMenu(by) {
     if (!trigger) return;
     if (!trigger.getClientRects().length) return close();
     const rect = trigger.getBoundingClientRect();
+    const {edge,up,room,x:inside} = verticalSpace(rect);
+    menu.style.maxHeight=inside===undefined ? "" : room+"px";
     const w = menu.offsetWidth, h = menu.offsetHeight;
-    // Keep the entire row visible when the tree is docked on either side.
-    // In a full-width tree, open beside the pointer, flipping near an edge.
-    const {edge,up} = verticalSpace(rect);
     const y = up ? edge-h : edge;
-    let x = rect.right-w;
-    if (trigger !== root) {
+    let x = inside ?? rect.right-w;
+    if (inside===undefined && trigger !== root) {
       const left = rect.left, right = innerWidth-rect.right;
       if (Math.max(left,right)>=w+gap+4) x = right>=left ? rect.right+4 : rect.left-w-4;
       else if (point) x = point.x>innerWidth/2 ? point.x-w : point.x;
@@ -182,7 +192,8 @@ function createTreeMenu(by) {
     trigger.classList.add("tree-target");
     if (trigger === root) root.setAttribute("aria-expanded","true");
     trigger.focus({preventScroll:true});
-    menu.removeAttribute("data-compact");
+    menu.toggleAttribute("data-compact",!directory);
+    menu.style.maxHeight="";
     menu.showPopover({source:trigger});
     // Measure with the current font size and zoom before moving focus. Reserve
     // both Git actions while loading, so a reply cannot change the layout.

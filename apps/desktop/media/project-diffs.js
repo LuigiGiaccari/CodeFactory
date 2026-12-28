@@ -61,6 +61,31 @@ function workingLineMapper(workingChanges=[]) {
 
 function readerChangeMarks(patches,lines,first,last,eof=true) {
   const marks=[];
+  // A working-tree replacement hides its old index line from source links.
+  // For the gutter only, corroborate one-to-one replacements on both sides
+  // of the unstaged patch before drawing a second, staged track.
+  const replaced=new Map();
+  for (const patch of patches) if (patch.kind==="unstaged") for (const hunk of patch.hunks) {
+    const [header,...body]=hunk.split("\n");
+    const range=/^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(header);
+    if (!range) continue;
+    let old=Number(range[1]),current=Number(range[2]);
+    for (let i=0;i<body.length;) {
+      if (body[i].startsWith(" ")) {old++;current++;i++;continue;}
+      if (!/^[+-]/.test(body[i])) {i++;continue;}
+      const start=i;
+      while (body[i]?.startsWith("-")) i++;
+      const added=i;
+      while (body[i]?.startsWith("+")) i++;
+      if (added-start===i-added) for (let j=0;j<i-added;j++) {
+        const line=current+j;
+        if (line>=first && line<=last && lines[line-first]===body[added+j].slice(1))
+          replaced.set(old+j,{line,text:body[start+j].slice(1)});
+      }
+      old+=added-start;
+      current+=i-added;
+    }
+  }
   for (const {kind,hunks,workingChanges} of patches) {
     const mapped=workingLineMapper(workingChanges);
     for (const hunk of hunks) {
@@ -79,8 +104,10 @@ function readerChangeMarks(patches,lines,first,last,eof=true) {
         if (row.startsWith("-")) { removed=true; block=undefined; }
         else if (row.startsWith("+")) {
           removed=false;
-          const line=mapped(n++);
-          if (line>=first && line<=last && lines[line-first]===row.slice(1)) {
+          const replacement=kind==="staged" && workingChanges && replaced.get(n);
+          const line=replacement ? replacement.line : mapped(n);
+          n++;
+          if (line>=first && line<=last && (replacement ? replacement.text : lines[line-first])===row.slice(1)) {
             if (block && block.end+1===line) block.end=line;
             else {
               block={line,end:line,kind,hunk};
@@ -338,7 +365,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const hint=by("diffNextDestination");
     hint.textContent=target ? labels[target.kind]+" · "+target.path : "";
     nextPending.disabled=nextPending.hidden=!target;
-    nextPending.textContent=step<0 ? destination===0 ? "↩ First file" : "↩ File "+(destination+1) : "Skip to next →";
+    const wrap=destination===0 ? "first" : "file "+(destination+1);
+    nextPending.textContent=step<0 ? "↩ Go to "+wrap : "Skip to next →";
+    advanceReview.textContent=step<0 ? "Mark reviewed & go to "+wrap : "Review & next";
     nextPending.title=target ? "Skip without marking · "+hint.textContent : "";
     advanceReview.title=target ? "Mark reviewed and open "+hint.textContent : "";
     advanceReview.setAttribute("aria-describedby",hint.id);
@@ -1015,6 +1044,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
           if (line[0] !== "-") current.textContent = newLine++;
           row.setAttribute("role","group");
           row.setAttribute("aria-label",[old.textContent && "Old line "+old.textContent,current.textContent && "New line "+current.textContent].filter(Boolean).join(" · "));
+          row.title=row.getAttribute("aria-label");
           old.setAttribute("aria-hidden","true");
           maxLine = Math.max(maxLine,oldLine-1,newLine-1);
           if (target) {

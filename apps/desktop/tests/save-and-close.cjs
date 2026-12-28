@@ -63,6 +63,13 @@ module.exports = async function verify({app,page,home,selectPath,pass,images,bef
   await peer.locator("#reviewTabDrafts").waitFor();
   await dialog.getByRole("button",{name:"Keep editing"}).click();
   await peer.keyboard.press("Control+Shift+a");
+  assert.ok(await peer.locator("#tabStatusFilter").isHidden());
+  await peer.locator("#tabFilterToggle").click();
+  await peer.locator("#tabStatusFilter").selectOption("draft");
+  await peer.locator("#tabFilterToggle").click();
+  await peer.getByRole("button",{name:"Remove Drafts"}).click();
+  assert.equal(await peer.locator("#tabStatusFilter").inputValue(),"");
+  await peer.locator("#tabFilterToggle").click();
   await peer.locator("#tabStatusFilter").selectOption("draft");
   await peer.locator("#tabChoices [aria-current=true]").filter({hasText:"1 parked draft"}).waitFor();
   await peer.locator("#tabParked").click();

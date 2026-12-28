@@ -1541,14 +1541,20 @@
         const article = document.createElement("article"), author = document.createElement("strong"), body = document.createElement("p");
         author.textContent=speaker(entry);
         article.classList.toggle("archive-user",entry.role==="user");
-        const copy=button("Copy with source",async()=>{
+        const feedback=document.createElement("span");
+        feedback.setAttribute("role","status");
+        feedback.className="archive-copy-feedback";
+        const copy=button("",async()=>{
           const source=[group.projectName || folder || "Project",by("archiveReaderTitle").textContent,turnLabel(entry),speaker(entry)];
           try {
             await api.copyText(source.join(" · ")+"\n"+entry.text);
-            copy.textContent="Copied with source";
-          } catch {copy.textContent="Could not copy · Retry";}
+            feedback.textContent="Copied with source";
+          } catch {feedback.textContent="Could not copy · Retry";}
         });
-        copy.className="side-small";
+        copy.className="archive-copy";
+        copy.setAttribute("aria-label","Copy with source");
+        copy.append(sidebarGlyph("icon-copy"));
+        copy.addEventListener("blur",()=>{feedback.textContent="";});
         const found=[];
         let offset=0;
         // A local Find scans the entire archive. Sidebar matches honor its speaker filter.
@@ -1566,7 +1572,10 @@
         }
         body.append(entry.text.slice(offset));
         if (found.length) marks.set(entry.index,found);
-        article.append(copy,author," · "+turnLabel(entry),body);
+        const header=document.createElement("div");
+        header.className="archive-message-header";
+        header.append(author," · "+turnLabel(entry),copy,feedback);
+        article.append(header,body);
         fragment.append(article);
       }
       messages.replaceChildren(fragment);
@@ -1595,6 +1604,7 @@
   const speakerMark=document.querySelector("#workspaceSidebar .side-brandmark");
   function renderSearch(fragment,oldFocus) {
     let refocus, lastWorkspace;
+    const previews=chatSearchPreviews(searchResult?.groups || []);
     for (const group of searchResult?.groups || []) {
       const workspace = JSON.stringify([group.projectId,group.folder,group.treeId]);
       if (workspace !== lastWorkspace) {
@@ -1693,8 +1703,16 @@
         row.append(role,snippet);
         return row;
       }
+      const preview=previews.get(group);
+      let firstRow, previewRow;
       if (group.matches.length) {
-        const row = matchButton(group.matches[0]), snippet = row.querySelector(".side-snippet");
+        firstRow=matchButton(group.matches[0]);
+        previewRow=preview.hit===group.matches[0] ? firstRow : matchButton(preview.hit);
+        if (preview.repeated) {
+          const turn=preview.hit.turn;
+          previewRow.querySelector(".side-match-role").append(turn ? " Turn "+turn+" ·" : " Message "+(preview.hit.index+1)+" ·");
+        }
+        const row = firstRow, snippet = row.querySelector(".side-snippet");
         if (group.matches.length !== 1 || snippet.textContent !== group.title) metadata.prepend(row);
         else if (group.titleMatch) {
           // All-text searches have two destinations. Keep both keyboard stops
@@ -1731,6 +1749,10 @@
           const expanded = expandedSearchGroups.has(key);
           total.setAttribute("aria-expanded",String(expanded));
           more.hidden = !expanded;
+          if (previewRow!==firstRow) {
+            if (expanded) previewRow.replaceWith(firstRow);
+            else firstRow.replaceWith(previewRow);
+          }
           if (!expanded || more.childElementCount) return;
           // Keep the original result order and journal indices for navigation.
           // The leading excerpt already lives beside the conversation title.
@@ -1907,6 +1929,7 @@
   });
   function renderSavedSessions(list,pinnedList,prefixes) {
     const existing = new Map(), recent = [], pinned = [];
+    const captions=sidebarCaptions(sessionItems.map(session=>session.title || "Untitled conversation"));
     for (const parent of [list,pinnedList]) for (const item of Array.from(parent.children)) {
       const id = item.firstElementChild.dataset.sessionId;
       if (id) existing.set(id,item);
@@ -1943,7 +1966,7 @@
       if (current) row.setAttribute("aria-current","true");
       else row.removeAttribute("aria-current");
       const text = row.querySelector(".side-title");
-      setConversationTitle(text,name,prefixes.get(name));
+      setConversationTitle(text,name,prefixes.get(name),captions.get(name));
       const draftHelp = session.firstDraft ? "Saved first message. Open to continue writing before sending." : hasText && hasAttachments ? "Unsent text and attachments. Open to continue your message."
         : hasText ? "Unsent text. Open to continue writing." : hasAttachments ? "Unsent attachments. Open to review them." : "";
       let oldMarker = row.querySelector(".side-draft-marker");
@@ -2023,6 +2046,7 @@
     filter.placeholder=chatScope.value==="all" ? "Search active chats" : "Search chats";
     by("sideIncludeArchived").hidden=!(query && chatScope.value==="all" && !searchQueue && searchResult?.groups.length===0 && !pendingSearch);
     const titles=["all","title"].includes(chatMatch.value);
+    by("saveTitleSearch").hidden=chatMatch.value!=="title";
     titleWords.parentElement.hidden=!titles;
     messageWords.parentElement.hidden=chatMatch.value==="title";
     by("sideTryWords").hidden=!(titles && !titleWords.checked && /\s/.test(query) && searchResult?.groups.length===0 && !pendingSearch);
@@ -2637,9 +2661,11 @@
       mark.setAttribute("aria-label",mark.title=label);
       mark.setAttribute("aria-haspopup","dialog");
       mark.onfocus=()=>{
+        readerChanges.parentElement.dataset.changeHint=label;
         const bounds=mark.getBoundingClientRect(), view=readerChanges.getBoundingClientRect();
         if (bounds.bottom<=view.top || bounds.top>=view.bottom) scrollToSourceLine(line-previewLines.first);
       };
+      mark.onblur=()=>{delete readerChanges.parentElement.dataset.changeHint;};
       mark.onclick=()=>{
         by("readerHunkTitle").textContent=label;
         const patch=readerHunk.querySelector("pre");
@@ -2964,7 +2990,7 @@
       for (let i=0;i<lines.length-1;i++) offsets.push(offsets[i]+lines[i].length+1);
       const lastComplete=result.lastLine ?? (filePreview.value ? lines.length-Number(!lines.at(-1) || result.truncated) : 0);
       previewLines={first:firstLine,revision:result.revision,last:lastComplete,lineCount,offsets,eof:!result.truncated || result.hasNext===false};
-      lineNumbers.parentElement.style.setProperty("--gutter-width", Math.max(4, String(firstLine + lineCount - 1).length + 2) + "ch");
+      lineNumbers.parentElement.style.setProperty("--number-gutter", Math.max(4, String(firstLine + lineCount - 1).length + 2) + "ch");
       renderGutter();
       filePreview.scrollTop = lineNumbers.scrollTop = top;
       filePreview.scrollLeft = left;
@@ -3132,9 +3158,10 @@
       badge.setAttribute("aria-hidden","true");
       for (const [kind,glyph] of [["staged","icon-staged"],["unstaged","icon-rename"],["untracked","icon-new-file"]]) {
         if (!counts[kind]) continue;
-        const mark=sidebarGlyph(glyph);
-        mark.dataset.kind=kind;
-        badge.append(mark,counts[kind]+(partialEdits ? "+" : ""));
+        const cell=document.createElement("span");
+        cell.dataset.kind=kind;
+        cell.append(sidebarGlyph(glyph),counts[kind]+(partialEdits ? "+" : ""));
+        badge.append(cell);
         labels.push(counts[kind]+" "+kind);
       }
       if (partialEdits) labels.push("Partial results");
@@ -3188,6 +3215,12 @@
       for (const kinds of gitEdits.values()) if (kinds.includes(kind)) count++;
       badge.textContent=changes ? " "+count : "";
       badge.parentElement.toggleAttribute("data-empty",!count);
+      // Share widths across the whole tree, leaving space for the largest
+      // folder total in each active column. A file-only state needs no digits.
+      let max=0;
+      for (const counts of folderEdits.values()) max=Math.max(max,counts[kind]);
+      const digits=max ? String(max).length+Number(partialEdits) : 0;
+      fileTree.style.setProperty("--tree-"+kind,count ? "calc(19px + "+digits+"ch)" : "0px");
     }
   }
   async function refreshFileChanges() {
@@ -3608,7 +3641,7 @@
         if (ref) groups.push(editItems,remove);
       }
     } else {
-      groups = [[attach],[...explore,["paths","Copy path","link",{children:paths}]]];
+      groups = [[attach],[["location","Location","folder",{children:explore}],["paths","Copy path","link",{children:paths}]]];
       if (!repository) groups.push([...editItems,["create","New","new-folder",{children:create}]],remove);
     }
     treeMenu.open(trigger,point,ref || treeWorkspace.textContent,directory,groups,run,gitPending ? null : gitEdits.get(ref));

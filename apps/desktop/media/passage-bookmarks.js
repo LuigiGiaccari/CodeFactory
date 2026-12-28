@@ -88,16 +88,30 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   const source=item=>item.turn ? "Turn "+item.turn : "Message "+(item.index+1);
   const questions=by("bookmarkQuestions"), mode=by("bookmarkMode"), review=by("passageReview"), showSelected=by("reviewPassages");
   const prompt=by("prompt");
+  const display=by("bookmarkDisplay"), heading=by("bookmarksTitle");
+  display.onclick=()=>display.setAttribute("aria-expanded",String(display.getAttribute("aria-expanded")!=="true"));
   let key, editing, outside, scroll, selected=[];
   function prepareReview() {
     review.hidden=true;
+    heading.textContent="Bookmarks";
+    const visible=new Set(Array.from(list.children,li=>li.passage));
+    const hidden=selected.filter(p=>!visible.has(p)).length;
+    by("passagesSelected").textContent=selected.length+" selected"+(hidden ? " · "+hidden+" hidden by filter" : "");
     showSelected.disabled=!selected.length;
-    showSelected.textContent="Preview selected ("+selected.length+")";
   }
   showSelected.onclick=()=>{
-    review.hidden=!review.hidden;
+    scroll=list.scrollTop;
+    heading.textContent="Preview insertion";
+    review.hidden=false;
     review.querySelector("pre").textContent=selected.map(item=>source(item)+(item.label ? " · "+item.label : "")+"\n"+(item.excerpt||item.text)).join("\n\n");
     by("insertPassages").disabled=prompt.readOnly || prompt.disabled;
+    review.querySelector("pre").scrollTop=0;
+    by("backToPassages").focus();
+  };
+  by("backToPassages").onclick=()=>{
+    prepareReview();
+    list.scrollTop=scroll;
+    showSelected.focus({preventScroll:true});
   };
   by("insertPassages").onclick=()=>{
     if (prompt.disabled || prompt.readOnly || !selected.length) return;
@@ -131,7 +145,9 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   search.oninput=mode.onchange=questions.onchange=order.onchange=()=>{outside=undefined;render();};
   document.addEventListener("keydown",event=>{
     if (dialog.open && !editing && (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase()==="f") {
-      event.preventDefault(); event.stopPropagation(); search.focus(); search.select();
+      event.preventDefault(); event.stopPropagation();
+      if (!review.hidden) by("backToPassages").click();
+      search.focus(); search.select();
     }
   },true);
   function showUndo(text) {
@@ -185,12 +201,13 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   }
   function edit(item) {
     editing=item;
+    heading.textContent="Save bookmark";
     scroll=list.scrollTop;
     list.hidden=tools.hidden=true;
     const article=chat.querySelector('article[data-message-index="'+item.index+'"]');
     const prompt=Array.from(chat.querySelectorAll('article[data-role="user"]'))
       .filter(el=>Number(el.dataset.messageIndex)<item.index).at(-1)?.querySelector(".turn-body")?.textContent || item.prompt;
-    by("bookmarkSource").textContent=source(item)+(prompt ? " · "+prompt.slice(0,120) : "");
+    by("bookmarkSource").textContent=source(item)+" · Show source"+(prompt ? " · "+prompt.slice(0,120) : "");
     const details=by("bookmarkDetails");
     details.open=false;
     details.querySelector("p").textContent=article?.querySelector(".turn-body")?.innerText || [item.context,item.excerpt || item.text].filter(Boolean).join(" … ");
@@ -262,9 +279,19 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       }
     }
     jump.append(cue);
-    li.append(pick);
-    action("Edit","edit",()=>edit(item));
-    action("Remove","remove",()=>{
+    li.prepend(pick);
+    const more=action("•••","more",()=>{
+      const open=actions.hidden;
+      actions.hidden=!open;
+      more.setAttribute("aria-expanded",String(open));
+    });
+    more.setAttribute("aria-label","More actions for "+title.textContent);
+    more.title="More actions";
+    more.setAttribute("aria-expanded","false");
+    const actions=document.createElement("div");
+    actions.className="bookmark-actions";
+    actions.hidden=true;
+    actions.append(action("Edit","edit",()=>edit(item)),action("Remove","remove",()=>{
       if (!change(items=>items.filter(entry=>!samePassage(entry,item)))) return;
       clearHighlight();
       const history=removals.get(key) || [];
@@ -273,7 +300,8 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       removals.set(key,history);
       showUndo("Bookmark removed.");
       (list.children[index] || list.lastElementChild)?.querySelector(".bookmark-jump").focus();
-    });
+    }));
+    li.append(actions);
     return li;
   }
   function render() {
@@ -288,13 +316,13 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       tools.hidden=!items.length;
       const term=search.value.trim().toLowerCase();
       selected=selected.map(p=>items.find(item=>samePassage(p,item))).filter(Boolean);
-      prepareReview();
       const terms=bookmarkTerms(term,mode.value==="words");
       const matches=items.filter(item=>bookmarkMatches([item.label,item.text,item.excerpt,source(item),questions.checked ? item.prompt : ""],terms));
       if (order.value==="turn") matches.sort((a,b)=>a.index-b.index || a.start-b.start);
       list.replaceChildren(...matches.map((item,index)=>row(item,index,terms,false)));
       if (outside && items.some(p=>samePassage(p,outside.item)) && !matches.some(p=>samePassage(p,outside.item)))
         list.insertBefore(row(outside.item,outside.index,[],true),list.children[outside.index] || null);
+      prepareReview();
       showUndo(term ? matches.length+" of "+items.length+" bookmarks. " : "");
       if (!items.length && !removals.has(key)) {
         const heading=document.createElement("strong");
@@ -337,7 +365,8 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   }
   close.onclick=()=>{if (!protectLabel()) dialog.close();};
   dialog.oncancel=event=>{
-    if (!confirm.hidden) { event.preventDefault(); by("keepBookmark").click(); }
+    if (!review.hidden) { event.preventDefault(); by("backToPassages").click(); }
+    else if (!confirm.hidden) { event.preventDefault(); by("keepBookmark").click(); }
     else if (protectLabel()) event.preventDefault();
   };
   by("keepBookmark").onclick=()=>{confirm.hidden=true;label.focus();};

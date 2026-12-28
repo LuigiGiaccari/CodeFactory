@@ -1,7 +1,23 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {matchesWorkspaceRule,filterConversationRows,conversationSearchTargets,groupActivity,conversationTitlePrefixes,
-  compactTabTitles,tabCaptionOptions,titlePieces,conversationStatus,reviewLineExcerpts,reviewLineMatches,archiveBreadcrumbs} = require("../media/conversation-hierarchy.js");
+  compactTabTitles,tabCaptionOptions,sidebarCaptions,chatSearchPreviews,titlePieces,conversationStatus,reviewLineExcerpts,reviewLineMatches,archiveBreadcrumbs} = require("../media/conversation-hierarchy.js");
+
+test("short sidebar names agree with tabs and stay distinct across similar chats",()=>{
+  const titles=["Review the east pier instrument inventory","Review the west pier instrument inventory","Verify pier maintenance records"];
+  assert.deepEqual([...sidebarCaptions(titles).values()],["East pier","West pier","Maintenance"]);
+  assert.equal(sidebarCaptions(["Review the east pier","East pier"]).size,0);
+});
+
+test("duplicate leading excerpts choose the first distinct hit without touching journal order",()=>{
+  const match=(index,match)=>({index,snippet:{match}});
+  const prompt=match(0,"Refunds"), reply=match(1,"Late refunds");
+  const first={matches:[prompt,reply]}, second={matches:[match(2,"refunds")]};
+  const previews=chatSearchPreviews([first,second,{matches:[]}]);
+  assert.equal(previews.get(first).hit,reply);
+  assert.equal(previews.get(second).repeated,true);
+  assert.deepEqual(first.matches,[prompt,reply]);
+});
 
 test("review search keeps line boundaries and copies a matching line only once",()=>{
   const text="pier 1\r\nvalve\r\nvalve at pier 2 and pier 3";
@@ -80,10 +96,10 @@ test("jump headings coalesce adjacent chats only when their locations agree",()=
     {heading:"Harbor / East",caption:""},{heading:"",caption:""}
   ]);
   assert.deepEqual(workspaceJumpGroups(entries),[
-    {heading:"",caption:"Project"},{heading:"Harbor / East",caption:""},
+    {heading:"",caption:"Project"},{heading:"East",caption:""},
     {heading:"",caption:""},{heading:"Harbor",caption:"West"}
   ]);
-  assert.deepEqual(workspaceJumpGroups([entries[1],entries[0],entries[2]]).map(entry=>entry.heading),["Harbor","","Harbor"]);
+  assert.deepEqual(workspaceJumpGroups([entries[1],entries[0],entries[2]]).map(entry=>entry.heading),["Harbor","",""]);
 });
 
 test("jump captions distinguish folders with a shared leaf and retain full paths for lookup",()=>{

@@ -102,6 +102,12 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await page.locator(".recall-heading #promptRecallEdited").waitFor();
     await page.locator("#openPromptHistory").click();
     const historyQuery=page.locator("#historyQuery");
+    assert.ok(await page.locator("#resetHistorySearch").isHidden());
+    await page.locator("#historyMatch").click();
+    await page.locator("#historyWhole").check();
+    assert.match(await page.locator("#historyMatch").textContent(),/\(1\)/);
+    await page.locator("#historyWhole").uncheck();
+    await page.locator("#historyMatch").click();
     await historyQuery.fill("only the estimates");
     await page.locator("#historyMatches [role=option]").filter({hasText:"Edited"}).waitFor();
     const historyDialog=page.locator("#promptHistoryDialog");
@@ -126,7 +132,8 @@ module.exports=async function verifyParkedDraft(executablePath) {
     assert.ok(await page.locator("#exchangeQuote").evaluate(button=>{
       const bounds=id=>document.getElementById(id).getBoundingClientRect();
       const rect=button.getBoundingClientRect();
-      return rect.top>=bounds("exchangePrompt").bottom && rect.bottom<=bounds("exchangeReply").top;
+      return rect.top>=bounds("exchangeContent").bottom && rect.bottom<=bounds("promptHistoryDialog").bottom &&
+        bounds("exchangeCopy").bottom<=bounds("exchangeReply").top;
     }));
     await page.keyboard.press("Escape");
     await historyQuery.waitFor();

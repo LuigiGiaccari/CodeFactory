@@ -48,10 +48,13 @@ function workspaceJumpGroups(matches) {
       matches[end].group===first.group && matches[end].kind==="chat" &&
       matches[end].row.folder===first.row.folder && matches[end].caption===first.caption) end++;
     const shared = end-start>1;
+    const previous=matches[start-1];
+    const followsProject=first.kind==="chat" && previous?.kind==="project" && previous.title===first.group;
     for (let i=start;i<end;i++) {
       const entry=matches[i];
       groups.push({
-        heading:i===start && first.group ? first.group+(shared ? " / "+first.caption : "") : "",
+        heading:i!==start || !first.group ? "" : followsProject ? (shared ? first.caption : "") :
+          first.group+(shared ? " / "+first.caption : ""),
         caption:shared ? "" : entry.caption,
       });
     }
@@ -111,17 +114,15 @@ function createWorkspaceJump(by,api,openResult,listSections) {
       appendSearchHighlights(title,entry.title,highlight);
       detail.textContent = groups[index].caption;
       const body=document.createElement("div");
-      if (exceptional) {
-        const label=document.createElement("span");
-        label.textContent=state[1];
-        body.append(sidebarStatusGlyph(state[0]),title,label);
-      } else body.append(sidebarGlyph(entry.kind === "project" ? "icon-projects" : "icon-conversations"),title);
-      if (open) {
+      body.append(exceptional ? sidebarStatusGlyph(state[0]) :
+        sidebarGlyph(entry.kind === "project" ? "icon-projects" : "icon-conversations"),title);
+      if (open || exceptional) {
         const badge=document.createElement("span");
-        badge.className="jump-open";
-        badge.textContent=open;
-        title.append(" ",badge);
+        if (open) badge.className="jump-open";
+        badge.textContent=[open,exceptional && state[1]].filter(Boolean).join(" · ");
+        body.append(badge);
       }
+      if (entry.kind==="project" || entry.kind==="section") detail.className="jump-kind";
       if (detail.textContent) body.append(detail);
       item.append(body);
       item.onclick = event => choose(index,event.ctrlKey || event.metaKey);

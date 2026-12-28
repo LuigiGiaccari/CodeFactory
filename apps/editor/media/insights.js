@@ -504,7 +504,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       if (label.hidden) { if (input.checked) hiddenSelected++; continue; }
       visible++;
       if (desktop) {
-        if (row.delay) row.delay.hidden=coverage!=="deferred" || filter.value!=="deferred";
+        if (row.delay) row.delay.hidden=coverage!=="deferred";
         // Keep directory headers aligned with the first visible file after filtering.
         delete label.dataset.directory;
         delete label.dataset.grouped;
@@ -527,6 +527,13 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       by("gitReviewFiltersToggle").textContent=count ? "Filters ("+count+")" : "Filters";
       // Recompute group headings after filtering. Never suppress stage labels
       // for a directory containing a mix of staged and unstaged results.
+      // Filtering controls visibility, never the scope of the batch. Include
+      // hidden patches in the directory totals, even with one visible match.
+      const directories=new Map();
+      for (const row of rows) {
+        if (!directories.has(row.directory)) directories.set(row.directory,[]);
+        directories.get(row.directory).push(row);
+      }
       const shown=rows.filter(row=>!row.label.hidden);
       for (let first=0;first<shown.length;) {
         const head=shown[first];
@@ -540,9 +547,23 @@ function gitReviewControls(by,post,appendFinding,desktop) {
           else delete row.label.dataset.shared;
           delete row.label.dataset.groupLabel;
         }
-        if (common) {
-          const checked=group.filter(row=>row.input.checked).length;
-          head.label.dataset.groupLabel=[head.directory,head.kind.textContent,checked+" of "+group.length+" selected"].filter(Boolean).join(" · ");
+        const directory=directories.get(head.directory);
+        if (directory.length>1) {
+          const totals={included:0,partial:0,deferred:0};
+          for (const row of directory) {
+            const state=coverageOf(row);
+            if (state in totals) totals[state]++;
+          }
+          const checked=totals.included+totals.partial+totals.deferred;
+          const label=[head.directory,common && directory.every(row=>row.scope===head.scope) && head.kind.textContent,
+            checked+" of "+directory.length+" selected",totals.included+" ready",
+            totals.partial && totals.partial+" partial",totals.deferred && totals.deferred+" deferred",
+            directory.length>group.length && group.length+" visible"].filter(Boolean).join(" · ");
+          if (common) head.label.dataset.groupLabel=label;
+          else {
+            head.label.dataset.directory=label;
+            head.label.dataset.grouped="";
+          }
         }
         first=last;
       }
@@ -1676,6 +1697,10 @@ function inferenceHistory(by,desktop) {
       for (const text of fields) {
         const cell=document.createElement(heading ? "strong" : "span");
         cell.textContent=text;
+        if (desktop && !heading && comparison.children.length%4===3) {
+          cell.className=percentage && difference!=="Unknown" ? "numeric-change" : "category-change";
+          if (difference==="—") cell.setAttribute("aria-label","Unchanged");
+        }
         comparison.append(cell);
       }
       if (percentage && !heading && showPercentage) {

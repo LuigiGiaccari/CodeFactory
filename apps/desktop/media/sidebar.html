@@ -208,6 +208,10 @@
           <ul id="projectList" aria-label="Saved projects"></ul>
           <p id="projectEmpty" class="side-muted">Create a project to group folders and conversations.</p>
           <div id="projectContents" hidden>
+            <div id="projectJump" role="group" aria-label="Jump within project">
+              <button type="button" class="side-small" aria-controls="projectFolders">Folders</button>
+              <button type="button" class="side-small" aria-controls="projectChatSearch">Conversations</button>
+            </div>
             <div class="side-heading"><h3>Folders</h3><button id="projectAddFolder" class="project-action" type="button">Add folders…</button></div>
             <div class="project-chat-actions" role="group" aria-label="Start a project chat">
               <button id="projectNewChat" type="button"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-new-chat"/></svg>New chat<span id="projectChatDestination"></span></button>
@@ -217,19 +221,23 @@
             <ul id="projectFolders" aria-label="Project folders"></ul>
             <p class="side-muted" id="projectFolderStatus" role="status"></p>
             <button class="project-action" type="button" id="undoProjectFolder" hidden>Undo removal</button>
-            <div class="side-heading"><h3>Conversations</h3></div>
-            <p class="side-muted" id="projectChatScope" hidden></p>
-            <div id="projectSearchLocation" hidden>
-              <label class="side-muted" for="projectSearchScope">Search location</label>
-              <select id="projectSearchScope"><option value="">All project folders</option></select>
-            </div>
-            <div class="project-search-options">
-              <select id="projectChatSource" aria-label="Project conversation source" hidden><option value="active">Active</option><option value="archived">Archived</option></select>
-              <label><input id="projectWholeWord" type="checkbox"> Whole word</label>
-              <label title="Match every word within one title or message, in any order"><input id="projectAllWords" type="checkbox"> All words</label>
-              <label hidden title="Only show table rows containing every word"><input id="projectSameRow" type="checkbox"> Same row</label>
+            <div class="side-heading"><h3>Conversations</h3>
+              <button id="projectFilterToggle" type="button" class="side-small" aria-expanded="false" aria-controls="projectSearchFilters">Filters</button>
             </div>
             <input id="projectChatSearch" type="search" aria-label="Search project conversations" placeholder="Search titles and messages" maxlength="256" autocomplete="off" aria-controls="projectChats">
+            <p class="side-muted" id="projectChatScope" hidden></p>
+            <div id="projectSearchFilters" hidden>
+              <div id="projectSearchLocation" hidden>
+                <label class="side-muted" for="projectSearchScope">Search location</label>
+                <select id="projectSearchScope"><option value="">All project folders</option></select>
+              </div>
+              <div class="project-search-options">
+                <select id="projectChatSource" aria-label="Project conversation source" hidden><option value="active">Active</option><option value="archived">Archived</option></select>
+                <label><input id="projectWholeWord" type="checkbox"> Whole word</label>
+                <label title="Match every word within one title or message, in any order"><input id="projectAllWords" type="checkbox"> All words</label>
+                <label hidden title="Only show table rows containing every word"><input id="projectSameRow" type="checkbox"> Same row</label>
+              </div>
+            </div>
             <button type="button" class="side-small" id="projectArchiveBack" hidden>← Back to project search</button>
             <label id="projectOrderLabel" hidden>Numbered results
               <select id="projectResultOrder"><option value="exact">Exact numbers first</option><option value="latest">Newest first</option></select>
@@ -668,14 +676,14 @@
   </div>
   <div class="file-text-query">
     <input id="fileTextInput" type="search" aria-label="Search workspace file contents" aria-controls="fileTextResults" placeholder="Search file contents" maxlength="256" autocomplete="off" spellcheck="false">
-    <button id="fileTextFilters" type="button" aria-expanded="false" aria-controls="fileTextScope">Filters</button>
+    <div class="file-text-options">
+      <label title="Match case"><input id="fileTextMatchCase" type="checkbox" checked aria-label="Match case"><b aria-hidden="true">Aa</b></label>
+      <label title="Whole word"><input id="fileTextWholeWord" type="checkbox" aria-label="Whole word"><b aria-hidden="true">Whole word</b></label>
+    </div>
+    <button id="fileTextFilters" type="button" aria-label="Filters" aria-expanded="false" aria-controls="fileTextScope">Filters</button>
+    <p id="fileTextStatus" class="side-muted" role="status"></p>
   </div>
   <div class="file-text-body">
-    <div class="file-text-options">
-      <label><input id="fileTextMatchCase" type="checkbox" checked>Match case</label>
-      <label><input id="fileTextWholeWord" type="checkbox">Whole word</label>
-      <p id="fileTextStatus" class="side-muted" role="status"></p>
-    </div>
     <div id="fileTextWorkspaceScope">
       <label class="file-repository" hidden>Search in<select id="fileTextRepository"></select></label>
       <div id="fileTextChips" role="group" aria-label="Applied filters"></div>
@@ -693,7 +701,13 @@
       <button type="button" class="side-small" id="fileTextPreviousFile" aria-label="Previous matching file">↑ Previous file</button>
       <button type="button" class="side-small" id="fileTextNextFile" aria-label="Next matching file">↓ Next file</button>
     </div>
-    <div id="fileTextColumns"><span>Attach</span><span>Line</span><span>Match</span></div>
+    <div id="fileTextColumns"><span>Attach</span><span>Line</span>
+      <div class="file-text-location">
+        <span id="fileTextPosition" role="status">Match</span>
+        <button id="fileTextPrevHit" type="button" class="side-small" aria-label="Previous search hit" aria-keyshortcuts="Shift+F3" title="Previous search hit (Shift+F3)" hidden>‹</button>
+        <button id="fileTextNextHit" type="button" class="side-small" aria-label="Next search hit" aria-keyshortcuts="F3" title="Next search hit (F3)" hidden>›</button>
+      </div>
+    </div>
     <div id="fileTextResults"></div>
     <div class="file-text-page">
       <button id="fileTextOpen" type="button" class="side-small" aria-keyshortcuts="Enter" hidden></button>
@@ -820,19 +834,19 @@
   <p id="quickOpenStatus" class="side-muted" role="status"></p>
   <section id="quickOpenPreview" hidden aria-label="File preview">
     <div class="quick-preview-heading">
-      <div id="quickOpenPreviewPath"></div>
+      <div id="quickOpenPreviewPath" tabindex="0"></div>
       <div id="quickOpenPreviewStatus" role="status"></div>
       <button id="quickOpenWrap" type="button" class="side-small" aria-pressed="true" aria-controls="quickOpenPreviewText" title="Wrap long lines in this preview">Wrap</button>
-    </div>
-    <div id="quickOpenRangeActions" hidden>
-      <span id="quickParts" hidden></span>
-      <span id="quickSubset" hidden></span>
-      <button type="button" class="side-small" id="quickRefresh" hidden>Refresh preview</button>
-      <button type="button" class="side-small" id="quickClamp" hidden></button>
-      <button id="quickOpenLast" class="side-small" type="button" hidden>Go to last line</button>
-      <button id="quickOpenFile" class="side-small" type="button" hidden>Open file</button>
-      <button id="quickOpenCopy" class="side-small" type="button" hidden>Copy reference</button>
-      <button id="quickOpenAttach" class="side-small" type="button" hidden title="Attach these lines without sending your draft">Add to draft</button>
+      <div id="quickOpenRangeActions" hidden>
+        <span id="quickParts" hidden></span>
+        <span id="quickSubset" hidden></span>
+        <button type="button" class="side-small" id="quickRefresh" hidden>Refresh preview</button>
+        <button type="button" class="side-small" id="quickClamp" hidden></button>
+        <button id="quickOpenLast" class="side-small" type="button" hidden>Go to last line</button>
+        <button id="quickOpenFile" class="side-small" type="button" hidden>Open file</button>
+        <button id="quickOpenCopy" class="side-small" type="button" aria-label="Copy reference" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-copy"/></svg></button>
+        <button id="quickOpenAttach" class="side-small" type="button" hidden title="Attach these lines without sending your draft">Add to draft</button>
+      </div>
     </div>
     <pre id="quickOpenPreviewText" aria-label="Read-only file contents" tabindex="0"></pre>
   </section>
@@ -1115,7 +1129,7 @@
 </dialog>
 <dialog id="workspaceSchedulesDialog" aria-labelledby="workspaceSchedulesHeading">
   <div class="side-heading"><h2 id="workspaceSchedulesHeading">Scheduled follow-ups</h2>
-    <label class="agenda-view">View
+    <label class="agenda-view"><span id="scheduleZone"></span>View
     <select id="workspaceScheduleFilter" aria-label="Show scheduled follow-ups" aria-controls="workspaceScheduleList">
       <option value="all">All</option><option value="overdue">Overdue</option><option value="attention">Needs attention</option>
     </select></label>
@@ -1153,7 +1167,10 @@
       <button id="workspaceScheduleNew" type="button" class="side-small">New follow-up</button>
       <span class="side-muted" id="workspaceScheduleTarget"></span>
     </div>
-    <p class="side-muted" id="workspaceScheduleHelp">Local times · Keep chats open. Busy chats wait until idle.</p>
+    <details class="side-muted" id="workspaceScheduleHelp">
+      <summary>What happens when a chat is closed or busy?</summary>
+      Reopening normally sends one overdue follow-up. Inspect holds it. Run now sends one when idle, skipping other missed times. Keep chats open for automatic runs.
+    </details>
     <div id="workspaceScheduleList" role="group" aria-label="Scheduled follow-ups by next run"></div>
     <details id="workspaceScheduleUnavailable" hidden><summary>Some schedules could not be checked</summary><ul></ul></details>
   </div>
@@ -1173,6 +1190,7 @@
       <label>Next run (local time) <input type="datetime-local" step="1" id="workspaceScheduleAt" required></label>
       <label hidden>Apply time change to<select id="workspaceScheduleTimeScope"><option value="next">Next run only</option><option value="series">Change recurring time</option></select></label>
       <div class="schedule-recurrence">
+        <label>Frequency <select id="scheduleRepeat"><option value="once">Once</option><option value="repeat">Repeat</option></select></label>
         <label>Runs remaining <input type="number" id="workspaceScheduleRuns" min="1" max="10" required></label>
         <label>Interval <input type="number" id="workspaceScheduleInterval" min="1" max="43200" required></label>
         <label>Unit <select id="workspaceScheduleUnit"><option value="1">Minutes</option><option value="60">Hours</option><option value="1440">Days</option></select></label>

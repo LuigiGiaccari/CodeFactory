@@ -234,6 +234,7 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   await globalInput.press("Escape");
   await openProjectSettings(page);
   await input.fill("");
+  if (await page.locator("#projectSearchFilters").isHidden()) await page.locator("#projectFilterToggle").click();
   await scope.selectOption({label:path.basename(second)});
   await input.fill(term);
   await page.getByText("2 matches",{exact:true}).waitFor();

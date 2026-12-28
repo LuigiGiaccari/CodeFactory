@@ -23,10 +23,28 @@ async function refreshDesktopBranchChecks(button, result) {
 // Decorate only literal verdicts. Leave links, code, prose and the text
 // used by search and both clipboard formats untouched.
 function decorateDesktopVerdict(cell, heading) {
+  if (heading.hasAttribute("data-column-group")) cell.dataset.columnGroup="";
   if (cell.childElementCount || !/^(?:result|status)$/i.test(heading.textContent.trim())) return;
   const value = cell.textContent.trim().toLowerCase();
   if (["pass","passed","review","fail","failed"].includes(value))
     cell.dataset.verdict = value === "review" ? value : value.startsWith("p") ? "pass" : "fail";
+}
+
+// Only mark repeated sets of explicit qualifiers, e.g. A (x), A (y), B (x), B (y).
+// A coincidental first word or standalone units aren't enough to infer a group.
+function tableGroupStarts(labels) {
+  const groups=[];
+  labels.forEach((text,index)=>{
+    const match=/^(.+?)\s+\(([^()]+)\)$/.exec(text.trim());
+    if (!match) { groups.push({}); return; }
+    if (groups.at(-1)?.name!==match[1]) groups.push({index,name:match[1],parts:[]});
+    groups.at(-1).parts.push(match[2]);
+  });
+  return groups.flatMap(({index,parts},i)=>{
+    const before=groups[i-1]?.parts;
+    return parts?.length>1 && parts.length===before?.length && new Set(parts).size===parts.length &&
+      parts.every((part,j)=>part===before[j]) ? [index] : [];
+  });
 }
 
 // A collapsed row is visible without choosing to inspect a log. Promote only
@@ -39,7 +57,7 @@ function workFailureExcerpt(target, fallback) {
     return fallback;
   return line.replace(/^(?:build|check|command|task|test) (?:failed|incomplete):\s+(?=\S)/i,"");
 }
-if (typeof module!=="undefined") module.exports={workFailureExcerpt};
+if (typeof module!=="undefined") module.exports={workFailureExcerpt,tableGroupStarts};
 
 function createDesktopTranscript(chat, openRestart) {
   const brandmark = document.querySelector("#workspaceSidebar .side-brandmark");
@@ -376,7 +394,21 @@ function createDesktopTranscript(chat, openRestart) {
     toolbar.append(restore,close,panel);
     const navigation=wrapper.querySelector(".table-toolbar");
     navigation.querySelector(".table-step + .table-step").after(toggle,read);
-    navigation.append(resetView);
+    const more=button("More ▾","More table actions",null);
+    const menu=element("div","workbench-menu table-more-menu");
+    menu.popover="auto";
+    more.popoverTargetElement=menu;
+    const compact=matchMedia("(max-width: 720px)");
+    function arrangeActions() {
+      if (menu.matches(":popover-open")) menu.hidePopover();
+      more.hidden=!compact.matches;
+      (compact.matches ? menu : navigation).append(resetView);
+    }
+    resetView.addEventListener("click",()=>menu.hidePopover());
+    menu.append(element("small",null,"↑ ↓ Select row · Enter to read"));
+    navigation.append(more,menu);
+    arrangeActions();
+    compact.addEventListener("change",arrangeActions);
     let matchingRows;
     let groups=[], total=0, index=0, activeRow;
     function move(step) {
@@ -502,7 +534,8 @@ function createDesktopTranscript(chat, openRestart) {
         return dir*delta || original;
       });
       for (const cell of headers) cell.setAttribute("aria-sort",cell.cellIndex===col ? order : "none");
-      sortStatus.textContent=order==="none" ? "" : "Copy order · "+headers[col].textContent+" · "+order;
+      sortStatus.textContent=order==="none" ? "" : (order==="ascending" ? "↑ " : "↓ ")+headers[col].textContent+" · "+order;
+      sortStatus.title=sortStatus.textContent;
       if (current.some((row,i)=>arranged[i]!==row)) {
         const fragment=document.createDocumentFragment();
         for (const row of arranged) fragment.append(row);
@@ -568,6 +601,9 @@ function createDesktopTranscript(chat, openRestart) {
     dialog.addEventListener("close",()=>{
       toggle.remove();
       read.remove();
+      compact.removeEventListener("change",arrangeActions);
+      more.remove();
+      menu.remove();
       resetView.remove();
       wrapper.removeEventListener("scroll",rememberPosition);
       const sorted=headers.find(cell=>cell.getAttribute("aria-sort")!=="none");
@@ -627,6 +663,8 @@ function createDesktopTranscript(chat, openRestart) {
     const bar = element("div","table-toolbar");
     const wrapper = grid.parentElement;
     const columns = grid.rows[0].cells;
+    for (const index of tableGroupStarts(Array.from(columns,cell=>cell.textContent)))
+      columns[index].dataset.columnGroup="";
     const range = element("span","table-range");
     const pinned=columns[0].textContent.trim().replace(/\s+/g," ") || "Column 1";
     const pin=sidebarGlyph("icon-pin");
@@ -1131,19 +1169,20 @@ function createDesktopTranscript(chat, openRestart) {
       // Promote the first failure without duplicating any searchable text.
       if (heading===failures[0]) body.prepend(heading);
       else body.append(heading);
-      const container=failed ? heading : body;
       const streams=(failed ? ["stderr","stdout"] : ["stdout","stderr"]).filter(key=>command[key]);
+      const raw=failed && streams.length ? element("div","work-raw") : null;
+      const container=raw || (failed ? heading : body);
       // Keep each stream intact for copying and search. Lead with the stream
       // containing the diagnostic, falling back to stderr for unclassified output.
       const target=failed ? jobFailureTarget(streams.map(key=>command[key])) : null;
       if (failed) diagnostics.push(workFailureExcerpt(target,outcome));
       if (target?.diagnostic && target.partIndex===1) streams.reverse();
-      for (const [index,stream] of streams.entries()) {
+      for (const stream of streams) {
         const output=element("pre","work-output",command[stream]);
         output.dataset.stream=stream;
         output.dataset.source=command.command+" · "+(command.combinedOutput ? "output" : stream);
         container.append(element("div","work-stream",command.combinedOutput ? "Combined output" : stream),output);
-        outputs.push([output,command[stream],index===0 && target?.diagnostic ? target.offset : 0]);
+        outputs.push([output,command[stream]]);
       }
       const toggle=element("button","work-invocation");
       toggle.type="button";
@@ -1153,10 +1192,32 @@ function createDesktopTranscript(chat, openRestart) {
       toggle.onclick=()=>toggle.setAttribute("aria-expanded",String(toggle.getAttribute("aria-expanded")!=="true"));
       const [copy,feedback]=copyControl("","Copy command",()=>original);
       copy.append(sidebarGlyph("icon-copy"));
-      const first=heading.querySelector(".work-output");
-      if (first) first.after(toggle,copy,feedback);
-      else if (failed) heading.append(toggle,copy,feedback);
+      if (failed) heading.append(toggle,copy,feedback);
       else heading.prepend(toggle,copy,feedback);
+      if (raw) {
+        raw.hidden=true;
+        const show=element("button","work-raw-toggle","Raw output");
+        show.type="button";
+        show.setAttribute("aria-expanded","false");
+        show.onclick=()=>{
+          raw.hidden=!raw.hidden;
+          show.setAttribute("aria-expanded",String(!raw.hidden));
+          // Resolve the original offset after any file links split the text into spans.
+          if (raw.hidden || !target?.diagnostic || !target.offset) return;
+          const output=raw.querySelector(".work-output");
+          const walker=document.createTreeWalker(output,NodeFilter.SHOW_TEXT);
+          let offset=target.offset;
+          for (let node=walker.nextNode();node;node=walker.nextNode()) {
+            if (node.length<=offset) {offset-=node.length;continue;}
+            const line=new Range();
+            line.setStart(node,offset);
+            line.setEnd(node,offset+1);
+            output.scrollTop+=line.getBoundingClientRect().top-output.getBoundingClientRect().top;
+            break;
+          }
+        };
+        heading.append(show,raw);
+      }
       if (command.truncated) container.append(element("div","work-stream","Output truncated"));
     }
     if (failures.length) {
@@ -1198,6 +1259,7 @@ function createDesktopTranscript(chat, openRestart) {
         event.stopPropagation();
         panel.open=true;
         panel.dispatchEvent(new Event("reveal-work"));
+        target.querySelector('.work-raw-toggle[aria-expanded="false"]')?.click();
         target.focus({preventScroll:true});
         revealFailure();
       };
@@ -1230,17 +1292,9 @@ function createDesktopTranscript(chat, openRestart) {
       panel.removeEventListener("toggle",populateOutputs);
       panel.removeEventListener("reveal-work",populateOutputs);
       const delivery=deliverySection(commands,links);
-      if (failures.length) failures[0].after(delivery);
+      if (failures.length) links.after(delivery);
       else body.prepend(delivery);
-      for (const [output,text,offset] of outputs) {
-        // The text is still a single node here. Scroll just the log, before
-        // source links are resolved or Find positions its own selection.
-        if (offset && output.scrollHeight>output.clientHeight) {
-          const line=new Range();
-          line.setStart(output.firstChild,offset);
-          line.setEnd(output.firstChild,offset+1);
-          output.scrollTop=line.getBoundingClientRect().top-output.getBoundingClientRect().top;
-        }
+      for (const [output,text] of outputs) {
         void renderOutputLinks(output,text).then(()=>output.dispatchEvent(new Event("output-links-rendered")));
       }
     }

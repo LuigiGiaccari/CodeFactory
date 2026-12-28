@@ -104,6 +104,9 @@ document.addEventListener("DOMContentLoaded", () => {
   let waitingForRestart = false;
   function renderUpdate(state) {
     if (!state) return;
+    const checked=document.getElementById("updateChecked");
+    checked.hidden=!Number.isFinite(state.checkedAt);
+    if (!checked.hidden) checked.textContent="Last checked "+new Date(state.checkedAt).toLocaleString();
     notesLink("offeredNotes",["available","staged","downloading","waiting"].includes(state.phase) && state.offeredVersion);
     const waiting = state.phase === "waiting";
     waitingForRestart = waiting;

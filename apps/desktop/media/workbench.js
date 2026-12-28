@@ -303,6 +303,19 @@ function draftItemDisclosure(by) {
   const toggle = by("draftItemsToggle"), panel = by("draftItems");
   const attachments = by("attachment"), excerpts = by("pastedText");
   let draft, expanded = false, items = [], largestId;
+  const info=by("composerInfo"), settings=info.parentElement, header=toggle.parentElement;
+  let compact=false;
+  // Use one set of live budget controls and preserve focus as the side pane changes width.
+  function placeUsage() {
+    const inline=compact && !toggle.hidden && !expanded && !excerpts.childElementCount &&
+      items.every(item=>item.kind!=="selection");
+    const parent=inline ? header : settings;
+    if (info.parentElement!==parent) parent.moveBefore(info,null);
+  }
+  new ResizeObserver(([entry])=>{
+    compact=entry.contentRect.width<=25*parseFloat(getComputedStyle(document.documentElement).fontSize);
+    placeUsage();
+  }).observe(settings.parentElement);
   function render() {
     const total = items.length, pastes = excerpts.childElementCount;
     const selections = items.filter(item=>item.kind==="selection");
@@ -335,6 +348,7 @@ function draftItemDisclosure(by) {
     toggle.hidden = !grouped;
     toggle.setAttribute("aria-expanded",String(expanded));
     panel.hidden = grouped && !expanded;
+    placeUsage();
   }
   toggle.onclick = () => { expanded = !expanded; render(); };
   // Paste edits, undo and draft restoration rebuild the excerpt rows independently of files.
@@ -1002,7 +1016,14 @@ function createAttachmentChips(by, post, review) {
     // Let CSS shorten just the first part, keeping a distinctive suffix and the full accessible name.
     const suffix=missing ? " · Missing · Reattach" : displayName.match(/[^.\s/\\_-]{1,8}(?:\.[\p{L}\p{N}]{1,10})?$/u)?.[0];
     const label=missing ? item.name+suffix : displayName;
-    if (suffix && suffix.length<label.length) {
+    const folder=label.lastIndexOf("/");
+    if (!missing && folder>=0) {
+      const path=document.createElement("span"), file=document.createElement("span");
+      path.className="attachment-folder";
+      path.textContent=label.slice(0,folder+1);
+      file.textContent=label.slice(folder+1);
+      name.replaceChildren(path,file);
+    } else if (suffix && suffix.length<label.length) {
       const stem=document.createElement("span"), tail=document.createElement("span");
       stem.textContent=label.slice(0,-suffix.length);
       tail.textContent=suffix;
@@ -1102,6 +1123,7 @@ function createAttachmentChips(by, post, review) {
     by("swapTarget").replaceChildren(...(items.length===8 ? items.map(item=>new Option(item.label,item.id)) : []));
     by("draftFileCost").textContent=by("draftLargestFile").textContent="";
     by("draftFileShares").replaceChildren();
+    for (const cost of list.querySelectorAll(".attachment-tokens")) delete cost.dataset.share;
     disclosure.update(draftKey,items);
     for (const name of list.querySelectorAll(".attachment-name")) {
       chipSizes.observe(name);
@@ -1141,6 +1163,7 @@ function createAttachmentChips(by, post, review) {
       const known=[];
       for (const chip of list.children) {
         const cost=chip.querySelector(".attachment-tokens"), tokens=costs.get(chip.dataset.id);
+        delete cost.dataset.share;
         const unknown=!Number.isFinite(tokens) || tokens<0;
         cost.hidden=unknown && !rows.length;
         cost.textContent=unknown ? "Unknown" : "≈ "+tokens.toLocaleString()+" tokens";
@@ -1169,6 +1192,7 @@ function createAttachmentChips(by, post, review) {
         const name=document.createElement("span");
         name.textContent="Largest · "+largest.querySelector(".attachment-open").dataset.hint;
         const share=Math.round(100*max/total)+"% of "+(complete ? "" : "known ")+"file tokens";
+        if (known.length>1) largest.querySelector(".attachment-tokens").dataset.share=Math.round(100*max/total)+"%";
         detail.append(name," · "+share);
         detail.title=detail.textContent+" (≈"+max.toLocaleString()+" tokens)";
       }
@@ -1211,7 +1235,22 @@ function setupInferenceViewport(by) {
   const fit=by("fitInferences"), earlier=by("earlierFailure"), later=by("laterFailure");
   const labels=by("inferenceLabels"), locatePinned=by("locatePinned");
   chart.before(viewport);
-  chart.nextElementSibling.after(by("unknownBreakdown"));
+  const explanation=by("unknownBreakdown");
+  chart.nextElementSibling.after(explanation);
+  // Keep the per-call explanation available for ranked rows without a chart.
+  const missing=by("inferenceMissing");
+  function syncBreakdown() {
+    const inChart=chart.dataset.layout==="chart" && chart.querySelector(".mix-unknown") && by("singleInference").hidden;
+    if (inChart) {
+      explanation.querySelector("p").hidden=!missing.hidden;
+      if (missing.parentElement!==explanation) explanation.append(missing);
+      missing.open=true;
+    } else if (missing.parentElement===explanation) {
+      by("inferenceDetails").after(missing);
+      missing.open=false;
+    }
+  }
+  new MutationObserver(syncBreakdown).observe(missing,{attributes:true,attributeFilter:["hidden"]});
   const selection=()=>chart.querySelector('[aria-pressed="true"]');
   function failureLink(button,bar,count) {
     button.hidden=!bar;
@@ -1265,11 +1304,11 @@ function setupInferenceViewport(by) {
       (first===last ? "Call "+first : "Calls "+first+"–"+last)+" in view";
     if (range.textContent!==label) range.textContent=label;
     // Keep labels outside the scrolling chart so they never change its scroll width.
-    // A failed bar has its own marker. Only label it when inspected, selected or pinned.
+    // Reserve room for failed calls after interactive and pinned labels.
     for (const item of visible) {
       const {bar}=item;
       item.priority=bar.matches(":hover") ? 5 : bar.matches(":focus-visible") ? 4 : bar===current ? 3 :
-        bar===pinned ? 2 : bar.dataset.index===first && !bar.hasAttribute("data-failed") ? 1 : 0;
+        bar===pinned ? 2 : bar.hasAttribute("data-failed") ? 1.5 : bar.dataset.index===first ? 1 : 0;
     }
     const candidates=visible.filter(item=>item.priority).sort((a,b)=>b.priority-a.priority);
     const markers=candidates.map(({bar})=>{
@@ -1292,6 +1331,7 @@ function setupInferenceViewport(by) {
       if (occupied.some(span=>left<span.right+6 && right>span.left-6)) marker.remove();
       else {
         marker.style.left=left+"px";
+        marker.style.setProperty("--bar-center",Math.max(1,Math.min(widths[i]-1,candidates[i].center-left))+"px");
         occupied.push({left,right});
       }
     });
@@ -1299,6 +1339,7 @@ function setupInferenceViewport(by) {
   // The dialog can receive its history before the disclosure is open. Reveal
   // the current call on layout or selection, never in response to manual scrolling.
   function reveal() {
+    syncBreakdown();
     const current=selection();
     viewport.hidden=!current || chart.dataset.layout!=="chart" || !by("singleInference").hidden;
     if (viewport.hidden) {
@@ -1505,7 +1546,7 @@ function setupPermissionLayout(by) {
   presets.setAttribute("role","group");
   presets.setAttribute("aria-label","Approval presets");
   presets.append(master);
-  fields.append(presets);
+  fields.querySelector("legend").after(presets);
   const review=document.createElement("div");
   review.id="permissionReview";
   review.hidden=true;
@@ -1571,6 +1612,7 @@ function setupPermissionLayout(by) {
   const workspace=totals.querySelector(".resource-bulk");
   workspace.firstElementChild.prepend("Workspace · ",by("resourceBulkName"));
   workspace.append(by("resourceCount"));
+  for (const note of totals.querySelectorAll(".scope-save")) note.parentElement.after(note);
   bulk.className="resource-enable-all";
   bulk.prepend("Workspace");
   bulk.title="Enable or disable all in this workspace";
@@ -1585,7 +1627,7 @@ function setupPermissionLayout(by) {
   by("customizationsDialog").querySelector(".resource-note").remove();
   const router = by("routerDialog"), routerEditor = by("routerEditor");
   const routerLayout = by("desktopRouterLayout").content;
-  by("routerPool").after(routerLayout.querySelector("#routerProfileFile"));
+  by("routerOrder").after(routerLayout.querySelector("#routerProfileFile"));
   const selectors = routerLayout.querySelector(".router-selectors");
   for (const id of ["routerPreset","routerTarget"]) {
     const label = router.querySelector('label[for="'+id+'"]');
@@ -1620,7 +1662,8 @@ function setupPermissionLayout(by) {
   by("modelFilters").before(filterRow);
   by("modelFilters").append(modelLayout.querySelector("#modelReplyFilter"));
   filterRow.append(by("modelFilters"),modelDialog.querySelector(".model-results"));
-  filterRow.after(modelLayout.querySelector("#modelLimits"),routing,modelLayout.querySelector("#modelCapacityDetail"));
+  filterRow.after(modelLayout.querySelector("#modelLimits"),routing);
+  by("modelList").after(modelLayout.querySelector("#modelCapacityDetail"));
   by("closeModels").before(by("modelAutomatic"));
   footer.append(by("modelDraftEstimate"),by("modelKeys"));
   modelDialog.append(footer);
@@ -1713,13 +1756,27 @@ function setupPermissionLayout(by) {
   by("inferenceModel").before(by("inferenceOrder"));
   const filters=by("usageFilters");
   by("inferenceOrder").before(filters);
+  const filterCount=document.createElement("span");
+  filterCount.className="usage-filter-count";
+  filters.after(filterCount);
+  function reflectFilters() {
+    const count=Number(!!by("inferenceOrder").value)+Number(!!by("inferenceModel").value)+
+      Number(by("failedInferences").value==="failed");
+    filterCount.textContent=count ? count+" active" : "No filters";
+  }
+  new MutationObserver(reflectFilters).observe(filters,{attributes:true,attributeFilter:["data-scope"]});
   filters.onclick=()=>{
+    reflectFilters();
     filters.setAttribute("aria-expanded",String(filters.getAttribute("aria-expanded")!=="true"));
     filters.textContent=filters.getAttribute("aria-expanded")==="true" ? "Filters ▴" : filters.dataset.scope;
   };
   by("failedInferences").after(by("exportCalls"));
   const historyHeader=by("exportCalls").closest(".summary-header");
-  historyHeader.before(by("callNavigation"));
+  historyHeader.before(by("callNavigation"),by("callComparison"));
+  const navigation=by("callNavigation");
+  new ResizeObserver(()=>{
+    usageDialog.style.setProperty("--call-nav-height",navigation.offsetHeight+"px");
+  }).observe(navigation);
   historyHeader.after(by("matchingUsage"),by("exportCallOptions"));
   const exportOptions=by("exportCallOptions"), usageBody=usageDialog.querySelector(".insights-body");
   // On short windows, keep the comparison and selected rows in the normal scroll flow.
@@ -2300,6 +2357,33 @@ function setupPermissionLayout(by) {
   let localTabs = [], otherTabs = [], recentTabs = [];
   const windows=document.getElementById("tabLocationFilter"), states=document.getElementById("tabStatusFilter");
   const alternate=document.getElementById("previousActiveChat");
+  const filterToggle=document.getElementById("tabFilterToggle"), filters=document.getElementById("tabFilters");
+  function showFilters(show) {
+    filters.hidden=!show;
+    filterToggle.setAttribute("aria-expanded",String(show));
+  }
+  filterToggle.onclick=()=>showFilters(filters.hidden);
+  function updateFilterChips() {
+    const chips=document.getElementById("tabAppliedFilters");
+    // Keep a focused chip connected as background tabs publish their state.
+    for (const select of [windows,states]) {
+      let chip=chips.querySelector('[aria-controls="'+select.id+'"]');
+      if (!select.value) {
+        chip?.remove();
+        continue;
+      }
+      if (!chip) {
+        chip=document.createElement("button");
+        chip.type="button";
+        chip.setAttribute("aria-controls",select.id);
+        chip.onclick=()=>{select.value="";renderChoices();query.focus();};
+        chips.append(chip);
+      }
+      const label=select.selectedOptions[0].textContent.replace(/ \(\d+\)$/,"");
+      chip.textContent=label+" ×";
+      chip.setAttribute("aria-label","Remove "+label);
+    }
+  }
   const activity=[];
   alternate.onclick=()=>{
     if (alternate.disabled) return;
@@ -2358,7 +2442,9 @@ function setupPermissionLayout(by) {
       ["other","Other windows",byStatus.length-localCount],["closed","Recently closed",closed.length]]);
     const matches=inScope.filter(({tab})=>test(tab));
     const closedVisible=!states.value && (!windows.value || windows.value==="closed");
-    document.getElementById("tabMatchSummary").textContent=matches.length+" open · "+(closedVisible ? closed.length : 0)+" recently closed";
+    document.getElementById("tabMatchSummary").textContent=matches.length+" open"+
+      (closedVisible && closed.length ? " · "+closed.length+" recently closed" : "");
+    updateFilterChips();
     // Keep keyboard order identical to the tab strip. Only shorten a run of
     // neighboring results in the same folder and window, after filtering.
     const local=matches.filter(item=>!item.remote);
@@ -2463,6 +2549,7 @@ function setupPermissionLayout(by) {
   windows.onchange=states.onchange=renderChoices;
   showTabs.onclick = () => {
     windows.value=states.value="";
+    showFilters(false);
     query.value = "";
     query.removeAttribute("aria-activedescendant");
     switcher.showModal();
@@ -2685,7 +2772,7 @@ function setupPermissionLayout(by) {
     for (let i=activity.length-1;i>=0;i--)
       if (activity[i]===message.active || !tabs.some(tab=>tab.id===activity[i])) activity.splice(i,1);
     activity.unshift(message.active);
-    alternate.disabled=activity.length<2;
+    alternate.hidden=alternate.disabled=activity.length<2;
     otherTabs = message.otherTabs || [];
     recentTabs = message.recent || [];
     unreadTab = current === message.active && tabs.find(tab => tab.id === current && Number.isSafeInteger(tab.unreadIndex));
@@ -2749,6 +2836,8 @@ function setupPermissionLayout(by) {
       if (compact) {
         // A neighbor can change the shortest safe caption without resizing this tab.
         const options=candidates.get(tab.title);
+        const preferred=options.find(phrase=>phrase.split(" ").length<=2) || options[0];
+        group.style.setProperty("--caption-width",Array.from(preferred).length+"ch");
         if (captions.get(tail)?.join("\n")!==options.join("\n")) captionSizes.unobserve(tail);
         captions.set(tail,options);
         tail.dataset.compact=compact;

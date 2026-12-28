@@ -45,6 +45,16 @@ test("reader marks only mapped edits on this page and anchors deletions at their
   assert.equal(readerChangeMarks(page,["b","c","d","e"],1,4,false).length,2);
 });
 
+test("reader keeps both markers when a verified working replacement covers a staged edit",()=>{
+  const staged={kind:"staged",hunks:["@@ -1 +1 @@\n-old\n+index"],workingChanges:[{first:1,count:1,replacement:1}]};
+  const unstaged={kind:"unstaged",hunks:["@@ -1 +1 @@\n-index\n+working"]};
+  const kinds=(text,patch=staged)=>readerChangeMarks([patch,unstaged],[text],1,1).map(mark=>mark.kind);
+  assert.deepEqual(kinds("working"),["staged","unstaged"]);
+  assert.deepEqual(kinds("stale"),[]);
+  assert.deepEqual(kinds("working",{...staged,hunks:["@@ -1 +1 @@\n-old\n+other"]}),["unstaged"]);
+  assert.deepEqual(kinds("working",{...staged,workingChanges:null}),["unstaged"]);
+});
+
 test("diff and jump searches match literal whole words on either side",()=>{
   const text=" -gauge GauGE gaugeA gauge01 αgauge gauge_01 gauge";
   assert.deepEqual(text.match(diffPattern("gauge",false,true,true)),["gauge","GauGE","gauge"]);

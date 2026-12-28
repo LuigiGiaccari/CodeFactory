@@ -121,6 +121,9 @@ module.exports=async function verifyReadingPosition(executablePath) {
     await page.mouse.click(...point,{button:"right"});
     await page.locator("#bookmarkPassage").click();
     assert.equal(await page.locator("#bookmarkPreview").textContent(),passage);
+    assert.equal(await page.locator("#bookmarksTitle").innerText(),"Save bookmark");
+    await page.locator("#bookmarkLabel").fill("x".repeat(120));
+    assert.ok(await page.locator("#saveBookmark").isEnabled());
     await page.locator("#bookmarkLabel").fill("x".repeat(160));
     assert.equal((await page.locator("#bookmarkLabel").inputValue()).length,160);
     assert.ok(await page.locator("#saveBookmark").isDisabled());
@@ -132,10 +135,19 @@ module.exports=async function verifyReadingPosition(executablePath) {
     assert.ok(await page.locator("#bookmarksHeading svg").isVisible());
     assert.ok(await jump.evaluate(button=>{
       const start=id=>document.querySelector(id).getBoundingClientRect().left;
+      const box=button.parentElement.querySelector("input").getBoundingClientRect();
       return Math.abs(start("#bookmarksHeading")-start("#bookmarkNotice"))<1 &&
-        Math.abs(start("#bookmarkNotice")-button.querySelector("strong").getBoundingClientRect().left)<1;
+        Math.abs(start("#bookmarkNotice")-box.left)<=2 && box.right<button.querySelector("strong").getBoundingClientRect().left;
     }));
+    await page.locator("#bookmarkList input").check();
     await page.locator("#bookmarkSearch").fill("no matching saved passage");
+    assert.match(await page.locator("#passagesSelected").innerText(),/1 hidden/);
+    await page.locator("#reviewPassages").click();
+    assert.ok(await page.locator("#bookmarkSearch").isHidden());
+    assert.ok((await page.locator("#passageReview pre").textContent()).endsWith(passage));
+    await page.locator("#backToPassages").click();
+    assert.equal(await page.locator("#bookmarkSearch").inputValue(),"no matching saved passage");
+    if (await page.locator("#bookmarkDisplay").isVisible()) await page.locator("#bookmarkDisplay").click();
     assert.ok(await page.locator("#bookmarkOrder").isVisible());
     assert.ok(await page.locator("#bookmarkChoices").isVisible());
     await page.locator("#bookmarkNotice").getByRole("button",{name:"Clear filter"}).click();
@@ -218,6 +230,7 @@ module.exports=async function verifyReadingPosition(executablePath) {
     },passage);
     await page.locator("#backToReading").click();
     await openBookmarks();
+    await page.locator("#bookmarkList .bookmark-more").click();
     await page.locator("#bookmarkList .bookmark-remove").click();
     assert.equal(await page.locator("#bookmarkList li").count(),0);
     assert.ok(await page.locator("#bookmarkTools").isHidden());
@@ -225,6 +238,7 @@ module.exports=async function verifyReadingPosition(executablePath) {
     await page.locator("#bookmarkNotice button").click();
     assert.equal(await page.locator("#bookmarkList .bookmark-jump strong").textContent(),"Cross-check the log");
     assert.ok(await page.locator("#bookmarkList .bookmark-jump").evaluate(node=>node===document.activeElement));
+    await page.locator("#bookmarkList .bookmark-more").click();
     await page.locator("#bookmarkList .bookmark-remove").click();
     await page.locator("#closeBookmarks").click();
     assert.equal(await page.locator("#prompt").inputValue(),"Preserve my draft.");

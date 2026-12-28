@@ -49,6 +49,8 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await commands.press("Enter");
   await page.locator("#shortcutSearch").fill("tabs");
   await page.locator("#shortcutList span").filter({hasText:"Search open tabs"}).waitFor();
+  assert.equal(await page.locator("#shortcutList li:first-child span mark").innerText(),"tabs");
+  assert.equal(await page.locator("#shortcutList li:first-child span").innerText(),"Search open tabs");
   for (const [query,match] of [["Ctrl+Shift",/Find an action/],["Escape",/Return to reading position/],
     ["Return",/Send prompt/],["Del",/Close selected tab/],["Control + H",/Prompt editor/],["table",/Ctrl\+F/],
     ["Transcript",/Shift\+Enter/],["archive",/Return to reading position/],["Shift+Control+P",/Find an action/],["Review preview",/Previous or next result/],
@@ -268,6 +270,7 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await page.getByText("2 matching lines in 2 files.",{exact:true}).waitFor();
   await filters.press("Space");
   assert.equal(await folder.isVisible(),false);
+  assert.equal(await filters.innerText(),"Filters (2)");
   const removeFolder = searchDialog.getByRole("button",{name:"Remove folder filter: scope-fixture",exact:true});
   const removePattern = searchDialog.getByRole("button",{name:"Remove filename pattern filter: *.ts",exact:true});
   assert.ok(await removeFolder.isVisible() && await removePattern.isVisible());
@@ -281,6 +284,7 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   assert.equal(await pattern.inputValue(),"*.ts");
   assert.equal(await rows.nth(1).getAttribute("aria-current"),"true");
   await removeFolder.press("Enter");
+  assert.equal(await filters.innerText(),"Filters (1)");
   await page.getByText("3 matching lines in 3 files.",{exact:true}).waitFor();
   assert.ok(await input.evaluate(field=>field === document.activeElement));
   await removePattern.click();

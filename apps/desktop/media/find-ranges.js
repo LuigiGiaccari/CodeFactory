@@ -46,6 +46,7 @@ function revealTranscriptMatch(chat,group,range) {
     if (el.classList.contains("turn-work")) el.dispatchEvent(new Event("reveal-work"));
   }
   group.block.closest('.work-invocation[aria-expanded="false"]')?.click();
+  group.block.closest(".work-raw[hidden]")?.previousElementSibling.click();
   const pre=group.block.closest("pre");
   if (pre) {
     if (pre.hidden) pre.parentElement.querySelector('.code-disclosure[aria-expanded="false"]')?.click();

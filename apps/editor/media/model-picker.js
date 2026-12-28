@@ -196,6 +196,17 @@ function modelPicker(by, post, onSelect, desktop) {
     }
     const price = span("model-price", labels[model.priceTier] || labels.unknown);
     price.dataset.tier = model.priceTier || "unknown";
+    if (model.priceTier==="free" && pricing) {
+      identity.append(span("model-free", "Free"));
+      const pair=span("model-rate","");
+      for (const key of ["input","output"]) {
+        const zero=span("model-"+key,"0");
+        if (pricing[key+"Spacer"]) zero.dataset.spacer=pricing[key+"Spacer"];
+        pair.append(zero);
+      }
+      price.replaceChildren(pair);
+      price.title="Free for both input and output";
+    }
     if (model.priceTier === "paid") {
       if (pricing) {
         const {rates, cacheOnly} = pricing;
@@ -322,6 +333,10 @@ function modelPicker(by, post, onSelect, desktop) {
     let sharedCurrency;
     if (desktop) {
       const currencies = new Set(rates.map(pricing => pricing?.currency).filter(Boolean));
+      // Only show numeric zeroes when the list has In and Out columns.
+      if (currencies.size) visible.forEach((model,i)=>{
+        if (model.priceTier==="free") rates[i]={input:"0",output:"0"};
+      });
       // Align decimal points within each visible column, without rounding
       // small rates or adding zeros to the accessible or copied value.
       const decimal=new Intl.NumberFormat().formatToParts(1.5).find(part=>part.type==="decimal").value;

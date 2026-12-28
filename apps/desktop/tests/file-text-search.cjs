@@ -330,6 +330,12 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.locator("#fileTextPreview").click();
   await excerpts.locator("section").nth(15).waitFor();
   assert.equal(await excerpts.locator("strong").count(),1);
+  assert.equal(await excerpts.locator(".excerpt-gap").count(),15);
+  assert.equal(await excerpts.locator(".excerpt-current-line").innerText(),"Line 1");
+  assert.equal(await excerpts.locator(".excerpt-find [role=status]").innerText(),"Excerpt 1 of 16 on page");
+  await excerpts.getByRole("button",{name:"Next match",exact:true}).click();
+  assert.equal(await excerpts.locator(".excerpt-current-line").innerText(),"Line 3");
+  assert.equal(await excerpts.locator("input:checked").count(),16);
   assert.ok(await page.locator("#fileTextSelectedLines").isHidden());
   assert.equal(await page.locator("#fileTextAdd").innerText(),"Add 17 excerpts");
   assert.equal(await page.locator("#fileTextAdd").isDisabled(),true);
@@ -382,6 +388,9 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   }),"Pagination has a separate footer below the scrollable results");
   assert.equal(await results.locator("mark").count(),50);
   assert.equal(await results.locator("mark").first().innerText(),upper);
+  assert.equal(await page.locator("#fileTextPosition").innerText(),"Match 1 of 50 loaded");
+  await page.locator("#fileTextNextHit").click();
+  assert.equal(await page.locator("#fileTextPosition").innerText(),"Match 2 of 50 loaded");
   const manyLine=results.locator("input").first();
   await manyLine.check();
   assert.ok(await page.locator("#fileTextOpen").isHidden());
@@ -390,6 +399,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.locator("#fileTextStatus").filter({hasText:"Showing the first 100 occurrences."}).waitFor();
   assert.equal(await results.locator("button").count(),1);
   assert.equal(await results.locator("mark").count(),100);
+  assert.equal(await page.locator("#fileTextPosition").innerText(),"Match 2 of 100 loaded");
   assert.equal(await results.locator("summary small").textContent(),"100 hits · 1 line · 1 selected");
   await page.locator("#fileTextPreview").click();
   await excerpts.waitFor();
