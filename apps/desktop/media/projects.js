@@ -44,6 +44,15 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   }
   const searchScope = by("projectSearchScope"), more = by("projectSearchMore");
   const pane = by("sideHierarchy");
+  const controls=detail.querySelector(".project-folder-bar"), detailHeader=detail.querySelector(".project-detail-heading");
+  const detailSize=new ResizeObserver(entries=>{
+    for (const {target,borderBoxSize} of entries)
+      detail.style.setProperty(target===controls ? "--folder-bar-height" : "--detail-height",borderBoxSize[0].blockSize+"px");
+    if (controls.contains(document.activeElement) || detailHeader.contains(document.activeElement))
+      detail.scrollIntoView({block:"start"});
+  });
+  detailSize.observe(detailHeader);
+  detailSize.observe(controls);
   const resultGroups=new Map();
   const summary=by("projectSearchSummary"), editSearch=by("projectEditSearch"), returnExcerpt=by("projectReturnExcerpt");
   let previousExcerpt;
@@ -186,7 +195,11 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   }
   function renderFolders() {
     const available=project?.folders.filter(folder=>!missing.has(folder)).length || 0;
-    by("projectNewChat").disabled=!available;
+    const destination=project && chatFolder(project,[...missing]);
+    const start=by("projectNewChat");
+    start.disabled=!available;
+    start.textContent=destination ? "Chat in "+folderLabel(destination) : "New chat";
+    start.title=destination ? "Start a new chat in "+destination : "No available folder";
     by("projectMultiChat").hidden=(project?.folders.length || 0)<2;
     by("projectMultiChat").disabled=available<2;
     const focused = document.activeElement.dataset;
@@ -757,9 +770,13 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
       next.focus();
     };
   }
+  function chatFolder(item,unavailable) {
+    const preferred=item.id===setup.projectId ? setup.workspace : item.lastFolder;
+    const available=item.folders.filter(folder=>!unavailable.includes(folder));
+    return available.includes(preferred) ? preferred : available[0];
+  }
   function newChat(item,unavailable) {
-    const folder=item.id===setup.projectId && !unavailable.includes(setup.workspace) ? setup.workspace : undefined;
-    startProjectDraft({id:item.id,folder},openChat);
+    startProjectDraft({id:item.id,folder:chatFolder(item,unavailable)},openChat);
   }
   by("projectNewChat").onclick=()=>newChat(project,[...missing]);
   by("projectMultiChat").onclick=()=>openMulti(project,[...missing]);

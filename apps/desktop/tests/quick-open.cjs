@@ -90,7 +90,8 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   await page.locator("#quickOpenLast").click();
   await target.filter({hasText:"Line 8100 in examples/"+name}).waitFor();
   assert.ok(await page.locator("#quickOpenAttach").isVisible());
-  assert.equal(await page.locator("#quickOpenAttach").innerText(),"Add line 8100 to draft");
+  assert.equal(await page.locator("#quickOpenAttach").innerText(),"Add to draft");
+  assert.equal(await page.locator("#quickOpenAttach").getAttribute("aria-label"),"Add line 8100 to draft");
   assert.equal(await target.locator(".syntax-number").first().innerText(),"8100");
   assert.equal(await page.locator("#quickOpenCopy").getAttribute("title"),"Copy examples/"+name+":8100");
   await input.fill(name+":8000");

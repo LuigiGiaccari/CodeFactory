@@ -48,6 +48,7 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   await clickTool(page,"#jobs");
   await page.locator("#jobCommand").fill("");
   assert.equal(await page.locator("#jobCommand").getAttribute("placeholder"),"Enter a program");
+  assert.ok(await page.locator("#jobsDialog .job-footer #jobClear").isVisible());
   assert.ok(await page.locator("#jobPreview").isHidden());
   await page.locator("#jobCommand").fill("node");
   await page.locator("#addJobArg").click();
@@ -166,7 +167,7 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   assert.ok(await result.evaluate(el=>el.firstElementChild.matches("span") && !!el.querySelector(".draft-storage time")),
     "Show draft text before the destination and group its timestamp with its saved state");
   const attachments=drafts.locator(".draft-attachments");
-  assert.equal(await attachments.locator("summary").innerText(),"1 attachment");
+  assert.equal(await attachments.locator("summary").textContent(),"context.txt");
   assert.ok(await attachments.locator(".draft-files").isHidden());
   await attachments.locator("summary").click();
   assert.ok(await attachments.locator(".draft-files").isVisible());
@@ -204,6 +205,7 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   await page.keyboard.press("Escape");
   assert.equal(await query.inputValue(),"unfinished next message");
   await drafts.locator(".draft-preview").click();
+  assert.equal(await activeHit(),"unfinished next message","Reopening the preview retains the selected draft text");
   await page.locator("#draftResume").click();
   await drafts.waitFor({state:"hidden"});
   await waitDraft(newer);

@@ -23,7 +23,8 @@
     <span>Actions</span><span class="disclosure-arrow" aria-hidden="true"></span>
   </button>
   <div id="conversationActionsMenu" class="workbench-menu" popover="auto" role="group" aria-label="Conversation actions">
-    <div class="conversation-reference"><span>Conversation ID</span><code id="conversationRef" hidden></code></div>
+    <div class="conversation-reference"><span id="copyIdStatus" role="status">Conversation ID</span><code id="conversationRef" hidden></code>
+      <button id="copyConversationId" type="button" aria-label="Copy full conversation ID" title="Copy full conversation ID"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-copy"/></svg></button></div>
     <button id="findInConversation" type="button" aria-controls="transcriptFind" aria-keyshortcuts="Control+F"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>Find in conversation<kbd aria-hidden="true">Ctrl+F</kbd></button>
     <button id="showBookmarks" type="button" aria-haspopup="dialog" aria-controls="bookmarksDialog" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-bookmark"/></svg>Bookmarks<span id="bookmarkCount"></span></button>
     <button id="checkBranchPR" type="button" aria-haspopup="dialog" aria-controls="branchChecksDialog" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-branch"/></svg>Check PR status</button>
@@ -82,7 +83,7 @@
 </div>
 <dialog id="tabSwitcher" aria-labelledby="tabSwitcherHeading">
   <div class="side-heading"><h2 id="tabSwitcherHeading">Conversation tabs</h2>
-    <form method="dialog"><button aria-label="Close tab search">×</button></form>
+    <form method="dialog"><button class="dialog-close" title="Close (Esc)" aria-label="Close tab search"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
   </div>
   <div class="tab-search-line">
     <input id="tabQuery" type="search" role="combobox" aria-label="Search open and recently closed tabs" aria-expanded="true" aria-controls="tabChoices" aria-autocomplete="list" placeholder="Search by title, project, folder, worktree or status" autocomplete="off" autofocus>
@@ -98,7 +99,10 @@
     <button id="previousActiveChat" type="button" aria-keyshortcuts="Control+Shift+F6" title="Previous active chat (Ctrl+Shift+F6)" hidden>Previous active</button>
   </div>
   <ul id="tabChoices" role="listbox" aria-label="Open and recently closed tabs"></ul>
-  <div id="tabChoicePath" hidden></div>
+  <div id="tabFolder" hidden>
+    <details><summary id="tabFolderShort"></summary><div id="tabChoicePath"></div></details>
+    <button id="copyTabFolder" type="button" aria-label="Copy full folder path" title="Copy full folder path"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-copy"/></svg><span role="status">Copy path</span></button>
+  </div>
   <button type="button" id="findTabDrafts" hidden></button>
   <span id="tabEmpty" role="status" hidden>No matching tabs.</span>
   <div class="tab-close-tools">
@@ -174,7 +178,7 @@
 </dialog>
 <dialog id="branchChecksDialog" aria-labelledby="branchChecksHeading">
   <div class="side-heading"><h2 id="branchChecksHeading">Branch PR and checks</h2>
-    <form method="dialog"><button class="side-small" aria-label="Close branch checks" autofocus>×</button></form>
+    <form method="dialog"><button class="dialog-close" title="Close (Esc)" aria-label="Close branch checks" autofocus><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
   </div>
   <p id="branchChecksResult" role="status"></p>
   <button id="refreshBranchPR" type="button">Refresh</button>
@@ -190,7 +194,7 @@
 </dialog>
 <dialog id="commandPalette" aria-labelledby="commandHeading">
   <div class="side-heading"><h2 id="commandHeading">Find an action</h2>
-    <form method="dialog"><button class="side-small" aria-label="Close action search">×</button></form>
+    <form method="dialog"><button class="dialog-close" title="Close (Esc)" aria-label="Close action search"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
   </div>
   <input id="commandInput" role="combobox" aria-label="Search actions" aria-autocomplete="list" aria-expanded="true" aria-controls="commandList" placeholder="Search actions" autocomplete="off" spellcheck="false">
   <div id="commandList" role="listbox" aria-label="Matching actions"></div>
@@ -375,7 +379,7 @@
         <span id="exportCallStatus" role="status"></span>
       </div>
       <details id="inferenceHistoryStats"><summary>History details</summary></details>
-      <details id="unknownBreakdown"><summary>Why unclassified?</summary><p>The provider did not report a full token breakdown.</p></details>
+      <details id="unknownBreakdown"><summary>Why unclassified?</summary><p>The provider did not report a full token breakdown. Recorded input includes cache reads and writes. Without both counts the uncached share is unknown. Do not add recorded input to the total.</p></details>
       <div id="inferenceViewport" hidden>
         <button id="earlierFailure" type="button" aria-controls="inferenceChart" hidden></button>
         <span id="visibleInferences"></span>
@@ -451,6 +455,9 @@
           <span id="suggestionCaption">Suggested first message</span>
           <span id="suggestionText"></span>
           <span class="suggestion-key"><kbd>Tab</kbd></span>
+        </button>
+        <button id="expandSuggestion" type="button" aria-controls="suggestionText" aria-expanded="false" aria-label="Expand suggestion" title="Expand suggestion" hidden>
+          <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg>
         </button>
         <button id="regenerateFollowup" type="button" aria-label="Regenerate follow-up" title="Ask the model for another follow-up" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg><span>Regenerate</span></button>
       </div>
@@ -660,7 +667,7 @@
         <button id="improve" type="button" aria-haspopup="dialog" aria-controls="rewriteDialog" title="Improve spelling, grammar and Markdown" disabled>
           <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-wand"/></svg><span class="action-label">Improve prompt</span>
         </button>
-        <button id="writingTools" type="button" popovertarget="writingMenu" aria-label="Options" title="Options"><span class="toolbar-label">Options</span><small id="detailBadge" hidden></small><span class="disclosure-arrow" aria-hidden="true"></span></button>
+        <button id="writingTools" type="button" popovertarget="writingMenu" aria-label="Options" title="Options"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-rename"/></svg><span class="toolbar-label">Options</span><small id="detailBadge" hidden></small><span class="disclosure-arrow" aria-hidden="true"></span></button>
         <div id="writingMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="writingTools">
           <button type="button" id="customizations" aria-haspopup="dialog" aria-controls="customizationsDialog" disabled><span class="action-label">Skills &amp; agents</span></button>
           <button type="button" id="browsePrompts" hidden aria-haspopup="dialog" title="Find a sent prompt and edit or insert it without sending"><span class="action-label">Prompt history…</span></button>
@@ -670,13 +677,16 @@
             <span><span id="sideQuestionTitle">Side question</span><small id="sideQuestionNote">Read-only · omitted from later turns</small></span>
             <input type="checkbox" id="sideQuestion" aria-labelledby="sideQuestionTitle" aria-describedby="sideQuestionNote">
           </label>
-          <label for="detailScope" class="detail-option">Apply detail to
-            <select id="detailScope"><option value="all">All chats (default)</option><option value="chat">This chat only</option></select>
-          </label>
-          <button id="clearChatDetail" hidden type="button">Use default</button>
-          <label for="responseDetail" class="detail-option">Response detail
-            <select id="responseDetail"><option value="compact" selected>Compact</option><option value="default">Model default</option><option value="detailed">Detailed</option></select>
-          </label>
+          <div class="response-options">
+            <h4 id="responseHeading">Response detail</h4>
+            <label for="detailScope" class="detail-option">Apply to
+              <select id="detailScope" aria-label="Apply detail to"><option value="all">All chats (default)</option><option value="chat">This chat only</option></select>
+            </label>
+            <label for="responseDetail" class="detail-option">Detail
+              <select id="responseDetail" aria-label="Response detail"><option value="compact" selected>Compact</option><option value="default">Model default</option><option value="detailed">Detailed</option></select>
+            </label>
+            <button id="clearChatDetail" hidden type="button">Use default</button>
+          </div>
         </div>
         <button id="jobReturnToComposer" type="button" aria-controls="prompt">Return to composer</button>
         <button id="cancel" type="button" aria-description="Stop the current conversation turn. Background jobs will keep running. Open a job’s output to cancel it." disabled hidden>Stop turn</button>
@@ -783,7 +793,7 @@
           <p id="memoryIntro" hidden></p>
           <button type="button" id="memoryNew">New note</button>
           <div id="memoryChoices" hidden>
-            <button type="button" id="memoryPersonal"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="6" r="3"/><path d="M4 17v-2a6 5 0 0 1 12 0v2"/></svg>Personal</button>
+            <button type="button" id="memoryPersonal"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="6" r="3"/><path d="M4 17v-2a6 5 0 0 1 12 0v2"/></svg><span>Personal</span></button>
             <button type="button" id="memoryProjectDraft"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg><span></span></button>
           </div>
         </div>
@@ -1180,7 +1190,7 @@
   <div class="decision-heading"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></div>
   <span class="resource-tokens">Tokens</span>
   <div class="resource-totals">
-    <span class="resource-bulk"><span><small class="scope-save">Saves immediately</small></span></span>
+    <span class="resource-bulk"><span></span><small class="scope-save">Workspace changes save immediately</small></span>
     <span class="resource-summary" role="status"><strong>This chat<small class="scope-save">Apply changes below</small></strong><span id="resourceChatTokens"></span></span>
   </div>
 </template>
@@ -1213,7 +1223,7 @@
         <small>Enter both lengths to estimate standard rates without cache charges.</small>
       </div>
   </details>
-  <small id="modelCapacityDetail"></small>
+  <div id="modelCapacityDetail"></div>
   <div class="model-routing">
     <span id="expectedModel" hidden></span>
     <button id="modelRouteAction" type="button" hidden></button>
@@ -1301,6 +1311,11 @@
   <section id="settingsUpdates" class="settings-group" aria-labelledby="settingsUpdatesHeading" hidden>
     <h3 id="settingsUpdatesHeading" hidden>Updates</h3>
     <div class="installed-build">CodeFactory <strong id="desktop-version"></strong> <span>Installed</span></div>
+    <ul id="installedHighlights" aria-label="Release highlights" data-version="0.2.54" hidden>
+      <li>Chat tabs keep important titles and review indicators visible.</li>
+      <li>Git review shows ready and deferred files with remaining space.</li>
+      <li>File previews leave more room for code and clarify wrapped lines.</li>
+    </ul>
     <div class="settings-row">
       <button type="button" id="installedNotes"></button>
       <button id="desktop-update" type="button" aria-describedby="desktop-version">Check for updates</button>

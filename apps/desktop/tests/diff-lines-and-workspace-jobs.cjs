@@ -211,14 +211,15 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await progress.innerText(),"0 of 2 reviewed");
     assert.ok(await find.isHidden());
     const skip=page.locator("#diffNextUnreviewed");
-    assert.equal(await skip.innerText(),"↩ Go to first");
+    assert.equal(await skip.innerText(),"Skip");
+    assert.equal(await page.locator("#diffWrap").innerText(),"↩ First file");
     assert.match(await skip.getAttribute("title"),/east\/guide.md/);
     for (const path of ["east/guide.md","west/guide.md"]) {
       await skip.press("Enter");
       await page.locator('#projectDiffList [aria-current][data-path="'+path+'"]').waitFor();
       assert.equal(await progress.innerText(),"0 of 2 reviewed","Skipping a patch leaves it unreviewed");
     }
-    await page.locator("#diffProgress").getByRole("button",{name:"Mark reviewed & go to first",exact:true}).click();
+    await page.locator("#diffProgress").getByRole("button",{name:"Mark & next",exact:true}).click();
     await page.locator('#projectDiffList [aria-current][data-path="east/guide.md"]').waitFor();
     assert.equal(await progress.innerText(),"1 of 2 reviewed");
     await page.locator("#diffUndoReviewedNext").click();

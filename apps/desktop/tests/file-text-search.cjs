@@ -322,10 +322,12 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
       Math.abs(box(line).right-box(row.querySelector("small")).right)<1 &&
       Math.abs(box(match).x-box(row.querySelector("code")).x)<1);
   }),"Select, Line and Match share their tracks with every result");
-  assert.equal(await page.locator("#fileTextPickCount").textContent(),"0","Arrow navigation does not select an excerpt");
+  assert.equal(await page.locator("#fileTextColumns span").first().innerText(),"Select");
+  assert.equal(await results.locator("input:checked").count(),0,"Arrow navigation does not select an excerpt");
   assert.ok(await page.locator("#fileTextNavigation").isHidden());
   for (let i=0;i<17;i++) await checks.nth(i).check();
-  assert.equal(await page.locator("#fileTextPickCount").textContent(),"17");
+  assert.match(await page.locator("#fileTextSelection").textContent(),/^17 selected/);
+  assert.equal(await results.locator("input:checked").count(),17);
   assert.match(await results.locator("summary small").first().innerText(),/17 selected/);
   assert.ok(await page.locator("#fileTextColumns").isVisible());
   await page.locator("#fileTextContext").selectOption("0");

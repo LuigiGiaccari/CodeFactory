@@ -240,6 +240,26 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
           button.contains(document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2));
       }),"Send remains visible and reachable beside Browser at "+width);
     }
+    const editor=page.locator("#prompt"), initial=await editor.inputValue();
+    await editor.fill("Keep the editing column stable while Browser is docked. ".repeat(5));
+    await editor.evaluate(input=>input.setSelectionRange(42,42));
+    for (const width of [1380,1390,1400,1390,1380]) {
+      await app.evaluate(({BrowserWindow},width)=>BrowserWindow.getAllWindows()[0].setContentSize(width,720),width);
+      await page.waitForFunction(width=>innerWidth===width,width);
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      assert.ok(await editor.evaluate(input=>document.body.classList.contains("side-rail-only") &&
+        input.selectionStart===42 && input.selectionEnd===42 && document.querySelector("#send").offsetWidth>0),
+        "Home stays compact without moving the caret at "+width);
+    }
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1440,720));
+    await page.waitForFunction(()=>innerWidth===1440 && document.body.classList.contains("side-rail-only"));
+    await page.locator("#sideToggle").click();
+    assert.ok(await drawer.isVisible());
+    assert.equal(await page.locator("#sideToggle").getAttribute("aria-expanded"),"true");
+    assert.equal(await page.locator("body.side-rail-only").count(),0);
+    await editor.fill(initial);
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(960,720));
+    await page.waitForFunction(()=>innerWidth===960);
     await page.locator("#closeProjectTool").click();
     assert.equal(await page.locator("#sideToggle").getAttribute("aria-expanded"),"true");
     await page.locator("#railFiles").click();

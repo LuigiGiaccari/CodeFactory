@@ -178,7 +178,7 @@ async function main() {
     assert.equal(await page.locator("#theme input:checked").inputValue(),"dark");
     assert.equal(await app.evaluate(({nativeTheme})=>nativeTheme.themeSource),"dark");
     assert.equal(await page.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(24, 29, 33)");
-    assert.equal(await page.locator("#prompt").evaluate(node=>getComputedStyle(node).color),"rgb(234, 240, 243)");
+    assert.equal(await page.locator("#prompt").evaluate(node=>getComputedStyle(node).color),"rgb(223, 231, 234)");
     await require("./setup-recents.cjs")({app,page,home,one,profile,settings,selectPath,model,pass});
     if(process.env.CODEFACTORY_QA_SCREENSHOT_DIR) {
       await fs.mkdir(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,{recursive:true});
@@ -510,9 +510,9 @@ async function main() {
     }),"The summary fills the timeline's content width");
     assert.ok(await work.evaluate(panel=>{
       const file=panel.querySelector(".work-links .work-file").getBoundingClientRect();
-      const status=panel.querySelector(".work-links .work-checks").getBoundingClientRect();
-      return file.right<=status.left && Math.abs(file.top-status.top)<=2;
-    }),"The changed file and PR status share a row");
+      const status=panel.querySelector(".work-repository .work-checks").getBoundingClientRect();
+      return file.bottom<status.top && status.right<=panel.getBoundingClientRect().right;
+    }),"PR status is a separate repository action beneath the changed files");
     await work.getByRole("button",{name:"Check PR status"}).click();
     await work.getByRole("button",{name:"Refresh PR status"}).waitFor();
     assert.match(await work.locator(".delivery-remote").textContent(),/checkout unavailable|no GitHub HTTPS origin|Select a branch/);
@@ -635,7 +635,22 @@ async function main() {
     await page.locator("#permissionScope:enabled").waitFor();
     assert.ok(await page.locator("#permissionSummary").evaluate(summary =>
       summary.getBoundingClientRect().bottom <= document.querySelector("#permissionScope").getBoundingClientRect().top));
+    const presetCheck=async expected=>{
+      const selected=await page.locator("#permissionReset, #permissionCount, .permission-master").evaluateAll(nodes=>
+        nodes.filter(el=>getComputedStyle(el,"::before").borderRightWidth==="2px").map(el=>el.id || el.className));
+      assert.deepEqual(selected,[expected]);
+    };
+    await page.locator("#permissionFull").check();
+    await presetCheck("permission-master");
+    await page.locator("#permissionReset").click();
+    await presetCheck("permissionReset");
+    const autos=page.locator("#permissionFields .permission-row").getByRole("radio",{name:"Auto"});
+    for (let i=0;i<4;i++) {
+      await autos.nth(i).check();
+      await presetCheck("permissionCount");
+    }
     await page.locator("#dismissPermissions").click();
+    if (await page.locator("#discardPermissions").isVisible()) await page.locator("#discardPermissions").click();
     await page.locator("#actPermissionsDialog").waitFor({state:"hidden"});
     await page.locator("#actPermissions").click();
     await page.locator("#permissionScope:enabled").waitFor();

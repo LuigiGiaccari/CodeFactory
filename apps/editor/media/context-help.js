@@ -34,7 +34,9 @@
     // Keep the entire suggestion readable outside the draft, even when
     // the expanded editor leaves more room below the text than above it.
     if (owner.id==="insertFollowup") {
-      const editor=owner.closest(".prompt-editor").getBoundingClientRect();
+      // Long desktop drafts dock this button in the attachment header.
+      const editor=(owner.closest("#composer")?.querySelector(".prompt-editor") ||
+        owner.closest(".prompt-editor") || owner).getBoundingClientRect();
       const above=editor.top-gap-edge, below=innerHeight-editor.bottom-gap-edge;
       tip.style.maxHeight=Math.max(above,below,48)+"px";
       tip.style.left=Math.max(edge,Math.min(innerWidth-edge,editor.right)-tip.offsetWidth)+"px";

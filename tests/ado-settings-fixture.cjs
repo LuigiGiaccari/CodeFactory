@@ -5,9 +5,20 @@ exports.verify=async function verify(page,desktop=false) {
   await page.locator("#adoSettings").click();
   const dialog=page.locator("#adoDialog");
   await dialog.locator("#adoFields:enabled").waitFor();
-  await dialog.getByLabel("Name",{exact:true}).fill("sample");
+  const name=dialog.getByRole("textbox",{name:"Name",exact:true});
+  if (desktop) {
+    await dialog.locator("#adoRequired").click();
+    assert.ok(await name.evaluate(field=>field===document.activeElement));
+    await dialog.locator("#adoCollection").fill("invalid");
+    await name.focus();
+    await dialog.locator("#adoCollectionProblem").waitFor();
+    assert.equal(await dialog.locator("#adoCollection").getAttribute("aria-invalid"),"true");
+  }
+  await name.fill("sample");
   await dialog.getByLabel("Collection URL").fill("https://ado.example.invalid/tfs/Collection");
   if (desktop) {
+    await dialog.locator("#adoCollectionProblem").waitFor({state:"hidden"});
+    assert.equal(await dialog.locator("#adoCollection").getAttribute("aria-invalid"),null);
     await dialog.locator("#adoCollection").fill("https://ado.example.invalid/tfs/Collection/Sample/_git/example");
     await dialog.getByRole("button",{name:"Save connection"}).click();
     assert.match(await dialog.locator("#adoStatus").innerText(),/before saving/);

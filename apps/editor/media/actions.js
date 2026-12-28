@@ -574,9 +574,11 @@ function memoryControls(by,post) {
   const originFilter=browser && by("memoryOriginFilter");
   let projectName,folderName;
   const destination=name=>name==="project" ? "Project · "+(projectName || "all folders") :
-    name==="workspace" ? "Folder · "+(folderName || "current folder") : "User · all projects";
+    name==="workspace" ? "Folder · "+(folderName || "current folder") : browser ? "Personal · all projects" : "User · all projects";
   function showDestination() {
-    if (browser) by("memoryDestination").textContent=destination(scope.value);
+    if (!browser) return;
+    const icon=by(scope.value==="user" ? "memoryPersonal" : "memoryProjectDraft").querySelector("svg").cloneNode(true);
+    by("memoryDestination").replaceChildren(icon," ",destination(scope.value));
   }
   let conversationKey,settings;
   let location,viewId;
@@ -695,7 +697,7 @@ function memoryControls(by,post) {
     }
     const noteScope=note?.scope ?? drafts.get(id)?.scope;
     const lines=body.trimStart().split(/\r?\n/);
-    return {scope:scopeNames[noteScope] ?? noteScope,applyMode:drafts.get(id)?.applyMode ?? note?.applyMode,
+    return {scope:browser && noteScope ? destination(noteScope) : scopeNames[noteScope] ?? noteScope,applyMode:drafts.get(id)?.applyMode ?? note?.applyMode,
       snippet,preview:term ? snippet : lines[0].slice(0,160),dirty:drafts.has(id),origin:note?.origin,
       terms,body,outside:terms.some(term=>!lower.includes(term.toLowerCase())),
       excerpt:term ? "" : lines.slice(1).find(line=>line.trim())?.trim().slice(0,120)};
@@ -1011,12 +1013,9 @@ function memoryControls(by,post) {
     renderNotices();
     const scopes=message.scopes || ["user","workspace"];
     const previousFilter=filter.value;
-    const options=()=>["user","project","workspace"].filter(name=>scopes.includes(name)).map(name=>new Option(scopeNames[name],name));
-    const destinations=options();
-    if (browser) for (const option of destinations) {
-      option.textContent=option.value==="user" ? "All projects" : destination(option.value);
-    }
-    scope.replaceChildren(...destinations);
+    const options=()=>["user","project","workspace"].filter(name=>scopes.includes(name))
+      .map(name=>new Option(browser ? destination(name) : scopeNames[name],name));
+    scope.replaceChildren(...options());
     filter.replaceChildren(new Option("All scopes",""),...options());
     if (scopes.includes(previousFilter)) filter.value=previousFilter;
     settings=message.settings;
@@ -1678,21 +1677,46 @@ function conversationActions(by,post,mailStore) {
   function rememberRestart() {
     if (mailOwner && (chosenTurn || turnList.value)) restartChoices.set(mailOwner,{turn:chosenTurn || turnList.value,summary:!!by("restartSummary")?.checked});
   }
-  for (const id of ["restartNew","restartSummary"]) if (by(id)) by(id).onchange=rememberRestart;
+  // Switching destinations should change the explanation without resetting a
+  // reviewed file selection or requesting another restore preview.
+  function showFullQuestion() {
+    const question=by("restartQuestion");
+    if (!by("restartSummary") || !turnList.clientWidth) return;
+    const context=document.createElement("canvas").getContext("2d");
+    context.font=getComputedStyle(turnList).font;
+    const text=question.textContent;
+    question.hidden=text===turnList.selectedOptions[0]?.textContent && !text.includes("\n") &&
+      context.measureText(text).width+44<=turnList.clientWidth;
+  }
+  if (by("restartSummary") && window.ResizeObserver) new ResizeObserver(showFullQuestion).observe(turnList);
+  function describeRestart(point) {
+    if (!point) return;
+    const next=turnPoints[point.turn], destination=by("restartSummary");
+    const summarize=!destination || destination.checked;
+    by("restartBoundary").textContent=summarize ?
+      (destination ? "" : "If summarized · ")+point.turn+" summarized · "+(turnPoints.length-point.turn)+" kept" :
+      "Draft from turn "+point.turn+" · Original chat unchanged";
+    by("restartQuestion").textContent=point.turn+". "+point.text;
+    showFullQuestion();
+    by("restartNext").hidden=!summarize;
+    by("restartNext").textContent=next?"First kept · "+next.turn+". "+next.text:"No later turns to keep";
+    by("restartKeepOne").hidden=!summarize || !!next || turnPoints.length<2;
+  }
+  for (const id of ["restartNew","restartSummary"]) if (by(id)) by(id).onchange=()=>{
+    rememberRestart();
+    describeRestart(turnPoints.find(point=>String(point.turn)===turnList.value));
+  };
   function preview() {
     const point=turnPoints.find(p=>String(p.turn)===turnList.value);
     by("restartContext").hidden=!point;
     if (!point) by("summarizeThrough").textContent=summaryLabel;
     if (point) {
       const next=turnPoints[point.turn], answer=by("restartAnswer");
-      by("restartQuestion").textContent=point.turn+". "+point.text;
-      by("restartBoundary").textContent="If summarized · "+point.turn+" summarized · "+(turnPoints.length-point.turn)+" kept";
-      by("restartNext").textContent=next?"First kept · "+next.turn+". "+next.text:"No later turns to keep";
+      describeRestart(point);
       const all=!next;
       by("summarizeThrough").textContent=all?"Summarize all "+point.turn+" turns":summaryLabel;
       const explanation=by("restartSummary")?.closest("label").querySelector("small");
       if (explanation) explanation.textContent=all?"All turns will be summarized for the next request.":"Keep later messages in context.";
-      by("restartKeepOne").hidden=!all || turnPoints.length<2;
       answer.open=false;
       answer.hidden=!point.answer;
       if (point.answer) {
@@ -1751,6 +1775,7 @@ function conversationActions(by,post,mailStore) {
   function jobControls(pending) {
     jobPending=pending;
     by("jobFields").disabled=pending;
+    if (desktopJobs) by("jobDraftActions").disabled=pending;
     by("jobRefresh").disabled=by("jobList").disabled=pending;
     by("jobStart").disabled=running||pending||!jobWorkspace||!by("jobFolder").validity.valid||!by("jobCommand").value.trim();
     by("jobCancel").disabled=pending||!["running","starting"].includes(selectedJob?.state);

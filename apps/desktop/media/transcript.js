@@ -942,7 +942,8 @@ function createDesktopTranscript(chat, openRestart) {
       const title=element("strong","table-title",context?.matches("h1,h2,h3,h4,h5,h6") ? context.textContent.trim() : pinned);
       title.title=title.textContent;
       dialog.setAttribute("aria-label","Expanded table · "+title.textContent);
-      const close = element("button","side-small","×");
+      const close = element("button","dialog-close");
+      close.append(sidebarGlyph("icon-close"));
       close.setAttribute("aria-label","Close table");
       close.title="Close table (Esc)";
       close.type = "button";
@@ -1364,8 +1365,11 @@ function createDesktopTranscript(chat, openRestart) {
       await refreshDesktopBranchChecks(refresh,remote);
       action.textContent = "Refresh PR status";
     };
-    links.append(refresh);
-    group.append(links,remote);
+    const footer=element("footer","work-repository");
+    footer.append(refresh,remote);
+    if (links.childElementCount) group.append(links);
+    else links.remove();
+    group.append(footer);
     return group;
   }
 
@@ -1510,8 +1514,10 @@ function createDesktopTranscript(chat, openRestart) {
         const start=target.getBoundingClientRect().top;
         const command=target.querySelector(".work-invocation").getBoundingClientRect().bottom;
         const files=links.getBoundingClientRect().bottom;
-        // Include related files if they fit. Never scroll past the diagnostic.
-        const end=files>command && files-start+6<=viewport.height ? files : command;
+        // Include the repository footer when it fits. On short screens,
+        // keep the related files and command ahead of the footer.
+        const footer=body.querySelector(".work-repository")?.getBoundingClientRect().bottom;
+        const end=[footer,files].find(edge=>edge>command && edge-start+6<=viewport.height) ?? command;
         chat.scrollTop+=Math.min(start-viewport.top,Math.max(0,end+6-viewport.bottom));
       }
       function revealFailure() {

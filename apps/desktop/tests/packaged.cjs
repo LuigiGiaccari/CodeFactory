@@ -114,13 +114,21 @@ async function checkComposerLayout(app, page) {
       // Wait for the native popover to enter the top layer before hit testing its items.
       await menu.locator("#copyPrompt").waitFor();
       for (const id of ["copyPrompt","renameChat","exportChat","deleteChat","troubleshoot"]) await checkHeaderControl(id);
-      const labelStarts = await page.locator("#conversationActionsMenu button:visible").evaluateAll(buttons=>buttons.map(button=>{
+      const labelStarts = await page.locator("#conversationActionsMenu button:visible:not(#copyConversationId)").evaluateAll(buttons=>buttons.map(button=>{
         const label=document.createRange();
         label.selectNodeContents(button.querySelector(".ui-icon").nextSibling);
         return label.getBoundingClientRect().left;
       }));
       assert.ok(Math.max(...labelStarts)-Math.min(...labelStarts)<1,"Conversation action labels must align");
       assert.match(await page.locator("#conversationRef").innerText(),/^#[0-9a-f]{8}$/);
+      if (size[0]===1180) {
+        const id=await page.locator("#conversationRef").getAttribute("title");
+        await menu.getByRole("button",{name:"Copy full conversation ID"}).press("Enter");
+        await menu.locator("#copyIdStatus").filter({hasText:/^Copied$/}).waitFor();
+        assert.equal(await app.evaluate(({clipboard})=>clipboard.readText()),id);
+        assert.equal(await page.locator("#conversationRef").innerText(),"#"+id.slice(0,8));
+        await actions.focus();
+      }
       await pressActionKey("Escape");
       // The trigger can own focus even while its popover is still open.
       await menu.waitFor({state:"hidden"});

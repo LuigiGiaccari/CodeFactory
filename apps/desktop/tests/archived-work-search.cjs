@@ -251,6 +251,15 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await reader.getByText("Archived entry 12",{exact:true}).waitFor();
     await earlier.click();
     await reader.getByText("Archived entry 0",{exact:true}).waitFor();
+    assert.equal(await messages.locator(".archive-turn-heading").count(),56);
+    assert.equal(await messages.locator(".archive-copy").count(),112);
+    const question=messages.locator("article").first();
+    await question.getByRole("button",{name:"Copy turn"}).click();
+    await question.getByText("Turn copied",{exact:true}).waitFor();
+    assert.match(await app.evaluate(({clipboard})=>clipboard.readText()),/Archived entry 0[\s\S]+Archived entry 1/);
+    await question.locator(".archive-copy").click();
+    await question.getByText("Copied with source",{exact:true}).waitFor();
+    assert.doesNotMatch(await app.evaluate(({clipboard})=>clipboard.readText()),/Archived entry 1/);
     await reader.press("Escape");
     assert.ok(await preview.evaluate(button=>document.activeElement===button));
     assert.equal(await chat.evaluate(el=>el.scrollTop),positionBefore);
@@ -310,6 +319,8 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.ok(await page.locator("#sideClearMatch").isHidden());
     assert.ok(await page.locator("#sideResetFilters").isVisible());
     await filters.click();
+    assert.ok(await page.locator("#sideClearApplied").isVisible());
+    assert.ok(await page.locator("#sideAppliedFilters").evaluate(row=>row.scrollWidth<=row.clientWidth));
     await page.getByRole("button",{name:"Remove CodeFactory replies filter"}).click();
     assert.ok(await source.isHidden());
     assert.equal(await page.locator("#sideChatMatch").inputValue(),"all");

@@ -140,8 +140,9 @@ function createDraftBrowser(by,api,storage,showComposer) {
     prompt.scrollTop=top;
   }
   // The host can finish switching before the renderer receives the saved
-  // conversation. Never apply the edit to a different or dismissed draft.
-  async function resumePromptEdit(row,targetId,hit) {
+  // conversation. Both prompt edits and text selections must wait for the
+  // destination composer. Restoring it after setting the range clears it.
+  async function resumeLocalMatch(row,targetId,hit) {
     const owner=preview.open ? preview : dialog;
     const stop=new AbortController();
     const {signal}=stop;
@@ -150,7 +151,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
     try {
       await api.resumeDraft(targetId,hit);
       if (!owner.open || signal.aborted) return false;
-      if (!window.promptEdits.ready(row.key)) {
+      const ready=()=>row.sessionId || row.edit ? window.promptEdits.ready(row.key) : currentKey===row.key;
+      if (!ready()) {
         (preview.open ? by("draftPreviewStatus") : status).textContent="Opening conversation…";
         await new Promise(resolve=>{
           timer=setTimeout(resolve,10000);
@@ -161,6 +163,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
         });
       }
       if (!owner.open || signal.aborted) return false;
+      if (!ready()) throw Error("The draft is not ready. Reopen Drafts and try again.");
+      if (!row.edit) return true;
       if (!window.promptEdits.resume(row.key,row.edit.index))
         throw Error("This edit is unavailable. Reopen Drafts and try again.");
       if (row.alternate) by("swapPromptVersion").click();
@@ -981,12 +985,14 @@ function createDraftBrowser(by,api,storage,showComposer) {
           if (i) files.append(", ");
           const hit=needle && matchesFile(file);
           let label=file.name;
-          if (hit && file.path) {
-            const peers=rows.flatMap(row=>row.files).map(item=>item.path).filter(path=>path && path!==file.path);
-            const parts=file.path.split("/");
+          const duplicateName=row.files.some(other=>other!==file && other.name===file.name);
+          if ((hit || duplicateName) && file.path) {
+            const peers=(hit ? rows.flatMap(row=>row.files) : row.files)
+              .map(item=>item.path).filter(path=>path && path!==file.path).map(path=>path.replaceAll("\\","/"));
+            const parts=file.path.split(/[\\/]/);
             for (let i=1;i<=parts.length;i++) {
               label=parts.slice(-i).join("/");
-              if (matchesFile({name:label}) && !peers.some(path=>path===label || path.endsWith("/"+label))) break;
+              if ((!hit || matchesFile({name:label})) && !peers.some(path=>path===label || path.endsWith("/"+label))) break;
             }
           }
           const part=text("bdi",label,hit ? pattern(fileNeedle) : "");
@@ -997,7 +1003,19 @@ function createDraftBrowser(by,api,storage,showComposer) {
         else {
           attachments=document.createElement("details");
           attachments.className="draft-attachments";
-          attachments.append(text("summary",row.files.length+(row.files.length===1 ? " attachment" : " attachments")),files);
+          // Match the composer's estimated largest file when available.
+          // Parked drafts have only filenames, in their original order.
+          const active=!row.remote && row.key===currentKey && by("draftFileNames").textContent;
+          const file=row.files.find(item=>item.name===active) || row.files[0];
+          const summary=document.createElement("summary");
+          const suffix=file.name.lastIndexOf(".");
+          const split=suffix>0 ? suffix : file.name.length;
+          const name=text("bdi",file.name.slice(0,split));
+          summary.title=file.path || file.name;
+          const caption=document.createElement("span");
+          caption.append(name,text("small",file.name.slice(split)+(row.files.length>1 ? " +"+(row.files.length-1) : "")));
+          summary.append(caption);
+          attachments.append(summary,files);
         }
       }
       const open=async()=>{
@@ -1008,8 +1026,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
             found ? {start:index,text:found[0]} : undefined;
           // A different tab can open Drafts before this tab gets a close event.
           if (target.remote) await rememberView();
-          if (row.edit && !row.remote) {
-            if (!await resumePromptEdit(row,target.targetId,hit)) return;
+          if (!target.remote && (row.edit || hit)) {
+            if (!await resumeLocalMatch(row,target.targetId,hit)) return;
           } else await api.resumeDraft(target.targetId,hit);
           if (preview.open) preview.close();
           if (by("tabSwitcher").open) by("tabSwitcher").close();

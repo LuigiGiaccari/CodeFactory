@@ -115,9 +115,14 @@ document.addEventListener("DOMContentLoaded", () => {
     };
   }
   notesLink("installedNotes",window.codefactory.currentVersion);
+  // Never show an older build’s bundled notes under a newer version.
+  const highlights=document.getElementById("installedHighlights");
+  const hasNotes=highlights.dataset.version===currentVersion && highlights.childElementCount>0;
+  highlights.hidden=!hasNotes;
   let waitingForRestart = false;
   function renderUpdate(state) {
     if (!state) return;
+    highlights.hidden=!hasNotes || !["idle","current"].includes(state.phase);
     const checked=document.getElementById("updateChecked");
     checked.hidden=!Number.isFinite(state.checkedAt);
     if (!checked.hidden) checked.textContent="Last checked "+new Date(state.checkedAt).toLocaleString();

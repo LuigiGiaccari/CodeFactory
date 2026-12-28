@@ -25,6 +25,7 @@
   by("scheduleZone").title=zone;
   by("scheduleZone").textContent=new Intl.DateTimeFormat(undefined,{timeZoneName:"short"}).formatToParts(new Date())
     .find(part=>part.type==="timeZoneName")?.value || "Local";
+  by("emptyScheduleZone").textContent=zone+" · ";
   let previousRuns=2;
   const fields=by("workspaceScheduleFields"), conflicts=by("workspaceScheduleConflicts");
   const unsaved=by("scheduleUnsaved"), apply=by("scheduleApply");
@@ -121,7 +122,6 @@
   const expandedStarts=()=>otherStarts().flatMap(row=>datesFor(row).map((nextAt,index)=>({...row,nextAt,run:index+1})));
   const distanceLabel=(a,b)=>Math.abs(a-b)<1000 ? "same time" : Math.abs(a-b)%60000===0 ?
     Math.abs(a-b)/60000+" min apart" : Math.round(Math.abs(a-b)/1000)+" sec apart";
-  gapChoice.onchange=updatePreview;
   const otherStarts=()=>(latest?.rows || []).filter(row=>!row.paused && row.id!==selected?.id);
   const describeStart=row=>rowTitle(row)+" · "+row.label+" · Run "+row.run+" · "+clockTime(new Date(row.nextAt));
   // Each pair excludes an interval of possible offsets for a fixed-period series.
@@ -226,7 +226,7 @@
     minute:"2-digit",second:"2-digit",timeZoneName:"short"});
   const dayFormat=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",year:"numeric"});
   const timeFormat=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit"});
-  const preciseTime=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",second:"2-digit"});
+  const preciseTime=new Intl.DateTimeFormat(undefined,{hour:"2-digit",minute:"2-digit",second:"2-digit"});
   const clockTime=date=>(date.getSeconds() ? preciseTime : timeFormat).format(date);
   const expandedDate=new Intl.DateTimeFormat(undefined,{weekday:"short",year:"numeric",month:"short",
     day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit",timeZoneName:"short"});
@@ -388,9 +388,19 @@
           output.append(info);
           if (!cron) output.append(timeSuggestion(freeSeriesStart(times,rows,gap),"Shift series to "));
         }
-        if (otherStarts().length) output.append(node("small",otherStarts().some(row=>!occurrences.has(row)) ?
-          "Some calendar dates were unavailable. Only the next start of those schedules was checked." :
-          "Checked up to 10 dates per series, 3 for open-ended schedules."));
+        const others=otherStarts();
+        if (others.length) {
+          const incomplete=others.some(row=>!occurrences.has(row));
+          const clear=!conflicts.length && by("scheduleOverlap").hidden;
+          const checked=node("details","");
+          checked.className="schedule-check";
+          const result=clear ? (gap ? "No gap conflicts found" : "No overlaps found") : "Timing conflict";
+          checked.append(node("summary",result+(incomplete ? " · Partial check" : "")),incomplete ?
+            "Some calendar dates were unavailable. Only the next start of those schedules was checked." :
+            "Checked up to 10 dates per series, 3 for open-ended schedules.");
+          checked.open=incomplete;
+          output.append(checked);
+        }
       }
     } catch {
       if (previewTokens.get(output)===token) output.textContent=summary+"\nCould not preview these calendar dates.";
@@ -433,7 +443,13 @@
         time.textContent=minutes<1 ? "Due now" : delay+" late";
         label=minutes<1 ? "Due now" : "Overdue by "+delay;
       } else {
-        time.textContent=clockTime(due);
+        const parts=preciseTime.formatToParts(due);
+        time.replaceChildren(...parts.map(({type,value},i)=>{
+          if (type!=="second" && !(type==="literal" && parts[i+1]?.type==="second")) return value;
+          const part=node("span",value);
+          part.className="agenda-seconds";
+          return part;
+        }));
       }
       time.setAttribute("aria-label",(label || time.textContent.replace("\n"," "))+" · "+time.title);
       const state=row.dataset.readiness, badge=row.querySelector(".agenda-readiness");
@@ -716,9 +732,10 @@
     meta.className="agenda-meta";
     meta.append(location,node("small",count+repeat));
     details.append(title,prompt,toggle,meta);
-    const consequence=node("small",(row.heldForReview ? "Held for inspection. " : "")+"Run now sends once when idle and skips other missed times.");
+    const effect=row.readiness==="closed" ? "Opens the chat and sends once when idle." :
+      row.readiness==="busy" ? "Waits for the active turn, then sends once." : "Sends once when idle.";
+    const consequence=node("small",(row.heldForReview ? "Held for inspection. " : "")+effect+" Skips other missed runs.");
     consequence.className="agenda-consequence";
-    details.append(consequence);
     if (row.cron) {
       const rule=recurrence(row.cron);
       rule.open=!!previous?.querySelector(".agenda-cron[open]");
@@ -747,6 +764,7 @@
     run.dataset.action="run";
     run.dataset.due="true";
     run.title=consequence.textContent;
+    run.setAttribute("aria-description",run.title);
     const navigate=async action=>{
       if (saving) return;
       saving=dialog.inert=true;
@@ -801,7 +819,10 @@
     menu.append(cancel);
     const actions=document.createElement("div");
     actions.className="agenda-actions";
-    actions.append(open,run,...snoozeControls(row),editButton,more,menu);
+    const delivery=document.createElement("div");
+    delivery.className="agenda-delivery";
+    delivery.append(run,consequence);
+    actions.append(delivery,open,...snoozeControls(row),editButton,more,menu);
     li.append(timing,details,actions);
     return li;
   }
@@ -1190,7 +1211,10 @@
       const partial=by("workspaceScheduleUnavailable");
       partial.hidden=!unavailable.length;
       partial.querySelector("ul").replaceChildren(...unavailable.map(label=>node("li",label)));
-      const empty=scope.length ? "No matches for these filters" : attention ? "No follow-ups need attention" : overdue ? "No overdue follow-ups" : unavailable.length ? "No follow-ups" : "No scheduled follow-ups";
+      const filtered=!!(raw || activeFilters || attention || overdue);
+      setEmptyAgenda(!rows.length && !unavailable.length && !filtered);
+      by("scheduleClearFilters").hidden=!!shown.length || !filtered;
+      const empty=scope.length || (filtered && !attention && !overdue) ? "No matches for these filters" : attention ? "No follow-ups need attention" : overdue ? "No overdue follow-ups" : unavailable.length ? "No follow-ups" : "No scheduled follow-ups";
       const suffix=unavailable.length ? " found in available conversations." : ".";
       status.textContent=[message,!shown.length && !pausedConflict && empty+suffix].filter(Boolean).join(" ");
       if (clock && any && rows.some(row=>row.remaining===null)) status.append(" Showing up to 3 dates per open-ended schedule.");
@@ -1302,7 +1326,17 @@
   const destinationObserver=new MutationObserver(()=>{ if (dialog.open) updateDestination(); });
   destinationObserver.observe(manage,{attributes:true,attributeFilter:["hidden","disabled","data-has-schedule"]});
   destinationObserver.observe(by("conversationTitle"),{childList:true});
+  function setEmptyAgenda(empty) {
+    if (dialog.classList.contains("empty-agenda")===empty) return;
+    dialog.classList.toggle("empty-agenda",empty);
+    if (empty) {
+      by("workspaceScheduleHelp").append(refresh);
+      if (document.activeElement===query || document.activeElement===filter) create.focus();
+    } else filter.closest("label").after(refresh);
+  }
   function openAgenda(scope) {
+    setEmptyAgenda(false);
+    by("scheduleClearFilters").hidden=true;
     latest=undefined;
     conflict.hidden=true;
     // Undo belongs to this window, even after the agenda closes.
@@ -1331,6 +1365,14 @@
     if (manage.hidden || manage.disabled) return;
     dialog.close();
     manage.click();
+  };
+  by("scheduleClearFilters").onclick=()=>{
+    query.value=project.value=from.value=to.value="";
+    by("scheduleOccurrence").value="next";
+    state.value=filter.value="all";
+    showFilters(false);
+    renderRows();
+    (dialog.classList.contains("empty-agenda") ? create : query).focus();
   };
   by("scheduleReset").onclick=()=>{from.value=to.value="";renderRows();};
   from.oninput=to.oninput=by("scheduleOccurrence").onchange=query.oninput=state.onchange=project.onchange=()=>{
