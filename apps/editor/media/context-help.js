@@ -94,11 +94,13 @@
   document.addEventListener("focusin", event => {
     const target = helpTarget(event.target);
     if (!target?.matches(":focus-visible")) return close();
-    // A closing popover restores focus synchronously. Chromium disallows
-    // opening the help popover until that operation has finished.
-    queueMicrotask(() => {
+    // Focus can change while a menu is opening or closing. Chromium may
+    // run microtasks before the popover transition has finished. Wait for
+    // the next task and let another focus change cancel this request.
+    clearTimeout(timer);
+    timer=setTimeout(() => {
       if (target.matches(":focus-visible")) show(target);
-    });
+    },0);
   });
   document.addEventListener("focusout", close);
   document.addEventListener("pointerdown", event => { if (event.target !== tip) close(); }, true);
