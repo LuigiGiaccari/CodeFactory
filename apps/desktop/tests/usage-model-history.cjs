@@ -104,7 +104,9 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await comparison.getByRole("button",{name:"Expand comparison"}).click();
   await comparison.getByRole("button",{name:"% vs pinned"}).click();
   assert.equal(await comparison.locator(".relative").count(),3);
+  await comparison.locator("summary").filter({hasText:"Copy"}).click();
   assert.ok(await comparison.getByRole("button",{name:"Copy comparison"}).isVisible());
+  assert.ok(await comparison.getByRole("button",{name:"Copy all metrics"}).isVisible());
   await section.locator("#locatePinned").filter({hasText:"#370"}).waitFor();
   await section.locator("#locatePinned").click();
   await labels.locator(".pinned.failed").waitFor();
@@ -115,7 +117,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.match(await section.locator("#comparedCallName").textContent(),/Pin a call first/);
   await section.locator("#singleCallExport").check();
   assert.equal(await section.locator("#exportCallRows").textContent(),"1 row · #271 · success");
-  assert.equal(await section.locator("#singleCallName").textContent(),"Selected call #271");
+  assert.equal(await section.locator("#singleCallName").textContent(),"Current call #271 (1)");
   assert.ok(await section.locator("#exportCallScope").isHidden());
   await page.keyboard.press("Escape");
   await labels.getByText("#271",{exact:true}).waitFor();

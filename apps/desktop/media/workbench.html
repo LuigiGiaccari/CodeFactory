@@ -107,11 +107,11 @@
   <span id="tabEmpty" role="status" hidden>No matching tabs.</span>
   <div class="tab-close-tools">
     <button id="tabParked" type="button" hidden>Open drafts</button>
-    <button id="closeSelectedTab" type="button" aria-keyshortcuts="Control+Shift+Delete" aria-describedby="tabCloseReason">Close selected <kbd>Ctrl+Shift+Delete</kbd></button>
+    <button id="closeSelectedTab" type="button" aria-keyshortcuts="Control+Shift+Delete">Close selected <kbd>Ctrl+Shift+Delete</kbd></button>
+    <div id="tabCloseReason" role="status"></div>
     <button id="closeFinishedTabs" type="button" aria-haspopup="dialog">Close finished tabs…</button>
     <button id="reviewMatchedTabs" type="button" hidden>Review matching tabs</button>
   </div>
-  <div id="tabCloseReason" role="status"></div>
   <button id="reopenConversationTab" type="button" aria-keyshortcuts="Control+Shift+T" hidden>Reopen closed chat <kbd aria-hidden="true">Ctrl+Shift+T</kbd></button>
 </dialog>
 <dialog id="finishedTabsDialog" aria-labelledby="finishedTabsHeading" aria-describedby="finishedTabsHelp">
@@ -801,8 +801,8 @@
           <p id="memoryIntro" hidden></p>
           <button type="button" id="memoryNew">New note</button>
           <div id="memoryChoices" hidden>
-            <button type="button" id="memoryPersonal"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="6" r="3"/><path d="M4 17v-2a6 5 0 0 1 12 0v2"/></svg><span>Personal</span></button>
-            <button type="button" id="memoryProjectDraft"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg><span></span></button>
+            <button type="button" id="memoryPersonal"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="6" r="3"/><path d="M4 17v-2a6 5 0 0 1 12 0v2"/></svg><span>Add personal note</span><small></small></button>
+            <button type="button" id="memoryProjectDraft"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg><span></span><small></small></button>
           </div>
         </div>
         <input id="memoryQuery" type="search" aria-label="Search notes" placeholder="All words or &quot;exact phrase&quot;" title="Search the full note. Use quotes for an exact phrase.">
@@ -1190,7 +1190,7 @@
   </select>
   <div class="resource-tools">
     <button id="resourceUndo" type="button" hidden>Undo switches</button>
-    <button id="resourceClear" type="button" hidden>Clear filters</button>
+    <button id="resourceClear" type="button" hidden>Clear filters to change all</button>
     <button id="resourceChanges" type="button" hidden></button>
     <button id="resourceInactive" type="button" hidden></button>
     <button id="resourceEnable" type="button" hidden></button>
@@ -1229,11 +1229,11 @@
   <button type="button" id="resetSample" hidden>Reset sample</button>
   <details id="modelLimits"><summary id="modelLimitHeading">Minimum token limits</summary>
     <label>Usable input <input type="text" id="modelMinInput" size="6" placeholder="e.g. 64K"></label>
-    <label>Reply <input type="text" id="modelMinReply" size="6" placeholder="e.g. 4K"></label>
+    <label>Minimum reply capacity <input type="text" id="modelMinReply" size="6" placeholder="e.g. 4K"></label>
     <small id="modelLimitStatus" role="status"></small>
       <div id="modelSample"><strong>Sample cost</strong>
         <label>Input tokens <input id="sampleInput" type="number" min="0" max="1000000000" placeholder="10000"></label>
-        <label>Reply tokens <input id="sampleOutput" type="number" min="0" max="1000000000" placeholder="1000"></label>
+        <label>Sample reply <input id="sampleOutput" type="number" min="0" max="1000000000" placeholder="1000"></label>
         <small role="status" id="sampleStatus"></small>
       </div>
   </details>
@@ -1244,9 +1244,8 @@
   </div>
   <div class="model-footer">
     <span id="estimateProblem" role="status" hidden></span><button type="button" id="clearEstimate" hidden>Clear estimate</button>
-    <label id="replyEstimateLabel" hidden>Estimate reply
+    <label id="replyEstimateLabel" hidden>Expected reply for this draft
       <input id="replyEstimate" type="number" aria-describedby="estimateProblem" min="1" max="10000000" step="1" placeholder="Optional" title="Estimated reply tokens for comparing costs only. Does not change the response limit.">
-      tokens
     </label>
   </div>
 </template>

@@ -259,13 +259,16 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await page.locator("#promptReplaceAll").innerText(),"No changes");
     assert.ok(await page.locator("#promptReplaceAll").isDisabled());
     await page.locator("#promptReplacement").fill("");
-    assert.equal(await page.locator("#promptReplace").textContent(),"Delete one");
+    assert.equal(await page.locator("#promptReplace").textContent(),"Delete match");
+    assert.equal(await page.locator("#promptPreview").textContent(),"Preview deletion");
     assert.equal(await page.locator("#promptReplaceAll").textContent(),"Delete all (2)");
     await page.locator("#promptPreview").click();
     assert.ok(await page.locator("#promptReplaceAll").isVisible());
     assert.equal(await prompt.inputValue(),ports);
     await page.locator("#promptPreview").click();
     await page.locator("#promptReplacement").fill("socket");
+    assert.equal(await page.locator("#promptPreview").textContent(),"Preview");
+    assert.equal(await page.locator("#promptReplace").textContent(),"Replace match");
     await page.locator("#promptPreview").click();
     assert.equal(await page.locator("#promptChanges input").count(),2);
     await page.locator("#promptChanges input").first().uncheck();
@@ -358,6 +361,12 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
       assert.equal(await match.innerText(),"1 of 1");
       await page.locator("#promptUndoReplace").click();
       assert.equal(await prompt.inputValue(),sample);
+      if (width===460) {
+        assert.ok(await replaceAll.isHidden(),"Compact mode groups bulk actions inside Preview");
+        await page.locator("#promptPreview").click();
+        assert.equal(await page.locator("#promptChanges input").count(),2);
+      }
+      assert.ok(await replaceAll.isVisible());
       assert.equal(await replaceAll.innerText(),"Replace all (2)");
       await replaceAll.click();
       assert.equal(await prompt.inputValue(),sample.replaceAll("draft","$1 text"));

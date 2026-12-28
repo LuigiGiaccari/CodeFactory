@@ -105,7 +105,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     preview.replaceChildren();
     const row=by("historyOption-"+selected);
     if (row?.hasAttribute("data-difference")) {
-      const begin=+row.dataset.difference, end=begin+row.lastElementChild.textContent.length;
+      const begin=+row.dataset.difference, end=begin+row.querySelector("strong").textContent.length;
       const word=document.createElement("strong");
       word.textContent=value.slice(begin,end);
       preview.append(value.slice(0,begin),word,value.slice(end));
@@ -346,7 +346,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
       source.options[0].textContent=message.truncated ? "Reply · first 200,000 characters" : "Reply";
       showPreview();
     }
-    markdownReply(reply,{interactiveLinks:false,headingOffset:2,decorateCell:decorateDesktopVerdict}).append(message.reply,true);
+    markdownReply(reply,{interactiveLinks:false,headingOffset:2,decorateCell:decorateDesktopCell}).append(message.reply,true);
     notice.textContent=message.truncated ? "Preview limited to the first 200,000 characters." : "";
     if (scan) {
       const walker=document.createTreeWalker(reply,NodeFilter.SHOW_TEXT);
@@ -557,10 +557,19 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
         visible.splice(start,0,caption);
         for (let i=start;i<end;i++) {
           const word=document.createElement("strong"), row=rows[i];
-          word.textContent=values[i].slice(before.length,values[i].length-after.length);
+          const value=values[i].slice(before.length,values[i].length-after.length);
+          const context=/^\d+[.,?!]?$/u.test(value) && before.match(/\S+\s+$/u)?.[0];
+          const snippet=row.lastElementChild, number=row.firstElementChild;
           row.dataset.difference=before.length;
-          row.setAttribute("aria-label",row.firstElementChild.textContent+" "+values[i]);
-          row.lastElementChild.replaceChildren(word);
+          if (context && context.length<=40) {
+            number.textContent=number.textContent.replace(/^#/,"Turn ");
+            row.dataset.numericDifference="";
+          }
+          row.setAttribute("aria-label",number.textContent+" "+values[i]);
+          snippet.replaceChildren();
+          if (row.hasAttribute("data-numeric-difference")) appendSearchHighlights(snippet,context,pattern);
+          appendSearchHighlights(word,value,pattern);
+          snippet.append(word);
         }
       }
     }

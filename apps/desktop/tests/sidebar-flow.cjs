@@ -126,8 +126,13 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
       await queueChip.filter({hasText:label}).waitFor();
       await queryField.fill("sample");
     };
-    const unreadTab = page.getByRole("tab",{name:"A second workspace conversation · Completed · Unread reply",exact:true});
+    const pendingTab = status=>page.getByRole("tab",{
+      name:"A second workspace conversation · "+status+" · Needs review",exact:true
+    });
+    const unreadTab = pendingTab("Completed · Unread reply");
     await unreadTab.locator('[data-status="complete"]').waitFor({state:"attached"});
+    assert.equal(await unreadTab.locator("..").locator(".review-marker").getAttribute("aria-hidden"),"true",
+      "The tab name already announces the review state");
     assert.ok(await unreadTab.locator('[data-status="complete"]').isHidden(),"The unread dot replaces the routine check");
     const status = control => control.evaluate(button=>{
       const icon=button.querySelector(".side-status-icon");
@@ -189,6 +194,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
       .locator('[data-label="Reply read"]').waitFor({state:"attached"});
     await focusTab(app,page);
     await page.locator("#sideUnreadEmpty").waitFor();
+    await pendingTab("Reply read").waitFor();
     await unreadFilter.click();
     await clickTool(page,"#reviewActivity");
     await review.locator(".attention-review").nth(1).waitFor();

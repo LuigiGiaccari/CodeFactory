@@ -250,7 +250,8 @@ function createPromptFind(by,pastes,links) {
     all.disabled=disabled || !review.hidden || !selected || delta*selected>room;
     const deleting=!replacement.value && matches.length;
     row.toggleAttribute("data-delete",!!deleting);
-    replace.textContent=deleting ? "Delete one" : "Replace match";
+    replace.textContent=deleting ? "Delete match" : "Replace match";
+    preview.textContent=deleting ? "Preview deletion" : "Preview";
     all.textContent=matches.length && unchanged.size===matches.length ? "No changes" :
       deleting ? (excluded.size ? "Delete selected" : "Delete all")+" ("+selected+")" :
       (excluded.size || unchanged.size ? "Replace selected" : "Replace all")+(matches.length ? " ("+selected+")" : "");

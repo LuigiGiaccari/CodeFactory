@@ -33,14 +33,18 @@ function actPermissionControls(by, post) {
     const title=document.createElement("summary");
     title.textContent="Compare this chat and defaults";
     compare.append(title,document.createElement("table"));
-    status.before(compare);
+    fields.after(compare);
     compare.ontoggle=()=>{
-      if (compare.open) {
-        dialog.removeAttribute("data-review");
-        const compact=by("reviewPermissions");
-        if (compact) compact.textContent="Review changes";
-      }
       title.textContent=compare.open?"Back to permission settings":"Compare this chat and defaults";
+      if (!compare.open) return;
+      dialog.removeAttribute("data-review");
+      const compact=by("reviewPermissions");
+      if (compact) compact.textContent="Review changes";
+      // Keep column labels visible whenever the whole table fits beside the fixed footer.
+      const first=compare.querySelector("tr[data-difference]") || compare.querySelector("tr:nth-child(2)");
+      const body=compare.closest(".decision-body");
+      const target=body && compare.offsetHeight>body.clientHeight && first ? first : compare;
+      target.scrollIntoView({block:"nearest"});
     };
   }
   function reviewScopes() {
@@ -55,6 +59,8 @@ function actPermissionControls(by, post) {
     const policy=auto=>auto?"Auto":"Ask";
     for (const [key,input] of categories) {
       const row=table.insertRow();
+      const current=edits.get("conversation") || settings.current, defaults=edits.get("defaults") || settings.defaults;
+      row.toggleAttribute("data-difference",current[key]!==defaults[key]);
       row.insertCell().textContent=by(input.id+"Label").textContent;
       for (const [id,saved] of [["conversation",settings.current],["defaults",settings.defaults]]) {
         const cell=row.insertCell(), proposal=edits.get(id);

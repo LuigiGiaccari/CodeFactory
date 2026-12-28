@@ -163,6 +163,7 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   assert.equal(await result.locator("span mark").innerText(),"unfinished next message");
   assert.equal(await result.count(),1);
   assert.ok(await result.locator("time[datetime]").isVisible());
+  assert.equal(await result.locator(".draft-resume").innerText(),"Resume");
   assert.equal(await result.locator("span").evaluate(el=>getComputedStyle(el).webkitLineClamp),"2");
   assert.ok(await result.evaluate(el=>el.firstElementChild.matches("span") && !!el.querySelector(".draft-storage time")),
     "Show draft text before the destination and group its timestamp with its saved state");

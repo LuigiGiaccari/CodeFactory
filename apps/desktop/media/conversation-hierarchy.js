@@ -111,12 +111,20 @@ function chatSearchPreviews(groups) {
   const signature=({snippet})=>[snippet.prefix,snippet.match,snippet.suffix].join("").trim().replace(/\s+/g," ").toLowerCase();
   for (const group of groups)
     for (const text of new Set(group.matches.map(signature))) uses.set(text,(uses.get(text)||0)+1);
+  let previous, run;
   for (const group of groups) {
-    if (!group.matches.length) continue;
+    if (!group.matches.length) { previous=run=undefined; continue; }
     const score=hit=>hit.snippet.exactPhrase ? 0 : uses.get(signature(hit))+(shown.has(signature(hit)) ? groups.length : 0);
     const hit=group.matches.reduce((best,next)=>score(next)<score(best) ? next : best);
     const key=signature(hit);
-    previews.set(group,{hit,repeated:uses.get(key)>1,shared:shown.has(key)});
+    // Share an excerpt only with adjacent results from the same speaker
+    // and workspace. A distant match must still introduce its own context.
+    const identity=JSON.stringify([group.projectId,group.folder,group.treeId,!!group.archived,hit.role,!!hit.snippet.exchange,key]);
+    const shared=identity===run;
+    if (shared && !previous.shared) previous.startsRun=true;
+    previous={hit,repeated:uses.get(key)>1,shared};
+    previews.set(group,previous);
+    run=identity;
     shown.add(key);
   }
   return previews;
@@ -955,6 +963,22 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
   }
   let attentionSignature;
   const archive = by("sideArchive"), archiveRows = by("sideArchiveRows");
+  archive.addEventListener("toggle",()=>{
+    archive.style.paddingBlockEnd="";
+    const first=archiveRows.firstElementChild;
+    if (!archive.open || !first) return;
+    const scroller=by("sideHierarchy"), heading=by("workspaceProjectTools");
+    const bounds=scroller.getBoundingClientRect();
+    const bottom=first.getBoundingClientRect().bottom;
+    if (bottom>bounds.bottom) scroller.scrollTop+=Math.ceil(bottom-bounds.bottom);
+    // Snap only this automatic reveal. Manual scrolling stays unrestricted.
+    const tools=heading.getBoundingClientRect();
+    if (tools.top<bounds.top && tools.bottom>bounds.top) {
+      const shift=Math.ceil(tools.bottom-bounds.top);
+      archive.style.paddingBlockEnd=shift+"px";
+      scroller.scrollTop+=shift;
+    }
+  });
   let archiveSignature;
   function renderArchive(rows = []) {
     archive.hidden = !rows.length;
@@ -1897,7 +1921,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       const result=await api.organizeConversation({...target,action:"previewResult"});
       if (!active()) return;
       reply.replaceChildren();
-      markdownReply(reply,{interactiveLinks:false,headingOffset:2,decorateCell:decorateDesktopVerdict}).append(result.reply || "No final reply was saved.",true);
+      markdownReply(reply,{interactiveLinks:false,headingOffset:2,decorateCell:decorateDesktopCell}).append(result.reply || "No final reply was saved.",true);
       if (result.truncated) reply.append("… Open chat for the full reply.");
       files.textContent=result.fileCount+(result.fileCount===1 ? " file changed" : " files changed");
       files.disabled=!result.fileCount;

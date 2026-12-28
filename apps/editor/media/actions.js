@@ -1304,7 +1304,7 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
   function offer() {
     if (blocked || !enabled || !key || dismissed || request || (prompt.value && !(insert && sessionId))) return;
     if (!sessionId) {
-      if (!ghost) ghost=starters[mode] || starters.act;
+      if (!generated) ghost=(preview && by("attachmentMessageHint")?.dataset?.change) || starters[mode] || starters.act;
       draw(); return;
     }
     if (cached?.dismissed) return;
@@ -2232,7 +2232,10 @@ function conversationActions(by,post,mailStore) {
     const panel=by("mailSent");
     by("sentTools").hidden=panel.hidden=!show;
     by("mailBack").hidden=true;
-    by("mailSentToggle").textContent=show?"Inbox":"Sent";
+    if (inboxFirst) {
+      by("mailSentToggle").setAttribute("aria-pressed",String(show));
+      by("mailInboxToggle").setAttribute("aria-pressed",String(!show));
+    } else by("mailSentToggle").textContent=show?"Inbox":"Sent";
     if (!show) return;
     panel.replaceChildren();
     const records=mailStore.sent(mailOwner);
@@ -2293,7 +2296,8 @@ function conversationActions(by,post,mailStore) {
     details.append(summary,reply.text || "This message is no longer available.");
     return details;
   }
-  click("mailSentToggle",()=>showSent(by("mailSent").hidden));
+  if (inboxFirst) click("mailInboxToggle",()=>showSent(false));
+  click("mailSentToggle",()=>showSent(inboxFirst || by("mailSent").hidden));
   click("mailFresh",()=>{
     if (pendingMail) return;
     // Keep an unaddressed draft separately when starting another blank message.

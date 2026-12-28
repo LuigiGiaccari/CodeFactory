@@ -62,6 +62,8 @@ exports.verify=async ({app,page,workspace,openReview,send,waitIdle})=>{
     assert.equal(await second.locator(".turn-job-toggle").getAttribute("aria-expanded"),"false");
     assert.ok((await first.boundingBox()).height>compact.height);
     assert.equal(await command.innerText(),"node job-links.cjs first "+"long-argument-".repeat(18));
+    assert.equal(await command.locator("span").nth(1).textContent(),"job-links.cjs",
+      "Keep a hyphenated target intact while displaying a long command");
     assert.ok(await first.locator(".turn-job-preview").isVisible());
     assert.equal(await require("./capture-copy.cjs")(app,async()=>{
       await first.getByRole("button",{name:"Copy command"}).click();

@@ -1,6 +1,13 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {diffJumpPair,diffJumpLine,diffPattern,diffLineSpan,diffGap,readerChangeMarks,diffChipNames,changedFolders}=require("../media/project-diffs.js");
+const {changedLineLabel,diffJumpPair,diffJumpLine,diffPattern,diffLineSpan,diffGap,readerChangeMarks,diffChipNames,changedFolders}=require("../media/project-diffs.js");
+
+test("jump headings distinguish edits from context and use the correct side for deletions",()=>{
+  assert.equal(changedLineLabel(["@@ -24,4 +24,4 @@"," a"," b"," c","-old","+new"]),"Line 27");
+  assert.equal(changedLineLabel(["@@ -3,0 +4,2 @@","+one","+two"]),"Lines 4–5");
+  assert.equal(changedLineLabel(["@@ -12,2 +8,1 @@"," same","-gone"]),"Removed · Line 13");
+  assert.equal(changedLineLabel(["Binary files differ"]),"");
+});
 
 test("diff chips name the affected lines, preserve duplicate paths and leave raw labels untouched",()=>{
   const items=[

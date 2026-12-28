@@ -650,9 +650,13 @@ function gitReviewControls(by,post,appendFinding,desktop) {
             if (state in totals) totals[state]++;
           }
           const checked=totals.included+totals.partial+totals.deferred;
-          const summary=[checked+" of "+directory.length+" selected",totals.included+" ready",
-            totals.partial && totals.partial+" partial",totals.deferred && totals.deferred+" deferred",
-            directory.length>group.length && group.length+" visible"].filter(Boolean).join(" · ");
+          const hidden=directory.filter(row=>row.label.hidden);
+          const hiddenChecked=hidden.filter(row=>row.input.checked).length;
+          const summary=[directory.length>group.length && group.length+" here",
+            hiddenChecked && hiddenChecked+" selected outside filter",
+            (directory.length>group.length ? "Folder · " : "")+checked+" of "+directory.length+" selected",
+            totals.included+" ready",totals.partial && totals.partial+" partial",
+            totals.deferred && totals.deferred+" deferred"].filter(Boolean).join(" · ");
           // A separate heading can stick to the list without turning a click
           // on folder totals into a click on the first patch's checkbox.
           const heading=head.heading??=document.createElement("div");
@@ -1590,8 +1594,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       // Engine skipped totals also include unchecked paths and paths beyond the preview limit.
       // Only link counts that can actually be found with the corresponding filter.
       const chosen=m.files.filter(file=>file.selected);
-      const label=m.selected===1 ? " patch" : " patches";
-      summary.textContent=c.reviewed+" of "+m.selected+label+" ready";
+      summary.textContent=c.reviewed+" ready";
       const allowanceBar=by("gitReviewAllowance");
       allowanceBar.hidden=!allowance || m.inputAllowance<=0;
       if (!allowanceBar.hidden) {
@@ -1627,8 +1630,9 @@ function gitReviewControls(by,post,appendFinding,desktop) {
         };
         summary.append(" ",show);
       }
-      const remaining=allowanceBar.hidden ? "" : " · ~"+Math.max(0,m.inputAllowance-m.tokens).toLocaleString()+" free";
-      by("gitReviewIncluded").textContent=estimate+remaining;
+      if (!allowanceBar.hidden) more.textContent=estimate+" · "+more.textContent;
+      by("gitReviewIncluded").textContent=allowanceBar.hidden ? estimate :
+        "~"+Math.max(0,m.inputAllowance-m.tokens).toLocaleString()+" tokens free";
       limits.title=[help,m.resolved].filter(Boolean).join(" ");
     } else {
       summary.textContent=m.selected+" selected · "+estimate;
@@ -2216,6 +2220,10 @@ function inferenceHistory(by,desktop) {
       for (const text of fields) {
         const cell=document.createElement(heading ? "strong" : "span");
         cell.textContent=text;
+        if (desktop && name==="Model" && [1,2].includes(comparison.children.length%4)) {
+          cell.title=text;
+          cell.tabIndex=0;
+        }
         if (desktop && !heading && comparison.children.length%4===3) {
           cell.className=percentage && difference!=="Unknown" ? "numeric-change" : "category-change";
           if (difference==="—") cell.setAttribute("aria-label","Unchanged");
@@ -2362,11 +2370,22 @@ function inferenceHistory(by,desktop) {
       }
       comparison.firstElementChild.replaceChildren(toggleFold());
       comparison.children[1].append(pin);
-      actions.append(swap,toggle,copy,all,tokens);
+      const copies=document.createElement("details"), title=document.createElement("summary");
+      title.textContent="Copy";
+      copies.append(title,copy,all);
+      actions.append(swap,toggle,tokens,copies);
       const summary=document.createElement("div");
       summary.className="comparison-summary";
       summary.textContent="Pinned #"+baseline.index+" → Selected #"+call.index+" · Tokens "+
         delta(numericTokens(baseline),numericTokens(call));
+      const restore=document.createElement("button");
+      restore.type="button";
+      restore.textContent="All metrics";
+      restore.onclick=()=>{
+        comparison.classList.add("metrics-open");
+        comparison.querySelector(".comparison-fold")?.focus();
+      };
+      summary.append(" ",restore);
       comparison.append(actions,summary);
     }
     const outside=outsideFilter(baseline);
@@ -3239,9 +3258,9 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     by("exportCallScope").textContent=scope;
     const count=history.matchingCalls() ?? cost?.calls ?? 0;
     const {kind,index,pinned,pair,unavailable}=exportRows();
-    by("matchingCallCount").textContent=kind==="matching" ? "" : " ("+count.toLocaleString()+")";
-    by("singleCallName").textContent="Selected call"+(index ? " #"+index : "");
-    by("comparedCallName").textContent="Compared calls"+(pair ? " #"+pinned+" and #"+index :
+    by("matchingCallCount").textContent=" ("+count.toLocaleString()+")";
+    by("singleCallName").textContent="Current call"+(index ? " #"+index+" (1)" : "");
+    by("comparedCallName").textContent="Compared calls"+(pair ? " (2) #"+pinned+" and #"+index :
       !pinned ? " · Pin a call first" : " · Select a different call");
     by("exportCallScope").hidden=kind!=="matching" || unavailable;
     for (const choice of ["matching","single","compared","marked"]) by(choice+"CallExport").checked=!unavailable && kind===choice;
@@ -3276,7 +3295,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     for (const [id,label] of [["exportCallsCsv","CSV"],["exportCallsMarkdown","Markdown"]]) {
       const action=by(id);
       action.disabled=!!unavailable;
-      action.textContent=label;
+      action.textContent="Save "+label;
       action.setAttribute("aria-label","Save "+(kind==="single" ? "selected call" : kind+" calls")+" as "+label);
     }
     by("exportCallStatus").textContent="";

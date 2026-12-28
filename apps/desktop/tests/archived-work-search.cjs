@@ -225,11 +225,14 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await reader.getByText("Archived entry 111",{exact:true}).waitFor();
     assert.equal(await reader.locator("mark").count(),0);
     const earlier=reader.getByRole("button",{name:"Load earlier"});
+    assert.match(await earlier.textContent(),/31 turns left/);
+    assert.match(await pathLabel.textContent(),/Turns 32–56/);
     assert.equal(await earlier.evaluate(button=>!!button.closest(".side-heading")),true);
     const oldStart=await messages.evaluate(box=>box.firstElementChild.getBoundingClientRect().top-box.getBoundingClientRect().top);
     const firstLoaded=await messages.locator("article p").first().innerText();
     await earlier.click();
     await reader.getByText("Archived entry 12",{exact:true}).waitFor();
+    assert.match(await pathLabel.textContent(),/Turns 7–56/);
     const shift=await messages.getByText(firstLoaded,{exact:true}).evaluate(node=>node.closest("article").getBoundingClientRect().top-
       node.closest("#archiveReaderMessages").getBoundingClientRect().top);
     assert.ok(Math.abs(shift-oldStart)<2,"Prepending older messages preserves the current passage");

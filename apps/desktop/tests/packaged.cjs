@@ -288,7 +288,7 @@ async function main() {
     await page.locator("#closeInsights").click();
     await require("./application-menu.cjs")(app, page);
     await require("./composer-editor.cjs")(app,page,workspace,requests);
-    await modelPicker.verify(page, "sample answer");
+    await modelPicker.verify(page, "sample answer", {favoritesLabel:"Starred only"});
     assert.equal(requests.at(-1).model, "quick-edit");
     await insights.verify(page,async (dialog,calls) => {
       await dialog.getByLabel("Token mix model").selectOption({label:"sample"});

@@ -104,7 +104,7 @@ function createTreeMenu(by) {
     title.append(name);
     commands.replaceChildren();
     function appendItems(container,items) {
-      for (const [command,label,icon,{shortcut,disabled,children,tooltip} = {}] of items) {
+      for (const [command,label,icon,{shortcut,disabled,children,tooltip,sample} = {}] of items) {
         const button = document.createElement("button");
         button.type = "button";
         button.tabIndex = -1;
@@ -114,6 +114,15 @@ function createTreeMenu(by) {
         button.disabled = !!disabled;
         const caption = document.createElement("span");
         caption.textContent = label;
+        if (sample && container!==commands) {
+          button.setAttribute("aria-label",label);
+          caption.textContent=command==="relative" ? "Relative" : "Full";
+          const path=document.createElement("small");
+          path.textContent=sample.length>24 ? sample.slice(0,5)+"…"+sample.slice(-18) : sample;
+          path.title=sample;
+          button.setAttribute("aria-description",sample);
+          caption.append(path);
+        }
         button.append(sidebarGlyph("icon-"+icon),caption);
         if (shortcut && !disabled) {
           const key = document.createElement("kbd");

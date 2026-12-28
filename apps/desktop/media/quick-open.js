@@ -196,7 +196,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   enter.textContent="Enter";
   function showDestination(option,unavailable=false) {
     const suffix=line ? "L"+line+(endLine ? "–"+endLine : column ? ":"+column : "") : "";
-    const verb=splitRange && !line ? "Preview part" : "Open";
+    const verb=splitRange && !line ? "Preview part" : unavailable && !endColumn ? "Open file" : "Open";
     action.replaceChildren(verb,enter);
     option.append(action);
     const marker=option.querySelector("small");
@@ -379,8 +379,9 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       path+":"+start+(end>start ? "-"+end : "");
   }
   function recover(last) {
-    actions.hidden=whole.hidden=false;
-    lastLine.textContent="Go to last line";
+    actions.hidden=false;
+    whole.hidden=!endColumn;
+    lastLine.textContent="Go to line "+last;
     lastLine.hidden=!last;
     if (last) notice.textContent+=" Available lines 1–"+last+".";
     lastLine.onclick=()=>{
@@ -924,13 +925,17 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       rows.push(row);
     }
     content.replaceChildren(...rows);
+    dialog.toggleAttribute("data-short-preview",rows.length<=3 && !line && !file.hasNext && !file.truncated);
+    results.children[selected]?.scrollIntoView({block:"nearest"});
     content.style.setProperty("--line-digits",Math.max(4,String(to).length)+"ch");
     content.scrollTop=content.scrollLeft=0;
     centerTarget();
     const range=(a,b)=>a===b ? "Line "+a : "Lines "+a+"–"+b;
     const knownEnd=file.hasNext===false || (!file.hasNext && !file.truncated);
-    const position=target ? range(start,end)+(knownEnd ? " of "+last : "") : knownEnd ? range(1,last) : "";
-    const partial=from>1 || !knownEnd || to<last;
+    const selection=endLine && !endColumn && !splitRange;
+    const position=selection ? (end-start+1)+" selected"+(knownEnd ? " of "+last+" lines" : " lines") :
+      target ? range(start,end)+(knownEnd ? " of "+last : "") : knownEnd ? range(1,last) : "";
+    const partial=(from>1 || !knownEnd || to<last) && !(selection && from===start && to===end);
     notice.textContent=[position,partial && "Loaded "+range(from,to).toLowerCase(),"Read only"].filter(Boolean).join(" · ")+columnNotice;
     if (endColumn) {
       validColumns=!columnNotice;
@@ -982,6 +987,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     validColumns=false;
     const ticket=++previewVersion;
     clearTimeout(previewTimer);
+    delete dialog.dataset.shortPreview;
     heading.textContent=heading.title="";
     content.replaceChildren();
     partBar.replaceChildren();
@@ -1070,6 +1076,11 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       return;
     }
     if (endColumn && !validColumns) {input.focus();return;}
+    if (!endColumn && option.querySelector("small[data-unavailable]")) {
+      dialog.close();
+      openFile(path,undefined,undefined,undefined,option.dataset.repository,option.dataset.repositoryLabel);
+      return;
+    }
     const saved = recent[index];
     dialog.close();
     openFile(path,line,column,saved,option.dataset.repository,option.dataset.repositoryLabel,endLine,endColumn);
@@ -1207,7 +1218,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         const files = found.files || found.paths.map(path=>({path}));
         render(files,found.matchPath || query);
         status.textContent = found.truncated ? "Search limit reached. Try a more specific path." :
-          !files.length ? "No matching files." : endLine ? "Select lines "+line+"–"+endLine : "";
+          !files.length ? "No matching files." : "";
         if (columns && files.length) setPreview(true);
         if (raw!==normalized && files.length) {
           status.textContent="Resolved location · "+normalized;
