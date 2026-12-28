@@ -771,6 +771,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
   }
   apply.onclick=()=>{
     if (!loaded || locked || apply.disabled) return;
+    if (desktop && !pending()) { dialog.close(); return; }
     scanning(true);
     post("setCustomizations",{conversationKey:key,selection:{agent:chosenAgent,skills:[...chosenSkills]}});
   };
@@ -800,6 +801,15 @@ function customizationControls(by,post,estimateDraft,desktop) {
     apply.disabled=saving || !loaded || invalid.length>0;
     by("resourceSelected").textContent=(chosenSkills.size+Number(!!chosenAgent))+" selected";
     if (desktop) {
+      // Workspace switches are saved immediately. Only count changes to the chat selection.
+      const [agent,...skills]=JSON.parse(originalChoices ?? snapshot());
+      const initial=new Set(skills);
+      let changes=Number(agent!==chosenAgent);
+      for (const id of chosenSkills) if (!initial.has(id)) changes++;
+      for (const id of initial) if (!chosenSkills.has(id)) changes++;
+      apply.textContent=changes ? "Apply changes ("+changes+")" : "Done";
+      apply.dataset.pending=String(changes>0);
+      if (!changes) apply.disabled=saving || !loaded;
       // Disabled selections are remembered but do not load into the conversation.
       const selected=catalog.filter(item=>isSelected(item) && available(item));
       by("resourceSelected").dataset.active=String(selected.length>0);
@@ -2470,6 +2480,7 @@ function conversationCitation(label,target) {
     if (anchor.promptOpen) article.querySelector('.prompt-disclosure[aria-expanded="false"]')?.click();
     const target=thinking && !thinking.open ? thinking : article;
     chat.scrollTop+=target.getBoundingClientRect().top-chat.getBoundingClientRect().top-anchor.offset;
+    transcript?.alignTableRow?.();
     anchor.onReveal?.(article);
     return true;
   }
@@ -2515,16 +2526,20 @@ function conversationCitation(label,target) {
     // Opening the attachment list can shrink the viewport without a scroll
     // event. Follow only if the previous viewport was at the very end.
     if (typeof ResizeObserver==="function") {
+      let previousWidth=chat.clientWidth;
       let previousHeight=chat.clientHeight;
       new ResizeObserver(()=>{
         const height=chat.clientHeight, old=previousHeight;
+        const resized=previousWidth!==chat.clientWidth;
+        previousWidth=chat.clientWidth;
         previousHeight=height;
-        if (!height || !old || height===old) return;
+        if (!height || !old || (!resized && height===old)) return;
         const selection=window.getSelection();
         const selecting=selection && !selection.isCollapsed && chat.contains(selection.anchorNode);
         if (height<old && !selecting && !pendingReadingPage && chat.scrollHeight-chat.scrollTop-old<=2)
           showLatest();
         else jumpLatest.hidden=!awayFromLatest();
+        if (!selecting && !pendingReadingPage && resized) transcript.alignTableRow?.();
       }).observe(chat);
     }
     pastes?.enableQuotes(chat,showPassage,bookmarks);
@@ -4089,11 +4104,14 @@ function workflowUI(by,post) {
     open("treesDialog");
     post("trees");
   });
+  let requestedPath;
   function loadRules() {
     by("ruleSources").replaceChildren();
     if (by("rulesFolder")) by("rulesFolder").hidden=true;
     by("rulesDialog").querySelector("[role=status]").textContent="Loading instructions…";
-    post("rules",{path:by("rulesPath").value.trim()});
+    requestedPath=by("rulesPath").value.trim();
+    if (by("rulesScope")) by("rulesScope").hidden=true;
+    post("rules",{path:requestedPath});
   }
   click("rules",()=>{
     by("rulesPath").value="";
@@ -4120,7 +4138,12 @@ function workflowUI(by,post) {
       by("showPlan").hidden=by("executePlan").hidden=!m.state.planPath;
       by("workflowState").textContent=[m.tree,m.state.compactionCount ? "Compactions: "+m.state.compactionCount : ""].filter(Boolean).join(" · ");
     } else if (m.type==="ruleSources") {
-      if (!by("rulesDialog").open) return;
+      if (!by("rulesDialog").open || (m.inspectedPath!==undefined && m.inspectedPath!==requestedPath)) return;
+      const caption=by("rulesScope");
+      if (caption) {
+        caption.textContent=requestedPath ? "For "+requestedPath : "For current conversation";
+        caption.hidden=false;
+      }
       if (m.folder && by("rulesFolder")) {
         const crumb=by("rulesFolder");
         crumb.hidden=false;

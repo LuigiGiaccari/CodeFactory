@@ -505,6 +505,7 @@
     <label>Changes to review <select id="gitReviewScope"><option value="uncommitted">Uncommitted changes</option><option value="base">Branch against base</option><option value="commit">Selected commit</option></select></label>
     <label id="gitReviewRefLabel" hidden>Git revision <input id="gitReviewRef" maxlength="240" placeholder="Branch, tag or commit"></label>
     <button id="gitReviewRefresh" type="button" title="Keep your choices for this comparison. New changes start unchecked.">Refresh</button>
+    <button id="gitReviewFiltersToggle" type="button" hidden aria-expanded="false" aria-controls="gitReviewFilters">Filters</button>
     <button id="gitReviewNextBatch" type="button" hidden title="Preview deferred changes from your selection. No model request yet.">Prepare next batch</button>
     <button id="gitReviewRestore" type="button" hidden>Restore selection</button>
     <button id="gitReviewVisible" type="button" hidden title="Preview just the visible checked changes. No model request yet.">Review visible</button>
@@ -536,7 +537,7 @@
       <button id="gitReviewClear" type="button">Clear</button>
     </div>
     <div id="gitReviewLimits"><span id="gitReviewIncluded"></span><button type="button" id="gitReviewDeferred" title="Show selected files that could not be included"></button><span id="gitReviewOther"></span></div>
-    <div class="git-review-filters">
+    <div class="git-review-filters" id="gitReviewFilters">
       <input id="gitReviewPath" type="search" aria-label="Filter changes by path" placeholder="Filter by path" autocomplete="off" spellcheck="false">
       <select id="gitReviewStage" aria-label="Filter changes by stage">
         <option value="">All stages</option><option value="staged">Staged</option><option value="unstaged">Unstaged</option><option value="untracked">Untracked</option>

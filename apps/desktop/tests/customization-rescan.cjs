@@ -14,7 +14,7 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     const check=name=>dialog.getByRole("checkbox",{name:"Use "+name+" in this chat"});
     const agent=dialog.getByRole("radio",{name:"Use fixture-reviewer in this chat"});
     const generic=dialog.getByRole("radio",{name:"Generic agent"});
-    const apply=dialog.getByRole("button",{name:"Apply to chat",exact:true});
+    const apply=dialog.locator("#saveCustomizations");
     const showSkills=()=>dialog.getByRole("button",{name:"Skills",exact:true}).click();
     const showAgents=()=>dialog.getByRole("button",{name:"Agents",exact:true}).click();
     const open=async()=>{
@@ -31,7 +31,9 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     assert.ok(await builtin.getByRole("switch").isChecked());
     const summaryTone=()=>dialog.locator(".resource-summary").evaluate(node=>getComputedStyle(node).backgroundColor);
     const emptyTone=await summaryTone();
+    assert.equal(await apply.innerText(),"Done");
     await check("fixture-keep").check();
+    assert.equal(await apply.innerText(),"Apply changes (1)");
     assert.notEqual(await summaryTone(),emptyTone,"Only active chat selections highlight the chat summary");
     assert.match(await dialog.locator("#resourceChatTokens").textContent(),/~[\d,]+ tokens in chat/);
     const workspaceSummary=await dialog.locator(".resource-bulk").boundingBox();

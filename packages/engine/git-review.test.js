@@ -35,6 +35,8 @@ test("Git coverage distinguishes stages and only reviews selected, current chang
   assert.equal(small.inputAllowance,44);
   assert.equal(small.files[0].limitReason,"Input token limit");
   assert.deepEqual(preview.files.map(file=>file.scope),["staged","unstaged","untracked","untracked"]);
+  assert.deepEqual(preview.files.map(file=>[file.additions,file.deletions]),
+    [[1,0],[1,1],[undefined,undefined],[1,0]]);
   assert.equal(preview.files[2].blocked,true);
   assert.equal(preview.files[2].selected,false);
   assert.match(preview.files[2].reason,/private/);

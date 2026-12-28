@@ -70,6 +70,8 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     assert.deepEqual(await choices.locator(".tab-group-title").allTextContents(),["Review these"]);
     assert.deepEqual(await choices.locator(".tab-choice-row strong").allTextContents(),["separate changes.","release checks."]);
     assert.equal(await choices.locator(".side-status-icon[data-status=draft]").count(),2);
+    assert.ok((await choices.locator(".tab-choice-row small").allTextContents()).every(text=>
+      (text.match(/draft/gi) || []).length===1),"Show each unsent draft once");
     assert.equal(await peer.locator("#tabChoicePath").textContent(),workspace);
     await peer.locator("#tabQuery").fill("these separate draft");
     assert.equal(await peer.locator("#tabChoices li").count(),1);

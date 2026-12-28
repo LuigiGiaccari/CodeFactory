@@ -1,6 +1,31 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {diffJumpPair,diffJumpLine,diffPattern,diffLineSpan,diffGap,readerChangeMarks}=require("../media/project-diffs.js");
+const {diffJumpPair,diffJumpLine,diffPattern,diffLineSpan,diffGap,readerChangeMarks,diffChipNames,changedFolders}=require("../media/project-diffs.js");
+
+test("diff chips name the affected lines, preserve duplicate paths and leave raw labels untouched",()=>{
+  const items=[
+    "Diff · east/readme · staged · -1,2 +0,0",
+    "Diff · west/readme · untracked · -0,0 +1",
+    "Diff · src/code.js · unstaged · -8,7 +8,7",
+    "Diff · a/README.md"
+  ].map((name,id)=>({name,id,kind:"text"}));
+  const names=diffChipNames(items);
+  assert.equal(names.get(0).label,"east/readme · Removed lines 1–2 · Staged");
+  assert.equal(names.get(1).label,"west/readme · Line 1 · Untracked");
+  assert.equal(names.get(2).label,"code.js · Lines 8–14 · Unstaged");
+  assert.equal(names.has(3),false);
+  assert.equal(items[2].name,"Diff · src/code.js · unstaged · -8,7 +8,7");
+});
+
+test("Git folder counts use distinct status and path pairs at every depth",()=>{
+  const counts=changedFolders(new Map([
+    ["east/src/a.js",["staged","unstaged","staged"]],["east/b",["untracked"]],["east2/c",["unstaged"]],["root",["staged"]]
+  ]));
+  assert.deepEqual(counts.get("east"),{staged:1,unstaged:1,untracked:1});
+  assert.deepEqual(counts.get("east/src"),{staged:1,unstaged:1,untracked:0});
+  assert.deepEqual(counts.get("east2"),{staged:0,unstaged:1,untracked:0});
+  assert.equal(counts.size,3);
+});
 
 test("reader marks only mapped edits on this page and anchors deletions at their boundary",()=>{
   const hunks=["@@ -1,3 +1,3 @@\n-old\n+new\n stable\n-old tail\n+updated"];

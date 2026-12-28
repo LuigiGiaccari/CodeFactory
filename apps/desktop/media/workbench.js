@@ -205,8 +205,11 @@ function createDesktopMemoryBrowser(by, describeNote) {
   }
   function render() {
     const enabled = by("memoryEnabled").checked, learning = by("memoryLearning");
-    by("memorySettingsState").textContent = !enabled ? "Memory off" : learning.disabled ? "Memory on" :
-      "Memory on · Turn learning "+(by("memoryTurnLearning").checked ? "on" : "off")+" · Error learning "+(learning.checked ? "on" : "off");
+    const turns=by("memoryTurnLearning").checked;
+    const source=turns && learning.checked ? "Learning from turns and errors" :
+      turns ? "Learning from turns · Error learning off" :
+      learning.checked ? "Learning from errors · Turn learning off" : "Turn and error learning off";
+    by("memorySettingsState").textContent = !enabled ? "Memory off" : learning.disabled ? "Memory on" : "Memory on · "+source;
     rows.replaceChildren();
     buttons.clear();
     headings.clear();
@@ -974,7 +977,7 @@ function createAttachmentChips(by, post, review) {
   const chipSizes=new ResizeObserver(entries=>{
     for (const {target} of entries) fitChip(target);
   });
-  function labelChip(chip,item) {
+  function labelChip(chip,item,diff) {
     const missing = item.kind==="missing";
     const open=chip.querySelector(".attachment-open"), remove=chip.querySelector(".attachment-remove");
     open.setAttribute("aria-label",missing ? "Reattach "+item.name : "Preview "+item.label);
@@ -986,6 +989,13 @@ function createAttachmentChips(by, post, review) {
     open.dataset.hint=path ? path+item.label.slice(item.name.length) : item.label;
     const name=chip.querySelector(".attachment-name");
     const symbol=chip.querySelector(".attachment-symbol");
+    if (diff) {
+      delete symbol.dataset.type;
+      symbol.replaceChildren(sidebarGlyph("icon-diff"));
+      name.textContent=diff.label;
+      open.dataset.path=diff.path;
+      return;
+    }
     const displayName=item.excerpt?.name || item.name;
     const extension=/\.([a-z0-9]{1,5})$/i.exec(displayName)?.[1];
     if (symbol) symbol.dataset.type=missing ? "!" : extension?.toUpperCase() || "FILE";
@@ -1000,7 +1010,7 @@ function createAttachmentChips(by, post, review) {
     } else name.textContent=label;
     if (item.kind==="selection") chip.querySelector(".attachment-range").textContent=item.label.slice(item.name.length);
   }
-  function add(item,before) {
+  function add(item,before,diff) {
     const chip = document.createElement("li");
     chip.className = "attachment-chip";
     chip.dataset.id = item.id;
@@ -1026,7 +1036,7 @@ function createAttachmentChips(by, post, review) {
     const remove = button("attachment-remove", () => post("removeAttachment", {id:item.id}));
     open.append(cost);
     chip.append(open, remove);
-    labelChip(chip,item);
+    labelChip(chip,item,diff);
     list.insertBefore(chip,before);
     if (item.kind === "image") post("attachmentThumbnail", {id:item.id});
   }
@@ -1045,18 +1055,19 @@ function createAttachmentChips(by, post, review) {
     by("removedAttachmentName").textContent=undo ? (undo.batch ? "Attached " : undo.trimmed ? "Shortened " : undo.swapped ? "Replaced " : "Removed ")+undo.label+"." : "";
     by("removedAttachment").hidden=!undo;
     const pending = new Map(items.map(item => [item.id,item]));
+    const diffNames=diffChipNames(items);
     const previous = [...list.children];
     const focused = previous.findIndex(chip => chip.contains(document.activeElement));
     for (const chip of previous) {
       const item=pending.get(chip.dataset.id);
-      if (item) {labelChip(chip,item);pending.delete(item.id);}
+      if (item) {labelChip(chip,item,diffNames.get(item.id));pending.delete(item.id);}
       else {
         chipSizes.unobserve(chip.querySelector(".attachment-name"));
         chip.remove();
       }
     }
     items.forEach((item,index)=>{
-      if (pending.has(item.id)) add(item,list.children[index] || null);
+      if (pending.has(item.id)) add(item,list.children[index] || null,diffNames.get(item.id));
     });
     const updates=by("attachmentSourceUndo");
     const history=document.createElement("details");
@@ -1090,6 +1101,7 @@ function createAttachmentChips(by, post, review) {
     by("swapFile").hidden=items.length!==8;
     by("swapTarget").replaceChildren(...(items.length===8 ? items.map(item=>new Option(item.label,item.id)) : []));
     by("draftFileCost").textContent=by("draftLargestFile").textContent="";
+    by("draftFileShares").replaceChildren();
     disclosure.update(draftKey,items);
     for (const name of list.querySelectorAll(".attachment-name")) {
       chipSizes.observe(name);
@@ -1129,15 +1141,25 @@ function createAttachmentChips(by, post, review) {
       const known=[];
       for (const chip of list.children) {
         const cost=chip.querySelector(".attachment-tokens"), tokens=costs.get(chip.dataset.id);
-        cost.hidden=!Number.isFinite(tokens) || tokens<0;
-        cost.textContent=cost.hidden ? "" : "≈ "+tokens.toLocaleString()+" tokens";
-        if (cost.hidden) continue;
+        const unknown=!Number.isFinite(tokens) || tokens<0;
+        cost.hidden=unknown && !rows.length;
+        cost.textContent=unknown ? "Unknown" : "≈ "+tokens.toLocaleString()+" tokens";
+        if (unknown) continue;
         total+=tokens;
         known.push({cost,tokens});
         if (tokens>max) {largest=chip; max=tokens;}
       }
-      for (const {cost,tokens} of known)
-        cost.style.setProperty("--file-share",(total ? 100*tokens/total : 0)+"%");
+      const strip=by("draftFileShares");
+      strip.replaceChildren();
+      for (const {cost,tokens} of known) {
+        const share=(total ? 100*tokens/total : 0)+"%";
+        if (tokens && known.length>1) {
+          const part=document.createElement("span");
+          part.style.width=share;
+          part.classList.toggle("largest",largest.contains(cost));
+          strip.append(part);
+        }
+      }
       const text=by("draftFileCost"), detail=by("draftLargestFile");
       const complete=known.length===list.childElementCount;
       text.textContent=complete && largest ? "· ≈"+total.toLocaleString()+" tokens" : "";
@@ -1189,6 +1211,7 @@ function setupInferenceViewport(by) {
   const fit=by("fitInferences"), earlier=by("earlierFailure"), later=by("laterFailure");
   const labels=by("inferenceLabels"), locatePinned=by("locatePinned");
   chart.before(viewport);
+  chart.nextElementSibling.after(by("unknownBreakdown"));
   const selection=()=>chart.querySelector('[aria-pressed="true"]');
   function failureLink(button,bar,count) {
     button.hidden=!bar;
@@ -1237,7 +1260,8 @@ function setupInferenceViewport(by) {
     const first=visible[0].bar.dataset.index, last=visible.at(-1).bar.dataset.index;
     // The chart already labels the selected bar. Offer a shortcut when it scrolls out of view.
     locate.hidden=visible.some(({bar})=>bar.getAttribute("aria-pressed")==="true");
-    const label=visible.length+" of "+(chart.dataset.matchingCount || chart.childElementCount)+" · "+
+    const count=Number(chart.dataset.matchingCount) || chart.childElementCount;
+    const label=visible.length===count ? "" : visible.length+" of "+count+" · "+
       (first===last ? "Call "+first : "Calls "+first+"–"+last)+" in view";
     if (range.textContent!==label) range.textContent=label;
     // Keep labels outside the scrolling chart so they never change its scroll width.
@@ -1351,6 +1375,10 @@ function setupWorkflowDialogs(by) {
   const chatJobs=by("chatJobContent"), launch=by("jobLaunch");
   by("closeJobs").before(by("jobScopeControls"));
   by("jobScopeControls").append(by("jobRefresh"),by("jobConfigure"));
+  by("jobScopeLabel").firstChild.textContent="Scope ";
+  const refreshJobs=by("jobRefresh");
+  refreshJobs.setAttribute("aria-label",refreshJobs.title="Refresh jobs");
+  refreshJobs.replaceChildren(sidebarGlyph("icon-reload"));
   chatJobs.prepend(chatJobs.querySelector("[role=status]"));
   chatJobs.append(launch);
   const location=jobs.querySelector(".job-location"), folder=location.querySelector(".job-folder");
@@ -1419,20 +1447,6 @@ function alignJumpLatest(by) {
   });
   observer.observe(followup);
   observer.observe(back);
-}
-
-function alignComposerUsage(by) {
-  const usage=by("composerInfo"), settings=usage.parentElement, toolbar=settings.parentElement;
-  const options=settings.querySelector(".composer-options");
-  // Flex wrapping depends on actual model, permission and cost labels. Once
-  // wrapped, align to the toolbar edge, including the space above Send.
-  const observer=new ResizeObserver(()=>{
-    const row=settings.getBoundingClientRect();
-    const wrapped=row.width && usage.getBoundingClientRect().bottom<=options.getBoundingClientRect().top;
-    usage.style.translate=wrapped ? (toolbar.getBoundingClientRect().right-row.right)+"px" : "";
-  });
-  observer.observe(toolbar);
-  observer.observe(settings);
 }
 
 function setupConversationDialogs(by) {
@@ -1507,7 +1521,6 @@ function setupPermissionLayout(by) {
   setupWorkflowDialogs(by);
   setupPermissionLayout(by);
   setupConversationDialogs(by);
-  alignComposerUsage(by);
   alignJumpLatest(by);
   const titleButton = by("conversationTitle"), rename = by("renameChat");
   titleButton.onclick = () => rename.click();
@@ -1515,6 +1528,13 @@ function setupPermissionLayout(by) {
   syncTitle();
   new MutationObserver(syncTitle).observe(rename,{attributes:true,attributeFilter:["hidden","disabled"]});
   // Keep the primary review action anchored when the visible selection changes.
+  const gitScope=by("gitReviewScope"),gitRefresh=by("gitReviewRefresh");
+  gitScope.setAttribute("aria-label","Changes to review");
+  gitScope.parentElement.replaceChildren(gitScope);
+  gitRefresh.before(by("gitReviewPath"),by("gitReviewFiltersToggle"));
+  gitRefresh.setAttribute("aria-label","Refresh");
+  gitRefresh.replaceChildren(sidebarGlyph("icon-reload"));
+  by("gitReviewFiltersToggle").hidden=false;
   by("gitReviewFilter").querySelector('[value="excluded"]').textContent="Unavailable";
   const bounds=document.createElement("details"), caption=document.createElement("summary");
   caption.textContent="Batch details";
@@ -2028,6 +2048,7 @@ function setupPermissionLayout(by) {
     const split = Math.max(0,path.lastIndexOf("/"),path.lastIndexOf("\\"));
     const parent = document.createElement("span");
     parent.textContent = path.slice(0,split);
+    by("memoryWorkspace").title=path;
     by("memoryWorkspace").replaceChildren(parent,path.slice(split));
     workspaceMemory.title = !message.profileName ? "Choose a provider profile" : message.activePath || "Choose a workspace";
     const projectMemory = settings.querySelector('[data-settings-file="project"]');
@@ -2086,6 +2107,13 @@ function setupPermissionLayout(by) {
   const stop = by("cancel");
   const attach = by("attachToggle");
   const prompt = by("prompt"), expand = by("expandPrompt");
+  // Keep the original suggestion control, including its cursor and draft handlers.
+  const insert=by("insertFollowup");
+  new ResizeObserver(([entry])=>{
+    const narrow=entry.contentRect.width<380, container=narrow ? by("writingMenu") : expand.parentElement;
+    if (insert.parentElement!==container)
+      container.insertBefore(insert,narrow ? by("improveWithPastes") : expand);
+  }).observe(expand.closest(".prompt-editor"));
   function expandEditor(expanded,focus=true) {
     if (expanded && !by("jobMonitorPanel").hidden) by("jobMonitorClose").click();
     expand.setAttribute("aria-expanded",String(expanded));
@@ -2291,9 +2319,8 @@ function setupPermissionLayout(by) {
     const unread = tab.markedUnread ? "manual" : Number.isSafeInteger(tab.unreadIndex);
     const [symbol,label] = conversationStatus({...tab,unread,open:!!tab.sessionId},tab.draft && !tab.outcome);
     const alsoDraft = tab.draft && symbol !== "draft";
-    const description = [symbol !== "saved" && label,alsoDraft && "Unsent draft",
-      unreadDescription(unread)].filter(Boolean).join(" · ");
-    return {symbol,description,unread,alsoDraft};
+    const labels = [symbol !== "saved" && label,alsoDraft && "Unsent draft",unreadDescription(unread)].filter(Boolean);
+    return {symbol,description:labels.join(" · "),labels,unread,alsoDraft};
   }
   function renderChoices() {
     const previous = query.getAttribute("aria-activedescendant");
@@ -2307,7 +2334,9 @@ function setupPermissionLayout(by) {
       const eligibility=remote || current ? "" : tab.finishedBlock || "Ready to close";
       const parked=tab.parkedCount ? tab.parkedCount+" parked draft"+(tab.parkedCount===1 ? "" : "s")+
         (Number.isInteger(tab.privateCount) ? " · "+tab.privateCount+" private · "+(tab.parkedCount-tab.privateCount)+" saved" : "") : "";
-      const status = [...new Set([current && "Current",state.description,parked,eligibility].filter(Boolean))].join(" · ");
+      const read = state.symbol === "complete" && !tab.reviewed && !state.unread;
+      const visibleLabels = read ? state.labels.filter(label=>label!=="Reply read") : state.labels;
+      const status = [...new Set([current && "Current",...visibleLabels,parked,eligibility].filter(Boolean))].join(" · ");
       const scope = [remote && "Window "+tab.windowId,tab.project || "Standalone chats",tab.tree];
       const context = [...scope,tab.folder].filter(Boolean).join(" · ");
       const searchable = (tab.title+" "+context+" "+status).toLowerCase();
@@ -2336,6 +2365,7 @@ function setupPermissionLayout(by) {
     const eligible=local.filter(({tab})=>!tab.finishedBlock).length;
     cleanup.textContent="Close finished tabs ("+eligible+")…";
     cleanup.disabled=!eligible;
+    cleanup.hidden=!eligible;
     const reviewable=local.filter(({tab})=>needsReview(tab));
     reviewMatches.hidden=eligible>0 || !reviewable.length;
     reviewMatches.textContent="Review matching tabs ("+reviewable.length+")";
@@ -2379,10 +2409,10 @@ function setupPermissionLayout(by) {
       row.className = "tab-choice-row";
       label.textContent = tab.title.slice(prefix.length);
       const read = state.symbol === "complete" && !tab.reviewed && !state.unread;
-      if (!read) row.append(sidebarStatusGlyph(state.symbol));
+      if (!read && state.symbol!=="draft") row.append(sidebarStatusGlyph(state.symbol));
       row.append(label);
-      if (state.alsoDraft) row.append(sidebarStatusGlyph("draft"));
-      detail.textContent = read ? [current && "Current",state.alsoDraft && "Unsent draft",parked,eligibility].filter(Boolean).join(" · ") : status;
+      detail.textContent = status.replace("Unsent draft","Draft");
+      if (state.alsoDraft || state.symbol==="draft") detail.prepend(sidebarStatusGlyph("draft"));
       if (detail.textContent) row.append(detail);
       item.append(row);
       item.onclick = async () => {
@@ -2583,9 +2613,27 @@ function setupPermissionLayout(by) {
   new ResizeObserver(revealCurrentTab).observe(bar);
   // Keep the full label in the sizing flow so switching to the shorter
   // caption never changes the tab's width, close target or active underline.
+  const measure=document.createElement("span");
+  measure.setAttribute("aria-hidden","true");
+  measure.style.cssText="position:fixed;top:0;left:0;visibility:hidden;white-space:pre;width:max-content;pointer-events:none";
+  document.body.append(measure);
+  const captions=new WeakMap();
   const captionSizes=new ResizeObserver(entries=>{
-    for (const {target} of entries)
-      target.toggleAttribute("data-short",target.scrollWidth>target.clientWidth);
+    for (const {target,contentRect} of entries) {
+      const options=captions.get(target);
+      if (!options || !contentRect.width) continue;
+      if (target.scrollWidth<=target.clientWidth) {
+        delete target.dataset.short;
+        continue;
+      }
+      const style=getComputedStyle(target);
+      measure.style.font=style.font;
+      measure.style.letterSpacing=style.letterSpacing;
+      target.dataset.short=options.find(phrase=>{
+        measure.textContent=phrase;
+        return measure.getBoundingClientRect().width<=contentRect.width;
+      }) || options.at(-1);
+    }
   });
   function markSelected() {
     for (const group of bar.children) {
@@ -2644,6 +2692,7 @@ function setupPermissionLayout(by) {
     checkVisibleReply();
     const titles = tabs.map(tab => tab.title);
     const prefixes = conversationTitlePrefixes(titles), compactTitles=compactTabTitles(titles,prefixes);
+    const candidates=tabCaptionOptions(titles,compactTitles);
     const switched = bar.dataset.active !== String(message.active);
     bar.dataset.current = String(current);
     bar.dataset.active = String(message.active);
@@ -2697,11 +2746,16 @@ function setupPermissionLayout(by) {
       const compact=approval ? "" : compactTitles.get(tab.title);
       setConversationTitle(label,approval ? "Approval needed · "+tab.title : tab.title,approval ? "" : prefixes.get(tab.title));
       const tail=label.lastElementChild;
-      if (compact && tail.dataset.compact!==compact) {
+      if (compact) {
+        // A neighbor can change the shortest safe caption without resizing this tab.
+        const options=candidates.get(tab.title);
+        if (captions.get(tail)?.join("\n")!==options.join("\n")) captionSizes.unobserve(tail);
+        captions.set(tail,options);
         tail.dataset.compact=compact;
         captionSizes.observe(tail);
       } else if (!compact && tail.dataset.compact) {
         captionSizes.unobserve(tail);
+        captions.delete(tail);
         delete tail.dataset.compact;
         delete tail.dataset.short;
       }

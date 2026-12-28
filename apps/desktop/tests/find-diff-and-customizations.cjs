@@ -58,7 +58,7 @@ exports.filterSkills=async function filterSkills(dialog) {
   const filter=dialog.getByRole("combobox",{name:"Filter by status"}), selected=dialog.locator("#resourceSelected");
   const use=name=>dialog.getByRole("checkbox",{name:"Use "+name+" in this chat"});
   const toggle=dialog.getByRole("switch",{name:"Enable fixture-gone in this workspace"});
-  const apply=dialog.getByRole("button",{name:"Apply to chat",exact:true});
+  const apply=dialog.locator("#saveCustomizations");
   const searchScope=dialog.locator("#resourceSearchScope");
   await searchScope.selectOption("all");
   await dialog.locator("#resourceFilter").fill("FIXTURE-KEEP inspect");

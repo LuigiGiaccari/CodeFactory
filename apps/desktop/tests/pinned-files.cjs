@@ -63,7 +63,7 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   assert.ok(await activeFile.locator("#sidePinFile").isVisible());
   assert.equal(await wrap.getAttribute("aria-checked"),"false");
   const source=await preview.inputValue();
-  await option(wrap);
+  await wrap.click();
   assert.equal(await preview.getAttribute("wrap"),"soft");
   assert.equal(await preview.inputValue(),source);
   await page.waitForFunction(()=>{
@@ -97,7 +97,7 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   await page.keyboard.press("ArrowDown");
   await reader.locator('#previewBelow[aria-checked="true"]:focus').waitFor();
   await page.keyboard.press("ArrowDown");
-  assert.ok(await wrap.evaluate(el=>document.activeElement===el));
+  assert.ok(await reader.locator("#sideCopyFilePath").evaluate(el=>document.activeElement===el));
   await page.keyboard.press("Escape");
   await reader.locator("#sideViewToggle:focus").waitFor();
   await page.waitForFunction(()=>{
@@ -120,7 +120,7 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
     return document.caretPositionFromPoint(x,y)?.offset;
   });
   assert.equal(caret,second,"The second source number aligns with the native caret at the start of line 2.");
-  await option(wrap);
+  await wrap.click();
   assert.equal(await preview.getAttribute("wrap"),"off");
   assert.equal(await preview.evaluate(field=>field.value.slice(field.selectionStart,field.selectionEnd)),"const total2");
   assert.ok(await page.locator("#prompt").isVisible());
@@ -138,11 +138,11 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   await place(false);
   assert.equal(await preview.getAttribute("wrap"),"soft","The docked preference must not change the main reader");
   assert.equal(await preview.evaluate(field=>field.value.slice(field.selectionStart,field.selectionEnd)),"const total2");
-  await option(wrap);
+  await wrap.click();
   assert.equal(await preview.getAttribute("wrap"),"off");
   await place(true);
   assert.equal(await wrap.getAttribute("aria-checked"),"false","The dock retains its previous wrap choice");
-  await option(wrap);
+  await wrap.click();
   await place(false);
   assert.equal(await preview.getAttribute("wrap"),"off");
   assert.equal(await tab(ledger).getAttribute("aria-selected"),"true");

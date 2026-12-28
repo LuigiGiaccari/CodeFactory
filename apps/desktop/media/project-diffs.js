@@ -164,7 +164,47 @@ function jumpLocation(query) {
   if (!match) return;
   return {first:Number(match[1]),last:Number(match[2] || match[1]),column:match[3],explicit:!(/^\d+$/).test(query)};
 }
-if (typeof module!=="undefined") module.exports={jumpLocation,jumpPaths,diffJumpPair,diffPattern,diffJumpLine,diffLineSpan,diffGap,readerChangeMarks};
+function diffLocation(oldLine,oldCount,newLine,newCount) {
+  const deletion=newCount==="0";
+  const first=Number(deletion ? oldLine : newLine), count=Number((deletion ? oldCount : newCount) ?? 1);
+  const label=count===1 ? "Line" : "Lines";
+  const numbers=count===1 ? String(first) : first+"–"+(first+count-1);
+  return {first,count,location:(deletion ? "Removed "+label.toLowerCase() : label)+" "+numbers};
+}
+
+// Keep raw labels and patch contents intact for the preview, draft and retry.
+function diffChipNames(items) {
+  const changes=new Map();
+  for (const item of items) {
+    const match=item.kind==="text" && /^Diff · (.+) · (staged|unstaged|untracked) · -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))?( \(attachment \d+\))?$/.exec(item.name);
+    if (!match) continue;
+    const [,path,stage,oldLine,oldCount,newLine,newCount,ordinal=""]=match;
+    const {location}=diffLocation(oldLine,oldCount,newLine,newCount);
+    changes.set(item.id,{path,location,stage:stage[0].toUpperCase()+stage.slice(1),ordinal});
+  }
+  for (const change of changes.values()) {
+    const {path,location,stage,ordinal}=change;
+    const name=path.split("/").at(-1);
+    const ambiguous=[...changes.values()].some(other=>other.path!==path && other.path.split("/").at(-1)===name);
+    change.label=(ambiguous ? path : name)+" · "+location+" · "+stage+ordinal;
+  }
+  return changes;
+}
+
+// Roll up the same bounded Git snapshot as the tree legend, once per path and state.
+function changedFolders(edits) {
+  const folders=new Map();
+  for (const [path,kinds] of edits) {
+    for (let i=path.indexOf("/");i!==-1;i=path.indexOf("/",i+1)) {
+      const parent=path.slice(0,i);
+      if (!folders.has(parent)) folders.set(parent,{staged:0,unstaged:0,untracked:0});
+      const counts=folders.get(parent);
+      for (const kind of Object.keys(counts)) if (kinds.includes(kind)) counts[kind]++;
+    }
+  }
+  return folders;
+}
+if (typeof module!=="undefined") module.exports={jumpLocation,jumpPaths,diffJumpPair,diffPattern,diffJumpLine,diffLineSpan,diffGap,readerChangeMarks,diffChipNames,changedFolders};
 
 function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const list = by("projectDiffList"), patch = by("projectDiffPatch"), status = by("projectDiffStatus");
@@ -505,7 +545,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   previousFile.onclick = back.onclick = () => stepFile(-1);
   nextFile.onclick = forward.onclick = () => stepFile(1);
 
+  const announcement=by("projectDiffAnnouncement");
   function report(message = "") {
+    announcement.textContent="";
+    announcement.removeAttribute("data-error");
     status.textContent = message;
   }
 
@@ -903,11 +946,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         newLine = Number(range[3]);
         removed = [];
         replacement = 0;
-        const deletion = range[4] === "0";
-        const first = Number(range[deletion ? 1 : 3]), count = Number(range[deletion ? 2 : 4] ?? 1);
-        const label = count === 1 ? "Line" : "Lines";
-        const numbers = count === 1 ? String(first) : first + "–" + (first + count - 1);
-        const location = (deletion ? "Removed " + label.toLowerCase() : label) + " " + numbers;
+        const {first,count,location}=diffLocation(...range.slice(1));
         const details={first,count,location,key:hunkKeys[hunkIndex++],subfolder:child.value};
         if (rawOnly) {
           hunk=[line];
@@ -935,11 +974,20 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
           const button = event.currentTarget;
           if (!recall.hidden || attached.has(button.dataset.hunkKey) || button.hasAttribute("data-adding")) return;
           button.setAttribute("data-adding","");
+          announcement.textContent="";
+          announcement.removeAttribute("data-error");
           try {
             await addChange({...snapshot,hunk:source.join("\n")});
-            if (button.isConnected) report("Change attached to your next message.");
+            // Success is already visible on the action. Keep the patch anchored.
+            if (button.isConnected) {
+              announcement.textContent="Change attached to your next message. "+location+".";
+            }
+          } catch (error) {
+            if (button.isConnected) {
+              announcement.setAttribute("data-error","");
+              announcement.textContent=errorText(error);
+            }
           }
-          catch (error) { if (button.isConnected) report(errorText(error)); }
           finally { button.removeAttribute("data-adding"); updateAttachmentActions(); }
         };
         actions.append(heading,add);

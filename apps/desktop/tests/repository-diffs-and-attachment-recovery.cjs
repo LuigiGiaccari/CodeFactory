@@ -248,8 +248,12 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.locator("#backToDiff").click();
     const attachChange=page.locator("#projectDiffReview").getByRole("button",{name:"Add to draft",exact:true});
     assert.match(await attachChange.getAttribute("aria-description"),/^Lines? \d/);
+    const firstLine=page.locator("#projectDiffReview code").first();
+    const beforeAttachment=await firstLine.boundingBox();
     await attachChange.click();
     await page.getByRole("button",{name:"Added to draft",exact:true}).waitFor();
+    await page.locator("#projectDiffAnnouncement").filter({hasText:"Change attached"}).waitFor({state:"attached"});
+    assert.equal((await firstLine.boundingBox()).y,beforeAttachment.y);
     if (await collapsedFiles.isVisible()) await collapsedFiles.click();
     await picker.selectOption(secondary);
     await patchText.filter({hasText:"Shore count"}).waitFor();
@@ -293,6 +297,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.ok(await added.isDisabled());
     await page.locator("#closeProjectTool").click();
     const diffAttachment=page.getByRole("button",{name:/^Preview Diff .*Shore\/old-count\.txt.*staged/});
+    assert.equal(await diffAttachment.locator(".attachment-name").textContent(),"old-count.txt · Removed line 1 · Staged");
     await diffAttachment.click();
     await page.locator("#attachmentText").filter({hasText:"-retired reading"}).waitFor();
     assert.match(await page.locator("#attachmentText").textContent(),/Shore\/old-count\.txt \(staged\)\n@@ -1 \+0,0 @@\n-retired reading$/);

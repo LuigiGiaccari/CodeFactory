@@ -72,6 +72,8 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   await page.getByLabel("Section name",{exact:true}).fill("Release queue");
   await page.locator("#sideNameSave").click();
   const recent = () => page.locator("#sideRecentChats");
+  const library=page.locator("#sideLibrary");
+  if (!await library.evaluate(node=>node.open)) await library.locator(":scope > summary").click();
   await page.locator("#sideRecents summary").click();
   const recentChat = name => recent().getByRole("button",{name,exact:true});
   await recentChat(otherTitle).waitFor();
@@ -92,6 +94,12 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   await menu().getByRole("menuitem",{name:"New section…",exact:true}).click();
   await page.getByLabel("Section name",{exact:true}).fill(sectionName);
   await page.locator("#sideNameSave").click();
+  await sectionRow().waitFor();
+  await page.locator("#sideToggle[aria-expanded=true]").click();
+  await page.keyboard.press("Control+k");
+  await page.getByRole("combobox",{name:"Find a project or saved chat"}).fill(sectionName);
+  await page.locator('#workspaceJumpList [role=option]').filter({hasText:"Custom section"}).click();
+  await page.locator("#sideSections button:focus").filter({hasText:sectionName}).waitFor();
   await sectionRow().waitFor();
   await action(sectionRow(),"Mark as unread");
   await sectionRow().and(page.locator("[data-unread]")).waitFor();

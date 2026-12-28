@@ -5,6 +5,12 @@
   const refresh=by("workspaceScheduleRefresh");
   const launch=by("workspaceSchedules"), badge=by("workspaceOverdue"), filter=by("workspaceScheduleFilter");
   const from=by("scheduleFrom"), to=by("scheduleTo");
+  const filters=by("scheduleFilters"), filterFields=by("scheduleWindow");
+  function showFilters(show) {
+    filterFields.hidden=!show;
+    filters.setAttribute("aria-expanded",String(show));
+  }
+  filters.onclick=()=>showFilters(filterFields.hidden);
   const shortDay=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric"});
   const localISO=date=>[date.getFullYear(),date.getMonth()+1,date.getDate()].map(n=>String(n).padStart(2,"0")).join("-");
   const agenda=by("workspaceScheduleAgenda"), cron=by("workspaceScheduleCron");
@@ -173,7 +179,8 @@
     }
     window.desktopSchedulePreview(preview,{...selected,...draft,...(singleRun() ? {remaining:1,cron:undefined}:{}),paused:action!=="resume" && selected.paused});
   }
-  fields.oninput=updatePreview;
+  // A run change is only accepted after guarding the existing draft in onchange.
+  fields.oninput=event=>{ if (event.target!==runChoice) updatePreview(); };
   let revision=0, selected, action, timer, clock, saving=false;
   let visible=false;
   // Only scan for the active sidebar, on changes or when the next follow-up falls due.
@@ -875,6 +882,8 @@
   function renderRows(message="",focusId,focusAction) {
       if (!latest || !dialog.open || selected) return;
       const {rows,unavailable}=latest;
+      const activeFilters=Number(!!project.value)+Number(state.value!=="all")+Number(!!(from.value || to.value));
+      filters.textContent=activeFilters ? "Filters ("+activeFilters+")" : "Filters";
       const now=Date.now(), overdue=filter.value==="overdue", attention=filter.value==="attention";
       const active=rows.filter(row=>!row.paused);
       showCounts(active.map(row=>row.nextAt),unavailable.length>0,now,rows.length);
@@ -1067,8 +1076,8 @@
       }
       list.replaceChildren(sections);
       by("workspaceScheduleHelp").textContent=shown.some(row=>!row.paused && row.nextAt<=now) ?
-        "Reopening a chat normally sends one overdue follow-up. Inspect holds it. Run now sends one when idle, skipping other missed times." :
-        "Keep chats open to run follow-ups. Busy chats wait until idle. Times are local.";
+        "Local times · Reopening normally sends one overdue follow-up. Inspect holds it. Run now sends one when idle, skipping other missed times." :
+        "Local times · Keep chats open. Busy chats wait until idle.";
       updateTimes();
       updatePreviews();
       if (id) {
@@ -1195,7 +1204,9 @@
     // Undo belongs to this window, even after the agenda closes.
     undoStagger.hidden=true;
     query.value=project.value=from.value=to.value="";
-    by("scheduleWindow").open=false;
+    showFilters(false);
+    filters.textContent="Filters";
+    by("workspaceScheduleBody").scrollTop=0;
     by("scheduleOccurrence").value="next";
     by("staggerMoved").hidden=by("scheduleSearchRuns").hidden=true;
     state.value="all";
@@ -1225,6 +1236,7 @@
   filter.onchange=()=>void load();
   clearTime.onclick=()=>{
     filter.value="all";
+    showFilters(true);
     state.focus();
     void load();
   };

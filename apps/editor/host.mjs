@@ -700,7 +700,7 @@ export function createChatHost(api) {
         const paths = message.path ? [message.path] : undefined;
         const folder=workspace;
         const rules=await instance.effectiveRules({workspace:folder,sessionId,paths});
-        if (workspace===folder) post("ruleSources",{...rules,folder});
+        if (workspace===folder) post("ruleSources",{...rules,folder,inspectedPath:message.path || ""});
       } else if (message.type === "setMode") {
         if (message.conversationKey && message.conversationKey !== conversationKey) return;
         if (!["act","ask","plan"].includes(message.mode)) throw Error("Choose a conversation mode.");

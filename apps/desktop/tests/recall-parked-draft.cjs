@@ -120,6 +120,8 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await page.locator("#exchangeReply").getByText("Report reviewed.",{exact:true}).waitFor();
     const back=page.getByRole("button",{name:"Back to history",exact:true});
     assert.ok(await back.evaluate(button=>button===document.activeElement && button.parentElement.contains(document.getElementById("historyHeading"))));
+    assert.match(await page.locator("#historyHeading").textContent(),/^Original exchange · #\d+$/);
+    assert.ok(await page.locator("#promptHistoryDialog .checkout-heading #exchangeInChat").isVisible());
     assert.equal(await page.locator("#exchangePrompt").textContent(),history);
     assert.ok(await page.locator("#exchangeQuote").evaluate(button=>{
       const bounds=id=>document.getElementById(id).getBoundingClientRect();

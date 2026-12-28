@@ -136,6 +136,14 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   },true);
   function showUndo(text) {
     notice.textContent=text;
+    if (!tools.hidden && search.value.trim() && !list.querySelector("li:not([data-outside])")) {
+      const clear=document.createElement("button");
+      clear.type="button";
+      clear.className="side-small";
+      clear.textContent="Clear filter";
+      clear.onclick=()=>{search.value="";outside=undefined;render();search.focus();};
+      notice.append(" ",clear);
+    }
     const owner=key, history=removals.get(key), last=history?.at(-1);
     if (!last) return;
     const undo=document.createElement("button");
@@ -276,7 +284,8 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       const items=active();
       if (items.length) by("bookmarkCount").textContent=String(items.length);
       if (!dialog.open || editing) return;
-      list.hidden=tools.hidden=false;
+      list.hidden=false;
+      tools.hidden=!items.length;
       const term=search.value.trim().toLowerCase();
       selected=selected.map(p=>items.find(item=>samePassage(p,item))).filter(Boolean);
       prepareReview();
@@ -289,8 +298,8 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       showUndo(term ? matches.length+" of "+items.length+" bookmarks. " : "");
       if (!items.length && !removals.has(key)) {
         const heading=document.createElement("strong");
-        heading.textContent="No bookmarks yet";
-        notice.append(heading,"Select text in a reply and right-click to bookmark a passage.");
+        heading.append(sidebarGlyph("icon-bookmark")," No bookmarks yet");
+        notice.append(heading,"Select text in a reply, right-click and choose Bookmark passage.");
       }
     } catch {
       notice.textContent="Could not read the bookmarks for this conversation.";
@@ -349,7 +358,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     outside={item:saved,index:Math.max(0,index)};
     if (change(items=>[saved,...items.filter(entry=>!samePassage(saved,entry))])) {
       if (!confirm.hidden) { dialog.close(); return; }
-      showUndo("Bookmark saved. "+(search.value.trim() ? list.querySelectorAll("li:not([data-outside])").length+" matches." : ""));
+      showUndo("Bookmark saved."+(search.value.trim() ? " "+list.querySelectorAll("li:not([data-outside])").length+" matches." : ""));
       list.scrollTop=scroll;
       focusItem(saved);
     }

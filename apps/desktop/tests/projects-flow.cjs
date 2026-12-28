@@ -31,6 +31,7 @@ module.exports = async function verifyProjects(app,page,home) {
     await action();
   }
   async function createProject(title,paths) {
+    await page.locator("#sideAdd").click();
     await page.locator("#newProject").click();
     assert.equal(await page.locator("#newProjectChoose").isDisabled(),true);
     await page.getByLabel("Project name",{exact:true}).fill(title);
@@ -52,7 +53,11 @@ module.exports = async function verifyProjects(app,page,home) {
     "The breadcrumb uses available header space for the whole project name");
   const selectedProject=projects.locator('[aria-current="true"]');
   assert.equal(await selectedProject.locator("svg use").getAttribute("href"),"#cf-icon-projects");
-  assert.equal(await page.locator("#newProject").innerText(),"+ New project");
+  assert.equal(await page.locator("#sideAdd").innerText(),"+ Add");
+  await page.locator("#sideAdd").press("Enter");
+  await page.locator("#newSectionFromProjects").click();
+  await page.locator("#sideNameDialog #sideNameCancel").click();
+  await page.locator("#sideAdd:focus").waitFor();
   const addChat=pane.getByRole("button",{name:"New chat in calibration",exact:true});
   assert.equal(await addChat.locator("svg use").getAttribute("href"),"#cf-icon-new-chat");
   assert.equal(await projects.locator("[data-new-project-chat]").count(),0);
@@ -78,6 +83,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.waitForFunction(title => document.querySelector("#activeProjectName").textContent === title,design);
   await page.waitForFunction(title => document.activeElement?.getAttribute("aria-label") === "Rename project "+title,design);
   // A queued close from New project must not take focus back from a project action.
+  await page.locator("#sideAdd").click();
   await page.locator("#newProject").click();
   const focusAfterClose=await page.locator("#newProjectDialog").evaluate(async (dialog,title)=>{
     const closed=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
@@ -88,7 +94,7 @@ module.exports = async function verifyProjects(app,page,home) {
     await closed;
     return [restored,document.activeElement?.getAttribute("aria-label")];
   },design);
-  assert.deepEqual(focusAfterClose,["newProject","Rename project "+design]);
+  assert.deepEqual(focusAfterClose,["sideAdd","Rename project "+design]);
   assert.equal(JSON.parse(await fs.readFile(path.join(home,"desktop","settings.json"),"utf8")).projects[0].name,design);
   assert.equal(await folders.locator("button[data-key]").count(),2);
   const {projectHome} = require("../projects.cjs");

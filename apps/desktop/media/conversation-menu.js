@@ -120,11 +120,11 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     if (!menu.matches(":popover-open")) return;
     const bounds = triggerFor(current.key)?.getBoundingClientRect();
     if (!bounds) { menu.hidePopover(); return; }
-    const edge = sidebar.getBoundingClientRect().right+4;
-    const x = edge+menu.offsetWidth <= innerWidth-6 ? edge : current.point?.x ?? bounds.right - menu.offsetWidth;
+    const inset=14, edge=sidebar.getBoundingClientRect().right+4;
+    const x = edge+menu.offsetWidth <= innerWidth-inset ? edge : current.point?.x ?? bounds.right - menu.offsetWidth;
     const y = current.point?.y ?? (bounds.bottom + 3 + menu.offsetHeight <= innerHeight ? bounds.bottom + 3 : bounds.top - menu.offsetHeight - 3);
-    menu.style.left = Math.max(6,Math.min(x,innerWidth-menu.offsetWidth-6))+"px";
-    menu.style.top = Math.max(6,Math.min(y,innerHeight-menu.offsetHeight-6))+"px";
+    menu.style.left = Math.max(inset,Math.min(x,innerWidth-menu.offsetWidth-inset))+"px";
+    menu.style.top = Math.max(inset,Math.min(y,innerHeight-menu.offsetHeight-inset))+"px";
   }
   function showRoot() {
     root.hidden = false;
@@ -139,7 +139,10 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     const openInTab = source?.closest("button")?.openInTab ||
       row?.querySelector('button[aria-keyshortcuts~="Control+Enter"]')?.openInTab;
     current = {...trigger.chatAction,point,openInTab};
-    by("sideTabAction").hidden = !openInTab;
+    const groupOpen=!!openInTab && innerHeight<620;
+    by("sideOpenAction").hidden = !groupOpen;
+    by("sideTabAction").hidden = !openInTab || groupOpen;
+    by("sideWindowAction").hidden = groupOpen;
     current.status.textContent = "";
     showRoot();
     updateMenu();
@@ -191,7 +194,7 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     back.append(sidebarGlyph("icon-back"),item.querySelector("span").textContent);
     back.onclick = () => { showRoot(); position(); item.focus(); };
     choices.replaceChildren(back);
-    for (const [title,action,selected] of options) {
+    for (const [title,action,selected,shortcut] of options) {
       if (!action) {
         const heading=document.createElement("div");
         heading.className="side-destination-heading";
@@ -207,6 +210,13 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
         choice.setAttribute("aria-label",title);
       }
       choice.textContent = title;
+      if (shortcut) {
+        choice.setAttribute("aria-keyshortcuts",shortcut);
+        const key=document.createElement("kbd");
+        key.setAttribute("aria-hidden","true");
+        key.textContent=shortcut;
+        choice.append(key);
+      }
       choice.onclick = action;
       choices.append(choice);
     }
@@ -266,6 +276,9 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
   by("sideForkAction").onclick = event => submenu(event.currentTarget,[
     ["From latest message",() => run("forkLatest")],["From an earlier message…",() => run("fork")]
   ]);
+  const openActions=[by("sideTabAction"),by("sideWindowAction")];
+  by("sideOpenAction").onclick = event => submenu(event.currentTarget,openActions.map(button=>
+    [button.querySelector("span").textContent,()=>button.click(),undefined,button.getAttribute("aria-keyshortcuts")]));
   for (const [id,action] of [["sideReportAction","report"],["sideWindowAction","openWindow"],
     ["sideArchiveAction","archivePrompt"],["sideDeleteAction","deletePrompt"]]) by(id).onclick = () => run(action);
   menu.addEventListener("keydown",event => {
@@ -284,7 +297,8 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
       items[(index+step+items.length)%items.length].focus();
     } else {
       const key=event.key===" " ? "Space" : event.key.toUpperCase();
-      const shortcut = items.find(item => item.getAttribute("aria-keyshortcuts") === key);
+      const available=!root.hidden && !by("sideOpenAction").hidden ? items.concat(openActions) : items;
+      const shortcut = available.find(item => item.getAttribute("aria-keyshortcuts") === key);
       if (!shortcut) return;
       if (!event.repeat) shortcut.click();
     }

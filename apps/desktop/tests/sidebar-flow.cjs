@@ -310,7 +310,11 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     assert.ok(Math.abs(layout.lines-2)<0.1,"Current conversation titles wrap to two lines");
     assert.ok(layout.statusPlaced,"Metadata stays beside or below the selected title without overlapping");
     const inactiveTitle = page.locator("#sidePinnedList").getByRole("button",{name:invoiceTitle,exact:true}).locator(".side-title");
-    assert.equal(await inactiveTitle.evaluate(el=>getComputedStyle(el).whiteSpace),"nowrap");
+    assert.ok(await inactiveTitle.evaluate(el=>{
+      const style=getComputedStyle(el);
+      return el.getBoundingClientRect().height <= 2*parseFloat(style.lineHeight)+1 &&
+        (style.whiteSpace==="nowrap" || style.webkitLineClamp==="2");
+    }),"Inactive titles fit in two lines and leave the full name available in contextual help");
     await focusTab(app,page);
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].focus());
     await inactiveTitle.hover();

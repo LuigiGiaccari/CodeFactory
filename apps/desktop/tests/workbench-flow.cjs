@@ -15,9 +15,25 @@ module.exports = async function verifyWorkbench(app, page) {
   await page.waitForFunction(() => document.querySelectorAll("#chat article").length === 12);
 
   const cost=page.locator("#editConversationBudget");
+  assert.ok(await page.locator("#writingMenu").evaluate(menu=>{
+    const buttons=[...menu.children].map(node=>node.id);
+    return buttons.indexOf("usageFromWritingTools")<buttons.indexOf("sideLabel") &&
+      menu.querySelector("#customizations use").getAttribute("href")!==menu.querySelector(".detail-option use").getAttribute("href");
+  }),"Writing destinations precede settings and use distinct icons");
   await cost.filter({hasText:/Est\. < \$0[.,]001 \/ \$5/}).waitFor();
   assert.match(await cost.getAttribute("aria-description"),/USD 0[.,]000632 estimated/);
   assert.match(await cost.getAttribute("title"),/USD 0[.,]000632 estimated/);
+  // Moving from two rows to one must leave Send clickable before the next paint.
+  assert.ok(await page.locator(".composer-actions").evaluate(async toolbar=>{
+    const previous=toolbar.style.width;
+    try {
+      toolbar.style.width="414px";
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      toolbar.style.width="580px";
+      const send=toolbar.querySelector("#send"), rect=send.getBoundingClientRect();
+      return send.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+    } finally { toolbar.style.width=previous; }
+  }),"The budget button cannot intercept Send while the toolbar unwraps");
   for (const width of [772,548,528,504,436,416]) assert.ok(await page.locator(".composer-actions").evaluate((toolbar,width)=>{
     const budget=toolbar.querySelector("#editConversationBudget"), context=toolbar.querySelector("#usageContextLabel");
     const gauge=toolbar.querySelector("#composerContextGauge");
@@ -30,6 +46,8 @@ module.exports = async function verifyWorkbench(app, page) {
       const controls=["#mode","#models","#openInsights","#editConversationBudget","#send"]
         .map(id=>toolbar.querySelector(id).getBoundingClientRect());
       const model=toolbar.querySelector("#models");
+      const permissions=toolbar.querySelector("#actPermissions");
+      if (!permissions.hidden && permissions.querySelector(".permission-summary").clientWidth<=1) return false;
       const label=model.querySelector("#modelLabel");
       if (label.textContent==="Automatic model" && label.clientWidth && label.scrollWidth>label.clientWidth+1) return false;
       if (model.dataset.compact==="Auto" && !model.querySelector("#modelLabel").clientWidth) {
@@ -291,12 +309,12 @@ module.exports = async function verifyWorkbench(app, page) {
       if (i && (!stateLabel || stateLabel.getBoundingClientRect().top<title.bottom-1)) return NaN;
       if (state.outcome!=="complete") {
         const label=row.querySelector(".side-review-label");
-        if (label.textContent!=="Needs review" || label.getBoundingClientRect().top<title.bottom-1) return NaN;
+        if (label.offsetWidth || !row.getAttribute("aria-description").includes("Needs review")) return NaN;
       }
       return eye.left;
     });
     return Math.max(...eyes)-Math.min(...eyes)<1;
-  }),"Review icons align while failed, stopped and unsent labels sit below the title");
+  }),"Review icons align and the full review hint is available on focus without clipping the state");
   await page.evaluate(saved=>{
     const key="codefactory.paneWidth.conversations";
     if (saved==null) localStorage.removeItem(key);

@@ -158,6 +158,7 @@ function createWorkspaceJump(by,api,openResult,listSections) {
   };
   const button = by("workspaceJump");
   if (api.platform.startsWith("macOS")) by("workspaceJumpKey").textContent = "⌘K";
+  by("workspaceJump").title="Jump to chat or project ("+by("workspaceJumpKey").textContent+")";
   button.onclick = async () => {
     if (document.querySelector("dialog[open]")) return;
     const ticket = ++request;
@@ -372,6 +373,7 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
   };
   by("workspaceFilterBack").onclick = () => {
     selectFilter();
+    by("sideLibrary").open=true;
     by("workspaceFilters").querySelector("summary").focus();
   };
   return rules;

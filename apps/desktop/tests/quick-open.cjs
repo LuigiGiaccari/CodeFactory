@@ -40,6 +40,7 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   const target=page.locator("#quickOpenPreviewText .quick-line-target");
   await input.press("Alt+p");
   await target.filter({hasText:"Line 8000 in "+await options.first().getAttribute("data-path")}).waitFor();
+  assert.match(await page.locator("#quickOpenPreviewStatus").textContent(),/^Line 8000 of 8100 · Loaded lines .* · Read only$/);
   await input.fill("examples/"+name+":9:4");
   await target.locator("mark").waitFor();
   assert.equal(await page.locator("#quickOpenCopy").getAttribute("title"),"Copy examples/"+name+":9:4");

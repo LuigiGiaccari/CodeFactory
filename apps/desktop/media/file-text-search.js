@@ -102,6 +102,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     if (targetMark) delete targetMark.dataset.target;
     targetMark=mark;
     if (mark) mark.dataset.target="";
+    showShortcut();
   }
   let selectedPath, selectedRepository;
   const batch=by("fileTextBatch"), context=by("fileTextContext"), add=by("fileTextAdd");
@@ -122,7 +123,9 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   // selected line numbers, source revision and surrounding context.
   const searches=new Map();
   let ranges=[], previewRanges=[], selectionVersion=0, reading=false, editing, previewPage=0;
-  const hint=by("fileTextHint");
+  const hint=by("fileTextHint"),openLine=by("fileTextOpen");
+  const currentLine=()=>targetMark?.closest("details[open] button") || results.querySelector("details[open] button");
+  openLine.onclick=()=>currentLine()?.click();
   const review=by("fileTextReview"), queueReview=by("fileTextQueueReview"), conflict=by("fileTextConflict"), retryCase=by("fileTextRetryCase");
   function reviewNode(tag,text,parent=review) {
     const node=document.createElement(tag);
@@ -270,9 +273,11 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   }
   function showShortcut() {
     const active=document.activeElement;
+    const row=currentLine();
+    openLine.hidden=!row || !!picked.size;
+    if (!openLine.hidden) openLine.textContent="Open line "+row.dataset.line+" ↵";
     const shortcut=!batch.hidden && !add.disabled ? ["Ctrl+Enter",allOutside() ? "review" : editing ? "update" : "add"] :
-      active?.closest(".file-text-match") ? ["Space","select"] :
-      [input,folder,pattern].includes(active) && results.querySelector("details[open] button") ? ["Enter","open"] : null;
+      active?.closest(".file-text-match") ? ["Space","select"] : null;
     hint.hidden=!shortcut;
     if (!shortcut) return;
     const key=document.createElement("kbd");
@@ -388,7 +393,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     body.hidden=show;
     contents.hidden=!show;
     preview.setAttribute("aria-expanded",String(show));
-    preview.textContent=show ? "Back to results" : "Preview";
+    preview.textContent=show ? "Back to results" : "Preview excerpts";
     if (!editing) scopeSummary();
     preview.title=show ? "Return to the matching lines" : "Read the full excerpts before attaching them";
     if (!show) contents.replaceChildren();
@@ -1530,7 +1535,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     if (!inField && index < 0) return;
     if (event.key===" " && index>=0) rows[index].previousElementSibling.click();
     else if (event.key === "Enter" && inField) {
-      if (rows.length) (targetMark?.closest("details[open] button") || rows[0]).click();
+      if (rows.length) currentLine().click();
       else if (!matches.length) acceptFirst = true;
     } else if (event.key === "ArrowDown" && rows.length) rows[Math.min(index+1,rows.length-1)].focus();
     else if (event.key === "ArrowUp" && index >= 0) (rows[index-1] || input).focus();

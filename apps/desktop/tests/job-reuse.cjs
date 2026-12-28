@@ -23,6 +23,8 @@ exports.start = async function start(page,review,root,browse) {
   assert.ok(await emptyHistory.isHidden());
   const configure=page.locator("#jobScopeControls #jobConfigure");
   assert.ok(await page.locator("#jobScopeControls #jobRefresh").isVisible());
+  assert.ok(await page.locator("#jobScopeControls").getByRole("button",{name:"Refresh jobs",exact:true}).isVisible());
+  assert.equal(await page.locator("#jobScopeLabel").evaluate(label=>getComputedStyle(label).columnGap),"8px");
   assert.equal(await configure.getAttribute("aria-expanded"),"true");
   await page.locator("#jobCommand").fill("node");
   await configure.press("Enter");

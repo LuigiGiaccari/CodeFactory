@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {matchesWorkspaceRule,filterConversationRows,conversationSearchTargets,groupActivity,conversationTitlePrefixes,
-  compactTabTitles,titlePieces,conversationStatus,reviewLineExcerpts,reviewLineMatches} = require("../media/conversation-hierarchy.js");
+  compactTabTitles,tabCaptionOptions,titlePieces,conversationStatus,reviewLineExcerpts,reviewLineMatches,archiveBreadcrumbs} = require("../media/conversation-hierarchy.js");
 
 test("review search keeps line boundaries and copies a matching line only once",()=>{
   const text="pier 1\r\nvalve\r\nvalve at pier 2 and pier 3";
@@ -26,6 +26,19 @@ test("compact tabs keep key nouns and never introduce competing names",()=>{
   assert.deepEqual(compact([titles[0],"East pier inventory"]),[]);
   assert.deepEqual(compact(["east pier inventory",titles[0]]),[]);
   assert.deepEqual(compact(["Check automated jobs never run","Verify users cannot edit shared templates"]),[]);
+});
+
+test("narrow tab captions retain unique words without ambiguous fallbacks",()=>{
+  const titles=["Review the east pier instrument inventory","Verify pier maintenance records","New conversation"];
+  const options=list=>tabCaptionOptions(list,compactTabTitles(list,conversationTitlePrefixes(list)));
+  assert.deepEqual(options(titles).get(titles[0]),["East pier inventory","East pier","East","Inventory"]);
+  assert.deepEqual(options(titles).get(titles[1]),["Pier maintenance","Maintenance"]);
+  assert.deepEqual(options([...titles,"Maintenance notes"]).get(titles[1]),["Pier maintenance"]);
+});
+
+test("archived chats show the shortest unique folder suffix even with repeated folders",()=>{
+  const paths=["D:\\work\\east\\pier","D:\\work\\west\\pier","D:\\work\\east\\pier","/work/reports"];
+  assert.deepEqual([...archiveBreadcrumbs(paths.map(folder=>({folder}))).values()],["east / pier","west / pier","reports"]);
 });
 
 test("compact chat titles preserve distinguishing words and the original text",()=>{

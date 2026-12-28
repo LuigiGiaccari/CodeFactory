@@ -76,6 +76,10 @@ module.exports = async function workspaceSchedules(executablePath) {
       await page.waitForFunction(([w,h])=>innerWidth===w && innerHeight===h,size);
     };
     await resize([520,590]);
+    assert.ok(await manager.evaluate(dialog=>getComputedStyle(dialog).overflowY==="hidden" &&
+      getComputedStyle(dialog.querySelector("#workspaceScheduleBody")).overflowY==="auto" &&
+      getComputedStyle(dialog.querySelector("#workspaceScheduleAgenda")).overflowY==="visible"),
+      "The header has a single scrolling body for filters and follow-ups");
     assert.ok(await manager.evaluate(dialog=>{
       const title=dialog.querySelector("h2").getBoundingClientRect();
       const close=dialog.querySelector("form[method=dialog] button").getBoundingClientRect();
@@ -126,7 +130,11 @@ module.exports = async function workspaceSchedules(executablePath) {
     await query.fill("delivery release");
     assert.equal(await rows.count(),1);
     assert.match(await first.innerText(),/Weekly release/);
+    const filters=manager.locator("#scheduleFilters");
+    assert.ok(await readiness.isHidden());
+    await filters.click();
     await readiness.selectOption("ready");
+    assert.equal(await filters.innerText(),"Filters (1)");
     assert.equal(await rows.count(),0);
     await query.fill("");
     assert.match(await first.innerText(),/Build review/);
@@ -134,6 +142,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     await manager.locator("#workspaceScheduleProject").selectOption(project.id);
     assert.equal(await rows.count(),1);
     await manager.locator("#workspaceScheduleProject").selectOption("");
+    await filters.click();
+    assert.equal(await filters.innerText(),"Filters");
     await filter.selectOption("attention");
     await rows.nth(1).waitFor({state:"detached"});
     assert.equal(await rows.count(),1);
@@ -210,6 +220,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     await manager.locator("#workspaceScheduleStatus").filter({hasText:"Paused."}).waitFor();
     const paused=await scheduledFollowup(projectHome,remote.owner);
     assert.deepEqual(paused,{...deferred,id:paused.id,paused:true});
+    if (await readiness.isHidden()) await filters.click();
     await readiness.selectOption("paused");
     assert.equal(await rows.count(),1);
     await query.fill("release");
@@ -298,6 +309,12 @@ module.exports = async function workspaceSchedules(executablePath) {
     await row.getByRole("button",{name:"Edit follow-up"}).click();
     assert.match(await save.textContent(),/Save 4 runs/);
     await message.fill("Compare the published release notes.");
+    const editRun=manager.locator("#scheduleEditRun");
+    await editRun.selectOption("2");
+    assert.equal(await editRun.inputValue(),"0");
+    assert.equal(await save.textContent(),"Save 4 runs");
+    assert.ok(await interval.isEnabled());
+    assert.equal(await message.inputValue(),"Compare the published release notes.");
     const moved=await changeElsewhere(edited,{nextAt:edited.nextAt+1800001});
     await save.click();
     await row.getByText("Compare the published release notes.").waitFor();
