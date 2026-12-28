@@ -42,6 +42,43 @@ function fileComparisonRows({before,after,changes,beforeRange,afterRange},expand
 }
 
 // Anchor a comparison to the line of the actual file, even when it switches sides.
+// Only pairs aligned as unchanged by the active options are hidden edits.
+function hiddenFormatting({before,after,changes,beforeRange,afterRange}) {
+  const count={spaces:0,endings:0,both:0},samples=[];
+  let old=0,next=0;
+  const ending=line=>line.match(/[\r\n]+$/)?.[0]||"";
+  const sample=line=>line.replace(/[\r\n]+$/,"").slice(-44).replace(/[ \t]+$/,s=>s.replaceAll(" ","·").replaceAll("\t","→"))+
+    ({"\r\n":" CRLF","\n":" LF","\r":" CR"}[ending(line)]||" No newline");
+  for (const change of [...changes,{oldStart:before.length}]) {
+    while (old<change.oldStart && next<after.length) {
+      const left=before[old++],right=after[next++];
+      if (left===right) continue;
+      const spaces=left.replace(/[\r\n]+$/,"")!==right.replace(/[\r\n]+$/,"");
+      const kind=spaces && ending(left)!==ending(right) ? "both" : spaces?"spaces":"endings";
+      count[kind]++;
+      if (samples.length<3) samples.push((old+(beforeRange?.startLine||1)-1)+"  "+sample(left)+"  →  "+
+        (next+(afterRange?.startLine||1)-1)+"  "+sample(right));
+    }
+    old=change.oldEnd;
+    next=change.newEnd;
+  }
+  return {...count,samples};
+}
+
+function compactReplacement(text,other) {
+  if (text.length<100) return;
+  const limit=Math.min(text.length,other.length);
+  let start=0,end=0;
+  while (start<limit && text[start]===other[start]) start++;
+  while (end<limit-start && text[text.length-1-end]===other[other.length-1-end]) end++;
+  start=Math.max(0,start-24);
+  end=Math.max(0,end-24);
+  if (start+end<34) return;
+  if (/[\uDC00-\uDFFF]/.test(text[start])) start--;
+  if (/[\uDC00-\uDFFF]/.test(text[text.length-end])) end--;
+  return (start?"… ":"")+text.slice(start,text.length-end)+(end?" …":"");
+}
+
 function comparisonAnchor(view,position,swapped) {
   const side=swapped ? (position.side==="before" ? "after" : "before") : position.side;
   const found=view.matches.length>0;
@@ -114,7 +151,18 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
   let previousRanges, returnToSearch;
   const ignoreEndings=by("fileCompareIgnoreEndings"), ignoreTrailing=by("fileCompareIgnoreTrailing");
   const nearest=by("fileCompareNearest");
-  ignoreEndings.onchange=ignoreTrailing.onchange=()=>load();
+  const fold=by("fileCompareFold"), format=by("fileCompareFormatting");
+  let folded=false,atEdit=false;
+  fold.onclick=()=>{
+    folded=!folded;
+    fold.textContent=folded?"Expand replacements":"Compact replacements";
+    if (view) showRow(!atEdit && view.matches.length?view.matches[match]:view.differences[difference]||0);
+  };
+  ignoreEndings.onchange=ignoreTrailing.onchange=()=>{
+    const saved=position();
+    if (saved && !saved.matched && view.differences.length) saved.edit=true;
+    void load(saved);
+  };
   const align=by("fileCompareAlign");
   let alignmentTicket=0;
   align.onclick=async()=>{
@@ -245,6 +293,14 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
       if (row.paired!==undefined && text.length<=4096) {
         const other=document.createElement("code");
         other.textContent=view.rows[row.paired].text.replace(/[\r\n]+$/,"");
+        if (folded && !query.value) {
+          const shortened=compactReplacement(text,other.textContent);
+          if (shortened) {
+            other.textContent=compactReplacement(other.textContent,text)??other.textContent;
+            code.textContent=shortened;
+            code.title=text;
+          }
+        }
         emphasizeReplacement(...(row.kind==="remove"?[code,other]:[other,code]),true);
       }
       node.append(lineButton(before,row.before,text),lineButton(after,row.after,text),marker,code);
@@ -273,7 +329,12 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
     by("fileCompareChange").textContent=view.differences.length ? "Difference "+(difference+1)+" of "+view.differences.length : "No differences";
     const context=view.rows[view.matches[match]];
     nearest.hidden=true;
-    if (context?.kind==="context") {
+    if (atEdit && context) {
+      nearest.hidden=false;
+      nearest.textContent="Back to match";
+      nearest.onclick=()=>showMatch(0);
+      by("fileCompareChange").textContent+=" · Saved hit at "+(context.before?"Before "+context.before:"After "+context.after);
+    } else if (context?.kind==="context") {
       const current=view.matches[match];
       by("fileCompareChange").textContent="Unchanged · Before "+context.before+" / After "+context.after;
       if (view.differences.length) {
@@ -282,9 +343,8 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
         nearest.textContent="Nearest edit · "+(view.differences.indexOf(closest)+1);
         nearest.onclick=()=>{
           difference=view.differences.indexOf(closest);
+          atEdit=true;
           showRow(closest);
-          nearest.textContent="Back to match";
-          nearest.onclick=()=>showMatch(0);
         };
       }
     }
@@ -307,6 +367,7 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
     return row && query.value ? row.text.toLowerCase().split(query.value.toLowerCase()).length-1 : 0;
   }
   function showMatch(step) {
+    atEdit=false;
     const total=view.matches.length;
     if (!total) return;
     occurrence+=step;
@@ -319,13 +380,17 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
     diff.querySelector("mark[aria-current]")?.scrollIntoView({block:"nearest",inline:"nearest"});
   }
   function showDifference(step) {
+    atEdit=true;
     difference+=step;
     showRow(view.differences[difference]);
   }
   function rebuild() {
     view=fileComparisonRows(snapshot,expanded,query.value.toLowerCase(),scope.value);
+    fold.hidden=!!query.value || !view.rows.some(row=>row.paired!==undefined && row.text.length<=4096 &&
+      compactReplacement(row.text,view.rows[row.paired].text));
   }
   scope.onchange=query.oninput=()=>{
+    atEdit=false;
     occurrence=0;lastSearchPosition=undefined;
     if (!snapshot) return;
     rebuild();
@@ -369,7 +434,7 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
       return rect.bottom>bounds.top && rect.top<bounds.bottom;
     };
     const onScreen=index=>visible(diff.children[index-page*pageSize]);
-    const matched=onScreen(view.matches[match]) ? view.matches[match] : undefined;
+    const matched=!atEdit && onScreen(view.matches[match]) ? view.matches[match] : undefined;
     const activeChange=onScreen(view.differences[difference]) ? view.differences[difference] : undefined;
     const index=matched ?? activeChange ?? page*pageSize+Math.max(Array.from(diff.children).findIndex(visible),0);
     const row=view.rows[index], side=row.before ? "before" : "after";
@@ -476,6 +541,11 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
       const oldEnd=endings(result.before), nextEnd=endings(result.after);
       by("fileCompareSeparators").textContent=oldEnd===nextEnd?"":(oldEnd||"No separator")+" → "+(nextEnd||"No separator");
       snapshot=result;
+      atEdit=!!saved?.edit;
+      const hidden=hiddenFormatting(result);
+      format.hidden=!hidden.samples.length;
+      format.querySelector("summary").textContent="Hidden · "+hidden.spaces+" spaces only · "+hidden.endings+" endings only · "+hidden.both+" both";
+      format.querySelector("pre").textContent=hidden.samples.join("\n");
       rebuild();
       difference=match=0;
       status.textContent=view.removed+" removed · "+view.added+" added"+
@@ -498,6 +568,15 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
         return showPage(0);
       }
       const restored=comparisonAnchor(view,saved,swapped);
+      if (saved.edit && view.differences.length) {
+        const distance=i=>{
+          const row=view.rows[i],paired=view.rows[row.paired];
+          return Math.abs((row[saved.side]??paired?.[saved.side]??row.before??row.after)-saved.line);
+        };
+        const target=view.differences.reduce((x,y)=>distance(y)<distance(x)?y:x);
+        if (distance(target)) status.textContent+=" Previous edit hidden. Showing the closest remaining edit.";
+        restored.index=target;
+      }
       match=restored.match;
       if (saved.matched && hits()) {
         const text=view.rows[view.matches[match]].text.toLowerCase(), term=query.value.toLowerCase();
@@ -742,4 +821,4 @@ function createFileComparison(by,compare,open,errorText,workspace=()=>"",find,pe
   }};
 }
 
-if (typeof module!=="undefined") module.exports={fileComparisonRows,comparisonAnchor,comparisonStep,comparisonProblem,rangeOffset};
+if (typeof module!=="undefined") module.exports={compactReplacement,hiddenFormatting,fileComparisonRows,comparisonAnchor,comparisonStep,comparisonProblem,rangeOffset};

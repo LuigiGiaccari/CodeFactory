@@ -224,6 +224,7 @@
         <button id="transcriptPrevious" type="button" aria-label="Previous conversation match" title="Previous match (Shift+Enter or Shift+F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <button id="transcriptNext" type="button" aria-label="Next conversation match" title="Next match (Enter or F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <button id="transcriptFindClose" type="button" aria-label="Close conversation search" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+        <small id="transcriptNotice" role="status" hidden></small>
         <div id="transcriptRecovery" hidden></div>
       </div>
       <section id="transcriptMatchPanel" aria-label="Conversation matches" hidden>
@@ -237,6 +238,7 @@
           <select id="transcriptTerms" aria-label="Match terms"><option value="">Phrase</option><option value="message">All words</option><option value="row">Same table row</option><option value="turn">Entire turn</option></select>
           <label title="Match case"><input type="checkbox" id="transcriptCase" aria-label="Match case"><span>Match case</span><abbr>Aa</abbr></label>
           <label title="Whole word"><input type="checkbox" id="transcriptWord" aria-label="Whole word"><span>Whole word</span><abbr>Word</abbr></label>
+          <label title="Match standalone numbers while allowing partial text"><input type="checkbox" id="transcriptNumbers" aria-label="Exact numbers"><span>Exact numbers</span><abbr>123</abbr></label>
           <button type="button" id="transcriptLoadPage" hidden>Search earlier</button>
           <button type="button" id="transcriptCompact" aria-pressed="false" hidden>One row</button>
           <button type="button" id="transcriptReturnHit" hidden>Return to hit</button>
@@ -332,6 +334,8 @@
         <button type="button" id="findAndPinCall" hidden>Go and pin</button>
         <button type="button" id="cancelCallEdit" title="Restore the selected call number (Esc)" hidden>Cancel edit</button>
         <button type="button" id="pinCall" title="Pin this call as a baseline for comparison">Pin call</button>
+        <button type="button" id="compareSuccess" hidden>Compare with next success</button>
+        <button type="button" id="markForExport" hidden>Mark for export</button>
         <span role="status" id="callNotice"></span>
         <span role="status" id="filterSelectionNotice"></span>
         <button type="button" id="firstRecordedCall" hidden>First</button>
@@ -351,6 +355,8 @@
           <label><input id="matchingCallExport" name="callScope" type="radio" checked> <span id="matchingCallLabel">All matching calls</span><span id="matchingCallCount"></span></label>
           <label id="singleCallLabel"><input id="singleCallExport" name="callScope" type="radio"> <span id="singleCallName">Selected call</span></label>
           <label id="comparedCallLabel"><input id="comparedCallExport" name="callScope" type="radio"> <span id="comparedCallName">Compared calls</span></label>
+          <label id="markedCallLabel" hidden><input id="markedCallExport" name="callScope" type="radio"> <span id="markedCallName">Marked calls</span></label>
+          <button type="button" id="clearMarkedCalls" hidden>Clear marks</button>
         </fieldset>
         <div class="call-formats">
           <strong id="exportCallRows" role="status"></strong>
@@ -467,6 +473,7 @@
         <button id="promptPreview" type="button" aria-controls="promptChanges" aria-expanded="false">Preview</button>
         <button id="promptReplaceAll" type="button">Replace all</button>
         <button id="promptUndoReplace" type="button" title="Undo the last replacement (Ctrl+Z)" hidden>Undo</button>
+        <button id="promptReach" type="button" title="Restrict replacements to the selected lines" hidden></button>
         <span id="promptReplaceStatus" role="status" hidden></span>
         <span id="promptReviewReason" hidden>Search changed. Check the selection.</span>
         <button type="button" id="promptReviewChanges" hidden>Confirm matches</button>
@@ -529,7 +536,7 @@
         <div id="workflowPreview" role="status" hidden></div>
         <button id="workflowSendText" type="button" hidden>Send as text</button>
       </div>
-      <div id="mentionAttachmentChoice" role="group" aria-labelledby="mentionAttachmentMessage" hidden><span id="mentionAttachmentMessage" role="status"></span> <button type="button" id="mentionKeep">Keep attachment</button> <button type="button" id="mentionRemove">Remove attachment</button></div>
+      <div id="mentionAttachmentChoice" role="group" aria-labelledby="mentionAttachmentMessage" hidden><span id="mentionAttachmentMessage" role="status"></span> <div id="mentionDecisions" hidden></div><button type="button" id="applyMentionDecisions" hidden>Apply choices</button> <button type="button" id="mentionKeep">Keep attachment</button> <button type="button" id="mentionRemove">Remove attachment</button></div>
       <div class="pending-input">
         <button type="button" id="steerTurn" hidden title="Deliver a correction before the next agent action">Steer task</button>
         <button type="button" id="queueTurn" hidden title="Send a separate turn after this one completes">Queue follow-up</button>
@@ -571,6 +578,7 @@
           <button type="button" class="side-small" id="reviewAttachmentChanges" aria-haspopup="dialog"
             aria-description="Review the saved copy before sending. Changes on disk never replace an attachment automatically.">Review</button>
         </div>
+        <div id="reusedAttachments" hidden></div>
         <div id="removedAttachment" hidden><span id="removedAttachmentName" role="status"></span> <button type="button" id="undoAttachmentRemoval">Undo</button></div>
         <button id="editRetry" type="button" hidden>Edit and retry</button>
         <button id="continueFailedTask" type="button" title="Continue with the selected model or router using the saved tool results and changes" hidden>Continue from saved progress</button>
@@ -652,6 +660,9 @@
           <label hidden id="sideLabel">
             <span><span id="sideQuestionTitle">Side question</span><small id="sideQuestionNote">Read-only · omitted from later turns</small></span>
             <input type="checkbox" id="sideQuestion" aria-labelledby="sideQuestionTitle" aria-describedby="sideQuestionNote">
+          </label>
+          <label for="detailScope" class="detail-option">Apply detail to
+            <select id="detailScope"><option value="all">All chats (default)</option><option value="chat">This chat only</option></select>
           </label>
           <label for="responseDetail" class="detail-option">Response detail
             <select id="responseDetail"><option value="compact" selected>Compact</option><option value="default">Model default</option><option value="detailed">Detailed</option></select>
@@ -809,6 +820,7 @@
   <h2>Which passage should go in the draft?</h2>
   <button type="button" id="quoteProjectTurn"></button>
   <button type="button" id="quoteFindTurn"></button>
+  <button type="button" id="quoteBothTurns">Quote both in reading order</button>
   <button type="button" id="quoteCancel">Cancel</button>
 </dialog>
 <dialog id="bookmarksDialog" aria-labelledby="bookmarksHeading">
@@ -841,6 +853,7 @@
   <p id="bookmarkNotice" role="status"></p>
   <ul id="bookmarkList" aria-label="Saved passages"></ul>
   <div id="bookmarkChoices">
+    <label><input id="passagesVisible" type="checkbox"> Select visible <span id="passagesVisibleCount"></span></label>
     <span id="passagesSelected" role="status"></span>
     <button id="passagesOnly" type="button" hidden>Show selected</button>
     <button id="passagesClear" type="button" hidden>Clear hidden selections</button>
@@ -857,7 +870,7 @@
     </div>
     <p id="passageSummary"></p>
     <pre tabindex="0" aria-label="Text to insert"></pre>
-    <div><small>Ctrl+Z to undo</small> <button id="insertPassages" type="button">Insert at cursor</button></div>
+    <div><button id="copyPassages" type="button">Copy preview</button> <span id="passageCopyNotice" role="status"></span> <small>Ctrl+Z to undo</small> <button id="insertPassages" type="button">Insert at cursor</button></div>
   </div>
 </dialog>
 <dialog id="resumeTurnsDialog" aria-labelledby="resumeTurnsHeading">
@@ -943,16 +956,33 @@
     <span id="historyQuoteNote">Quote the matching reply in your draft without sending it.</span>
   </div>
 </dialog>
+<dialog id="restartEditDialog" aria-labelledby="restartEditTitle">
+  <h2 id="restartEditTitle">Which edit should the sent wording replace?</h2>
+  <p>The other edit stays available through Switch version.</p>
+  <form method="dialog">
+    <pre id="restartCurrent"></pre><button value="current">Replace current edit</button>
+    <pre id="restartOther"></pre><button value="other">Replace alternate edit</button>
+    <button value="cancel" autofocus>Keep both</button>
+  </form>
+</dialog>
+<dialog id="snapshotComparison" aria-labelledby="snapshotTitle">
+  <h2 id="snapshotTitle">Compare attached snapshots</h2>
+  <div class="snapshot-toolbar"><strong id="snapshotFirst"></strong> with <select id="snapshotSecond" aria-label="Second attachment"></select></div>
+  <div class="snapshot-toolbar"><button type="button" id="snapshotPrevious">Previous change</button><button type="button" id="snapshotNext">Next change</button><output id="snapshotPosition"></output><button type="button" id="snapshotClose">Close</button></div>
+  <div id="snapshotLines" tabindex="0"></div>
+</dialog>
 <dialog id="batchChooser" aria-labelledby="batchTitle">
   <h2 id="batchTitle">Choose files to attach</h2>
-  <p id="batchRoom" role="status"></p>
   <div id="batchFiles"></div>
+  <div class="batch-options">
   <label>Replace an existing attachment <select id="batchTarget"></select></label>
   <label hidden>Replace it with <select id="batchIncoming"></select></label>
   <div id="batchSwaps"></div>
   <button type="button" id="batchAddSwap" hidden>Replace another file</button>
   <p id="batchPlan" role="status"></p>
-  <output id="batchEstimate" title="Approximate text volume at four UTF-8 bytes per token. Images and unavailable files are excluded."></output>
+  </div>
+  <p id="batchRoom" role="status"></p>
+  <output id="batchEstimate" title="Includes file headings and text escaping. Unknown costs are excluded. Rounding can vary by one token."></output>
   <div class="batch-actions">
     <button class="side-small" type="button" id="cancelBatch">Cancel</button>
     <button type="button" id="acceptBatch">Attach selected</button>
@@ -978,6 +1008,7 @@
     <section class="attachment-review-preview" aria-labelledby="selectedAttachmentName">
       <div class="attachment-preview-header">
         <h3 id="selectedAttachmentName"></h3>
+        <button id="compareSnapshots" type="button" class="side-small" hidden>Compare files</button>
         <button id="attachmentFindToggle" type="button" class="side-small" aria-expanded="false" aria-controls="attachmentFind" aria-keyshortcuts="Control+F" title="Find in attachment text (Ctrl+F)" hidden>Find</button>
         <button id="attachmentSource" class="side-small" type="button" aria-pressed="false" aria-label="Show Markdown source" hidden>Source</button>
         <button id="removeAttachment" type="button" class="side-small">Remove</button>

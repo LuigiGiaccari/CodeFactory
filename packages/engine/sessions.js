@@ -13,7 +13,7 @@ import { readActDefaults } from "./act-permissions.js";
 import { jobActions } from "./jobs.js";
 import { terminal } from "./job-store.js";
 import { DEFAULT_CONVERSATION_BUDGET } from "./request-insights.js";
-import { expandJournal, historyPage, journalTurns, lastMessageIndex, packJournal, visibleMessages } from "./history.js";
+import { expandJournal, historyPage, journalTurns, lastMessageIndex, packJournal, recordedCommands, visibleMessages } from "./history.js";
 
 export function dataHome() {
   const native = process.platform === "win32" ? process.env.LOCALAPPDATA : process.env.XDG_DATA_HOME;
@@ -136,7 +136,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     const word="[\\p{L}\\p{M}\\p{N}_]";
     return new RegExp(wholeWord ? "(?<!"+word+")"+term+"(?!"+word+")" : term,matchCase ? "u" : "iu");
   }
-  const literal=pattern(query), words=(titleWords || allWords || messageWords) && query.split(/\s+/).map(pattern);
+  const literal=pattern(query), words=(titleWords || allWords || messageWords || matchIn==="turn") && query.split(/\s+/).map(pattern);
   function matchTitle(title) {
     if (!words) return match(title);
     if (!words.every(term=>term.test(title))) return;
@@ -217,6 +217,52 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     return snippet;
   }
   let count = 0;
+  // Pair messages before applying the page limit, so a continuation never
+  // separates a prompt from its replies. One navigation stop per exchange.
+  async function* findExchanges(manifest,before) {
+    let parts=[];
+    for await (const row of visibleMessages(home,manifest,before,signal)) {
+      const blocks=row.role==="assistant" && replyBlocks ? replyBlocks(row.text,[]) : [row.text];
+      parts.push({...row,blocks});
+      if (row.role!=="user") continue;
+      const turn=parts.reverse();
+      parts=[];
+      if (!words.every(term=>turn.some(part=>part.blocks.some(text=>term.test(text))))) continue;
+      const excerpts=[];
+      for (const part of turn) {
+        const term=words.find(word=>part.blocks.some(text=>word.test(text)));
+        if (!term) continue;
+        const text=part.blocks.find(text=>term.test(text)), found=term.exec(text);
+        excerpts.push({index:part.index,role:part.role,...snippetAt(text,found.index,found[0])});
+      }
+      const {index,role,...snippet}=excerpts[0];
+      snippet.exchange=excerpts;
+      yield {index,role,snippet,before:turn.at(-1).index+1};
+    }
+  }
+  async function* findCommands(manifest,before) {
+    for await (const {index,commands} of recordedCommands(home,manifest,before,signal)) {
+      let snippet, count=0;
+      for (const [commandIndex,cmd] of commands.entries()) {
+        const name=[cmd.command,...(cmd.args || [])].map(arg=>/^[\w./:@=+-]+$/.test(arg) ? arg : JSON.stringify(arg)).join(" ");
+        for (const [stream,text] of [["command",name],["stderr",cmd.stderr],["stdout",cmd.stdout]]) {
+          if (!text) continue;
+          for (const found of text.matchAll(new RegExp(literal.source,"g"+literal.flags))) {
+            if (!snippet) {
+              snippet=snippetAt(text,found.index,found[0]);
+              const line=stream==="command" ? "" : " · line "+text.slice(0,found.index).split("\n").length;
+              snippet.command="Command "+(commandIndex+1)+" · "+cmd.command.slice(0,70)+(stream==="command" ? "" : " · "+stream+line);
+            }
+            count++;
+          }
+        }
+      }
+      if (snippet) {
+        if (count>1) snippet.occurrences=count;
+        yield {index,role:"assistant",snippet,before:index+1};
+      }
+    }
+  }
   // Snapshot the remaining conversation order. Message continuations use stable journal indices.
   const sessions = cursor?.sessions || (await listSessions(home,workspace,signal,false,undefined,{includeArchived:archivedOnly || includeArchived}))
     .filter(session=>!archivedOnly || session.archived);
@@ -257,6 +303,18 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
       const turns=await journalTurns(home,manifest,[...group.matches.map(hit=>hit.index),last],signal);
       group.latestTurn=turns.pop();
       group.matches.forEach((hit,i)=>{hit.turn=turns[i];});
+    }
+    if (!evidenceFor && (matchIn==="turn" || matchIn==="work")) {
+      if (matchIn==="work" && archived) continue;
+      const scan=matchIn==="turn" ? findExchanges : findCommands;
+      for await (const hit of scan(manifest,before)) {
+        if (count===limit) {await labelHits();return full(hit.before);}
+        count++;
+        if (!group.matches.length) groups.push(group);
+        group.matches.push({index:hit.index,role:hit.role,snippet:hit.snippet});
+      }
+      await labelHits();
+      continue;
     }
     for await (const {index,role,text,sideQuestion} of visibleMessages(home,manifest,before,signal)) {
       if (matchIn!=="all" && matchIn!==role) continue;

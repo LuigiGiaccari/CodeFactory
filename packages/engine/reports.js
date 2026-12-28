@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { privateRuleFilter } from "./rules.js";
@@ -6,7 +6,7 @@ import { maxReportedFinishReasons, safeFinishReason, safeProviderDetails, safeTr
 import { visibleReplyText } from "./visible-reply.js";
 import { lastProviderReportId, reportedEmptyOutputLimits, reportedOperationFailures, reportedProviderFailures, safeCallFailure, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
 
-export const productVersion = "0.2.50";
+export const productVersion = "0.2.51";
 
 // Environment values can reach free text through tools, user messages, or a
 // provider response. Keep profile-supplied credentials out of secondary uses.
@@ -76,7 +76,17 @@ export function turnDiagnostics(session) {
     ...(metrics?.outcome === outcome && Number.isSafeInteger(metrics.toolCalls) && metrics.toolCalls >= 0 && {toolCalls:metrics.toolCalls})};
 }
 
-export async function writeReport({ home, config, workspace, session, cost, description, includeTranscript = false, privateLines = [], automatic = false, standaloneFailure }) {
+export function reportTranscript({home,config,workspace,session,privateLines=[]}) {
+  const clean=reportSanitizer(config,workspace,home,privateLines);
+  const transcript=session.messages.filter(m=>m.role==="user" || m.role==="assistant").map(m=>{
+    const text=typeof m.content==="string" ? m.content : "";
+    return {role:m.role,text:clean(m.role==="assistant"?visibleReplyText(text):text)};
+  });
+  const revision=createHash("sha256").update(JSON.stringify(transcript)).digest("hex");
+  return {transcript,revision};
+}
+
+export async function writeReport({ home, config, workspace, session, cost, description, includeTranscript = false, transcriptRevision, privateLines = [], automatic = false, standaloneFailure }) {
   if (typeof description !== "string" || !description.trim() || description.length > 8000) throw new Error("Describe the issue in 1 to 8,000 characters.");
   if (typeof includeTranscript !== "boolean") throw new Error("Transcript consent must be explicit.");
   if (automatic && includeTranscript) throw Error("Automatic provider reports cannot include a transcript.");
@@ -107,11 +117,10 @@ export async function writeReport({ home, config, workspace, session, cost, desc
     elapsedMs:diagnostics.elapsedMs, toolCalls:diagnostics.toolCalls, cost,
   };
   if (includeTranscript) {
-    report.transcript = turns.filter(m => m.role === "user" || m.role === "assistant")
-      .map(m => {
-        const text = typeof m.content === "string" ? m.content : "";
-        return {role:m.role,text:clean(m.role === "assistant" ? visibleReplyText(text) : text)};
-      });
+    const {transcript,revision}=reportTranscript({home,config,workspace,session,privateLines});
+    if (transcriptRevision!==undefined && revision!==transcriptRevision)
+      throw Error("The conversation changed. Toggle conversation text off and on to refresh the preview.");
+    report.transcript=transcript;
   }
   const dir = path.join(home, "reports");
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });

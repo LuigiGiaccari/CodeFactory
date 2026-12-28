@@ -85,7 +85,7 @@ function createDesktopPlanReader(source) {
   article.className = "reply-markdown";
   article.setAttribute("aria-label", "Saved plan");
   article.hidden = true;
-  source.after(article);
+  source.closest('#planOriginal').after(article);
   return visible => {
     article.hidden = !visible;
     progress.hidden = true;
@@ -402,7 +402,7 @@ function attachmentComparison(by) {
     pre.replaceChildren(fragment);
     return index=>{
       const change=changes[index], start=change[side+"Start"], end=change[side+"End"];
-      const range=start===end ? (start===lines.length ? "End of file" : "Before line "+(start+startLine)) :
+      const range=start===end ? (start===lines.length ? (pre.dataset.endLine?"End of excerpt":"End of file") : "Before line "+(start+startLine)) :
         end===start+1 ? "Line "+(start+startLine) : "Lines "+(start+startLine)+"–"+(end+startLine-1);
       heading.textContent=" · "+range;
       selected?.removeAttribute("aria-current");
@@ -872,13 +872,14 @@ function createAttachmentChips(by, post, review) {
   let resumeSource, findVersion=0;
   dialog.addEventListener("visit-candidate",event=>{
     const key=sourceDraft, id=picker.value, path=event.detail.path, back=by("backToCandidate");
+    const find=search.snapshot();
     back.dataset.path=path;
     back.dataset.repository=event.detail.repository || "";
     back.hidden=false;
     back.onclick=()=>{
       back.hidden=true;
       if (key!==sourceDraft || !chipFor(id)) return;
-      resumeSource={id,path};
+      resumeSource={id,path,find};
       review(id);
     };
   });
@@ -898,16 +899,16 @@ function createAttachmentChips(by, post, review) {
       const name=(path.value.trim() || chipFor(result.id)?.querySelector(".attachment-open").dataset.hint || "").split(/[/\\]/).at(-1);
       const ticket=++findVersion;
       suggestions.textContent="Searching repository…";
-      document.dispatchEvent(new CustomEvent("find-attachment-source",{detail:{name,repository:search.repository(),done:paths=>{
+      document.dispatchEvent(new CustomEvent("find-attachment-source",{detail:{name,repository:search.repository(),saved:by("attachmentText").textContent,location:search.location(),done:paths=>{
         if (ticket!==findVersion || !dialog.open) return;
         suggestions.textContent=paths.length?"Compare a match":"No similar filenames found. Try the relative path.";
-        for (const ref of paths) {
+        for (const {path:ref,label} of paths) {
           const button=document.createElement("button");
           button.type="button";
           button.className="side-small";
           button.textContent=ref;
           button.onclick=()=>{path.value=ref;propose.click();};
-          suggestions.append(" ",button);
+          suggestions.append(" ",button," · "+label+" ");
         }
       }}}));
     };
@@ -953,10 +954,11 @@ function createAttachmentChips(by, post, review) {
       updateSource.textContent="Confirm and keep both";
     }
     search.setCandidate(candidate);
-    if (resumeSource && result) {
+    if (resumeSource && result && !candidate) {
       const returning=resumeSource;
       resumeSource=undefined;
       if (returning.id===result.id && status==="unavailable") {
+        resumeSource=returning;
         path.value=returning.path;
         propose.click();
       }
@@ -980,6 +982,23 @@ function createAttachmentChips(by, post, review) {
     }
     if (!changed) return;
     if (refresh || candidate) showComparison(true);
+    if (candidate && resumeSource?.id===result.id && resumeSource.path===candidate) {
+      if (resumeSource.find) search.resume(resumeSource.find);
+      resumeSource=undefined;
+    }
+    const selected=search.location();
+    if (selected?.endLine && !diff) {
+      const status=by("attachmentSourceStatus"),context=document.createElement("button");
+      context.type="button";
+      context.className="side-small";
+      context.textContent="Inspect surrounding lines";
+      context.onclick=()=>{
+        dialog.close();
+        document.dispatchEvent(new CustomEvent("open-attachment-source",{detail:{...selected,
+          path:candidate||selected.path,line:Math.max(1,selected.startLine-3),endLine:selected.endLine+3}}));
+      };
+      status.append(" · Compared lines "+selected.startLine+"–"+selected.endLine+" ",context);
+    }
     const {id,request,revision}=result;
     keep.disabled=updateSource.disabled=false;
     keep.onclick=updateSource.onclick=event=>{
@@ -998,6 +1017,22 @@ function createAttachmentChips(by, post, review) {
     heading.textContent=selectedPath || current.textContent || defaultHeading;
     heading.title=heading.textContent;
     by("selectedAttachmentName").textContent = current.textContent;
+    const eligible=[...picker.options].filter(o=>!["image","missing"].includes(chipFor(o.value)?.dataset.kind));
+    const compare=by("compareSnapshots"), second=by("snapshotSecond");
+    compare.hidden=eligible.length<2 || !eligible.includes(current);
+    compare.onclick=()=>{
+      by("snapshotFirst").textContent=current.textContent;
+      second.replaceChildren(...eligible.filter(o=>o!==current).map(o=>new Option(o.textContent,o.value)));
+      second.onchange=()=>{
+        by("snapshotLines").replaceChildren();
+        by("snapshotPosition").textContent="Choose two text files.";
+        by("snapshotPrevious").disabled=by("snapshotNext").disabled=true;
+        post("compareSnapshots",{draftKey:sourceDraft,first:current.value,second:second.value});
+      };
+      second.onchange();
+      by("snapshotClose").onclick=()=>by("snapshotComparison").close();
+      by("snapshotComparison").showModal();
+    };
     if (count===1 && !actions.contains(sourceBar)) actions.prepend(sourceBar);
     else if (count>1 && actions.contains(sourceBar)) actions.after(sourceBar);
     by("removeAttachment").setAttribute("aria-label","Remove "+current.textContent);
@@ -1087,7 +1122,12 @@ function createAttachmentChips(by, post, review) {
       tail.textContent=suffix;
       name.replaceChildren(stem,tail);
     } else name.textContent=label;
-    if (item.kind==="selection") chip.querySelector(".attachment-range").textContent=item.label.slice(item.name.length);
+    if (item.kind==="selection") {
+      const columns=item.columns ? " · cols "+item.columns.first+"–"+(item.columns.last??"end") : "";
+      chip.querySelector(".attachment-range").textContent=item.label.slice(item.name.length)+columns;
+      open.dataset.hint+=columns;
+      if (columns && !chip.dataset.sourceWarning) open.ariaDescription=(path || item.name)+columns;
+    }
   }
   function add(item,before,diff) {
     const chip = document.createElement("li");
@@ -1125,6 +1165,8 @@ function createAttachmentChips(by, post, review) {
   };
   function update(items,undo,draftKey,resolvedId) {
     savings.prune(items);
+    by("reusedAttachments").hidden=true;
+    if (by("snapshotComparison").open) by("snapshotComparison").close();
     const undoFocused = document.activeElement===by("undoAttachmentRemoval");
     removal=undo && {id:undo.id,draftKey};
     if (trim && undo?.trimmed && undo.id===trim.id)
@@ -1215,7 +1257,52 @@ function createAttachmentChips(by, post, review) {
     canvas.setAttribute("aria-hidden", "true");
     chip.querySelector(".attachment-symbol")?.replaceWith(canvas);
   }
-  return {update,checked,thumbnail,syncReview,listReview,focusReview,nextAffected,showSourceStatus,searchCounts:search.counts,checkSources,transferSearch:search.transfer,
+  function snapshot(m) {
+    if (m.draftKey!==sourceDraft) return;
+    if (m.type==="reusedAttachments") {
+      const row=by("reusedAttachments");
+      row.replaceChildren();
+      for (const id of new Set(m.ids)) {
+        const chip=chipFor(id);
+        if (!chip) continue;
+        const copy=button("side-small",()=>post("copyAttachment",{draftKey:sourceDraft,id}));
+        copy.disabled=list.children.length>=8;
+        copy.textContent="Add another copy";
+        row.append(chip.querySelector(".attachment-name").textContent+" already attached. ",copy);
+        if (!chip.offsetWidth && by("draftItemsToggle").getAttribute("aria-expanded")==="false") by("draftItemsToggle").click();
+        chip.querySelector(".attachment-open").focus();
+      }
+      row.hidden=!row.hasChildNodes();
+      return;
+    }
+    const lines=by("snapshotLines"), previous=by("snapshotPrevious"), next=by("snapshotNext");
+    if (!by("snapshotComparison").open || picker.value!==m.first || by("snapshotSecond").value!==m.second) return;
+    const changes=[], fragment=document.createDocumentFragment();
+    for (const pair of alignDraftLines(m.left,m.right)) {
+      const row=document.createElement("div");
+      if (pair[0]!==pair[1]) {row.className="different";changes.push(row);}
+      for (const text of pair) {
+        const cell=document.createElement("span");
+        cell.textContent=text ?? "—";
+        row.append(cell);
+      }
+      fragment.append(row);
+    }
+    lines.replaceChildren(fragment);
+    let at=0;
+    function move(step) {
+      changes[at]?.classList.remove("current");
+      if (changes.length) at=(at+step+changes.length)%changes.length;
+      changes[at]?.classList.add("current");
+      changes[at]?.scrollIntoView({block:"center"});
+      by("snapshotPosition").textContent=changes.length ? "Change "+(at+1)+" of "+changes.length : "Identical snapshots";
+    }
+    previous.disabled=next.disabled=changes.length<2;
+    previous.onclick=()=>move(-1);
+    next.onclick=()=>move(1);
+    move(0);
+  }
+  return {snapshot,update,checked,thumbnail,syncReview,listReview,focusReview,nextAffected,showSourceStatus,searchCounts:search.counts,checkSources,transferSearch:search.transfer,
     attachmentCosts(rows=[]) {
       const costs=new Map(rows.map(row=>[row.attachmentId,row.tokens]));
       let total=0, largest, max=-1;
@@ -1263,6 +1350,7 @@ function createAttachmentChips(by, post, review) {
       savings(format,location,canTrim);
       textPreview(format);
       by("attachmentText").dataset.startLine=by("attachmentCurrentText").dataset.startLine=String(location?.startLine ?? 1);
+      by("attachmentText").dataset.endLine=by("attachmentCurrentText").dataset.endLine=String(location?.endLine ?? "");
       search.setLocation(location);
       search.update(Boolean(format));
       by("savedTrim").hidden=true;
@@ -1494,6 +1582,7 @@ function setupWorkflowDialogs(by) {
   preview.id="jobPreview";
   preview.querySelector(".job-directory code").id="jobDirectory";
   const footer=jobs.querySelector(".job-footer");
+  footer.prepend(preview);
   footer.append(by("jobStart"));
   by("chatJobContent").after(footer);
   by("dismissJob").onclick=()=>by("jobsDialog").close();
@@ -1557,14 +1646,14 @@ function setupConversationDialogs(by) {
   by("saveChatTitle").before(by("cancelChatRename"));
 
   const dialog = by("restartDialog"), layout = by("desktopRestartLayout").content;
-  const message = by("restartTurn").closest("label");
+
   by("restartHeading").textContent = "Restart or summarize";
   by("forkKeep").textContent = "Open draft in new chat";
   by("summarizeThrough").textContent = "Summarize in this chat";
   dialog.querySelector(".decision-body > p").remove();
   by("forkKeep").before(layout.querySelector("#cancelRestart"));
   by("cancelRestart").onclick = () => dialog.close();
-  message.after(layout);
+  by("restartContext").after(layout);
   dialog.addEventListener("close", () => { by("restartNew").checked = true; });
 }
 
@@ -2577,15 +2666,20 @@ function setupPermissionLayout(by) {
       const state = tabStatus(tab);
       const eligibility=remote || current ? "" : tab.finishedBlock || "Ready to close";
       const parked=tab.parkedCount ? tab.parkedCount+" parked draft"+(tab.parkedCount===1 ? "" : "s")+
-        (Number.isInteger(tab.privateCount) ? " · "+tab.privateCount+" private · "+(tab.parkedCount-tab.privateCount)+" saved" : "") : "";
+        (Number.isInteger(tab.privateCount) ? (tab.privateCount ? " · "+tab.privateCount+" private" : "")+
+          (tab.parkedCount>tab.privateCount ? " · "+(tab.parkedCount-tab.privateCount)+" saved" : "") : "") : "";
       const read = state.symbol === "complete" && !tab.reviewed && !state.unread;
       const visibleLabels = read ? state.labels.filter(label=>label!=="Reply read") : state.labels;
+      const tabNumber=remote ? undefined : localTabs.indexOf(tab)+1;
+      const lookup=query.value.trim().match(/^tab\s*#?\s*(\d+)$/i);
+      if (lookup && Number(lookup[1])!==tabNumber) continue;
+      const number=tabNumber && "Tab "+tabNumber;
       const status = [...new Set([current && "Current",...visibleLabels,parked,eligibility].filter(Boolean))].join(" · ");
       const scope = [remote && "Window "+tab.windowId,tab.project || "Standalone chats",tab.tree];
       const context = [...scope,tab.folder].filter(Boolean).join(" · ");
-      const searchable = (tab.title+" "+context+" "+status).toLowerCase();
-      if (!terms.every(term=>searchable.includes(term))) continue;
-      found.push({tab,current,remote,state,status,scope,context,eligibility,parked});
+      const searchable = [tab.title,number,context,status].join(" ").toLowerCase();
+      if (!lookup && !terms.every(term=>searchable.includes(term))) continue;
+      found.push({tab,current,remote,state,status,scope,context,eligibility,parked,number});
     }
     const closed=recentTabs.filter(tab=>{
       const text=["Recently closed",tab.title,tab.project || "Standalone chats",tab.folder,tab.tree].join(" ").toLowerCase();
@@ -2621,7 +2715,7 @@ function setupPermissionLayout(by) {
     };
     const prefixes = conversationTitlePrefixes(matches.map(({tab})=>tab.title));
     let lastContext, lastPrefix;
-    for (const [index,{tab,current,remote,state,status,scope,context,eligibility,parked}] of matches.entries()) {
+    for (const [index,{tab,current,remote,state,status,scope,context,eligibility,parked,number}] of matches.entries()) {
       const shared = prefixes.get(tab.title);
       const next = matches[index+1];
       const continuesGroup = context === lastContext && lastPrefix === shared;
@@ -2633,7 +2727,8 @@ function setupPermissionLayout(by) {
       item.setAttribute("aria-current",String(current));
       item.setAttribute("aria-selected","false");
       item.dataset.folder = tab.folder || "";
-      item.title = [tab.title,status,context].filter(Boolean).join(" · ");
+      // Keep the title and draft state adjacent in the accessible name.
+      item.title = [tab.title,status,number,context].filter(Boolean).join(" · ");
       item.setAttribute("aria-label",item.title);
       if (context !== lastContext) {
         const location = document.createElement("span");
@@ -2657,7 +2752,7 @@ function setupPermissionLayout(by) {
       const read = state.symbol === "complete" && !tab.reviewed && !state.unread;
       if (!read && state.symbol!=="draft") row.append(sidebarStatusGlyph(state.symbol));
       row.append(label);
-      detail.textContent = status.replace("Unsent draft","Draft");
+      detail.textContent = [number,status.replace("Unsent draft","Draft")].filter(Boolean).join(" · ");
       if (state.alsoDraft || state.symbol==="draft") detail.prepend(sidebarStatusGlyph("draft"));
       if (detail.textContent) row.append(detail);
       item.append(row);
@@ -2701,8 +2796,7 @@ function setupPermissionLayout(by) {
     }
     document.getElementById("tabEmpty").hidden = !!choices.childElementCount;
     const findDrafts=document.getElementById("findTabDrafts");
-    findDrafts.hidden=!query.value.trim() || windows.value==="other" || windows.value==="closed" ||
-      (!!choices.childElementCount && states.value!=="draft");
+    findDrafts.hidden=!query.value.trim() || windows.value==="other" || windows.value==="closed";
     findDrafts.textContent="Search draft text for “"+query.value.trim()+"”";
     highlight((previous && document.getElementById(previous)) || choices.querySelector('[aria-current=true]') || choices.firstElementChild);
   }

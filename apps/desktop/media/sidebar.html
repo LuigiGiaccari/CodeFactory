@@ -105,7 +105,10 @@
           <option value="title">Titles</option>
           <option value="user">My messages</option>
           <option value="assistant">CodeFactory replies</option>
+          <option value="turn">Same turn</option>
+          <option value="work">Recorded commands</option>
         </select></label>
+        <button type="button" class="side-small" id="sideApplySearch">Show results</button>
         <button id="saveMessageSearch" class="side-small" type="button" aria-haspopup="dialog">Save message search…</button>
         <button id="saveTitleSearch" class="side-small" type="button" aria-haspopup="dialog">Save title search…</button>
         <div id="sideMatchRules">
@@ -235,6 +238,7 @@
                 <select id="projectMatchIn" aria-label="Match in project" hidden>
                   <option value="all">Everything</option><option value="title">Titles</option>
                   <option value="user">My prompts</option><option value="assistant">Replies</option>
+                  <option value="turn">Same turn</option>
                 </select>
                 <select id="projectChatSource" aria-label="Project conversation source" hidden><option value="active">Active</option><option value="archived">Archived</option></select>
                 <label><input id="projectWholeWord" type="checkbox"> Whole word</label>
@@ -246,7 +250,12 @@
             <label id="projectOrderLabel" hidden>Numbered results
               <select id="projectResultOrder"><option value="exact">Exact numbers first</option><option value="latest">Newest first</option></select>
             </label>
+            <div id="projectSearchSummary" hidden>
+              <button type="button" id="projectEditSearch" class="side-small"></button>
+              <button type="button" id="projectReturnExcerpt" class="side-small" hidden>Return to excerpt</button>
+            </div>
             <ul id="projectChats" aria-label="Project conversations"></ul>
+            <button type="button" id="projectOtherSpeaker" class="side-small" hidden></button>
             <p id="projectChatStatus" class="side-muted" role="status"></p>
             <button type="button" class="side-small" id="projectOutsideTables" hidden></button>
             <button type="button" class="side-small" id="projectAllFolders" hidden>Search all project folders</button>
@@ -612,7 +621,13 @@
         <button id="sidePreviousLines" type="button" class="side-small">Previous lines</button>
         <button id="sideNextLines" type="button" class="side-small">Next lines</button>
       </div>
+      <div id="sideCsvTools" hidden>
+      <span id="sideCsvIssue" role="status"></span>
+      <label hidden><input type="checkbox" id="sideCsvHeader" checked> First row contains headers</label>
+      <label hidden><input type="checkbox" id="sideCsvPin"> Pin first column</label>
+      <span id="sideCsvStatus"></span>
       <button id="sideTableToggle" class="side-small" type="button" aria-pressed="false" hidden>Table view</button>
+      </div>
       <div id="sideCsvTable" hidden></div>
       <div class="side-code-preview">
         <pre id="sideLineNumbers" aria-hidden="true" title="Click a line number to select it. Shift+click another to select a range."></pre>
@@ -630,6 +645,7 @@
       </details>
       <div class="side-selection-actions">
         <span id="sideSelectionCount" class="side-muted" role="status"></span>
+        <span id="sideSelectionSlots" class="side-muted" hidden></span>
         <button id="sideCopyReference" class="side-small" type="button" disabled>Copy reference</button>
         <button id="sideAskSelection" class="side-small" type="button" aria-label="Ask about these lines" disabled>Ask</button>
         <button id="sideSplitSelection" class="side-small" type="button" hidden>Review parts to add</button>
@@ -673,6 +689,20 @@
       <label><input id="titleCase" type="checkbox"> Match case</label>
     </div>
     <label>Project<select id="workspaceFilterProject"></select></label>
+    <fieldset id="messageCriteria" hidden disabled>
+      <legend>Message search</legend>
+      <label>Query<input id="filterMessageQuery" required pattern=".*\S.*"></label>
+      <label>Match in<select id="filterMessagematch"></select></label>
+      <label>Search in<select id="filterMessagescope"></select></label>
+      <div class="snapshot-toolbar">
+        <label><input type="checkbox" name="local"> This chat</label>
+        <label><input type="checkbox" name="wholeWord"> Whole word</label>
+        <label><input type="checkbox" name="matchCase"> Match case</label>
+        <label><input type="checkbox" name="titleWords"> All title words</label>
+        <label><input type="checkbox" name="messageWords"> All message words</label>
+      </div>
+    </fieldset>
+    <div id="workspaceFilterDelta" role="status"></div>
     <div id="workspaceRulePreview" class="side-muted" role="status"></div>
     <label>Name<input id="workspaceFilterName" maxlength="100" required></label>
     <div class="workspace-filter-actions"><button type="button" class="side-small" id="workspaceFilterCancel">Cancel</button><button type="submit">Save filter</button></div>
@@ -704,7 +734,7 @@
   </form>
 </dialog>
 <dialog id="fileTextReview" aria-labelledby="fileTextReviewHeading"></dialog>
-<dialog id="fileTextDialog" aria-labelledby="fileTextHeading">
+<dialog id="fileTextDialog" data-dismiss-on-escape aria-labelledby="fileTextHeading">
   <div class="side-heading"><h2 id="fileTextHeading">Find in files</h2>
     <form method="dialog"><button type="submit" class="dialog-close" aria-label="Close Find in files" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
   </div>
@@ -835,6 +865,8 @@
 <label><input id="fileCompareIgnoreEndings" type="checkbox"> Ignore line endings</label>
 <label><input id="fileCompareIgnoreTrailing" type="checkbox"> Ignore trailing spaces</label>
 <span id="fileCompareSeparators"></span>
+      <button type="button" id="fileCompareFold" hidden>Compact replacements</button>
+      <details id="fileCompareFormatting" hidden><summary></summary><pre></pre></details>
 <button id="fileCompareNearest" type="button" hidden></button>
 </div>
   <div id="fileCompareNavigation" hidden>
@@ -961,18 +993,22 @@
           <select id="reviewCommandPicker" aria-label="Failed command" hidden></select>
           <select id="reviewLogScope" aria-label="Search command outputs" hidden><option value="one">This output</option><option value="all">All failures</option></select>
           <input type="search" id="reviewLogQuery" aria-label="Find in command output" placeholder="Find in output">
+          <label><input id="reviewLogCase" type="checkbox"> Match case</label>
           <label><input id="reviewLogWord" type="checkbox"> Whole word</label>
           <label><input id="reviewLogWords" type="checkbox"> All words on one line</label>
           <span id="reviewLogCount" role="status"></span>
           <button type="button" class="side-small" id="reviewLogPrev" aria-label="Previous output match">↑</button>
           <button type="button" class="side-small" id="reviewLogNext" aria-label="Next output match">↓</button>
           <button type="button" class="side-small" id="reviewNextCommand" hidden>Next matching command</button>
+          <button type="button" class="side-small" id="reviewLogOptions" aria-expanded="false">Options</button>
+          <button type="button" class="side-small" id="reviewDisplayed" hidden>Copy displayed lines</button>
           <button type="button" class="side-small" id="reviewCopyHits" hidden>Copy matching lines</button>
           <button type="button" class="side-small" id="reviewNumbered" hidden>Copy with line numbers</button>
           <button type="button" class="side-small" id="reviewLogCopy">Copy this command’s output</button>
           <label hidden><input type="checkbox" id="reviewOnlyHits"> Matching lines only</label>
           <label hidden><input type="checkbox" id="reviewWithContext"> Include surrounding lines</label>
         </div>
+        <button type="button" class="side-small" id="reviewNameBack" hidden>Previous command</button>
         <button type="button" class="side-small" id="reviewReturnHit" hidden></button>
         <button type="button" class="side-small" id="reviewRestoreQuery" hidden></button>
         <div id="reviewCommandMatches" hidden></div>
@@ -1013,6 +1049,7 @@
     <button type="button" class="side-small" id="reviewCollapse">Collapse visible</button>
     <span id="reviewFilesCount" role="status"></span>
     <button type="button" class="side-small" id="reviewCopyLocation" hidden>Copy location</button>
+    <button type="button" class="side-small" id="reviewCopyChange" hidden>Copy change</button>
     <button type="button" class="side-small" id="reviewBothFilters" hidden></button>
     <button type="button" class="side-small" id="reviewUndoFilters" hidden>Restore filters</button>
     <button type="button" id="reviewSearchPaths" class="side-small" hidden></button>
@@ -1056,6 +1093,8 @@
     <button id="archiveBack" type="button" class="side-small" hidden>Back to project match</button>
     <select id="archiveHits" aria-label="Matching messages" hidden></select>
     <span id="archiveMatchPosition" role="status"></span>
+    <button id="archiveReturn" type="button" class="side-small" hidden>Return to match</button>
+    <button id="archiveRecover" type="button" class="side-small" hidden></button>
     <span id="archiveWrap" role="status" class="side-muted"></span>
     <span class="archive-navigation">
       <button type="button" class="side-small" id="archivePreviousMatch" aria-label="Previous archived match" title="Previous match (Shift+F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
@@ -1072,8 +1111,18 @@
     <button id="archiveRestore" type="button">Restore conversation</button>
   </div>
 </dialog>
+<dialog id="chooseFilingSection" class="workspace-dialog" aria-labelledby="filingSectionTitle">
+  <h2 id="filingSectionTitle">Add chats to a section</h2>
+  <div id="filingDestinations" class="snapshot-toolbar"></div>
+  <form method="dialog"><button>Cancel</button></form>
+</dialog>
 <dialog id="sectionChats" class="workspace-dialog" aria-labelledby="sectionChatsTitle">
   <h2 id="sectionChatsTitle"></h2>
+  <div class="snapshot-toolbar">
+    <button type="button" id="manageSectionMembers" class="side-small">Manage members</button>
+    <button type="button" id="selectSectionMatches" class="side-small"></button>
+    <button type="button" id="clearSectionMatches" class="side-small"></button>
+  </div>
   <button type="button" id="sectionSelected" class="side-small"></button>
   <input type="search" id="sectionChatSearch" aria-label="Find chats to file" placeholder="Search titles, projects or sections" autofocus>
   <p class="side-muted" role="status" id="sectionSummary"></p>
@@ -1133,6 +1182,14 @@
   <div class="tools" id="draftDifferences">
     <button id="previousDraftDifference">Previous change</button><span id="draftDifferenceCount" role="status"></span>
     <button id="nextDraftDifference">Next change</button>
+  </div>
+  <div class="snapshot-toolbar">
+    <label><input id="draftScrollLinked" type="checkbox" checked> Link scrolling</label>
+    <input id="findDraftCopies" placeholder="Find in both drafts" aria-label="Find in both drafts">
+    <label><input id="findDraftFiles" type="checkbox"> Include file previews</label>
+    <button id="previousCopyMatch" aria-label="Previous comparison match">↑</button>
+    <button id="nextCopyMatch" aria-label="Next comparison match">↓</button>
+    <output id="draftCopyMatches"></output>
   </div>
   <div id="draftCopies"></div>
   <div id="draftAttachmentComparison" class="side-muted"></div>

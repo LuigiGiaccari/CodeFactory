@@ -270,8 +270,10 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await command.fill("save");
   const choices = page.locator('#commandList [role="option"]:not([aria-disabled])');
   assert.deepEqual(await choices.evaluateAll(rows=>rows.map(row=>row.id)),
-    ["command-exportChat","command-showPlan","command-executePlan","command-showBookmarks"]);
+    ["command-exportChat","command-filters","command-showPlan","command-executePlan","command-showBookmarks"]);
   assert.equal(await command.getAttribute("aria-activedescendant"),"command-exportChat");
+  await command.press("ArrowDown");
+  assert.equal(await command.getAttribute("aria-activedescendant"),"command-filters");
   await command.press("ArrowDown");
   assert.equal(await command.getAttribute("aria-activedescendant"),"command-showPlan");
   await command.press("Escape");
@@ -440,10 +442,11 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await choose(second);
   await clickTool(page,"#rules");
   await page.locator("#rulesPath").fill(catalog.target);
-  assert.equal(await page.locator("#rulesScope").textContent(),"For current conversation");
+  assert.ok(await page.locator("#rulesScope").isHidden());
+  assert.equal(await page.locator("#ruleSources li").count(),0);
   await page.locator("#lookupRules").click();
   await page.locator("#ruleSources").getByText(/catalog\/AGENTS\.md/).waitFor();
-  assert.equal(await page.locator("#rulesScope").textContent(),"For "+catalog.target);
+  assert.equal(await page.locator("#rulesScope").textContent(),catalog.target+" · Exists");
   const source=page.locator("#ruleSources li").filter({hasText:"catalog/AGENTS.md"}).first();
   assert.ok(await page.locator("#rulesFolder").isVisible());
   assert.ok(await source.locator("svg").isVisible());

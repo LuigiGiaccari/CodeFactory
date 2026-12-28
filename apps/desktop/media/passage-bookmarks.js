@@ -105,7 +105,28 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   const clear=by("passagesClear"), reset=by("passagesReset"), returns=new Map();
   let key, editing, outside, scroll, selected=[], picked=false;
   const visible=item=>Array.from(list.children).some(li=>samePassage(li.passage,item));
+  let reviewOptions=false, selectionSession=0;
+  const selectVisible=by("passagesVisible"), copyNotice=by("passageCopyNotice");
+  selectVisible.onchange=()=>{
+    if (selectVisible.checked) {
+      for (const {passage} of list.children)
+        if (!selected.some(item=>samePassage(item,passage))) selected.push(passage);
+    } else selected=selected.filter(item=>!visible(item));
+    render();
+  };
+  by("copyPassages").onclick=async()=>{
+    const count=selected.length;
+    try {
+      await window.codefactory.copyText(review.querySelector("pre").textContent);
+      copyNotice.textContent=count===1 ? "Copied 1 passage" : "Copied "+count+" passages";
+    } catch {copyNotice.textContent="Copy failed";}
+  };
   function prepareReview() {
+    const total=list.childElementCount, count=selected.filter(visible).length;
+    by("passagesVisibleCount").textContent="("+total+")";
+    selectVisible.disabled=!total;
+    selectVisible.checked=!!total && count===total;
+    selectVisible.indeterminate=count>0 && count<total;
     review.hidden=true;
     heading.textContent="Bookmarks";
     const hidden=selected.filter(p=>!visible(p));
@@ -119,6 +140,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       " · Hidden by filter · "+hidden.map(source).join(", ") : "");
   }
   function previewText() {
+    copyNotice.textContent="";
     const items=sort.value==="recent" ? active().filter(p=>selected.some(item=>samePassage(p,item))) : selected;
     review.querySelector("pre").textContent=passageText(items,sort.value,include.checked);
     by("insertPassages").disabled=prompt.readOnly || prompt.disabled;
@@ -131,8 +153,11 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     scroll=list.scrollTop;
     heading.textContent="Preview insertion";
     review.hidden=false;
-    sort.value=order.value;
-    include.checked=false;
+    if (!reviewOptions) {
+      sort.value=order.value;
+      include.checked=false;
+      reviewOptions=true;
+    }
     previewText();
     review.querySelector("pre").scrollTop=0;
     sort.focus();
@@ -202,6 +227,10 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       if (change(items=>{restoreBookmark(items,last);return items;})) {
         history.pop();
         if (!history.length) removals.delete(key);
+        if (last.selectionSession===selectionSession && last.position>=0 && !selected.some(p=>samePassage(p,last.item))) {
+          selected.splice(last.position,0,last.item);
+          render();
+        }
         showUndo("Bookmark restored.");
         focusItem(last.item);
       }
@@ -326,10 +355,11 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     actions.className="bookmark-actions";
     actions.hidden=true;
     actions.append(action("Edit","edit",()=>edit(item)),action("Remove","remove",()=>{
+      const position=selected.findIndex(entry=>samePassage(entry,item));
       if (!change(items=>items.filter(entry=>!samePassage(entry,item)))) return;
       clearHighlight();
       const history=removals.get(key) || [];
-      history.push({item,index});
+      history.push({item,index,position,selectionSession});
       if (history.length>20) history.shift();
       removals.set(key,history);
       showUndo("Bookmark removed.");
@@ -382,6 +412,8 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     return true;
   }
   function show() {
+    reviewOptions=false;
+    selectionSession++;
     editing=undefined;
     form.hidden=true;
     selected=[];

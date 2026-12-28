@@ -260,7 +260,8 @@
 #chat .table-query-controls input[type=search] {min-width:60px}
 #chat .table-search [aria-label="Reveal match"], #chat .include-hit-columns {max-width:min(26em,55vw);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #chat .expanded-table th[data-excluded] {text-decoration:line-through}
-#chat .expanded-table th[data-excluded]::before {content:"Excluded · ";font-size:var(--type-meta)}
+#chat .expanded-table [data-projected] :is(th,td)[hidden] {display:none}
+.omitted-hit {display:block;color:var(--accent);white-space:nowrap}
 #chat .table-record mark {background:Highlight;color:HighlightText}
 #chat .table-search input[type=search] { font:var(--type-control) var(--ui); width:clamp(8rem,22vw,22rem); padding:6px }
 #chat .table-search select { max-width:min(36vw,12rem); padding:5px; font-size:var(--type-control) }
@@ -782,5 +783,11 @@ dialog.selected-columns table {border-collapse:collapse}
 #transcriptFind:has(#transcriptRecovery:not([hidden])) { flex-wrap:wrap }
 #transcriptRecovery { flex-basis:100% }
 #transcriptRecovery button, #transcriptResults .find-command { color:var(--accent); width:auto; height:auto; padding:4px; display:inline-block; text-align:left }
+#transcriptResults .turn-excerpt { grid-column:2 }
+#transcriptNotice { color:var(--accent); padding-inline:5px }
+@media(max-height:660px) {
+  body:has(#transcriptMatchPanel:not([hidden])) #suggestionRow { display:none!important }
+  #transcriptFind:has(~ #transcriptMatchPanel:not([hidden])) #findReadingOrder { display:none }
+}
 #transcriptResults .find-command { grid-column:2; font-weight:550; overflow-wrap:anywhere; max-width:100% }
 #transcriptResults button.relax-find { color:var(--accent); display:inline-flex; width:auto; padding:5px 8px }

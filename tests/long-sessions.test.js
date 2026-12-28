@@ -28,6 +28,17 @@ test("review previews read only the current result and its first failed command"
     await save();
     return session.sessionId;
   });
+  const search=async(query,matchIn)=> (await searchSessions(home,workspace,query,undefined,{
+    matchIn,replyBlocks:text=>[text.replace(/<think>.*?<\/think>/g,"")]
+  })).groups.flatMap(group=>group.matches);
+  const [turn]=await search("Run failed","turn");
+  assert.deepEqual(turn.snippet.exchange.map(item=>item.index),[0,1]);
+  assert.deepEqual(await search("Run private","turn"),[]);
+  assert.deepEqual(await search("details","assistant"),[]);
+  const [output]=await search("details","work");
+  assert.match(output.snippet.command,/Command 3 .*test .*stderr .*line 1/);
+  assert.equal(output.index,1);
+  assert.equal((await search("a b","work"))[0].snippet.match,"a b");
   const manifest=await readManifest(home,workspace,id);
   const revision=manifest.attentionAt;
   manifest.updatedAt="later metadata change";
@@ -150,7 +161,7 @@ test("usage insights page archived calls and export full accounting without tran
   const sessionId=await withSession(home,workspace,undefined,async(session,_root,save)=>{
     session.messages=[{role:"user",content:"personal prompt"}];
     session.ledger=[{kind:"import-total",usage:{totalTokens:13}},...Array.from({length:212},(_,i)=>({
-      kind:"completion",model:i%2?"a":"b",status:i%3?"success":"failed",usage:{
+      kind:"completion",model:i%2?"a":"b",status:i%3?"success":"failed",durationMs:i%2 ? undefined : i,usage:{
         inputTokens:80+i,cachedInputTokens:20,cacheWriteTokens:10,outputTokens:30
       },cost:{source:"measured",amount:0,currency:"USD"}
     }))];
@@ -204,6 +215,14 @@ test("usage insights page archived calls and export full accounting without tran
   assert.equal(allB.matchingTotals.calls,106);
   assert.equal(allB.matchingTotals.failed,36);
   assert.equal(allB.matchingTotals.tokens,106*(110+105));
+  assert.equal(allB.matchingTotals.durationMs,106*105);
+  assert.equal(allB.matchingTotals.medianMs,105);
+  const untimed=await engine.requestInsights({...scope,model:"a",includeTotals:true});
+  assert.equal(untimed.matchingTotals.missingDuration,106);
+  assert.equal(untimed.matchingTotals.medianMs,undefined);
+  const chosen=await engine.conversationUsageSummary({...scope,filter:{markedCalls:[212,2,4]}});
+  assert.deepEqual(chosen.inferences.map(call=>call.index),[2,4,212]);
+  assert.equal(chosen.cost.calls,3);
   assert.equal((await engine.requestInsights({...scope,model:"b",order:"tokens",failures:true,includeTotals:true})).matchingTotals.calls,36);
   const errors=await engine.conversationUsageSummary({...scope,filter:{model:"b",failures:true}});
   assert.deepEqual(errors.inferences,failed.inferences);

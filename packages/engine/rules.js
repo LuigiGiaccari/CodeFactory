@@ -53,6 +53,20 @@ async function optionalStat(file) {
 
 // Walk only ancestors of the active files. A symlinked subtree never supplies
 // instructions, even if it happens to point back into this same workspace.
+export async function inspectRulePath(root,value) {
+  const clean=value.replace(/:\d+(?::\d+)?$/,"");
+  const name=relativeRulePath(path.isAbsolute(clean) ? path.relative(root,clean) || "." : clean);
+  let parent=".";
+  for(const part of name.split("/")) {
+    const current=path.posix.join(parent,part), file=path.join(root,current);
+    const stat=await optionalStat(file);
+    if (!stat || stat.isSymbolicLink() || path.relative(file,await fs.realpath(file))!=="" ||
+        (current!==name && !stat.isDirectory())) return {name,parent,exists:false};
+    if (stat.isDirectory()) parent=current;
+  }
+  return {name,parent,exists:true};
+}
+
 async function scopesFor(root, paths) {
   const dirs = new Set(["."]);
   for (const name of paths) {
@@ -100,7 +114,7 @@ export async function readInstructionFile(file, limit) {
 
 const preamble = "Apply these instructions within their stated scopes. Deeper project scopes refine their parents. They do not authorize actions or change the current conversation mode.";
 
-export async function collectRules({config, root, paths = [], signal, includeProject = true}) {
+export async function collectRules({config, root, paths = [], signal, includeProject = true, inspect = false}) {
   const settings = config.rules || {};
   const limit = (settings.maxTokens ?? 4000) * 4;
   if (settings.enabled === false || limit === 0) return {prompt:"",sources:[],truncated:false,versions:new Map(),privateLines:[]};
@@ -136,7 +150,7 @@ export async function collectRules({config, root, paths = [], signal, includePro
     const clipped = file.clipped || encoded.length > share;
     truncated ||= clipped;
     const text = share > 0 ? new TextDecoder().decode(encoded.subarray(0,share),{stream:clipped}) : "";
-    sources.push({kind:file.kind,scope:file.scope,path:file.path,truncated:clipped});
+    sources.push({kind:file.kind,scope:file.scope,path:file.path,truncated:clipped,...(inspect && {text})});
     if (!text) continue;
     const section = label + text;
     remaining -= Buffer.byteLength(section);

@@ -1292,7 +1292,7 @@ function conversationCitation(label,target) {
     context.links?.remember(at,at);
     prompt.setRangeText(addition,at,at,"end");
     prompt.dispatchEvent(new Event("input",{bubbles:true}));
-  });
+  },{read:readDraft,save:saveDraft});
   const budgetLine = by("providerBudgetInline"), budgetDetails = by("providerBudgetDetails");
   const budgetText = by("providerBudgetText"), budgetRefresh = by("refreshProviderBudget");
   const dollars = new Intl.NumberFormat(undefined,{style:"currency",currency:"USD"});
@@ -1576,7 +1576,9 @@ function conversationCitation(label,target) {
           const copies=savedEdits.get(key)===localStorage.getItem(editPrefix+key) ? JSON.parse(savedEdits.get(key) || "[]") : [];
           entry.prompts.forEach((item,index)=>{
             if (editedPrompt(item)) rows.push({key,index,messageIndex:item.messageIndex,edited:item.edited,
-              number:item.number,text:item.state.text,original:item.original,saved:copies.some(copy=>copy.messageIndex===item.messageIndex && copy.state.text===item.state.text)});
+              number:item.number,text:item.state.text,alternate:item.alternative?.text,original:item.original,
+              saved:copies.some(copy=>copy.messageIndex===item.messageIndex && copy.state.text===item.state.text &&
+                copy.alternative?.text===item.alternative?.text)});
           });
         }
         return rows;
@@ -1675,7 +1677,7 @@ function conversationCitation(label,target) {
     const next=item.alternative;
     item.alternative=recallState();
     item.state=next;
-    displayRecall(next);
+    displayRecall({...next,sideQuestion:!!(next.sideQuestion || by("sideQuestion").checked)});
     keepRecallEdit();
     prompt.focus();
   };
@@ -1687,11 +1689,11 @@ function conversationCitation(label,target) {
     if (index<0) {
       keepRecallEdit();
       displayRecall(recall.draft);
-      if (!recall.prompts.some(item=>item.state && item.state.text!==item.original)) recall=undefined;
+      if (!recall.prompts.some(editedPrompt)) recall=undefined;
       return;
     }
     const {state,original}=recall.prompts[index];
-    displayRecall(state ?? {text:original});
+    displayRecall({...state,text:state?.text ?? original,sideQuestion:!!(state?.sideQuestion || recall.draft?.sideQuestion)});
   }
   function requestOlderPrompts(scan) {
     recall.ticket=++recallTicket;
@@ -1734,11 +1736,29 @@ function conversationCitation(label,target) {
         showRecalledPrompt(index);
         if (insert==="fresh") {
           const item=recall.prompts[index];
-          item.alternative=recallState();
-          displayRecall({text:item.original,sideQuestion:item.alternative.sideQuestion});
+          const current=recallState(), other=item.alternative;
+          const replace=keep=>{
+            if (recall?.prompts[recall.index]!==item) return;
+            item.alternative=keep;
+            displayRecall({text:item.original,sideQuestion:current.sideQuestion});
+            prompt.focus();
+          };
+          if (current.text!==item.original && other && other.text!==item.original && current.text!==other.text) {
+            const confirm=by("restartEditDialog");
+            by("restartCurrent").textContent=current.text;
+            by("restartOther").textContent=other.text;
+            confirm.returnValue="";
+            confirm.onclose=()=>{
+              if (confirm.returnValue==="current") replace(other);
+              else if (confirm.returnValue==="other") replace(current);
+            };
+            confirm.showModal();
+            return;
+          }
+          replace(current.text===item.original && other ? other : current);
         } else if (insert) insertRecall(insert==="sent" || insert.source==="reply",insert.text);
       } else if (isRecalling()) describeRecall();
-      else if (!recall.prompts.some(item=>item.state && item.state.text!==item.original)) recall=undefined;
+      else if (!recall.prompts.some(editedPrompt)) recall=undefined;
       prompt.focus();
     }
   });
@@ -2543,6 +2563,7 @@ function conversationCitation(label,target) {
     desktopQueue?.selectScope(location.draftKey,location.adoptFrom);
     queueRevision++;
     draftKey=location.draftKey;
+    insights.selectDetail?.(draftKey,location.adoptFrom);
     if (!editor) by("sideQuestion").checked=readDraft(draftKey+".sideQuestion")==="1";
     showInterruptedRecall();
     context.links?.load(draftKey);
@@ -2736,7 +2757,7 @@ function conversationCitation(label,target) {
     estimateControl.setAttribute("aria-busy",String(visible));
     if (blocked) { insights.estimate(undefined); context.attachmentCosts?.(); return; }
     if (locked) return;
-    estimateTimer = setTimeout(() => post("estimateContext",{ticket:current,prompt:draftText(),sideQuestion:retry ? failedSide : by("sideQuestion").checked,
+    estimateTimer = setTimeout(() => post("estimateContext",{...insights.detailOverride?.(),ticket:current,prompt:draftText(),sideQuestion:retry ? failedSide : by("sideQuestion").checked,
       ...(retry ? {retryAttachments:retryFiles()} : isRecalling() && {recalled:true}),
       model:by("models").value,profile:by("presets").value,contextOnly}),300);
   }
@@ -3421,7 +3442,7 @@ function conversationCitation(label,target) {
       readingReturns.delete(m.draftKey);
       // The clear event follows deletion and must not resave the old position.
       if (draftKey===m.draftKey) savedSession=false;
-      for (const suffix of ["",".sideQuestion",".failed",".failedSide",".failedIndex",".failedAttachments",".plan",".pastes",".mentions",".model",".pending",".queuePaused",".queueEdit",".scheduleNew",".scheduleEdit",".reading"]) {
+      for (const suffix of ["",".sideQuestion",".responseDetail",".failed",".failedSide",".failedIndex",".failedAttachments",".plan",".pastes",".mentions",".model",".pending",".queuePaused",".queueEdit",".scheduleNew",".scheduleEdit",".reading"]) {
         saveDraft(m.draftKey+suffix,"");
         if (!editor && transport.secondary) localStorage.removeItem("codefactory.draft."+m.draftKey+suffix);
       }
@@ -3474,6 +3495,8 @@ function conversationCitation(label,target) {
       by("showReport").hidden = true;
       by("openLocalReport").hidden = by("localReportResult").hidden = true;
       by("localReportPath").textContent = "";
+      savedReport=savingReport=undefined;
+      by("reportChanges").hidden=true;
       reportStatus("");
       by("saveLocalReport").disabled = by("reviewReportIssue").disabled = false;
       if (editor) by("previewIssue").hidden = true;
@@ -3556,16 +3579,31 @@ function conversationCitation(label,target) {
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
     } else if (m.type === "cost") {
       by("cost").textContent = "Conversation cost: " + m.cost.display;
+    } else if (m.type==="reportTranscript" && m.conversationKey===reportingKey && m.ticket===transcriptTicket &&
+        by("reportDialog").open && by("includeTranscript").checked) {
+      transcriptRevision=m.revision;
+      const text=m.transcript ? JSON.stringify(m.transcript,null,2) : "";
+      by("reportTranscriptText").textContent=text;
+      by("reportTranscriptSize").textContent=m.error || "Local transcript · "+m.transcript.length+" messages · "+
+        new TextEncoder().encode(text).length.toLocaleString()+" bytes of JSON";
+      reportChanges();
     } else if (m.type === "reported" && m.conversationKey === reportingKey) {
       lastIssueUrl = "";
       reportStatus("");
       by("saveLocalReport").disabled = by("reviewReportIssue").disabled = false;
       by("localReportPath").textContent = m.path;
+      if (savingReport) {
+        savedReport=savingReport;
+        savingReport=undefined;
+        if (reportDrafts.get(savedReport.key)?.trim()===savedReport.description) reportDrafts.delete(savedReport.key);
+      }
+      reportChanges();
       by("dismissReport").textContent = "Close";
       by("localReportResult").hidden = by("openLocalReport").hidden = by("showReport").hidden = false;
       if (editor) by("previewIssue").hidden = false;
       by("openIssue").hidden = true;
     } else if (m.type === "reportError" && m.conversationKey === reportingKey) {
+      savingReport=undefined;
       by("saveLocalReport").disabled = by("reviewReportIssue").disabled = false;
       reportStatus(m.message);
     } else if (m.type === "troubleshooting" && m.conversationKey === reportingKey && by("reportDialog").open) {
@@ -3745,6 +3783,55 @@ function conversationCitation(label,target) {
   by("browserIssue").onclick = () => publishedPreview ? post("openIssue",{expectedUrl:publishedPreview}) :
     post("openReviewedIssueForm",{conversationKey:reportingKey,previewId:reviewedReportId});
   let reportingKey = "", lastProblem = "", lastIssueUrl = "", reportingEnabled = false, draftRepository, publishedPreview, reviewedReportId;
+  const reportDrafts=new Map();
+  let savedReport,savingReport,transcriptTicket=0,transcriptRevision;
+  const reportKey=()=>draftKey || reportingKey;
+  function reportChanges() {
+    const key=reportKey(), description=by("description").value.trim();
+    const saved=savedReport?.key===key?savedReport:undefined;
+    const changes=[];
+    if (saved && saved.description!==description) changes.push("description");
+    if (saved && saved.includeTranscript!==by("includeTranscript").checked) changes.push("conversation text");
+    const status=by("reportChanges");
+    status.hidden=!saved;
+    status.textContent=saved ? (changes.length?"Unsaved report changes · "+changes.join(", ")+". ":"")+
+      "Saved JSON "+(saved.includeTranscript?"includes":"excludes")+" conversation text." : "";
+    by("saveLocalReport").textContent=changes.length?"Save updated report":"Save local report";
+    by("openLocalReport").textContent=changes.length?"Open previous JSON file":"Open JSON file";
+    by("discardReportDescription").hidden=!key || !reportDrafts.has(key);
+  }
+  by("description").oninput=()=>{
+    const key=reportKey(), value=by("description").value;
+    if (key && value.trim()) reportDrafts.set(key,value);
+    else reportDrafts.delete(key);
+    reportChanges();
+  };
+  by("discardReportDescription").onclick=()=>{
+    reportDrafts.delete(reportKey());
+    by("description").value=savedReport?.key===reportKey()?savedReport.description:"";
+    reportChanges();
+    by("description").focus();
+  };
+  function resetReportPreview() {
+    transcriptTicket++;
+    transcriptRevision=undefined;
+    by("includeTranscript").checked=false;
+    by("reportTranscriptPreview").hidden=true;
+    by("reportTranscriptText").textContent="";
+  }
+  by("reportDialog").addEventListener("close",resetReportPreview);
+  by("includeTranscript").onchange=()=>{
+    const enabled=by("includeTranscript").checked;
+    resetReportPreview();
+    if (enabled) {
+      by("includeTranscript").checked=true;
+      by("reportTranscriptPreview").hidden=false;
+      by("reportTranscriptPreview").open=true;
+      by("reportTranscriptSize").textContent="Preparing local preview…";
+      post("previewReportTranscript",{conversationKey:reportingKey,ticket:transcriptTicket});
+    }
+    reportChanges();
+  };
   function reportOptions(saved) {
     by("savedReportOptions").hidden = by("saveLocalReport").hidden = !saved;
     by("reviewReportIssue").hidden = !editor || !saved;
@@ -3820,7 +3907,9 @@ function conversationCitation(label,target) {
     by("reportForm").reset();
     by("dismissReport").textContent = "Cancel";
     if (!by("saveLocalReport").disabled) reportStatus("");
-    by("description").value = "";
+    resetReportPreview();
+    by("description").value = reportDrafts.get(reportKey()) ?? (savedReport?.key===reportKey()?savedReport.description:"");
+    reportChanges();
     by("localErrorDetails").hidden = !lastProblem;
     by("localErrorDetails").open = false;
     by("localErrorText").textContent = lastProblem;
@@ -3863,9 +3952,12 @@ function conversationCitation(label,target) {
     e.preventDefault();
     const description = by("description").value.trim();
     if (!description || by("saveLocalReport").hidden || by("saveLocalReport").disabled) return;
+    const includeTranscript=by("includeTranscript").checked;
+    if (includeTranscript && !transcriptRevision) return reportStatus("Wait for the local transcript preview or uncheck conversation text.");
+    savingReport={key:reportKey(),description,includeTranscript};
     by("saveLocalReport").disabled = by("reviewReportIssue").disabled = true;
     reportStatus("Saving local report…");
-    post("report", { description, includeTranscript: by("includeTranscript").checked,
+    post("report", { description, includeTranscript,...(includeTranscript && {transcriptRevision}),
       conversationKey:reportingKey, reviewIssue:!!editor && e.submitter?.id === "reviewReportIssue" });
   };
   by("sessions").onchange = (e) => {
@@ -3928,7 +4020,7 @@ function conversationCitation(label,target) {
       submittedDraft=draft;
     }
     lock(true);
-    post("run", { prompt: text, conversationKey:reportingKey, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}),...(forwardedPrompt && {forwardedPrompt:true}),
+    post("run", { ...insights.detailOverride?.(),prompt: text, conversationKey:reportingKey, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}),...(forwardedPrompt && {forwardedPrompt:true}),
       ...(recalled && {recalled}),...(queueFiles && {queueFiles}),...(retry && {retryAttachments,keepDraftAttachmentIds:context.links?.attachmentIds() || []}),...(resumeFailedTurn !== undefined && {resumeFailedTurn}) });
     return true;
   }
@@ -4092,8 +4184,67 @@ function workflowUI(by,post) {
   const treeActions=["treeUse","treeApply","treeRemove","treePublish"];
   let actionWorkspace,trees=[],activeTree,checkoutRoot;
   let baseTicket=0,baseTimer,expectedBase,baseLoaded=false,treeSuffix,diffTicket=0,treeOpener;
+  let lastSources, fileButtons=[], sourceText="", matches=[], currentMatch=0;
+  const preview=by("treeSourceText"), needle=by("treeNeedle");
+  function navigateFile(direction) {
+    const next=fileButtons[fileButtons.indexOf(treeOpener)+direction];
+    if (next) next.click();
+  }
+  click("treeNext",()=>navigateFile(1));
+  click("treePrev",()=>navigateFile(-1));
+  function focusMatch(index) {
+    const n=matches.length;
+    currentMatch=n?(index+n)%n:0;
+    by("treeHits").textContent=needle.value?(n?currentMatch+1+" of "+n:"No matches"):"";
+    by("treeEarlier").disabled=by("treeLater").disabled=!n;
+    if (!n) {preview.textContent=sourceText;return;}
+    const start=matches[currentMatch], end=start+needle.value.length;
+    const mark=document.createElement("mark");
+    mark.textContent=sourceText.slice(start,end);
+    preview.replaceChildren(sourceText.slice(0,start),mark,sourceText.slice(end));
+    preview.scrollTop+=mark.getBoundingClientRect().top-preview.getBoundingClientRect().top-preview.clientHeight/2;
+  }
+  function searchDiff() {
+    matches=[];
+    if (needle.value) {
+      const term=needle.value.toLowerCase(), text=sourceText.toLowerCase();
+      for (let at=text.indexOf(term);at>=0;at=text.indexOf(term,at+term.length)) matches.push(at);
+    }
+    focusMatch(0);
+  }
+  needle.oninput=searchDiff;
+  click("treeEarlier",()=>focusMatch(currentMatch-1));
+  click("treeLater",()=>focusMatch(currentMatch+1));
+  click("treeFind",()=>{
+    by("treeSearch").hidden=false;
+    needle.focus();needle.select();
+  });
+  click("treeEndFind",()=>{
+    const top=preview.scrollTop;
+    by("treeSearch").hidden=true;
+    needle.value="";
+    searchDiff();
+    preview.scrollTop=top;preview.focus({preventScroll:true});
+  });
+  by("treesDialog").addEventListener("keydown",event=>{
+    if (by("treeSources").hidden || by("treeSourcePreview").hidden) return;
+    if (event.ctrlKey && event.key.toLowerCase()==="f") by("treeFind").click();
+    else if (event.key==="Escape" && !by("treeSearch").hidden) by("treeEndFind").click();
+    else if (event.target===needle && event.key==="Enter") focusMatch(currentMatch+(event.shiftKey?-1:1));
+    else if (event.altKey && ["ArrowRight","ArrowLeft"].includes(event.key)) navigateFile(event.key==="ArrowLeft"?-1:1);
+    else return;
+    event.preventDefault();event.stopPropagation();
+  },true);
+  click("treeCheckout",()=>{
+    by("treesDialog").close();
+    if (by("railDiffs")?.getAttribute("aria-expanded")!=="true") by("railDiffs")?.click();
+  });
+  click("treeRecheck",refreshTreeChanges);
   function showSourceList() {
     diffTicket++;
+    by("treeSearch").hidden=true;
+    by("treeFilter").hidden=false;
+    needle.value="";sourceText="";
     by("treeSourcePreview").hidden=true;
     by("treeSourceText").textContent="";
     by("treeSourceList").hidden=false;
@@ -4121,11 +4272,17 @@ function workflowUI(by,post) {
       refreshTreeChanges();
     }
   };
+  by("treePath").oninput=by("treeKind").onchange=()=>{if (lastSources) sourceFiles(lastSources);};
   function sourceFiles(m) {
+    lastSources=m;
     const selected=!by("treeSourcePreview").hidden && !by("treeSources").hidden && treeOpener?.dataset.change;
     showSourceList();
-    const list=by("treeSourceList"),sources=m.sources || [];
+    const list=by("treeSourceList"), all=m.sources || [];
+    const term=by("treePath").value.toLowerCase().trim(), type=by("treeKind").value;
+    const sources=all.filter(entry=>(!type || type===entry.kind) && entry.path.toLowerCase().includes(term));
     const total=m.staged+m.unstaged+m.untracked;
+    by("treeCount").textContent=sources.length+" shown · "+total+" total";
+    fileButtons=[];
     by("treeChangeToggle").hidden=!total;
     if (!total && !by("treeSources").hidden) by("treeChangeToggle").click();
     list.replaceChildren();
@@ -4140,11 +4297,17 @@ function workflowUI(by,post) {
         button.type="button";
         button.textContent=path;
         button.dataset.change=JSON.stringify([kind,path]);
+        fileButtons.push(button);
         button.onclick=()=>{
           treeOpener=button;
           list.hidden=true;
           by("treeSourcePreview").hidden=false;
-          by("treeSourceName").textContent=title.textContent+" · "+path;
+          const position=fileButtons.indexOf(button);
+          by("treeSourceName").textContent=(position+1)+" of "+fileButtons.length+" · "+title.textContent+" · "+path;
+          by("treePrev").disabled=!position;
+          by("treeNext").disabled=position===fileButtons.length-1;
+          by("treeFilter").hidden=true;
+          sourceText="";
           by("treeSourceText").textContent="Loading diff…";
           by("treeSourceBack").focus();
           post("treeSourceDiff",{kind,path,ticket:++diffTicket});
@@ -4153,7 +4316,7 @@ function workflowUI(by,post) {
       }
     }
     if (selected) Array.from(list.children).find(button=>button.dataset.change===selected)?.click();
-    if (total>sources.length) list.append((total-sources.length)+" outside this workspace.");
+    if (total>all.length) list.append((total-all.length)+" outside this workspace.");
   }
   function checkBase(delay=0) {
     clearTimeout(baseTimer);
@@ -4175,7 +4338,14 @@ function workflowUI(by,post) {
     by("treeBase").focus();
     checkBase();
   };
-  by("treeTitle").oninput=()=>checkBase(250);
+  by("treeTitle").oninput=()=>{
+    const field=by("treeTitle");
+    field.value=field.value.replace(/[\r\n]/g," ");
+    field.style.height="auto";
+    field.style.height=field.scrollHeight+3+"px";
+    by("treeFullTitle").textContent=field.value;
+    checkBase(250);
+  };
   by("treeCreateForm").ontoggle=()=>{
     // Keep an unfinished setup stable. The engine rechecks both names on creation.
     showSourceList();
@@ -4244,14 +4414,22 @@ function workflowUI(by,post) {
     open("treesDialog");
     post("trees");
   });
-  let requestedPath;
+  let requestedPath, rulesTicket=0;
+    by("rulesPath").oninput=()=>{
+      ++rulesTicket;
+      requestedPath=undefined;
+      by("ruleSources").replaceChildren();
+      if (by("rulesScope")) by("rulesScope").hidden=true;
+      by("rulesDialog").querySelector("[role=status]").textContent="Path changed. Press Enter to inspect this path.";
+    };
+    by("rulesPath").onkeydown=e=>{if (e.key==="Enter" && !e.isComposing) {e.preventDefault();loadRules();}};
   function loadRules() {
     by("ruleSources").replaceChildren();
     if (by("rulesFolder")) by("rulesFolder").hidden=true;
     by("rulesDialog").querySelector("[role=status]").textContent="Loading instructions…";
     requestedPath=by("rulesPath").value.trim();
     if (by("rulesScope")) by("rulesScope").hidden=true;
-    post("rules",{path:requestedPath});
+    post("rules",{path:requestedPath,rulesTicket:++rulesTicket});
   }
   click("rules",()=>{
     by("rulesPath").value="";
@@ -4278,10 +4456,10 @@ function workflowUI(by,post) {
       by("showPlan").hidden=by("executePlan").hidden=!m.state.planPath;
       by("workflowState").textContent=[m.tree,m.state.compactionCount ? "Compactions: "+m.state.compactionCount : ""].filter(Boolean).join(" · ");
     } else if (m.type==="ruleSources") {
-      if (!by("rulesDialog").open || (m.inspectedPath!==undefined && m.inspectedPath!==requestedPath)) return;
+      if (!by("rulesDialog").open || (m.rulesTicket!==undefined && m.rulesTicket!==rulesTicket) || (m.inspectedPath!==undefined && m.inspectedPath!==requestedPath)) return;
       const caption=by("rulesScope");
       if (caption) {
-        caption.textContent=requestedPath ? "For "+requestedPath : "For current conversation";
+        caption.textContent=m.lookup ? m.lookup.name+(m.lookup.exists?" · Exists":" · Missing · Inherits from "+(m.lookup.parent==="."?"workspace root":m.lookup.parent)) : requestedPath ? "For "+requestedPath : "For current conversation";
         caption.hidden=false;
       }
       if (m.folder && by("rulesFolder")) {
@@ -4301,15 +4479,35 @@ function workflowUI(by,post) {
           label.textContent=[scope,order].filter(Boolean).join(" · ");
           item.append(fileGlyph(source.path),path,label);
         } else item.textContent=source.path+" · "+scope;
+          if (typeof source.text==="string") {
+            const preview=document.createElement("details"), title=document.createElement("summary"), content=document.createElement("pre");
+            title.textContent=source.truncated?"Preview included portion":"Preview instructions";
+            content.textContent=source.text;
+            content.tabIndex=0;
+            preview.append(title,content);
+            item.append(preview);
+          }
         return item;
       }));
-      by("rulesDialog").querySelector("[role=status]").textContent=m.truncated?"Instruction budget reached.":m.sources.length?"":"No instructions apply to this path.";
+      by("rulesDialog").querySelector("[role=status]").textContent=m.error || (m.truncated?"Instruction budget reached.":m.sources.length?"":"No instructions apply to this path.");
     } else if (m.type==="treeSourceResult") {
       if (!by("treesDialog").open || !by("treeCreateForm").open || m.ticket!==diffTicket) return;
-      by("treeSourceText").textContent=m.error || m.notice || m.diff+(m.truncated ? "\n… Preview truncated." : "");
+      sourceText=m.error || m.notice || m.diff+(m.truncated ? "\n… Preview truncated." : "");
+      preview.scrollTop=0;searchDiff();
     } else if (m.type==="treeBaseResult") {
       if (!by("treesDialog").open || !by("treeCreateForm").open || m.ticket!==baseTicket) return;
       by("treeRefreshChanges").disabled=false;
+      const initial=!!m.initialCommitRequired;
+      by("treeInitial").hidden=!initial;
+      by("treeCheckout").hidden=!by("railDiffs");
+      by("treeCreate").hidden=initial;
+      if (initial) {
+        by("treeChangeToggle").hidden=by("treeSources").hidden=true;
+        by("treeSource").textContent=m.error;
+        by("treeChanges").textContent="";
+        baseLoaded=false;
+        return;
+      }
       if (m.error && !m.branches) by("treeChanges").textContent="Could not refresh changes. Try again.";
       if (m.branches) {
         baseLoaded=true;

@@ -137,6 +137,8 @@ export function contextPanel(api,getEngine,post) {
   const restoredTabs=new Map();
   let draftKey, draftWorkspace, source, result, setupAttachments;
   let removedAttachment, pendingBatch, skippedBatch;
+  // Paths chosen outside the workspace stay local to this panel.
+  const pickedPaths=new WeakMap();
   // Do not put original files in saved drafts or outgoing attachments. Keep
   // lineage only as long as a live snapshot is holding onto it.
   const sourceUpdates=new Map();
@@ -226,6 +228,8 @@ export function contextPanel(api,getEngine,post) {
         ref.updateOrder=Array.from(sourceUpdates.keys()).indexOf(ref.id);
       }
       if (range && !range.repository) ref.workspacePath=range.path;
+      if (item.kind==="selection" && (range?.startColumn || range?.endColumn!==undefined))
+        ref.columns={first:1+(range.startColumn||0),last:range.endColumn};
       const excerpt=range?.excerpt;
       if (item.kind==="selection" && typeof excerpt?.batch==="string" && Array.isArray(excerpt.lines) &&
           excerpt.lines.length>0 && excerpt.lines.length<=256 && excerpt.lines.every(Number.isSafeInteger) &&
@@ -255,6 +259,9 @@ export function contextPanel(api,getEngine,post) {
     if (store && draftKey) await store.save(draftKey,draftWorkspace,next,attachments);
     attachments=next;
     for (const id of sourceUpdates.keys()) if (!next.has(id)) sourceUpdates.delete(id);
+    // Each consecutive removal strictly reduces the set (at most eight).
+    if (removed && change?.removedId && removedAttachment?.single)
+      removed.earlier=removedAttachment;
     removedAttachment=removed;
     report(change);
   }
@@ -513,7 +520,7 @@ export function contextPanel(api,getEngine,post) {
     if (!files.length) return;
     if (!choice && api.chooseBatchOverflow && files.length>8-attachments.size)
       return chooseFiles(files,imagesOnly);
-    const next=new Map(attachments), skipped=[], previews=[], retry=[...(choice?.omitted || [])];
+    const next=new Map(attachments), skipped=[], previews=[], repeats=[], retry=[...(choice?.omitted || [])];
     const replacements=choice?.replacements || [], swaps=[];
     const replacing=replacements[0];
     for (const id of replacements) next.delete(id);
@@ -528,7 +535,16 @@ export function contextPanel(api,getEngine,post) {
         const item=image ? await api.readAttachmentImage(file) : await textFile(file);
         if (entry && await fileVersion(file)!==entry.version)
           throw Error("File changed while attaching. Choose it again.");
-        const id=append(next,withSource(item,file,draftWorkspace));
+        withSource(item,file,draftWorkspace);
+        pickedPaths.set(item,file);
+        if (!choice && api.chooseBatchOverflow) {
+          const duplicate=[...next].find(([,other])=>
+            (item.sourcePath ? other.sourcePath===item.sourcePath : pickedPaths.get(other)===file) &&
+            (image ? other.kind==="image" && !other.caption && Buffer.from(other.bytes).equals(item.bytes) :
+              (!other.kind || other.kind==="text") && other.text===item.text));
+          if (duplicate) {repeats.push(duplicate[0]);continue;}
+        }
+        const id=append(next,item);
         firstAdded ??= id;
         const attached=next.get(id);
         if (index<replacements.length) swaps.push({replacedId:replacements[index],replacementId:id,
@@ -559,6 +575,8 @@ export function contextPanel(api,getEngine,post) {
       return;
     }
     if (count) await replace(next);
+    if (repeats.length) post("reusedAttachments",{draftKey,ids:repeats});
+    if (repeats.length && !count && !skipped.length) return;
     const status=count+" "+(count===1?"file":"files")+" attached.";
     post("batchAttached",{summary:status+(skipped.length ? " Skipped: "+skipped.join("; ") : ""),skippedCount:skipped.length,previews});
   }
@@ -700,7 +718,7 @@ export function contextPanel(api,getEngine,post) {
       // Undoing a different chip removal must not bring a consumed snapshot back.
       const undo=removedAttachment && !consumed.has(removedAttachment.replacementId) &&
         !removedAttachment.replacementIds?.some(id=>consumed.has(id))
-        ? {...removedAttachment,previous:remaining(removedAttachment.previous)} : undefined;
+        ? {...removedAttachment,earlier:undefined,previous:remaining(removedAttachment.previous)} : undefined;
       await replace(remaining(attachments),undo);
     },
     async handle(message,workspace) {
@@ -779,6 +797,50 @@ export function contextPanel(api,getEngine,post) {
           await chooseFiles(batch.files,batch.imagesOnly,batch);
           break;
         }
+        case "copyAttachment": {
+          if (message.draftKey!==draftKey || !attachments.has(message.id)) break;
+          const next=new Map(attachments);
+          const original=attachments.get(message.id), copy={...original};
+          if (pickedPaths.has(original)) pickedPaths.set(copy,pickedPaths.get(original));
+          append(next,copy);
+          await replace(next);
+          break;
+        }
+        case "compareSnapshots": {
+          if (message.draftKey!==draftKey) break;
+          const first=attachments.get(message.first), second=attachments.get(message.second);
+          if (typeof first?.text==="string" && typeof second?.text==="string" && first.kind!=="missing" && second.kind!=="missing")
+            post("snapshotComparison",{first:message.first,second:message.second,draftKey,left:first.text,right:second.text});
+          break;
+        }
+        case "estimateBatch": {
+          const batch=pendingBatch;
+          if (!batch || message.token!==batch.token || batch.attachments!==attachments ||
+              !Array.isArray(message.indices) || message.indices.length>8 || !Array.isArray(message.kept)) break;
+          // Read only explicitly checked files. Use the same serialized headings,
+          // escapes and image costs as the composer, rounding the total once.
+          const {turnAttachments}=await getEngine();
+          const cost=item=>{
+            try {
+              const {sections,images}=turnAttachments([item],{estimateOnly:true});
+              return (Buffer.byteLength(JSON.stringify(sections[0]))-2)/4+(images[0]?.tokens || 0);
+            } catch {return null;}
+          };
+          const before=Array.from(attachments.values(),cost);
+          const after=before.filter((_,i)=>message.kept.includes(i));
+          for (const i of message.indices) {
+            if (pendingBatch!==batch) break;
+            const file=batch.files[i];
+            if (!Number.isSafeInteger(i) || !file || batch.warnings[i] || batch.imagesOnly ||
+                /\.(png|jpe?g|webp)$/i.test(file)) {after.push(null);continue;}
+            if (!batch.estimates) batch.estimates=new Map();
+            if (!batch.estimates.has(i)) batch.estimates.set(i,await textFile(file).then(cost,()=>null));
+            after.push(batch.estimates.get(i));
+          }
+          if (pendingBatch===batch && batch.attachments===attachments)
+            post("batchCost",{token:batch.token,request:message.request,before,after});
+          break;
+        }
         case "acceptBatch": {
           const batch=pendingBatch;
           if (!batch || message.token!==batch.token) break;
@@ -837,7 +899,8 @@ export function contextPanel(api,getEngine,post) {
             const next=new Map(attachments);
             next.delete(message.id);
             const index=Array.from(attachments.keys()).indexOf(message.id);
-            await replace(next,api.imageDrafts ? {id:message.id,label:attachmentNames(attachments)[index],previous:attachments} : undefined,
+            await replace(next,api.imageDrafts ? {id:message.id,single:true,
+              label:attachmentNames(attachments)[index],previous:attachments} : undefined,
               {removedId:message.id});
           }
           break;
@@ -854,7 +917,7 @@ export function contextPanel(api,getEngine,post) {
           if (removedAttachment && message.draftKey===draftKey && message.id===removedAttachment.id) {
             const replacedId=removedAttachment.replacementId;
             const swaps=removedAttachment.swaps?.map(pair=>({undoSwap:true,replacedId:pair.replacementId,replacementId:pair.replacedId}));
-            await replace(removedAttachment.previous,undefined,swaps?.length>1 ? {swaps} : replacedId ?
+            await replace(removedAttachment.previous,removedAttachment.earlier,swaps?.length>1 ? {swaps} : replacedId ?
               {replacedId,replacementId:message.id,...(removedAttachment.swap ? {undoSwap:true} : {updatedSource:true})} : {restoredId:message.id});
           }
           break;

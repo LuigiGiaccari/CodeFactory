@@ -8,6 +8,14 @@ function excerptLineRanges(lines,limit=Infinity) {
     (runs.length>limit ? " +"+(runs.length-limit)+" more" : "");
 }
 
+function revisionMatches(lines,{term,matchCase,wholeWord}) {
+  if (!term) return [];
+  const literal=term.replace(/[.*+?^${()|[\]\\]/g,"\\$&");
+  const pattern=wholeWord ? "(?<![$\\p{ID_Continue}])"+literal+"(?![$\\p{ID_Continue}])" : literal;
+  const rx=new RegExp(pattern,matchCase?"u":"iu");
+  return lines.flatMap((line,i)=>rx.test(line)?[i]:[]);
+}
+
 function filenamePatterns(value) {
   const pattern=value.replace(/\{([^{}]*)\}/g,(_,list,offset)=>{
     const start=value.slice(0,offset).split(",").at(-1).trim();
@@ -226,8 +234,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     ranges.forEach((range,index)=>target.add(new Option(rangeName(range),index)));
     target.hidden=!ranges.length;
     const keys=range=>range.lines.map(line=>lineKey({...range,line}));
-    function transfer(range,exchange) {
-      if (queue!==queued || queue.chat!==chatKey() || version!==selectionVersion || reading) return review.close();
+    function project(range,exchange) {
       const incoming=keys(range), outgoing=exchange ? keys(ranges[Number(target.value)]) : [];
       function replace(source,remove,insert,other) {
         const updated=new Map();
@@ -242,6 +249,15 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       const current=replace(picked,outgoing,incoming,queue.picks);
       const next=replace(queue.picks,incoming,outgoing,picked);
       const currentPlan=excerptPlan(current,Number(context.value),fileKey);
+      const laterPlan=excerptPlan(next,Number(queue.padding),fileKey);
+      const describe=(plan,ids,source)=>plan.ranges.filter(r=>keys(r).some(id=>ids.includes(id)))
+        .map(r=>rangeName(r,source)).join(", ")+" ("+plan.ranges.length+" slots)";
+      const summary="Now "+describe(currentPlan,incoming,current)+(exchange?" · Next "+describe(laterPlan,outgoing,next):"");
+      return {current,next,currentPlan,summary};
+    }
+    function transfer(range,exchange) {
+      if (queue!==queued || queue.chat!==chatKey() || version!==selectionVersion || reading) return review.close();
+      const {current,next,currentPlan}=project(range,exchange);
       if (currentPlan.ranges.length>remaining()) {
         review.querySelector("p").textContent="The new ranges need more slots. Try a different exchange.";
         return;
@@ -272,11 +288,76 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     const list=reviewNode("ol","");
     for (const range of later) {
       const row=reviewNode("li",rangeName(range,queue.picks),list);
-      if (free>0) reviewAction("Move here",()=>transfer(range,false),row);
-      if (ranges.length) {
-        const exchange=reviewAction("Exchange",()=>transfer(range,true),row);
-        exchanges.push(()=>exchange.textContent="Exchange "+rangeName(ranges[Number(target.value)])+" for "+rangeName(range,queue.picks));
-      }
+      const detail=reviewNode("details","",row);
+      reviewNode("summary","Inspect text and context",detail);
+      const preview=reviewNode("pre","",detail);
+      const move=free>0 && reviewAction("Move here",()=>transfer(range,false),row);
+      const exchange=ranges.length && reviewAction("Exchange",()=>transfer(range,true),row);
+      const forecast=reviewNode("div","",row);
+      const status=reviewNode("div","Checking saved selection…",row);
+      const members=keys(range).map(key=>queue.picks.get(key));
+      const savedText=(items)=>items.map(({line,anchor})=>!anchor ? line+" · Text unavailable" :
+        [anchor.before,line+"  "+anchor.text,anchor.after].filter(Boolean).join("\n")).join("\n");
+      exchanges.push(()=>{
+        const outgoing=ranges[Number(target.value)];
+        preview.textContent="Queued\n"+savedText(members)+(outgoing ?
+          "\n\nOutgoing\n"+savedText(keys(outgoing).map(id=>picked.get(id))) : "");
+        if (exchange) exchange.textContent="Exchange "+rangeName(outgoing)+" for "+rangeName(range,queue.picks);
+        forecast.textContent=[move && "Move → "+project(range,false).summary,
+          exchange && "Exchange → "+project(range,true).summary].filter(Boolean).join(" · ");
+      });
+      const active=()=>row.isConnected && review.open && queue===queued && queue.chat===chatKey() && version===selectionVersion;
+      if (move) move.disabled=true;
+      if (exchange) exchange.disabled=true;
+      const check=async()=>{
+        for (const saved of members) {
+          let file;
+          try {file=await peek(saved);} catch {}
+          if (!active()) return;
+          if (file?.revision===saved.revision && file) continue;
+          const original=lineKey(saved);
+          const change=replacement=>{
+            if (!active()) return;
+            queue.picks.delete(original);
+            if (replacement) queue.picks.set(lineKey(replacement),replacement);
+            queue.count=excerptPlan(queue.picks,Number(queue.padding),fileKey).ranges.length;
+            if (!queue.count) queued=undefined;
+            syncChecks();
+            updateBatch();
+            if (queued) showQueue();
+            else review.close();
+          };
+          status.textContent=(file?"Changed":"Unavailable")+" · Line "+saved.line+" ";
+          const compare=reviewNode("details","",status);
+          reviewNode("summary","Compare saved text",compare);
+          reviewNode("pre",savedText([saved]),compare);
+          if (file) {
+            const lines=file.text.replace(/^\uFEFF/,"").split(/\r\n?|\n/),base=file.firstLine||1;
+            const matches=revisionMatches(lines,saved), offset=saved.line-base;
+            const select=reviewNode("select","",compare);
+            select.setAttribute("aria-label","Replace queued line "+saved.line);
+            for (const i of [...new Set([...matches,offset,...lines.keys()])]) if (lines[i]!==undefined && lines[i].trim()) {
+              const id=lineKey({...saved,line:i+base});
+              if (id!==original && (queue.picks.has(id)||picked.has(id))) continue;
+              select.add(new Option((i+base)+" · "+lines[i].slice(0,90),i));
+            }
+            const text=reviewNode("pre","",compare);
+            select.onchange=()=>text.textContent=lines[Number(select.value)]||"";
+            select.onchange();
+            reviewAction("Replace queued line",()=>{
+              const i=Number(select.value);
+              change({...saved,line:base+i,revision:file.revision,hits:[],origin:undefined,column:undefined,
+                anchor:{text:lines[i],before:(lines[i-1]||"").slice(-64),after:(lines[i+1]||"").slice(0,64)}});
+            },compare).disabled=!select.length;
+          }
+          reviewAction("Drop line",()=>change(),status);
+          return;
+        }
+        status.textContent="";
+        if (move) move.disabled=false;
+        if (exchange) exchange.disabled=false;
+      };
+      void check();
       if (focusKey && keys(range).includes(focusKey)) {
         row.prepend("Selected queued result · ");
         list.prepend(row);
@@ -311,7 +392,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       }
       function decide(revision) {
         if (chat!==chatKey() || !dialog.open || !review.open) return review.close();
-        if (revision) picked.set(lineKey(item),revision);
+        if (revision) picked.set(lineKey(revision),revision);
         pending.splice(index,1);
         if (!pending.length) decisions=undefined;
         syncChecks();
@@ -330,13 +411,19 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         if (!review.open || ticket!==request || chat!==chatKey()) return;
         const lines=file.text.replace(/^\uFEFF/,"").split(/\r\n?|\n/);
         const offset=item.line-(file.firstLine || 1);
-        const term=item.term?.toLowerCase();
-        const candidates=term ? lines.flatMap((line,i)=>line.toLowerCase().includes(term) ? [i] : []) : [];
+        const term=item.term;
+        const candidates=revisionMatches(lines,item);
+        const conflict=reviewNode("details","");
+        const description=reviewNode("summary","",conflict);
+        const other=reviewNode("pre","",conflict);
+        current.after(conflict);
         let at=candidates.length===1 ? candidates[0] : offset;
         const origin=file.firstLine || 1;
         const showLine=()=>{
           const line=at+origin,text=lines[at];
           accept.disabled=true;
+          conflict.open=false;
+          conflict.hidden=true;
           if (text===undefined) { current.textContent="Line unavailable. Choose another line.";return; }
           current.textContent=lines.slice(Math.max(0,at-1),at+2).map((s,i)=>{
             const n=Math.max(0,at-1)+i+origin;
@@ -344,14 +431,22 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
           }).join("\n");
           const anchor={text,before:(lines[at-1] || "").slice(-64),after:(lines[at+1] || "").slice(0,64)};
           const next={...item,line,revision:file.revision,anchor,origin:undefined,hits:[],column:undefined};
-          if (picked.has(lineKey(next)) || inQueue(lineKey(next))) {current.textContent+=" · Already selected or queued";return;}
+          const id=lineKey(next);
+          if (picked.has(id) || inQueue(id)) {
+            const saved=picked.get(id) || queued.picks.get(id);
+            conflict.hidden=false;
+            description.textContent="Already selected or queued · Inspect "+saved.name+":"+saved.line;
+            other.textContent=(picked.has(id)?"Current selection":"Next draft")+" · "+(saved.anchor?.text||"No preview");
+            return;
+          }
           accept.textContent=candidates.length===1 && candidates[0]===at ? "Accept revision" : "Use current line "+line;
           accept.disabled=false;
           accept.onclick=()=>decide(next);
         };
-        if (candidates.length!==1) {
-          const message=reviewNode("p",candidates.length ? candidates.length+" possible lines for “"+item.term+"”. Check the text." :
+        {
+          const message=reviewNode("p",candidates.length ? candidates.length+" possible "+(candidates.length===1?"line":"lines")+" for “"+item.term+"”. Check the text." :
             term ? "No match for “"+item.term+"” in this preview. Check the current line." : "Check the current line.");
+          message.append([item.matchCase&&"Match case",item.wholeWord&&"Whole word"].filter(Boolean).map(s=>" · "+s).join(""));
           const choose=reviewNode("select","",message);
           choose.setAttribute("aria-label","Choose a replacement line");
           const indexes=[...new Set([...candidates,...Array.from({length:51},(_,i)=>offset+i-25)])].filter(i=>lines[i]!==undefined);
@@ -1291,7 +1386,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
           check.checked=enabled;
           if (enabled) {
             const {path,repository,revision,line}=match;
-            picked.set(key,{path,repository,revision,line,name:fullPath,hits,term:query,anchor:match.anchor,origin:match});
+            picked.set(key,{path,repository,revision,line,name:fullPath,hits,term:query,matchCase:matchCase.checked,wholeWord:wholeWord.checked,anchor:match.anchor,origin:match});
           } else if (picked.has(key)) unselect(picked.get(key),true);
         };
         check.onclick=event=>{
@@ -1755,4 +1850,4 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   return {changeWorkspace,relocate,attachmentBatches,leavePreview() { navigation.hidden = true; }};
 }
 
-if (typeof module!=="undefined") module.exports={filenamePatterns,shiftedBlock,excerptLineRanges,excerptPlan,cancelledPatterns};
+if (typeof module!=="undefined") module.exports={revisionMatches,filenamePatterns,shiftedBlock,excerptLineRanges,excerptPlan,cancelledPatterns};

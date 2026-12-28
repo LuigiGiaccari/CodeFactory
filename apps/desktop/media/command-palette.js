@@ -26,7 +26,8 @@
       ["trees","Worktrees","isolated workspace branch"],
       ["gitReview","Review Git changes","code review uncommitted changes branch commit compare patch",workspace],
       ["checkBranchPR","Check PR status","pull request checks CI branch",workspace],
-      ["rules","Instructions","workspace rules"],
+      ["rules","Instructions","workspace rules agents.md"],
+      ["memoryLessons","Project lessons","errors fixes remedies corrections",workspace],
     ]],
     ["Conversation","Conversation",[
       ["new","New conversation","chat draft"],
@@ -38,7 +39,7 @@
       ["copyPrompt","Copy original prompt","first request clipboard",conversation],
     ]],
     ["Conversation","Composer",[
-      ["sideLabel","Side question","toggle read-only aside",conversation],
+      ["sideLabel","Side question","toggle read-only aside side question",conversation],
       ["expandPrompt","","expand collapse prompt composer editor"],
       ["attach","Attach files…","attachment upload text file document browse"],
       ["attachImage","Attach image…","attachment upload image picture photo screenshot"],
@@ -71,7 +72,7 @@
       ["executePlan","Execute plan","run saved plan","Save a plan in this conversation."],
       ["showBookmarks","Bookmarks","saved passages saved messages favorites starred",conversation],
       ["jobs","Background jobs","command monitor workspace output",workspace],
-      ["reviewActivity","Review activity","waiting approval running completed conversations"],
+      ["reviewActivity","Review activity · Open review queue","waiting approval running completed conversations"],
       ["mail","Conversation messages","inbox mail",conversation],
     ]],
     ["Conversation","Manage conversation",[
@@ -110,16 +111,22 @@
   ];
   for (const [id,label,aliases,setting,requirement] of settings)
     actions.push({id,label,aliases,setting,requirement,scope:"Settings",section:"Preferences",target:by("settingsToggle")});
+  actions.push(
+    {id:"findDraft",label:"Find in current draft",aliases:"search draft prompt composer",scope:"Conversation",section:"Composer",target:by("prompt")},
+    {id:"filters",label:"Manage saved filters",aliases:"saved filter rules sidebar",scope:"Conversation",section:"Navigation",target:by("sideConversations")},
+    {id:"filing",label:"Add chats to a section",aliases:"file chats move organize sections",scope:"Conversation",section:"Navigation",target:by("sideConversations")}
+  );
   const actionId = action => action.id || action.target.id;
   const icons = {
+    prompt:"search", sideConversations:"conversations",
     workspaceJump:"switch", chooseWorkspace:"folder", newProject:"projects", workspaceSchedules:"clock", sideFindFile:"search-file",
     sideFindText:"search", railDiffs:"diff", railFiles:"files-right", railBrowser:"browser-right",
-    railTerminal:"terminal", trees:"branch", rules:"file",
+    railTerminal:"terminal", trees:"branch", rules:"file", memoryLessons:"bookmark",
     new:"conversations", draftsToggle:"rename", sideFilterToggle:"search", findInConversation:"search", expandPrompt:"expand",
     attach:"file", attachImage:"image", attachSelection:"search-file", attachHighlighted:"copy",
     manageSchedule:"clock", newConversationTab:"conversations", previousActiveChat:"back", switchConversationTab:"search", reopenConversationTab:"restart", importChat:"share",
     models:"settings", writingTools:"rename", customizations:"layers", improve:"wand", browsePrompts:"clock",
-    improveWithPastes:"rename", responseDetail:"settings", openInsights:"usage", memory:"bookmark",
+    improveWithPastes:"rename", responseDetail:"settings", detailScope:"conversations", openInsights:"usage", memory:"bookmark",
     showPlan:"file", executePlan:"play", jobs:"terminal", mail:"conversations", restart:"restart",
     compact:"compact", exportChat:"export", showReport:"file", openIssue:"bug",
     toggleSuggestions:"suggestion", settingsToggle:"settings", routerSettings:"branch", mcpSettings:"terminal",
@@ -137,7 +144,10 @@
   let runnable = [], selected = -1;
 
   function actionName({label,target}) {
-    return label || target.getAttribute("aria-label") || target.textContent;
+    if (target.id==="sideLabel") return by("sideQuestion").checked ?
+      "Return to "+by("mode").selectedOptions[0].textContent+" · Side question is on" : "Turn on side question · Currently off";
+    const name=label || target.getAttribute("aria-label") || target.textContent;
+    return target.id==="rules" || target.id==="memoryLessons" ? name+" · "+by("location").textContent : name;
   }
   function shortcutText({target,shortcut}) {
     return (shortcut || target.getAttribute("aria-keyshortcuts") || "").replace(/\bControl\b/g,"Ctrl");
@@ -269,6 +279,14 @@
     const reader = by("fileReader");
     if (action.scope === "Conversation" && action.target.id !== "attachHighlighted" && !reader.contains(action.target))
       window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
+    if (action.id==="findDraft") {
+      by("prompt").dispatchEvent(new Event("find-current-draft"));
+      return;
+    }
+    if (action.id==="filing" || action.id==="filters") {
+      document.dispatchEvent(new CustomEvent("open-chat-organization",{detail:action.id}));
+      return;
+    }
     if (action.target.id === "sideFilterToggle") {
       action.target.dispatchEvent(new Event("open-conversation-search"));
       return;
@@ -394,6 +412,7 @@
     }
     function rank(action) {
       const label = actionName(action).toLowerCase();
+      if (action.id==="findDraft" && phrase==="find in draft") return -1;
       if (isArrow(phrase) && action.lookup) return 0;
       return label === phrase ? 0 : label.startsWith(phrase) ? 1 : 2;
     }
@@ -423,6 +442,23 @@
     else input.removeAttribute("aria-describedby");
     if (!keepSelection) list.scrollTop = 0;
     by("commandStatus").textContent = runnable.length || blocked.size ? "" : "No matching actions.";
+    if (!runnable.length && !blocked.size && /^[a-z]{4,24}$/.test(phrase)) {
+      // Only offer a single insertion, deletion, substitution or transposition.
+      const close=word=>{
+        const i=[...phrase].findIndex((c,j)=>word[j]!==c);
+        if (i<0) return word.length===phrase.length+1;
+        const a=phrase.slice(i), b=word.slice(i);
+        return a.slice(1)===b || b.slice(1)===a || a.slice(1)===b.slice(1) ||
+          a[0]===b[1] && a[1]===b[0] && a.slice(2)===b.slice(2);
+      };
+      for (const action of actions.filter(a=>actionName(a).toLowerCase().split(/\W+/).some(word=>close(word) || word.endsWith("s") && close(word.slice(0,-1)))).slice(0,3)) {
+        const button=document.createElement("button");
+        button.type="button";
+        button.textContent=actionName(action);
+        button.onclick=()=>{input.value=actionName(action);render();input.focus();};
+        by("commandStatus").append(" ",button);
+      }
+    }
     select(runnable.includes(previous) ? runnable.indexOf(previous) : runnable.length ? 0 : -1);
   }
   const observer = new MutationObserver(() => { if (dialog.open) render(true); });

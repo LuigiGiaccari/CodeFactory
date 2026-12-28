@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import fs from "node:fs/promises";
 import os from "node:os";
-import {selection} from "../../../packages/engine/attachments.js";
+import {selection,turnAttachments} from "../../../packages/engine/attachments.js";
 import {draftAttachmentStore} from "../../../packages/engine/draft-attachments.js";
 import {replacementDiff} from "../../../packages/engine/review-diff.js";
 import {attachmentSource} from "../../desktop/workspace-files.cjs";
@@ -12,6 +12,53 @@ import {createChatHost} from "../host.mjs";
 
 const actPermissions=async()=>({current:{read:true,edit:false,commands:false,mcp:false,web:false},
   defaults:{read:true,edit:false,commands:false,mcp:false,web:false}});
+
+test("picked file repeats reuse a snapshot, two undos restore exact versions and order",async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-picker-history-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const draftKey="ws.test", file=path.join(root,"water.txt"), posts=[];
+  const panel=contextPanel({chooseBatchOverflow:true,imageDrafts:true},async()=>({turnAttachments}),
+    (type,data)=>posts.push({type,...data}));
+  await panel.selectDraft(draftKey,undefined,false,root);
+  await fs.writeFile(file,"Level 10");
+  await panel.addFiles([file,file]);
+  const [{id:first}]=panel.references();
+  assert.equal(panel.values().length,1);
+  assert.deepEqual(posts.find(message=>message.type==="reusedAttachments").ids,[first]);
+  await fs.writeFile(file,"Level 20");
+  await panel.addFiles([file]);
+  const [, {id:second}]=panel.references();
+  await panel.handle({type:"compareSnapshots",draftKey,first,second},root);
+  assert.deepEqual([posts.at(-1).left,posts.at(-1).right],["Level 10","Level 20"]);
+  for (const id of [second,first]) await panel.handle({type:"removeAttachment",id},root);
+  await panel.handle({type:"undoAttachmentRemoval",draftKey,id:second},root);
+  assert.equal(panel.values().length,0,"older removals cannot be restored out of order");
+  for (const id of [first,second]) await panel.handle({type:"undoAttachmentRemoval",draftKey,id},root);
+  assert.deepEqual(panel.values().map(item=>item.text),["Level 10","Level 20"]);
+  await panel.handle({type:"copyAttachment",draftKey,id:first},root);
+  assert.deepEqual(panel.values().map(item=>item.text),["Level 10","Level 20","Level 10"]);
+});
+
+test("batch estimates use the serialized headings and escapes, stale tickets cannot read new files",async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-input-estimate-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const posts=[], draftKey="ws.test", names=Array.from({length:9},(_,i)=>i+".txt");
+  const files=names.map(name=>path.join(root,name));
+  const panel=contextPanel({chooseBatchOverflow:true},async()=>({turnAttachments}),(type,data)=>posts.push({type,...data}));
+  await panel.selectDraft(draftKey,undefined,false,root);
+  await Promise.all(files.map((file,i)=>fs.writeFile(file,"Gauge "+i+' "yes"\n')));
+  await panel.addFiles(files);
+  const {token}=posts.at(-1), indices=[2,4,5];
+  const estimate={type:"estimateBatch",request:1,token,indices,kept:[]};
+  await panel.handle(estimate,root);
+  const {after}=posts.at(-1);
+  await panel.handle({type:"acceptBatch",token,indices},root);
+  const {sections}=turnAttachments(panel.values());
+  assert.deepEqual(after,sections.map(text=>(Buffer.byteLength(JSON.stringify(text))-2)/4));
+  const before=posts.length;
+  await panel.handle(estimate,root);
+  assert.equal(posts.length,before);
+});
 
 test("duplicate attachment labels retain only the distinguishing workspace suffix across draft restores",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-attachment-origins-"));

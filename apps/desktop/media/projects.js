@@ -21,8 +21,8 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   const source=by("projectChatSource"), sameRow=by("projectSameRow");
   const outside=by("projectOutsideTables");
   outside.onclick=()=>{sameRow.checked=false;search.oninput();search.focus();};
-  const rowOption=()=>words.checked && /\s/.test(search.value.trim());
-  const flags=()=>({matchIn:match.value,wholeWord:whole.checked,allWords:words.checked,sameRow:rowOption() && sameRow.checked,
+  const rowOption=()=>match.value!=="turn" && words.checked && /\s/.test(search.value.trim());
+  const flags=()=>({matchIn:match.value,wholeWord:whole.checked,allWords:words.checked && match.value!=="turn",sameRow:rowOption() && sameRow.checked,
     ...(activeSearch && {archivedOnly:true})});
   const searchOptions=()=>({query:search.value.trim(),flags:flags()});
   function resetChoices() {
@@ -31,6 +31,8 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     source.value=activeSearch ? "archived" : "active";
     match.hidden=source.hidden=!search.value.trim();
     sameRow.parentElement.hidden=!rowOption();
+    words.parentElement.hidden=match.value==="turn";
+    by("projectOtherSpeaker").hidden=true;
     const count=Number(!!searchScope.value)+Object.values(flags()).filter(value=>value && value!=='all').length;
     filterToggle.textContent=count ? "Filters ("+count+")" : "Filters";
     by("projectOrderLabel").hidden=!numberQuery();
@@ -38,6 +40,25 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   const searchScope = by("projectSearchScope"), more = by("projectSearchMore");
   const pane = by("sideHierarchy");
   const resultGroups=new Map();
+  const summary=by("projectSearchSummary"), editSearch=by("projectEditSearch"), returnExcerpt=by("projectReturnExcerpt");
+  let previousExcerpt;
+  chats.addEventListener("focusin",event=>{
+    const row=event.target.closest("[data-key]");
+    if (row && search.value.trim()) {
+      previousExcerpt=row.dataset.key;
+      returnExcerpt.hidden=false;
+    }
+  });
+  editSearch.onclick=()=>{
+    search.focus();
+    search.select();
+    search.scrollIntoView({block:"center"});
+  };
+  returnExcerpt.onclick=()=>{
+    const target=[...chats.querySelectorAll("button[data-key]")].find(button=>button.dataset.key===previousExcerpt);
+    if (target) revealResult(target.dataset.result)?.focus();
+    else returnExcerpt.hidden=true;
+  };
   function revealResult(index) {
     const target=chats.querySelector('button[data-result="'+index+'"]');
     const details=target?.closest("details");
@@ -96,7 +117,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
       return;
     }
     const searchContext=chat.snippet ? {
-      projectId:project.id,scope:searchScope.value,query:search.value,pages,flags:flags(),
+      projectId:project.id,scope:searchScope.value,query:search.value,pages,flags:flags(),exchange:chat.snippet.exchange?.map(item=>item.index),
       resultOrder:sort.value,
       top:visible ? pane.scrollTop : navigation.current()?.top || 0,
       group:navigation.searchGroupKey(chat),occurrence
@@ -281,7 +302,6 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
         const groupKey=query && navigation.searchGroupKey(hit);
         const group=query && resultGroups.get(groupKey);
         if (query) {
-          if (options.flags.allWords && !options.flags.sameRow) delete hit.snippet.occurrences;
           results.push(hit);
         }
         const selected=query ? reading?.index===hit.index && reading?.group===groupKey :
@@ -405,6 +425,23 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
         "No matching "+(activeSearch ? "archived " : "active ")+"conversations in "+
           (scope ? searchScope.selectedOptions[0].textContent : "this project")+".";
       const empty=query && !count && !continuation;
+      const descriptors=[searchScope.value && searchScope.selectedOptions[0]?.textContent,
+        match.value!=="all" && match.selectedOptions[0].textContent, activeSearch && "Archived",
+        whole.checked && "Whole word",options.flags.allWords && "All words",options.flags.sameRow && "Same row"];
+      editSearch.textContent="Edit “"+query+"”"+descriptors.filter(Boolean).map(text=>" · "+text).join("");
+      editSearch.title=editSearch.textContent;
+      summary.hidden=!query || count<6;
+      returnExcerpt.hidden=![...chats.querySelectorAll("button[data-key]")].some(row=>row.dataset.key===previousExcerpt);
+      if (empty && ["assistant","user"].includes(match.value)) {
+        const alternative=match.value==="assistant" ? "user" : "assistant";
+        const alternate=await api.searchProject(project.id,query,scope,undefined,{...flags(),matchIn:alternative});
+        if (ticket!==historyRequest) return;
+        const hits=navigation.matchCount(alternate.rows);
+        const recover=by("projectOtherSpeaker");
+        recover.hidden=!hits;
+        recover.textContent="Search "+(alternative==="assistant" ? "replies" : "my prompts")+" · "+hits+(alternate.truncated ? "+" : "");
+        recover.onclick=()=>{match.value=alternative;search.oninput();search.focus();};
+      }
       outside.hidden=!empty || !result.outsideTables;
       if (!outside.hidden) {
         status.textContent+=" Same row limits results to tables.";
@@ -477,6 +514,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     more.hidden = true; continuation = undefined;
     ++historyRequest;
     openFirst = false;
+    summary.hidden=true;
     clearTimeout(searchTimer);
     cancelSearch();
     chats.replaceChildren();

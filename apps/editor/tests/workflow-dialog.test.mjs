@@ -77,6 +77,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
     for (const id of ["permissionRead","permissionEdit","permissionCommands","permissionMcp","permissionWeb"])
       Object.assign(get(id),{id,type:"radio"});
   }
+  get("jobFolder").setCustomValidity=function(message){this.validationMessage=message;this.validity={valid:!message};};
   get("prompt").form=get("form");
   get("prompt").maxLength=200000;
   const storage = data=>({get length(){return data.size;},key:i=>[...data.keys()][i],

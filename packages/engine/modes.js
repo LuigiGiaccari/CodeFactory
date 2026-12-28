@@ -77,10 +77,12 @@ export function stateOf(home, root, session) {
     ...(last?.metrics?.outcome === "failed" && Number.isSafeInteger(last.start) && {lastFailedTurnIndex:last.start}) };
 }
 
-export async function planContents(home, root, session) {
+export async function planContents(home, root, session, companion) {
+  if (companion!==undefined && (!privateName(companion) || companion.toLowerCase()==="plan.md"))
+    throw new Error("Choose a Markdown companion in this plan folder.");
   if (!privateName(session.planFile)) throw new Error("Save a private Markdown plan before executing it.");
   const dir = await safeDirectory(home, root, session);
-  const read = {name:"read_file", arguments:JSON.stringify({path:session.planFile})};
+  const read = {name:"read_file", arguments:JSON.stringify({path:companion ?? session.planFile})};
   return workspaceCall(read, dir);
 }
 

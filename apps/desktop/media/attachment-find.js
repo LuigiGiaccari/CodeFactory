@@ -140,6 +140,34 @@ function createAttachmentFind(by,dialog,requestCounts) {
     openSource.disabled=copy.disabled || by("attachmentSourceReview").dataset.status==="unavailable" || !!location.excerptWarning?.startsWith("Source unavailable");
     openSource.title=openSource.disabled ? "Source unavailable" : "Open "+reference+" on disk";
     copy.title="Copy "+reference+" for Quick Open (Ctrl+P)";
+    if (!matchLine || openSource.disabled || !pre) return;
+    const saved=target,text=pre.textContent.split(/\r\n?|\n/)[matchLine-(location.startLine||1)];
+    if (!text) return;
+    openSource.disabled=copy.disabled=true;
+    document.dispatchEvent(new CustomEvent("verify-attachment-line",{detail:{path,repository,line:start,text,done:matches=>{
+      if (saved!==target || !dialog.open) return;
+      openSource.disabled=copy.disabled=false;
+      if (matches.includes(start)) return;
+      const choose=(number)=>{
+        const ref=reference.replace(/:\d+$/,":"+number);
+        target={...saved,line:number,endLine:number,reference:ref};
+        openSource.title="Open "+ref+" on disk";
+        copy.title="Copy "+ref+" for Quick Open (Ctrl+P)";
+        for (const b of feedback.querySelectorAll("button")) b.setAttribute("aria-pressed",String(Number(b.value)===number));
+      };
+      feedback.textContent=matches.length===1 ? "Moved to line "+matches[0]+" · " :
+        matches.length ? "Several matches. Choose a line. " : "No exact nearby match. ";
+      for (const n of [...matches.slice(0,4),start]) {
+        const button=document.createElement("button");
+        button.type="button";
+        button.className="side-small";
+        button.value=n;
+        button.textContent=(n===start?"Original ":"Use line ")+n;
+        button.onclick=()=>choose(n);
+        feedback.append(button);
+      }
+      choose(matches.length===1?matches[0]:start);
+    }}}));
   }
   openSource.onclick=()=>{
     if (!target || openSource.disabled) return;
@@ -334,7 +362,8 @@ function createAttachmentFind(by,dialog,requestCounts) {
     event.stopPropagation();
   });
   return {close,counts,
-    snapshot:()=>!panel.hidden && {query:input.value,side:scope.value,...flags()},
+    location:()=>location,
+    snapshot:()=>!panel.hidden && {query:input.value,side:scope.value,index,...flags()},
     resume(state) {
       open();
       if (panel.hidden) return;
@@ -343,6 +372,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
       word.checked=state.word;
       if (!scope.hidden) scope.value=state.side;
       choose();
+      if (state.index && group?.offsets.length) select(Math.min(state.index,group.offsets.length-1));
     },
     transfer(id) {
     if (!id || panel.hidden || !input.value) return false;
