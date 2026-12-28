@@ -1,4 +1,4 @@
-const openProjectSettings = require("./open-project-settings.cjs");
+const {projectAction} = require("./project-actions.cjs");
 const assert = require("node:assert/strict");
 const {randomUUID} = require("node:crypto");
 const fs = require("node:fs/promises");
@@ -143,7 +143,7 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
   await preview.press("Control+a");
   await page.locator("#sideAddSelection").click();
   await page.getByRole("button",{name:"Remove "+secondaryName+"/"+picked+" · lines 1–1",exact:true}).click();
-  await openProjectSettings(page);
+  await projectAction(page,"search");
   // This saved journal predates folder inheritance and still has primary-only access.
   await page.locator("#projectChats").getByText("Instrument log",{exact:true}).click();
   await page.locator('#chat article[data-role="assistant"]').getByText("Reading 159",{exact:true}).waitFor();
@@ -162,7 +162,7 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
   assert.equal(await primaryResult.locator("strong").textContent(),"currency.ts");
   assert.equal(await primaryResult.locator("small").textContent(),"1 hit");
   await page.locator("#fileTextInput").press("Escape");
-  await openProjectSettings(page);
+  await projectAction(page,"search");
   await page.locator("#projectChats").getByText("Compare the drawing specification",{exact:true}).click();
   await page.getByText("This chat can also read " + secondary,{exact:true}).waitFor();
   console.log("Both chat-scoped search tools distinguished equal paths; primary and secondary selections retained their repository on the draft. A primary-only chat excluded the secondary results and pin.");
@@ -232,7 +232,7 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   }
   await globalScope.selectOption("all");
   await globalInput.press("Escape");
-  await openProjectSettings(page);
+  await projectAction(page,"search");
   await input.fill("");
   if (await page.locator("#projectSearchFilters").isHidden()) await page.locator("#projectFilterToggle").click();
   await scope.selectOption({label:path.basename(second)});

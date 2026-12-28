@@ -1,4 +1,4 @@
-const openProjectSettings = require("./open-project-settings.cjs");
+const {projectAction} = require("./project-actions.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
@@ -141,8 +141,7 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   await sectionRow().waitFor();
   await action(sectionRow(),"Mark as unread");
   await sectionRow().and(page.locator("[data-unread]")).waitFor();
-  await openProjectSettings(page);
-  await page.locator("#projectList").getByRole("button",{name:destination.name,exact:true}).click();
+  await projectAction(page,"search",destination.name);
   await inProject(page).waitFor();
   await page.locator("#projectChatSearch").fill(title);
   const hit = inProject(page).filter({has:page.locator(".project-snippet mark")});
@@ -165,15 +164,14 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   await page.locator("#backToChatSearch").click();
   await page.locator("#projectChats button[data-chat]:focus .project-snippet mark").waitFor();
   assert.equal(await page.locator("#projectChatSearch").inputValue(),title);
-  assert.equal(await page.locator('#projectList button[aria-current="true"]').innerText(),destination.name);
+  assert.equal(await page.locator("#projectDetailTitle").innerText(),"Search · "+destination.name);
   await page.locator("#sideConversations").click();
   await sectionRow().and(page.locator(":not([data-unread])")).waitFor();
   await action(sectionRow(),"Move");
   await menu().getByRole("menuitemradio",{name:"No section",exact:true}).click();
   await projectRow(destination).waitFor();
   await move(projectRow(destination),owner);
-  await openProjectSettings(page);
-  await page.locator("#projectList").getByRole("button",{name:destination.name,exact:true}).click();
+  await projectAction(page,"search",destination.name);
   await inProject(page).waitFor({state:"detached"});
   await page.locator("#sideConversations").click();
   await page.locator("#sideToggle[aria-expanded=true]").click();

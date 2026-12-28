@@ -2091,24 +2091,35 @@ async function initialize() {
       for (const other of conversations.values()) other.reportSetup();
     }
     async function chooseProject(request) {
-      if (request.type === "removeProjectFolder" || request.type === "undoProjectFolderRemoval") {
-        const project = currentProject();
-        if (!project || request.id !== project.id) throw Error("Select the project again.");
+      if (["removeProjectFolder","undoProjectFolderRemoval","reconnectProjectFolder"].includes(request.type)) {
+        const project = projectById(settings,request.id);
         const removing = request.type === "removeProjectFolder";
-        const updated = removing ? removeProjectFolder(project,request.folder) : undoProjectFolderRemoval(project,request.token);
-        const folder = updated.folders.includes(currentWorkspace) ? currentWorkspace : await availableFolder(updated);
-        const affected = [...conversations.values()].filter(other => removing && other !== chat &&
+        const reconnecting = request.type === "reconnectProjectFolder";
+        let replacement, updated;
+        if (reconnecting) {
+          if (!(await unavailableFolders(project)).includes(request.folder)) throw Error("That folder is already available.");
+          const selected = await pick("Reconnect folder",["openDirectory"]);
+          if (!selected) return false;
+          [replacement] = await selectedFolders([selected]);
+          updated = reconnectProjectFolder(project,request.folder,replacement);
+        } else {
+          updated = removing ? removeProjectFolder(project,request.folder) : undoProjectFolderRemoval(project,request.token);
+        }
+        const active = currentProjectId === project.id;
+        const folder = active && (replacement || (updated.folders.includes(currentWorkspace) ? currentWorkspace : await availableFolder(updated)));
+        const affected = [...conversations.values()].filter(other => (removing || reconnecting) && other !== chat &&
           other.projectId() === project.id && other.workspace() === request.folder);
         await save(s => {
           if (projectById(s,project.id) !== project) throw Error("The project changed. Try again.");
           if (affected.some(other => other.attention || (other.host.activeWorkspace() && !other.host.selectionTarget())))
-            throw Error("Finish the turn in the other tab before removing its folder.");
+            throw Error("Finish the turn in the other tab before changing its folder.");
           return {projects:s.projects.map(item=>item.id === project.id ? updated : item),
-            ...(!secondary && {workspace:folder})};
+            ...(active && !secondary && {workspace:folder})};
         });
-        const changed = currentWorkspace !== folder;
-        currentWorkspace = folder;
-        for (const other of affected) void other.host.handle({type:"openProject",id:project.id});
+        const changed = active && currentWorkspace !== folder;
+        if (active) currentWorkspace = folder;
+        if (reconnecting) bindFolderIdentities(updated);
+        for (const other of affected) void other.host.handle({type:"openProject",id:project.id,folder:replacement});
         for (const other of conversations.values()) other.reportSetup();
         announceProjectHistory(project.id);
         return changed;
@@ -2127,7 +2138,6 @@ async function initialize() {
         return true;
       }
       let project;
-      let replacement;
       const creating = request.type === "createProject";
       if (creating) {
         const name = displayName(request.name);
@@ -2137,18 +2147,7 @@ async function initialize() {
       } else {
         project = projectById(settings,request.id);
       }
-      if (request.type === "reconnectProjectFolder") {
-        if (!(await unavailableFolders(project)).includes(request.folder)) throw Error("That folder is already available. Refresh Projects.");
-        const selected = await pick("Reconnect folder",["openDirectory"]);
-        if (!selected) return false;
-        [replacement] = await selectedFolders([selected]);
-        project = reconnectProjectFolder(project,request.folder,replacement);
-        for (const other of conversations.values()) {
-          if (other !== chat && other.projectId() === project.id && other.workspace() === request.folder && !other.host.selectionTarget())
-            throw Error("Finish the conversation in the other tab before reconnecting its folder.");
-        }
-      }
-      const folder = await availableFolder(project,replacement ?? request.folder);
+      const folder = await availableFolder(project,request.folder);
       const choosingChat = request.sessionId !== undefined || request.newChat === true;
       if (!folder && choosingChat) throw Error("Reconnect this project folder before opening a conversation.");
       const createdSession = await multiFolderDraft(project,folder,request);
@@ -2170,7 +2169,7 @@ async function initialize() {
       await save(s => ({
         projects:creating ? [...(s.projects || []),project] :
           s.projects.map(item=>item.id===project.id ? {
-            ...(replacement ? reconnectProjectFolder(item,request.folder,replacement) : item),lastFolder:folder ?? item.lastFolder
+            ...item,lastFolder:folder ?? item.lastFolder
           } : item),
         ...(!secondary && {projectId:project.id,workspace:folder}),
         ...(!secondary && choosingChat && {
@@ -2185,8 +2184,6 @@ async function initialize() {
         selectedSessions.set(sessionKey,selected);
       }
       for (const other of conversations.values()) if (other !== chat) {
-        if (replacement && other.projectId() === project.id && other.workspace() === request.folder)
-          void other.host.handle({type:"openProject",id:project.id,folder:replacement});
         other.reportSetup();
       }
       reportSetup();

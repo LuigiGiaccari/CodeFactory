@@ -5,8 +5,8 @@ const {longModel}=require("../../../tests/model-picker-fixture.cjs");
 
 module.exports=async function verifyComposer(app,page,workspace,requests) {
   assert.ok(await page.locator("#sideAttentionReview").isHidden(),"Empty Chats hides conversation activity");
-  assert.ok(await page.locator("#workspaceProjectTools").getByRole("button",{name:"Manage projects",exact:true}).isVisible(),
-    "Project settings are reachable beside the Projects heading");
+  assert.ok(await page.locator("#workspaceProjectTools").getByRole("button",{name:"New project",exact:true}).isVisible(),
+    "New project is reachable beside the Projects heading");
   const prompt=page.locator("#prompt"),expand=page.locator("#expandPrompt"),model=page.locator("#models");
   const starters=page.locator("#starterActions");
   await starters.waitFor();

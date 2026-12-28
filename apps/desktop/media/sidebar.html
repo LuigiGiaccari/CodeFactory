@@ -200,33 +200,28 @@
       </section>
       <section id="workspaceProjects" class="side-library-section" aria-labelledby="workspaceProjectsHeading">
         <div class="side-library-heading" id="workspaceProjectTools"><h3 id="workspaceProjectsHeading">Projects</h3>
-          <button id="sideProjects" type="button" class="side-small" aria-controls="sideProjectsPane" aria-expanded="false" aria-label="Manage projects" title="Manage projects">Manage</button>
+          <button id="newProject" type="button" class="side-small" aria-haspopup="dialog" aria-label="New project" title="New project">+</button>
+          <button id="showProjectWatches" type="button" class="side-small" aria-controls="projectWatches" aria-expanded="false" aria-label="Watched pull requests" title="Watched pull requests"><svg class="ui-icon" aria-hidden="true"><use href="#cf-icon-branch"/></svg></button>
         </div>
-        <section id="sideProjectsPane" aria-labelledby="sideProjectsHeading" hidden>
-          <div class="side-heading" id="sideProjectActions"><h2 id="sideProjectsHeading">Saved projects</h2>
-            <button id="sideAdd" class="project-action" type="button" popovertarget="sideAddMenu">+ Add</button>
-            <div class="workbench-menu" id="sideAddMenu" popover>
-              <button id="newProject" type="button" aria-haspopup="dialog">New project</button>
-              <button id="newSectionFromProjects" type="button" aria-haspopup="dialog">New section</button>
-            </div>
-          </div>
-          <ul id="projectList" aria-label="Saved projects"></ul>
-          <p id="projectEmpty" class="side-muted">Create a project to group folders and conversations.</p>
-          <div id="projectContents" hidden>
-            <div id="projectJump" role="group" aria-label="Jump within project">
-              <button type="button" class="side-small" aria-controls="projectFolders">Folders</button>
-              <button type="button" class="side-small" aria-controls="projectChatSearch">Conversations</button>
-            </div>
-            <div class="side-heading"><h3>Folders</h3><button id="projectAddFolder" class="project-action" type="button">Add folders…</button></div>
-            <div class="project-chat-actions" role="group" aria-label="Start a project chat">
-              <button id="projectNewChat" type="button"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-new-chat"/></svg>New chat<span id="projectChatDestination"></span></button>
-              <button id="projectMultiChat" type="button" aria-haspopup="dialog" aria-controls="multiFolderDialog" hidden>Choose multiple folders…</button>
-            </div>
+        <div id="projectRowMenu" class="workbench-menu" popover role="menu" aria-label="Project actions">
+          <button type="button" role="menuitem" data-command="open">Open project</button>
+          <button type="button" role="menuitem" data-command="chat">New chat</button>
+          <button type="button" role="menuitem" data-command="multi">New chat with multiple folders…</button>
+          <button type="button" role="menuitem" data-command="search">Search project chats…</button>
+          <button type="button" role="menuitem" data-command="folders">Folders…</button>
+          <button type="button" role="menuitem" data-command="rename">Rename project…</button>
+        </div>
+        <section id="projectContents" aria-labelledby="projectDetailTitle" hidden>
+          <div class="side-heading"><h3 id="projectDetailTitle"></h3><button id="closeProjectDetail" type="button" class="side-small" aria-label="Close project details" title="Close">×</button></div>
+          <div id="projectFolderDetail" hidden>
+            <button id="projectAddFolder" class="project-action" type="button">Add folders…</button>
             <template id="projectFolderGlyph"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg></template>
             <ul id="projectFolders" aria-label="Project folders"></ul>
             <p class="side-muted" id="projectFolderStatus" role="status"></p>
             <button class="project-action" type="button" id="undoProjectFolder" hidden>Undo removal</button>
-            <div class="side-heading"><h3>Conversations</h3>
+          </div>
+          <div id="projectSearchDetail" hidden>
+            <div class="side-heading">
               <button id="projectFilterToggle" type="button" class="side-small" aria-expanded="false" aria-controls="projectSearchFilters">Filters</button>
             </div>
             <input id="projectChatSearch" type="search" aria-label="Search project conversations" placeholder="Search titles and messages" maxlength="256" autocomplete="off" aria-controls="projectChats">
@@ -259,19 +254,20 @@
             <button id="projectSearchMore" type="button" class="side-small" aria-controls="projectChats" hidden>Load more matches</button>
             <p id="projectChatActionStatus" class="side-muted" role="status"></p>
           </div>
-          <details id="projectWatches">
-            <summary>Watched pull requests</summary>
-            <button id="prWatchToggle" type="button" class="project-action" aria-expanded="false" aria-controls="prWatchForm">Pin a PR</button>
-            <form id="prWatchForm" hidden><label for="prWatchUrl">GitHub or Azure DevOps pull request URL</label>
-              <input id="prWatchUrl" type="url" required placeholder="https://github.com/owner/repo/pull/42">
-              <button type="submit">Pin PR</button>
-            </form>
-            <p id="prWatchOffline" class="side-muted" role="status" hidden></p>
-            <ul id="prWatchList" aria-label="Watched pull requests"></ul>
-            <p id="prWatchStatus" class="side-muted" role="status"></p>
-            <button id="prWatchRefresh" type="button" class="side-small">Refresh pull requests</button>
-          </details>
         </section>
+        <section id="projectWatches" aria-labelledby="projectWatchesHeading" hidden>
+          <h3 id="projectWatchesHeading">Watched pull requests</h3>
+          <button id="prWatchToggle" type="button" class="project-action" aria-expanded="false" aria-controls="prWatchForm">Pin a PR</button>
+          <form id="prWatchForm" hidden><label for="prWatchUrl">GitHub or Azure DevOps pull request URL</label>
+            <input id="prWatchUrl" type="url" required placeholder="https://github.com/owner/repo/pull/42">
+            <button type="submit">Pin PR</button>
+          </form>
+          <p id="prWatchOffline" class="side-muted" role="status" hidden></p>
+          <ul id="prWatchList" aria-label="Watched pull requests"></ul>
+          <p id="prWatchStatus" class="side-muted" role="status"></p>
+          <button id="prWatchRefresh" type="button" class="side-small">Refresh pull requests</button>
+        </section>
+        <p id="projectEmpty" class="side-muted">Create a project to group folders and conversations.</p>
         <div id="sideGroups" role="group" aria-label="Chats by project"></div>
       </section>
       <details id="sideArchive" hidden>
@@ -1033,7 +1029,6 @@
   <button id="sideShareSave" type="button">Export as Markdown…</button>
   <form method="dialog"><button>Cancel</button></form>
 </dialog>
-<template id="sideRenameGlyph"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m3.5 12.5 8.8-8.8a1.8 1.8 0 0 1 2.5 0l1.5 1.5a1.8 1.8 0 0 1 0 2.5l-8.8 8.8-5.1 1.1z M11 5l4 4"/></svg></template>
 <dialog id="archiveReader" aria-labelledby="archiveReaderTitle">
   <div class="side-heading"><h2 id="archiveReaderTitle"></h2>
     <button id="archiveFindToggle" type="button" class="side-small" aria-label="Find in archived conversation" title="Find in this conversation (Ctrl+F)" aria-keyshortcuts="Control+F" aria-expanded="false" aria-controls="archiveQuery">Find</button>

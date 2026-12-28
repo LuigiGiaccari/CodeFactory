@@ -238,45 +238,20 @@
   let previewLines;
   let previewId, conversationKey, addingSelection = false, highlighted = false;
   const address = by("sideAddress");
-  const projectSettings = by("sideProjectsPane"), manageProjects = by("sideProjects");
-  let projectScroll;
-  function setProjectSettings(open) {
-    if (open === !projectSettings.hidden) return;
-    const history=by("sideHierarchy");
-    if (open) projectScroll=history.scrollTop;
-    projectSettings.hidden = !open;
-    by("sideGroups").hidden = open;
-    label(manageProjects,open ? "Close project settings" : "Manage projects");
-    manageProjects.setAttribute("aria-expanded",String(open));
-    history.scrollTop=open ? 0 : projectScroll;
-    if (!open && projectScroll !== undefined) {
-      // Restore the original position once the regular sidebar width is back.
-      const saved=projectScroll;
-      requestAnimationFrame(()=>{ if (projectSettings.hidden && !by("sideSections").contains(document.activeElement)) history.scrollTop=saved; });
-    }
-  }
   function showProjects() {
     if (!search.hidden) closeFilter();
     hierarchy.showAll();
     view = "conversations";
     expanded = true;
-    clearSearchHit();
-    setProjectSettings(true);
     updateLayout();
-    const selected=by("projectList").querySelector('[aria-current="true"]');
-    if (selected) selected.scrollIntoView({block:"nearest",container:"nearest"});
   }
-  manageProjects.onclick = () => {
-    if (view !== "conversations" || projectSettings.hidden) showProjects();
-    else { setProjectSettings(false); updateLayout(); }
-  };
-  const projectPane = createProjectsPane(by,api,showProjects,() => {
+  const projectPane = createProjectActions(by,api,showProjects,() => {
     if (narrow.matches) collapse();
     by("prompt").focus();
-  },sidebarRenameButton,actionsButton,{matchText,matchCount,searchGroupKey,updateSearchNavigation,openArchive,
+  },openRename,actionsButton,{matchText,matchCount,searchGroupKey,updateSearchNavigation,openArchive,
     current:()=>readingSearch?.projectId ? readingSearch : undefined,
     clear:()=>{ if (readingSearch?.projectId) clearSearchHit(); }});
-  const hierarchy = createConversationHierarchy(by,api,sidebarRenameButton,actionsButton,() => {
+  const hierarchy = createConversationHierarchy(by,api,projectPane,actionsButton,() => {
     if (!filter.value.trim()) renderSessions();
   },() => {
     if (narrow.matches) collapse();
@@ -305,7 +280,9 @@
     if (kind === "project") {
       if (locked) return startProjectDraft({id:row.id},()=>{});
       showProjects();
-      by("projectList").querySelector('[data-key="'+CSS.escape(row.id)+'"]')?.click();
+      projectPane.closeDetail();
+      api.postMessage({type:"openProject",id:row.id});
+      by("sideGroups").querySelector('[data-project-menu="'+CSS.escape(row.id)+'"]')?.focus();
       return;
     }
     api.postMessage({type:row.projectId ? "openProject" : "openSidebarConversation",id:row.projectId,
@@ -401,10 +378,17 @@
   };
   const watches = by("projectWatches");
   function refreshVisibleWatches() {
-    if (watches.open && sidebarContentVisible() && view === "conversations" && !projectSettings.hidden)
+    if (!watches.hidden && sidebarContentVisible() && view === "conversations")
       void displayWatches().catch(error => { by("prWatchStatus").textContent = error.message; });
   }
-  watches.ontoggle = refreshVisibleWatches;
+  by("showProjectWatches").onclick = () => {
+    watches.hidden=!watches.hidden;
+    by("showProjectWatches").setAttribute("aria-expanded",String(!watches.hidden));
+    if (!watches.hidden) {
+      refreshVisibleWatches();
+      by("prWatchToggle").focus();
+    }
+  };
   by("prWatchRefresh").onclick = () => void watchAction("refresh");
   api.onMessage(message => {
     if (message.type === "pullWatchlistChanged") refreshVisibleWatches();
@@ -725,10 +709,6 @@
   function updateLayout() {
     if (projectTool && expanded && narrow.matches) setProjectTool(undefined);
     const paneHeading = views[view][1].querySelector(".side-heading");
-    const projectTools = view === "conversations" ? by("workspaceProjectTools") : by("sideClose").parentElement;
-    if (manageProjects.parentElement !== projectTools)
-      projectTools.moveBefore(manageProjects,view === "conversations" ? null : by("sideClose"));
-    manageProjects.textContent = view !== "conversations" ? "Projects" : projectSettings.hidden ? "Manage" : "Done";
     if (viewPicker.parentElement !== paneHeading) {
       const wasFocused = viewPicker === document.activeElement;
       paneHeading.prepend(viewPicker);
@@ -768,7 +748,7 @@
     if (fileReader.hidden && !isPaneVisible("files")) pickerOrigin=undefined;
     syncSidebarSize();
     projectDiffs.setVisible(projectTool === "diffs");
-    projectPane.setVisible(sidebarOpen && view === "conversations" && !projectSettings.hidden);
+    projectPane.setVisible(sidebarOpen && view === "conversations" && !by("projectContents").hidden);
     hierarchy.setVisible(sidebarOpen && view === "conversations");
     refreshVisibleWatches();
     updateBrowserBounds();
@@ -779,7 +759,7 @@
     toggle.focus();
   }
   function syncSidebarSize() {
-    const pane = view !== "conversations" ? view : !projectSettings.hidden ? "projects" : !search.hidden ? "chatSearch" : view;
+    const pane = view !== "conversations" ? view : !search.hidden ? "chatSearch" : view;
     selectResizablePane(sidebarContentVisible() && !narrow.matches ? pane : null, views[view][0]);
   }
   toggle.onclick = () => {
@@ -806,11 +786,9 @@
   });
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open], :popover-open")) return;
-    if (!projectSettings.hidden && by("workspaceProjects").contains(event.target) &&
-        !event.target.matches("input,textarea,select")) {
+    if (!by("projectContents").hidden && by("projectContents").contains(event.target)) {
       event.preventDefault();
-      manageProjects.click();
-      manageProjects.focus({preventScroll:true});
+      projectPane.closeDetail(true);
     } else if (diffOrigin && drawer.contains(event.target)) {
       event.preventDefault();
       closeProjectTool(true);
@@ -827,7 +805,7 @@
   for (const [name, [tab]] of Object.entries(views)) {
     tab.onclick = () => {
       setFileFocus(false);
-      setProjectSettings(false);
+      projectPane.closeDetail();
       if (projectTool && (compactSideTool() || name === "files" || name === "browser")) setProjectTool(undefined);
       view = name;
       if (name === "conversations" && !fileReader.hidden) setReader(false);
@@ -851,19 +829,6 @@
   function actionsButton(session,source) {
     return conversationMenu.controls(session,source);
   }
-  function sidebarRenameButton(target,title) {
-    const trigger = button("",() => {
-      const container = trigger.closest("ul,.side-group-heading");
-      openRename(target,title,() => trigger.isConnected ? trigger :
-        container?.querySelector('button[data-rename-key="'+CSS.escape(trigger.dataset.renameKey)+'"]'));
-    });
-    trigger.className = "side-rename-button";
-    trigger.dataset.renameKey = JSON.stringify([target.projectId,target.folder,target.treeId,target.sessionId]);
-    label(trigger,"Rename "+(target.sessionId ? "conversation " : "project ")+title);
-    trigger.setAttribute("aria-haspopup","dialog");
-    trigger.append(by("sideRenameGlyph").content.cloneNode(true));
-    return trigger;
-  }
   function openRename(target,title,returnFocus,newSection=false,session) {
     const isProject = !target?.sessionId;
     renaming = {target,returnFocus,newSection,session};
@@ -878,12 +843,6 @@
     nameInput.select();
   }
   by("sideNewSection").onclick = () => openRename(null,"",() => by("sideNewSection"),true);
-  by("newSectionFromProjects").onclick = () => openRename(null,"",() => by("sideAdd"),true);
-  by("sideAddMenu").addEventListener("click",event=>{
-    if (!event.target.closest("button")) return;
-    by("sideAddMenu").hidePopover();
-    by("sideAdd").focus({preventScroll:true});
-  },{capture:true});
   function closeRename() {
     const restore = renaming?.returnFocus;
     renaming = undefined;
@@ -2273,7 +2232,7 @@
   }
   function openFilter() {
     if (readingSearch?.projectId) clearSearchHit();
-    setProjectSettings(false);
+    projectPane.closeDetail();
     view = "conversations";
     expanded = true;
     updateLayout();
@@ -4419,6 +4378,7 @@
         api.postMessage({type:"deleteChat",conversationKey,removalChoice:m.action === "archivePrompt" ? "archive" : "delete"});
     } else if (m.type === "showProjects") {
       showProjects();
+      by("newProject").focus();
     } else if (m.type === "workspacePathChanged" && m.workspaceKey === workspaceKey) {
       followFileMove(m.change);
       offerReconnect(m.change,m.token);
