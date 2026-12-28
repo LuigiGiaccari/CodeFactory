@@ -63,7 +63,7 @@ function revealTranscriptMatch(chat,group,range) {
     else if (box.right>right) table.scrollLeft+=Math.min(box.left-left,box.right-right);
   }
   const box=range.getBoundingClientRect();
-  const inset=chat===table && cell.tagName==="TD" ? table.querySelector("thead")?.offsetHeight || 0 : 0;
+  const inset=table && cell.tagName==="TD" ? table.querySelector("thead")?.offsetHeight || 0 : 0;
   chat.scrollTop += box.top-chat.getBoundingClientRect().top-inset-(chat.clientHeight-inset-box.height)/2;
 }
 

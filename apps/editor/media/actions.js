@@ -652,6 +652,14 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
       line.length>=16 && line.length<=180 && /\b(?:still need|remaining|remains|pending|blocked|unresolved|next step)\b/i.test(line) &&
       !/[<>{}]/.test(line));
     if (!line) return "Review the latest result and suggest how I can verify it.";
+    // The desktop preview sits directly below the reply. Prefer its subject
+    // over repeating an entire paragraph in the local fallback.
+    if (preview) {
+      const subject=line.match(/\b((?:the )?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) remaining [a-z]+) (?:are|is|need|needs|have|has)\b/i)
+        || line.match(/\b(the [a-z]+(?: [a-z]+){0,3}) remains? (?:unchecked|pending|blocked|unresolved)\b/i);
+      return subject && subject[1].length<=52 ? "How can I verify "+subject[1].replace(/^The /,"the ")+"?" :
+        "How can I verify the remaining work?";
+    }
     return "How can I verify the remaining work you identified in “"+line.replace(/^(?:[-*]\s+|#+\s+)/,"")+"”?";
   }
   function offer() {

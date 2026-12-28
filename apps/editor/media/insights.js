@@ -190,7 +190,7 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding) {
       openButton.removeAttribute("title");
       openButton.setAttribute("aria-description",[share,explanation].filter(Boolean).join(" · "));
       const meter = by("usageContextMeter"), shareLabel = by("usageContextShare");
-      shareLabel.textContent = [share, overLimit && "Over context limit"].filter(Boolean).join(" · ");
+      shareLabel.textContent = [contextPercent, overLimit && "Over context limit"].filter(Boolean).join(" · ");
       shareLabel.hidden = !shareLabel.textContent;
       by("nextRequestOverview").dataset.overBudget = String(overLimit);
       by("usageContextTrack").hidden = ratio === undefined;
@@ -397,7 +397,13 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     const paths=new Set(files.map(item=>item.path)).size;
     return (paths<files.length ? files.length+" patches in " : "")+paths+(paths===1 ? " file" : " files");
   }
+  function showReviewFilters(open) {
+    if (!desktop) return;
+    by("gitReviewFilters").hidden=!open;
+    by("gitReviewFiltersToggle").setAttribute("aria-expanded",String(open));
+  }
   if (desktop) {
+    by("gitReviewFiltersToggle").onclick=()=>showReviewFilters(by("gitReviewFilters").hidden);
     visibleOnly.textContent="Preview visible";
     runVisible.onclick=()=>{
       if (runVisible.hidden || !subsetIds || run.disabled) return;
@@ -509,6 +515,31 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     all.disabled=!canSelect;
     clear.disabled=!canClear;
     reset.hidden=!active;
+    if (desktop) {
+      const count=[stage.value,filter.value].filter(Boolean).length;
+      by("gitReviewFiltersToggle").textContent=count ? "Filters ("+count+")" : "Filters";
+      // Recompute group headings after filtering. Never suppress stage labels
+      // for a directory containing a mix of staged and unstaged results.
+      const shown=rows.filter(row=>!row.label.hidden);
+      for (let first=0;first<shown.length;) {
+        const head=shown[first];
+        let last=first+1;
+        while (last<shown.length && shown[last].directory===head.directory) last++;
+        const group=shown.slice(first,last);
+        const common=group.length>1 && group.every(row=>row.scope===head.scope);
+        for (const row of group) {
+          row.kind.hidden=common;
+          if (common) row.label.dataset.shared="";
+          else delete row.label.dataset.shared;
+          delete row.label.dataset.groupLabel;
+        }
+        if (common) {
+          const checked=group.filter(row=>row.input.checked).length;
+          head.label.dataset.groupLabel=[head.directory,head.kind.textContent,checked+" of "+group.length+" selected"].filter(Boolean).join(" · ");
+        }
+        first=last;
+      }
+    }
     by("gitReviewMatchCount").textContent=active ? (desktop && !visible && query ? "No matches · Paths use literal text · " : "")+
       visible+" of "+rows.length+" visible · "+hiddenSelected+" selected hidden" : "";
     if (target) {
@@ -567,6 +598,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     filter.value="deferred";
     applyFilters();
     files.scrollTop=0;
+    showReviewFilters(true);
     filter.focus();
     if (desktop) rows.find(row=>!row.label.hidden)?.label.scrollIntoView?.({block:"nearest"});
   };
@@ -693,9 +725,20 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     if (desktop) {
       const count=item.available ? (item.hunks<item.available ? item.hunks+" of " : "")+
         item.available+(item.available===1 ? " hunk" : " hunks") : "Hunks";
-      toggle.textContent=count;
+      const single=item.hunks===1 && item.available===1 && !item.reason;
+      toggle.textContent=single ? "" : count;
+      if (Number.isSafeInteger(item.additions) && Number.isSafeInteger(item.deletions)) {
+        const stats=document.createElement("span");
+        stats.className="git-included-lines";
+        const plus=document.createElement("b"),minus=document.createElement("b");
+        plus.textContent="+"+item.additions;
+        minus.textContent="−"+item.deletions;
+        stats.append(plus,minus);
+        toggle.prepend(stats);
+      }
       toggle.title=(open ? "Hide hunks" : "Choose hunks")+" for "+item.path;
-      toggle.setAttribute("aria-label",count+" · "+toggle.title);
+      const totals=item.additions===undefined ? "" : " · Included lines +"+item.additions+" −"+item.deletions;
+      toggle.setAttribute("aria-label",count+" · "+toggle.title+totals);
     } else toggle.textContent=open ? "Hide hunks" : "Choose hunks";
     toggle.setAttribute("aria-expanded",String(open));
     parts.hidden=!open;
@@ -1009,6 +1052,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
           filter.value=kind;
           applyFilters();
           files.scrollTop=0;
+          showReviewFilters(true);
           filter.focus();
         };
         summary.append(" ",show);
@@ -1445,7 +1489,8 @@ function inferenceHistory(by,desktop) {
   function compare(call) {
     const pin=by("pinCall"), comparison=by("callComparison");
     pin.hidden=!call && !baseline;
-    pin.textContent=baseline ? "Unpin #"+baseline.index : call ? "Pin #"+call.index : "Pin call";
+    pin.textContent=baseline ? "Unpin #"+baseline.index : call ? "Pin" : "Pin call";
+    pin.setAttribute("aria-label",baseline ? pin.textContent : call ? "Pin call #"+call.index : "Pin call");
     pin.title=baseline ? "Clear comparison" : "Pin the selected call, then choose another one to compare";
     pin.onclick=()=>{
       pendingPin=undefined;
@@ -1481,7 +1526,14 @@ function inferenceHistory(by,desktop) {
     const outcome=value=>value ? value.charAt(0).toUpperCase()+value.slice(1) : "Unknown";
     row("Outcome",baseline.status || "Unknown",call.status || "Unknown",baseline.status===call.status ? "—" :
       outcome(baseline.status)+" → "+outcome(call.status));
-    row("Model",baseline.model || "Unattributed",call.model || "Unattributed",baseline.model===call.model ? "—" : "Model changed");
+    row("Model",baseline.model || "Unattributed",call.model || "Unattributed",baseline.model===call.model ? "—" : "Changed");
+    if (baseline.model!==call.model) {
+      const description="Model changed from "+(baseline.model || "Unattributed")+" to "+(call.model || "Unattributed");
+      const change=comparison.children[comparison.children.length-1];
+      change.title=description;
+      change.setAttribute("aria-label",description);
+      change.tabIndex=0;
+    }
     row("Tokens",tokens(baseline),tokens(call),delta(numericTokens(baseline),numericTokens(call)));
     const values=[baseline.durationMs,call.durationMs];
     const seconds=values.some(ms=>ms>=1000);
@@ -1682,7 +1734,7 @@ function inferenceHistory(by,desktop) {
         // Imported totals do not correspond to a visible call. Avoid reporting a misleading rank.
         (total===ledgerSize ? call?.index : undefined) : total-back.length*100-page.length+position+1;
       by("callTotal").textContent=call && total && place>0 && place<=total ?
-        "Result "+number(place)+" of "+number(total) : "";
+        (ranked || failedOnly || selector.value || call.index!==place ? "Match "+number(place)+" " : "")+"of "+number(total) : "";
       by("previousCall").disabled=!call || (position===0 && (ranked ? !canAdvancePage() : earlier==null));
       by("nextCall").disabled=!call || (position===page.length-1 && (ranked ? earlier==null : !canAdvancePage()));
       by("previousCall").title=by("previousCall").disabled ? "No earlier result in this view" : "Previous matching call";
@@ -2210,7 +2262,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     by("exportCallScope").textContent=scope;
     const count=history.matchingCalls() ?? cost?.calls ?? 0;
     const {kind,index,pinned,pair,unavailable}=exportRows();
-    by("matchingCallCount").textContent=" ("+count.toLocaleString()+")";
+    by("matchingCallCount").textContent=kind==="matching" ? "" : " ("+count.toLocaleString()+")";
     by("singleCallName").textContent="Selected call"+(index ? " #"+index : "");
     by("comparedCallName").textContent="Compared calls"+(pair ? " #"+pinned+" and #"+index :
       !pinned ? " · Pin a call first" : " · Select a different call");
@@ -2222,7 +2274,10 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     const rows=n.toLocaleString()+(n===1 ? " row" : " rows");
     by("exportCallRows").textContent=unavailable ? "Selection changed. Choose which rows to save." :
       rows+" · "+(kind==="single" ? history.exportLabel(false) : kind==="compared" ?
-        history.exportLabel(true)+" → "+history.exportLabel(false) : "All matching pages");
+        history.exportLabel(true)+" → "+history.exportLabel(false) : ["All matching pages",
+          by("inferenceModel").value && by("inferenceModel").selectedOptions?.[0]?.textContent,
+          failures && "Failed only",by("inferenceOrder").value && by("inferenceOrder").selectedOptions?.[0]?.textContent
+        ].filter(Boolean).join(" · "));
     for (const [id,label] of [["exportCallsCsv","CSV"],["exportCallsMarkdown","Markdown"]]) {
       const action=by(id);
       action.disabled=!!unavailable;

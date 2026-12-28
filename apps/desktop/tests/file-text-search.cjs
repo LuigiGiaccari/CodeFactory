@@ -311,7 +311,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await input.fill("overflowTest");
   const checks=results.locator('.file-text-match:has(button[data-path="overflow.txt"]) input');
   await results.locator("summary small").filter({hasText:"17 matches"}).waitFor();
-  assert.equal(await page.locator("#fileTextHint").textContent(),"Enter to open");
+  assert.equal(await page.locator("#fileTextOpen").innerText(),"Open line 1 ↵");
   await input.press("ArrowDown");
   assert.equal(await page.locator("#fileTextHint").textContent(),"Space to select");
   assert.ok(await results.evaluate(list=>{
@@ -384,6 +384,8 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   assert.equal(await results.locator("mark").first().innerText(),upper);
   const manyLine=results.locator("input").first();
   await manyLine.check();
+  assert.ok(await page.locator("#fileTextOpen").isHidden());
+  assert.equal(await page.locator("#fileTextPreview").innerText(),"Preview excerpts");
   await more.press("Enter");
   await page.locator("#fileTextStatus").filter({hasText:"Showing the first 100 occurrences."}).waitFor();
   assert.equal(await results.locator("button").count(),1);

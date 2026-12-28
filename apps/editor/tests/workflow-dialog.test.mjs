@@ -187,18 +187,29 @@ test("Desktop shows one directory heading for each visible group of Git changes"
   ui.get("gitReviewScope").value="uncommitted";
   ui.click("gitReview");
   const files=["one.js","two.js","three.js","four.js"].map(id=>({
-    id,path:"src/"+id,scope:"staged",selected:true,hunks:1
+    id,path:"src/"+id,scope:"staged",selected:true,hunks:1,available:1,additions:3,deletions:1
   }));
   ui.receive({type:"gitReviewPreviewResult",ticket:ui.sent.at(-1).ticket,selected:4,tokens:450,files,
     coverage:{reviewed:4,changes:4,hunks:4,partial:0,skipped:0}});
   const visible=()=>ui.get("gitReviewFiles").children.filter(row=>!row.hidden).map(row=>row.dataset.directory);
   assert.deepEqual(visible(),["src/",undefined,undefined,undefined]);
+  const first=ui.get("gitReviewFiles").children[0];
+  assert.equal(first.dataset.groupLabel,"src/ · Staged · 4 of 4 selected");
+  assert.ok(first.children[1].hidden);
+  assert.match(first.children[4]["aria-label"],/1 hunk .*Included lines \+3 −1/);
+  assert.equal(first.children[4].textContent,"");
+  ui.click("gitReviewFiltersToggle");
+  assert.equal(ui.get("gitReviewFiltersToggle")["aria-expanded"],"true");
+  ui.get("gitReviewFilter").value="included";
+  ui.get("gitReviewFilter").onchange();
+  assert.equal(ui.get("gitReviewFiltersToggle").textContent,"Filters (1)");
   path.value="src/t";
   path.oninput();
   assert.deepEqual(visible(),["src/",undefined]);
   path.value="src/th";
   path.oninput();
   assert.deepEqual(visible(),[undefined]);
+  assert.equal(ui.get("gitReviewFiles").children[2].children[1].hidden,false);
   ui.click("closeGitReview");
 });
 
@@ -2037,7 +2048,7 @@ for (const client of ["editor","desktop"]) {
     reply(first,"camera");
     assert.equal(ui.get("send").disabled,false);
     assert.equal(ui.get("usageContextMeter").value,.25);
-    if (client==="desktop") assert.equal(ui.get("usageContextShare").textContent,"~25% of context");
+    if (client==="desktop") assert.equal(ui.get("usageContextShare").textContent,"~25%");
     assert.equal(ui.get("usageContextLabel").textContent,client==="desktop" ? "~25%" : "200 estimated input tokens of 800 usable");
     ui.get("models").value="camera";
     const second=estimate("/model text review.");
@@ -2710,7 +2721,8 @@ for (const client of ["editor","desktop"]) {
     ui.receive(ready);
     const fallback=ui.suggestion();
     assert.match(fallback,/verify/);
-    assert.match(fallback,/staging row remains unchecked/);
+    if (client==="desktop") assert.equal(fallback,"How can I verify the staging row?");
+    else assert.match(fallback,/staging row remains unchecked/);
     assert.match(ui.get("promptHint").title,/Built-in/);
     assert.equal(ui.get("improve").disabled,false);
     for (const [index,response] of [[2,{text:""}],[4,{error:"Provider offline."}]]) {

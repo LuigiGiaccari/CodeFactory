@@ -674,7 +674,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
     remaining.textContent="Show remaining "+privateTotal+" private drafts in this tab";
     const count=list.childElementCount;
     searchTabs.hidden=!!count || tabs.value==="all";
-    status.textContent=count ? count+" draft"+(count===1?"":"s")+" · Most recent first"
+    by("draftsHeading").textContent=count ? "Drafts ("+count+")" : "Drafts";
+    status.textContent=count ? (count===1 ? "" : "Most recent first")
       : rows.length ? "No matching drafts. Try a different search or filter." : "No unsent drafts here.";
   }
   async function load(view) {

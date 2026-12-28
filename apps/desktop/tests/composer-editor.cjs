@@ -117,7 +117,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     const usage = page.getByRole("button",{name:"Next request · Over context limit. View conversation usage"});
     await usage.press("Enter");
     await page.locator("#insightsDialog[open] #insightContext").filter({hasText:/~[\d,]+ \/ [\d,]+ tokens/}).waitFor();
-    assert.match(await page.locator("#usageContextShare").innerText(),/of context · Over context limit/);
+    assert.match(await page.locator("#usageContextShare").innerText(),/% · Over context limit/);
     assert.equal(await page.locator("#usageContextMeter").evaluate(el=>el.value),1);
     assert.ok(await page.locator("#conversationSpending #usageEditThreshold").isVisible());
     assert.match(await page.locator("#conversationOverview").innerText(),/tokens across 0 calls/);
@@ -240,6 +240,8 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await prompt.press("Control+h");
     assert.equal(await page.locator("#promptQuery").inputValue(),"port");
     const queryBox=await page.locator("#promptQuery").boundingBox(), replacementBox=await page.locator("#promptReplacement").boundingBox();
+    assert.ok(Math.abs((await page.locator("#promptFind").boundingBox()).x-(await page.locator("#composer").boundingBox()).x)<1,
+      "Draft search and the composer share their leading edge");
     assert.ok(Math.abs(queryBox.x-replacementBox.x)<1 && Math.abs(queryBox.width-replacementBox.width)<1);
     assert.equal(await page.locator("#promptReplaceToggle").getAttribute("aria-expanded"),"true");
     await page.locator("#promptWord").check();

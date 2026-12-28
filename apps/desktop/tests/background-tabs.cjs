@@ -78,6 +78,7 @@ module.exports = async function verifyBackgroundTabs(executablePath) {
     await page.locator("#switchConversationTab").click();
     await query.fill("Review notes");
     assert.ok(await page.locator("#closeFinishedTabs").isDisabled());
+    assert.ok(await page.locator("#closeFinishedTabs").isHidden());
     assert.match(await page.locator("#closeFinishedTabs").textContent(),/\(0\)/);
     await page.locator("#reviewMatchedTabs").click();
     await page.locator("#sideAttentionRows .attention-open").filter({hasText:"Review notes"}).waitFor();

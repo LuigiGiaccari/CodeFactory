@@ -160,7 +160,7 @@
   // Keep a single set of controls and pressed states as the reader moves
   // between the center, focus mode and the dock below the file tree.
   new ResizeObserver(([{contentRect:{width}}])=>{
-    const compact=width<=610;
+    const compact=width<=920;
     if (!width || compact===viewActions.hasAttribute("popover")) return;
     const focused=document.activeElement;
     if (viewActions.matches(":popover-open")) viewActions.hidePopover();
@@ -207,6 +207,7 @@
   },fileComparison);
   let selectedRepository="", selectedRepositoryLabel="", previewRoots=new Set();
   let chatEdits = new Set(), gitEdits = new Map(), filesVisible = false, changeGeneration = 0;
+  let folderEdits=new Map(), partialEdits=false;
   let gitPending = false;
   const changedFiles = createChangedFiles(by,request=>api.files(request),closePreview,showRecordedFile,
     ()=>isPaneVisible("files"), files=>{
@@ -844,6 +845,12 @@
     nameInput.select();
   }
   by("sideNewSection").onclick = () => openRename(null,"",() => by("sideNewSection"),true);
+  by("newSectionFromProjects").onclick = () => openRename(null,"",() => by("sideAdd"),true);
+  by("sideAddMenu").addEventListener("click",event=>{
+    if (!event.target.closest("button")) return;
+    by("sideAddMenu").hidePopover();
+    by("sideAdd").focus({preventScroll:true});
+  },{capture:true});
   function closeRename() {
     const restore = renaming?.returnFocus;
     renaming = undefined;
@@ -1437,18 +1444,23 @@
     const path=by("archivePath"), location=by("archiveReaderLocation");
     path.open=false;
     const folder=group.folderLabel || group.folder?.split(/[\\/]/).filter(Boolean).at(-1) || group.folder;
-    location.textContent=["Archived",group.projectName,folder,group.treeLabel].filter(Boolean).join(" · ");
+    location.textContent=["Archived · Read only",group.projectName,folder,group.treeLabel].filter(Boolean).join(" · ");
     location.title=path.querySelector("code").textContent=group.folder || "";
     messages.replaceChildren();
     earlier.hidden = newer.hidden = true;
     dialog.showModal();
-    async function read(pages) {
+    const pagePositions=new Map();
+    async function read(pages,paging=false) {
+      if (paging) pagePositions.set(displayed.pages.at(-1),messages.scrollTop);
       const ticket=++generation;
       loading(true);
       status.textContent = "Loading messages…";
       try {
         const page = await fetchPage(pages.at(-1));
-        if (current() && ticket===generation) render(page,pages);
+        if (current() && ticket===generation) {
+          render(page,pages);
+          if (paging && pagePositions.has(pages.at(-1))) messages.scrollTop=pagePositions.get(pages.at(-1));
+        }
       } catch (error) {
         if (current() && ticket===generation) status.textContent = errorText(error);
       } finally {
@@ -1462,6 +1474,7 @@
       for (const entry of page.entries) {
         const article = document.createElement("article"), author = document.createElement("strong"), body = document.createElement("p");
         author.textContent = entry.role === "user" ? "You" : "CodeFactory";
+        article.classList.toggle("archive-user",entry.role==="user");
         const found=[];
         let offset=0;
         // A local Find scans the entire archive. Sidebar matches honor its speaker filter.
@@ -1486,9 +1499,9 @@
       status.textContent = page.entries.length ? "" : "No messages in this conversation.";
       earlier.hidden = !input.hidden || page.before == null;
       newer.hidden = !input.hidden || pages.length === 1;
-      earlier.onclick = () => void read([...pages,page.before]);
+      earlier.onclick = () => void read([...pages,page.before],true);
       newer.textContent = index>=0 && pages.length === 2 ? "Latest messages" : "Newer messages";
-      newer.onclick = () => void read(pages.slice(0,-1));
+      newer.onclick = () => void read(pages.slice(0,-1),true);
       messages.scrollTop = 0;
     }
     void read(hit ? [undefined,hit.index+1] : [undefined]);
@@ -1889,7 +1902,8 @@
     const title = sessionItems.find(item => item.sessionId === activeId)?.title;
     const name = title || (activeId ? "Conversation" : "New conversation");
     const prefixes = conversationTitlePrefixes(sessionItems.map(session=>session.title || "Untitled conversation"));
-    setConversationTitle(heading,name,prefixes.get(name));
+    // Keep the saved heading stable as the sidebar opens and the header shrinks.
+    setConversationTitle(heading,name);
     heading.setAttribute("aria-label",name);
     heading.title = activeId ? "Rename conversation: " + heading.textContent : heading.textContent;
     const list = by("sideSessionList"), pinnedList = by("sidePinnedList");
@@ -1938,7 +1952,8 @@
     titleWords.parentElement.hidden=!titles;
     messageWords.parentElement.hidden=chatMatch.value==="title";
     by("sideTryWords").hidden=!(titles && !titleWords.checked && /\s/.test(query) && searchResult?.groups.length===0 && !pendingSearch);
-    const activeOptions=Number(sideCase.checked)+Number(sideWhole.checked)+Number(titles && titleWords.checked)+Number(!messageWords.parentElement.hidden && messageWords.checked);
+    const activeOptions=Number(sideCase.checked)+Number(sideWhole.checked)+Number(titles && titleWords.checked)+Number(!messageWords.parentElement.hidden && messageWords.checked)
+      +Number(chatScope.value!=="all")+Number(chatMatch.value!=="all");
     by("sideResetFilters").hidden = !activeOptions && chatScope.value === "all" && chatMatch.value === "all";
     searchFilters.textContent=activeOptions ? "Filters ("+activeOptions+")" : "Filters";
     updateRuleChips();
@@ -2351,7 +2366,7 @@
       else if (readerChanges.contains(e.target) || readerHunk.contains(e.target)) return;
       else if (selectionStatus.contains(e.target) || lineNumbers.contains(e.target) || by("fileCompareDialog").contains(e.target) || e.target===by("backToComparison")) return;
       else if (!fileReader.hidden && e.target !== splitSelection && e.target !== addSelection && e.target !== askSelection && e.target !== copyReference && !by("sidePinFile").contains(e.target) &&
-          !backToChat.contains(e.target) && !viewToggle.contains(e.target) && !viewActions.contains(e.target) &&
+          !backToChat.contains(e.target) && !wrapButton.contains(e.target) && !viewToggle.contains(e.target) && !viewActions.contains(e.target) &&
           e.target !== by("fileTreeDivider") &&
           !by("centralTabs").contains(e.target) &&
           !inFilePicker(e.target) && !by("sideFindFile").contains(e.target) &&
@@ -2628,6 +2643,16 @@
     updateSelection();
     alignPreviewInk();
   }
+  by("sideCopyFilePath").onclick=async()=>{
+    const request=previewRequest;
+    if (!selectedFile) return;
+    try {
+      await api.copyText(selectedFile);
+      if (request===previewRequest) showDesktopConfirmation(by("sidePreviewStatus"),"Relative path copied.","file");
+    } catch (error) {
+      if (request===previewRequest) by("sidePreviewStatus").textContent=errorText(error);
+    }
+  };
   wrapButton.onclick = () => {
     const docked = fileReader.hasAttribute("data-docked");
     draftStorage.setItem(wrapPreference(docked),filePreview.wrap === "soft" ? "off" : "on");
@@ -3021,6 +3046,28 @@
   };
   function markEdited(row) {
     const path = row.dataset.path;
+    if (row.hasAttribute("aria-expanded")) {
+      const counts=folderEdits.get(path);
+      row.querySelector(".tree-folder-changes")?.remove();
+      row.title=path;
+      row.removeAttribute("aria-description");
+      if (!counts) return;
+      const badge=document.createElement("span"), labels=[];
+      badge.className="tree-folder-changes";
+      badge.setAttribute("aria-hidden","true");
+      for (const [kind,glyph] of [["staged","icon-staged"],["unstaged","icon-rename"],["untracked","icon-new-file"]]) {
+        if (!counts[kind]) continue;
+        const mark=sidebarGlyph(glyph);
+        mark.dataset.kind=kind;
+        badge.append(mark,counts[kind]+(partialEdits ? "+" : ""));
+        labels.push(counts[kind]+" "+kind);
+      }
+      if (partialEdits) labels.push("Partial results");
+      row.removeAttribute("title");
+      row.setAttribute("aria-description",[path,...labels].join(" · "));
+      row.append(badge);
+      return;
+    }
     const kinds = gitEdits.get(path) || [];
     const inChat = !treeRepository && chatEdits.has(path);
     if (!kinds.length && !inChat) {
@@ -3054,7 +3101,7 @@
       inChat && "changed in this chat",path].filter(Boolean).join(" · "));
   }
   function markEditedRows() {
-    for (const row of fileTree.querySelectorAll("button[data-path]:not([aria-expanded])")) markEdited(row);
+    for (const row of fileTree.querySelectorAll("button[data-path]")) markEdited(row);
   }
   function updateGitKey(changes) {
     const key=by("treeGitKey");
@@ -3083,6 +3130,8 @@
       if (!gitEdits.has(path)) gitEdits.set(path,[]);
       gitEdits.get(path).push(kind);
     }
+    folderEdits=changedFolders(gitEdits);
+    partialEdits=!!changes?.truncated;
     markEditedRows();
     updateGitKey(changes);
     treeMenu.finishChanges(gitEdits);
@@ -3440,8 +3489,11 @@
     if (directory) row.setAttribute("aria-expanded", "false");
     if (!directory && repository === selectedRepository && entry.path === selectedFile) row.setAttribute("aria-current", "true");
     const glyph = directory ? by("sideDirectoryGlyph").content.cloneNode(true) : fileGlyph(entry.path);
-    row.append(glyph, document.createTextNode(entry.name));
-    if (!directory) markEdited(row);
+    const name=document.createElement("span");
+    name.className="tree-entry-name";
+    name.textContent=entry.name;
+    row.append(glyph,name);
+    markEdited(row);
     item.append(row);
     return item;
   }
@@ -3515,6 +3567,7 @@
     ++changeGeneration;
     gitPending = false;
     gitEdits.clear();
+    folderEdits.clear();
     updateGitKey();
     treeRepository = treePicker.value = diffPicker.value = repository;
     projectDiffs.setScope(workspaceKey,treeRepository,fileSessionId);
@@ -4042,6 +4095,7 @@
       fileHistory.scope(workspaceKey,undefined);
       quickOpen.changeScope();
       gitEdits.clear();
+      folderEdits.clear();
       updateGitKey();
       ++changeGeneration;
       gitPending = false;

@@ -190,8 +190,8 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
         const {rates,capacity,description} = modelDetails(id);
         const limit = document.createElement("small");
         limit.className = "router-capacity";
-        limit.textContent = capacity || "Unknown";
-        tier.textContent = rates;
+        limit.textContent = fixed ? (capacity ? "Context "+capacity : "Context unknown") : capacity || "Unknown";
+        tier.textContent = fixed && price==="paid" && !rates.includes("unknown") ? rates+" per 1M" : rates;
         tier.dataset.tier = price || "unknown";
         row.append(limit);
         row.title = description;

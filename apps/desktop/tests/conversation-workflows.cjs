@@ -428,8 +428,10 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await choose(second);
   await clickTool(page,"#rules");
   await page.locator("#rulesPath").fill(catalog.target);
+  assert.equal(await page.locator("#rulesScope").textContent(),"For current conversation");
   await page.locator("#lookupRules").click();
   await page.locator("#ruleSources").getByText(/catalog\/AGENTS\.md/).waitFor();
+  assert.equal(await page.locator("#rulesScope").textContent(),"For "+catalog.target);
   const source=page.locator("#ruleSources li").filter({hasText:"catalog/AGENTS.md"}).first();
   assert.ok(await page.locator("#rulesFolder").isVisible());
   assert.ok(await source.locator("svg").isVisible());

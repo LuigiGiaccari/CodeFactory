@@ -68,8 +68,9 @@ async function verify({app,page,root,calls,waitIdle}) {
   await page.locator("#prompt").fill(prompt);
   await page.locator("#attachment .attachment-tokens:visible").nth(3).waitFor();
   await page.locator("#draftLargestFile").filter({hasText:/Largest · /}).waitFor();
-  const shares=await page.locator("#attachment .attachment-tokens").evaluateAll(costs=>
-    costs.map(cost=>parseFloat(cost.style.getPropertyValue("--file-share"))));
+  const shares=await page.locator("#draftFileShares > span").evaluateAll(parts=>
+    parts.map(part=>parseFloat(part.style.width)));
+  assert.equal(await page.locator("#draftFileShares > span.largest:visible").count(),1);
   assert.ok(Math.abs(shares.reduce((sum,value)=>sum+value,0)-100)<.01);
   assert.ok((await page.locator("#draftLargestFile").textContent()).endsWith(Math.round(Math.max(...shares))+"% of file tokens"));
   assert.ok(await page.locator("#draftFileNames").isHidden());

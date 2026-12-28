@@ -549,7 +549,11 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     content.style.setProperty("--line-digits",Math.max(4,String(to).length)+"ch");
     content.scrollTop=content.scrollLeft=0;
     centerTarget();
-    notice.textContent=(from===to ? "Line "+from : "Lines "+from+"–"+to)+" · Read only"+columnNotice;
+    const range=(a,b)=>a===b ? "Line "+a : "Lines "+a+"–"+b;
+    const knownEnd=file.hasNext===false || (!file.hasNext && !file.truncated);
+    const position=target ? range(start,end)+(knownEnd ? " of "+last : "") : knownEnd ? range(1,last) : "";
+    const partial=from>1 || !knownEnd || to<last;
+    notice.textContent=[position,partial && "Loaded "+range(from,to).toLowerCase(),"Read only"].filter(Boolean).join(" · ")+columnNotice;
     if (columnNotice) {
       actions.hidden=lastLine.hidden=false;
       const lastColumn=lines[start-first].length+1;

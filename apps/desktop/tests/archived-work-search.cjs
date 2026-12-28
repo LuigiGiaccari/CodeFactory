@@ -95,6 +95,11 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
       return failed.top>=viewport.top-1 && links.bottom<=viewport.bottom+1;
     }),"The first diagnostic, command and related files fit in the restored viewport");
     assert.ok(await command.evaluate(button=>button.previousElementSibling.matches("pre.work-output")));
+    assert.ok(await command.evaluate(button=>{
+      const target=button.querySelector("code > span:last-child");
+      return target.textContent==="harbor-nightly" && target.clientWidth>=target.scrollWidth &&
+        !!button.parentElement.querySelector('[aria-label="Copy command"] svg');
+    }),"Collapsed commands preserve a short target and expose a named copy action");
     const copied=await require("./capture-copy.cjs")(app,async()=>{
       const row=work.locator(".work-command[data-failed]").first();
       await row.getByRole("button",{name:"Copy command",exact:true}).click();

@@ -84,7 +84,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
   }
   function hideExchange() {
     ++ticket;
-    view.hidden=back.hidden=true;
+    view.hidden=back.hidden=inChat.hidden=true;
     by("historyHeading").textContent="Prompt history";
     by("exchangePrompt").textContent=notice.textContent="";
     reply.replaceChildren();
@@ -112,8 +112,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     const position=by("exchangePosition");
     previous.hidden=next.hidden=position.hidden=!scan;
     if (scan) position.textContent=(scope.value==="replies" ? "Reply " : "Exchange ")+
-      ([...list.children].indexOf(row)+1)+" of "+list.childElementCount+(more.hidden ? "" : "+")+
-      (item.number ? " · Turn "+item.number : "");
+      ([...list.children].indexOf(row)+1)+" of "+list.childElementCount+(more.hidden ? "" : "+");
     const edit=by("exchangeEdit"), value=textOf(item);
     edit.hidden=value===item.original;
     const needle=query.value.trim().toLowerCase();
@@ -129,14 +128,14 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     quoteSelection.onclick=null;
     copy.onclick=null;
     reply.replaceChildren();
-    by("historyHeading").textContent="Original exchange";
+    by("historyHeading").textContent="Original exchange"+(item.number ? " · #"+item.number : "");
     by("exchangePrompt").textContent=item.original;
     if (scope.value!=="replies" && query.value.trim()) {
       by("exchangePrompt").replaceChildren();
       appendSearchHighlights(by("exchangePrompt"),item.original,patternFor(query.value.trim()));
     }
     notice.textContent="Loading reply…";
-    view.hidden=back.hidden=false;
+    view.hidden=back.hidden=inChat.hidden=false;
     by("exchangeContent").scrollTop=0;
     showHit(0);
     if (!view.contains(document.activeElement) || document.activeElement?.disabled) back.focus();

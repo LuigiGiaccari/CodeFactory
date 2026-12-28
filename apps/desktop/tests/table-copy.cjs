@@ -168,11 +168,13 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await region.locator(":scope[data-more-right]:not([data-more-left]) .table-range")
     .filter({hasText:/^Cols 1(?:–\d+)? of 5$/}).waitFor();
   assert.notEqual(await region.getAttribute("data-more-right"),null);
+  await region.locator(":scope:not([data-panning]) .table-range").waitFor();
   assert.ok(await region.evaluate(el=>{
-    const cue=getComputedStyle(el,"::before");
-    return cue.content.includes("›") && cue.backgroundImage.includes("gradient") && cue.pointerEvents==="none" &&
-      parseFloat(cue.height)>0 && el.scrollHeight<=el.clientHeight+1;
-  }),"A short table has an edge cue without adding vertical overflow");
+    const table=el.querySelector("table"), end=el.getBoundingClientRect().left+el.clientWidth;
+    const clipped=Array.from(table.tHead.rows[0].cells).findIndex(cell=>cell.getBoundingClientRect().right>end+1);
+    return getComputedStyle(el,"::before").content==="none" && el.scrollHeight<=el.clientHeight+1 &&
+      (clipped<=1 || table.style.clipPath.startsWith("inset("));
+  }),"Settled pages hide partial columns with a single forward control");
   const firstRange=await range.innerText();
   assert.equal(await region.getByRole("button",{name:"Expand table"}).evaluate(el=>getComputedStyle(el).opacity),"1");
   await right.press("Enter");
@@ -196,8 +198,9 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
     const toolbar=dialog.querySelector(".expanded-table-tools");
     const bar=dialog.querySelector(".table-toolbar");
     return cells.some(cell=>Math.abs(cell.getBoundingClientRect().left-edge)<1.1) &&
-      toolbar.querySelector("button:last-of-type").textContent==="Close table" &&
-      !!bar.querySelector('[aria-label="Reset table view"]');
+      toolbar.querySelector("button:last-of-type").getAttribute("aria-label")==="Close table" &&
+      !!toolbar.querySelector(".table-title").textContent &&
+      ["Reset table view","Find in table","Read row"].every(name=>bar.querySelector('[aria-label="'+name+'"]'));
   }),"Expanding keeps a whole column beside the frozen key, with Reset next to Copy");
   await expanded.getByRole("button",{name:"Close table",exact:true}).click();
   await expanded.waitFor({state:"detached"});
@@ -256,6 +259,11 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await expand.click();
   const dialog=page.getByRole("dialog",{name:"Expanded table"});
   await dialog.waitFor();
+  assert.equal(await dialog.locator(".table-title").textContent(),"Ledger");
+  await dialog.locator(".reply-table").press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await dialog.locator("tbody tr:focus td").first().innerText(),"Account 1");
+  await dialog.locator(".reply-table").focus();
   assert.ok(await dialog.locator(".reply-table").evaluate(el=>{
     el.scrollTop=180;
     return el.scrollTop>0 && Math.abs(el.querySelector("th").getBoundingClientRect().top-el.getBoundingClientRect().top)<2;

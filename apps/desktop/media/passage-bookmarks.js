@@ -205,16 +205,24 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       const items=active();
       if (items.length) by("bookmarkCount").textContent=String(items.length);
       if (!dialog.open || editing) return;
-      list.hidden=tools.hidden=false;
+      list.hidden=false;
+      tools.hidden=!items.length;
       const term=search.value.trim().toLowerCase();
       const matches=items.filter(item=>[item.label,item.text,item.excerpt,source(item)].some(t=>t?.toLowerCase().includes(term)));
       if (order.value==="turn") matches.sort((a,b)=>a.index-b.index || a.start-b.start);
       list.replaceChildren(...matches.map(row));
       showUndo(term ? matches.length+" of "+items.length+" bookmarks. " : "");
-      if (!items.length && !removals.has(key)) {
+      if (items.length && !matches.length && term) {
+        const clear=document.createElement("button");
+        clear.type="button";
+        clear.className="side-small";
+        clear.textContent="Clear filter";
+        clear.onclick=()=>{search.value="";render();search.focus();};
+        notice.append(" ",clear);
+      } else if (!items.length && !removals.has(key)) {
         const heading=document.createElement("strong");
-        heading.textContent="No bookmarks yet";
-        notice.append(heading,"Select text in a reply and right-click to bookmark a passage.");
+        heading.append(sidebarGlyph("icon-bookmark")," No bookmarks yet");
+        notice.append(heading,"Select text in a reply, right-click and choose Bookmark passage.");
       }
     } catch {
       notice.textContent="Could not read the bookmarks for this conversation.";

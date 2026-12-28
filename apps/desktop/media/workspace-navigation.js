@@ -303,6 +303,7 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,countMa
   };
   by("workspaceFilterBack").onclick = () => {
     selectFilter();
+    by("sideLibrary").open=true;
     by("workspaceFilters").querySelector("summary").focus();
   };
   return rules;

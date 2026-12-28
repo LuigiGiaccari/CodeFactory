@@ -343,8 +343,10 @@ function createDesktopTranscript(chat, openRestart) {
     }
     grid.addEventListener("dblclick",inspect);
     read.title="Read the active or first visible row. Double-click any row for details.";
-    toolbar.append(toggle,read,restore,close,panel);
-    wrapper.querySelector(".table-toolbar").append(resetView);
+    toolbar.append(restore,close,panel);
+    const navigation=wrapper.querySelector(".table-toolbar");
+    navigation.querySelector(".table-step + .table-step").after(toggle,read);
+    navigation.append(resetView);
     let matchingRows;
     let groups=[], total=0, index=0, activeRow;
     function move(step) {
@@ -522,6 +524,8 @@ function createDesktopTranscript(chat, openRestart) {
     dialog.addEventListener("cancel",rememberPosition);
     close.addEventListener("click",rememberPosition,{capture:true});
     dialog.addEventListener("close",()=>{
+      toggle.remove();
+      read.remove();
       resetView.remove();
       wrapper.removeEventListener("scroll",rememberPosition);
       const sorted=headers.find(cell=>cell.getAttribute("aria-sort")!=="none");
@@ -552,7 +556,22 @@ function createDesktopTranscript(chat, openRestart) {
     },{once:true});
     dialog.onkeydown=event=>{
       if (event.defaultPrevented || event.isComposing || dialog.querySelector(":popover-open,dialog[open]")) return;
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase()==="f") open();
+      if ((event.target===wrapper || event.target.matches("tbody tr")) &&
+          !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey &&
+          ["ArrowDown","ArrowUp","Enter"].includes(event.key)) {
+        if (event.key==="Enter") readRecord(activeRow);
+        else {
+          const rows=Array.from(grid.tBodies[0].rows).filter(row=>!row.hidden);
+          const step=event.key==="ArrowDown" ? 1 : -1;
+          const at=rows.indexOf(activeRow);
+          const row=rows[at<0 ? (step>0 ? 0 : rows.length-1) : at+step];
+          if (row) {
+            highlightRow(row);
+            row.tabIndex=-1;
+            row.focus({preventScroll:true});
+          }
+        }
+      } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase()==="f") open();
       else if (event.key==="Escape" && !panel.hidden) hide();
       else if (event.target===query && event.key==="Enter") move(event.shiftKey ? -1 : 1);
       else return;
@@ -615,7 +634,7 @@ function createDesktopTranscript(chat, openRestart) {
       wrapper.scrollLeft=step ?? (Math.abs(edge-start)<=available+1 ? edge : start+sign*page);
     }
     wrapper.addEventListener("keydown",event=>{
-      if (event.target!==wrapper || event.defaultPrevented || event.isComposing ||
+      if ((event.target!==wrapper && !event.target.matches("tbody tr")) || event.defaultPrevented || event.isComposing ||
           event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       if (event.key!=="ArrowLeft" && event.key!=="ArrowRight") return;
       event.preventDefault();
@@ -638,7 +657,10 @@ function createDesktopTranscript(chat, openRestart) {
       pin.style.display=left ? "" : "none";
       steps[0].setAttribute("aria-disabled",String(!left));
       steps[1].setAttribute("aria-disabled",String(!right));
-      if (!left && !right) return;
+      if (!left && !right) {
+        grid.style.removeProperty("clip-path");
+        return;
+      }
       const start = columns[0].getBoundingClientRect().right;
       let first, last;
       for (let i=1;i<columns.length;i++) {
@@ -649,6 +671,14 @@ function createDesktopTranscript(chat, openRestart) {
         first ??= i+1;
         last = i+1;
       }
+      // Only trim a partial trailing column on a fully aligned page. Preserve
+      // arbitrary trackpad positions and oversized values for manual inspection.
+      let clip="";
+      if (right && last && alignedColumn()>0 && !wrapper.hasAttribute("data-panning")) {
+        const edge=columns[last-1].getBoundingClientRect().right;
+        if (edge<end-1) clip="inset(0 "+(grid.getBoundingClientRect().right-edge)+"px 0 0)";
+      }
+      grid.style.clipPath=clip;
       const visible=left ? first : 1;
       const label=pinned.length>18 ? pinned.slice(0,17)+"…" : pinned;
       const text=(left ? label+" pinned · " : "Cols ")+
@@ -668,7 +698,17 @@ function createDesktopTranscript(chat, openRestart) {
     sizes.observe(wrapper,{box:"border-box"});
     sizes.observe(grid);
     sizes.observe(bar);
-    wrapper.addEventListener("scroll",showColumns);
+    let horizontal=0;
+    wrapper.addEventListener("scroll",()=>{
+      if (horizontal===wrapper.scrollLeft) return;
+      horizontal=wrapper.scrollLeft;
+      wrapper.setAttribute("data-panning","");
+      showColumns();
+    });
+    wrapper.addEventListener("scrollend",()=>{
+      wrapper.removeAttribute("data-panning");
+      showColumns();
+    });
     const expand = element("button","transcript-copy","Expand");
     expand.type = "button";
     expand.setAttribute("aria-label","Expand table");
@@ -695,8 +735,14 @@ function createDesktopTranscript(chat, openRestart) {
         CSS.highlights.delete("transcript-results");
       }
       const dialog = element("dialog","expanded-table");
-      dialog.setAttribute("aria-label","Expanded table");
-      const close = element("button","side-small","Close table");
+      let context=wrapper.previousElementSibling;
+      while (context && !context.matches("h1,h2,h3,h4,h5,h6,.reply-table")) context=context.previousElementSibling;
+      const title=element("strong","table-title",context?.matches("h1,h2,h3,h4,h5,h6") ? context.textContent.trim() : pinned);
+      title.title=title.textContent;
+      dialog.setAttribute("aria-label","Expanded table · "+title.textContent);
+      const close = element("button","side-small","×");
+      close.setAttribute("aria-label","Close table");
+      close.title="Close table (Esc)";
       close.type = "button";
       close.onclick = () => dialog.close();
       // Move the original so streamed rows, file links and copy actions stay live.
@@ -709,7 +755,9 @@ function createDesktopTranscript(chat, openRestart) {
       view.inlineLeft=scrollLeft;
       wrapper.replaceWith(spacer);
       spacer.after(dialog);
-      dialog.append(tableSearch(dialog,grid,wrapper,close,setCopyRows,view,resetColumns,selectedColumns,origin),wrapper);
+      const tools=tableSearch(dialog,grid,wrapper,close,setCopyRows,view,resetColumns,selectedColumns,origin);
+      tools.prepend(title);
+      dialog.append(tools,wrapper);
       expand.hidden = true;
       setCopyRows(filtered);
       dialog.onclose = () => {
@@ -1000,7 +1048,13 @@ function createDesktopTranscript(chat, openRestart) {
       // Commands are launched without a shell. Quote empty or ambiguous
       // arguments individually so their original boundaries remain visible.
       const argv=[command.command,...command.args].map(arg=>/^[\w./:@=+-]+$/.test(arg) ? arg : JSON.stringify(arg));
-      const invocation=element("code","",argv.join(" "));
+      // Keep one searchable, copyable command. Only the collapsed presentation
+      // can elide text, with the final argument protected from trailing clipping.
+      const invocation=element("code");
+      const end=argv.at(-1), prefix=argv.length>1 ? argv.slice(0,-1).join(" ")+" " : "";
+      const cut=prefix.length || Math.ceil(end.length/2);
+      const original=prefix+end;
+      invocation.append(element("span","",original.slice(0,cut)),element("span","",original.slice(cut)));
       const failed=!command.cancelled && (command.timedOut || command.terminationSignal ||
         (Number.isInteger(command.exitCode) && command.exitCode!==0));
       const heading=element(failed ? "section" : "h4","work-command");
@@ -1013,8 +1067,7 @@ function createDesktopTranscript(chat, openRestart) {
         Number.isInteger(command.exitCode) ? "Exit " + command.exitCode : "Exit code unavailable";
       const outcome=[command.cancelled && "Cancelled",command.timedOut && "Timed out",status].filter(Boolean).join(" · ");
       const exit=element("span","work-exit",outcome);
-      if (failed) heading.append(exit);
-      else heading.append(invocation,exit);
+      heading.append(exit);
       if (command.jobId) {
         const open=element("button","work-path","Open output");
         open.type="button";
@@ -1039,19 +1092,18 @@ function createDesktopTranscript(chat, openRestart) {
         container.append(element("div","work-stream",command.combinedOutput ? "Combined output" : stream),output);
         outputs.push([output,command[stream],index===0 && target?.diagnostic ? target.offset : 0]);
       }
-      if (failed) {
-        const toggle=element("button","work-invocation");
-        toggle.type="button";
-        toggle.setAttribute("aria-expanded","false");
-        toggle.title="Expand or collapse command";
-        toggle.append(invocation);
-        toggle.onclick=()=>toggle.setAttribute("aria-expanded",String(toggle.getAttribute("aria-expanded")!=="true"));
-        const [copy,feedback]=copyControl("Copy","Copy command",()=>invocation.textContent);
-        copy.prepend(sidebarGlyph("icon-copy"));
-        const first=heading.querySelector(".work-output");
-        if (first) first.after(toggle,copy,feedback);
-        else heading.append(toggle,copy,feedback);
-      }
+      const toggle=element("button","work-invocation");
+      toggle.type="button";
+      toggle.setAttribute("aria-expanded","false");
+      toggle.title="Expand or collapse command";
+      toggle.append(invocation);
+      toggle.onclick=()=>toggle.setAttribute("aria-expanded",String(toggle.getAttribute("aria-expanded")!=="true"));
+      const [copy,feedback]=copyControl("","Copy command",()=>original);
+      copy.append(sidebarGlyph("icon-copy"));
+      const first=heading.querySelector(".work-output");
+      if (first) first.after(toggle,copy,feedback);
+      else if (failed) heading.append(toggle,copy,feedback);
+      else heading.prepend(toggle,copy,feedback);
       if (command.truncated) container.append(element("div","work-stream","Output truncated"));
     }
     if (failures.length) {
@@ -1292,5 +1344,26 @@ function createDesktopTranscript(chat, openRestart) {
     else chat.append(article);
     return writer;
   }
-  return {row,setUserIndex,syncRestart,showUserTurn,showReplyEnd,setWorkspace,fileReference};
+  // Snap only restored positions and viewport changes, never scroll events.
+  // A sticky heading overlays the first row even if its grid is fully visible.
+  function alignTableRow() {
+    if (!chat.clientHeight || !window.getSelection()?.isCollapsed || chat.querySelector(".expanded-table[open]")) return;
+    const top=chat.getBoundingClientRect().top;
+    for (const grid of chat.querySelectorAll(".turn-body > .reply-table table")) {
+      const box=grid.getBoundingClientRect(), edge=top+grid.tHead.offsetHeight;
+      if (box.top>=top || box.bottom<=edge) continue;
+      const rows=grid.tBodies[0].rows;
+      let start=0, end=rows.length;
+      while (start<end) {
+        const mid=Math.floor((start+end)/2);
+        if (rows[mid].getBoundingClientRect().bottom<edge+1) start=mid+1;
+        else end=mid;
+      }
+      const bounds=rows[start]?.getBoundingClientRect();
+      if (bounds && bounds.top<edge-1 && bounds.height<=chat.clientHeight-grid.tHead.offsetHeight)
+        chat.scrollTop+=bounds.top-edge;
+      break;
+    }
+  }
+  return {row,setUserIndex,syncRestart,showUserTurn,showReplyEnd,setWorkspace,fileReference,alignTableRow};
 }

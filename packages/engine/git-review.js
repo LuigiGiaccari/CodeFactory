@@ -344,7 +344,12 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
         if (covered?.has(part) || omitted.has(part)) continue;
         if (!include(hunks,file,piece)) continue;
         file.hunks++;
-        if (preview) (file.includedParts ??= []).push(part);
+        if (preview) {
+          (file.includedParts ??= []).push(part);
+          // Count only included hunk bodies, not file headers or omitted patches.
+          file.additions=(file.additions ?? 0)+(piece.match(/^\+/gm)?.length ?? 0);
+          file.deletions=(file.deletions ?? 0)+(piece.match(/^-/gm)?.length ?? 0);
+        }
       }
       if (file.hunks) reviewed++;
       if (file.hunks && file.hunks<available) partial++;

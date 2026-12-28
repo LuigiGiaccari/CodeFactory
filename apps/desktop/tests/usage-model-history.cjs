@@ -42,6 +42,8 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   const legend=section.locator("#inferenceChart + .usage-legend li:visible");
   assert.deepEqual(await legend.allTextContents(),["Output","Unclassified"]);
   const chart=section.locator("#inferenceChart");
+  await section.locator("#unknownBreakdown").waitFor();
+  assert.match(await section.locator(".usage-legend .mix-unknown").evaluate(el=>getComputedStyle(el).backgroundImage),/repeating-linear-gradient/);
   const range=section.locator("#visibleInferences");
   await range.filter({hasText:/–370 in view/}).waitFor();
   assert.equal(await section.locator("#inferencePage").textContent(),"100 of 370 calls loaded");
@@ -122,7 +124,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   const previousCall=section.locator("#previousCall"), nextCall=section.locator("#nextCall");
   assert.equal(await number.inputValue(),"252");
   await number.fill("249");
-  assert.equal(await section.locator("#pinCall").innerText(),"Pin #252");
+  assert.equal(await section.locator("#pinCall").innerText(),"Pin");
   await section.locator("#findAndPinCall").click();
   await waitSelected(249);
   assert.equal(await section.locator("#pinCall").innerText(),"Unpin #249");
@@ -141,7 +143,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await section.locator("#callNotice").filter({hasText:"excluded by model"}).waitFor();
   await section.locator("#revealCall").click();
   await waitSelected(3);
-  assert.equal(await section.locator("#callTotal").innerText(),"Result 3 of 370");
+  assert.equal(await section.locator("#callTotal").innerText(),"of 370");
   await section.locator("#failedInferences").selectOption("failed");
   await waitSelected(370);
   assert.equal(await section.locator("#callNotice").innerText(),"");
@@ -235,7 +237,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await number.fill("3");
   await number.press("Enter");
   await waitSelected(3);
-  assert.equal(await section.locator("#callTotal").innerText(),"Result 2 of 105");
+  assert.equal(await section.locator("#callTotal").innerText(),"Match 2 of 105");
   assert.equal(await model.getAttribute("title"),"early");
   await nextCall.click();
   await waitSelected(5);
@@ -260,7 +262,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.deepEqual([debug.index,debug.model,debug.status],[201,"early","failed"]);
   assert.equal(await bars.count(),1);
   assert.ok(await earlier.isHidden());
-  assert.equal(await section.locator("#callTotal").textContent(),"Result 1 of 1");
+  assert.equal(await section.locator("#callTotal").textContent(),"Match 1 of 1");
   await failed.selectOption("all");
   await waitSelected(209);
   await section.locator(":scope > summary").click();

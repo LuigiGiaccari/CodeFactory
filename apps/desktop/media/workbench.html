@@ -331,7 +331,7 @@
       <button id="latestInference" type="button" hidden>Latest calls</button>
       <p id="proposedThreshold" role="status" hidden></p>
       <div id="exportCallOptions" popover="auto">
-        <span id="exportCallScope"></span>
+        <details id="exportCallDetails"><summary>Selection details</summary><span id="exportCallScope"></span></details>
         <fieldset id="callExportScope">
           <legend>Rows to save</legend>
           <label><input id="matchingCallExport" name="callScope" type="radio" checked> <span id="matchingCallLabel">All matching calls</span><span id="matchingCallCount"></span></label>
@@ -347,6 +347,7 @@
         <span id="exportCallStatus" role="status"></span>
       </div>
       <details id="inferenceHistoryStats"><summary>History details</summary></details>
+      <p id="unknownBreakdown">The provider did not report a full token breakdown.</p>
       <div id="inferenceViewport" hidden>
         <button id="earlierFailure" type="button" aria-controls="inferenceChart" hidden></button>
         <span id="visibleInferences"></span>
@@ -371,7 +372,7 @@
       </section>
       <div id="usageMeters">
         <dl id="nextRequestOverview">
-          <dt>Next request</dt>
+          <dt>Next request context</dt>
           <dd id="usageContextShare" hidden></dd>
           <dd id="usageContextTrack" hidden><meter id="usageContextMeter" min="0" max="1" value="0" aria-label="Estimated share of usable input capacity"></meter></dd>
         </dl>
@@ -438,8 +439,9 @@
       </div>
     </div>
     <div id="promptFind" role="search" aria-label="Find in draft" hidden>
-      <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>
+      <label class="prompt-field" for="promptQuery">Find</label>
       <input id="promptQuery" type="text" placeholder="Find in draft" aria-label="Find in draft" aria-controls="prompt" autocomplete="off" maxlength="512">
+      <span id="promptMatchCount" role="status"></span>
       <button id="promptPrevious" type="button" aria-label="Previous draft match" title="Previous match (Shift+Enter)" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
       <button id="promptNext" type="button" aria-label="Next draft match" title="Next match (Enter)" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
       <button id="promptEditMatch" type="button" title="Select this match in the draft (Alt+Enter)" disabled>Edit match</button>
@@ -449,7 +451,6 @@
         <label><input id="promptCase" type="checkbox"> Match case</label>
         <label><input id="promptWord" type="checkbox"> Whole word</label>
         <label hidden><input id="promptSelection" type="checkbox"><span id="promptScope"></span></label>
-        <span id="promptMatchCount" role="status"></span>
       </div>
       <div id="promptFolded" hidden>
         <span id="promptFoldedCount" role="status"></span>
@@ -459,6 +460,7 @@
         <button id="promptFoldedEdit" type="button">Edit paste…</button>
       </div>
       <div id="promptReplaceRow" hidden>
+        <label class="prompt-field" for="promptReplacement">Replace</label>
         <input id="promptReplacement" type="text" placeholder="Replace with" aria-label="Replace with" aria-controls="prompt" autocomplete="off" maxlength="200000">
         <button id="promptReplace" type="button" title="Replace this match (Enter in replacement field)">Replace</button>
         <button id="promptPreview" type="button" aria-controls="promptChanges" aria-expanded="false">Preview</button>
@@ -499,6 +501,7 @@
           <span id="draftFileNames"></span>
           <span id="draftFileOthers"></span>
           <span id="draftLargestFile"></span>
+          <span id="draftFileShares" aria-hidden="true"></span>
           <span id="pasteReferencePreview" role="status"></span>
           <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg>
         </button>
@@ -640,8 +643,9 @@
         <button id="writingTools" type="button" popovertarget="writingMenu" aria-label="Options" title="Options"><span class="toolbar-label">Options</span><span class="disclosure-arrow" aria-hidden="true"></span></button>
         <div id="writingMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="writingTools">
           <button type="button" id="customizations" aria-haspopup="dialog" aria-controls="customizationsDialog" disabled><span class="action-label">Skills &amp; agents</span></button>
-          <button id="improveWithPastes" type="button" title="Send the instruction and pasted text to the suggestion model for rewriting" hidden>Improve including pasted text</button>
           <button type="button" id="browsePrompts" hidden aria-haspopup="dialog" title="Find a sent prompt and edit or insert it without sending"><span class="action-label">Prompt history…</span></button>
+          <button id="usageFromWritingTools" type="button" aria-haspopup="dialog" aria-controls="insightsDialog">Usage</button>
+          <button id="improveWithPastes" type="button" title="Send the instruction and pasted text to the suggestion model for rewriting" hidden>Improve including pasted text</button>
           <label hidden id="sideLabel">
             <span><span id="sideQuestionTitle">Side question</span><small id="sideQuestionNote">Read-only · omitted from later turns</small></span>
             <input type="checkbox" id="sideQuestion" aria-labelledby="sideQuestionTitle" aria-describedby="sideQuestionNote">
@@ -649,7 +653,6 @@
           <label for="responseDetail" class="detail-option">Response detail
             <select id="responseDetail"><option value="compact" selected>Compact</option><option value="default">Model default</option><option value="detailed">Detailed</option></select>
           </label>
-          <button id="usageFromWritingTools" type="button" aria-haspopup="dialog" aria-controls="insightsDialog">Usage</button>
         </div>
         <button id="jobReturnToComposer" type="button" aria-controls="prompt">Return to composer</button>
         <button id="cancel" type="button" aria-description="Stop the current conversation turn. Background jobs will keep running. Open a job’s output to cancel it." disabled hidden>Stop turn</button>
@@ -697,7 +700,7 @@
   <div class="decision-body">
     <div id="rulesFolder" hidden></div>
     <div class="rule-lookup"></div>
-    <h3>Sources in precedence order</h3>
+    <h3>Sources in precedence order <span id="rulesScope" hidden></span></h3>
   </div>
 </template>
 <template id="desktopScheduleLayout">
@@ -821,6 +824,7 @@
   <div class="checkout-heading">
     <button id="backToHistory" type="button" class="dialog-close" aria-label="Back to history" title="Back to history (Esc)" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
     <h2 id="historyHeading">Prompt history</h2>
+    <button id="exchangeInChat" type="button" hidden>Show in conversation</button>
     <button id="closePromptHistory" type="button" class="dialog-close" aria-label="Close prompt history" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
   <div class="history-search">
@@ -843,7 +847,6 @@
       <span id="exchangePosition" role="status" hidden></span>
       <button id="exchangePrevious" type="button" hidden>Newer</button>
       <button id="exchangeNext" type="button" hidden>Older</button>
-      <button id="exchangeInChat" type="button">Show in conversation</button>
     </div>
     <div id="exchangeHits" class="exchange-actions" hidden>
       <button type="button" id="exchangeHitBack" aria-label="Previous occurrence">↑</button>
@@ -1004,11 +1007,9 @@
 </template>
 <template id="desktopRestartLayout">
   <fieldset id="restartDestination" aria-label="Destination">
-    <label><input id="restartNew" name="restartDestination" type="radio" checked>New conversation</label>
-    <label><input id="restartSummary" name="restartDestination" type="radio">Summarize in this chat</label>
+    <label><input id="restartNew" name="restartDestination" type="radio" checked aria-label="New conversation"><span>New conversation<small>Open a draft and keep this chat.</small></span></label>
+    <label><input id="restartSummary" name="restartDestination" type="radio" aria-label="Summarize in this chat"><span>Summarize in this chat<small>Keep later messages in context.</small></span></label>
   </fieldset>
-  <p class="restart-new-hint">Start with the selected message as a draft. Your current conversation stays intact.</p>
-  <p class="restart-summary-hint">Summarize through the selected turn. Later messages stay in context.</p>
   <button type="button" id="cancelRestart">Cancel</button>
 </template>
 <dialog id="resourceLeave" aria-labelledby="resourceLeaveHeading">
@@ -1109,9 +1110,9 @@
     </label>
     <button class="settings-row settings-link" data-settings-file="profile" type="button" aria-haspopup="dialog"><span>Provider profile file<small id="settingsProfile">Current provider profile</small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
     <h4>Memory and notes</h4>
-    <button class="settings-row settings-link" data-settings-file="user" type="button" aria-haspopup="dialog"><span>User memory file<small>Personal notes across projects</small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
-    <button class="settings-row settings-link" data-settings-file="project" type="button" aria-haspopup="dialog" hidden><span>Project notes · all folders<small id="memoryProject"></small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
-    <button class="settings-row settings-link" data-settings-file="workspace" type="button" aria-haspopup="dialog" disabled><span>Project notes · current repository<small id="memoryWorkspace">Choose a workspace</small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
+    <button class="settings-row settings-link" data-settings-file="user" type="button" aria-haspopup="dialog"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="6" r="3"/><path d="M4 17v-2a6 4 0 0 1 12 0v2Z"/></svg><span>User memory file<small>Personal notes across projects</small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
+    <button class="settings-row settings-link" data-settings-file="project" type="button" aria-haspopup="dialog" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-projects"/></svg><span>Project notes · all folders<small id="memoryProject"></small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
+    <button class="settings-row settings-link" data-settings-file="workspace" type="button" aria-haspopup="dialog" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-branch"/></svg><span>Project notes · current repository<small id="memoryWorkspace">Choose a workspace</small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
   </section>
   <section id="settingsAppearance" class="settings-group" aria-labelledby="settingsAppearanceHeading" hidden>
     <h3 id="settingsAppearanceHeading" hidden>Appearance</h3>

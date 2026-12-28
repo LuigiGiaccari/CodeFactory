@@ -249,7 +249,8 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   await page.locator("#draftWords").uncheck();
   await filters.click();
   assert.ok(await scope.isHidden());
-  assert.ok(await page.locator("#draftsStatus").isVisible());
+  assert.equal(await page.locator("#draftsHeading").innerText(),"Drafts (1)");
+  assert.ok(await page.locator("#draftsStatus").isHidden());
   assert.equal(await result.count(),1);
   await resize(before);
   assert.ok(await scope.isHidden());

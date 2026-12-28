@@ -118,7 +118,7 @@
     new:"conversations", draftsToggle:"rename", sideFilterToggle:"search", findInConversation:"search", expandPrompt:"expand",
     attach:"file", attachImage:"image", attachSelection:"search-file", attachHighlighted:"copy",
     manageSchedule:"clock", newConversationTab:"conversations", previousActiveChat:"back", switchConversationTab:"search", reopenConversationTab:"restart", importChat:"share",
-    models:"settings", writingTools:"rename", customizations:"settings", improve:"wand", browsePrompts:"clock",
+    models:"settings", writingTools:"rename", customizations:"layers", improve:"wand", browsePrompts:"clock",
     improveWithPastes:"rename", responseDetail:"settings", openInsights:"usage", memory:"bookmark",
     showPlan:"file", executePlan:"play", jobs:"terminal", mail:"conversations", restart:"restart",
     compact:"compact", exportChat:"export", showReport:"file", openIssue:"bug",

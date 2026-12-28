@@ -52,7 +52,7 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
   try {
     const marker = await sample.$(".side-draft-marker");
     const actions = await sample.$(".side-more-actions");
-    assert.ok(await marker.isHidden(),"The pencil stands in for the label at minimum width");
+    assert.ok(await marker.isVisible(),"The draft label stays visible below a narrow title");
     const chat=await sample.$("button[data-session-id]");
     assert.doesNotMatch(await chat.textContent(),/workspace-model/);
     assert.match(await chat.getAttribute("aria-description"),/workspace-model/);

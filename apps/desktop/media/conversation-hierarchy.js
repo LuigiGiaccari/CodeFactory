@@ -50,6 +50,30 @@ function compactTabTitles(titles,prefixes) {
   return candidates;
 }
 
+// Keep short captions distinct even if a neighboring tab is wide enough to
+// show its whole name. Only shorten phrases already approved for compaction.
+function tabCaptionOptions(titles,compact) {
+  const owners=new Map(), options=new Map();
+  for (const title of titles) {
+    const words=(compact.get(title) || title).toLowerCase().split(/\s+/);
+    for (let i=0;i<words.length;i++) {
+      for (const phrase of [words[i],words.slice(i,i+2).join(" ")]) {
+        if (!owners.has(phrase)) owners.set(phrase,title);
+        else if (owners.get(phrase)!==title) owners.set(phrase,null);
+      }
+    }
+  }
+  for (const [title,caption] of compact) {
+    const words=caption.split(/\s+/);
+    const phrases=[caption];
+    if (words.length>2) phrases.push(words.slice(0,2).join(" "));
+    phrases.push(...words);
+    options.set(title,[...new Set(phrases)].filter(phrase=>phrase===caption || owners.get(phrase.toLowerCase())===title)
+      .map(phrase=>phrase[0].toUpperCase()+phrase.slice(1)));
+  }
+  return options;
+}
+
 // Keep short word pairs (such as "east pier") together at an ellipsis.
 // Each piece includes its own separators so textContent stays lossless.
 function titlePieces(text) {
@@ -210,7 +234,7 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
     if (!quiet && status.dataset.label) {
       const stateLabel = document.createElement("span");
       stateLabel.className = "side-state-label";
-      stateLabel.textContent = status.dataset.label;
+      stateLabel.textContent = symbol==="draft" ? "Draft" : status.dataset.label;
       parts.push(stateLabel);
     }
     if (marker) parts.push(marker);
@@ -272,6 +296,26 @@ function showSidebarUnread(button,unread) {
   if (unread) button.setAttribute("aria-description",[unreadDescription(unread),button.getAttribute("aria-description")].filter(Boolean).join(" · "));
 }
 
+// Show just enough of each parent path to disambiguate archive roots.
+function archiveBreadcrumbs(rows) {
+  const paths=new Map(), counts=new Map();
+  for (const {folder} of rows) {
+    if (!folder || paths.has(folder)) continue;
+    const parts=folder.split(/[\\/]/).filter(Boolean);
+    paths.set(folder,parts);
+    for (let i=parts.length-1;i>=0;i--) {
+      const suffix=parts.slice(i).join("/");
+      counts.set(suffix,(counts.get(suffix) || 0)+1);
+    }
+  }
+  for (const [folder,parts] of paths) {
+    let start=parts.length-1;
+    while (start>0 && counts.get(parts.slice(start).join("/"))>1) start--;
+    paths.set(folder,parts.slice(start).join(" / ") || folder);
+  }
+  return paths;
+}
+
 function filterConversationRows(saved,active,filter) {
   // Saved rows already include open chats. Count an unread chat once even
   // when it is also pinned, open, running or awaiting review.
@@ -327,7 +371,7 @@ function reviewLineMatches(text,patterns,allWords) {
 }
 
 if (typeof module !== "undefined") module.exports = {reviewLineMatches,filterConversationRows,conversationSearchTargets,groupActivity,
-  conversationTitlePrefixes,compactTabTitles,titlePieces,conversationStatus};
+  conversationTitlePrefixes,compactTabTitles,tabCaptionOptions,titlePieces,conversationStatus,archiveBreadcrumbs};
 
 function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapshot,closeDrawer,openArchive) {
   const groups = by("sideGroups"), local = by("sideLocalHistory");
@@ -368,16 +412,13 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   const sectionGroups = by("sideSectionGroups");
   const recent = by("sideRecents");
   const compact = matchMedia("(max-height:680px)");
-  const newSection = by("sideNewSection"), sectionHeading = newSection.parentElement;
-  function placeSectionAction() {
-    const focused = document.activeElement === newSection;
-    if (compact.matches) by("sideProjectActions").moveBefore(newSection,null);
-    else sectionHeading.moveBefore(newSection,null);
-    newSection.textContent = compact.matches ? "+ New custom section" : "+";
-    if (focused && !newSection.offsetHeight) by("sideProjects").focus();
+  const newSection=by("sideNewSection"), library=by("sideLibrary");
+  function sizeLibrary() {
+    // Keep an open section in view when the user resizes during navigation.
+    library.open=!compact.matches || library.contains(document.activeElement)
+      || recent.open || by("workspaceFilters").open;
   }
-  placeSectionAction();
-  compact.addEventListener("change",placeSectionAction);
+  compact.addEventListener("change",sizeLibrary);
 
   // Reveal the current chat when it changes or the window shrinks. Status
   // refreshes, searches and deliberate scrolling keep their own positions.
@@ -407,6 +448,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       if (section === recent) onSnapshot();
     };
   }
+  sizeLibrary();
   // Independent keys let two windows create different empty sections concurrently.
   const sectionPrefix = "codefactory.sidebar.section.";
   const namedSections = new Set();
@@ -527,6 +569,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const signature = JSON.stringify(rows);
     if (signature === archiveSignature) return;
     archiveSignature = signature;
+    const folders=archiveBreadcrumbs(rows);
     archiveRows.replaceChildren(...rows.map(row => {
       const {projectId,folder,treeId,sessionId} = row;
       const title = row.title || "Untitled conversation";
@@ -538,10 +581,14 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       name.title = "Preview this archived chat without restoring it";
       name.setAttribute("aria-label","Preview archived chat "+title);
       name.onclick = () => openArchive({...row,matches:[]});
-      location.textContent = [row.projectName,folder,row.treeLabel].filter(Boolean).join(" · ");
+      const path=[row.projectName,folder,row.treeLabel].filter(Boolean).join(" · ");
+      location.textContent = [row.projectName,folders.get(folder),row.treeLabel].filter(Boolean).join(" · ");
+      location.title=path;
+      name.setAttribute("aria-description",path);
       restore.type = "button";
       restore.textContent = "Restore";
       restore.setAttribute("aria-label","Restore "+title);
+      restore.setAttribute("aria-description",path);
       restore.onclick = async () => {
         restore.disabled = true;
         try {
@@ -1618,6 +1665,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     by("sideAttentionReview").hidden = filter !== "review";
     by("sideSavedViews").hidden = !!rule || filter === "review";
     by("workspaceFilters").hidden = !!filter;
+    library.hidden=!!filter;
     if (!filter) savedFilters.refreshCounts();
     by("workspaceFilterResults").hidden = !rule;
     if (rule) {
