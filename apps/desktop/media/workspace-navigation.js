@@ -75,7 +75,7 @@ function workspaceJumpGroups(matches) {
   }
   return groups;
 }
-if (typeof module !== "undefined") module.exports = {workspaceJumpEntries,workspaceJumpGroups};
+if (typeof module !== "undefined") module.exports = {workspaceJumpEntries,workspaceJumpGroups,savedFilterSignature};
 
 function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
   const dialog = by("workspaceJumpDialog"), input = by("workspaceJumpInput"), list = by("workspaceJumpList");
@@ -207,7 +207,17 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
   });
 }
 
-function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches,openMessageSearch) {
+function savedFilterSignature(rule) {
+  if (rule.search) {
+    const {query,scope,match,local,flags}=rule.search;
+    return JSON.stringify([query.trim(),scope,match,!!local,Object.keys(flags || {}).filter(k=>flags[k]).sort()]);
+  }
+  const title=rule.title?.trim() || "";
+  const statuses=[...new Set([rule.status,...(rule.statuses || [])].filter(Boolean))].sort();
+  return JSON.stringify([statuses,rule.projectId || "",rule.scope || "all",rule.matchCase ? title : title.toLowerCase(),
+    !!(title && rule.titleWords),!!(title && rule.matchCase),!!(title && rule.wholeWord)]);
+}
+function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches,openMessageSearch,previewMessages) {
   let editing, undoTimer;
   const undo=by("workspaceFilterUndo");
   function action(rule,label,icon,onClick) {
@@ -258,14 +268,45 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
   rules.createTitle=(title,projectId,flags,results)=>show({name:title.slice(0,100),title,status:"",projectId,...flags},false,results);
   rules.createMessage=search=>show({name:search.query.slice(0,100),search});
   rules.fork=rule=>show(rule,true);
+  let previewTimer, autoName;
   function preview() {
+    clearTimeout(previewTimer);
+    const signature=savedFilterSignature(criteria());
+    const same=[...rules.values()].find(rule=>rule.id!==editing && rule.id!==builtin.id && savedFilterSignature(rule)===signature);
+    const warning=by("duplicateFilter");
+    warning.hidden=!same;
+    if (same) {
+      warning.textContent="Same rules as “"+same.name+"”. Open existing filter";
+      warning.onclick=()=>{
+        dialog.close();
+        if (!by("sideSearch").hidden) by("sideFilterToggle").click();
+        rules.open(same.id);
+      };
+    }
     const region=by("workspaceRulePreview");
     region.replaceChildren();
     if (search) {
       const label=(id,value)=>Array.from(by(id).options).find(opt=>opt.value===value)?.textContent;
       region.textContent=[search.query,label("sideChatMatch",search.match),label("sideChatScope",search.scope),
-        search.local && "This chat",search.flags.wholeWord && "Whole word",search.flags.matchCase && "Match case",
+        search.local && "This chat",search.flags.wholeWord && "Whole word",search.flags.exactNumbers && "Exact numbers",search.flags.matchCase && "Match case",
         search.flags.titleWords && "All title words",search.flags.messageWords && "All message words"].filter(Boolean).join(" · ");
+      if (!search.query) return;
+      const result=document.createElement("p");
+      result.textContent="Checking matches…";
+      region.append(result);
+      previewTimer=setTimeout(async()=>{
+        if (!dialog.open || !result.isConnected) return;
+        try {
+          const {groups,truncated}=await previewMessages(search);
+          if (!dialog.open || !result.isConnected) return;
+          result.textContent=groups.length+" matching chat"+(groups.length===1 ? "" : "s")+(truncated ? " so far · partial results" : "");
+          for (const group of groups.slice(0,2)) {
+            const row=document.createElement("div");
+            row.textContent=row.title=group.title || "Untitled chat";
+            region.append(row);
+          }
+        } catch { result.textContent="Preview unavailable. Open the saved search to retry."; }
+      },260);
       return;
     }
     const rows=matches(criteria());
@@ -330,6 +371,11 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
         const head=rule.name.slice(0,18), tail=rule.name.slice(-16);
         first.textContent=(head.replace(/\s+\S*$/,"") || head)+"…";
         last.textContent="…"+(tail.replace(/^\S*\s+/,"") || tail);
+        const tailWord=rule.name.trim().split(/\s+/).at(-1);
+        if (items.some(row=>row!==rule && row.name.startsWith(head))) {
+          last.textContent="… "+tailWord;
+          last.className="filter-ending";
+        }
         open.append(first,last);
         open.onfocus=()=>{open.textContent=rule.name;};
         open.onblur=()=>open.replaceChildren(first,last);
@@ -435,7 +481,9 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
     search=rule?.search && structuredClone(rule.search);
     const editor=by("messageCriteria");
     editor.hidden=editor.disabled=!search;
+    by("useQueryName").hidden=!search;
     if (search) {
+      autoName=!duplicate && (rule.autoName ?? rule.name===search.query.slice(0,100));
       for (const [field,id] of [["scope","sideChatScope"],["match","sideChatMatch"]]) {
         const select=by("filterMessage"+field);
         select.replaceChildren(...Array.from(by(id).options,o=>new Option(o.textContent,o.value)));
@@ -449,7 +497,12 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
       }
       const query=by("filterMessageQuery");
       query.value=search.query;
-      query.oninput=()=>{search.query=query.value.trim();preview();};
+      query.oninput=()=>{
+        search.query=query.value.trim();
+        if (autoName) {name.value=search.query.slice(0,100);name.setCustomValidity("");}
+        preview();
+      };
+      by("useQueryName").onclick=()=>{autoName=true;query.oninput();name.focus();};
     }
     for (const field of [status,titleQuery,project]) field.parentElement.hidden=!!search;
     by("titleOptions").hidden=!!search;
@@ -474,7 +527,7 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
   }
   project.onchange = status.onchange = suggestName;
   titleQuery.oninput=scope.onchange=every.onchange=whole.onchange=exact.onchange=preview;
-  name.oninput = () => name.setCustomValidity("");
+  name.oninput = () => {autoName=false;name.setCustomValidity("");};
   by("workspaceFilterCancel").onclick = () => dialog.close();
   by("workspaceFilterForm").onsubmit = event => {
     event.preventDefault();
@@ -485,7 +538,7 @@ function createWorkspaceFilters(by,listProjects,selectFilter,getSelected,matches
       return;
     }
     const id = editing || prefix+crypto.randomUUID();
-    localStorage.setItem(id,JSON.stringify({name:title,...criteria()}));
+    localStorage.setItem(id,JSON.stringify({name:title,...criteria(),...(search && {autoName})}));
     reload();
     dialog.close();
     if (!by("sideSearch").hidden) by("sideFilterToggle").click();

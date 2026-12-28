@@ -126,14 +126,16 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
   return items.filter(Boolean).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false,includeArchived=false,includeSession,replyBlocks,matchIn="all",matchCase=false,wholeWord=false,titleWords=false,allWords=false,messageWords=false,sameRow=false}={}) {
+export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false,includeArchived=false,includeSession,replyBlocks,matchIn="all",matchCase=false,wholeWord=false,exactNumbers=false,titleWords=false,allWords=false,messageWords=false,sameRow=false}={}) {
   if (typeof query !== "string" || query.length > 256) throw Error("Enter up to 256 characters to search.");
   const groups = [];
   query = query.trim();
   if (!query) return {groups,truncated:false};
   function pattern(value) {
-    const term=value.replace(/[.*+?^\$\{\}()|[\]\\]/g,"\\$&");
+    const escape=value=>value.replace(/[.*+?^\$\{\}()|[\]\\]/g,"\\$&");
     const word="[\\p{L}\\p{M}\\p{N}_]";
+    const term=exactNumbers ? value.split(/((?<![\p{L}\p{M}\p{N}_])\d+(?![\p{L}\p{M}\p{N}_]))/u).map((token,i)=>
+      i%2 ? "(?<!"+word+")"+token+"(?!"+word+")" : escape(token)).join("") : escape(value);
     return new RegExp(wholeWord ? "(?<!"+word+")"+term+"(?!"+word+")" : term,matchCase ? "u" : "iu");
   }
   const literal=pattern(query), words=(titleWords || allWords || messageWords || matchIn==="turn") && query.split(/\s+/).map(pattern);
@@ -228,12 +230,15 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
       const turn=parts.reverse();
       parts=[];
       if (!words.every(term=>turn.some(part=>part.blocks.some(text=>term.test(text))))) continue;
-      const excerpts=[];
+      const excerpts=[], covered=new Set();
       for (const part of turn) {
-        const term=words.find(word=>part.blocks.some(text=>word.test(text)));
+        const present=words.filter(word=>part.blocks.some(text=>word.test(text)));
+        const term=present.find(word=>!covered.has(word)) || present[0];
         if (!term) continue;
         const text=part.blocks.find(text=>term.test(text)), found=term.exec(text);
-        excerpts.push({index:part.index,role:part.role,...snippetAt(text,found.index,found[0])});
+        const excerpt=snippetAt(text,found.index,found[0]);
+        for (const word of present) if (word.test(excerpt.prefix+excerpt.match+excerpt.suffix)) covered.add(word);
+        excerpts.push({index:part.index,role:part.role,...excerpt});
       }
       const {index,role,...snippet}=excerpts[0];
       snippet.exchange=excerpts;
@@ -243,10 +248,12 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
   async function* findCommands(manifest,before) {
     for await (const {index,commands} of recordedCommands(home,manifest,before,signal)) {
       let snippet, count=0;
+      const streams=[];
       for (const [commandIndex,cmd] of commands.entries()) {
         const name=[cmd.command,...(cmd.args || [])].map(arg=>/^[\w./:@=+-]+$/.test(arg) ? arg : JSON.stringify(arg)).join(" ");
         for (const [stream,text] of [["command",name],["stderr",cmd.stderr],["stdout",cmd.stdout]]) {
           if (!text) continue;
+          const first=count;
           for (const found of text.matchAll(new RegExp(literal.source,"g"+literal.flags))) {
             if (!snippet) {
               snippet=snippetAt(text,found.index,found[0]);
@@ -255,9 +262,11 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
             }
             count++;
           }
+          if (count>first) streams.push({command:cmd.command.slice(0,70),commandIndex,stream,first,count:count-first});
         }
       }
       if (snippet) {
+        if (streams.length>1) snippet.streams=streams;
         if (count>1) snippet.occurrences=count;
         yield {index,role:"assistant",snippet,before:index+1};
       }

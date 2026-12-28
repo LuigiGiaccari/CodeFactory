@@ -94,10 +94,22 @@ export function jobActions(home, activeTurn, worker=defaultWorker) {
       } catch (error) {
         const parts=folder.split(/[\\/]/).filter(Boolean);
         while (parts.length) {
-          parts.pop();
+          const missing=parts.pop().toLowerCase();
           try {
             const parent=await jobDirectory(root,parts.join("/"));
-            return {error:error.message,parent:parent.folder || "."};
+            const result={error:error.message,parent:parent.folder || "."};
+            const close=name=>{
+              // One extra, missing or mistyped character in the first absent component.
+              const word=name.toLowerCase();
+              if (Math.abs(word.length-missing.length)>1) return false;
+              let i=0;
+              while(i<word.length && word[i]===missing[i]) i++;
+              return word.slice(i+Number(word.length>=missing.length))===missing.slice(i+Number(missing.length>=word.length));
+            };
+            const names=await fs.readdir(parent.cwd,{withFileTypes:true}).catch(()=>[]);
+            const candidates=names.filter(e=>e.isDirectory() && e.name.toLowerCase()!==".git" && close(e.name)).slice(0,3);
+            if (candidates.length) result.nearby=candidates.map(e=>[...parts,e.name].join("/"));
+            return result;
           } catch { /* Continue up to a usable directory. */ }
         }
         return {error:error.message};

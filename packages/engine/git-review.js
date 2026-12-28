@@ -131,7 +131,19 @@ export async function listProjectDiffs(root,signal) {
   return {files,truncated:false};
 }
 
-export async function readProjectDiff(root,kind,path,signal,{complete=false,expandedRevision,workingLines=true}={}) {
+async function gitSourceLines(run,root,set,path,signal) {
+  const bound=1024*1024;
+  let text;
+  if (set.head || set.name==="staged") {
+    text=await run(["cat-file","blob",(set.head || "")+":"+path],bound);
+  } else {
+    const {file,stat}=await targetFile(root,path,{literalGitPath:true});
+    if (stat?.nlink===1) text=await readText(file,stat,{},signal,bound);
+  }
+  if (text!==undefined && validText(text)) return text ? text.replace(/\r?\n$/,"").split(/\r?\n/) : [];
+}
+
+export async function readProjectDiff(root,kind,path,signal,{complete=false,expandedRevision,workingLines=true,sourceLength=false}={}) {
   if (typeof path!=="string" || !path || path.length>32767 || path.includes("\0") ||
       (process.platform==="win32" && /[:\\]/u.test(path)) ||
       path.split("/").some(part=>!part || part==="." || part===".." || part.toLowerCase()===".git"))
@@ -157,6 +169,11 @@ export async function readProjectDiff(root,kind,path,signal,{complete=false,expa
   const revision=createHash("sha256").update(diff).digest("hex");
   const rows=diff.replace(/\n$/,"").split("\n");
   const result={diff,lineCount:rows.length};
+  // Counts belong to the selected revision, not the patch or another stage.
+  if (sourceLength) {
+    try { result.sourceLines=(await gitSourceLines(run,root,set,path,signal))?.length; }
+    catch { signal?.throwIfAborted(); }
+  }
   if (/^(?:Binary files .* differ|GIT binary patch)$/m.test(diff)) {
     result.notice="Binary change. A complete text review is unavailable.";
   } else if (rows.length>2000 && !complete && expandedRevision!==revision) {
@@ -406,16 +423,8 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
     const set=sets.find(s=>s.name===source.scope);
     const path=groups[sets.indexOf(set)].find(name=>fingerprint([root,target,ref,set.name,name])===source.id);
     try {
-      const bound=1024*1024;
-      let text;
-      if (set.head || set.name==="staged") {
-        text=await run(["cat-file","blob",(set.head || "")+":"+path],bound);
-      } else {
-        const {file,stat}=await targetFile(root,path,{literalGitPath:true});
-        if (stat?.nlink===1) text=await readText(file,stat,{},signal,bound);
-      }
-      if (text!==undefined && validText(text)) {
-        const lines=text ? text.replace(/\r?\n$/,"").split(/\r?\n/) : [];
+      const lines=await gitSourceLines(run,root,set,path,signal);
+      if (lines) {
         const first=Math.max(1,inspectLine-4);
         source.location={line:inspectLine,total:lines.length,first,
           excerpt:lines.slice(first-1,inspectLine+4).map(line=>clean(line).slice(0,1000))};

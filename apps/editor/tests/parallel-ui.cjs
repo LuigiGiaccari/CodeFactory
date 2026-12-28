@@ -222,11 +222,13 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     await address.selectOption("");
     assert.equal(await text.inputValue(),"Draft for another conversation");
     if (separateComposer) await compose.click();
-    await respond.click();
+    const resumeReply=recipient.locator("#inbox article").filter({hasText:note}).getByRole("button",{name:/^Continue reply to /});
+    assert.match(await resumeReply.innerText(),/Reply draft/);
+    await resumeReply.click();
     assert.equal(await text.inputValue(),"Draft reply to the sender");
     await text.press("Escape");
     await clickTool(recipient,"#mail");
-    await respond.waitFor();
+    await resumeReply.waitFor();
     assert.equal(await address.inputValue(),senderId);
     assert.equal(await text.inputValue(),"Draft reply to the sender");
     await recipient.locator("#closeMail").click();
@@ -250,7 +252,7 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     await switchWriter(recipientId);
     assert.equal(await address.inputValue(),senderId);
     assert.equal(await text.inputValue(),"Draft reply to the sender");
-    if (await recipient.locator("#newMail").isVisible()) await respond.click();
+    if (await recipient.locator("#newMail").isVisible()) await resumeReply.click();
     await address.selectOption("");
     assert.equal(await text.inputValue(),"Draft for another conversation");
     await recipient.locator("#closeMail").click();

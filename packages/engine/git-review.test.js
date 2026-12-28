@@ -15,6 +15,11 @@ test("Git coverage distinguishes stages and only reviews selected, current chang
   await write("both.txt","staged evidence\n");
   await git(root,["add","both.txt"]);
   await write("both.txt","unstaged evidence\n");
+  const sourceLines=async kind=>(await readProjectDiff(root,kind,"both.txt",undefined,{sourceLength:true})).sourceLines;
+  await write("both.txt","unstaged evidence\nextra line\n");
+  assert.equal(await sourceLines("staged"),1);
+  assert.equal(await sourceLines("unstaged"),2);
+  await write("both.txt","unstaged evidence\n");
   await write(".env","do not send\n");
   await write("fresh.txt","sensitive text\n");
   const requests=[];

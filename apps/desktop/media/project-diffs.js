@@ -364,9 +364,16 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const target=jumpLocation(filter.value.trim());
     if (target?.path && target.last>=target.first && target.first>0 && Number.isSafeInteger(target.last)) return target;
   }
-  function focusFilteredLine(focus=false,at=0) {
+  let sourceLines, coordinateIndex, locationBar;
+  function clearCoordinate() {
+    locationBar?.remove();
+    locationBar=undefined;
+    coordinateIndex=undefined;
     CSS.highlights.delete("diff-coordinate");
     review.querySelector("[data-target-line]")?.removeAttribute("data-target-line");
+  }
+  function focusFilteredLine(focus=false,at=0) {
+    clearCoordinate();
     const target=lineFilter();
     if (!target || patch.hidden || !selected || !hunks.length) return;
     const points=diffCoordinates(hunks,target);
@@ -377,10 +384,25 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const range=target.first!==target.last;
     const wanted=number===target.first;
     const located=wanted && column>0 && column<=text.length;
-    const message=range ? "Lines "+target.first+"–"+target.last+" · "+(at+1)+" of "+points.length+" patches · line "+number :
+    const outside=sourceLines!==undefined && target.last>sourceLines;
+    const context=range && (!wanted && (number<target.first || number>target.last) || hunk.source[position]?.[0]===" ");
+    const closest=context && hunks.flatMap(({source})=>{
+      let n=Number(/^@@ -\d+(?:,\d+)? \+(\d+)/.exec(source[0])?.[1]);
+      return source.slice(1).flatMap(text=>{
+        if (text.startsWith(" ")) {n++;return [];}
+        return text.startsWith("+")?[n++]:text.startsWith("-")?[n]:[];
+      });
+    }).sort((a,b)=>Math.abs(a-target.first)-Math.abs(b-target.first))[0];
+    const message=outside ? "Outside the "+selected.kind+" revision · "+(sourceLines?"Last line "+sourceLines:"Empty file") :
+      context ? "Lines "+target.first+"–"+target.last+" · "+(wanted?"Unchanged context":"Outside the patch")+
+        " · No edits in range"+(closest?" · Nearest edit "+closest:"") :
+      range ? "Lines "+target.first+"–"+target.last+" · "+(at+1)+" of "+points.length+" patches · line "+number :
       !wanted ? "Line "+target.first+" is outside the patch. Showing nearby line "+number+"." :
       "Line "+number+(column ? " · Column "+column+(located?"":" exceeds "+text.length+" characters."):"");
-    report(message);
+    coordinateIndex=at;
+    locationBar=document.createElement("div");
+    locationBar.textContent=message;
+    status.append(locationBar);
     const action=(label,fn,disabled=false)=>{
       const button=document.createElement("button");
       button.type="button";
@@ -388,14 +410,19 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       button.textContent=label;
       button.disabled=disabled;
       button.onclick=fn;
-      status.append(button);
+      locationBar.append(button);
     };
+    if (outside) {
+      const current=sourceLines && workingLineMapper(workingMap)(sourceLines);
+      if (current) action("Open last line",()=>openFile(sourcePath(),current));
+      action("Correct range",()=>{filter.focus();filter.select();});
+    }
     if (range && points.length>1) {
       action("Previous in range",()=>focusFilteredLine(true,at-1),!at);
       action("Next in range",()=>focusFilteredLine(true,at+1),at===points.length-1);
     }
     const gap=!wanted && diffGap(hunks,target.first,false,workingMap);
-    if (gap?.working) action("Open line "+target.first,()=>{
+    if (!outside && sourceLines!==undefined && gap?.working) action("Open line "+target.first,()=>{
       returnPoint={button:by("diffHunkPosition"),top:patch.scrollTop,left:patch.scrollLeft,listTop:list.scrollTop};
       openFile(sourcePath(),gap.working,null,undefined,column||undefined);
     });
@@ -999,15 +1026,36 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (exact) patch.scrollLeft=saved.left;
     if (!exact) return "Change updated or removed. Showing the nearest change.";
   }
-  prevHunk.onclick=()=>seek(activeHunk-1);
-  nextHunk.onclick=()=>seek(activeHunk+1);
+  function navigateHunk(index) {
+    const target=lineFilter(), at=coordinateIndex;
+    if (target && at!==undefined && hunks[index]) {
+      const points=diffCoordinates(hunks,target);
+      const next=points.findIndex(point=>point.index===index);
+      if (next!==-1) return focusFilteredLine(true,next);
+      clearCoordinate();
+      coordinateIndex=at;
+      locationBar=document.createElement("div");
+      locationBar.dataset.outside="true";
+      locationBar.textContent="Outside requested range · Current hunk starts at line "+hunks[index].first+" ";
+      const back=document.createElement("button");
+      back.type="button";
+      back.className="side-small";
+      back.textContent="Back to range";
+      back.onclick=()=>focusFilteredLine(true,at);
+      locationBar.append(back);
+      status.append(locationBar);
+    }
+    seek(index);
+  }
+  prevHunk.onclick=()=>navigateHunk(activeHunk-1);
+  nextHunk.onclick=()=>navigateHunk(activeHunk+1);
   pane.addEventListener("keydown",event=>{
     if (hunkBar.hidden || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
         event.target.closest("input,select") || !["ArrowUp","ArrowDown","j"].includes(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.key==="j") return by("diffHunkPosition").click();
-    seek(activeHunk+(event.key==="ArrowUp" ? -1 : 1));
+    navigateHunk(activeHunk+(event.key==="ArrowUp" ? -1 : 1));
   });
   function setRaw(expanded) {
     rawToggle.setAttribute("aria-expanded",String(expanded));
@@ -1021,11 +1069,13 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     setRaw(raw.hidden);
     if (saved && !saved.atStart) seek(saved.index,saved.fraction);
     else selectHunk(activeHunk);
+    if (locationBar?.isConnected && !locationBar.dataset.outside) focusFilteredLine(false,coordinateIndex);
     find.refresh();
   };
 
   function showDiff(diff,workingChanges=[],truncated=false,hunkKeys=[]) {
     if (jump.open) jump.close();
+    clearCoordinate();
     workingMap=workingChanges;
     const lines = diff.replace(/\r?\n$/,"").split(/\r?\n/);
     // Keep the DOM bounded for patches with tens of thousands of short lines.
@@ -1201,8 +1251,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     try {
       const key=reviewKey(selected);
       const expandedRevision=expand || find.expandedRevision() || expandedRevisions.get(key) || readMarks(groups.storage).get(key);
-      const result = loaded || await request({action:"projectDiff",workspaceKey,repository,sessionId,subfolder:child.value,path,kind,expandedRevision});
+      const result = loaded || await request({action:"projectDiff",workspaceKey,repository,sessionId,subfolder:child.value,path,kind,expandedRevision,sourceLength:true});
       if (current !== generation) return;
+      sourceLines=result.sourceLines;
       showDiff(result.diff,result.workingChanges,result.truncated,result.hunkKeys);
       revision=result.revision;
       continuation=result.continuation;
@@ -1639,6 +1690,22 @@ function emphasizeReplacement(before, after, comparison=false) {
   if (before.textContent.length > 4096 || after.textContent.length > 4096) return;
   const tokenize = text => text.match(/[\p{L}\p{M}\p{N}_$]+|\s+|[^\s]/gu) || [];
   const old = tokenize(before.textContent), next = tokenize(after.textContent);
+  // Very long identifiers can differ by one character. Split shared ends
+  // before token alignment without building a quadratic character matrix.
+  if (comparison && old.length===next.length) {
+    for (let i=old.length-1;i>=0;i--) {
+      const a=old[i], b=next[i], limit=Math.min(a.length,b.length);
+      if (a===b || limit<24) continue;
+      let start=0,end=0;
+      while (start<limit && a[start]===b[start]) start++;
+      while (end<limit-start && a.at(-1-end)===b.at(-1-end)) end++;
+      if (start+end<8) continue;
+      for (const tokens of [old,next]) {
+        const t=tokens[i], last=t.length-end;
+        tokens.splice(i,1,...[t.slice(0,start),t.slice(start,last),t.slice(last)].filter(Boolean));
+      }
+    }
+  }
   const stride = next.length + 1, cells = (old.length + 1) * stride;
   if (!old.length || !next.length || cells > 16384) return;
   const lengths = new Uint16Array(cells);

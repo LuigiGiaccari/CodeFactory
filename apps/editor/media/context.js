@@ -4,27 +4,65 @@ function mentionAttachmentLinks(by,post,draft) {
   const field=by("prompt"), choice=by("mentionAttachmentChoice");
   let scope, records=[], previous="", selection, removed, undoEdit, pendingId, swapped, mentionUndo;
   const removals=new Map(), queue=[];
+  let group, chips=[], costs=new Map(), project;
+  const summary=by("mentionGroup");
+  function finishGroup() {
+    const restored=group.saved;
+    group=undefined;
+    records=restored;
+    save();draft.refresh();field.focus();
+  }
   const unresolved=()=>records.find(item=>item.at===null && !records.some(other=>other.id===item.id && other.at!==null));
   function draw() {
+    project=undefined;
+    if (summary) {
+      summary.hidden=!group || !!pendingId;
+      if (group) {
+        summary.querySelector("span").textContent=group.label;
+        by("undoMentionGroup").onclick=()=>{
+          if (!group || pendingId) return;
+          if (!group.ids.length) return finishGroup();
+          group.undoing=true;
+          summary.hidden=true;
+          sendAction("undoAttachmentRemoval",{id:group.ids.pop(),draftKey:scope});
+        };
+      }
+    }
     const item=unresolved();
     choice.hidden=!item;
     const many=by("mentionDecisions"), apply=by("applyMentionDecisions");
     if (many) {
       const missing=new Map(records.filter(row=>row.at===null && !records.some(s=>s.id===row.id && s.at!==null)).map(row=>[row.id,row]));
       const multiple=missing.size>1;
-      many.hidden=apply.hidden=!multiple;
+      many.hidden=apply.hidden=by("mentionBulk").hidden=by("mentionProjection").hidden=!multiple;
       by("mentionKeep").hidden=by("mentionRemove").hidden=multiple;
       if (multiple) {
         by("mentionAttachmentMessage").textContent=missing.size+" mentions changed. Choose what to send.";
-        const decisions=new Map([...many.querySelectorAll("select")].map(s=>[s.dataset.id,s.value]));
         const controls=[];
-        const refresh=()=>apply.disabled=!!pendingId || controls.some(s=>!s.value);
+        const refresh=project=()=>{
+          const remove=new Set(controls.filter(s=>s.value==="remove").map(s=>s.dataset.id));
+          const remaining=chips.filter(item=>!remove.has(item.id));
+          const total=remaining.reduce((sum,c)=>sum+costs.get(c.id),0);
+          const pending=controls.filter(s=>!s.value).length;
+          apply.disabled=!!pendingId || !!pending;
+          by("mentionProjection").textContent=pending ? pending+" decisions left" : remaining.length ?
+            "After applying · "+remaining.map(item=>item.label).join(", ")+(Number.isFinite(total) ? " · ≈"+total.toLocaleString()+" tokens" : "") :
+            "After applying · no files · 0 tokens";
+        };
+        function stage() {
+          for (const select of controls) missing.get(select.dataset.id).decision=select.value;
+          if (scope) draft.save(scope+".mentions",JSON.stringify(records));
+          refresh();
+        }
+        for (const [id,value] of [["keepMentions","keep"],["removeMentions","remove"]]) {
+          by(id).onclick=()=>{ for (const select of controls) select.value=value;stage(); };
+        }
         many.replaceChildren(...Array.from(missing,([id,row])=>{
           const label=document.createElement("label"), select=document.createElement("select");
           select.append(new Option("Choose…",""),new Option("Keep","keep"),new Option("Remove","remove"));
           select.dataset.id=id;
-          select.value=decisions.get(id) || "";
-          select.onchange=refresh;
+          select.value=row.decision || "";
+          select.onchange=stage;
           label.append(row.token,select);
           controls.push(select);
           return label;
@@ -33,8 +71,10 @@ function mentionAttachmentLinks(by,post,draft) {
         apply.onclick=()=>{
           if (apply.disabled) return;
           const keep=new Set(controls.filter(s=>s.value==="keep").map(s=>s.dataset.id));
+          const ids=controls.filter(s=>s.value==="remove").map(s=>s.dataset.id);
+          group={saved:records.map(row=>({...row,decision:""})),ids,label:"Removed "+ids.length+" · Kept "+keep.size};
           records=records.filter(row=>!keep.has(row.id));
-          queue.push(...controls.filter(s=>s.value==="remove").map(s=>s.dataset.id));
+          queue.push(...ids);
           if (queue.length) sendAction("removeAttachment",{id:queue.shift()});
           save();draft.refresh();field.focus();
         };
@@ -50,6 +90,7 @@ function mentionAttachmentLinks(by,post,draft) {
   }
   function load(key) {
     scope=key;
+    group=undefined;chips=[];costs.clear();
     removals.clear();
     queue.length=0;
     try { records=JSON.parse(draft.read(key+".mentions") || "[]"); } catch { records=[]; }
@@ -75,6 +116,7 @@ function mentionAttachmentLinks(by,post,draft) {
     const next=draft.text(), edit=selection;
     selection=undefined;
     if (next===previous) return;
+    if (group) {group=undefined;draw();}
     if (!records.length) {previous=next;return;}
     // Constrain the common prefix and suffix to the native edit range. An
     // identical, manually typed @path elsewhere in the draft never takes over.
@@ -118,6 +160,15 @@ function mentionAttachmentLinks(by,post,draft) {
   }
   function attached(message) {
     if (message.draftKey!==scope) return;
+    if (message.items) chips=message.items;
+    if (group && message.restoredId && group.undoing && pendingId===message.restoredId) {
+      pendingId=removed=undefined;
+      removals.delete(message.restoredId);
+      if (group.ids.length) sendAction("undoAttachmentRemoval",{id:group.ids.pop(),draftKey:scope});
+      else finishGroup();
+      return;
+    }
+    if (group && (!message.removedId || message.removedId!==pendingId)) {group=undefined;draw();}
     if (pendingId && (message.removedId===pendingId || message.restoredId===pendingId)) {
       pendingId=undefined;
       if (queue.length) sendAction("removeAttachment",{id:queue.shift()});
@@ -132,7 +183,7 @@ function mentionAttachmentLinks(by,post,draft) {
       const item=records.find(item=>item.id===message.replacedId);
       if (!item) return;
       if (message.updatedSource) {
-        for (const link of records) if (link.id===message.replacedId) link.id=message.replacementId;
+        for (const link of records) if (link.id===message.replacedId) {link.id=message.replacementId;delete link.decision;}
         save();
         return;
       }
@@ -262,7 +313,9 @@ function mentionAttachmentLinks(by,post,draft) {
       for (const item of records) if (offsets.has(item)) item.at=offsets.get(item);
       previous=draft.text();save();
     },
-    failed() {if (pendingId) {mentionUndo=undefined;pendingId=undefined;draft.refresh();}},
+    orphan:token=>records.find(row=>row.token===token && row.at===null)?.id,
+    costs(rows) { costs=new Map(rows.map(row=>[row.attachmentId,row.tokens]));project?.(); },
+    failed() {if (pendingId) {group=mentionUndo=pendingId=undefined;queue.length=0;draw();draft.refresh();}},
     take() {const saved=records;records=[];save();return saved;},
     restore(saved) {records=saved || [];previous=draft.text();save();}};
 }
@@ -330,7 +383,8 @@ function composerMentions(by,post,links,draft) {
     const path=desktop && /\s/u.test(item.path) ? '"'+item.path+'"' : item.path;
     const location=item.line ? "#L"+item.line+(item.endLine>item.line ? "-L"+item.endLine : "") : "";
     attaching={...at,token,original:field.value,text:"@"+path+location+" "};
-    post("attachMention",{index:options.indexOf(item),token});
+    const reconnect=desktop && links.orphan(attaching.text.trimEnd());
+    post("attachMention",{index:options.indexOf(item),token,...(reconnect && {reconnect})});
     close();
   }
   field.addEventListener("input",refresh);
@@ -415,6 +469,8 @@ function composerMentions(by,post,links,draft) {
             row.querySelector("strong").append(folder);
           }
         }
+        const ref="@"+(/\s/u.test(item.path) ? '"'+item.path+'"' : item.path)+(item.line ? "#L"+item.line+(item.endLine>item.line ? "-L"+item.endLine : "") : "");
+        if (links.orphan(ref)) row.lastElementChild.append(" · Reconnect if unchanged");
         if (item.kind==="file" && item.line) {
           const detail=item.combine ? "Combine "+item.line+"–"+item.endLine+" · ≈"+item.tokens+" tokens" :
             item.clipped ? "Use "+item.line+"–"+item.endLine+" · End of file" : " · Lines "+item.line+"–"+item.endLine;
@@ -598,5 +654,5 @@ function attachmentControls(by,post,draft) {
       showResult();
     } else if (m.type==="contextAttached" && by("editorContextDialog").open) by("editorContextDialog").close();
   }
-  return Object.assign(receive,{links,attachmentCosts:chips?.attachmentCosts});
+  return Object.assign(receive,{links,attachmentCosts(rows=[]) {chips?.attachmentCosts(rows);links.costs(rows);}});
 }

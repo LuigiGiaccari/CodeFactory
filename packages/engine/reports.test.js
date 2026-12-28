@@ -22,6 +22,11 @@ test("local transcript previews show only sanitized report messages and expire w
   assert.deepEqual(await fs.readdir(home),[]);
   const report=await writeReport({...options,transcriptRevision:revision});
   assert.deepEqual(JSON.parse(await fs.readFile(report.path,"utf8")).transcript,transcript);
+  const subset=await writeReport({...options,transcriptRevision:revision,transcriptIndices:[1]});
+  assert.deepEqual(JSON.parse(await fs.readFile(subset.path,"utf8")).transcript,[transcript[1]]);
+  for (const transcriptIndices of [[],[-1],[2],[1,1],[1,0],["1"],null])
+    await assert.rejects(writeReport({...options,transcriptRevision:revision,transcriptIndices}),/selected messages/);
+  await assert.rejects(writeReport({...options,transcriptIndices:[0]}),/selected messages/);
   session.messages[0].content="Different request";
   await assert.rejects(writeReport({...options,transcriptRevision:revision}),/conversation changed/);
   const local=await writeReport({...options,includeTranscript:false});

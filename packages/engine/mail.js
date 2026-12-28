@@ -39,7 +39,7 @@ export function mailActions(home) {
       const messages = await records(dir, entries.slice(0,50));
       return {messages,before:entries.length > messages.length ? messages.at(-1).id : null};
     },
-    async sendMessage({workspace,sessionId,to,text}) {
+    async sendMessage({workspace,sessionId,to,text,replyId}) {
       if (sessionId === to) throw Error("Choose a different recipient conversation.");
       if (typeof text !== "string" || !text.trim() || Buffer.byteLength(text) > 4096)
         throw Error("Enter a message of up to 4 KiB.");
@@ -49,6 +49,14 @@ export function mailActions(home) {
         await fs.mkdir(dir,{recursive:true,mode:0o700});
         const id = Date.now()+"-"+randomUUID();
         const record = {id,from:sessionId,to,text:text.trim(),sentAt:new Date().toISOString()};
+        if (replyId && /^\d{13}-[a-f\d-]{36}$/.test(replyId)) {
+          const inbox=await directory(home,workspace,sessionId);
+          const [original]=await records(inbox,[replyId+".json"]).catch(()=>[]);
+          // Never quote a third conversation, even with a forged reply ID.
+          if (original?.from===to && original.to===sessionId && original.id===replyId)
+            record.reply={id:replyId,text:original.text};
+          else record.reply={id:replyId};
+        }
         const file = path.join(dir,id+".json");
         const temp = file+".tmp";
         try {

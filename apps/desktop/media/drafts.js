@@ -29,11 +29,14 @@ function alignDraftLines(before,after) {
   while (x<a.length) result.push([a[x++],b[y++]]);
   return result;
 }
-if (typeof module!=="undefined") module.exports={alignDraftLines};
+function mixDraftLines(aligned,choices) {
+  return aligned.map((pair,i)=>pair[choices.get(i) || 0]).filter(line=>line!==undefined).join("\n");
+}
+if (typeof module!=="undefined") module.exports={alignDraftLines,mixDraftLines};
 function createDraftBrowser(by,api,storage,showComposer) {
   const dialog=by("draftsDialog"), query=by("draftsQuery"), status=by("draftsStatus");
   const project=by("draftsProject"), folder=by("draftsFolder"), list=by("draftsList");
-  const filters=by("draftsFilters"), tabs=by("draftsTabs");
+  const filters=by("draftsFilters"), tabs=by("draftsTabs"), kind=by("draftKind");
   const searchTabs=by("draftsSearchTabs"), detail=by("draftsDetail");
   const preview=by("draftPreview"), resume=by("draftResume");
   const content=by("draftPreviewContent"), matches=by("draftPreviewMatches"), find=by("draftPreviewNeedle");
@@ -495,7 +498,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
         let conflict;
         try {window.promptEdits.check(turn.key);}
         catch (error) { conflict=error.message; }
-        if (!current || current.text!==turn.text) conflict="Edit changed. Reopen Drafts.";
+        if (!current || current.text!==turn.edit.text || current.alternate!==turn.edit.alternate) conflict="Edit changed. Reopen Drafts.";
         return {key,title,turn,conflict};
       }
       const target=targets.get(key), pending=localStorage.getItem(prefix+key+".pending");
@@ -546,9 +549,22 @@ function createDraftBrowser(by,api,storage,showComposer) {
     }
     panel.append(details);
   }
-  function compareDrafts({key,title,main},first=localDraft(key),other=main) {
+  function compareDrafts({key,title,main,versions},first=localDraft(key),other=main) {
+    by("editCompare").hidden=!versions;
+    if (versions) {
+      const left=by("leftVersion"),right=by("rightVersion");
+      for (const [select,version] of [[left,first],[right,other]]) {
+        select.replaceChildren(...versions.map((v,i)=>new Option(v.label,i)));
+        select.selectedIndex=versions.indexOf(version);
+        select.onchange=()=>{
+          if (left.value===right.value) (select===left ? right : left).selectedIndex=versions.indexOf(version);
+          compareDrafts({key,title,versions},versions[left.selectedIndex],versions[right.selectedIndex]);
+          select.focus();
+        };
+      }
+    }
     first={...first,tab:first.tab || first.ownerTab || main?.sourceTab};
-    void compareFiles(key,first,other,++comparisonId);
+    const filesReady=compareFiles(key,first,other,++comparisonId);
     by("draftCompareTitle").textContent=title;
     const copies=by("draftCopies"), hint=by("draftCopyStatus");
     hint.textContent="Select text to copy into either draft. Both copies stay separate.";
@@ -608,7 +624,11 @@ function createDraftBrowser(by,api,storage,showComposer) {
         catch {hint.textContent="Select text and copy it manually.";}
       };
       section.append(text("strong",copy.label ? label : label+" · "+stamp),area);
-      if (!copy.label) section.append(text("small",names?.length ? "Files · "+names.join(", ") : "No attachments"));
+      if (!copy.label) {
+        const labels=text("small",names?.length ? "Files · " : "No attachments");
+        names?.forEach((value,i)=>{if (i) labels.append(", ");labels.append(text("bdi",value));});
+        section.append(labels);
+      }
       section.append(copyButton);
       copies.append(section);
     }
@@ -648,6 +668,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
     let hits=[], at=0;
     function move(step) {
       CSS.highlights.delete("draft-current");
+      compare.querySelector("[data-hit]")?.removeAttribute("data-hit");
       by("nextCopyMatch").disabled=by("previousCopyMatch").disabled=hits.length<2;
       if (!hits.length) {report.textContent=query.value ? "No matches" : "";return;}
       at=(at+step+hits.length)%hits.length;
@@ -655,8 +676,9 @@ function createDraftBrowser(by,api,storage,showComposer) {
       const range=renderedTextRange(group,group.offsets[index],group.lengths[index]);
       CSS.highlights.set("draft-current",new Highlight(range));
       report.textContent=side+" · "+(at+1)+" of "+hits.length;
+      area.dataset.hit="";
       area.scrollIntoView({block:"nearest"});
-      revealTranscriptMatch(area,group,range);
+      if (area.tagName==="PRE") revealTranscriptMatch(area,group,range);
     }
     query.value="";
     attachments.checked=false;
@@ -670,8 +692,15 @@ function createDraftBrowser(by,api,storage,showComposer) {
         for (const group of renderedTextMatches(area,new RegExp(RegExp.escape(query.value),"giu"),"li",undefined,true))
           for (let index=0;index<group.offsets.length;index++) hits.push({group,index,area,side});
       });
+      if (query.value && attachments.checked) [...copies.querySelectorAll("section")].forEach((section,i)=>{
+        for (const area of section.querySelectorAll("bdi")) {
+          for (const group of renderedTextMatches(area,new RegExp(RegExp.escape(query.value),"giu"),"li",undefined,true))
+            for (let index=0;index<group.offsets.length;index++) hits.push({group,index,area,side:i ? "Right filename" : "Left filename"});
+        }
+      });
       move(0);
     };
+    void filesReady.then(()=>{if (compare.open && attachments.checked && query.value) query.oninput();});
     by("nextCopyMatch").onclick=()=>move(1);
     by("previousCopyMatch").onclick=()=>move(-1);
     compare.onkeydown=event=>{
@@ -691,17 +720,40 @@ function createDraftBrowser(by,api,storage,showComposer) {
     by("separateDraft").hidden=!api.secondary || key.endsWith(".new") || first.remote || first.queued || first.saved || !main;
     name.value=title.slice(0,90)+" · Copy";
     const source=first.tab ? "Tab "+first.tab : "this tab";
-    keep.textContent="Save separate draft from "+source;
-    by("draftDestination").textContent=[source,first.projectName || main?.projectName || "Standalone chats",
-      first.folder || main?.folder,first.treeLabel || main?.treeLabel,first.files?.length ?
-      "Files · "+first.files.map(file=>file.path || file.name).join(", ") : "No attachments"].filter(Boolean).join(" · ");
+    const mix=by("mixDrafts"), choices=by("mixChoices"), files=by("mixAttachments"), combined=by("mixPreview");
+    const selection=new Map();
+    const updateMix=()=>{
+      const limit=changes.length>500 ? "Combine is available for up to 500 changes." : "";
+      const attachments=first.files?.length && (!mix.open || files.value==="source") ?
+        "Files · "+first.files.map(file=>file.path || file.name).join(", ") : "No attachments";
+      by("draftDestination").textContent=[source,first.projectName || main?.projectName || "Standalone chats",
+        first.folder || main?.folder,first.treeLabel || main?.treeLabel,
+        mix.open && !files.value ? "Choose attachments" : attachments,limit].filter(Boolean).join(" · ");
+      combined.value=mixDraftLines(aligned,selection);
+      keep.textContent=mix.open ? "Save combined draft" : "Save separate draft from "+source;
+    };
+    mix.open=false;
+    mix.hidden=!changes.length || changes.length>500 || by("separateDraft").hidden;
+    mix.ontoggle=updateMix;
+    choices.replaceChildren();
+    files.replaceChildren(new Option("Choose attachments…",""),new Option("No attachments","none"));
+    if (first.files?.length) files.add(new Option(source+" · "+first.files.map(f=>f.path || f.name).join(", "),"source"));
+    for (const line of mix.hidden ? [] : changes) {
+      const label=text("label","Line "+(line+1)), select=document.createElement("select");
+      select.add(new Option("Left · "+(aligned[line][0] ?? "Omit line"),"0"));
+      select.add(new Option("Right · "+(aligned[line][1] ?? "Omit line"),"1"));
+      select.onchange=()=>{selection.set(line,select.selectedIndex);updateMix();};
+      label.append(select);choices.append(label);
+    }
+    files.onchange=updateMix;
+    updateMix();
     const duplicate=by("draftDuplicate");
     let accepted;
     duplicate.hidden=true;
     name.oninput=()=>{duplicate.hidden=true;accepted=undefined;};
     by("keepDraftTitle").onclick=()=>{accepted=name.value.trim();keep.click();};
     keep.onclick=async()=>{
-      if (!name.value.trim() || name.value.trim()===title) {hint.textContent="Enter a distinct chat name.";name.focus();return;}
+      if (!name.value.trim()) {hint.textContent="Enter a distinct chat name.";name.focus();return;}
       keep.disabled=true;
       try {
         const requested=name.value.trim();
@@ -709,7 +761,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
         if (!compare.open || requested!==name.value.trim()) return;
         const chats=[...snapshot.unassigned,...snapshot.projects.flatMap(project=>project.sessions)];
         const existing=title=>chats.find(row=>row.title?.trim().toLowerCase()===title.toLowerCase());
-        const found=existing(requested);
+        const found=existing(requested) || (requested===title && {title,folder:first.folder || "",sessionId:key.split(".").at(-1)});
+        by("keepDraftTitle").hidden=requested===title;
         if (found && accepted!==requested) {
           duplicate.hidden=false;
           duplicate.querySelector("span").textContent="Already used · "+found.title+" · "+found.folder+" · #"+found.sessionId.slice(0,8);
@@ -722,8 +775,17 @@ function createDraftBrowser(by,api,storage,showComposer) {
           suggest.focus();
           return;
         }
-        await save(key,requested);
-        picked.delete(key);
+        if (mix.open) {
+          if (!files.value) {files.focus();hint.textContent="Choose which attachments to include.";return;}
+          if (!combined.value.trim() || combined.value.length>200000) {
+            hint.textContent="Choose a combination with 1 to 200,000 characters.";return;
+          }
+          if (composer(key).text!==first.text) {hint.textContent="The source changed. Reopen the comparison.";return;}
+          await api.savePrivateDraft(key,{...composer(key),text:combined.value,pastes:"",mentions:"",withoutFiles:files.value==="none"},requested);
+        } else {
+          await save(key,requested);
+          picked.delete(key);
+        }
         compare.close();
         destinations.close();
         if (preview.open) preview.close();
@@ -755,25 +817,41 @@ function createDraftBrowser(by,api,storage,showComposer) {
     by("draftConflicts").textContent=conflicts ? conflicts+" conflict"+(conflicts===1 ? "" : "s")+" · Nothing saved yet." :
       "All "+clear.length+" selected drafts are available to save.";
     decisions.replaceChildren();
+    const visible=new Set([...list.querySelectorAll(".draft-pick")].map(node=>node.dataset.key));
+    const hidden=clear.filter(item=>!visible.has(item.key));
+    const included=new Set(clear.filter(item=>visible.has(item.key)).map(item=>item.key));
+    const hiddenChecks=[];
+    const toggle=text("button","Include hidden ("+hidden.length+")");
+    toggle.type="button";toggle.id="includeHiddenDrafts";
+    toggle.onclick=()=>{
+      const select=hiddenChecks.some(check=>!check.checked);
+      for (const check of hiddenChecks) {check.checked=select;check.onchange();}
+    };
     function recount() {
-      const remaining=clear.filter(item=>picked.has(item.key)).length;
+      toggle.textContent=(hiddenChecks.every(check=>check.checked) ? "Exclude" : "Include")+" hidden ("+hidden.length+")";
+      const remaining=clear.filter(item=>included.has(item.key)).length;
       saveClear.disabled=!remaining;
       saveClear.textContent="Save "+remaining+" available";
       if (!conflicts) by("draftConflicts").textContent=remaining+" selected and ready";
       showPicked();
     }
-    for (const item of results) {
+    let groupShown=false;
+    for (const item of results.sort((a,b)=>Number(visible.has(b.key))-Number(visible.has(a.key)))) {
       const row=document.createElement("div");
       const input=[...list.querySelectorAll(".draft-pick")].find(node=>node.dataset.key===item.key);
       const label=item.title+" · "+(item.conflict || "Ready")+(!input ? " · Outside current filter" : "");
       if (!item.conflict) {
         const check=document.createElement("input");
         check.type="checkbox";
-        check.checked=true;
+        check.checked=included.has(item.key);
+        if (!input) {
+          hiddenChecks.push(check);
+          if (!groupShown) {decisions.append(toggle);groupShown=true;}
+          row.dataset.hidden="";
+        }
         check.setAttribute("aria-label","Include "+item.title);
         check.onchange=()=>{
-          if (check.checked) picked.set(item.key,item.title);else picked.delete(item.key);
-          if (input) input.checked=check.checked;
+          if (check.checked) included.add(item.key);else included.delete(item.key);
           recount();
         };
         row.append(check);
@@ -790,7 +868,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
     recount();
     saveClear.onclick=()=>{
       destinations.close();
-      void saveSelection(clear.filter(item=>picked.has(item.key)).map(({key,title})=>[key,title]));
+      void saveSelection(clear.filter(item=>included.has(item.key)).map(({key,title})=>[key,title]));
     };
     destinations.showModal();
   }
@@ -826,13 +904,16 @@ function createDraftBrowser(by,api,storage,showComposer) {
     detail.textContent="";
     const needle=query.value.trim().toLowerCase();
     const words=terms(needle), mark=needle && allWords.checked ? pattern(needle) : needle;
-    const active=Number(!!project.value)+Number(!!folder.value)+Number(allWords.checked);
+    const types=[["","All contents",()=>true],["files","With files",row=>row.files.length],["side","Side questions",row=>row.sideQuestion && !row.edit],["edit","Prompt edits",row=>row.edit]];
+    for (const [i,[,label,test]] of types.entries()) kind.options[i].textContent=label+" ("+rows.filter(test).length+")";
+    const active=Number(!!project.value)+Number(!!folder.value)+Number(allWords.checked)+Number(!!kind.value);
     filters.textContent=active ? "Filters ("+active+")" : "Filters";
     list.replaceChildren();
     const today=new Date().toDateString();
     let previous,privateCount=0;
     for (const result of rows) {
-      const row=!result.remote && needle && result.edit?.alternate &&
+      if (!types[kind.selectedIndex][2](result)) continue;
+      let row=!result.remote && needle && result.edit?.alternate &&
         !words.every(term=>result.text.toLowerCase().includes(term)) && words.every(term=>result.edit.alternate.toLowerCase().includes(term))
         ? {...result,alternate:true,text:result.edit.alternate} : result;
       if ((project.value && project.value!==projectKey(row)) || (folder.value && folder.value!==row.folder)) continue;
@@ -959,8 +1040,11 @@ function createDraftBrowser(by,api,storage,showComposer) {
         next.onclick=()=>candidates[at+1]?.click();
         const compareSent=by("compareSentDraft");
         compareSent.hidden=!row.edit || row.remote;
-        compareSent.onclick=()=>compareDrafts({title,key:row.key},
-          {label:"Sent prompt",text:row.edit.original},{label:"Unsent edit",text:row.text});
+        compareSent.onclick=()=>{
+          const versions=[{label:"Sent prompt",text:row.edit.original},{label:"Current edit",text:result.text}];
+          if (row.edit.alternate) versions.push({label:"Alternate edit",text:row.edit.alternate});
+          compareDrafts({title,key:row.key,versions},versions[0],versions[row.alternate ? 2 : 1]);
+        };
         const savePreview=by("savePreviewDraft");
         savePreview.hidden=!row.private || row.remote || !!row.edit || row.key===currentKey && !row.sessionId || isSaved(row.key);
         savePreview.onclick=async()=>{
@@ -1030,6 +1114,21 @@ function createDraftBrowser(by,api,storage,showComposer) {
         inspect.onclick=open;
       }
       actions.append(inspect);
+      if (row.edit?.alternate && !row.remote) {
+        const versions=document.createElement("select");
+        versions.setAttribute("aria-label","Two versions · Turn "+row.edit.number);
+        versions.className="edit-versions";
+        versions.add(new Option("1 of 2 · Current","current"));
+        versions.add(new Option("2 of 2 · Alternate","alternate"));
+        versions.value=row.alternate ? "alternate" : "current";
+        versions.onchange=()=>{
+          const alternate=versions.value==="alternate";
+          row=alternate ? {...result,alternate,text:result.edit.alternate} : result;
+          button.querySelector("span").textContent=row.text.slice(0,320);
+          button.title=row.text.slice(0,320);
+        };
+        actions.append(versions);
+      }
       if (row.originalEditor) {
         const original=row.originalEditor;
         const back=text("button","Original editor · "+(original.tab ? "Tab "+original.tab+" · " : "This tab · ")+original.title);
@@ -1219,7 +1318,37 @@ function createDraftBrowser(by,api,storage,showComposer) {
       if (document.activeElement===query && !view?.typing) query.select();
     } catch (error) {if (ticket===generation) status.textContent=error.message;}
   }
-  by("findTabDrafts").onclick=()=>{
+  let countTimer;
+  const findTab=by("findTabDrafts");
+  findTab.addEventListener("count-drafts",({detail:term})=>{
+    clearTimeout(countTimer);
+    const label=findTab.textContent;
+    countTimer=setTimeout(async()=>{
+      if (!findTab.offsetWidth || dialog.open) return;
+      const needle=term.toLowerCase(), edits=window.promptEdits.list();
+      try {
+        const drafts=await api.listDrafts([...new Set([...localKeys(),...edits.map(item=>item.key)])],true,{needle,words:false});
+        if (!findTab.offsetWidth || dialog.open || findTab.textContent!==label) return;
+        const seen=new Set();
+        let count=0;
+        for (const row of drafts) {
+          if (row.remote && row.edit) {count++;continue;}
+          const local=row.remote ? row : localDraft(row.key);
+          const body=local.text || row.text, files=local.files || row.files;
+          if (!row.remote) count+=edits.filter(edit=>edit.key===row.key && [edit.text,edit.alternate,row.title,"prompt edit · turn "+edit.number].some(t=>t?.toLowerCase().includes(needle))).length;
+          if (!body.trim() && !files.length && !row.queued && !local.queued) continue;
+          if (![body,row.title,...files.flatMap(f=>[f.name,f.path])].some(t=>t?.toLowerCase().includes(needle))) continue;
+          const revision=local.revision || row.revision;
+          if (revision && seen.has(revision)) continue;
+          if (revision) seen.add(revision);
+          count++;
+        }
+        findTab.textContent=label+" ("+count+")";
+      } catch { /* Leave the explicit search available if another tab closed. */ }
+    },220);
+  });
+  findTab.onclick=()=>{
+    kind.value="";allWords.checked=false;
     tabs.value="all";
     query.value=by("tabQuery").value;
     privacyFilter.ariaPressed="false";
@@ -1269,7 +1398,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
     if (!list.childElementCount) status.textContent="Searching all open tabs…";
     searchTimer=setTimeout(()=>{if (dialog.open) void load({project:project.value,folder:folder.value,typing:true});},140);
   };
-  folder.onchange=render;
+  kind.onchange=folder.onchange=render;
   project.onchange=()=>{folders();render();};
   query.onkeydown=event=>{
     if (event.isComposing || !["Enter","ArrowDown"].includes(event.key)) return;

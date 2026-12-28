@@ -117,10 +117,12 @@ function createAttachmentFind(by,dialog,requestCounts) {
   let location, target, candidate, matchLine;
   // Use the source location recorded with the snapshot, never its display
   // label. Two excerpts from different repositories can have the same path.
+  let verify;
   function pointTo(line) {
     // Reuse the preview line when a delayed disk check changes the source path.
     matchLine=line;
     feedback.textContent="";
+    verify=undefined;
     target=undefined;
     if (location?.excerptParts) {
       const part=location.excerptParts.find(p=>line>=p.at && line<=p.at+p.end-p.start);
@@ -143,40 +145,54 @@ function createAttachmentFind(by,dialog,requestCounts) {
     if (!matchLine || openSource.disabled || !pre) return;
     const saved=target,text=pre.textContent.split(/\r\n?|\n/)[matchLine-(location.startLine||1)];
     if (!text) return;
-    openSource.disabled=copy.disabled=true;
-    document.dispatchEvent(new CustomEvent("verify-attachment-line",{detail:{path,repository,line:start,text,done:matches=>{
-      if (saved!==target || !dialog.open) return;
-      openSource.disabled=copy.disabled=false;
-      if (matches.includes(start)) return;
-      const choose=(number)=>{
-        const ref=reference.replace(/:\d+$/,":"+number);
-        target={...saved,line:number,endLine:number,reference:ref};
-        openSource.title="Open "+ref+" on disk";
-        copy.title="Copy "+ref+" for Quick Open (Ctrl+P)";
-        for (const b of feedback.querySelectorAll("button")) b.setAttribute("aria-pressed",String(Number(b.value)===number));
-      };
-      feedback.textContent=matches.length===1 ? "Moved to line "+matches[0]+" · " :
-        matches.length ? "Several matches. Choose a line. " : "No exact nearby match. ";
-      for (const n of [...matches.slice(0,4),start]) {
-        const button=document.createElement("button");
-        button.type="button";
-        button.className="side-small";
-        button.value=n;
-        button.textContent=(n===start?"Original ":"Use line ")+n;
-        button.onclick=()=>choose(n);
-        feedback.append(button);
-      }
-      choose(matches.length===1?matches[0]:start);
-    }}}));
+    verify=action=>{
+      const previous=target;
+      openSource.disabled=copy.disabled=true;
+      document.dispatchEvent(new CustomEvent("verify-attachment-line",{detail:{path,repository,line:previous.line,text,
+        done:(matches,context={})=>{
+          if (previous!==target || !dialog.open) return;
+          openSource.disabled=copy.disabled=false;
+          if (matches.includes(previous.line) || previous.original) return action?.();
+          const selector=document.createElement("select"), description=document.createElement("span");
+          selector.setAttribute("aria-label","Choose source line");
+          const choose=number=>{
+            const ref=reference.replace(/:\d+$/,":"+number);
+            target={...saved,line:number,endLine:number,reference:ref,original:number===start};
+            openSource.disabled=copy.disabled=false;
+            openSource.title="Open "+ref+" on disk";
+            copy.title="Copy "+ref+" for Quick Open (Ctrl+P)";
+            description.textContent=" Open and copy · "+ref;
+            selector.value=number;
+          };
+          feedback.textContent=matches.length===1 ? "Moved to line "+matches[0]+" · " :
+            matches.length ? matches.length+" matches. Choose a line. " : "No exact nearby match. ";
+          if (matches.length>1) {
+            selector.size=Math.min(5,matches.length+1);
+            openSource.disabled=copy.disabled=true;
+          }
+          for (const n of matches) selector.add(new Option("Line "+n+" · "+context[n],n));
+          selector.add(new Option("Original "+start+" · text changed",start));
+          selector.selectedIndex=-1;
+          selector.onchange=()=>choose(Number(selector.value));
+          feedback.append(selector,description);
+          if (matches.length===1) {
+            choose(matches[0]);
+            action?.();
+          }
+        }
+      }}));
+    };
+    verify();
   }
-  openSource.onclick=()=>{
+  const checkedAction=fn=>()=>verify?verify(fn):fn();
+  openSource.onclick=checkedAction(()=>{
     if (!target || openSource.disabled) return;
     const detail=target;
     if (candidate) dialog.dispatchEvent(new CustomEvent("visit-candidate",{detail}));
     dialog.close();
     document.dispatchEvent(new CustomEvent("open-attachment-source",{detail}));
-  };
-  copy.onclick=async()=>{
+  });
+  copy.onclick=checkedAction(async()=>{
     const snapshot=target;
     if (!snapshot) return;
     try {
@@ -185,7 +201,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
     } catch {
       if (target===snapshot) feedback.textContent="Could not copy the line reference.";
     }
-  };
+  });
   function clear() {
     pre?.parentElement.style.removeProperty("--attachment-active-line");
     CSS.highlights.delete("attachment-results");
@@ -362,6 +378,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
     event.stopPropagation();
   });
   return {close,counts,
+    comparison:()=>!panel.hidden && input.value && {query:input.value,pattern:pattern(),line:pre===attached ? matchLine : undefined},
     location:()=>location,
     snapshot:()=>!panel.hidden && {query:input.value,side:scope.value,index,...flags()},
     resume(state) {

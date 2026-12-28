@@ -29,6 +29,15 @@ test("CSV projection retains physical row locations and treats embedded quotes a
   assert.equal(csvRecords('A,B\n1,2,3\n'),undefined);
 });
 
+test("CSV table pages keep quoted records intact across the former 2,000 row cutoff",()=>{
+  const text=Array.from({length:2300},(_,i)=>i===1999?'1999,"east\nwest"':i+",ok").join("\n");
+  const rows=csvRecords(text);
+  assert.equal(rows.length,2300);
+  assert.deepEqual(rows[1999],{start:2000,end:2001,cells:["1999","east\nwest"]});
+  assert.equal(rows[2000].start,2002);
+  assert.equal(rows.at(-1).end,2301);
+});
+
 test("comparison movement requires unique anchors and a clear majority",()=>{
   const page=(firstLine,...lines)=>({firstLine,text:lines.join("\n")});
   const base=page(110,"P","Q","R","S");
@@ -95,4 +104,46 @@ test("Formatting counts follow aligned lines and compact replacements keep the e
   const padding="z".repeat(90);
   assert.match(compactReplacement(padding+"123"+padding,padding+"456"+padding),/^… .*123.* …$/);
   assert.equal(compactReplacement("old","new"),undefined);
+});
+
+test("Quick Open checks both columns before previewing a bounded selection",()=>{
+  const {quickColumns}=require("../media/quick-open.js");
+  assert.deepEqual(quickColumns("src/info.js:27:3-31:8"),
+    {path:"src/info.js",line:27,column:3,endLine:31,endColumn:8});
+  for (const suffix of ["1:0-2:1","1:3-1:2","3:1-1:2","1:1-257:1"])
+    assert.ok(quickColumns("src/info.js:"+suffix).error);
+  assert.equal(quickColumns("src/info.js:12-16"),undefined);
+});
+
+test("CSV delimiter detection respects quoted and multiline records in exports",()=>{
+  const {csvDelimiter}=require("../media/quick-open.js");
+  for (const separator of [";","\t"]) {
+    const source='Name'+separator+'Note\n18'+separator+'"North, west\nsouth"\n';
+    assert.equal(csvDelimiter(source),separator);
+    const rows=csvRecords(source,()=>{},separator);
+    assert.deepEqual(rows[1],{start:2,end:3,cells:["18","North, west\nsouth"]});
+  }
+});
+
+test("comparison Find searches raw formatting on both sides and applies word and case filters",()=>{
+  const {comparisonHits,fileComparisonRows,compactReplacement}=require("../media/file-compare.js");
+  const before=Array(8).fill("a.b\n"), after=before.with(4,"a.b   \n");
+  for (const [left,right,source] of [[before,after,"After"],[after,before,"Before"]]) {
+    const view=fileComparisonRows({before:left,after:right,changes:[]},new Set(),"   ");
+    assert.equal(view.matches.length,1);
+    assert.equal(view.rows[view.matches[0]].source,source);
+    assert.equal(view.rows[view.matches[0]].text,"a.b   \n");
+  }
+  assert.deepEqual(comparisonHits("A.b a.b axb a.bc","a.b",{word:true,sensitive:true}),[4]);
+  assert.deepEqual(comparisonHits("A.b a.b axb a.bc","a.b",{word:true}),[0,4]);
+  const text="X".repeat(220)+"gauge"+"X".repeat(200)+"123";
+  assert.ok(compactReplacement(text,text.replace("123","456"),220,5).includes("gauge"));
+});
+
+test("manual queue repairs keep the original position and leave the prior map unchanged",()=>{
+  const {repairedPicks}=require("../media/file-text-search.js");
+  const source=new Map([["a",1],["b",2],["c",3]]);
+  assert.deepEqual([...repairedPicks(source,"b",4,n=>"d"+n)],[["a",1],["d4",4],["c",3]]);
+  assert.deepEqual([...repairedPicks(source,"b").keys()],["a","c"]);
+  assert.deepEqual([...source.keys()],["a","b","c"]);
 });

@@ -390,9 +390,10 @@
 <label id="contextQueryField" hidden>Symbol name <input id="contextQuery"></label><label id="contextPathField">Workspace file <input id="contextPath" placeholder="All workspace files"></label><div class="tools" id="contextPositionFields" hidden><label>Line <input id="contextLine" type="number" min="1"></label><label>Column <input id="contextColumn" type="number" min="1"></label></div>
 <button id="queryContext">Search</button><p role="status"></p><label>Results <select id="contextResults" size="5"></select></label><pre id="contextDetail"></pre><div class="tools"><button id="openContext">Open location</button><button id="attachContext">Attach result</button><button id="closeContext">Close</button></div></dialog>
 <dialog id="restartDialog" aria-labelledby="restartHeading"><div class="decision-heading"><h2 id="restartHeading">Restart or summarize from a message</h2></div>
-  <div class="decision-body"><p>Restart opens a new conversation with the selected message as its draft. Summarize through the selected turn to keep later messages in the current conversation’s model context.</p><label>Find a message <input id="restartQuery" type="search" placeholder="Turn number or question"></label>
+  <div class="decision-body"><p>Restart opens a new conversation with the selected message as its draft. Summarize through the selected turn to keep later messages in the current conversation’s model context.</p><label>Find a message <input id="restartQuery" type="search" placeholder="Turn number or text"></label>
+<label>Search in <select id="restartScope"><option value="both">Questions and replies</option><option value="ask">Questions</option><option value="reply">Replies</option></select></label>
   <label>Earlier message <select id="restartTurn" autofocus></select></label>
-  <div id="restartContext"><strong id="restartBoundary"></strong><p id="restartQuestion"></p><details id="restartAnswer"><summary></summary><p></p></details><p id="restartNext"></p></div><p role="status"></p>
+  <div id="restartContext"><strong id="restartBoundary"></strong><p id="restartQuestion"></p><details id="restartAnswer"><summary></summary><p></p></details><p id="restartNext"></p><button id="restartKeepOne" hidden>Keep the last exchange</button></div><p role="status"></p>
   <fieldset id="restoreSelection" hidden><legend>Workspace files</legend>
     <div class="restore-toolbar"><span id="restoreCount" role="status"></span><button type="button" id="toggleRestoreFiles">Select all available</button></div>
     <div id="restoreFiles"></div><p id="restoreUnavailable" hidden></p>
@@ -435,9 +436,9 @@
 <fieldset id="jobFields"><label>Program <input id="jobCommand" placeholder="Executable"></label>
 <label>Working folder in workspace <input id="jobFolder" placeholder=". (workspace root)"></label>
 <button id="jobBrowseFolder" type="button" hidden>Browse folders…</button>
-<div id="jobCorrection" hidden><button type="button" id="jobUseParent"></button></div>
+<div id="jobCorrection" hidden><button type="button" id="jobUseParent"></button><span id="jobNearby"></span></div>
     <div id="jobSplitOffer" hidden><code id="jobSplitPreview"></code> <button type="button" id="jobSplit">Split command</button></div>
-    <div id="jobArgs"></div><button id="addJobArg" type="button">Add argument</button> <button id="jobClear" type="button">Clear draft</button></fieldset>
+    <div id="jobArgs"></div><button id="addJobArg" type="button">Add argument</button> <button id="jobClear" type="button">Clear draft</button><span id="jobRecovery" hidden><button type="button" id="jobUndoClear">Undo clear</button><button type="button" id="jobForgetClear">Dismiss</button></span></fieldset>
 <dl id="jobPreview"><dt>Working directory</dt><dd id="jobDirectory"></dd><dt>Command preview</dt><dd><code id="jobCommandPreview"></code></dd></dl>
 <button id="jobStart">Review and start</button><hr></div>
 <label id="jobListLabel">Jobs <select id="jobList"></select></label>
@@ -468,14 +469,16 @@
 <dialog id="mailDialog" aria-labelledby="mailHeading"><div class="mail-heading"><h2 id="mailHeading">Conversation messages</h2></div>
   <div class="mail-body"><section id="mailCompose" aria-label="Compose a message">
   <label>Recipient <select id="recipient" required><option value="">Choose a conversation…</option></select></label>
-  <blockquote id="mailQuote" hidden></blockquote>
+  <blockquote id="mailQuote" hidden></blockquote><button type="button" id="mailExpand" hidden>Show full message</button>
   <label>Message to conversation<textarea id="mailText" rows="3" aria-describedby="mailLimit"></textarea></label>
   <small id="mailLimit" aria-live="polite"></small>
   <button id="sendMail" disabled>Send message</button></section>
-  <div class="mail-toolbar"><h3>Inbox</h3><button type="button" id="newMail" aria-controls="mailCompose" aria-expanded="false" hidden>New message</button></div>
+  <div class="mail-toolbar"><h3>Inbox</h3><button type="button" id="mailFresh" hidden>New message</button><button type="button" id="newMail" aria-controls="mailCompose" aria-expanded="false" hidden>New message</button></div>
   <details id="mailDraftList" hidden><summary id="mailDraftCount">Drafts</summary><div id="mailDraftItems"></div></details>
-  <div id="mailFilters"><select id="mailSender" aria-label="Filter by sender"></select><input type="search" id="mailQuery" aria-label="Search messages" placeholder="Search messages"><small id="mailMatches" aria-live="polite"></small></div>
-  <div id="inbox"></div><button id="olderMail" hidden>Older messages</button></div>
+  <div class="tools"><button id="mailUndo" type="button" hidden>Undo discarded draft</button><button type="button" id="mailSentToggle">Sent</button></div>
+<div id="mailSent" hidden></div>
+<div id="mailFilters"><select id="mailSender" aria-label="Filter by sender"></select><input type="search" id="mailQuery" aria-label="Search messages" placeholder="Search messages"><small id="mailMatches" aria-live="polite"></small></div>
+  <button id="mailReset" hidden>Show all loaded messages</button><div id="inbox"></div><button id="olderMail" hidden>Older messages</button></div>
   <p role="status"></p><button id="refreshMail">Refresh inbox</button> <button id="closeMail" class="dialog-close" aria-label="Close messages" title="Close messages"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close messages</span></button>
 </dialog>
 <dialog id="retryDialog" aria-labelledby="retryHeading">
@@ -504,6 +507,12 @@
   <details id="reportTranscriptPreview" hidden open>
     <summary id="reportTranscriptSize"></summary>
     <p>These messages go into a local JSON file. Saving here does not file an issue.</p>
+    <div class="tools">
+      <select id="reportScope" aria-label="Conversation text to include"><option value="all">All messages</option><option value="last">Last exchange</option><option value="range">Message range</option><option value="pick">Choose messages</option></select>
+      <span id="reportRange" hidden>From <input id="reportFrom" aria-label="First message" type="number" min="1"> to <input id="reportTo" aria-label="Last message" type="number" min="1"></span>
+    </div>
+    <div id="reportPicks" hidden></div>
+    <div class="tools"><input type="search" id="reportFind" placeholder="Find in preview" aria-label="Find in preview"><button type="button" id="reportPrev">Previous</button><button type="button" id="reportNext">Next</button><small id="reportHits" role="status"></small></div>
     <pre id="reportTranscriptText" tabindex="0" aria-label="Conversation text in local JSON"></pre>
   </details>
   <details id="reportFiling" open><summary hidden>Automatic issue filing</summary>
@@ -512,6 +521,8 @@
   <button id="saveIssueReporting" type="button" disabled>Save reporting preference</button>
   <button id="lastAutomaticIssue" type="button" hidden>Open last automatic issue</button></details></div>
   <div class="tools"><button id="saveLocalReport" type="submit">Save local report</button><button id="openLocalReport" type="button" hidden>Open JSON file</button><button id="reviewReportIssue" type="submit" hidden>Review GitHub issue…</button></div>
+  <details id="reportCompare" hidden><summary>Compare with saved description</summary><p id="reportSavedText"></p><p id="reportCurrentText"></p><button type="button" id="reportRestore">Restore saved description only</button></details>
+  <details id="reportHistory" hidden><summary>Recent reports in this chat</summary><div id="reportVersions"></div></details>
   <p id="reportChanges" role="status" hidden></p>
   <div class="report-receipt"><p id="localReportResult" role="status" hidden>Last saved report<br><code id="localReportPath"></code></p></div><p id="localReportStatus" role="status" hidden></p></div>
   <div class="tools report-footer">
@@ -581,7 +592,11 @@
   </div>
   <p id="gitReviewStatus" role="status"></p><div id="gitReviewResults"></div>
 </dialog>
-<dialog id="rulesDialog"><h2>Instructions</h2><label>Workspace path <input id="rulesPath" placeholder="Current conversation" maxlength="1024"></label> <button id="lookupRules">Show sources</button><ol id="ruleSources"></ol><p role="status"></p><button id="closeRules" aria-label="Close instructions">Close</button></dialog>
+<dialog id="rulesDialog"><h2>Instructions</h2><label>Workspace path <input id="rulesPath" placeholder="Current conversation" maxlength="1024"></label> <button id="lookupRules">Show sources</button><div id="ruleTools">
+  <div class="tools"><select id="ruleRecent" aria-label="Recent lookups"></select><button id="rulePin">Pin lookup</button><button id="ruleInspect" hidden></button></div>
+  <div class="tools"><input type="search" id="ruleFind" placeholder="Find in instructions" aria-label="Find in instructions"><button id="rulePrev">Previous</button><button id="ruleNext">Next</button><small id="ruleCount" aria-live="polite"></small></div>
+  <div id="ruleComparison"></div>
+</div><ol id="ruleSources"></ol><p role="status"></p><button id="closeRules" aria-label="Close instructions">Close</button></dialog>
 <dialog id="planDialog" aria-labelledby="planHeading">
   <div class="decision-heading">
     <h2 id="planHeading">Saved plan</h2>
@@ -641,11 +656,11 @@
     <form id="lessonForm" hidden novalidate>
       <label>Check or target <input id="lessonTarget" maxlength="200" required></label>
       <label>Observed error <input id="lessonSymptom" maxlength="320" required></label>
-      <label>Confirmed remedy <textarea rows="4" id="lessonRemedy" maxlength="320" aria-describedby="lessonLimit" required></textarea></label>
-<small id="lessonLimit"></small><p id="lessonWarning" role="status"></p>
+      <label>Confirmed remedy <textarea rows="4" id="lessonRemedy" aria-describedby="lessonLimit" required></textarea></label>
+<small id="lessonLimit"></small><mark id="lessonExcess" hidden></mark><p id="lessonWarning" role="status"></p>
 <div class="tools"><button id="lessonSubmit" type="submit">Save confirmed remedy</button> <button type="button" id="lessonCancel">Cancel edit</button></div>
 </form>
-  </fieldset><p role="status" id="lessonStatus"></p><button id="lessonClose">Close lessons</button>
+  </fieldset><p role="status" id="lessonStatus"></p><button id="lessonReveal" hidden>Show saved check</button><button id="lessonClose">Close lessons</button>
 </dialog>
 <dialog id="lessonConfirm" aria-labelledby="lessonQuestion"><h2 id="lessonQuestion"></h2>
 <p id="lessonDetail"></p><div class="tools"><button id="lessonKeep" autofocus>Keep editing</button><button id="lessonDiscard">Discard</button><button id="lessonCommit">Save</button></div></dialog>
@@ -688,11 +703,11 @@
     <div id="treeSourceList"></div>
           <div id="treeSourcePreview" hidden>
             <button type="button" id="treeSourceBack">Back to changes</button>
-            <strong id="treeSourceName"></strong>
+            <strong id="treeSourceName"></strong><button id="treeEditFilter">Edit filters</button>
             <div class="tools"><button id="treePrev">Previous file</button><button id="treeNext">Next file</button><button id="treeFind">Find in diff</button></div>
     <div id="treeSearch" hidden><input type="search" id="treeNeedle" aria-label="Find in this diff">
       <button id="treeEarlier">Previous match</button><button id="treeLater">Next match</button>
-      <small id="treeHits" aria-live="polite"></small><button id="treeEndFind">Done</button></div>
+      <label><input id="treeSearchAll" type="checkbox"> All filtered files</label><small id="treeTotals" aria-live="polite"></small><small id="treeHits" aria-live="polite"></small><button id="treeEndFind">Done</button></div>
     <pre id="treeSourceText" tabindex="0" aria-label="Read-only diff"></pre>
           </div>
         </div>

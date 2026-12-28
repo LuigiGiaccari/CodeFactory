@@ -114,6 +114,7 @@
         <div id="sideMatchRules">
           <label><input id="sideMatchCase" type="checkbox"> Match case</label>
           <label><input id="sideWholeWord" type="checkbox"> Whole word</label>
+          <label title="Match numbers without adjacent digits, keeping partial text matches"><input id="sideExactNumbers" type="checkbox"> Exact numbers</label>
           <label class="field-rule" title="Find titles containing every word in any order."><span>Title</span><input id="sideMatchWords" aria-label="All words in title" type="checkbox"> All words</label>
           <label class="field-rule" title="Find every word in the same prompt or reply"><span>Message</span><input type="checkbox" id="sideMessageWords" aria-label="All words in message"> All words</label>
           <button type="button" class="side-small" id="sideResetFilters" hidden>Clear filters</button>
@@ -123,6 +124,7 @@
         <button id="sideQueueFilter" type="button" aria-controls="sideSessionList" hidden></button>
         <button id="sideClearScope" type="button" aria-controls="sideSessionList" hidden></button>
         <button id="sideClearCase" type="button" aria-label="Remove Match case" hidden>Case ×</button>
+        <button id="sideClearNumbers" type="button" aria-label="Remove Exact numbers" hidden>Exact numbers ×</button>
         <button id="sideClearWhole" type="button" aria-label="Remove Whole word" hidden>Whole word ×</button>
         <button id="sideClearMessageWords" type="button" aria-label="Remove All words in message" hidden>Message words ×</button>
         <button id="sideClearWords" type="button" aria-label="Remove All words in title" hidden>Title words ×</button>
@@ -152,6 +154,7 @@
             <option value="complete">Ready for review</option>
             <option value="commands">Unreviewed failures</option>
             <option value="reviewedCommands">Reviewed failures</option>
+            <option value="unvisited">Unvisited ready replies</option>
             <option value="skipped">Skipped</option>
             <option value="tabs" hidden>Matching tabs</option>
             <option value="running">Running</option>
@@ -161,6 +164,8 @@
           <button type="button" class="side-small" id="skipReview" hidden>Skip</button>
           <button type="button" class="side-small" id="sideReviewNext" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reviewed"/></svg>Mark reviewed &amp; next<svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
         </div>
+        <button id="returnSkipped" class="side-small" type="button" hidden>Return all to queue</button>
+        <button id="undoReturned" class="side-small" type="button" hidden>Undo return</button>
         <div id="skipReviewStatus" role="status" class="side-muted" hidden></div>
         <div id="reviewScan" hidden><span id="reviewScanCounts" role="status" class="side-muted"></span>
           <button type="button" class="side-small" id="inspectReviewed" hidden>Inspect reviewed failures</button>
@@ -239,6 +244,7 @@
                   <option value="all">Everything</option><option value="title">Titles</option>
                   <option value="user">My prompts</option><option value="assistant">Replies</option>
                   <option value="turn">Same turn</option>
+                  <option value="work">Recorded commands</option>
                 </select>
                 <select id="projectChatSource" aria-label="Project conversation source" hidden><option value="active">Active</option><option value="archived">Archived</option></select>
                 <label><input id="projectWholeWord" type="checkbox"> Whole word</label>
@@ -255,6 +261,7 @@
               <button type="button" id="projectReturnExcerpt" class="side-small" hidden>Return to excerpt</button>
             </div>
             <ul id="projectChats" aria-label="Project conversations"></ul>
+            <button type="button" id="projectSearchWork" class="side-small" hidden></button>
             <button type="button" id="projectOtherSpeaker" class="side-small" hidden></button>
             <p id="projectChatStatus" class="side-muted" role="status"></p>
             <button type="button" class="side-small" id="projectOutsideTables" hidden></button>
@@ -623,9 +630,20 @@
       </div>
       <div id="sideCsvTools" hidden>
       <span id="sideCsvIssue" role="status"></span>
+      <label hidden>Delimiter <select id="sideCsvDelimiter"><option value=",">Comma</option><option value=";">Semicolon</option><option value="tab">Tab</option></select></label>
       <label hidden><input type="checkbox" id="sideCsvHeader" checked> First row contains headers</label>
       <label hidden><input type="checkbox" id="sideCsvPin"> Pin first column</label>
       <span id="sideCsvStatus"></span>
+      <button id="sideCsvExpand" class="side-small" type="button" hidden>Expand to complete records</button>
+      <span id="sideCsvPage" hidden>
+        <button id="sideCsvPrevious" type="button">Previous records</button>
+        <span role="status"></span>
+        <button id="sideCsvNext" type="button">Next records</button>
+      </span>
+      <details id="sideCsvInclude" hidden>
+        <summary>Include column names</summary>
+        <pre></pre><button type="button" class="side-small"></button>
+      </details>
       <button id="sideTableToggle" class="side-small" type="button" aria-pressed="false" hidden>Table view</button>
       </div>
       <div id="sideCsvTable" hidden></div>
@@ -645,11 +663,13 @@
       </details>
       <div class="side-selection-actions">
         <span id="sideSelectionCount" class="side-muted" role="status"></span>
+        <span id="sideSelectionColumns" class="side-muted" hidden></span>
         <span id="sideSelectionSlots" class="side-muted" hidden></span>
         <button id="sideCopyReference" class="side-small" type="button" disabled>Copy reference</button>
         <button id="sideAskSelection" class="side-small" type="button" aria-label="Ask about these lines" disabled>Ask</button>
         <button id="sideSplitSelection" class="side-small" type="button" hidden>Review parts to add</button>
         <button id="sideViewSelection" class="side-small" type="button" hidden>View in draft</button>
+        <button id="sideConsolidate" class="side-small" type="button" hidden></button>
         <button id="sideKeepReading" class="side-small" type="button" hidden>Add and keep reading</button>
         <button id="sideAddSelection" class="side-small" type="button" aria-label="Add selected lines to message" disabled>Add to message</button>
       </div>
@@ -699,12 +719,15 @@
         <label><input type="checkbox" name="wholeWord"> Whole word</label>
         <label><input type="checkbox" name="matchCase"> Match case</label>
         <label><input type="checkbox" name="titleWords"> All title words</label>
+        <label><input type="checkbox" name="exactNumbers"> Exact numbers</label>
         <label><input type="checkbox" name="messageWords"> All message words</label>
       </div>
     </fieldset>
     <div id="workspaceFilterDelta" role="status"></div>
     <div id="workspaceRulePreview" class="side-muted" role="status"></div>
+    <button id="duplicateFilter" class="side-small" type="button" hidden></button>
     <label>Name<input id="workspaceFilterName" maxlength="100" required></label>
+    <button id="useQueryName" class="side-small" type="button" hidden>Use query as name</button>
     <div class="workspace-filter-actions"><button type="button" class="side-small" id="workspaceFilterCancel">Cancel</button><button type="submit">Save filter</button></div>
   </form>
 </dialog>
@@ -874,6 +897,8 @@
       <option value="all">All lines</option><option value="changes">Changes only</option>
       <option value="add">Added</option><option value="remove">Removed</option>
     </select>
+    <label><input id="fileCompareCase" type="checkbox">Match case</label>
+    <label><input id="fileCompareWord" type="checkbox">Whole word</label>
     <input id="fileCompareQuery" type="search" aria-label="Find in both files" aria-keyshortcuts="Control+F" placeholder="Find in both files (Ctrl+F)" maxlength="512" spellcheck="false">
     <div>
       <span id="fileCompareMatches" role="status"></span>
@@ -1013,6 +1038,7 @@
         <button type="button" class="side-small" id="reviewRestoreQuery" hidden></button>
         <div id="reviewCommandMatches" hidden></div>
         <button type="button" class="side-small" id="reviewLogOther" hidden></button>
+        <button type="button" class="side-small" id="reviewTrimQuery" hidden></button>
         <pre id="reviewPreviewOutput"></pre>
       </details>
     </div>
@@ -1034,7 +1060,7 @@
   <h2 id="reviewFilesTitle">Recorded changes</h2>
   <p class="side-muted">Read only · Saved with this result</p>
   <div class="review-search">
-    <select id="reviewSearchMode" aria-label="Search recorded changes"><option value="path">Path</option><option value="text">Patch text</option></select>
+    <select id="reviewSearchMode" aria-label="Search recorded changes"><option value="path">Path</option><option value="text">Patch text</option><option value="replace">Old → new</option></select>
     <label hidden>Path <input type="search" id="reviewPatchPath" aria-label="Filter patch paths" placeholder="All paths"></label>
     <select id="reviewLineSide" aria-label="Patch lines to search" hidden><option value="">All lines</option><option value="work-add">Added</option><option value="work-remove">Removed</option></select>
     <span class="review-hit-buttons">
@@ -1042,12 +1068,16 @@
       <button type="button" class="side-small" id="reviewHitNext" aria-label="Next patch match" hidden>↓</button>
     </span>
     <input type="search" id="reviewFileQuery" aria-label="Filter recorded changes by path" placeholder="Filter by path">
+    <input type="search" id="reviewReplacement" aria-label="New text in this change" placeholder="New text" hidden>
     <label hidden><input type="checkbox" id="reviewPatchWord"> Whole word</label>
     <label hidden><input type="checkbox" id="reviewPatchCase"> Match case</label>
     <label hidden><input type="checkbox" id="reviewPatchTerms"> All words in line</label>
     <button type="button" class="side-small" id="reviewExpand">Expand visible</button>
     <button type="button" class="side-small" id="reviewCollapse">Collapse visible</button>
     <span id="reviewFilesCount" role="status"></span>
+    <button type="button" class="side-small" id="reviewChangeBack" hidden>Previous change</button>
+    <button type="button" class="side-small" id="reviewChangeNext" hidden>Next change</button>
+    <button type="button" class="side-small" id="reviewCopyMatching" hidden></button>
     <button type="button" class="side-small" id="reviewCopyLocation" hidden>Copy location</button>
     <button type="button" class="side-small" id="reviewCopyChange" hidden>Copy change</button>
     <button type="button" class="side-small" id="reviewBothFilters" hidden></button>
@@ -1081,7 +1111,8 @@
     <button type="button" class="side-small" id="archiveOptionsToggle" aria-controls="archiveSearchOptions" aria-expanded="false" hidden>Options</button>
     <div id="archiveSearchOptions" class="project-search-options" hidden>
       <select id="archiveSpeaker" aria-label="Match in archive">
-        <option value="all">All speakers</option><option value="assistant">Replies</option><option value="user">My prompts</option>
+        <option value="turn">Entire turn</option>
+        <option value="all" selected>All speakers</option><option value="assistant">Replies</option><option value="user">My prompts</option>
       </select>
       <label><input id="archiveWholeWord" type="checkbox"> Whole word</label>
       <label title="Match every word in the same message"><input id="archiveAllWords" type="checkbox"> All words</label>
@@ -1127,6 +1158,11 @@
   <input type="search" id="sectionChatSearch" aria-label="Find chats to file" placeholder="Search titles, projects or sections" autofocus>
   <p class="side-muted" role="status" id="sectionSummary"></p>
   <div id="sectionCandidates"></div>
+  <div class="workspace-filter-actions">
+    <select id="moveMembersTo" hidden aria-label="Move members to"></select>
+    <button id="moveMembers" type="button" hidden>Move selected</button>
+    <button id="moveVisible" type="button" hidden></button>
+  </div>
   <form method="dialog" class="workspace-filter-actions"><button>Cancel</button><button type="button" id="fileSelected"></button></form>
 </dialog>
 <dialog id="sideNameDialog" aria-labelledby="sideNameHeading">
@@ -1153,6 +1189,7 @@
   <div class="draft-filters" id="draftsScopeFilters">
     <select id="draftsProject" aria-label="Filter drafts by project"></select>
     <select id="draftsFolder" aria-label="Filter drafts by folder"></select>
+    <select id="draftKind" aria-label="Draft contents"><option value="">All contents</option><option value="files">With files</option><option value="side">Side questions</option><option value="edit">Prompt edits</option></select>
     <label class="draft-words"><input type="checkbox" id="draftWords" title="Find each word anywhere in the title, text or filenames"> All words</label>
   </div>
   <div class="draft-filters">
@@ -1191,9 +1228,16 @@
     <button id="nextCopyMatch" aria-label="Next comparison match">↓</button>
     <output id="draftCopyMatches"></output>
   </div>
+  <div id="editCompare" class="snapshot-toolbar" hidden><select id="leftVersion" aria-label="Left version"></select> with <select id="rightVersion" aria-label="Right version"></select></div>
   <div id="draftCopies"></div>
   <div id="draftAttachmentComparison" class="side-muted"></div>
   <div class="tools" id="separateDraft" hidden>
+    <details id="mixDrafts"><summary>Combine changes in a new draft</summary>
+      <p>Start from the left draft. Choose which changes to take from the right. Both originals stay separate.</p>
+      <div id="mixChoices"></div>
+      <label>Attachments <select id="mixAttachments"></select></label>
+      <label>Combined text <textarea id="mixPreview" readonly rows="4"></textarea></label>
+    </details>
     <label>New chat in this workspace <input id="separateDraftName" maxlength="100" autocomplete="off"></label>
     <button id="saveSeparateDraft">Save as separate draft</button>
     <div id="draftDestination" class="side-muted"></div>

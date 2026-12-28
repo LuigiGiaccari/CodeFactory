@@ -1,3 +1,12 @@
+// Exact numbers limits standalone numeric terms without forcing text fragments
+// to match whole words. Keep all original spaces and punctuation in phrases.
+function conversationLiteralSource(value,numbers) {
+  if (!numbers) return RegExp.escape(value);
+  const boundary="[\\p{L}\\p{M}\\p{N}_]";
+  return value.split(/((?<![\p{L}\p{M}\p{N}_])\d+(?![\p{L}\p{M}\p{N}_]))/u).map((token,i)=>
+    i%2 ? "(?<!"+boundary+")"+token+"(?!"+boundary+")" : RegExp.escape(token)).join("");
+}
+
 // Index rendered prose rather than Markdown source, including text split by inline
 // formatting. Ranges leave links, code highlighting and the clipboard untouched.
 function renderedTextMatches(body, pattern, blocks, ignore, variableLength=false) {

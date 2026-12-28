@@ -40,3 +40,20 @@ test("program splitting preserves literal spaced paths, empty arguments and meta
 test("mail byte counter matches engine limits, including emoji and malformed surrogate pairs",()=>{
   for (const text of ["", "é".repeat(2048), "🔍 mail", "日", "\ud800"]) assert.equal(mailBytes(text),Buffer.byteLength(text));
 });
+
+test("a provisional plan choice stays reversible without committing the other side",()=>{
+  const review=reconcilePlan("A\nB\nC","1\nB\n3","i\nB\niii");
+  review.spans[0].use="disk";
+  assert.equal(review.merged(true),"i\nB\n3");
+  assert.equal(review.merged(),undefined);
+  review.spans[1].use="mine";
+  review.spans[0].use="mine";
+  assert.equal(review.merged(),"1\nB\n3");
+  assert.ok(review.spans.every(s=>s.conflict));
+});
+
+test("split recognizes unquoted Windows application paths before treating spaces as separators",()=>{
+  const program="C:\\Program Files\\Example Co\\test.exe";
+  assert.equal(splitJobCommand(program),undefined);
+  assert.deepEqual(splitJobCommand(program+' --file "a b"'),{command:program,args:["--file","a b"]});
+});

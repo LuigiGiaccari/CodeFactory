@@ -1357,7 +1357,18 @@ function conversationCitation(label,target) {
     by("promptRecallEdited").hidden=!edited;
     by("revertRecalledPrompt").hidden=!edited;
     if (!editor) by("swapPromptVersion").hidden=!isRecalling() || !recall.prompts[recall.index].alternative;
-    if (pastes) by("insertRecalledPrompt").disabled=!isRecalling() || !prompt.value.trim();
+    if (pastes) {
+      by("insertRecalledPrompt").disabled=!isRecalling() || !prompt.value.trim();
+      const parked=recall?.draft;
+      const preview=by("recallDestination");
+      preview.hidden=!isRecalling() || !parked?.text;
+      if (!preview.hidden) {
+        const {text,sourceCaret:at}=parked;
+        const {prefix,suffix}=recallBreaks(parked,composerText());
+        preview.textContent="Insert at · "+(at>36 ? "…" : "")+text.slice(Math.max(0,at-36),at)+
+          (prefix ? "↵" : "")+"[recalled text]"+(suffix ? "↵" : "")+text.slice(at,at+36)+(text.length>at+36 ? "…" : "");
+      }
+    }
   }
   function describeRecall() {
     const active=isRecalling();
@@ -1637,26 +1648,66 @@ function conversationCitation(label,target) {
   }
   by("restoreRecalledDraft").onclick=()=>{keepRecallEdit();restoreParkedDraft();prompt.focus();};
   if (pastes) by("insertRecalledPrompt").onclick=()=>insertRecall(false);
+  function recallBreaks(draft,text) {
+    const at=draft.sourceCaret;
+    return {
+      prefix:at && draft.text[at-1]!=="\n" && !text.startsWith("\n") ? "\n" : "",
+      suffix:at<draft.text.length && draft.text[at]!=="\n" && !text.endsWith("\n") ? "\n" : ""
+    };
+  }
+  function consumeRecalledEdit() {
+    const item=recall.prompts[recall.index];
+    if (!item.alternative) return finishEditedTurn();
+    const key=draftKey, state=recallState(), alternative=item.alternative, {prompts,before,index}=recall;
+    const saved=savedEdits.get(key);
+    item.state=alternative;
+    delete item.alternative;
+    // Keep an explicitly saved alternative available across restarts without
+    // publishing any newer, private edits into the main tab.
+    if (saved && localStorage.getItem(editPrefix+key)===saved) {
+      const turns=JSON.parse(saved);
+      const turn=turns.find(t=>t.messageIndex===item.messageIndex);
+      if (turn?.alternative && [turn.state,turn.alternative].some(entry=>entry.text===alternative.text)) {
+        if (turn.alternative.text===alternative.text) turn.state=turn.alternative;
+        delete turn.alternative;
+        const updated=JSON.stringify(turns);
+        localStorage.setItem(editPrefix+key,updated);
+        savedEdits.set(key,updated);
+      }
+    }
+    keepRecallEdit(false);
+    const after=savedEdits.get(key);
+    return ()=>{
+      if (draftKey!==key || item.state!==alternative || item.alternative) return;
+      item.state=state;
+      item.alternative=alternative;
+      if (saved && saved!==after && localStorage.getItem(editPrefix+key)===after) {
+        localStorage.setItem(editPrefix+key,saved);
+        savedEdits.set(key,saved);
+      }
+      interruptedRecalls.set(key,{prompts,before,index});
+      recoverEdits(key);
+      showInterruptedRecall();
+    };
+  }
   function insertRecall(sent,previewText) {
     if (!isRecalling() || prompt.readOnly || prompt.disabled) return;
     const text=(previewText ?? (sent ? recall.prompts[recall.index].original : composerText())).replace(/\r\n?/g,"\n"), draft=recall.draft;
     // Work out the insertion before leaving history. An over-limit edit
     // must keep both versions available so the user can shorten it.
     const at=draft.sourceCaret;
-    const prefix=at && draft.text[at-1]!=="\n" && !text.startsWith("\n") ? "\n" : "";
-    const suffix=at<draft.text.length && draft.text[at]!=="\n" && !text.endsWith("\n") ? "\n" : "";
+    const {prefix,suffix}=recallBreaks(draft,text);
     const value=prefix+text+suffix;
     if (draft.text.length+value.length>pastes.limit) {
       status.textContent="Shorten the recalled text to fit the 200,000 character draft limit.";
       prompt.focus();
       return;
     }
-    if (sent) keepRecallEdit();
-    else finishEditedTurn();
+    const restoreVersions=sent ? keepRecallEdit() : consumeRecalledEdit();
     restoreParkedDraft();
     selectDraftRange(at,at);
     const start=prompt.selectionStart;
-    pastes.replaceMatches([{start,source:at}],0,value,context.links,{start:draft.caret,end:draft.caret,scroll:draft.scroll});
+    pastes.replaceMatches([{start,source:at}],0,value,context.links,{start:draft.caret,end:draft.caret,scroll:draft.scroll,restoreVersions});
     const end=start+prefix.length+text.length;
     prompt.focus();
     prompt.setSelectionRange(end,end);
@@ -1698,7 +1749,7 @@ function conversationCitation(label,target) {
   function requestOlderPrompts(scan) {
     recall.ticket=++recallTicket;
     post("promptHistory",{conversationKey:reportingKey,ticket:recall.ticket,before:scan ? scan.before : recall.before,
-      ...(scan && {replyQuery:scan.query,...(scan.allWords && {allWords:true}),...(scan.wholeWord && {wholeWord:true})})});
+      ...(scan && {replyQuery:scan.query,...(scan.allWords && {allWords:true}),...(scan.across && {across:true}),...(scan.wholeWord && {wholeWord:true})})});
   }
   function parkForRecall() {
     const saved=interruptedRecalls.get(draftKey);
@@ -1720,7 +1771,27 @@ function conversationCitation(label,target) {
       return true;
     },
     read:()=>recall, load:requestOlderPrompts, key:()=>draftKey,
-    quote(text,index) {
+    quote(text,index,both) {
+      if (both) {
+        if (recall?.index<0) parkForRecall();
+        const draft=recall?.draft;
+        if (!draft) return;
+        const at=draft.sourceCaret, excerpt=text.replace(/^/gm,"> ");
+        const {prefix,suffix}=recallBreaks(draft,excerpt);
+        const value=prefix+excerpt+suffix;
+        if (draft.text.length+value.length>pastes.limit) {
+          status.textContent="This exchange exceeds the draft limit. Quote a shorter passage.";
+          return;
+        }
+        keepRecallEdit();
+        restoreParkedDraft();
+        selectDraftRange(at,at);
+        const start=prompt.selectionStart;
+        pastes.replaceMatches([{start,source:at}],0,value,context.links,{start:draft.caret,end:draft.caret,scroll:draft.scroll});
+        prompt.focus();
+        prompt.setSelectionRange(start+value.length,start+value.length);
+        return;
+      }
       keepRecallEdit();
       restoreParkedDraft();
       pastes.addQuote(text,index);
@@ -1786,6 +1857,36 @@ function conversationCitation(label,target) {
     const caret=prompt.selectionStart;
     if (!atPromptEdge(older,caret)) return;
     event.preventDefault();
+    stepRecall(older);
+  });
+  prompt.addEventListener("insert-snapshot-change",event=>{
+    if (!pastes || isRecalling() || prompt.disabled || prompt.readOnly) return;
+    const at=context.links.afterMention(pastes.sourceOffset(pastes.selection()[0]));
+    const text=event.detail.text, draft={...recallState(),sourceCaret:at};
+    const {prefix,suffix}=recallBreaks(draft,text);
+    const value=prefix+text+suffix;
+    if (draft.text.length+value.length>pastes.limit) {
+      status.textContent="This change exceeds the draft limit.";
+      return;
+    }
+    event.detail.done();
+    const scroll=prompt.scrollTop;
+    selectDraftRange(at,at);
+    const start=prompt.selectionStart;
+    pastes.replaceMatches([{start,source:at}],0,value,context.links,{start:draft.caret,end:draft.caret,scroll});
+    prompt.focus();
+    prompt.setSelectionRange(start+value.length,start+value.length);
+  });
+  prompt.addEventListener("recall-previous-prompt",event=>{
+    if (!savedSession || prompt.readOnly || prompt.disabled) {
+      status.textContent="Open a conversation with a previous prompt first.";
+      return;
+    }
+    prompt.focus();
+    prompt.setSelectionRange(event.detail,event.detail);
+    stepRecall(true);
+  });
+  function stepRecall(older) {
     parkForRecall();
     if (!older && recall.ticket) {
       // Reversing direction cancels the outstanding step.
@@ -1799,7 +1900,7 @@ function conversationCitation(label,target) {
       return;
     }
     showRecalledPrompt(recall.index+(older ? 1 : -1));
-  });
+  }
   const suggestions = suggestionControls(by,post,composerText,setComposer,pastes,context.links);
   let modelOwner, modelTicket = 0, pendingModel;
   function persistModel(model,onlyIfUnset=false) {
@@ -1990,7 +2091,7 @@ function conversationCitation(label,target) {
     scheduleFormRevision=draft?.revision;
     updateScheduleDraft(item ? item.prompt : composerText());
     by("schedulePrompt").value=scheduleDraft;
-    by("scheduleAt").value=localScheduleTime(item?.nextAt ?? Date.now()+20*60000);
+    by("scheduleAt").value=localScheduleTime(item?.nextAt ?? Math.ceil((Date.now()+20*60000)/60000)*60000);
     by("scheduleUntilCancelled").hidden=by("scheduleUntilCancelled").disabled=!item?.cron;
     by("scheduleTimeScope").value="next";
     by("scheduleFrequency").value=item?.remaining===null ? "open" : item?.remaining>1 ? "repeat" : "once";
@@ -3582,10 +3683,11 @@ function conversationCitation(label,target) {
     } else if (m.type==="reportTranscript" && m.conversationKey===reportingKey && m.ticket===transcriptTicket &&
         by("reportDialog").open && by("includeTranscript").checked) {
       transcriptRevision=m.revision;
-      const text=m.transcript ? JSON.stringify(m.transcript,null,2) : "";
-      by("reportTranscriptText").textContent=text;
-      by("reportTranscriptSize").textContent=m.error || "Local transcript · "+m.transcript.length+" messages · "+
-        new TextEncoder().encode(text).length.toLocaleString()+" bytes of JSON";
+      localMessages=m.transcript || [];
+      by("reportFrom").max=by("reportTo").max=by("reportTo").value=String(localMessages.length);
+      by("reportFrom").value="1";
+      if (m.error) by("reportTranscriptSize").textContent=m.error;
+      else selectTranscript();
       reportChanges();
     } else if (m.type === "reported" && m.conversationKey === reportingKey) {
       lastIssueUrl = "";
@@ -3593,7 +3695,9 @@ function conversationCitation(label,target) {
       by("saveLocalReport").disabled = by("reviewReportIssue").disabled = false;
       by("localReportPath").textContent = m.path;
       if (savingReport) {
-        savedReport=savingReport;
+        savedReport={...savingReport,path:m.path,when:new Date().toLocaleString()};
+        reportHistory.set(savedReport.key,[savedReport,...(reportHistory.get(savedReport.key)||[])].slice(0,10));
+        renderReports(savedReport.key);
         savingReport=undefined;
         if (reportDrafts.get(savedReport.key)?.trim()===savedReport.description) reportDrafts.delete(savedReport.key);
       }
@@ -3783,7 +3887,75 @@ function conversationCitation(label,target) {
   by("browserIssue").onclick = () => publishedPreview ? post("openIssue",{expectedUrl:publishedPreview}) :
     post("openReviewedIssueForm",{conversationKey:reportingKey,previewId:reviewedReportId});
   let reportingKey = "", lastProblem = "", lastIssueUrl = "", reportingEnabled = false, draftRepository, publishedPreview, reviewedReportId;
-  const reportDrafts=new Map();
+  const reportDrafts=new Map(), reportHistory=new Map();
+  let localMessages=[], included=[], previewText="", previewIndex=0;
+  const reportScope=by("reportScope"), reportFind=by("reportFind");
+  function findTranscript(step=0) {
+    const term=reportFind.value.toLowerCase(), text=previewText.toLowerCase(), panel=by("reportTranscriptText");
+    const hits=[];
+    if (term) for(let i=text.indexOf(term);i>=0;i=text.indexOf(term,i+term.length)) hits.push(i);
+    const n=hits.length;
+    by("reportHits").textContent=term && !n?"No matches":"";
+    by("reportPrev").disabled=by("reportNext").disabled=n<2;
+    if (!n) {panel.textContent=previewText;return;}
+    previewIndex=step?(previewIndex+n+step)%n:0;
+    by("reportHits").textContent=(previewIndex+1)+" of "+n;
+    const i=hits[previewIndex], mark=document.createElement("mark");
+    mark.textContent=previewText.slice(i,i+term.length);
+    panel.replaceChildren(previewText.slice(0,i),mark,previewText.slice(i+term.length));
+    mark.scrollIntoView({block:"nearest"});
+  }
+  by("reportPrev").onclick=()=>findTranscript(-1);
+  by("reportNext").onclick=()=>findTranscript(1);
+  reportFind.oninput=()=>findTranscript();
+  reportFind.onkeydown=e=>{
+    if (e.key==="Enter") {e.preventDefault();findTranscript(e.shiftKey?-1:1);}
+  };
+  by("reportDialog").addEventListener("keydown",event=>{
+    if (event.ctrlKey && event.key.toLowerCase()==="f" && !by("reportTranscriptPreview").hidden) {
+      event.preventDefault();by("reportTranscriptPreview").open=true;reportFind.focus();reportFind.select();
+    }
+  });
+  function selectTranscript() {
+    const mode=reportScope.value, picks=by("reportPicks"), n=localMessages.length;
+    picks.hidden=mode!=="pick";
+    by("reportRange").hidden=mode!=="range";
+    const from=by("reportFrom"),to=by("reportTo");
+    from.disabled=to.disabled=mode!=="range";
+    const start=from.valueAsNumber, end=to.valueAsNumber;
+    const last=Math.max(0,localMessages.findLastIndex(m=>m.role==="user"));
+    const chosen=new Set(Array.from(picks.querySelectorAll("input:checked"),input=>Number(input.value)));
+    included=localMessages.map((_,i)=>i).filter(i=>mode==="all" || (mode==="last" && i>=last) ||
+      (mode==="range" && from.validity.valid && to.validity.valid && i+1>=start && i+1<=end) ||
+      (mode==="pick" && chosen.has(i)));
+    previewText=JSON.stringify(included.map(i=>localMessages[i]),null,2);
+    by("reportTranscriptSize").textContent="Local transcript · "+included.length+" messages"+(mode==="all"?"":" of "+n)+" · "+
+      new TextEncoder().encode(previewText).length.toLocaleString()+" bytes of JSON";
+    findTranscript();reportChanges();
+  }
+  by("reportPicks").onchange=by("reportFrom").oninput=by("reportTo").oninput=selectTranscript;
+  reportScope.onchange=()=>{
+    if (reportScope.value==="pick" && !by("reportPicks").childElementCount)
+      by("reportPicks").replaceChildren(...localMessages.map((m,i)=>{
+        const row=document.createElement("label"), box=document.createElement("input");
+        box.type="checkbox";box.value=String(i);
+        row.append(box," "+(i+1)+" · "+m.role+" · "+m.text.slice(0,80));return row;
+      }));
+    selectTranscript();
+  };
+  function renderReports(key) {
+    const entries=reportHistory.get(key) || [];
+    by("reportHistory").hidden=!entries.length;
+    by("reportVersions").replaceChildren(...entries.map(entry=>{
+      const button=document.createElement("button");
+      button.type="button";
+      button.textContent="Open · "+entry.when+" · "+(entry.includeTranscript?"With conversation":"No conversation")+" · "+entry.description.slice(0,86);
+      button.title=entry.path;
+      button.onclick=()=>post("showReport",{conversationKey:reportingKey,previousPath:entry.path});
+      return button;
+    }));
+  }
+  by("reportRestore").onclick=()=>by("discardReportDescription").onclick();
   let savedReport,savingReport,transcriptTicket=0,transcriptRevision;
   const reportKey=()=>draftKey || reportingKey;
   function reportChanges() {
@@ -3791,7 +3963,11 @@ function conversationCitation(label,target) {
     const saved=savedReport?.key===key?savedReport:undefined;
     const changes=[];
     if (saved && saved.description!==description) changes.push("description");
-    if (saved && saved.includeTranscript!==by("includeTranscript").checked) changes.push("conversation text");
+    if (saved && (saved.includeTranscript!==by("includeTranscript").checked ||
+      (saved.includeTranscript && (saved.revision!==transcriptRevision || saved.selection!==included.join(","))))) changes.push("conversation text");
+    by("reportCompare").hidden=!saved || saved.description===description;
+    by("reportSavedText").textContent="Saved · "+(saved?.description || "");
+    by("reportCurrentText").textContent="Draft · "+description;
     const status=by("reportChanges");
     status.hidden=!saved;
     status.textContent=saved ? (changes.length?"Unsaved report changes · "+changes.join(", ")+". ":"")+
@@ -3815,11 +3991,19 @@ function conversationCitation(label,target) {
   function resetReportPreview() {
     transcriptTicket++;
     transcriptRevision=undefined;
+    previewText="";included=[];localMessages=[];
+    by("reportPicks").replaceChildren();reportScope.value="all";
+    by("reportRange").hidden=by("reportPicks").hidden=true;
+    by("reportFrom").disabled=by("reportTo").disabled=true;
+    by("reportHits").textContent="";
     by("includeTranscript").checked=false;
     by("reportTranscriptPreview").hidden=true;
     by("reportTranscriptText").textContent="";
   }
-  by("reportDialog").addEventListener("close",resetReportPreview);
+  by("reportDialog").addEventListener("close",()=>{
+    resetReportPreview();reportFind.value="";
+    by("reportHistory").open=by("reportCompare").open=false;
+  });
   by("includeTranscript").onchange=()=>{
     const enabled=by("includeTranscript").checked;
     resetReportPreview();
@@ -3908,6 +4092,7 @@ function conversationCitation(label,target) {
     by("dismissReport").textContent = "Cancel";
     if (!by("saveLocalReport").disabled) reportStatus("");
     resetReportPreview();
+    renderReports(reportKey());
     by("description").value = reportDrafts.get(reportKey()) ?? (savedReport?.key===reportKey()?savedReport.description:"");
     reportChanges();
     by("localErrorDetails").hidden = !lastProblem;
@@ -3954,10 +4139,11 @@ function conversationCitation(label,target) {
     if (!description || by("saveLocalReport").hidden || by("saveLocalReport").disabled) return;
     const includeTranscript=by("includeTranscript").checked;
     if (includeTranscript && !transcriptRevision) return reportStatus("Wait for the local transcript preview or uncheck conversation text.");
-    savingReport={key:reportKey(),description,includeTranscript};
+    if (includeTranscript && !included.length) return reportStatus("Choose at least one message or uncheck conversation text.");
+    savingReport={key:reportKey(),description,includeTranscript,revision:transcriptRevision,selection:included.join(",")};
     by("saveLocalReport").disabled = by("reviewReportIssue").disabled = true;
     reportStatus("Saving local report…");
-    post("report", { description, includeTranscript,...(includeTranscript && {transcriptRevision}),
+    post("report", { description, includeTranscript,...(includeTranscript && {transcriptRevision,transcriptIndices:included}),
       conversationKey:reportingKey, reviewIssue:!!editor && e.submitter?.id === "reviewReportIssue" });
   };
   by("sessions").onchange = (e) => {
@@ -4186,6 +4372,51 @@ function workflowUI(by,post) {
   let baseTicket=0,baseTimer,expectedBase,baseLoaded=false,treeSuffix,diffTicket=0,treeOpener;
   let lastSources, fileButtons=[], sourceText="", matches=[], currentMatch=0;
   const preview=by("treeSourceText"), needle=by("treeNeedle");
+  const positions=new Map(), allFiles=by("treeSearchAll");
+  let batch, batchId=0, batchTimer, arriving;
+  function indexPatches() {
+    clearTimeout(batchTimer);
+    batch=undefined;
+    const label=by("treeTotals");
+    label.textContent="";
+    if (!allFiles.checked || !needle.value) return;
+    const todo=fileButtons.slice(), found=new Set(), term=needle.value.toLowerCase();
+    let omitted=0;
+    label.textContent="Searching…";
+    function next() {
+      if (!by("treesDialog").open || !by("treeCreateForm").open) return;
+      const button=todo.shift();
+      if (!button) {
+        label.textContent=found.size+" of "+fileButtons.length+" files match"+(omitted?" · "+omitted+" incomplete":"");
+        by("treeEarlier").disabled=by("treeLater").disabled=!found.size && !matches.length;
+        return;
+      }
+      const [kind,path]=JSON.parse(button.dataset.change);
+      const ticket=batch.ticket="search-"+(++batchId);
+      batch.receive=m=>{
+        if (m.error || m.notice || m.truncated) omitted++;
+        if (m.diff?.toLowerCase().includes(term)) found.add(button);
+        next();
+      };
+      post("treeSourceDiff",{kind,path,ticket});
+    }
+    batch={found};
+    batchTimer=setTimeout(next,220);
+  }
+  function stepMatch(direction) {
+    const next=currentMatch+direction;
+    if (batch?.found.size && (next<0 || next>=matches.length)) {
+      const index=fileButtons.indexOf(treeOpener), count=fileButtons.length;
+      for(let i=1;i<count;i++) {
+        const button=fileButtons[(index+i*direction+count)%count];
+        if (batch.found.has(button)) {
+          arriving=direction;
+          button.click();needle.focus();return;
+        }
+      }
+    }
+    focusMatch(next);
+  }
   function navigateFile(direction) {
     const next=fileButtons[fileButtons.indexOf(treeOpener)+direction];
     if (next) next.click();
@@ -4196,7 +4427,7 @@ function workflowUI(by,post) {
     const n=matches.length;
     currentMatch=n?(index+n)%n:0;
     by("treeHits").textContent=needle.value?(n?currentMatch+1+" of "+n:"No matches"):"";
-    by("treeEarlier").disabled=by("treeLater").disabled=!n;
+    by("treeEarlier").disabled=by("treeLater").disabled=!n && !batch?.found.size;
     if (!n) {preview.textContent=sourceText;return;}
     const start=matches[currentMatch], end=start+needle.value.length;
     const mark=document.createElement("mark");
@@ -4212,9 +4443,11 @@ function workflowUI(by,post) {
     }
     focusMatch(0);
   }
-  needle.oninput=searchDiff;
-  click("treeEarlier",()=>focusMatch(currentMatch-1));
-  click("treeLater",()=>focusMatch(currentMatch+1));
+  needle.oninput=()=>{arriving=undefined;positions.clear();indexPatches();searchDiff();};
+  allFiles.onchange=()=>{indexPatches();focusMatch(currentMatch);};
+  click("treeEarlier",()=>stepMatch(-1));
+  click("treeLater",()=>stepMatch(1));
+  click("treeEditFilter",()=>{showSourceList();by("treePath").focus();});
   click("treeFind",()=>{
     by("treeSearch").hidden=false;
     needle.focus();needle.select();
@@ -4223,14 +4456,14 @@ function workflowUI(by,post) {
     const top=preview.scrollTop;
     by("treeSearch").hidden=true;
     needle.value="";
-    searchDiff();
+    needle.oninput();
     preview.scrollTop=top;preview.focus({preventScroll:true});
   });
   by("treesDialog").addEventListener("keydown",event=>{
     if (by("treeSources").hidden || by("treeSourcePreview").hidden) return;
     if (event.ctrlKey && event.key.toLowerCase()==="f") by("treeFind").click();
     else if (event.key==="Escape" && !by("treeSearch").hidden) by("treeEndFind").click();
-    else if (event.target===needle && event.key==="Enter") focusMatch(currentMatch+(event.shiftKey?-1:1));
+    else if (event.target===needle && event.key==="Enter") stepMatch(event.shiftKey?-1:1);
     else if (event.altKey && ["ArrowRight","ArrowLeft"].includes(event.key)) navigateFile(event.key==="ArrowLeft"?-1:1);
     else return;
     event.preventDefault();event.stopPropagation();
@@ -4241,7 +4474,9 @@ function workflowUI(by,post) {
   });
   click("treeRecheck",refreshTreeChanges);
   function showSourceList() {
-    diffTicket++;
+    diffTicket++;batch=arriving=undefined;clearTimeout(batchTimer);positions.clear();
+    by("treeTotals").textContent="";
+    allFiles.checked=false;
     by("treeSearch").hidden=true;
     by("treeFilter").hidden=false;
     needle.value="";sourceText="";
@@ -4299,7 +4534,9 @@ function workflowUI(by,post) {
         button.dataset.change=JSON.stringify([kind,path]);
         fileButtons.push(button);
         button.onclick=()=>{
+          if (treeOpener && sourceText) positions.set(treeOpener,{text:sourceText,query:needle.value,match:currentMatch,top:preview.scrollTop});
           treeOpener=button;
+          by("treeEditFilter").textContent=[term && "Path · "+term,type,fileButtons.length+" of "+total,"Edit filters"].filter(Boolean).join(" · ");
           list.hidden=true;
           by("treeSourcePreview").hidden=false;
           const position=fileButtons.indexOf(button);
@@ -4414,17 +4651,92 @@ function workflowUI(by,post) {
     open("treesDialog");
     post("trees");
   });
-  let requestedPath, rulesTicket=0;
+  let requestedPath, rulesTicket=0, pinnedRules, currentRules;
+  const recentRules=new Map(), ruleQuery=by("ruleFind");
+  const sourceKey=source=>JSON.stringify([source.kind,source.scope,source.path]);
+  function compareRules() {
+    const panel=by("ruleComparison");
+    panel.replaceChildren();
+    by("rulePin").disabled=!currentRules || !!currentRules.error;
+    by("rulePin").textContent=pinnedRules?"Unpin lookup":"Pin lookup";
+    if (!currentRules) return;
+    if (pinnedRules) panel.append("Compared with "+(pinnedRules.lookup?.name || "current conversation"));
+    const sources=currentRules.sources;
+    sources.forEach((source,index)=>{
+      const label=by("ruleSources").children[index].querySelector("summary");
+      if (!label) return;
+      const previous=pinnedRules?.sources.find(s=>sourceKey(s)===sourceKey(source));
+      const change=!pinnedRules?"":!previous?"Added":previous.text===source.text?"Shared":"Changed";
+      label.textContent=[change,source.truncated?"Preview included portion":"Preview instructions"].filter(Boolean).join(" · ");
+    });
+    pinnedRules?.sources.forEach((source,i)=>{
+      const other=sources.find(s=>sourceKey(s)===sourceKey(source));
+      if (other && source.text===other.text) return;
+      const item=document.createElement("details"), title=document.createElement("summary"), pre=document.createElement("pre");
+      title.textContent=(other?"Earlier":"Removed")+" · "+(i+1)+" · "+source.path;
+      pre.textContent=source.text || "Text unavailable";
+      item.append(title,pre);panel.append(item);
+    });
+  }
+  function showRules(m) {
+    if (pinnedRules?.folder!==m?.folder && m) pinnedRules=undefined;
+    currentRules=m?.error?undefined:m;
+    const select=by("ruleRecent");
+    if (m?.folder) {
+      let paths=recentRules.get(m.folder)||[];
+      if (m.lookup?.exists) {
+        paths=[m.lookup.name,...paths.filter(path=>path!==m.lookup.name)].slice(0,8);
+        recentRules.set(m.folder,paths);
+      }
+      select.replaceChildren(new Option("Recent lookups…",""),new Option("Current conversation","0"),...paths.map((path,i)=>new Option(path,String(i+1))));
+      select.onchange=()=>{if (select.value) inspectPath(paths[Number(select.value)-1] || "");};
+    }
+    const blocked=m?.lookup?.blocked;
+    by("ruleInspect").hidden=!blocked;
+    if (blocked) {
+      by("ruleInspect").textContent="Inspect file · "+blocked;
+      by("ruleInspect").onclick=()=>inspectPath(blocked);
+    }
+    compareRules();findRule();
+  }
+  function inspectPath(path) {by("rulesPath").value=path;loadRules();}
+  let ruleHit=0;
+  function findRule(step=0) {
+    const term=ruleQuery.value.toLowerCase(), hits=[];
+    for(const pre of by("ruleSources").querySelectorAll("pre")) {
+      const original=pre.textContent, text=original.toLowerCase();
+      if (pre.firstElementChild) pre.textContent=original;
+      if (term) for(let i=text.indexOf(term);i>=0;i=text.indexOf(term,i+term.length)) hits.push({pre,i,original});
+    }
+    const count=hits.length;
+    ruleHit=step && count?(ruleHit+step+count)%count:0;
+    by("rulePrev").disabled=by("ruleNext").disabled=count<2;
+    by("ruleCount").textContent=term?(count?(ruleHit+1)+" of "+count:"No matches"):"";
+    if (!count) return;
+    const {pre,i,original}=hits[ruleHit], mark=document.createElement("mark");
+    mark.textContent=original.slice(i,i+term.length);
+    pre.parentElement.open=true;
+    pre.replaceChildren(original.slice(0,i),mark,original.slice(i+term.length));
+    mark.scrollIntoView({block:"nearest"});
+  }
+  click("rulePrev",()=>findRule(-1));click("ruleNext",()=>findRule(1));
+  click("rulePin",()=>{pinnedRules=pinnedRules?undefined:currentRules;compareRules();});
+  ruleQuery.oninput=()=>findRule();
+  by("rulesDialog").addEventListener("keydown",event=>{
+    if (event.ctrlKey && event.key.toLowerCase()==="f") {event.preventDefault();ruleQuery.focus();ruleQuery.select();}
+    else if (event.target===ruleQuery && event.key==="Enter") {event.preventDefault();findRule(event.shiftKey?-1:1);}
+  });
+  by("rulesDialog").addEventListener("close",()=>{pinnedRules=currentRules=undefined;ruleQuery.value="";by("ruleRecent").replaceChildren();});
     by("rulesPath").oninput=()=>{
       ++rulesTicket;
       requestedPath=undefined;
-      by("ruleSources").replaceChildren();
+      by("ruleSources").replaceChildren();showRules();
       if (by("rulesScope")) by("rulesScope").hidden=true;
       by("rulesDialog").querySelector("[role=status]").textContent="Path changed. Press Enter to inspect this path.";
     };
     by("rulesPath").onkeydown=e=>{if (e.key==="Enter" && !e.isComposing) {e.preventDefault();loadRules();}};
   function loadRules() {
-    by("ruleSources").replaceChildren();
+    by("ruleSources").replaceChildren();showRules();
     if (by("rulesFolder")) by("rulesFolder").hidden=true;
     by("rulesDialog").querySelector("[role=status]").textContent="Loading instructions…";
     requestedPath=by("rulesPath").value.trim();
@@ -4459,7 +4771,7 @@ function workflowUI(by,post) {
       if (!by("rulesDialog").open || (m.rulesTicket!==undefined && m.rulesTicket!==rulesTicket) || (m.inspectedPath!==undefined && m.inspectedPath!==requestedPath)) return;
       const caption=by("rulesScope");
       if (caption) {
-        caption.textContent=m.lookup ? m.lookup.name+(m.lookup.exists?" · Exists":" · Missing · Inherits from "+(m.lookup.parent==="."?"workspace root":m.lookup.parent)) : requestedPath ? "For "+requestedPath : "For current conversation";
+        caption.textContent=m.lookup ? m.lookup.name+(m.lookup.blocked?" · Blocked by file "+m.lookup.blocked:m.lookup.exists?" · Exists":" · Missing · Inherits from "+(m.lookup.parent==="."?"workspace root":m.lookup.parent)) : requestedPath ? "For "+requestedPath : "For current conversation";
         caption.hidden=false;
       }
       if (m.folder && by("rulesFolder")) {
@@ -4489,11 +4801,19 @@ function workflowUI(by,post) {
           }
         return item;
       }));
+      showRules(m);
       by("rulesDialog").querySelector("[role=status]").textContent=m.error || (m.truncated?"Instruction budget reached.":m.sources.length?"":"No instructions apply to this path.");
     } else if (m.type==="treeSourceResult") {
+      if (batch?.ticket && m.ticket===batch.ticket) {batch.receive(m);return;}
       if (!by("treesDialog").open || !by("treeCreateForm").open || m.ticket!==diffTicket) return;
       sourceText=m.error || m.notice || m.diff+(m.truncated ? "\n… Preview truncated." : "");
       preview.scrollTop=0;searchDiff();
+      const last=positions.get(treeOpener);
+      if (arriving) focusMatch(arriving<0?matches.length-1:0);
+      else if (last && last.query===needle.value && last.text===sourceText) {
+        focusMatch(last.match);preview.scrollTop=last.top;
+      }
+      arriving=undefined;
     } else if (m.type==="treeBaseResult") {
       if (!by("treesDialog").open || !by("treeCreateForm").open || m.ticket!==baseTicket) return;
       by("treeRefreshChanges").disabled=false;
