@@ -466,8 +466,11 @@ module.exports = async function verifyRepositoryReview(executablePath) {
         await page.locator("#attachmentSourceStatus").filter({hasText:"Git diff changed"}).waitFor();
         await page.locator("#compareAttachment").click();
         await page.locator("#attachmentCurrentText").filter({hasText:"+Evening low tide at the pier"}).waitFor();
+        const preview=await page.locator("#attachmentText").evaluateHandle(el=>el.firstChild);
         await page.locator("#keepAttachment").click();
         await page.locator("#attachmentSourceStatus").filter({hasText:"Original kept"}).waitFor();
+        assert.ok(await preview.evaluate(node=>node.isConnected),"Keep should preserve the reviewed snapshot without clearing and reloading it");
+        await preview.dispose();
       } else await page.locator("#attachmentSourceStatus").filter({hasText:"Matches current Git change"}).waitFor();
       await page.keyboard.press("Escape");
     }

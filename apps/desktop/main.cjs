@@ -2312,7 +2312,7 @@ async function initialize() {
         let current;
         if (diff) {
           const root=diff.subfolder ? await diffRepositoryRoot(folder,diff.subfolder) : folder;
-          const result=await readProjectDiff(root,diff.kind,diff.path,undefined,{complete:true});
+          const result=await readProjectDiff(root,diff.kind,diff.path,undefined,{complete:true,workingLines:false});
           if (diff.subfolder) await diffRepositoryRoot(folder,diff.subfolder);
           const hunk=matchProjectHunk(result,item.text.slice(item.text.indexOf("\n")+1));
           current=diffSnapshot(entry,diff,hunk);

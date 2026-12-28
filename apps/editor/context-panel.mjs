@@ -451,7 +451,8 @@ export function contextPanel(api,getEngine,post) {
       const resolution={resolvedId:id,resolvedRequest:request};
       try {
         if (message.keep===true) {
-          await replace(new Map(attachments).set(id,{...item,keptRevision:revision}),undefined,resolution);
+          await replace(new Map(attachments).set(id,{...item,keptRevision:revision}),undefined,
+            {...resolution,keptRevision:revision});
         } else {
           // Snapshot IDs are immutable, including IDs held by a failed send.
           const replacementId=randomUUID(), next=new Map();
