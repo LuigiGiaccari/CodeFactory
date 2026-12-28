@@ -56,7 +56,7 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   await input.fill("examples/"+name+"#L42-L46");
   await target.filter({hasText:"Line 46 in examples/"+name}).waitFor();
   assert.equal(await target.count(),5);
-  assert.equal(await options.first().locator("strong small").innerText(),":42-46");
+  assert.equal(await options.first().locator("strong small").innerText(),"L42–46");
   await input.fill("examples/"+name+":8097-8123");
   await page.locator("#quickClamp").click();
   await target.filter({hasText:"Line 8100 in examples/"+name}).waitFor();
