@@ -23,13 +23,14 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   outside.onclick=()=>{sameRow.checked=false;search.oninput();search.focus();};
   const allowWords=()=>!["turn","work"].includes(match.value);
   const positions=new Map();
-  const workOffer=by("projectSearchWork");
+  const workOffer=by("projectSearchWork"), suggestions=by("projectSuggestions");
   const rowOption=()=>allowWords() && words.checked && /\s/.test(search.value.trim());
   const flags=()=>({matchIn:match.value,wholeWord:whole.checked,allWords:words.checked && allowWords(),sameRow:rowOption() && sameRow.checked,
     ...(activeSearch && {archivedOnly:true})});
   const searchOptions=()=>({query:search.value.trim(),flags:flags()});
   function resetChoices() {
     outside.hidden=archive.hidden=allFolders.hidden=true;
+    suggestions.replaceChildren();
     archiveBack.hidden=!activeSearch;
     source.value=activeSearch ? "archived" : "active";
     match.hidden=source.hidden=!search.value.trim();
@@ -432,7 +433,9 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
           if (chat.index === undefined) {
             button.firstChild.replaceChildren();
             button.firstChild.append(kind+" · ");
-            navigation.matchText(button.firstChild,chat.snippet,options);
+            button.firstChild.classList.add("project-title-hit");
+            const prefix=chat.snippet.prefix;
+            navigation.matchText(button.firstChild,{...chat.snippet,prefix:prefix.length>10 ? "…"+prefix.slice(-10) : prefix},options);
           }
           else {
             const snippet = document.createElement("span");
@@ -466,6 +469,42 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
         filterToggle.onclick();
       summary.hidden=!query || count<6 && !descriptors.some(Boolean);
       workOffer.hidden=true;
+      // Preserve the original query until the user applies a suggestion.
+      // Avoid replacing a continuation cursor with a speculative search.
+      async function suggest(label,text,changes={}) {
+        if (text.length>256) return;
+        const alternate=await api.searchProject(project.id,text,scope,undefined,{...flags(),...changes}).catch(()=>null);
+        if (!alternate || ticket!==historyRequest) return;
+        const hits=navigation.matchCount(alternate.rows);
+        if (!hits) return;
+        const action=document.createElement("button");
+        action.type="button";
+        action.className="side-small";
+        action.textContent=label+" · "+hits+(alternate.truncated ? "+" : "")+
+          (changes.sameRow ? hits===1 ? " row" : " rows" : hits===1 ? " match" : " matches");
+        action.onclick=()=>{
+          search.value=text;
+          if (changes.wholeWord) whole.checked=true;
+          if (changes.matchIn) match.value=changes.matchIn;
+          search.oninput();
+          search.focus();
+        };
+        suggestions.append(action);
+      }
+      if (!continuation && !append && options.flags.sameRow && !query.includes('"')) {
+        const bound=query.replace(/(\S+)\s+(\d+)$/u,'"$1 $2"');
+        if (bound!==query) await suggest("Keep "+bound.slice(bound.indexOf('"'))+" together",bound,{sameRow:true,wholeWord:true});
+        if (ticket!==historyRequest) return;
+      }
+      if (empty && /\s{2,}/.test(query)) {
+        const compact=query.replace(/\s+/g," ");
+        await suggest("Use single spaces in “"+compact+"”",compact);
+        if (ticket!==historyRequest) return;
+      }
+      if (empty && match.value==="all" && !options.flags.allWords && /\s/.test(query) && !suggestions.childElementCount) {
+        await suggest("Same turn",query,{matchIn:"turn"});
+        if (ticket!==historyRequest) return;
+      }
       if (empty && !activeSearch && match.value==="all" && !options.flags.sameRow && !options.flags.allWords) {
         const commands=await api.searchProject(project.id,query,scope,undefined,{...flags(),matchIn:"work"});
         if (ticket!==historyRequest) return;

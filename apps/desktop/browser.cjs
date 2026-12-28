@@ -469,9 +469,10 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     }
     if (!snapshot || snapshot.token !== request?.token) throw Error("Select the preview area again.");
     if (request.action === "cancel") { snapshot = undefined; return; }
-    if (request.action !== "stage") throw Error("Unknown annotation action.");
+    if (request.action !== "stage" && request.action !== "text") throw Error("Unknown annotation action.");
     const {image,size,attach,viewport,zoom} = snapshot;
-    const rect = annotationRegion(request.rect,size);
+    const textOnly=request.action==="text";
+    const rect = annotationRegion(textOnly && !request.rect ? {x:0,y:0,...size} : request.rect,size);
     const comment = typeof request.comment === "string" && request.comment.trim();
     if (!comment || comment.length > 1000) throw Error("Add a comment of up to 1000 characters.");
     const x = Math.floor(rect.x * viewport.width / size.width), y = Math.floor(rect.y * viewport.height / size.height);
@@ -482,8 +483,18 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     const current = snapshot;
     current.saving = true;
     try {
-      await attach(image.crop(rect).toPNG(), caption);
-      if (snapshot === current) snapshot = undefined;
+      const bytes=textOnly ? undefined : image.crop(rect).toPNG();
+      const description=textOnly && !request.rect ? comment : caption;
+      const id=await (current.id ? attach(bytes,description,current.id) : attach(bytes,description));
+      if (snapshot===current) {
+        snapshot=undefined;
+        // A fresh capability allows only the latest local capture to be edited.
+        if (typeof id==="string" && !textOnly) {
+          const token=require("node:crypto").randomUUID();
+          snapshot={...current,saving:false,id,token};
+          return {id,token};
+        }
+      }
     } finally { current.saving = false; }
   }
   function dispose() {

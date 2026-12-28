@@ -539,6 +539,20 @@ body.side-collapsed #workspaceSidebar { display:none }
 .schedule-field-issue { display:block; font:500 var(--type-meta) var(--ui); color:var(--review-error); overflow-wrap:anywhere }
 #workspaceScheduleFields input[aria-invalid=true], #scheduleForm input[aria-invalid=true] { border-color:var(--review-error) }
 #workspaceScheduleBody { position:relative; overflow:auto; min-height:0; scroll-padding:6px; padding-inline:5px; margin-inline:-5px; overscroll-behavior:contain }
+#workspaceScheduleBody:has(#workspaceScheduleForm:not([hidden])) { scroll-padding-bottom:5rem }
+#workspaceScheduleForm .schedule-edit-actions {
+  position:sticky; bottom:0; z-index:1; background:var(--surface); padding:8px 0 2px; border-top:1px solid var(--side-edge);
+}
+#scheduleDrafts { padding:8px 0; border-top:1px solid var(--side-edge) }
+#scheduleDrafts>div { max-height:26vh; overflow:auto }
+#scheduleDrafts>div>div,#scheduleOpenGroup:not([hidden]) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-block:6px }
+#scheduleDrafts span { flex:1 1 11rem; overflow-wrap:anywhere }
+#scheduleDrafts small,#scheduleOpenGroup small { color:var(--secondary) }
+#scheduleDrafts small { display:block }
+#workspaceScheduleList .schedule-pick { display:flex; align-items:center; gap:5px; font-size:var(--type-meta) }
+#workspaceScheduleList .schedule-pick input { min-height:auto; width:auto; margin:0 }
+#workspaceScheduleList mark { background:var(--accent); color:var(--on-accent) }
+#workspaceScheduleList .schedule-prompt.with-hits:not(.expanded) { display:block; white-space:normal }
 @media (max-height:620px) {
   #workspaceSchedulesDialog { padding-block:9px }
   #workspaceScheduleBody #workspaceScheduleNew { min-height:30px; padding-block:4px }
@@ -959,7 +973,9 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 }
 #fileTextResults .file-text-match:has(:checked) { background:var(--side-selected); border-radius:4px }
 .file-text-match button { min-width:0 }
-.file-text-match[data-queued]::after { content:"Queued · check to move"; grid-column:2; color:var(--accent); font-size:var(--type-meta) }
+.file-text-match[data-queued]::after { content:"Queued · check to review"; grid-column:2; color:var(--accent); font-size:var(--type-meta) }
+.file-text-match[data-issue]::after { content:attr(data-issue) " · check to review"; color:var(--warning, var(--text)) }
+.file-text-match[data-covered]:not([data-queued])::after { content:"In draft"; grid-column:2; color:var(--accent); font-size:var(--type-meta) }
 #fileTextReview summary { cursor:pointer; color:var(--accent) }
 #fileTextBatch:not([hidden]) { display:flex; gap:6px 10px; align-items:center; flex-wrap:wrap; padding-top:10px; margin-top:6px; border-top:1px solid var(--side-edge); font:500 var(--type-control) var(--ui) }
 #fileTextSelection { color:var(--accent); font-variant-numeric:tabular-nums }
@@ -1264,6 +1280,15 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #reviewPatchPath { max-width:15rem }
 .review-search label[hidden] { display:none }
 #reviewLogQuery { min-width:7rem }
+#reviewCopyMenu { max-width:min(28rem,90vw); position-area:block-end span-inline-start; position-try-fallbacks:flip-block,flip-inline,flip-block flip-inline }
+#reviewCopyMenu button { white-space:normal; overflow-wrap:anywhere; text-align:left }
+#reviewPreviewDialog:has(#reviewPreviewEvidence[open]) { width:min(55rem,96vw); height:min(47rem,calc(100dvh - 26px)) }
+#reviewPair { display:flex; flex:1; min-width:min(10rem,100%); gap:5px; flex-wrap:wrap }
+#reviewPair:has(#reviewReplacement:not([hidden])) { flex-basis:100% }
+#reviewPair label { flex:1; min-width:min(12rem,100%) }
+#reviewPair input { width:100%; min-width:6rem }
+#reviewPreviewEvidence[open] #reviewPreviewOutput { max-height:28dvh; overflow:auto }
+#reviewPreviewEvidence[open] .review-search { position:sticky; top:-14px; background:var(--field); z-index:1; padding-block:4px }
 #reviewLogOptions { display:none }
 @media(max-height:680px) {
   #reviewLogOptions { display:block }
@@ -1435,7 +1460,8 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 .command-stream-hits summary { cursor:pointer }
 #workspaceSidebar #sideSessionList .command-stream-hits button { display:block; white-space:normal; overflow-wrap:anywhere; text-align:left }
 #workspaceSidebar .exchange-speaker { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-#workspaceSidebar button:focus-visible .exchange-speaker { white-space:normal }
+#workspaceSidebar button:focus-visible .exchange-speaker, #workspaceSidebar .exchange-speaker.exchange-table { white-space:normal }
+#projectContents #projectChats .project-title-hit { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; white-space:normal; overflow-wrap:anywhere; line-height:1.35 }
 #workspaceSidebar #sideSessionList .side-match:has(.exchange-speaker) { white-space:normal; max-width:100%; min-width:0 }
 .shared-excerpt-link { display:none }
 .side-match.shared-excerpt:not(.side-match-heading,[aria-current],:focus-visible) {
@@ -2008,7 +2034,13 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
   & #diffProgress .diff-review-actions { flex-basis:auto }
 }
 #sideSelectionStatus { overflow-wrap:anywhere }
-#sideCsvTable { max-height:41vh; width:100%; overflow:auto; flex:none }
+#sideCsvTable { max-height:41vh; width:100%; overflow:auto; flex:0 1 auto; min-height:80px }
+#fileReader #sidePreviewPane:has(#sideCsvTable:not([hidden])) .side-code-preview { min-height:48px; flex:1 1 7rem }
+#sideCsvTools { max-width:100%; flex:none }
+#sideCsvTools #sideCsvStatus:not(:empty) { color:var(--accent); font-weight:500 }
+#sideCsvTools #sideCsvInclude[open] pre { max-height:min(65px,8vh) }
+#sideCsvIssue:not(:empty) { flex-basis:100% }
+#sideCsvTools label { display:inline-flex; align-items:center; gap:4px }
 #sideCsvTable table { border-collapse:collapse; font:var(--type-code) var(--mono) }
 #sideCsvTable th { position:sticky; top:0; background:var(--field); text-align:left }
 #sideCsvTable :is(th,td) { white-space:pre; border:1px solid var(--side-edge); padding:3px 8px }
@@ -2297,7 +2329,16 @@ body.compact-diff #workspaceSidebar { display:none }
 #annotationDialog { max-width:min(90vw,850px); max-height:90vh; overflow:auto }
 #annotationCanvas { display:block; max-width:100%; max-height:46vh; width:auto; height:auto; cursor:crosshair; touch-action:none }
 #annotationComment { display:block; box-sizing:border-box; width:100%; margin:.35rem 0 }
+.attachment-part-comparison { max-height:9rem; max-width:60vw; overflow:auto }
+#annotationTools { display:flex; flex-wrap:wrap; align-items:center; gap:4px; font-size:var(--type-meta) }
+#sideBrowserPane:has(#annotatePreview:disabled) #annotationTools .annotation-warning,
+#annotationTools:has(#editAnnotation[hidden]):is(:root:not([data-image-warning]) *) { display:none }
+#annotationTools .annotation-warning { flex:1 1 11rem; color:var(--secondary) }
 #annotationRegion, #annotationHelp { font-size:.85rem }
+:root:not([data-image-warning]) .annotation-warning { display:none }
+.annotation-warning { font-size:var(--type-meta); white-space:normal }
+#annotationCrop > div { max-height:16vh; max-width:min(76vw,700px); overflow:auto; background:var(--side-selected) }
+#annotationPixels { display:block }
 #sideDivider {
   position:fixed; z-index:2; left:var(--side-width); top:0; bottom:0; width:12px;
   transform:translateX(-50%); touch-action:none; cursor:col-resize;
@@ -2476,6 +2517,13 @@ body.compact-diff #workspaceSidebar { display:none }
 
 #draftDecisions > div { display:flex; gap:8px; align-items:center; padding:8px 0; border-top:1px solid var(--side-edge) }
 #draftDecisions span { flex:1; overflow-wrap:anywhere }
+#draftDecisions details { max-width:55%; overflow-wrap:anywhere }
+#draftDecisions details pre { margin:4px 0; white-space:pre-wrap; font:inherit; max-height:15vh; overflow:auto }
+#draftDecisions summary, #filingReceipt summary { color:var(--accent); cursor:pointer }
+#draftAttachmentComparison mark { color:var(--text); background:color-mix(in srgb,var(--accent) 25%,var(--field)); font-weight:700 }
+#draftsList button.draft-pending { grid-column:1/-1; display:block; font-size:var(--type-meta); color:var(--accent) }
+#draftsList li.draft-group-member { border-inline-start:3px solid var(--accent) }
+#mixModeLabel input { width:auto }
 #draftDestinations, #draftCompare { width:min(45rem,90vw); max-width:90vw }
 #draftDecisions { max-height:50dvh; overflow:auto }
 #draftCopies { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr)); gap:12px }
@@ -2682,6 +2730,12 @@ body.compact-diff #workspaceSidebar { display:none }
 #sectionCandidates label:hover { background:var(--hover) }
 #sectionCandidates small { display:block; color:var(--secondary) }
 #sectionChatSearch { margin-top:10px }
+#sectionChats .workspace-filter-actions { flex-wrap:wrap }
+#sectionChats select { width:auto; max-width:100% }
+#filingReceipt { max-height:11rem; overflow:auto }
+#filingReceipt ul { margin-block:6px; padding-left:1rem }
+#undoReturned { white-space:normal; overflow-wrap:anywhere; max-height:6rem; overflow:auto; text-align:left }
+#returnedDetails ul { margin-block:3px; max-height:7rem; overflow:auto; overflow-wrap:anywhere; padding-left:1rem }
 #filingNotice { padding:8px; overflow-wrap:anywhere; font-size:var(--type-meta); background:var(--side-selected) }
 
 #draftCompare ::highlight(draft-current) { background:var(--accent); color:var(--on-accent) }

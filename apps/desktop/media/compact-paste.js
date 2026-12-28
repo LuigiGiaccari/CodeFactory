@@ -87,7 +87,7 @@ function pasteReferences(prompt,list,ink,summary) {
     active={mark,row};
     mark.classList.add("active");
     row.classList.add("active");
-    summary.textContent=mark.textContent+" · "+row.querySelector(".paste-count").textContent+" · "+row.querySelector(".paste-name").textContent;
+    summary.textContent=mark.textContent+" · "+row.querySelector(".paste-count").textContent+" · "+row.querySelector(".paste-name").textContent+(mark.title ? " · "+mark.title : "");
   }
   function scroll() {
     if (ink.hidden) return;
@@ -147,7 +147,8 @@ function pasteReferences(prompt,list,ink,summary) {
       ink.append(display.slice(at,block.start),mark);
       at=block.start+block.label.length;
       mark.toggleAttribute("data-caret",at===prompt.selectionStart);
-      run.push({mark,title:block.title});
+      if (block.matchedLine) mark.title=block.matchedLine;
+      run.push({mark,title:block.reference || block.title});
       if (blocks[i+1]?.start!==at) {
         if (at===display.length || display[at]==="\n") tails.push(run);
         run=[];
@@ -166,7 +167,7 @@ function compactPasteControls(prompt,list,status,by) {
   const limit=prompt.maxLength;
   const removal=by("removedPaste"), removalStatus=by("removedPasteStatus"), undo=by("undoPasteRemoval");
   const editor=by("editPasteDialog"), editText=by("editPasteText"), saveEdit=by("savePasteEdit");
-  let editing, undoReplacement;
+  let editing, undoReplacement, redoQuote;
   let showSource, refreshQuote;
   let display=prompt.value, blocks=[], sequence=0, editRange, removed, undoOnKey=false;
   const end=block=>block.start+block.label.length;
@@ -193,6 +194,7 @@ function compactPasteControls(prompt,list,status,by) {
       number.className="paste-number";
       number.textContent=block.label;
       name.className="paste-name";
+      if (block.matchedLine) summary.title=block.matchedLine;
       name.textContent=block.reference ? "Quote · "+block.reference : block.title;
       count.className="paste-count";
       count.textContent=block.lines+" · "+block.count;
@@ -256,6 +258,7 @@ function compactPasteControls(prompt,list,status,by) {
             return;
           }
           const updated=blockFor(raw,block.start,block.id,block.sourceIndex,block.reference);
+          updated.matchedLine=block.matchedLine;
           replace(block.start,end(block),updated.label,updated);
           const item=list.querySelector('[data-paste-id="'+block.id+'"]');
           if (item) {item.open=true;item.lastElementChild.focus();}
@@ -661,17 +664,30 @@ function compactPasteControls(prompt,list,status,by) {
     draw(); lengthLimit();
     prompt.dispatchEvent(new Event("input",{bubbles:true}));
   }
-  function addQuote(excerpt,index,reference) {
+  function addQuote(excerpt,index,reference,historyEdit,matchedLine) {
     if (!excerpt || prompt.readOnly || prompt.disabled) return;
     // Keep separators inside the removable block. Removing it restores the exact original draft.
     const draft=text();
-    const raw=(draft ? "\n\n" : "")+excerpt.replace(/^/gm,"> ")+"\n";
+    const at=historyEdit ? prompt.selectionStart : display.length;
+    const raw=(at ? "\n\n" : "")+excerpt.replace(/^/gm,"> ")+"\n";
     if (draft.length+raw.length>limit) {
       status.textContent="Select less text to keep the draft within "+limit.toLocaleString()+" characters.";
       return;
     }
-    const block=blockFor(raw,display.length,undefined,index,reference);
-    replace(display.length,display.length,block.label,block);
+    const block=blockFor(raw,at,undefined,index,reference);
+    block.matchedLine=matchedLine;
+    const saved=historyEdit && metadata(), offsets=historyEdit?.links.offsets();
+    replace(at,at,block.label,block);
+    if (historyEdit) {
+      by("undoRecallInsert").hidden=false;
+      undoReplacement=()=>{
+        restore(draft,saved);
+        historyEdit.links.restoreOffsets(offsets);
+        prompt.dispatchEvent(new Event("input",{bubbles:true}));
+        redoQuote=()=>addQuote(excerpt,index,reference,historyEdit);
+        return {start:at,end:at,scroll:historyEdit.scroll};
+      };
+    }
     prompt.focus();
   }
   function enableQuotes(chat,goTo,bookmarks) {
@@ -713,7 +729,7 @@ function compactPasteControls(prompt,list,status,by) {
           const range=CSS.highlights.get("transcript-current")?.values().next().value;
           const article=range?.startContainer.parentElement?.closest("article[data-message-index]");
           if (result.dataset.cell || !article || Number(article.dataset.messageIndex)===source)
-            return addQuote(result.dataset.excerpt,source,result.dataset.reference);
+            return addQuote(result.dataset.excerpt,source,result.dataset.reference,undefined,result.dataset.matchedLine);
           const dialog=by("quoteTarget");
           const pair=[];
           function choice(button,where,index,text) {
@@ -851,7 +867,7 @@ function compactPasteControls(prompt,list,status,by) {
     return JSON.stringify({ranges:kept,removed:{...removed,at:sourceOffset(removed.at)}});
   }
   function restore(full,metadata) {
-    undoReplacement=undefined;
+    undoReplacement=redoQuote=undefined;
     by("undoRecallInsert").hidden=true;
     if (editor.open) editor.close();
     let saved;
@@ -981,8 +997,9 @@ function compactPasteControls(prompt,list,status,by) {
   });
   // Apply a batch in one pass so unchanged references between edits keep
   // their IDs, original line endings, and positions in both representations.
-  function replaceMatches(matches,length,value,links,beforeEdit) {
+  function replaceMatches(matches,length,value,links,beforeEdit,format) {
     const full=text(), saved=metadata(), offsets=links?.offsets();
+    // Case-preserving replacements are length-stable for every occurrence.
     const delta=value.length-length;
     function shift(at,key="start",size=0) {
       let low=0, high=matches.length;
@@ -997,7 +1014,7 @@ function compactPasteControls(prompt,list,status,by) {
     }
     let from=0, result="";
     for (const {start} of matches) {
-      result+=display.slice(from,start)+value;
+      result+=display.slice(from,start)+(format ? format(display.slice(start,start+length)) : value);
       from=start+length;
     }
     for (const block of blocks) block.start=shift(block.start);
@@ -1017,8 +1034,14 @@ function compactPasteControls(prompt,list,status,by) {
     };
   }
   prompt.addEventListener("input",()=>{
-    undoReplacement=undefined;
+    undoReplacement=redoQuote=undefined;
     by("undoRecallInsert").hidden=true;
+  });
+  prompt.addEventListener("keydown",event=>{
+    if (!redoQuote || event.defaultPrevented || event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+    if (event.key.toLowerCase()!==(event.shiftKey ? "z" : "y")) return;
+    event.preventDefault();
+    redoQuote();
   });
   return {text,metadata,restore,selectSource,sourceOffset,selection,findEditable,findFolded,revealFolded,replaceMatches,enableQuotes,addQuote,
     canUndoReplacement:()=>!!undoReplacement,undoReplacement:()=>undoReplacement?.(),hasPastes:()=>blocks.length>0,

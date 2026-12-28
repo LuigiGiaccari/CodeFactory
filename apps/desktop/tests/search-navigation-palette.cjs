@@ -92,6 +92,13 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   assert.equal(await commands.getAttribute("aria-activedescendant"),"command-memoryLessons");
   await commands.press("ArrowUp");
   assert.equal(await commands.getAttribute("aria-activedescendant"),"command-rules");
+  await commands.fill("projects");
+  assert.equal(await commands.getAttribute("aria-activedescendant"),"command-browseProjects");
+  await commands.fill("/");
+  assert.equal(await list.getByRole("option").count(),0);
+  await commands.fill("search mesages");
+  await page.locator("#commandStatus").getByRole("button",{name:"Search messages",exact:true}).click();
+  assert.equal(await commands.getAttribute("aria-activedescendant"),"command-sideFilterToggle");
   await commands.fill("file");
   assert.match(await list.locator("#command-filesPlacement").evaluate(node=>node.closest('[role="group"]').querySelector('h3').textContent),/Settings/);
   assert.match(await list.locator("#command-attach").evaluate(node=>node.closest('[role="group"]').querySelector('h3').textContent),/Composer/);

@@ -131,14 +131,21 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
   const groups = [];
   query = query.trim();
   if (!query) return {groups,truncated:false};
-  function pattern(value) {
+  function pattern(value,whole=wholeWord) {
     const escape=value=>value.replace(/[.*+?^\$\{\}()|[\]\\]/g,"\\$&");
     const word="[\\p{L}\\p{M}\\p{N}_]";
     const term=exactNumbers ? value.split(/((?<![\p{L}\p{M}\p{N}_])\d+(?![\p{L}\p{M}\p{N}_]))/u).map((token,i)=>
       i%2 ? "(?<!"+word+")"+token+"(?!"+word+")" : escape(token)).join("") : escape(value);
-    return new RegExp(wholeWord ? "(?<!"+word+")"+term+"(?!"+word+")" : term,matchCase ? "u" : "iu");
+    return new RegExp(whole ? "(?<!"+word+")"+term+"(?!"+word+")" : term,matchCase ? "u" : "iu");
   }
-  const literal=pattern(query), words=(titleWords || allWords || messageWords || matchIn==="turn") && query.split(/\s+/).map(pattern);
+  // Quoting binds one phrase in a multi-term search. Only the explicit
+  // quoted alternative form changes a Same turn search from AND to OR.
+  const either=matchIn==="turn" && /^"([^"]+)" OR "([^"]+)"$/.exec(query);
+  const terms=either ? either.slice(1) : allWords || matchIn==="turn" ?
+    Array.from(query.matchAll(/"([^"]+)"|\S+/g),match=>match[1] || match[0]) : query.split(/\s+/);
+  const literal=pattern(query), words=(titleWords || allWords || messageWords || matchIn==="turn") &&
+    terms.map(value=>pattern(value,wholeWord || !!either));
+  const numbered=matchIn==="turn" && /\d/.test(query) && pattern(query,true);
   function matchTitle(title) {
     if (!words) return match(title);
     if (!words.every(term=>term.test(title))) return;
@@ -224,24 +231,52 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
   async function* findExchanges(manifest,before) {
     let parts=[];
     for await (const row of visibleMessages(home,manifest,before,signal)) {
-      const blocks=row.role==="assistant" && replyBlocks ? replyBlocks(row.text,[]) : [row.text];
-      parts.push({...row,blocks});
+      const rows=[];
+      const blocks=row.role==="assistant" && replyBlocks ? replyBlocks(row.text,rows) : [row.text];
+      parts.push({...row,blocks,rows});
       if (row.role!=="user") continue;
       const turn=parts.reverse();
       parts=[];
-      if (!words.every(term=>turn.some(part=>part.blocks.some(text=>term.test(text))))) continue;
+      const presentInTurn=term=>turn.some(part=>part.blocks.some(text=>term.test(text)));
+      if (!(either ? words.some(presentInTurn) : words.every(presentInTurn))) continue;
       const excerpts=[], covered=new Set();
-      for (const part of turn) {
-        const present=words.filter(word=>part.blocks.some(text=>word.test(text)));
-        const term=present.find(word=>!covered.has(word)) || present[0];
-        if (!term) continue;
-        const text=part.blocks.find(text=>term.test(text)), found=term.exec(text);
-        const excerpt=snippetAt(text,found.index,found[0]);
+      let exactPhrase=false;
+      for (const {blocks,rows,index,role} of turn) {
+        const present=words.filter(word=>blocks.some(text=>word.test(text)));
+        if (!present.length) continue;
+        // Prefer complete phrases over incidental numbers in timestamps,
+        // identifiers, or a different row. Keep the actual matched text as
+        // the navigation anchor, separate from display-only field labels.
+        const exact=numbered && blocks.some(text=>numbered.test(text));
+        if (exact) exactPhrase=true;
+        const phrase=exact ? numbered : blocks.some(text=>literal.test(text)) && literal;
+        const term=phrase || present.find(word=>!covered.has(word)) || present[0];
+        const at=blocks.findIndex(text=>term.test(text));
+        const found=term.exec(blocks[at]);
+        const excerpt=snippetAt(blocks[at],found.index,found[0]);
         for (const word of present) if (word.test(excerpt.prefix+excerpt.match+excerpt.suffix)) covered.add(word);
-        excerpts.push({index:part.index,role:part.role,...excerpt});
+        if (rows[at]) {
+          const order=[...new Set(rows.filter(Boolean))];
+          const label=i=>"Row "+(order.indexOf(rows[i])+1)+(rows.labels?.[i] ? " · "+rows.labels[i].slice(0,40) : "");
+          excerpt.field=label(at);
+          const shown=new Set(present.filter(word=>word.test(blocks[at])));
+          for (const word of present) if (!shown.has(word)) {
+            let i=blocks.findIndex((text,i)=>rows[i]===rows[at] && word.test(text));
+            if (i<0) i=blocks.findIndex((text,i)=>rows[i] && word.test(text));
+            if (i<0) continue;
+            const hit=word.exec(blocks[i]);
+            (excerpt.cells??=[]).push({field:label(i),...snippetAt(blocks[i],hit.index,hit[0])});
+            for (const other of present) if (other.test(blocks[i])) {
+              shown.add(other);
+              covered.add(other);
+            }
+          }
+        }
+        excerpts.push({index,role,...excerpt});
       }
       const {index,role,...snippet}=excerpts[0];
       snippet.exchange=excerpts;
+      if (exactPhrase) snippet.exactPhrase=true;
       yield {index,role,snippet,before:turn.at(-1).index+1};
     }
   }

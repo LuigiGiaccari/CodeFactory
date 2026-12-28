@@ -499,8 +499,21 @@ async function searchExcerpt(root,range,readTextPage,selectionFromPreview,reposi
     throw Error("Choose fewer lines in "+ref+".");
   const text=lines.slice(first,first+endLine-startLine+1).join("");
   const name=repositoryLabel ? repositoryLabel+"/"+ref : ref;
-  const excerpt=selectionFromPreview(name,text,0,text.length,startLine);
-  excerpt.sourceRange=attachmentRange({path:ref,repository,text},0,text.length);
+  let start=0, end=text.length;
+  // A text search match already carries a column. Only explicit endpoints
+  // request a partial excerpt instead of the full matching lines.
+  if (range.endColumn!==undefined) {
+    const {column,endColumn}=range;
+    const final=lines[first+endLine-startLine];
+    if (!Number.isSafeInteger(column) || !Number.isSafeInteger(endColumn) ||
+        column<1 || endColumn<1 || !final || column>lines[first].replace(/[\r\n]+$/,"").length ||
+        endColumn>final.replace(/[\r\n]+$/,"").length || (startLine===endLine && column>endColumn))
+      throw Error("Check the selected columns.");
+    start=column-1;
+    end=text.length-final.length+endColumn;
+  }
+  const excerpt=selectionFromPreview(name,text,start,end,startLine);
+  excerpt.sourceRange=attachmentRange({path:ref,repository,text},start,end);
   return excerpt;
 }
 
@@ -641,7 +654,7 @@ function attachmentRange({path,repository,text},start,end) {
     endColumn:includeBreak || end===text.length || /[\r\n]/.test(text[end]) ? undefined : column(end)};
 }
 
-async function attachmentSource(workspace,item,readTextPage,readImage) {
+async function attachmentSource(workspace,item,readTextPage,readImage,nearby=false) {
   const range=item.sourceRange;
   const ref=range?.path || item.sourcePath;
   if (item.kind==="image") {
@@ -651,6 +664,11 @@ async function attachmentSource(workspace,item,readTextPage,readImage) {
     return image;
   }
   const page=range && {startLine:item.startLine,endLine:item.endLine};
+  if (nearby && page) {
+    if (page.endLine-page.startLine>205) return {matches:[]};
+    page.startLine=Math.max(1,page.startLine-25);
+    page.endLine+=25;
+  }
   const preview=await previewFile(workspace,ref,undefined,readTextPage,page);
   if (!range) {
     if (preview.size>64000) throw Error("File exceeds the attachment limit.");
@@ -658,6 +676,16 @@ async function attachmentSource(workspace,item,readTextPage,readImage) {
   }
   const lines=preview.text.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g);
   const first=item.startLine-(preview.firstLine || 1), last=item.endLine-(preview.firstLine || 1);
+  if (nearby) {
+    const matches=[];
+    for (let i=Math.max(0,first-25);i<=first+25 && lines[i+last-first];i++) {
+      const row=lines[i+last-first], content=row.replace(/[\r\n]+$/,"");
+      if (range.startColumn>lines[i].replace(/[\r\n]+$/,"").length || range.endColumn>content.length) continue;
+      const text=(lines.slice(i,i+last-first).join("")+(range.includeBreak ? row : content.slice(0,range.endColumn))).slice(range.startColumn);
+      if (text===item.text) matches.push(i+(preview.firstLine||1));
+    }
+    return {matches};
+  }
   const selected=lines.slice(first,last+1);
   if (first<0 || !lines[last] || selected.length!==item.endLine-item.startLine+1)
     throw Error("Selection no longer exists.");

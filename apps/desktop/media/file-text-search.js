@@ -143,7 +143,13 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   }
   prevHit.onclick=()=>stepHit(-1,false);
   nextHit.onclick=()=>stepHit(1,false);
-  let selectedPath, selectedRepository;
+  let selectedPath, selectedRepository, selection;
+  const selectionScope=by("fileTextSelectionScope");
+  const within=()=>selectedPath && selection?.path===selectedPath && selectionScope.getAttribute("aria-pressed")==="true";
+  selectionScope.onclick=()=>{
+    selectionScope.setAttribute("aria-pressed",String(!within()));
+    refresh();
+  };
   const batch=by("fileTextBatch"), context=by("fileTextContext"), add=by("fileTextAdd");
   const preview=by("fileTextPreview"), contents=by("fileTextExcerpts"), body=dialog.querySelector(".file-text-body");
   const undo=by("fileTextUndo"), clearHere=by("fileTextClearResults"), restore=by("fileTextRestore");
@@ -225,6 +231,29 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       review.close();
       if (version===selectionVersion && chat===chatKey() && dialog.open && !add.disabled) void collect(true);
     }).className="primary";
+  }
+  function queueSnapshot(file,line) {
+    const rows=file.text.replace(/^\uFEFF/,"").replace(/(?:\r\n|\r|\n)$/,"").split(/\r\n?|\n/);
+    const i=line-(file.firstLine || 1);
+    if (i<0 || i>=rows.length || i<5 && file.firstLine>1 || i+5>=rows.length && file.hasNext) return;
+    const saved=Array.from({length:11},(_,n)=>rows[i-5+n]);
+    if (saved.join("").length<=16384) return saved;
+  }
+  function sameContext(saved,file,padding) {
+    const now=queueSnapshot(file,saved.line);
+    if (!now) return false;
+    if (saved.snapshot) return now.every((line,i)=>Math.abs(i-5)>padding || saved.snapshot[i]===line);
+    return padding===0 && now[5]===saved.anchor?.text;
+  }
+  function queueLabels() {
+    const warnings=queued?.warnings;
+    queueReview.textContent="Review queue"+(warnings?.size ? " · "+warnings.size+" need attention" : "");
+    for (const {lines} of groups.values()) for (const {match,check} of lines.values()) {
+      const key=lineKey(match), wrapper=check.parentElement;
+      wrapper.toggleAttribute("data-queued",!!inQueue(key));
+      if (inQueue(key) && warnings?.has(key)) wrapper.dataset.issue=warnings.get(key);
+      else delete wrapper.dataset.issue;
+    }
   }
   queueReview.onclick=()=>showQueue();
   function showQueue(focusKey) {
@@ -375,11 +404,14 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
             pages.set(fileKey(saved),{rows,first,last:first+rows.length-1,revision:file.revision,
               more:file.hasNext ?? !!file.truncated});
           }
+          queue.warnings.delete(lineKey(saved));
           if (file?.revision===saved.revision && file) continue;
+          queue.warnings.set(lineKey(saved),file?"Changed":"Unavailable");
           checks.set(row,file?"changed":"unavailable");
           const original=lineKey(saved);
           const change=replacement=>{
             if (!active()) return;
+            queue.warnings.delete(original);
             queue.picks=repairedPicks(queue.picks,original,replacement,lineKey);
             const prior=queue.count;
             queue.count=excerptPlan(queue.picks,Number(queue.padding),fileKey).ranges.length;
@@ -399,10 +431,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
           if (file) {
             const lines=file.text.replace(/^\uFEFF/,"").split(/\r\n?|\n/),base=file.firstLine||1;
             const matches=revisionMatches(lines,saved), offset=saved.line-base;
-            const anchor=saved.anchor;
-            if (anchor && anchor.text===lines[offset] && (Number(queue.padding)===0 ||
-                Number(queue.padding)===1 && anchor.before?.length<64 && anchor.after?.length<64 &&
-                anchor.before===(lines[offset-1]||"") && anchor.after===(lines[offset+1]||""))) {
+            if (sameContext(saved,file,Number(queue.padding))) {
               verified.set(original,file.revision);
               status.prepend("Hit and requested context unchanged · ");
             }
@@ -417,17 +446,43 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
             const note=reviewNode("div","",compare);
             const replace=reviewAction("Replace queued line",()=>{
               const i=Number(select.value);
-              change({...saved,line:base+i,revision:file.revision,hits:[],origin:undefined,column:undefined,
+              change({...saved,line:base+i,revision:file.revision,snapshot:queueSnapshot(file,base+i),hits:[],origin:undefined,column:undefined,
                 anchor:{text:lines[i],before:(lines[i-1]||"").slice(-64),after:(lines[i+1]||"").slice(0,64)}});
             },compare);
             replace.disabled=!select.length;
             select.onchange=()=>{
               const i=Number(select.value), hit=matches.includes(i);
-              text.textContent=lines[i]||"";
+              const n=Number(queue.padding);
+              text.textContent=lines.slice(Math.max(0,i-n),i+n+1).join("\n");
               note.textContent=hit?"Matches the original search":"No match for “"+(saved.term||queue.query)+"”.";
               replace.textContent=hit?"Replace queued line":"Use as a manual excerpt";
             };
             select.onchange();
+          } else {
+            const locate=reviewAction("Locate source",()=>{
+              locate.disabled=true;
+              document.dispatchEvent(new CustomEvent("find-attachment-source",{detail:{
+                name:saved.path.split("/").at(-1),repository:saved.repository,saved:saved.anchor?.text || "",
+                location:{startLine:saved.line,endLine:saved.line},
+                done:async candidates=>{
+                  if (!active()) return;
+                  locate.remove();
+                  let matches=0;
+                  for (const candidate of candidates) {
+                    const moved={...saved,path:candidate.path,name:[saved.repositoryLabel,candidate.path].filter(Boolean).join(" · ")};
+                    if (queue.picks.has(lineKey(moved)) || picked.has(lineKey(moved))) continue;
+                    let latest;
+                    try { latest=await peek(moved); } catch { continue; }
+                    if (!active()) return;
+                    if (!latest || !sameContext(saved,latest,Number(queue.padding))) continue;
+                    matches++;
+                    reviewAction("Use "+candidate.path+" · Exact match",()=>change({...moved,revision:latest.revision,
+                      snapshot:queueSnapshot(latest,moved.line),origin:undefined}),status);
+                  }
+                  if (!matches) reviewNode("span","No exact match for this hit and context.",status);
+                }
+              }}));
+            },status);
           }
           reviewAction("Drop line",()=>change(),status);
           return;
@@ -437,7 +492,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         if (move) move.disabled=false;
       };
       const redraw=exchanges.at(-1);
-      void check().then(()=>{if (active()) {redraw();summarize();}});
+      void check().then(()=>{if (active()) {redraw();summarize();queueLabels();}});
       if (focusKey && keys(range).includes(focusKey)) {
         row.prepend("Selected queued result · ");
         list.prepend(row);
@@ -796,8 +851,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       changes.hidden=batch.hidden=false;
       changes.textContent="Compare "+decisions.pending.length+" unresolved lines";
     }
-    for (const {lines} of groups.values()) for (const {match,check} of lines.values())
-      check.parentElement.toggleAttribute("data-queued",!!inQueue(lineKey(match)));
+    queueLabels();
     inDraft.hidden=skipAttached.hidden=split.hidden=size.hidden=true;
     add.textContent=(editing ? "Update " : "Add ")+excerptCount();
     add.title=editing ? "Replace only the original batch in this draft (Ctrl+Enter)" : "Attach these lines to the current draft without sending (Ctrl+Enter)";
@@ -863,7 +917,19 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       if (deferred.has(id)) {picks.set(id,item);picked.delete(id);}
       else if (item.excluded) picks.set(id,{...item});
     }
-    queued={picks,chat:chatKey(),query:input.value,count:later.length,padding:context.value};
+    const queue=queued={picks,chat:chatKey(),query:input.value,count:later.length,padding:context.value,warnings:new Map()};
+    // Only keep the bounded context for the current queue. An unavailable
+    // snapshot requires manual review if the source revision changes.
+    void (async()=>{
+      for (const saved of picks.values()) {
+        if (queue!==queued) return;
+        if (saved.excluded) continue;
+        try {
+          const file=await peek(saved);
+          if (file?.revision===saved.revision) saved.snapshot=queueSnapshot(file,saved.line);
+        } catch { /* Leave unverifiable context out of bulk refresh. */ }
+      }
+    })();
     syncChecks();
     updateBatch();
     void collect(false);
@@ -945,6 +1011,10 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   clearHere.onclick=()=>clearPicks(true);
   setAside.onchange=()=>{if (setAside.value) clearPicks(false,setAside.value);};
   context.onchange=()=>{
+    if (queued?.chat===chatKey() && !editing) {
+      queued.padding=context.value;
+      queued.count=excerptPlan(queued.picks,Number(context.value),fileKey).ranges.length;
+    }
     const action=undo.onclick,title=undo.title, saved=clearUndo;
     refreshBatch();
     clearUndo=saved;
@@ -1443,6 +1513,8 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     delete dialog.dataset.empty;
     skipped.hidden = true;
     back.hidden = !selectedPath;
+    selectionScope.hidden=!selectedPath || selection?.path!==selectedPath || selection.repository!==selectedRepository;
+    if (!selectionScope.hidden) selectionScope.textContent=(within()?"Whole file":"Selection · "+selection.first+"–"+selection.last);
     filters.hidden = by("fileTextWorkspaceScope").hidden = Boolean(selectedPath);
     acceptFirst = false;
   }
@@ -1450,6 +1522,9 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   function render(found, query) {
     if (!selectedPath) pages.push(found);
     for (const match of found.matches) {
+      if (within() && (match.line<selection.first || match.line>selection.last ||
+          match.line===selection.first && match.column<selection.start ||
+          match.line===selection.last && match.column+query.length>selection.end)) continue;
       const key = fileKey(match);
       if (!groups.has(key)) {
         const group = document.createElement("details"), heading = document.createElement("summary");
@@ -1500,6 +1575,10 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         check.title="Shift+click or Shift+arrow to select a range. Space toggles a line. Ctrl+Enter adds excerpts.";
         const key=lineKey(match);
         wrap.toggleAttribute("data-queued",!!inQueue(key));
+        if (draft.covered({...match,startLine:match.line,endLine:match.line})) {
+          wrap.dataset.covered="";
+          check.setAttribute("aria-description","This line is in the draft");
+        }
         const saved=picked.get(key);
         check.checked=!!saved && !saved.excluded && saved.revision===match.revision;
         // A page can end in the middle of a line. Share its growing list
@@ -1585,7 +1664,8 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     else if (found.limitReason === "bytes") status.textContent += " Workspace scan stopped at the 32 MiB read limit.";
     else if (found.truncated && !continuation && !found.byteLimited) status.textContent += " Search limit reached.";
     if (selectedPath) {
-      status.textContent += " Searched " + selectedPath + (found.throughLine ? " through line " + found.throughLine : " through 0 complete lines") + ".";
+      status.textContent += within() ? " Selection · "+selection.first+"–"+selection.last :
+        " Searched " + selectedPath + (found.throughLine ? " through line " + found.throughLine : " through 0 complete lines") + ".";
       if (found.byteLimited) status.textContent += " Search is limited to the first 8 MiB.";
     } else if (found.skippedCount || skippedCount || found.truncated) {
       skippedCount += found.skippedCount || 0;
@@ -1911,6 +1991,16 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     }
     selectedPath = file?.path;
     selectedRepository = file?.repository;
+    selection=undefined;
+    selectionScope.setAttribute("aria-pressed","false");
+    if (file) {
+      const {selectionStart:start,selectionEnd:end,value}=by("sideFilePreview");
+      if (start<end) {
+        const pos=i=>({line:(file.firstLine||1)+value.slice(0,i).split("\n").length-1,column:i-value.lastIndexOf("\n",i-1)});
+        const a=pos(start),b=pos(end-1);
+        selection={path:file.path,repository:file.repository,first:a.line,last:b.line,start:a.column,end:b.column+1};
+      }
+    }
     if (file) {
       const preview = by("sideFilePreview");
       // The modal restores focus to its opener, including toolbar searches.

@@ -78,7 +78,7 @@ module.exports=async function verifySelectionPreview(page,selected,origin) {
   assert.match(await count.innerText(),/Lines 2–3/);
   assert.deepEqual(await bounds(),["2","3"]);
   await clickLine(2);
-  assert.equal(await count.innerText(),"Line 2 selected");
+  assert.equal(await count.innerText(),"Line 2 selected · ≈7 text tokens");
   assert.ok(await page.locator("#sideAskSelection").isEnabled());
   await end.fill("4");
   await page.locator("#sideRangeHelp").filter({hasText:"This file ends at line 3."}).waitFor();

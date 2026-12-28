@@ -34,6 +34,14 @@ function actPermissionControls(by, post) {
     title.textContent="Compare this chat and defaults";
     compare.append(title,document.createElement("table"));
     status.before(compare);
+    compare.ontoggle=()=>{
+      if (compare.open) {
+        dialog.removeAttribute("data-review");
+        const compact=by("reviewPermissions");
+        if (compact) compact.textContent="Review changes";
+      }
+      title.textContent=compare.open?"Back to permission settings":"Compare this chat and defaults";
+    };
   }
   function reviewScopes() {
     if (!review) return;
@@ -58,6 +66,19 @@ function actPermissionControls(by, post) {
     review.hidden=!edits.size;
     review.replaceChildren();
     jump.replaceChildren();
+    if (edits.size) {
+      const compact=document.createElement("button");
+      compact.type="button";compact.id="reviewPermissions";
+      const label=()=>dialog.dataset.review!==undefined?"Back to settings":"Review changes";
+      compact.textContent=label();
+      compact.onclick=()=>{
+        compare.open=false;
+        dialog.toggleAttribute("data-review");
+        compact.textContent=label();
+        if (dialog.dataset.review!==undefined) review.parentElement.scrollTop=0;
+      };
+      jump.append(compact);
+    } else dialog.removeAttribute("data-review");
     for (const [id,label,original] of [
       ["conversation","This chat",settings.current],
       ["defaults",settings.inheritsDefaults ? "This and future chats" : "New chats",settings.defaults]
@@ -103,7 +124,7 @@ function actPermissionControls(by, post) {
       changed.textContent=label+" · "+(group.childElementCount-1);
       changed.setAttribute("aria-label","Review "+(group.childElementCount-1)+" changes for "+label);
       group.tabIndex=-1;
-      changed.onclick=()=>{group.focus();group.scrollIntoView({block:"center"});};
+      changed.onclick=()=>{compare.open=false;group.focus();group.scrollIntoView({block:"center"});};
       jump.append(changed);
       group.append(revert);
       review.append(group);
@@ -197,6 +218,7 @@ function actPermissionControls(by, post) {
 
   trigger.onclick = () => {
     edits.clear(); custom.clear();
+    if (compare) {compare.open=false;dialog.removeAttribute("data-review");jump.replaceChildren();}
     if (review) review.hidden=true;
     for (const option of scope.options ?? []) option.textContent=option.textContent.replace(/ · edited$/,"");
     previous = undefined;
@@ -261,12 +283,19 @@ function actPermissionControls(by, post) {
       settings = message;
       if (dialog.open && pending && message.ticket === pending.ticket) {
         if (pending.state === "saving") {
+          const scopeName=scope.value==="conversation"?"this chat":settings.inheritsDefaults?"this and future chats":"new chats";
+          const saved=edits.get(scope.value) || values();
+          const receipt=categories.filter(([key])=>previous[key]!==saved[key])
+            .map(([key,,label])=>label+" "+(saved[key]?"Auto":"Ask")).join(", ");
           edits.delete(scope.value);
           if (!edits.size) dialog.close();
           else {
             scope.value=edits.keys().next().value;
+            dialog.removeAttribute("data-review");
             showScope();
-            status.textContent="Saved. Review the remaining changes before applying them.";
+            const remaining=categories.filter(([key])=>previous[key]!==edits.get(scope.value)?.[key]).length;
+            status.textContent="Saved for "+scopeName+" · "+receipt+". "+remaining+" pending for "+(scope.value==="conversation"?"this chat":"new chats")+".";
+            if (compare) compare.open=false;
             scope.focus();
           }
         }

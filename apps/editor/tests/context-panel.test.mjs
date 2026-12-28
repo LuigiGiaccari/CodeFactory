@@ -39,6 +39,35 @@ test("picked file repeats reuse a snapshot, two undos restore exact versions and
   assert.deepEqual(panel.values().map(item=>item.text),["Level 10","Level 20","Level 10"]);
 });
 
+test("attachment choices restore one or all original snapshots after switching drafts",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-choice-history-")), root=path.join(tmp,"workspace");
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  await fs.mkdir(root);
+  const panel=contextPanel({imageDrafts:true,draftAttachments:draftAttachmentStore(path.join(tmp,"saved"))},async()=>({turnAttachments}),()=>{});
+  const draftKey="ws.test", files=["east","west","log"].map(name=>path.join(root,name+".txt"));
+  await Promise.all(files.map((file,i)=>fs.writeFile(file,"Gauge "+i)));
+  await panel.selectDraft(draftKey,undefined,false,root);
+  await panel.addFiles(files);
+  const [east,west,log]=panel.references().map(item=>item.id);
+  const ids=()=>panel.references().map(item=>item.id);
+  const drop={type:"removeAttachment",id:east,draftKey,choiceIds:[east,west]};
+  await assert.rejects(panel.handle({...drop,choiceIds:[east,"gone"]},root),/changed/);
+  assert.deepEqual(ids(),[east,west,log]);
+  await panel.handle(drop,root);
+  assert.deepEqual(ids(),[log]);
+  await panel.selectDraft("ws.other",undefined,false,root);
+  const undo={type:"undoAttachmentRemoval",draftKey,id:east};
+  await panel.handle(undo,root);
+  assert.deepEqual(ids(),[]);
+  await panel.selectDraft(draftKey,undefined,false,root);
+  await fs.writeFile(files[1],"Changed on disk");
+  await panel.handle({...undo,one:west},root);
+  assert.deepEqual(ids(),[west,log]);
+  await panel.handle(undo,root);
+  assert.deepEqual(ids(),[east,west,log]);
+  assert.deepEqual(panel.values().map(item=>item.text),["Gauge 0","Gauge 1","Gauge 2"]);
+});
+
 test("batch estimates use the serialized headings and escapes, stale tickets cannot read new files",async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-input-estimate-"));
   t.after(()=>fs.rm(root,{recursive:true,force:true}));

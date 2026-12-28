@@ -133,7 +133,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.equal(await rows.count(),0);
     assert.ok(await manager.locator("#scheduleClearFilters").isVisible());
     await manager.locator("#scheduleOccurrence").selectOption("any");
-    assert.match(await first.innerText(),/Run 2/);
+    await first.getByRole("button",{name:/^Edit run 2 · /}).waitFor();
+    await first.getByRole("button",{name:"Edit series",exact:true}).waitFor();
     await manager.locator("#scheduleOccurrence").selectOption("next");
     await query.fill("delivery release");
     assert.equal(await rows.count(),1);
