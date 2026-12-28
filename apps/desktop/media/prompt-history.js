@@ -7,7 +7,30 @@ function promptDifference(text,other) {
   if (i<0 || words.some(([word],index)=>index!==i && word!==peers[index])) return;
   return {start:words[i].index,length:words[i][0].length};
 }
-if (typeof module!=="undefined") module.exports={promptDifference};
+// A caption is safe only when the exact prompts differ at a single word.
+// Null entries mark edits, reply searches, or truncated snippets.
+function promptRuns(values) {
+  const groups=[];
+  for (let start=0;start+2<values.length;start++) {
+    const first=values[start], second=values[start+1];
+    if (!first || !second) continue;
+    const diff=promptDifference(first,second);
+    if (!diff) continue;
+    const before=first.slice(0,diff.start), after=first.slice(diff.start+diff.length);
+    let end=start+1;
+    while (end<values.length) {
+      const text=values[end];
+      if (!text?.startsWith(before) || !text.endsWith(after) ||
+        !/^\S+$/u.test(text.slice(before.length,text.length-after.length))) break;
+      end++;
+    }
+    if (end-start<3) continue;
+    groups.push({start,end,before,after});
+    start=end-1;
+  }
+  return groups;
+}
+if (typeof module!=="undefined") module.exports={promptDifference,promptRuns};
 
 // Share the recall session and its bounded history pages with arrow navigation.
 // Browsing changes only the preview until a prompt is selected.
@@ -80,7 +103,13 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     const value=source.value==="reply" ? previewReply || scan?.snippets[selected] || "" :
       source.value==="sent" ? item.original : textOf(item);
     preview.replaceChildren();
-    if (query.value.trim()) appendSearchHighlights(preview,value,patternFor(query.value.trim()));
+    const row=by("historyOption-"+selected);
+    if (row?.hasAttribute("data-difference")) {
+      const begin=+row.dataset.difference, end=begin+row.lastElementChild.textContent.length;
+      const word=document.createElement("strong");
+      word.textContent=value.slice(begin,end);
+      preview.append(value.slice(0,begin),word,value.slice(end));
+    } else if (query.value.trim()) appendSearchHighlights(preview,value,patternFor(query.value.trim()));
     else preview.textContent=value;
     preview.scrollTop=0;
     insert.disabled=!value.trim();
@@ -513,6 +542,27 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
         else visible.push(row);
       } else visible.push(row);
       i=end;
+    }
+    if (!scan && !turn) {
+      const values=rows.map(row=>{
+        const item=session.prompts[+row.dataset.index];
+        return item.original===textOf(item) && row.lastElementChild.textContent===item.original ? item.original : null;
+      });
+      // Insert backwards so that caption nodes never affect the option indices.
+      for (const {start,end,before,after} of promptRuns(values).reverse()) {
+        const caption=document.createElement("div");
+        caption.className="history-caption";
+        caption.setAttribute("aria-hidden","true");
+        appendSearchHighlights(caption,before+"…"+after,pattern);
+        visible.splice(start,0,caption);
+        for (let i=start;i<end;i++) {
+          const word=document.createElement("strong"), row=rows[i];
+          word.textContent=values[i].slice(before.length,values[i].length-after.length);
+          row.dataset.difference=before.length;
+          row.setAttribute("aria-label",row.firstElementChild.textContent+" "+values[i]);
+          row.lastElementChild.replaceChildren(word);
+        }
+      }
     }
     const top=list.scrollTop;
     list.replaceChildren(...visible);

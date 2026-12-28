@@ -109,6 +109,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
     append(...children){this.children.push(...children);},prepend(...children){this.children.unshift(...children);},add(option){this.children.push(option);},
     get firstElementChild(){return this.children[0];},
     get options(){return this.children;},
+    before(node){this.previousSibling=node;node.removed=false;},
     cloneNode(){return {...this};},remove(){this.removed=true;},
     addEventListener(name,fn){this["on"+name]=fn;},
     querySelectorAll(selector){
@@ -215,6 +216,7 @@ test("Desktop shows one directory heading for each visible group of Git changes"
   const first=ui.get("gitReviewFiles").children[0];
   assert.equal(first.dataset.groupLabel,"src/ · Staged · 4 of 4 selected · 4 ready");
   assert.ok(first.children[1].hidden);
+  assert.deepEqual(first.previousSibling.children.map(node=>node.textContent),["src/ · Staged","4 of 4 selected · 4 ready"]);
   assert.match(first.children[4]["aria-label"],/1 hunk .*Included lines \+3 −1/);
   assert.equal(first.children[4].textContent,"");
   ui.click("gitReviewFiltersToggle");
@@ -379,6 +381,8 @@ test("Desktop shows the effective Git input allowance and the limits blocking se
     assert.match(ui.get("gitReviewIncluded").textContent,/450 of 740 input tokens/);
     const meter=ui.get("gitReviewAllowance");
     assert.deepEqual([meter.hidden,meter.value,meter.max],[false,450,740]);
+    assert.match(ui.get("gitReviewIncluded").textContent,/290 free/);
+    assert.equal(meter.dataset.limited,"true");
     const skipped=ui.get("gitReviewFiles").children[1];
     let revealed=false;
     skipped.scrollIntoView=()=>{revealed=true;};
@@ -1954,7 +1958,7 @@ test("desktop shows configured model rates with currency and distinguishes free 
   ui.receive({type:"ready",sessions:[],modelCatalog,presets:[],favoriteModels:[]});
   const [priced,free,legacy,unknown]=ui.get("modelList").children.map(row=>row.children[0].children[1]);
   assert.equal(priced.title,"EUR "+(0.0015).toLocaleString(undefined,{maximumSignificantDigits:15})+" / 2 input / output per million tokens");
-  assert.equal(ui.get("modelColumns").children[1].textContent,"EUR / 1M");
+  assert.equal(ui.get("modelColumns").children[0].children[0].textContent,"EUR / 1M");
   assert.deepEqual(priced.children[0].children.map(rate=>rate.textContent),[(0.0015).toLocaleString(undefined,{maximumSignificantDigits:15}),"2"]);
   assert.match(priced.children[1].textContent,/^EUR .+ in · 2 out/);
   assert.equal(free.textContent,"Free");
@@ -1983,7 +1987,7 @@ test("desktop keeps mixed currency rates and paid cache-only models explicit",()
   ];
   ui.receive({type:"ready",sessions:[],modelCatalog,presets:[],favoriteModels:[]});
   const [cached,priced]=ui.get("modelList").children.map(row=>row.children[0].children[1]);
-  assert.equal(ui.get("modelColumns").children[1].textContent,"Rates / 1M");
+  assert.equal(ui.get("modelColumns").children[0].children[0].textContent,"Rates / 1M");
   assert.equal(cached.children[0].textContent,"Paid · USD");
   assert.equal(priced.children[0].textContent,"EUR");
   assert.deepEqual(priced.children[1].children.map(rate=>rate.textContent),["3","10"]);
@@ -2019,11 +2023,15 @@ test("desktop separates the next-request share from exact input and conversation
   }
   report({estimatedTokens:5,inputLimit:10000});
   assert.equal(summary.textContent,"<1%");
-  report({estimatedTokens:1200,inputLimit:null});
+  report({estimatedTokens:1200,inputLimit:null,breakdown:[{label:"calibration.js",attachmentId:"1",tokens:900}]});
+  assert.equal(button.dataset.includesFiles,"true");
+  assert.match(button["aria-description"],/Includes attached files/);
   assert.equal(ui.get("composerContextGauge").hidden,true);
   assert.equal(summary.textContent,"~1,200 tokens");
   assert.match(ui.get("insightContext").textContent,/limit unknown/);
   report({estimatedTokens:1200,inputLimit:1000});
+  assert.equal(button.dataset.includesFiles,"false");
+  assert.doesNotMatch(button["aria-description"],/Includes attached files/);
   assert.equal(summary.textContent,"Over context limit");
   report({estimatedTokens:1200,inputLimit:null,overBudget:true});
   assert.equal(summary.textContent,"~1,200 tokens · over limit");

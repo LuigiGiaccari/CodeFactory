@@ -181,11 +181,11 @@ function createPromptFind(by,pastes,links) {
     more(pageLimit);
   }
   // A textarea loses its native selection highlight when focus moves to
-  // Find. Paint only the current hit over the same wrapped, scrollable text.
+  // Find. Keep the active mark and secondary matches in the same wrapped layer.
   function align() {
     if (highlight.hidden) return;
     highlight.style.width=prompt.clientWidth+"px";
-    const mark=highlight.firstElementChild;
+    const mark=highlight.querySelector("mark");
     prompt.scrollTop=mark.offsetTop-(prompt.clientHeight-mark.offsetHeight)/2;
     highlight.scrollTop=prompt.scrollTop;
   }
@@ -200,10 +200,21 @@ function createPromptFind(by,pastes,links) {
     status.textContent=!input.value ? "" : matches.length ? (index+1)+" of "+matches.length : folded.length ? "No editable matches" : "No matches";
     highlight.replaceChildren();
     if (!matches.length) return;
-    const {start}=matches[index], end=start+input.value.length;
     const mark=document.createElement("mark");
-    mark.textContent=prompt.value.slice(start,end);
-    highlight.append(prompt.value.slice(0,start),mark,prompt.value.slice(end)+"\n");
+    // Bound the number of nodes even for a single-letter search in a 200k draft.
+    const value=prompt.value, windowSize=250;
+    const fragment=document.createDocumentFragment();
+    let offset=0;
+    for (let i=Math.max(0,index-windowSize);i<Math.min(index+windowSize+1,matches.length);i++) {
+      const hit=matches[i].start;
+      fragment.append(value.slice(offset,hit));
+      offset=hit+input.value.length;
+      const match=i===index ? mark : document.createElement("span");
+      match.textContent=value.slice(hit,offset);
+      fragment.append(match);
+    }
+    fragment.append(value.slice(offset)+"\n");
+    highlight.append(fragment);
     align();
   }
   function updateButtons() {

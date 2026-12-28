@@ -30,6 +30,9 @@ module.exports = async function memoryDrafts(page,app) {
   }),"Scope and timing share a row aligned to the note edges and the Markdown action is compact");
   assert.ok(await dialog.locator("#memoryQuery").isHidden() && await dialog.locator("#memoryFilter").isHidden());
   assert.ok(await origin.isHidden());
+  const destination=dialog.locator("#memoryDestination");
+  assert.equal((await destination.textContent()).trim(),"Personal · all projects");
+  assert.equal(await destination.locator("svg").count(),1);
   if (await dialog.locator("#memoryLevels").isHidden()) await dialog.locator("#memorySettings > summary").click();
   await require("../../editor/tests/memory-levels.cjs")(page);
   await text.fill(original);
@@ -46,6 +49,8 @@ module.exports = async function memoryDrafts(page,app) {
   await text.fill(edited);
   await newNote.click();
   await dialog.locator("#memoryScope").selectOption("workspace");
+  assert.equal((await destination.textContent()).trim(),await dialog.locator("#memoryScope option:checked").textContent());
+  assert.match((await destination.textContent()).trim(),/^Folder · .+/);
   await text.fill(fresh);
   await noteButton(id).click();
   assert.equal(await text.inputValue(),edited);

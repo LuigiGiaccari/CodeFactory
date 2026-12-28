@@ -733,14 +733,11 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   }
   function showFileCounts() {
     const counts=new Map();
-    let selectedHereCount=0;
     for (const hit of picked.values()) {
       if (hit.excluded) continue;
-      if (selectedHere(hit)) selectedHereCount++;
       const key=fileKey(hit);
       counts.set(key,(counts.get(key) || 0)+1);
     }
-    by("fileTextPickCount").textContent=selectedHereCount;
     for (const [key,file] of groups) {
       const count=counts.get(key);
       file.badge.textContent=file.caption+(count ? " · "+count+" selected" : "");

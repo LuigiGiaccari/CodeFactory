@@ -515,7 +515,10 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     add.disabled=slots<missing.length || present;
     add.textContent=present ? exact ? "Attached" : "Covered by draft" :
       slots<missing.length ? "Need "+missing.length+" slots" : partial ? "Add only missing lines" :
-      "Add "+(start===end ? "line "+start : "lines "+start+"–"+end)+" to draft";
+      "Add to draft";
+    const accessibleName=add.textContent==="Add to draft" ?
+      "Add "+(start===end ? "line "+start : "lines "+start+"–"+end)+" to draft" : add.textContent;
+    add.setAttribute("aria-label",accessibleName);
     add.title=present ? "This range is already in your draft." : slots<missing.length ? "Remove an attachment to make room." :
       partial ? "Add "+missing.map(p=>p.first+"–"+p.last).join(", ") : "Attach these lines without sending your draft";
     if (partial) notice.textContent+=" · Missing "+missing.map(p=>p.first+"–"+p.last).join(", ");
@@ -649,6 +652,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         add.disabled=!!current.review || present || slots<missing.length+used || choices.has(start);
         select.toggleAttribute("data-checked",!!used);
         add.textContent=used && !present ? "Add preview only" : single;
+        add.setAttribute("aria-label",used && !present ? add.textContent : accessibleName);
         add.title=used && !present ? choices.has(start) ? "This part is checked." : add.disabled ?
           "Keep space for the checked parts." : "Attach only lines "+start+"–"+end+" and keep the other checks" : singleTitle;
         for (const box of partBar.querySelectorAll("input")) box.disabled=!box.checked && used+Number(box.dataset.slots)>slots;
@@ -892,6 +896,8 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     for (let n=from;n<=to;n++) {
       const row=document.createElement("span"), text=lines[n-first];
       row.dataset.line=n;
+      const indentation=text.match(/^\s*/)[0].replaceAll("\t","    ").length;
+      row.style.setProperty("--continuation",Math.min(8,indentation+2)+"ch");
       if (target && n>=start && n<=end) row.className="quick-line-target";
       const at=n===target && column ? column-1 : -1;
       const left=at>=0 && at<=text.length ? Math.max(0,at-45) : 0;
@@ -934,7 +940,8 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         const duplicate=draft.some(({partial:p})=>p && p.path===path && (p.repository||"")===(repository||"") &&
           p.revision===file.revision && p.startLine===start && p.endLine===end && p.first===column && p.last===endColumn);
         actions.hidden=add.hidden=false;
-        add.textContent=duplicate ? "Already in draft" : draft.length>=8 ? "No free slots" : "Add selected text";
+        add.removeAttribute("aria-label");
+          add.textContent=duplicate ? "Already in draft" : draft.length>=8 ? "No free slots" : "Add selected text";
         add.disabled=duplicate || draft.length>=8;
         add.title="Attach only the highlighted characters";
         add.onclick=async()=>{

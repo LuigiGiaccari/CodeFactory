@@ -540,12 +540,12 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const hint=by("diffNextDestination");
     hint.textContent=target ? labels[target.kind]+" · "+target.path : "";
     nextPending.disabled=nextPending.hidden=!target;
-    const wrap=destination===0 ? "first" : "file "+(destination+1);
-    nextPending.textContent=step<0 ? "↩ Go to "+wrap : "Skip to next →";
-    advanceReview.textContent=step<0 ? "Mark reviewed & go to "+wrap : "Review & next";
+    const wrap=by("diffWrap");
+    wrap.hidden=!target || step>=0;
+    wrap.textContent=wrap.hidden ? "" : destination===0 ? "↩ First file" : "↩ File "+(destination+1);
     nextPending.title=target ? "Skip without marking · "+hint.textContent : "";
     advanceReview.title=target ? "Mark reviewed and open "+hint.textContent : "";
-    advanceReview.setAttribute("aria-describedby",hint.id);
+    advanceReview.setAttribute("aria-describedby",wrap.id+" "+hint.id);
     advanceReview.hidden=!!done || reviewFilter.value==="reviewed" || !target;
     advanceReview.disabled=!revision || nextPending.disabled;
     for (const button of list.querySelectorAll("button")) {

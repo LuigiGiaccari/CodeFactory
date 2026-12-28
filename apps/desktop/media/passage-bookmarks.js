@@ -78,19 +78,19 @@ function bookmarkMatches(fields,terms) {
   return terms.every(t=>fields.some(f=>f?.toLowerCase().includes(t.toLowerCase())));
 }
 
-function passageBlocks(items,order,questions) {
+function passageSections(items,order,questions) {
   const ordered=order==="turn" ? [...items].sort((a,b)=>a.index-b.index || a.start-b.start) : items;
   const included=new Set();
   return ordered.map(item=>{
     const source=item.turn ? "Turn "+item.turn : "Message "+(item.index+1);
     const question=questions && item.prompt && !included.has(source) ? "Question · "+item.prompt+"\n" : "";
     included.add(source);
-    return source+(item.label ? " · "+item.label : "")+"\n"+question+(item.excerpt||item.text);
+    return {heading:source+(item.label ? " · "+item.label : ""),question,excerpt:item.excerpt||item.text};
   });
 }
 
 function passageText(items,order,questions) {
-  return passageBlocks(items,order,questions).join("\n\n");
+  return passageSections(items,order,questions).map(({heading,question,excerpt})=>heading+"\n"+question+excerpt).join("\n\n");
 }
 
 function createPassageBookmarks({by,chat,status,goTo}) {
@@ -162,9 +162,20 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     editPassage.replaceChildren(...items.map((item,i)=>new Option((i+1)+". "+source(item)+" · "+(item.label || item.text).slice(0,42))));
     editPassage.selectedIndex=current;
     const text=review.querySelector("pre");
-    const blocks=passageBlocks(items,sort.value,include.checked).map((value,index)=>{
-      const block=document.createElement("span");
-      block.textContent=value;
+    // Each clickable passage keeps its formatting and exact textContent.
+    // Copy and Insert read this same sample, including each newline.
+    const blocks=passageSections(items,sort.value,include.checked).map(({heading,question,excerpt},index)=>{
+      const block=document.createElement("span"), source=document.createElement("strong");
+      block.className="passage-block";
+      source.textContent=heading;
+      block.append(source,"\n");
+      if (question) {
+        const original=document.createElement("span");
+        original.className="passage-question";
+        original.textContent=question;
+        block.append(original);
+      }
+      block.append(excerpt);
       block.onclick=()=>{
         if (window.getSelection()?.isCollapsed===false) return;
         editPassage.selectedIndex=index;
@@ -416,25 +427,27 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     excerpt.textContent=item.excerpt || item.text;
     excerpt.className="bookmark-excerpt";
     const context=document.createElement("small");
-    context.textContent=(item.turn ? "Turn "+item.turn : "Message "+(item.index+1))+
-      (item.context ? " · "+item.context : "");
+    const number=document.createElement("small");
+    number.className="bookmark-turn";
+    number.textContent=item.turn ? "Turn "+item.turn : "Message "+(item.index+1);
+    context.textContent=item.context || "";
     const cue=document.createElement("span");
     cue.className="bookmark-action";
     cue.append("Jump",sidebarGlyph("icon-forward"));
     if (extra) {
       li.dataset.outside="";
-      context.prepend("Outside search · ");
+      context.prepend("Outside search"+(context.textContent ? " · " : ""));
     }
     if (!questions.checked && item.prompt && duplicates.length>1) {
       const prompts=duplicates.map(other=>other.prompt?.split(/\s+/));
       const words=item.prompt.split(/\s+/);
       const n=words.findIndex((word,i)=>prompts.some(other=>other?.[i]!==word));
-      if (n>=0) context.append(" · "+words.slice(Math.max(0,n-2),n+2).join(" ").slice(0,80));
+      if (n>=0) context.append((context.textContent ? " · " : "")+words.slice(Math.max(0,n-2),n+2).join(" ").slice(0,80));
     }
-    jump.append(title,context,excerpt);
+    jump.append(number,title,context,excerpt);
     if (questions.checked && item.prompt) {
       const question=document.createElement("small");
-      question.textContent="Question · "+item.prompt;
+      question.textContent="Source question · "+item.prompt;
       question.className="bookmark-question";
       question.title=item.prompt;
       jump.append(question);
@@ -456,7 +469,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     }
     const caption=document.createElement("span");
     caption.className="bookmark-caption";
-    caption.append(title,context);
+    caption.append(number,title,context);
     jump.prepend(caption);
     jump.append(cue);
     li.prepend(pick);

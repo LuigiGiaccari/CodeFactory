@@ -441,6 +441,8 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   try {
     await page.locator("#sideBrowser").click();
     await page.locator("#sideBrowserHint").waitFor();
+    assert.ok(await page.locator(".side-browser-tools").isHidden());
+    assert.ok(await page.locator("#sideAddressHint").isVisible());
     await page.locator("#chat").evaluate((chat,url)=>{
       const article=document.createElement("article");
       article.className="chat-turn";
@@ -455,6 +457,9 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await page.locator("#sideAddress").fill(base+"/first");
     await page.locator("#sideGo").click();
     await eventually(async()=> (await webPage(base+"/first"))?.title==="First");
+    await page.locator("#sideReload").waitFor();
+    assert.ok(await page.locator("#annotatePreview").isVisible());
+    assert.ok(await page.locator("#sideAddressHint").isHidden());
     assert.deepEqual(await webPage(base+"/first"),{title:"First",bridge:"undefined",node:"undefined"});
     await eventually(async()=>await attached()===1);
     await app.evaluate(({webContents},target)=>{

@@ -95,7 +95,12 @@ module.exports = async function workspaceSchedules(executablePath) {
     await filter.selectOption("all");
     await rows.nth(1).waitFor();
     assert.match(await first.locator(".agenda-details strong + .agenda-readiness").innerText(),/^(Ready|Busy|Chat closed)$/);
-    assert.ok(await first.locator(".agenda-consequence").isVisible());
+    assert.ok(await first.locator(".agenda-delivery .agenda-consequence").isVisible());
+    const effect=await first.locator('[data-action="run"]').getAttribute("aria-description");
+    assert.match(effect,/Skips other missed runs/);
+    const dueState=await first.getAttribute("data-readiness");
+    assert.match(effect,dueState==="closed" ? /Opens the chat/ : dueState==="busy" ? /Waits for the active turn/ : /Sends once when idle/);
+    assert.ok(await rows.last().locator("time .agenda-seconds").first().isVisible());
     assert.ok(await first.locator(".agenda-readiness").evaluate(el=>getComputedStyle(el,"::before").content.includes("⚠")));
     assert.equal(await rows.last().locator(".agenda-readiness").innerText(),"Ready");
     const days=manager.locator("#workspaceScheduleList h3");
@@ -126,6 +131,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.equal(await rows.count(),1);
     await query.fill("Build review "+clockAt(local.schedule.nextAt+45*60000));
     assert.equal(await rows.count(),0);
+    assert.ok(await manager.locator("#scheduleClearFilters").isVisible());
     await manager.locator("#scheduleOccurrence").selectOption("any");
     await first.getByRole("button",{name:/^Edit run 2 · /}).waitFor();
     await first.getByRole("button",{name:"Edit series",exact:true}).waitFor();

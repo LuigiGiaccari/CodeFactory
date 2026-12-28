@@ -248,6 +248,7 @@ function createDesktopMemoryBrowser(by, describeNote) {
     query.hidden = filter.hidden = originFilter.hidden = empty;
     intro.hidden = !empty;
     const options=Array.from(by("memoryScope").options);
+    personal.querySelector("span").textContent=options.find(option=>option.value==="user")?.textContent || "Personal";
     const target=options.find(option=>option.value==="project") || options.find(option=>option.value==="workspace");
     project.hidden=!target;
     if (target) {
@@ -827,6 +828,18 @@ function createAttachmentChips(by, post, review) {
     for (const item of results || [{id,status,diff}]) sourceWarning(item.id,item.status,item.diff);
     updateWarnings();
   }
+  function clearShare() {
+    for (const open of list.querySelectorAll(".attachment-open[data-share]")) {
+      delete open.dataset.share;
+      open.querySelector(".file-share")?.remove();
+      describeAttachment(open);
+    }
+  }
+  function describeAttachment(open,description=open.dataset.sourceDescription) {
+    open.dataset.sourceDescription=description || "";
+    const source=description || (open.dataset.share && open.dataset.hint);
+    open.ariaDescription=[source,open.dataset.share].filter(Boolean).join(" · ") || null;
+  }
   function sourceWarning(id,status,diff) {
     const chip=chipFor(id);
     if (!chip) return;
@@ -836,12 +849,12 @@ function createAttachmentChips(by, post, review) {
     else if (status==="current" && chip.hasAttribute("data-updated")) chip.dataset.sourceResolution="Updated";
     if (status==="changed" || status==="unavailable") {
       chip.dataset.sourceWarning=status;
-      open.setAttribute("aria-description",status==="changed" ? (diff ? "Git diff changed. Review the attached snapshot." :
+      describeAttachment(open,status==="changed" ? (diff ? "Git diff changed. Review the attached snapshot." :
         "File changed on disk. Review the attached copy.") :
         "Source unavailable. The attached copy is preserved.");
     } else {
       delete chip.dataset.sourceWarning;
-      open.ariaDescription=open.dataset.path || null;
+      describeAttachment(open,open.dataset.path || "");
     }
   }
   const textPreview=attachmentTextPreview(by("attachmentText"),by("attachmentSource"),by("attachmentMarkdown"));
@@ -1186,7 +1199,7 @@ function createAttachmentChips(by, post, review) {
     const path=item.path && item.path!==item.name ? item.path : "";
     if (path) open.dataset.path=path;
     else delete open.dataset.path;
-    if (!chip.dataset.sourceWarning) open.ariaDescription=path || null;
+    if (!chip.dataset.sourceWarning) describeAttachment(open,path);
     open.dataset.hint=path ? path+item.label.slice(item.name.length) : item.label;
     const name=chip.querySelector(".attachment-name");
     const symbol=chip.querySelector(".attachment-symbol");
@@ -1220,7 +1233,7 @@ function createAttachmentChips(by, post, review) {
       const columns=item.columns ? " · cols "+item.columns.first+"–"+(item.columns.last??"end") : "";
       chip.querySelector(".attachment-range").textContent=item.label.slice(item.name.length)+columns;
       open.dataset.hint+=columns;
-      if (columns && !chip.dataset.sourceWarning) open.ariaDescription=(path || item.name)+columns;
+      if (columns && !chip.dataset.sourceWarning) describeAttachment(open,(path || item.name)+columns);
     }
   }
   function add(item,before,diff) {
@@ -1316,7 +1329,7 @@ function createAttachmentChips(by, post, review) {
     by("swapFile").hidden=items.length!==8;
     by("swapTarget").replaceChildren(...(items.length===8 ? items.map(item=>new Option(item.label,item.id)) : []));
     by("draftFileCost").textContent="";
-    for (const share of list.querySelectorAll(".file-share")) share.remove();
+    clearShare();
     disclosure.update(draftKey,items);
     for (const name of list.querySelectorAll(".attachment-name")) {
       chipSizes.observe(name);
@@ -1372,6 +1385,7 @@ function createAttachmentChips(by, post, review) {
   }
   return {snapshot,update,checked,thumbnail,syncReview,listReview,focusReview,nextAffected,showSourceStatus,searchCounts:search.counts,checkSources,transferSearch:search.transfer,
     attachmentCosts(rows=[]) {
+      clearShare();
       const costs=new Map(rows.map(row=>[row.attachmentId,row.tokens]));
       let total=0, largest, max=-1;
       let known=0;
@@ -1396,7 +1410,11 @@ function createAttachmentChips(by, post, review) {
         mark.textContent=share;
         mark.style.setProperty("--file-share",share);
         mark.title=share+" of "+(complete ? "" : "known ")+"file tokens";
+        mark.setAttribute("aria-hidden","true");
         cost.prepend(mark);
+        const open=cost.parentElement;
+        open.dataset.share=mark.title;
+        describeAttachment(open);
       }
       disclosure.setLargest(total ? largest.dataset.id : undefined);
     },
@@ -1445,7 +1463,6 @@ function setupInferenceViewport(by) {
   function syncBreakdown() {
     const inChart=chart.dataset.layout==="chart" && chart.querySelector(".mix-unknown") && by("singleInference").hidden;
     if (inChart) {
-      explanation.querySelector("p").hidden=!missing.hidden;
       if (missing.parentElement!==explanation) explanation.append(missing);
       missing.open=true;
     } else if (missing.parentElement===explanation) {
@@ -1458,7 +1475,7 @@ function setupInferenceViewport(by) {
   function failureLink(button,bar,count) {
     button.hidden=!bar;
     if (!bar) return;
-    const text="#"+bar.dataset.index+" failed"+(count>1 ? " +"+(count-1) : "");
+    const text="#"+bar.dataset.index+" failed · "+bar.dataset.tokens+" tokens"+(count>1 ? " +"+(count-1) : "");
     button.textContent=button===earlier ? "← "+text : text+" →";
     button.title=(count===1 ? "Show the failed call" : "Show the nearest of "+count+" failed calls")+
       (button===earlier ? " to the left" : " to the right");
@@ -1468,6 +1485,7 @@ function setupInferenceViewport(by) {
       bar.focus({preventScroll:true});
     };
   }
+  const edgeLabel=bar=>"#"+bar.dataset.index+" · "+bar.dataset.tokens+" tokens"+(bar.hasAttribute("data-failed") ? " · failed" : "");
   function showRange() {
     if (viewport.hidden || !chart.clientWidth) return;
     const bounds=chart.getBoundingClientRect();
@@ -1491,7 +1509,7 @@ function setupInferenceViewport(by) {
     locatePinned.hidden=!pinned || pinned===current || visible.some(({bar})=>bar===pinned);
     if (!locatePinned.hidden) {
       const left=pinned.getBoundingClientRect().right<=bounds.left;
-      locatePinned.textContent=(left ? "← " : "")+"Pinned #"+pinned.dataset.index+(left ? "" : " →");
+      locatePinned.textContent=(left ? "← " : "")+"Pinned "+edgeLabel(pinned)+(left ? "" : " →");
       locatePinned.onclick=()=>pinned.scrollIntoView({block:"nearest",inline:"center"});
     }
     const fitted=chart.hasAttribute("data-fit");
@@ -1547,6 +1565,7 @@ function setupInferenceViewport(by) {
   }
   // The dialog can receive its history before the disclosure is open. Reveal
   // the current call on layout or selection, never in response to manual scrolling.
+  let manualFit;
   function reveal() {
     syncBreakdown();
     const current=selection();
@@ -1556,7 +1575,13 @@ function setupInferenceViewport(by) {
       return;
     }
     if (!chart.clientWidth) return;
-    locate.textContent="Selected · #"+current.dataset.index;
+    locate.textContent="Selected · "+edgeLabel(current);
+    // Keep bars at least 7px wide plus a 1px gutter unless the user opts in.
+    const pinned=chart.querySelector("[data-pinned]");
+    const comparing=pinned && pinned!==current;
+    const canFit=chart.clientWidth>=8*chart.childElementCount;
+    const fitted=chart.hasAttribute("data-fit");
+    chart.toggleAttribute("data-fit",manualFit ?? !!(comparing && canFit && (fitted || chart.scrollWidth>chart.clientWidth)));
     const bounds=chart.getBoundingClientRect(), bar=current.getBoundingClientRect();
     if (bar.right>bounds.right-4) chart.scrollLeft+=bar.right-bounds.right+4;
     else if (bar.left<bounds.left+4) chart.scrollLeft+=bar.left-bounds.left-4;
@@ -1567,7 +1592,7 @@ function setupInferenceViewport(by) {
     selection()?.focus({preventScroll:true});
   };
   fit.onclick=()=>{
-    chart.toggleAttribute("data-fit");
+    manualFit=!chart.hasAttribute("data-fit");
     reveal();
   };
   chart.addEventListener("scroll",showRange);
@@ -1576,7 +1601,7 @@ function setupInferenceViewport(by) {
   chart.addEventListener("focusout",showRange);
   chart.addEventListener("pointerleave",showRange);
   new ResizeObserver(reveal).observe(chart);
-  new MutationObserver(showRange).observe(chart,{subtree:true,attributes:true,attributeFilter:["data-pinned","data-matching-count"]});
+  new MutationObserver(reveal).observe(chart,{subtree:true,attributes:true,attributeFilter:["data-pinned","data-matching-count"]});
   new MutationObserver(reveal).observe(chart,{childList:true,subtree:true,attributes:true,attributeFilter:["aria-pressed"]});
 }
 
@@ -1644,7 +1669,11 @@ function setupWorkflowDialogs(by) {
   preview.id="jobPreview";
   preview.querySelector(".job-directory code").id="jobDirectory";
   const footer=jobs.querySelector(".job-footer");
-  footer.prepend(preview);
+  const draftActions=document.createElement("fieldset");
+  draftActions.id="jobDraftActions";
+  draftActions.setAttribute("aria-label","Command draft");
+  draftActions.append(by("jobClear"),by("jobRecovery"));
+  footer.prepend(preview,draftActions);
   footer.append(by("jobStart"));
   by("chatJobContent").after(footer);
   by("dismissJob").onclick=()=>by("jobsDialog").close();
@@ -1737,7 +1766,7 @@ function setupConversationDialogs(by) {
   dialog.querySelector(".decision-body > p").remove();
   by("forkKeep").before(layout.querySelector("#cancelRestart"));
   by("cancelRestart").onclick = () => dialog.close();
-  by("restartContext").after(layout);
+  by("restartContext").before(layout);
   dialog.addEventListener("close", () => { by("restartNew").checked = true; });
 }
 
@@ -1844,7 +1873,9 @@ function setupPermissionLayout(by) {
   const workspace=totals.querySelector(".resource-bulk");
   workspace.firstElementChild.prepend("Workspace · ",by("resourceBulkName"));
   workspace.append(by("resourceCount"));
-  for (const note of totals.querySelectorAll(".scope-save")) note.parentElement.after(note);
+  by("saveCustomizations").before(workspace.querySelector(".scope-save"));
+  const chatNote=totals.querySelector(".resource-summary .scope-save");
+  chatNote.parentElement.after(chatNote);
   bulk.className="resource-enable-all";
   bulk.prepend("Workspace");
   const all=document.createElement("span");
@@ -1889,7 +1920,14 @@ function setupPermissionLayout(by) {
   const routing = modelLayout.querySelector(".model-routing"), footer = modelLayout.querySelector(".model-footer");
   const searchRow=modelLayout.querySelector(".model-search-row");
   modelDialog.querySelector(".model-top").after(searchRow);
-  searchRow.prepend(by("modelSearch"));
+  const modelSearch=by("modelSearch"), searchHint=modelSearch.placeholder;
+  searchRow.prepend(modelSearch);
+  modelSearch.setAttribute("aria-description",searchHint);
+  const measureHint=document.createElement("canvas").getContext("2d");
+  new ResizeObserver(([entry])=>{
+    measureHint.font=getComputedStyle(modelSearch).font;
+    modelSearch.placeholder=entry.contentRect.width>=measureHint.measureText(searchHint).width+8 ? searchHint : "Search models";
+  }).observe(modelSearch);
   by("modelEmpty").after(modelLayout.querySelector("#modelAlternatives"));
   searchRow.append(modelLayout.querySelector("#modelSort"));
   const filterRow = modelLayout.querySelector(".model-filter-row");
@@ -1908,9 +1946,12 @@ function setupPermissionLayout(by) {
   mailDialog.querySelector(".mail-heading").append(by("closeMail"));
   mailDialog.querySelector(".mail-body").before(mailToolbar);
   const inboxTitle=mailToolbar.querySelector("h3"), refresh=by("refreshMail");
+  const subject=document.createElement("span");
+  subject.className="mail-subject";
+  inboxTitle.after(subject);
   const syncInbox=()=>{
-    inboxTitle.textContent="Inbox · "+by("conversationTitle").textContent;
-    inboxTitle.title=inboxTitle.textContent;
+    subject.title=subject.textContent=by("conversationTitle").textContent;
+    subject.tabIndex=0;
   };
   new MutationObserver(syncInbox).observe(by("conversationTitle"),{childList:true,subtree:true,characterData:true});
   syncInbox();
@@ -1943,10 +1984,31 @@ function setupPermissionLayout(by) {
   by("adoName").setAttribute("aria-describedby","adoNameHint");
   by("adoCollection").setAttribute("aria-describedby","adoCollectionHint");
   const save=by("adoForm").querySelector("button[type=submit]");
-  const needed=document.createElement("small");
+  const needed=document.createElement("button");
+  needed.type="button";
   needed.id="adoRequired";
-  needed.setAttribute("role","status");
+  needed.title="Go to the first missing or invalid field";
+  needed.onclick=()=>{
+    const field=by(needed.dataset.first);
+    if (!field) return;
+    if (field.closest("details")) by("adoDefaults").open=true;
+    field.focus();
+  };
+  needed.setAttribute("aria-live","polite");
   save.before(needed);
+  for (const id of ["adoName","adoCollection","adoPatEnv","adoVersion"]) {
+    const field=by(id), required=document.createElement("small"), error=document.createElement("small");
+    required.className="ado-required";
+    required.textContent="Required";
+    required.setAttribute("aria-hidden","true");
+    error.className="ado-problem";
+    error.id=id+"Problem";
+    error.setAttribute("role","status");
+    error.hidden=required.hidden=true;
+    field.previousElementSibling.append(required);
+    field.after(error);
+    field.setAttribute("aria-describedby",[(field.getAttribute("aria-describedby") || ""),error.id].join(" ").trim());
+  }
   save.setAttribute("aria-describedby",needed.id);
   by("adoDefaults").open=false;
   by("adoDefaults").addEventListener("invalid",()=>{by("adoDefaults").open=true;},true);
@@ -2036,11 +2098,14 @@ function setupPermissionLayout(by) {
       else panel.scrollIntoView({block:"nearest"});
     });
   }
+  let exportScroll;
   function closeInlineExport() {
     if (!exportOptions.hasAttribute("data-inline")) return;
     exportOptions.removeAttribute("data-inline");
     exportOptions.popover="auto";
     exportToggle.setAttribute("aria-expanded","false");
+    if (exportScroll!==undefined && usageDialog.open) usageBody.scrollTop=exportScroll;
+    exportScroll=undefined;
   }
   exportToggle.addEventListener("click",event=>{
     if (exportOptions.hasAttribute("data-inline")) {
@@ -2048,6 +2113,7 @@ function setupPermissionLayout(by) {
       closeInlineExport();
     } else if (shortUsage.matches && !exportOptions.matches(":popover-open")) {
       event.preventDefault();
+      exportScroll=usageBody.scrollTop;
       exportOptions.removeAttribute("popover");
       exportOptions.removeAttribute("style");
       exportOptions.dataset.inline="";
@@ -2059,7 +2125,7 @@ function setupPermissionLayout(by) {
     if (event.key==="Escape" && exportOptions.hasAttribute("data-inline")) {
       event.preventDefault();
       closeInlineExport();
-      exportToggle.focus();
+      exportToggle.focus({preventScroll:true});
     }
   });
   usageDialog.addEventListener("close",closeInlineExport);
@@ -2494,7 +2560,9 @@ function setupPermissionLayout(by) {
     const trigger = by(id);
     const panel = trigger.popoverTargetElement;
     panel.addEventListener("click", event => {
-      if (!panel.matches(":popover-open") || !event.target.closest("button")) return;
+      // Copy confirms in place and leaves the conversation ID available.
+      const action=event.target.closest("button");
+      if (!panel.matches(":popover-open") || !action || action.id==="copyConversationId") return;
       panel.hidePopover();
       trigger.focus({ preventScroll: true });
     }, { capture: true });
@@ -2512,14 +2580,70 @@ function setupPermissionLayout(by) {
   const prompt = by("prompt"), expand = by("expandPrompt");
   // Keep the original suggestion control, including its cursor and draft handlers.
   const insert=by("insertFollowup");
+  const editor=prompt.parentElement, tools=expand.parentElement;
+  const header=by("draftItemsToggle").parentElement;
+  function multilineDraft() {
+    // Measure against the full line before moving either control. Measuring
+    // the textarea itself can alternate between two and four wrapped lines.
+    const sample=document.createElement("div");
+    sample.className="draft-match-measure";
+    sample.style.width="100%";
+    sample.style.bottom="auto";
+    sample.style.maxHeight="4lh";
+    sample.setAttribute("aria-hidden","true");
+    sample.textContent=prompt.value.slice(0,512)+"\u200b";
+    editor.append(sample);
+    const multiline=sample.offsetHeight>2.5*parseFloat(getComputedStyle(sample).lineHeight);
+    sample.remove();
+    return multiline;
+  }
+  function fitDraftTools() {
+    const dock=!!prompt.value && expand.ariaExpanded!=="true" &&
+      !by("draftItemsToggle").hidden && by("promptRecall").hidden && multilineDraft();
+    const container=dock ? header : editor;
+    if (tools.parentElement!==container) container.moveBefore(tools,null);
+    showDraftEdge();
+  }
+  function showDraftEdge() {
+    editor.toggleAttribute("data-more-text",prompt.scrollTop+prompt.clientHeight+1<prompt.scrollHeight);
+  }
+  new ResizeObserver(()=>requestAnimationFrame(fitDraftTools)).observe(prompt);
+  const draftLayout=new MutationObserver(fitDraftTools);
+  for (const id of ["promptRecall","draftItemsToggle"])
+    draftLayout.observe(by(id),{attributes:true,attributeFilter:["hidden"]});
+  prompt.addEventListener("scroll",showDraftEdge);
+  prompt.addEventListener("input",fitDraftTools);
+  const suggestion=by("suggestionText"), reveal=by("expandSuggestion");
+  const short=matchMedia("(max-height:680px)");
+  function fitSuggestion() {
+    const compact=short.matches && !!suggestion.clientWidth && !suggestion.closest(".new-conversation");
+    const expanded=compact && reveal.ariaExpanded==="true";
+    reveal.ariaExpanded=String(expanded);
+    reveal.ariaLabel=reveal.title=expanded ? "Collapse suggestion" : "Expand suggestion";
+    reveal.hidden=!compact || (!expanded && suggestion.scrollWidth<=suggestion.clientWidth && !suggestion.textContent.includes("\n"));
+  }
+  reveal.onclick=()=>{
+    reveal.ariaExpanded=String(reveal.ariaExpanded!=="true");
+    fitSuggestion();
+  };
+  new MutationObserver(()=>{
+    reveal.ariaExpanded="false";
+    fitSuggestion();
+  }).observe(suggestion,{childList:true,subtree:true,characterData:true});
+  new ResizeObserver(fitSuggestion).observe(suggestion);
+  short.addEventListener("change",fitSuggestion);
+  by("writingMenu").addEventListener("focusin",event=>{
+    event.target.closest(".response-options")?.scrollIntoView({block:"nearest"});
+  });
   new ResizeObserver(([entry])=>{
     const narrow=entry.contentRect.width<380, container=narrow ? by("writingMenu") : expand.parentElement;
     if (insert.parentElement!==container)
       container.insertBefore(insert,narrow ? by("improveWithPastes") : expand);
-  }).observe(expand.closest(".prompt-editor"));
+  }).observe(editor);
   function expandEditor(expanded,focus=true) {
     if (expanded && !by("jobMonitorPanel").hidden) by("jobMonitorClose").click();
     expand.setAttribute("aria-expanded",String(expanded));
+    fitDraftTools();
     expand.textContent=expanded ? "Collapse" : "Expand";
     expand.setAttribute("aria-label",expanded ? "Collapse editor" : "Expand editor");
     expand.title=expanded ? "Collapse editor (Esc)" : "Expand editor (Ctrl+Shift+Enter)";
@@ -2585,7 +2709,39 @@ function setupPermissionLayout(by) {
     api.postMessage({type:"reopenConversationTab",id:recentTabs[0].id});
   };
   const query = document.getElementById("tabQuery"), choices = document.getElementById("tabChoices");
-  const path = document.getElementById("tabChoicePath");
+  const path = document.getElementById("tabChoicePath"), folder = document.getElementById("tabFolder");
+  const shortFolder=document.getElementById("tabFolderShort");
+  function bindCopy(button,getValue,feedback) {
+    const initial=feedback.textContent;
+    let timer;
+    button.onclick=async event=>{
+      event.stopPropagation();
+      const value=getValue();
+      if (!value) return;
+      let message;
+      try { await api.copyText(value); message="Copied"; }
+      catch { message="Copy failed"; }
+      if (value!==getValue()) return;
+      feedback.textContent=message;
+      clearTimeout(timer);
+      timer=setTimeout(()=>{feedback.textContent=initial;},1800);
+    };
+  }
+  bindCopy(document.getElementById("copyConversationId"),()=>document.getElementById("conversationRef").title,
+    document.getElementById("copyIdStatus"));
+  const copyFolder=document.getElementById("copyTabFolder");
+  bindCopy(copyFolder,()=>path.textContent,copyFolder.querySelector("[role=status]"));
+  function folderSuffix(value) {
+    const pieces=path=>path.split(/[\\/]/).filter(Boolean);
+    const parts=pieces(value), separator=value.includes("\\") ? "\\" : "/";
+    const others=[...localTabs,...otherTabs,...recentTabs]
+      .filter(tab=>tab.folder && tab.folder!==value).map(tab=>pieces(tab.folder));
+    for (let count=1;count<parts.length;count++) {
+      const suffix=parts.slice(-count).join(separator);
+      if (others.every(other=>other.slice(-count).join(separator)!==suffix)) return suffix;
+    }
+    return value;
+  }
   const closeSelected = document.getElementById("closeSelectedTab"), reason = document.getElementById("tabCloseReason");
   const finished = document.getElementById("finishedTabsDialog"), finishedList = document.getElementById("finishedTabsList");
   const confirmFinished = document.getElementById("confirmCloseFinishedTabs");
@@ -2680,8 +2836,15 @@ function setupPermissionLayout(by) {
   };
   function highlight(choice) {
     choices.querySelector('[aria-selected="true"]')?.setAttribute("aria-selected","false");
-    path.textContent = choice?.dataset.folder || "";
-    path.hidden = !path.textContent;
+    const selectedFolder=choice?.dataset.folder || "";
+    if (path.textContent!==selectedFolder) {
+      shortFolder.parentElement.open=false;
+      copyFolder.querySelector("[role=status]").textContent="Copy path";
+      path.textContent=selectedFolder;
+    }
+    folder.hidden=!selectedFolder;
+    shortFolder.title=selectedFolder;
+    shortFolder.textContent=folderSuffix(selectedFolder);
     const tab = localTabs.find(item=>"tabChoice-"+item.id===choice?.id);
     closeSelected.disabled = !tab || !!tab.closeBlock;
     const owner=tab || otherTabs.find(item=>"tabChoice-"+item.id===choice?.id);
@@ -2849,7 +3012,11 @@ function setupPermissionLayout(by) {
       row.className = "tab-choice-row";
       label.textContent = tab.title.slice(prefix.length);
       const read = state.symbol === "complete" && !tab.reviewed && !state.unread;
-      row.append(label);
+      const position=document.createElement("span");
+      position.className="tab-choice-number";
+      position.textContent=number || "";
+      position.setAttribute("aria-hidden","true");
+      row.append(position,label);
       if (needsReview(tab)) {
         const eye=sidebarGlyph("icon-review");
         eye.classList.add("review-marker");
@@ -2859,8 +3026,15 @@ function setupPermissionLayout(by) {
         row.append(eye);
       }
       if (!read && state.symbol!=="draft" && !(state.symbol==="complete" && needsReview(tab))) row.append(sidebarStatusGlyph(state.symbol));
-      detail.textContent = [number,status.replace("Unsent draft","Draft")].filter(Boolean).join(" · ");
-      if (state.alsoDraft || state.symbol==="draft") detail.prepend(sidebarStatusGlyph("draft"));
+      for (const text of status.split(" · ")) {
+        if (detail.childNodes.length) detail.append(" · ");
+        if (text==="Unsent draft") {
+          const draft=document.createElement("span");
+          draft.className="tab-choice-draft";
+          draft.append(sidebarStatusGlyph("draft"),"Draft");
+          detail.append(draft);
+        } else detail.append(text);
+      }
       if (detail.textContent) row.append(detail);
       item.append(row);
       item.onclick = async () => {
@@ -3008,7 +3182,7 @@ function setupPermissionLayout(by) {
   watchComposer.observe(pasted,{childList:true});
   function showTabTip(tab) {
     const truncated = [...(tab?.querySelectorAll(".tab-title span") || [])].some(part=>
-      part.scrollWidth>part.clientWidth || (part.textContent && !part.offsetWidth));
+      part.dataset.short || part.scrollWidth>part.clientWidth || (part.textContent && !part.offsetWidth));
     if (!tab?.matches('[role="tab"]:focus-visible') || !(truncated || files.contains(tab) || tab.closest(".draft-tab"))) {
       tip.hidePopover();
       return;
@@ -3081,7 +3255,7 @@ function setupPermissionLayout(by) {
     }
     if (hidden) showTabs.setAttribute("aria-description",hidden+" hidden tabs · "+reviews+" need review");
     const label=current.querySelector(".tab-title");
-    const full=[...label.children].every(part=>!part.textContent || (part.offsetWidth && part.scrollWidth<=part.clientWidth));
+    const full=[...label.children].every(part=>!part.textContent || fitCaption(part));
     header.classList.toggle("tab-names-chat",groups.length>1 && full && label.scrollWidth<=label.clientWidth);
   }
   new ResizeObserver(fitTabStrip).observe(strip);
@@ -3092,22 +3266,27 @@ function setupPermissionLayout(by) {
   measure.style.cssText="position:fixed;top:0;left:0;visibility:hidden;white-space:pre;width:max-content;pointer-events:none";
   document.body.append(measure);
   const captions=new WeakMap();
-  const captionSizes=new ResizeObserver(entries=>{
-    for (const {target,contentRect} of entries) {
-      const options=captions.get(target);
-      if (!options || !contentRect.width) continue;
-      if (target.scrollWidth<=target.clientWidth) {
-        delete target.dataset.short;
-        continue;
-      }
-      const style=getComputedStyle(target);
-      measure.style.font=style.font;
-      measure.style.letterSpacing=style.letterSpacing;
-      target.dataset.short=options.find(phrase=>{
-        measure.textContent=phrase;
-        return measure.getBoundingClientRect().width<=contentRect.width;
-      }) || options.at(-1);
+  function fitCaption(target,width=target.getBoundingClientRect().width) {
+    if (!width) return false;
+    if (target.scrollWidth<=target.clientWidth) {
+      delete target.dataset.short;
+      return true;
     }
+    const options=captions.get(target);
+    if (!options) return false;
+    const style=getComputedStyle(target);
+    measure.style.font=style.font;
+    measure.style.letterSpacing=style.letterSpacing;
+    const fit=options.find(phrase=>{
+      measure.textContent=phrase;
+      return measure.getBoundingClientRect().width<=width;
+    });
+    target.dataset.short=fit || options.at(-1);
+    // Only a complete, collision-checked caption can replace the heading.
+    return !!fit;
+  }
+  const captionSizes=new ResizeObserver(entries=>{
+    for (const {target,contentRect} of entries) fitCaption(target,contentRect.width);
   });
   function markSelected() {
     for (const group of bar.children) {

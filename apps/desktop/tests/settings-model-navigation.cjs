@@ -104,7 +104,11 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   assert.ok(await page.locator("#routerProfileFile").isVisible());
   assert.equal(await page.locator("#routerOrder [type=radio]").count(),0);
   const preset = page.locator("#routerPreset");
+  assert.ok(await page.locator("#routerOrderHeading").evaluate(heading=>
+    heading.textContent.includes(document.querySelector("#routerPreset").value) &&
+    heading.textContent.includes(document.querySelector("#routerTarget option:checked").textContent)));
   await preset.selectOption("qa-priority");
+  assert.equal(await page.locator("#routerOrderHeading").innerText(),"Model order");
   const previousMode = await mode.inputValue();
   const choices=page.locator("#routerOrder input");
   assert.equal(await choices.count(),2);

@@ -6,6 +6,7 @@ function adoControls(by,post,confirmDiscard) {
   let baseline, lastField, removedName;
   const undo=by("adoUndoDefaults");
   const repositoryFields=["adoCollection","adoProject","adoRepository"].map(by);
+  const touched=new Set();
   function requiredFields() {
     const hint=by("adoRequired");
     if (!hint) return;
@@ -19,6 +20,25 @@ function adoControls(by,post,confirmDiscard) {
     } catch {missing.push("Collection URL");}
     if (by("adoAuth").value==="pat" && !/^[a-z_]\w{0,127}$/i.test(token.value.trim())) missing.push("PAT variable name");
     if (!by("adoVersion").value.trim()) missing.push("API version");
+    const fields=[
+      ["Name",by("adoName"),"Choose a different connection name."],
+      ["Collection URL",collection,"Use an HTTP or HTTPS address without credentials, query or fragment."],
+      ["PAT variable name",token,"Enter a variable name with letters, digits or underscores, starting with a letter or underscore."],
+      ["API version",by("adoVersion"),"Enter the REST API version."]
+    ];
+    for (const [label,field,reason] of fields) {
+      const problem=by(field.id+"Problem");
+      if (!problem) continue;
+      const invalid=missing.includes(label), empty=!field.value.trim();
+      field.previousElementSibling.querySelector(".ado-required").hidden=!invalid || !empty;
+      const show=invalid && touched.has(field);
+      if (show) field.setAttribute("aria-invalid","true");
+      else field.removeAttribute("aria-invalid");
+      problem.textContent=show && !empty ? reason : "";
+      problem.hidden=!problem.textContent;
+    }
+    const first=fields.find(([label])=>missing.includes(label));
+    if (first) hint.dataset.first=first[1].id;
     hint.textContent=missing.length ? "Required · "+missing.join(", ") : "";
     hint.hidden=!missing.length;
   }
@@ -33,6 +53,15 @@ function adoControls(by,post,confirmDiscard) {
   });
   const snapshot=()=>JSON.stringify(Object.values(inputs).map(id=>by(id).value));
   const collection=by("adoCollection"), token=by("adoPatEnv");
+  if (by("adoRequired")) {
+    const validate=event=>{touched.add(event.target);requiredFields();};
+    form.addEventListener("focusout",validate);
+    form.addEventListener("invalid",validate,true);
+    form.addEventListener("submit",()=>{
+      for (const id of Object.values(inputs)) touched.add(by(id));
+      requiredFields();
+    },true);
+  }
   let projectBase="", confirmedBase="", confirmedName="", afterSave, reviewedProject="";
   function reviewProject(project,repo) {
     if (!baseline || !repo) return;
@@ -235,6 +264,7 @@ function adoControls(by,post,confirmDiscard) {
       });
   }
   function select(name) {
+    touched.clear();
     const row=rows.find(c=>c.name===name) || initial;
     for (const [k,id] of Object.entries(inputs)) by(id).value=row[k] || "";
     saved.value=row.name || "";
@@ -1203,12 +1233,6 @@ function customizationControls(by,post,estimateDraft,desktop) {
       if (!group.length) continue;
       const heading=document.createElement("h3");
       heading.textContent=name+" "+kind+"s";
-      if (desktop && group.some(item=>item.onDemand && available(item))) {
-        const key=document.createElement("small");
-        key.className="resource-demand-key";
-        key.textContent="◇ On demand";
-        heading.append(key);
-      }
       rows.append(heading);
       for (const item of group) {
         const origin=desktop && names.get(item.name)>1 ? name+

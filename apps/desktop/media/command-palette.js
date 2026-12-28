@@ -133,7 +133,7 @@
     attach:"file", attachImage:"image", attachSelection:"search-file", attachHighlighted:"copy",
     manageSchedule:"clock", newConversationTab:"conversations", previousActiveChat:"back", switchConversationTab:"search", reopenConversationTab:"restart", importChat:"share",
     models:"settings", writingTools:"rename", customizations:"layers", improve:"wand", browsePrompts:"clock",
-    improveWithPastes:"rename", responseDetail:"settings", detailScope:"conversations", openInsights:"usage", memory:"bookmark",
+    improveWithPastes:"rename", responseDetail:"settings", detailScope:"switch", clearChatDetail:"restart", openInsights:"usage", memory:"bookmark",
     showPlan:"file", executePlan:"play", jobs:"terminal", mail:"conversations", restart:"restart",
     compact:"compact", exportChat:"export", showReport:"file", openIssue:"bug",
     toggleSuggestions:"suggestion", settingsToggle:"settings", routerSettings:"branch", mcpSettings:"terminal",
@@ -151,6 +151,26 @@
   let runnable = [], selected = -1;
 
   const toolSections=by("toolSections");
+  // Snap only the opening viewport to a whole row. Leave wheel and touch
+  // scrolling continuous, including groups with multi-line prerequisites.
+  function fitRows(box,selector) {
+    box.style.removeProperty("max-height");
+    const {top,bottom}=box.getBoundingClientRect();
+    if (bottom<=top || box.scrollHeight<=box.clientHeight+1) return;
+    let end=0;
+    for (const row of box.querySelectorAll(selector)) {
+      const rect=row.getBoundingClientRect();
+      if (!rect.height) continue;
+      const edge=rect.bottom+box.scrollTop;
+      if (edge>bottom+.25) break;
+      end=edge-top;
+    }
+    if (end>0) box.style.maxHeight=Math.ceil(end)+"px";
+  }
+  function showScrollEdges(box) {
+    box.toggleAttribute("data-above",box.scrollTop>1);
+    box.toggleAttribute("data-below",box.scrollTop+box.clientHeight<box.scrollHeight-1);
+  }
   function updateTools() {
     if (!by("toolsMenu").matches(":popover-open")) return;
     const offset=Math.ceil(by("toolsToggle").getBoundingClientRect().bottom)+24;
@@ -161,18 +181,29 @@
       if (badge.textContent!==count) badge.textContent=count;
     }
     updateToolsCue();
+    if (!toolSections.scrollTop) fitRows(toolSections,"button:not([hidden]), details:not([open]) summary");
+    updateToolsCue();
   }
   function updateToolsCue() {
     const cue=by("moreTools");
     const remaining=toolSections.scrollHeight-toolSections.clientHeight-toolSections.scrollTop;
     cue.hidden=remaining<=1;
+    showScrollEdges(toolSections);
   }
   toolSections.addEventListener("scroll",updateToolsCue,{passive:true});
-  toolSections.addEventListener("toggle",updateToolsCue,true);
+  toolSections.addEventListener("toggle",updateTools,true);
   new ResizeObserver(updateToolsCue).observe(toolSections);
   new MutationObserver(updateTools).observe(toolSections,{subtree:true,attributeFilter:["hidden"]});
   by("toolsMenu").addEventListener("toggle",updateTools);
   window.addEventListener("resize",updateTools);
+  list.addEventListener("scroll",()=>showScrollEdges(list),{passive:true});
+  window.addEventListener("resize",()=>{
+    if (dialog.open) {
+      fitRows(list,'[role="option"]');
+      list.querySelector('[aria-selected="true"]')?.scrollIntoView({block:"nearest"});
+      showScrollEdges(list);
+    }
+  });
 
   const currentChat=()=>{
     const detail={};
@@ -557,7 +588,10 @@
         by("commandStatus").append(" ",button);
       }
     }
+    if (!keepSelection) list.scrollTop=0;
+    fitRows(list,'[role="option"]');
     select(runnable.includes(previous) ? runnable.indexOf(previous) : runnable.length ? 0 : -1);
+    showScrollEdges(list);
   }
   const observer = new MutationObserver(() => { if (dialog.open) render(true); });
   for (const {target} of actions) observer.observe(target,{attributes:true,attributeFilter:["hidden","disabled","data-unavailable-reason","data-selection-label"]});

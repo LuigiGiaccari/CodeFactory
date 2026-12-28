@@ -73,6 +73,10 @@ async function verify({app,page,root,calls,waitIdle}) {
     parts.map(part=>Number(part.lastChild.textContent.replace(/\D/g,""))));
   const total=costs.reduce((sum,value)=>sum+value,0);
   assert.equal(await share.getAttribute("title"),Math.round(100*Math.max(...costs)/total)+"% of file tokens");
+  assert.ok(await share.evaluate(part=>{
+    const button=part.closest(".attachment-open");
+    return button.ariaDescription.includes(part.title) && getComputedStyle(part,"::before").width!=="auto";
+  }),"The token share has a separate bar and a named denominator");
   assert.ok(await page.locator(".attachment-folder").count()>=2);
   assert.equal(await page.locator("#draftFileCost").textContent(),"· ≈"+total.toLocaleString()+" tokens");
   assert.ok(await page.locator("#draftFileNames").isHidden());

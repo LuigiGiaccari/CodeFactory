@@ -108,7 +108,7 @@ function sidebarCaptions(titles) {
 // so activation always navigates to the displayed excerpt.
 function chatSearchPreviews(groups) {
   const uses=new Map(), previews=new Map(), shown=new Set();
-  const signature=({snippet})=>[snippet.prefix,snippet.match,snippet.suffix].join("").toLowerCase();
+  const signature=({snippet})=>[snippet.prefix,snippet.match,snippet.suffix].join("").trim().replace(/\s+/g," ").toLowerCase();
   for (const group of groups)
     for (const text of new Set(group.matches.map(signature))) uses.set(text,(uses.get(text)||0)+1);
   for (const group of groups) {
@@ -488,6 +488,20 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
   const groups = by("sideGroups"), local = by("sideLocalHistory");
   const unreadFilter = by("sideUnreadFilter"), nextUnread = by("sideNextUnread");
   const hierarchy = by("sideHierarchy"), reviewFilter = by("reviewActivity");
+  const projectHeadingSize=new ResizeObserver(entries=>{
+    for (const {target,borderBoxSize} of entries)
+      target.parentElement?.style.setProperty("--project-heading-height",borderBoxSize[0].blockSize+"px");
+  });
+  hierarchy.addEventListener("focusin",event=>{
+    const row=event.target.closest(".side-session-row");
+    if (!row || !event.target.matches(":focus-visible")) return;
+    const heading=row.closest("[data-project]")?.querySelector(":scope > .side-group-heading");
+    if (!heading) return;
+    const gap=row.getBoundingClientRect().top-heading.getBoundingClientRect().bottom;
+    // Focus can land on a row the browser still considers in view because
+    // a sticky element covers it. Never realign on a free scroll.
+    if (gap<0) hierarchy.scrollTop+=gap-5;
+  });
   // A sticky heading is pushed upwards at the end of its own project.
   // Hide only the clipped portion of that transition, keeping controls tabbable.
   const stickyProjects=new IntersectionObserver(entries=>{
@@ -2358,6 +2372,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     header.className = "side-group-heading";
     if (!section) {
       stickyProjects.observe(header);
+      projectHeadingSize.observe(header);
       header.addEventListener("focusin",()=>{
         if (header.hasAttribute("data-leaving")) group.scrollIntoView({block:"start"});
       });
@@ -2795,7 +2810,14 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       const state = states.get(project.id) || createGroup(project.id);
       states.set(project.id,state);
       if (state.name.textContent !== project.name) {
-        state.name.textContent = project.name;
+        // Treat each word as a unit at the line clamp. Keep the original
+        // whitespace and full project name available to assistive technology.
+        state.name.replaceChildren(...project.name.split(/(\s+)/).map(word=>{
+          if (!word.trim()) return word;
+          const part=document.createElement("span");
+          part.textContent=word;
+          return part;
+        }));
         state.button.title = project.name;
         state.list.setAttribute("aria-label",project.name+" conversations");
         if (project.id) {
@@ -2833,6 +2855,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     const ids = new Set(all.map(project=>project.id));
     for (const [id,state] of states) if (!ids.has(id)) {
       stickyProjects.unobserve(state.header);
+      projectHeadingSize.unobserve(state.header);
       state.group.remove();
       states.delete(id);
     }
