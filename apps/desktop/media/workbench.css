@@ -98,7 +98,6 @@ body > header {
    accessible description, leaving room for the list and its action footer. */
 @media(max-height:560px) {
   #modelCapacityDetail { display:none }
-  #modelDialog[open] { gap:4px }
 }
 #modelLimits summary {cursor:pointer;color:var(--accent)}
 #modelLimits input {width:5.2em;margin-right:10px}
@@ -2430,6 +2429,13 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   content:"☆" / ""; visibility:visible; width:auto; height:auto; transform:none; border:0; margin:0 6px 0 0;
 }
 #modelDialog #modelFilters button[data-filter=favorites][aria-pressed=true]::before { content:"★" / "" }
+/* Leave room for the model list when the limit controls and route warning both appear. */
+@media (max-height:560px) {
+  #modelDialog[open] { gap:4px }
+  #modelDialog .model-top { padding-block:6px }
+  #modelDialog #modelFilters button { padding:.25rem .375rem }
+  #modelDialog #modelFilters .model-price-filters { padding-inline-end:6px }
+}
 @media (forced-colors:active) { #toolPlacement label:has(:checked) { border:2px solid Highlight } }
 .theme-choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
 .theme-choices label { position:relative; display:grid; gap:0; cursor:pointer; padding:4px; background:var(--field); border:1px solid var(--side-edge); border-radius:8px }
