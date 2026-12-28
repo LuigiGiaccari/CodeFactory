@@ -176,7 +176,6 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await free.locator(".model-free").textContent(),"Free");
     assert.deepEqual(await free.locator(".model-price[data-tier=free] .model-rate span").allTextContents(),["0","0"],
       "Confirmed free rates line up with the In and Out headings");
-    "Free refers to both input and output.");
     assert.equal(await priced.locator(".model-price").getAttribute("title"),"USD 1 / 2 input / output per million tokens");
     assert.match(await priced.locator(".model-draft-cost").textContent(),/USD .+ input/);
     const replyEstimate=page.locator("#replyEstimate");

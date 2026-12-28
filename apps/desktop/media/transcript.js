@@ -1198,6 +1198,7 @@ function createDesktopTranscript(chat, openRestart) {
         raw.hidden=true;
         const show=element("button","work-raw-toggle","Raw output");
         show.type="button";
+        show.prepend(sidebarGlyph("icon-chevron-down"));
         show.setAttribute("aria-expanded","false");
         show.onclick=()=>{
           raw.hidden=!raw.hidden;
@@ -1292,7 +1293,7 @@ function createDesktopTranscript(chat, openRestart) {
       panel.removeEventListener("toggle",populateOutputs);
       panel.removeEventListener("reveal-work",populateOutputs);
       const delivery=deliverySection(commands,links);
-      if (failures.length) links.after(delivery);
+      if (failures.length) failures[0].after(delivery);
       else body.prepend(delivery);
       for (const [output,text] of outputs) {
         void renderOutputLinks(output,text).then(()=>output.dispatchEvent(new Event("output-links-rendered")));

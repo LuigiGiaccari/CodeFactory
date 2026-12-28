@@ -1093,9 +1093,9 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #workspaceSidebar .side-session-list button.side-chat-compact {
   display:grid; grid-template-columns:minmax(0,1fr) max-content; align-items:center; gap:6px;
 }
-/* The current title keeps the same width when the two action buttons replace the date. */
-#workspaceSidebar .side-session-list button.side-chat-compact[aria-current="true"]:has(> .side-chat-meta) {
-  grid-template-columns:minmax(0,1fr) 49px; padding-inline-end:3px;
+/* Let the date and hover controls share one slot without moving the title. */
+#workspaceSidebar .side-session-list button.side-chat-compact:has(> .side-chat-meta) {
+  grid-template-columns:minmax(0,1fr) var(--row-actions,49px); padding-inline-end:3px;
   & .side-chat-meta { justify-content:flex-end; padding-inline-end:4px }
   &:has(.side-review-marker) { padding-inline-end:26px }
 }
@@ -1125,10 +1125,6 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
   & time { opacity:0 }
 }
 @media (hover:none) {
-  .side-session-row > button[data-session-id]:not(.side-chat-compact) > .side-title { padding-inline-end:50px }
-  #workspaceSidebar .side-session-row > .side-chat-compact { padding-inline-end:54px }
-  #workspaceSidebar .side-session-row > button.side-chat-compact:has(> .side-chat-meta .side-review-marker) { padding-inline-end:78px }
-  .side-session-row > .side-chat-compact .side-title { padding-inline-end:0 }
   .side-session-row > .side-chat-compact time { display:none }
 }
 @media (hover:hover) {
@@ -2214,16 +2210,17 @@ body.compact-diff #workspaceSidebar { display:none }
    panes Pin stays available in More, alongside the other filing actions. */
 @container conversation-pane (max-width:260px) {
   #workspaceSidebar .side-session-list .side-row-tools .side-quick-pin { display:none }
-  #workspaceSidebar .side-session-list button.side-chat-compact:has(> .side-chat-meta) {
-    grid-template-columns:minmax(0,1fr) 24px; padding-inline-end:3px;
-    &:has(.side-review-marker) { padding-inline-end:26px }
-    & time { display:none }
-  }
+  .side-session-list { --row-actions:32px }
+  .side-session-list .side-chat-compact time:not([data-now]) { display:none }
   #workspaceSidebar .side-session-row > button[data-session-id]:not(.side-chat-compact) > .side-title { padding-inline-end:24px }
   #workspaceSidebar .side-session-list .side-title[data-caption] {
     & > span { display:none }
     &::after { content:attr(data-caption) }
   }
+}
+@container conversation-pane (max-width:205px) {
+  .side-session-list { --row-actions:24px }
+  .side-session-list .side-chat-compact time { display:none }
 }
 @media (forced-colors:active) {
   #sideFileTabs > span:has([aria-selected="true"]) { border-bottom-color:Highlight }

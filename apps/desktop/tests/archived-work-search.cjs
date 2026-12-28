@@ -74,9 +74,14 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     });
     assert.ok(await work.locator(".work-output").first().isHidden());
     const raw=work.getByRole("button",{name:"Raw output",exact:true}).first();
+    assert.equal(await raw.getAttribute("aria-expanded"),"false");
+    assert.ok(await work.locator(".work-command[data-failed] .work-stream").first().isHidden());
     await raw.click();
+    assert.equal(await raw.getAttribute("aria-expanded"),"true");
+    assert.ok(await work.locator(".work-output").first().isVisible());
     assert.equal(await work.locator(".work-output").first().innerText(),"Build incomplete");
     await raw.click();
+    assert.equal(await raw.getAttribute("aria-expanded"),"false");
     assert.ok(await work.locator(".work-output").first().isHidden());
     await work.locator("summary").click({position:{x:12,y:12}});
     await chat.evaluate(el=>{el.style.maxHeight="";});

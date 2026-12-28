@@ -1769,6 +1769,7 @@ function setupPermissionLayout(by) {
     reflectFilters();
     filters.setAttribute("aria-expanded",String(filters.getAttribute("aria-expanded")!=="true"));
     filters.textContent=filters.getAttribute("aria-expanded")==="true" ? "Filters ▴" : filters.dataset.scope;
+    if (filters.getAttribute("aria-expanded")==="true") revealUsageControls(historyHeader);
   };
   by("failedInferences").after(by("exportCalls"));
   const historyHeader=by("exportCalls").closest(".summary-header");
@@ -1781,6 +1782,18 @@ function setupPermissionLayout(by) {
   const exportOptions=by("exportCallOptions"), usageBody=usageDialog.querySelector(".insights-body");
   // On short windows, keep the comparison and selected rows in the normal scroll flow.
   const exportToggle=by("exportCalls"), shortUsage=matchMedia("(max-height: 640px)");
+  function revealUsageControls(panel) {
+    requestAnimationFrame(()=>{
+      if (!usageDialog.open || !panel.offsetHeight) return;
+      const comparison=by("callComparison");
+      const top=comparison.hidden ? panel : comparison;
+      const height=panel.getBoundingClientRect().bottom-top.getBoundingClientRect().top;
+      // Include the complete comparison when it fits above the expanded controls.
+      if (height+navigation.offsetHeight+8<=usageBody.clientHeight)
+        top.scrollIntoView({block:"start"});
+      else panel.scrollIntoView({block:"nearest"});
+    });
+  }
   function closeInlineExport() {
     if (!exportOptions.hasAttribute("data-inline")) return;
     exportOptions.removeAttribute("data-inline");
@@ -1797,7 +1810,7 @@ function setupPermissionLayout(by) {
       exportOptions.removeAttribute("style");
       exportOptions.dataset.inline="";
       exportToggle.setAttribute("aria-expanded","true");
-      requestAnimationFrame(()=>exportOptions.scrollIntoView({block:"nearest"}));
+      revealUsageControls(exportOptions);
     }
   });
   usageDialog.addEventListener("keydown",event=>{

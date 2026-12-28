@@ -96,7 +96,7 @@
 }
 #promptFind :is(#promptQuery,#promptReplacement):focus { border-color:var(--accent); outline:1px solid var(--accent) }
 #promptMatchCount { text-align:end }
-#promptFind :is(#promptEditMatch,#promptReplaceToggle,#promptReplaceRow button) {
+#promptFind :is(#promptEditMatch,#promptReplaceRow button) {
   width:auto; padding-inline:5px; font:400 var(--type-control) var(--ui); color:var(--secondary)
 }
 #promptFind #promptReplaceToggle { display:grid; width:24px; padding:0 }
@@ -652,10 +652,10 @@
 #chat .work-command[data-failed] .work-exit { font-variant-numeric:tabular-nums; background:color-mix(in srgb,var(--review-error) 10%,var(--field)); color:var(--review-error); padding:2px 6px; border-radius:4px }
 #chat .work-command[data-failed] { gap:4px; align-items:center }
 #chat .work-command[data-failed] .work-invocation { flex-basis:9rem }
-#chat .work-raw-toggle { color:var(--secondary); background:transparent; padding:4px; border:none; font:500 var(--type-meta) var(--ui) }
+#chat .work-raw-toggle { display:inline-flex; align-items:center; gap:4px; color:var(--secondary); background:transparent; padding:4px; border:none; font:500 var(--type-meta) var(--ui) }
 #chat .work-raw-toggle:hover { background:var(--hover); color:var(--text) }
-#chat .work-raw-toggle::before { content:"▸ " / ""; color:var(--accent) }
-#chat .work-raw-toggle[aria-expanded=true]::before { content:"▾ " / "" }
+#chat .work-raw-toggle svg { width:14px; height:14px; color:var(--accent) }
+#chat .work-raw-toggle[aria-expanded=false] svg { transform:rotate(-90deg) }
 #chat .work-raw { width:100%; min-width:0 }
 #chat .work-command .work-raw .work-stream { margin-block:5px 2px }
 #chat .sent-attachment { margin-top: .4rem; overflow-wrap: anywhere }
