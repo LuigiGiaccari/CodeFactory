@@ -114,10 +114,12 @@ function createAttachmentFind(by,dialog,requestCounts) {
   gutter.setAttribute("aria-hidden","true");
   let markdown, sourceDisabled, group, index, pre, position;
   const openSource=by("attachmentOpenSource"), copy=by("attachmentCopyReference"), feedback=by("attachmentCopyStatus");
-  let location, target, candidate;
+  let location, target, candidate, matchLine;
   // Use the source location recorded with the snapshot, never its display
   // label. Two excerpts from different repositories can have the same path.
   function pointTo(line) {
+    // Reuse the preview line when a delayed disk check changes the source path.
+    matchLine=line;
     feedback.textContent="";
     target=undefined;
     if (location?.excerptParts) {
@@ -346,7 +348,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
     if (!id || panel.hidden || !input.value) return false;
     jump={id,query:input.value,index,all:all.checked,...flags()};
     return true;
-  },setCandidate(path) { candidate=path;pointTo(); },repository:()=>location?.repository,
+  },setCandidate(path) { candidate=path;pointTo(matchLine); },repository:()=>location?.repository,
   setLocation(value) {
     location=value;
     by("excerptWarning").hidden=!value?.excerptWarning;
