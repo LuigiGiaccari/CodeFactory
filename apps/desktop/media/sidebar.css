@@ -1526,6 +1526,12 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
   background:var(--surface); color:var(--text); font:500 var(--type-meta) var(--ui); overflow-wrap:anywhere;
 }
 #readerIdentity:has(:focus-visible) #readerFullPath { display:block }
+#sideCopyPathStatus { position:absolute; inset:100% 0 auto auto; z-index:2; pointer-events:none }
+#sideCopyPathStatus:not(:empty) {
+  color:var(--text); background:var(--surface); border:1px solid var(--side-edge);
+  padding:4px 8px; border-radius:5px; font:500 var(--type-meta) var(--ui);
+  max-width:100%; overflow-wrap:anywhere;
+}
 #readerIdentity:has(#readerFilename:hover,.reader-folder-clip:hover) #readerFullPath { display:block; pointer-events:none }
 #fileReader[data-docked] #readerIdentity { display:contents }
 #fileReader[data-docked] #readerFilename { grid-area:1 / 1 }
@@ -1872,7 +1878,8 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #projectDiffPatch .diff-columns span { text-align:end }
 #projectDiffPatch .diff-hunk-actions { grid-column:4/-1; display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 8px }
 #projectDiffPatch .diff-hunk { margin:0; font:inherit; font-weight:600; font-variant-numeric:tabular-nums }
-#projectDiffAnnouncement { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+#projectDiffAnnouncement:not([data-error]) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+#projectDiffAnnouncement[data-error] { color:var(--review-error); overflow-wrap:anywhere; font:500 var(--type-control) var(--ui) }
 #projectDiffPatch .diff-hunk-actions button {
   display:inline-flex; align-items:center; justify-content:center; gap:5px; margin-inline-start:auto;
   font:inherit; min-width:min(100%,10em); min-height:2.4em;

@@ -545,7 +545,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   previousFile.onclick = back.onclick = () => stepFile(-1);
   nextFile.onclick = forward.onclick = () => stepFile(1);
 
+  const announcement=by("projectDiffAnnouncement");
   function report(message = "") {
+    announcement.textContent="";
+    announcement.removeAttribute("data-error");
     status.textContent = message;
   }
 
@@ -971,15 +974,20 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
           const button = event.currentTarget;
           if (!recall.hidden || attached.has(button.dataset.hunkKey) || button.hasAttribute("data-adding")) return;
           button.setAttribute("data-adding","");
-          by("projectDiffAnnouncement").textContent="";
+          announcement.textContent="";
+          announcement.removeAttribute("data-error");
           try {
             await addChange({...snapshot,hunk:source.join("\n")});
             // Success is already visible on the action. Keep the patch anchored.
             if (button.isConnected) {
-              by("projectDiffAnnouncement").textContent="Change attached to your next message. "+location+".";
+              announcement.textContent="Change attached to your next message. "+location+".";
+            }
+          } catch (error) {
+            if (button.isConnected) {
+              announcement.setAttribute("data-error","");
+              announcement.textContent=errorText(error);
             }
           }
-          catch (error) { if (button.isConnected) report(errorText(error)); }
           finally { button.removeAttribute("data-adding"); updateAttachmentActions(); }
         };
         actions.append(heading,add);

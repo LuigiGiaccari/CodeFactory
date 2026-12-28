@@ -2648,9 +2648,9 @@
     if (!selectedFile) return;
     try {
       await api.copyText(selectedFile);
-      if (request===previewRequest) showDesktopConfirmation(by("sidePreviewStatus"),"Relative path copied.","file");
+      if (request===previewRequest) showDesktopConfirmation(by("sideCopyPathStatus"),"Relative path copied.","file");
     } catch (error) {
-      if (request===previewRequest) by("sidePreviewStatus").textContent=errorText(error);
+      if (request===previewRequest) showDesktopConfirmation(by("sideCopyPathStatus"),errorText(error),"file");
     }
   };
   wrapButton.onclick = () => {
