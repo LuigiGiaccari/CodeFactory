@@ -470,11 +470,11 @@
   <label>Recipient <select id="recipient" required><option value="">Choose a conversation…</option></select></label>
   <blockquote id="mailQuote" hidden></blockquote>
   <label>Message to conversation<textarea id="mailText" rows="3" aria-describedby="mailLimit"></textarea></label>
-  <small id="mailLimit" role="status"></small>
+  <small id="mailLimit" aria-live="polite"></small>
   <button id="sendMail" disabled>Send message</button></section>
   <div class="mail-toolbar"><h3>Inbox</h3><button type="button" id="newMail" aria-controls="mailCompose" aria-expanded="false" hidden>New message</button></div>
   <details id="mailDraftList" hidden><summary id="mailDraftCount">Drafts</summary><div id="mailDraftItems"></div></details>
-  <div id="mailFilters"><select id="mailSender" aria-label="Filter by sender"></select><input type="search" id="mailQuery" aria-label="Search messages" placeholder="Search messages"><small id="mailMatches" role="status"></small></div>
+  <div id="mailFilters"><select id="mailSender" aria-label="Filter by sender"></select><input type="search" id="mailQuery" aria-label="Search messages" placeholder="Search messages"><small id="mailMatches" aria-live="polite"></small></div>
   <div id="inbox"></div><button id="olderMail" hidden>Older messages</button></div>
   <p role="status"></p><button id="refreshMail">Refresh inbox</button> <button id="closeMail" class="dialog-close" aria-label="Close messages" title="Close messages"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close messages</span></button>
 </dialog>
@@ -684,7 +684,7 @@
           <button type="button" id="treeRefreshChanges">Refresh changes</button>
           <div id="treeFilter"><input id="treePath" type="search" aria-label="Filter changed paths" placeholder="Filter paths">
       <select id="treeKind" aria-label="Change type"><option value="">All changes</option><option value="staged">Staged</option><option value="unstaged">Unstaged</option><option value="untracked">Untracked</option></select>
-      <small id="treeCount" role="status"></small></div>
+      <small id="treeCount" aria-live="polite"></small></div>
     <div id="treeSourceList"></div>
           <div id="treeSourcePreview" hidden>
             <button type="button" id="treeSourceBack">Back to changes</button>
@@ -692,7 +692,7 @@
             <div class="tools"><button id="treePrev">Previous file</button><button id="treeNext">Next file</button><button id="treeFind">Find in diff</button></div>
     <div id="treeSearch" hidden><input type="search" id="treeNeedle" aria-label="Find in this diff">
       <button id="treeEarlier">Previous match</button><button id="treeLater">Next match</button>
-      <small id="treeHits" role="status"></small><button id="treeEndFind">Done</button></div>
+      <small id="treeHits" aria-live="polite"></small><button id="treeEndFind">Done</button></div>
     <pre id="treeSourceText" tabindex="0" aria-label="Read-only diff"></pre>
           </div>
         </div>

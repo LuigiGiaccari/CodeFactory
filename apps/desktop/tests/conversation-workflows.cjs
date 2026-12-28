@@ -270,8 +270,10 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await command.fill("save");
   const choices = page.locator('#commandList [role="option"]:not([aria-disabled])');
   assert.deepEqual(await choices.evaluateAll(rows=>rows.map(row=>row.id)),
-    ["command-exportChat","command-showPlan","command-executePlan","command-showBookmarks"]);
+    ["command-exportChat","command-filters","command-showPlan","command-executePlan","command-showBookmarks"]);
   assert.equal(await command.getAttribute("aria-activedescendant"),"command-exportChat");
+  await command.press("ArrowDown");
+  assert.equal(await command.getAttribute("aria-activedescendant"),"command-filters");
   await command.press("ArrowDown");
   assert.equal(await command.getAttribute("aria-activedescendant"),"command-showPlan");
   await command.press("Escape");

@@ -482,10 +482,13 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     compact.textContent=active ? "All rows" : "One row";
     compact.setAttribute("aria-pressed",String(active));
   }
-  let automaticCompact=false;
+  const shortWindow=window.matchMedia("(max-height:660px)");
+  let automaticCompact=false, keepAllRows=false;
   compact.onclick=()=>{
     automaticCompact=false;
     oneLine(!drawer.classList.contains("one-line"));
+    // Resizing between two short windows must respect an explicit All rows choice.
+    keepAllRows=shortWindow.matches && !drawer.classList.contains("one-line");
     markSelected();
   };
   function searchPattern(matchCase,word,value=input.value) {
@@ -913,6 +916,7 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     status.hidden=false;
     panel.hidden=true; observer.disconnect(); clearTimeout(timer);
     listPosition=undefined;
+    automaticCompact=keepAllRows=false;
     oneLine(false);
     role.value="all";
     exact.checked=whole.checked=numbers.checked=false;
@@ -1048,14 +1052,15 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   };
   let resizeFrame;
   window.addEventListener("resize",()=>{
+    if (!shortWindow.matches) keepAllRows=false;
     if (panel.hidden || drawer.hidden) return;
     cancelAnimationFrame(resizeFrame);
     resizeFrame=requestAnimationFrame(()=>{
       if (panel.hidden || drawer.hidden || chat.querySelector(".expanded-table[open]")) return;
-      if (innerHeight<=660 && total>3 && !drawer.classList.contains("one-line")) {
+      if (shortWindow.matches && !keepAllRows && total>3 && !drawer.classList.contains("one-line")) {
         automaticCompact=true;
         oneLine(true);
-      } else if (innerHeight>660 && automaticCompact) {
+      } else if (!shortWindow.matches && automaticCompact) {
         automaticCompact=false;
         oneLine(false);
       }

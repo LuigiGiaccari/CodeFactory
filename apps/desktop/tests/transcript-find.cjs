@@ -104,6 +104,10 @@ module.exports = async function verifyTranscriptFind(app,page,workspace) {
     await toggle.click();
     assert.equal(await list.locator("[aria-current=true]").getAttribute("data-index"),"18");
     assert.ok(Math.abs((await drawer.evaluate(panel=>panel.scrollTop))-top)<4);
+    // Allow the resize handler to run in another short window before paging.
+    await resize([620,560]);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.equal(await list.locator("button:visible").count(),40,"Keep the explicit All rows choice");
   } finally { await resize(original); }
   await page.locator("#transcriptPageNext").click();
   await page.locator("#transcriptCompact").click();
