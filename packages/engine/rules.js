@@ -54,14 +54,25 @@ async function optionalStat(file) {
 // Walk only ancestors of the active files. A symlinked subtree never supplies
 // instructions, even if it happens to point back into this same workspace.
 export async function inspectRulePath(root,value) {
-  const clean=value.replace(/:\d+(?::\d+)?$/,"");
-  const name=relativeRulePath(path.isAbsolute(clean) ? path.relative(root,clean) || "." : clean);
+  const unquote=s=>s.replace(/^(["'])(.*)\1$/,"$2");
+  const clean=unquote(value.trim());
+  const resolve=s=>relativeRulePath(path.isAbsolute(s) ? path.relative(root,s) || "." : s);
+  const target=unquote(clean.replace(/(?::\d+(?::\d+)?|#L\d+(?:C\d+)?(?:-L?\d+)?)$/i,""));
+  // A hash can be part of a real filename. Try it first, using the same workspace checks.
+  if (target!==clean && /#L\d/i.test(clean)) {
+    const exact=await walkRulePath(root,resolve(clean));
+    if (exact.exists) return exact;
+  }
+  return walkRulePath(root,resolve(target));
+}
+
+async function walkRulePath(root,name) {
   let parent=".";
   for(const part of name.split("/")) {
     const current=path.posix.join(parent,part), file=path.join(root,current);
     const stat=await optionalStat(file);
-    if (!stat || stat.isSymbolicLink() || path.relative(file,await fs.realpath(file))!=="" ||
-        (current!==name && !stat.isDirectory())) return {name,parent,exists:false};
+    if (!stat || stat.isSymbolicLink() || path.relative(file,await fs.realpath(file))!=="") return {name,parent,exists:false};
+    if (current!==name && !stat.isDirectory()) return {name,parent,exists:false,blocked:current};
     if (stat.isDirectory()) parent=current;
   }
   return {name,parent,exists:true};

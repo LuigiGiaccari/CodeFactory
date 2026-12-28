@@ -21,8 +21,11 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   const source=by("projectChatSource"), sameRow=by("projectSameRow");
   const outside=by("projectOutsideTables");
   outside.onclick=()=>{sameRow.checked=false;search.oninput();search.focus();};
-  const rowOption=()=>match.value!=="turn" && words.checked && /\s/.test(search.value.trim());
-  const flags=()=>({matchIn:match.value,wholeWord:whole.checked,allWords:words.checked && match.value!=="turn",sameRow:rowOption() && sameRow.checked,
+  const allowWords=()=>!["turn","work"].includes(match.value);
+  const positions=new Map();
+  const workOffer=by("projectSearchWork");
+  const rowOption=()=>allowWords() && words.checked && /\s/.test(search.value.trim());
+  const flags=()=>({matchIn:match.value,wholeWord:whole.checked,allWords:words.checked && allowWords(),sameRow:rowOption() && sameRow.checked,
     ...(activeSearch && {archivedOnly:true})});
   const searchOptions=()=>({query:search.value.trim(),flags:flags()});
   function resetChoices() {
@@ -31,7 +34,9 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     source.value=activeSearch ? "archived" : "active";
     match.hidden=source.hidden=!search.value.trim();
     sameRow.parentElement.hidden=!rowOption();
-    words.parentElement.hidden=match.value==="turn";
+    words.parentElement.hidden=!allowWords();
+    workOffer.hidden=true;
+    match.querySelector('[value="work"]').disabled=!!activeSearch;
     by("projectOtherSpeaker").hidden=true;
     const count=Number(!!searchScope.value)+Object.values(flags()).filter(value=>value && value!=='all').length;
     filterToggle.textContent=count ? "Filters ("+count+")" : "Filters";
@@ -107,7 +112,17 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     searchScope.value = selected;
     by("projectSearchLocation").hidden = locations.length <= 1 && !locations.some(location => location.treeId) && !selected;
   }
-  function openHit(chat,occurrence=0,openInTab=false) {
+  function positionKey(group,index) {
+    return JSON.stringify([project?.id,search.value,searchScope.value,flags(),group,index]);
+  }
+  function remember(context) {
+    const key=positionKey(context.group,context.index);
+    positions.set(key,context.occurrence);
+    if (positions.size>120) positions.delete(positions.keys().next().value);
+  }
+  function openHit(chat,occurrence,openInTab=false) {
+    if (occurrence===undefined)
+      occurrence=Math.min(positions.get(positionKey(navigation.searchGroupKey(chat),chat.index)) || 0,(chat.snippet?.occurrences || 1)-1);
     const owner=chat.projectId;
     if (activeSearch) {
       const key=navigation.searchGroupKey(chat);
@@ -300,7 +315,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
       for (const chat of sessions) {
         const title = chat.title || "Untitled conversation";
         const kind=chat.index===undefined ? "Title" :
-          (chat.turn ? "Turn "+chat.turn : "Message "+(chat.index+1))+" · "+(chat.role==="user" ? "You" : "Reply");
+          (chat.turn ? "Turn "+chat.turn : "Message "+(chat.index+1))+(chat.snippet?.exchange ? "" : " · "+(chat.role==="user" ? "You" : "Reply"));
         const owner = chat.projectId === undefined ? project.id : chat.projectId;
         const hit={...chat,projectId:owner};
         const groupKey=query && navigation.searchGroupKey(hit);
@@ -314,7 +329,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
         if (activeSearch) {
           button.onclick=button.openInTab=()=>openHit(hit);
           button.setAttribute("aria-haspopup","dialog");
-        } else bindConversationLink(button,tab=>openHit(hit,0,tab));
+        } else bindConversationLink(button,tab=>openHit(hit,undefined,tab));
         button.disabled = false;
         if (prefixes) {
           setConversationTitle(button.firstChild,title,prefixes.get(title));
@@ -334,7 +349,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
           button.parentElement.remove();
           button.firstChild.replaceChildren();
           button.firstChild.className="project-snippet";
-          button.firstChild.append(kind+" · ");
+          button.firstChild.append(kind+(chat.snippet.exchange ? "" : " · "));
           navigation.matchText(button.firstChild,chat.snippet,options);
           // A title hit has no excerpt. Leave the first message visible and
           // independently navigable even if the title matched as well.
@@ -410,7 +425,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
             const snippet = document.createElement("span");
             snippet.className = "project-snippet";
             button.dataset.excerpt="1";
-            snippet.append(kind+" · ");
+            snippet.append(kind+(chat.snippet.exchange ? "" : " · "));
             if (chat.snippet.occurrences) snippet.append(chat.snippet.occurrences+" matches · ");
             navigation.matchText(snippet,chat.snippet,options);
             button.append(snippet);
@@ -434,7 +449,18 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
         whole.checked && "Whole word",options.flags.allWords && "All words",options.flags.sameRow && "Same row"];
       editSearch.textContent="Edit “"+query+"”"+descriptors.filter(Boolean).map(text=>" · "+text).join("");
       editSearch.title=editSearch.textContent;
-      summary.hidden=!query || count<6;
+      if (query && count && descriptors.some(Boolean) && document.activeElement===search && !filters.hidden)
+        filterToggle.onclick();
+      summary.hidden=!query || count<6 && !descriptors.some(Boolean);
+      workOffer.hidden=true;
+      if (empty && !activeSearch && match.value==="all" && !options.flags.sameRow && !options.flags.allWords) {
+        const commands=await api.searchProject(project.id,query,scope,undefined,{...flags(),matchIn:"work"});
+        if (ticket!==historyRequest) return;
+        const hits=navigation.matchCount(commands.rows);
+        workOffer.hidden=!hits;
+        workOffer.textContent="Recorded commands · "+hits+(commands.truncated ? "+" : "");
+        workOffer.onclick=()=>{match.value="work";search.oninput();search.focus();};
+      }
       returnExcerpt.hidden=![...chats.querySelectorAll("button[data-key]")].some(row=>row.dataset.key===previousExcerpt);
       if (empty && ["assistant","user"].includes(match.value)) {
         const alternative=match.value==="assistant" ? "user" : "assistant";
@@ -488,12 +514,16 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     search.focus();
   };
   source.onchange=()=>{
-    if (source.value==="archived") activeSearch={query:search.value,scope:searchScope.value,flags:flags()};
+    if (source.value==="archived") {
+      activeSearch={query:search.value,scope:searchScope.value,flags:flags()};
+      if (match.value==="work") match.value="all";
+    }
     else activeSearch=undefined;
     search.oninput();
   };
   archive.onclick=()=>{
     activeSearch={query:search.value,scope:searchScope.value,flags:flags()};
+    if (match.value==="work") match.value="all";
     search.oninput();
     search.focus();
   };
@@ -510,6 +540,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     search.focus();
   };
   search.oninput = () => {
+    positions.clear();
     if (!search.value.trim()) activeSearch=undefined;
     resetChoices();
     navigation.clear();
@@ -528,6 +559,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   match.onchange=whole.onchange=sameRow.onchange=search.oninput;
   words.onchange=()=>{sameRow.checked=false;search.oninput();};
   searchScope.onchange = () => {
+    positions.clear();
     navigation.clear();
     restore=undefined;
     cancelSearch();
@@ -563,6 +595,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   function setSetup(message) {
     setup=message;
     const items = message.projects || [];
+    search.dataset.activeProject=items.find(item=>item.id===message.projectId)?.name || "";
     const previousId = project?.id;
     project = items.find(item => item.id === (sourceProject || detail.dataset.projectId || message.projectId));
     workspace = project?.id===message.projectId ? message.workspace : project?.lastFolder;
@@ -731,6 +764,23 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   by("projectNewChat").onclick=()=>newChat(project,[...missing]);
   by("projectMultiChat").onclick=()=>openMulti(project,[...missing]);
   by("closeProjectDetail").onclick=()=>closeDetail(true);
+  document.addEventListener("search-current-project",()=>{
+    const open=id=>{showProjects();inspect(id,"search");};
+    const items=setup?.projects || [];
+    if (items.some(item=>item.id===setup.projectId)) return open(setup.projectId);
+    const picker=document.createElement("dialog"), heading=document.createElement("h2");
+    heading.textContent="Choose a project to search";
+    picker.setAttribute("aria-label",heading.textContent);
+    picker.append(heading,items.length?"Search conversations in its folders.":"Create a project to search across its folders.");
+    for (const item of [...items,null]) {
+      const button=document.createElement("button");
+      button.textContent=item?.name || "Cancel";
+      button.onclick=()=>{picker.close();if (item) open(item.id);};
+      picker.append(document.createElement("br"),button);
+    }
+    picker.onclose=()=>picker.remove();
+    document.body.append(picker);picker.showModal();
+  });
 
   const menu=by("projectRowMenu");
   let menuTarget;
@@ -827,7 +877,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   });
   window.addEventListener("focus",() => void refreshHistory());
   return {
-    openHit,resume,back,inspect,showMenu,updateAvailability,closeDetail,
+    openHit,remember,resume,back,inspect,showMenu,updateAvailability,closeDetail,
     ordering:()=>numberQuery() && sort.value==="exact" ? "Exact numbers first" : "Newest first",
     messages:()=>results.map(hit=>({group:hit,hit})),
     get continuation(){ return continuation; },

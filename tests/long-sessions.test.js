@@ -11,6 +11,38 @@ import { compactContext, estimateTokens, projected } from "../packages/engine/co
 import { secondaryText, suggest } from "../packages/engine/suggestions.js";
 import { expandJournal, historyPage, inferencePage, openingPrompt, packJournal, promptExchange, promptHistory, reviewResultPreview, saveTurnWork } from "../packages/engine/history.js";
 
+test("search keeps numeric terms distinct, budgets both speakers and indexes each command stream",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-reading-search-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"project"),home=path.join(tmp,"data");
+  await fs.mkdir(workspace);
+  await withSession(home,workspace,undefined,async(session,root,save)=>{
+    session.messages=[
+      {role:"user",content:"Check sensor 1"},{role:"assistant",content:"Checkpoint 1 · pressure seal"},
+      {role:"user",content:"Check sensor 21"},{role:"assistant",content:"Checkpoint 21 · pressure seal"}
+    ];
+    session.restartTurns=[{start:0,endIndex:1},{start:2,endIndex:3}];
+    await saveTurnWork(home,root,session,{files:[],commands:[
+      {command:"check-release",args:[],exitCode:1,stderr:"Pier 31\nPier 37",stdout:"Pier 2"},
+      {command:"test-pressure",args:[],exitCode:1,stderr:"Pier 3"}
+    ]});
+    await save();
+  });
+  const matches=async(query,matchIn,exactNumbers=true)=>(await searchSessions(home,workspace,query,undefined,{
+    matchIn,exactNumbers,replyBlocks:text=>[text]
+  })).groups.flatMap(group=>group.matches);
+  assert.equal((await matches("sens 1","turn",false)).length,2);
+  const exchanges=await matches("sens 1 pressure seal","turn");
+  assert.deepEqual(exchanges.map(match=>match.index),[0]);
+  assert.deepEqual(exchanges[0].snippet.exchange.map(part=>part.match),["sens","pressure"]);
+  assert.equal((await matches("sensor 2","user")).length,0);
+  assert.equal((await matches("Pier 3","work"))[0].snippet.occurrences,undefined);
+  const hits=(await matches("pier","work"))[0].snippet;
+  assert.equal(hits.occurrences,4);
+  assert.deepEqual(hits.streams.map(s=>[s.commandIndex,s.stream,s.first,s.count]),
+    [[0,"stderr",0,2],[0,"stdout",2,1],[1,"stderr",3,1]]);
+});
+
 test("review previews read only the current result and its first failed command",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-review-preview-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
@@ -84,6 +116,11 @@ test("original exchanges use journal positions across parts and omit attachments
   assert.deepEqual(await search("ANSWER"),["Third answer","","First answer"]);
   assert.deepEqual(await search("answer",260),["","First answer"]);
   assert.deepEqual((await promptHistory(home,manifest,undefined,"answer FIRST",true,true)).replySnippets,["","","First answer"]);
+  const across=async query=>(await promptHistory(home,manifest,undefined,query,true,true,true)).replySnippets;
+  assert.deepEqual(await across("question first"),["","","First answer"]);
+  assert.deepEqual(await across("question third first"),["","",""]);
+  assert.deepEqual(await across("question private"),["","",""]);
+  assert.deepEqual(await across("question work"),["","",""]);
   assert.deepEqual((await promptHistory(home,manifest,undefined,"third first",false,true)).replySnippets,["","",""]);
   assert.deepEqual((await promptHistory(home,manifest,undefined,"ANS first",true,true)).replySnippets,["","",""]);
   assert.deepEqual((await promptHistory(home,manifest,undefined,"ANS first",false,true)).replySnippets,["","","First answer"]);

@@ -262,6 +262,16 @@ function modelPicker(by, post, onSelect, desktop) {
         price.append(total);
       }
     }
+    const sample=by("sampleInput"), response=by("sampleOutput");
+    if (sample?.value && response?.value && sample.validity.valid && response.validity.valid) {
+      const input=sample.valueAsNumber, output=response.valueAsNumber, limit=inputLimit(model);
+      const note=limit!==null && input>limit ? "Exceeds input limit" :
+        model.maxOutputTokens && output>model.maxOutputTokens ? "Exceeds reply limit" :
+        model.priceTier==="free" ? "Free" : pricing && !pricing.cacheOnly ?
+        pricing.currency+" "+((model.pricing.inputPerMillion*input+model.pricing.outputPerMillion*output)/1e6)
+          .toLocaleString(undefined,{maximumSignificantDigits:6}) : "Price unknown";
+      identity.append(span("model-draft-cost","Sample · "+note));
+    }
     choice.append(identity, price, capacity);
   }
 
@@ -539,11 +549,20 @@ function modelPicker(by, post, onSelect, desktop) {
     event.preventDefault();
     closePicker();
   };
+  if (desktop && by("sampleInput")) {
+    by("sampleInput").oninput=by("sampleOutput").oninput=()=>render();
+    by("modelKeys").textContent="↓ from filters opens the first result · ↑ ↓ browse · Enter selects · Esc closes";
+  }
   dialog.onkeydown = event => {
     if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.key === "Escape") {
       event.preventDefault();
       closePicker();
+      return;
+    }
+    if (desktop && event.key==="ArrowDown" && filters.contains(event.target) && event.target.closest("button[data-filter]")) {
+      event.preventDefault();
+      list.querySelector(".model-choice")?.focus();
       return;
     }
     const fromSearch = event.target === search;

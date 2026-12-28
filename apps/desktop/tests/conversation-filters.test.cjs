@@ -247,3 +247,24 @@ test("Jump indexes empty sections and combines filed section names with chat tit
   assert.deepEqual(entries.filter(entry=>entry.kind==="section").map(entry=>entry.title),["Empty","Handover"]);
   assert.deepEqual(entries.filter(entry=>["handover","west"].every(word=>entry.search.includes(word))).map(entry=>entry.row),[saved]);
 });
+
+test("project review can include filed chats without pulling in unrelated projects or reviewed replies",()=>{
+  const rule={projectId:"harbor",reviewGroup:true}, row={outcome:"complete",section:"Reports"};
+  assert.equal(matchesWorkspaceRule(row,rule,"harbor"),false);
+  rule.includeSections=true;
+  assert.equal(matchesWorkspaceRule(row,rule,"harbor"),true);
+  assert.equal(matchesWorkspaceRule(row,rule,"warehouse"),false);
+  assert.equal(matchesWorkspaceRule({...row,reviewed:true},rule,"harbor"),false);
+  assert.equal(matchesWorkspaceRule({...row,status:"Running"},rule,"harbor"),false);
+});
+
+test("saved filter equivalence ignores names and status order but retains scope and message criteria",()=>{
+  const {savedFilterSignature:signature}=require("../media/workspace-navigation.js");
+  const rule={name:"East",status:"failed",statuses:["complete"],projectId:"harbor"};
+  assert.equal(signature(rule),signature({...rule,name:"West",status:"complete",statuses:["failed"]}));
+  assert.notEqual(signature(rule),signature({...rule,scope:"inclusive"}));
+  assert.notEqual(signature(rule),signature({...rule,projectId:"other"}));
+  const search={query:"tide",scope:"all",flags:{wholeWord:true}};
+  assert.notEqual(signature({search}),signature({search:{...search,match:"user"}}));
+  assert.equal(signature({search}),signature({search:{...search,flags:{messageWords:false,wholeWord:true}}}));
+});

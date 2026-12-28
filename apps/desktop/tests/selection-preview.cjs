@@ -53,11 +53,19 @@ module.exports=async function verifySelectionPreview(page,selected,origin) {
   assert.deepEqual(await field.evaluate(node=>[node.selectionStart,node.selectionEnd,
     node.value.slice(node.selectionStart,node.selectionEnd)]),[drag.start,drag.end,"swatch"]);
   await page.locator("#sideRange summary").click();
-  await page.locator("#sideRangeStart").fill("2");
-  const end=page.locator("#sideRangeEnd"), show=page.getByRole("button",{name:"Highlight lines"});
-  assert.equal(await end.inputValue(),"");
+  const start=page.locator("#sideRangeStart"), end=page.locator("#sideRangeEnd");
+  const columns=page.locator("#sideSelectionColumns"), show=page.getByRole("button",{name:"Highlight lines"});
+  const bounds=()=>Promise.all([start.inputValue(),end.inputValue()]);
+  assert.deepEqual(await bounds(),["2","2"]);
+  assert.equal(await columns.innerText(),"Partial text · 2:7–2:12");
+  // Clearing Last line is still a valid request for a single complete line.
+  await end.fill("");
+  assert.deepEqual(await bounds(),["2",""]);
   await show.click();
   await count.filter({hasText:"Line 2 selected"}).waitFor();
+  assert.deepEqual(await bounds(),["2","2"]);
+  assert.ok(await columns.isHidden());
+  assert.equal(await field.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),selected+"\n");
   const gutter=page.locator("#sideLineNumbers");
   const lineHeight=await gutter.evaluate(el=>parseFloat(getComputedStyle(el).lineHeight));
   const clickLine=(line,extend=false)=>gutter.click({
@@ -65,8 +73,10 @@ module.exports=async function verifySelectionPreview(page,selected,origin) {
   });
   await clickLine(1,true);
   assert.match(await count.innerText(),/Lines 1–2/);
+  assert.deepEqual(await bounds(),["1","2"]);
   await clickLine(3,true);
   assert.match(await count.innerText(),/Lines 2–3/);
+  assert.deepEqual(await bounds(),["2","3"]);
   await clickLine(2);
   assert.equal(await count.innerText(),"Line 2 selected");
   assert.ok(await page.locator("#sideAskSelection").isEnabled());

@@ -152,6 +152,22 @@ test("only complete reader selections expose local coverage and send references 
   assert.ok(panel.references().every(ref=>!ref.coverage));
 });
 
+test("attachment previews preserve partial source columns without changing whole-line verification",async()=>{
+  const posts=[];
+  const panel=contextPanel({readAttachmentSource:async(_,item)=>({text:item.text})},
+    async()=>{},(type,message)=>posts.push({type,...message}));
+  for (const [text,columns] of [["port",{startColumn:13,endColumn:17}],["export const port = 17;",{}]]) {
+    await panel.add({kind:"selection",name:"ship.js",text,startLine:2,endLine:2,
+      sourceRange:{revision:"v1",path:"ship.js",repository:"east",startColumn:0,...columns}});
+    const {id}=panel.references().at(-1);
+    await panel.handle({type:"attachmentPreview",id});
+    const {sourceLocation}=posts.find(post=>post.type==="attachmentPreview" && post.id===id);
+    assert.equal(sourceLocation.startColumn,columns.startColumn);
+    assert.equal(sourceLocation.endColumn,columns.endColumn);
+    assert.equal(sourceLocation.repository,"east");
+  }
+});
+
 test("background attachment checks report only source status and respect the exact revision kept",async()=>{
   const posts=[], draftKey="ws.saved";
   let text="second";

@@ -194,6 +194,11 @@ function createPromptFind(by,pastes,links) {
     for (const hit of unchanged) if (!excluded.has(hit)) selected--;
     by("promptExcludeAll").disabled=by("promptIncludeAll").disabled=matches.length===unchanged.size;
     const skippedCount=matches.length-selected-unchanged.size;
+    const reach=by("promptReach");
+    if (scope && !reach.hidden) {
+      const inside=matches.filter(hit=>actionable(hit) && hit.start>=scope.start && hit.start+input.value.length<=scope.end).length;
+      reach.textContent=inside+" inside · "+(selected-inside)+" outside · Limit to selection";
+    }
     for (const [button,mode,count] of [[skipped,"skipped",skippedCount],[selectedOnly,"selected",selected],[identical,"unchanged",unchanged.size]]) {
       if (!count && view===mode) view="all";
       button.textContent=(view===mode ? "Show all · " : "")+count+" "+mode;
@@ -241,8 +246,6 @@ function createPromptFind(by,pastes,links) {
     const reach=by("promptReach");
     reach.hidden=!scope || !matches.length || selection.checked;
     if (!reach.hidden) {
-      const count=matches.filter(inside).length;
-      reach.textContent=count+" inside · "+(matches.length-count)+" outside · Limit to selection";
       reach.onclick=()=>selection.click();
     }
     if (selection.checked) matches=matches.filter(inside);
@@ -290,7 +293,7 @@ function createPromptFind(by,pastes,links) {
     if (!pastes.canUndoReplacement() || prompt.readOnly) return;
     applying=true;
     let beforeEdit;
-    try { beforeEdit=pastes.undoReplacement(); } finally { applying=false; }
+    try { beforeEdit=pastes.undoReplacement(); beforeEdit.restoreVersions?.(); } finally { applying=false; }
     if (!panel.hidden) {
       original=beforeEdit;
       setScope(undoScope);
@@ -444,18 +447,20 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
         turns.push(parts);
       }
       for (const body of article.querySelectorAll(bodies)) {
-        if (scope!=="all" && scope!==kind(body)) continue;
         patterns.forEach((pattern,i)=>parts[i].push(...transcriptMatches(body,pattern,true)));
       }
     }
-    return turns.filter(termHits=>termHits.every(part=>part.length)).map(termHits=>{
+    return turns.filter(termHits=>termHits.every(part=>part.length) &&
+      (scope==="all" || termHits.some(hits=>hits.some(hit=>kind(hit.block)===scope)))).map(termHits=>{
       const first=termHits[0][0];
       return {...first,offsets:first.offsets.slice(0,1),parts:termHits.flat()};
     });
   }
   function collect(body,matchCase,word,mode=terms.value) {
     if (!mode) return transcriptMatches(body,searchPattern(matchCase,word));
-    const patterns=input.value.trim().split(/\s+/).filter(Boolean).map(term=>searchPattern(matchCase,word,term));
+    const tokens=mode==="row" ? Array.from(input.value.matchAll(/"([^"]+)"|\S+/g),match=>match[1] || match[0]) :
+      input.value.trim().split(/\s+/).filter(Boolean);
+    const patterns=tokens.map(term=>searchPattern(matchCase,word,term));
     return groupedTextMatches(body,patterns,mode==="row");
   }
   const list=by("transcriptResults"), loadPage=by("transcriptLoadPage"), pageInfo=by("transcriptResultPage");
@@ -493,9 +498,9 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     markSelected();
   };
   function searchPattern(matchCase,word,value=input.value) {
-    const term=RegExp.escape(value), boundary="[\\p{L}\\p{M}\\p{N}_]";
-    const numeric=numbers.checked && /^\d+$/.test(value);
-    return new RegExp(word || numeric ? "(?<!"+boundary+")"+term+"(?!"+boundary+")" : term,matchCase ? "gu" : "giu");
+    const boundary="[\\p{L}\\p{M}\\p{N}_]";
+    const term=conversationLiteralSource(value,numbers.checked);
+    return new RegExp(word ? "(?<!"+boundary+")"+term+"(?!"+boundary+")" : term,matchCase ? "gu" : "giu");
   }
   const recovery=by("transcriptRecovery");
   function alternatives() {
@@ -571,7 +576,7 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   function turnExcerpts(group,row,container,index) {
     const excerpts=new Map();
     for (const part of group.parts) {
-      const who=kind(part.block);
+      const who=terms.value==="row" ? part.block.closest("td") : kind(part.block);
       if (!excerpts.has(who)) excerpts.set(who,part);
     }
     for (const [who,part] of [...excerpts].sort(([a],[b])=>["user","assistant","work"].indexOf(a)-["user","assistant","work"].indexOf(b))) {
@@ -579,7 +584,11 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
       const entry=primary ? row : document.createElement("button");
       const source=document.createElement("small"), excerpt=document.createElement("span");
       const text=part.nodes.map(node=>node.data).join(""), at=part.offsets[0];
-      source.textContent=(index+1)+" · "+({user:"You",assistant:"Reply",work:"Work"}[who]);
+      entry.dataset.excerpt=index;
+      const column=who.closest?.("table")?.tHead?.rows[0].cells[who.cellIndex];
+      source.textContent=(index+1)+" · "+(column ?
+        who.parentElement.cells[0].textContent.slice(0,24)+" · "+column.textContent :
+        {user:"You",assistant:"Reply",work:"Work"}[who]);
       const start=Math.max(0,at-26), end=Math.min(text.length,at+part.lengths[0]+90);
       let cursor=start;
       const ranges=[];
@@ -707,7 +716,7 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
           show(target,true);
           update();
         };
-        if (terms.value==="turn") {
+        if (terms.value==="turn" || terms.value==="row") {
           turnExcerpts(group,row,container,index);
           continue;
         }
@@ -783,15 +792,32 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     (row || list.querySelector("button[data-index]:not([hidden])"))?.setAttribute("data-compact-row","");
     returnHit.hidden=!!row || selected<0;
     returnHit.textContent="Return to hit "+(selected+1);
+    const pair=Array.from(list.querySelectorAll('[data-excerpt="'+selected+'"]'));
+    const swap=by("switchFindExcerpt");
+    swap.hidden=pair.length<2 || !drawer.classList.contains("one-line");
+    swap.onclick=()=>{
+      const active=list.querySelector("[data-compact-row]");
+      const target=pair[(pair.indexOf(active)+1)%pair.length];
+      active?.removeAttribute("data-compact-row");
+      target.setAttribute("data-compact-row","");
+    };
     if (!row) return;
     if (row.hidden) row.reveal();
     row.setAttribute("aria-current","true");
     const box=row.getBoundingClientRect(), top=role.parentElement.getBoundingClientRect().bottom;
     const bottom=drawer.getBoundingClientRect().bottom;
+    if (pair.length>1 && swap.hidden) {
+      const first=pair[0].getBoundingClientRect(), last=pair.at(-1).getBoundingClientRect();
+      if (last.bottom-first.top+4<=bottom-top) {
+        box.height=last.bottom-first.top;
+        box.y=first.top;
+      }
+    }
     if (box.top<top) drawer.scrollTop+=box.top-top-2;
     else if (box.bottom>bottom) drawer.scrollTop+=box.bottom-bottom+2;
   }
   function show(index, reveal) {
+    by("returnToFindResult").hidden=true;
     selected=index;
     CSS.highlights.delete("transcript-current");
     const group=groupAt(index);
@@ -817,6 +843,10 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   }
   function update() {
     const gaps=pages();
+    if (terms.value==="turn" && role.value!=="all")
+      announce("Entire turn · At least one term in "+role.selectedOptions[0].textContent+". Choose All text to relax.");
+    else if (terms.value==="row") announce('Keep phrases together with "quotes".');
+    else if (/^Entire turn ·|^Keep phrases/.test(notice.textContent)) announce();
     const order=by("findReadingOrder");
     const article=total && groupAt(selected)?.block.closest("article");
     order.hidden=!article || (by("chatSearchNavigation").hidden && drawer.hidden);
@@ -913,7 +943,7 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
       if (history.size>40) history.delete(history.keys().next().value);
     }
     terms.value="";
-    recovery.hidden=go.hidden=goHint.hidden=true;
+    by("returnToFindResult").hidden=recovery.hidden=go.hidden=goHint.hidden=true;
     status.hidden=false;
     panel.hidden=true; observer.disconnect(); clearTimeout(timer);
     listPosition=undefined;
@@ -945,6 +975,7 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
         role.value=["user","assistant","work"].includes(hit.matchIn) ? hit.matchIn : "all";
         whole.checked=!!hit.flags?.wholeWord;
         exact.checked=!!hit.flags?.matchCase;
+        numbers.checked=!!hit.flags?.exactNumbers;
         setDrawer(false);
         refresh(hit);
       } else if (saved) {
@@ -1012,7 +1043,7 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   status.onclick=()=>{
     if (!total) return;
     go.value=String(selected+1);
-    goHint.textContent="Result 1–"+total;
+    goHint.textContent="Result 1–"+total+" or T + turn number";
     status.hidden=true;
     go.hidden=goHint.hidden=false;
     go.focus();
@@ -1024,6 +1055,22 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     event.preventDefault();
     event.stopPropagation();
     if (event.key==="Enter") {
+      const turn=/^t\s*(\d+)$/i.exec(go.value.trim());
+      if (turn) {
+        const target=chat.querySelectorAll('article[data-role="user"]')[Number(turn[1])-1];
+        if (!target || pages().length) {
+          goHint.textContent=pages().length ? "Load earlier messages to use turn numbers" : "Turn not found";
+          go.select();
+          return;
+        }
+        const back=by("returnToFindResult");
+        back.hidden=false;
+        back.textContent="Turn "+turn[1]+" · Back to result "+(selected+1);
+        back.onclick=()=>{show(selected,true);input.focus();};
+        input.focus();
+        target.scrollIntoView({block:"start"});
+        return;
+      }
       const value=Number(go.value);
       if (!Number.isInteger(value) || value<1 || value>total) {
         goHint.textContent="Enter a result number from 1 to "+total;
@@ -1037,10 +1084,6 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   };
   toggle.onclick=()=>showList(drawer.hidden);
   numbers.onchange=exact.onchange=whole.onchange=role.onchange=terms.onchange=()=>{
-    if (terms.value==="turn" && role.value!=="all") {
-      if (document.activeElement===role) terms.value="message";
-      else role.value="all";
-    }
     setDrawer(!drawer.hidden);
     cache=new WeakMap();
     clearTimeout(timer);

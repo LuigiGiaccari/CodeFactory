@@ -1936,7 +1936,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     },
     sessions: (workspace,includeDraftId) => listSessions(home,workspace,undefined,false,includeDraftId),
     originalPrompt: async ({workspace,sessionId}) => openingPrompt(home,await readManifest(home,workspace,sessionId)),
-    promptHistory: async ({workspace,sessionId,before,replyQuery,wholeWord,allWords}) => promptHistory(home,await readManifest(home,workspace,sessionId),before,replyQuery,wholeWord,allWords),
+    promptHistory: async ({workspace,sessionId,before,replyQuery,wholeWord,allWords,across}) => promptHistory(home,await readManifest(home,workspace,sessionId),before,replyQuery,wholeWord,allWords,across),
     promptExchange: async ({workspace,sessionId,index,includeIndex}) => promptExchange(home,await readManifest(home,workspace,sessionId),index,includeIndex),
     subagentConversation: async ({workspace,sessionId,start,id}) =>
       subagentConversation(home,await readManifest(home,workspace,sessionId),start,id),
@@ -1958,13 +1958,13 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       const session = sessionId && await readManifest(home,workspace,sessionId);
       return {repository:issueRepository(config),diagnostics:session && !session.promptDraft ? turnDiagnostics(session) : undefined};
     },
-    async reportConversation({ workspace, sessionId, description, includeTranscript, previewTranscript, transcriptRevision }) {
+    async reportConversation({ workspace, sessionId, description, includeTranscript, previewTranscript, transcriptRevision, transcriptIndices }) {
       const session = await readSession(home, workspace, sessionId);
       const root = await fs.realpath(workspace || process.cwd());
       const config = await mcpSettings.forWorkspace(root);
       const {privateLines} = await collectRules({config,root,includeProject:false});
       if (previewTranscript===true) return reportTranscript({home,config,workspace,session,privateLines});
-      return writeReport({ home, config, workspace, session, description, includeTranscript, transcriptRevision, privateLines,cost: conversationCost(session) });
+      return writeReport({ home, config, workspace, session, description, includeTranscript, transcriptRevision, transcriptIndices, privateLines,cost: conversationCost(session) });
     },
     async providerReportPath({workspace,sessionId}) {
       return providerReportPath(home,await readManifest(home,workspace,sessionId));

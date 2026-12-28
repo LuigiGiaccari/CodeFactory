@@ -586,7 +586,7 @@ async function initialize() {
         throw Error("Choose an available conversation search scope.");
       const locationsToSearch = [];
       const queue = scope !== "archived" && scope !== "inclusive" && request.queue?.map(row=>replyKey(row.projectId,row,row.sessionId));
-      const filters={wholeWord:request.wholeWord===true,matchCase:request.matchCase===true,titleWords:request.titleWords===true,messageWords:request.messageWords===true,
+      const filters={wholeWord:request.wholeWord===true,exactNumbers:request.exactNumbers===true,matchCase:request.matchCase===true,titleWords:request.titleWords===true,messageWords:request.messageWords===true,
         includeArchived:scope==="inclusive"};
       const key = JSON.stringify([request.workspaceKey,chat.projectId(),scope,matchIn,request.query,queue,filters]);
       const cursor = searchContinuation(chat,"chatSearchPage",key,request.continuation);
@@ -890,7 +890,7 @@ async function initialize() {
           }
         } else result = request.action === "treeChanges" ? await listProjectDiffs(root,controller.signal) :
           await readProjectDiff(root,request.kind,request.path,controller.signal,
-            {complete:verifying,expandedRevision:request.expandedRevision});
+            {complete:verifying,expandedRevision:request.expandedRevision,sourceLength:!verifying && request.sourceLength===true});
         if (request.action === "projectDiffs" && !result.repositories)
           result.reviewScope=createHash("sha256").update(root).digest("hex");
         if (request.action === "projectDiff" && result.diff && !verifying) {
@@ -1060,8 +1060,7 @@ async function initialize() {
     if (repository && sessionId !== chat.host.activeSession()) throw Error("Select the file in the active conversation.");
     const excerpt=selectionFromPreview(repositoryLabel ? repositoryLabel+"/"+name : name,text,request.start,request.end,firstLine);
     excerpt.sourceRange=attachmentRange(chat.preview,request.start,request.end);
-    if (!excerpt.sourceRange.startColumn && excerpt.sourceRange.endColumn===undefined &&
-        !(chat.preview.truncated && request.end===text.length && chat.preview.lastLine===undefined))
+    if (!(chat.preview.truncated && request.end===text.length && chat.preview.lastLine===undefined))
       excerpt.sourceRange.revision=chat.preview.revision;
     const entry=repository && await readRepository(chat,root,{repository,sessionId});
     if (request.savedSnapshot!==true) {
@@ -1923,7 +1922,7 @@ async function initialize() {
     const controller = new AbortController();
     chat.projectSearch = controller;
     try {
-      const flags={matchIn:["title","user","assistant","turn"].includes(options?.matchIn) ? options.matchIn : "all",
+      const flags={matchIn:["title","user","assistant","turn","work"].includes(options?.matchIn) ? options.matchIn : "all",
         wholeWord:options?.wholeWord===true,allWords:options?.allWords===true,
         sameRow:options?.allWords===true && options.sameRow===true && /\s/.test(query.trim()),archivedOnly:options?.archivedOnly===true};
       const key = JSON.stringify([id,query,scope,flags]);

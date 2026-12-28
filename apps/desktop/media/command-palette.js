@@ -112,6 +112,9 @@
   for (const [id,label,aliases,setting,requirement] of settings)
     actions.push({id,label,aliases,setting,requirement,scope:"Settings",section:"Preferences",target:by("settingsToggle")});
   actions.push(
+    {id:"startPlan",label:"Switch to Plan mode",aliases:"create write new plan",scope:"Conversation",section:"Composer",target:by("prompt")},
+    {id:"searchProject",label:"Search this project",aliases:"find project chats messages",scope:"Workspace",section:"Navigation",target:by("sideConversations")},
+    {id:"recallPrevious",label:"Previous prompt",aliases:"recall earlier prompt history Up arrow at first line",scope:"Conversation",section:"Composer",target:by("prompt")},
     {id:"findDraft",label:"Find in current draft",aliases:"search draft prompt composer",scope:"Conversation",section:"Composer",target:by("prompt")},
     {id:"filters",label:"Manage saved filters",aliases:"saved filter rules sidebar",scope:"Conversation",section:"Navigation",target:by("sideConversations")},
     {id:"filing",label:"Add chats to a section",aliases:"file chats move organize sections",scope:"Conversation",section:"Navigation",target:by("sideConversations")}
@@ -167,7 +170,8 @@
   by("toolsMenu").addEventListener("toggle",updateTools);
   window.addEventListener("resize",updateTools);
 
-  function actionName({label,target}) {
+  function actionName({id,label,target}) {
+    if (id==="searchProject") return label+" · "+(by("projectChatSearch").dataset.activeProject || "Choose a project");
     if (target.id==="sideLabel") return by("sideQuestion").checked ?
       "Return to "+by("mode").selectedOptions[0].textContent+" · Side question is on" : "Turn on side question · Currently off";
     const name=label || target.getAttribute("aria-label") || target.textContent;
@@ -257,7 +261,8 @@
     by("shortcutEmpty").hidden = !!list.childElementCount;
   }
   shortcutSearch.oninput = showShortcuts;
-  function unavailable({target,requirement,setting}) {
+  function unavailable({target,requirement,setting,id}) {
+    if (id==="startPlan" && by("mode").disabled) return "Wait for mode switching to become available.";
     if (setting) {
       const control = document.querySelector(setting);
       if (!control || control.hidden || control.disabled) return requirement || "Currently unavailable.";
@@ -302,6 +307,18 @@
     const reader = by("fileReader");
     if (action.scope === "Conversation" && action.target.id !== "attachHighlighted" && !reader.contains(action.target))
       window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
+    if (action.id==="searchProject") {
+      document.dispatchEvent(new Event("search-current-project"));return;
+    }
+    if (action.id==="startPlan") {
+      by("mode").value="plan";
+      by("mode").dispatchEvent(new Event("change",{bubbles:true}));
+      by("prompt").focus();return;
+    }
+    if (action.id==="recallPrevious") {
+      by("prompt").dispatchEvent(new CustomEvent("recall-previous-prompt",{detail:cursor}));
+      return;
+    }
     if (action.id==="findDraft") {
       by("prompt").dispatchEvent(new Event("find-current-draft"));
       return;
@@ -351,6 +368,19 @@
     }
 
     const descriptions = [];
+    const scopeHint={
+      startPlan:"Write a request, then send it to create a plan.",
+      sideFilterToggle:"Chat history · All chats",
+      mail:"Inbox · "+by("location").textContent,
+      findInConversation:"Current transcript · "+by("sessions").selectedOptions[0]?.textContent,
+      searchProject:"Project conversations",
+      restart:"Current chat · Restart or summarize"
+    }[actionId(action)];
+    if (scopeHint) {
+      const hint=document.createElement("small");
+      hint.id=row.id+"-scope";hint.textContent=scopeHint;
+      descriptions.push(hint.id);row.append(hint);
+    }
     const shortcut = shortcutText(action);
     if (shortcut) {
       const keys = document.createElement("kbd");
@@ -494,8 +524,10 @@
     else return;
     event.preventDefault();
   };
+  let cursor;
   function open() {
     if (document.querySelector("dialog[open]")) return;
+    cursor=by("prompt").selectionStart;
     input.value = "";
     localContext=document.activeElement.closest("#sideBrowserPane") ? "Browser page" :
       by("expandPrompt").getAttribute("aria-expanded")==="true" ? "Expanded prompt editor" : "Transcript · prompt editor collapsed";

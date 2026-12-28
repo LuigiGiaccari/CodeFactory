@@ -69,7 +69,12 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
       prepend(...children) { this.children.unshift(...children); },
       append(...children) { this.children.push(...children); }, add(option) { this.children.push(option); },
       get childElementCount() {return this.children.length;},
+      closest:selector=>selector==="label" ? get(id+selector) : null,
       querySelector:selector=>get(id+selector),
+      querySelectorAll(selector){
+        const descendants=node=>(node.children||[]).flatMap(child=>[child,...descendants(child)]);
+        return descendants(this).filter(n=>selector==="[data-draft]" ? n.dataset?.draft : n.tag===selector);
+      },
     });
     return elements.get(id);
   };
@@ -92,7 +97,11 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
     }
   }
   if (client==="desktop") get("routerEditor").classList=new ClassList();
-  const document = {getElementById:get,querySelector:get,dispatchEvent(){},createElement:()=>({
+  const document = {getElementById:get,querySelector:get,dispatchEvent(){},createElement:tag=>({
+    tag,
+    insertRow(){const row=document.createElement("tr");this.append(row);return row;},
+    insertCell(){const cell=document.createElement("td");this.append(cell);return cell;},
+    toggleAttribute(name,on){if (on) this[name]=true;else delete this[name];},
     dataset:{},children:[],style:{},classList:new ClassList(), closest(){return null;}, focus(){document.activeElement=this;}, hidePopover(){},
     getBoundingClientRect:()=>({top:0,bottom:0}), setAttribute(name,value){this[name]=value;},
     setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end;},
@@ -100,13 +109,13 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
     append(...children){this.children.push(...children);},prepend(...children){this.children.unshift(...children);},add(option){this.children.push(option);},
     get firstElementChild(){return this.children[0];},
     get options(){return this.children;},
-    cloneNode(){return {...this};},
+    cloneNode(){return {...this};},remove(){this.removed=true;},
     addEventListener(name,fn){this["on"+name]=fn;},
     querySelectorAll(selector){
       return this.children.filter(node=>selector==="[data-location]" && node?.dataset?.location);
     },
     get childElementCount(){return this.children.length;},
-    querySelector(selector){return this.children.find(node=>"."+node.className===selector);},
+    querySelector(selector){return this.children.find(node=>node.tag===selector || "."+node.className===selector);},
   })};
   if (transcriptSource) window.createDesktopTranscript=vm.runInNewContext(transcriptSource+"\ncreateDesktopTranscript",{
     document,sidebarGlyph:()=>document.createElement("svg"),createTranscriptFind:()=>({close(){}})
@@ -2945,7 +2954,7 @@ for (const client of ["editor","desktop"]) {
     }
     assert.equal(ui.get("savePermissions").textContent,"Apply to this chat");
     toggle("permissionEdit",false);
-    assert.equal(ui.get("permissionSummary").textContent,"Ask every time");
+    assert.equal(ui.get("permissionSummary").textContent,desktop ? "This chat · Saved · Automatic for edits · Preview · Ask every time" : "Ask every time");
     if (desktop) {
       assert.equal(ui.get("permissionCount").textContent,"0 automatic · 5 ask");
       assert.equal(ui.get("permissionEditAsk").checked,true);
@@ -2973,7 +2982,7 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("permissionWeb").checked,true);
     if (desktop) {
       assert.equal(ui.get("permissionWebAsk").checked,false);
-      assert.equal(ui.get("permissionSummary").textContent,"Full Automatic · All five actions");
+      assert.equal(ui.get("permissionSummary").textContent,"New chat defaults · Saved · Automatic for reads · Preview · Full Automatic · All five actions");
     }
     ui.click("savePermissions");
     const sent=ui.sent.at(-1);

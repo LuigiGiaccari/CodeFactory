@@ -25,6 +25,7 @@ export function createChatHost(api) {
   const removedNotes=new Map();
   let conversationKey=randomUUID();
   let baseWorkspace, tree, mode = "act", importFile;
+  const reportsByChat=new Map();
   let reportPath, reportId, issuePreview, issueUrl, draftIssueRepository, uncertainSubmission;
   let pending = Promise.resolve();
   let runRequested = false;
@@ -529,6 +530,7 @@ export function createChatHost(api) {
         }
       } else if (message.type === "promptHistory" || message.type === "promptExchange") {
         const key=conversationKey, scope={workspace,sessionId,before:message.before,index:message.index,replyQuery:message.replyQuery,
+          ...(message.across===true && {across:true}),
           ...(message.wholeWord===true && {wholeWord:true}),...(message.allWords===true && {allWords:true}),...(message.includeIndex===true && {includeIndex:true})};
         if (!sessionId || message.conversationKey!==key) return;
         const result={conversationKey:key,ticket:message.ticket};
@@ -658,8 +660,8 @@ export function createChatHost(api) {
         if (key!==conversationKey || lifetime.signal.aborted) return;
         if (sent) {
           const draftKey=locationKey()+"."+scope.sessionId;
-          await instance.sendMessage({...scope,to:message.to,text:message.text});
-          post("mailDelivered",{draftKey,to:message.to,replyId:message.replyId,text:message.text,ticket:message.ticket});
+          const delivered=await instance.sendMessage({...scope,to:message.to,text:message.text,replyId:message.replyId});
+          post("mailDelivered",{draftKey,delivered,to:message.to,replyId:message.replyId,text:message.text,ticket:message.ticket});
         }
         let result;
         try {
@@ -1183,13 +1185,18 @@ export function createChatHost(api) {
         if (typeof message.description !== "string" || !message.description.trim())
           throw Error("Describe the problem before creating a report.");
         const instance = await getEngine();
+        const reportKey=conversationKey;
         const report = await instance.reportConversation({
           workspace,
           sessionId,
           description: message.description.trim(),
           includeTranscript: message.includeTranscript === true,
           ...(message.transcriptRevision && {transcriptRevision:message.transcriptRevision}),
+          transcriptIndices:message.transcriptIndices,
         });
+        if (reportKey!==conversationKey) return;
+        const key=locationKey()+"."+sessionId;
+        reportsByChat.set(key,[report.path,...(reportsByChat.get(key)||[])].slice(0,10));
         reportPath = report.path;
         reportId = report.reportId;
         issuePreview = undefined;
@@ -1199,7 +1206,9 @@ export function createChatHost(api) {
         if (message.reviewIssue === true) await showIssuePreview(instance);
       } else if (message.type === "showReport") {
         if (message.conversationKey !== undefined && message.conversationKey !== conversationKey) return;
-        if (reportPath) await api.showReport(reportPath);
+        const path=message.previousPath;
+        if (path===undefined && reportPath) await api.showReport(reportPath);
+        else if (sessionId && reportsByChat.get(locationKey()+"."+sessionId)?.includes(path)) await api.showReport(path);
       } else if (message.type === "showProviderReport") {
         if (message.conversationKey !== conversationKey || !workspace || !sessionId) return;
         const file = await (await getEngine()).providerReportPath({workspace,sessionId});
@@ -1704,7 +1713,8 @@ export function createChatHost(api) {
       // A named copy gets its own conversation, revision and attachment storage.
       if (location.copyName) return api.publishFirstDraft({workspace:location.workspace,
         projectId:location.projectId || null,title:location.copyName},
-        (id,publish)=>context.saveTab(source,composer,source.split(".")[0]+"."+id,publish,{...options,keepSource:true}));
+        (id,publish)=>context.saveTab(source,composer,source.split(".")[0]+"."+id,publish,
+          {...options,keepSource:true,withoutFiles:composer.withoutFiles===true}));
       if (location.sessionId) return context.saveTab(source,composer,source,undefined,options);
       if (source===locationKey()+"."+(sessionId || "new")) throw Error("Use Save draft and close for the current first message.");
       const title=(composer.text.trim() || "Untitled draft").split(/\r?\n/,1)[0].slice(0,100);

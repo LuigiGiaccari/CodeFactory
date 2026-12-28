@@ -27,8 +27,34 @@ function actPermissionControls(by, post) {
   const review=segmented && by("permissionReview");
   const jump=review && document.createElement("div");
   if (jump) { jump.id="permissionJump";status.after(jump); }
+  const compare=segmented && document.createElement("details");
+  if (compare) {
+    compare.id="permissionCompare";
+    const title=document.createElement("summary");
+    title.textContent="Compare this chat and defaults";
+    compare.append(title,document.createElement("table"));
+    status.before(compare);
+  }
   function reviewScopes() {
     if (!review) return;
+    const table=compare.querySelector("table");
+    table.replaceChildren();
+    const header=table.insertRow();
+    for (const name of ["Action","This chat","Defaults"]) {
+      const th=document.createElement("th");
+      th.scope="col";th.textContent=name;header.append(th);
+    }
+    const policy=auto=>auto?"Auto":"Ask";
+    for (const [key,input] of categories) {
+      const row=table.insertRow();
+      row.insertCell().textContent=by(input.id+"Label").textContent;
+      for (const [id,saved] of [["conversation",settings.current],["defaults",settings.defaults]]) {
+        const cell=row.insertCell(), proposal=edits.get(id);
+        const changed=proposal && proposal[key]!==saved[key];
+        cell.textContent=policy(saved[key])+(changed?" → "+policy(proposal[key])+" pending":"");
+        cell.toggleAttribute("data-changed",!!changed);
+      }
+    }
     review.hidden=!edits.size;
     review.replaceChildren();
     jump.replaceChildren();
@@ -129,6 +155,12 @@ function actPermissionControls(by, post) {
         "Custom · " + count + " of " + categories.length + " allowed";
     }
     if (!segmented) {status.textContent="";return;}
+    if (!apply.disabled) {
+      const enabled=categories.filter(([key])=>previous[key]).map(([, ,name])=>name);
+      summary.textContent=(scope.value==="conversation"?"This chat":"New chat defaults")+
+        " · Saved · "+(enabled.length?"Automatic for "+new Intl.ListFormat("en").format(enabled):"Ask every time")+
+        " · Preview · "+summary.textContent;
+    }
     reset.disabled=!count;
     if (apply.disabled) edits.delete(scope.value);
     else edits.set(scope.value,values());

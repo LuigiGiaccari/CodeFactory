@@ -221,12 +221,13 @@
         <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>
         <input id="transcriptQuery" type="text" placeholder="Find in this conversation" aria-label="Find in this conversation" autocomplete="off" maxlength="512">
         <button id="transcriptMatchCount" type="button" aria-live="polite" title="Go to result number"></button>
-        <input id="transcriptGo" type="text" inputmode="numeric" hidden aria-label="Go to result number">
+        <input id="transcriptGo" type="text" hidden aria-label="Go to result number or turn (T plus number)">
         <small id="transcriptGoHint" role="status" hidden></small><small id="findReadingOrder" hidden></small>
         <button id="transcriptShowMatches" type="button" aria-controls="transcriptMatchPanel" aria-expanded="false">Show matches</button>
         <button id="transcriptPrevious" type="button" aria-label="Previous conversation match" title="Previous match (Shift+Enter or Shift+F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <button id="transcriptNext" type="button" aria-label="Next conversation match" title="Next match (Enter or F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <button id="transcriptFindClose" type="button" aria-label="Close conversation search" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+        <button type="button" id="returnToFindResult" hidden></button>
         <small id="transcriptNotice" role="status" hidden></small>
         <div id="transcriptRecovery" hidden></div>
       </div>
@@ -238,9 +239,10 @@
             <option value="assistant">Replies</option>
             <option value="work">Commands and files</option>
           </select>
-          <select id="transcriptTerms" aria-label="Match terms"><option value="">Phrase</option><option value="message">All words</option><option value="row">Same table row</option><option value="turn">Entire turn</option></select>
+          <select id="transcriptTerms" aria-label="Match terms"><option value="">Phrase</option><option value="message">All words</option><option value="row" title='Group words or "quoted phrases" across cells'>Same table row</option><option value="turn">Entire turn</option></select>
           <label title="Match case"><input type="checkbox" id="transcriptCase" aria-label="Match case"><span>Match case</span><abbr>Aa</abbr></label>
           <label title="Whole word"><input type="checkbox" id="transcriptWord" aria-label="Whole word"><span>Whole word</span><abbr>Word</abbr></label>
+          <button id="switchFindExcerpt" type="button" hidden>Next excerpt</button>
           <label title="Match standalone numbers while allowing partial text"><input type="checkbox" id="transcriptNumbers" aria-label="Exact numbers"><span>Exact numbers</span><abbr>123</abbr></label>
           <button type="button" id="transcriptLoadPage" hidden>Search earlier</button>
           <button type="button" id="transcriptCompact" aria-pressed="false" hidden>One row</button>
@@ -339,6 +341,7 @@
         <button type="button" id="pinCall" title="Pin this call as a baseline for comparison">Pin call</button>
         <button type="button" id="compareSuccess" hidden>Compare with next success</button>
         <button type="button" id="markForExport" hidden>Mark for export</button>
+        <span id="exportMarksCount" hidden></span>
         <span role="status" id="callNotice"></span>
         <span role="status" id="filterSelectionNotice"></span>
         <button type="button" id="firstRecordedCall" hidden>First</button>
@@ -359,7 +362,9 @@
           <label id="singleCallLabel"><input id="singleCallExport" name="callScope" type="radio"> <span id="singleCallName">Selected call</span></label>
           <label id="comparedCallLabel"><input id="comparedCallExport" name="callScope" type="radio"> <span id="comparedCallName">Compared calls</span></label>
           <label id="markedCallLabel" hidden><input id="markedCallExport" name="callScope" type="radio"> <span id="markedCallName">Marked calls</span></label>
+          <details id="reviewMarkedCalls" hidden><summary>Review marked calls</summary><div id="markedRows"></div></details>
           <button type="button" id="clearMarkedCalls" hidden>Clear marks</button>
+          <button type="button" id="undoClearMarks" hidden>Undo clear marks</button>
         </fieldset>
         <div class="call-formats">
           <strong id="exportCallRows" role="status"></strong>
@@ -450,6 +455,7 @@
         <button id="regenerateFollowup" type="button" aria-label="Regenerate follow-up" title="Ask the model for another follow-up" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg><span>Regenerate</span></button>
       </div>
     </div>
+    <div id="compactReview" hidden><button type="button" id="compactQueue"></button><button type="button" id="compactSkip">Skip</button><button type="button" id="compactNext">Mark reviewed &amp; next</button></div>
     <div id="promptFind" role="search" aria-label="Find in draft" hidden>
       <button id="promptReplaceToggle" type="button" aria-label="Toggle replacement field" title="Find and replace (Ctrl+H)" aria-keyshortcuts="Control+H" aria-controls="promptReplaceRow" aria-expanded="false"><span class="disclosure-arrow" aria-hidden="true"></span></button>
       <input id="promptQuery" type="text" placeholder="Find in draft" aria-label="Find in draft" aria-controls="prompt" autocomplete="off" maxlength="512">
@@ -537,7 +543,9 @@
         <div id="workflowPreview" role="status" hidden></div>
         <button id="workflowSendText" type="button" hidden>Send as text</button>
       </div>
-      <div id="mentionAttachmentChoice" role="group" aria-labelledby="mentionAttachmentMessage" hidden><span id="mentionAttachmentMessage" role="status"></span> <div id="mentionDecisions" hidden></div><button type="button" id="applyMentionDecisions" hidden>Apply choices</button> <button type="button" id="mentionKeep">Keep attachment</button> <button type="button" id="mentionRemove">Remove attachment</button></div>
+      <div id="mentionAttachmentChoice" role="group" aria-labelledby="mentionAttachmentMessage" hidden><span id="mentionAttachmentMessage" role="status"></span> <span id="mentionBulk" hidden><button type="button" id="keepMentions">Keep all</button><button type="button" id="removeMentions">Remove all</button></span>
+        <div id="mentionDecisions" hidden></div><output id="mentionProjection" hidden></output> <button type="button" id="applyMentionDecisions" hidden>Apply choices</button> <button type="button" id="mentionKeep">Keep attachment</button> <button type="button" id="mentionRemove">Remove attachment</button></div>
+      <div id="mentionGroup" hidden><span role="status"></span> <button type="button" id="undoMentionGroup">Undo choices</button></div>
       <div class="pending-input">
         <button type="button" id="steerTurn" hidden title="Deliver a correction before the next agent action">Steer task</button>
         <button type="button" id="queueTurn" hidden title="Send a separate turn after this one completes">Queue follow-up</button>
@@ -565,7 +573,7 @@
         </label>
       </div>
       <div id="promptRecall" hidden>
-        <span id="promptRecallDetail" role="status"></span>
+        <span id="promptRecallDetail" role="status"></span><small id="recallDestination" hidden></small>
         <button type="button" id="swapPromptVersion" title="Swap between your two edits of this turn. Sending or reverting keeps only the chosen version." hidden>Swap edits</button>
         <button type="button" id="revertRecalledPrompt" title="Restore the originally sent text for this prompt" hidden>Revert</button>
         <button type="button" id="openPromptHistory" aria-haspopup="dialog" title="Search previous prompts in this conversation">History <span id="historyPosition"></span></button>
@@ -652,7 +660,7 @@
         <button id="improve" type="button" aria-haspopup="dialog" aria-controls="rewriteDialog" title="Improve spelling, grammar and Markdown" disabled>
           <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-wand"/></svg><span class="action-label">Improve prompt</span>
         </button>
-        <button id="writingTools" type="button" popovertarget="writingMenu" aria-label="Options" title="Options"><span class="toolbar-label">Options</span><span class="disclosure-arrow" aria-hidden="true"></span></button>
+        <button id="writingTools" type="button" popovertarget="writingMenu" aria-label="Options" title="Options"><span class="toolbar-label">Options</span><small id="detailBadge" hidden></small><span class="disclosure-arrow" aria-hidden="true"></span></button>
         <div id="writingMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="writingTools">
           <button type="button" id="customizations" aria-haspopup="dialog" aria-controls="customizationsDialog" disabled><span class="action-label">Skills &amp; agents</span></button>
           <button type="button" id="browsePrompts" hidden aria-haspopup="dialog" title="Find a sent prompt and edit or insert it without sending"><span class="action-label">Prompt history…</span></button>
@@ -665,6 +673,7 @@
           <label for="detailScope" class="detail-option">Apply detail to
             <select id="detailScope"><option value="all">All chats (default)</option><option value="chat">This chat only</option></select>
           </label>
+          <button id="clearChatDetail" hidden type="button">Use default</button>
           <label for="responseDetail" class="detail-option">Response detail
             <select id="responseDetail"><option value="compact" selected>Compact</option><option value="default">Model default</option><option value="detailed">Detailed</option></select>
           </label>
@@ -832,7 +841,7 @@
   <div class="checkout-heading">
     <button id="backToPassages" class="side-small" type="button" aria-label="Back to bookmarks" title="Back to bookmarks"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
     <h2 id="bookmarksHeading"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-bookmark"/></svg><span id="bookmarksTitle">Bookmarks</span></h2>
-    <p id="passageSummary"></p>
+    <p id="passageSummary" role="status"></p>
     <button id="closeBookmarks" type="button" class="dialog-close" aria-label="Close bookmarks" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
   <div id="bookmarkTools">
@@ -865,15 +874,21 @@
     <span id="passagesSelected" role="status"></span>
     <button id="passagesOnly" type="button" hidden>Show selected</button>
     <button id="passagesClear" type="button" hidden>Clear hidden selections</button>
+    <button id="undoClearPassages" type="button" hidden>Undo clear hidden</button>
     <button id="passagesReset" type="button" hidden>Show all</button>
     <button id="reviewPassages" disabled type="button">Preview selected</button>
   </div>
   <div id="passageReview" hidden>
     <div class="passage-options">
       <select id="passageOrder" aria-label="Insertion order">
-        <option value="turn">Turn order</option><option value="selection">Selection order</option><option value="recent">Recently edited</option>
+        <option value="turn">Turn order</option><option value="selection">Selection order</option><option value="custom" disabled>Custom</option><option value="recent">Recently edited</option>
       </select>
       <label><input id="passageQuestions" type="checkbox"> Include questions</label>
+    </div>
+    <div class="passage-options">
+      <select id="passageEdit" aria-label="Passage to move or remove"></select>
+      <button type="button" id="passageUp">Move up</button><button type="button" id="passageDown">Move down</button>
+      <button type="button" id="passageRemove">Remove</button>
     </div>
     <pre tabindex="0" aria-label="Text to insert"></pre>
     <div><button id="copyPassages" type="button">Copy preview</button> <span id="passageCopyNotice" role="status"></span> <small>Ctrl+Z to undo</small> <button id="insertPassages" type="button">Insert at cursor</button></div>
@@ -904,6 +919,7 @@
     <div id="historyOptions" hidden>
       <label><input type="checkbox" id="historyWhole"> Whole word</label>
       <label title="Match every term in the same prompt or reply, in any order"><input type="checkbox" id="historyAllWords"> All words</label>
+      <label id="historyAcrossOption" hidden><input type="checkbox" id="historyAcross"> Across this exchange</label>
     </div>
   </div>
   <div class="history-stats">
@@ -948,6 +964,7 @@
       <div id="exchangeNotice" role="status"></div>
     </div>
     <div class="exchange-actions exchange-footer">
+      <button id="quoteBoth" type="button" disabled title="Insert this question and reply as a labeled quotation at the saved cursor">Quote exchange</button>
       <button id="exchangeQuoteSelection" type="button" hidden>Quote selection</button>
       <button id="exchangeQuote" type="button" disabled aria-keyshortcuts="Alt+Enter" title="Quote reply in the draft (Alt+Enter)">Quote reply</button>
     </div>
@@ -973,8 +990,10 @@
 </dialog>
 <dialog id="snapshotComparison" aria-labelledby="snapshotTitle">
   <h2 id="snapshotTitle">Compare attached snapshots</h2>
-  <div class="snapshot-toolbar"><strong id="snapshotFirst"></strong> with <select id="snapshotSecond" aria-label="Second attachment"></select></div>
+  <div class="snapshot-toolbar"><select id="snapshotFirst" aria-label="First attachment"></select><button type="button" id="snapshotSwap">Swap</button> <select id="snapshotSecond" aria-label="Second attachment"></select></div>
   <div class="snapshot-toolbar"><button type="button" id="snapshotPrevious">Previous change</button><button type="button" id="snapshotNext">Next change</button><output id="snapshotPosition"></output><button type="button" id="snapshotClose">Close</button></div>
+  <div class="snapshot-toolbar"><button type="button" id="snapshotBlockBack">Previous block</button><button type="button" id="snapshotBlockNext">Next block</button><output id="snapshotBlock"></output><button type="button" id="snapshotInsert">Insert change</button></div>
+  <div class="snapshot-toolbar" id="snapshotMatches" hidden><button type="button" id="snapshotHitBack">Previous match</button><button type="button" id="snapshotHitNext">Next match</button><output></output></div>
   <div id="snapshotLines" tabindex="0"></div>
 </dialog>
 <dialog id="batchChooser" aria-labelledby="batchTitle">
@@ -1188,6 +1207,11 @@
     <label>Usable input <input type="text" id="modelMinInput" size="6" placeholder="e.g. 64K"></label>
     <label>Reply <input type="text" id="modelMinReply" size="6" placeholder="e.g. 4K"></label>
     <small id="modelLimitStatus" role="status"></small>
+      <div id="modelSample"><strong>Sample cost</strong>
+        <label>Input tokens <input id="sampleInput" type="number" min="0" max="1000000000" placeholder="10000"></label>
+        <label>Reply tokens <input id="sampleOutput" type="number" min="0" max="1000000000" placeholder="1000"></label>
+        <small>Enter both lengths to estimate standard rates without cache charges.</small>
+      </div>
   </details>
   <small id="modelCapacityDetail"></small>
   <div class="model-routing">

@@ -596,3 +596,33 @@ input.resource-switch:checked { background:var(--accent,var(--vscode-button-back
 #treePath,#treeNeedle {flex:1;min-width:8em}
 #treeFullTitle,#treeCreateDestination {white-space:pre-wrap;user-select:text;overflow-wrap:anywhere}
 #treeFullTitle:empty {display:none}
+
+#lessonExcess,#lessonDetail {overflow-wrap:anywhere;white-space:pre-wrap}
+#lessonDetail {max-height:50vh;overflow:auto}
+#planChecklist button {margin:.3em}
+#planLines ins {text-decoration:none}
+
+#jobSplitPreview {display:block;white-space:pre-wrap;overflow-wrap:anywhere;max-height:10em;overflow:auto}
+#jobNearby button {margin-inline-start:.35em}
+
+#mailSent article,#inbox details {padding:.6em 0;white-space:pre-wrap;overflow-wrap:anywhere;grid-column:1/-1}
+#mailSent article + article {border-top:1px solid currentColor}
+#mailSent summary,#inbox summary {cursor:pointer}
+#mailSent:not([hidden]) ~ :is(#inbox,#mailFilters,#mailReset,#olderMail),
+#mailCompose:not([hidden]) ~ :is(#mailReset,.tools:has(#mailUndo) #mailSentToggle) {display:none}
+
+#ruleTools .tools {display:flex;gap:.45em;flex-wrap:wrap;align-items:center;margin:.45em 0}
+#ruleTools :is(select,input) {max-width:100%;min-width:0;flex:1}
+#ruleComparison pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto}
+
+#reportTranscriptPreview .tools {display:flex;align-items:center;gap:.4em;flex-wrap:wrap;margin:.35rem 0}
+#reportFind {flex:1;min-width:9em}
+#reportRange input {width:5em}
+#reportPicks,#reportVersions {max-height:9em;overflow:auto}
+#reportPicks label,#reportVersions button {display:block;text-align:left;overflow-wrap:anywhere;white-space:normal;margin:.3em 0}
+#reportCompare p {white-space:pre-wrap;overflow-wrap:anywhere}
+
+#lessonExcess {margin-inline-start:.5em}
+#treeEditFilter {margin:.3em .6em;white-space:normal;overflow-wrap:anywhere}
+#treeSearch label {display:inline-flex;align-items:center;gap:.45em;white-space:nowrap}
+#treeSearch #treeSearchAll {width:auto;min-width:0}

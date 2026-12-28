@@ -315,7 +315,10 @@ test("parallel worktree conversations retain their messages and finished jobs in
   const scope={workspace,sessionId:sessions[0]};
   await organizeSession(home,workspace,{sessionId:sessions[0],action:"rename",title:"Nightly build"});
   await organizeSession(home,workspace,{sessionId:sessions[0],action:"pin"});
-  await mail.sendMessage({...scope,to:sessions[1],text:"The build is running."});
+  const original=await mail.sendMessage({...scope,to:sessions[1],text:"The build is running."});
+  const response=await mail.sendMessage({workspace,sessionId:sessions[1],to:sessions[0],text:"Thanks!",replyId:original.id});
+  const reply=(await mail.inbox(scope)).messages.find(note=>note.id===response.id);
+  assert.deepEqual(reply.reply,{id:original.id,text:original.text});
   const {id,state}=await jobs.startJob({...scope,command:"node",args:["-e","console.log('early warning'+'x'.repeat(40000)); setTimeout(()=>console.log('finished'),120000)"],approveCommand:()=>true});
   try {
     assert.equal(state,"starting");

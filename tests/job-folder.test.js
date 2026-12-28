@@ -94,3 +94,15 @@ test("workspace job history includes a project action started before the first c
   assert.equal(selected.firstDraftEmpty,true);
   assert.deepEqual((await listWorkspaceJobs(home,workspace)).map(row=>[row.id,row.title]),[[job.id,draftTitle]]);
 });
+
+test("a missing directory offers nearby folders at the first missing segment only",async t=>{
+  const workspace=await fs.mkdtemp(path.join(os.tmpdir(),"cf-nearby-"));
+  t.after(()=>fs.rm(workspace,{recursive:true,force:true}));
+  await fs.mkdir(path.join(workspace,"east"));
+  await fs.writeFile(path.join(workspace,"test"),"file");
+  const jobs=jobActions(workspace);
+  const hint=await jobs.checkJobFolder({workspace,folder:"est/staging"});
+  assert.equal(hint.parent,".");
+  assert.deepEqual(hint.nearby,["east"]);
+  assert.deepEqual(await jobs.checkJobFolder({workspace,folder:"east"}),{});
+});

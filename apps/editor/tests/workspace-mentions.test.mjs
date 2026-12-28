@@ -157,3 +157,23 @@ test("VS Code file and language-symbol mentions snapshot the current unsaved buf
   await assert.rejects(workspaceMentions.snapshotMention(root,symbol,adapter),/trusted workspace/);
   await assert.rejects(workspaceMentions.snapshotMention(root,{kind:"file",path:"../outside"}),/outside/);
 });
+
+test("reconnecting a mention reuses only the selected unchanged file",async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-mention-reconnect-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const file=path.join(root,"ship.txt"), draftKey="ws.new", posts=[];
+  const panel=contextPanel({workspaceMentions,readAttachmentSource:()=>{}},()=>assert.fail(),(type,data)=>posts.push({type,...data}));
+  await panel.selectDraft(draftKey,undefined,false,root);
+  async function pick(reconnect) {
+    await panel.findMentions({query:"ship.txt",request:1,draftKey},root);
+    await panel.handle({type:"attachMention",index:0,token:posts.at(-1).token,reconnect},root);
+    return posts.at(-1).id;
+  }
+  await fs.writeFile(file,"Level 10");
+  const id=await pick();
+  assert.equal(await pick(id),id);
+  assert.equal(panel.values().length,1);
+  await fs.writeFile(file,"Level 20");
+  assert.notEqual(await pick(id),id);
+  assert.deepEqual(panel.values().map(item=>item.text),["Level 10","Level 20"]);
+});

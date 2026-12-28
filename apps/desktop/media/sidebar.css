@@ -1370,6 +1370,12 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 .side-match-role svg { display:inline-block; width:13px; height:13px; vertical-align:middle }
 .side-speaker-label { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap }
 .side-snippet { display:inline; color:var(--text) }
+#workspaceSidebar #sideSessionList .command-stream-hits { grid-column:1 / -1; margin:4px 8px; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+.command-stream-hits summary { cursor:pointer }
+#workspaceSidebar #sideSessionList .command-stream-hits button { display:block; white-space:normal; overflow-wrap:anywhere; text-align:left }
+#workspaceSidebar .exchange-speaker { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#workspaceSidebar button:focus-visible .exchange-speaker { white-space:normal }
+#workspaceSidebar #sideSessionList .side-match:has(.exchange-speaker) { white-space:normal; max-width:100%; min-width:0 }
 .shared-excerpt-link { display:none }
 .side-match.shared-excerpt:not(.side-match-heading,[aria-current],:focus-visible) {
   & .side-snippet { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
@@ -1929,6 +1935,11 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #sideCsvTable :is(th,td) { white-space:pre; border:1px solid var(--side-edge); padding:3px 8px }
 #sideCsvTable tr[data-selected] { background:var(--side-selected) }
 #sideCsvTools:not([hidden]) { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:var(--type-meta) }
+#sideCsvTools select { color:inherit; background:var(--field); border:1px solid var(--side-edge) }
+#sideCsvPage:not([hidden]) { display:flex; align-items:center; gap:5px }
+#sideCsvInclude[open] { flex:1 1 100%; min-width:0 }
+#sideCsvInclude summary { color:var(--accent); cursor:pointer }
+#sideCsvInclude pre { max-height:80px; overflow:auto; margin:4px 0 }
 #sideCsvTools button { color:var(--accent) }
 #sideCsvTable tr>:first-child, #sideCsvTable[data-pin] tr>:nth-child(2) { position:sticky; left:0; background:var(--field); z-index:1 }
 #sideCsvTable[data-pin] tr>:nth-child(2) { left:var(--lines-width); max-width:min(160px,24vw); overflow:hidden; text-overflow:ellipsis }
@@ -2553,3 +2564,20 @@ body.compact-diff #workspaceSidebar { display:none }
 #sectionCandidates small { display:block; color:var(--secondary) }
 #sectionChatSearch { margin-top:10px }
 #filingNotice { padding:8px; overflow-wrap:anywhere; font-size:var(--type-meta); background:var(--side-selected) }
+
+#draftCompare ::highlight(draft-current) { background:var(--accent); color:var(--on-accent) }
+#draftCompare [data-hit] { outline:2px solid var(--accent); outline-offset:-2px }
+#draftCompare:has([data-hit]) #draftCopies .changed-line.active { outline:none }
+#mixDrafts { flex-basis:100% }
+#mixDrafts label { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-block:6px; overflow-wrap:anywhere }
+#mixDrafts textarea { width:100%; resize:vertical; font:inherit; background:var(--field); color:var(--text); white-space:pre-wrap }
+#mixDrafts select { min-width:0; max-width:100% }
+#mixChoices { overflow:auto; max-height:11rem }
+#mixChoices select { flex:1 }
+#draftDecisions [data-hidden] { border-block-start:1px solid var(--side-edge) }
+#draftsDialog #draftKind { min-width:120px }
+#draftsFilters[aria-expanded=true] ~ *:has(> #draftKind) { flex-wrap:wrap }
+
+#workspaceFilterList button .filter-ending { font-weight:600; color:var(--accent); overflow-wrap:anywhere; white-space:normal }
+#workspaceRulePreview p { margin-block:.4rem }
+#workspaceFilterDialog #duplicateFilter { white-space:normal; overflow-wrap:anywhere; text-align:left; color:var(--accent) }

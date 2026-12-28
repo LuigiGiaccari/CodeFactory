@@ -105,6 +105,8 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   const clear=by("passagesClear"), reset=by("passagesReset"), returns=new Map();
   let key, editing, outside, scroll, selected=[], picked=false;
   const visible=item=>Array.from(list.children).some(li=>samePassage(li.passage,item));
+  let priorSelections;
+  const undoHidden=by("undoClearPassages"), editPassage=by("passageEdit");
   let reviewOptions=false, selectionSession=0;
   const selectVisible=by("passagesVisible"), copyNotice=by("passageCopyNotice");
   selectVisible.onchange=()=>{
@@ -136,17 +138,54 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     only.textContent=picked ? "Back to filter" : "Show selected";
     clear.hidden=!hidden.length;
     reset.hidden=!search.value && !picked;
-    by("passageSummary").textContent=selected.length+" selected"+(hidden.length ?
-      " · Hidden by filter · "+hidden.map(source).join(", ") : "");
+    undoHidden.hidden=!priorSelections;
   }
   function previewText() {
     copyNotice.textContent="";
-    const items=sort.value==="recent" ? active().filter(p=>selected.some(item=>samePassage(p,item))) : selected;
+    const items=sort.value==="recent" ? active().filter(p=>selected.some(item=>samePassage(p,item))) :
+      sort.value==="turn" ? [...selected].sort((a,b)=>a.index-b.index || a.start-b.start) : [...selected];
+    const hidden=items.filter(p=>!visible(p)).length;
+    sort.hidden=items.length<2;
+    by("passageSummary").textContent=(items.length===1 ? "Insert 1 selected passage" : "Insert "+items.length+" passages")+
+      (hidden ? " · "+hidden+" outside filter “"+search.value+"”" : "");
+    const current=Math.max(0,Math.min(editPassage.selectedIndex,items.length-1));
+    editPassage.replaceChildren(...items.map((item,i)=>new Option((i+1)+". "+source(item)+" · "+(item.label || item.text).slice(0,42))));
+    editPassage.selectedIndex=current;
+    editPassage.onchange=()=>{
+      by("passageUp").disabled=editPassage.selectedIndex<=0;
+      by("passageDown").disabled=editPassage.selectedIndex>=items.length-1;
+    };
+    editPassage.onchange();
+    const amend=step=>{
+      const from=editPassage.selectedIndex;
+      const [item]=items.splice(from,1);
+      if (step) items.splice(from+step,0,item);
+      selected=items;
+      if (!items.length) {render();search.focus();return;}
+      if (step) sort.value="custom";
+      editPassage.selectedIndex=from+step;
+      previewText();
+      editPassage.focus();
+    };
+    by("passageUp").onclick=()=>amend(-1);
+    by("passageDown").onclick=()=>amend(1);
+    by("passageRemove").onclick=()=>amend(0);
     review.querySelector("pre").textContent=passageText(items,sort.value,include.checked);
     by("insertPassages").disabled=prompt.readOnly || prompt.disabled;
   }
   only.onclick=()=>{picked=!picked;render();};
-  clear.onclick=()=>{selected=selected.filter(visible);render();};
+  clear.onclick=()=>{
+    priorSelections=[...selected];
+    selected=selected.filter(visible);
+    render();
+    undoHidden.focus();
+  };
+  undoHidden.onclick=()=>{
+    selected=[...priorSelections,...selected.filter(item=>!priorSelections.some(p=>samePassage(item,p)))];
+    priorSelections=undefined;
+    render();
+    showSelected.focus();
+  };
   reset.onclick=()=>{picked=false;outside=undefined;search.value="";returns.delete(key);render();search.focus();};
   sort.onchange=include.onchange=previewText;
   showSelected.onclick=()=>{
@@ -164,7 +203,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     (sort.hidden ? include : sort).focus();
   };
   by("backToPassages").onclick=()=>{
-    prepareReview();
+    render();
     list.scrollTop=scroll;
     showSelected.focus({preventScroll:true});
   };
@@ -290,7 +329,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
         (!question || question.scrollWidth<=question.clientWidth);
     }
   });
-  function row(item,index,terms,extra) {
+  function row(item,index,terms,extra,duplicates=[]) {
     const li=document.createElement("li");
     li.passage=item;
     function action(text,name,run) {
@@ -331,6 +370,12 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     if (extra) {
       li.dataset.outside="";
       context.prepend("Outside search · ");
+    }
+    if (!questions.checked && item.prompt && duplicates.length>1) {
+      const prompts=duplicates.map(other=>other.prompt?.split(/\s+/));
+      const words=item.prompt.split(/\s+/);
+      const n=words.findIndex((word,i)=>prompts.some(other=>other?.[i]!==word));
+      if (n>=0) context.append(" · "+words.slice(Math.max(0,n-2),n+2).join(" ").slice(0,80));
     }
     jump.append(title,context,excerpt);
     if (questions.checked && item.prompt) {
@@ -414,11 +459,24 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       const terms=bookmarkTerms(picked ? "" : term,mode.value==="words");
       const matches=picked ? items.filter(p=>selected.some(s=>samePassage(p,s))) : items.filter(item=>bookmarkMatches([item.label,item.text,item.excerpt,source(item),questions.checked ? item.prompt : ""],terms));
       if (order.value==="turn") matches.sort((a,b)=>a.index-b.index || a.start-b.start);
-      list.replaceChildren(...matches.map((item,index)=>row(item,index,terms,false)));
+      const keyFor=p=>JSON.stringify([p.label,p.excerpt || p.text]);
+      const duplicates=Map.groupBy(matches,keyFor);
+      list.replaceChildren(...matches.map((item,index)=>row(item,index,terms,false,duplicates.get(keyFor(item)))));
       if (outside && items.some(p=>samePassage(p,outside.item)) && !matches.some(p=>samePassage(p,outside.item)))
         list.insertBefore(row(outside.item,outside.index,[],true),list.children[outside.index] || null);
       prepareReview();
       showUndo((term || picked) ? matches.length+" of "+items.length+" bookmarks. " : "");
+      if (!questions.checked && terms.length && !matches.length) {
+        const found=items.filter(item=>bookmarkMatches([item.label,item.text,item.excerpt,source(item),item.prompt],terms));
+        if (found.length) {
+          const reveal=document.createElement("button");
+          reveal.type="button";
+          reveal.id="revealQuestions";
+          reveal.textContent="Include questions · "+found.length;
+          reveal.onclick=()=>{questions.checked=true;render();search.focus();};
+          notice.append(reveal);
+        }
+      }
       if (!items.length && !removals.has(key)) {
         const heading=document.createElement("strong");
         heading.append(sidebarGlyph("icon-bookmark")," No bookmarks yet");
@@ -444,6 +502,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   }
   function show() {
     reviewOptions=false;
+    priorSelections=undefined;
     selectionSession++;
     editing=undefined;
     form.hidden=true;

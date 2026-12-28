@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { createEngine } from "../packages/engine/index.js";
 import { normalizeProfile } from "../packages/engine/profile.js";
-import { collectRules, instructionsChanged, privateRuleFilter, rulePaths } from "../packages/engine/rules.js";
+import { collectRules, inspectRulePath, instructionsChanged, privateRuleFilter, rulePaths } from "../packages/engine/rules.js";
 import { readSession } from "../packages/engine/sessions.js";
 
 const userRule = 'Use the private "willow" vocabulary.';
@@ -198,4 +198,17 @@ test("Plan mode reviews nested rules for .markdown, and escaped private tool arg
   const report = await engine.reportConversation({workspace,sessionId,includeTranscript:true,description:"Report " + userRule + " from " + user});
   const raw = await fs.readFile(report.path,"utf8");
   assert.ok(!raw.includes("willow") && !raw.includes("personal-instructions.txt"));
+});
+
+test("instruction lookup resolves copied references, honors literal names, and reports blocked parents",async t=>{
+  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"cf-lookup-")));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const file=path.join(root,"read me.txt");
+  await fs.writeFile(file,"hello");
+  assert.equal((await inspectRulePath(root,'"'+file+'":2:3')).name,"read me.txt");
+  assert.equal((await inspectRulePath(root,"read me.txt#L2")).name,"read me.txt");
+  await fs.writeFile(file+"#L2","literal");
+  assert.equal((await inspectRulePath(root,"read me.txt#L2")).name,"read me.txt#L2");
+  assert.equal((await inspectRulePath(root,"read me.txt/child")).blocked,"read me.txt");
+  await assert.rejects(inspectRulePath(root,'"../outside#L9"'),/workspace/);
 });

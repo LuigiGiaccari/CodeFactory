@@ -1444,7 +1444,14 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #mentionDecisions { max-height:8rem; overflow:auto }
 #mentionDecisions label,.snapshot-toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-block:5px; overflow-wrap:anywhere }
 #mentionDecisions select { margin-left:auto }
-#snapshotComparison { width:min(64rem,92vw) }
+#snapshotComparison { width:min(64rem,92vw); max-width:94vw }
+#snapshotComparison select { flex:1; min-width:0 }
+#snapshotInsert { margin-inline-start:auto }
+#snapshotLines span::before { content:attr(data-line); color:var(--muted); display:inline-block; min-width:3.5ch; margin-inline-end:.4rem; user-select:none }
+#snapshotLines span[data-empty]::after { content:attr(data-empty); color:var(--muted); font-style:italic; user-select:none }
+#snapshotLines :is(ins,del) { color:var(--accent); background:color-mix(in srgb,var(--accent) 15%,transparent); font-weight:bold; text-decoration:none }
+#snapshotLines mark { background:var(--accent); color:var(--on-accent) }
+#snapshotLines .snapshot-active { outline:2px solid var(--accent); outline-offset:-2px }
 #snapshotSecond { max-width:100% }
 #snapshotClose { margin-left:auto }
 #snapshotLines { max-height:55vh; overflow:auto; font:400 var(--type-code) var(--mono) }
@@ -1856,6 +1863,16 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
   content:""; display:inline-block; width:12px; height:12px; vertical-align:-1px; margin-right:3px;
   background:currentColor; clip-path:polygon(24% 0,76% 0,76% 14%,69% 14%,69% 48%,88% 63%,88% 72%,55% 72%,50% 100%,45% 72%,12% 72%,12% 63%,31% 48%,31% 14%,24% 14%)
 }
+#inferenceChart[data-layout="chart"] button[data-marked] {
+  background-image:linear-gradient(45deg,transparent 35%,var(--accent) 35% 65%,transparent 65%) !important;
+  background-size:100% 10px !important; background-repeat:no-repeat !important; background-position:center !important
+}
+#inferenceChart[data-layout="chart"] .export-check {
+  position:absolute; top:40%; left:50%; transform:translateX(-50%); font:bold 12px var(--ui);
+  background:var(--accent); color:var(--on-accent); border-radius:3px; z-index:1
+}
+#markedRows { max-height:11rem; overflow:auto }
+#markedRows > div { display:flex; gap:4px; align-items:center; justify-content:space-between; padding-block:4px; border-bottom:1px solid var(--side-edge) }
 #inferenceChart button[data-pinned] { box-shadow:inset 0 0 0 2px var(--accent) }
 #inferenceChart[data-layout="chart"] button[data-pinned]::after {
   content:""; position:absolute; inset:auto 0 0; height:4px; background:var(--accent); border-top:1px solid var(--canvas)
@@ -2837,6 +2854,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #bookmarksDialog:has(#passageReview:not([hidden])) #bookmarksHeading svg { display:none }
 #bookmarksDialog:has(#passageReview:not([hidden])) #bookmarksHeading { flex:none }
 #bookmarksDialog #passageSummary { flex:1; min-width:0 }
+#bookmarksDialog:has(#passageReview:not([hidden])) #bookmarkNotice { display:none }
+#passageEdit { max-width:min(100%,18em) }
 #passageReview pre { margin:0; min-height:min(5rem,15dvh); max-height:54dvh; overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text; font:400 var(--type-body,1rem)/1.55 var(--ui) }
 #insertPassages, #reviewPassages:enabled { color:var(--on-accent); background:var(--accent) }
 #bookmarkChoices { justify-content:flex-start; gap:4px 6px }
@@ -2953,6 +2972,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #exchangeNotice { color:var(--secondary) }
 #historyInsert { background:var(--accent); color:var(--on-accent,#122328) }
 #attachmentCopyStatus { color:var(--accent); overflow-wrap:anywhere }
+#attachmentCopyStatus select { display:block; min-width:14em; max-width:min(100%,36em); color:var(--text); background:var(--panel) }
 #attachmentCopyStatus:empty { display:none }
 #pastedText summary { cursor:pointer; font-size:.9em; }
 #pastedText .paste-description { display:inline-flex; align-items:baseline; gap:8px; width:calc(100% - 1.6em); vertical-align:bottom }
@@ -3259,3 +3279,30 @@ body > main:has(> .center-file[open]) { position:relative }
 #treesDialog #treeSourceText {max-height:clamp(7rem,calc(85dvh - 26rem),43rem)}
 #treesDialog .tree-preview:has(#treeSources:not([hidden])) #treeFullTitle {display:none}
 #treesDialog .tree-preview:has(#treeInitial:not([hidden])) > span:last-child {display:none}
+
+#mentionProjection:not([hidden]), #mentionGroup:not([hidden]) { display:block; font-size:.86em; color:var(--muted); overflow-wrap:anywhere; margin:.25rem 0 }
+#mentionBulk button { padding:2px 6px; margin-inline-start:.35rem }
+
+.mail-toolbar {flex-wrap:wrap}
+#mailDialog:has(#mailSent:not([hidden])) :is(#inbox,#mailFilters,#olderMail,#mailReset,.mail-toolbar h3),
+#mailDialog:has(#mailCompose:not([hidden])) #mailSentToggle {display:none}
+#mailDialog #mailQuote {max-height:14em;overflow:auto}
+#inbox .mail-reply {white-space:normal;max-width:10em}
+
+#detailBadge { color:var(--accent); font-weight:600 }
+#recallDestination:not([hidden]) { display:block; flex-basis:100%; overflow-wrap:anywhere; color:var(--accent); white-space:pre-wrap; max-height:3.3em; overflow:auto }
+
+#permissionCompare {margin:.5em 0;overflow:auto}
+#permissionCompare table {width:100%;text-align:left;font-size:var(--type-meta)}
+#permissionCompare td,#permissionCompare th {padding:.25em .4em}
+#permissionCompare td[data-changed],#permissionCompare summary {color:var(--accent)}
+#permissionCompare summary {cursor:pointer}
+#modelSample {margin:.5em 0}
+#modelSample strong {margin-right:1em}
+
+#permissionCompare {margin-inline:1rem}
+#ruleFind,#reportFind {border-radius:4px;padding:.45em;border:1px solid var(--border);background:var(--field);color:var(--text)}
+
+#compactReview { display:none; gap:5px; flex-wrap:wrap; padding-block:4px; align-items:center }
+body:has(#sideToggle[aria-expanded=false]) #compactReview:not([hidden]) { display:flex }
+#compactReview button { font-size:var(--type-meta); padding:4px 8px; color:var(--accent) }

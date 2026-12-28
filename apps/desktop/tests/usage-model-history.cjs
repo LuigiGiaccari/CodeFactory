@@ -80,6 +80,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   }),"Selected call has a consistent, distinct column");
   assert.match(await comparison.textContent(),/Pinned #370.*Selected #271.*Tokens.*Duration.*Unknown.*Cost/);
   await page.locator("#compareCallTokens").click();
+  if (await page.locator("#unreportedTokens").isVisible()) await page.locator("#unreportedTokens").click();
   assert.match(await comparison.textContent(),/Recorded input.*Output.*Cache read.*Cache write.*Uncached input/);
   await page.locator("#compareCallTokens").click();
   assert.ok(await comparison.locator(".numeric-change").count()>=1);
@@ -240,6 +241,16 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await waitSelected(6);
   await section.locator("#markForExport").click();
   assert.match(await bars.first().getAttribute("aria-label"),/Selected · Marked/);
+  assert.equal(await section.locator("#markForExport").innerText(),"Unmark #6");
+  assert.match(await section.locator("#exportMarksCount").innerText(),/1 marked/);
+  await section.locator("#exportCalls").click();
+  await section.locator("#markedCallExport").check();
+  await section.locator("#clearMarkedCalls").click();
+  for (const id of ["exportCallsCsv","exportCallsMarkdown"]) assert.ok(await section.locator("#"+id).isDisabled());
+  await section.locator("#undoClearMarks").click();
+  assert.ok(await section.locator("#exportCallsMarkdown").isEnabled());
+  assert.equal(await section.locator("#markedRows button").textContent(),"Remove #6");
+  await page.keyboard.press("Escape");
   await section.locator("#markForExport").click();
   assert.ok(await chart.evaluate(node=>node.scrollHeight>node.clientHeight && getComputedStyle(node).overflowY==="auto"),
     "Ranked rows scroll within the chart, keeping details below them visible");

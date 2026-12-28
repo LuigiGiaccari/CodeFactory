@@ -238,6 +238,9 @@ export function contextPanel(api,getEngine,post) {
       // Coverage includes actual padding, but never a partial line. Keep it
       // separate from editable search hits and out of send/retry references.
       const revision=ref.excerpt?.revision || range?.revision;
+      if (ref.columns && typeof revision==="string")
+        ref.partial={path:range.path,repository:range.repository,revision,startLine:item.startLine,endLine:item.endLine,
+          first:ref.columns.first,last:ref.columns.last,includeBreak:!!range.includeBreak};
       if (item.kind==="selection" && typeof revision==="string" && !range.startColumn && range.endColumn===undefined &&
           item.startLine>0 && item.startLine<=item.endLine && item.endLine-item.startLine<256)
         ref.coverage={path:range.path,repository:range.repository,revision,
@@ -322,7 +325,8 @@ export function contextPanel(api,getEngine,post) {
         sourceRange:item.sourceRange && {...item.sourceRange,path:ref,excerpt:undefined}};
     }
     const result=await compareSource(source,locate);
-    const {status,current,revision}=result;
+    const {status,revision}=result;
+    let {current}=result;
     if (key!==draftKey || attachments.get(id)!==item) return;
     if (!current) { send({status,invalidLocation:locate});return; }
     // Re-read on confirmation. Bind the token to the path as well as the bytes,
@@ -335,7 +339,20 @@ export function contextPanel(api,getEngine,post) {
         (other.sourceRange?.repository || "")===(source.sourceRange?.repository || "") &&
         identity(relative.replaceAll("\\","/"))===identity(ref);
     });
-    if (action && message.revision===revision && (!duplicate || message.keepBoth===duplicate[0])) {
+    let verified=true;
+    if (action && message.follow!==undefined) {
+      if (locate || !source.sourceRange || !Number.isSafeInteger(message.follow) || message.follow<1 ||
+          Math.abs(message.follow-source.startLine)>25) return;
+      const moved={...source,startLine:message.follow,endLine:message.follow+source.endLine-source.startLine,
+        sourceRange:{...source.sourceRange,revision:undefined,excerpt:undefined}};
+      verified=(await compareSource(moved)).status==="current";
+      if (key!==draftKey || attachments.get(id)!==item) return;
+      if (verified) {
+        source=moved;
+        current={text:item.text};
+      }
+    }
+    if (action && verified && message.revision===revision && (!duplicate || message.keepBoth===duplicate[0])) {
       const resolution={resolvedId:id,resolvedRequest:request};
       try {
         if (message.keep===true) {
@@ -597,12 +614,12 @@ export function contextPanel(api,getEngine,post) {
       return key===draftKey ? attachments : parkedAttachments.get(key);
     },
     discardParked(key) {parkedAttachments.delete(key);restoredTabs.delete(key);},
-    async saveTab(source,composer,target=source,publish,{parkedWorkspace,keepSource}={}) {
+    async saveTab(source,composer,target=source,publish,{parkedWorkspace,keepSource,withoutFiles}={}) {
       // Only a draft resolved against the desktop catalogue may address a parked chat.
       if (!savedTabs || (source!==draftKey && !parkedWorkspace))
         throw Error("The conversation changed. Keep editing and try again.");
       const workspace=parkedWorkspace || draftWorkspace;
-      const items=source===draftKey ? attachments : parkedAttachments.get(source) || new Map();
+      const items=withoutFiles ? new Map() : source===draftKey ? attachments : parkedAttachments.get(source) || new Map();
       const id=randomUUID();
       await savedTabs.updateTab(target,workspace,restoredTabs.get(target),items,{...composer,id});
       if (publish) {
@@ -749,6 +766,12 @@ export function contextPanel(api,getEngine,post) {
             else snapshot.sourcePath=item.path;
           }
           if (draftKey!==found.draftKey || previous!==attachments) throw Error("The draft changed. Search again.");
+          const original=next.get(message.reconnect);
+          if (original && !item.line && original.sourcePath===item.path && (original.kind || "text")===(snapshot.kind || "text") &&
+              typeof snapshot.text==="string" && original.text===snapshot.text) {
+            post("mentionAttached",{id:message.reconnect,token:found.token,draftKey});
+            break;
+          }
           const identical=item.revision && [...next.entries()].find(([,existing])=>
             existing.sourceRange?.revision===item.revision && existing.sourceRange.path===item.path &&
             existing.startLine===item.line && existing.endLine===item.endLine && existing.text===snapshot.text);
@@ -810,7 +833,8 @@ export function contextPanel(api,getEngine,post) {
           if (message.draftKey!==draftKey) break;
           const first=attachments.get(message.first), second=attachments.get(message.second);
           if (typeof first?.text==="string" && typeof second?.text==="string" && first.kind!=="missing" && second.kind!=="missing")
-            post("snapshotComparison",{first:message.first,second:message.second,draftKey,left:first.text,right:second.text});
+            post("snapshotComparison",{first:message.first,second:message.second,draftKey,left:first.text,right:second.text,
+              starts:[first,second].map(file=>file.startLine || 1)});
           break;
         }
         case "estimateBatch": {
@@ -993,6 +1017,8 @@ export function contextPanel(api,getEngine,post) {
             const sourceLocation=api.readAttachmentSource && !isDiff(item) && item.kind!=="missing"
               ? {path:source?.path ?? item.sourcePath,repository:source?.repository,
                   startLine:item.startLine ?? 1,endLine:item.endLine,excerptParts:item.excerptParts,
+                  ...(source?.startColumn && {startColumn:source.startColumn}),
+                  ...(source?.endColumn!==undefined && {endColumn:source.endColumn}),
                   trimRanges:priorTrim(item)?.spans} : undefined;
             if (sourceLocation && item.excerptSource && item.excerptParts) {
               const lines=item.text.match(/[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$/g) || [];

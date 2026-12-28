@@ -1017,6 +1017,24 @@ function createAttachmentChips(by, post, review) {
           path:candidate||selected.path,line:Math.max(1,selected.startLine-3),endLine:selected.endLine+3}}));
       };
       status.append(" · Compared lines "+selected.startLine+"–"+selected.endLine+" ",context);
+      if (!candidate && !selected.excerptParts && selected.path) {
+        const version=findVersion;
+        document.dispatchEvent(new CustomEvent("verify-attachment-line",{detail:{path:selected.path,
+          repository:selected.repository,line:selected.startLine,startColumn:selected.startColumn,endColumn:selected.endColumn,
+          text:by("attachmentText").textContent,done:matches=>{
+            if (!dialog.open || version!==findVersion || matches.length!==1 || matches[0]===selected.startLine) return;
+            const follow=document.createElement("button"), line=matches[0];
+            follow.type="button";
+            follow.className="side-small";
+            follow.textContent="Follow moved excerpt · "+line+"–"+(line+selected.endLine-selected.startLine);
+            follow.title="Keep the exact saved text and update its source lines. Update uses the original coordinates.";
+            follow.onclick=()=>{
+              follow.disabled=true;
+              post("resolveAttachmentSource",{id:result.id,request:result.request,revision:result.revision,follow:line});
+            };
+            status.append(" ",follow);
+          }}}));
+      }
     }
     const {id,request,revision}=result;
     keep.disabled=updateSource.disabled=false;
@@ -1040,15 +1058,27 @@ function createAttachmentChips(by, post, review) {
     const compare=by("compareSnapshots"), second=by("snapshotSecond");
     compare.hidden=eligible.length<2 || !eligible.includes(current);
     compare.onclick=()=>{
-      by("snapshotFirst").textContent=current.textContent;
-      second.replaceChildren(...eligible.filter(o=>o!==current).map(o=>new Option(o.textContent,o.value)));
-      second.onchange=()=>{
-        by("snapshotLines").replaceChildren();
-        by("snapshotPosition").textContent="Choose two text files.";
-        by("snapshotPrevious").disabled=by("snapshotNext").disabled=true;
-        post("compareSnapshots",{draftKey:sourceDraft,first:current.value,second:second.value});
+      const first=by("snapshotFirst"), panel=by("snapshotComparison");
+      const choose=(select,except,value)=>{
+        select.replaceChildren(...eligible.filter(o=>o.value!==except).map(o=>new Option(o.textContent,o.value)));
+        if (value && value!==except) select.value=value;
       };
-      second.onchange();
+      choose(first,null,current.value);
+      function updatePair(reverse=false) {
+        const [left,right]=reverse ? [second.value,first.value] : [first.value,second.value];
+        choose(second,left,right);
+        for (const option of first.options) option.disabled=option.value===second.value;
+        first.value=left;
+        panel.dataset.change=reverse ? panel.dataset.change : "";
+        by("snapshotLines").replaceChildren();
+        by("snapshotPosition").textContent="Comparing…";
+        for (const button of panel.querySelectorAll("button:not(#snapshotClose)")) button.disabled=true;
+        post("compareSnapshots",{draftKey:sourceDraft,first:first.value,second:second.value});
+      }
+      first.onchange=second.onchange=()=>updatePair();
+      by("snapshotSwap").onclick=()=>updatePair(true);
+      second.replaceChildren();
+      updatePair();
       by("snapshotClose").onclick=()=>by("snapshotComparison").close();
       by("snapshotComparison").showModal();
     };
@@ -1293,32 +1323,7 @@ function createAttachmentChips(by, post, review) {
       row.hidden=!row.hasChildNodes();
       return;
     }
-    const lines=by("snapshotLines"), previous=by("snapshotPrevious"), next=by("snapshotNext");
-    if (!by("snapshotComparison").open || picker.value!==m.first || by("snapshotSecond").value!==m.second) return;
-    const changes=[], fragment=document.createDocumentFragment();
-    for (const pair of alignDraftLines(m.left,m.right)) {
-      const row=document.createElement("div");
-      if (pair[0]!==pair[1]) {row.className="different";changes.push(row);}
-      for (const text of pair) {
-        const cell=document.createElement("span");
-        cell.textContent=text ?? "—";
-        row.append(cell);
-      }
-      fragment.append(row);
-    }
-    lines.replaceChildren(fragment);
-    let at=0;
-    function move(step) {
-      changes[at]?.classList.remove("current");
-      if (changes.length) at=(at+step+changes.length)%changes.length;
-      changes[at]?.classList.add("current");
-      changes[at]?.scrollIntoView({block:"center"});
-      by("snapshotPosition").textContent=changes.length ? "Change "+(at+1)+" of "+changes.length : "Identical snapshots";
-    }
-    previous.disabled=next.disabled=changes.length<2;
-    previous.onclick=()=>move(-1);
-    next.onclick=()=>move(1);
-    move(0);
+    if (m.draftKey===sourceDraft) renderSnapshotPair(by,m,search.comparison(),dialog);
   }
   return {snapshot,update,checked,thumbnail,syncReview,listReview,focusReview,nextAffected,showSourceStatus,searchCounts:search.counts,checkSources,transferSearch:search.transfer,
     attachmentCosts(rows=[]) {
@@ -1655,7 +1660,7 @@ function setupWorkflowDialogs(by) {
   by("rulesPath").closest("label").firstChild.textContent="Path ";
   by("rulesPath").placeholder="e.g. src/main.js";
   rules.querySelector(".rule-lookup").append(by("rulesPath").closest("label"),by("lookupRules"));
-  rules.append(by("ruleSources"),by("rulesDialog").querySelector("[role=status]"));
+  rules.append(by("ruleTools"),by("ruleSources"),by("rulesDialog").querySelector("[role=status]"));
   by("rulesDialog").append(rules);
 }
 
@@ -2744,7 +2749,8 @@ function setupPermissionLayout(by) {
       ["other","Other windows",byStatus.length-localCount],["closed","Recently closed",closed.length]]);
     const matches=inScope.filter(({tab})=>test(tab));
     const closedVisible=!states.value && (!windows.value || windows.value==="closed");
-    document.getElementById("tabMatchSummary").textContent=matches.length+" open"+
+    const total=windows.value==="local" ? localTabs.length : windows.value==="other" ? otherTabs.length : localTabs.length+otherTabs.length;
+    document.getElementById("tabMatchSummary").textContent=matches.length+(query.value.trim() ? " of "+total : "")+" open"+
       (closedVisible && closed.length ? " · "+closed.length+" recently closed" : "");
     updateFilterChips();
     // Keep keyboard order identical to the tab strip. Only shorten a run of
@@ -2854,6 +2860,7 @@ function setupPermissionLayout(by) {
     const findDrafts=document.getElementById("findTabDrafts");
     findDrafts.hidden=!query.value.trim() || windows.value==="other" || windows.value==="closed";
     findDrafts.textContent="Search draft text for “"+query.value.trim()+"”";
+    if (!findDrafts.hidden) findDrafts.dispatchEvent(new CustomEvent("count-drafts",{detail:query.value.trim()}));
     highlight((previous && document.getElementById(previous)) || choices.querySelector('[aria-current=true]') || choices.firstElementChild);
   }
   windows.onchange=states.onchange=renderChoices;
@@ -3215,3 +3222,123 @@ function setupPermissionLayout(by) {
     markSelected();
   });
 })();
+
+function renderSnapshotPair(by,m,find,parent) {
+  const panel=by("snapshotComparison"), views=[by("snapshotFirst"),by("snapshotSecond")];
+  if (!panel.open || views[0].value!==m.first || views[1].value!==m.second) return;
+  const lines=by("snapshotLines"), changes=[], blocks=[], hits=[], fragment=document.createDocumentFragment();
+  const starts=m.starts.slice(), ends=[m.left,m.right].map((text,i)=>starts[i]+text.split("\n").length-1);
+  let contiguous=false;
+  for (const pair of alignDraftLines(m.left,m.right)) {
+    const row=document.createElement("div"), different=pair[0]!==pair[1];
+    const numbers=pair.map((text,i)=>text===undefined ? null : starts[i]++);
+    if (different) {
+      if (!contiguous) blocks.push({start:changes.length});
+      const block=blocks.at(-1);
+      block.end=changes.length;
+      row.className="different";
+      changes.push({row,pair,numbers,block:blocks.length-1});
+    }
+    contiguous=different;
+    const a=pair[0] || "", b=pair[1] || "";
+    let prefix=0,suffix=0;
+    if (different) {
+      while (prefix<a.length && a[prefix]===b[prefix]) prefix++;
+      while (suffix<Math.min(a.length,b.length)-prefix && a.at(-1-suffix)===b.at(-1-suffix)) suffix++;
+    }
+    pair.forEach((text,i)=>{
+      const cell=document.createElement("span");
+      row.append(cell);
+      cell.dataset.line=numbers[i] ?? "";
+      if (!text) {
+        const label=text===undefined ? "No line" : numbers[i]===ends[i] && numbers[i]>m.starts[i] ? "Final newline" : "Empty line";
+        cell.dataset.empty=label;
+        cell.setAttribute("aria-label",label);
+        return;
+      }
+      const hitsHere=find ? [...text.matchAll(find.pattern)] : [];
+      let at=0;
+      const append=end=>{
+        const stop=text.length-suffix;
+        if (different && at<stop && end>prefix) {
+          if (at<prefix) cell.append(text.slice(at,prefix));
+          const value=document.createElement(i ? "ins" : "del");
+          value.textContent=text.slice(Math.max(prefix,at),Math.min(stop,end));
+          cell.append(value);
+          at=Math.min(stop,end);
+        }
+        cell.append(text.slice(at,end));at=end;
+      };
+      for (const hit of hitsHere) {
+        append(hit.index);
+        const mark=document.createElement("mark");
+        mark.textContent=hit[0];
+        cell.append(mark);
+        hits.push({mark,line:numbers[i],change:different ? changes.length-1 : -1,side:i});
+        at+=hit[0].length;
+      }
+      append(text.length);
+    });
+    fragment.append(row);
+  }
+  lines.replaceChildren(fragment);
+  const position=by("snapshotPosition"), blockLabel=by("snapshotBlock"), insert=by("snapshotInsert");
+  let at=0, match=0;
+  function show(index) {
+    changes[at]?.row.classList.remove("current");
+    hits[match]?.mark.classList.remove("snapshot-active");
+    if (!changes.length) {
+      position.textContent="Identical snapshots";blockLabel.textContent="";return;
+    }
+    at=(index+changes.length)%changes.length;
+    panel.dataset.change=String(at);
+    const {row,block}=changes[at], {start,end}=blocks[block];
+    row.classList.add("current");
+    row.scrollIntoView({block:"center"});
+    position.textContent="Change "+(at+1)+" of "+changes.length;
+    const range=[0,1].map(side=>{
+      const first=changes[start].numbers[side],last=changes[end].numbers[side];
+      return first ? "L"+first+(last && last!==first ? "–"+last : "") : "—";
+    });
+    blockLabel.textContent="Block "+(block+1)+" of "+blocks.length+" · "+range.join(" / ");
+  }
+  const matches=by("snapshotMatches");
+  matches.hidden=!find;
+  function hitAt(index) {
+    if (!hits.length) {
+      matches.querySelector("output").textContent=find.query+" · No matches";
+      return;
+    }
+    const next=(index+hits.length)%hits.length;
+    const {mark,change}=hits[next];
+    if (change>=0) show(change);
+    hits[match].mark.classList.remove("snapshot-active");
+    match=next;
+    mark.classList.add("snapshot-active");
+    mark.scrollIntoView({block:"center"});
+    matches.querySelector("output").textContent=find.query+" · "+(match+1)+" of "+hits.length;
+  }
+  for (const direction of [-1,1]) {
+    const prev=direction<0, change=by(prev ? "snapshotPrevious" : "snapshotNext");
+    const block=by(prev ? "snapshotBlockBack" : "snapshotBlockNext"), target=by(prev ? "snapshotHitBack" : "snapshotHitNext");
+    change.disabled=changes.length<2;
+    block.disabled=blocks.length<2;
+    target.disabled=hits.length<2;
+    change.onclick=()=>show(at+direction);
+    block.onclick=()=>show(blocks[(changes[at].block+direction+blocks.length)%blocks.length].start);
+    target.onclick=()=>hitAt(match+direction);
+  }
+  by("snapshotSwap").disabled=false;
+  insert.disabled=!changes.length || by("prompt").readOnly || !by("promptRecall").hidden;
+  insert.onclick=()=>{
+    const {pair,numbers}=changes[at];
+    const text=views.map((view,i)=>view.selectedOptions[0].textContent+(numbers[i] ? "#L"+numbers[i]+" · "+(pair[i] || "Empty line") : " · No line")).join("\n");
+    by("prompt").dispatchEvent(new CustomEvent("insert-snapshot-change",{detail:{text,done:()=>{panel.close();parent.close();}}}));
+  };
+  const saved=panel.dataset.change;
+  show(Number(saved) || 0);
+  if (find) {
+    hitAt(Math.max(0,hits.findIndex(hit=>hit.line===find.line && hit.side===0)));
+    if (saved!=="") show(Number(saved));
+  }
+}

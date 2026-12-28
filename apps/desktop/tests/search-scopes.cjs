@@ -240,6 +240,7 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   await page.getByText("2 matches",{exact:true}).waitFor();
   const worktreeLabel = path.basename(second) + " · " + branch;
   assert.deepEqual(new Set(await hits.locator("small").allInnerTexts()),new Set([path.basename(second),worktreeLabel]));
+  await page.locator("#projectFilterToggle").click();
   await scope.selectOption({label:worktreeLabel});
   await page.getByText("1 match",{exact:true}).waitFor();
   assert.equal(await hits.locator("small").innerText(),worktreeLabel);
@@ -265,6 +266,12 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   assert.equal(await current(),"gauge");
   await nav.getByRole("button",{name:"Back to search"}).click();
   await page.locator("#projectChats button[data-chat]:focus").waitFor();
+  await page.locator("#projectChats button[data-chat]:focus").press("Enter");
+  await nav.getByText("Match 2 of 3 · Message 1 of 1",{exact:true}).waitFor();
+  assert.equal(await current(),"gauge");
+  await nav.getByRole("button",{name:"Back to search"}).click();
+  await page.locator("#projectChats button[data-chat]:focus").waitFor();
+  if (await page.locator("#projectSearchFilters").isHidden()) await page.locator("#projectFilterToggle").click();
   assert.equal(await scope.locator("option:checked").innerText(),worktreeLabel);
   assert.equal(await input.inputValue(),"gauge");
   await scope.selectOption("");

@@ -41,3 +41,12 @@ test("Drafts reads filenames and saved first messages without exposing primary s
   await store.save("project.new",workspace,new Map(),files);
   assert.ok(!(await store.summaries(known,false)).has("project.new"));
 });
+
+test("combining draft changes keeps empty lines and excludes only gaps",()=>{
+  const {alignDraftLines,mixDraftLines}=require("../media/drafts.js");
+  const a="Keep\n\nSHIP\nnotes\n", b="Keep\nextra\n\nHOLD\nnotes\nend";
+  const aligned=alignDraftLines(a,b);
+  assert.equal(mixDraftLines(aligned,new Map()),a);
+  assert.equal(mixDraftLines(aligned,new Map(aligned.map((_,i)=>[i,1]))),b);
+  assert.equal(mixDraftLines(aligned,new Map([[aligned.findIndex(([left])=>left==="SHIP"),1]])),"Keep\n\nHOLD\nnotes\n");
+});

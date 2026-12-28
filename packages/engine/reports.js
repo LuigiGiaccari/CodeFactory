@@ -6,7 +6,7 @@ import { maxReportedFinishReasons, safeFinishReason, safeProviderDetails, safeTr
 import { visibleReplyText } from "./visible-reply.js";
 import { lastProviderReportId, reportedEmptyOutputLimits, reportedOperationFailures, reportedProviderFailures, safeCallFailure, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
 
-export const productVersion = "0.2.52";
+export const productVersion = "0.2.53";
 
 // Environment values can reach free text through tools, user messages, or a
 // provider response. Keep profile-supplied credentials out of secondary uses.
@@ -86,7 +86,7 @@ export function reportTranscript({home,config,workspace,session,privateLines=[]}
   return {transcript,revision};
 }
 
-export async function writeReport({ home, config, workspace, session, cost, description, includeTranscript = false, transcriptRevision, privateLines = [], automatic = false, standaloneFailure }) {
+export async function writeReport({ home, config, workspace, session, cost, description, includeTranscript = false, transcriptRevision, transcriptIndices, privateLines = [], automatic = false, standaloneFailure }) {
   if (typeof description !== "string" || !description.trim() || description.length > 8000) throw new Error("Describe the issue in 1 to 8,000 characters.");
   if (typeof includeTranscript !== "boolean") throw new Error("Transcript consent must be explicit.");
   if (automatic && includeTranscript) throw Error("Automatic provider reports cannot include a transcript.");
@@ -120,7 +120,14 @@ export async function writeReport({ home, config, workspace, session, cost, desc
     const {transcript,revision}=reportTranscript({home,config,workspace,session,privateLines});
     if (transcriptRevision!==undefined && revision!==transcriptRevision)
       throw Error("The conversation changed. Toggle conversation text off and on to refresh the preview.");
-    report.transcript=transcript;
+    if (transcriptIndices!==undefined) {
+      if (!transcriptRevision || !Array.isArray(transcriptIndices) || !transcriptIndices.length ||
+          transcriptIndices.length>transcript.length || transcriptIndices.some((index,i)=>
+            !Number.isInteger(index) || index<0 || index>=transcript.length || (i && index<=transcriptIndices[i-1])))
+        throw Error("Review the selected messages before saving.");
+      // Always reselect from sanitized engine output, never trust preview text from a renderer.
+      report.transcript=transcriptIndices.map(index=>transcript[index]);
+    } else report.transcript=transcript;
   }
   const dir = path.join(home, "reports");
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
