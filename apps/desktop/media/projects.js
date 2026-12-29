@@ -909,6 +909,9 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     menu.showPopover({source:trigger});
     positionProjectMenu();
     menuSize.observe(menu);
+    // Search results and sidebar sections can move the trigger without scrolling.
+    menuSize.observe(detail);
+    menuSize.observe(by("sideSavedViews"));
     window.addEventListener("resize",positionProjectMenu);
     pane.addEventListener("scroll",positionProjectMenu);
     menu.querySelector("button:enabled:not([hidden])").focus();

@@ -1,5 +1,3 @@
-const assert = require("node:assert/strict");
-
 async function showChats(page) {
   if (await page.locator("#sideToggle").getAttribute("aria-expanded")==="false") await page.locator("#sideToggle").click();
   if (await page.locator("#sideConversationPane").isHidden()) {
@@ -15,14 +13,12 @@ async function projectAction(page,command,name) {
   const title=name ?? await page.locator("#activeProjectName").textContent();
   const trigger=page.getByRole("button",{name:"Actions for project "+title,exact:true});
   await trigger.click();
-  // Read both rectangles in one frame after the search list has scrolled.
-  const adjacent=await trigger.evaluate(async button=>{
-    await new Promise(resolve=>requestAnimationFrame(resolve));
-    const menu=document.querySelector("#projectRowMenu").getBoundingClientRect();
-    const row=button.getBoundingClientRect();
-    return menu.x>0 && menu.y>0 && menu.y<=row.bottom+12 && menu.bottom>=row.y-12;
-  });
-  assert.ok(adjacent,"Project actions stay next to the invoking row");
+  // Search results can resize or replace the row just after the menu opens.
+  await page.waitForFunction(id => {
+    const row=document.querySelector('[data-project-menu="'+CSS.escape(id)+'"]')?.getBoundingClientRect();
+    const menu=document.querySelector("#projectRowMenu:popover-open")?.getBoundingClientRect();
+    return row && menu && menu.x>0 && menu.y>0 && menu.y<=row.bottom+12 && menu.bottom>=row.y-12;
+  },await trigger.getAttribute("data-project-menu"));
   await page.locator('#projectRowMenu [data-command="'+command+'"]').click();
 }
 
