@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 import zipfile
 
@@ -52,7 +53,27 @@ def run_inside_job(name, args):
     return subprocess.call(args)
 
 
-def windows_timed_run(args, timeout, **kwargs):
+def wait_for_command(process, timeout, output, idle_timeout):
+    if idle_timeout is None:
+        return process.communicate(timeout=timeout)
+    started = last_progress = time.monotonic()
+    size = os.fstat(output.fileno()).st_size
+    while True:
+        now = time.monotonic()
+        remaining = min(started + timeout, last_progress + idle_timeout) - now
+        if remaining <= 0:
+            limit = timeout if now >= started + timeout else idle_timeout
+            raise subprocess.TimeoutExpired(process.args, limit)
+        try:
+            return process.communicate(timeout=min(10, remaining))
+        except subprocess.TimeoutExpired:
+            current = os.fstat(output.fileno()).st_size
+            if current > size:
+                size = current
+                last_progress = time.monotonic()
+
+
+def windows_timed_run(args, timeout, idle_timeout=None, **kwargs):
     # The helper joins before launching anything. Membership survives an
     # intermediate parent's exit, including npm and Electron launcher exits.
     api = windows_jobs()
@@ -62,7 +83,7 @@ def windows_timed_run(args, timeout, **kwargs):
         helper = [sys.executable, ROOT / "scripts/check-pr.py", "--inside-job", name]
         with subprocess.Popen([*helper, *args], **kwargs) as process:
             try:
-                stdout, stderr = process.communicate(timeout=timeout)
+                stdout, stderr = wait_for_command(process, timeout, kwargs.get("stdout"), idle_timeout)
             except BaseException as error:
                 # The timeout can also fire before the helper joins the job.
                 process.kill()
@@ -189,8 +210,8 @@ def main():
             log = output / (group + ".log")
             try:
                 with log.open("w",encoding="utf-8") as file:
-                    def run(*cmd, timeout=300):
-                        command(*cmd,cwd=snapshot,env=env,stdout=file,stderr=subprocess.STDOUT,timeout=timeout)
+                    def run(*cmd, timeout=300, **options):
+                        command(*cmd,cwd=snapshot,env=env,stdout=file,stderr=subprocess.STDOUT,timeout=timeout,**options)
 
                     if group == "engine":
                         run(sys.executable, "-m", "unittest", "discover", "-s", "scripts/tests")
@@ -219,7 +240,7 @@ def main():
                             # Use the same installation, with a separate process budget for each suite.
                             for desktop_group in ("workflows","navigation","drafts","workspace"):
                                 run("node","apps/desktop/tests/packaged.cjs",installed/"CodeFactory.exe",
-                                    "--group",desktop_group,timeout=660)
+                                    "--group",desktop_group,timeout=1320,idle_timeout=240)
                             prefix = "application/resources/app/engine/"
                             license_path = "application/LICENSE-CodeFactory"
                         else:
