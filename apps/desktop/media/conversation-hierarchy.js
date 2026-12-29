@@ -2318,9 +2318,9 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     }
     const previousCurrent=attentionList.querySelector('[aria-current=true]')?.closest("li")?.dataset.key;
     attentionList.replaceChildren(fragment);
-    const active=attentionList.querySelector('[aria-current=true]')?.closest("li");
-    if (active && !focusKey && previousCurrent!==active.dataset.key) {
-      requestAnimationFrame(()=>active.scrollIntoView({block:"nearest"}));
+    const reviewItem=attentionList.querySelector('[aria-current=true]')?.closest("li");
+    if (reviewItem && !focusKey && previousCurrent!==reviewItem.dataset.key) {
+      requestAnimationFrame(()=>reviewItem.scrollIntoView({block:"nearest"}));
     }
     if (focusKey) {
       const restored = entries.find(item => item.dataset.key === focusKey)?.querySelector("." + focused.className);

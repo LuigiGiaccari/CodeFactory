@@ -154,6 +154,15 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await choices.locator(".model-fit").count(),0);
     assert.match(await choices.locator(".model-room").textContent(),/left$/);
     assert.deepEqual(await page.locator("#modelColumns > span").allTextContents(),["Model","Price","Usable input tokens"]);
+    assert.match(await page.locator("#modelKeys").textContent(),/Tab to a model for limits/);
+    await page.locator("#modelLimitHeading").click();
+    const sampleInput=page.locator("#sampleInput");
+    assert.equal(await sampleInput.inputValue(),"");
+    assert.match(await sampleInput.getAttribute("placeholder"),/^e\.g\./);
+    await sampleInput.fill("0");
+    assert.match(await page.locator("#sampleStatus").innerText(),/Enter the sample reply length/);
+    await sampleInput.fill("");
+    await page.locator("#modelLimitHeading").click();
     const choice = choices.locator(".model-choice");
     const capacityDescription=await choice.getAttribute("aria-description");
     assert.match(capacityDescription,/^quick-edit · Total context .+ · Reply reserve .+ · Usable input /);
