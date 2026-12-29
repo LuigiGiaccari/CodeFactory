@@ -135,6 +135,17 @@ test("manual rewrites retain the provider's complete multiline draft",async()=>{
   assert.equal(result.suggestion,rewrite);
 });
 
+test("copyediting a follow-up skips model classification and preserves the exact conversation reference",async()=>{
+  const id="01234567-89ab-4cde-8123-456789abcdef";
+  const draft="PLease follow up on:\n"+id+"\nwe uergently need to cleanup fixture disk";
+  const fixed="Please follow up on "+id+". We urgently need to clean up fixture disk space.";
+  const profile={...config,profiles:[{...config.profiles[0],classifier:{enabled:true,model:"first"}}]};
+  const rewrite=text=>suggest({config:profile,session:{messages:[]},input:{draft},clean:value=>value,
+    trackedCall:async kind=>{assert.equal(kind,"suggestion");return {text};}});
+  assert.equal((await rewrite(fixed)).suggestion,fixed);
+  await assert.rejects(rewrite(fixed.replace(id,"the previous chat")),/changed a conversation reference/);
+});
+
 test("copyediting rejects a rewrite that expands a short request into a plan",async()=>{
   await assert.rejects(suggest({config,session:{messages:[]},input:{draft:"fix teh typos"},clean:t=>t,
     trackedCall:async()=>({text:"Perform a detailed analysis. ".repeat(20)})}),/expanded the draft/);
@@ -224,8 +235,8 @@ test("suggestions select recent evidence from an uncompacted archive and preserv
     const result=await engine.suggestPrompt({workspace,sessionId,draft:followup?undefined:"Check it.",followup});
     assert.equal(result.suggestion,"Check the importer.");
     assert.deepEqual(calls.map(call=>call.model),["first","second"]);
-    assert.equal(calls[0].thinking,followup ? false : undefined);
-    assert.equal(calls[1].effort,followup ? "low" : undefined);
+    assert.equal(calls[0].thinking,false);
+    assert.equal(calls[1].effort,"low");
     assert.equal(calls[0].reads,calls[1].reads,"fallback reread the archive");
     if (!legacy) assert.ok(reads<=2,"suggestion read "+reads+" immutable parts");
     const history=calls[1].history;

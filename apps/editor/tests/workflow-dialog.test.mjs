@@ -79,7 +79,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
     return elements.get(id);
   };
   if (client==="desktop") {
-    for (const id of ["permissionRead","permissionEdit","permissionCommands","permissionMcp","permissionWeb"])
+    for (const id of ["permissionRead","permissionEdit","permissionCommands","permissionMcp","permissionWeb","permissionConversations"])
       Object.assign(get(id),{id,type:"radio"});
   }
   get("jobFolder").setCustomValidity=function(message){this.validationMessage=message;this.validity={valid:!message};};
@@ -2812,7 +2812,7 @@ for (const client of ["editor","desktop"]) {
     assert.equal(input.value,"");
   });
   test(client+" offers durable permissions in a fresh chat and reports a retired routing preset before send",()=>{
-    const ui=view(client), conversationKey="new", initial={read:true,edit:false,commands:false,mcp:false,web:false};
+    const ui=view(client), conversationKey="new", initial={read:true,edit:false,commands:false,mcp:false,web:false,conversations:false};
     const state={current:initial,defaults:initial,inheritsDefaults:true};
     ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:["available"],selectedPreset:"removed",
       conversationKey,actPermissions:state});
@@ -2936,8 +2936,8 @@ for (const client of ["editor","desktop"]) {
   });
   test(client+" applies Act permissions to the selected scope and discards cancelled edits",()=>{
     const ui=view(client), conversationKey="task-one";
-    const none={read:false,edit:false,commands:false,mcp:false,web:false};
-    const defaults={...none,read:true}, current={...none,edit:true}, full={read:true,edit:true,commands:true,mcp:true,web:true};
+    const none={read:false,edit:false,commands:false,mcp:false,web:false,conversations:false};
+    const defaults={...none,read:true}, current={...none,edit:true}, full={read:true,edit:true,commands:true,mcp:true,web:true,conversations:true};
     const state={current,defaults,conversationKey};
     const reply=(values=state,ticket=ui.sent.at(-1).ticket)=>ui.receive({type:"actPermissions",ticket,...values});
     const toggle=(id,on)=>{ui.get(id).checked=on;ui.get(id).onchange();};
@@ -2961,17 +2961,17 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("permissionRead").checked,false);
     const desktop=client==="desktop";
     assert.equal(ui.get("permissionFull").indeterminate,!desktop);
-    assert.equal(ui.get("permissionSummary").textContent,desktop ? "Act can edit files without asking." : "Custom · 1 of 5 allowed");
+    assert.equal(ui.get("permissionSummary").textContent,desktop ? "Act can edit files without asking." : "Custom · 1 of 6 allowed");
     if (desktop) {
       assert.equal(ui.get("permissionEditAsk").checked,false);
       assert.equal(ui.get("permissionReadAsk").checked,true);
-      assert.equal(ui.get("permissionCount").textContent,"Custom · 1 automatic · 4 ask");
+      assert.equal(ui.get("permissionCount").textContent,"Custom · 1 automatic · 5 ask");
     }
     assert.equal(ui.get("savePermissions").textContent,"Apply to this chat");
     toggle("permissionEdit",false);
     assert.equal(ui.get("permissionSummary").textContent,desktop ? "This chat · Saved · Automatic for edits · Preview · Ask every time" : "Ask every time");
     if (desktop) {
-      assert.equal(ui.get("permissionCount").textContent,"0 automatic · 5 ask");
+      assert.equal(ui.get("permissionCount").textContent,"0 automatic · 6 ask");
       assert.equal(ui.get("permissionEditAsk").checked,true);
       toggle("permissionCommands",true);
       toggle("permissionFull",true);
@@ -2997,7 +2997,7 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("permissionWeb").checked,true);
     if (desktop) {
       assert.equal(ui.get("permissionWebAsk").checked,false);
-      assert.equal(ui.get("permissionSummary").textContent,"New chat defaults · Saved · Automatic for reads · Preview · Full Automatic · All five actions");
+      assert.equal(ui.get("permissionSummary").textContent,"New chat defaults · Saved · Automatic for reads · Preview · Full Automatic · All actions");
     }
     ui.click("savePermissions");
     const sent=ui.sent.at(-1);

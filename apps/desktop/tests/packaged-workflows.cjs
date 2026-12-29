@@ -54,7 +54,7 @@ function provider() {
       let message;
       if (last.role === "tool") {
         message = {role:"assistant",content:last.content};
-      } else if (/^(read|send) peer fixture [a-f0-9-]+$/.test(prompt)) {
+      } else if (/^(read|send) peer fixture (?:codefactory:\/\/chat\/)?[a-f0-9-]+(?:\/\d+)?$/.test(prompt)) {
         const [action,,,conversation] = prompt.split(" ");
         const reading = action === "read";
         const name = reading ? "read_conversation" : "send_conversation_prompt";
@@ -706,6 +706,15 @@ async function main() {
     const dialogue = JSON.parse(calls.findLast(packet=>packet.messages.at(-1).role==="tool").messages.at(-1).content);
     assert.ok(dialogue.messages.some(row=>row.role==="assistant"));
     assert.ok(!JSON.stringify(dialogue).includes("Keep this recipient draft."));
+    await sender.locator("#actPermissions").click();
+    await sender.getByRole("radiogroup",{name:"Read other conversations"}).getByRole("radio",{name:"Auto"}).check();
+    await sender.locator("#savePermissions").click();
+    await sender.locator("#actPermissionsDialog").waitFor({state:"hidden"});
+    const anchor=dialogue.messages[0].index;
+    await send(sender,"read peer fixture codefactory://chat/"+recipientId+"/"+anchor);
+    await waitIdle(sender);
+    const anchored=JSON.parse(calls.findLast(packet=>packet.messages.at(-1).role==="tool").messages.at(-1).content);
+    assert.equal(anchored.messages.at(-1).index,anchor);
     const decline = await openReview(app,()=>send(sender,"send peer fixture "+recipientId));
     await decline.getByRole("button",{name:"Decline"}).click();
     await waitIdle(sender);

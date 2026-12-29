@@ -17,7 +17,7 @@ export function secondaryText(config,privateLines) {
   return text => scrub(filterMcp(clean(text)),sensitive);
 }
 
-const instruction = "Rewrite the draft with light copyediting only. Correct spelling, grammar, punctuation and syntax in the user's language. Keep their voice, meaning and level of detail. Use Markdown where it makes existing content easier to read. Preserve code, identifiers, paths and quoted text. Keep the result close to the original length. Do not answer the request or add steps, assumptions or requirements. Return only the edited draft.";
+const instruction = "Rewrite the draft with light copyediting only. Correct spelling, grammar, punctuation and syntax in the user's language. Keep their voice, meaning and level of detail. Use Markdown where it makes existing content easier to read. Preserve code, identifiers, paths and quoted text. A bare UUID in a follow-up can identify a CodeFactory conversation. Preserve its exact spelling and any codefactory://chat/ link. Keep the result close to the original length. Do not answer the request or add steps, assumptions or requirements. Return only the edited draft.";
 
 const followupInstruction = [
   "Suggest a single short next message the user could send in their own language. Read the newest user request and assistant reply together.",
@@ -144,7 +144,7 @@ export async function suggest({config,session,input,preferredModel,trackedCall,c
   const initial=selectRoute(config,{...params,diagnostic:true});
   if (!eligible(initial).length)
     throw Error("The draft exceeds the available suggestion context. Shorten it or select a larger model.");
-  if (!group.decisionRouter)
+  if (visibleOnly && !group.decisionRouter)
     params.classification = await classifyRequest(config,params,{complete:options=>trackedCall("classification",options),signal});
   const route = params.classification ? selectRoute(config,params) : initial;
   const eligibleModels = eligible(route);
@@ -168,7 +168,7 @@ export async function suggest({config,session,input,preferredModel,trackedCall,c
     try {
       const eligibleBackup = error=>retryableOperation(error) && index<candidates.length-1 ? "backup_available" : undefined;
       const answer = await trackedCall("suggestion",{model,connection:config.connection,messages,operationRecovery:eligibleBackup,
-        options:completionOptions(config,followup ? {thinking:!!dedicatedModel || preferred.includes(model)} : route,model),signal});
+        options:completionOptions(config,followup ? {thinking:!!dedicatedModel || preferred.includes(model)} : visibleOnly ? route : {thinking:false},model),signal});
       const expandedDraft = !visibleOnly && answer.text?.trim().length > safe.trim().length*1.5+80;
       if (answer.toolCalls?.length || !answer.text?.trim() || answer.text.length>24000 || expandedDraft) {
         const error=Object.assign(Error(expandedDraft ? "The suggested edit expanded the draft too much. Your original is intact." : "The provider did not return a usable prompt suggestion."),
@@ -177,7 +177,12 @@ export async function suggest({config,session,input,preferredModel,trackedCall,c
         throw error;
       }
       const text = followup ? followupParagraph(answer) : answer.text.trim();
-      return {model,suggestion:clean(text)};
+      const suggestion=clean(text);
+      if (!visibleOnly) {
+        const references=safe.match(/(?:codefactory:\/\/chat\/)?\b[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\b(?:\/\d+)?/gi) || [];
+        if (references.some(ref=>!suggestion.includes(ref))) throw Error("The rewrite changed a conversation reference. Your draft is intact.");
+      }
+      return {model,suggestion};
     } catch (error) {
       signal?.throwIfAborted();
       if (!retryableOperation(error) || index===candidates.length-1) throw error;

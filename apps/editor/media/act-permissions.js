@@ -3,6 +3,7 @@ function actPermissionControls(by, post) {
     ["read", by("permissionRead"), "reads", "read and search files"], ["edit", by("permissionEdit"), "edits", "edit files"],
     ["commands", by("permissionCommands"), "commands", "run commands"], ["mcp", by("permissionMcp"), "MCP tools", "use MCP tools"],
     ["web", by("permissionWeb"), "web searches", "search the web"],
+    ["conversations", by("permissionConversations"), "conversation reads", "read other conversations"],
   ];
   const trigger = by("actPermissions"), dialog = by("actPermissionsDialog");
   const scope = by("permissionScope"), fields = by("permissionFields"), full = by("permissionFull");
@@ -155,7 +156,7 @@ function actPermissionControls(by, post) {
     } else {
       trigger.textContent=name;
     }
-    const help=enabled.length ? "Act can "+actions+" without asking." : "File reads and searches, edits, commands, MCP tools, and web searches require approval.";
+    const help=enabled.length ? "Act can "+actions+" without asking." : "File reads and searches, edits, commands, MCP tools, web searches, and conversation reads require approval.";
     trigger.setAttribute("aria-description",help+" Open to change approval rules.");
   }
   function updateChecks() {
@@ -175,7 +176,7 @@ function actPermissionControls(by, post) {
     const summary=by("permissionSummary");
     if (segmented) {
       const actions=new Intl.ListFormat("en").format(automatic.map(([, , , action])=>action));
-      summary.textContent=!count ? "Ask every time" : full.checked ? "Full Automatic · All five actions" :
+      summary.textContent=!count ? "Ask every time" : full.checked ? "Full Automatic · All actions" :
         "Act can "+actions+" without asking.";
     } else {
       summary.textContent=!count ? "Ask every time" : full.checked ? "All allowed" :

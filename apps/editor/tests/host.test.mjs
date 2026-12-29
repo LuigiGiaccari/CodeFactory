@@ -222,8 +222,8 @@ test("Act defaults survive restart and a private draft keeps its override throug
     defaultProfile:"default",models:[{id:"sample"}],profiles:["default","alternate"].map(id=>({id,pool:["sample"],rules:[]}))}));
   t.mock.method(globalThis,"fetch",async()=>Response.json({choices:[{message:{content:"Done."}}]}));
   const openEngine = () => createEngine({profilePath,home,preferencesHome});
-  const events = [], full = {read:true,edit:true,commands:true,mcp:true,web:true};
-  const initial = {...full,edit:false,commands:false,mcp:false,web:false}, manual = {...initial,read:false};
+  const events = [], full = {read:true,edit:true,commands:true,mcp:true,web:true,conversations:true};
+  const initial = {...full,edit:false,commands:false,mcp:false,web:false,conversations:false}, manual = {...initial,read:false};
   const setupPermissions = new Map();
   let promptDrafts, selected, folder = workspace;
   const open = async()=>{
@@ -315,6 +315,42 @@ test("Act defaults survive restart and a private draft keeps its override throug
   assert.deepEqual(ready().actPermissions.current,manual);
   assert.deepEqual(ready().actPermissions.defaults,full);
   assert.equal(events.some(event=>event.type==="error"),false);
+});
+
+test("a stalled wand request reports its deadline once and the draft can be retried",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-wand-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"project"),home=path.join(tmp,"data"),profilePath=path.join(tmp,"config.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    defaultProfile:"default",models:[{id:"sample"}],profiles:[{id:"default",pool:["sample"],rules:[]}]}));
+  const engine=await createEngine({profilePath,home}), events=[], entered=Promise.withResolvers();
+  let stall=true;
+  const draft="Follow up on 01234567-89ab-4cde-8123-456789abcdef.";
+  t.mock.method(globalThis,"fetch",async(_url,{signal})=>{
+    if (stall) {
+      entered.resolve();
+      await new Promise((_,reject)=>signal.addEventListener("abort",()=>reject(signal.reason),{once:true}));
+    }
+    return Response.json({choices:[{message:{content:draft}}]});
+  });
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>workspace,getProfile:()=>profilePath,post:m=>events.push(m)});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  const conversationKey=events.findLast(m=>m.type==="ready").conversationKey;
+  const rewrite=ticket=>host.handle({type:"suggest",draft,promptAction:"improve",ticket,conversationKey});
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const first=rewrite(1);
+  await entered.promise;
+  t.mock.timers.tick(60000);
+  t.mock.timers.reset();
+  await first;
+  const outcomes=events.filter(m=>m.type==="suggestion" && m.ticket===1);
+  assert.equal(outcomes.length,1);
+  assert.match(outcomes[0].error,/timed out/);
+  stall=false;
+  await rewrite(2);
+  assert.equal(events.findLast(m=>m.type==="suggestion").text,draft);
 });
 
 test("a foreground turn preempts an automatic suggestion and accounts for its dispatched call",async t=>{
@@ -859,7 +895,7 @@ test("the job monitor reads and cancels in its own conversation while a reply is
   let outputReads=0, cancellations=0;
   const jobs=[{id:"old",state:"succeeded"},{id:"active",state:"running"}];
   const engine={
-    actPermissions:async()=>({current:{read:true,edit:false,commands:false,mcp:false,web:false},defaults:{read:true,edit:false,commands:false,mcp:false,web:false}}),
+    actPermissions:async()=>({current:{read:true,edit:false,commands:false,mcp:false,web:false,conversations:false},defaults:{read:true,edit:false,commands:false,mcp:false,web:false,conversations:false}}),
     models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>[{sessionId:"chat"}],
     conversationHistory:async()=>[],run:()=>{entered.resolve();return reply.promise;},
     jobs:async()=>jobs,

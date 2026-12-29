@@ -14,7 +14,7 @@ import zipfile
 class DesktopGroups(unittest.TestCase):
     def test_groups_share_installation_and_propagate_failures(self):
         main = runpy.run_path(str(Path(__file__).resolve().parents[1] / "check-pr.py"))["main"]
-        groups = ["workbench", "workspace", "workflows"]
+        groups = ["workflows", "navigation", "drafts", "workspace"]
         for failure in (None, *groups):
             with self.subTest(failure=failure), TemporaryDirectory() as work:
                 root = Path(work)
@@ -34,7 +34,8 @@ class DesktopGroups(unittest.TestCase):
                     elif args[1] == "apps/desktop/tests/packaged.cjs":
                         exe, flag, group = args[2:]
                         self.assertEqual(flag, "--group")
-                        self.assertEqual(kwargs["timeout"], 660)
+                        self.assertEqual(kwargs["timeout"], 1320)
+                        self.assertEqual(kwargs["idle_timeout"], 240)
                         launches.append((exe, group))
                         if group == failure:
                             raise subprocess.CalledProcessError(1, args)
