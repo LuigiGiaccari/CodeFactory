@@ -393,7 +393,11 @@ async function main() {
     await attention.locator("#sideAttentionLabel").getByText("Waiting for you",{exact:true}).waitFor();
     assert.equal(await attention.locator("#sideAttentionCount").textContent(),"1");
     await attention.locator("select").selectOption("approval");
-    await attention.locator('.attention-title > [data-status="waiting"]:first-child').waitFor();
+    const approvalIcon = attention.locator('.attention-title > .side-title + [data-status="waiting"]');
+    await approvalIcon.waitFor();
+    assert.ok(await approvalIcon.evaluate(icon =>
+      icon.previousElementSibling.getBoundingClientRect().right <= icon.getBoundingClientRect().left),
+    "The approval indicator appears to the right of the conversation title");
     await attention.getByText("Approval needed",{exact:false}).first().waitFor();
     assert.equal(await attention.locator("li[data-key]").count(),1);
     await attention.locator("select").selectOption("running");
