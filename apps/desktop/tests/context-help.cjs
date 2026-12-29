@@ -33,8 +33,8 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
   await pencil.waitFor();
   assert.match(await row.getAttribute("aria-label"),/ · Unsent$/);
   const badgeBox=await pencil.boundingBox(), titleBox=await row.locator(".side-title").boundingBox();
-  assert.ok(badgeBox.x >= (await row.boundingBox()).x && badgeBox.x+badgeBox.width <= titleBox.x,
-    "The draft pencil has a visible column before the title");
+  assert.ok(badgeBox.x >= titleBox.x+titleBox.width && badgeBox.width > 0,
+    "The draft pencil has a visible column after the title");
   // Exercise an unread reply while the selected chat also has an unsent draft.
   const sample = await row.evaluateHandle(button => {
     const list = document.createElement("ul");
@@ -50,9 +50,9 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
     return list;
   });
   try {
-    const marker = await sample.$(".side-draft-marker");
+    const draftIcon = () => sample.$('[data-status="draft"]');
     const actions = await sample.$(".side-more-actions");
-    assert.ok(await marker.isVisible(),"The draft label stays visible below a narrow title");
+    assert.ok(await (await draftIcon()).isVisible(),"The draft pencil stays visible in a narrow row");
     const chat=await sample.$("button[data-session-id]");
     assert.doesNotMatch(await chat.textContent(),/workspace-model/);
     assert.match(await chat.getAttribute("aria-description"),/workspace-model/);
@@ -60,13 +60,13 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
     await actions.hover();
     await sample.evaluate(list=>showSidebarStatus(list.querySelector("button[data-session-id]"),
       {status:"Approval needed",replyModel:"workspace-model"},"Unsent text."));
-    await marker.hover();
+    await (await draftIcon()).hover();
     await actions.hover();
     await sample.evaluate(list=>{
       list.style.width = "340px";
       showSidebarStatus(list.querySelector("button[data-session-id]"),{outcome:"complete",replyModel:"workspace-model"},"Unsent text.");
     });
-    assert.ok(await marker.isVisible(),"A wide row keeps the text marker next to the pencil");
+    assert.ok(await (await draftIcon()).isVisible(),"The wide row retains its draft pencil");
   } finally { await sample.evaluate(list => list.remove()); }
 
   // Cross two children before the row's hover delay expires, then stay on the pencil.
