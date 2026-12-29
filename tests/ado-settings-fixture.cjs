@@ -39,7 +39,8 @@ exports.verify=async function verify(page,desktop=false) {
     await dialog.locator("#adoDefaults summary").click();
   }
   await dialog.getByLabel("Default project").fill("Sample");
-  assert.equal(await dialog.getByLabel("PAT environment variable").inputValue(),"AZURE_DEVOPS_PAT");
+  const variable=dialog.getByLabel(desktop ? "Environment variable name" : "PAT environment variable");
+  assert.equal(await variable.inputValue(),"AZURE_DEVOPS_PAT");
   await dialog.getByRole("button",{name:"Save connection"}).click();
   await dialog.locator("#adoStatus").filter({hasText:"Saved."}).waitFor();
   assert.equal(await dialog.getByLabel("Connection",{exact:true}).inputValue(),"sample");
@@ -59,7 +60,7 @@ exports.verify=async function verify(page,desktop=false) {
     assert.equal(await dialog.locator("#adoCollection").inputValue(),"https://ado.example.invalid/tfs/NewCollection");
   }
   await dialog.getByLabel("Sign-in").selectOption("windows");
-  assert.ok(await dialog.getByLabel("PAT environment variable").isDisabled());
+  assert.ok(await variable.isDisabled());
   await dialog.getByRole("button",{name:"Remove connection"}).click();
   await page.locator("#settingsDiscardHeading").filter({hasText:"sample"}).waitFor();
   await page.locator("#settingsKeepEditing").click();
