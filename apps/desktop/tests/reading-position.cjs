@@ -148,6 +148,10 @@ module.exports=async function verifyReadingPosition(executablePath) {
     assert.ok(await page.locator("#passageQuestions").isVisible());
     assert.match(await page.locator("#passageSummary").innerText(),/1 selected/);
     const sample=page.locator("#passageReview pre");
+    assert.ok(await sample.locator(".passage-block[aria-current=true]").evaluate(block=>{
+      const style=getComputedStyle(block);
+      return style.textDecorationLine==="none" && style.borderInlineStartStyle==="solid";
+    }),"The current insertion has one leading marker without word underlines");
     const heading=await sample.locator("strong").textContent();
     assert.match(heading,/Cross-check the log/);
     await page.locator("#passageQuestions").uncheck();

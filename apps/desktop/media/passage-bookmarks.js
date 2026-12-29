@@ -488,13 +488,11 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     const expand=action("","expand",()=>{
       const open=expand.getAttribute("aria-expanded")==="false";
       expand.setAttribute("aria-expanded",String(open));
-      expand.title=open ? "Collapse passage" : "Expand passage";
-      expand.textContent=open ? "Less" : "More";
+      expand.title=expand.textContent=open ? "Show less" : "Show text";
       expand.setAttribute("aria-label",expand.title+" · "+source(item));
       li.toggleAttribute("data-expanded",open);
     });
-    expand.textContent="More";
-    expand.title="Expand passage";
+    expand.title=expand.textContent="Show text";
     expand.setAttribute("aria-expanded","false");
     expand.setAttribute("aria-label",expand.title+" · "+source(item));
     measureExcerpts.observe(jump);

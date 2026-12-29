@@ -17,7 +17,7 @@ test("sibling commands show the differing path without changing literal argument
   const saved=structuredClone(jobs);
   const previews=jobCommandPreviews(jobs);
   for (const {id} of jobs) {
-    assert.deepEqual(previews.get(id),{operation:"Get-ChildItem",detail:"…/"+id+" …"});
+    assert.deepEqual(previews.get(id),{operation:"Get-ChildItem",detail:"…/"+id+" …",path:["reports/month-end/",id,""]});
   }
   assert.deepEqual(jobs,saved);
   assert.equal(jobCommandPreviews([jobs[0],{...jobs[1],turnStart:1}]).size,0);
@@ -30,9 +30,19 @@ test("differentiates Windows drives and arguments with overlapping word boundari
   }));
   const previews=jobCommandPreviews(jobs);
   assert.equal(previews.get("C").detail,"…C: …");
+  assert.deepEqual(previews.get("C").path,["","C:","\\exports\\month-end"]);
   assert.equal(previews.get("D").detail,"…D: …");
   const checks=["one","one-one"].map(id=>({id,turnStart:3,command:"node",args:["reconciliation.cjs",id,"--format=summary"]}));
   assert.equal(jobCommandPreviews(checks).get("one-one").detail,"…one-one …");
+  assert.equal(jobCommandPreviews(checks).get("one-one").path,undefined);
+});
+
+test("sibling paths retain shared parent and leaf but omit switches and pipeline",()=>{
+  const jobs=["west","east"].map(id=>({
+    id,turnStart:3,command:"pwsh",args:["-c","Get-ChildItem -LiteralPath 'D:\\Station data\\"+id+"\\2026\\final run' -File | Measure-Object"]
+  }));
+  const previews=jobCommandPreviews(jobs);
+  for (const {id} of jobs) assert.deepEqual(previews.get(id).path,["D:\\Station data\\",id,"\\2026\\final run"]);
 });
 
 test("a successful sibling cannot hide the failed job or an active worker",()=>{

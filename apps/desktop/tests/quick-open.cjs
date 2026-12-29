@@ -57,6 +57,18 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   await target.filter({hasText:"Line 46 in examples/"+name}).waitFor();
   assert.equal(await target.count(),5);
   assert.equal(await options.first().locator("strong small").innerText(),"L42–46");
+  await input.fill("examples/"+name+":1-94");
+  const endpoints=page.locator("#quickOpenEndpoints button");
+  for (const n of [94,1]) {
+    await endpoints.filter({hasText:new RegExp("^L"+n+"$")}).click();
+    assert.equal(await target.count(),94);
+    assert.equal(await page.locator("#quickOpenPreviewText .quick-endpoint").getAttribute("data-line"),String(n));
+    assert.ok(await page.locator("#quickOpenPreviewText .quick-endpoint").evaluate(line=>{
+      const bounds=line.parentElement.getBoundingClientRect(), rect=line.getBoundingClientRect();
+      return rect.top>=bounds.top && rect.bottom<=bounds.bottom;
+    }));
+    assert.equal(await input.inputValue(),"examples/"+name+":1-94");
+  }
   await input.fill("examples/"+name+":8097-8123");
   await page.locator("#quickClamp").click();
   await target.filter({hasText:"Line 8100 in examples/"+name}).waitFor();

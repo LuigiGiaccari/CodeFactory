@@ -1,3 +1,8 @@
+// Leave each match as a single navigation target, above the file preview colors.
+function paintSearchText(node,text,path) {
+  if (!desktopSyntax.paint(node,text,path.split(".").at(-1))) node.textContent=text;
+}
+
 function excerptLineRanges(lines,limit=Infinity) {
   const runs=[];
   for (const n of [...new Set(lines)].sort((a,b)=>a-b)) {
@@ -748,7 +753,12 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     body.hidden=show;
     contents.hidden=!show;
     preview.setAttribute("aria-expanded",String(show));
-    preview.textContent=show ? "Back to results" : "Preview excerpts";
+    preview.textContent=show ? "Back to results" : "Preview";
+    if (!show) {
+      const suffix=document.createElement("span");
+      suffix.textContent=" excerpts";
+      preview.append(suffix);
+    }
     if (!editing) scopeSummary();
     preview.title=show ? "Return to the matching lines" : "Read the full excerpts before attaching them";
     if (!show) contents.replaceChildren();
@@ -775,9 +785,11 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     const outside=active.filter(item=>!selectedHere(item)).length;
     details.hidden=!picked.size;
     by("fileTextPadding").textContent=" · "+context.selectedOptions[0].text;
-    by("fileTextSelection").textContent=active.length+" selected · "+excerptCount()+
+    const excerpts=document.createElement("span");
+    excerpts.textContent=" · "+excerptCount();
+    by("fileTextSelection").replaceChildren(active.length+" selected",excerpts,
       (picked.size>active.length ? " · "+(picked.size-active.length)+" excluded" : "")+
-      (outside ? " · "+outside+" outside results" : "");
+      (outside ? " · "+outside+" outside results" : ""));
     const visible=ranges.filter(r=>r.lines.every(line=>selectedHere({...r,line}))).length;
     earlier.hidden=!outside;
     visibleAdd.hidden=!outside || !!editing || outside===active.length;
@@ -1200,7 +1212,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
           for (const text of lines) {
             const line=document.createElement("span");
             line.dataset.line=start++;
-            line.textContent=text;
+            paintSearchText(line,text,range.path);
             code.append(line);
           }
           more.hidden=start>end;
@@ -1346,10 +1358,14 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
               const start=column-1, mark=document.createElement("mark");
               mark.dataset.term=hit.term || "";
               mark.textContent=text.slice(start,start+length);
-              line.append(text.slice(cursor,start),mark);
+              const prefix=document.createDocumentFragment();
+              paintSearchText(prefix,text.slice(cursor,start),range.path);
+              line.append(prefix,mark);
               cursor=start+length;
             }
-            line.append(text.slice(cursor));
+            const tail=document.createDocumentFragment();
+            paintSearchText(tail,text.slice(cursor),range.path);
+            line.append(tail);
             code.append(line);
           }
           const section=document.createElement("section");
@@ -1655,7 +1671,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       let cursor = line.end ?? left;
       if (line.trailing) {
         const end = Math.max(cursor,Math.min(left,line.left+line.text.length));
-        line.trailing.data = line.text.slice(cursor-line.left,end-line.left);
+        paintSearchText(line.trailing,line.text.slice(cursor-line.left,end-line.left),match.path);
         if (end < left) snippet.append("…");
         cursor = Math.max(cursor,left);
       } else if (left) snippet.append("…");
@@ -1664,9 +1680,11 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       mark.textContent = sourceText;
       mark.dataset.occurrence = matches.length;
       mark.title = "Column " + match.column;
-      const trailing = document.createTextNode(match.text.slice(match.snippetOffset+query.length));
+      const trailing = document.createElement("span");
+      paintSearchText(trailing,match.text.slice(match.snippetOffset+query.length),match.path);
       const prefix=document.createElement("span");
-      prefix.textContent=match.text.slice(cursor-left,match.snippetOffset);
+      prefix.className="search-prefix";
+      paintSearchText(prefix,match.text.slice(cursor-left,match.snippetOffset),match.path);
       snippet.append(prefix,mark,trailing);
       matches.push({row,mark,match,query:sourceText});
       Object.assign(line,{left,text:match.text,end:start+query.length,trailing});

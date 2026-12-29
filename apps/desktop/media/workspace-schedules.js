@@ -22,9 +22,7 @@
   const prompt=by("workspaceSchedulePrompt"), runs=by("workspaceScheduleRuns"), interval=by("workspaceScheduleInterval");
   const frequency=by("scheduleRepeat");
   const zone=Intl.DateTimeFormat().resolvedOptions().timeZone || "Local time";
-  by("scheduleZone").title=zone;
-  by("scheduleZone").textContent=new Intl.DateTimeFormat(undefined,{timeZoneName:"short"}).formatToParts(new Date())
-    .find(part=>part.type==="timeZoneName")?.value || "Local";
+  const offsetFormat=new Intl.DateTimeFormat(undefined,{timeZoneName:"shortOffset"});
   by("emptyScheduleZone").textContent=zone+" · ";
   let previousRuns=2;
   const fields=by("workspaceScheduleFields"), conflicts=by("workspaceScheduleConflicts");
@@ -359,8 +357,8 @@
           date.toDateString()===tomorrow.toDateString() ? "Tomorrow" : dayFormat.format(date);
         return day+" · "+clockTime(date);
       });
-      const first=local[0]+" · "+timeFormat.resolvedOptions().timeZone+" · "+
-        (remaining===null ? "Repeating" : count===1 ? "Once" : count+" runs");
+      const first=local[0]+"\n"+zone+
+        (remaining===null ? " · Repeating" : count===1 ? "" : " · "+count+" runs");
       const labels=local.slice(1,3).map((text,index)=>
         (index+2===remaining ? "Final run · " : "Run "+(index+2)+" · ")+text);
       if (remaining>3) labels.push("Final run · "+local.at(-1));
@@ -400,6 +398,7 @@
           const clear=!conflicts.length && by("scheduleOverlap").hidden;
           const checked=node("details","");
           checked.className="schedule-check";
+          checked.classList.toggle("attention",!clear || limitations.length>0);
           const result=!others.length ? "No other schedules available" :
             clear ? (gap ? "No gap conflicts found" : "No overlaps found") : "Timing conflict";
           checked.append(node("summary",result+(limitations.length ? " · Partial check" : "")),limitations.join(" ") ||
@@ -428,6 +427,10 @@
         date.toDateString()===now.toDateString() ? "Today" : date.toDateString()===tomorrow.toDateString() ? "Tomorrow" : "";
       const heading=section.querySelector("h3");
       heading.textContent=[prefix,dayFormat.format(date)].filter(Boolean).join(" · ");
+      const offset=node("small",offsetFormat.formatToParts(date).find(part=>part.type==="timeZoneName")?.value || zone);
+      offset.title=zone;
+      offset.className="agenda-offset";
+      heading.append(offset);
       const closed=Array.from(section.querySelectorAll('li[data-paused="false"][data-readiness="closed"] time'))
         .filter(time=>new Date(time.dateTime)>now).length;
       section.classList.toggle("all-need-chat",closed>0 && closed===section.querySelectorAll("li[data-readiness]").length);
@@ -469,8 +472,9 @@
       const consequence=row.querySelector(".agenda-consequence");
       consequence.hidden=late<0;
       const delivery=consequence.parentElement;
-      if (late>=0 && open.parentElement!==delivery) consequence.before(open);
-      if (late<0 && open.parentElement===delivery) delivery.after(open);
+      const sendGroup=delivery.querySelector(".agenda-send");
+      if (late>=0 && open.parentElement!==sendGroup) sendGroup.append(open);
+      if (late<0 && open.parentElement===sendGroup) delivery.after(open);
       badge.title=paused ? "No follow-up will run until you resume. Time shown is the saved time." :
         late>=0 ? readinessLabels[state]+". The scheduled time has passed. Inspect to open without sending."
         : readinessHelp[state];
@@ -790,10 +794,10 @@
     timing.className="agenda-timing";
     timing.append(next,readiness);
     if (!row.paused && row.readiness==="closed") {
-      const pick=document.createElement("input"), label=node("label","Select");
+      const pick=document.createElement("input"), label=node("label","");
       pick.type="checkbox";
       pick.checked=pickedChats.has(row.id);
-      pick.setAttribute("aria-label","Select "+title.textContent+" to open in a tab");
+      pick.setAttribute("aria-label","Select "+title.textContent+" · "+next.title+" to open in a tab");
       pick.onchange=()=>{
         if (pick.checked) pickedChats.add(row.id);
         else pickedChats.delete(row.id);
@@ -896,8 +900,13 @@
     actions.className="agenda-actions";
     const delivery=document.createElement("div");
     delivery.className="agenda-delivery";
-    delivery.append(run,consequence);
-    actions.append(delivery,open,...snoozeControls(row),editButton,more,menu);
+    const sendGroup=node("span",""), manageGroup=node("span","");
+    sendGroup.className="agenda-send";
+    sendGroup.append(run);
+    delivery.append(sendGroup,consequence);
+    manageGroup.className="agenda-manage";
+    manageGroup.append(...snoozeControls(row),editButton,more,menu);
+    actions.append(delivery,open,manageGroup);
     li.append(timing,details,actions);
     return li;
   }
@@ -1242,7 +1251,9 @@
       for (const row of shown) {
         // Differentiate today's overdue and upcoming runs, even on the same local date.
         const displayAt=displayTime(row);
-        const key=(row.paused ? "paused" : row.nextAt<=now ? "overdue" : "next")+new Date(displayAt).toDateString();
+        // A clock change can put two distinct offsets on the same local date.
+        const date=new Date(displayAt);
+        const key=(row.paused ? "paused" : row.nextAt<=now ? "overdue" : "next")+date.toDateString()+date.getTimezoneOffset();
         if (group!==key) {
           group=key;
           lastLocation=undefined;

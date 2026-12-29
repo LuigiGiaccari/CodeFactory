@@ -186,9 +186,17 @@
   }
   function updateToolsCue() {
     const cue=by("moreTools");
-    const remaining=toolSections.scrollHeight-toolSections.clientHeight-toolSections.scrollTop;
-    cue.hidden=remaining<=1;
+    // Subtract the short navigation row to avoid keeping it after a resize.
+    cue.hidden=toolSections.scrollHeight<=toolSections.clientHeight+cue.offsetHeight+1;
     showScrollEdges(toolSections);
+  }
+  for (const jump of by("moreTools").querySelectorAll("button")) {
+    jump.onclick=()=>{
+      const section=by(jump.dataset.section).closest("details");
+      section.open=true;
+      section.querySelector("summary").focus({preventScroll:true});
+      section.scrollIntoView({block:"start"});
+    };
   }
   toolSections.addEventListener("scroll",updateToolsCue,{passive:true});
   toolSections.addEventListener("toggle",updateTools,true);
@@ -563,8 +571,21 @@
     if (!runnable.length && reasons.length) input.setAttribute("aria-describedby",reasons.join(" "));
     else input.removeAttribute("aria-describedby");
     if (!keepSelection) list.scrollTop = 0;
-    by("commandStatus").textContent = !runnable.length && !blocked.size ? "No matching actions." :
-      phrase && runnable.length ? executable+(executable===1 ? " action" : " actions") : "";
+    const empty=!runnable.length && !blocked.size;
+    by("commandStatus").textContent=empty ? "No matching actions." : "";
+    by("actionCount").textContent=runnable.length ? executable+(executable===1 ? " action" : " actions") : "";
+    const jump=by("jumpFromActions"), term=input.value.trim();
+    jump.hidden=!term || !empty;
+    if (!jump.hidden) {
+      jump.replaceChildren(sidebarGlyph("icon-search"),"Find “"+term+"” in chats and projects");
+      jump.onclick=()=>{
+        by("commandPalette").close();
+        by("workspaceJump").click();
+        const field=by("workspaceJumpInput");
+        field.value=term;
+        field.dispatchEvent(new Event("input"));
+      };
+    }
     if (!runnable.length && !blocked.size && terms.length && terms.every(term=>/^[a-z]{1,24}$/.test(term))) {
       // Only offer a single insertion, deletion, substitution or transposition.
       const close=(phrase,word)=>{

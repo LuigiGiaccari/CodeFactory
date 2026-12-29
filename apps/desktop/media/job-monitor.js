@@ -192,7 +192,18 @@ function jobCommandPreviews(jobs) {
       const part=text.slice(start,text.length-tail).trim();
       if (!part) continue;
       const prefix=start ? "…"+(/[\\/]/.test(text[start-1]) ? text[start-1] : "") : "";
-      previews.set(job.id,{operation:sameOperation ? operation : "",detail:prefix+part+(tail ? " …" : "")});
+      const preview={operation:sameOperation ? operation : "",detail:prefix+part+(tail ? " …" : "")};
+      // Only expand a path when the difference belongs to a single argument.
+      // Keep the compact label for the monitor and independent non-path jobs.
+      const left=text.slice(0,start), right=text.slice(text.length-tail);
+      if ((/[\\/]$/.test(left) || /^[\\/]/.test(right)) && !/['"]/.test(part)) {
+        const quote=left.match(/(?:^|[\s=])(['"])([^'"]*)$/);
+        const before=quote?.[2] ?? left.match(/[^\s'"]*$/)[0];
+        const end=quote ? right.indexOf(quote[1]) : -1;
+        const after=end>=0 ? right.slice(0,end) : right.match(/^[^\s'"]*/)[0];
+        if (quote || !/\s/.test(part)) preview.path=[before,part,after];
+      }
+      previews.set(job.id,preview);
     }
   }
   return previews;
@@ -389,6 +400,9 @@ if (typeof document !== "undefined") (() => {
         for (const token of text.split(/(\s+)/u)) {
           if (!token || /^\s/u.test(token)) { command.append(token); continue; }
           const word=document.createElement("span");
+          if (/[\\/]/.test(token)) word.className="job-literal";
+          else if (/^--?[a-z]/i.test(token)) word.className="job-switch";
+          else if (token==="|") word.className="job-pipe";
           for (const part of token.split(/(?<=[/\\])/u)) {
             if (word.firstChild) word.append(document.createElement("wbr"));
             word.append(part);
@@ -447,7 +461,8 @@ if (typeof document !== "undefined") (() => {
       const preview=card.querySelector(".turn-job-preview");
       const sibling=previews.get(job.id);
       const parts=sibling?.operation ? sibling : jobCommandLabel(job);
-      if (preview.textContent!==parts.operation+parts.detail) {
+      const targetText=parts.path?.join("") ?? parts.detail;
+      if (preview.textContent!==parts.operation+targetText) {
         preview.replaceChildren();
         if (parts.operation) {
           const operation=document.createElement("span");
@@ -455,7 +470,17 @@ if (typeof document !== "undefined") (() => {
           preview.append(operation);
         }
         const target=document.createElement("strong");
-        target.textContent=parts.detail;
+        if (parts.path) {
+          target.className="job-target";
+          for (const segment of parts.path) {
+            const slice=document.createElement("span");
+            const literal=document.createElement("bdi");
+            literal.dir="ltr";
+            literal.textContent=segment;
+            slice.append(literal);
+            target.append(slice);
+          }
+        } else target.textContent=targetText;
         preview.append(target);
       }
       if (card.parentNode!==owner)
@@ -463,7 +488,14 @@ if (typeof document !== "undefined") (() => {
       const summary=status(job,"",true);
       if (card.dataset.state!==job.state || card.querySelector(".turn-job-state").textContent!==summary) {
         card.dataset.state=job.state;
-        card.querySelector(".turn-job-state").textContent=summary;
+        const badge=card.querySelector(".turn-job-state");
+        const split=summary.indexOf(" · ");
+        badge.textContent=split<0 ? summary : summary.slice(0,split);
+        if (split>=0) {
+          const exit=document.createElement("small");
+          exit.textContent=summary.slice(split);
+          badge.append(exit);
+        }
       }
     }
   }

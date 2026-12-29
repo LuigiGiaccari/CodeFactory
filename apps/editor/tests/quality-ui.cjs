@@ -256,7 +256,10 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   if (isDesktop) {
     assert.notEqual(await draft.getAttribute("placeholder"),starter);
     assert.ok(await desktopPreview.isVisible());
-    assert.ok((await desktopPreview.boundingBox()).y<(await draft.boundingBox()).y);
+    const editor=await draft.boundingBox(), suggestion=await desktopPreview.boundingBox();
+    assert.ok(suggestion.y>=editor.y+editor.height && suggestion.y+suggestion.height<=
+      (await frame.locator(".composer-actions").boundingBox()).y,
+      "The first suggestion sits between the draft and toolbar");
     assert.ok(await frame.locator("#starterHeading").isVisible());
     await draft.focus();
     assert.equal(await frame.locator(".context-help:popover-open").count(),0);

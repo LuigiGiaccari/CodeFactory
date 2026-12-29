@@ -1816,7 +1816,7 @@ function conversationActions(by,post,mailStore) {
     const context=document.createElement("canvas").getContext("2d");
     context.font=getComputedStyle(turnList).font;
     const text=question.textContent;
-    question.hidden=text===turnList.selectedOptions[0]?.textContent && !text.includes("\n") &&
+    question.hidden=!by("restartNew")?.checked && text===turnList.selectedOptions[0]?.textContent && !text.includes("\n") &&
       context.measureText(text).width+44<=turnList.clientWidth;
   }
   if (by("restartSummary") && window.ResizeObserver) new ResizeObserver(showFullQuestion).observe(turnList);
@@ -1839,14 +1839,14 @@ function conversationActions(by,post,mailStore) {
     by("summarizeThrough").textContent=!boundary?summaryLabel:all?"Summarize all "+boundary+" turns":"Summarize through turn "+boundary;
     if (point) {
       const next=turnPoints[point.turn], answer=by("restartAnswer");
-      by("restartQuestion").textContent=point.turn+". "+point.text;
+      by("restartQuestion").textContent=(summary?point.turn+". ":"Copied to draft · ")+point.text;
       showFullQuestion();
       by("restartNext").hidden=!summary;
       by("restartBoundary").textContent=summary?
         (point.turn!==boundary?"Preview only · ":by("restartSummary")?"":"If summarized · ")+point.turn+" summarized · "+(turnPoints.length-point.turn)+" kept":
-        "Draft from turn "+point.turn+" · Original chat unchanged · Question becomes an unsent draft"+
-          (point.turn===1?" without prior turns.":" with "+(point.turn-1)+" earlier turns.");
-      by("restartNext").textContent=next?"First kept · "+next.turn+". "+next.text:"No later turns to keep";
+        "New chat · unsent draft · "+(point.turn===1?"No earlier turns":point.turn===2?"Includes turn 1":"Includes turns 1–"+(point.turn-1));
+      const kept=next?.turn===turnPoints.length?"Turn "+next.turn:"Turns "+next?.turn+"–"+turnPoints.length;
+      by("restartNext").textContent=next?(by("restartSummary")?kept+" kept":"First kept")+" · "+next.turn+". "+next.text:"No later turns to keep";
       const explanation=by("restartSummary")?.closest("label").querySelector("small");
       if (explanation) explanation.textContent=all?"All turns will be summarized for the next request.":"Keep later messages in context.";
       by("restartKeepOne").hidden=!summary || !all || turnPoints.length<2;
@@ -1857,7 +1857,8 @@ function conversationActions(by,post,mailStore) {
         const body=answer.querySelector("p"), title=answer.querySelector("summary");
         const start=Math.max(0,at-45), end=start+Math.max(140,term.length+50);
         const excerpt=(start?"…":"")+point.answer.slice(start,end)+(end<point.answer.length?"…":"");
-        const draw=()=>{title.textContent=answer.open?"Reply · Collapse":"Reply · "+excerpt;};
+        const replyLabel=summary?"Reply":"Reply stays in original chat";
+        const draw=()=>{title.textContent=replyLabel+" · "+(answer.open?"Collapse":excerpt);};
         answer.ontoggle=draw;
         body.textContent=point.answer;
         if (at>=0) {
@@ -1921,6 +1922,7 @@ function conversationActions(by,post,mailStore) {
       const launch=by("jobLaunch"), configure=by("jobConfigure");
       launch.hidden=!(editingJob ?? !selectedJob);
       configure.hidden=false;
+      configure.textContent=launch.hidden?"New job":"Hide form";
       configure.disabled=pending;
       configure.setAttribute("aria-expanded",String(!launch.hidden));
       by("jobListLabel").hidden=by("jobList").options.length<2;

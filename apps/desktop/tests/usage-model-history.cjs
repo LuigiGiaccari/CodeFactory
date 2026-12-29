@@ -50,7 +50,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.match(await section.locator(".usage-legend .mix-unknown").evaluate(el=>getComputedStyle(el).backgroundImage),/repeating-linear-gradient/);
   const range=section.locator("#visibleInferences");
   assert.match(await section.locator("#inferenceDetails").textContent(),/Output 4 \+ Unclassified 16 = 20 tokens/);
-  assert.match(await section.locator("#inferenceDetails small").textContent(),/Recorded input 16 .*Already accounted for/);
+  assert.equal(await section.locator("#inferenceDetails .included-input").textContent(),"Includes 16 recorded input tokens");
   await range.filter({hasText:/Showing \d+–370 of 370/}).waitFor();
   assert.equal(await section.locator("#inferencePage").textContent(),"100 of 370 calls loaded");
   assert.ok(await section.locator("#inferenceScale").isVisible());
@@ -223,7 +223,9 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await section.locator("#matchingCallExport").check();
   for (const format of ["CSV","Markdown"])
     assert.ok(await section.getByRole("button",{name:"Save matching calls as "+format,exact:true}).isVisible());
-  await exportCalls.click();
+  await section.locator("#closeCallExport").click();
+  assert.ok(await exportCalls.evaluate(button=>document.activeElement===button));
+  await section.locator('#exportCalls[aria-expanded="false"]').waitFor();
   await model.selectOption({label:"All models"});
   await section.locator('#callTotal').filter({hasText:"of 370"}).waitFor();
   await waitSelected(252); // Still eligible when broadening the filter.

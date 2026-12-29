@@ -15,6 +15,9 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await input.fill(query);
   const hit = results.locator('[data-path="src/reconcile.js"]');
   await hit.waitFor();
+  assert.equal(await hit.locator("code .syntax-keyword").first().textContent(),"const");
+  assert.equal(await hit.locator("mark").count(),2);
+  assert.equal(await results.locator('button[data-path$=".txt"] [class^="syntax-"]').count(),0);
   await page.locator("#fileTextNextFile").click();
   assert.equal(await page.locator("#fileTextFileIndex").evaluate(e=>e.selectedIndex),1);
   await page.locator("#fileTextPreviousFile").click();
@@ -144,6 +147,8 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   };
   await selectRows();
   assert.equal(await page.locator("#fileTextAdd").innerText(),"Add 2 excerpts");
+  assert.equal(await page.locator("#fileTextSelectedLines .excerpt-chip:has(.excerpt-source + .excerpt-remove)").count(),3);
+  assert.equal(await page.locator("#fileTextAdd").getAttribute("aria-keyshortcuts"),"Control+Enter");
   assert.equal(await page.locator("#fileTextHint").textContent(),"Ctrl+Enter to add");
   await page.locator("#fileTextPreview").click();
   const excerpts=page.locator("#fileTextExcerpts");
@@ -153,6 +158,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   const nav=excerpts.locator(".excerpt-file .excerpt-find");
   await nav.getByRole("button",{name:"Next match",exact:true}).click();
   assert.match(await nav.innerText(),/2 of 3/);
+  assert.equal(await excerpts.locator(".excerpt-file strong + .excerpt-current-line + .excerpt-find").count(),1);
   await page.keyboard.press("Shift+F3");
   assert.match(await nav.innerText(),/1 of 3/);
   assert.ok(await input.isHidden());
@@ -406,7 +412,8 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   const manyLine=results.locator("input").first();
   await manyLine.check();
   assert.ok(await page.locator("#fileTextOpen").isHidden());
-  assert.equal(await page.locator("#fileTextPreview").innerText(),"Preview excerpts");
+  const expanded=await page.locator("#fileTextDetails").getAttribute("aria-expanded")==="true";
+  assert.equal(await page.locator("#fileTextPreview").innerText(),expanded ? "Preview" : "Preview excerpts");
   await more.press("Enter");
   await page.locator("#fileTextStatus").filter({hasText:"Showing the first 100 occurrences."}).waitFor();
   assert.equal(await results.locator("button").count(),1);

@@ -27,6 +27,12 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     await require("./find-diff-and-customizations.cjs").filterSkills(dialog);
     const builtin=dialog.locator(".resource-row").filter({hasText:"Trace a memory"});
     await builtin.getByText("On demand",{exact:true}).waitFor();
+    const policyFilter=dialog.locator("#resourceFilter");
+    await policyFilter.fill(await builtin.locator("summary").first().evaluate(el=>el.firstChild.textContent));
+    assert.equal(await dialog.locator("#resourcePolicy").innerText(),"All on demand");
+    assert.ok(await builtin.locator(".resource-on-demand").getAttribute("aria-label"));
+    await policyFilter.fill("");
+    assert.equal(await dialog.locator("#resourcePolicy").innerText(),"In chat");
     assert.equal(await builtin.getByRole("checkbox").count(),0);
     assert.ok(await builtin.getByRole("switch").isChecked());
     const summaryTone=()=>dialog.locator(".resource-summary").evaluate(node=>getComputedStyle(node).backgroundColor);

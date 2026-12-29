@@ -127,6 +127,8 @@
   background:color-mix(in srgb,currentColor 16%,transparent);
 }
 @container (max-width:35rem) {
+  #promptFind #promptReplaceRow #promptReplacement { flex:1 0 max(4rem,calc(100% - 10.5rem)) }
+  #promptFind #promptReplaceRow #promptPreview { margin-inline-start:26px }
   #promptFind #promptReplaceRow:has(#promptChanges[hidden]) #promptReplaceAll { display:none }
   #promptFind #promptReplaceRow #promptPreview, #promptFind #promptReplaceRow #promptReplace {
     font-size:var(--type-meta); white-space:nowrap;
@@ -292,6 +294,9 @@
 #chat .expanded-table .reply-table { max-height:calc(94dvh - 90px); min-height:0; margin:0 }
 #chat .expanded-table .reply-table table { flex:none; width:max-content; min-width:100% }
 #chat .expanded-table .reply-table :is(td,th) { max-width:60ch; overflow-wrap:anywhere }
+@media (pointer:fine) {
+  #chat .expanded-table .reply-table[data-fit-rows] tbody td { padding-block:.2em }
+}
 #chat .expanded-table::backdrop { background:#0009 }
 :is(#chat,#exchangeReply) .reply-table table { border-collapse:separate; border-spacing:0; font-variant-numeric:tabular-nums }
 :is(#chat,#exchangeReply) .reply-table :is(td,th) { overflow-wrap:normal; border-width:0 0 1px }
@@ -319,12 +324,14 @@
 #chat .reply-table tbody tr:is(:hover,:focus-within,[data-table-match]) td { background:color-mix(in srgb,var(--accent) 15%,var(--canvas)) }
 #chat .reply-table tbody tr:is(:hover,:focus-within,[data-table-match]) td { border-bottom-color:color-mix(in srgb,var(--accent) 55%,var(--canvas)) }
 #chat .reply-table tbody tr:is(:hover,:focus-within,[data-table-match]) td:first-child { box-shadow:inset 3px 0 var(--accent) }
+#chat .expanded-table .reply-table tbody tr:not([data-picked]) td { background:var(--canvas) }
+#chat .expanded-table .reply-table tbody tr[data-picked] td { background:color-mix(in srgb,var(--accent) 15%,var(--canvas)) }
 #chat .expanded-table tbody tr:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
 /* The opaque sticky cell paints over the row outline while panning. Continue
    its three visible edges, leaving just a faint rule beside the identifier. */
 #chat .expanded-table .reply-table tbody tr:focus-visible td:first-child {
   border-bottom-color:var(--focus);
-  box-shadow:inset 2px 0 var(--focus), inset 0 2px var(--focus), inset 0 -1px var(--focus), inset -1px 0 var(--side-edge);
+  box-shadow:inset 5px 0 var(--focus), inset 0 2px var(--focus), inset 0 -1px var(--focus), inset -1px 0 var(--side-edge);
 }
 #chat .reply-table th:first-child { z-index:3 }
 :is(#chat,#exchangeReply) .reply-table td[data-numeric] { white-space:nowrap; font-variant-numeric:tabular-nums }
@@ -465,14 +472,17 @@
 #chat .reply-heading { display:flex; flex-wrap:wrap; align-items:center; gap:0 .6rem; margin-bottom:.1rem }
 #chat .reply-heading :is(.turn-author,.reply-actions) { margin:0 }
 #chat .reply-heading .transcript-copy { justify-content:center; padding:0; width:24px; height:24px }
-/* Keep the author and copy controls beside a brief turn. Reserve their
-   space even when hover actions are transparent. */
+/* Keep the controls directly adjacent so a pointer can cross from the
+   bubble onto either action without leaving the turn. */
 #chat .chat-turn.short-prompt:not([data-restartable=false]):not(:has(.turn-job,.restart-point-label)) {
-  display:flex; align-items:center; gap:.45rem; padding:.35rem .7rem;
+  position:relative; display:flex; align-items:center; gap:.45rem; padding:.35rem .7rem;
+  width:max-content; max-width:min(66ch,calc(100% - 4rem));
   & .turn-author { display:contents }
   & .prompt-stamp { margin:0; white-space:nowrap }
   & .turn-body { order:1; min-width:0 }
-  & :is(.prompt-actions,.prompt-more) { order:2; flex:none }
+  & :is(.prompt-actions,.prompt-more) { position:absolute; inset-inline-end:100%; flex:none }
+  & .prompt-actions { inset-inline-end:calc(100% + 1.75rem); flex-wrap:nowrap }
+  & .copy-feedback:not(:empty) { position:absolute; inset-inline-start:calc(100% + 1.75rem); top:100%; background:var(--canvas) }
   & .prompt-actions .transcript-copy {
     font-size:0; gap:0; padding:0; justify-content:center; width:24px; height:24px;
   }
@@ -489,9 +499,15 @@
 }
 #chat .short-reply .reply-actions { grid-column:3; grid-row:1; justify-content:end; min-width:0; overflow-wrap:anywhere }
 #chat .short-reply .turn-body { grid-column:2; grid-row:1 }
-/* Align prose with the compact answer, without taking width from work, code or tables. */
+/* Share the reading edge while leaving room for wider data and narrow screens. */
 #chat .chat-turn[data-role=assistant]:not(.short-reply) > .turn-body.reply-markdown > :is(p,ol,ul,h3,h4,h5,h6,blockquote) {
   margin-inline-start:calc(15px + .55rem);
+}
+@container (min-width:40rem) {
+  #chat .turn-body > .reply-table:not(:has(th:nth-child(5))) :is(th,td):first-child {
+    padding-inline-start:calc(15px + .55rem);
+  }
+  #chat .turn-body > .code-block:not(.reply-diff) pre { padding-inline-start:calc(14px + .55rem) }
 }
 @media (hover:hover) and (pointer:fine) {
   #chat .chat-turn:not(:hover,:focus-within,:has(:popover-open)) :is(.prompt-actions .transcript-copy,.prompt-more,.reply-heading .transcript-copy) {
@@ -545,7 +561,7 @@
 #chat .picked-records .pick-viewport th { position:sticky; top:0; background:var(--canvas); z-index:1 }
 #chat .picked-records .pick-viewport tr > :first-child { position:sticky; left:0; background:var(--canvas); z-index:2; border-right:1px solid var(--side-edge) }
 #chat .picked-records .pick-viewport thead tr > :first-child { z-index:3 }
-#chat .expanded-table tr[data-picked] > td:nth-child(1 of td:not([hidden]))::before { content:"✓ " / "Picked "; color:var(--accent); font-weight:700 }
+#chat .expanded-table tr[data-picked] > td:nth-child(1 of td:not([hidden]))::before { content:"☑ " / "Picked "; color:var(--accent); font-weight:700 }
 #chat .expanded-table tr[data-pinned-source] { outline:2px dashed var(--accent); outline-offset:-2px }
 #chat .table-record dl { overflow:auto; margin:8px 0 0; display:grid; grid-template-columns:minmax(4em,27%) minmax(0,1fr) auto }
 #chat .table-record dl button { align-self:center; font-size:var(--type-meta); min-height:24px; padding:2px 6px }
@@ -710,10 +726,10 @@
 #chat .work-raw-toggle:hover { background:var(--hover); color:var(--text) }
 #chat .work-raw-toggle svg { width:14px; height:14px; color:var(--accent) }
 #chat .work-raw-toggle[aria-expanded=false] svg:last-child { transform:rotate(-90deg) }
-#chat .work-raw-prefix { margin-inline-end:-4px }
 @container work-command (max-width:30rem) {
   #chat .work-raw-toggle { min-height:30px; color:var(--accent) }
   #chat .work-raw-toggle :is(.work-raw-prefix,svg) { display:none }
+  #chat .work-raw-toggle span::first-letter { text-transform:uppercase }
   #chat .work-invocation[aria-expanded=false] code[data-middle] span:nth-child(2) {
     font-size:0; flex:none;
   }
@@ -809,9 +825,17 @@
   display:flex; flex:1; min-width:0; gap:.75em; text-align:start; font:400 var(--type-code) var(--mono);
 }
 #chat .turn-job-preview > * { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-#chat .turn-job-preview span { flex:0 0 min(14ch,54%); color:var(--secondary) }
-#chat .turn-job-preview span:has(+ strong:empty) { flex:1 }
+#chat .turn-job-preview > span { flex:0 0 min(14ch,54%); color:var(--secondary) }
+#chat .turn-job-preview > span:has(+ strong:empty) { flex:1 }
 #chat .turn-job-preview strong { font-weight:600 }
+#chat .job-target { display:flex }
+#chat .job-target span { min-width:0; text-overflow:ellipsis; overflow:hidden }
+/* Drop shared ancestors first, retaining the distinguishing folder and leaf.
+   The LTR isolate preserves the literal order of path separators. */
+#chat .job-target span:first-child { flex-shrink:10000; color:var(--secondary) }
+#chat .job-target span:first-child:has(bdi:not(:empty)) { min-width:1ch }
+#chat .job-target span:nth-child(2) { flex-shrink:0; max-width:100% }
+#chat .job-target span:last-child { direction:rtl; text-align:left }
 #chat .turn-job-detail:not([hidden]) {
   grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px;
   align-items:start; border-top:1px solid var(--side-edge); padding:6px 0 4px .45rem;
@@ -823,16 +847,25 @@
 #chat .turn-job-detail code span {
   display:inline-block; max-width:100%; vertical-align:top; text-indent:0;
 }
+#chat .turn-job-detail .job-literal { color:var(--accent) }
+#chat .turn-job-detail .job-switch { color:var(--secondary) }
+#chat .turn-job-detail .job-pipe { margin-inline-start:.5ch; font-weight:700; color:var(--accent) }
 #chat .turn-job-detail [role=status] { font-size:var(--type-meta); color:var(--secondary) }
 @container (max-width:32rem) {
   #chat .turn-job { column-gap:.5rem }
   #chat .turn-job .turn-job-state { font-size:var(--type-meta) }
 }
-#chat .turn-job-state { color:var(--secondary); white-space:nowrap; min-width:7em; font-variant-numeric:tabular-nums }
+#chat .turn-job-state {
+  display:inline-flex; align-items:center; white-space:nowrap; min-width:7.75em;
+  color:var(--secondary); font-variant-numeric:tabular-nums;
+}
+#chat .turn-job-state::before { content:""; width:1em; margin-inline-end:.25em; font-weight:700; text-align:center }
+#chat .turn-job-state small { font-size:var(--type-meta); color:var(--secondary); margin-inline-start:.35em }
+#chat .turn-job[data-state="succeeded"] .turn-job-state::before { content:"✓" / ""; color:var(--accent) }
 #chat .turn-job:is([data-state="starting"],[data-state="running"]) .turn-job-state { color:var(--accent) }
 #chat .turn-job[data-state="failed"] .turn-job-state { color:var(--review-error) }
 #chat .turn-job[data-state="failed"] { background:color-mix(in srgb,var(--review-error) 8%,var(--field)) }
-#chat .turn-job[data-state="failed"] .turn-job-state::before { content:"!" / ""; display:inline-block; width:.65em; margin-inline-start:-.65em; font-weight:700 }
+#chat .turn-job[data-state="failed"] .turn-job-state::before { content:"!" / "" }
 #chat .turn-job .work-path { margin-top:0; white-space:nowrap; min-width:6.25em; min-height:28px; text-align:end }
 #chat .turn-job:not([data-state="failed"]) .work-path:not(:hover,:focus-visible) {
   font-weight:500; text-decoration:none; color:var(--secondary);

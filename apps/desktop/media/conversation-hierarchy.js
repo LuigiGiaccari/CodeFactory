@@ -558,13 +558,6 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
   const recent = by("sideRecents");
   const compact = matchMedia("(max-height:680px)");
   const newSection=by("sideNewSection"), library=by("sideLibrary");
-  function sizeLibrary() {
-    // Keep an open section in view when the user resizes during navigation.
-    library.open=!compact.matches || library.contains(document.activeElement)
-      || recent.open || by("workspaceFilters").open;
-  }
-  compact.addEventListener("change",sizeLibrary);
-
   // Reveal the current chat when it changes or the window shrinks. Status
   // refreshes, searches and deliberate scrolling keep their own positions.
   let lastCurrent, lastTop = 0;
@@ -583,7 +576,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     lastTop = hierarchy.scrollTop;
   }
   new ResizeObserver(() => revealCurrent(true)).observe(by("workspaceSidebar"));
-  for (const section of [by("sidePins"),recent,by("workspaceFilters")]) {
+  for (const section of [by("sidePins"),library,recent,by("workspaceFilters")]) {
     const key = "codefactory.sidebar.expanded."+section.id;
     const stored = localStorage.getItem(key);
     if (stored !== null) section.open = stored === "true";
@@ -593,7 +586,8 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       if (section === recent) onSnapshot();
     };
   }
-  sizeLibrary();
+  if (localStorage.getItem("codefactory.sidebar.expanded.sideLibrary")===null &&
+    (recent.open || by("workspaceFilters").open)) library.open=true;
   // Independent keys let two windows create different empty sections concurrently.
   const sectionPrefix = "codefactory.sidebar.section.";
   const namedSections = new Set();
@@ -2033,6 +2027,9 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     status.hidden=!returned && !finished;
     status.textContent=finished ? "Pass complete · "+rows.length+" skipped, still pending. Choose Skipped to revisit." :
       returned ? "Back to a skipped chat · Still pending review" : "";
+    const subject=by("reviewSubject");
+    subject.hidden=current<0;
+    subject.lastElementChild.textContent=subject.title=current<0 ? "" : rows[current].title || "New conversation";
     reviewNext.onclick=null;
     if (current<0) return;
     const row=rows[current], target=reviewTarget(row);
@@ -2227,7 +2224,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       showSidebarUnread(open,row.unread);
       const heading = document.createElement("span");
       heading.className = "attention-title";
-      if (kind(row)!=="complete") heading.append(sidebarStatusGlyph(conversationStatus(row,false)[0]));
+      heading.append(sidebarStatusGlyph(conversationStatus(row,false)[0]));
       heading.append(name);
       if (draft) heading.append(sidebarStatusGlyph("draft"));
       open.append(heading);
@@ -2238,7 +2235,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       }
       if (kind(row)!=="complete") {
         const detail = document.createElement("small");
-        detail.textContent = [status,activityLocation(row)].filter(Boolean).join(" · ");
+        detail.textContent = status;
         open.append(detail);
       }
       bindConversationLink(open,tab=>openActivity(row,tab));
@@ -2291,7 +2288,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     const fragment = document.createDocumentFragment(), entries = [];
     for (const {label,rows} of visible) {
       if (!rows.length) continue;
-      if (visible.length>1) {
+      {
         const heading = document.createElement("h4");
         heading.textContent = label+" ("+rows.length+")";
         fragment.append(heading);
@@ -2301,7 +2298,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       let lastWorkspace;
       for (const row of rows) {
         const item = activityRow(row);
-        if (kind(row)==="complete") {
+        {
           const workspace = JSON.stringify([row.projectId,row.folder,row.treeId]);
           const location = activityLocation(row);
           if (workspace!==lastWorkspace && location) {
@@ -2319,7 +2316,12 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       }
       fragment.append(list);
     }
+    const previousCurrent=attentionList.querySelector('[aria-current=true]')?.closest("li")?.dataset.key;
     attentionList.replaceChildren(fragment);
+    const active=attentionList.querySelector('[aria-current=true]')?.closest("li");
+    if (active && !focusKey && previousCurrent!==active.dataset.key) {
+      requestAnimationFrame(()=>active.scrollIntoView({block:"nearest"}));
+    }
     if (focusKey) {
       const restored = entries.find(item => item.dataset.key === focusKey)?.querySelector("." + focused.className);
       const next=oldIndex>=0 && (reviewable[oldIndex] || reviewable[0]);
@@ -2829,7 +2831,11 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       if (filter) state.group.hidden = true;
       else { state.group.remove(); sections.delete(name); }
     }
-    by("sideSections").hidden = !!filter && !bySection.size;
+    const sectionList=by("sideSections");
+    sectionList.hidden=!!filter && !bySection.size;
+    // Unused sections live in Library. Keep populated sections available even when it is folded.
+    if (!bySection.size && sectionList.parentElement!==library) library.append(sectionList);
+    else if (bySection.size && sectionList.parentElement===library) library.after(sectionList);
     for (const [index,project] of all.entries()) {
       const state = states.get(project.id) || createGroup(project.id);
       states.set(project.id,state);

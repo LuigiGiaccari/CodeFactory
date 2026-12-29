@@ -87,6 +87,7 @@ function modelPicker(by, post, onSelect, desktop) {
     const active=input.value || output.value || invalid.length;
     sample=!invalid.length && input.value && output.value?{input:input.valueAsNumber,output:output.valueAsNumber}:undefined;
     by("sampleStatus").textContent=invalid.length?invalid.join(" and ")+" tokens must be whole numbers from 0 to 1,000,000,000.":
+      active && !sample ? "Enter the "+(input.value ? "sample reply" : "input")+" length to estimate the sample cost." :
       "Enter both lengths to estimate standard rates without cache charges.";
     if (active) by("modelLimitHeading").textContent+=" · Sample "+(input.value||"—")+" in · "+(output.value||"—")+" out"+(invalid.length?" · Check values":"");
     by("resetSample").hidden=imageChoices || !active;
@@ -220,7 +221,7 @@ function modelPicker(by, post, onSelect, desktop) {
   function previewCapacity() {
     const expected=catalog.find(model=>isExpected(model.id));
     if (expected && !route.shortfall) showCapacity(expected,"Estimated route · ");
-    else by("modelCapacityDetail").textContent="Tab to a model for context and reply limits.";
+    else by("modelCapacityDetail").textContent="";
   }
   function desktopChoice(choice, model, name, pricing, sharedCurrency) {
     const identity = span("model-identity", "");
@@ -432,13 +433,13 @@ function modelPicker(by, post, onSelect, desktop) {
       if (currencies.size === 1) [sharedCurrency] = currencies;
       const identity=span("model-name-heading","Model");
       const heading = span("model-prices", currencies.size ? "" : "Price");
-      if (currencies.size) identity.append(span("model-rate-caption",(sharedCurrency || "Rates")+" / 1M"));
+      if (currencies.size) heading.append(span("model-rate-caption",(sharedCurrency || "Rates")+" per 1M tokens"));
       if (currencies.size) {
         const pair = span("model-rate", "");
         pair.append(span("model-input", "In"), span("model-output", "Out"));
         heading.append(pair);
       }
-      by("modelColumns").replaceChildren(identity, heading, span("model-context", "Usable input"));
+      by("modelColumns").replaceChildren(identity, heading, span("model-context", "Usable input tokens"));
     }
     const rows = visible.map((model, index) => rowFor(model, ranks.has(model.id), rates[index], sharedCurrency));
     list.replaceChildren(...rows);
@@ -601,7 +602,7 @@ function modelPicker(by, post, onSelect, desktop) {
       sampleOnly=false;updateFilters();render();by("modelLimitHeading").focus();
     };
     by("sampleInput").oninput=by("sampleOutput").oninput=()=>render();
-    by("modelKeys").textContent="↓ from filters opens the first result · ↑ ↓ browse · Enter selects · Esc closes";
+    by("modelKeys").textContent="Tab to a model for limits · ↑ ↓ browse · Enter selects · Esc closes";
   }
   dialog.onkeydown = event => {
     if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

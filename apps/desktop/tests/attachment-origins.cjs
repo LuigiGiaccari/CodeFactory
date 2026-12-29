@@ -78,12 +78,13 @@ async function verify({app,page,root,calls,waitIdle}) {
     return button.ariaDescription.includes(part.title) && getComputedStyle(part,"::before").width!=="auto";
   }),"The token share has a separate bar and a named denominator");
   assert.ok(await page.locator(".attachment-folder").count()>=2);
-  assert.equal(await page.locator("#draftFileCost").textContent(),"· ≈"+total.toLocaleString()+" tokens");
-  assert.ok(await page.locator("#draftFileNames").isHidden());
+  assert.equal(await page.locator("#draftFileCost").textContent(),"· ≈"+total.toLocaleString()+" file tokens");
+  const dominates=Math.max(...costs)>total/2;
+  const expectedShare=dominates ? await share.getAttribute("title") : "";
+  assert.equal(await page.locator("#draftFileOthers").textContent(),expectedShare);
   const largest=await share.evaluate(part=>part.closest(".attachment-chip").querySelector(".attachment-open").dataset.hint);
   await page.locator("#draftItemsToggle").click();
-  const dominates=Math.max(...costs)>total/2;
-  assert.equal(await page.locator("#draftFileOthers").textContent(),dominates ? Math.round(100*Math.max(...costs)/total)+"%" : "");
+  assert.equal(await page.locator("#draftFileOthers").textContent(),expectedShare);
   assert.equal(await page.locator("#draftFileNames").textContent(),dominates ? names.find(name=>largest.includes(name)) : "");
   await page.locator("#draftItemsToggle").click();
   await page.locator("#openInsights").click();

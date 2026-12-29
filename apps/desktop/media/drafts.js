@@ -1441,7 +1441,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
         const drafts=await api.listDrafts([...new Set([...localKeys(),...edits.map(item=>item.key)])],true,{needle,words:false});
         if (!findTab.offsetWidth || dialog.open || findTab.textContent!==label) return;
         const seen=new Set();
-        let count=0,fileHits=0;
+        let count=0,fileHits=0,excerpt="";
         for (const row of drafts) {
           if (row.remote && row.edit) {count++;continue;}
           const local=row.remote ? row : localDraft(row.key);
@@ -1452,10 +1452,25 @@ function createDraftBrowser(by,api,storage,showComposer) {
           const revision=local.revision || row.revision;
           if (revision && seen.has(revision)) continue;
           if (revision) seen.add(revision);
+          const hit=body.toLowerCase().indexOf(needle);
+          if (!excerpt && hit>=0 && !row.title?.toLowerCase().includes(needle)) {
+            const from=Math.max(0,hit-24), to=hit+needle.length+38;
+            excerpt=(from ? "…" : "")+body.slice(from,to)+(to<body.length ? "…" : "");
+          }
           if (files.some(file=>[file.name,file.path].some(name=>name?.toLowerCase().includes(needle)))) fileHits++;
           count++;
         }
+        if (!count) {
+          findTab.hidden=true;
+          by("tabEmpty").firstElementChild.textContent="No matches in tab titles or drafts.";
+          return;
+        }
         findTab.textContent=(fileHits ? label.replace("draft text","drafts")+" · "+fileHits+(fileHits===1 ? " filename match" : " filename matches") : label)+" ("+count+")";
+        if (excerpt) {
+          const preview=document.createElement("small");
+          appendSearchHighlights(preview,excerpt,term);
+          findTab.append(preview);
+        }
       } catch { /* Leave the explicit search available if another tab closed. */ }
     },220);
   });

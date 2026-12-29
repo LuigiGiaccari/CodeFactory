@@ -642,7 +642,7 @@ async function main() {
     const presetCheck=async expected=>{
       const selected=await page.locator("#permissionReset, #permissionCount, .permission-master").evaluateAll(nodes=>
         nodes.filter(el=>getComputedStyle(el,"::before").borderRightWidth==="2px").map(el=>el.id || el.className));
-      assert.deepEqual(selected,[expected]);
+      assert.deepEqual(selected,expected ? [expected] : []);
     };
     await page.locator("#permissionFull").check();
     await presetCheck("permission-master");
@@ -651,7 +651,10 @@ async function main() {
     const autos=page.locator("#permissionFields .permission-row").getByRole("radio",{name:"Auto"});
     for (let i=0;i<4;i++) {
       await autos.nth(i).check();
-      await presetCheck("permissionCount");
+      await presetCheck(null);
+      assert.match(await page.locator("#permissionCount").innerText(),new RegExp((i+1)+" automatic"));
+      assert.equal(await page.locator("#permissionFields .permission-row").evaluateAll(rows=>
+        rows.filter(row=>getComputedStyle(row).boxShadow!=="none").length),i+1);
     }
     await page.locator("#dismissPermissions").click();
     if (await page.locator("#discardPermissions").isVisible()) await page.locator("#discardPermissions").click();

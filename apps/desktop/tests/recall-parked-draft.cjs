@@ -129,6 +129,15 @@ module.exports=async function verifyParkedDraft(executablePath) {
     assert.match(await page.locator("#historyHeading").textContent(),/^Original exchange · #\d+$/);
     assert.ok(await page.locator("#promptHistoryDialog .checkout-heading #exchangeInChat").isVisible());
     assert.equal(await page.locator("#exchangePrompt").textContent(),history);
+    assert.ok(await page.locator(".exchange-reply-heading button").evaluateAll(buttons=>{
+      const [question,reply]=buttons.map(button=>button.getBoundingClientRect());
+      return buttons.length===2 && buttons.every(button=>button.querySelector('use[href="#cf-icon-copy"]')) &&
+        question.height===reply.height && question.right===reply.right;
+    }),"The two copy controls align and use the same icon");
+    assert.equal(await captureCopy(app,async()=>{
+      await page.locator("#exchangeCopyPrompt").click();
+      await page.locator("#exchangeCopyPrompt").filter({hasText:"Copied"}).waitFor();
+    }),history);
     assert.ok(await page.locator("#exchangeQuote").evaluate(button=>{
       const bounds=id=>document.getElementById(id).getBoundingClientRect();
       const rect=button.getBoundingClientRect();

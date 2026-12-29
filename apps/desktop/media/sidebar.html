@@ -6,9 +6,9 @@
   <symbol id="cf-icon-layers" viewBox="0 0 20 20"><path d="M2 6 10 2l8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4"/></symbol>
   <symbol id="cf-icon-projects" viewBox="0 0 20 20"><path d="M3 6V3.5h5.2l1.6 2h6.7v2 M2.5 7.5h5l1.7 2h8.3v7h-15z"/></symbol>
   <symbol id="cf-icon-file-tree" viewBox="0 0 20 20"><path d="M4 3v11.5h5 M4 6h5"/><rect x="10" y="3.5" width="6.5" height="5" rx="1"/><rect x="10" y="12" width="6.5" height="5" rx="1"/></symbol>
-  <symbol id="cf-icon-files-right" viewBox="0 0 20 20"><path d="M13.5 2.5H18v15h-4.5 M2 4v10h4 M2 6h4"/><rect x="6" y="4" width="5" height="4" rx=".7"/><rect x="6" y="12" width="5" height="4" rx=".7"/></symbol>
-  <symbol id="cf-icon-browser-right" viewBox="0 0 20 20"><path d="M13.5 2.5H18v15h-4.5 M1.5 10h10 M6.5 5c-2.6 2.5-2.6 7.5 0 10 2.6-2.5 2.6-7.5 0-10Z"/><circle cx="6.5" cy="10" r="5.2"/></symbol>
-  <symbol id="cf-icon-diff" viewBox="0 0 20 20"><path d="M4 2.5h8l4 4v11H4z M12 2.5v4h4 M7 9h5 M9.5 6.5v5 M7 14h5"/></symbol>
+  <symbol id="cf-icon-files-right" viewBox="0 0 20 20"><path d="M2 5a1 1 0 0 1 1-1h5l2 2h7a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1Z M2 8.5h16"/></symbol>
+  <symbol id="cf-icon-browser-right" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.3" ry="8"/><path d="M2 10h16"/></symbol>
+  <symbol id="cf-icon-diff" viewBox="0 0 20 20"><path d="M3 2.5h10l4 4v11H3z M13 2.5v4h4 M6.5 8h5 M9 5.5v5 M6.5 13.5h7"/></symbol>
   <symbol id="cf-icon-staged" viewBox="0 0 20 20"><path d="M4 2.5h8l4 4v11H4z M12 2.5v4h4 M7 10h6 M7 13h4"/></symbol>
   <symbol id="cf-icon-paperclip" viewBox="0 0 20 20"><path d="m17.5 9.5-7.2 7.2a5 5 0 0 1-7.1-7.1l7.1-7.1A3.35 3.35 0 0 1 15 7.2l-7.1 7.1a1.7 1.7 0 0 1-2.4-2.4l6.6-6.6"/></symbol>
   <symbol id="cf-icon-terminal" viewBox="0 0 20 20"><rect x="2" y="3.5" width="16" height="13" rx="2"/><path d="m5.5 7 3 3-3 3 M11 13h3"/></symbol>
@@ -122,6 +122,7 @@
           <button id="saveMessageSearch" class="side-small" type="button" aria-label="Save message search" aria-haspopup="dialog">Save search…</button>
           <button id="saveTitleSearch" class="side-small" type="button" aria-label="Save title search" aria-haspopup="dialog">Save search…</button>
           <button type="button" class="side-small" id="sideResetFilters" hidden>Clear filters</button>
+          <button type="button" class="side-small" id="sideFiltersDone">Done</button>
         </div>
       </div>
       <div id="sideAppliedFilters" class="side-search-applied" role="group" aria-label="Applied chat filters">
@@ -144,8 +145,8 @@
       <p id="sideSessionEmpty" class="side-muted" role="status" hidden></p>
       <button id="sideSearchEither" type="button" class="side-small" hidden></button>
       <button id="sideSearchWork" type="button" class="side-small" hidden></button>
-      <button id="sideCheckArchive" type="button" class="side-small" hidden>Count archive matches only</button>
-      <button id="sideIncludeArchived" type="button" class="side-small" hidden>Search active and archived chats</button>
+      <button id="sideIncludeArchived" type="button" class="side-small" hidden>Include archived chats</button>
+      <button id="sideCheckArchive" type="button" class="side-small" hidden>Count archived matches</button>
       <button id="sideTryWords" type="button" class="side-small" hidden>Try all words in titles</button>
     </div>
     <div id="sideHierarchy">
@@ -169,6 +170,7 @@
           </select>
           <button type="button" class="side-small" id="sideNextDecision" aria-description="Focus the next chat waiting for an approval or an answer. You decide how to respond.">Next decision</button>
           <button type="button" class="side-small" id="startReview" hidden></button>
+          <div id="reviewSubject" hidden>Reviewing · <strong></strong></div>
           <button type="button" class="side-small" id="skipReview" hidden>Skip</button>
           <button type="button" class="side-small" id="sideReviewNext" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reviewed"/></svg>Mark reviewed &amp; next<svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
         </div>
@@ -196,7 +198,7 @@
         <ul id="sidePinnedList" class="side-session-list" aria-label="Pinned conversations"></ul>
         <ul id="sideScopedPins" class="side-session-list" aria-label="Pinned chats from other folders"></ul>
       </details>
-      <details class="side-library-section" id="sideLibrary" open>
+      <details class="side-library-section" id="sideLibrary">
       <summary>Library</summary>
       <details class="side-library-section" id="workspaceFilters">
         <summary>Saved filters</summary>
@@ -222,12 +224,13 @@
           <button id="showProjectWatches" type="button" class="side-small" aria-controls="projectWatches" aria-expanded="false" aria-label="Watched pull requests" title="Watched pull requests"><svg class="ui-icon" aria-hidden="true"><use href="#cf-icon-branch"/></svg></button>
         </div>
         <div id="projectRowMenu" class="workbench-menu" popover role="menu" aria-label="Project actions">
-          <button type="button" role="menuitem" data-command="open">Open project</button>
-          <button type="button" role="menuitem" data-command="chat">New chat</button>
-          <button type="button" role="menuitem" data-command="multi">New chat with multiple folders…</button>
-          <button type="button" role="menuitem" data-command="search">Search project chats…</button>
-          <button type="button" role="menuitem" data-command="folders">Folders…</button>
-          <button type="button" role="menuitem" data-command="rename">Rename project…</button>
+          <strong id="projectMenuName" aria-hidden="true"></strong>
+          <button type="button" role="menuitem" data-command="open"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder-open"/></svg>Open project</button>
+          <button type="button" role="menuitem" data-command="search"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>Search project chats…</button>
+          <button type="button" role="menuitem" data-command="chat"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-new-chat"/></svg>New chat</button>
+          <button type="button" role="menuitem" data-command="multi"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-conversations"/></svg>New chat with multiple folders…</button>
+          <button type="button" role="menuitem" data-command="folders"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg>Folders…</button>
+          <button type="button" role="menuitem" data-command="rename"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-rename"/></svg>Rename project…</button>
         </div>
         <section id="projectContents" aria-labelledby="projectDetailTitle" hidden>
           <div class="project-detail-heading">
@@ -262,12 +265,14 @@
                 <select id="projectSearchScope"><option value="">All project folders</option></select>
               </div>
               <div class="project-search-options">
+                <label for="projectMatchIn">Match</label>
                 <select id="projectMatchIn" aria-label="Match in project" hidden>
                   <option value="all">Everything</option><option value="title">Titles</option>
                   <option value="user">My prompts</option><option value="assistant">Replies</option>
                   <option value="turn">Same turn</option>
                   <option value="work">Recorded commands</option>
                 </select>
+                <label for="projectChatSource">Source</label>
                 <select id="projectChatSource" aria-label="Project conversation source" hidden><option value="active">Active</option><option value="archived">Archived</option></select>
                 <label><input id="projectWholeWord" type="checkbox"> Whole word</label>
                 <label title="Match every word within one title or message, in any order"><input id="projectAllWords" type="checkbox"> All words</label>
@@ -588,8 +593,8 @@
         </div>
       </div>
       <div class="diff-match-controls">
-        <label><input id="projectDiffCase" type="checkbox" aria-label="Match case"><span title="Match case">Aa</span></label>
-        <label><input id="projectDiffWord" type="checkbox" aria-label="Whole word"><span title="Whole word">Word</span></label>
+        <label class="diff-toggle" title="Match case"><input id="projectDiffCase" type="checkbox" aria-label="Match case"><b aria-hidden="true">Aa</b></label>
+        <label class="diff-toggle" title="Whole word"><input id="projectDiffWord" type="checkbox" aria-label="Whole word"><b aria-hidden="true">Whole word</b></label>
         <label id="projectDiffMatchedLabel" hidden><input type="checkbox" id="projectDiffMatchedOnly"> Matching patches only</label>
         <button id="projectShowAllPatches" type="button" class="side-small" hidden>Show all patches</button>
       </div>
@@ -704,6 +709,7 @@
         </form>
         <p id="sideRangeHelp" class="side-muted" role="status"></p>
       </details>
+      <span class="reader-edits-label">Changes in this file</span>
       <span class="reader-key" data-kind="staged">Staged</span>
       <span class="reader-key" data-kind="unstaged">Unstaged</span>
       </div>
@@ -791,6 +797,7 @@
 <dialog id="multiFolderDialog" aria-labelledby="multiFolderTitle"><form method="dialog">
   <h2 id="multiFolderTitle">New multi-folder chat</h2>
   <div class="scope-body">
+    <small id="projectSharedParent" class="scope-parent" hidden></small>
     <div class="scope-primary">
       <label for="projectPrimary">Writable folder for edits and commands</label>
       <select id="projectPrimary" aria-describedby="projectPrimaryParent"></select>
@@ -895,7 +902,7 @@
     <button id="fileTextPreview" type="button" aria-controls="fileTextExcerpts" aria-expanded="false" title="Read the full excerpts before attaching them">Preview excerpts</button>
     <button id="fileTextEarlier" type="button" hidden>Review earlier selections</button>
     <button id="fileTextVisible" type="button" hidden>Add visible only</button>
-    <button id="fileTextAdd" type="button" title="Attach these lines to the current draft without sending (Ctrl+Enter)">Add excerpts</button>
+    <button id="fileTextAdd" type="button" aria-keyshortcuts="Control+Enter" title="Attach these lines to the current draft without sending (Ctrl+Enter)">Add excerpts</button>
     <p id="fileTextBatchNotice" role="alert"></p>
     <button id="fileTextChanges" type="button" hidden></button>
     <button id="fileTextRetry" type="button" title="Repeat the search and keep unchanged selections" hidden>Refresh results</button>
@@ -999,6 +1006,7 @@
   <section id="quickOpenPreview" hidden aria-label="File preview">
     <div class="quick-preview-heading">
       <div id="quickOpenPreviewPath" tabindex="0"></div>
+      <span id="quickOpenEndpoints" hidden></span>
       <div id="quickOpenPreviewStatus" role="status"></div>
       <button id="quickOpenWrap" type="button" class="side-small" aria-pressed="true" aria-controls="quickOpenPreviewText" title="Wrap long lines in this preview">Wrap</button>
       <div id="quickOpenRangeActions" hidden>
@@ -1056,8 +1064,8 @@
       <option value="added">Added</option><option value="removed">Removed</option>
     </select>
     <button id="diffJumpReuse" type="button" class="side-small" hidden>Use current search</button>
-    <label><input id="diffJumpCase" type="checkbox">Match case</label>
-    <label><input id="diffJumpWord" type="checkbox">Whole word</label>
+    <label class="diff-toggle" title="Match case"><input id="diffJumpCase" type="checkbox" aria-label="Match case"><b aria-hidden="true">Aa</b></label>
+    <label class="diff-toggle" title="Whole word"><input id="diffJumpWord" type="checkbox" aria-label="Whole word"><b aria-hidden="true">Word</b></label>
   </div>
   <p id="diffJumpCount" role="status" class="side-muted"></p>
   <div id="diffJumpResults" role="group" aria-label="Changes in this patch"></div>
@@ -1368,7 +1376,7 @@
 </dialog>
 <dialog id="workspaceSchedulesDialog" aria-labelledby="workspaceSchedulesHeading">
   <div class="side-heading"><h2 id="workspaceSchedulesHeading">Scheduled follow-ups</h2>
-    <label class="agenda-view"><span id="scheduleZone"></span>View
+    <label class="agenda-view">View
     <select id="workspaceScheduleFilter" aria-label="Show scheduled follow-ups" aria-controls="workspaceScheduleList">
       <option value="all">All</option><option value="overdue">Overdue</option><option value="attention">Needs attention</option>
     </select></label>

@@ -113,7 +113,9 @@ module.exports=async function usageEditsAndProjectScope(executablePath) {
     assert.equal(await primary.inputValue(),folders[0]);
     assert.deepEqual(await primary.locator("option").evaluateAll(options=>options.map(o=>o.value)),folders);
     assert.deepEqual(await primary.locator("option").allTextContents(),folders.map(folder=>path.basename(folder)));
-    assert.equal(await dialog.locator("#projectPrimaryParent").textContent(),path.dirname(folders[0]));
+    assert.equal(await dialog.locator("#projectSharedParent").textContent(),path.dirname(folders[0]));
+    assert.equal(await dialog.locator("#projectPrimaryParent").isVisible(),false);
+    assert.match(await dialog.locator("#projectScopeCount").textContent(),/Select at least one additional/);
     assert.ok(await start.isDisabled());
     await dialog.getByLabel(folders[1],{exact:true}).check();
     await dialog.getByLabel(folders[2],{exact:true}).check();

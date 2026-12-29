@@ -68,6 +68,8 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   }
   await page.locator("#sideConversations").click();
   await page.getByText("One saved conversation could not be read.",{exact:true}).waitFor();
+  const sectionLibrary=page.locator("#sideLibrary");
+  if (!await sectionLibrary.evaluate(node=>node.open)) await sectionLibrary.locator(":scope > summary").click();
   await page.getByRole("button",{name:"Create custom section"}).click();
   await page.getByLabel("Section name",{exact:true}).fill("Release queue");
   await page.locator("#sideNameSave").click();

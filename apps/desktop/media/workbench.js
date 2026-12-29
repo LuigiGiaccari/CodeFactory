@@ -361,11 +361,11 @@ function draftItemDisclosure(by) {
     if (count.textContent !== label) count.textContent = label;
     // A name earns space in the summary only when a single file accounts
     // for a majority of all estimated file tokens.
-    const names = grouped && files===total && !pastes && !expanded ? items.map(item=>item.name) : [];
+    const names = grouped && files===total && !pastes ? items.map(item=>item.name) : [];
     const largest=names.length && items.find(item=>item.id===largestId);
     by("draftFileNames").textContent=largest?.name || "";
-    by("draftFileOthers").textContent=largest ? largestShare : "";
-    toggle.setAttribute("aria-describedby",expanded ? "draftFileCost" : "draftFileCost draftFileNames draftFileOthers");
+    by("draftFileOthers").textContent=largest ? largestShare+" of file tokens" : "";
+    toggle.setAttribute("aria-describedby","draftFileCost draftFileNames draftFileOthers");
     toggle.title = [label,...names].join("\n");
     if (!grouped && document.activeElement===toggle) by("prompt").focus();
     toggle.hidden = !grouped;
@@ -1410,7 +1410,7 @@ function createAttachmentChips(by, post, review) {
       }
       const text=by("draftFileCost");
       const complete=known===list.childElementCount;
-      text.textContent=complete && largest ? "· ≈"+total.toLocaleString()+" tokens" : "";
+      text.textContent=complete && largest ? "· ≈"+total.toLocaleString()+" file tokens" : "";
       if (total && known>1) {
         const cost=largest.querySelector(".attachment-tokens");
         const share=Math.round(100*max/total)+"%";
@@ -1668,7 +1668,12 @@ function setupWorkflowDialogs(by) {
   chatJobs.prepend(chatJobs.querySelector("[role=status]"));
   chatJobs.append(launch);
   const location=jobs.querySelector(".job-location"), folder=location.querySelector(".job-folder");
-  by("jobCommand").placeholder="Enter a program";
+  const jobHeading=document.createElement("h3");
+  jobHeading.textContent="New job";
+  launch.prepend(jobHeading);
+  by("jobCommand").placeholder="e.g. node";
+  by("jobCommand").setAttribute("aria-required","true");
+  by("jobCommand").closest("label").firstChild.textContent="Program (required) ";
   location.prepend(by("jobCommand").closest("label"),by("addJobArg"),by("jobArgs"));
   by("jobFolder").setAttribute("aria-describedby","jobFolderError");
   folder.append(by("jobFolder").closest("label"),by("jobBrowseFolder"));
@@ -1744,7 +1749,7 @@ function setupWorkflowDialogs(by) {
   by("rulesPath").autofocus=true;
   by("rulesPath").closest("label").firstChild.textContent="Path ";
   by("rulesPath").placeholder="e.g. src/main.js";
-  rules.querySelector(".rule-lookup").append(by("rulesPath").closest("label"),by("lookupRules"));
+  rules.querySelector(".rule-lookup").append(by("rulesPath").closest("label"),by("lookupRules"),by("ruleRecent"),by("rulePin"));
   const tools=by("ruleTools"), heading=rules.querySelector("h3");
   const find=document.createElement("details"), summary=document.createElement("summary");
   summary.textContent="Find in instructions";
@@ -1855,7 +1860,10 @@ function setupPermissionLayout(by) {
   allowance.id="gitReviewAllowance";
   allowance.setAttribute("aria-label","Estimated input token use");
   allowance.hidden=true;
-  by("gitReviewLimits").append(allowance,bounds);
+  const used=document.createElement("span");
+  used.id="gitReviewUsed";
+  used.hidden=true;
+  by("gitReviewLimits").append(used,allowance,by("gitReviewIncluded"),bounds);
   const reviewBar=document.createElement("div");
   reviewBar.className="git-review-runbar";
   const batchScope=document.createElement("small");
@@ -1878,6 +1886,7 @@ function setupPermissionLayout(by) {
   resourceHeader.append(resourceTitle,resourceClose);
   const columns = by("resourceFields").querySelector(".resource-columns");
   const [name,inChat] = columns.children;
+  inChat.id="resourcePolicy";
   const totals = resourceLayout.querySelector(".resource-totals"), bulk = by("resourceFields").querySelector(".resource-bulk");
   bulk.before(totals);
   const workspace=totals.querySelector(".resource-bulk");
@@ -1954,8 +1963,20 @@ function setupPermissionLayout(by) {
   favorites.setAttribute("aria-description","Show only models saved to Favorites.");
   restrictions.append(favorites,by("modelFitFilter"),modelLayout.querySelector("#modelReplyFilter"),modelLayout.querySelector("#modelSampleFilter"));
   by("modelFilters").append(restrictions);
-  filterRow.append(by("modelFilters"),modelDialog.querySelector(".model-results"));
-  filterRow.after(modelLayout.querySelector("#modelLimits"),modelLayout.querySelector("#resetSample"),routing);
+  const modelResults=modelDialog.querySelector(".model-results");
+  const limitRow=document.createElement("div"), limits=modelLayout.querySelector("#modelLimits");
+  limitRow.className="model-limit-row";
+  limitRow.append(limits);
+  filterRow.append(by("modelFilters"),modelResults);
+  filterRow.after(limitRow,modelLayout.querySelector("#resetSample"),routing);
+  // Only a short, passive count can share the summary. Leave Clear filters in tab order.
+  const fitCount=new ResizeObserver(()=>{
+    const short=by("modelClearFilters").hidden && !limits.hidden && modelResults.offsetWidth<100;
+    const wrap=by("modelFilters").offsetWidth+modelResults.offsetWidth+12>filterRow.clientWidth;
+    const home=short && wrap ? limitRow : filterRow;
+    if (modelResults.parentNode!==home) home.append(modelResults);
+  });
+  for (const el of [by("modelFilters"),filterRow,modelResults,limits]) fitCount.observe(el);
   by("modelList").after(modelLayout.querySelector("#modelCapacityDetail"));
   by("closeModels").before(by("modelAutomatic"));
   const draftFields=document.createElement("div");
@@ -1984,9 +2005,10 @@ function setupPermissionLayout(by) {
   inbox.setAttribute("aria-pressed","true");
   sent.setAttribute("aria-pressed","false");
   mailbox.append(inbox,sent);
-  inboxTitle.replaceWith(mailbox,subject);
+  inboxTitle.replaceWith(mailbox);
+  mailDialog.querySelector(".mail-heading").append(subject);
   const syncInbox=()=>{
-    subject.title=subject.textContent=by("conversationTitle").textContent;
+    subject.title=subject.textContent="For "+by("conversationTitle").textContent;
     subject.tabIndex=0;
   };
   new MutationObserver(syncInbox).observe(by("conversationTitle"),{childList:true,subtree:true,characterData:true});
@@ -2002,7 +2024,8 @@ function setupPermissionLayout(by) {
   const mcpHelp=by("mcpOverview").querySelector(".mcp-help");
   const profile=document.createElement("small");
   profile.id="mcpProfile";
-  by("mcpHeading").append(profile);
+  profile.tabIndex=0;
+  by("mcpOverview").before(profile);
   mcpHelp.before(by("mcpEmpty"));
   mcpHelp.textContent="Act can use enabled servers in chats with this profile.";
   for (const id of ["adoName","adoCollection","adoPatEnv","adoVersion"]) {
@@ -2014,8 +2037,9 @@ function setupPermissionLayout(by) {
   }
   const patHint=document.createElement("small");
   patHint.id="adoVariableHelp";
-  patHint.textContent="Variable name only. Never enter the token.";
-  by("adoPatEnv").after(patHint);
+  patHint.textContent="Never paste a token here.";
+  by("adoPatEnv").previousElementSibling.textContent="Environment variable name";
+  by("adoPatEnv").placeholder="e.g. AZURE_DEVOPS_PAT";
   by("adoPatEnv").setAttribute("aria-describedby","adoVariableHelp adoTokenHint");
   by("adoName").setAttribute("aria-describedby","adoNameHint");
   by("adoCollection").setAttribute("aria-describedby","adoCollectionHint");
@@ -2045,6 +2069,7 @@ function setupPermissionLayout(by) {
     field.after(error);
     field.setAttribute("aria-describedby",[(field.getAttribute("aria-describedby") || ""),error.id].join(" ").trim());
   }
+  by("adoPatEnv").previousElementSibling.append(patHint);
   save.setAttribute("aria-describedby",needed.id);
   by("adoDefaults").open=false;
   by("adoDefaults").addEventListener("invalid",()=>{by("adoDefaults").open=true;},true);
@@ -2136,6 +2161,13 @@ function setupPermissionLayout(by) {
     });
   }
   let exportScroll;
+  by("callExportScope").setAttribute("aria-labelledby","exportScopeHeading");
+  by("closeCallExport").onclick=()=>{
+    closeInlineExport();
+    if (exportOptions.matches(":popover-open")) exportOptions.hidePopover();
+    exportToggle.focus();
+    exportToggle.scrollIntoView({block:"nearest"});
+  };
   function closeInlineExport() {
     if (!exportOptions.hasAttribute("data-inline")) return;
     exportOptions.removeAttribute("data-inline");
@@ -2520,6 +2552,10 @@ function setupPermissionLayout(by) {
     if (message.type === "ready") {
       const firstMessage = !message.sessionId;
       by("composer").closest("main").classList.toggle("new-conversation",firstMessage);
+      // Keep Tab, regenerate and draft handlers on the same live controls.
+      const suggestions=by("suggestionRow"), host=by(firstMessage ? "composer" : "starter");
+      if (suggestions.parentElement!==host)
+        host.moveBefore(suggestions,firstMessage ? host.querySelector(".composer-actions") : null);
       by("useFollowup").setAttribute("aria-label",firstMessage ? "Use suggested first message in draft" : "Use suggested follow-up in draft");
     }
     if (message.type !== "desktopSetup") return;
@@ -2546,8 +2582,10 @@ function setupPermissionLayout(by) {
     by("settingsProfile").textContent = message.profileName || "No profile selected";
     by("settingsProfile").title = message.profileName || "";
     // Only the profile filename belongs in this heading. Never echo paths or URLs.
-    const safeProfile=/^[\p{L}\p{N} _.()-]{1,100}$/u.test(message.profileName || "");
-    by("mcpProfile").textContent=safeProfile ? " · "+message.profileName : "";
+    const safeProfile=/^[\p{L}\p{N} _.()-]{1,255}$/u.test(message.profileName || "");
+    const profile=by("mcpProfile");
+    profile.hidden=!safeProfile;
+    profile.title=profile.textContent=safeProfile ? "Profile · "+message.profileName : "";
     const workspaceMemory = settings.querySelector('[data-settings-file="workspace"]');
     workspaceMemory.disabled = !message.activePath || !message.profileName;
     const path = message.activePath || "Choose a workspace";
@@ -2992,6 +3030,7 @@ function setupPermissionLayout(by) {
       switcher.close();
       document.dispatchEvent(new CustomEvent("review-matching-tabs",{detail:reviewable.map(({tab})=>tab)}));
     };
+    const highlightTerms=terms[0] ? new RegExp(terms.map(term=>RegExp.escape(term)).join("|"),"giu") : "";
     const prefixes = conversationTitlePrefixes(matches.map(({tab})=>tab.title));
     let lastContext, lastPrefix;
     for (const [index,{tab,current,remote,state,status,scope,context,eligibility,parked,number}] of matches.entries()) {
@@ -3019,7 +3058,7 @@ function setupPermissionLayout(by) {
       if (prefix && !continuesGroup) {
         const heading = document.createElement("span");
         heading.className = "tab-group-title";
-        heading.textContent = prefix.replace(/[\s/\\:._–—-]+$/u,"") || prefix;
+        appendSearchHighlights(heading,prefix.replace(/[\s/\\:._–—-]+$/u,"") || prefix,highlightTerms);
         item.append(heading);
       }
       if (prefix) item.className="tab-prefix-member";
@@ -3027,7 +3066,7 @@ function setupPermissionLayout(by) {
       lastPrefix = prefix;
       const row = document.createElement("span"), label = document.createElement("strong");
       row.className = "tab-choice-row";
-      label.textContent = tab.title.slice(prefix.length);
+      appendSearchHighlights(label,tab.title.slice(prefix.length),highlightTerms);
       const read = state.symbol === "complete" && !tab.reviewed && !state.unread;
       const position=document.createElement("span");
       position.className="tab-choice-number";
@@ -3080,7 +3119,7 @@ function setupPermissionLayout(by) {
         firstClosed = false;
       }
       const label = document.createElement("strong"), context = document.createElement("small");
-      label.textContent = tab.title;
+      appendSearchHighlights(label,tab.title,highlightTerms);
       context.textContent = location;
       row.className = "tab-choice-row";
       row.append(label,sidebarGlyph("icon-restart"),context);
@@ -3091,7 +3130,11 @@ function setupPermissionLayout(by) {
       };
       choices.append(item);
     }
-    document.getElementById("tabEmpty").hidden = !!choices.childElementCount;
+    const empty=document.getElementById("tabEmpty"), clear=document.getElementById("clearTabQuery");
+    empty.hidden=!!choices.childElementCount;
+    empty.firstElementChild.textContent="No matching tabs.";
+    clear.hidden=!query.value.trim();
+    clear.onclick=()=>{query.value="";renderChoices();query.focus();};
     const findDrafts=document.getElementById("findTabDrafts");
     findDrafts.hidden=!query.value.trim() || windows.value==="other" || windows.value==="closed";
     findDrafts.textContent="Search draft text for “"+query.value.trim()+"”";
@@ -3254,6 +3297,7 @@ function setupPermissionLayout(by) {
     header.classList.remove("tab-names-chat");
     overflow.replaceChildren();
     showTabs.removeAttribute("aria-description");
+    if (showTabs.dataset.tabHint) showTabs.title=showTabs.dataset.tabHint;
     groups.forEach(group=>group.hidden=false);
     if (!current || !strip.clientWidth) return;
     // Keep a contiguous set around the selected conversation. Let flex layout
@@ -3264,12 +3308,15 @@ function setupPermissionLayout(by) {
       const group=groups[active-start>end-active ? start++ : end--];
       if (group.contains(document.activeElement)) showTabs.focus({preventScroll:true});
       group.hidden=true;
-      const tab=localTabs.find(item=>String(item.id)===group.dataset.id);
-      if (tab && needsReview(tab)) reviews++;
+      if (group.querySelector(".review-marker")) reviews++;
       overflow.replaceChildren(stack,String(++hidden));
       if (reviews) overflow.append(pendingEye);
     }
-    if (hidden) showTabs.setAttribute("aria-description",hidden+" hidden tabs · "+reviews+" need review");
+    if (hidden) {
+      const breakdown=hidden+(hidden===1 ? " hidden tab" : " hidden tabs")+" · "+reviews+" need"+(reviews===1 ? "s" : "")+" review";
+      showTabs.setAttribute("aria-description",breakdown);
+      showTabs.title=breakdown+" · "+showTabs.dataset.tabHint;
+    }
     const label=current.querySelector(".tab-title");
     const full=[...label.children].every(part=>!part.textContent || fitCaption(part));
     header.classList.toggle("tab-names-chat",groups.length>1 && full && label.scrollWidth<=label.clientWidth);
@@ -3461,7 +3508,7 @@ function setupPermissionLayout(by) {
     reopen.hidden = !recentTabs.length;
     reopen.title = recentTabs.length ? "Reopen "+recentTabs[0].title : "";
     showTabs.hidden = tabs.length + otherTabs.length < 2 && reopen.hidden;
-    showTabs.title = "Search open and recently closed tabs (Ctrl+Shift+A) · " + (reopen.hidden ?
+    showTabs.dataset.tabHint = "Search open and recently closed tabs (Ctrl+Shift+A) · " + (reopen.hidden ?
       "Switch with Ctrl+Tab or Ctrl+Shift+Tab" : "Reopen closed chat (Ctrl+Shift+T)");
     if (switcher.open) renderChoices();
     if (finished.open) renderFinished();
