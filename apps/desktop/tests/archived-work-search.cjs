@@ -291,8 +291,9 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await reader.getByText("Archived entry 111",{exact:true}).waitFor();
     await reader.press("Escape");
     assert.deepEqual(await listSessions(projectHome,workspace),[]);
+    if (await scope.isHidden()) await filters.click();
     await scope.selectOption("archived");
-    await filters.click();
+    await page.locator("#sideFiltersDone").click();
     assert.ok(await scope.isHidden());
     await page.getByRole("button",{name:"Remove Archived chats filter"}).waitFor();
     await page.getByRole("button",{name:"Remove Titles filter"}).waitFor();

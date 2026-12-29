@@ -2012,6 +2012,7 @@ test("desktop separates the next-request share from exact input and conversation
   report({estimatedTokens:1845,inputLimit:64000});
   assert.equal(summary.textContent,"~3%");
   assert.equal(ui.get("composerContextGauge").hidden,false);
+  assert.equal(button.dataset.tokenCount,"false");
   const fill=ui.get("composerContextFill");
   assert.equal(parseFloat(fill["stroke-dasharray"]),1845/64000*100);
   assert.match(button["aria-label"],/~3% of context.*View conversation usage/);
@@ -2032,6 +2033,7 @@ test("desktop separates the next-request share from exact input and conversation
   assert.match(button["aria-description"],/Includes attached files/);
   assert.equal(ui.get("composerContextGauge").hidden,true);
   assert.equal(summary.textContent,"~1,200 tokens");
+  assert.equal(button.dataset.tokenCount,"true");
   assert.match(ui.get("insightContext").textContent,/limit unknown/);
   report({estimatedTokens:1200,inputLimit:1000});
   assert.equal(button.dataset.includesFiles,"false");
@@ -2042,6 +2044,7 @@ test("desktop separates the next-request share from exact input and conversation
   assert.match(button["aria-label"],/Over context limit/);
   report({unavailable:true});
   assert.equal(summary.textContent,"Context —");
+  assert.equal(button.dataset.tokenCount,"false");
   assert.match(button["aria-label"],/Unavailable.*View conversation usage/);
   assert.equal(button.dataset.overBudget,"false");
 });

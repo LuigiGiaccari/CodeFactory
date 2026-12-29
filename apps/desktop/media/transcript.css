@@ -832,8 +832,8 @@
 #chat .job-target span { min-width:0; text-overflow:ellipsis; overflow:hidden }
 /* Drop shared ancestors first, retaining the distinguishing folder and leaf.
    The LTR isolate preserves the literal order of path separators. */
-#chat .job-target span:first-child { flex-shrink:10000; color:var(--secondary) }
-#chat .job-target span:first-child:has(bdi:not(:empty)) { min-width:1ch }
+#chat .job-target span:first-child { flex-shrink:10000; color:var(--secondary); direction:rtl; text-align:left }
+#chat .job-target span:first-child:has(bdi:not(:empty)) { min-width:2ch }
 #chat .job-target span:nth-child(2) { flex-shrink:0; max-width:100% }
 #chat .job-target span:last-child { direction:rtl; text-align:left }
 #chat .turn-job-detail:not([hidden]) {
@@ -851,8 +851,16 @@
 #chat .turn-job-detail .job-switch { color:var(--secondary) }
 #chat .turn-job-detail .job-pipe { margin-inline-start:.5ch; font-weight:700; color:var(--accent) }
 #chat .turn-job-detail [role=status] { font-size:var(--type-meta); color:var(--secondary) }
+@container (max-width:36rem) {
+  #chat .turn-job { column-gap:.3rem }
+  #chat .turn-job .turn-job-state { min-width:7.25em }
+  #chat .turn-job-preview { gap:.5em }
+  #chat .turn-job-preview > span { flex-basis:min(13.1ch,48%) }
+  #chat .job-target:has(> span:last-child bdi:not(:empty)) span:first-child { display:none }
+  #chat .job-target [data-leaf] bdi { display:none }
+  #chat .job-target [data-leaf]::after { content:"…" attr(data-leaf) / ""; direction:ltr; unicode-bidi:isolate }
+}
 @container (max-width:32rem) {
-  #chat .turn-job { column-gap:.5rem }
   #chat .turn-job .turn-job-state { font-size:var(--type-meta) }
 }
 #chat .turn-job-state {

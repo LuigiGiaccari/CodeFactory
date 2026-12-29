@@ -1994,6 +1994,10 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     };
     renderAttention(snapshot);
   }
+  const actions=by("sideAttentionReview").querySelector(".attention-controls");
+  new ResizeObserver(()=>{
+    by("sideHierarchy").style.setProperty("--review-actions-height",actions.offsetHeight+"px");
+  }).observe(actions);
   function setReviewNext(rows,selection) {
     // Review only saved outcomes, in the same order as the filtered list.
     // Running chats, approvals and questions have their own navigation.

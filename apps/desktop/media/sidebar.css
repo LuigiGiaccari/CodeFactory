@@ -1144,9 +1144,9 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
   #fileTextDialog[open] { padding-inline:12px; --search-indent:7px }
 }
 #fileTextResults code { font:400 var(--type-code) var(--mono) }
-:is(#workspaceJumpList,#fileTextResults,#fileTextExcerpts,#sideSessionList,#projectChats,#draftsList,#memoryRows,#chat) { --match-bg:#d9b469; --match-ink:#272010 }
-:root[data-theme="light"] :is(#workspaceJumpList,#fileTextResults,#fileTextExcerpts,#sideSessionList,#projectChats,#draftsList,#memoryRows,#chat) { --match-bg:#ffdf8d; --match-ink:#462f02 }
-:is(#workspaceJumpList,#fileTextResults,#fileTextExcerpts,#sideSessionList,#projectChats,#draftsList,#memoryRows) mark { background:var(--match-bg); color:var(--match-ink); border-radius:2px; font-weight:600 }
+:is(#tabSwitcher,#workspaceJumpList,#fileTextResults,#fileTextExcerpts,#sideSessionList,#projectChats,#draftsList,#memoryRows,#chat) { --match-bg:#d9b469; --match-ink:#272010 }
+:root[data-theme="light"] :is(#tabSwitcher,#workspaceJumpList,#fileTextResults,#fileTextExcerpts,#sideSessionList,#projectChats,#draftsList,#memoryRows,#chat) { --match-bg:#ffdf8d; --match-ink:#462f02 }
+:is(#tabSwitcher,#workspaceJumpList,#fileTextResults,#fileTextExcerpts,#sideSessionList,#projectChats,#draftsList,#memoryRows) mark { background:var(--match-bg); color:var(--match-ink); border-radius:2px; font-weight:600 }
 #fileTextResults mark[data-target], #fileTextExcerpts mark[aria-current] { outline:2px solid var(--text); outline-offset:1px }
 #fileTextResults mark:not([data-target]), #fileTextExcerpts mark:not([aria-current]) {
   text-decoration:underline 1px; text-underline-offset:2px;
@@ -1160,7 +1160,7 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #fileTextStatus, #quickOpenStatus { font:500 var(--type-meta) var(--ui) }
 #fileTextStatus:not(:empty) { margin-inline-start:auto; font-variant-numeric:tabular-nums }
 @media (forced-colors:active) {
-  :is(#workspaceJumpList,#fileTextResults,#fileTextExcerpts,#sideSessionList,#projectChats,#draftsList,#memoryRows) mark { color:MarkText; background:Mark; forced-color-adjust:none }
+  :is(#tabSwitcher,#workspaceJumpList,#fileTextResults,#fileTextExcerpts,#sideSessionList,#projectChats,#draftsList,#memoryRows) mark { color:MarkText; background:Mark; forced-color-adjust:none }
   #quickOpenResults li[aria-selected="true"], #fileTextResults mark[data-target], #fileTextExcerpts mark[aria-current] { outline:2px solid Highlight; outline-offset:-2px }
 }
 #workspaceSidebar :is(#new,#sideFilterToggle,#sideUnreadFilter) { padding:3px 6px; min-height:28px; background:transparent; font-size:.79rem; font-weight:600 }
@@ -1781,7 +1781,7 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 #sideFileTabs :is(#sidePinFile,#sideCloseFile):hover { color:var(--text); background:var(--hover) }
 #sideFileTabs #sidePinFile[aria-pressed=true] { color:var(--accent) }
 #sideFileTabs :is(#sidePinFile,#sideCloseFile) svg { width:15px; height:15px }
-#sideFileTabs:not(:empty)::before { content:""; flex:none; height:18px; align-self:center; border-inline-start:1px solid var(--side-edge); margin-inline:3px 6px }
+#conversationTabBar:has(+ #sideFileTabs:not(:empty))::after { content:""; flex:none; height:18px; align-self:center; border-inline-start:1px solid var(--side-edge); margin-inline:3px }
 #centralTabs #sideFileTabs > span { align-self:stretch; border-radius:4px 4px 0 0; background:color-mix(in srgb,var(--side-edge) 23%,transparent) }
 #centralTabs #sideFileTabs > span:has([aria-selected=true]) { background:var(--side-selected) }
 #sideFileTabs [role=tab] .ui-icon { flex:none }
@@ -2963,7 +2963,13 @@ body.compact-diff #workspaceSidebar { display:none }
 #workspaceRulePreview p { margin-block:.4rem }
 #workspaceFilterDialog #duplicateFilter { white-space:normal; overflow-wrap:anywhere; text-align:left; color:var(--accent) }
 
-#reviewSubject { flex:1 0 100%; color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#reviewSubject { flex:1 0 100%; min-width:0; color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
+@media (min-height:510px) {
+  #sideHierarchy:has(#reviewSubject:not([hidden])) { scroll-padding-top:var(--review-actions-height) }
+  #sideAttentionReview .attention-controls:has(#reviewSubject:not([hidden])) {
+    position:sticky; top:0; z-index:2; background:var(--side-bg); border-bottom:1px solid var(--side-edge)
+  }
+}
 #reviewSubject strong { color:var(--text); font-weight:600 }
 #workspaceSidebar .attention-controls:has(#skipReview:not([hidden])) #sideReviewNext { flex:1 1 auto }
 #sideAttentionRows .attention-title .side-status-icon { width:15px; height:15px }

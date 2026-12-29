@@ -186,6 +186,7 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding,drafts
       by("composerContextGauge").hidden = !share || overLimit;
       by("composerContextFill").setAttribute("stroke-dasharray",Math.min(1,ratio ?? 0)*100+" 100");
       openButton.dataset.overBudget = String(overLimit);
+      openButton.dataset.tokenCount=String(known && !share && !overLimit);
       openButton.setAttribute("aria-label","Next request · "+summary+". View conversation usage");
       openButton.removeAttribute("title");
       const files=known && estimate?.breakdown?.some(row=>row.attachmentId);

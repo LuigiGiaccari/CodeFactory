@@ -472,11 +472,15 @@ if (typeof document !== "undefined") (() => {
         const target=document.createElement("strong");
         if (parts.path) {
           target.className="job-target";
-          for (const segment of parts.path) {
+          for (const [index,segment] of parts.path.entries()) {
             const slice=document.createElement("span");
             const literal=document.createElement("bdi");
             literal.dir="ltr";
             literal.textContent=segment;
+            if (index===2) {
+              const leaf=segment.search(/[\\/][^\\/]+[\\/]?$/);
+              if (leaf>0) slice.dataset.leaf=segment.slice(leaf);
+            }
             slice.append(literal);
             target.append(slice);
           }

@@ -2641,7 +2641,7 @@ function setupPermissionLayout(by) {
     panel.addEventListener("click", event => {
       // Copy confirms in place and leaves the conversation ID available.
       const action=event.target.closest("button");
-      if (!panel.matches(":popover-open") || !action || action.id==="copyConversationId") return;
+      if (!panel.matches(":popover-open") || !action || action.id==="copyConversationId" || action.closest("#moreTools")) return;
       panel.hidePopover();
       trigger.focus({ preventScroll: true });
     }, { capture: true });

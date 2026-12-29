@@ -79,6 +79,21 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   assert.equal(await page.locator('#mcpList [data-server-name="unsaved-test"]').count(),0);
   await page.locator("#mcpClose").click();
 
+  await openSettings("adoSettings");
+  const signIn=page.locator("#adoAuth:enabled");
+  await signIn.waitFor();
+  const savedSignIn=await signIn.inputValue();
+  await signIn.selectOption("pat");
+  const credential=page.locator("#adoPatEnv"), warning=page.locator("#adoVariableHelp");
+  assert.match(await credential.locator("..").innerText(),/Environment variable name/);
+  assert.match(await credential.getAttribute("aria-describedby"),/adoVariableHelp/);
+  assert.match(await warning.innerText(),/Never paste a token here/);
+  assert.ok((await warning.boundingBox()).y<(await credential.boundingBox()).y);
+  await signIn.selectOption("windows");
+  assert.ok(await credential.locator("..").isHidden());
+  await signIn.selectOption(savedSignIn);
+  await page.locator("#adoClose").click();
+
   await openSettings("routerSettings");
   const suggestion = page.locator("#suggestionModel"), close = page.locator("#routerClose");
   await page.locator("#routerPreset:enabled").waitFor();

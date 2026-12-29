@@ -1,3 +1,5 @@
+const assert = require("node:assert/strict");
+
 async function showChats(page) {
   if (await page.locator("#sideToggle").getAttribute("aria-expanded")==="false") await page.locator("#sideToggle").click();
   if (await page.locator("#sideConversationPane").isHidden()) {

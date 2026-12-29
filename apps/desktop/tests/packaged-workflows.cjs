@@ -395,9 +395,9 @@ async function main() {
     await attention.locator("select").selectOption("approval");
     await attention.locator('.attention-title > [data-status="waiting"]:first-child').waitFor();
     await attention.getByText("Approval needed",{exact:false}).first().waitFor();
-    assert.equal(await attention.locator("li").count(),1);
+    assert.equal(await attention.locator("li[data-key]").count(),1);
     await attention.locator("select").selectOption("running");
-    assert.equal(await attention.locator("li").count(),0);
+    assert.equal(await attention.locator("li[data-key]").count(),0);
     await attention.locator("#sideNextDecision").click();
     await refused.getByRole("button",{name:"Run once"}).waitFor();
     assert.ok(await nativeReview.evaluate(win => win.isVisible()));

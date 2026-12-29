@@ -332,6 +332,9 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
       await prompt.press("Control+Shift+Enter");
       assert.equal(await expand.getAttribute("aria-expanded"),"true");
       const expanded=await prompt.boundingBox(),send=await page.locator("#send").boundingBox();
+      const collapse=await expand.boundingBox();
+      assert.ok(expanded.x+expanded.width<=collapse.x && expanded.y<collapse.y+collapse.height,
+        "Expanded text starts alongside Collapse in its own column");
       await screenshot(width>500 ? "composer-expanded" : "composer-expanded-narrow");
       assert.ok(expanded.height>docked.height*1.6,"Expanded editor at "+width+" × "+height+" grew from "+docked.height+" to "+expanded.height);
       assert.ok(send.x>=0 && send.x+send.width<=width && send.y+send.height<=height);
@@ -373,6 +376,11 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
       assert.equal(await prompt.inputValue(),sample);
       if (width===460) {
         assert.ok(await replaceAll.isHidden(),"Compact mode groups bulk actions inside Preview");
+        const preview=await page.locator("#promptPreview").boundingBox();
+        const single=await page.locator("#promptReplace").boundingBox();
+        const field=await replacement.boundingBox();
+        assert.ok(preview.y>=field.y+field.height && Math.abs(preview.y-single.y)<1,
+          "The compact action pair stays below the replacement field");
         await page.locator("#promptPreview").click();
         assert.equal(await page.locator("#promptChanges input").count(),2);
       }
