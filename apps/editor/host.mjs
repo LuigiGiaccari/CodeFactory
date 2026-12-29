@@ -584,8 +584,14 @@ export function createChatHost(api) {
       } else if (message.type === "restartPoints") {
         if (message.conversationKey !== conversationKey) return;
         restartReview=undefined;
-        post("restartPoints",{restartTicket:message.restartTicket,
+        post("restartPoints",{sessionId,restartTicket:message.restartTicket,
           points:await (await getEngine()).restartPoints({workspace,sessionId,includeIndices:true,includeMessages:true})});
+      } else if (message.type === "exportRestartLink") {
+        if (!sessionId || message.conversationKey !== conversationKey || !api.saveTranscriptLink) return;
+        if (!Number.isSafeInteger(message.index) || message.index<0) throw Error("Choose a saved message to export.");
+        const markdown=await (await getEngine()).exportConversation({workspace,sessionId,throughIndex:message.index,includeSource:true});
+        const link=await api.saveTranscriptLink(markdown);
+        post("restartExported",{conversationKey,restartTicket:message.restartTicket,copied:!!link});
       } else if (message.type === "forkLatest") {
         if (!sessionId || message.conversationKey !== conversationKey) return;
         const instance = await getEngine();
@@ -1394,8 +1400,9 @@ export function createChatHost(api) {
             approveEdit: (change,compare) => approval(() => api.approve({...change,workspace},controller.signal,compare),true),
             approveCommand: command => approval(() => api.approveCommand?.(command,controller.signal)),
             listOpenConversations:message.forwardedPrompt ? undefined : api.listOpenConversations,
-            peerConversation:api.peerConversation && !message.forwardedPrompt && ((request,signal) =>
-              api.peerConversation(request,signal,toolApproval)),
+            peerConversation:api.peerConversation && !message.forwardedPrompt && ((request,signal,automaticRead) =>
+              api.peerConversation(request,signal,(title,details) => automaticRead && api.canAutoAct?.({workspace},signal) === true
+                ? true : toolApproval(title,details))),
             allowAdo: () => api.canManageProfile?.() === true,
             approveAdo: proposal => toolApproval("Allow this Azure DevOps operation?",proposal),
             approveRead: proposal => toolApproval("Allow this read?",proposal),
@@ -1504,6 +1511,17 @@ export function createChatHost(api) {
     suggestionRequest?.controller.abort();
     const controller = new AbortController();
     suggestionRequest = {controller,key,ticket,automatic};
+    // Count queueing, routing and provider retries against one interactive deadline.
+    // Report expiry immediately even if an earlier host action still owns the queue.
+    let expired=false;
+    const deadline=setTimeout(()=>{
+      if (controller.signal.aborted) return;
+      expired=true;
+      controller.abort();
+      if (!lifetime.signal.aborted && key===conversationKey)
+        post("suggestion",{conversationKey:key,ticket,error:"The suggestion timed out. Your draft is intact. Try again or choose another suggestion model."});
+    },60000);
+    deadline.unref?.();
     // Queue the metered request with other writers. Foreground input aborts it
     // immediately and the next turn waits only for accounting and lock release.
     return enqueue(async()=>{
@@ -1537,7 +1555,8 @@ export function createChatHost(api) {
         if (!signal.aborted && key === conversationKey)
           post("suggestion",{conversationKey:key,ticket,error:String(error.message || "Could not suggest a prompt.")});
       } finally {
-        if (signal.aborted && !lifetime.signal.aborted && key === conversationKey)
+        clearTimeout(deadline);
+        if (signal.aborted && !expired && !lifetime.signal.aborted && key === conversationKey)
           post("suggestion",{conversationKey:key,ticket,text:""});
         if (suggestionRequest?.controller === controller) suggestionRequest=undefined;
       }

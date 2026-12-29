@@ -5,7 +5,7 @@ const conversationLinkPatterns = [
     /(?<!`)(?<ticks>`+)(?!`)(?<literal>.+?)(?<!`)\k<ticks>(?!`)/.source,
     /(?<image>!?)\[(?<label>[^\[\]\n]+)\]\((?<destination><[^<>\n]+>|(?:[^()\s]|\([^()\s]*\))+)(?:[ \t]+["'][^"']*["'])?\)/.source,
     /(?<angle><[^<>\n]+>)/.source,
-    /(?<![\p{L}\d_@./])(?<bare>(?:https?:\/\/(?:\[[0-9a-f:.]+\])?|www\.(?=[\w-]+\.))[^\s<>"'`[\]]*)/u.source,
+    /(?<![\p{L}\d_@./])(?<bare>(?:codefactory:\/\/chat\/|https?:\/\/(?:\[[0-9a-f:.]+\])?|www\.(?=[\w-]+\.))[^\s<>"'`[\]]*)/u.source,
 ];
 const conversationPathPattern = /(?<![^\s("'“‘])(?=[\p{L}\p{N}_@%~+.-]*(?:[/\\:]|#L\d|\.[\p{L}\p{N}]))(?<path>(?:file:\/\/\/(?:[a-z]:\/)?|[a-z]:[/\\]|\/|\.\/)?[\p{L}\p{N}_@%~+.-]+(?:[/\\][\p{L}\p{N}_@%~+.-]+)*(?:(?::|#L)[1-9]\d*)?)(?=$|[.\s,!?;)"'’”])/u.source;
 
@@ -121,7 +121,7 @@ function foldPrompt(article,body,text) {
 function showConversationPrompt(body, text, fileReference, article) {
   body.replaceChildren();
   let start = 0, offset = 0, fence;
-  if (fileReference || /https?:\/\/|www\./i.test(text)) {
+  if (fileReference || /(?:https?|codefactory):\/\/|www\./i.test(text)) {
     for (const line of text.split(/(?<=\n)/)) {
       const marker = /^ {0,3}(`{3,}|~{3,})(.*)/.exec(line);
       if (fence) {
@@ -136,6 +136,7 @@ function showConversationPrompt(body, text, fileReference, article) {
           // Keep the prompt verbatim, including Markdown punctuation, for selection and copying.
           const label = bare || path ? target : match[0];
           const link = conversationWebLink(literal ? undefined : target) ||
+            (!literal && conversationCitationLocation(target) && conversationCitation(label,target)) ||
             (target && fileReference?.(label,target,!!(path || literal || match.groups.angle)));
           if (!link) continue;
           const at = offset + match.index;
@@ -152,9 +153,9 @@ function showConversationPrompt(body, text, fileReference, article) {
 }
 
 function conversationCitationLocation(target) {
-  const found = /^codefactory:\/\/chat\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/(0|[1-9]\d*)$/i.exec(target);
-  if (!found || !Number.isSafeInteger(Number(found[2]))) return;
-  return {sessionId:found[1],focusIndex:Number(found[2])};
+  const found = /^codefactory:\/\/chat\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:\/(0|[1-9]\d*))?$/i.exec(target);
+  if (!found || (found[2] !== undefined && !Number.isSafeInteger(Number(found[2])+1))) return;
+  return {sessionId:found[1].toLowerCase(),...(found[2] !== undefined && {focusIndex:Number(found[2])})};
 }
 
 // Append model output through DOM APIs. The current line is provisional until
@@ -190,7 +191,7 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
         else parent.append(raw);
       } else if (angle || bare) {
         const target = conversationLinkTarget(match.groups);
-        const anchor = links && webLink(target);
+        const anchor = links && (webLink(target) || (conversationCitationLocation(target) && citation(target,target)));
         if (anchor) {
           anchor.textContent = target;
           parent.append(anchor, bare ? bare.slice(target.length) : "");

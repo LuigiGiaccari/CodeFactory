@@ -29,7 +29,7 @@ test("projects own their chat history across folders, including folders shared w
     models:[{id:"sample"}],defaultProfile:"standard",profiles:[{id:"standard",pool:["sample"],rules:[]}]}));
   const engineFor = project => createEngine({profilePath,home:projectHome(globalHome,project),preferencesHome:globalHome});
   const [outside,first,second] = await Promise.all([undefined,research,review].map(engineFor));
-  const permissions={read:true,edit:true,commands:false,mcp:false,web:false};
+  const permissions={read:true,edit:true,commands:false,mcp:false,web:false,conversations:false};
   await outside.setActPermissions({workspace:shared,scope:"defaults",permissions});
   await outside.setModelFavorite({workspace:shared,id:"sample",favorite:true});
   await first.addMemory({workspace:shared,scope:"user",text:"A personal note"});

@@ -224,8 +224,8 @@ test("CLI from the extracted portable ZIP", async t => {
     const opts = {env:{CODEFACTORY_HOME:isolated, CODEFACTORY_PROFILE:privateProfile}};
     const perms = ["permissions", "--workspace", root];
     const command = ["run", "--workspace", root, "--prompt"];
-    const initial = {read:true, edit:false, commands:false, mcp:false, web:false};
-    const none = {read:false, edit:false, commands:false, mcp:false, web:false};
+    const initial = {read:true, edit:false, commands:false, mcp:false, web:false, conversations:false};
+    const none = {read:false, edit:false, commands:false, mcp:false, web:false, conversations:false};
     assert.deepEqual(await json(perms, opts), initial);
     await fail([...perms, "--auto-approve", "edit,all"], /Choose all, none/, opts);
     await fail([...perms, "--auto-approve", "unknown"], /Choose all, none/, opts);

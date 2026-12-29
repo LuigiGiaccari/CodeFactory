@@ -30,7 +30,7 @@ exports.seed=async function seed({workspace,engineHome}) {
   return id;
 };
 
-exports.verify=async function verify(page,workspace,engineHome) {
+exports.verify=async function verify(app,page,workspace,engineHome) {
   const id=await exports.seed({workspace,engineHome});
   await page.locator("#new").click();
   await page.waitForFunction(()=>!document.getElementById("sessions").value);
@@ -41,6 +41,28 @@ exports.verify=async function verify(page,workspace,engineHome) {
   await turn.getByRole("button",{name:"Restart from here",disabled:false}).press("Enter");
   await page.locator("#forkKeep:enabled").waitFor();
   assert.equal(await page.locator("#forkKeep").textContent(),"Open draft in new chat");
+  const captureCopy=require("./capture-copy.cjs");
+  const internal=await captureCopy(app,async()=>{
+    await page.locator("#copyRestartLink").click();
+    await page.getByText("Copied CodeFactory message link.",{exact:true}).waitFor();
+  });
+  assert.equal(internal,"codefactory://chat/"+id+"/2");
+  const exported=path.join(workspace,"Restart sample #2.md");
+  await app.evaluate(({dialog},filePath)=>{
+    const original=dialog.showSaveDialog;
+    dialog.showSaveDialog=async()=>{dialog.showSaveDialog=original;return {filePath,canceled:false};};
+  },exported);
+  const external=await captureCopy(app,async()=>{
+    await page.locator("#exportRestartLink").click();
+    await page.getByText("Copied transcript file link.",{exact:true}).waitFor();
+  });
+  assert.equal(require("node:url").fileURLToPath(external),exported);
+  const transcript=await fs.readFile(exported,"utf8");
+  assert.ok(transcript.includes("The export currently rounds each line independently."));
+  assert.ok(transcript.includes("[CodeFactory source]("+internal+")"));
+  assert.ok(transcript.trimEnd().endsWith(prompt));
+  assert.ok(!transcript.includes("Updated rounding"));
+  await fs.unlink(exported);
   await page.locator("#restartSummary").check();
   await page.locator("#restartQuery").fill("export settings");
   assert.equal(await page.locator("#restartTurn").inputValue(),"1");

@@ -191,7 +191,7 @@ When a targeted edit misses, CodeFactory suggests a nearby line range and identi
 
 ### Act permissions
 
-The mode selector uses blue for Ask, purple for Plan, and green for Act. A lightning bolt and an amber highlight on **Permissions · Full Automatic** show when all five Act permissions are enabled.
+The mode selector uses blue for Ask, purple for Plan, and green for Act. A lightning bolt and an amber highlight on **Permissions · Full Automatic** show when all six Act permissions are enabled.
 
 In Desktop or VS Code, choose **Act → Permissions**. A fresh chat opens with **This and future conversations** selected. Choose **Full Automatic** and **Apply** to remember that choice across workspaces and app restarts. Choose **Only this conversation** for a chat-specific override. After a chat has its own settings, the dialog opens on that scope. You can still select **Defaults for new conversations** to change how future chats start. Saved chats and their overrides retain their permissions when reopened.
 
@@ -203,7 +203,9 @@ In Desktop or VS Code, choose **Act → Permissions**. A fresh chat opens with *
 | Use MCP tools | Start a configured MCP server and invoke its tools. |
 | Search the web | Send a query to DuckDuckGo and return result titles, URLs, and snippets to the model. |
 
-New installations enable **Read** only. **Full Automatic** selects all five permissions. Clear all five to ask every time. Choose **Apply** to save. With MCP set to ask, you review the server launch and each tool invocation separately. Commands and MCP servers run with your operating-system permissions.
+**Read other conversations** allows Act to read sent messages from a referenced Desktop chat. Enable it for this chat or in the defaults for new chats. Sending a prompt to another chat still asks for approval. Existing Full Automatic settings include conversation reads.
+
+New installations enable **Read** only. **Full Automatic** selects all six permissions. Clear all six to ask every time. Choose **Apply** to save. With MCP set to ask, you review the server launch and each tool invocation separately. Commands and MCP servers run with your operating-system permissions.
 
 To try built-in web search, ask an Act conversation to search the web for a topic. The approval shows the provider and the exact query before it leaves your machine. Search uses DuckDuckGo’s HTML results and requires no API key or MCP setup. Conversations and defaults saved before Web was added ask for approval until you explicitly enable automatic web searches.
 
@@ -282,7 +284,9 @@ To keep recent requirements verbatim after a long investigation, open **Restart 
 
 Choose **Restart or summarize…** in Desktop or **Restart or summarize from a message** in VS Code, select a user turn, and review the proposed file changes. **Restart and keep files** opens a new conversation with the earlier history and an editable draft. In VS Code, **Restart and restore reviewed files** also restores the recorded file contents and removes files that the conversation created during those turns. Changes made by shell commands are outside these checkpoints. A conflicting file or a turn without checkpoints still allows a conversation-only restart. Costs already incurred stay with the original session.
 
-In Desktop, choose **Restart from here** on the saved prompt that started a main conversation turn. To restart work that you later steered, choose that turn’s opening prompt. Side questions retain their place in the transcript. **Restart and keep files** is the default. To undo individual edits, select a filename to inspect its checkpoint diff, then check the files to restore or remove. The restart button shows how many files it will restore and remove. Files changed since the edit are marked in the list and stay untouched.
+In Desktop, choose **Restart from here** on the saved prompt that started a main conversation turn. Use **Copy CodeFactory message link** to reference the selected prompt in another CodeFactory chat. **Save through this message and copy file link** writes a Markdown snapshot ending at that prompt. Paste its file link into Codex, Copilot or another app with access to the saved file. For the entire conversation, use **Share and export** in the sidebar. A bare conversation ID also works in a Desktop follow-up request.
+
+To restart work that you later steered, choose that turn’s opening prompt. Side questions retain their place in the transcript. **Restart and keep files** is the default. To undo individual edits, select a filename to inspect its checkpoint diff, then check the files to restore or remove. The restart button shows how many files it will restore and remove. Files changed since the edit are marked in the list and stay untouched.
 
 In the restarted chat, select the link beneath its title to open the original conversation at the chosen prompt. Use the return link to go back to the restarted chat. Each conversation keeps its own draft.
 
@@ -377,7 +381,7 @@ After a successful reply, Desktop and VS Code show a suggested follow-up as gray
 
 Open **Router settings → Suggestion model** to choose a model specifically for suggestions and prompt improvements. The choice persists for the provider configuration. **Auto** honors the provider profile’s optional `suggestions.model`, then an explicit chat model. When routing automatically, CodeFactory uses the active preset’s eligible planning or coding models and respects saved routing priorities. The separate picker lets you try a stronger planner while keeping your usual model for replies.
 
-Click the wand in the Desktop composer or choose **Improve prompt** to copyedit your draft or inline suggestion. It fixes spelling, grammar and style and uses Markdown where it improves readability. For a typed draft, compare the original and suggested text, then choose **Use rewrite** or **Keep original**. For a Desktop draft with a folded paste, **Improve instruction only** keeps the original evidence folded. Choose **Improve including pasted text** to rewrite the whole draft. Undo restores the previous text and folded pastes. Your attachments stay in the composer. Edit the text and choose **Send** when ready. Model-generated follow-ups and improvements appear in conversation costs. To turn off automatic suggestions for this chat, open **Tools** in Desktop or **Conversation actions** in VS Code and select **Inline suggestions: on**. The CLI can revise a draft with `suggest --session <id> --prompt "Investigate the remaining failure"`.
+Click the wand in the Desktop composer or choose **Improve prompt** to copyedit your draft or inline suggestion. Use **Cancel rewrite** to return to the original draft. Suggestions time out after one minute. The wand fixes spelling, grammar and style and uses Markdown where it improves readability. For a typed draft, compare the original and suggested text, then choose **Use rewrite** or **Keep original**. For a Desktop draft with a folded paste, **Improve instruction only** keeps the original evidence folded. Choose **Improve including pasted text** to rewrite the whole draft. Undo restores the previous text and folded pastes. Your attachments stay in the composer. Edit the text and choose **Send** when ready. Model-generated follow-ups and improvements appear in conversation costs. To turn off automatic suggestions for this chat, open **Tools** in Desktop or **Conversation actions** in VS Code and select **Inline suggestions: on**. The CLI can revise a draft with `suggest --session <id> --prompt "Investigate the remaining failure"`.
 
 ### App, project, and user memory
 

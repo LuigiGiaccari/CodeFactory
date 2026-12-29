@@ -155,9 +155,9 @@ test("an optimistic routing estimate still compacts tool output at the provider'
 
 test("Act permissions snapshot defaults for new tasks and keep previous tasks' own settings",async t => {
   const {workspace,home,engine} = await setup(t,() => ({content:"ok"}));
-  const initial = {read:true,edit:false,commands:false,mcp:false,web:false};
-  const full = {read:true,edit:true,commands:true,mcp:true,web:true};
-  const manual = {read:false,edit:false,commands:false,mcp:false,web:false};
+  const initial = {read:true,edit:false,commands:false,mcp:false,web:false,conversations:false};
+  const full = {read:true,edit:true,commands:true,mcp:true,web:true,conversations:true};
+  const manual = {read:false,edit:false,commands:false,mcp:false,web:false,conversations:false};
   const set = (scope,permissions,options={}) => engine.setActPermissions({workspace,scope,permissions,...options});
   assert.deepEqual(await engine.actPermissions({workspace}),{defaults:initial,current:initial});
   const old = await engine.run({workspace,mode:"ask",prompt:"First turn"});
@@ -183,6 +183,17 @@ test("Act permissions snapshot defaults for new tasks and keep previous tasks' o
   }
 });
 
+test("stored five-action Full Automatic includes conversation reads and honors an explicit revocation",async t=>{
+  const {workspace,home,engine}=await setup(t,()=>({content:"ok"}));
+  const all={read:true,edit:true,commands:true,mcp:true,web:true};
+  const {sessionId}=await engine.run({workspace,prompt:"Start"});
+  await withSession(home,workspace,sessionId,async(session,_root,save)=>{session.actPermissions=all;await save();});
+  assert.equal((await engine.actPermissions({workspace,sessionId})).current.conversations,true);
+  await engine.setActPermissions({workspace,sessionId,scope:"conversation",permissions:{...all,conversations:false}});
+  const updated=await engine.setActPermissions({workspace,sessionId,scope:"conversation",permissions:all});
+  assert.equal(updated.current.conversations,false);
+});
+
 test("legacy four-switch settings start with manual web search and preserve later Web grants",async t => {
   const {workspace,home,engine} = await setup(t,() => ({content:"ok"}));
   const allFour={read:true,edit:true,commands:true,mcp:true};
@@ -195,7 +206,7 @@ test("legacy four-switch settings start with manual web search and preserve late
     session.actPermissions={...allFour};
     await save();
   });
-  const legacy={...allFour,web:false};
+  const legacy={...allFour,web:false,conversations:false};
   assert.deepEqual(await engine.actPermissions({workspace,sessionId}),{current:legacy,defaults:legacy});
   const set = (scope,permissions,previousPermissions) => engine.setActPermissions({workspace,sessionId,scope,permissions,previousPermissions});
   await set("defaults",allowWeb,allFour);
@@ -203,7 +214,7 @@ test("legacy four-switch settings start with manual web search and preserve late
   const change={...allFour,commands:false};
   await set("defaults",change,allFour);
   await set("conversation",change,allFour);
-  const kept={...change,web:true};
+  const kept={...change,web:true,conversations:false};
   assert.deepEqual(await engine.actPermissions({workspace,sessionId}),{current:kept,defaults:kept});
   await assert.rejects(set("conversation",allFour,allFour),/permissions changed/);
   await assert.rejects(set("defaults",allowWeb,{...kept,web:false}),/permissions changed/);

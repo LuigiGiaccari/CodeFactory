@@ -1229,6 +1229,7 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     useFollowup.hidden=!available || (!preview && !modelFollowup);
     regenerate.hidden=blocked || !enabled || !sessionId || !Number.isSafeInteger(eligible) || !!prompt.value;
     regenerate.disabled=!!request;
+    if (by("cancelRewrite")) by("cancelRewrite").hidden=!request || request.followup;
     improve.disabled=blocked || !key || (request && !request.followup) || !(available || prompt.value.trim());
     if (withPastes) {
       const folded=pastes?.hasPastes();
@@ -1411,6 +1412,11 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     hint.textContent="Improving prompt…";
     prompt.focus();
   }
+  if (by("cancelRewrite")) by("cancelRewrite").onclick=()=>{
+    invalidate();
+    hint.textContent="Prompt improvement cancelled.";
+    prompt.focus();
+  };
   improve.onclick=()=>improveDraft(false);
   if (withPastes) withPastes.onclick=()=>improveDraft(true);
   toggle.onclick=()=>post("setFollowups",{conversationKey:key,enabled:!enabled});
@@ -1764,7 +1770,7 @@ function conversationActions(by,post,mailStore) {
   }
   jobScope.onchange=showJobScope;
   by("workspaceJobRefresh").onclick=()=>void loadWorkspaceJobs(true);
-  let actionConversationKey, restartTicket=0, requestedIndex;
+  let actionConversationKey, restartTicket=0, requestedIndex, restartSessionId;
   let mailTicket=0, pendingMail, mailOwner;
   const mailDrafts=new Map(), mailLabels=new Map();
   let mailRecipient="", mailRecipients=new Map(), mailMessages=[];
@@ -1823,6 +1829,10 @@ function conversationActions(by,post,mailStore) {
   for (const id of ["restartNew","restartSummary"]) if (by(id)) by(id).onchange=()=>{rememberRestart();preview(true);};
   function preview(keepFiles=false) {
     const point=turnPoints.find(p=>String(p.turn)===turnList.value);
+    if (by("copyRestartLink")) {
+      by("copyRestartLink").disabled=by("exportRestartLink").disabled=!restartSessionId || !Number.isSafeInteger(point?.index);
+      by("restartLinkStatus").textContent="";
+    }
     by("restartContext").hidden=!point;
     const query=turnQuery.value.trim(), count=turnList.children.length;
     const boundary=Number(chosenTurn || turnList.value), summary=!by("restartNew")?.checked;
@@ -1882,6 +1892,7 @@ function conversationActions(by,post,mailStore) {
   function openRestart(index) {
     if (by("restart").disabled || by("restart").hidden || by("restartDialog").open) return;
     requestedIndex=index;
+    restartSessionId=undefined;
     scope.value="both";
     turnQuery.value="";
     turnPoints=[];
@@ -1889,6 +1900,23 @@ function conversationActions(by,post,mailStore) {
     preview(); say("restartDialog","Loading messages…"); by("restartDialog").showModal();
     if (index!==undefined) by("restartTurn").focus();
     post("restartPoints",{conversationKey:actionConversationKey,restartTicket:++restartTicket});
+  }
+  if (by("copyRestartLink")) {
+    const selectedPoint=()=>turnPoints.find(point=>String(point.turn)===turnList.value);
+    click("copyRestartLink",async()=>{
+      const point=selectedPoint(), ticket=restartTicket;
+      if (!restartSessionId || !point) return;
+      let status;
+      try {
+        await window.codefactory.copyText("codefactory://chat/"+restartSessionId+"/"+point.index);
+        status="Copied CodeFactory message link.";
+      } catch { status="Could not copy the message link."; }
+      if (ticket===restartTicket) by("restartLinkStatus").textContent=status;
+    });
+    click("exportRestartLink",()=>{
+      const point=selectedPoint();
+      if (point) post("exportRestartLink",{conversationKey:actionConversationKey,restartTicket,index:point.index});
+    });
   }
   click("restart",()=>openRestart());
   by("restartTurn").onchange=()=>{if (!turnQuery.value.trim()) chosenTurn=turnList.value;rememberRestart();preview();};
@@ -2651,7 +2679,10 @@ function conversationActions(by,post,mailStore) {
       by("inbox").replaceChildren();
       by("recipient").replaceChildren();
       by("olderMail").hidden=true;
+    } else if (m.type==="restartExported" && m.conversationKey===actionConversationKey && m.restartTicket===restartTicket && by("restartDialog").open) {
+      by("restartLinkStatus").textContent=m.copied ? "Copied transcript file link." : "";
     } else if (m.type==="restartPoints" && m.restartTicket===restartTicket && by("restartDialog").open) {
+      restartSessionId=m.sessionId;
       turnPoints=m.points;
       const choice=requestedIndex===undefined && restartChoices.get(mailOwner);
       const point=requestedIndex!==undefined?m.points.find(p=>p.index===requestedIndex):m.points.find(p=>String(p.turn)===choice?.turn);

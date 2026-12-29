@@ -15,15 +15,21 @@ const textBlock = value => typeof value === "string" ? value : Array.isArray(val
 
 // Invisible, per-document turn boundaries keep Markdown headings and even
 // unfinished code fences inside a message unambiguous during a later import.
-export async function exportConversation(home,{workspace,sessionId,title}) {
+export async function exportConversation(home,{workspace,sessionId,title,throughIndex,includeSource=false}) {
   const manifest=await readManifest(home,workspace,sessionId);
+  if (throughIndex !== undefined && (!Number.isSafeInteger(throughIndex) || !Number.isSafeInteger(throughIndex+1) || throughIndex<0))
+    throw Error("Choose a saved message to export.");
   const displayTitle=title || await renamedConversationTitle(home,workspace,sessionId) || manifest.title || "Conversation";
   const heading=displayTitle.replace(/[\r\n]+/g," ").slice(0,160);
   const id=randomUUID(), boundary="\n\n<!-- codefactory-turn "+id+" -->\n\n";
-  const header="# "+heading+"\n<!-- CodeFactory transcript "+id+" -->";
+  const source="codefactory://chat/"+sessionId+(throughIndex === undefined ? "" : "/"+throughIndex);
+  const header="# "+heading+"\n<!-- CodeFactory transcript "+id+" -->"+
+    (includeSource ? "\n\n[CodeFactory source]("+source+")" : "");
   const turns=[];
   let bytes=Buffer.byteLength(header)+1;
-  for await (const row of visibleMessages(home,manifest,undefined,undefined,terminalTurnsByIndex(manifest))) {
+  for await (const row of visibleMessages(home,manifest,throughIndex === undefined ? undefined : throughIndex+1,undefined,terminalTurnsByIndex(manifest))) {
+    if (throughIndex !== undefined && !turns.length && (row.index !== throughIndex || row.role !== "user" || row.sideQuestion || row.steering))
+      throw Error("The selected restart message is unavailable.");
     const speaker=row.role==="user" ? "User" : "Assistant";
     const qualifier=row.sideQuestion ? " (side question)" : row.steering ? " (steering)" : "";
     const section=boundary+"## "+speaker+qualifier+"\n\n"+row.text;
@@ -43,7 +49,8 @@ function readCodeFactoryMarkdown(raw) {
   const boundary=new RegExp("(?:\\r\\n\\r\\n|\\n\\n)<!-- codefactory-turn "+header[2]+" -->\\r?\\n\\r?\\n","g");
   const finalNewline=header[0].includes("\r\n") ? /\r?\n$/ : /\n$/;
   const [prefix,...sections]=raw.slice(header[0].length).replace(finalNewline,"").split(boundary);
-  if (prefix || !sections.length) return;
+  const sourcePrefix=/^\r?\n\r?\n\[CodeFactory source\]\(codefactory:\/\/chat\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?:\/(?:0|[1-9]\d*))?\)$/i;
+  if ((prefix && !sourcePrefix.test(prefix)) || !sections.length) return;
   const messages=[];
   for (const section of sections) {
     const speaker=/^## (User|Assistant)(?: \((side question|steering)\))?\r?\n\r?\n/.exec(section);

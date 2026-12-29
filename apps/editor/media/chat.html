@@ -67,6 +67,7 @@
   <select id="responseDetail" aria-label="Response detail" title="Response detail"><option value="compact" selected>Compact</option><option value="default">Model default</option><option value="detailed">Detailed</option></select>
   <span id="contextEstimate"></span>
   <span id="promptHint" role="status"></span>
+        <button id="cancelRewrite" type="button" hidden>Cancel rewrite</button>
   <button id="useFollowup" type="button" hidden>Use in draft</button>
   <button id="regenerateFollowup" type="button" aria-label="Regenerate follow-up" title="Ask the model for another follow-up" hidden>Regenerate</button>
   <button id="improve" type="button" title="Improve this prompt using the suggestion model in Router settings" disabled>Improve prompt</button>
@@ -359,6 +360,7 @@
     <label><input id="permissionCommands" type="checkbox"> Run commands</label>
     <label><input id="permissionMcp" type="checkbox"> Use MCP tools</label>
     <label><input id="permissionWeb" type="checkbox"> Search the web</label>
+    <label><input id="permissionConversations" type="checkbox"> Read other conversations</label>
   </fieldset>
   </div>
   <p id="permissionStatus" role="status"></p>

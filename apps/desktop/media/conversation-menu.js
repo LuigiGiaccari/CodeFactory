@@ -252,11 +252,11 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     by("sideShareName").textContent = shareTarget.session.title || "Untitled conversation";
     share.showModal();
   };
-  for (const [id,action] of [["sideShareCopy","copy"],["sideShareSave","export"]]) {
+  for (const [id,action] of [["sideShareCopy","copy"],["sideShareSave","export"],["sideShareFileLink","exportLink"],["sideShareLink","copyLink"]]) {
     by(id).onclick = () => { share.close(); void organize(shareTarget,{action}); };
   }
   by("sideCopyAction").onclick = event => submenu(event.currentTarget,[
-    ["Conversation as Markdown",() => run("copy")],["Title",() => run("copyTitle")],["Conversation ID",() => run("copyId")]
+    ["Conversation as Markdown",() => run("copy")],["Title",() => run("copyTitle")],["Conversation ID",() => run("copyId")],["Conversation link",() => run("copyLink")]
   ]);
   by("sideMoveAction").onclick = event => {
     const {projects,projectId,sections} = hierarchy().destinations();
