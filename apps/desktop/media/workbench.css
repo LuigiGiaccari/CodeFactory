@@ -3677,7 +3677,6 @@ body > header #workspaceMenuToggle { font-size:.8125rem }
 #tabSwitcher:has(#tabEmpty:not([hidden])) :is(#tabMatchSummary,.tab-close-tools:not(#tabFilters),#tabChoices) { display:none }
 #tabEmpty { margin-block:12px; color:var(--secondary); font-size:var(--type-control) }
 #tabEmpty button { margin-inline-start:8px; color:var(--accent); background:transparent }
-#findTabDrafts small { display:block; font-weight:400; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 @media (max-width:620px) {
   #tabSwitcher #tabChoices .tab-choice-row { display:grid; grid-template-columns:2em minmax(0,1fr) auto; gap:3px 7px }
   #tabSwitcher #tabChoices .tab-choice-row small { grid-column:2/-1; justify-content:start }

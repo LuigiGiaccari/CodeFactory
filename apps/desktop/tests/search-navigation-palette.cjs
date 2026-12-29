@@ -96,6 +96,13 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   assert.equal(await commands.getAttribute("aria-activedescendant"),"command-browseProjects");
   await commands.fill("/");
   assert.equal(await list.getByRole("option").count(),0);
+  const fallback=page.locator("#jumpFromActions");
+  assert.match(await fallback.textContent(),/Find “\/” in chats and projects/);
+  await fallback.click();
+  const transferred=page.locator("#workspaceJumpInput");
+  assert.equal(await transferred.inputValue(),"/");
+  await transferred.press("Escape");
+  await page.keyboard.press("Control+Shift+p");
   await commands.fill("search mesages");
   await page.locator("#commandStatus").getByRole("button",{name:"Search messages",exact:true}).click();
   assert.equal(await commands.getAttribute("aria-activedescendant"),"command-sideFilterToggle");
@@ -103,7 +110,7 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   assert.match(await list.locator("#command-filesPlacement").evaluate(node=>node.closest('[role="group"]').querySelector('h3').textContent),/Settings/);
   assert.match(await list.locator("#command-attach").evaluate(node=>node.closest('[role="group"]').querySelector('h3').textContent),/Composer/);
   assert.match(await list.locator("h3").first().innerText(),/^Best match/);
-  assert.match(await page.locator("#commandStatus").innerText(),/^\d+ actions$/);
+  assert.match(await page.locator("#commandHeading + #actionCount").innerText(),/^\d+ actions$/);
   await commands.fill("search");
   const first = list.getByRole("option").first();
   assert.equal(await first.getAttribute("id"),"command-sideFilterToggle","The label ranks ahead of the Find in files alias");

@@ -1025,7 +1025,9 @@ function createDraftBrowser(by,api,storage,showComposer) {
       if (row.text) {
         let start=Math.max(0,index-24);
         while (start && start<index && !/\s/.test(row.text[start-1])) start++;
-        const snippet=row.text.slice(start,start+320);
+        // Keep private excerpts inside the explicitly opened draft search.
+        const tabHit=by("tabSwitcher").open && found;
+        const snippet=row.text.slice(start,tabHit ? index+found[0].length+56 : start+320);
         button.append(text("span",(start ? "…" : "")+snippet+(start+snippet.length<row.text.length ? "…" : ""),mark));
       }
       button.append(heading,privacy);
@@ -1441,7 +1443,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
         const drafts=await api.listDrafts([...new Set([...localKeys(),...edits.map(item=>item.key)])],true,{needle,words:false});
         if (!findTab.offsetWidth || dialog.open || findTab.textContent!==label) return;
         const seen=new Set();
-        let count=0,fileHits=0,excerpt="";
+        let count=0,fileHits=0;
         for (const row of drafts) {
           if (row.remote && row.edit) {count++;continue;}
           const local=row.remote ? row : localDraft(row.key);
@@ -1452,11 +1454,6 @@ function createDraftBrowser(by,api,storage,showComposer) {
           const revision=local.revision || row.revision;
           if (revision && seen.has(revision)) continue;
           if (revision) seen.add(revision);
-          const hit=body.toLowerCase().indexOf(needle);
-          if (!excerpt && hit>=0 && !row.title?.toLowerCase().includes(needle)) {
-            const from=Math.max(0,hit-24), to=hit+needle.length+38;
-            excerpt=(from ? "…" : "")+body.slice(from,to)+(to<body.length ? "…" : "");
-          }
           if (files.some(file=>[file.name,file.path].some(name=>name?.toLowerCase().includes(needle)))) fileHits++;
           count++;
         }
@@ -1466,11 +1463,6 @@ function createDraftBrowser(by,api,storage,showComposer) {
           return;
         }
         findTab.textContent=(fileHits ? label.replace("draft text","drafts")+" · "+fileHits+(fileHits===1 ? " filename match" : " filename matches") : label)+" ("+count+")";
-        if (excerpt) {
-          const preview=document.createElement("small");
-          appendSearchHighlights(preview,excerpt,term);
-          findTab.append(preview);
-        }
       } catch { /* Leave the explicit search available if another tab closed. */ }
     },220);
   });

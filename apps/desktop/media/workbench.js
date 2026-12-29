@@ -3242,19 +3242,27 @@ function setupPermissionLayout(by) {
   function showTabTip(tab) {
     const truncated = [...(tab?.querySelectorAll(".tab-title span") || [])].some(part=>
       part.dataset.short || part.scrollWidth>part.clientWidth || (part.textContent && !part.offsetWidth));
-    if (!tab?.matches('[role="tab"]:focus-visible') || !(truncated || files.contains(tab) || tab.closest(".draft-tab"))) {
+    const description=tab===showTabs ? tab.getAttribute("aria-description") :
+      tab.matches("#conversationTitle,#workspaceMenuToggle") ? tab.title :
+      tab.querySelector(":scope > .side-title") ? tab.getAttribute("aria-label") : "";
+    const tabDetail=tab.matches('[role="tab"]') && (truncated || files.contains(tab) || tab.closest(".draft-tab"));
+    if (!tab.matches(":focus-visible") || !(description || tabDetail)) {
       tip.hidePopover();
       return;
     }
-    tip.textContent = tab.title;
+    tip.textContent = description || tab.title;
     const bounds = tab.getBoundingClientRect();
     tip.style.top = bounds.bottom+4+"px";
     tip.showPopover();
     tip.style.left = Math.max(4,Math.min(bounds.left,innerWidth-tip.offsetWidth-4))+"px";
+    if (bounds.bottom+8+tip.offsetHeight>innerHeight) tip.style.top=Math.max(4,bounds.top-4-tip.offsetHeight)+"px";
   }
-  strip.addEventListener("focusin",event=>showTabTip(event.target));
-  strip.addEventListener("focusout",()=>tip.hidePopover());
-  strip.addEventListener("keydown",event=>{ if (event.key === "Escape") tip.hidePopover(); });
+  for (const region of [strip,document.querySelector("body > header"),document.getElementById("sideHierarchy")]) {
+    region.addEventListener("focusin",event=>showTabTip(event.target));
+    region.addEventListener("focusout",()=>tip.hidePopover());
+    region.addEventListener("keydown",event=>{ if (event.key === "Escape") tip.hidePopover(); });
+    region.addEventListener("pointerdown",()=>tip.hidePopover());
+  }
   let unreadTab, readFrame;
   function checkVisibleReply() {
     if (!unreadTab || readFrame) return;

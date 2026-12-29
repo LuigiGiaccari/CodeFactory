@@ -875,8 +875,8 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 @media (max-height:560px) {
   #quickOpenDialog[open]:has(#quickOpenPreview:not([hidden])) #quickOpenResults { max-height:82px }
 }
-#commandList { max-height:48vh; overflow:auto; margin:10px 0 0 }
-#commandList [role="group"] + [role="group"] { margin-top:10px; padding-top:6px; border-top:1px solid var(--side-edge) }
+#commandList { max-height:min(62dvh,max(9rem,100dvh - 210px)); overflow:auto; margin:8px 0 0 }
+#commandList [role="group"] + [role="group"] { margin-top:5px; padding-top:3px; border-top:1px solid var(--side-edge) }
 #commandList h3 { margin:0; padding:6px 10px; color:var(--secondary); font:600 var(--type-meta) var(--ui) }
 #commandList [role="option"] {
   display:grid; grid-template-columns:16px minmax(0,1fr) auto; align-items:center; gap:2px 10px;
