@@ -40,6 +40,21 @@ class RunnerCommands(unittest.TestCase):
             with self.subTest(timeout=timeout):
                 self.assertEqual(self.command(sys.executable, "-c", emit, capture=True, timeout=timeout), response)
 
+    def test_silent_command_hits_idle_deadline(self):
+        with tempfile.TemporaryFile() as output:
+            with self.assertRaises(subprocess.TimeoutExpired) as failure:
+                self.command(sys.executable, "-c", "import time; time.sleep(20)",
+                             timeout=10, idle_timeout=1, stdout=output)
+            self.assertEqual(failure.exception.timeout, 1)
+
+    def test_output_extends_only_the_idle_deadline(self):
+        script = "import time\nfor _ in range(10):\n print('checkpoint', flush=True); time.sleep(.5)"
+        with tempfile.TemporaryFile() as output:
+            with self.assertRaises(subprocess.TimeoutExpired) as failure:
+                self.command(sys.executable, "-c", script, timeout=4, idle_timeout=2, stdout=output)
+            self.assertEqual(failure.exception.timeout, 4)
+            self.assertGreater(output.tell(), 0)
+
     def test_batch_status_and_output(self):
         with tempfile.TemporaryDirectory() as directory:
             batch = Path(directory) / "fixture.cmd"

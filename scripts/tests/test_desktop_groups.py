@@ -34,7 +34,8 @@ class DesktopGroups(unittest.TestCase):
                     elif args[1] == "apps/desktop/tests/packaged.cjs":
                         exe, flag, group = args[2:]
                         self.assertEqual(flag, "--group")
-                        self.assertEqual(kwargs["timeout"], 660)
+                        self.assertEqual(kwargs["timeout"], 1320)
+                        self.assertEqual(kwargs["idle_timeout"], 240)
                         launches.append((exe, group))
                         if group == failure:
                             raise subprocess.CalledProcessError(1, args)
