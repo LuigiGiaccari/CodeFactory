@@ -217,7 +217,7 @@ def main():
                             run("powershell.exe","-NoProfile","-NonInteractive","-File","apps/desktop/tests/explorer-icon.ps1",
                                 "-Executable",installed/"CodeFactory.exe","-ReferenceIcon",snapshot/"assets/brand/factory-c.ico")
                             # Use the same installation, with a separate process budget for each suite.
-                            for desktop_group in ("workbench","workspace","workflows"):
+                            for desktop_group in ("workflows","navigation","drafts","workspace"):
                                 run("node","apps/desktop/tests/packaged.cjs",installed/"CodeFactory.exe",
                                     "--group",desktop_group,timeout=660)
                             prefix = "application/resources/app/engine/"
