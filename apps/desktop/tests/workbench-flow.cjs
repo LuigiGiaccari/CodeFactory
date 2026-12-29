@@ -195,7 +195,10 @@ module.exports = async function verifyWorkbench(app, page) {
   assert.deepEqual(await picker.locator(".tab-choice-number").allTextContents(),["Tab 1","Tab 2","Tab 3","Tab 4"]);
   assert.equal(await picker.locator(".tab-choice-row strong").evaluateAll(nodes=>
     new Set(nodes.map(name=>name.getBoundingClientRect().left)).size),1);
+  const searchTop=(await page.locator("#tabQuery").boundingBox()).y;
   await page.locator("#tabQuery").fill("refunds");
+  assert.equal((await page.locator("#tabQuery").boundingBox()).y,searchTop);
+  assert.match(await picker.locator("mark").first().textContent(),/refunds/i);
   assert.equal(await picker.locator(".review-marker").count(),1);
   assert.equal(await page.locator("#tabFolderShort").textContent(),"East/Harbor");
   await page.locator("#tabFolderShort").click();

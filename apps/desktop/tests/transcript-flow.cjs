@@ -108,7 +108,9 @@ module.exports = async function verifyTranscript(app, page, workspace) {
     assert.ok(await page.locator("#chat article").evaluateAll(turns=>turns.length===2 && turns.every(turn=>{
       const body=turn.querySelector(".turn-body").getBoundingClientRect();
       const copy=turn.querySelector(".transcript-copy").getBoundingClientRect();
-      return turn.offsetHeight<=48 && body.right<=copy.left && Math.abs(body.top-copy.top)<6;
+      const clear=turn.matches(".short-prompt") ? copy.left>=0 && copy.right<=turn.getBoundingClientRect().left :
+        body.right<=copy.left;
+      return turn.offsetHeight<=48 && clear && Math.abs(body.top-copy.top)<6;
     })),"Short prompts and replies keep speaker, message and actions on one line");
     assert.equal(await inlineTime.getAttribute("aria-label"),exact);
     assert.equal(await inlineTime.innerText(),await formatTime(endedAt,undefined,"short"));

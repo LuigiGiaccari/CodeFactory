@@ -1182,6 +1182,9 @@ function customizationControls(by,post,estimateDraft,desktop) {
       (filter.value==="selected" ? isSelected(item) : filter.value==="disabled" ? !available(item) :
         filter.value==="inactive" ? isSelected(item) && !available(item) : true));
     if (desktop) {
+      const onDemand=kind==="skill" && shown.length>0 && shown.every(item=>item.onDemand && available(item));
+      by("resourcePolicy").textContent=onDemand ? "All on demand" : "In chat";
+      rows.classList.toggle("all-on-demand",onDemand);
       const limited=items.filter(item=>!item.instructions).length;
       if (field==="all" && limited) by("resourceCount").textContent+=" · "+limited+" metadata only";
       by("resourceClear").hidden=!filtered;

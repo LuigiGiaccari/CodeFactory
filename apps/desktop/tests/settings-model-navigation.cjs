@@ -15,13 +15,14 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   await page.locator("#mcpAdd:enabled").waitFor();
   assert.ok(await page.locator("#settingsDialog").isHidden());
   const profile=await page.locator("#settingsProfile").textContent();
-  assert.equal(await page.locator("#mcpProfile").textContent()," · "+profile);
+  assert.equal(await page.locator("#mcpProfile").textContent(),"Profile · "+profile);
+  assert.equal(await page.locator("#mcpProfile").getAttribute("title"),"Profile · "+profile);
   await page.locator("#mcpDialog").getByRole("button",{name:"Back to settings"}).click();
   await page.locator("#settingsDialog").waitFor();
   assert.ok(await active(page.locator("#mcpSettings")));
   await openSettings("mcpSettings");
   await page.locator("#mcpAdd:enabled").click();
-  assert.equal(await page.locator("#mcpProfile").textContent()," · "+profile);
+  assert.equal(await page.locator("#mcpProfile").textContent(),"Profile · "+profile);
   const name = page.locator("#mcpName"), badge = page.locator("#mcpUnsaved");
   assert.ok(await badge.isHidden());
   assert.ok(await page.locator("#mcpAddArg").evaluate(button=>{
@@ -77,6 +78,21 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   assert.ok(await page.locator("#mcpOverview").isVisible());
   assert.equal(await page.locator('#mcpList [data-server-name="unsaved-test"]').count(),0);
   await page.locator("#mcpClose").click();
+
+  await openSettings("adoSettings");
+  const signIn=page.locator("#adoAuth:enabled");
+  await signIn.waitFor();
+  const savedSignIn=await signIn.inputValue();
+  await signIn.selectOption("pat");
+  const credential=page.locator("#adoPatEnv"), warning=page.locator("#adoVariableHelp");
+  assert.match(await credential.locator("..").innerText(),/Environment variable name/);
+  assert.match(await credential.getAttribute("aria-describedby"),/adoVariableHelp/);
+  assert.match(await warning.innerText(),/Never paste a token here/);
+  assert.ok((await warning.boundingBox()).y<(await credential.boundingBox()).y);
+  await signIn.selectOption("windows");
+  assert.ok(await credential.locator("..").isHidden());
+  await signIn.selectOption(savedSignIn);
+  await page.locator("#adoClose").click();
 
   await openSettings("routerSettings");
   const suggestion = page.locator("#suggestionModel"), close = page.locator("#routerClose");

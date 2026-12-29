@@ -47,8 +47,12 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   assert.ok(await retry.evaluate(button=>button === document.activeElement));
   await clickTool(page,"#jobs");
   await page.locator("#jobCommand").fill("");
-  assert.equal(await page.locator("#jobCommand").getAttribute("placeholder"),"Enter a program");
+  assert.equal(await page.locator("#jobCommand").getAttribute("placeholder"),"e.g. node");
+  assert.equal(await page.locator("#jobCommand").getAttribute("aria-required"),"true");
+  assert.ok(await page.locator("#jobsDialog .job-footer #jobClear").isHidden());
+  await page.locator("#jobCommand").fill("node");
   assert.ok(await page.locator("#jobsDialog .job-footer #jobClear").isVisible());
+  await page.locator("#jobCommand").fill("");
   assert.ok(await page.locator("#jobPreview").isHidden());
   await page.locator("#jobCommand").fill("node");
   await page.locator("#addJobArg").click();

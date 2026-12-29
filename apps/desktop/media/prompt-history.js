@@ -104,13 +104,24 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
       source.value==="sent" ? item.original : textOf(item);
     preview.replaceChildren();
     const row=by("historyOption-"+selected);
-    if (row?.hasAttribute("data-difference")) {
+    appendSearchHighlights(preview,value,patternFor(query.value.trim()));
+    if (row?.hasAttribute("data-difference") && source.value!=="reply") {
       const begin=+row.dataset.difference, end=begin+row.querySelector("strong").textContent.length;
-      const word=document.createElement("strong");
-      word.textContent=value.slice(begin,end);
-      preview.append(value.slice(0,begin),word,value.slice(end));
-    } else if (query.value.trim()) appendSearchHighlights(preview,value,patternFor(query.value.trim()));
-    else preview.textContent=value;
+      // Highlight the full query before adding weight. A phrase may span
+      // the differing word, or match just part of it.
+      let offset=0;
+      for (const child of [...preview.childNodes]) {
+        const node=child.nodeType===Node.TEXT_NODE ? child : child.firstChild;
+        const next=offset+node.length;
+        if (next>begin && offset<end && node.length) {
+          const range=new Range();
+          range.setStart(node,Math.max(0,begin-offset));
+          range.setEnd(node,Math.min(node.length,end-offset));
+          range.surroundContents(document.createElement("strong"));
+        }
+        offset=next;
+      }
+    }
     preview.scrollTop=0;
     insert.disabled=!value.trim();
     const edited=textOf(item)!==item.original;
@@ -217,11 +228,12 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
   function showExchange() {
     const item=read().prompts[selected];
     const copyQuestion=by("exchangeCopyPrompt");
-    copyQuestion.textContent="Copy question";
+    const caption=copyQuestion.querySelector("span");
+    caption.textContent="Copy question";
     copyQuestion.onclick=async()=>{
       try {
         await window.codefactory.copyText(item.original);
-        if (read()?.prompts[selected]===item) copyQuestion.textContent="Copied";
+        if (read()?.prompts[selected]===item) caption.textContent="Copied";
       } catch {
         if (read()?.prompts[selected]===item) notice.textContent="Select the question to copy it manually.";
       }

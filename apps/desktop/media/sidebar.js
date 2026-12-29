@@ -2317,7 +2317,7 @@
   };
   function updateSearch() {
     checkArchive.disabled=false;
-    checkArchive.textContent="Count archive matches only";
+    checkArchive.textContent="Count archived matches";
     by("sideSearchWork").hidden=true;
     const either=by("sideSearchEither"), text=filter.value.trim();
     const parts=chatMatch.value==="turn" && /^([^"]+?)\s+or\s+([^"]+)$/i.exec(text);
@@ -2562,13 +2562,16 @@
     filter.focus();
   };
   const appliedRow=by("sideAppliedFilters"), overflowFilters=by("sideFilterOverflow");
+  const floatingFilters=matchMedia("(min-width:680px) and (max-height:680px)");
+  floatingFilters.addEventListener("change",updateRuleChips);
+  const inlineOptions=()=>!searchOptions.hidden && !floatingFilters.matches;
   function fitAppliedFilters() {
     // Prioritize the speaker, then the active queue and location. Keep a
     // route back to the full editor even in a very narrow search pane.
     const chips=[...appliedRow.querySelectorAll("button:not([hidden],#sideFilterOverflow,#sideClearApplied)")];
     for (const chip of chips) chip.removeAttribute("data-folded");
     overflowFilters.hidden=true;
-    if (!searchOptions.hidden || !appliedRow.clientWidth) return;
+    if (inlineOptions() || !appliedRow.clientWidth) return;
     let count=0;
     while (chips.length>1 && appliedRow.scrollWidth>appliedRow.clientWidth) {
       chips.pop().setAttribute("data-folded","");
@@ -2585,10 +2588,10 @@
   function updateRuleChips() {
     for (const [field,id] of [[sideCase,"sideClearCase"],[sideNumbers,"sideClearNumbers"],[sideWhole,"sideClearWhole"],[titleWords,"sideClearWords"],[messageWords,"sideClearMessageWords"]]) {
       const chip=by(id);
-      chip.hidden=!searchOptions.hidden || field.parentElement.hidden || !field.checked;
+      chip.hidden=inlineOptions() || field.parentElement.hidden || !field.checked;
       chip.onclick=()=>{field.checked=false;filter.oninput();filter.focus();};
     }
-    by("sideClearApplied").hidden=!searchOptions.hidden || by("sideResetFilters").hidden;
+    by("sideClearApplied").hidden=inlineOptions() || by("sideResetFilters").hidden;
     fitAppliedFilters();
   }
   function showSearchFilters(show) {
@@ -2597,6 +2600,11 @@
     searchFilters.setAttribute("aria-expanded",String(show));
   }
   searchFilters.onclick = () => showSearchFilters(searchOptions.hidden);
+  by("sideFiltersDone").onclick=()=>{showSearchFilters(false);searchFilters.focus();};
+  document.addEventListener("pointerdown",event=>{
+    if (floatingFilters.matches && !searchOptions.hidden && !searchOptions.contains(event.target) &&
+        !searchFilters.contains(event.target) && !event.target.closest("dialog")) showSearchFilters(false);
+  });
   by("sideClearApplied").onclick=by("sideResetFilters").onclick=()=>{
     chatScope.value = chatMatch.value = "all";
     restoreFlags();
@@ -3566,8 +3574,7 @@
     for (const key of by("sidePreviewPane").querySelectorAll(".reader-key")) {
       const kind=key.dataset.kind;
       const targets=[...readerChanges.querySelectorAll('[data-kind="'+kind+'"]')];
-      const label=kind==="staged" ? "Staged" : "Unstaged";
-      key.replaceChildren(label+" "+targets.length);
+      key.replaceChildren(targets.length+" "+kind+(targets.length===1 ? " edit" : " edits"));
       let current=-1;
       for (const step of [-1,1]) {
         const jump=document.createElement("button");
@@ -4130,12 +4137,6 @@
       for (const kinds of gitEdits.values()) if (kinds.includes(kind)) count++;
       badge.textContent=changes ? " "+count : "";
       badge.parentElement.toggleAttribute("data-empty",!count);
-      // Share widths across the whole tree, leaving space for the largest
-      // folder total in each active column. A file-only state needs no digits.
-      let max=0;
-      for (const counts of folderEdits.values()) max=Math.max(max,counts[kind]);
-      const digits=max ? String(max).length+Number(partialEdits) : 0;
-      fileTree.style.setProperty("--tree-"+kind,count ? "calc(19px + "+digits+"ch)" : "0px");
     }
   }
   async function refreshFileChanges() {

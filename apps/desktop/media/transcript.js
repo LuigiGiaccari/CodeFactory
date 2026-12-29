@@ -980,7 +980,35 @@ function createDesktopTranscript(chat, openRestart) {
       dialog.append(tools,wrapper);
       expand.hidden = true;
       setCopyRows(filtered);
+      // Only tighten short, uniform tables when it avoids scrolling. Measure
+      // the space after the toolbar and the native horizontal scrollbar.
+      function fitRows() {
+        const rows=grid.tBodies[0]?.rows;
+        if (!dialog.open || !rows?.length) return;
+        const room=Math.min(parseFloat(getComputedStyle(wrapper).maxHeight)-wrapper.offsetHeight,
+          parseFloat(getComputedStyle(dialog).maxHeight)-dialog.offsetHeight);
+        const available=wrapper.clientHeight+room-bar.offsetHeight;
+        const canFit=()=>{
+          const font=parseFloat(getComputedStyle(grid).fontSize);
+          if (rows.length*font>available || !matchMedia("(pointer:fine)").matches) return false;
+          const visible=Array.from(rows).filter(row=>!row.hidden);
+          const height=visible[0]?.getBoundingClientRect().height;
+          if (!height || height>font*2.6 || visible.some(row=>Math.abs(row.getBoundingClientRect().height-height)>1)) return false;
+          // Account for the .35em to .2em padding change even after fitting,
+          // so a second ResizeObserver delivery does not reverse the decision.
+          const saving=.3*font*visible.length;
+          const full=grid.getBoundingClientRect().height+(wrapper.hasAttribute("data-fit-rows") ? saving : 0);
+          return full>available+1 && full-saving<=available+1;
+        };
+        wrapper.toggleAttribute("data-fit-rows",canFit());
+      }
+      const fit=new ResizeObserver(fitRows);
+      for (const node of [grid,wrapper,tools,bar]) fit.observe(node);
+      window.addEventListener("resize",fitRows);
       dialog.onclose = () => {
+        fit.disconnect();
+        window.removeEventListener("resize",fitRows);
+        wrapper.removeAttribute("data-fit-rows");
         expand.hidden = false;
         setCopyRows();
         spacer.replaceWith(wrapper);
@@ -1537,7 +1565,7 @@ function createDesktopTranscript(chat, openRestart) {
         show.type="button";
         show.title="Raw output";
         show.setAttribute("aria-label",show.title);
-        show.append(element("span","work-raw-prefix","Raw "),element("span","","Output"),sidebarGlyph("icon-chevron-down"));
+        show.append(element("span","work-raw-prefix","Raw "),element("span","","output"),sidebarGlyph("icon-chevron-down"));
         show.setAttribute("aria-expanded","false");
         show.onclick=()=>{
           raw.hidden=!raw.hidden;

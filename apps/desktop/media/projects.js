@@ -48,12 +48,13 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   const controls=detail.querySelector(".project-folder-bar"), detailHeader=detail.querySelector(".project-detail-heading");
   const detailSize=new ResizeObserver(entries=>{
     for (const {target,borderBoxSize} of entries)
-      detail.style.setProperty(target===controls ? "--folder-bar-height" : "--detail-height",borderBoxSize[0].blockSize+"px");
+      detail.style.setProperty(target===controls ? "--folder-bar-height" : target===search.parentElement ? "--query-height" : "--detail-height",borderBoxSize[0].blockSize+"px");
     if (controls.contains(document.activeElement) || detailHeader.contains(document.activeElement))
       detail.scrollIntoView({block:"start"});
   });
   detailSize.observe(detailHeader);
   detailSize.observe(controls);
+  detailSize.observe(search.parentElement);
   const resultGroups=new Map();
   const summary=by("projectSearchSummary"), editSearch=by("projectEditSearch"), returnExcerpt=by("projectReturnExcerpt");
   let previousExcerpt;
@@ -372,7 +373,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
             group.caption=document.createElement("span");
             group.caption.className="project-match-count";
             group.caption.textContent=countText;
-            button.prepend(group.caption);
+            group.item.querySelector("button[data-chat]").append(group.caption);
             button.dataset.excerpt="1";
             button.classList.add("project-first-excerpt");
             group.item.append(button);
@@ -434,8 +435,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
             button.firstChild.replaceChildren();
             button.firstChild.append(kind+" · ");
             button.firstChild.classList.add("project-title-hit");
-            const prefix=chat.snippet.prefix;
-            navigation.matchText(button.firstChild,{...chat.snippet,prefix:prefix.length>10 ? "…"+prefix.slice(-10) : prefix},options);
+            navigation.matchText(button.firstChild,chat.snippet,options);
           }
           else {
             const snippet = document.createElement("span");
@@ -699,7 +699,15 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
 
   const explicitReads=new Set();
   function showReadFolders() {
-    by("projectPrimaryParent").textContent=parentPath(primary.value);
+    const shared=by("projectSharedParent"), parentFolder=parentPath(primary.value);
+    const common=parentFolder && availableFolders.every(path=>parentPath(path)===parentFolder);
+    shared.hidden=!common;
+    shared.textContent=common ? parentFolder : "";
+    shared.title=parentFolder;
+    const primaryParent=by("projectPrimaryParent");
+    primaryParent.textContent=common ? "" : parentFolder;
+    primaryParent.hidden=!!common;
+    primaryParent.title=primary.value;
     primary.title=primary.value;
     for (const label of choices.querySelectorAll("label")) label.remove();
     for (const path of availableFolders.filter(path => path !== primary.value)) {
@@ -712,7 +720,9 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
       const name=document.createElement("strong"), parent=document.createElement("small");
       name.textContent=folderName(path);
       parent.className="scope-parent";
-      parent.textContent=parentPath(path);
+      parent.textContent=common ? "" : parentPath(path);
+      parent.hidden=!!common;
+      input.setAttribute("aria-description",path);
       label.append(input,name,parent);
       choices.append(label);
     }
@@ -727,7 +737,9 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     }
     const reads=readFolders(), count=reads.length;
     by("projectScopePreview").textContent="Write · "+folderLabel(primary.value,availableFolders)+"   /   Read · "+(reads.map(path=>folderLabel(path,availableFolders)).join(", ") || "None");
-    by("projectScopeCount").textContent=count+" read folder"+(count===1 ? "" : "s")+" selected";
+    by("projectScopePreview").hidden=!count;
+    by("projectScopeCount").textContent=count ? count+" read folder"+(count===1 ? "" : "s")+" selected" :
+      "Select at least one additional folder to read.";
     by("startMultiChat").disabled=!primary.value || !count;
   };
   primary.onchange=showReadFolders;
@@ -857,26 +869,56 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   function configureMenu(item,unavailable) {
     menuTarget.unavailable=unavailable;
     const count=item.folders.filter(path=>!unavailable.includes(path)).length;
-    for (const action of menu.children) {
+    for (const action of menu.querySelectorAll("[data-command]")) {
       const command=action.dataset.command;
       action.hidden=command==="multi" && item.folders.length<2;
       action.disabled=(command==="multi" && count<2) || (command==="chat" && !count) ||
         (command==="open" && running);
     }
   }
+  // A project row can be rebuilt while its native popover is still open.
+  // Position against the current trigger instead of relying on an implicit CSS anchor.
+  function positionProjectMenu() {
+    if (!menu.matches(":popover-open")) return;
+    if (!menuTarget.trigger.isConnected) menuTarget.trigger=origin(menuTarget.id);
+    const trigger=menuTarget.trigger;
+    const rect=trigger.getBoundingClientRect();
+    if (!rect.width || trigger===by("newProject") || rect.bottom<0 || rect.top>innerHeight) {
+      menu.hidePopover();
+      return;
+    }
+    trigger.setAttribute("aria-expanded","true");
+    const gap=5, edge=8, {offsetWidth:w,offsetHeight:h}=menu;
+    const below=rect.bottom+gap;
+    const top=below+h<=innerHeight-edge ? below : rect.top-h-gap>=edge ? rect.top-h-gap : rect.top;
+    const beside=rect.right+gap+w<=innerWidth-edge ? rect.right+gap : rect.left-w-gap;
+    const left=top===rect.top ? beside : rect.right-w;
+    menu.style.left=Math.max(edge,Math.min(left,innerWidth-w-edge))+"px";
+    menu.style.top=Math.max(edge,Math.min(top,innerHeight-h-edge))+"px";
+  }
+  const menuSize=new ResizeObserver(positionProjectMenu);
   function showMenu(id,trigger,unavailable=[]) {
     const item=setup?.projects.find(row=>row.id===id);
     if (!item) return;
     if (menu.matches(":popover-open")) menu.hidePopover();
     menuTarget={id,trigger};
     configureMenu(item,unavailable);
+    by("projectMenuName").textContent=item.name;
     menu.setAttribute("aria-label","Actions for project "+item.name);
     trigger.setAttribute("aria-expanded","true");
     menu.showPopover({source:trigger});
+    positionProjectMenu();
+    menuSize.observe(menu);
+    window.addEventListener("resize",positionProjectMenu);
+    pane.addEventListener("scroll",positionProjectMenu);
     menu.querySelector("button:enabled:not([hidden])").focus();
   }
   menu.addEventListener("beforetoggle",event=>{
-    if (event.newState==="closed") menuTarget?.trigger.setAttribute("aria-expanded","false");
+    if (event.newState!=="closed") return;
+    menuSize.disconnect();
+    window.removeEventListener("resize",positionProjectMenu);
+    pane.removeEventListener("scroll",positionProjectMenu);
+    menuTarget?.trigger.setAttribute("aria-expanded","false");
   });
   menu.onkeydown=event=>{
     const commands=[...menu.querySelectorAll("button:enabled:not([hidden])")];

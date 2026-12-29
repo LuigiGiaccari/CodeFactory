@@ -50,7 +50,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.match(await section.locator(".usage-legend .mix-unknown").evaluate(el=>getComputedStyle(el).backgroundImage),/repeating-linear-gradient/);
   const range=section.locator("#visibleInferences");
   assert.match(await section.locator("#inferenceDetails").textContent(),/Output 4 \+ Unclassified 16 = 20 tokens/);
-  assert.match(await section.locator("#inferenceDetails small").textContent(),/Recorded input 16 .*Already accounted for/);
+  assert.equal(await section.locator("#inferenceDetails .included-input").textContent(),"Includes 16 recorded input tokens");
   await range.filter({hasText:/Showing \d+–370 of 370/}).waitFor();
   assert.equal(await section.locator("#inferencePage").textContent(),"100 of 370 calls loaded");
   assert.ok(await section.locator("#inferenceScale").isVisible());
@@ -74,6 +74,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await range.filter({hasText:/Showing 271–/}).waitFor();
   const comparison=section.locator("#callComparison"), fit=section.locator("#fitInferences");
   await comparison.filter({hasText:"#271"}).waitFor();
+  assert.equal(await comparison.locator(".comparison-direction").textContent(),"#271 − #370");
   assert.equal(await comparison.locator("strong #pinCall").innerText(),"Unpin #370");
   assert.match(await comparison.locator(".comparison-fold").innerText(),/Compare calls/);
   if (await fit.getAttribute("aria-pressed")==="true") await fit.click();
@@ -96,6 +97,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   }),"Call navigation and comparison headings stay clear of the title bar");
   await comparison.getByRole("button",{name:"Swap calls"}).click();
   assert.match(await comparison.textContent(),/Pinned #271.*Selected #370/);
+  assert.equal(await comparison.locator(".comparison-direction").textContent(),"#370 − #271");
   assert.equal(await comparison.locator("strong #pinCall").innerText(),"Unpin #271");
   await comparison.getByRole("button",{name:"Swap calls"}).click();
   await comparison.getByRole("button",{name:"Collapse comparison"}).click();
@@ -103,6 +105,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.match(await comparison.textContent(),/Pinned #370 → #271/);
   await comparison.getByRole("button",{name:"Expand comparison"}).click();
   await comparison.getByRole("button",{name:"% vs pinned"}).click();
+  assert.equal(await comparison.locator(".comparison-direction").textContent(),"% vs #370");
   assert.equal(await comparison.locator(".relative").count(),3);
   await comparison.locator("summary").filter({hasText:"Copy"}).click();
   assert.ok(await comparison.getByRole("button",{name:"Copy comparison"}).isVisible());
@@ -179,6 +182,8 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await section.locator("#callTotal").innerText(),"of 370");
   await section.locator("#failedInferences").selectOption("failed");
   await waitSelected(370);
+  assert.match(await section.locator("#usageFilters").getAttribute("data-scope"),/^Filters · Failed/);
+  assert.match(await section.locator("#usageFilters").getAttribute("aria-description"),/Failed only/);
   assert.equal(await section.locator("#callNotice").innerText(),"");
   assert.match(await section.locator("#filterSelectionNotice").innerText(),/#3 excluded by Failed only/);
   assert.ok(await section.locator("#returnToCalls").isVisible());
@@ -223,7 +228,9 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await section.locator("#matchingCallExport").check();
   for (const format of ["CSV","Markdown"])
     assert.ok(await section.getByRole("button",{name:"Save matching calls as "+format,exact:true}).isVisible());
-  await exportCalls.click();
+  await section.locator("#closeCallExport").click();
+  assert.ok(await exportCalls.evaluate(button=>document.activeElement===button));
+  await section.locator('#exportCalls[aria-expanded="false"]').waitFor();
   await model.selectOption({label:"All models"});
   await section.locator('#callTotal').filter({hasText:"of 370"}).waitFor();
   await waitSelected(252); // Still eligible when broadening the filter.

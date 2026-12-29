@@ -1025,7 +1025,9 @@ function createDraftBrowser(by,api,storage,showComposer) {
       if (row.text) {
         let start=Math.max(0,index-24);
         while (start && start<index && !/\s/.test(row.text[start-1])) start++;
-        const snippet=row.text.slice(start,start+320);
+        // Keep private excerpts inside the explicitly opened draft search.
+        const tabHit=by("tabSwitcher").open && found;
+        const snippet=row.text.slice(start,tabHit ? index+found[0].length+56 : start+320);
         button.append(text("span",(start ? "…" : "")+snippet+(start+snippet.length<row.text.length ? "…" : ""),mark));
       }
       button.append(heading,privacy);
@@ -1454,6 +1456,11 @@ function createDraftBrowser(by,api,storage,showComposer) {
           if (revision) seen.add(revision);
           if (files.some(file=>[file.name,file.path].some(name=>name?.toLowerCase().includes(needle)))) fileHits++;
           count++;
+        }
+        if (!count) {
+          findTab.hidden=true;
+          by("tabEmpty").firstElementChild.textContent="No matches in tab titles or drafts.";
+          return;
         }
         findTab.textContent=(fileHits ? label.replace("draft text","drafts")+" · "+fileHits+(fileHits===1 ? " filename match" : " filename matches") : label)+" ("+count+")";
       } catch { /* Leave the explicit search available if another tab closed. */ }

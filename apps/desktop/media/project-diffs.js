@@ -512,7 +512,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     appliedFilters.hidden=!groups || (!coordinate && (!shortWindow.matches || !active.length));
     if (appliedFilters.hidden) return;
     const count=Object.keys(labels).reduce((n,key)=>n+groups[key].length,0);
-    appliedFilters.querySelector("span").textContent=active.join(" · ")+" · "+matches.length+" of "+count+" changes";
+    const term=document.createElement("b");
+    term.textContent=active.join(" · ");
+    appliedFilters.querySelector("span").replaceChildren(term," "+matches.length+" of "+count+" diff entries");
     stageChoice.hidden=!coordinate || !matches.length;
     if (!stageChoice.hidden) {
       const options=matches.map((item,i)=>new Option(labels[item.kind]+" · "+item.path,i));
@@ -728,6 +730,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       nextFile.disabled = forward.disabled = index === matches.length-1;
     }
     fileBar.hidden = !shortWindow.matches || index < 0;
+    // Keep hunk navigation next to the compact picker without cloning focusable controls.
+    const findPanel=by("projectDiffFind");
+    if (!fileBar.hidden && hunkBar.parentNode!==fileBar) fileBar.moveBefore(hunkBar,null);
+    if (fileBar.hidden && hunkBar.parentNode===fileBar) findPanel.parentNode.moveBefore(hunkBar,findPanel);
     updateFilterSummary();
     pane.toggleAttribute("data-file-collapsed",!fileBar.hidden && !browsing);
     watchSelectedRow(list.querySelector('[aria-current="true"]'));

@@ -97,6 +97,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
     }
   }
   if (client==="desktop") get("routerEditor").classList=new ClassList();
+  if (client==="desktop") get("resourceRows").classList=new ClassList();
   const document = {getElementById:get,querySelector:get,dispatchEvent(){},createElement:tag=>({
     tag,
     insertRow(){const row=document.createElement("tr");this.append(row);return row;},
@@ -381,16 +382,18 @@ test("Desktop shows the effective Git input allowance and the limits blocking se
     assert.match(ui.get("gitReviewOther").textContent,/450 of 740 input tokens/);
     const meter=ui.get("gitReviewAllowance");
     assert.deepEqual([meter.hidden,meter.value,meter.max],[false,450,740]);
+    assert.equal(ui.get("gitReviewUsed").textContent,"61% input used");
     assert.match(ui.get("gitReviewIncluded").textContent,/290 tokens free/);
     assert.equal(meter.dataset.limited,"true");
     const skipped=ui.get("gitReviewFiles").children[1];
     let revealed=false;
     skipped.scrollIntoView=()=>{revealed=true;};
-    assert.equal(skipped.children.at(-1).hidden,false,"The reason is visible even before filtering");
+    const delay=skipped.children[3].children.at(-1);
+    assert.equal(delay.hidden,false,"The reason is visible beside the badge even before filtering");
     ui.click("gitReviewDeferred");
     assert.equal(revealed,true);
-    assert.equal(skipped.children.at(-1).hidden,false);
-    assert.equal(skipped.children.at(-1).textContent,reason);
+    assert.equal(delay.hidden,false);
+    assert.equal(delay.textContent,reason);
   }
 });
 
@@ -449,7 +452,7 @@ test("Desktop distinguishes deferred, unavailable and partial Git changes in the
   assert.equal(ui.get("gitReviewFilter").value,"excluded");
   assert.deepEqual(rows.map(row=>row.hidden),[true,true,true,false]);
   assert.equal(rows[2].children[3].textContent,"Deferred");
-  assert.equal(rows[2].children.at(-1).textContent,"review limit");
+  assert.equal(rows[2].children[3].children.at(-1).textContent,"review limit");
   assert.equal(rows[2].children[3].className,"git-deferred");
   links[1].onclick();
   assert.deepEqual(rows.map(row=>row.hidden),[false,true,true,true]);
@@ -590,7 +593,8 @@ test("Git batches prioritize deferred files, retain explicit exclusions and rest
   assert.deepEqual(first.children[4].children[0].children.map(cell=>cell.textContent),["+3",""]);
   ui.click("gitReviewDeferred");
   assert.equal(ui.get("gitReviewDeferred").textContent,"1 deferred");
-  assert.equal(ui.get("gitReviewNextBatch").textContent,"Preview 1 deferred patch");
+  assert.equal(ui.get("gitReviewNextBatch").textContent,"Preview deferred · b.js");
+  assert.equal(ui.get("gitReviewNextBatch").dataset.path,"b.js");
   assert.match(ui.get("gitReviewFiles").children[1].dataset.groupLabel,/^Repository root · Unstaged · 1 here · 1 selected outside filter · Folder · 2 of 3 selected/);
   assert.deepEqual(ui.get("gitReviewFiles").children.map(item=>item.hidden),[true,false,true]);
   ui.click("gitReviewNextBatch");
@@ -1958,7 +1962,7 @@ test("desktop shows configured model rates with currency and distinguishes free 
   ui.receive({type:"ready",sessions:[],modelCatalog,presets:[],favoriteModels:[]});
   const [priced,free,legacy,unknown]=ui.get("modelList").children.map(row=>row.children[0].children[1]);
   assert.equal(priced.title,"EUR "+(0.0015).toLocaleString(undefined,{maximumSignificantDigits:15})+" / 2 input / output per million tokens");
-  assert.equal(ui.get("modelColumns").children[0].children[0].textContent,"EUR / 1M");
+  assert.equal(ui.get("modelColumns").children[1].children[0].textContent,"EUR per 1M tokens");
   assert.deepEqual(priced.children[0].children.map(rate=>rate.textContent),[(0.0015).toLocaleString(undefined,{maximumSignificantDigits:15}),"2"]);
   assert.match(priced.children[1].textContent,/^EUR .+ in · 2 out/);
   assert.equal(free.textContent,"Free");
@@ -1987,7 +1991,7 @@ test("desktop keeps mixed currency rates and paid cache-only models explicit",()
   ];
   ui.receive({type:"ready",sessions:[],modelCatalog,presets:[],favoriteModels:[]});
   const [cached,priced]=ui.get("modelList").children.map(row=>row.children[0].children[1]);
-  assert.equal(ui.get("modelColumns").children[0].children[0].textContent,"Rates / 1M");
+  assert.equal(ui.get("modelColumns").children[1].children[0].textContent,"Rates per 1M tokens");
   assert.equal(cached.children[0].textContent,"Paid · USD");
   assert.equal(priced.children[0].textContent,"EUR");
   assert.deepEqual(priced.children[1].children.map(rate=>rate.textContent),["3","10"]);
@@ -2008,6 +2012,7 @@ test("desktop separates the next-request share from exact input and conversation
   report({estimatedTokens:1845,inputLimit:64000});
   assert.equal(summary.textContent,"~3%");
   assert.equal(ui.get("composerContextGauge").hidden,false);
+  assert.equal(button.dataset.tokenCount,"false");
   const fill=ui.get("composerContextFill");
   assert.equal(parseFloat(fill["stroke-dasharray"]),1845/64000*100);
   assert.match(button["aria-label"],/~3% of context.*View conversation usage/);
@@ -2028,6 +2033,7 @@ test("desktop separates the next-request share from exact input and conversation
   assert.match(button["aria-description"],/Includes attached files/);
   assert.equal(ui.get("composerContextGauge").hidden,true);
   assert.equal(summary.textContent,"~1,200 tokens");
+  assert.equal(button.dataset.tokenCount,"true");
   assert.match(ui.get("insightContext").textContent,/limit unknown/);
   report({estimatedTokens:1200,inputLimit:1000});
   assert.equal(button.dataset.includesFiles,"false");
@@ -2038,6 +2044,7 @@ test("desktop separates the next-request share from exact input and conversation
   assert.match(button["aria-label"],/Over context limit/);
   report({unavailable:true});
   assert.equal(summary.textContent,"Context —");
+  assert.equal(button.dataset.tokenCount,"false");
   assert.match(button["aria-label"],/Unavailable.*View conversation usage/);
   assert.equal(button.dataset.overBudget,"false");
 });

@@ -11,7 +11,8 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
   const starters=page.locator("#starterActions");
   await starters.waitFor();
   assert.ok(await starters.evaluate(node=>node.getBoundingClientRect().top>=document.getElementById("composer").getBoundingClientRect().bottom));
-  assert.equal(await page.locator("#starterHeading > strong").textContent(),"What would you like to work on?");
+  assert.equal(await page.locator("#starterHeading > strong").textContent(),"What should we work on?");
+  assert.equal(await page.locator("#composer > #suggestionRow").count(),1);
   assert.equal(await starters.locator("button svg[aria-hidden=true]").count(),3);
   assert.ok(await starters.locator("button").evaluateAll(buttons=>buttons.every(button=>
     button.offsetHeight===buttons[0].offsetHeight && button.offsetHeight>=32 &&
@@ -152,7 +153,16 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal((await choices.locator(".model-unit").boundingBox()).width,1);
     assert.equal(await choices.locator(".model-fit").count(),0);
     assert.match(await choices.locator(".model-room").textContent(),/left$/);
-    assert.deepEqual(await page.locator("#modelColumns > span").allTextContents(),["Model","Price","Usable input"]);
+    assert.deepEqual(await page.locator("#modelColumns > span").allTextContents(),["Model","Price","Usable input tokens"]);
+    assert.match(await page.locator("#modelKeys").textContent(),/Tab to a model for limits/);
+    await page.locator("#modelLimitHeading").click();
+    const sampleInput=page.locator("#sampleInput");
+    assert.equal(await sampleInput.inputValue(),"");
+    assert.match(await sampleInput.getAttribute("placeholder"),/^e\.g\./);
+    await sampleInput.fill("0");
+    assert.match(await page.locator("#sampleStatus").innerText(),/Enter the sample reply length/);
+    await sampleInput.fill("");
+    await page.locator("#modelLimitHeading").click();
     const choice = choices.locator(".model-choice");
     const capacityDescription=await choice.getAttribute("aria-description");
     assert.match(capacityDescription,/^quick-edit · Total context .+ · Reply reserve .+ · Usable input /);
@@ -205,7 +215,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
       for (const columns of positions) columns.forEach((value,i)=>assert.ok(Math.abs(value-edges[i])<=1,"Model columns must align with their headings"));
       if (size[0] < 520) {
         assert.deepEqual(await page.locator("#modelColumns .model-rate span:visible").allTextContents(),["In","Out"]);
-        assert.match(await page.locator("#modelColumns .model-rate-caption").innerText(),/USD \/ 1M/);
+        assert.equal(await page.locator("#modelColumns .model-prices .model-rate-caption").innerText(),"USD per 1M tokens");
         assert.ok(await choices.evaluateAll(rows=>rows.every(row=>{
           const columns=Array.from(row.querySelector(".model-choice").children,cell=>cell.getBoundingClientRect());
           return columns.every((cell,i)=>!i || columns[i-1].right<=cell.left) &&
@@ -322,6 +332,9 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
       await prompt.press("Control+Shift+Enter");
       assert.equal(await expand.getAttribute("aria-expanded"),"true");
       const expanded=await prompt.boundingBox(),send=await page.locator("#send").boundingBox();
+      const collapse=await expand.boundingBox();
+      assert.ok(expanded.x+expanded.width<=collapse.x && expanded.y<collapse.y+collapse.height,
+        "Expanded text starts alongside Collapse in its own column");
       await screenshot(width>500 ? "composer-expanded" : "composer-expanded-narrow");
       assert.ok(expanded.height>docked.height*1.6,"Expanded editor at "+width+" × "+height+" grew from "+docked.height+" to "+expanded.height);
       assert.ok(send.x>=0 && send.x+send.width<=width && send.y+send.height<=height);
@@ -363,6 +376,11 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
       assert.equal(await prompt.inputValue(),sample);
       if (width===460) {
         assert.ok(await replaceAll.isHidden(),"Compact mode groups bulk actions inside Preview");
+        const preview=await page.locator("#promptPreview").boundingBox();
+        const single=await page.locator("#promptReplace").boundingBox();
+        const field=await replacement.boundingBox();
+        assert.ok(preview.y>=field.y+field.height && Math.abs(preview.y-single.y)<1,
+          "The compact action pair stays below the replacement field");
         await page.locator("#promptPreview").click();
         assert.equal(await page.locator("#promptChanges input").count(),2);
       }

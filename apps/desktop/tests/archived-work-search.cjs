@@ -291,8 +291,9 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await reader.getByText("Archived entry 111",{exact:true}).waitFor();
     await reader.press("Escape");
     assert.deepEqual(await listSessions(projectHome,workspace),[]);
+    if (await scope.isHidden()) await filters.click();
     await scope.selectOption("archived");
-    await filters.click();
+    await page.locator("#sideFiltersDone").click();
     assert.ok(await scope.isHidden());
     await page.getByRole("button",{name:"Remove Archived chats filter"}).waitFor();
     await page.getByRole("button",{name:"Remove Titles filter"}).waitFor();
@@ -318,11 +319,16 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.equal(await selected.locator("..").textContent(),"Archived entry 110");
     assert.ok(await reader.locator("article:has(mark) strong").evaluateAll(nodes=>nodes.length>0 && nodes.every(n=>n.textContent==="You")));
     await reader.press("Escape");
+    if (await scope.isHidden()) await filters.click();
     assert.equal(await source.inputValue(),"user");
     await source.selectOption("assistant");
     await summary.getByText("55 matches in 1 chat",{exact:true}).waitFor();
     assert.equal(await results.locator(".side-speaker-label").textContent(),"CodeFactory");
-    assert.ok(await page.locator("#sideClearMatch").isHidden());
+    const floating=await page.locator("#sideSearchOptions").evaluate(options=>getComputedStyle(options).position==="fixed");
+    if (floating) {
+      assert.ok(await page.locator("#sideAppliedFilters").isVisible());
+      assert.ok(await results.isVisible());
+    } else assert.ok(await page.locator("#sideClearMatch").isHidden());
     assert.ok(await page.locator("#sideResetFilters").isVisible());
     await filters.click();
     assert.ok(await page.locator("#sideClearApplied").isVisible());

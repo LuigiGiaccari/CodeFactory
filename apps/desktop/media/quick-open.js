@@ -13,6 +13,19 @@ function appendPickerMatch(element,path,start,end,hits) {
   element.append(path.slice(position,end));
 }
 
+// Compare adjacent leaves only. Equal names need their folders to disambiguate them.
+function quickVariantStart(name,neighbor) {
+  if (!neighbor) return 0;
+  const peer=neighbor.path.slice(neighbor.path.lastIndexOf("/")+1), dot=name.lastIndexOf(".");
+  if (dot<=0 || peer===name || !peer.endsWith(name.slice(dot))) return 0;
+  let i=0;
+  while (i<dot && name[i]===peer[i]) i++;
+  if (i && /[\uD800-\uDBFF]/.test(name[i-1])) i--;
+  // Keep the entire numeric field, including shared leading zeros.
+  while (i && /[0-9]/.test(name[i-1])) i--;
+  return i>=2 && i<dot ? i : 0;
+}
+
 function renderDesktopMention(row,item,query) {
   const term=query.replaceAll("\\","/").replace(/^(?:\.\/)+/,"");
   const pattern=term && new RegExp(RegExp.escape(term),"giu");
@@ -349,9 +362,14 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       if (ticket===previewVersion) notice.textContent=error.message;
     }
   }
+  const endpoints=by("quickOpenEndpoints");
   function centerTarget() {
-    const active=content.querySelector(".quick-line-target");
+    const active=content.querySelector(".quick-endpoint") || content.querySelector(".quick-line-target");
     if (!active || !content.clientHeight) return;
+    if (endpoints.children.length) {
+      const first=content.querySelector(".quick-line-target"), last=content.querySelector('[data-line="'+endLine+'"]');
+      endpoints.hidden=!last || last.offsetTop+last.offsetHeight-first.offsetTop<=content.clientHeight;
+    }
     const marker=active.querySelector("mark");
     // Keep the requested column visible even when its line wraps many times.
     // Round to a visual line boundary so the preview never opens mid-glyph.
@@ -925,6 +943,28 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       rows.push(row);
     }
     content.replaceChildren(...rows);
+    // Keep focusable controls outside the listbox options.
+    endpoints.replaceChildren();
+    endpoints.hidden=true;
+    if (target && endLine>line && !endColumn && !splitRange && start===line && end===endLine) {
+      for (const n of [start,end]) {
+        const jump=document.createElement("button");
+        jump.type="button";
+        jump.textContent="L"+n;
+        jump.setAttribute("aria-label","Jump to selection "+(n===start?"start":"end")+", line "+n);
+        jump.onclick=()=>{
+          const row=content.querySelector('[data-line="'+n+'"]');
+          if (!row) return;
+          content.querySelector(".quick-endpoint")?.classList.remove("quick-endpoint");
+          row.classList.add("quick-endpoint");
+          centerTarget();
+          if (matchMedia("(prefers-reduced-motion: no-preference)").matches)
+            row.animate([{backgroundColor:"var(--match-bg)"},{backgroundColor:"var(--side-selected)"}],650);
+        };
+        if (n===end) endpoints.append("–");
+        endpoints.append(jump);
+      }
+    }
     dialog.toggleAttribute("data-short-preview",rows.length<=3 && !line && !file.hasNext && !file.truncated);
     results.children[selected]?.scrollIntoView({block:"nearest"});
     content.style.setProperty("--line-digits",Math.max(4,String(to).length)+"ch");
@@ -990,6 +1030,8 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     delete dialog.dataset.shortPreview;
     heading.textContent=heading.title="";
     content.replaceChildren();
+    endpoints.hidden=true;
+    endpoints.replaceChildren();
     partBar.replaceChildren();
     by("quickSubset").replaceChildren();
     by("quickSubset").hidden=true;
@@ -1116,10 +1158,19 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       const name = document.createElement("strong"), parent = document.createElement("span");
       const hits = pattern ? [...path.matchAll(pattern)] : [];
       const base=document.createElement("bdi");
-      appendPickerMatch(base,path,split+1,path.length,hits);
+      const leaf=path.slice(split+1);
+      const variant=quickVariantStart(leaf,files[i-1]) || quickVariantStart(leaf,files[i+1]);
+      if (variant) {
+        const value=document.createElement("b"), dot=path.lastIndexOf(".");
+        value.className="quick-variant";
+        appendPickerMatch(base,path,split+1,split+1+variant,hits);
+        appendPickerMatch(value,path,split+1+variant,dot,hits);
+        base.append(value);
+        appendPickerMatch(base,path,dot,path.length,hits);
+      } else appendPickerMatch(base,path,split+1,path.length,hits);
       name.append(base);
       name.append(document.createElement("small"));
-      if (repositoryLabel) parent.append(repositoryLabel+" · ");
+      if (repositoryLabel) parent.append(repositoryLabel+(split<0 ? "" : " · "));
       let start = 0;
       if (split > 0) {
         const normalized = "/"+path.toLowerCase();
@@ -1134,8 +1185,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         }
       }
       if (start) parent.append("…/");
-      if (split < 0) parent.append("./");
-      else appendPickerMatch(parent,path,start,split+1,hits);
+      if (split>=0) appendPickerMatch(parent,path,start,split+1,hits);
       option.setAttribute("aria-label",option.title);
       option.append(fileGlyph(path),name,parent);
       option.onpointermove=event=>{
@@ -1336,4 +1386,4 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   };
 }
 
-if (typeof module!=="undefined") module.exports={csvDelimiter,csvRecords,combineAdjacent,quickLocation,quickRanges,quickColumns,uncoveredLines,quickSpelling,quickRelocation};
+if (typeof module!=="undefined") module.exports={csvDelimiter,csvRecords,combineAdjacent,quickLocation,quickRanges,quickColumns,uncoveredLines,quickSpelling,quickRelocation,quickVariantStart};

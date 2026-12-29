@@ -1,9 +1,16 @@
 const assert=require("node:assert/strict");
 const test=require("node:test");
 const {fileComparisonRows,comparisonStep,comparisonProblem}=require("../media/file-compare.js");
-const {uncoveredLines,quickLocation,quickRanges}=require("../media/quick-open.js");
+const {uncoveredLines,quickLocation,quickRanges,quickVariantStart}=require("../media/quick-open.js");
 const {filenamePatterns,shiftedBlock,excerptLineRanges}=require("../media/file-text-search.js");
 const {jumpLocation,diffLineSpan,diffGap,jumpPaths}=require("../media/project-diffs.js");
+
+test("Quick Open distinguishes neighboring filenames without splitting shared digits or Unicode characters",()=>{
+  assert.equal(quickVariantStart("gauge-01.txt",{path:"east/gauge-02.txt"}),6);
+  assert.equal(quickVariantStart("gauge-01.txt",{path:"west/gauge-01.txt"}),0);
+  assert.equal(quickVariantStart("gauge-01.txt",{path:"gauge-02.js"}),0);
+  assert.equal(quickVariantStart("sensor-🔵.js",{path:"sensor-🔴.js"}),7);
+});
 
 test("disjoint selections merge overlapping spans and preserve skipped lines",()=>{
   assert.deepEqual(quickRanges("inspect.js:90-100,10-45, 28-50,60")[4],

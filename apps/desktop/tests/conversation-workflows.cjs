@@ -187,6 +187,8 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await marks.nth(1).waitFor();
   const keys=page.locator(".reader-key:visible");
   assert.deepEqual(await keys.evaluateAll(rows=>rows.map(row=>row.dataset.kind)),["staged","unstaged"]);
+  assert.match(await keys.first().textContent(),/^1 staged edit↑/);
+  assert.match(await keys.last().textContent(),/^1 unstaged edit↑/);
   await keys.last().getByRole("button",{name:"Next unstaged change in loaded lines"}).click();
   assert.equal(await page.evaluate(()=>document.activeElement.dataset.kind),"unstaged");
   assert.ok(await marks.evaluateAll(nodes=>{
@@ -198,7 +200,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.locator("#sideSelectionCount").filter({hasText:"Line 1 selected"}).waitFor();
   for (const [kind,text] of [["staged","index version"],["unstaged","working version"]]) {
     await changedRow.click({button:"right"});
-    const action=page.getByRole("menuitem",{name:"View "+kind+" changes",exact:true});
+    const action=page.getByRole("menuitem",{name:kind==="staged" ? "Staged diff" : "Unstaged diff",exact:true});
     assert.equal(await action.locator("svg use").getAttribute("href"),kind==="staged" ? "#cf-icon-staged" : "#cf-icon-rename");
     await action.click();
     if (kind==="staged") {
@@ -486,6 +488,11 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.locator("#lookupRules").click();
   await page.locator("#ruleSources").getByText(/catalog\/AGENTS\.md/).waitFor();
   assert.equal(await page.locator("#rulesScope").textContent(),catalog.target+" · Exists");
+  assert.ok(await page.locator("#rulesDialog").evaluate(dialog=>{
+    const box=id=>dialog.querySelector(id).getBoundingClientRect();
+    return Math.abs(box("#lookupRules").left-box("#rulePin").left)<1 &&
+      Math.abs(box("#rulesPath").right-box("#ruleRecent").right)<1;
+  }),"Path and recent lookups share an aligned action column");
   const source=page.locator("#ruleSources li").filter({hasText:"catalog/AGENTS.md"}).first();
   assert.ok(await page.locator("#rulesFolder").isVisible());
   assert.equal(await page.locator(".rule-source-heading + #ruleSources").count(),1);

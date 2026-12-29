@@ -36,7 +36,7 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   const initialTime=await time.inputValue();
   const frequency=page.getByRole("combobox",{name:"Frequency"}), preview=page.locator("#schedulePreview");
   assert.equal(await frequency.inputValue(),"once");
-  assert.match(await preview.innerText(),/ · Once/);
+  assert.doesNotMatch(await preview.innerText(),/ · Once/);
   assert.ok(await preview.getAttribute("title"),"Exact time remains available");
   const guidance=page.locator("#scheduleForm .schedule-guidance");
   assert.ok(await guidance.locator("p").isHidden());
@@ -49,8 +49,8 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
       const date=new Date(document.querySelector("#scheduleAt").value);
       const formatter=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit",
         second:date.getSeconds() ? "2-digit" : undefined});
-      const [when,model]=el.textContent.split("\n");
-      return when.includes(formatter.format(date)+" · "+formatter.resolvedOptions().timeZone+" · Once") &&
+      const [when,zone,model]=el.textContent.split("\n");
+      return when.includes(formatter.format(date)) && zone===formatter.resolvedOptions().timeZone &&
         /^Model · .+/.test(model);
     }),"The local time matches the field and the model has its own line");
   }

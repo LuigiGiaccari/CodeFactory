@@ -68,6 +68,8 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   }
   await page.locator("#sideConversations").click();
   await page.getByText("One saved conversation could not be read.",{exact:true}).waitFor();
+  const sectionLibrary=page.locator("#sideLibrary");
+  if (!await sectionLibrary.evaluate(node=>node.open)) await sectionLibrary.locator(":scope > summary").click();
   await page.getByRole("button",{name:"Create custom section"}).click();
   await page.getByLabel("Section name",{exact:true}).fill("Release queue");
   await page.locator("#sideNameSave").click();
@@ -148,7 +150,8 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   await hit.waitFor();
   assert.equal(await page.locator("#projectChats li").count(),1);
   assert.equal(await inProject(page).count(),2);
-  assert.match(await hit.innerText(),/1 title · 1 message hit/);
+  assert.equal(await inProject(page).first().locator(".project-match-count").innerText(),"1 title · 1 message hit");
+  assert.equal(await hit.locator(".project-match-count").count(),0);
   await hit.click();
   await page.waitForFunction(({id,name})=>document.querySelector("#sessions").value === id &&
     document.querySelector("#activeProjectName").textContent === name,{id:sessionId,name:owner.name});
