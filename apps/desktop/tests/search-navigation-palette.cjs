@@ -101,9 +101,9 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await fallback.click();
   const transferred=page.locator("#workspaceJumpInput");
   assert.equal(await transferred.inputValue(),"/");
-  await transferred.press("Escape");
-  await page.keyboard.press("Control+Shift+p");
-  await commands.fill("search mesages");
+  await page.getByRole("button",{name:"Close Jump",exact:true}).click();
+  await transferred.waitFor({state:"hidden"});
+  await findAction("search mesages");
   await page.locator("#commandStatus").getByRole("button",{name:"Search messages",exact:true}).click();
   assert.equal(await commands.getAttribute("aria-activedescendant"),"command-sideFilterToggle");
   await commands.fill("file");

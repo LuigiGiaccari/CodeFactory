@@ -3242,27 +3242,19 @@ function setupPermissionLayout(by) {
   function showTabTip(tab) {
     const truncated = [...(tab?.querySelectorAll(".tab-title span") || [])].some(part=>
       part.dataset.short || part.scrollWidth>part.clientWidth || (part.textContent && !part.offsetWidth));
-    const description=tab===showTabs ? tab.getAttribute("aria-description") :
-      tab.matches("#conversationTitle,#workspaceMenuToggle") ? tab.title :
-      tab.querySelector(":scope > .side-title") ? tab.getAttribute("aria-label") : "";
-    const tabDetail=tab.matches('[role="tab"]') && (truncated || files.contains(tab) || tab.closest(".draft-tab"));
-    if (!tab.matches(":focus-visible") || !(description || tabDetail)) {
+    if (!tab?.matches('[role="tab"]:focus-visible') || !(truncated || files.contains(tab) || tab.closest(".draft-tab"))) {
       tip.hidePopover();
       return;
     }
-    tip.textContent = description || tab.title;
+    tip.textContent = tab.title;
     const bounds = tab.getBoundingClientRect();
     tip.style.top = bounds.bottom+4+"px";
     tip.showPopover();
     tip.style.left = Math.max(4,Math.min(bounds.left,innerWidth-tip.offsetWidth-4))+"px";
-    if (bounds.bottom+8+tip.offsetHeight>innerHeight) tip.style.top=Math.max(4,bounds.top-4-tip.offsetHeight)+"px";
   }
-  for (const region of [strip,document.querySelector("body > header"),document.getElementById("sideHierarchy")]) {
-    region.addEventListener("focusin",event=>showTabTip(event.target));
-    region.addEventListener("focusout",()=>tip.hidePopover());
-    region.addEventListener("keydown",event=>{ if (event.key === "Escape") tip.hidePopover(); });
-    region.addEventListener("pointerdown",()=>tip.hidePopover());
-  }
+  strip.addEventListener("focusin",event=>showTabTip(event.target));
+  strip.addEventListener("focusout",()=>tip.hidePopover());
+  strip.addEventListener("keydown",event=>{ if (event.key === "Escape") tip.hidePopover(); });
   let unreadTab, readFrame;
   function checkVisibleReply() {
     if (!unreadTab || readFrame) return;
@@ -3310,18 +3302,20 @@ function setupPermissionLayout(by) {
     if (!current || !strip.clientWidth) return;
     // Keep a contiguous set around the selected conversation. Let flex layout
     // account for the preview, close targets and status icons at the current scale.
-    let start=0, end=groups.length-1, hidden=0, reviews=0;
+    let start=0, end=groups.length-1, hidden=0, reviews=0, unread=0;
     const active=groups.indexOf(current);
     while (start<end && (bar.scrollWidth>bar.clientWidth || strip.scrollWidth>strip.clientWidth)) {
       const group=groups[active-start>end-active ? start++ : end--];
       if (group.contains(document.activeElement)) showTabs.focus({preventScroll:true});
       group.hidden=true;
+      if (group.classList.contains("unread")) unread++;
       if (group.querySelector(".review-marker")) reviews++;
       overflow.replaceChildren(stack,String(++hidden));
       if (reviews) overflow.append(pendingEye);
     }
     if (hidden) {
-      const breakdown=hidden+(hidden===1 ? " hidden tab" : " hidden tabs")+" · "+reviews+" need"+(reviews===1 ? "s" : "")+" review";
+      const breakdown=hidden+(hidden===1 ? " hidden tab" : " hidden tabs")+" · "+unread+" unread · "+
+        reviews+" need"+(reviews===1 ? "s" : "")+" review";
       showTabs.setAttribute("aria-description",breakdown);
       showTabs.title=breakdown+" · "+showTabs.dataset.tabHint;
     }
