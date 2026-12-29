@@ -39,7 +39,7 @@ import { trackTurn, turnTimeline } from "./turn-activity.js";
 import { visibleReplyText } from "./visible-reply.js";
 import { runSideQuestion } from "./side-question.js";
 import { projectContext } from "./project-context.js";
-import { chatEvidence, chatEvidenceTool, readConversationTool, sendConversationTool } from "./chat-evidence.js";
+import { conversationReference, chatEvidence, chatEvidenceTool, readConversationTool, sendConversationTool } from "./chat-evidence.js";
 import { jobLesson, lessonCheck, observeCheck, observeEdit, observeReplacement } from "./lesson-observations.js";
 import { memoryOutcome, portable, safeSummary, skipTurnMemory, turnDecisions, workflowStep, workflowMemory } from "./turn-memory.js";
 import { memoryFooterFilter } from "./memory-footer.js";
@@ -867,11 +867,12 @@ async function runTurn(config, home, session, root, save, request, input, permis
         throw Error("Provide a prompt of up to 16,000 characters.");
       if (!send && args.before !== undefined && (!Number.isSafeInteger(args.before) || args.before < 0))
         throw Error("Provide a valid history cursor.");
-      const request = {conversation:args.conversation.trim(),sessionId:session.sessionId,
-        ...(send ? {prompt:scheduleText(args.prompt)} : {before:args.before})};
+      const reference=conversationReference(args.conversation.trim());
+      const request = {conversation:reference?.sessionId ?? args.conversation.trim(),sessionId:session.sessionId,
+        ...(send ? {prompt:scheduleText(args.prompt)} : {before:reference?.before === undefined ? args.before : Math.min(args.before ?? reference.before,reference.before)})};
       const key = send && JSON.stringify(request);
       if (sentPrompts.has(key)) return sentPrompts.get(key);
-      const result = await input.peerConversation(request,signal);
+      const result = await input.peerConversation(request,signal,!send && permissions?.conversations === true);
       const output = {content:JSON.stringify(result,(_,value)=>typeof value==="string" ? scheduleText(value) : value),
         persisted:send ? "Conversation prompt queued." : "Conversation dialogue read."};
       if (send) sentPrompts.set(key,output);
@@ -885,7 +886,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       if (allowed !== true) return {content:"The user did not approve this web search."};
       return {content:await searchWeb(proposal,{signal})};
     }
-    if (permissions && !permissions.read && known && readTools.has(call.name)) {
+    if (permissions && known && readTools.has(call.name) && !(call.name==="chat_evidence" ? permissions.conversations : permissions.read)) {
       const args = JSON.parse(call.arguments);
       if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("Provide an object of read arguments.");
       const approved = await input.approveRead?.({tool:call.name,arguments:args,workspace:project.handles(call.name) ? project.target(call) : root});
@@ -1788,11 +1789,11 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       }
       if (scope !== "conversation") throw new Error("Choose default or conversation Act permissions.");
       const defaults = await readActDefaults(preferencesHome,workspace);
-      if (!sessionId && draftMode === undefined) return {defaults,current:checkedPermissions(permissions,defaults.web)};
+      if (!sessionId && draftMode === undefined) return {defaults,current:checkedPermissions(permissions,defaults)};
       return withWorktreeRun(home,workspace,() => withActiveSession(home,workspace,sessionId,async (session,root,save) => {
         const current = sessionPermissions(session);
         checkPreviousPermissions(current,previousPermissions);
-        const next = checkedPermissions(permissions,current.web);
+        const next = checkedPermissions(permissions,current);
         session.actPermissions = next;
         if (!sessionId) {
           session.mode = validMode(draftMode);

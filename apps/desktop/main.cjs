@@ -673,9 +673,13 @@ async function initialize() {
       const page = await readHistoryPage(home,{workspace,sessionId:request.sessionId,before:request.before,includeTurns:true});
       return {before:page.before,entries:page.entries.map(({index,role,text,turn})=>({index,role,turn,text:role === "assistant" ? replySearchBlocks(text).join("\n\n") : text}))};
     }
-    if (request.action === "copyTitle" || request.action === "copyId") {
+    if (request.action === "copyTitle" || request.action === "copyId" || request.action === "copyLink") {
       const {sessionId} = request;
       const manifest = await readManifest(home,workspace,sessionId);
+      if (request.action === "copyLink") {
+        clipboard.writeText("codefactory://chat/"+sessionId);
+        return "Copied CodeFactory conversation link.";
+      }
       if (request.action === "copyId") {
         clipboard.writeText(sessionId);
         return "Copied conversation ID.";
@@ -684,12 +688,14 @@ async function initialize() {
       clipboard.writeText(title || manifest.firstDraftTitle || manifest.title || "Untitled conversation");
       return "Copied conversation title.";
     }
-    if (request.action === "copy" || request.action === "export") {
-      const markdown = await exportConversation(home,{workspace,sessionId:request.sessionId});
+    if (request.action === "copy" || request.action === "export" || request.action === "exportLink") {
+      const markdown = await exportConversation(home,{workspace,sessionId:request.sessionId,includeSource:request.action==="exportLink"});
       if (request.action === "copy") {
         clipboard.writeText(markdown);
         return "Copied conversation as Markdown.";
       }
+      if (request.action === "exportLink")
+        return await chat.saveTranscriptLink(markdown) && "Copied transcript file link.";
       const name = await chat.saveTranscript(markdown);
       return name && "Saved conversation as "+name+".";
     }
@@ -1236,7 +1242,7 @@ async function initialize() {
       for (const target of targets) closeTab(target,target.tabSessionId,false,targets.length);
     } else if (msg?.type === "closeConversationTab") {
       if (chat === activeByWindow.get(chat.win) && !chat.host.isRunning() && tabsIn(chat.win).length > 1) closeTab(chat);
-    } else if (msg?.sessionId && ["resume","openProject","openSidebarConversation"].includes(msg.type)) {
+    } else if (msg?.sessionId && ["resume","openProject","openSidebarConversation","openConversationReference"].includes(msg.type)) {
       void trackAction("openConversation",navigateSavedConversation(chat,msg).then(opened=>readOpenedChat(opened,msg.sessionId))).catch(error =>
         chat.send({type:"error",background:true,message:error.message}));
     } else if (msg?.type === "new" || (msg?.type === "openProject" && msg.newChat)) {
@@ -1595,16 +1601,25 @@ async function initialize() {
       offerPeerPrompt(delivery);
     });
   }
-  async function peerConversation(origin,request,signal,approve) {
-    const {conversation,sessionId,prompt,before} = request;
+  async function savedConversation(conversation,origin) {
     const groups = await sidebarGroups();
-    const rows = groups.flatMap(group=>group.sessions.filter(row=>!row.archived && !row.firstDraft && !row.promptDraft)
+    const rows = groups.flatMap(group=>group.sessions.filter(row=>(origin || !row.archived) && !row.firstDraft && !row.promptDraft)
       .map(row=>({...row,home:group.home,projectId:group.id,project:group.name})));
     const needle = conversation.toLowerCase();
-    const exact = rows.filter(row=>row.sessionId === conversation || row.title.toLowerCase() === needle);
-    const matches = exact.length ? exact : rows.filter(row=>row.title.toLowerCase().includes(needle));
+    const id = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(needle);
+    const exact = rows.filter(row=>id ? row.sessionId.toLowerCase() === needle : row.title.toLowerCase() === needle);
+    const matches = id || exact.length ? exact : rows.filter(row=>row.title.toLowerCase().includes(needle));
+    if (origin && matches.length>1) {
+      const {folder,treeId}=chatLocation(origin);
+      const current=matches.find(row=>row.home===origin.sessionHome() && sameFolder(row.folder,folder) && row.treeId===treeId);
+      if (current) return current;
+    }
     if (matches.length !== 1) throw Error(matches.length ? "Multiple chats match. Ask for the exact title or conversation ID." : "No saved chat matches that title or ID.");
-    const row = matches[0];
+    return matches[0];
+  }
+  async function peerConversation(origin,request,signal,approve) {
+    const {conversation,sessionId,prompt,before} = request;
+    const row=await savedConversation(conversation);
     if (row.home === origin.sessionHome() && row.sessionId === sessionId) throw Error("Choose a different conversation.");
     signal.throwIfAborted();
     const target = {conversation:row.title,project:row.project,folder:row.folder,worktree:row.treeLabel,sessionId:row.sessionId};
@@ -1844,6 +1859,12 @@ async function initialize() {
   }
   async function navigateSavedConversation(origin,request,restorePrimary=false) {
     if (request.workspaceKey && request.workspaceKey !== origin.workspaceKey) return;
+    if (request.type === "openConversationReference") {
+      const row=await savedConversation(request.sessionId,origin);
+      if (request.workspaceKey !== origin.workspaceKey) return;
+      request={...request,type:row.projectId ? "openProject" : "openSidebarConversation",
+        id:row.projectId,folder:row.folder,treeId:row.treeId};
+    }
     const local = request.type === "resume";
     const projectId = local ? origin.projectId() : request.type === "openProject" ? request.id : undefined;
     const {folder,treeId} = local ? chatLocation(origin) : request;
@@ -2213,7 +2234,7 @@ async function initialize() {
         // The conversation host reports a missing or inaccessible workspace.
       }
     }
-    async function saveReport(content, title, defaultPath, csv=false) {
+    async function saveReport(content, title, defaultPath, csv=false, copyLink=false) {
       const {canceled,filePath} = await dialog.showSaveDialog(win,{title,defaultPath,
         filters:[csv ? {name:"CSV",extensions:["csv"]} : {name:"Markdown",extensions:["md"]}]});
       if (canceled || !filePath) return;
@@ -2222,6 +2243,7 @@ async function initialize() {
         await fs.writeFile(temporary,content,{flag:"wx",mode:0o600});
         await fs.rename(temporary,filePath);
       } finally { await fs.rm(temporary,{force:true}); }
+      if (copyLink) clipboard.writeText(pathToFileURL(filePath).href);
       return path.basename(filePath);
     }
     async function draftProjectRoots(scope,projectId,workspace) {
@@ -2458,6 +2480,7 @@ async function initialize() {
       openWorkspaces: () => Array.from(conversations.values(),chat=>chat.host.activeWorkspace()).filter(Boolean),
       chooseTranscript: () => pick("Import conversation",["openFile"],[{name:"Conversation",extensions:["json","jsonl","md","markdown"]}]),
       saveTranscript: markdown => chat.saveTranscript(markdown),
+      saveTranscriptLink: markdown => chat.saveTranscriptLink(markdown),
       copyPrompt: text => clipboard.writeText(text),
       conversationListChanged: () => announceProjectHistory(currentProjectId,true),
       deleteConversationDraft: async (draftKey,workspace,sessionId) => {
@@ -2591,6 +2614,7 @@ async function initialize() {
     const chat = {win,view,contents,conversationTitle,host,browser,reviews,crashMonitor,initialSession,secondary,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,
       newDraftIds:new Map(),hasProfile:()=>!!activeProfile,workspace:()=>currentWorkspace,workspaceKey:undefined,
       saveTranscript:markdown => saveReport(markdown,"Save conversation as Markdown","Conversation.md"),
+      saveTranscriptLink:markdown => saveReport(markdown,"Save transcript and copy file link","Conversation.md",false,true),
       settingsFile(kind) {
         if (kind === "profile") return path.resolve(activeProfile?.file || settings.profile || process.env.CODEFACTORY_PROFILE || defaultProfilePath());
         const workspace = publishedWorkspace(chat);

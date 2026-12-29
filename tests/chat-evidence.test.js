@@ -39,7 +39,7 @@ test("the assistant retrieves citable dialogue from its workspace across archive
       ]} : pass===4 ? {tool_calls:[lookup("declined",{query:phrase})]} : {content:"Done"};
     return Response.json({choices:[{message}],usage:{prompt_tokens:2,completion_tokens:2}});
   });
-  const result = await engine.run({workspace,prompt:"Find "+phrase});
+  const result = await engine.run({workspace,prompt:"Find "+phrase,actPermissions:{read:false,edit:false,commands:false,mcp:false,web:false,conversations:true}});
   const hits = JSON.parse(calls[1].messages.at(-1).content);
   assert.equal(hits.matches.length,1);
   const {source} = hits.matches[0];

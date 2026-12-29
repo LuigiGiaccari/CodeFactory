@@ -2285,7 +2285,7 @@ function conversationCitation(label,target) {
   };
   by("closeSchedule").onclick = () => by("scheduleDialog").close();
   chat.addEventListener("open-chat-citation",event => {
-    if (!locked && workspaceKey) post("resume",{...event.detail,workspaceKey});
+    if (!locked && workspaceKey) post(editor ? "resume" : "openConversationReference",{...event.detail,workspaceKey});
   });
   let runningKey, activeSide = false, savedSession = false, held = true, waiting = [], replyHasText = false;
   let queueRevision = 0, activeFollowup, runFileScope, checkingRevision, retryAfterPreset;

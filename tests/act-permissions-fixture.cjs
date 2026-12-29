@@ -38,16 +38,17 @@ async function verify(frame, resume) {
   await web.check();
   const segmented = await read.getAttribute("type") === "radio";
   if (segmented) {
-    assert.equal(await dialog.getByRole("radiogroup").count(),5);
+    assert.equal(await dialog.getByRole("radiogroup").count(),6);
     assert.ok(await dialog.getByRole("radiogroup",{name:"Search the web"}).getByRole("radio",{name:"Auto"}).isChecked());
     assert.equal(await full.evaluate(input=>input.indeterminate),false);
   }
-  assert.equal(await dialog.locator("#permissionSummary").textContent(),segmented ? "This chat · Saved · Automatic for reads · Preview · Act can read and search files and search the web without asking." : "Custom · 2 of 5 allowed");
+  assert.equal(await dialog.locator("#permissionSummary").textContent(),segmented ? "This chat · Saved · Automatic for reads · Preview · Act can read and search files and search the web without asking." : "Custom · 2 of 6 allowed");
   await apply();
   assert.match(await trigger("Auto-allow reads, web searches").getAttribute("aria-description"),/read and search files and search the web without asking/);
   await open("Auto-allow reads, web searches");
   assert.equal(await dialog.locator("#permissionMcp").isChecked(), false);
   await full.check();
+  assert.equal(await dialog.locator("#permissionConversations").isChecked(),true);
   await dialog.getByRole("button", {name:"Cancel"}).click();
   if (await frame.locator("#permissionLeave").count()) {
     await frame.locator("#permissionLeave[open]").waitFor();
@@ -58,7 +59,7 @@ async function verify(frame, resume) {
   assert.equal(await full.isChecked(), false);
   await full.check();
   await apply();
-  assert.match(await trigger("Full Automatic").getAttribute("aria-description"),/read and search files, edit files, run commands, use MCP tools, and search the web without asking/);
+  assert.match(await trigger("Full Automatic").getAttribute("aria-description"),/read and search files, edit files, run commands, use MCP tools, search the web, and read other conversations without asking/);
   assert.equal(await trigger("Full Automatic").getAttribute("data-automatic"),"true");
   await open("Full Automatic");
   await scope.selectOption("defaults");

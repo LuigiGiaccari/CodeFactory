@@ -457,6 +457,7 @@
       </div>
       <div id="suggestionRow" role="group" aria-label="Prompt suggestions">
         <span id="promptHint" role="status"></span>
+        <button id="cancelRewrite" type="button" hidden>Cancel rewrite</button>
         <span id="suggestionKeys" hidden></span>
         <svg class="suggestion-symbol" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
           <path d="M8 14c0-3-3.5-3-3.5-7a5.5 5.5 0 0 1 11 0c0 4-3.5 4-3.5 7zM8 17h4"/>
@@ -788,7 +789,7 @@
 </dialog>
 <template id="desktopPermissionLayout">
   <button type="button" id="dismissPermissions" class="dialog-close" aria-label="Close Act permissions" title="Close Act permissions"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
-  <small>Allow all five actions</small>
+  <small>Allow all actions</small>
 </template>
 <template id="desktopMemoryLayout">
   <div class="memory-heading">
@@ -1164,6 +1165,11 @@
   </div>
 </template>
 <template id="desktopRestartLayout">
+  <div class="tools" id="restartShareActions">
+    <button id="copyRestartLink" type="button" disabled>Copy CodeFactory message link</button>
+    <button id="exportRestartLink" type="button" disabled>Save through this message and copy file link</button>
+    <span id="restartLinkStatus" role="status"></span>
+  </div>
   <fieldset id="restartDestination" aria-label="Destination">
     <label><input id="restartNew" name="restartDestination" type="radio" checked aria-label="New conversation"><span>New conversation<small>Open a draft and keep this chat.</small></span></label>
     <label><input id="restartSummary" name="restartDestination" type="radio" aria-label="Summarize in this chat"><span>Summarize in this chat<small>Keep later messages in context.</small></span></label>

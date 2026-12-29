@@ -1,11 +1,11 @@
-const categories = ["read", "edit", "commands", "mcp", "web"];
-const labels = {read:"Read", edit:"Edit", commands:"Commands", mcp:"MCP", web:"Web search"};
+const categories = ["read", "edit", "commands", "mcp", "web", "conversations"];
+const labels = {read:"Read", edit:"Edit", commands:"Commands", mcp:"MCP", web:"Web search", conversations:"Read other conversations"};
 
 function parseSelection(values) {
   const [selection] = values;
   const enabled = selection === "all" ? categories : selection === "none" ? [] : selection.split(",");
   if (values.length !== 1 || enabled.some(key => !categories.includes(key)) || new Set(enabled).size !== enabled.length) {
-    throw new Error("Choose all, none, or a comma-separated list of read, edit, commands, mcp and web with --auto-approve.");
+    throw new Error("Choose all, none, or a comma-separated list of read, edit, commands, mcp, web and conversations with --auto-approve.");
   }
   return Object.fromEntries(categories.map(key => [key, enabled.includes(key)]));
 }

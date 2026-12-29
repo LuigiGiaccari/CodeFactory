@@ -35,7 +35,7 @@ const help = `CodeFactory CLI ${version}
   codefactory run|chat [--profile <lane> | --model <id>] [--mode ask|plan|act] [--worktree <id>]
   codefactory run|chat [--select <relative-file>:<first>-<last>] [--image <file>]
   codefactory mode --session <id> --mode ask|plan|act
-  codefactory permissions [--workspace <dir>] [--session <id>] [--auto-approve read,edit,commands,mcp,web|all|none] [--json]
+  codefactory permissions [--workspace <dir>] [--session <id>] [--auto-approve read,edit,commands,mcp,web,conversations|all|none] [--json]
   codefactory state|plan|compact|execute-plan --session <id>
   codefactory compact --session <id> --through-turn <number>
   codefactory workflows [--workspace <dir>] [--prompt "/name arguments"] [--json]
