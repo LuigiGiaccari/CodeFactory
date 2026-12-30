@@ -133,7 +133,14 @@ function actPermissionControls(by, post) {
       group.tabIndex=-1;
       changed.onclick=()=>{compare.open=false;group.focus();group.scrollIntoView({block:"center"});};
       jump.append(changed);
-      group.append(revert);
+      const saveOne=document.createElement("button");
+      saveOne.type="button";saveOne.className="apply-permission-group";
+      saveOne.textContent=id==="conversation"?"Apply to this chat":settings.inheritsDefaults?"Apply and save as default":"Save new chat defaults";
+      saveOne.onclick=()=>{
+        if (pending || !edits.has(id)) return;
+        scope.value=id;showScope();apply.click();
+      };
+      group.append(revert,saveOne);
       review.append(group);
     }
   }
@@ -186,8 +193,8 @@ function actPermissionControls(by, post) {
     if (!apply.disabled) {
       const enabled=categories.filter(([key])=>previous[key]).map(([, ,name])=>name);
       summary.textContent=(scope.value==="conversation"?"This chat":"New chat defaults")+
-        " · Saved · "+(enabled.length?"Automatic for "+new Intl.ListFormat("en").format(enabled):"Ask every time")+
-        " · Preview · "+summary.textContent;
+        " · Effective now · "+(enabled.length?"Automatic for "+new Intl.ListFormat("en").format(enabled):"Ask every time")+
+        "\nAfter applying · "+summary.textContent;
     }
     reset.disabled=!count;
     if (apply.disabled) edits.delete(scope.value);
@@ -223,7 +230,9 @@ function actPermissionControls(by, post) {
     return pending.ticket;
   }
 
+  let lastSaved="";
   trigger.onclick = () => {
+    lastSaved="";
     edits.clear(); custom.clear();
     if (compare) {compare.open=false;dialog.removeAttribute("data-review");jump.replaceChildren();}
     if (review) review.hidden=true;
@@ -253,7 +262,7 @@ function actPermissionControls(by, post) {
   function confirmLeave() {
     if (!edits.size || !leave?.showModal) return false;
     const names=[edits.has("conversation") && "this chat",edits.has("defaults") && "new chat defaults"].filter(Boolean);
-    by("permissionLeaveScope").textContent="Unsaved changes for "+names.join(" and ")+". No permissions will be applied.";
+    by("permissionLeaveScope").textContent="Unsaved changes for "+names.join(" and ")+". "+(lastSaved?lastSaved+" will stay in effect.":"No permissions will be applied.");
     const details=by("permissionDiscardList");
     details.replaceChildren(...Array.from(review.children,group=>{
       const section=document.createElement("section");
@@ -294,6 +303,7 @@ function actPermissionControls(by, post) {
           const saved=edits.get(scope.value) || values();
           const receipt=categories.filter(([key])=>previous[key]!==saved[key])
             .map(([key,,label])=>label+" "+(saved[key]?"Auto":"Ask")).join(", ");
+          lastSaved="Saved permissions for "+scopeName+" ("+receipt+")";
           edits.delete(scope.value);
           if (!edits.size) dialog.close();
           else {

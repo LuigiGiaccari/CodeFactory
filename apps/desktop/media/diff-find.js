@@ -10,6 +10,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
   const sensitive=by("projectDiffCase"), word=by("projectDiffWord"), retry=by("diffRetry");
   const patternForQuery=()=>diffPattern(query.value,sensitive.checked,word.checked,true);
 
+  let restoring=false;
   function select(index) {
     selected=index;
     CSS.highlights.delete("diff-current");
@@ -27,7 +28,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
         (patch.hasAttribute("data-incomplete") ? " in preview" : "");
       previous.disabled=next.disabled=total<2;
     }
-    if (index<0) return;
+    if (index<0 || restoring) return;
     const group=groups.find(group=>index<group.first+group.offsets.length);
     const range=renderedTextRange(group,group.offsets[index-group.first],query.value.length);
     const current=new Highlight(range);
@@ -43,7 +44,14 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     const hunks=getHunks();
     const hunk=raw.hidden ? hunks.findIndex(item=>item.section?.contains(group.block)) :
       hunks.findLastIndex(item=>item.range.startOffset<=range.startOffset);
-    changes.focusMatch(hunk);
+    const source=group.block.closest(".diff-code");
+    let number=Number(source?.dataset.sourceLine);
+    if (!raw.hidden && hunk>=0) {
+      const prefix=raw.textContent.slice(hunks[hunk].range.startOffset,range.startOffset).split("\n");
+      number=Number(/^@@ -\d+(?:,\d+)? \+(\d+)/.exec(prefix.shift())?.[1]);
+      number+=prefix.slice(0,-1).filter(line=>/^[ +]/.test(line)).length;
+    }
+    changes.focusMatch(hunk,number);
   }
   // Match source text, including context when requested. Ignore Git metadata,
   // hunk headers and the +/- prefix in both the scan and the raw patch view.
@@ -111,6 +119,23 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
         group.first=total;
         total+=group.offsets.length;
       }
+    }
+    const breakdown=by("diffSideSummary");
+    breakdown.textContent="";
+    if (searchRange.value==="requested" && total) {
+      let added=0,removed=0;
+      for (const {block,offsets} of groups) {
+        if (block===raw) {
+          const text=raw.textContent;
+          for (const at of offsets) {
+            const sign=text[text.lastIndexOf("\n",at)+1];
+            if (sign==="+") added++;
+            if (sign==="-") removed++;
+          }
+        } else if (block.closest(".diff-add")) added+=offsets.length;
+        else if (block.closest(".diff-remove")) removed+=offsets.length;
+      }
+      breakdown.textContent=added+" added · "+removed+" removed · "+(total-added-removed)+" context";
     }
     CSS.highlights.set("diff-results",transcriptHighlights(groups,query.value.length));
     select(total ? Math.max(0,Math.min(at,total-1)) : -1);
@@ -302,7 +327,9 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     }
   });
   return {refresh,loaded,close,cancelSearch,
-    toggleView() { refresh(selected); },
+    toggleView(preserve=false) { restoring=preserve;try {refresh(selected);} finally {restoring=false;} },
+    resumeMatch() {if (selected>=0 && !panel.hidden) select(selected);},
+    hasMatch() {return selected>=0 && !panel.hidden;},
     selectHunkMatch(index) {
       if (panel.hidden || !total) return;
       const hunks=getHunks(), hunk=hunks[index];

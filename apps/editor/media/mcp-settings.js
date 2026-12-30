@@ -67,6 +67,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
   const dirty = () => originalForm !== undefined && originalForm !== formState();
   function showDirty() {
     by("mcpUnsaved").hidden = !dirty();
+    updateArguments();
     if (desktop && !review.hidden) drawArguments();
   }
   function leaveForm(action) {
@@ -99,7 +100,39 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     node.spellcheck = false;
     return node;
   }
+  const decision=by("mcpDecision"), serverName=by("mcpName");
+  function confirmValue(title,reason,label,onConfirm,back) {
+    decision.returnValue="";
+    by("mcpDecisionTitle").textContent=title;
+    by("mcpDecisionReason").textContent=reason;
+    by("mcpConfirm").textContent=label;
+    decision.onclose=()=>{
+      if (!dialog.open || form.hidden) return;
+      if (decision.returnValue==="confirm") onConfirm();
+      else back.focus();
+    };
+    decision.showModal();
+  }
+  function duplicateServer() {
+    const name=serverName.value;
+    const duplicate=name!==editingName && servers.some(server=>server.name===name);
+    const warning="A server named "+name+" already exists. Choose a different name.";
+    if (duplicate) {
+      status.textContent=warning;
+      serverName.setAttribute("aria-invalid","true");
+    } else if (serverName.getAttribute?.("aria-invalid")==="true") {
+      serverName.removeAttribute("aria-invalid");
+      if (status.textContent.startsWith("A server named ")) status.textContent="";
+    }
+    return duplicate;
+  }
+  if (desktop) serverName.oninput=duplicateServer;
   function clearDraft() {
+    if (decision?.open) {
+      decision.onclose=null;
+      decision.close();
+    }
+    serverName.removeAttribute?.("aria-invalid");
     forgetSplit();
     originalForm = undefined;
     by("mcpUnsaved").hidden = true;
@@ -212,6 +245,21 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       state.className = "mcp-state";
       state.textContent = server.enabled ? "Enabled" : "Disabled";
       info.append(name, state);
+      if (desktop) {
+        const panel=document.createElement("details"), summary=document.createElement("summary");
+        const detail=document.createElement("p");
+        summary.textContent="Configuration";
+        const executable=server.command.trim();
+        // Never echo a pasted command line, arguments, or variables in the list.
+        const filename=executable.split(/[\\/]/).pop();
+        const safe=/^[\w.-]+$/.test(filename) && (!/\s/.test(executable) ||
+          /^(?:[A-Za-z]:[\\/]|\/)[^"'=]*\.(exe|com|bat|cmd)$/i.test(executable)) ? filename : "Custom command";
+        const count=server.args?.length ?? 0;
+        detail.textContent=safe+" · "+count+" argument"+(count===1?"":"s")+
+          " · "+(server.timeoutMs??30000)/1000+" s timeout · "+(by("activeProfile").textContent || "Current profile");
+        panel.append(summary,detail);
+        info.append(panel);
+      }
       const edit = button("Edit", () => editServer(server), "Edit " + server.name);
       const action = server.enabled ? "Disable" : "Enable";
       const toggle = button(action, () => request("setMcpServerEnabled", {
@@ -225,11 +273,47 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     by("mcpEmpty").hidden = servers.length !== 0;
     (focus || by("mcpAdd")).focus();
   }
+  function updateArguments() {
+    const summary=by("mcpAssembled");
+    if (!desktop || !summary?.querySelector) return;
+    const rows=[...args.children];
+    summary.hidden=!rows.length;
+    summary.querySelector("pre").textContent=[program.value,...rows.map(row=>row.firstElementChild.value)]
+      .map(value=>JSON.stringify(value)).join(" ");
+    rows.forEach((row,index)=>{
+      row.querySelector(".arg-up").disabled=!index;
+      row.querySelector(".arg-down").disabled=index===rows.length-1;
+      row.firstElementChild.setAttribute("aria-label","Program argument "+(index+1));
+    });
+  }
   function addArgument(value = "") {
     const row = document.createElement("div"), arg = input("Program argument", value);
     arg.maxLength = 8192;
     row.className = "mcp-arg-row";
     row.append(arg, button("Remove", () => { changedArguments(); row.remove(); showDirty(); by("mcpAddArg").focus(); }, "Remove argument"));
+    if (desktop) {
+      const insert=button("Insert",()=>{
+        changedArguments();
+        const field=addArgument();
+        row.before(field.parentElement);
+        showDirty();
+        field.focus();
+      },"Insert argument before this one");
+      row.append(insert);
+      for (const up of [true,false]) {
+        const move=button(up?"↑":"↓",()=>{
+          const neighbor=up ? row.previousElementSibling : row.nextElementSibling;
+          if (!neighbor) return;
+          changedArguments();
+          if (up) neighbor.before(row);
+          else neighbor.after(row);
+          showDirty();
+          arg.focus();
+        },up?"Move argument up":"Move argument down");
+        move.className=up?"arg-up":"arg-down";
+        row.append(move);
+      }
+    }
     args.append(row);
     return arg;
   }
@@ -255,6 +339,12 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     }
     updateValue();
     kind.onchange = ()=>{
+      if (desktop && value.type==="password" && value.value) {
+        kind.value="env";
+        confirmValue("Discard this typed value?","Switching to a host variable will clear the value you entered.",
+          "Clear and switch",()=>{kind.value="envFrom";updateValue();showDirty();value.focus();},kind);
+        return;
+      }
       if (value.type==="text") reference=value.value;
       updateValue();
     };
@@ -457,6 +547,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
   }
   function refreshProgram() {
     review.hidden=true;
+    by("mcpSave").textContent="Save server";
     by("mcpPreview").textContent="";
     launcher.value="";
     const joined=mcpCommandParts(program.value);
@@ -548,6 +639,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       if (!retain.value) retain.value="keep";
       drawArguments();
       review.hidden=false;
+      by("mcpSave").textContent="Choose how to store the command";
       (by("mcpLauncherLabel").hidden ? by("mcpApplySplit") : launcher).focus();
     };
     retain.onchange=launcher.onchange=drawArguments;
@@ -597,6 +689,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     for (const arg of server?.args ?? []) addArgument(arg);
     for (const key of Object.keys(server?.env ?? {})) addVariable(key,"env");
     for (const [key, reference] of Object.entries(server?.envFrom ?? {})) addVariable(key,"envFrom",reference);
+    updateArguments();
     originalForm = formState();
     status.textContent = "";
     reload.hidden = overview.hidden = true;
@@ -645,6 +738,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       split.onclick();
       return;
     }
+    if (desktop && duplicateServer()) {serverName.focus();return;}
     const duplicate=markDuplicateNames();
     if (duplicate) {
       const first=env.querySelector('[aria-invalid="true"]') || duplicate;
@@ -671,7 +765,12 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       timeoutMs:Math.round(Number(by("mcpTimeout").value) * 1000),
       enabled:by("mcpEnabled").checked, env:literals, envFrom:references,
     };
-    request("saveMcpServer",{originalName:editingName,revision,server},server.name);
+    const save=()=>request("saveMcpServer",{originalName:editingName,revision,server},server.name);
+    const empty=Object.keys(literals).filter(name=>literals[name]==="");
+    if (desktop && empty.length) {
+      const row=[...env.children].find(item=>variableFields(item)[0].value===empty[0]);
+      confirmValue("Save empty values?",empty.join(", ")+" will be saved as empty text.","Save empty values",save,variableFields(row)[2]);
+    } else save();
   };
   return message => {
     if (message.type === "clear" || (["location","ready","running"].includes(message.type) && conversationKey !== message.conversationKey)) {
@@ -700,7 +799,10 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       servers = message.servers;
       setBusy(false);
       displayList(focusName);
-      status.textContent = write ? "Saved. Changes apply to the next Act turn." : "";
+      const saved=desktop && write && servers.find(server=>server.name===focusName);
+      status.textContent = saved ? "Saved "+saved.name+(saved.enabled ?
+        " · Enabled for the next Act turn." : " · Disabled. Enable this server to use it in Act.") :
+        write ? "Saved. Changes apply to the next Act turn." : "";
       if (write) estimateDraft();
     } else {
       status.textContent = message.message || "The profile changed. Reload the server list.";

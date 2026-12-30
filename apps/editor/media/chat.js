@@ -2030,7 +2030,8 @@ function conversationCitation(label,target) {
   let schedule, reservedSchedule;
   let scheduleDraft = "", editingSchedule, savingScheduleEdit=false, scheduleFormRevision;
   const scheduleFields=["schedulePrompt","scheduleAt","scheduleFrequency","scheduleCount","scheduleInterval","scheduleUnit","scheduleTimeScope"];
-  const scheduleSuffix=()=>editingSchedule ? ".scheduleEdit" : ".scheduleNew";
+  let newScheduleSuffix=".scheduleNew", reviewingKeptSchedule=false;
+  const scheduleSuffix=()=>editingSchedule ? ".scheduleEdit" : newScheduleSuffix;
   function savedScheduleForm(key,suffix) {
     if (!key) return;
     try { return JSON.parse(readDraft(key+suffix,true) || "null"); } catch { return null; }
@@ -2062,7 +2063,7 @@ function conversationCitation(label,target) {
       ? "Shorten by " + excess.toLocaleString() + (excess === 1 ? " character" : " characters") + " to schedule (8,000 maximum)."
       : text.length.toLocaleString() + " of 8,000 characters";
     by("schedulePrompt").setAttribute("aria-invalid",String(excess > 0));
-    by("saveSchedule").disabled = excess > 0 || !text.trim() || savingScheduleEdit ||
+    by("saveSchedule").disabled = excess > 0 || !text.trim() || savingScheduleEdit || (reviewingKeptSchedule && !!schedule) ||
       (!editor && by("saveSchedule").dataset.invalidInterval==="true") ||
       Boolean(editingSchedule && !matchesSchedule(editingSchedule,schedule));
   }
@@ -2145,7 +2146,7 @@ function conversationCitation(label,target) {
   for (const id of ["scheduleCount","scheduleAt","scheduleInterval"]) by(id).oninput=changeScheduleTime;
   function fillScheduleForm(item,draft) {
     scheduleFormRevision=draft?.revision;
-    updateScheduleDraft(item ? item.prompt : composerText());
+    updateScheduleDraft(item ? item.prompt : reviewingKeptSchedule ? "" : composerText());
     by("schedulePrompt").value=scheduleDraft;
     const suggested=!editor && Number(by("manageSchedule").dataset.suggestedAt);
     by("scheduleAt").value=localScheduleTime(item?.nextAt ?? (suggested || Math.ceil((Date.now()+20*60000)/60000)*60000));
@@ -2171,14 +2172,19 @@ function conversationCitation(label,target) {
     drawSchedulePreview();
   }
   function drawSchedule(item) {
-    if (schedule && !item && !editingSchedule) fillScheduleForm(null,savedScheduleForm(draftKey,".scheduleNew"));
+    if (schedule && !item && !editingSchedule) fillScheduleForm(null,savedScheduleForm(draftKey,newScheduleSuffix));
     schedule = item;
     by("heldFollowup").hidden=!schedule?.heldForReview;
     by("heldFollowupPrompt").textContent=schedule?.heldForReview ? schedule.prompt : "";
     by("runDueFollowup").disabled=false;
-    by("scheduleForm").hidden = !!item && !editingSchedule;
-    by("cancelSchedule").hidden = !item || !!editingSchedule;
-    by("editSchedule").hidden = !item || !!editingSchedule;
+    const inspecting=reviewingKeptSchedule && !!item && !editingSchedule;
+    by("scheduleForm").hidden = !!item && !editingSchedule && !inspecting;
+    if (inspecting) {
+      by("scheduleStatus").textContent="This chat already has a schedule. You can keep editing this draft until the current follow-up finishes.";
+      updateScheduleDraft(scheduleDraft);
+    }
+    by("cancelSchedule").hidden = !item || !!editingSchedule || inspecting;
+    by("editSchedule").hidden = !item || !!editingSchedule || inspecting;
     by("cancelScheduleEdit").hidden = !editingSchedule;
     by("cancelScheduleEdit").disabled=savingScheduleEdit;
     by("saveSchedule").textContent=editingSchedule ? "Save changes" : "Schedule";
@@ -2216,9 +2222,12 @@ function conversationCitation(label,target) {
       destination.textContent=destination.title=by("conversationTitle").textContent;
     }
     by("scheduleStatus").textContent = "";
-    const edit=savedScheduleForm(draftKey,".scheduleEdit");
+    const requested=!editor && by("manageSchedule").dataset.scheduleSuffix;
+    newScheduleSuffix=requested && /^\.scheduleNew(?:\.[a-f0-9-]{36})?$/.test(requested) ? requested : ".scheduleNew";
+    reviewingKeptSchedule=!!requested;
+    const edit=!requested && savedScheduleForm(draftKey,".scheduleEdit");
     editingSchedule=edit?.expected;
-    fillScheduleForm(editingSchedule,edit || savedScheduleForm(draftKey,".scheduleNew"));
+    fillScheduleForm(editingSchedule,edit || savedScheduleForm(draftKey,newScheduleSuffix));
     drawSchedule(schedule);
     by("scheduleDialog").showModal();
     post("getSchedule",{conversationKey:reportingKey});
@@ -2235,12 +2244,12 @@ function conversationCitation(label,target) {
     removeScheduleForm(draftKey,".scheduleEdit",scheduleFormRevision);
     editingSchedule=undefined;
     by("scheduleStatus").textContent="";
-    fillScheduleForm(null,savedScheduleForm(draftKey,".scheduleNew"));
+    fillScheduleForm(null,savedScheduleForm(draftKey,newScheduleSuffix));
     drawSchedule(schedule);
     by(schedule ? "editSchedule" : "schedulePrompt").focus();
   };
   by("discardScheduleDraft").onclick=()=>{
-    removeScheduleForm(draftKey,".scheduleNew",scheduleFormRevision);
+    removeScheduleForm(draftKey,newScheduleSuffix,scheduleFormRevision);
     fillScheduleForm();
     by("scheduleStatus").textContent="";
     by("schedulePrompt").focus();
@@ -3288,7 +3297,7 @@ function conversationCitation(label,target) {
     }
     if (m.type === "scheduleState" && m.conversationKey === reportingKey) drawSchedule(m.item);
     if (m.type === "scheduleCommitted") {
-      const suffix=m.edit ? ".scheduleEdit" : ".scheduleNew";
+      const suffix=m.edit ? ".scheduleEdit" : newScheduleSuffix;
       removeScheduleForm(m.draftKey,suffix,m.draftRevision);
       if (m.draftKey===draftKey && scheduleFormRevision===m.draftRevision) showScheduleDraft(false);
       if (m.conversationKey===reportingKey) by("scheduleForm").inert=false;
@@ -3598,6 +3607,9 @@ function conversationCitation(label,target) {
       forgetEdits(m.draftKey);
       discardedEdits.delete(m.draftKey);
       if (!editor) localStorage.removeItem(editPrefix+m.draftKey);
+      if (!editor) for (const key of Object.keys(localStorage)) {
+        if (key.startsWith("codefactory.draft."+m.draftKey+".scheduleNew.")) localStorage.removeItem(key);
+      }
       readingPositions.delete(m.draftKey);
       readingReturns.delete(m.draftKey);
       // The clear event follows deletion and must not resave the old position.
@@ -3613,6 +3625,7 @@ function conversationCitation(label,target) {
       submittedDraft=undefined;
       if (reservedSchedule) { reservedSchedule = undefined; lock(false); }
       editingSchedule=undefined;
+      reviewingKeptSchedule=false;
       savingScheduleEdit=false;
       by("scheduleForm").inert=false;
       drawSchedule(null);
@@ -3748,12 +3761,20 @@ function conversationCitation(label,target) {
       const previous=transcriptRevision;
       transcriptRevision=m.revision;
       localMessages=m.transcript || [];
-      if (previous && previous!==transcriptRevision) {
+      const recent=!previous && reportHistory.get(reportKey())?.[0];
+      const resume=recent?.includeTranscript && recent.selection;
+      const changed=(previous || (resume && recent.revision)) && (previous || recent.revision)!==transcriptRevision;
+      if (changed || (resume && recent.count<localMessages.length)) {
         by("reportPicks").replaceChildren();
         reportScope.value="pick";
         by("reportCheckedOnly").checked=false;
         by("reportPickFind").value="";
-        selectionChanged=true;
+        selectionChanged=!!changed;
+        if (!changed) {
+          const saved=new Set(recent.selection.split(","));
+          reportScope.onchange();
+          for (const box of by("reportPicks").querySelectorAll("input")) box.checked=saved.has(box.value);
+        }
       }
       if (!previous || previous!==transcriptRevision) {
         by("reportFrom").max=by("reportTo").max=by("reportTo").value=String(localMessages.length);
@@ -3966,6 +3987,7 @@ function conversationCitation(label,target) {
   function findTranscript(step=0) {
     const term=reportFind.value.toLowerCase(), text=previewText.toLowerCase(), panel=by("reportTranscriptText");
     const hits=[];
+    by("reportLocate").hidden=true;
     if (term) for(let i=text.indexOf(term);i>=0;i=text.indexOf(term,i+term.length)) hits.push(i);
     const n=hits.length;
     by("reportHits").textContent=term && !n?"No matches":"";
@@ -3974,6 +3996,16 @@ function conversationCitation(label,target) {
     previewIndex=step?(previewIndex+n+step)%n:0;
     by("reportHits").textContent=(previewIndex+1)+" of "+n;
     const i=hits[previewIndex], mark=document.createElement("mark");
+    if (reportScope.value==="pick") {
+      // Only a new JSON array item can start with this unescaped sequence.
+      const offset=previewText.slice(0,i+1).split("\n  {").length-2;
+      const source=included[offset];
+      if (source!==undefined) {
+        const jump=by("reportLocate");
+        jump.hidden=false;jump.textContent="Go to message "+(source+1);
+        jump.onclick=()=>inspectPicks(source);
+      }
+    }
     mark.textContent=previewText.slice(i,i+term.length);
     panel.replaceChildren(previewText.slice(0,i),mark,previewText.slice(i+term.length));
     mark.scrollIntoView({block:"nearest"});
@@ -3989,23 +4021,56 @@ function conversationCitation(label,target) {
       event.preventDefault();by("reportTranscriptPreview").open=true;reportFind.focus();reportFind.select();
     }
   });
-  let selectionChanged=false;
+  let selectionChanged=false, restoreReportFilter;
+  function inspectPicks(source) {
+    const field=by("reportPickFind"), only=by("reportCheckedOnly");
+    if (restoreReportFilter) {
+      [field.value,only.checked]=restoreReportFilter;
+      restoreReportFilter=undefined;
+      filterPicks();field.focus();return;
+    }
+    if (field.value || !only.checked) restoreReportFilter=[field.value,only.checked];
+    field.value="";only.checked=true;
+    by("reportTranscriptPreview").open=true;
+    filterPicks();
+    const box=source===undefined ? by("reportPicks").querySelector("input:checked") : by("reportPicks").children[source]?.firstChild;
+    box?.focus();box?.scrollIntoView({block:"center"});
+  }
+  by("reportShowChecked").onclick=()=>inspectPicks();
+  by("reportShowEligible").onclick=()=>{by("reportCheckedOnly").checked=false;filterPicks();by("reportPickFind").focus();};
+  function showHiddenChoices(n=0) {
+    const link=by("reportHiddenSelection");
+    if (!link) return;
+    link.hidden=!by("includeTranscript").checked || !(n || restoreReportFilter);
+    link.textContent=restoreReportFilter?"Return to filter":n+" selected outside search";
+    link.onclick=()=>inspectPicks();
+  }
   function filterPicks() {
     const term=by("reportPickFind").value.trim().toLowerCase(), only=by("reportCheckedOnly").checked;
-    let visible=0;
+    let visible=0, hidden=0;
     Array.from(by("reportPicks").children).forEach((row,i)=>{
       const m=localMessages[i], start=m.text.toLowerCase().indexOf(term);
       const match=start>=0 || (i+1+" "+m.role).toLowerCase().includes(term);
       row.hidden=!match || (only && !row.firstChild.checked);
+      if (row.hidden && row.firstChild.checked) hidden++;
       if (!row.hidden) {
         visible++;
-        const offset=Math.max(0,start-28);
-        row.lastChild.textContent=" "+(i+1)+" · "+m.role+" · "+(offset?"…":"")+m.text.slice(offset,offset+Math.max(80,term.length+40));
+        const offset=Math.max(0,start-28), end=offset+Math.max(80,term.length+40);
+        const toggle=row.querySelector("button");
+        const expanded=toggle.getAttribute("aria-expanded")==="true";
+        toggle.hidden=!expanded && !offset && end>=m.text.length;
+        toggle.textContent=expanded?"Collapse":"Full text";
+        row.lastChild.textContent=" "+(i+1)+" · "+m.role+" · "+(expanded?m.text:(offset?"…":"")+m.text.slice(offset,end)+(end<m.text.length?"…":""));
       }
     });
     by("reportVisible").textContent=visible+" shown";
+    by("reportPickEmpty").hidden=!!visible;
+    by("reportPickHint").textContent=only?"No selected messages match.":"No messages match.";
+    by("reportShowEligible").hidden=!only;
+    by("reportShowChecked").hidden=!hidden;
+    showHiddenChoices(hidden);
   }
-  by("reportPickFind").oninput=by("reportCheckedOnly").onchange=filterPicks;
+  by("reportPickFind").oninput=by("reportCheckedOnly").onchange=()=>{restoreReportFilter=undefined;filterPicks();};
   by("reportSwap").onclick=()=>{
     const from=by("reportFrom"),to=by("reportTo");
     [from.value,to.value]=[to.value,from.value];
@@ -4015,6 +4080,7 @@ function conversationCitation(label,target) {
     const mode=reportScope.value, picks=by("reportPicks"), n=localMessages.length;
     picks.hidden=by("reportPickTools").hidden=mode!=="pick";
     if (!picks.hidden) filterPicks();
+    else {restoreReportFilter=undefined;by("reportPickEmpty").hidden=true;showHiddenChoices();}
     by("reportRange").hidden=mode!=="range";
     const from=by("reportFrom"),to=by("reportTo");
     from.disabled=to.disabled=mode!=="range";
@@ -4040,7 +4106,11 @@ function conversationCitation(label,target) {
       by("reportPicks").replaceChildren(...localMessages.map((m,i)=>{
         const row=document.createElement("label"), box=document.createElement("input");
         box.type="checkbox";box.value=String(i);
-        row.append(box," "+(i+1)+" · "+m.role+" · "+m.text.slice(0,80));return row;
+        const toggle=document.createElement("button");
+        toggle.type="button";toggle.className="report-expand";
+        toggle.setAttribute("aria-expanded","false");
+        toggle.onclick=()=>{toggle.setAttribute("aria-expanded",String(toggle.getAttribute("aria-expanded")!=="true"));filterPicks();};
+        row.append(box,toggle,document.createTextNode(""));return row;
       }));
     selectTranscript();
   };
@@ -4069,6 +4139,11 @@ function conversationCitation(label,target) {
     if (saved && saved.description!==description) changes.push("description");
     if (saved && (saved.includeTranscript!==by("includeTranscript").checked ||
       (saved.includeTranscript && (saved.revision!==transcriptRevision || saved.selection!==included.join(","))))) changes.push("conversation text");
+    const link=by("reportSavedLink");
+    if (link) {
+      link.hidden=!saved;
+      if (saved) link.textContent=(changes.length?"Previous":"Saved locally")+" · "+(saved.includeTranscript?saved.count+" messages":"No text")+" · Open JSON";
+    }
     by("reportCompare").hidden=!saved || saved.description===description;
     by("reportSavedText").textContent="Saved · "+(saved?.description || "");
     by("reportCurrentText").textContent="Draft · "+description;
@@ -4095,7 +4170,9 @@ function conversationCitation(label,target) {
   function resetReportPreview() {
     transcriptTicket++;
     transcriptRevision=undefined;
-    previewText="";included=[];localMessages=[];
+    previewText="";included=[];localMessages=[];restoreReportFilter=undefined;
+    by("reportPickEmpty").hidden=by("reportLocate").hidden=true;
+    showHiddenChoices();
     by("reportPicks").replaceChildren();reportScope.value="all";
     selectionChanged=reportScope.disabled=by("reportCheckedOnly").checked=false;
     by("reportPickFind").value=by("reportValidation").textContent="";
@@ -4115,6 +4192,7 @@ function conversationCitation(label,target) {
     const enabled=by("includeTranscript").checked;
     transcriptTicket++;
     by("reportTranscriptPreview").hidden=!enabled;
+    showHiddenChoices();
     if (enabled) {
       reportScope.disabled=true;
       by("reportTranscriptText").textContent="";

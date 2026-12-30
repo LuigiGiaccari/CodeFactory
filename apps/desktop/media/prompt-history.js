@@ -41,7 +41,8 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
   const show=by("showExchange"), view=by("historyExchange"), back=by("backToHistory");
   const reply=by("exchangeReply"), notice=by("exchangeNotice");
   const previous=by("exchangePrevious"), next=by("exchangeNext"), copy=by("exchangeCopy");
-  let ticket=0, previousScroll=0, wanted, quoteOnLoad;
+  let ticket=0, previousScroll=0, wanted, quoteOnLoad, returnSelection;
+  const earlier=by("historyEarlier"), later=by("historyLater"), copyBoth=by("copyBoth");
   const searches=new Map(), whole=by("historyWhole"), quoteRow=by("historyQuote"), quoteExchange=by("exchangeQuote");
   const across=by("historyAcross"), quoteBoth=by("quoteBoth");
   const allWords=by("historyAllWords"), quoteSelection=by("exchangeQuoteSelection");
@@ -154,7 +155,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
   const resize=new ResizeObserver(fitPreview);
   function select(index,scroll) {
     selected=index;
-    const replyLookup=index!==undefined && !goToTurn.hidden && scope.value==="replies";
+    const replyLookup=index!==undefined && !goToTurn.hidden && scope.value!=="prompts";
     quoteRow.hidden=!scan?.snippets[index] && !replyLookup;
     const active=list.querySelector('[aria-selected="true"]');
     if (active) active.setAttribute("aria-selected","false");
@@ -238,10 +239,21 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
         if (read()?.prompts[selected]===item) notice.textContent="Select the question to copy it manually.";
       }
     };
-    if (view.hidden) previousScroll=list.scrollTop;
+    clearTimeout(previewTimer);
+    if (view.hidden) {
+      previousScroll=list.scrollTop;
+      returnSelection=selected;
+    }
+    const turns=read().prompts;
+    for (const [button,index] of [[earlier,selected+1],[later,selected-1]]) {
+      const turn=turns[index];
+      button.disabled=!Number.isSafeInteger(turn?.messageIndex);
+      button.textContent=(button===earlier ? "Previous turn" : "Next turn")+(turn?.number ? " · #"+turn.number : "");
+      button.onclick=()=>{selected=index;showExchange();};
+    }
     const rank=matchOrder.indexOf(selected);
     const position=by("exchangePosition");
-    previous.hidden=next.hidden=position.hidden=!scan;
+    previous.hidden=next.hidden=position.hidden=!scan || rank<0;
     if (scan) position.textContent=(scope.value==="replies" ? "Reply " : "Exchange ")+
       (rank+1)+" of "+matchOrder.length+(more.hidden ? "" : "+");
     const edit=by("exchangeEdit"), value=textOf(item);
@@ -258,11 +270,12 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     while (scan?.snippets[selected] && end<matchOrder.length &&
         matchOrder[end]===matchOrder[end-1]+1 && scan.snippets[matchOrder[end]]===scan.snippets[selected]) end++;
     skipTo=matchOrder[end];
-    by("skipReplies").hidden=end<=rank+1 || skipTo===undefined;
+    by("skipReplies").hidden=rank<0 || end<=rank+1 || skipTo===undefined;
     if (!by("skipReplies").hidden) by("skipReplies").textContent="Skip "+(end-rank-1)+" replies to #"+(read().prompts[skipTo].number ?? skipTo+1);
     by("returnGroup").hidden=returnIndex===undefined;
     if (returnIndex!==undefined) by("returnGroup").textContent="Back to #"+(read().prompts[returnIndex].number ?? returnIndex+1);
-    copy.disabled=quoteBoth.disabled=quoteExchange.disabled=true;
+    copyBoth.textContent="Copy exchange as Markdown";
+    copyBoth.disabled=copy.disabled=quoteBoth.disabled=quoteExchange.disabled=true;
     quoteSelection.hidden=true;
     quoteSelection.onclick=null;
     copy.onclick=null;
@@ -334,6 +347,9 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
       if (!message.reply && !goToTurn.hidden) {
         count.textContent=message.error || "No saved reply for this prompt.";
         quoteRow.hidden=true;
+        source.value="sent";
+        source.options[0].disabled=true;
+        showPreview();
         return;
       }
       if (!message.reply || message.prompt?.replace(/\r\n?/g,"\n")!==read()?.prompts[selected]?.original) return;
@@ -353,7 +369,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
       notice.textContent="No saved reply for this prompt.";
       return;
     }
-    if (source.value==="reply") {
+    if (source.value==="reply" && selected===returnSelection) {
       previewReply=message.reply;
       source.options[0].textContent=message.truncated ? "Reply · first 200,000 characters" : "Reply";
       showPreview();
@@ -372,6 +388,17 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
       showHit(0);
     }
     copy.disabled=quoteBoth.disabled=quoteExchange.disabled=false;
+    const turn=read().prompts[selected];
+    copyBoth.disabled=!!message.truncated;
+    copyBoth.title=message.truncated ? "The full reply exceeds the preview limit" : "Include the turn number, question and reply";
+    copyBoth.onclick=async()=>{
+      try {
+        await window.codefactory.copyText("## Turn #"+turn.number+"\n\n### Question\n\n"+turn.original+"\n\n### Reply\n\n"+message.reply);
+        if (ticket===message.ticket) copyBoth.textContent="Copied Markdown";
+      } catch {
+        if (ticket===message.ticket) notice.textContent="Unable to copy the exchange.";
+      }
+    };
     quoteBoth.textContent=message.truncated ? "Quote exchange preview" : "Quote exchange";
     quoteExchange.textContent=message.truncated ? "Quote preview" : "Quote reply";
     function insertQuote(text,both=false) {
@@ -397,6 +424,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
   }
   back.onclick=()=>{
     hideExchange();
+    if (selected!==returnSelection) select(returnSelection,false);
     list.scrollTop=previousScroll;
     by("historyOption-"+selected)?.scrollIntoView({block:"nearest"});
     show.focus({preventScroll:true});
@@ -416,6 +444,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
       if (!loaded) session.prompts.push({original,messageIndex,number:message.promptNumbers?.[i]});
       scan.snippets.push(message.replySnippets[i]);
     }
+    scan.split=(scan.split || 0)+(message.splitMatches || 0);
     scan.before=message.before;
     if (session.prompts.length===scan.snippets.length) session.before=message.before;
     refresh();
@@ -476,7 +505,16 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
         origin.textContent="Sent · ";
         const sentAt=item.original===prompt ? promptAt : originalAt;
         if (sentAt>=0) excerpt(origin,item.original,sentAt);
-        else origin.append(item.original.trim().replace(/\s+/g," ").slice(0,180));
+        else if (scan.across && answer) {
+          const starts=term.split(/\s+/).map(part=>findPrompt(item.original,part)).filter(pos=>pos>=0).sort((a,b)=>a-b);
+          let end=0;
+          for (const pos of starts) {
+            if (pos<end) continue;
+            excerpt(origin,item.original,pos);
+            end=pos+term.length+160;
+          }
+          if (!starts.length) origin.append(item.original.trim().slice(0,180));
+        } else origin.append(item.original.trim().replace(/\s+/g," ").slice(0,180));
         if (prompt!==item.original) {
           if (promptAt>=0) {
             origin.append(" · Unsent match · ");
@@ -577,6 +615,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
             number.textContent=number.textContent.replace(/^#/,"Turn ");
             row.dataset.numericDifference="";
           }
+          row.title=values[i];
           row.setAttribute("aria-label",number.textContent+" "+values[i]);
           snippet.replaceChildren();
           if (row.hasAttribute("data-numeric-difference")) appendSearchHighlights(snippet,context,pattern);
@@ -597,7 +636,9 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     const older=(scan || session).before!==null;
     goToTurn.disabled=!rows.length;
     goToTurn.onclick=()=>showExchange();
-    if (!error && older && !timer && !session.ticket && remainingPages>0 && matches<limit && !(turn && matches)) {
+    // An exact hit at the page boundary still needs the preceding exchange.
+    const needsNeighbor=turn && matches && selected===session.prompts.length-1;
+    if (!error && older && !timer && !session.ticket && remainingPages>0 && matches<limit && (!(turn && matches) || needsNeighbor)) {
       remainingPages--;
       load(scan);
     }
@@ -614,6 +655,13 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
         widen.hidden=!available && session.before===null;
         widen.onclick=()=>{scope.value="both";scope.onchange();};
       }
+      if (scope.value==="both" && allWords.checked && !error && !more.disabled &&
+          (scan.across || !matches && scan.split)) {
+        widen.hidden=false;
+        widen.textContent=scan.across ? "Match each side separately" :
+          "Include split exchanges ("+scan.split+(older ? "+" : "")+")";
+        widen.onclick=()=>across.click();
+      }
       if (groupStarts.size && !error) {
         count.append(" · → expand, ← collapse");
         const group=list.querySelector('[aria-selected="true"] button[aria-expanded="false"]');
@@ -624,7 +672,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     const single=matches===1 && !older && session.prompts.length===1;
     count.textContent=error || (single ? "1 prompt" : matches ? rows.length+" of "+total(session)+" prompts · "+(numbers.length ? "Exact numbers first" : "Newest first") :
       session.ticket ? "Searching…" : older ? "No matches in the prompts loaded so far." : "No matching prompts.");
-    if (turn && matches && scope.value==="replies") count.textContent="Reply to turn "+turn+" · Enter opens exchange";
+    if (turn && matches && scope.value!=="prompts") count.textContent="Reply to turn "+turn+" · Enter opens exchange";
     if (turn && !matches && !session.ticket && !error) {
       const turns=session.prompts.map(item=>item.number).filter(Number.isSafeInteger);
       if (!turns.length) return;

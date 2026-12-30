@@ -186,7 +186,7 @@ function jumpLocation(query) {
   }
   const compiler=/^(.+)\(([1-9]\d*),\s*([1-9]\d*)\)(?:\s*:.*)?$/.exec(query);
   if (compiler) query=compiler[1]+":"+compiler[2]+":"+compiler[3];
-  const span=/^(?:(.+):)?([1-9]\d*):([1-9]\d*)[-–]([1-9]\d*):([1-9]\d*)$/.exec(query);
+  const span=/^(?:(.+):)?([1-9]\d*):([1-9]\d*)\s*[-–]\s*([1-9]\d*):([1-9]\d*)$/.exec(query);
   if (span) return {first:+span[2],last:+span[4],column:span[3],endColumn:span[5],explicit:true,
     ...(span[1] && {path:span[1].replaceAll("\\","/").replace(/^(?:\.\/)+/,"")})};
   const reference=/^(.+?)(?:#L|:)(\d+(?:[-–]L?\d+|:\d+)?)$/i.exec(query);
@@ -256,6 +256,22 @@ function changedFolders(edits) {
   return folders;
 }
 // Track patch positions without splitting the raw text node used by Find.
+function requestedEdits(source,target) {
+  const match=/^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(source[0]);
+  if (!match) return "";
+  let current=Number(match[2]),old=Number(match[1]);
+  const rows=[];
+  for (const text of source.slice(1)) {
+    const side=text[0];
+    if (![" ","-","+"].includes(side)) continue;
+    const include=target.lines?target.lines.includes(current):current>=target.first && current<=target.last;
+    if (include && side!==" ") rows.push((side==="-"?"Old "+old:"New "+current)+"  "+text);
+    if (side!=="+") old++;
+    if (side!=="-") current++;
+  }
+  return rows.join("\n");
+}
+
 function diffCoordinates(hunks,target) {
   if (target.lines) return target.lines.flatMap(n=>diffCoordinates(hunks,{first:n,last:n}).filter(point=>point.number===n));
   const matches=[];
@@ -285,7 +301,7 @@ function diffCoordinates(hunks,target) {
   return matches.length ? matches : closest ? [closest] : [];
 }
 
-if (typeof module!=="undefined") module.exports={changedLineLabel,diffCoordinates,jumpLocation,jumpPaths,diffJumpPair,diffPattern,diffJumpLine,diffLineSpan,diffGap,readerChangeMarks,diffChipNames,changedFolders};
+if (typeof module!=="undefined") module.exports={requestedEdits,changedLineLabel,diffCoordinates,jumpLocation,jumpPaths,diffJumpPair,diffPattern,diffJumpLine,diffLineSpan,diffGap,readerChangeMarks,diffChipNames,changedFolders};
 
 function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const list = by("projectDiffList"), patch = by("projectDiffPatch"), status = by("projectDiffStatus");
@@ -307,8 +323,14 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const find = createDiffFind(by,pane,patch,review,raw,()=>hunks,{
     rows:searchRows,
     requested:lineFilter,
-    focusMatch(index) {
+    focusMatch(index,number) {
       if (!hunks[index]) return;
+      manual=false;
+      const target=lineFilter();
+      if (target) {
+        const at=diffCoordinates(hunks,target).findIndex(p=>p.index===index && p.number===number);
+        if (at>=0) focusFilteredLine(false,at,true);
+      }
       selectHunk(index);
       trackedTop=patch.scrollTop;
     },
@@ -336,8 +358,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     recallNotice.hidden=recall.hidden || !buttons.length;
     for (const button of buttons) {
       const added=attached.has(button.dataset.hunkKey);
-      if (button.getAttribute("aria-disabled")!==String(added)) {
-        button.replaceChildren(sidebarGlyph(added ? "icon-reviewed" : "icon-paperclip"),added ? "Added to draft" : "Add to draft");
+      const label=added?"Added to draft":lineFilter()?"Preview · "+button.getAttribute("aria-description"):"Add to draft";
+      if (button.textContent!==label) {
+        button.replaceChildren(sidebarGlyph(added ? "icon-reviewed" : "icon-paperclip"),label);
       }
       button.setAttribute("aria-disabled",String(added));
       button.disabled=!recall.hidden || button.hasAttribute("data-truncated");
@@ -395,7 +418,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const target=jumpLocation(filter.value.trim());
     if (target?.path && target.last>=target.first && target.first>0 && Number.isSafeInteger(target.last)) return target;
   }
-  let sourceLines, coordinateIndex, locationBar;
+  let sourceLines, coordinateIndex, locationBar, manual=false;
   function clearCoordinate() {
     locationBar?.remove();
     locationBar=undefined;
@@ -403,7 +426,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     CSS.highlights.delete("diff-coordinate");
     review.querySelector("[data-target-line]")?.removeAttribute("data-target-line");
   }
-  function focusFilteredLine(focus=false,at=0) {
+  function focusFilteredLine(focus=false,at=0,fromFind=false) {
+    manual=!fromFind;
     clearCoordinate();
     const target=lineFilter();
     if (!target || patch.hidden || !selected || !hunks.length) return;
@@ -424,13 +448,14 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         return text.startsWith("+")?[n++]:text.startsWith("-")?[n]:[];
       });
     }).sort((a,b)=>Math.abs(a-target.first)-Math.abs(b-target.first))[0];
-    const message=outside ? "Outside the "+selected.kind+" revision · "+(sourceLines?"Last line "+sourceLines:"Empty file") :
-      context ? "Lines "+target.first+"–"+target.last+" · "+(wanted?"Unchanged context":"Outside the patch")+
+    const message=outside && !target.lines ? "Outside the "+selected.kind+" revision · "+(sourceLines?"Last line "+sourceLines:"Empty file") :
+      context && !target.lines ? "Lines "+target.first+"–"+target.last+" · "+(wanted?"Unchanged context":"Outside the patch")+
         " · No edits in range"+(closest?" · Nearest edit "+closest:"") :
       target.lines ? "Requested "+target.lines.join(", ")+" · "+(at+1)+" of "+points.length+" · line "+number :
       range ? "Lines "+target.first+"–"+target.last+" · "+(at+1)+" of "+points.length+" patches · line "+number :
       !wanted ? "Line "+target.first+" is outside the patch. Showing nearby line "+number+"." :
-      "Line "+number+(column ? " · Column "+column+(located?"":" exceeds "+text.length+" characters."):"");
+      "Line "+number+(column ? " · Column"+(target.endColumn?"s ":" ")+column+(target.endColumn?"–"+target.endColumn:"")+
+        (located?"":" exceeds "+text.length+" characters."):"");
     coordinateIndex=at;
     locationBar=document.createElement("div");
     locationBar.textContent=message;
@@ -444,11 +469,38 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       button.onclick=fn;
       locationBar.append(button);
     };
-    if (outside) {
+    if (manual && find.hasMatch()) action("Back to Find",()=>find.resumeMatch());
+    const correct=ref=>{
+      filter.value=target.path+":"+ref;
+      updateFilterSummary();
+      stageChoice.value=String(selectedIndex());
+      const updated=diffCoordinates(hunks,lineFilter());
+      focusFilteredLine(true,Math.max(0,updated.findIndex(p=>p.number===number)));
+      find.toggleView(true);
+    };
+    if (target.lines) {
+      const missing=target.lines.filter(n=>sourceLines!==undefined && n>sourceLines);
+      const skipped=target.lines.filter(n=>!missing.includes(n) && !points.some(p=>p.number===n));
+      if (missing.length) {
+        locationBar.append(" · Outside the "+selected.kind+" revision (last line "+sourceLines+") ");
+        for (const n of missing) action("Remove "+n,()=>correct(target.lines.filter(m=>m!==n).join(",")));
+      }
+      if (skipped.length) {
+        locationBar.append(" · Between changes ");
+        for (const n of skipped) {
+          const line=workingLineMapper(workingMap)(n);
+          action("Open "+n+" in source",()=>{
+            returnPoint={button:by("diffHunkPosition"),top:patch.scrollTop,left:patch.scrollLeft,listTop:list.scrollTop};
+            openFile(sourcePath(),line,null);
+          },!line);
+        }
+      }
+    } else if (outside) {
       const current=sourceLines && workingLineMapper(workingMap)(sourceLines);
       if (current) action("Open last line",()=>openFile(sourcePath(),current));
       action("Correct range",()=>{filter.focus();filter.select();});
     }
+    if (wanted && column>text.length && text.length) action("Use column "+text.length,()=>correct(number+":"+text.length));
     if (range && points.length>1) {
       action("Previous in range",()=>focusFilteredLine(true,at-1),!at);
       action("Next in range",()=>focusFilteredLine(true,at+1),at===points.length-1);
@@ -459,10 +511,22 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       openFile(sourcePath(),gap.working,null,undefined,column||undefined);
     });
     selectHunk(index);
+    const width=located && target.endColumn?Math.max(1,Math.min(text.length,number===target.last?+target.endColumn:text.length)-column+1):1;
     const mark=(node,start,length)=>{
       const span=document.createRange();
       span.setStart(node,start);
-      span.setEnd(node,start+length);
+      let end=start+length;
+      if (end>node.length) {
+        const walker=document.createTreeWalker(node.parentElement.closest("code"),NodeFilter.SHOW_TEXT);
+        walker.currentNode=node;
+        while (end>node.length) {
+          const next=walker.nextNode();
+          if (!next) break;
+          end-=node.length;
+          node=next;
+        }
+      }
+      span.setEnd(node,Math.min(node.length,end));
       CSS.highlights.set("diff-coordinate",new Highlight(span));
       return span;
     };
@@ -470,19 +534,19 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       const source=raw.firstChild;
       let start=hunk.range.startOffset;
       for (let i=0;i<position;i++) start=source.data.indexOf("\n",start)+1;
-      const span=mark(source,start+(located?column:0),located?1:text.length+1);
-      patch.scrollTop+=span.getBoundingClientRect().top-patch.getBoundingClientRect().top-patch.clientHeight/2;
+      const span=mark(source,start+(located?column:0),located?width:text.length+1);
+      if (!fromFind) patch.scrollTop+=span.getBoundingClientRect().top-patch.getBoundingClientRect().top-patch.clientHeight/2;
       if (!rawToggle.hidden) action("Formatted view",()=>{setRaw(false);focusFilteredLine(true,at);});
     } else {
       const row=hunk.section.children[position];
       if (!row) return;
       row.dataset.targetLine=number;
-      row.scrollIntoView({block:"center"});
+      if (!fromFind) row.scrollIntoView({block:"center"});
       if (located) {
         const walker=document.createTreeWalker(row.querySelector("code"),NodeFilter.SHOW_TEXT);
         let offset=column-1,node;
         while ((node=walker.nextNode())) {
-          if (offset<node.length) {mark(node,offset,1);break;}
+          if (offset<node.length) {mark(node,offset,width);break;}
           offset-=node.length;
         }
       }
@@ -1081,6 +1145,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (!exact) return "Change updated or removed. Showing the nearest change.";
   }
   function navigateHunk(index) {
+    manual=true;
     const target=lineFilter(), at=coordinateIndex;
     if (target && at!==undefined && hunks[index]) {
       const points=diffCoordinates(hunks,target);
@@ -1123,13 +1188,14 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     setRaw(raw.hidden);
     if (saved && !saved.atStart) seek(saved.index,saved.fraction);
     else selectHunk(activeHunk);
-    if (locationBar?.isConnected && !locationBar.dataset.outside) focusFilteredLine(false,coordinateIndex);
-    find.toggleView();
+    if (manual && locationBar?.isConnected && !locationBar.dataset.outside) focusFilteredLine(false,coordinateIndex);
+    find.toggleView(manual);
   };
 
   function showDiff(diff,workingChanges=[],truncated=false,hunkKeys=[]) {
     if (jump.open) jump.close();
     clearCoordinate();
+    manual=false;
     workingMap=workingChanges;
     const lines = diff.replace(/\r?\n$/,"").split(/\r?\n/);
     // Keep the DOM bounded for patches with tens of thousands of short lines.
@@ -1177,14 +1243,29 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         add.type = "button";
         add.dataset.hunkKey = details.key;
         add.setAttribute("aria-description",location);
-        add.onclick = async event=>{
-          const button = event.currentTarget;
+        const button=add;
+        add.onclick = ()=>{
+          const target=lineFilter();
+          if (!target) return attach();
+          const preview=by("diffAttachPreview"), scope=by("diffAttachScope");
+          by("diffAttachHeading").textContent=selected.path+" · "+selected.kind+" · "+location;
+          const edits=requestedEdits(source,target);
+          scope.value="all";
+          scope.options[1].disabled=!edits;
+          scope.options[1].textContent=edits?"Requested edits only":"No requested edits here";
+          scope.onchange=()=>{preview.querySelector("pre").textContent=scope.value==="all"?source.join("\n"):edits;};
+          scope.onchange();
+          by("confirmDiffAttach").onclick=()=>{preview.close();if (button.isConnected) void attach(scope.value==="requested"?edits:undefined);};
+          by("cancelDiffAttach").onclick=()=>preview.close();
+          preview.showModal();
+        };
+        async function attach(excerpt) {
           if (!recall.hidden || attached.has(button.dataset.hunkKey) || button.hasAttribute("data-adding")) return;
           button.setAttribute("data-adding","");
           announcement.textContent="";
           announcement.removeAttribute("data-error");
           try {
-            await addChange({...snapshot,hunk:source.join("\n")});
+            await addChange({...snapshot,hunk:source.join("\n"),excerpt});
             // Success is already visible on the action. Keep the patch anchored.
             if (button.isConnected) {
               announcement.textContent="Change attached to your next message. "+location+".";
@@ -1693,6 +1774,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     browsing = shortWindow.matches;
     collapsed.clear();
     filterChanges();
+    updateAttachmentActions();
     focusFilteredLine();
   }
   filter.oninput = kindFilter.onchange = reviewFilter.onchange = applyFilters;
