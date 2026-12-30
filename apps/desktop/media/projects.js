@@ -32,13 +32,16 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   let activeSearch, chatRoots = [];
   const match=by("projectMatchIn");
   const source=by("projectChatSource"), sameRow=by("projectSameRow");
+  const prefixes=by("projectPrefixes");
   const outside=by("projectOutsideTables");
   outside.onclick=()=>{sameRow.checked=false;search.oninput();search.focus();};
   const allowWords=()=>!["turn","work"].includes(match.value);
   const positions=new Map();
   const workOffer=by("projectSearchWork"), suggestions=by("projectSuggestions");
   const rowOption=()=>allowWords() && words.checked && /\s/.test(search.value.trim());
+  const prefixOption=()=>rowOption() && sameRow.checked && /"[^"]*\d[^"]*"/.test(search.value);
   const flags=()=>({matchIn:match.value,wholeWord:whole.checked,allWords:words.checked && allowWords(),sameRow:rowOption() && sameRow.checked,
+    numberPrefixes:prefixOption() && prefixes.checked,
     ...(activeSearch && {archivedOnly:true})});
   const searchOptions=()=>({query:search.value.trim(),flags:flags()});
   function resetChoices() {
@@ -48,6 +51,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     source.value=activeSearch ? "archived" : "active";
     match.hidden=source.hidden=!search.value.trim();
     sameRow.parentElement.hidden=!rowOption();
+    prefixes.parentElement.hidden=!prefixOption();
     words.parentElement.hidden=!allowWords();
     workOffer.hidden=true;
     match.querySelector('[value="work"]').disabled=!!activeSearch;
@@ -143,7 +147,19 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   function positionKey(group,index) {
     return JSON.stringify([project?.id,search.value,searchScope.value,flags(),group,index]);
   }
-  function remember(context) {
+  function remember(context,preview) {
+    if (preview) {
+      const index=results.findIndex(row=>row.index===context.index && navigation.searchGroupKey(row)===context.group);
+      const target=chats.querySelector('[data-result="'+index+'"] .project-snippet');
+      if (target) {
+        const count=results[index].snippet.occurrences || 1;
+        target.replaceChildren(preview.label);
+        const mark=document.createElement("mark");
+        mark.textContent=preview.match;
+        target.append(mark," · "+count+(count===1 ? " match" : " matches"));
+        target.title=target.textContent;
+      }
+    }
     const key=positionKey(context.group,context.index);
     positions.set(key,context.occurrence);
     if (positions.size>120) positions.delete(positions.keys().next().value);
@@ -191,6 +207,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     whole.checked=!!context.flags?.wholeWord;
     words.checked=!!context.flags?.allWords;
     sameRow.checked=!!context.flags?.sameRow;
+    prefixes.checked=!!context.flags?.numberPrefixes;
     if (context.resultOrder) sort.value=context.resultOrder;
     if (context.scope && ![...searchScope.options].some(option=>option.value===context.scope))
       searchScope.add(new Option("Search location",context.scope));
@@ -478,7 +495,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
       const empty=query && !count && !continuation;
       const descriptors=[searchScope.value && searchScope.selectedOptions[0]?.textContent,
         match.value!=="all" && match.selectedOptions[0].textContent, activeSearch && "Archived",
-        whole.checked && "Whole word",options.flags.allWords && "All words",options.flags.sameRow && "Same row"];
+        whole.checked && "Whole word",options.flags.allWords && "All words",options.flags.sameRow && "Same row",options.flags.sameRow && /"[^"]*\d[^"]*"/.test(query) && (options.flags.numberPrefixes ? "Number prefixes" : "Exact quoted numbers")];
       editSearch.textContent="Edit “"+query+"”"+descriptors.filter(Boolean).map(text=>" · "+text).join("");
       editSearch.title=editSearch.textContent;
       if (query && count && descriptors.some(Boolean) && document.activeElement===search && !filters.hidden)
@@ -501,6 +518,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
         action.onclick=()=>{
           search.value=text;
           if (changes.wholeWord) whole.checked=true;
+          if (changes.numberPrefixes!==undefined) prefixes.checked=changes.numberPrefixes;
           if (changes.matchIn) match.value=changes.matchIn;
           search.oninput();
           search.focus();
@@ -509,7 +527,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
       }
       if (!continuation && !append && options.flags.sameRow && !query.includes('"')) {
         const bound=query.replace(/(\S+)\s+(\d+)$/u,'"$1 $2"');
-        if (bound!==query) await suggest("Keep "+bound.slice(bound.indexOf('"'))+" together",bound,{sameRow:true,wholeWord:true});
+        if (bound!==query) await suggest("Keep "+bound.slice(bound.indexOf('"'))+" together",bound,{sameRow:true,numberPrefixes:false});
         if (ticket!==historyRequest) return;
       }
       if (empty && /\s{2,}/.test(query)) {
@@ -603,6 +621,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     whole.checked=activeSearch.flags.wholeWord;
     words.checked=activeSearch.flags.allWords;
     sameRow.checked=!!activeSearch.flags.sameRow;
+    prefixes.checked=!!activeSearch.flags.numberPrefixes;
     activeSearch=undefined;
     search.oninput();
     search.focus();
@@ -624,7 +643,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     status.textContent = search.value.trim() ? "Searching…" : "";
     searchTimer = setTimeout(refreshHistory,140);
   };
-  match.onchange=whole.onchange=sameRow.onchange=search.oninput;
+  match.onchange=whole.onchange=prefixes.onchange=sameRow.onchange=search.oninput;
   words.onchange=()=>{sameRow.checked=false;search.oninput();};
   searchScope.onchange = () => {
     positions.clear();
@@ -679,7 +698,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
       activeSearch=undefined;
       by("projectChatActionStatus").textContent = "";
       search.value = "";
-      sameRow.checked=false;
+      prefixes.checked=sameRow.checked=false;
       resetChoices();
       searchScope.replaceChildren(new Option("All project folders",""));
       by("projectSearchLocation").hidden = true;

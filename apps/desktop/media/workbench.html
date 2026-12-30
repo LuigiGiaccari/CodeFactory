@@ -223,6 +223,7 @@
         <span id="chatSearchWithin" role="status"></span>
         <label id="chatLocalOption"><input id="chatSearchLocal" type="checkbox"> This chat only</label>
         <select id="chatQuoteExtent" aria-label="Command quote length" hidden><option value="context">With context</option><option value="line">Matched line</option></select>
+        <button id="updateCommandQuote" type="button" hidden>Update quote</button>
         <button id="chatQuoteHit" type="button" title="Add this result to your draft without sending" hidden>Quote result</button>
         <button id="expandCellQuote" type="button" title="Replace this quoted cell in the draft, keeping its position" hidden>Expand quote to row</button>
         <button id="useFindRow" type="button" hidden>Use Find row</button>
@@ -239,6 +240,8 @@
         <input id="transcriptGo" type="text" hidden aria-label="Go to result number or turn (T plus number)">
         <small id="transcriptGoHint" role="status" hidden></small><small id="findReadingOrder" hidden></small>
         <button id="transcriptShowMatches" type="button" aria-controls="transcriptMatchPanel" aria-expanded="false">Show matches</button>
+        <button id="transcriptQuote" type="button" hidden>Quote match</button>
+        <button id="transcriptEither" type="button" hidden></button>
         <button id="transcriptPrevious" type="button" aria-label="Previous conversation match" title="Previous match (Shift+Enter or Shift+F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <button id="transcriptNext" type="button" aria-label="Next conversation match" title="Next match (Enter or F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <button id="transcriptFindClose" type="button" aria-label="Close conversation search" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
@@ -260,6 +263,7 @@
           <button id="switchFindExcerpt" type="button" hidden>Next excerpt</button>
           <label title="Match standalone numbers while allowing partial text"><input type="checkbox" id="transcriptNumbers" aria-label="Exact numbers"><span>Exact numbers</span><abbr>123</abbr></label>
           <button type="button" id="transcriptLoadPage" hidden>Search earlier</button>
+          <button type="button" id="transcriptCollapse" aria-pressed="false" hidden>Group repeats</button>
           <button type="button" id="transcriptCompact" aria-pressed="false" hidden>One row</button>
           <button type="button" id="transcriptReturnHit" hidden>Return to hit</button>
           <span id="transcriptResultPage"></span>
@@ -346,18 +350,22 @@
       <button id="exportCalls" type="button" aria-controls="exportCallOptions" aria-expanded="false">Export calls…</button>
       <div id="callNavigation">
         <span id="currentCall" aria-live="polite"></span>
+        <span class="call-stepper">
         <button type="button" id="previousCall" aria-label="Previous call" title="Previous call">‹</button>
         <label>Call <input type="number" id="callNumber" aria-describedby="callNotice" min="1" step="1" placeholder="#" aria-label="Call number" title="Enter a call number and press Enter"></label>
-        <span id="callTotal"></span>
-        <button id="callScopeShortcut" type="button" title="Edit active filters and ranking" hidden></button>
         <button type="button" id="nextCall" aria-label="Next call" title="Next call">›</button>
+        </span>
         <button type="button" id="findCall" hidden>Go</button>
+        <span class="call-match-scope">
+          <span id="callTotal"></span>
+          <button id="callScopeShortcut" type="button" title="Edit active filters and ranking" hidden></button>
+        </span>
         <button type="button" id="findAndPinCall" hidden>Go and pin</button>
         <button type="button" id="cancelCallEdit" title="Restore the selected call number (Esc)" hidden>Cancel edit</button>
         <button type="button" id="compareSuccess" hidden>Compare with next success</button>
         <button type="button" id="pinCall" title="Pin this call as a baseline for comparison">Pin call</button>
         <button type="button" id="markForExport" hidden>Mark for export</button>
-        <span id="exportMarksCount" hidden></span>
+        <button type="button" id="exportMarksCount" aria-controls="reviewMarkedCalls" hidden></button>
         <span role="status" id="callNotice"></span>
         <span role="status" id="filterSelectionNotice"></span>
         <button type="button" id="firstRecordedCall" hidden>First</button>
@@ -375,9 +383,11 @@
         <fieldset id="callExportScope">
           <legend><span><span id="exportScopeHeading">Rows to save</span><button type="button" id="closeCallExport">Close export ×</button></span></legend>
           <label><input id="matchingCallExport" name="callScope" type="radio" checked> <span id="matchingCallLabel">All matching calls</span><span id="matchingCallCount"></span></label>
+          <div id="pendingCallExport" hidden><span></span> <button type="button" id="exportShowCall"></button></div>
           <label id="singleCallLabel"><input id="singleCallExport" name="callScope" type="radio"> <span id="singleCallName">Selected call</span></label>
           <label id="comparedCallLabel"><input id="comparedCallExport" name="callScope" type="radio"> <span id="comparedCallName">Compared calls</span></label>
           <label id="markedCallLabel" hidden><input id="markedCallExport" name="callScope" type="radio"> <span id="markedCallName">Marked calls</span></label>
+          <label id="intersectionCallLabel" hidden><input id="intersectionCallExport" name="callScope" type="radio"> <span id="intersectionCallName">Marked and matching</span></label>
           <details id="reviewMarkedCalls" hidden><summary>Review marked calls · chronological</summary><div id="markedRows"></div></details>
           <button type="button" id="clearMarkedCalls" hidden>Clear marks</button>
           <button type="button" id="undoClearMarks" hidden>Undo clear marks</button>
@@ -507,7 +517,11 @@
         <span id="promptReplaceStatus" role="status" hidden></span>
         <span id="promptReviewReason" hidden>Search changed. Check the selection.</span>
         <button type="button" id="promptReviewChanges" hidden>Confirm matches</button>
+        <button type="button" id="promptNumeric" hidden></button>
         <div id="promptIncludeTools" hidden>
+          <button type="button" id="promptResult" aria-pressed="false">Result</button>
+          <button type="button" id="promptUncheckFiltered" hidden></button>
+          <button type="button" id="promptRestoreChecks" hidden>Restore previous checks</button>
           <button type="button" id="promptIncludeAll">Select all matches</button>
           <button type="button" id="promptExcludeAll" title="Exclude every match across all pages">Select none</button>
           <button type="button" id="promptSkipped" aria-pressed="false"></button>
@@ -566,8 +580,9 @@
         <div id="workflowPreview" role="status" hidden></div>
         <button id="workflowSendText" type="button" hidden>Send as text</button>
       </div>
-      <div id="mentionAttachmentChoice" role="group" aria-labelledby="mentionAttachmentMessage" hidden><span id="mentionAttachmentMessage" role="status"></span> <span id="mentionBulk" hidden><button type="button" id="keepMentions">Keep all</button><button type="button" id="removeMentions">Remove all</button></span>
+      <div id="mentionAttachmentChoice" role="group" aria-labelledby="mentionAttachmentMessage" hidden><span id="mentionAttachmentMessage" role="status"></span> <span id="mentionBulk" hidden><button type="button" id="keepMentions">Keep all</button><button type="button" id="removeMentions">Remove all</button><button type="button" id="keepRemaining" hidden></button><button type="button" id="removeRemaining" hidden></button></span>
         <div id="mentionDecisions" hidden></div><output id="mentionProjection" hidden></output> <button type="button" id="applyMentionDecisions" hidden>Apply choices</button> <button type="button" id="restoreMentionPath" hidden>Restore path</button> <button type="button" id="mentionKeep">Keep attachment</button> <button type="button" id="mentionRemove">Remove attachment</button></div>
+      <div id="mentionIndependent" hidden></div>
       <div id="mentionGroup" hidden><span role="status"></span> <button type="button" id="undoMentionGroup">Undo choices</button><details id="mentionReceipt"><summary>Review files</summary><div></div></details></div>
       <div class="pending-input">
         <button type="button" id="steerTurn" hidden title="Deliver a correction before the next agent action">Steer task</button>
@@ -802,7 +817,7 @@
   </div>
   <fieldset id="memoryFields" aria-label="Memory">
     <details id="memorySettings">
-      <summary>Memory settings <span id="memorySettingsState"></span><span id="memoryLearningScope"></span></summary>
+      <summary>Memory settings <span class="memory-focus">· Focus on notes</span><span id="memorySettingsState"></span><span id="memoryLearningScope"></span></summary>
       <div id="desktopMemoryLevels"></div>
     </details>
     <div class="memory-layout">
@@ -824,6 +839,7 @@
         <div id="memoryRemoval" role="status" hidden><select id="memoryRemoved" aria-label="Recently removed notes"></select><button type="button" id="memoryUndoRemove">Undo</button></div>
         <select id="memoryList" aria-label="Saved notes" hidden></select>
         <p id="memoryMatches" role="status" hidden></p>
+        <select aria-label="Discarded note to recover" id="memoryRecovery" hidden></select>
         <button type="button" id="memoryUndoDiscard" hidden></button><button type="button" id="memoryPending" hidden></button>
         <button type="button" id="memoryReset" hidden>Clear search and filters</button>
         <ul id="memoryRows" aria-labelledby="memoryListHeading"></ul>
@@ -919,13 +935,19 @@
       <select id="passageOrder" aria-label="Insertion order">
         <option value="turn">Turn order</option><option value="selection">Selection order</option><option value="custom" disabled>Custom</option><option value="recent">Recently edited</option>
       </select>
+      <button type="button" id="passageKeep" hidden>Keep matching only</button>
       <label><input id="passageQuestions" type="checkbox"> Include questions</label>
     </div>
     <div class="passage-options">
       <select id="passageEdit" aria-label="Passage to move or remove"></select>
       <button type="button" id="passageUp">Move up</button><button type="button" id="passageDown">Move down</button>
     </div>
-    <small id="passageDestination"></small>
+    <div class="passage-options">
+      <select id="passagePosition" aria-label="Insert passages at">
+        <option value="start">Start</option><option value="cursor" selected>Cursor</option><option value="end">End</option>
+      </select>
+      <small id="passageDestination"></small>
+    </div>
     <div class="passage-sample" tabindex="0" role="region" aria-label="Insertion preview">
       <pre aria-label="Text to insert"></pre>
       <div class="passage-actions">
@@ -941,6 +963,11 @@
   <div id="resumeTurnList"></div>
   <pre id="turnPreview" tabindex="0" aria-label="Full unsent prompt"></pre>
   <form method="dialog" class="tools"><button>Cancel</button></form>
+</dialog>
+<dialog id="mentionReadOnly" aria-labelledby="mentionReadHeading">
+  <h2 id="mentionReadHeading"></h2>
+  <pre tabindex="0"></pre>
+  <form method="dialog"><button>Back to decisions</button></form>
 </dialog>
 <dialog id="promptHistoryDialog" aria-labelledby="historyHeading">
   <div class="checkout-heading">
@@ -989,6 +1016,8 @@
   <div id="historyExchange" hidden>
     <div class="exchange-actions">
       <span id="exchangePosition" role="status" hidden></span>
+      <button id="historyEarlier" type="button">Previous turn</button>
+      <button id="historyLater" type="button">Next turn</button>
       <button id="exchangePrevious" type="button" hidden>Newer</button>
       <button id="exchangeNext" type="button" hidden>Older</button>
       <button id="returnGroup" type="button" hidden>Return to previous group</button>
@@ -1012,6 +1041,7 @@
       <div id="exchangeNotice" role="status"></div>
     </div>
     <div class="exchange-actions exchange-footer">
+      <button id="copyBoth" type="button" disabled>Copy exchange as Markdown</button>
       <button id="quoteBoth" type="button" disabled title="Insert this question and reply as a labeled quotation at the saved cursor"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-conversations"/></svg><span>Quote both</span></button>
       <button id="exchangeQuoteSelection" type="button" hidden>Quote selection</button>
       <button id="exchangeQuote" type="button" disabled aria-keyshortcuts="Alt+Enter" title="Quote reply in the draft (Alt+Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v11H9l-5 3v-3H3z"/></svg><span>Quote reply</span></button>
@@ -1166,6 +1196,11 @@
       </div>
       <h4 id="attachmentSavedHeading" hidden>Attached<span id="attachmentOldLines"></span></h4>
       <div class="attachment-preview-content" tabindex="0" role="region" aria-label="Attachment content">
+        <details id="priorAttachment" hidden><summary>Preview previous text</summary><pre></pre></details>
+        <details id="keepAnnotation" hidden><summary>Keep comment as text</summary>
+          <p>Replace this image with a text attachment. Other draft content stays in place.</p>
+          <pre></pre><button type="button" class="side-small">Replace image with text</button>
+        </details>
         <p id="attachmentInfo"></p><img id="attachmentImage" alt="Selected image" hidden><pre id="attachmentText"></pre>
         <article id="attachmentMarkdown" class="reply-markdown" hidden></article>
       </div>
@@ -1249,6 +1284,7 @@
 <template id="desktopModelLayout">
   <button type="button" id="modelSampleFilter" data-filter="sample" aria-pressed="false" hidden>Fits sample</button>
   <button type="button" id="modelReplyFilter" data-filter="reply" aria-pressed="false" hidden>Fits reply</button>
+  <details id="modelUnknown" hidden><summary></summary><p></p></details>
   <div id="modelAlternatives"><button type="button" id="modelRelax" hidden></button></div>
   <div class="model-search-row"><button type="button" id="modelClearSearch" aria-label="Clear model search" title="Clear search" hidden>×</button></div>
   <select id="modelSort" aria-label="Sort models" title="Sort models" hidden>
@@ -1325,6 +1361,10 @@
         <label><input type="radio" name="theme" value="light">
           <span class="theme-preview" data-theme="light" aria-hidden="true"><span class="preview-sidebar"></span><span class="preview-chat"></span></span>
           <span class="theme-caption">Light</span>
+        </label>
+        <label><input type="radio" name="theme" value="system">
+          <span class="theme-preview" data-theme="system" aria-hidden="true"><span class="preview-sidebar"></span><span class="preview-chat"></span></span>
+          <span class="theme-caption">System</span>
         </label>
       </div>
     </fieldset>

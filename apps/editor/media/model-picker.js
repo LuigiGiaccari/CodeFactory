@@ -61,7 +61,7 @@ function modelPicker(by, post, onSelect, desktop) {
     if (currency && Number.isFinite(inputPerMillion))
       return {currency,amount:draft.tokens*inputPerMillion/1e6};
   }
-  let sampleOnly=false, sample;
+  let sampleOnly=false, sample, resumeSampleSort=false;
   function sampleEstimate(model) {
     if (!sample) return;
     const {input,output}=sample, limit=inputLimit(model), max=model.maxOutputTokens;
@@ -94,7 +94,9 @@ function modelPicker(by, post, onSelect, desktop) {
     by("modelSampleFilter").hidden=!sample && !sampleOnly;
     by("modelSampleFilter").textContent=sample?"Fits sample":"Fits sample (paused)";
     for (const option of sort.options) option.disabled=option.value==="sample"?!sample:!!option.value && !draft;
+    if (sort.value==="sample" && !sample) resumeSampleSort=!!active;
     if (sort.selectedOptions[0]?.disabled) sort.value="";
+    if (sample && resumeSampleSort) {sort.value="sample";resumeSampleSort=false;}
   }
   function compareDraft(a,b) {
     if (sample && sort?.value==="sample") {
@@ -402,6 +404,14 @@ function modelPicker(by, post, onSelect, desktop) {
     const eligible = model => imageChoices ? imageRoutes.models.includes(model.id) :
       (price === "all" || model.priceTier === price) && (!favoritesOnly || ranks.has(model.id)) && (!fitsOnly || fits(model)) && (!replyOnly || supportsReply(model)) && (!sampleOnly || fitsSample(model));
     const visible=matches.filter(eligible);
+    const sampleUnknown=by("modelUnknown");
+    const showSample=desktop && sampleOnly && sample && !imageChoices;
+    if (sampleUnknown) {
+      const absent=showSample?matches.filter(model=>sampleEstimate(model).group===2):[];
+      sampleUnknown.hidden=!absent.length;
+      sampleUnknown.querySelector("summary").textContent=absent.length+" with unknown limits · outside verified matches";
+      sampleUnknown.querySelector("p").textContent=absent.map(model=>model.displayName||model.id).join(", ");
+    }
     const exactName = model => query === model.id.toLowerCase() || query === model.displayName?.toLowerCase();
     visible.sort((a, b) => Number(exactName(b)) - Number(exactName(a)) || compareDraft(a,b) ||
       (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size));
@@ -545,7 +555,8 @@ function modelPicker(by, post, onSelect, desktop) {
         }
       }
     }
-    empty.textContent = invalidLimit ? "Check the token minimum above." : limited ? "No models meet these filters. Lower the limits or clear filters." : query ? "No matching models in this view." : filterCount > 1 ? "No models match these filters." :
+    empty.textContent = showSample && matches.length && !matches.some(fitsSample) ?
+      "No verified fit among "+matches.length+" models for this sample." : invalidLimit ? "Check the token minimum above." : limited ? "No models meet these filters. Lower the limits or clear filters." : query ? "No matching models in this view." : filterCount > 1 ? "No models match these filters." :
       imageChoices ? "No image-capable models are configured." : favoritesOnly ? "Star a model to see it here." :
       replyOnly && validReply ? "No model fits the estimated reply." :
       fitsOnly ? "No model has a known limit that fits this draft." :
@@ -599,7 +610,7 @@ function modelPicker(by, post, onSelect, desktop) {
   if (desktop && by("sampleInput")) {
     by("resetSample").onclick=()=>{
       by("sampleInput").value=by("sampleOutput").value="";
-      sampleOnly=false;updateFilters();render();by("modelSampleHeading").focus();
+      resumeSampleSort=sampleOnly=false;updateFilters();render();by("modelSampleHeading").focus();
     };
     by("sampleInput").oninput=by("sampleOutput").oninput=()=>render();
     by("modelKeys").textContent="Tab to a model for limits · ↑ ↓ browse · Enter selects · Esc closes";
@@ -643,7 +654,7 @@ function modelPicker(by, post, onSelect, desktop) {
   search.oninput = render;
   if (minInput && minReply) minInput.oninput=minReply.oninput=render;
   if (desktop) {
-    sort.onchange=render;
+    sort.onchange=()=>{resumeSampleSort=false;render();};
     if (replyEstimate) replyEstimate.oninput=render;
     clearSearch.onclick=()=>{
       search.value="";

@@ -6,9 +6,10 @@ const path = require("node:path");
 
 exports.chatFiles = async function chatFiles(app,page,{primary,secondary,excluded}) {
   const file = "common/currency.ts", word = "settlement_currency";
+  const declaration="export const "+word+" = 'EUR';", offset=declaration.indexOf(word);
   for (const root of [primary,secondary,excluded]) {
     await fs.mkdir(path.join(root,"common"),{recursive:true});
-    await fs.writeFile(path.join(root,file),"// "+path.basename(root)+"\nexport const "+word+" = 'EUR';\n");
+    await fs.writeFile(path.join(root,file),"// "+path.basename(root)+"\n"+declaration+"\n");
   }
   const primaryName=path.basename(primary), secondaryName=path.basename(secondary);
   const preview=page.locator("#sideFilePreview");
@@ -106,10 +107,10 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
     await page.locator("#attachmentQuery").fill(word);
     await page.locator("#attachmentMatchCount").filter({hasText:"1 of 1 · Line 2"}).waitFor();
     assert.equal(await page.locator("#attachmentCopyReference").getAttribute("title"),
-      "Copy "+name+"::"+file+":2 for Quick Open (Ctrl+P)");
+      "Copy "+name+"::"+file+":2:"+(offset+1)+"-2:"+(offset+word.length)+" for Quick Open (Ctrl+P)");
     await page.locator("#attachmentOpenSource").click();
     await page.waitForFunction(name=>document.getElementById("sideFilePreview").value.startsWith("// "+name),name);
-    assert.equal((await preview.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd))).trim(),"export const "+word+" = 'EUR';");
+    assert.equal(await preview.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),word);
     if (await page.locator("#backToChat").isVisible()) await page.locator("#backToChat").click();
     await chip.click();
     await page.locator("#removeAttachment").click();

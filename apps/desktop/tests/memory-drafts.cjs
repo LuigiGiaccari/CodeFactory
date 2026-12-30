@@ -93,6 +93,11 @@ module.exports = async function memoryDrafts(page,app) {
   await leave.getByRole("button",{name:"Keep editing"}).click();
   await dialog.locator("#memoryPending").click();
   assert.equal(await picks.first().isChecked(),false);
+  await leave.locator("#memoryDiscardAll").click();
+  assert.match(await page.locator("#memoryUnchecked").innerText(),/1 unchecked/);
+  await page.locator("#memoryCancelAll").click();
+  assert.equal(await picks.first().isChecked(),false);
+  assert.equal(await picks.last().isChecked(),true);
   await leave.getByRole("button",{name:"Discard selected (1)"}).click();
   assert.match(await dialog.locator("#memoryPending").innerText(),/1 unsaved/);
   await dialog.locator("#memoryUndoDiscard").click();

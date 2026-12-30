@@ -142,6 +142,11 @@ module.exports = async function workspaceSchedules(executablePath) {
     await first.getByRole("button",{name:/^Edit run 2 · /}).waitFor();
     await first.getByRole("button",{name:"Edit series",exact:true}).waitFor();
     assert.equal(await first.locator("time").getAttribute("datetime"),new Date(local.schedule.nextAt+45*60000).toISOString());
+    const related=first.locator(".agenda-related");
+    await related.locator("summary").click();
+    assert.match(await related.innerText(),/1 of \d+ runs in view/);
+    assert.equal(await related.locator("strong").count(),1);
+    assert.equal(await query.inputValue(),"Build review "+clockAt(local.schedule.nextAt+45*60000));
     const matchedTime=await first.locator("time").getAttribute("title");
     assert.ok((await first.locator(".agenda-occurrence").textContent()).includes(matchedTime),
       "The time tooltip must describe the matched run");

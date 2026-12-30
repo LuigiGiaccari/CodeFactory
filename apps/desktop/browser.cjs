@@ -137,7 +137,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   let active = true;
   let view, region, mounted = false, disposed = false;
   let url = "", title = "", error = "", notice = "", failedUrl;
-  let selectionEpoch = 0, selectionMenu, snapshot;
+  let selectionEpoch = 0, selectionMenu, snapshot, previousAnnotation;
   let rejected=false, popupRequest=0, gesture=0, lastPopupGesture=-1;
   let typed, popup, requestingUrl, requestingTitle, findId, findText="", findCount="", stopped=false;
   let matchCase=false, wholeWord=false, wordTicket=0, caseHits=0;
@@ -448,7 +448,6 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   async function annotate(request) {
     if (disposed || win.isDestroyed()) throw Error("The browser is closed.");
     if (request?.action === "begin") {
-      snapshot = undefined;
       const contents = view?.webContents;
       if (!mounted || !localPreview(contents?.getURL()) || failedUrl || contents.isLoadingMainFrame())
         throw Error("Open a local preview before selecting an area.");
@@ -464,11 +463,12 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
       const image = nativeImage.createFromBuffer(png);
       const size = image.getSize(), token = require("node:crypto").randomUUID();
       const viewport = {width:Math.round(bounds.width / zoom), height:Math.round(bounds.height / zoom)};
+      if (snapshot?.id) previousAnnotation=snapshot;
       snapshot = {image,size,token,attach,viewport,zoom};
       return {token, image:"data:image/png;base64," + png.toString("base64"), ...size};
     }
     if (!snapshot || snapshot.token !== request?.token) throw Error("Select the preview area again.");
-    if (request.action === "cancel") { snapshot = undefined; return; }
+    if (request.action === "cancel") { snapshot=request.restore ? previousAnnotation : undefined; previousAnnotation=undefined; return; }
     if (request.action !== "stage" && request.action !== "text") throw Error("Unknown annotation action.");
     const {image,size,attach,viewport,zoom} = snapshot;
     const textOnly=request.action==="text";
@@ -485,9 +485,10 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     try {
       const bytes=textOnly ? undefined : image.crop(rect).toPNG();
       const description=textOnly && !request.rect ? comment : caption;
-      const id=await (current.id ? attach(bytes,description,current.id) : attach(bytes,description));
+      const name=typeof request.name==="string" ? request.name.split(/[?#]/)[0].replace(/[<>:"|/\\*\x00-\x1f]/g," ").trim().slice(0,60) : "";
+      const id=await attach(bytes,description,current.id,name?name+".png":undefined);
       if (snapshot===current) {
-        snapshot=undefined;
+        previousAnnotation=snapshot=undefined;
         // A fresh capability allows only the latest local capture to be edited.
         if (typeof id==="string" && !textOnly) {
           const token=require("node:crypto").randomUUID();
@@ -500,7 +501,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   function dispose() {
     if (disposed) return;
     disposed = true;
-    snapshot = undefined;
+    previousAnnotation=snapshot=undefined;
     invalidateSelection();
     region = undefined;
     layout();

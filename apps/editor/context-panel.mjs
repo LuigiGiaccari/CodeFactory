@@ -15,8 +15,11 @@ function withSource(item,file,workspace) {
   return item;
 }
 
-export function attachmentNames(attachments) {
-  const items=Array.from(attachments.values());
+export function attachmentNames(attachments,local=false) {
+  // A page-derived label is for the local composer only. Never copy it into
+  // a provider message, a receipt heading or a retry reference.
+  const items=Array.from(attachments.values(),item=>local && item.kind==="image" && item.captureLabel?
+    {...item,name:item.captureLabel}:item);
   return items.map((item,index)=>{
     const peers=items.filter(other=>other.name===item.name);
     if (peers.length===1) return item.name;
@@ -209,8 +212,8 @@ export function contextPanel(api,getEngine,post) {
       if (!controller.signal.aborted) post("mentionResults",{items:[],error:error.message,draftKey,request:message.request});
     }
   }
-  function references(refs) {
-    const names=attachmentNames(attachments);
+  function references(refs,local=false) {
+    const names=attachmentNames(attachments,local);
     const all=Array.from(attachments,([id,a],i)=>({
       id,kind:a.kind || "text",name:names[i],
       label:a.kind==="selection"?names[i]+" · lines "+a.startLine+"–"+a.endLine:names[i],
@@ -228,7 +231,7 @@ export function contextPanel(api,getEngine,post) {
     return subset;
   }
   function report(change) {
-    const items=references();
+    const items=references(undefined,true);
     // Keep search metadata local to the composer, out of receipts and retries.
     for (const ref of items) {
       const item=attachments.get(ref.id), range=item.sourceRange;
@@ -268,12 +271,35 @@ export function contextPanel(api,getEngine,post) {
       ...(api.savedTabDrafts && paths.some(Boolean) && {draftPaths:paths}),
       ...(diffKeys.length && {diffKeys}),
       ...(removedAttachment && {undoRemoval:{id:removedAttachment.id,label:removedAttachment.label,
-        ...(removedAttachment.choiceIds && {choices:true}),
+        ...(removedAttachment.choiceIds && {choices:true,ids:removedAttachment.choiceIds}),
         trimmed:!!removedAttachment.replacementId && !removedAttachment.swap,
         ...(removedAttachment.batch && {batch:true}),
         ...(removedAttachment.swap && {swapped:true})}})});
   }
+  // Retire a choice when that path has a newer attachment. Preserve the
+  // current order and contents of every file added after the decisions.
+  function rebaseChoices(next,receipt) {
+    const {previous}=receipt;
+    const source=item=>item.sourceRange?.path || item.sourcePath;
+    const choiceIds=receipt.choiceIds.filter(id=>{
+      const saved=previous.get(id);
+      return !next.has(id) && ![...next.values()].some(item=>source(saved) && source(item)===source(saved) &&
+        item.sourceRange?.repository===saved.sourceRange?.repository &&
+        item.startLine===saved.startLine && item.endLine===saved.endLine);
+    });
+    if (!choiceIds.length) return;
+    const restored=new Map();
+    for (const [id,item] of previous) {
+      if (next.has(id)) restored.set(id,next.get(id));
+      else if (choiceIds.includes(id)) restored.set(id,item);
+    }
+    for (const [id,item] of next) restored.set(id,item);
+    return {...receipt,previous:restored,id:choiceIds[0],choiceIds};
+  }
   async function replace(next,removed,change) {
+    if (!removed && !change?.restoredChoices && removedAttachment?.choiceIds &&
+        next.size>attachments.size && [...attachments.keys()].every(id=>next.has(id)))
+      removed=rebaseChoices(next,removedAttachment);
     if (store && draftKey) await store.save(draftKey,draftWorkspace,next,attachments);
     attachments=next;
     for (const id of sourceUpdates.keys()) if (!next.has(id)) sourceUpdates.delete(id);
@@ -583,11 +609,16 @@ export function contextPanel(api,getEngine,post) {
       for (const [id,item] of attachments) {
         if (!ids.has(id)) { next.set(id,item);continue; }
         const original=item.sourceRange;
-        if (!candidate?.excerpt?.revision || original?.path!==candidate.path ||
+        const revision=replacing.mergeColumns ? candidate?.revision : candidate?.excerpt?.revision;
+        const containsColumns=replacing.mergeColumns ?
+          incoming.startLine===incoming.endLine && !original?.includeBreak &&
+            (candidate?.startColumn||0)<=(original?.startColumn||0) &&
+            (candidate?.endColumn??Infinity)>=(original?.endColumn??Infinity) :
+          !candidate?.startColumn && candidate?.endColumn===undefined &&
+            (replacing.expandPartial || !original?.startColumn && original?.endColumn===undefined);
+        if (!revision || !containsColumns || original?.path!==candidate.path ||
             (original.repository || "")!==(candidate.repository || "") ||
-            candidate.excerpt.revision!==(original.excerpt?.revision || original.revision) ||
-            (!replacing.expandPartial && (original.startColumn || original.endColumn!==undefined)) ||
-            candidate.startColumn || candidate.endColumn!==undefined ||
+            revision!==(original.excerpt?.revision || original.revision) ||
             item.startLine<incoming.startLine || item.endLine>incoming.endLine)
           throw Error("The selected excerpts changed. Review them again.");
         if (!replacementId) replacementId=append(next,incoming);
@@ -728,12 +759,12 @@ export function contextPanel(api,getEngine,post) {
       return key===draftKey ? attachments : parkedAttachments.get(key);
     },
     discardParked(key) {parkedAttachments.delete(key);restoredTabs.delete(key);},
-    async saveTab(source,composer,target=source,publish,{parkedWorkspace,keepSource,withoutFiles}={}) {
+    async saveTab(source,composer,target=source,publish,{parkedWorkspace,keepSource,withoutFiles,snapshots}={}) {
       // Only a draft resolved against the desktop catalogue may address a parked chat.
       if (!savedTabs || (source!==draftKey && !parkedWorkspace))
         throw Error("The conversation changed. Keep editing and try again.");
       const workspace=parkedWorkspace || draftWorkspace;
-      const items=withoutFiles ? new Map() : source===draftKey ? attachments : parkedAttachments.get(source) || new Map();
+      const items=snapshots ?? (withoutFiles ? new Map() : source===draftKey ? attachments : parkedAttachments.get(source) || new Map());
       const id=randomUUID();
       await savedTabs.updateTab(target,workspace,restoredTabs.get(target),items,{...composer,id});
       if (publish) {
@@ -1046,6 +1077,14 @@ export function contextPanel(api,getEngine,post) {
           await add(item);source=undefined;post("linesAdded");
           break;
         }
+        case "keepAnnotationText": {
+          const image=attachments.get(message.id);
+          if (message.draftKey!==draftKey || image?.kind!=="image" || !image.caption)
+            throw Error("The annotation changed. Reopen its preview.");
+          const text=image.caption.replace(/^Viewport [^\n]+\nRegion [^\n]+\n/,"");
+          await addAnnotation({kind:"text",name:"Preview comment",text},message.id);
+          break;
+        }
         case "removeAttachment": {
           if (api.imageDrafts && Array.isArray(message.choiceIds)) {
             const ids=[...new Set(message.choiceIds)];
@@ -1082,6 +1121,7 @@ export function contextPanel(api,getEngine,post) {
               const remaining=message.one ? choiceIds.filter(id=>id!==message.one) : [];
               const next=new Map(previous);
               for (const id of remaining) next.delete(id);
+              if (next.size>8) throw Error("Remove an attachment before restoring these choices (maximum eight).");
               await replace(next,remaining.length ? {...removedAttachment,id:remaining[0],choiceIds:remaining} : undefined,
                 {restoredChoices:message.one ? [message.one] : choiceIds});
               break;
@@ -1160,7 +1200,7 @@ export function contextPanel(api,getEngine,post) {
           const item=attachments.get(message.id);
           if (message.type==="attachmentThumbnail" && item?.kind!=="image") break;
           if (!item) throw Error("Choose an attachment to review.");
-          const name=attachmentNames(attachments)[Array.from(attachments.keys()).indexOf(message.id)];
+          const name=attachmentNames(attachments,true)[Array.from(attachments.keys()).indexOf(message.id)];
           if (item.kind==="image") {
             if (!["image/png","image/jpeg","image/webp"].includes(item.mimeType)) throw Error("Unsupported image format.");
             post(message.type,{id:message.id,name,image:"data:"+item.mimeType+";base64,"+Buffer.from(item.bytes).toString("base64"),width:item.width,height:item.height,caption:item.caption});
@@ -1174,6 +1214,7 @@ export function contextPanel(api,getEngine,post) {
                   startLine:item.startLine ?? 1,endLine:item.endLine,excerptParts:item.excerptParts,
                   ...(source?.startColumn && {startColumn:source.startColumn}),
                   ...(source?.endColumn!==undefined && {endColumn:source.endColumn}),
+                  priorText:sourceUpdates.get(message.id)?.item?.text,
                   trimRanges:priorTrim(item)?.spans} : undefined;
             if (sourceLocation && item.excerptSource && item.excerptParts) {
               const lines=item.text.match(/[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$/g) || [];

@@ -1739,7 +1739,7 @@ export function createChatHost(api) {
       if (location.copyName) return api.publishFirstDraft({workspace:location.workspace,
         projectId:location.projectId || null,title:location.copyName},
         (id,publish)=>context.saveTab(source,composer,source.split(".")[0]+"."+id,publish,
-          {...options,keepSource:true,withoutFiles:composer.withoutFiles===true}));
+          {...options,keepSource:true,snapshots:location.snapshots,withoutFiles:composer.withoutFiles===true}));
       if (location.sessionId) return context.saveTab(source,composer,source,undefined,options);
       if (source===locationKey()+"."+(sessionId || "new")) throw Error("Use Save draft and close for the current first message.");
       const title=(composer.text.trim() || "Untitled draft").split(/\r?\n/,1)[0].slice(0,100);

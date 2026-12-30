@@ -283,25 +283,42 @@ function planControls(by,post,readDraft,saveDraft) {
       .map(({start,end,mine,disk,use})=>({start,end,mine,disk,use}));
     store({...reviewSource,choices,difference});
   }
+  let manualUndo;
   function showDifference(index) {
     const spans=review.spans;
-    difference=index%spans.length;
+    difference=(index+spans.length)%spans.length;
     persistReview();
     const span=spans[difference];
     by("planDifference").textContent="Change "+(difference+1)+" of "+spans.length+" · Original line "+(span.start+1);
-    by("planNext").disabled=spans.length<2;
+    by("planPrev").disabled=by("planNext").disabled=spans.length<2;
+    const jump=by("planJump");
+    jump.replaceChildren(...spans.map((part,i)=>new Option("Line "+(part.start+1)+" · "+
+      (part.manual?"Edited":!part.use?"Unresolved":part.use==="mine"?"Mine":"Saved"),i)));
+    jump.selectedIndex=difference;
+    by("planUndecided").hidden=!spans.some(part=>!part.use);
+    const undo=manualUndo?.span===span;
+    by("planRevisit").hidden=!span.manual && !undo;
+    by("planReviewManual").hidden=!span.manual || span.ambiguous;
+    by("planResetLine").hidden=true;
+    by("planUndoLine").hidden=!undo;
     by("planChoice").hidden=!span.conflict;
     if (span.manual) by("planDifference").textContent+=" · Manually edited";
     by("planDisk").disabled=by("planMine").disabled=!!span.manual;
     by("planDifference").textContent+=span.conflict && !span.manual ? (span.use?" · Will save "+(span.use==="mine"?"my change":"saved change"):" · Choose one") : "";
-    for(const id of ["planMine","planDisk"]) by(id).setAttribute("aria-pressed",String(span.use===(id==="planMine"?"mine":"disk")));
+    for(const id of ["planMine","planDisk"]) by(id).setAttribute("aria-pressed",String(!span.manual && span.use===(id==="planMine"?"mine":"disk")));
     const lines=by("planLines");
     lines.replaceChildren();
     for (const [side,title,tag] of [["disk","Latest saved","del"],["mine","My draft","ins"]]) {
-      const value=document.createElement(span.conflict?(span.use?(span.use===side?"ins":"del"):"span"):tag), label=document.createElement("strong");
-      label.textContent=title+(span.use===side?" · Kept":"");
+      const value=document.createElement(span.manual?"span":span.conflict?(span.use?(span.use===side?"ins":"del"):"span"):tag), label=document.createElement("strong");
+      label.textContent=title+(!span.manual && span.use===side?" · Kept":"");
       value.textContent=span[side].join("\n") || "(empty)";
       lines.append(label,value);
+    }
+    if (span.manual) {
+      const current=document.createElement("ins"), label=document.createElement("strong");
+      label.textContent=span.ambiguous?"Current block · edit in draft":"Will save · manual edit";
+      current.textContent=edit.value.split("\n").slice(span.from,span.to).join("\n") || "(empty)";
+      lines.append(label,current);
     }
     if (edit.hidden || conflicts()) return;
     const pos=edit.value.split("\n").slice(0,span.start).join("\n").length;
@@ -309,6 +326,7 @@ function planControls(by,post,readDraft,saveDraft) {
     edit.scrollTop=edit.value.slice(0,pos).split("\n").length*lineHeight-edit.clientHeight/2;
   }
   function resolve(side) {
+    manualUndo=undefined;
     const change=review.spans[difference], prior=change.use;
     const original=review.merged();
     if (change.manual) return;
@@ -337,6 +355,35 @@ function planControls(by,post,readDraft,saveDraft) {
   by("planMine").onclick=()=>resolve("mine");
   by("planDisk").onclick=()=>resolve("disk");
   by("planNext").onclick=()=>showDifference(difference+1);
+  by("planPrev").onclick=()=>showDifference(difference-1);
+  by("planJump").onchange=e=>showDifference(Number(e.target.value));
+  by("planUndecided").onclick=()=>{
+    const spans=review.spans;
+    for(let i=1;i<=spans.length;i++)
+      if(!spans[(difference+i)%spans.length].use) return showDifference(difference+i);
+  };
+  by("planReviewManual").onclick=()=>{
+    const span=review.spans[difference];
+    by("planReviewManual").hidden=true;
+    const reset=by("planResetLine");
+    reset.hidden=false;
+    reset.textContent=span.use==="mine"?"Replace manual text with My draft":"Replace manual text with Latest saved";
+    reset.focus();
+  };
+  by("planResetLine").onclick=()=>{
+    const span=review.spans[difference];
+    if (!span.manual || span.ambiguous) return;
+    manualUndo={span,text:edit.value};
+    const lines=edit.value.split("\n");
+    lines.splice(span.from,span.to-span.from,...span[span.use]);
+    edit.value=lines.join("\n");
+    edit.oninput();
+  };
+  by("planUndoLine").onclick=()=>{
+    if (!manualUndo) return;
+    edit.value=manualUndo.text;
+    manualUndo=undefined;edit.oninput();
+  };
   function store(draft) {
     try {
       saveDraft(key,draft?JSON.stringify(draft):"");
@@ -402,12 +449,28 @@ function planControls(by,post,readDraft,saveDraft) {
     if (event) rebaseChecks(previousMarkdown,edit.value);
     previousMarkdown=edit.value;
     if (!checklist && !review) by("planCheck").hidden=!planTasks(edit.value).length;
-    if (review && !conflicts() && edit.value!==review.merged()) {
-      const edits=reconcilePlan(review.merged(),edit.value,review.merged()).spans;
+    if (event) manualUndo=undefined;
+    if (review && !conflicts()) {
+      const original=review.merged();
+      const edits=original===edit.value?[]:reconcilePlan(original,edit.value,original).spans;
+      // Track the current line bounds. Never replace part of an ambiguous multi-line rewrite.
       for (const span of review.spans) {
-        const end=span.line+span[span.use].length;
-        span.manual=edits.some(item=>item.start<end && item.end>span.line ||
-          item.start===item.end && item.start>span.line && item.start<end);
+        const start=span.line,end=start+span[span.use].length;
+        span.manual=span.ambiguous=false;
+        span.from=start;span.to=end;
+        for(const part of edits) {
+          const delta=part.mine.length-(part.end-part.start);
+          if (part.end<=start) {span.from+=delta;span.to+=delta;continue;}
+          if (part.start>=end) break;
+          span.manual=true;
+          span.to+=delta;
+          if (part.mine.length===part.end-part.start) continue;
+          if (part.start<start || part.end>end) {
+            span.ambiguous=true;
+            span.from-=Math.max(0,start-part.start);
+            span.to+=Math.max(0,part.end-end);
+          }
+        }
       }
       showDifference(difference);
     }
@@ -449,7 +512,7 @@ function planControls(by,post,readDraft,saveDraft) {
       if (action==="savePlan") by("reloadPlan").hidden=false;
       return true;
     }
-    previousMarkdown=resetCopy=reviewSource=undefined;
+    previousMarkdown=resetCopy=reviewSource=manualUndo=undefined;
     lastTask=undoChecks.length=redoChecks.length=0;
     saved.textContent=baseText=message.text;
     if (action==="savePlan") store(null);
@@ -721,25 +784,25 @@ function memoryControls(by,post) {
   notices.hidden=true;
   const lessons=projectLessonControls(by,post,()=>conversationKey);
   const drafts=new Map();
-  let saveQueue=[],recoveryKey,discarded;
+  let saveQueue=[],recoveryKey;
+  const discarded=[];
   const excluded=new Set();
   function showDiscardUndo() {
-    const undo=by("memoryUndoDiscard");
-    undo.hidden=discarded?.key!==recoveryKey || !discarded;
-    if (undo.hidden) return;
-    undo.textContent="Undo discard ("+discarded.rows.length+")";
+    const undo=by("memoryUndoDiscard"), pick=by("memoryRecovery");
+    const rows=discarded.filter(row=>row.key===recoveryKey);
+    pick.replaceChildren(...rows.map(({draft},i)=>new Option(destination(draft.scope)+" · "+draft.text.slice(0,55),i)));
+    pick.hidden=rows.length<2;
+    undo.hidden=!rows.length;
+    undo.textContent="Undo discard ("+rows.length+")";
     undo.onclick=()=>{
-      const rows=discarded.rows.filter(([id])=>!drafts.has(id));
-      for (const [id,draft] of rows) drafts.set(id,draft);
-      const skipped=rows.length!==discarded.rows.length;
-      discarded=undefined;
-      showDiscardUndo();
-      rememberDrafts();
-      if (rows.length) {
-        filterNotes(rows[0][0],true);
-        browser.choose(rows[0][0]);
-      }
-      status.textContent=skipped ? "Kept newer edits. Restored "+rows.length+" edits." : "Discard undone.";
+      const row=rows[pick.selectedIndex];
+      if (!row) return;
+      if (drafts.has(row.id)) {status.textContent="Kept newer edits. Finish them before restoring this version.";return;}
+      discarded.splice(discarded.indexOf(row),1);
+      drafts.set(row.id,row.draft);excluded.delete(row.id);
+      showDiscardUndo();rememberDrafts();
+      filterNotes(row.id,true);browser.choose(row.id);
+      status.textContent="Discard undone.";
     };
   }
   function rememberDrafts() {
@@ -941,6 +1004,15 @@ function memoryControls(by,post) {
         by("memoryDiscard").textContent=count===drafts.size ? "Discard all ("+count+")" : "Discard selected ("+count+")";
         by("memoryDiscardAll").hidden=count===drafts.size;
         by("memoryDiscardAll").textContent="Discard all ("+drafts.size+")";
+        const one=by("memorySingle");
+        one.hidden=drafts.size!==1 || count!==0 || invalidNote(drafts.values().next().value);
+        if (!one.hidden) {
+          one.textContent="Save this note · "+destination(drafts.values().next().value.scope);
+          one.onclick=()=>{
+            review.querySelector("input").click();
+            by("memorySaveAll").click();
+          };
+        }
       };
       for (const [id,draft] of drafts) {
         const hidden=![...list.options].some(option=>option.value===id);
@@ -952,7 +1024,11 @@ function memoryControls(by,post) {
         const label=draft.previousText.trim().slice(0,55) || "New note";
         row.textContent=[invalid && "Fix note · Enter 1–8,000 characters",destination(draft.scope),hidden && "Outside filter",
           change,draft.previousText===draft.text && label].filter(Boolean).join(" · ");
-        if (draft.previousText!==draft.text) row.append(" · ",noteDifference(draft.previousText,draft.text));
+        if (draft.previousText!==draft.text) {
+          const result=document.createElement("span");
+          result.className="memory-result";result.textContent=draft.text;
+          row.append(result);
+        }
         if (invalid) row.setAttribute("aria-invalid","true");
         row.onclick=()=>{
           leave.close();
@@ -970,7 +1046,14 @@ function memoryControls(by,post) {
           text.value=draft.previousText;
           updateDraft();
         }));
-        const changes=[...row.querySelectorAll("ins,del:not(:has(+ ins))")];
+        const words=document.createElement("div"), details=document.createElement("details");
+        if (draft.previousText!==draft.text) {
+          const title=document.createElement("summary");
+          title.textContent="Compare words";
+          words.append(noteDifference(draft.previousText,draft.text));
+          details.append(title,words);review.append(details);
+        }
+        const changes=[...words.querySelectorAll("ins,del:not(:has(+ ins))")];
         if (changes.length>1) {
           let current=-1;
           const nav=document.createElement("div");
@@ -983,7 +1066,7 @@ function memoryControls(by,post) {
           };
           counter.textContent=" "+changes.length+" changes";
           nav.append(button("Previous change",()=>move(-1)),button("Next change",()=>move(1)),counter);
-          review.append(nav);
+          details.append(nav);
         }
         if (draft.previousText!==draft.text) {
           const detail=document.createElement("details"),caption=document.createElement("summary");
@@ -1040,7 +1123,8 @@ function memoryControls(by,post) {
   function discardNotes(all) {
     const rows=[...drafts].filter(([id])=>all || !excluded.has(id));
     if (browser) {
-      discarded={key:recoveryKey,rows};
+      discarded.unshift(...rows.map(([id,draft])=>({key:recoveryKey,id,draft})));
+      discarded.splice(16);
       showDiscardUndo();
     }
     for (const [id] of rows) drafts.delete(id);
@@ -1053,7 +1137,16 @@ function memoryControls(by,post) {
     status.textContent="Discarded "+rows.length+(rows.length===1 ? " edit. " : " edits. ")+drafts.size+" still unsaved.";
   }
   by("memoryDiscard").onclick=()=>discardNotes(false);
-  if (browser) by("memoryDiscardAll").onclick=()=>discardNotes(true);
+  if (browser) {
+    const confirm=by("memoryConfirmDiscard");
+    by("memoryDiscardAll").onclick=()=>{
+      const count=[...drafts.keys()].filter(id=>excluded.has(id)).length;
+      by("memoryUnchecked").textContent="This will also discard "+count+" unchecked "+(count===1?"edit.":"edits.");
+      confirm.showModal();
+    };
+    by("memoryCancelAll").onclick=()=>confirm.close();
+    by("memoryConfirmAll").onclick=()=>{confirm.close();discardNotes(true);};
+  }
   by("memorySaveAll").onclick=()=>{
     saveQueue=browser ? [...by("memoryDraftReview").querySelectorAll("input:checked")].map(x=>x.value).filter(id=>!invalidNote(drafts.get(id))) : [...drafts.keys()];
     if (!saveQueue.length) return;
@@ -1548,6 +1641,25 @@ function formatJobCommand({command,args}) {
 }
 // Deliberately limited to literal words and balanced quotes. This is a
 // preview for an explicit edit, never a shell or the launch parser.
+function jobSyntaxWarning(text) {
+  let quote="",position,operator;
+  for(let i=0;i<text.length;i++) {
+    const ch=text[i];
+    if (quote) {if (ch===quote) quote="";continue;}
+    if (ch==='"' || ch==="'") {quote=ch;position=i+1;}
+    else if (!operator) operator=/^(?:&&|\|\||[|;<>])/.exec(text.slice(i,i+2))?.[0];
+  }
+  if (quote) return "Unclosed "+quote+" at character "+position+". Close the quote or confirm the literal name.";
+  return operator?"The separator "+operator+" becomes a literal argument. No shell or second command will run.":"";
+}
+function jobDraftLabel({command,args,folder}) {
+  const values=[command,...args].join(" ");
+  const summary=/(secret|password|token|key|auth|credential|bearer)/i.test(values)?"Command with private options":values;
+  return summary.slice(0,65)+" · "+(folder || "workspace root");
+}
+function jobOptionPair(args,i) {
+  return /^--?[a-z][^=]*$/i.test(args[i]||"") && i+1<args.length && !args[i+1].startsWith("-");
+}
 function splitJobCommand(text) {
   // Do not turn an unquoted Windows application path into a different program.
   const path=text.trim().match(/^((?:[a-z]:[\\/]|\\\\)[^"<>|]*?\.(?:exe|com|bat|cmd|ps1))(\s.*)?$/i);
@@ -1783,15 +1895,20 @@ function conversationActions(by,post,mailStore) {
   const scope=by("restartScope");
   function filterTurns(preferred=turnList.value) {
     const term=turnQuery.value.toLowerCase().trim();
+    const numeric=/\d/.test(term);
+    by("restartNumberLabel").hidden=!numeric;
+    const exact=numeric && by("restartNumber").checked;
+    const pattern=exact?new RegExp((/^\d/.test(term)?"(?<!\\d)":"")+RegExp.escape(term)+(/\d$/.test(term)?"(?!\\d)":"")):null;
+    const contains=value=>exact?pattern.test(value.toLowerCase()):value.toLowerCase().includes(term);
     const matches=turnPoints.filter(point=>!term || String(point.turn)===term ||
-      (scope.value!=="reply" && point.text.toLowerCase().includes(term)) ||
-      (scope.value!=="ask" && point.answer?.toLowerCase().includes(term)));
+      (scope.value!=="reply" && contains(point.text)) ||
+      (scope.value!=="ask" && contains(point.answer||"")));
     turnList.replaceChildren(...matches.map(p=>new Option(p.turn+". "+p.text.slice(0,120),String(p.turn))));
     if (matches.some(point=>String(point.turn)===preferred)) turnList.value=preferred;
     say("restartDialog",matches.length?"":term?"No matching messages.":"No earlier user messages.");
     preview();
   }
-  turnQuery.oninput=scope.onchange=()=>filterTurns(chosenTurn);
+  turnQuery.oninput=by("restartNumber").onchange=scope.onchange=()=>filterTurns(chosenTurn);
   function stepMatch(delta) {
     const n=turnList.options.length;
     if (!n) return;
@@ -1846,6 +1963,13 @@ function conversationActions(by,post,mailStore) {
     by("restartUse").hidden=!summary || !point || point.turn===boundary;
     by("restartUse").textContent="Use turn "+turnList.value;
     const all=boundary===turnPoints.length;
+    const selected=turnPoints.find(p=>p.turn===boundary), retained=turnPoints[boundary];
+    by("restartSelected").hidden=!summary || !selected || point?.turn===boundary;
+    by("restartSelectedCount").textContent="Selected · "+boundary+" summarized · "+(turnPoints.length-boundary)+" kept";
+    by("restartInspectTitle").textContent="Inspect selected turn "+boundary;
+    by("restartCurrentText").textContent=selected?.text || "";
+    by("restartRetained").textContent=retained?"First kept · "+retained.turn+". "+retained.text:"No later turns to keep";
+    if (by("restartNew")) by("forkKeep").textContent=point && !summary && query?"Open turn "+point.turn+" draft in new chat":"Open draft in new chat";
     by("summarizeThrough").textContent=!boundary?summaryLabel:all?"Summarize all "+boundary+" turns":"Summarize through turn "+boundary;
     if (point) {
       const next=turnPoints[point.turn], answer=by("restartAnswer");
@@ -1892,6 +2016,7 @@ function conversationActions(by,post,mailStore) {
   function openRestart(index) {
     if (by("restart").disabled || by("restart").hidden || by("restartDialog").open) return;
     requestedIndex=index;
+    by("restartNumber").checked=by("restartInspect").open=false;
     restartSessionId=undefined;
     scope.value="both";
     turnQuery.value="";
@@ -2001,12 +2126,45 @@ function conversationActions(by,post,mailStore) {
     by("jobSaved").value="0";
     loadJobValues(draft);rememberJob();by("jobCommand").focus();
   });
-  click("jobForgetClear",()=>{clearedJobs.delete(mailOwner);updateJobPreview();});
+  const forgotten=new Map();
+  function forgetCommands(all) {
+    const saved=clearedJobs.get(mailOwner);
+    if (!saved) return;
+    const index=all?0:by("jobSaved").selectedIndex;
+    forgotten.set(mailOwner,{index,rows:saved.splice(index,all?saved.length:1)});
+    if (!saved.length) clearedJobs.delete(mailOwner);
+    updateJobPreview();by("jobUndoForget").focus();
+  }
+  click("jobForgetClear",()=>forgetCommands(false));
+  click("jobForgetAll",()=>{
+    by("jobForgetPrompt").textContent="Forget all "+by("jobSaved").length+" cleared job drafts for this chat?";
+    by("jobForgetDialog").showModal();
+  });
+  click("jobKeepDrafts",()=>by("jobForgetDialog").close());
+  click("jobForgetConfirmed",()=>{by("jobForgetDialog").close();forgetCommands(true);});
+  click("jobUndoForget",()=>{
+    const entry=forgotten.get(mailOwner);
+    if (!entry) return;
+    const saved=clearedJobs.get(mailOwner)||[];
+    saved.splice(entry.index,0,...entry.rows);
+    clearedJobs.set(mailOwner,saved);forgotten.delete(mailOwner);
+    updateJobPreview();by("jobSaved").focus();
+  });
   click("jobSplit",()=>{
     if (undoSplit) return loadJobValues(undoSplit);
     const original=jobValues(), split=splitJobCommand(original.command);
     if (!split || split.args.length+original.args.length>128) return;
-    loadJobValues({...split,literal:true,args:[...split.args,...original.args],folder:original.folder});
+    const combined=[...split.args,...original.args];
+    const skip=new Set();
+    for (const select of by("jobRepeated").querySelectorAll("select")) {
+      if (select.value==="both") continue;
+      for(const i of JSON.parse(select.dataset.indices)) {
+        if ((i<split.args.length)===(select.value==="new")) continue;
+        skip.add(i);
+        if (!combined[i].includes("=") && i+1<combined.length && !combined[i+1].startsWith("-")) skip.add(i+1);
+      }
+    }
+    loadJobValues({...split,literal:true,args:combined.filter((_,i)=>!skip.has(i)),folder:original.folder});
     undoSplit=original;
     updateJobPreview();
   });
@@ -2021,6 +2179,32 @@ function conversationActions(by,post,mailStore) {
     updateJobPreview();
     by("jobFolder").focus();
   });
+  function showRepeatedOptions(pasted,existing) {
+    const panel=by("jobRepeated"), args=pasted.concat(existing), groups=new Map();
+    const previous=new Map(Array.from(panel.querySelectorAll("select"),s=>[s.dataset.signature,s.value]));
+    panel.replaceChildren();
+    if (!pasted.length) return;
+    args.forEach((value,i)=>{
+      const flag=value.split("=")[0];
+      if (!/^--?[a-z]/i.test(flag)) return;
+      if (!groups.has(flag)) groups.set(flag,[]);
+      groups.get(flag).push(i);
+    });
+    for(const [flag,indices] of groups) {
+      if (indices[0]>=pasted.length || indices.at(-1)<pasted.length) continue;
+      const row=document.createElement("label"), pick=document.createElement("select");
+      const summary=indices.map(i=>{
+        const token=args[i], arg=token.includes("=")?token.slice(token.indexOf("=")+1):args[i+1];
+        return (i<pasted.length?"Pasted":"Existing")+(arg && !arg.startsWith("-")?" "+arg:"");
+      }).join(" · ");
+      row.textContent=flag+" · "+summary+" ";
+      pick.dataset.indices=JSON.stringify(indices);
+      pick.dataset.signature=flag+summary;
+      pick.add(new Option("Keep both","both"));pick.add(new Option("Keep pasted","new"));pick.add(new Option("Keep existing","old"));
+      pick.value=previous.get(pick.dataset.signature)||"both";
+      row.append(pick);panel.append(row);
+    }
+  }
   function updateJobPreview() {
     const field=by("jobFolder"), folder=field.value, components=folder.split(/[\\/]/);
     const invalid=/^[\\/]/.test(folder) || /[:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(folder) || components.includes("..");
@@ -2045,15 +2229,24 @@ function conversationActions(by,post,mailStore) {
     const count=argRows.childElementCount;
     by("jobClear").disabled=!program && !folder && !count;
     by("jobRecovery").hidden=!clearedJobs.has(mailOwner);
+    by("jobForgotten").hidden=!forgotten.has(mailOwner);
+    by("jobForgetAll").hidden=!(clearedJobs.get(mailOwner)?.length>1);
+    by("jobForgetAll").textContent="Forget all ("+(clearedJobs.get(mailOwner)?.length||0)+")";
     const select=by("jobSaved"), selected=select.value;
-    select.replaceChildren(...(clearedJobs.get(mailOwner)||[]).map((draft,i)=>new Option((i+1)+" · "+draft.command.slice(0,42),i)));
+    select.replaceChildren(...(clearedJobs.get(mailOwner)||[]).map((draft,i)=>new Option((i+1)+" · "+jobDraftLabel(draft),i)));
     if (selected && select.options[Number(selected)]) select.value=selected;
     showCleared();
     by("jobUndoClear").textContent=by("jobClear").disabled?"Undo clear":"Exchange drafts";
     by("jobUndoClear").title="Restore the selected fields without starting a job. Keep any replacement in this list.";
-    chooseProgram=!literalJob && !undoSplit && !!split && split.args.length+count<=128;
+    const issue=jobSyntaxWarning(program);
+    const invalidQuote=issue.startsWith("Unclosed");
+    chooseProgram=!literalJob && !undoSplit && (invalidQuote || (!!split && split.args.length+count<=128));
+    by("jobArgumentWarning").textContent=chooseProgram?issue:"";
+    by("jobSplit").hidden=invalidQuote && !undoSplit;
+    by("jobLiteral").textContent=invalidQuote?"Confirm literal name":"Use literal program";
     by("jobLiteral").hidden=!chooseProgram;
-    by("jobSplitOffer").hidden=!undoSplit && (!split || split.args.length+count>128);
+    by("jobSplitOffer").hidden=!undoSplit && !chooseProgram && (!split || split.args.length+count>128);
+    showRepeatedOptions(chooseProgram && split?split.args:[],jobArguments());
     by("jobSplit").textContent=undoSplit?"Undo split":"Split command";
     const args=split?[...split.args,...jobArguments()]:[];
     const seen=new Set();
@@ -2072,7 +2265,20 @@ function conversationActions(by,post,mailStore) {
       base.textContent=jobWorkspace ? " · "+(jobWorkspace.split(/[\\/]/).filter(Boolean).at(-1) || jobWorkspace) : "";
       base.title=jobWorkspace || "";
       by("jobWorkspacePath").textContent=jobWorkspace ? "Workspace root · "+jobWorkspace : "";
-      by("jobDirectoryLabel").textContent=invalid ? "Invalid folder" : relative && "In "+relative;
+      const label=by("jobDirectoryLabel");
+      label.textContent=!field.validity.valid?"Folder unavailable · Fix":relative && "In "+relative;
+      label.classList.toggle("folder-error",!field.validity.valid);
+      if (!field.validity.valid) {
+        label.tabIndex=0;
+        label.setAttribute("role","button");
+      } else {
+        label.removeAttribute("role");label.removeAttribute("tabindex");
+      }
+      label.onclick=event=>{
+        if (field.validity.valid) return;
+        event.preventDefault();field.focus();error.scrollIntoView({block:"center"});
+      };
+      label.onkeydown=event=>{if (event.key==="Enter" || event.key===" ") label.onclick(event);};
     }
     renderCommand();
     jobControls(jobPending);
@@ -2081,9 +2287,15 @@ function conversationActions(by,post,mailStore) {
   function renderCommand() {
     const preview=by("jobCommandPreview"), {command,args}=jobValues();
     preview.replaceChildren();
-    if (chooseProgram) {preview.textContent="Choose Split command or Use literal program before review.";return;}
+    if (chooseProgram) {preview.textContent=by("jobArgumentWarning").textContent || "Choose Split command or Use literal program before review.";return;}
     if (!command.trim()) {preview.textContent=desktopJobs?"":"Enter a program.";return;}
     const inputs=jobInputs();
+    for (const [i,row] of Array.from(argRows.children).entries()) {
+      const pair=row.querySelector(".job-pair");
+      pair.hidden=!jobOptionPair(args,i);
+      pair.querySelector("button").disabled=i===0;
+      pair.lastChild.disabled=i+2>=args.length;
+    }
     [command,...args].forEach((value,i)=>{
       const part=document.createElement("span");
       if (i && inputs[i-1]===document.activeElement) part.className="job-highlight";
@@ -2100,8 +2312,9 @@ function conversationActions(by,post,mailStore) {
   function numberArguments() {
     Array.from(argRows.children).forEach((row,index)=>{
       row.querySelector("span").textContent="Argument "+(index+1);
-      row.querySelector("button").setAttribute("aria-label","Remove argument "+(index+1));
-      const [,insert,up,down]=row.querySelectorAll("button");
+      const [,remove,insert,up,down,pair]=row.children;
+      remove.setAttribute("aria-label","Remove argument "+(index+1));
+      pair.setAttribute("aria-label","Move argument "+(index+1)+" with its value");
       insert.disabled=argRows.childElementCount>=128;
       up.disabled=!index;
       down.disabled=index===argRows.childElementCount-1;
@@ -2139,8 +2352,21 @@ function conversationActions(by,post,mailStore) {
       undoSplit=undefined;
       numberArguments();updateJobPreview();input.focus();
     };
+    const movePair=up=>{
+      const args=jobArguments(), i=jobInputs().indexOf(input);
+      if (!jobOptionPair(args,i)) return;
+      const before=jobOptionPair(args,i-2), after=jobOptionPair(args,i+2);
+      const at=up?i-(before?2:1):i+(after?2:1);
+      if (at<0 || at>args.length-2) return;
+      args.splice(at,0,...args.splice(i,2));
+      loadJobValues({...jobValues(),args});jobInputs()[at].focus();
+    };
+    const pair=document.createElement("div");
+    pair.className="job-pair";pair.hidden=true;
+    pair.append(action("Move pair up (Alt+Shift+↑)","Pair ↑",()=>movePair(true)),action("Move pair down (Alt+Shift+↓)","Pair ↓",()=>movePair(false)));
+    pair.setAttribute("role","group");
     input.onkeydown=e=>{
-      if (e.altKey && ["ArrowUp","ArrowDown"].includes(e.key)) {e.preventDefault();move(e.key==="ArrowUp");}
+      if (e.altKey && ["ArrowUp","ArrowDown"].includes(e.key)) {e.preventDefault();(e.shiftKey?movePair:move)(e.key==="ArrowUp");}
     };
     const insert=action("Insert before","+",()=>{
       const next=appendArgument("");
@@ -2148,7 +2374,7 @@ function conversationActions(by,post,mailStore) {
       undoSplit=undefined;
       numberArguments();updateJobPreview();next.focus();
     });
-    row.append(label,remove,insert,action("Move up (Alt+↑)","↑",()=>move(true)),action("Move down (Alt+↓)","↓",()=>move(false)));
+    row.append(label,remove,insert,action("Move up (Alt+↑)","↑",()=>move(true)),action("Move down (Alt+↓)","↓",()=>move(false)),pair);
     argRows.append(row);
     return input;
   }
@@ -2346,19 +2572,29 @@ function conversationActions(by,post,mailStore) {
     addressMail("");showMailComposer(true);by("recipient").focus();
   });
   function recoverableMail() {
-    return (discardedMail.get(mailOwner)||[]).filter(draft=>draft.until>Date.now() && !mailDrafts.has(draft.key));
+    return (discardedMail.get(mailOwner)||[]).filter(draft=>draft.until>Date.now());
   }
+  // Keep the address and original reply id stable while distinguishing versions locally.
+  const separateMailKey=key=>[recipientOf(key),key.split("|")[1]||"",crypto.randomUUID()].join("|");
+  const continueMail=()=> {
+    const value=by("mailText").value;
+    if (!value) return "New message";
+    const to=recipientOf(mailRecipient);
+    const title=mailRecipients.get(to) || mailLabels.get(to) || (to?"Unavailable":"No recipient");
+    return "Continue draft · "+title.slice(0,32)+(to?"":" · "+value.trim().slice(0,22));
+  };
   function restoreMail(draft) {
     if (pendingMail || !draft || !recoverableMail().includes(draft)) return;
     rememberMailDraft();
+    const key=mailDrafts.has(draft.key)?separateMailKey(draft.key):draft.key;
     if (mailOwner) {
-      mailStore.setQuote(mailOwner,draft.key,draft.quote);
-      mailStore.save(mailOwner,draft.key,draft.text);
+      mailStore.setQuote(mailOwner,key,draft.quote);
+      mailStore.save(mailOwner,key,draft.text);
     }
-    mailDrafts.set(draft.key,draft.text);
-    if (mailRecipient===draft.key) by("mailText").value=draft.text;
+    mailDrafts.set(key,draft.text);
+    if (mailRecipient===key) by("mailText").value=draft.text;
     discardedMail.set(mailOwner,discardedMail.get(mailOwner).filter(entry=>entry!==draft));
-    addressMail(draft.key);showMailComposer(true);by("mailText").focus();
+    addressMail(key);showMailComposer(true);by("mailText").focus();
   }
   click("mailUndo",()=>restoreMail(recoverableMail()[0]));
   click("mailExpand",()=>{
@@ -2380,7 +2616,7 @@ function conversationActions(by,post,mailStore) {
     body.scrollTop=open?0:inboxPosition;
     if (open) by("mailDraftList").open=false;
     mailToggle.setAttribute("aria-expanded",String(open));
-    mailToggle.textContent=open ? "Back to inbox" : by("mailText").value ? "Continue draft" : "New message";
+    mailToggle.textContent=open ? "Back to inbox" : continueMail();
   }
   if (inboxFirst) mailToggle.onclick=()=>{
     const opening=by("mailCompose").hidden;
@@ -2392,18 +2628,18 @@ function conversationActions(by,post,mailStore) {
     by("refreshMail").disabled=by("olderMail").disabled=!!pendingMail;
     by("refreshMail").setAttribute("aria-busy",String(pendingMail?.type==="inbox"));
     const text=by("mailText").value, bytes=mailBytes(text), to=recipientOf(mailRecipient);
-    by("sendMail").disabled=!!pendingMail || bytes>4096 || !mailRecipients.has(to) || !text.trim();
+    by("sendMail").disabled=by("mailSwitch").open || !!pendingMail || bytes>4096 || !mailRecipients.has(to) || !text.trim();
     by("mailLimit").textContent=bytes+" / 4096 bytes"+(bytes>4096?" · Remove "+(bytes-4096)+" bytes to send":text && !mailRecipients.has(to)?" · Choose an available recipient":"");
     by("mailText").setAttribute("aria-invalid",String(bytes>4096));
     const quote=sourceQuote(mailRecipient);
     const expanded=expandedQuote===mailRecipient;
-    by("mailQuote").hidden=!recipientOf(mailRecipient) || !mailRecipient.includes("|");
+    by("mailQuote").hidden=!recipientOf(mailRecipient) || !mailRecipient.split("|")[1];
     by("mailQuote").textContent="Replying to · "+(quote.length>200 && !expanded?quote.slice(0,200)+"…":quote || "Earlier message");
     by("mailExpand").hidden=quote.length<=200;
     by("mailExpand").textContent=expanded?"Collapse message":"Show full message";
     by("mailExpand").setAttribute("aria-expanded",String(expanded));
     if (inboxFirst && by("mailCompose").hidden) {
-      mailToggle.textContent=text?"Continue draft":"New message";
+      mailToggle.textContent=continueMail();
       by("mailFresh").hidden=!text;
     }
     const drafts=recoverableMail();
@@ -2412,7 +2648,7 @@ function conversationActions(by,post,mailStore) {
     by("mailRecoveries").replaceChildren(...drafts.map(draft=>{
       const button=document.createElement("button"), to=recipientOf(draft.key);
       button.type="button";button.disabled=!!pendingMail;
-      button.textContent=["Restore",mailLabels.get(to)||to||"No recipient",draft.quote.slice(0,55),draft.text.slice(0,80)].filter(Boolean).join(" · ");
+      button.textContent=[mailDrafts.has(draft.key)?"Restore as separate draft":"Restore",mailLabels.get(to)||to||"No recipient",draft.quote.slice(0,55),draft.text.slice(0,80)].filter(Boolean).join(" · ");
       button.onclick=()=>restoreMail(draft);
       return button;
     }));
@@ -2449,7 +2685,35 @@ function conversationActions(by,post,mailStore) {
     by("mailText").value=mailDrafts.get(to) || "";
     mailControls();
   }
-  by("recipient").onchange=()=>addressMail(by("recipient").value,true);
+  const switchMail=by("mailSwitch");
+  by("recipient").onchange=()=>{
+    const to=by("recipient").value, text=by("mailText").value, existing=mailDrafts.get(to);
+    if (!inboxFirst || !to || !text || (!existing && !recipientOf(mailRecipient))) return addressMail(to,true);
+    const from=mailRecipient, owner=mailOwner;
+    by("recipient").value=recipientOf(from);
+    by("mailSwitchHeading").textContent=mailRecipients.get(to) || "Choose a message";
+    by("mailSwitchTarget").textContent="Current text · "+text;
+    by("mailSwitchExisting").textContent=existing?"Existing draft · "+existing:"Only the text will be copied. The original draft and any quote stay here.";
+    by("mailOther").textContent=existing?"Open existing draft":"Start empty";
+    by("mailCarry").textContent=existing?"Use current text as a separate draft":"Copy text to this chat";
+    by("mailStay").onclick=()=>switchMail.close();
+    by("mailOther").onclick=()=>{switchMail.close();addressMail(to);};
+    by("mailCarry").onclick=()=>{
+      switchMail.close();
+      if (mailOwner!==owner || mailRecipient!==from || !mailRecipients.has(to)) return;
+      const key=mailDrafts.has(to)?separateMailKey(to):to;
+      if (!recipientOf(from)) {
+        mailDrafts.delete(from);
+        if (owner) mailStore.save(owner,from,"");
+        by("mailText").value="";
+      }
+      addressMail(key);by("mailText").value=text;by("mailText").oninput();by("mailText").focus();
+    };
+    switchMail.showModal();
+    by("sendMail").disabled=true;
+  };
+  switchMail.onclose=()=>mailControls();
+  by("mailDialog").addEventListener("close",()=>{if(switchMail.open)switchMail.close();});
   by("mailText").oninput=()=>{rememberMailDraft();mailControls();};
   function renderDrafts() {
     const group=by("mailDraftList"), rows=by("mailDraftItems");
@@ -2460,7 +2724,8 @@ function conversationActions(by,post,mailStore) {
       const row=document.createElement("div"), resume=document.createElement("button"), discard=document.createElement("button");
       const to=recipientOf(key), label=mailLabels.get(to) || (to?"Unavailable · "+to.slice(0,8):"No recipient");
       const quote=sourceQuote(key);
-      resume.textContent=label+(quote?" · Re “"+quote.slice(0,48)+"”":"")+" · "+text.slice(0,74);
+      if (key===mailRecipient) resume.setAttribute("aria-current","true");
+      resume.textContent=(key===mailRecipient?"Current · ":"")+label+(quote?" · Re “"+quote.slice(0,48)+"”":"")+" · "+text.slice(0,74);
       resume.onclick=()=>{addressMail(key);showMailComposer(true);by("mailText").focus();};
       discard.textContent="Discard";
       discard.disabled=!!pendingMail;
@@ -2631,7 +2896,7 @@ function conversationActions(by,post,mailStore) {
   click("sendMail",()=>{
     const to=recipientOf(mailRecipient), text=by("mailText").value;
     if (mailRecipients.has(to) && text.trim() && mailBytes(text)<=4096)
-      requestMail("sendMessage",{to,text,...(mailRecipient!==to && {replyId:mailRecipient.split("|")[1]})});
+      requestMail("sendMessage",{to,text,...(mailRecipient.split("|")[1] && {replyId:mailRecipient.split("|")[1]})});
   });
   function receive(m) {
     if (m.type==="location") {

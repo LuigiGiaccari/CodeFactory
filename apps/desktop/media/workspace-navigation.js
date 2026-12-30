@@ -92,6 +92,9 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
     if (path.open) list.children[selected]?.scrollIntoView({block:"nearest"});
   };
   let entries = [], matches = [], groups = [], selected = 0, request = 0, loaded = false, highlight;
+  function nextOtherChat() {
+    return matches[selected]?.row.currentWindow ? matches.findIndex(entry=>entry.kind==="chat" && !entry.row.currentWindow) : -1;
+  }
   function select(index,scroll) {
     if (!matches.length) return;
     list.children[selected]?.setAttribute("aria-selected","false");
@@ -103,6 +106,7 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
     const {row,kind,group,caption}=matches[selected],folder=row.folder;
     hint.replaceChildren();
     shortcut("Enter",actions[kind] || "Switch here");
+    if (nextOtherChat()>=0) shortcut("Shift+Enter","Switch to next chat");
     if (kind==="chat" && !row.windowId)
       shortcut(api.platform.startsWith("macOS") ? "⌘Enter" : "Ctrl+Enter","Open or focus tab");
     status.textContent = matches.length+(matches.length===1 ? " result" : " results");
@@ -196,7 +200,10 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
   input.onkeydown = event => {
     if (event.isComposing || !["ArrowDown","ArrowUp","Enter"].includes(event.key)) return;
     event.preventDefault();
-    if (event.key === "Enter") choose(selected,event.ctrlKey || event.metaKey);
+    if (event.key === "Enter") {
+      const other=event.shiftKey ? nextOtherChat() : -1;
+      choose(other<0 ? selected : other,event.ctrlKey || event.metaKey);
+    }
     else select(selected+(event.key === "ArrowDown" ? 1 : -1),true);
   };
   const button = by("workspaceJump");

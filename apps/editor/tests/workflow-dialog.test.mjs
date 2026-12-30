@@ -252,7 +252,7 @@ test("Desktop directory scope includes partial and deferred files hidden by a fi
   path.oninput();
   assert.match(rows[0].dataset.directory,/1 shown · 2 selected outside filter · 3 of 3 selected in folder · 1 ready · 1 partial · 1 deferred/);
   assert.equal(rows[0].previousSibling.children[1].children.at(-1).className,"git-deferred");
-  assert.equal(ui.get("runGitReview").textContent,"Review 2 ready patches");
+  assert.equal(ui.get("runGitReview").textContent,"Review 2 ready patches · 1 hidden");
   assert.ok(rows.every(row=>row.children[0].checked));
   ui.click("closeGitReview");
 });
@@ -274,13 +274,13 @@ test("Desktop estimates filtered Git patches without replacing the checklist or 
   show(["one","two"]);
   ui.get("gitReviewFilter").value="unchecked";
   ui.get("gitReviewFilter").onchange();
-  assert.match(run.textContent,/hidden selection/);
+  assert.equal(run.textContent,"Review 2 ready patches · 2 hidden");
   ui.get("gitReviewFilter").value="";
   show(["one","two","three"]);
   path.value="src/*";
   path.oninput();
   assert.match(ui.get("gitReviewMatchCount").textContent,/literal text/);
-  assert.match(run.textContent,/hidden selection/);
+  assert.equal(run.textContent,"Review 3 ready patches · 3 hidden");
   path.value="src/";
   path.oninput();
   ui.click("gitReviewVisible");
@@ -442,10 +442,14 @@ test("Desktop distinguishes deferred, unavailable and partial Git changes in the
   assert.equal(ui.get("gitReviewDeferred").textContent,"1 deferred");
   ui.click("gitReviewDeferred");
   assert.deepEqual(rows.map(row=>row.hidden),[true,true,false,true]);
-  assert.equal(ui.get("runGitReview").textContent,"Review 1 ready patch");
+  assert.equal(ui.get("runGitReview").textContent,"Review 1 ready patch · 1 hidden");
   assert.equal(ui.get("gitReviewVisible").hidden,false);
-  assert.equal(ui.get("gitReviewVisible").textContent,"Preview visible (1)");
-  assert.equal(ui.get("gitBatchScope").textContent,"1 included · 0 full · 1 partial · all hidden by filter");
+  assert.equal(ui.get("gitReviewVisible").textContent,"Review visible 1");
+  const groups=ui.get("gitBatchScope").children;
+  assert.deepEqual(groups.map(detail=>detail.children[0].textContent),[
+    "Visible · 1 selected · 0 included · 1 deferred","Hidden · 1 selected · 1 included · 0 deferred"
+  ]);
+  assert.match(groups[1].children[1].textContent,/src\/a.txt · partial/);
   const links=summary.children.filter(node=>node.onclick);
   assert.deepEqual(links.map(node=>node.textContent),["1 deferred","1 partial","1 unavailable"]);
   ui.get("gitReviewPath").value="a.txt";
@@ -2424,6 +2428,15 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("routerSave").disabled,false);
     edit("subagents");
     assert.deepEqual(rows(),["tiny","small"]);
+    if (client==="desktop") {
+      ui.click("routerResetOrder");
+      assert.deepEqual(rows(),["small","tiny"]);
+      edit("conversation");
+      assert.ok(ui.get("routerUndoReset").hidden);
+      edit("subagents");
+      ui.click("routerUndoReset");
+      assert.deepEqual(rows(),["tiny","small"]);
+    }
     ui.click("routerSave");
     const update=ui.sent.at(-1);
     assert.deepEqual(JSON.parse(JSON.stringify(update)),{type:"saveRouterSettings",ticket:update.ticket,
@@ -2973,7 +2986,7 @@ for (const client of ["editor","desktop"]) {
     }
     assert.equal(ui.get("savePermissions").textContent,"Apply to this chat");
     toggle("permissionEdit",false);
-    assert.equal(ui.get("permissionSummary").textContent,desktop ? "This chat · Saved · Automatic for edits · Preview · Ask every time" : "Ask every time");
+    assert.equal(ui.get("permissionSummary").textContent,desktop ? "This chat · Effective now · Automatic for edits\nAfter applying · Ask every time" : "Ask every time");
     if (desktop) {
       assert.equal(ui.get("permissionCount").textContent,"0 automatic · 6 ask");
       assert.equal(ui.get("permissionEditAsk").checked,true);
@@ -3001,7 +3014,7 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("permissionWeb").checked,true);
     if (desktop) {
       assert.equal(ui.get("permissionWebAsk").checked,false);
-      assert.equal(ui.get("permissionSummary").textContent,"New chat defaults · Saved · Automatic for reads · Preview · Full Automatic · All actions");
+      assert.equal(ui.get("permissionSummary").textContent,"New chat defaults · Effective now · Automatic for reads\nAfter applying · Full Automatic · All actions");
     }
     ui.click("savePermissions");
     const sent=ui.sent.at(-1);

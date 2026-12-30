@@ -336,16 +336,18 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
             table.source = source;
             // Keep the source header, alignment row and each retained row's
             // exact delimiters, escaping and line endings for Markdown copy.
-            wrapper.append(tableControls(grid, (rows,columns) => {
+            wrapper.append(tableControls(grid, (rows,columns,numbers=false) => {
               const lines=rows ? [source[0],source[1],...rows.map((row,i)=>{
                 const line=source[Number(row.dataset?.sourceRow ?? row.sectionRowIndex)+2];
                 // An unterminated last source line may be moved above another row by sorting.
                 return i<rows.length-1 && !/[\r\n]$/.test(line) ? line+(source[0].match(/[\r\n]+$/)?.[0] || "\n") : line;
               })] : source;
               if (!columns) return lines.join("");
-              return lines.map(line=>{
+              return lines.map((line,index)=>{
                 const fields=cells(line,true);
-                return "| "+columns.map(i=>fields[i] ?? "").join(" | ")+" |"+(line.match(/[\r\n]+$/)?.[0] || "");
+                const row=rows?.[index-2];
+                const number=index===0 ? "Source row" : index===1 ? "---" : Number(row?.dataset?.sourceRow ?? row?.sectionRowIndex)+1;
+                return "| "+(numbers ? number+" | " : "")+columns.map(i=>fields[i] ?? "").join(" | ")+" |"+(line.match(/[\r\n]+$/)?.[0] || "");
               }).join("");
             }));
           }

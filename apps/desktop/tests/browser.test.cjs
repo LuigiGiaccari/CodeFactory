@@ -50,9 +50,14 @@ test("a reviewed crop and caption survive draft reload and travel in one image s
   const home=await fs.mkdtemp(path.join(os.tmpdir(),"cf-region-"));
   t.after(()=>fs.rm(home,{recursive:true,force:true}));
   const store=draftAttachmentStore(home), caption="Viewport 400 × 900 CSS pixels at 125% zoom\nRegion (10, 4), 2 × 1 CSS pixels\nTooltip hides the label.";
-  await store.save("region",undefined,new Map([[require("node:crypto").randomUUID(),reviewImage("Preview region.png",png,caption)]]),new Map());
+  const capture={...reviewImage("Preview region.png",png,caption),captureLabel:"East pier.png"};
+  await store.save("region",undefined,new Map([[require("node:crypto").randomUUID(),capture]]),new Map());
   const items=Array.from((await store.load("region")).values());
   assert.equal(items.length,1);
+  assert.equal(items[0].captureLabel,"East pier.png");
+  const {attachmentNames}=await import("../../editor/context-panel.mjs");
+  assert.deepEqual(attachmentNames(items,true),["East pier.png"]);
+  assert.deepEqual(attachmentNames(items),["Preview region.png"]);
   const turn=turnAttachments(items);
   assert.deepEqual(turn.sections,["Image: Preview region.png (2×1)\n"+caption]);
   assert.deepEqual(turnAttachments(items,{estimateOnly:true}).sections,turn.sections);

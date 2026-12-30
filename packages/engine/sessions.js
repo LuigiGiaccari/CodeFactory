@@ -126,26 +126,28 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
   return items.filter(Boolean).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false,includeArchived=false,includeSession,replyBlocks,matchIn="all",matchCase=false,wholeWord=false,exactNumbers=false,titleWords=false,allWords=false,messageWords=false,sameRow=false}={}) {
+export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false,includeArchived=false,includeSession,replyBlocks,matchIn="all",matchCase=false,wholeWord=false,exactNumbers=false,titleWords=false,allWords=false,messageWords=false,sameRow=false,numberPrefixes=false}={}) {
   if (typeof query !== "string" || query.length > 256) throw Error("Enter up to 256 characters to search.");
   const groups = [];
   query = query.trim();
   if (!query) return {groups,truncated:false};
-  function pattern(value,whole=wholeWord) {
+  function pattern(value,whole=wholeWord,numbers=exactNumbers) {
     const escape=value=>value.replace(/[.*+?^\$\{\}()|[\]\\]/g,"\\$&");
     const word="[\\p{L}\\p{M}\\p{N}_]";
-    const term=exactNumbers ? value.split(/((?<![\p{L}\p{M}\p{N}_])\d+(?![\p{L}\p{M}\p{N}_]))/u).map((token,i)=>
+    const term=numbers ? value.split(/((?<![\p{L}\p{M}\p{N}_])\d+(?![\p{L}\p{M}\p{N}_]))/u).map((token,i)=>
       i%2 ? "(?<!"+word+")"+token+"(?!"+word+")" : escape(token)).join("") : escape(value);
     return new RegExp(whole ? "(?<!"+word+")"+term+"(?!"+word+")" : term,matchCase ? "u" : "iu");
   }
   // Quoting binds one phrase in a multi-term search. Only the explicit
   // quoted alternative form changes a Same turn search from AND to OR.
-  const either=matchIn==="turn" && /^"([^"]+)" OR "([^"]+)"$/.exec(query);
-  const terms=either ? either.slice(1) : allWords || matchIn==="turn" ?
-    Array.from(query.matchAll(/"([^"]+)"|\S+/g),match=>match[1] || match[0]) : query.split(/\s+/);
+  const either=matchIn==="turn" && /^"[^"]+"(?: OR "[^"]+")+$/.test(query);
+  const tokens=either ? Array.from(query.matchAll(/"([^"]+)"/g)) :
+    allWords || matchIn==="turn" ? Array.from(query.matchAll(/"([^"]+)"|\S+/g)) : Array.from(query.matchAll(/\S+/g));
+  const terms=tokens.map(match=>match[1] || match[0]);
   const literal=pattern(query), words=(titleWords || allWords || messageWords || matchIn==="turn") &&
-    terms.map(value=>pattern(value,wholeWord || !!either));
+    terms.map((value,i)=>pattern(value,wholeWord || either,exactNumbers || sameRow && !numberPrefixes && !!tokens[i][1]));
   const numbered=matchIn==="turn" && /\d/.test(query) && pattern(query,true);
+  const numbers=numbered && terms.filter(term=>/^\d+$/.test(term)).map(term=>pattern(term,true));
   function matchTitle(title) {
     if (!words) return match(title);
     if (!words.every(term=>term.test(title))) return;
@@ -187,7 +189,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     const blocks = role === "assistant" ? replyBlocks(text,rows) : [text];
     if ((allWords || messageWords) && !words.every(term=>blocks.some(block=>term.test(block)))) return;
     let splitRows=false, matchingRows;
-    if (allWords && words.length>1 && rows.length) {
+    if (allWords && (sameRow || words.length>1) && rows.length) {
       // Use the rendered table structure so inline Markdown, empty cells and
       // escaped pipes cannot move a term into another record.
       const cells=new Map();
@@ -241,6 +243,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
       if (!(either ? words.some(presentInTurn) : words.every(presentInTurn))) continue;
       const excerpts=[], covered=new Set();
       let exactPhrase=false;
+      const exactNumbersMatched=numbers && numbers.length && numbers.every(presentInTurn);
       for (const {blocks,rows,index,role} of turn) {
         const present=words.filter(word=>blocks.some(text=>word.test(text)));
         if (!present.length) continue;
@@ -276,7 +279,9 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
       }
       const {index,role,...snippet}=excerpts[0];
       snippet.exchange=excerpts;
-      if (exactPhrase) snippet.exactPhrase=true;
+      if (exactPhrase || exactNumbersMatched) snippet.exactPhrase=true;
+      if (turn.some(({rows,blocks})=>rows.some((key,i)=>key && words.some(word=>word.test(blocks[i]))) &&
+          !blocks.some(text=>words.every(word=>word.test(text))))) snippet.splitCells=true;
       yield {index,role,snippet,before:turn.at(-1).index+1};
     }
   }

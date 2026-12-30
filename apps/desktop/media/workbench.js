@@ -134,11 +134,11 @@ function createDesktopMemoryBrowser(by, describeNote) {
   const buttons = new Map(), compact = matchMedia("(max-width: 700px)");
   const headings = new Map(), editor=by("memoryText");
   const pattern=terms=>terms.length ? new RegExp([...terms].sort((a,b)=>b.length-a.length).map(RegExp.escape).join("|"),"giu") : null;
-  let hits=[], index=-1;
+  let hits=[], index=-1, notePosition="";
   function showPosition() {
     by("memoryInlineSearch").value=query.value;
-    by("memoryPosition").textContent=hits.length===1 ? "1 match" :
-      index<0 ? hits.length+" matches" : (index+1)+" of "+hits.length+" hits";
+    by("memoryPosition").textContent=notePosition+(index<0?"":(index+1)+" of ")+hits.length+
+      (hits.length===1?" occurrence":" occurrences")+" in this note";
     by("memoryPrevious").hidden=hits.length<=1;
     by("memoryNext").hidden=!hits.length;
     by("memoryNext").textContent=hits.length===1 ? "Go to match" : "Next match";
@@ -283,6 +283,7 @@ function createDesktopMemoryBrowser(by, describeNote) {
     index=-1;
     const matching=[...buttons.keys()].filter(id=>!describeNote(id).outside);
     const pos=matching.indexOf(picker.value);
+    notePosition=pos<0?"":"Note "+(pos+1)+" of "+matching.length+" · ";
     const others=!!re && matching.length>(pos<0 ? 0 : 1);
     by("memoryFind").hidden=!re && document.activeElement!==by("memoryInlineSearch");
     for (const [id,step] of [["memoryPriorNote",-1],["memoryNextNote",1]]) {
@@ -436,7 +437,7 @@ function attachmentComparison(by) {
       const change=changes[index], start=change[side+"Start"], end=change[side+"End"];
       const range=start===end ? (start===lines.length ? (pre.dataset.endLine?"End of excerpt":"End of file") : "Before line "+(start+startLine)) :
         end===start+1 ? "Line "+(start+startLine) : "Lines "+(start+startLine)+"–"+(end+startLine-1);
-      heading.textContent=" · "+range;
+      heading.textContent=" · "+range+(saved.dataset.columns||"");
       selected?.removeAttribute("aria-current");
       selected=markers[index];
       selected.setAttribute("aria-current","true");
@@ -463,12 +464,33 @@ function attachmentComparison(by) {
     if (!changes.length) { position.textContent=notice || "No line changes"; return; }
     const showOld=paint(saved,oldLines,before,changes,"old","del");
     const showNew=paint(current,newLines,after,changes,"new","ins");
+    const summaries=changes.map((change,i)=>{
+      const left=saved.querySelectorAll("del")[i], right=current.querySelectorAll("ins")[i];
+      const details=[];
+      for (let j=0;j<Math.min(left.children.length,right.children.length);j++) {
+        const nodes=[left.children[j],right.children[j]];
+        const [a,b]=nodes.map(node=>Array.from(node.textContent));
+        let start=0,end=0;
+        while (start<a.length && a[start]===b[start]) start++;
+        while (end<Math.min(a.length,b.length)-start && a.at(-end-1)===b.at(-end-1)) end++;
+        const parts=[a,b].map((chars,index)=>{
+          const mark=document.createElement("mark");
+          mark.textContent=chars.slice(start,chars.length-end).join("");
+          nodes[index].replaceChildren(chars.slice(0,start).join(""),mark,chars.slice(chars.length-end).join(""));
+          return mark.textContent.slice(0,40)||"∅";
+        });
+        const description="Replaced "+parts[0]+" with "+parts[1];
+        for (const node of nodes) node.setAttribute("aria-description",description);
+        details.push(description);
+      }
+      return details.length===1 ? " · "+details[0] : "";
+    });
     const sum=side=>changes.reduce((total,c)=>total+c[side+"End"]-c[side+"Start"],0);
     const counts=" · −"+sum("old")+" +"+sum("new");
     let index=0;
     function show(i) {
       index=(i+changes.length)%changes.length;
-      position.textContent=(grouped ? "Grouped changes" : "Change "+(index+1)+" of "+changes.length)+counts;
+      position.textContent=(grouped ? "Grouped changes" : "Change "+(index+1)+" of "+changes.length)+counts+summaries[index];
       showOld(index);
       showNew(index);
     }
@@ -1449,7 +1471,23 @@ function createAttachmentChips(by, post, review) {
       if (complete && total && max>total/2) disclosure.setLargest(largest.dataset.id,Math.round(100*max/total)+"%");
       else disclosure.setLargest();
     },
+    annotationText(id,caption) {
+      const offer=by("keepAnnotation");
+      if (!caption) return;
+      offer.hidden=false;
+      offer.querySelector("pre").textContent=caption.replace(/^Viewport [^\n]+\nRegion [^\n]+\n/,"");
+      offer.querySelector("button").onclick=()=>post("keepAnnotationText",{draftKey:sourceDraft,id});
+    },
     textPreview(format,location,canTrim) {
+      const prior=by("priorAttachment"), offer=by("keepAnnotation");
+      prior.open=offer.open=false;
+      offer.hidden=true;
+      const columns=location && (location.startColumn || location.endColumn!=null)?
+        " · cols "+((location.startColumn||0)+1)+"–"+(location.endColumn??"end"):"";
+      by("attachmentText").dataset.columns=columns;
+      prior.hidden=location?.priorText===undefined;
+      prior.querySelector("summary").textContent="Preview previous text"+columns;
+      prior.querySelector("pre").textContent=location?.priorText||"";
       savings.beforeClose();
       search.close();
       savings(format,location,canTrim);
@@ -1711,7 +1749,7 @@ function setupWorkflowDialogs(by) {
   const draftActions=document.createElement("fieldset");
   draftActions.id="jobDraftActions";
   draftActions.setAttribute("aria-label","Command draft");
-  draftActions.append(by("jobClear"),by("jobRecovery"));
+  draftActions.append(by("jobClear"),by("jobRecovery"),by("jobForgotten"));
   footer.prepend(preview,draftActions);
   footer.append(by("jobStart"));
   by("chatJobContent").after(footer);
@@ -1977,7 +2015,7 @@ function setupPermissionLayout(by) {
     measureHint.font=getComputedStyle(modelSearch).font;
     modelSearch.placeholder=entry.contentRect.width>=measureHint.measureText(searchHint).width+8 ? searchHint : "Search models";
   }).observe(modelSearch);
-  by("modelEmpty").after(modelLayout.querySelector("#modelAlternatives"));
+  by("modelEmpty").after(modelLayout.querySelector("#modelUnknown"), modelLayout.querySelector("#modelAlternatives"));
   searchRow.append(modelLayout.querySelector("#modelSort"));
   const filterRow = modelLayout.querySelector(".model-filter-row");
   by("modelFilters").before(filterRow);
@@ -2110,7 +2148,14 @@ function setupPermissionLayout(by) {
     if (event.newState==="open") reportFiling.open=false;
   });
   reportForm.querySelector(".report-receipt").append(by("openLocalReport"));
-  reportForm.querySelector(".report-footer").append(by("saveLocalReport"));
+  const reportFooter=reportForm.querySelector(".report-footer");
+  const receipt=document.createElement("button"), inspect=document.createElement("button");
+  receipt.type=inspect.type="button";
+  receipt.hidden=inspect.hidden=true;
+  receipt.id="reportSavedLink";inspect.id="reportHiddenSelection";
+  receipt.onclick=()=>by("openLocalReport").click();
+  reportFooter.prepend(inspect,receipt);
+  reportFooter.append(by("saveLocalReport"));
   const usageDialog = by("insightsDialog");
   const estimate = by("insightContext"), nextRequest = by("nextRequestOverview");
   estimate.previousElementSibling.remove();
@@ -2220,8 +2265,26 @@ function setupPermissionLayout(by) {
   });
   usageDialog.addEventListener("close",closeInlineExport);
   shortUsage.addEventListener("change",()=>{
-    closeInlineExport();
-    if (exportOptions.matches(":popover-open")) exportOptions.hidePopover();
+    if (!usageDialog.open) return;
+    const focused=exportOptions.contains(document.activeElement) ? document.activeElement : null;
+    if (shortUsage.matches && exportOptions.matches(":popover-open")) {
+      exportOptions.hidePopover();
+      exportScroll=usageBody.scrollTop;
+      exportOptions.removeAttribute("popover");
+      exportOptions.removeAttribute("style");
+      exportOptions.dataset.inline="";
+      revealUsageControls(exportOptions);
+    } else if (!shortUsage.matches && exportOptions.hasAttribute("data-inline")) {
+      closeInlineExport();
+      exportOptions.showPopover({source:exportToggle});
+      positionExport();
+    } else return;
+    exportToggle.setAttribute("aria-expanded","true");
+    requestAnimationFrame(()=>{
+      if (!focused || !exportOptions.contains(focused)) return;
+      focused.focus({preventScroll:true});
+      focused.scrollIntoView({block:"nearest"});
+    });
   });
   function positionExport() {
     if (!usageDialog.open || !exportOptions.matches(":popover-open")) return;

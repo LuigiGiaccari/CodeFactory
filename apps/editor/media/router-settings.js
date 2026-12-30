@@ -16,9 +16,9 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
       model?.priceTier === "free" ? "Free" : model?.priceTier === "paid" ? "Paid · rates unknown" : "Price unknown";
     // Routing order is profile-wide, independent of the current draft.
     const capacity = Number.isFinite(model?.inputCapacity) ? model.inputCapacity.toLocaleString() : "";
-    const description = rates + (pricing ? " input / output per 1M" : "") + " · " +
-      (capacity ? capacity + " input tokens" : "Context unknown");
-    return {rates,capacity,description};
+    const cost = rates + (pricing ? " input / output per 1M" : "");
+    const description = cost + " · " + (capacity ? capacity + " input tokens" : "Context unknown");
+    return {rates,cost,capacity,description};
   }
   const editingSubagents = () => target.value === "subagents";
   const modelGroup = () => editingSubagents() ? selected.subagents : selected;
@@ -37,7 +37,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
         mode(before)+" → "+mode(after))).join(" · ");
   }
   const expanded=new Set();
-  const repositioned=new Map();
+  const repositioned=new Map(), resets=new Map();
   function showChanges() {
     const overview=by("routerChanges");
     for (const section of overview.children) {
@@ -106,7 +106,14 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
           candidate.focus();
         } else list.querySelector("input:checked")?.focus();
       };
-      details.append(reviewHeading,edit,final);
+      details.append(reviewHeading);
+      if (firstChanged) {
+        const prices=document.createElement("p");
+        const rate=id=>id ? modelDetails(id).cost : "None";
+        prices.textContent="First choice cost · "+rate(before[0])+" → "+rate(after[0]);
+        details.append(prices);
+      }
+      details.append(edit,final);
       for (const change of [...moves,...(shifts.length ? ["Automatic rank shifts",...shifts] : [])]) {
         const line=document.createElement(change==="Automatic rank shifts" ? "strong" : "div");
         line.textContent=change;
@@ -126,6 +133,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
         orders[key]=[...group.priority];
         delete removals[key];
         repositioned.delete(key);
+        resets.delete(key);
         delete drafts[key];
         render();
         status.textContent=label+" reverted.";
@@ -148,6 +156,8 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
       overview.append(summary);
     }
     review.hidden=overview.hidden=!overview.childElementCount;
+    by("routerUnsaved").dataset.compact=overview.childElementCount===2 ?
+      "2 unsaved orders" : "1 unsaved order";
     review.onclick=()=>{
       const pane=by("routerReviewPane");
       pane.onclose=()=>list.querySelector("input:checked")?.focus();
@@ -166,6 +176,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     inspect.textContent="Inspect "+(changedTarget==="conversation"?"Conversation":"Subagents");
     inspect.onclick=()=>{target.value=changedTarget;target.onchange();target.focus();};
     by("routerAutomatic").hidden=by("routerModeHint").hidden=!selected || !orders[target.value].length;
+    by("routerUndoReset").hidden=!resets.has(target.value);
     by("routerResetOrder").hidden=!selected || !orders[target.value].length || !modelGroup().defaultOrder.length ||
       !changed(orders[target.value],modelGroup().defaultOrder);
   }
@@ -296,6 +307,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
       repositioned.get(target.value).add(id);
       status.textContent = name + " is now number " + (destination + 1) + ".";
     }
+    resets.delete(target.value);
     orders[target.value] = order;
     render();
     if (action.disabled) list.querySelector("input:checked")?.focus();
@@ -318,6 +330,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
   };
   by("routerAdd").onclick = () => {
     if (pending || !selected || !modelGroup().pool.includes(candidate.value) || visibleOrder().includes(candidate.value)) return;
+    resets.delete(target.value);
     const id = candidate.value;
     removals[target.value]=removals[target.value]?.filter(entry=>entry.id!==id);
     orders[target.value] = [...visibleOrder(), id];
@@ -334,6 +347,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
   mode.onchange = () => {
     if (pending || !selected) return;
     const key=target.value;
+    resets.delete(key);
     if (orders[key].length) drafts[key]=orders[key];
     orders[key]=mode.value==="automatic" ? [] : [...(drafts[key] ?? modelGroup().defaultOrder)];
     render();
@@ -346,13 +360,28 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
   };
   if (desktop) by("routerResetOrder").onclick=()=>{
     if (pending || !selected) return;
-    orders[target.value]=[...modelGroup().defaultOrder];
+    const key=target.value;
+    resets.set(key,{order:orders[key],selection:selectedModel,removed:removals[key],moved:repositioned.get(key)});
+    repositioned.delete(key);
+    orders[key]=[...modelGroup().defaultOrder];
     delete removals[target.value];
     render();
     describeMode();
     mode.focus();
   };
+  if (desktop) by("routerUndoReset").onclick=()=>{
+    const key=target.value, saved=resets.get(key);
+    if (!saved || running || pending) return;
+    orders[key]=saved.order;
+    selectedModel=saved.selection;
+    removals[key]=saved.removed;
+    if (saved.moved) repositioned.set(key,saved.moved);
+    resets.delete(key);
+    render(true);
+    status.textContent="Custom ranking restored · "+displayName(saved.order[0])+" first.";
+  };
   function select(profile) {
+    resets.clear();
     selected = profile;
     drafts={};
     selections={};
@@ -380,7 +409,11 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     if (running || pending || (write && !changeSuggestion && !dirty())) return;
     const ticket = "router-settings-" + ++sequence;
     const keep=only && (only==="conversation" ? "subagents" : "conversation");
-    pending = {write, ticket, changeSuggestion, keep};
+    const scopes=write && !changeSuggestion ? ["conversation","subagents"].filter(key=>{
+      const group=key==="conversation" ? selected : selected.subagents;
+      return group && key!==keep && changed(orders[key],group.priority);
+    }) : [];
+    pending = {write, ticket, changeSuggestion, keep, scopes};
     updateButtons();
     reload.hidden = true;
     if (changeSuggestion) {
@@ -456,7 +489,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     if (typeof message.ticket !== "string" || !message.ticket.startsWith("router-settings-")) return false;
     if (!dialog.open || pending?.ticket !== message.ticket ||
         (message.conversationKey !== undefined && message.conversationKey !== conversationKey)) return true;
-    const {write, changeSuggestion, keep, closeOnSuccess} = pending;
+    const {write, changeSuggestion, keep, scopes, closeOnSuccess} = pending;
     pending = undefined;
     if (message.type === "routerSettings" && message.conversationKey === conversationKey) {
       profiles = message.profiles;
@@ -473,19 +506,33 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
       const activeModel = by("models").value;
       const activeRouter = activeModel && profiles.find(profile => profile.id === activeModel || profile.modelId === activeModel);
       const id = selected?.id || activeRouter?.id || by("presets").value || message.defaultProfile;
-      const retained=keep && {order:orders[keep],draft:drafts[keep],history:removals[keep],selection:selections[keep],
+      const retained=keep && {order:orders[keep],draft:drafts[keep],history:removals[keep],reset:resets.get(keep),selection:selections[keep],
         baseline:keep==="conversation" ? selected.priority : selected.subagents.priority};
       select(profiles.find(profile => profile.id === id) || profiles[0]);
       if (keep && selected.id===id) {
         orders[keep]=retained.order;
         drafts[keep]=retained.draft;
         removals[keep]=retained.history;
+        if (retained.reset) resets.set(keep,retained.reset);
         selections[keep]=retained.selection;
         // An overlapping edit outside this dialog must still fail the next guarded save.
         (keep==="conversation" ? selected : selected.subagents).priority=retained.baseline;
         render();
       }
       status.textContent = changeSuggestion ? "Saved. The next prompt suggestion uses this setting." : write ? "Saved. The next routed request uses these settings." : "";
+      if (desktop && scopes.length && selected.id===id) for (const key of scopes) {
+        const group=key==="conversation" ? selected : selected.subagents;
+        if (!group) continue;
+        const order=group.priority.length ? group.priority : group.defaultOrder;
+        const inspect=document.createElement("button"), count=Math.max(0,order.length-1);
+        inspect.type="button";
+        inspect.textContent=(key==="conversation"?"Conversation":"Subagents")+" · "+
+          (group.priority.length?"Custom":"Automatic")+" · "+(displayName(order[0])||"No models")+" · "+
+          count+" fallback"+(count===1?"":"s");
+        inspect.title="Inspect saved order";
+        inspect.onclick=()=>{target.value=key;target.onchange();list.querySelector("input:checked")?.focus();};
+        status.append(inspect);
+      }
       if (write) estimateDraft();
       if (closeOnSuccess) {dialog.close();return true;}
       (keep ? target : changeSuggestion ? suggestion : preset).focus();

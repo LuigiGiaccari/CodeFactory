@@ -435,7 +435,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 #fileCompareDiff [data-active] { box-shadow:inset 3px 0 var(--accent) }
 #fileCompareDiff [data-match] { outline:1px solid var(--accent); outline-offset:-1px }
 #fileCompareOptions { font-size:var(--type-meta); color:var(--secondary) }
-#fileCompareFormatting pre { max-width:76vw; overflow:auto; margin:4px 0 }
+#fileCompareDialog mark[data-whitespace] { display:inline-block; font-size:0 }
+#fileCompareDialog mark[data-whitespace]::before { content:attr(data-whitespace); font-size:.9rem; line-height:1.2; color:var(--surface); background:var(--accent); user-select:none }
+#fileCompareFormatting pre { max-height:22vh; max-width:76vw; overflow:auto; margin:4px 0 }
 #fileCompareFormatting summary { cursor:pointer; color:var(--accent) }
 ::highlight(diff-coordinate) { color:var(--surface); background:var(--accent); text-decoration:underline }
 #projectDiffStatus button { margin-left:6px; color:var(--accent) }
@@ -538,13 +540,11 @@ body.side-collapsed #workspaceSidebar { display:none }
   border:1px solid var(--border); border-radius:6px; background:var(--field); color:var(--text)
 }
 .agenda-search :focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
-/* Blur must not move an agenda action between pointerdown and click. */
-#agendaQueryHelp {
-  position:absolute; inset-block-start:calc(100% + 4px); inset-inline-start:0; z-index:2; pointer-events:none;
-  color:var(--text); font-size:var(--type-meta); background:var(--field); border:1px solid var(--border);
-  border-radius:6px; padding:6px 10px;
-}
-.agenda-search:not(:has(#workspaceScheduleQuery:focus:placeholder-shown)) #agendaQueryHelp { display:none }
+/* Reserve one row so clearing a search cannot cover or displace filters. */
+#agendaQueryHelp { flex:1 0 100%; color:var(--secondary); font-size:var(--type-meta) }
+#scheduleStartChoice { margin-block:8px; overflow-wrap:anywhere }
+#scheduleStartChoice button { margin:4px }
+#workspaceSchedulesDialog .agenda-related { font-size:var(--type-meta); overflow-wrap:anywhere }
 .agenda-start { display:flex; align-items:center; gap:10px; margin-bottom:3px }
 #workspaceSchedulesDialog #workspaceScheduleTarget { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin:0 }
 #workspaceScheduleNew { flex:none }
@@ -1089,6 +1089,9 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 }
 #fileTextResults .file-text-match:has(:checked) { background:var(--side-selected); border-radius:4px }
 .file-text-match button { min-width:0 }
+.file-text-match .outside-selection { opacity:.6 }
+.file-match-options { grid-column:2; display:flex; flex-wrap:wrap; gap:4px 14px; font-size:var(--type-meta) }
+.file-match-options label { display:flex; align-items:center; gap:5px }
 .file-text-match[data-queued]::after { content:"Queued · check to review"; grid-column:2; color:var(--accent); font-size:var(--type-meta) }
 .file-text-match[data-issue]::after { content:attr(data-issue) " · check to review"; color:var(--warning, var(--text)) }
 .file-text-match[data-covered]:not([data-queued])::after { content:"In draft"; grid-column:2; color:var(--accent); font-size:var(--type-meta) }
@@ -1501,7 +1504,12 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #archiveMatches:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin:10px 0 }
 #archiveReaderMessages mark { background:var(--side-selected); color:var(--text); text-decoration:underline; text-underline-offset:2px }
 #archiveReaderMessages mark[aria-current] { background:var(--accent); color:var(--canvas); text-decoration:none }
-#archiveReader[open] { display:flex; flex-direction:column }
+#archiveReader[open] { display:flex; flex-direction:column; height:85dvh }
+#archiveReader[open] #archiveReaderMessages { flex:1; max-height:none }
+#archiveMatchPosition { min-height:1.4em }
+#archiveFragments:not([hidden]) { display:flex; gap:4px; flex-basis:100%; min-width:0; flex-wrap:wrap }
+#archiveFragments button { flex:1 1 14rem; min-width:0; white-space:normal; overflow-wrap:anywhere; text-align:left }
+#archiveFragments button[aria-current] { color:var(--accent); background:var(--side-selected) }
 #archiveReader[open]>:not(#archiveReaderMessages) { flex-shrink:0 }
 #archiveReaderMessages { min-height:5rem }
 .archive-message-header { display:flex; align-items:center; flex-wrap:wrap; gap:5px; color:var(--secondary); font:var(--type-meta) var(--ui) }
@@ -2203,6 +2211,12 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #sideCsvTools button { color:var(--accent) }
 #sideCsvTable tr>:first-child, #sideCsvTable[data-pin] tr>:nth-child(2) { position:sticky; left:0; background:var(--field); z-index:1 }
 #sideCsvTable[data-pin] tr>:nth-child(2) { left:var(--lines-width); max-width:min(160px,24vw); overflow:hidden; text-overflow:ellipsis }
+#sideCsvTable tr[data-partial] td { border-block-color:var(--accent) }
+#sideCsvTable button.csv-field { color:inherit; font:inherit; white-space:pre; text-align:left; padding:0; min-width:1ch; min-height:1em }
+#sideCsvTable button.csv-field:hover { text-decoration:underline }
+#sideCsvTable .csv-field [data-included] { background:var(--accent); color:var(--surface); font-weight:700 }
+#sideCsvTable .csv-field [data-blank] { font-size:0 }
+#sideCsvTable .csv-field [data-blank]::before { content:attr(data-blank); color:var(--accent); font-size:.95rem; user-select:none }
 #sideCsvTable tr[data-selected] td { background:var(--side-selected) }
 #sideCsvTable tr>th { z-index:2 }
 #sideCsvTable tr>th:first-child, #sideCsvTable[data-pin] tr>th:nth-child(2) { z-index:3 }
@@ -2288,6 +2302,8 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
   }
 }
 #projectDiffMatchCount { color:var(--secondary); font:500 var(--type-control) var(--ui); font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+#diffAttachPreview pre { max-height:52vh; max-width:76vw; overflow:auto }
+#diffSideSummary:not(:empty) { font-size:var(--type-meta); color:var(--secondary) }
 #projectDiffMatchCount:not(:empty) { margin-inline-start:6px }
 :is(#projectDiffFindPrevious,#projectDiffFindNext) svg { transform:rotate(90deg) }
 .diff-match-controls { display:flex; flex-wrap:wrap; align-items:center; gap:4px; font-size:var(--type-meta) }
@@ -2523,8 +2539,9 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 body.compact-diff { --left-track:0px }
 body.compact-diff #workspaceSidebar { display:none }
 #sideScrim { display:none }
-#annotationDialog { max-width:min(90vw,850px); max-height:90vh; overflow:auto }
+#annotationDialog { width:min(80vw,700px); max-width:min(90vw,850px); max-height:90vh; overflow:auto }
 #annotationCanvas { display:block; max-width:100%; max-height:46vh; width:auto; height:auto; cursor:crosshair; touch-action:none }
+#annotationName { width:min(46ch,65%) }
 #annotationComment { display:block; box-sizing:border-box; width:100%; margin:.35rem 0 }
 .attachment-part-comparison { max-height:9rem; max-width:60vw; overflow:auto }
 #annotationTools { display:flex; flex-wrap:wrap; align-items:center; gap:4px; font-size:var(--type-meta) }
@@ -2536,6 +2553,17 @@ body.compact-diff #workspaceSidebar { display:none }
 .annotation-warning { font-size:var(--type-meta); white-space:normal }
 #annotationCrop > div { max-height:16vh; max-width:min(76vw,700px); overflow:auto; background:var(--side-selected) }
 #annotationPixels { display:block }
+#annotationCrop:has(option[value="fit"]:checked) canvas { max-width:100%; max-height:16vh; margin:auto }
+#annotationForm .annotation-warning { margin:4px 0 }
+#annotationDialog :is(h2,p) { margin:.25rem 0 }
+#annotationDialog #annotationForm { position:sticky; bottom:0; background:var(--field); padding:6px }
+#annotationEditor:not([hidden]) { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); align-items:start; gap:5px 12px }
+#annotationEditor :is(#annotationHelp,label:first-child,#annotationForm) { grid-column:1/-1 }
+#annotationCanvas { grid-column:1; grid-row:3/6; max-height:40vh }
+#annotationCrop,#annotationRegion { grid-column:2; min-width:0 }
+#annotationCrop > div { margin-block-start:5px }
+:root[data-image-warning] #annotationText { color:var(--accent); font-weight:700; border-color:currentColor }
+@media(max-width:620px) { #annotationEditor:not([hidden]) { display:block } }
 #workspaceSidebar, #projectToolRail { border-color:color-mix(in srgb,var(--side-edge) 72%,transparent) }
 #projectToolRail { background:var(--side-bg) }
 #sideDivider {
@@ -2935,6 +2963,12 @@ body.compact-diff #workspaceSidebar { display:none }
 #sectionChatSearch { margin-top:10px }
 #sectionChats .workspace-filter-actions { flex-wrap:wrap }
 #sectionChats select { width:auto; max-width:100% }
+#sideAttentionRows .review-next-label { color:var(--accent); font-size:var(--type-meta) }
+#workspaceSidebar #sideAttentionRows .skip-note {
+  flex:1 1 100%; margin:0 6px 6px 24px; min-width:0; font:400 var(--type-meta) var(--ui);
+  color:var(--text); border:1px solid var(--side-edge); border-radius:4px; background:var(--field); padding:4px;
+}
+#sectionChats #continueFiling input { width:auto }
 #filingReceipt { max-height:11rem; overflow:auto }
 #filingReceipt ul { margin-block:6px; padding-left:1rem }
 #undoReturned { white-space:normal; overflow-wrap:anywhere; max-height:6rem; overflow:auto; text-align:left }
@@ -2944,7 +2978,15 @@ body.compact-diff #workspaceSidebar { display:none }
 #draftCompare ::highlight(draft-current) { background:var(--accent); color:var(--on-accent) }
 #draftCompare [data-hit] { outline:2px solid var(--accent); outline-offset:-2px }
 #draftCompare:has([data-hit]) #draftCopies .changed-line.active { outline:none }
-#mixDrafts { flex-basis:100% }
+#mixDrafts, #mixSummary, #mixReview { flex-basis:100% }
+#mixSummary ul { max-height:8rem; overflow:auto }
+#mixSummary summary, .draft-siblings summary { color:var(--accent); cursor:pointer }
+#mixReview button { margin:2px; color:var(--accent) }
+#mixPreview[data-recent] { outline:2px solid var(--accent) }
+#draftsList .draft-group-heading, #draftsList .draft-siblings { grid-column:1/-1; padding:6px 8px; overflow-wrap:anywhere }
+.draft-group-heading small { display:block; font-weight:400; color:var(--secondary) }
+.draft-siblings pre { white-space:pre-wrap; max-height:7rem; overflow:auto; font:inherit }
+
 #mixDrafts label { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-block:6px; overflow-wrap:anywhere }
 #mixDrafts textarea { width:100%; resize:vertical; font:inherit; background:var(--field); color:var(--text); white-space:pre-wrap }
 #mixDrafts select { min-width:0; max-width:100% }
@@ -2996,3 +3038,16 @@ body.compact-diff #workspaceSidebar { display:none }
   }
   #workspaceSidebar #sideAppliedFilters :is(#sideClearScope,#sideClearMatch):not([hidden]) { display:inline-flex }
 }
+
+#sideSearch #sideFullQuery, #sideSearch #sideSearchEither { white-space:normal; overflow-wrap:anywhere; text-align:left; max-width:100% }
+#sideFullQuery { max-height:5em; overflow:auto }
+#sideEditQuery { width:min(30rem,80vw); background:var(--canvas); color:var(--text); border:1px solid var(--side-edge) }
+#sideEditQuery textarea { display:block; width:100%; box-sizing:border-box; margin-block:10px; font:inherit; background:var(--field); color:inherit }
+
+.review-log-navigation { display:inline-flex; gap:4px; align-items:center; max-width:100% }
+.review-log-navigation button { flex:none }
+#reviewCopyMenu label:not([hidden]) { display:flex; flex-wrap:wrap; padding:6px; white-space:normal }
+#reviewNumberExample { max-width:20em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#reviewSuggestedValues { flex-basis:100%; overflow:auto; max-height:8rem }
+#reviewSuggestedValues button { display:block; white-space:normal; overflow-wrap:anywhere; text-align:left }
+#reviewPreviewFailure mark, #reviewSuggestedValues button:hover { color:var(--accent); background:var(--side-selected) }

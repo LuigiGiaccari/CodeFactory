@@ -112,20 +112,25 @@
   for (const [id,label,aliases,setting,requirement] of settings)
     actions.push({id,label,aliases,setting,requirement,scope:"Settings",section:"Preferences",target:by("settingsToggle")});
   actions.push(
+    {id:"startAsk",label:"Switch to Ask",aliases:"mode ask question",scope:"Conversation",section:"Composer",target:by("prompt")},
+    {id:"toggleSidebar",label:"Sidebar",aliases:"sidebar navigation panel",scope:"Workspace",section:"Navigation",target:by("sideToggle")},
+    {id:"quoteMatch",label:"Quote from conversation",aliases:"quote passage reply",scope:"Conversation",section:"Composer",target:by("prompt")},
+    {id:"copyLatest",label:"Copy latest reply as Markdown",aliases:"copy reply response clipboard",scope:"Conversation",section:"Activity and context",target:by("prompt")},
+    ...["light","dark","system"].map(theme=>({id:"theme-"+theme,theme,label:theme[0].toUpperCase()+theme.slice(1)+" theme",aliases:theme+" mode appearance",scope:"Settings",section:"Preferences",target:by("settingsToggle")})),
     {id:"startPlan",label:"Switch to Plan mode",aliases:"create write new plan",scope:"Conversation",section:"Composer",target:by("prompt")},
     {id:"searchProject",label:"Search this project",aliases:"find project chats messages",scope:"Workspace",section:"Navigation",target:by("sideConversations")},
     {id:"recallPrevious",label:"Previous prompt",aliases:"recall earlier prompt history Up arrow at first line",scope:"Conversation",section:"Composer",target:by("prompt")},
     {id:"findDraft",label:"Find in current draft",aliases:"search draft prompt composer",scope:"Conversation",section:"Composer",target:by("prompt")},
     {id:"filters",label:"Manage saved filters",aliases:"saved filter rules sidebar",scope:"Conversation",section:"Navigation",target:by("sideConversations")},
     {id:"pinCurrent",label:"Pin current chat",aliases:"pin unpin conversation",scope:"Conversation",section:"Navigation",target:by("sideConversations")},
-    {id:"browseArchive",label:"Browse archived chats",aliases:"archive historical conversations",scope:"Workspace",section:"Navigation",target:by("sideConversations")},
+    {id:"browseArchive",label:"Browse archived chats",aliases:"archive unarchive restore historical conversations",scope:"Workspace",section:"Navigation",target:by("sideConversations")},
     {id:"browseProjects",label:"Projects",aliases:"project go to workspace groups",scope:"Workspace",section:"Navigation",target:by("sideConversations")},
     {id:"failedCommands",label:"Review failed commands",aliases:"errors logs command output",scope:"Conversation",section:"Activity and context",target:by("sideConversations")},
     {id:"filing",label:"Add chats to a section",aliases:"file chats move organize sections",scope:"Conversation",section:"Navigation",target:by("sideConversations")}
   );
   const actionId = action => action.id || action.target.id;
   const icons = {
-    prompt:"search", sideConversations:"conversations",
+    sideToggle:"sidebar", prompt:"search", sideConversations:"conversations",
     pinCurrent:"pin", browseArchive:"archive", filing:"layers", searchProject:"search",
     failedCommands:"terminal", browseProjects:"projects", filters:"settings",
     workspaceJump:"switch", chooseWorkspace:"folder", newProject:"projects", workspaceSchedules:"clock", sideFindFile:"search-file",
@@ -221,7 +226,23 @@
     return detail;
   };
   const failedCommands=()=>Array.from(by("chat").querySelectorAll(".work-failures"));
-  function actionName({id,label,target}) {
+  let quoteSelection;
+  const latestReply=()=>Array.from(by("chat").querySelectorAll(".reply-actions .transcript-copy")).at(-1);
+  const wantsUnpin=()=>/\bunpin\b/i.test(input.value);
+  function actionName({id,label,target,theme}) {
+    if (id==="pinCurrent" && wantsUnpin() && !currentChat().pinned) return "Already unpinned · Browse pinned chats";
+    if (id==="toggleSidebar") return by("sideToggle").getAttribute("aria-label");
+    if (theme) return label+(document.documentElement.dataset.themePreference===theme ? " · Active" : "");
+    if (id==="startAsk") return label+" · "+(by("sessions").selectedOptions[0]?.textContent || "New chat");
+    if (id==="copyLatest") {
+      const article=latestReply()?.closest("article");
+      if (article) {
+        const index=Number(article.dataset.messageIndex);
+        const turn=Array.from(by("chat").querySelectorAll('article[data-role="user"]')).filter(row=>Number(row.dataset.messageIndex)<index).length;
+        const source=by("chat").querySelector(".history-gap") || !by("earlier").hidden ? "Message "+(index+1) : "Turn "+turn;
+        return label+" · "+source+" · "+article.querySelector(".turn-body").textContent.trim().slice(0,68);
+      }
+    }
     if (id==="pinCurrent") return (currentChat().pinned ? "Unpin" : "Pin")+" current chat";
     if (id==="failedCommands") return label+" · "+failedCommands().reduce((n,node)=>n+parseInt(node.textContent,10),0);
     if (id==="searchProject") return label+" · "+(by("projectChatSearch").dataset.activeProject || "Choose a project");
@@ -328,7 +349,8 @@
     if (id==="pinCurrent" && !currentChat().toggle) return conversation;
     if (id==="browseArchive" && by("sideArchive").hidden) return "No archived chats.";
     if (id==="failedCommands" && !failedCommands().length) return "No failed commands in the loaded conversation.";
-    if (id==="startPlan" && by("mode").disabled) return "Wait for mode switching to become available.";
+    if (id==="copyLatest" && !latestReply()) return "No completed reply in this chat.";
+    if ((id==="startPlan" || id==="startAsk") && by("mode").disabled) return "Wait for mode switching to become available.";
     if (setting) {
       const control = document.querySelector(setting);
       if (!control || control.hidden || control.disabled) return requirement || "Currently unavailable.";
@@ -373,7 +395,25 @@
     const reader = by("fileReader");
     if (action.scope === "Conversation" && action.target.id !== "attachHighlighted" && !reader.contains(action.target))
       window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
-    if (action.id==="pinCurrent") { currentChat().toggle?.();return; }
+    if (action.id==="toggleSidebar") { by("sideToggle").click();return; }
+    if (action.theme) { by("theme").querySelector('[value="'+action.theme+'"]').click();return; }
+    if (action.id==="copyLatest") { latestReply()?.click();return; }
+    if (action.id==="quoteMatch") {
+      by("findInConversation").click();
+      const query=by("transcriptQuery");
+      if (quoteSelection) {
+        query.value=quoteSelection.slice(0,query.maxLength);
+        query.dispatchEvent(new Event("input"));
+      }
+      query.focus();
+      return;
+    }
+    if (action.id==="pinCurrent") {
+      const current=currentChat();
+      if (wantsUnpin() && !current.pinned) document.dispatchEvent(new CustomEvent("palette-library",{detail:"pinned"}));
+      else current.toggle?.();
+      return;
+    }
     if (action.id==="browseProjects" || action.id==="browseArchive") {
       document.dispatchEvent(new CustomEvent("palette-library",{detail:action.id==="browseArchive" ? "archive" : "projects"}));
       return;
@@ -382,8 +422,8 @@
     if (action.id==="searchProject") {
       document.dispatchEvent(new Event("search-current-project"));return;
     }
-    if (action.id==="startPlan") {
-      by("mode").value="plan";
+    if (action.id==="startPlan" || action.id==="startAsk") {
+      by("mode").value=action.id==="startAsk" ? "ask" : "plan";
       by("mode").dispatchEvent(new Event("change",{bubbles:true}));
       by("prompt").focus();return;
     }
@@ -539,6 +579,8 @@
     }
     function rank(action) {
       const label = actionName(action).toLowerCase();
+      if (action.id==="toggleSidebar" && /^(sidebar|navigation panel)$/.test(phrase)) return -1;
+      if (action.id==="copyLatest" && phrase==="copy reply") return -1;
       if (action.id==="failedCommands" && /^(errors?|logs?)$/.test(phrase)) return -1;
       if (action.id==="browseArchive" && /^archived?$/.test(phrase)) return -1;
       if (action.id==="browseProjects" && /^projects?$/.test(phrase)) return -1;
@@ -641,6 +683,8 @@
   let cursor;
   function open() {
     if (document.querySelector("dialog[open]")) return;
+    const selection=getSelection();
+    quoteSelection=by("chat").contains(selection.anchorNode) && by("chat").contains(selection.focusNode) ? selection.toString().trim() : "";
     cursor=by("prompt").selectionStart;
     commandsOnly.setAttribute("aria-pressed","false");
     input.value = "";
