@@ -554,7 +554,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
   }
   function reviewLocation() {
     if (!desktop) return;
-    const source=pathFilter.value.trim();
+    const source=pathFilter.value.trim().replace(/(:\d+:\d+)\s*[-–]\s*(\d+:\d+)$/,"$1-$2");
     const diagnostic=/^(.+?:[1-9]\d*(?::[1-9]\d*)?):?\s+(?:warning|error|fatal error|note|info)\b.*/i.exec(source);
     const raw=diagnostic?.[1]||source;
     const span=/^(.+):([1-9]\d*):([1-9]\d*)[-–]([1-9]\d*):([1-9]\d*)$/.exec(raw);
@@ -720,15 +720,27 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     const included=desktop && lastPreview && rows.filter(row=>row.input.checked && row.hunks);
     const batchCount=included && patchCount(included.map(row=>({path:row.fullPath})));
     if (desktop) {
-      const hidden=included?.filter(row=>row.label.hidden) || [];
-      visibleOnly.textContent="Preview visible ("+rows.filter(row=>row.input.checked && !row.label.hidden).length+")";
-      by("gitBatchScope").textContent=hidden.length ? includedCount(included)+" · "+
-        (hidden.length===included.length ? "all hidden by filter" : "hidden by filter · "+includedCount(hidden)) :
-        included?.some(row=>row.partial) ? includedCount(included) : "";
+      const chosen=rows.filter(row=>row.input.checked);
+      visibleOnly.textContent="Review visible "+chosen.filter(row=>!row.label.hidden).length;
+      const scope=by("gitBatchScope");
+      scope.replaceChildren();
+      if (hiddenSelected && lastPreview) for (const hidden of [false,true]) {
+        const group=chosen.filter(row=>row.label.hidden===hidden);
+        const ready=group.filter(row=>row.hunks).length;
+        const detail=document.createElement("details"), summary=document.createElement("summary");
+        summary.textContent=(hidden?"Hidden":"Visible")+" · "+group.length+" selected · "+ready+" included · "+(group.length-ready)+" deferred";
+        detail.append(summary);
+        for (const row of group) {
+          const label=document.createElement("div");
+          label.textContent=row.scope+" · "+row.fullPath+" · "+coverageOf(row);
+          detail.append(label);
+        }
+        scope.append(detail);
+      } else if (included?.some(row=>row.partial)) scope.textContent=includedCount(included);
     }
     if (!editing && desktop && lastPreview) {
-      run.textContent=hiddenSelected && !canClear ? "Review hidden selection ("+batchCount+")" :
-        "Review "+included.length+" ready "+(included.length===1 ? "patch" : "patches");
+      run.textContent="Review "+included.length+" ready "+(included.length===1 ? "patch" : "patches")+
+        (hiddenSelected?" · "+included.filter(row=>row.label.hidden).length+" hidden":"");
       run.title="Review "+batchCount;
     } else if (!editing && !desktop) run.textContent=hiddenSelected ? "Review all selected ("+selected().length+")" : "Run review";
   }
@@ -757,7 +769,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
         delete label.dataset.location;
         label.querySelector("mark")?.remove();
       }
-      row.parts.querySelectorAll(".git-location").forEach(note=>note.remove());
+      row.parts.querySelectorAll(".git-location,.git-missing-endpoint").forEach(note=>note.remove());
       for (const code of row.parts.querySelectorAll("[data-requested]")) {
         delete code.dataset.requested;
         code.textContent=code.textContent;
@@ -1053,12 +1065,22 @@ function gitReviewControls(by,post,appendFinding,desktop) {
         tools.className="git-reader-tools";
         count.setAttribute("role","status");
         const lines=Array.from(patch.children);
+        const interval=document.createElement("select");
+        interval.setAttribute("aria-label","Patch search range");
+        interval.add(new Option("Whole patch","all"));
+        const requestedRows=lines.filter(node=>node.dataset.requested);
+        if (requestedRows.length) {
+          const missing=spans.reduce((sum,s)=>sum+s.last-s.first+1,0)-requestedRows.length;
+          interval.add(new Option("Requested text"+(missing?" · "+missing+" line"+(missing===1?"":"s")+" outside patch":""),"requested"));
+          interval.value="requested";
+          interval.onchange=find;
+        }
         let hits=[], active=0, outgoing=false, hiddenHits=0;
         const hiddenLabel=()=>hiddenHits?" · "+hiddenHits+" hidden":"";
         function showAllLines() {
           for (const node of lines) {
             node.hidden=false;
-            if (node.firstElementChild) node.textContent=node.textContent;
+            if (node.hasAttribute("data-old") && node.firstElementChild) node.textContent=node.textContent;
           }
         }
         function move(step) {
@@ -1089,7 +1111,9 @@ function gitReviewControls(by,post,appendFinding,desktop) {
             const source=node.textContent;
             let from=0;
             const content=document.createDocumentFragment();
+            if (interval.value==="requested" && !node.dataset.requested) continue;
             for (const {index:i} of source.matchAll(pattern)) {
+              if (interval.value==="requested" && (i<Number(node.dataset.start||1) || i+term.length>Number(node.dataset.end||source.length))) continue;
               if (node.hidden) {hiddenHits++;continue;}
               if (hits.length>=10000) break;
               const mark=document.createElement("mark");
@@ -1132,6 +1156,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
           }
         });
         findBar.append(search,scope,count);
+        if (requestedRows.length) findBar.append(interval);
         function toggleOption(label) {
           const button=action(findBar,label,()=>{
             button.setAttribute("aria-pressed",String(button.getAttribute("aria-pressed")!=="true"));
@@ -1216,6 +1241,8 @@ function gitReviewControls(by,post,appendFinding,desktop) {
               const from=n===requestedLocation.line ? Number(column) : 1;
               const to=endColumn ? (n===requestedLocation.last ? Number(endColumn) : line.length) : from;
               const end=Math.min(to+1,line.replace(/[\r\n]+$/,"").length);
+              code.dataset.start=from;
+              code.dataset.end=end;
               if (from<end) {
                 const mark=document.createElement("mark");
                 mark.textContent=line.slice(from,end);
@@ -1227,6 +1254,25 @@ function gitReviewControls(by,post,appendFinding,desktop) {
         }
       }
       patch.append(fragment);
+      if (requestedLocation?.id===item.id && requestedLocation.endColumn) {
+        const marked=patch.querySelectorAll("[data-requested]");
+        for (const [n,col] of [[line,requestedLocation.column],[last,requestedLocation.endColumn]]) {
+          if (!marked.length || patch.querySelector('[data-current="'+n+'"]')) continue;
+          const missing=document.createElement("button");
+          missing.type="button";
+          missing.className="git-missing-endpoint";
+          missing.textContent="Outside patch · Inspect "+item.scope+" "+n+":"+col;
+          missing.onclick=()=>{
+            if (large) large.restore();
+            pathFilter.value=requestedLocation.path+":"+n+":"+col;
+            const target=reviewLocation();
+            requestedLocation={...target,id:item.id,line:n,last:n,value:pathFilter.value};
+            preview(selected());
+          };
+          if (n===line) marked[0].before(missing);
+          else marked[marked.length-1].after(missing);
+        }
+      }
     }
     full.textContent="Full patch";
     full.setAttribute("aria-expanded","false");
@@ -1367,7 +1413,28 @@ function gitReviewControls(by,post,appendFinding,desktop) {
                 if (patch.hidden) full.click();
                 patch.querySelector('[data-current="'+n+'"]')?.scrollIntoView({block:"center"});
               });
-              else if (item.location && n>item.location.total) hint.append(" · "+n+" past line "+item.location.total);
+              else if (item.location && n>item.location.total) {
+                hint.append(" · "+n+" past line "+item.location.total+" ");
+                const correction=document.createElement("input");
+                correction.type="number";correction.min=1;correction.max=item.location.total;
+                correction.setAttribute("aria-label","Correct line "+n);
+                correction.placeholder=n;
+                hint.append(correction);
+                const revise=value=>{
+                  const entries=spans.flatMap(({first,last})=>n<first || n>last ? [[first,last]] :
+                    [[first,n-1],...(value?[[value,value]]:[]),[n+1,last]].filter(([a,b])=>a<=b));
+                  pathFilter.value=target.path+":"+entries.map(([a,b])=>a===b?a:a+"-"+b).join(",");
+                  const next=reviewLocation();
+                  if (!next) {pathFilter.value=target.value;return;}
+                  requestedLocation={...next,id:item.id,line:next.spans[0].first,last:next.spans.at(-1).last,value:pathFilter.value};
+                  preview(selected());
+                };
+                show("Replace "+n,()=>{
+                  correction.required=true;
+                  if (correction.reportValidity()) revise(correction.valueAsNumber);
+                });
+                show("Remove "+n,()=>revise());
+              }
               else show(n+" outside patch",()=>inspect(n));
             }
             if (span.last-span.first>=32) hint.append(" · First 32 shown");
@@ -1907,6 +1974,11 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       by("gitReviewSubsetText").textContent=m.error || (changed ? "Changes detected. Refresh before replacing your selection." :
         "Visible preview · "+patchCount(m.files.filter(item=>item.selected))+" · "+m.coverage.hunks+(m.coverage.hunks===1 ? " hunk · " : " hunks · ")+
         (m.selected-m.coverage.reviewed)+" deferred · ~"+m.tokens.toLocaleString()+" input tokens. Selection unchanged.");
+      if (!m.error && !changed) for (const file of m.files.filter(file=>file.selected)) {
+        const line=document.createElement("div");
+        line.textContent=file.scope+" · "+file.path+(file.hunks?"":" · deferred");
+        by("gitReviewSubsetText").append(line);
+      }
       return;
     }
     if (m.type==="gitReviewPreviewResult" && dialog.open && m.ticket===ticket) {
@@ -2142,7 +2214,8 @@ function inferenceHistory(by,desktop) {
     action.setAttribute("aria-pressed",String(marked.has(call?.index)));
     action.textContent=marked.has(call?.index) ? "Unmark #"+call.index : "Mark for export";
     by("exportMarksCount").hidden=!marked.size;
-    by("exportMarksCount").textContent=marked.size+" marked ✓";
+    const hidden=[...marked.values()].filter(outsideFilter).length;
+    by("exportMarksCount").textContent=marked.size+" marked · "+(marked.size-hidden)+" matching · "+hidden+" outside filter";
     action.title="Add or remove this call from the set available under Export calls";
     action.onclick=()=>{
       clearedMarks=undefined;
@@ -2775,7 +2848,9 @@ function inferenceHistory(by,desktop) {
   };
   return {
     location(key) { if (key!==activeKey) {baseline=undefined;folded=false;marked.clear();clearedMarks=successPair=undefined;} activeKey=key; },
-    markedIds() { return [...marked.keys()].sort((a,b)=>a-b); },
+    markedIds(matching=false) {
+      return [...marked.values()].filter(call=>!matching || !outsideFilter(call)).map(call=>call.index).sort((a,b)=>a-b);
+    },
     hiddenMarks() { return [...marked.values()].filter(outsideFilter).length; },
     markedCalls() { return [...marked.values()].sort((a,b)=>a.index-b.index).map(call=>({id:call.index,
       label:"#"+call.index+" · "+(call.model || "Unattributed")+" · "+call.status+" · "+duration(call.durationMs)+
@@ -3038,6 +3113,10 @@ function inferenceHistory(by,desktop) {
         showDestination(reveal.textContent==="Show temporarily");
         if (source) {
           priorJump.comparison={baseline,folded,showTokenDetails,showMissing,showPercentage};
+          if (baseline && baseline.index!==source.index) {
+            priorJump.label="Restore #"+baseline.index+" vs #"+source.index;
+            by("returnToCalls").textContent=priorJump.label;
+          }
           baseline=source;
           folded=false;
         }
@@ -3057,7 +3136,7 @@ function inferenceHistory(by,desktop) {
       if (source) {
         reveal.onclick();
         successPair=[source.index,call.index];
-        note.textContent="Next success on "+source.model+" after #"+source.index+" · May be a different request.";
+        note.textContent="Temporary comparison · Next success on "+source.model+" after #"+source.index+" · May be a different request.";
         by("callComparison").scrollIntoView({block:"nearest"});
       } else if ((swapping && outsideFilter(call)) || (!blocked.length && !order.value && !selector.value && !failedOnly)) reveal.onclick();
       else if (!blocked.length && !order.value) {
@@ -3251,7 +3330,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     const kind=saved?.kind || "matching";
     const index=history.selectedCall(), pinned=history.baselineIndex();
     const pair=pinned && index && index!==pinned;
-    const unavailable=kind==="marked" ? !history.markedIds().length : kind!=="matching" && (!index || index!==saved.index ||
+    const unavailable=kind==="marked" || kind==="intersection" ? !history.markedIds(kind==="intersection").length : kind!=="matching" && (!index || index!==saved.index ||
       kind==="compared" && (!pair || pinned!==saved.pinned));
     return {kind,index,pinned,pair,unavailable};
   }
@@ -3281,13 +3360,22 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     const {kind,index,pinned,pair,unavailable}=exportRows();
     by("matchingCallCount").textContent=" ("+count.toLocaleString()+")";
     by("singleCallName").textContent="Current call"+(index ? " #"+index+" (1)" : "");
+    const pending=by("pendingCallExport"), reveal=by("revealCall"), input=by("callNumber");
+    pending.hidden=reveal.hidden || input.valueAsNumber===index || by("findCall").hidden;
+    if (!pending.hidden) {
+      pending.querySelector("span").textContent=by("callNotice").textContent+(index ? " Selected #"+index+"." : "");
+      by("exportShowCall").textContent="Show #"+input.value+" temporarily";
+    }
     by("comparedCallName").textContent="Compared calls"+(pair ? " (2) #"+pinned+" and #"+index :
       !pinned ? " · Pin a call first" : " · Select a different call");
     by("exportCallScope").hidden=kind!=="matching" || unavailable;
-    for (const choice of ["matching","single","compared","marked"]) by(choice+"CallExport").checked=!unavailable && kind===choice;
+    for (const choice of ["matching","single","compared","marked","intersection"]) by(choice+"CallExport").checked=!unavailable && kind===choice;
     by("singleCallExport").disabled=!index;
     by("comparedCallExport").disabled=!pair;
-    const marked=history.markedIds(), hidden=history.hiddenMarks();
+    const marked=history.markedIds(), hidden=history.hiddenMarks(), intersection=history.markedIds(true);
+    by("intersectionCallLabel").hidden=!marked.length;
+    by("intersectionCallExport").disabled=!intersection.length;
+    by("intersectionCallName").textContent="Marked and matching · "+intersection.length;
     by("markedCallLabel").hidden=by("clearMarkedCalls").hidden=by("reviewMarkedCalls").hidden=!marked.length;
     by("undoClearMarks").hidden=!history.canUndoClear();
     by("undoClearMarks").textContent=history.lastRemoved() ? "Undo remove #"+history.lastRemoved() : "Undo clear marks";
@@ -3304,10 +3392,11 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
       return row;
     }));
     by("markedCallName").textContent="Marked calls · "+marked.length+(hidden ? " ("+hidden+" outside filter)" : "");
-    const n=kind==="single" ? 1 : kind==="compared" ? 2 : kind==="marked" ? marked.length : count;
+    const ids=kind==="intersection" ? intersection : kind==="marked" ? marked : null;
+    const n=kind==="single" ? 1 : kind==="compared" ? 2 : ids ? ids.length : count;
     const rows=n.toLocaleString()+(n===1 ? " row" : " rows");
     by("exportCallRows").textContent=unavailable ? "Selection changed. Choose which rows to save." :
-      rows+" · "+(kind==="marked" ? "#"+marked.slice(0,8).join(", #")+(marked.length>8 ? "…" : "") :
+      rows+" · "+(ids ? "#"+ids.slice(0,8).join(", #")+(ids.length>8 ? "…" : "") :
         kind==="single" ? history.exportLabel(false) : kind==="compared" ?
         history.exportLabel(true)+" → "+history.exportLabel(false) : ["All matching pages",
           by("inferenceModel").value && by("inferenceModel").selectedOptions?.[0]?.textContent,
@@ -3317,13 +3406,13 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
       const action=by(id);
       action.disabled=!!unavailable;
       action.textContent="Save "+label;
-      action.setAttribute("aria-label","Save "+(kind==="single" ? "selected call" : kind+" calls")+" as "+label);
+      action.setAttribute("aria-label","Save "+(kind==="single" ? "selected call" : kind==="intersection" ? "marked and matching calls" : kind+" calls")+" as "+label);
     }
     by("exportCallStatus").textContent="";
   }
   if (desktop) {
     const toggle=by("exportCalls"), options=by("exportCallOptions");
-    for (const choice of ["matching","single","compared","marked"]) by(choice+"CallExport").onchange=()=>{
+    for (const choice of ["matching","single","compared","marked","intersection"]) by(choice+"CallExport").onchange=()=>{
       exportScopes.set(exportKey,{kind:choice,index:history.selectedCall(),pinned:history.baselineIndex()});
       if (exportScopes.size>100) exportScopes.delete(exportScopes.keys().next().value);
       describeExport();
@@ -3338,9 +3427,19 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
       describeExport();
       by("markedCallExport").focus();
     };
+    by("exportShowCall").onclick=()=>{
+      by("closeCallExport").click();
+      if (!by("revealCall").hidden) by("revealCall").click();
+    };
+    by("exportMarksCount").onclick=()=>{
+      if (!options.hasAttribute("data-inline") && !options.matches(":popover-open")) toggle.click();
+      const review=by("reviewMarkedCalls");
+      review.open=true;
+      review.querySelector("summary").focus();
+    };
     toggle.onclick=describeExport;
     toggle.popoverTargetElement=options;
-    options.ontoggle=()=>toggle.setAttribute("aria-expanded",String(options.matches(":popover-open")));
+    options.ontoggle=()=>toggle.setAttribute("aria-expanded",String(options.matches(":popover-open") || options.hasAttribute("data-inline")));
     for (const [id,format] of [["exportCallsCsv","csv"],["exportCallsMarkdown","md"]]) {
       by(id).onclick=()=>{
         if (!loaded || !conversationKey) return;
@@ -3348,7 +3447,8 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
         const {kind,index,pinned,unavailable}=exportRows();
         if (unavailable || pending) { describeExport(); return; }
         post("exportInferenceCalls",{conversationKey,format,...(kind==="single" ? {callIndex:index} :
-          kind==="compared" ? {comparedCalls:[pinned,index]} : kind==="marked" ? {markedCalls:history.markedIds()} : history.filter())});
+          kind==="compared" ? {comparedCalls:[pinned,index]} : (kind==="marked" || kind==="intersection") ?
+            {markedCalls:history.markedIds(kind==="intersection")} : history.filter())});
       };
     }
   }

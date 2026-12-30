@@ -176,7 +176,7 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
     assert.ok(dimensions,selection);
     await page.locator("#annotationComment").fill("The tooltip covers this label.");
     await page.locator("#stageAnnotation").click();
-    await page.getByRole("button",{name:"Preview Preview region.png",exact:true}).click();
+    await page.getByRole("button",{name:"Preview PRIVATE_PAGE_TITLE.png",exact:true}).click();
     await page.waitForFunction(([width,height])=>{
       const crop=document.querySelector("#attachmentImage");
       return crop.complete && crop.naturalWidth===width && crop.naturalHeight===height;

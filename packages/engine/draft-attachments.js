@@ -93,7 +93,12 @@ export function draftAttachmentStore(home) {
         const limit = kind === "image" ? Math.min(4*1024*1024,8*1024*1024-imageBytes) : 64*1024;
         const bytes = await boundedRead(path.join(dir,id),limit);
         if (digest(bytes) !== entry.digest) throw Error("Draft snapshot changed.");
-        if (kind === "image") { item = reviewImage(name,bytes,entry.caption); imageBytes += bytes.length; }
+        if (kind === "image") {
+          item = reviewImage(name,bytes,entry.caption);
+          if (item.caption && typeof entry.captureLabel==="string" && /^[^\\/?#\p{Cc}]{1,60}\.png$/u.test(entry.captureLabel))
+            item.captureLabel=entry.captureLabel;
+          imageBytes += bytes.length;
+        }
         else {
           const text = new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes);
           item = kind === "selection" ? selection(name,startLine,endLine,text) : {kind,name,text};
@@ -151,7 +156,10 @@ export function draftAttachmentStore(home) {
         const kind = item.originalKind || item.kind || "text";
         const entry = {id,kind,name,startLine,endLine,digest:item.digest,sourcePath:item.sourcePath,
           sourceRange:item.sourceRange,excerptParts:item.excerptParts,excerptSource:item.excerptSource,sourceDiff:item.sourceDiff,keptRevision:item.keptRevision};
-        if (kind === "image" && item.caption) entry.caption = item.caption;
+        if (kind === "image" && item.caption) {
+          entry.caption = item.caption;
+          if (item.captureLabel) entry.captureLabel=item.captureLabel;
+        }
         if (item.kind !== "missing") {
           const bytes = kind === "image" ? item.bytes : Buffer.from(item.text);
           entry.digest = digest(bytes);

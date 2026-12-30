@@ -43,6 +43,43 @@ test("search keeps numeric terms distinct, budgets both speakers and indexes eac
     [[0,"stderr",0,2],[0,"stdout",2,1],[1,"stderr",3,1]]);
 });
 
+test("quoted numbers in a row, alternatives and numbered turn ranking retain their scopes",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-search-phrases-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"project"),home=path.join(tmp,"data");
+  await fs.mkdir(workspace);
+  await withSession(home,workspace,undefined,async(session,root,save)=>{
+    session.messages=[2,3,4,12,20].flatMap(number=>[
+      {role:"user",content:"Check sensor "+number},
+      {role:"assistant",content:"Confirm the last calibration date."}
+    ]);
+    session.messages.push({role:"user",content:"List stations"},{role:"assistant",content:"Station data"});
+    await save();
+  });
+  const replyBlocks=(text,rows)=>{
+    if (text!=="Station data") return [text];
+    rows.push(1,1,2,2);
+    return ["Harbor","Pier 1","Harbor","Pier 13"];
+  };
+  const search=async(query,options={matchIn:"turn"})=>(await searchSessions(home,workspace,query,undefined,{
+    ...options,replyBlocks
+  })).groups.flatMap(group=>group.matches);
+  const hits=await search('sensor 2 "last calibration"');
+  assert.equal(hits.length,3);
+  assert.deepEqual(hits.filter(hit=>hit.snippet.exactPhrase).map(hit=>hit.index),[0]);
+  const alternatives=await search('"sensor 2" OR "sensor 3" OR "sensor 4"');
+  assert.deepEqual(alternatives.map(hit=>hit.index).sort(),[0,2,4]);
+  const query='Harbor "Pier 1"',options={sameRow:true,allWords:true};
+  const [single]=await search('"Pier 1"',options);
+  assert.equal(single.snippet.match,"Pier 1");
+  assert.equal(single.snippet.occurrences,undefined);
+  const [exact]=await search(query,options);
+  assert.equal(exact.snippet.occurrences,undefined);
+  assert.match(exact.snippet.suffix,/Pier 1\b/);
+  const [prefix]=await search(query,{...options,numberPrefixes:true});
+  assert.equal(prefix.snippet.occurrences,2);
+});
+
 test("review previews read only the current result and its first failed command",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-review-preview-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
@@ -118,6 +155,13 @@ test("original exchanges use journal positions across parts and omit attachments
   assert.deepEqual((await promptHistory(home,manifest,undefined,"answer FIRST",true,true)).replySnippets,["","","First answer"]);
   const across=async query=>(await promptHistory(home,manifest,undefined,query,true,true,true)).replySnippets;
   assert.deepEqual(await across("question first"),["","","First answer"]);
+  const split=await promptHistory(home,manifest,undefined,"question answer",true,true);
+  assert.equal(split.splitMatches,2);
+  assert.deepEqual(split.replySnippets,["","",""],"Split hits require opting in");
+  for (const term of ["question private","third first","question work"]) {
+    const miss=await promptHistory(home,manifest,undefined,term,true,true);
+    assert.equal(miss.splitMatches,undefined,"Never count hidden material or another exchange");
+  }
   assert.deepEqual(await across("question third first"),["","",""]);
   assert.deepEqual(await across("question private"),["","",""]);
   assert.deepEqual(await across("question work"),["","",""]);

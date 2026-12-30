@@ -445,6 +445,11 @@ body > header {
 }
 #gitBatchScope { flex-basis:100%; text-align:right; font:500 var(--type-meta) var(--ui); color:var(--text); font-variant-numeric:tabular-nums }
 #gitBatchScope:empty { display:none }
+#gitBatchScope details { display:inline-block; vertical-align:top; text-align:left; margin-left:12px; max-height:15vh; overflow:auto }
+#gitBatchScope summary { color:var(--accent); cursor:pointer }
+.git-location input[type=number] { width:6em }
+#gitReviewSubsetText { max-height:15vh; overflow:auto }
+#gitReviewVisible { color:var(--accent); border:1px solid currentColor }
 #gitReviewConfirmText details { max-height:20dvh; overflow:auto; overflow-wrap:anywhere; margin-block:5px }
 #gitReviewConfirmText summary { cursor:pointer; color:var(--accent) }
 @media (max-height:720px), (max-width:680px) {
@@ -1552,6 +1557,10 @@ body:has(#status > .resume-confirmation) #conversationTitle { color:var(--accent
 #mentionDecisions { max-height:8rem; overflow:auto }
 #mentionDecisions label,.snapshot-toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-block:5px; overflow-wrap:anywhere }
 #mentionDecisions select { margin-left:auto }
+#mentionReadOnly { max-width:min(90vw,50rem) }
+#mentionReadOnly pre { max-height:56vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere }
+#mentionIndependent { max-height:6rem; overflow:auto; font-size:var(--type-meta) }
+#mentionIndependent button, #mentionDecisions button { padding:2px 6px; margin-inline-start:.35em; color:var(--accent); overflow-wrap:anywhere }
 #mentionReceipt>div { max-height:8rem; overflow:auto }
 #mentionReceipt>div>div { display:flex; align-items:center; justify-content:space-between; padding-block:2px; gap:.5rem }
 #mentionReceipt button { flex-shrink:0 }
@@ -1912,6 +1921,13 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
 #callComparison .comparison-direction { display:block; font:500 var(--type-meta) var(--ui); color:var(--secondary); font-variant-numeric:tabular-nums }
 #callComparison .call-actions [aria-pressed=true] { background:var(--side-selected) }
 #callComparison .relative { display:block; font-size:var(--type-meta); color:var(--secondary) }
+#callNavigation .call-stepper, #callNavigation .call-match-scope { display:inline-flex; gap:5px; align-items:center; max-width:100% }
+#callNavigation .call-match-scope { flex-wrap:wrap }
+#callNavigation #exportMarksCount { color:var(--accent); background:transparent; border-color:transparent }
+@media (max-width:760px) {
+  #callNavigation .call-match-scope { flex-basis:100% }
+}
+#pendingCallExport { color:var(--accent); padding-block:4px }
 #callNavigation label { display:flex; align-items:center; gap:6px; font-weight:600 }
 #callNavigation #callNumber { appearance:textfield; width:6.5ch; padding:3px; min-height:26px; margin:0;
   background:var(--field); color:var(--text); border:1px solid var(--side-edge); border-radius:5px;
@@ -2798,7 +2814,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   #modelDialog #modelFilters .model-price-filters { padding-inline-end:6px }
 }
 @media (forced-colors:active) { #toolPlacement label:has(:checked) { border:2px solid Highlight } }
-.theme-choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+.theme-choices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px }
 .theme-choices label { position:relative; display:grid; gap:0; cursor:pointer; padding:4px; background:var(--field); border:1px solid var(--side-edge); border-radius:8px }
 .theme-choices label:hover { border-color:var(--secondary) }
 .theme-choices label:has(:checked) { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent) }
@@ -2807,6 +2823,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 .theme-caption { display:flex; align-items:center; justify-content:space-between; padding:7px 5px 3px; font:500 var(--type-control) var(--ui) }
 .theme-choices :checked ~ .theme-caption::after { content:""; width:5px; height:9px; margin-right:3px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); color:var(--accent) }
 .theme-preview { display:grid; grid-template-columns:23% 1fr; position:relative; overflow:hidden; height:70px; border-radius:4px; background:light-dark(#fbfcfc,#181d21); border:1px solid light-dark(#d6dfe0,#374047) }
+.theme-preview[data-theme="system"] { color-scheme:light dark }
 .theme-preview[data-theme="dark"] { color-scheme:dark }
 .theme-preview[data-theme="light"] { color-scheme:light }
 .theme-preview::before { content:""; position:absolute; inset:0; border-radius:inherit; border:1px solid light-dark(#202c3120,#ffffff20) }
@@ -3114,7 +3131,10 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #bookmarksDialog #passageSummary { flex:1; min-width:0 }
 #bookmarksDialog:has(#passageReview:not([hidden])) #bookmarkNotice { display:none }
 #passageEdit { max-width:min(100%,18em) }
-#passageDestination { white-space:pre-wrap; overflow-wrap:anywhere; max-height:3em; overflow:auto; color:var(--secondary) }
+#passageReview pre strong[data-hint]::after {
+  content:attr(data-hint); color:var(--secondary); font-weight:400;
+}
+#passageDestination { flex:1; white-space:pre-wrap; overflow-wrap:anywhere; max-height:3em; overflow:auto; color:var(--secondary) }
 #passageDestination strong { color:var(--accent) }
 #passageReview pre span { cursor:pointer }
 #passageReview pre .passage-block {
@@ -3191,7 +3211,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #historyCount, .history-actions span { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #historyMatches { overflow:auto; min-height:0; max-height:round(down,34vh,2.25rem) }
 #historyMatches:not(:empty) { min-height:2.25rem }
-#historyMatches .history-caption { padding:7px 10px; color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
+#historyMatches .history-caption { position:sticky; top:0; z-index:1; background:var(--field); padding:7px 10px; color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
 #historyPreview strong { font-weight:700; font-variant-numeric:tabular-nums }
 #historyMatches [role=option] { display:flex; align-items:center; gap:10px; cursor:pointer; padding:.375rem 9px; line-height:1.5rem; border-radius:5px; border-left:3px solid transparent }
 #historyMatches [role=option]:hover { background:var(--field) }
@@ -3689,3 +3709,53 @@ body > header #workspaceMenuToggle { font-size:.8125rem }
 #toolsMenu #moreTools:not([hidden]) { flex:none; display:flex; gap:5px }
 #toolsMenu #moreTools button { display:flex; justify-content:center; flex:1; color:var(--accent); padding:4px }
 #toolsMenu #moreTools button:hover { background:var(--side-selected) }
+#reportForm .report-footer {flex-wrap:wrap}
+#reportForm :is(#reportHiddenSelection,#reportSavedLink):not([hidden]) {font-size:.88em;color:var(--accent);padding:3px 6px;max-width:100%;white-space:normal}
+#reportForm .report-expand {font-size:.88em;padding:1px 5px;margin-inline:6px}
+#reportForm #reportPicks label:has([aria-expanded=true]) {white-space:pre-wrap}
+#mailSwitch {max-width:min(90vw,34rem);overflow:auto;padding:16px}
+#mailSwitch p {max-height:21vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+#mailDialog #newMail[aria-expanded=false] {max-width:100%;overflow-wrap:anywhere;white-space:normal}
+#mailDraftItems [aria-current=true] {border-color:var(--accent)}
+#planComparison .tools {display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#planComparison #planJump {width:auto;max-width:100%}
+#planComparison [hidden] {display:none}
+#memorySettings:not([open]) .memory-focus {display:none}
+.memory-focus {color:var(--accent);font-size:.91em}
+#memoryRecovery {max-width:100%}
+#memoryLeave .memory-result {display:block;white-space:pre-wrap;margin-block-start:.4em;font-weight:400}
+#memoryLeave #memoryDiscardAll {order:4; margin-inline-start:auto;border-style:dashed}
+#memoryConfirmDiscard {padding:16px;max-width:min(90vw,28rem)}
+#jobDirectoryLabel.folder-error,#jobArgumentWarning {color:var(--review-error);font-weight:600}
+#jobSaved {max-width:min(100%,26rem)}
+#jobRepeated label {display:block;overflow-wrap:anywhere}
+#jobRepeated select {max-width:100%;width:auto}
+#jobArgs .job-pair:not([hidden]) {display:flex;gap:.3em}
+#jobArgs .job-pair button {font-size:.86em;min-height:1.75em;padding:1px 5px}
+#jobForgetDialog {padding:16px}
+#restartSelected {margin:8px 0;padding:8px 12px;border-inline-start:3px solid var(--accent);background:var(--side);overflow-wrap:anywhere;max-height:12rem;overflow:auto}
+#restartSelected summary {cursor:pointer}
+#restartSelected p {white-space:pre-wrap}
+#restartNumberLabel input {width:auto}
+#restartNumberLabel[hidden],#restartSelected[hidden] {display:none}
+#permissionSummary {white-space:pre-line}
+#actPermissionsDialog[data-review] #permissionReview > div > button.apply-permission-group {display:inline-flex;color:var(--accent)}
+#actPermissionsDialog:not([data-review]) .apply-permission-group {display:none}
+#modelUnknown {max-height:6rem;overflow:auto;overflow-wrap:anywhere;font-size:var(--type-meta)}
+#modelUnknown summary {cursor:pointer;color:var(--accent)}
+#modelUnknown[hidden] {display:none}
+#routerStatus button { display:block; margin-top:4px; white-space:normal; text-align:left }
+@media (max-height:600px) {
+  #routerDialog #routerUnsaved { font-size:0 }
+  #routerUnsaved::before { content:attr(data-compact); font-size:var(--type-meta) }
+  #routerDialog #routerOrder { min-height:140px; max-height:35dvh }
+  #routerOrder .router-row { padding-block:3px }
+  #routerOrder .router-model small { display:none }
+  #routerEditor #routerPool { margin-block:2px }
+}
+#mcpDecision { max-width:min(26rem,92vw); overflow-wrap:anywhere }
+#mcpAssembled { grid-column:1/-1 }
+#mcpAssembled pre { white-space:pre-wrap; overflow-wrap:anywhere }
+#mcpList summary,#mcpAssembled summary { cursor:pointer; color:var(--accent); font-size:var(--type-meta) }
+#mcpList details p { margin:4px 0; overflow-wrap:anywhere }
+#mcpArgs button { padding:3px 7px; font-size:var(--type-meta) }

@@ -66,6 +66,12 @@ test("attachment choices restore one or all original snapshots after switching d
   await panel.handle(undo,root);
   assert.deepEqual(ids(),[east,west,log]);
   assert.deepEqual(panel.values().map(item=>item.text),["Gauge 0","Gauge 1","Gauge 2"]);
+  // A fresh snapshot of west supersedes only that part of the receipt.
+  await panel.handle(drop,root);
+  await panel.addFiles([files[1]]);
+  await panel.handle(undo,root);
+  assert.deepEqual(panel.values().map(item=>item.text),["Gauge 0","Gauge 2","Changed on disk"]);
+  assert.ok(!ids().includes(west),"Do not revive the older file alongside the new one");
 });
 
 test("batch estimates use the serialized headings and escapes, stale tickets cannot read new files",async t=>{

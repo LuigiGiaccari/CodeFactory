@@ -311,8 +311,9 @@ export async function promptHistory(home,manifest,before,replyQuery,wholeWord=fa
   const words=allWords ? [...new Set(term.split(/\s+/))] : [term];
   const patterns=wholeWord ? words.map(value=>new RegExp("(?<!"+word+")"+value.replace(/[.*+?^\$\{\}()|[\]\\]/g,"\\$&")+"(?!"+word+")","iu")) : undefined;
   const replySnippets=[];
+  let splitMatches=0;
   const page=async cursor=>{
-    return {prompts,messageIndexes,before:cursor,...(term && {replyQuery,replySnippets,replyBefore:before,...(across && {across}),...(wholeWord && {wholeWord}),...(allWords && {allWords})}),
+    return {prompts,messageIndexes,before:cursor,...(term && {replyQuery,replySnippets,replyBefore:before,...(splitMatches && {splitMatches}),...(across && {across}),...(wholeWord && {wholeWord}),...(allWords && {allWords})}),
       promptNumbers:await journalTurns(home,manifest,messageIndexes)};
   };
   let length=0, cursor, reply="";
@@ -330,15 +331,27 @@ export async function promptHistory(home,manifest,before,replyQuery,wholeWord=fa
       const lower=!wholeWord && reply.toLowerCase();
       const positions=patterns ? patterns.map(pattern=>reply.search(pattern)) : words.map(word=>lower.indexOf(word));
       let at=Math.min(...positions);
-      if (at<0 && across && allWords) {
+      if (at<0 && allWords && words.length>1) {
         const prompt=text.toLowerCase();
         if (positions.every((p,i)=>p>=0 || (patterns ? patterns[i].test(text) : prompt.includes(words[i])))) {
           const hits=positions.filter(p=>p>=0);
-          if (hits.length) at=Math.min(...hits);
+          if (hits.length) {
+            if (across) at=Math.min(...hits);
+            else splitMatches++;
+          }
         }
       }
       const prefix=at>32 ? reply.slice(at-32,at).replace(/^\S*\s+/,"") : at>0 ? reply.slice(0,at) : "";
-      replySnippets.push(at<0 ? "" : prefix+reply.slice(at,at+term.length+160));
+      let snippet=at<0 ? "" : prefix+reply.slice(at,at+term.length+160);
+      if (at>=0 && allWords) {
+        let end=at+term.length+160;
+        for (const pos of positions.filter(pos=>pos>=end).sort((a,b)=>a-b)) {
+          if (pos<end) continue;
+          snippet+=" … "+reply.slice(Math.max(end,pos-24),pos+term.length+32);
+          end=pos+term.length+32;
+        }
+      }
+      replySnippets.push(snippet);
       reply="";
     }
     prompts.push(text);

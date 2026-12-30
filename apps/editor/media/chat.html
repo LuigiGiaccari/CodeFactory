@@ -289,7 +289,7 @@
           <button type="button" id="mcpKeepCommand">Keep as typed</button>
         </div>
       </div>
-      <div class="mcp-group"><h3>Arguments</h3><div id="mcpArgs"></div><button id="mcpAddArg" type="button">Add argument</button></div>
+      <div class="mcp-group"><h3>Arguments</h3><div id="mcpArgs"></div><details id="mcpAssembled" hidden><summary>Inspect argument order</summary><pre></pre></details><button id="mcpAddArg" type="button">Add argument</button></div>
       <label>Timeout (seconds)<input id="mcpTimeout" type="number" min=".001" max="300" step=".001" required></label>
       <div class="mcp-group"><h3>Environment variables</h3><div id="mcpEnv"></div><button id="mcpAddEnv" type="button">Add variable</button></div>
       <label class="mcp-enabled"><input id="mcpEnabled" type="checkbox"> Enabled</label>
@@ -298,6 +298,13 @@
   <p id="mcpStatus" role="status"></p><button id="mcpReload" type="button" hidden>Reload</button>
   </div>
   <div class="tools mcp-form-actions"><button id="mcpCancel" type="button">Cancel</button><button id="mcpSave" type="submit" form="mcpForm">Save server</button></div>
+</dialog>
+<dialog id="mcpDecision" aria-labelledby="mcpDecisionTitle" aria-describedby="mcpDecisionReason">
+  <h2 id="mcpDecisionTitle"></h2>
+  <p id="mcpDecisionReason"></p>
+  <form method="dialog" class="tools">
+    <button value="cancel" autofocus>Cancel</button><button id="mcpConfirm" value="confirm"></button>
+  </form>
 </dialog>
 <dialog id="routerDialog" aria-labelledby="routerHeading">
   <div class="decision-heading"><h2 id="routerHeading">Router settings</h2></div>
@@ -321,6 +328,7 @@
       </div>
     </div>
     <button id="routerResetOrder" type="button" hidden>Copy default ranking into custom order</button>
+    <button id="routerUndoReset" type="button" hidden>Undo default ranking</button>
     <button id="routerAutomatic" type="button" hidden>Restore automatic</button>
     <small id="routerModeHint" hidden>Automatic follows the profile as models become eligible. A custom ranking keeps the models you choose.</small>
     <button id="routerUndoRemove" type="button" hidden>Undo removal</button>
@@ -395,12 +403,16 @@
   <div class="decision-body"><p>Restart opens a new conversation with the selected message as its draft. Summarize through the selected turn to keep later messages in the current conversation’s model context.</p><label>Find a message <input id="restartQuery" type="search" placeholder="Turn number or text"></label>
 <label>Search in <select id="restartScope"><option value="both">Questions and replies</option><option value="ask">Questions</option><option value="reply">Replies</option></select></label>
   <div class="tools" id="restartSearchActions" hidden>
+      <label hidden id="restartNumberLabel"><input type="checkbox" id="restartNumber"> Exact numbers</label>
       <span id="restartResults" aria-live="polite"></span>
       <button type="button" id="restartPrevious">Previous</button><button type="button" id="restartForward">Next</button>
       <button type="button" id="restartUse"></button><button type="button" id="restartBoth">Search both</button>
       <button type="button" id="restartClear">Clear search</button>
     </div>
     <label>Earlier message <select id="restartTurn" autofocus></select></label>
+  <div id="restartSelected" hidden><strong id="restartSelectedCount"></strong>
+    <details id="restartInspect"><summary id="restartInspectTitle"></summary><p id="restartCurrentText"></p></details>
+    <span id="restartRetained"></span></div>
   <div id="restartContext"><strong id="restartBoundary"></strong><p id="restartQuestion"></p><details id="restartAnswer"><summary></summary><p></p></details><p id="restartNext"></p><button id="restartKeepOne" hidden>Keep the last exchange</button></div><p role="status"></p>
   <fieldset id="restoreSelection" hidden><legend>Workspace files</legend>
     <div class="restore-toolbar"><span id="restoreCount" role="status"></span><button type="button" id="toggleRestoreFiles">Select all available</button></div>
@@ -445,8 +457,9 @@
 <label>Working folder in workspace <input id="jobFolder" placeholder=". (workspace root)"></label>
 <button id="jobBrowseFolder" type="button" hidden>Browse folders…</button>
 <div id="jobCorrection" hidden><button type="button" id="jobUseParent"></button><span id="jobNearby"></span></div>
-    <div id="jobSplitOffer" hidden><code id="jobSplitPreview"></code> <button type="button" id="jobSplit">Split command</button> <button type="button" id="jobLiteral">Use literal program</button></div>
-    <div id="jobArgs"></div><button id="addJobArg" type="button">Add argument</button> <button id="jobClear" type="button">Clear draft</button><span id="jobRecovery" hidden><select id="jobSaved" aria-label="Cleared drafts"></select><code id="jobSavedPreview"></code><button type="button" id="jobUndoClear">Undo clear</button><button type="button" id="jobForgetClear">Dismiss</button></span></fieldset>
+    <div id="jobSplitOffer" hidden><div id="jobArgumentWarning" role="status"></div><div id="jobRepeated"></div><code id="jobSplitPreview"></code> <button type="button" id="jobSplit">Split command</button> <button type="button" id="jobLiteral">Use literal program</button></div>
+    <div id="jobArgs"></div><button id="addJobArg" type="button">Add argument</button> <button id="jobClear" type="button">Clear draft</button><span id="jobRecovery" hidden><select id="jobSaved" aria-label="Cleared drafts"></select><code id="jobSavedPreview"></code><button type="button" id="jobUndoClear">Undo clear</button><button type="button" id="jobForgetClear">Forget this draft</button><button type="button" id="jobForgetAll">Forget all</button></span><span id="jobForgotten" hidden><button type="button" id="jobUndoForget">Undo forget</button></span>
+    <dialog id="jobForgetDialog"><p id="jobForgetPrompt"></p><button id="jobKeepDrafts" type="button" autofocus>Cancel</button><button type="button" id="jobForgetConfirmed">Forget all drafts</button></dialog></fieldset>
 <dl id="jobPreview"><dt>Working directory</dt><dd id="jobDirectory"></dd><dt>Command preview</dt><dd><code id="jobCommandPreview"></code></dd></dl>
 <button id="jobStart">Review and start</button><hr></div>
 <label id="jobListLabel">Jobs <select id="jobList"></select></label>
@@ -477,6 +490,13 @@
 <dialog id="mailDialog" aria-labelledby="mailHeading"><div class="mail-heading"><h2 id="mailHeading">Conversation messages</h2></div>
   <div class="mail-body"><section id="mailCompose" aria-label="Compose a message">
   <label>Recipient <select id="recipient" required><option value="">Choose a conversation…</option></select></label>
+  <dialog id="mailSwitch" aria-labelledby="mailSwitchHeading">
+    <h3 id="mailSwitchHeading">Choose a message</h3>
+    <p id="mailSwitchTarget"></p><p id="mailSwitchExisting"></p>
+    <div class="tools"><button type="button" id="mailStay" autofocus>Keep editing original</button>
+    <button type="button" id="mailOther">Open existing draft</button>
+    <button type="button" id="mailCarry">Copy text to this chat</button></div>
+  </dialog>
   <blockquote id="mailQuote" hidden></blockquote><button type="button" id="mailExpand" hidden>Show full message</button>
   <label>Message to conversation<textarea id="mailText" rows="3" aria-describedby="mailLimit"></textarea></label>
   <small id="mailLimit" aria-live="polite"></small>
@@ -530,7 +550,9 @@
       <label><input id="reportCheckedOnly" type="checkbox"> Selected only</label><small id="reportVisible" role="status"></small>
     </div>
     <div class="tools"><span id="reportValidation" role="status"></span><button type="button" id="reportSwap" hidden>Swap</button></div>
-    <div id="reportPicks" hidden></div>
+    <div class="tools" id="reportPickEmpty" hidden><span id="reportPickHint"></span><button type="button" id="reportShowChecked">Show all selected</button><button type="button" id="reportShowEligible">Search all messages</button></div>
+<div id="reportPicks" hidden></div>
+<button type="button" hidden id="reportLocate"></button>
     <div class="tools"><input type="search" id="reportFind" placeholder="Find in preview" aria-label="Find in preview"><button type="button" id="reportPrev">Previous</button><button type="button" id="reportNext">Next</button><small id="reportHits" role="status"></small></div>
     <pre id="reportTranscriptText" tabindex="0" aria-label="Conversation text in local JSON"></pre>
   </details>
@@ -623,8 +645,15 @@
   </div>
   <div class="decision-body">
     <div id="planComparison" hidden>
-  <div class="tools"><strong id="planDifference"></strong><button id="planNext">Next difference</button></div>
+  <div class="tools"><strong id="planDifference"></strong><button type="button" id="planPrev">Previous</button><button id="planNext">Next difference</button>
+    <select id="planJump" aria-label="Go to plan change"></select>
+    <button type="button" id="planUndecided">Next unresolved</button></div>
   <div id="planLines"></div>
+  <div class="tools" id="planRevisit" hidden>
+    <button type="button" id="planReviewManual">Revisit this change</button>
+    <button type="button" id="planResetLine" hidden>Restore chosen version</button>
+    <button type="button" id="planUndoLine" hidden>Undo restore</button>
+  </div>
   <div class="tools" id="planChoice"><button id="planMine">Use my change</button><button id="planDisk">Use saved change</button></div>
 </div>
 <details id="planOriginal" hidden><summary>Full saved text</summary><h3 id="planSavedLabel" hidden>Latest saved plan</h3><pre id="planText"></pre></details>
@@ -685,7 +714,10 @@
 <dialog id="lessonConfirm" aria-labelledby="lessonQuestion"><h2 id="lessonQuestion"></h2>
 <p id="lessonDetail"></p><div class="tools"><button id="lessonKeep" autofocus>Keep editing</button><button id="lessonDiscard">Discard</button><button id="lessonCommit">Save</button></div></dialog>
 <dialog id="memoryLeave" aria-labelledby="memoryLeaveTitle"><h2 id="memoryLeaveTitle">Save unsaved notes?</h2>
-<p id="memoryLeaveSummary"></p><div id="memoryDraftReview"></div><div class="tools"><button id="memoryKeep" autofocus>Keep editing</button><button id="memoryDiscardAll" hidden></button><button id="memoryDiscard">Discard</button><button id="memorySaveAll">Save</button></div></dialog>
+<dialog id="memoryConfirmDiscard"><h3>Discard every unsaved edit?</h3><p id="memoryUnchecked"></p>
+<button type="button" id="memoryCancelAll" autofocus>Cancel</button><button type="button" id="memoryConfirmAll">Discard all edits</button></dialog>
+<p id="memoryLeaveSummary"></p><div id="memoryDraftReview"></div><div class="tools"><button id="memoryKeep" autofocus>Keep editing</button><button id="memoryDiscardAll" type="button" hidden></button>
+<button id="memorySingle" type="button" hidden></button><button id="memoryDiscard">Discard</button><button id="memorySaveAll">Save</button></div></dialog>
 <dialog id="treesDialog" aria-labelledby="worktreesHeading">
   <div class="checkout-heading"><h2 id="worktreesHeading">Task worktrees</h2><button type="button" class="dialog-close" id="closeTrees" aria-label="Close worktrees" title="Close worktrees"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close</span></button></div>
   <div class="worktrees-body">

@@ -366,7 +366,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
     let pendingMentions;
     try {
       const mentions=JSON.parse(storage.getItem(prefix+key+".mentions") || "[]");
-      const missing=new Map(mentions.filter(item=>item.at===null && !mentions.some(other=>other.id===item.id && other.at!==null)).map(item=>[item.id,item.decision]));
+      const missing=new Map(mentions.filter(item=>!item.independent && item.at===null && !mentions.some(other=>other.id===item.id && other.at!==null)).map(item=>[item.id,item.decision]));
       if (missing.size) {
         const choices=[...missing.values()];
         pendingMentions="Pending choices · "+choices.filter(d=>d==="remove").length+" remove · "+
@@ -540,12 +540,13 @@ function createDraftBrowser(by,api,storage,showComposer) {
     });
   }
   let comparisonId=0;
+  const keptComparisons=new Map();
   async function compareFiles(key,left,right,ticket) {
     const panel=by("draftAttachmentComparison");
     panel.replaceChildren();
     if (!left.files?.length && !right.files?.length) return;
     const copies=await Promise.all([left,right].map(async copy=>{
-      const previews=new Map(await api.draftSnapshots(key,copy.tab || copy.ownerTab).catch(()=>[]));
+      const previews=copy.previews=new Map(await api.draftSnapshots(key,copy.tab || copy.ownerTab).catch(()=>[]));
       return (copy.files || []).map(file=>({name:file.path || file.sourcePath || file.name,snapshot:previews.get(file.id)}));
     }));
     if (ticket!==comparisonId || !compare.open) return;
@@ -607,7 +608,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
       }
     }
     first={...first,tab:first.tab || first.ownerTab || main?.sourceTab};
-    const filesReady=compareFiles(key,first,other,++comparisonId);
+    other={...other};
+    const ticket=++comparisonId, filesReady=compareFiles(key,first,other,ticket);
     by("draftCompareTitle").textContent=title;
     const copies=by("draftCopies"), hint=by("draftCopyStatus");
     hint.textContent="Select text to copy into either draft. Both copies stay separate.";
@@ -766,44 +768,161 @@ function createDraftBrowser(by,api,storage,showComposer) {
     const mix=by("mixDrafts"), choices=by("mixChoices"), files=by("mixAttachments"), combined=by("mixPreview");
     const selection=new Map(), mode=by("mixMode");
     const sides=[source,other.tab ? "Tab "+other.tab : "Main tab"];
+    const summary=by("mixSummary"), review=by("mixReview"), duplicate=by("draftDuplicate");
+    const inputs=[first,other], pairKey=JSON.stringify([key,first.tab,other.tab]);
+    const fileSets=inputs.map(copy=>(copy.files || []).map(file=>({...file,tab:copy.tab || copy.ownerTab,
+      label:file.path || file.sourcePath || file.name})));
+    const sets={none:[],source:fileSets[0],other:fileSets[1],both:fileSets.flat()};
+    const pickedFiles=()=>sets[mode.checked ? files.value : "source"] || [];
+    const snapshots=()=>pickedFiles().map(({tab,id})=>({tab,id,revision:inputs.find(copy=>copy.tab===tab)?.previews?.get(id)?.revision}));
+    const revisions=()=>JSON.stringify(inputs.map(copy=>[copy.text,copy.edited,copy.revision,
+      copy.files?.map(file=>[file.id,copy.previews?.get(file.id)?.revision])]));
+    async function sourcesCurrent() {
+      if (composer(key).text!==first.text) return false;
+      const peers=await api.listDrafts(localKeys(),true);
+      return inputs.every(copy=>{
+        const row=copy===first ? localDraft(key) : peers.find(row=>!row.edit && row.key===key && row.tab===copy.tab);
+        return row && row.text===copy.text && !row.queued &&
+          JSON.stringify((row.files || []).map(file=>file.id))===JSON.stringify((copy.files || []).map(file=>file.id));
+      });
+    }
+    let accepted, validated=false, touched=false, ready=false;
     const updateMix=()=>{
       const limit=changes.length>500 ? "Combine is available for up to 500 changes." : "";
-      const attachments=first.files?.length && (!mode.checked || files.value==="source") ?
-        "Files · "+first.files.map(file=>file.path || file.name).join(", ") : "No attachments";
+      const attachments=pickedFiles().length ? "Files · "+pickedFiles().map(file=>file.label).join(", ") : "No attachments";
       by("draftDestination").textContent=["Source · "+(mode.checked ? sides.join(" + ") : source),"Destination · New chat in main tab",first.projectName || main?.projectName || "Standalone chats",
         first.folder || main?.folder,first.treeLabel || main?.treeLabel,
         mode.checked && !files.value ? "Choose attachments" : attachments,limit].filter(Boolean).join(" · ");
       combined.value=mixDraftLines(aligned,selection);
+      const exceptions=changes.filter(i=>selection.get(i)===1);
+      summary.hidden=!mode.checked;
+      summary.querySelector("summary").textContent=(changes.length-exceptions.length)+" from "+sides[0]+" · "+exceptions.length+" from "+sides[1];
+      summary.querySelector("ul").replaceChildren(...exceptions.map(i=>text("li","Line "+(i+1)+" · "+(aligned[i][1] ?? "Omit line"))));
       keep.textContent=mode.checked ? "Save combined draft" : "Save separate draft from "+source;
+      const issues=[];
+      if (!name.value.trim()) issues.push([name,"Enter a distinct chat name."]);
+      if (!duplicate.hidden) issues.push([name,"This name is in use. Choose another or review the duplicate."]);
+      if (mode.checked) {
+        if (!files.value) issues.push([files,"Choose which attachments to include."]);
+        else if (pickedFiles().length>8) issues.push([files,"Choose up to eight attachments."]);
+        else if (ready && snapshots().some(file=>!file.revision)) issues.push([files,"Snapshot unavailable. Choose a different source."]);
+        if (!combined.value.trim() || combined.value.length>200000) issues.push([combined,"Choose a combination with 1 to 200,000 characters."]);
+      }
+      review.hidden=!validated;
+      review.replaceChildren(...issues.map(([field,message])=>{
+        const link=text("button",message);
+        link.onclick=()=>{if (mix.contains(field)) mix.open=true;field.focus();};
+        return link;
+      }));
+      if (!issues.length) review.textContent="Ready to save";
+      return issues;
     };
+    summary.open=false;
+    combined.parentElement.querySelector("mark")?.remove();
+    delete combined.dataset.recent;
+    duplicate.hidden=review.hidden=true;
+    const changedMix=()=>{touched=true;updateMix();};
     mode.checked=mix.open=false;
     mix.hidden=!changes.length || changes.length>500 || by("separateDraft").hidden;
     by("mixModeLabel").hidden=mix.hidden;
     by("mixKey").textContent="Left · "+sides[0]+" · Right · "+sides[1];
-    mode.onchange=()=>{mix.open=mode.checked;updateMix();};
+    mode.onchange=()=>{mix.open=mode.checked;changedMix();};
     mix.ontoggle=()=>{if (mix.open) mode.checked=true;updateMix();};
     choices.replaceChildren();
     files.replaceChildren(new Option("Choose attachments…",""),new Option("No attachments","none"));
-    if (first.files?.length) files.add(new Option(source+" · "+first.files.map(f=>f.path || f.name).join(", "),"source"));
+    for (const [value,label] of [["source",sides[0]],["other",sides[1]],["both","Both tabs"]]) {
+      if (!sets[value].length || value==="both" && fileSets.some(set=>!set.length)) continue;
+      files.add(new Option(label+" · "+sets[value].map(f=>f.label).join(", "),value));
+    }
+    let flash;
     for (const line of mix.hidden ? [] : changes) {
       const label=text("label","Line "+(line+1)), select=document.createElement("select");
       select.add(new Option("Left · "+sides[0]+" · "+(aligned[line][0] ?? "Omit line"),"0"));
       select.add(new Option("Right · "+sides[1]+" · "+(aligned[line][1] ?? "Omit line"),"1"));
-      select.onchange=()=>{selection.set(line,select.selectedIndex);updateMix();};
+      select.onchange=()=>{
+        selection.set(line,select.selectedIndex);
+        changedMix();
+        const before=mixDraftLines(aligned.slice(0,line),selection);
+        const start=Math.min(combined.value.length,before.length+Number(!!before));
+        const end=start+(aligned[line][select.selectedIndex]?.length || 0);
+        combined.setSelectionRange(start,end);
+        // Measure wrapped lines in an offscreen replica without moving focus.
+        const mirror=combined.cloneNode();
+        mirror.removeAttribute("id");
+        mirror.style.cssText="position:fixed;visibility:hidden;inset:0 auto auto 0;height:0;width:"+combined.clientWidth+"px;font:"+getComputedStyle(combined).font;
+        mirror.value=combined.value.slice(0,start);
+        document.body.append(mirror);
+        combined.scrollTop=Math.max(0,mirror.scrollHeight-combined.clientHeight/2);
+        mirror.remove();
+        combined.dataset.recent="";
+        const marked=text("mark","Line "+(line+1)+" · "+(aligned[line][select.selectedIndex] ?? "Omitted"));
+        combined.parentElement.querySelector("mark")?.remove();
+        combined.before(marked);
+        combined.scrollIntoView({block:"nearest"});
+        select.focus({preventScroll:true});
+        clearTimeout(flash);
+        flash=setTimeout(()=>{if (ticket===comparisonId) delete combined.dataset.recent;marked.remove();},2400);
+      };
       label.append(select);choices.append(label);
     }
-    files.onchange=updateMix;
+    files.onchange=changedMix;
+    name.oninput=()=>{duplicate.hidden=true;accepted=undefined;changedMix();};
     updateMix();
-    const duplicate=by("draftDuplicate");
-    let accepted;
-    duplicate.hidden=true;
-    name.oninput=()=>{duplicate.hidden=true;accepted=undefined;};
-    by("keepDraftTitle").onclick=()=>{accepted=name.value.trim();keep.click();};
+    const leave=event=>{
+      if (!touched || by("separateDraft").hidden) return;
+      event.preventDefault();
+      const confirmation=by("keepComparison");
+      confirmation.returnValue="cancel";
+      confirmation.onclose=async()=>{
+        if (!["keep","discard"].includes(confirmation.returnValue)) return;
+        if (confirmation.returnValue==="keep") {
+          await filesReady;
+          keptComparisons.set(pairKey,{revisions:revisions(),name:name.value,selection,files:files.value,mode:mode.checked});
+          if (keptComparisons.size>8) keptComparisons.delete(keptComparisons.keys().next().value);
+        } else keptComparisons.delete(pairKey);
+        compare.close();
+      };
+      confirmation.showModal();
+    };
+    compare.oncancel=compare.querySelector('form[method="dialog"]').onsubmit=leave;
+    filesReady.then(async()=>{
+      if (!compare.open || comparisonId!==ticket) return;
+      ready=true;
+      for (const option of files.options) if (sets[option.value]?.some(file=>
+        !inputs.find(copy=>copy.tab===file.tab)?.previews?.get(file.id)?.revision)) {
+        option.textContent+=" · Snapshot unavailable";
+        option.disabled=true;
+      }
+      const saved=keptComparisons.get(pairKey);
+      if (saved && !touched && !by("separateDraft").hidden) {
+        keptComparisons.delete(pairKey);
+        const current=saved.revisions===revisions() && await sourcesCurrent().catch(()=>false);
+        if (!compare.open || comparisonId!==ticket || touched) return;
+        if (!current) hint.textContent="A source changed. Refresh Drafts and review both copies before combining them.";
+        else {
+          name.value=saved.name;
+          mode.checked=mix.open=saved.mode;
+          files.value=saved.files;
+          const selectors=choices.querySelectorAll("select");
+          changes.forEach((line,i)=>{
+            const choice=saved.selection.get(line) || 0;
+            selection.set(line,choice);
+            selectors[i].selectedIndex=choice;
+          });
+          touched=true;
+          hint.textContent="Resumed unfinished choices in this tab.";
+        }
+      }
+      updateMix();
+    });
+    by("keepDraftTitle").onclick=()=>{accepted=name.value.trim();duplicate.hidden=true;keep.click();};
     keep.onclick=async()=>{
-      if (!name.value.trim()) {hint.textContent="Enter a distinct chat name.";name.focus();return;}
+      validated=true;
+      if (!name.value.trim()) {updateMix();name.focus();return;}
       keep.disabled=true;
       try {
         const requested=name.value.trim();
+        await filesReady;
         const snapshot=await api.sidebarConversations();
         if (!compare.open || requested!==name.value.trim()) return;
         const chats=[...snapshot.unassigned,...snapshot.projects.flatMap(project=>project.sessions)];
@@ -819,16 +938,16 @@ function createDraftBrowser(by,api,storage,showComposer) {
           const suggestion=base+" ("+suffix+")", suggest=by("suggestDraftTitle");
           suggest.textContent="Use “"+suggestion+"”";
           suggest.onclick=()=>{name.value=suggestion;name.oninput();name.focus();};
+          updateMix();
           suggest.focus();
           return;
         }
+        const issues=updateMix();
+        if (issues.length) {review.querySelector("button").click();return;}
         if (mode.checked) {
-          if (!files.value) {mix.open=true;files.focus();hint.textContent="Choose which attachments to include.";return;}
-          if (!combined.value.trim() || combined.value.length>200000) {
-            hint.textContent="Choose a combination with 1 to 200,000 characters.";return;
-          }
-          if (composer(key).text!==first.text) {hint.textContent="The source changed. Reopen the comparison.";return;}
-          await api.savePrivateDraft(key,{...composer(key),text:combined.value,pastes:"",mentions:"",withoutFiles:files.value==="none"},requested);
+          if (!await sourcesCurrent()) {hint.textContent="A source changed. Refresh Drafts and review both copies before combining them.";return;}
+          if (!compare.open || comparisonId!==ticket || requested!==name.value.trim()) return;
+          await api.savePrivateDraft(key,{...composer(key),text:combined.value,pastes:"",mentions:"",combineFiles:snapshots()},requested);
         } else {
           await save(key,requested);
           picked.delete(key);
@@ -1332,9 +1451,20 @@ function createDraftBrowser(by,api,storage,showComposer) {
       list.append(li);
     }
     for (const copies of rendered.values()) {
-      if (copies.length<2) continue;
-      const seen=new Set(), first=copies[0].li;
-      first.dataset.location=location(copies[0].row)+" · "+copies.length+" copies";
+      const seen=new Set(), {li:first,row:owner}=copies[0];
+      const related=rows.filter(row=>!row.edit && row.key===owner.key && !copies.some(copy=>copy.row===row));
+      const total=copies.length+related.length, heading=text("strong",(owner.title || "New conversation")+" · "+total+(total===1 ? " copy" : " copies"));
+      heading.className="draft-group-heading";
+      heading.append(text("small",location(owner)));
+      delete first.dataset.location;
+      first.prepend(heading);
+      if (related.length) {
+        const siblings=document.createElement("details");
+        siblings.className="draft-siblings";
+        siblings.append(text("summary",copies.length+" of "+total+" copies matched · Related drafts"));
+        for (const peer of related) siblings.append(text("small","Tab "+peer.tab+" · "+peer.files.map(file=>file.path || file.name).join(", ")),text("pre",peer.text));
+        heading.after(siblings);
+      }
       let after=first;
       for (const {li,row} of copies) {
         if (li!==first) {

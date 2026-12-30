@@ -77,6 +77,17 @@ function revealTranscriptMatch(chat,group,range) {
   chat.scrollTop += box.top-chat.getBoundingClientRect().top-inset-(chat.clientHeight-inset-box.height)/2;
 }
 
+// Expanding a suggestion is explicit. Keep the original text so the
+// reader can always return to the same literal search.
+function conversationAlternatives(query) {
+  const text=query.trim();
+  if (text.includes('"')) return;
+  const parts=text.split(/\s+or\s+/i);
+  if (parts.length<2 || !parts.every(Boolean)) return;
+  const prefix=/^(.+?\s+)\d+$/.exec(parts[0])?.[1];
+  return parts.map(part=>prefix && /^\d+$/.test(part) ? prefix+part : part);
+}
+
 function conversationSearchTerms(query) {
   return Array.from(query.matchAll(/"([^"]+)"|\S+/g),match=>match[1] || match[0]);
 }

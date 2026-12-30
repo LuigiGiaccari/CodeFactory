@@ -61,7 +61,7 @@
 
   function show(target) {
     clearTimeout(timer);
-    if (!target?.isConnected || !target.getAttribute("aria-description")) return close();
+    if (!target?.isConnected || !target.getAttribute("aria-description") || target.id==="modelSearch" || (innerHeight<=600 && target.closest("#routerOrder"))) return close();
     if (target === owner) return;
     close();
     owner = target;

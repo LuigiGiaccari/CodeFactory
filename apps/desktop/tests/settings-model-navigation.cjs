@@ -40,11 +40,19 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   const [key,source,value]=await Promise.all(["Variable name","Value source","Host variable name"].map(label=>variable.getByLabel(label,{exact:true}).boundingBox()));
   assert.ok(value.y>=Math.max(key.y+key.height,source.y+source.height)-1 && value.width>=key.width+source.width,
     "The variable value has its own full row beneath the name and source");
+  const kind=variable.locator("select");
+  await kind.selectOption("env");
+  await variable.locator("input[type=password]").fill("temporary example");
+  await kind.selectOption("envFrom");
+  await page.locator("#mcpDecision").press("Escape");
+  assert.equal(await kind.inputValue(),"env");
+  assert.equal(await variable.locator("input[type=password]").inputValue(),"temporary example");
   await page.getByRole("button",{name:"Remove variable"}).click();
   const command=page.locator("#mcpCommand");
   await command.fill("node --port 3030 --port 4040 --port 5050");
   await page.locator("#mcpSplit").click();
   await page.locator("#mcpConflicts select").selectOption("1");
+  assert.match(await page.locator("#mcpSave").innerText(),/Choose how to store/);
   const preview=page.locator("#mcpPreview");
   assert.match(await preview.innerText(),/4040/);
   assert.doesNotMatch(await preview.innerText(),/3030|5050/);
@@ -63,6 +71,10 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   await page.locator("#mcpApplySplit").click();
   assert.deepEqual(await page.locator("#mcpArgs input").evaluateAll(nodes=>nodes.map(n=>n.value)),
     ["--min","-9","--port","4040","--limit","40"]);
+  assert.equal(await page.locator("#mcpSave").innerText(),"Save server");
+  await page.locator("#mcpArgs .arg-up").nth(2).click();
+  assert.deepEqual(await page.locator("#mcpArgs input").evaluateAll(nodes=>nodes.map(n=>n.value)),
+    ["--min","--port","-9","4040","--limit","40"]);
   await name.fill("unsaved-test");
   await name.press("Escape");
   await discard.waitFor();

@@ -1,8 +1,8 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 contextBridge.exposeInMainWorld("codefactory", {
   observeTheme(callback) {
-    ipcRenderer.on("codefactory:theme-changed",(_event,theme) => callback(theme));
-    callback(ipcRenderer.sendSync("codefactory:current-theme"));
+    ipcRenderer.on("codefactory:theme-changed",(_event,theme,preference) => callback(theme,preference));
+    callback(ipcRenderer.sendSync("codefactory:current-theme"),ipcRenderer.sendSync("codefactory:theme-preference"));
   },
   currentVersion: process.argv.find(arg => arg.startsWith("--codefactory-version="))?.split("=")[1],
   platform: ({win32:"Windows",linux:"Linux",darwin:"macOS"}[process.platform] || process.platform) + " " + process.arch,

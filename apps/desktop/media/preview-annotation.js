@@ -3,8 +3,23 @@
   const api = window.codefactory, dialog = by("annotationDialog"), canvas = by("annotationCanvas");
   const ctx = canvas.getContext("2d"), comment = by("annotationComment"), submit = by("stageAnnotation");
   const edit=by("editAnnotation"), text=by("annotationText"), pixels=by("annotationPixels");
-  let token, image, region, start, staged, paused, saving = false;
+  const name=by("annotationName"), choice=by("annotationChoice"), editor=by("annotationEditor");
+  const title=()=>by("sidePageTitle").textContent.split(/[?#]/)[0].replace(/[<>:"|/\\*]/g," ").trim().slice(0,45).replace(/\s+\S*$/u,(tail,at)=>at>28?"":tail) || "Preview region";
+  let token, image, region, start, staged, paused, page, address, prior, saving = false;
+  function cancelCapture() {
+    if (staged) {paused=false;return;}
+    if (!prior) return forget();
+    void api.annotatePreview({action:"cancel",token,restore:true}).catch(()=>{});
+    ({token,image,staged,page,address}=prior);
+    prior=undefined;
+    paused=false;
+    edit.hidden=false;
+    canvas.width=image.naturalWidth;
+    canvas.height=image.naturalHeight;
+  }
   function show() {
+    choice.hidden=true;
+    editor.hidden=false;
     submit.textContent=staged?"Update annotation":"Add to message";
     text.hidden=!!staged;
     by("annotationError").textContent=paused || staged?"Using the saved capture. The live page may have changed.":"";
@@ -15,7 +30,7 @@
   }
   function forget() {
     if (token) void api.annotatePreview({action:"cancel",token}).catch(()=>{});
-    token=image=region=start=staged=paused=undefined;
+    token=image=region=start=staged=paused=prior=page=address=undefined;
     canvas.width=canvas.height=pixels.width=pixels.height=1;
     edit.hidden=true;
     comment.value="";
@@ -28,12 +43,14 @@
   edit.onclick=()=>{
     if (!staged) return;
     if (!paused) {
+      name.value=staged.name;
       comment.value=staged.comment;
       region={...staged.region};
     }
     show();
   };
 
+  by("annotationClear").onclick=()=>{region=undefined;draw();canvas.focus();};
   function draw() {
     ctx.drawImage(image, 0, 0);
     if (region) {
@@ -65,21 +82,41 @@
       y:Math.max(0, Math.min(canvas.height, Math.round((event.clientY - bounds.top) * canvas.height / bounds.height))),
     };
   }
+  function handle(point) {
+    if (!region) return "";
+    const {x,y,width,height}=region, pad=Math.min(6*canvas.width/canvas.clientWidth,width/3,height/3);
+    const dx=point.x-x,dy=point.y-y;
+    if (dx< -pad || dy< -pad || dx>width+pad || dy>height+pad) return "";
+    return (dy<=pad?"n":dy>=height-pad?"s":"")+(dx<=pad?"w":dx>=width-pad?"e":"") || "move";
+  }
   function drag(event) {
-    if (!start || event.pointerId !== start.id) return;
-    const end = point(event), width = Math.abs(start.x-end.x), height = Math.abs(start.y-end.y);
-    region = width && height ? {x:Math.min(start.x,end.x),y:Math.min(start.y,end.y),width,height} : undefined;
+    const end=point(event);
+    if (!start) {
+      const mode=handle(end);
+      canvas.style.cursor=mode==="move"?"move":mode?mode+"-resize":"crosshair";
+      return;
+    }
+    if (event.pointerId!==start.id) return;
+    const {rect,mode}=start, dx=end.x-start.x,dy=end.y-start.y;
+    if (mode==="move") {
+      region={...rect,x:Math.max(0,Math.min(canvas.width-rect.width,rect.x+dx)),
+        y:Math.max(0,Math.min(canvas.height-rect.height,rect.y+dy))};
+    } else if (mode) {
+      const x=rect.x+(mode.includes("w")?dx:0),y=rect.y+(mode.includes("n")?dy:0);
+      const width=rect.x+rect.width+(mode.includes("e")?dx:0)-x, height=rect.y+rect.height+(mode.includes("s")?dy:0)-y;
+      region=width>0 && height>0 ? {x,y,width,height}:rect;
+    } else region=dx && dy ? {x:Math.min(start.x,end.x),y:Math.min(start.y,end.y),width:Math.abs(dx),height:Math.abs(dy)}:rect;
     draw();
   }
   canvas.onpointerdown = event => {
     if (event.button !== 0 || !event.isPrimary) return;
     canvas.setPointerCapture(event.pointerId);
-    start = {...point(event), id:event.pointerId};
+    start = {...point(event), id:event.pointerId, rect:region, mode:handle(point(event))};
     drag(event);
   };
   canvas.onpointermove = drag;
   canvas.onpointerup = event => { drag(event); start = undefined; };
-  canvas.onpointercancel = () => { start = undefined; region = undefined; draw(); };
+  canvas.onpointercancel = () => { region=start?.rect;start=undefined;draw(); };
   canvas.onkeydown = event => {
     const directions = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
     const steps = directions[event.key];
@@ -96,12 +133,28 @@
     }
     draw();
   };
-  by("annotatePreview").onclick = async () => {
-    if (paused) return show();
-    forget();
+  by("annotatePreview").onclick = () => {
+    if (!paused) return begin();
+    const current=title();
+    if (page===current && address===by("sideAddress").value) return show();
+    choice.hidden=false;
+    editor.hidden=true;
+    by("annotationResume").textContent="Resume "+page;
+    by("annotationFresh").textContent="Capture "+current;
+    dialog.showModal();
+  };
+  by("annotationResume").onclick=show;
+  by("annotationFresh").onclick=()=>{dialog.close();void begin();};
+  async function begin() {
     by("annotatePreview").disabled = true;
     try {
       const snapshot = await api.annotatePreview({action:"begin"});
+      if (staged) prior={token,image,staged,page,address};
+      staged=undefined;
+      edit.hidden=true;
+      page=title();
+      name.value=page;
+      address=by("sideAddress").value;
       token = snapshot.token;
       image = new Image();
       image.src = snapshot.image;
@@ -112,8 +165,7 @@
       comment.value = by("annotationError").textContent = "";
       show();
     } catch (error) {
-      if (token) await api.annotatePreview({action:"cancel",token}).catch(()=>{});
-      token = image = undefined;
+      if (prior) cancelCapture();
       by("sideBrowserStatus").textContent = error.message;
     } finally { by("annotatePreview").disabled = false; }
   };
@@ -130,10 +182,11 @@
     submit.disabled = true;
     by("cancelAnnotation").disabled = true;
     try {
-      const result=await api.annotatePreview({action:textOnly?"text":"stage",token,rect:region,comment:comment.value});
+      const result=await api.annotatePreview({action:textOnly?"text":"stage",token,rect:region,comment:comment.value,name:name.value});
       if (result?.id) {
         token=result.token;
-        staged={id:result.id,region:{...region},comment:comment.value};
+        prior=undefined;
+        staged={id:result.id,region:{...region},comment:comment.value,name:name.value};
         edit.hidden=false;
       } else forget();
       dialog.close();
@@ -145,13 +198,13 @@
     }
   }
   by("cancelAnnotation").onclick=()=>{
-    if (!staged) forget();
+    cancelCapture();
     dialog.close();
   };
   dialog.addEventListener("cancel",event=>{
     if (saving) event.preventDefault();
     else if (region || comment.value) paused=true;
-    else if (!staged) forget();
+    else cancelCapture();
   });
   dialog.addEventListener("close",()=>{start=undefined;});
 })();

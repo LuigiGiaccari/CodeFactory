@@ -1,6 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {passageText,bookmarkTerms,bookmarkMatches,samePassage,readBookmarks,selectedPassage,bookmarkExcerpt,restoreBookmark}=require("../media/passage-bookmarks.js");
+const {passageText,bookmarkTerms,bookmarkMatches,samePassage,readBookmarks,selectedPassage,bookmarkExcerpt,restoreBookmark,restorePreview}=require("../media/passage-bookmarks.js");
 
 test("passage insertion uses the preview order and includes each source question at most once",()=>{
   const picked=[
@@ -62,4 +62,17 @@ test("bookmark data round-trips text and labels and rejects invalid stored items
   assert.deepEqual(readBookmarks(JSON.stringify(rows)),rows);
   for (const patch of [{index:3.5},{start:-2},{text:" "},{label:null},{excerpt:3},{context:null},{turn:-1}])
     assert.throws(()=>readBookmarks(JSON.stringify([{...rows[0],...patch}])),/Invalid bookmark/);
+});
+
+test("preview undo retains later moves and distinguishes ranges in one reply",()=>{
+  const [a,b,c,d]=[1,2,3,4].map(start=>({index:2,text:"match",start}));
+  const current=[d,a,c];
+  const removed={item:b,from:1,before:a,after:c};
+  restorePreview(current,removed);
+  assert.deepEqual(current,[d,a,b,c]);
+  restorePreview(current,removed);
+  assert.deepEqual(current,[d,a,b,c]);
+  const noNext=[d,a];
+  restorePreview(noNext,removed);
+  assert.deepEqual(noNext,[d,a,b]);
 });

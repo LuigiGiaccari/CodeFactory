@@ -109,7 +109,7 @@
   function searchPattern(value,flags=searchFlags(),words=false) {
     const escape=text=>conversationLiteralSource(text,flags.exactNumbers);
     const terms=words && (flags.allWords || chatMatch.value==="turn" || flags.matchIn==="turn" ?
-      conversationSearchTerms(value.trim()).filter(word=>word!=="OR" || !/^"[^"]+" OR "[^"]+"$/.test(value.trim())) : value.trim().split(/\s+/));
+      conversationSearchTerms(value.trim()).filter(word=>word!=="OR" || !/^"[^"]+"(?: OR "[^"]+")+$/.test(value.trim())) : value.trim().split(/\s+/));
     const term=words ? "(?:"+terms.sort((a,b)=>b.length-a.length).map(escape).join("|")+")" : escape(value);
     const word="[\\p{L}\\p{M}\\p{N}_]";
     return new RegExp(flags.wholeWord ? "(?<!"+word+")"+term+"(?!"+word+")" : term,flags.matchCase ? "gu" : "giu");
@@ -608,9 +608,9 @@
     } catch {done([]);}
   });
   document.addEventListener("open-attachment-source",event=>{
-    const {path,line,endLine,repository,repositoryLabel}=event.detail;
+    const {path,line,endLine,repository,repositoryLabel,column,endColumn,savedText}=event.detail;
     if (!workspaceKey || repository && !previewRoots.has(repository)) return;
-    openWorkspaceFile(path,line,1,{repository,repositoryLabel,endLine});
+    openWorkspaceFile(path,line,column||1,{repository,repositoryLabel,endLine,endColumn,savedText});
   });
   function button(text, onClick) {
     const element = document.createElement("button");
@@ -899,7 +899,7 @@
   const searchResults = by("sideSessionList");
   const expandedSearchGroups = new Set();
   const searchNavigation = by("chatSearchNavigation");
-  let readingSearch;
+  let readingSearch, visibleOccurrence;
   const renameDialog = by("sideNameDialog");
   const nameInput = by("sideNameInput");
   let renaming;
@@ -913,6 +913,13 @@
   });
   document.addEventListener("palette-library",({detail})=>{
     showProjects();
+    if (detail==="pinned") {
+      const section=by("sidePins");
+      section.open=true;
+      section.querySelector("summary").focus();
+      section.scrollIntoView({block:"start"});
+      return;
+    }
     const archived=detail==="archive";
     if (archived) by("sideArchive").open=true;
     const target=archived ? by("sideArchive").querySelector("summary") : by("newProject");
@@ -985,7 +992,7 @@
     closeRename();
   });
   function clearSearchHit() {
-    readingSearch = undefined;
+    readingSearch = visibleOccurrence = undefined;
     by("sideSessionList").querySelector('.side-match[aria-current]')?.removeAttribute("aria-current");
     updateSidebarMatch();
     searchNavigation.hidden = true;
@@ -1161,11 +1168,13 @@
     const quote=by("chatQuoteHit"), output=group.block.closest(".work-output");
     delete quote.dataset.reference;
     delete quote.dataset.matchedLine;
+    delete quote.dataset.command;
     const extent=by("chatQuoteExtent");
     extent.hidden=!output;
     extent.onchange=null;
     if (output || group.block.closest(".work-command")) {
       const line=excerpt.slice(0,start).split(/\r\n|\n|\r/).length;
+      if (output) quote.dataset.command=output.dataset.commandIndex+":"+output.dataset.stream+":"+line;
       const reference=output ? output.dataset.source+" · line "+line : "Invocation · "+excerpt;
       const failure=group.block.closest(".work-command[data-failed]");
       if (failure) failure.closest(".turn-work")?.querySelector(".work-failure-picker")?.syncSelection(failure,reference);
@@ -1195,10 +1204,13 @@
       quoteRow.textContent="Quote row "+(row.sectionRowIndex+1)+" · "+row.cells[0].textContent.trim().slice(0,20);
       quoteRow.dataset.excerpt=Array.from(row.cells,(value,i)=>
         (headers?.[i]?.textContent.trim() || "Column "+(i+1))+": "+value.textContent.trim()).join("\n");
-      by("chatQuoteHit").dataset.cell="true";
+      const table=Array.from(row.closest("article").querySelectorAll("table")).indexOf(row.closest("table"));
+      quote.dataset.cell=table+":"+(row.dataset.sourceRow ?? row.sectionRowIndex)+":"+cell.cellIndex;
     } else delete by("chatQuoteHit").dataset.cell;
     if (readingSearch) {
-      if (readingSearch.projectId) projectPane.remember(readingSearch);
+      if (readingSearch.projectId) projectPane.remember(readingSearch,row && {
+        label:"Row "+(row.sectionRowIndex+1)+" · "+row.cells[0].textContent.trim().slice(0,20)+" · ",match:excerpt.slice(start,end)
+      });
       const matchIn=readingSearch.matchIn || readingSearch.flags?.matchIn;
       by("chat").projectMatch={range,block:group.block,offset:start,query:readingSearch.query.trim(),
         flags:readingSearch.flags,matchIn,global:!readingSearch.projectId};
@@ -1213,7 +1225,22 @@
     }
     syncFindRow();
     revealTranscriptMatch(by("chat"),group,range);
+    visibleOccurrence=output ? {range,group} : undefined;
   }
+  // Keep the command hit in view across wrapping and composer changes.
+  // Stop following when the reader scrolls away from the highlighted line.
+  const transcript=by("chat");
+  transcript.addEventListener("scroll",event=>{
+    if (!visibleOccurrence || !readingSearch || !event.target.contains(visibleOccurrence.range.startContainer)) return;
+    const viewport=event.target.getBoundingClientRect(), hit=visibleOccurrence.range.getBoundingClientRect();
+    if (hit.bottom<viewport.top || hit.top>viewport.bottom) visibleOccurrence=undefined;
+  },true);
+  new ResizeObserver(()=>{
+    if (!visibleOccurrence || !readingSearch) return;
+    const {range,group}=visibleOccurrence;
+    if (transcript.contains(range.startContainer))
+      revealTranscriptMatch(transcript,group,range);
+  }).observe(transcript);
   by("chat").addEventListener("restore-search-hit",()=>{
     if (!selectedMatch?.groups?.length || !readingSearch) return;
     if (selectedMatch.groups.every(group=>group.nodes.every(node=>node.isConnected))) {
@@ -1242,7 +1269,8 @@
     const groups=[];
     let first=0;
     const rowTerms=readingSearch?.flags?.sameRow &&
-      conversationSearchTerms(readingSearch.query).map(term=>searchPattern(term,readingSearch.flags));
+      conversationSearchTerms(readingSearch.query).map(term=>searchPattern(term,{...readingSearch.flags,
+        exactNumbers:!readingSearch.flags.numberPrefixes && readingSearch.query.includes('"'+term+'"')}));
     const matchingRows=new Map(), visitedRows=new Set();
     function includeRow(group) {
       if (!rowTerms) return true;
@@ -1439,7 +1467,10 @@
         (input.hidden ? messages : input).focus({preventScroll:true});
       control.disabled=disabled;
     }
-    const selectedMark=()=>marks.get(matches[index]?.index)?.[occurrence];
+    const selectedMark=()=>{
+      const hit=matches[index];
+      return marks.get(hit?.index)?.[hit?.preferred ?? occurrence];
+    };
     function revealMatch() {
       returnHit.hidden=true;
       selectedMark()?.scrollIntoView({block:"center"});
@@ -1486,7 +1517,21 @@
       setDisabled(previous,busy || (!more() && total<2) || !position);
       setDisabled(next,busy || (!more() && (total===0 || total===1 && !!position)));
       messages.querySelector("mark[aria-current]")?.removeAttribute("aria-current");
-      const mark=marks.get(match?.index)?.[occurrence];
+      const fragments=by("archiveFragments");
+      fragments.replaceChildren();
+      fragments.hidden=!match?.fragments?.length || match.fragments.length<2;
+      if (!fragments.hidden) for (const fragment of match.fragments) {
+        const jump=button(speaker(fragment)+" · "+fragment.text,()=>{
+          if (busy) return;
+          match.index=fragment.index;
+          match.preferred=fragment.preferred;
+          if (!marks.has(match.index)) void read([match.index+1]); else showMatch();
+        });
+        jump.className="side-small";
+        if (match.index===fragment.index) jump.setAttribute("aria-current","true");
+        fragments.append(jump);
+      }
+      const mark=selectedMark();
       mark?.setAttribute("aria-current","true");
       revealMatch();
     }
@@ -1533,14 +1578,16 @@
       const hits=[];
       const loose={matchCase:globalFlags.matchCase};
       const term=input.value.trim();
-      const parts=whole.checked && (words.checked ? term.split(/\s+/) : [term]).map(word=>searchPattern(word,loose));
+      const parts=whole.checked && (words.checked ? conversationSearchTerms(term) : [term]).map(word=>searchPattern(word,loose));
+      const phrase=required.length>1 && !term.includes('"') && searchPattern(term,{...loose,wholeWord:whole.checked});
       const alternative=!words.checked && /\s/.test(term) ? term.split(/\s+/).map(word=>searchPattern(word,{...loose,wholeWord:whole.checked})) : [];
       let before, partialCount=0, otherRole=0, together=0, combined=0, exchange;
       const inTurn=who.value==="turn";
       const across=required.length ? required : [pattern];
       function finishTurn() {
         if (exchange?.found.size!==across.length) return;
-        const {found,...hit}=exchange;
+        const {found,strong,...hit}=exchange;
+        if (hit.fragments.length>1) hit.excerpt=hit.fragments.map(fragment=>speaker(fragment)+" · "+fragment.text).join(" / ");
         hits.push(hit);
       }
       try {
@@ -1555,15 +1602,26 @@
             if (inTurn) {
               if (!exchange || !entry.turn || exchange.turn!==entry.turn) {
                 finishTurn();
-                exchange={turn:entry.turn,before:entry.index+1,snippet:{occurrences:1},termCount:0,exchange:true,found:new Set()};
+                exchange={turn:entry.turn,before:entry.index+1,snippet:{occurrences:1},termCount:0,exchange:true,fragments:[],found:new Set()};
               }
               const first=entry.text.search(pattern);
               if (first>=0) {
                 across.forEach((term,i)=>{if (entry.text.search(term)>=0) exchange.found.add(i);});
-                exchange.index=entry.index;
-                exchange.role=entry.role;
-                exchange.termCount+=[...entry.text.matchAll(pattern)].length;
-                exchange.excerpt=entry.text.slice(Math.max(0,first-24),first+66);
+                const start=phrase ? entry.text.search(phrase) : -1;
+                const at=start>=0 ? start : first;
+                const offsets=Array.from(entry.text.matchAll(pattern),match=>match.index);
+                const preferred=Math.max(0,offsets.indexOf(at));
+                const text=entry.text.slice(Math.max(0,at-20),at+54).replace(/\s+/g," ").trim();
+                const fragment={index:entry.index,role:entry.role,text,preferred};
+                if (!exchange.fragments.some(part=>part.role===entry.role)) exchange.fragments.unshift(fragment);
+                exchange.termCount+=offsets.length;
+                if (!exchange.strong || start>=0) {
+                  exchange.index=entry.index;
+                  exchange.preferred=preferred;
+                  exchange.role=entry.role;
+                  exchange.excerpt=text;
+                  exchange.strong=start>=0;
+                }
               }
               continue;
             }
@@ -1631,6 +1689,7 @@
       wrap.textContent="";
       recovery.hidden=partial.hidden=true;
       clear.hidden=!input.value || input.hidden;
+      by("archiveFragments").hidden=true;
       const ticket=++generation;
       clearTimeout(timer);
       matches=[];
@@ -1644,9 +1703,9 @@
       status.textContent="";
       const term=input.value.trim();
       if (!term) return loading(false);
-      const flags={wholeWord:whole.checked,matchCase:globalFlags.matchCase};
-      const split=(words.checked || who.value==="turn") && /\s/.test(term);
-      required=split ? term.split(/\s+/).map(word=>searchPattern(word,flags)) : [];
+      const flags={wholeWord:whole.checked,matchCase:globalFlags.matchCase,allWords:true};
+      const split=(words.checked || who.value==="turn") && /[\s"]/.test(term);
+      required=split ? conversationSearchTerms(term).map(word=>searchPattern(word,flags)) : [];
       pattern=searchPattern(term,flags,split);
       loading(true);
       positionLabel.textContent="Searching…";
@@ -2243,6 +2302,27 @@
   function searchGroupKey(group) {
     return JSON.stringify([group.projectId,group.folder,group.treeId,group.sessionId]);
   }
+  const fullQuery=by("sideFullQuery"), editor=by("sideEditQuery"), largeQuery=by("sideLargeQuery");
+  function measureQuery() {
+    fullQuery.hidden=!filter.clientWidth || filter.scrollWidth<=filter.clientWidth+1;
+    fullQuery.textContent=filter.value;
+    fullQuery.title="Edit full search";
+  }
+  new ResizeObserver(measureQuery).observe(filter);
+  fullQuery.onclick=()=>{
+    largeQuery.value=filter.value;
+    editor.returnValue="";
+    editor.showModal();
+    largeQuery.focus();
+  };
+  editor.onclose=()=>{
+    if (editor.returnValue==="apply" && largeQuery.value!==filter.value) {
+      filter.value=largeQuery.value.replace(/[\r\n]+/g," ");
+      filter.oninput();
+    }
+    filter.focus();
+  };
+  let literalQuery, expandedAlternative;
   async function loadSearchPage(ticket,query,continuation) {
     const request = {workspaceKey,query,scope:chatScope.value,matchIn:chatMatch.value,...searchFlags(),queue:searchQueue?.targets,continuation};
     pendingSearch = request;
@@ -2283,8 +2363,24 @@
       }
     }
     const pane = searchScrollArea(), top = pane.scrollTop;
+    const either=by("sideSearchEither"), meaning=by("sideSearchMeaning");
+    if (searchResult && !either.hidden) {
+      const count=searchResult.groups.reduce((n,group)=>n+matchCount(group.matches),0);
+      const split=searchResult.groups.some(group=>group.matches.some(hit=>hit.snippet.splitCells));
+      meaning.hidden=false;
+      meaning.textContent=(either.dataset.target ? "All terms" : "Alternatives")+" · "+count+(searchResult.truncated ? "+" : "")+
+        (count===1 ? " turn" : " turns")+(split ? " · terms span table cells" : "");
+      // A speculative count must never displace a live continuation.
+      if (either.dataset.target && !searchResult.continuation) {
+        void api.searchConversations({...request,query:either.dataset.target,continuation:undefined}).then(result=>{
+          if (ticket!==searchTicket) return;
+          const hits=result.groups.reduce((n,group)=>n+matchCount(group.matches),0);
+          either.textContent+=" · "+hits+(result.truncated ? "+" : "")+(hits===1 ? " turn" : " turns");
+        }).catch(()=>{});
+      }
+    }
     renderSessions(true);
-    if (!continuation && searchResult?.groups.length===0 && !searchResult.continuation &&
+    if (!continuation && either.hidden && searchResult?.groups.length===0 && !searchResult.continuation &&
         ["all","turn","user","assistant"].includes(request.matchIn) && !["archived","inclusive"].includes(request.scope)) {
       // Only offer commands after the main search ends. Both requests
       // share a cancellation controller and a continuation slot.
@@ -2318,18 +2414,25 @@
     checkArchive.disabled=false;
     checkArchive.textContent="Count archived matches";
     by("sideSearchWork").hidden=true;
+    measureQuery();
     const either=by("sideSearchEither"), text=filter.value.trim();
-    const parts=chatMatch.value==="turn" && /^([^"]+?)\s+or\s+([^"]+)$/i.exec(text);
-    const expanded=chatMatch.value==="turn" && /^"([^"]+)" OR "([^"]+)"$/.exec(text);
+    by("sideSearchMeaning").hidden=true;
+    const parts=chatMatch.value==="turn" && conversationAlternatives(text);
+    const expanded=chatMatch.value==="turn" && /^"[^"]+"(?: OR "[^"]+")+$/.test(text);
     either.hidden=true;
+    delete either.dataset.target;
     if (parts || expanded) {
-      const first=(parts || expanded)[1];
-      const prefix=/^(.+?\s+)\d+$/.exec(first)?.[1];
-      const second=parts ? (prefix && /^\d+$/.test(parts[2]) ? prefix : "")+parts[2] : expanded[2];
-      const target=parts ? '"'+first+'" OR "'+second+'"' : first+" or "+(prefix && second.startsWith(prefix) ? second.slice(prefix.length) : second);
+      const target=parts ? parts.map(part=>'"'+part+'"').join(" OR ") :
+        expandedAlternative===text ? literalQuery : text.slice(1,-1).split('" OR "').join(" or ");
       either.hidden=target.length>256;
-      either.textContent=parts ? "Search either “"+first+"” or “"+second+"”" : "Use literal “"+target+"”";
-      either.onclick=()=>{filter.value=target;filter.oninput();filter.focus();};
+      if (parts) either.dataset.target=target;
+      either.textContent=parts ? "Search either “"+parts.join("” or “")+"”" : "Use literal “"+target+"”";
+      either.onclick=()=>{
+        if (parts) { literalQuery=filter.value; expandedAlternative=target; }
+        filter.value=target;
+        filter.oninput();
+        filter.focus();
+      };
     }
     clearTimeout(searchTimer);
     const query = filter.value.trim();
@@ -2871,6 +2974,12 @@
         (end-start>4096 ? "…" : "") : "Highlight the corresponding current lines below to compare.";
     }
     syncCsv?.(selectedRows ? start : 0,selectedRows ? end : 0);
+    if (csvBatch) {
+      label=message=csvBatch.label+" · "+csvBatch.attach.textContent;
+      reference="";
+      valid=!csvBatch.attach.disabled;
+      existing.hidden=alternate.hidden=columns.hidden=true;
+    }
     previewInk.style.setProperty("--selection-lines",selectedRows);
     if (!selectedRows) previewInk.style.removeProperty("--wrapped-height");
     by("sidePreviewPane").toggleAttribute("data-selection",selectedRows>0);
@@ -2883,7 +2992,7 @@
     attachHighlighted.dataset.selectionLabel = label;
     by("attachHighlightDetail").textContent = reason || label;
     addSelection.disabled = fileReader.hidden || attachHighlighted.disabled;
-    askSelection.disabled = addSelection.disabled;
+    askSelection.disabled = addSelection.disabled || !!csvBatch;
     by("sideKeepReading").hidden=addSelection.disabled;
     if (copyReference.dataset.reference!==reference) {
       selectionStatus.textContent="";
@@ -3105,6 +3214,7 @@
       if (alternate.hidden || alternate.disabled) return;
       if (choice==="combine") choice="extend";
     } else if (attachHighlighted.disabled) return;
+    if (csvBatch) return csvBatch.attach.click();
     const source = filePreview.textContent;
     const request = {workspaceKey,previewId,conversationKey,
       start:sourceOffset(source,filePreview.selectionStart),end:sourceOffset(source,filePreview.selectionEnd)};
@@ -3279,7 +3389,7 @@
     (isPaneVisible("files") ? origin : by("prompt")).focus();
   };
   by("sideOpenCurrent").onclick = () => preview(recordedFile.path,{diff:recordedFile.diffs[0]});
-  let syncCsv, rememberTable;
+  let syncCsv, rememberTable, csvBatch;
   const csvViews=new Map();
   function setupTable(path,paged) {
     const tools=by("sideCsvTools"),toggle=by("sideTableToggle"), pane=by("sideCsvTable");
@@ -3288,6 +3398,9 @@
     rememberTable=undefined;
     const delimiter=by("sideCsvDelimiter"),pages=by("sideCsvPage"), expand=by("sideCsvExpand");
     const include=by("sideCsvInclude"), attach=include.querySelector("button");
+    const spaces=by("sideCsvSpaces"), shared=by("sideCsvSharedHeader");
+    spaces.parentElement.hidden=shared.parentElement.hidden=true;
+    shared.checked=true;
     const another=button("Add another copy",()=>saveBatch(true));
     another.hidden=true;
     include.querySelector("[data-another]")?.remove();
@@ -3300,7 +3413,7 @@
     issue.replaceChildren();
     status.textContent="";
     pane.replaceChildren();
-    syncCsv=undefined;
+    syncCsv=csvBatch=undefined;
     toggle.onclick=header.onchange=pin.onchange=null;
     if (!/\.(?:csv|tsv)$/i.test(path)) return;
     tools.hidden=false;
@@ -3308,7 +3421,10 @@
     const key=JSON.stringify([workspaceKey,selectedRepository,path]);
     const state=csvViews.get(key) || {};
     const detected=/\.tsv$/i.test(path)?"\t":csvDelimiter(filePreview.value);
-    let skipBlank=!!state.skipBlank, chosen=!!state.chosen;
+    let skipBlank=!!state.skipBlank, chosen=!!state.chosen, decided=!!state.decided;
+    const picked=new Set();
+    let pickedAt, fieldName="";
+    spaces.checked=!!state.spaces;
     delimiter.parentElement.hidden=false;
     delimiter.value=state.delimiter ?? (detected==="\t"?"tab":detected);
     let anchor,links=[],selection,rows=[],moving;
@@ -3319,12 +3435,21 @@
     pane.toggleAttribute("data-pin",pin.checked);
     rememberTable=()=>{
       csvViews.delete(key);
-      csvViews.set(key,{header:header.checked,pin:pin.checked,delimiter:delimiter.value,skipBlank,chosen,
+      csvViews.set(key,{header:header.checked,spaces:spaces.checked,decided,pin:pin.checked,delimiter:delimiter.value,skipBlank,chosen,
         open:!pane.hidden,page,top:pane.scrollTop,left:pane.scrollLeft});
       if (csvViews.size>48) csvViews.delete(csvViews.keys().next().value);
     };
     const firstRecord=()=>header.checked?1:0;
-    function select(index,extend) {
+    function select(index,extend,toggle=false) {
+      fieldName="";
+      if (toggle) {
+        if (!picked.size && anchor!==undefined) picked.add(anchor);
+        if (picked.has(index)) picked.delete(index);
+        else picked.add(index);
+        if (!picked.size) {anchor=undefined;selection=undefined;clearHighlight();return;}
+        if (!picked.has(index)) index=[...picked].at(-1);
+      } else picked.clear();
+      selection=undefined;
       if (!extend || anchor===undefined) anchor=index;
       const start=rows[Math.min(index,anchor)].start,end=rows[Math.max(index,anchor)].end;
       moving=index;
@@ -3332,9 +3457,22 @@
         page=Math.floor((index-firstRecord())/limit);
         render();
       }
+      pickedAt=[previewLines.offsets[start-1],previewLines.offsets[end]??filePreview.value.length].join(":");
       highlightLines(start,end);
       moving=undefined;
       links[index]?.focus({preventScroll:true});
+    }
+    function drawCell(node,value,field,from,to) {
+      node.replaceChildren();
+      const lines=value.split("\n");
+      for (const [i,line] of lines.entries()) {
+        const part=document.createElement("span");
+        part.textContent=line;
+        if (spaces.checked && line.trim()==="") part.dataset.blank=line ? line.replaceAll(" ","·").replaceAll("\t","⇥") : "∅";
+        if (from<=field.line+i && field.line+i<=to) part.dataset.included="";
+        if (i) node.append("\n");
+        node.append(part);
+      }
     }
     function render() {
       const table=document.createElement("table");
@@ -3353,9 +3491,11 @@
           const td=document.createElement(index===undefined?"th":"td");
           if (index!==undefined && !tr.cells.length) {
             const {start,end}=rows[index];
-            const action=button(start===end?String(start):start+"–"+end,e=>select(index,e.shiftKey));
-            action.title="Select row. Shift+click or Shift+arrow extends the selection.";
+            const action=button(start===end?String(start):start+"–"+end,e=>select(index,e.shiftKey,e.ctrlKey||e.metaKey));
+            action.title="Shift+click extends. Ctrl+click or Ctrl+Space toggles records.";
+            action.setAttribute("aria-keyshortcuts","Control+Space");
             action.onkeydown=e=>{
+              if (e.ctrlKey && e.code==="Space") {e.preventDefault();select(index,false,true);return;}
               if (!e.shiftKey || !["ArrowUp","ArrowDown"].includes(e.key)) return;
               e.preventDefault();
               const next=index+(e.key==="ArrowUp"?-1:1);
@@ -3363,13 +3503,29 @@
             };
             links[index]=action;
             td.append(action);
+          } else if (index!==undefined) {
+            const col=tr.cells.length-1, field=rows[index].fields[col];
+            const action=button("",()=>{
+              picked.clear();
+              fieldName="Line "+field.line+" · "+headings[col]+(field.first===field.last?" · Empty field":"");
+              filePreview.focus({preventScroll:true});
+              filePreview.setSelectionRange(field.first,field.last);
+              scrollToSourceLine(field.line-1,field.first-previewLines.offsets[field.line-1]);
+              selection=undefined;
+              selectionChanged();
+              status.textContent=fieldName;
+            });
+            action.className="csv-field";
+            action.title="Select "+headings[col]+" on line "+field.line;
+            action.setAttribute("aria-label",action.title+" · "+(value||"Empty field"));
+            drawCell(action,value,field);
+            td.append(action);
           } else td.textContent=value;
           tr.append(td);
         }
       };
-      const headings=rows[0].cells;
-      addRow(headings.map((label,i)=>!header.checked || !label.trim() ? "Column "+(i+1) :
-        headings.indexOf(label)!==headings.lastIndexOf(label) ? label+" ("+(i+1)+")" : label));
+      const headings=csvHeadings(rows[0].cells,header.checked);
+      addRow(headings);
       for (let i=first;i<last;i++) addRow(rows[i].cells,i);
       pane.replaceChildren(table);
       pane.style.setProperty("--lines-width",table.rows[0].cells[0].offsetWidth+"px");
@@ -3384,6 +3540,7 @@
     by("sideCsvNext").onclick=()=>changePage(1);
     syncCsv=(start,end,changingPage=false)=>{
       if (pane.hidden || !previewLines || selection===start+":"+end+":"+by("attachment").childElementCount) return;
+      csvBatch=undefined;
       const {offsets,revision}=previewLines;
       const first=start<end ? rows.findIndex(row=>(offsets[row.end]??filePreview.value.length)>start) : -1;
       const last=first<0?-1:rows.findLastIndex(row=>offsets[row.start-1]<end);
@@ -3394,7 +3551,20 @@
         render();
       }
       selection=start+":"+end+":"+by("attachment").childElementCount;
-      links.forEach((action,i)=>action.closest("tr").toggleAttribute("data-selected",first>=0 && i>=first && i<=last));
+      if (pickedAt!==start+":"+end) picked.clear();
+      links.forEach((action,i)=>{
+        const tr=action.closest("tr"), row=rows[i];
+        const active=picked.size ? picked.has(i) : first>=0 && i>=first && i<=last;
+        const stop=offsets[row.end]??filePreview.value.length;
+        const partial=active && !picked.size && (start>offsets[row.start-1] || end<stop-(filePreview.value[stop-1]==="\n"?1:0));
+        action.setAttribute("aria-pressed",String(active));
+        tr.toggleAttribute("data-selected",active && !partial);
+        if (partial || tr.hasAttribute("data-partial")) {
+          const from=partial?offsets.findLastIndex(n=>n<=start)+1:undefined, to=offsets.findLastIndex(n=>n<end)+1;
+          row.fields.forEach((field,col)=>drawCell(tr.cells[col+1].firstChild,row.cells[col],field,from,to));
+          tr.toggleAttribute("data-partial",partial);
+        }
+      });
       if (!changingPage && links[target]) {
         const node=links[target],rect=node.getBoundingClientRect(),box=pane.getBoundingClientRect();
         const top=box.top+pane.querySelector("th").offsetHeight;
@@ -3416,13 +3586,18 @@
       }
       const stop=offsets[to]??filePreview.value.length;
       if (start>offsets[from-1] || stop>end && !(stop===end+1 && filePreview.value[end]==="\n")) {
-        status.textContent="Partial record · only highlighted text will be attached";
+        status.textContent=(fieldName?fieldName+" · ":"")+"Partial record · only highlighted text will be attached";
         expand.hidden=false;
         expand.onclick=()=>highlightLines(from,to);
         return;
       }
-      if (!header.checked || !first || !previewId || to-from>=256 || rows[0].end>256) return;
-      const ranges=[[rows[0].start,rows[0].end],[from,to]].map(([startLine,endLine])=>({
+      const multi=picked.size>1, withHeader=header.checked && (!multi || shared.checked);
+      if (!previewId || !multi && (!header.checked || !first) || to-from>=256 || rows[0].end>256) return;
+      const records=multi?[...picked].sort((a,b)=>a-b).map(i=>[rows[i].start,rows[i].end]):[[from,to]];
+      if (multi) status.textContent=records.length+" records · "+records.map(([a,b])=>a===b?a:a+"–"+b).join(", ");
+      include.querySelector("summary").textContent=multi?"Preview records · "+(withHeader?"one header":"no header"):"Include column names";
+      shared.parentElement.hidden=!multi || !header.checked;
+      const ranges=[...(withHeader?[[rows[0].start,rows[0].end]]:[]),...records].map(([startLine,endLine])=>({
         path,repository:selectedRepository,revision,startLine,endLine,padding:0,
         lines:Array.from({length:endLine-startLine+1},(_,i)=>startLine+i)
       }));
@@ -3431,14 +3606,15 @@
       const slots=8-by("attachment").childElementCount;
       include.hidden=false;
       include.querySelector("pre").textContent=text(ranges);
-      const label=covered[0]?"Reuse header · Add records":covered[1]?"Add header only":"Add header and records";
+      const label=!withHeader?"Add records":covered[0]?"Reuse header · Add records":covered.slice(1).every(Boolean)?"Add header only":"Add header and records";
       attach.textContent=!missing.length?"Already in draft · View in draft":
         label+" · "+missing.length+(missing.length===1?" slot":" slots")+" · ≈"+Math.ceil(new TextEncoder().encode(text(missing)).length/4)+" text tokens";
       attach.disabled=slots<missing.length || addingSelection || locked;
+      if (multi) csvBatch={label:status.textContent,attach};
       another.hidden=!!missing.length;
-      another.disabled=slots<2 || addingSelection || locked;
+      another.disabled=slots<ranges.length || addingSelection || locked;
       if (slots<missing.length) attach.textContent+=" · Free "+(missing.length-slots)+" more";
-      attach.onclick=()=>missing.length ? saveBatch(false) : quickOpen.review(covered[1]);
+      attach.onclick=()=>missing.length ? saveBatch(false) : quickOpen.review(covered.at(-1));
       saveBatch=async copy=>{
         const id=previewId, chat=conversationKey;
         if (addingSelection || (copy ? another : attach).disabled) return;
@@ -3447,19 +3623,22 @@
           await draftExcerpts(copy?ranges:missing,true);
           if (previewId!==id || chat!==conversationKey) return;
           clearHighlight();
-          selectionStatus.textContent=(!copy && covered[0]?"Reused column names and attached records ":"Attached column names and records ")+from+"–"+to+".";
+          picked.clear();
+          selectionStatus.textContent=multi ? "Attached "+records.length+" records." : (!copy && covered[0]?"Reused column names and attached records ":"Attached column names and records ")+from+"–"+to+".";
         } catch (error) {
           if (id===previewId && chat===conversationKey) selectionStatus.textContent=errorText(error);
         } finally {addingSelection=false;selection=undefined;updateSelection();}
       };
     };
     function show(open) {
+      csvBatch=undefined;
       pane.hidden=!open;
       toggle.textContent=open?"Source only":"Table view";
       toggle.setAttribute("aria-pressed",String(open));
       pages.hidden=expand.hidden=include.hidden=true;
-      header.parentElement.hidden=pin.parentElement.hidden=status.hidden=!open;
-      if (open) {render();updateSelection();}
+      spaces.parentElement.hidden=header.parentElement.hidden=pin.parentElement.hidden=status.hidden=!open;
+      if (open) render();
+      if (open || picked.size) updateSelection();
     }
     function parse(open) {
       issue.replaceChildren();
@@ -3477,7 +3656,9 @@
         }
         if (!skipBlank && uneven && csvRecords(filePreview.value,()=>{},separator,true))
           issue.append(button("Skip blank rows",()=>{skipBlank=true;parse(true);}));
-      },separator,skipBlank);
+      },separator,skipBlank,true);
+      if (rows && !decided && header.checked && csvLikelyData(rows))
+        issue.append("First row looks like data. ",button("Treat first row as data",()=>{header.checked=false;header.onchange();}));
       if (skipBlank) issue.append(button("Show blank rows",()=>{skipBlank=false;parse(open);}));
       if (rows && !chosen) for (const option of delimiter.options) {
         if (option.selected) continue;
@@ -3491,10 +3672,12 @@
       toggle.hidden=!rows;
       show(!!rows && open);
     }
-    header.onchange=()=>{anchor=undefined;show(true);};
+    header.onchange=()=>{decided=true;anchor=undefined;picked.clear();parse(true);};
+    shared.onchange=()=>{selection=undefined;updateSelection();};
+    spaces.onchange=()=>show(true);
     pin.onchange=()=>pane.toggleAttribute("data-pin",pin.checked);
     toggle.onclick=()=>show(pane.hidden);
-    delimiter.onchange=()=>{page=0;anchor=undefined;chosen=true;parse(true);};
+    delimiter.onchange=()=>{page=0;anchor=undefined;picked.clear();chosen=true;parse(true);};
     parse(state.open);
     if (state.open) requestAnimationFrame(()=>{
       if (!pane.hidden && path===selectedFile && rows) pane.scrollTo(state.left||0,state.top||0);
@@ -3792,7 +3975,7 @@
     changePage(first,prior?.revision === filePage.revision ? prior.lastLine : first+127);
   };
   async function preview(path, {diff, line, column, endLine, endColumn, match, focus = false, refresh = false, page, saved,fromTab=false,highlightRange=false,
-    fromHistory=false,diffSource,comparisonSource,repository=saved?.repository || "",repositoryLabel=saved?.repositoryLabel || ""} = {}) {
+    fromHistory=false,diffSource,comparisonSource,savedText,repository=saved?.repository || "",repositoryLabel=saved?.repositoryLabel || ""} = {}) {
     if (!backToDiff.hidden && diffSource===undefined && !refresh && !page) {
       backToDiff.hidden=true;
       projectDiffs.discardReturn();
@@ -3924,6 +4107,11 @@
               } else {
                 range.start+=column-1;
                 range.end=offsets[endLine-firstLine]+endColumn;
+                range.prefix=lines[line-firstLine].slice(0,column-1);
+                if (savedText!==undefined && filePreview.value.slice(range.start,range.end)!==savedText) {
+                  range=undefined;
+                  status.textContent="The stored text no longer matches these columns. Check the original location.";
+                }
               }
             }
           } else status.textContent="Lines "+line+"–"+endLine+" are outside this "+(previewLines.eof ? "file." : "preview.");

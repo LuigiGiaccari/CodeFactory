@@ -35,7 +35,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   const control = document.getElementById("theme");
   const syncChoice = () => {
-    for (const choice of control.querySelectorAll("input")) choice.checked = choice.value === document.documentElement.dataset.theme;
+    for (const choice of control.querySelectorAll("input")) choice.checked = choice.value === document.documentElement.dataset.themePreference;
   };
   syncChoice();
   document.addEventListener("desktop-theme-changed",syncChoice);
