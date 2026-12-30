@@ -358,16 +358,14 @@ module.exports = async function verifyWorkbench(app, page) {
   assert.ok(Math.max(...starts)-Math.min(...starts)<1,"Selected and sibling conversations have aligned titles");
   const rows=page.locator("#sideSessionList button[data-session-id]");
   assert.equal(await rows.locator("time").count(),4);
-  assert.ok(await rows.nth(1).locator("time").isHidden(),"Avoid repeating Now across consecutive chats");
+  assert.ok(await rows.nth(1).locator("time").isHidden(),"A narrow row gives the title the space used by the timestamp");
   assert.ok(await rows.first().evaluate(row=>{
     const stamp=row.querySelector("time");
     return !stamp.offsetWidth && row.getAttribute("aria-description").includes(stamp.title);
   }),"The selected title can use the timestamp space while the full time remains in contextual help");
   const heights=await rows.evaluateAll(items=>items.map(row=>row.getBoundingClientRect().height));
-  assert.ok(heights.slice(0,sidebarSuffixes.length).every(height=>height===heights[0] && height>=34 && height<=36),
-    "Selecting a chat must keep single-line rows equally high");
-  assert.ok(heights.slice(sidebarSuffixes.length).every(height=>height>=34 && height<=52),
-    "Ambiguous titles can occupy at most a second line");
+  assert.ok(heights.every(height=>height===heights[0] && height===30),
+    "Selected, related and duplicate titles all use one compact row");
   assert.equal(await rows.locator(".side-title-prefix:visible").count(),0,
     "The compact sidebar keeps the distinctive title visible on every row");
   assert.ok(await rows.evaluateAll(items=>{
@@ -380,13 +378,9 @@ module.exports = async function verifyWorkbench(app, page) {
       const eye=row.querySelector(".side-review-marker").getBoundingClientRect();
       const title=row.querySelector(".side-title").getBoundingClientRect();
       const status=row.querySelector(".side-row-status").getBoundingClientRect();
-      if (!eye.width || title.right>eye.left || !status.width || status.right>title.left) return NaN;
-      const stateLabel=row.querySelector(".side-state-label");
-      if (i && (!stateLabel || stateLabel.getBoundingClientRect().top<title.bottom-1)) return NaN;
-      if (state.outcome!=="complete") {
-        const label=row.querySelector(".side-review-label");
-        if (label.offsetWidth || !row.getAttribute("aria-description").includes("Needs review")) return NaN;
-      }
+      if (!eye.width || !status.width || title.right>eye.left || eye.right>status.left ||
+          Math.abs(eye.top+eye.height/2-title.top-title.height/2)>1 || row.offsetHeight!==30) return NaN;
+      if (state.outcome!=="complete" && !row.getAttribute("aria-description").includes("Needs review")) return NaN;
       return eye.left;
     });
     return Math.max(...eyes)-Math.min(...eyes)<1;

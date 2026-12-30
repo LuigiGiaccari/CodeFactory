@@ -265,7 +265,7 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   assert.ok(await scope.isVisible());
   await drafts.getByRole("button",{name:"Close drafts"}).click();
   await page.getByRole("button",{name:"Remove context.txt",exact:true}).click();
-  await savedDraft.locator(".side-draft-marker").waitFor({state:"detached"});
+  await savedDraft.locator('[data-status="draft"]').waitFor({state:"detached"});
   await prompt.fill(newer);
   await page.locator("#new").press("Enter");
   await waitDraft(unsent);

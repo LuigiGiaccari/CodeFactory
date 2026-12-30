@@ -896,7 +896,11 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     menu.style.left=Math.max(edge,Math.min(left,innerWidth-w-edge))+"px";
     menu.style.top=Math.max(edge,Math.min(top,innerHeight-h-edge))+"px";
   }
-  const menuSize=new ResizeObserver(positionProjectMenu);
+  const menuSize=new ResizeObserver(()=>{
+    // Growing search results can push the active row entirely out of view.
+    if (menu.matches(":popover-open")) origin(menuTarget.id).scrollIntoView({block:"nearest",inline:"nearest"});
+    positionProjectMenu();
+  });
   function showMenu(id,trigger,unavailable=[]) {
     const item=setup?.projects.find(row=>row.id===id);
     if (!item) return;
@@ -909,6 +913,9 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     menu.showPopover({source:trigger});
     positionProjectMenu();
     menuSize.observe(menu);
+    // Search results and sidebar sections can move the trigger without scrolling.
+    menuSize.observe(detail);
+    menuSize.observe(by("sideSavedViews"));
     window.addEventListener("resize",positionProjectMenu);
     pane.addEventListener("scroll",positionProjectMenu);
     menu.querySelector("button:enabled:not([hidden])").focus();

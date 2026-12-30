@@ -272,93 +272,46 @@ function showSidebarStatus(button,row,draftHelp="",location="") {
       } catch (error) { document.getElementById("sideOrganizeStatus").textContent=error.message; }
     };
   } else if (tab) tab.remove();
-  let status = button.querySelector(".side-row-status");
-  if (!status) {
-    status = document.createElement("span");
-    status.className = "side-row-status";
-    status.setAttribute("aria-hidden","true");
-    button.prepend(status);
-  }
-  const quiet = ["saved","open","complete"].includes(symbol) && !row.unread;
-  const existing = status.firstElementChild;
-  if (existing?.dataset.status !== symbol) {
-    const icon = sidebarStatusGlyph(symbol);
-    if (existing) existing.replaceWith(icon);
-    else status.append(icon);
-  }
-  // Chats already has a visible marker. Project rows use the status label.
-  if (symbol === "draft" && (draftHelp || row.draftTab)) delete status.dataset.label;
-  else status.dataset.label = label;
   let meta = button.querySelector(".side-chat-meta");
   if (!meta) {
     meta = document.createElement("span");
     meta.className = "side-chat-meta";
+    meta.setAttribute("aria-hidden","true");
     button.append(meta);
   }
   const time = sidebarTime(row.updatedAt);
   const updated = time ? new Date(row.updatedAt).toLocaleString() : "";
-  const marker = button.querySelector(".side-draft-marker");
-  // Model and precise time remain available on focus and hover via aria-description.
-  const compact = time && quiet && !row.draftTab && !location && !row.lineChanges;
-  button.classList.toggle("side-chat-compact",!!compact);
   const needsReview = needsConversationReview(row);
-  const reviewHint=needsReview && (row.outcome==="complete" ? reviewLabels.complete : reviewLabels[row.outcome]+" · Needs review");
-  const signature = JSON.stringify([symbol,label,quiet,reviewHint,!!draftHelp,marker?.textContent,row.replyModel,location,row.lineChanges,compact,time,updated]);
-  if (meta.dataset.signature !== signature || (marker && !meta.contains(marker))) {
+  const reviewHint = needsReview && (row.outcome==="complete" ? reviewLabels.complete : reviewLabels[row.outcome]+" · Needs review");
+  const extraDraft = symbol!=="draft" && !!(draftHelp || row.hasDraft || row.firstDraft);
+  const signature = JSON.stringify([symbol,label,extraDraft,reviewHint,row.updatedAt,time]);
+  if (meta.dataset.signature !== signature) {
     const parts = [];
-    if (!quiet && status.dataset.label) {
-      const stateLabel = document.createElement("span");
-      stateLabel.className = "side-state-label";
-      stateLabel.textContent = symbol==="draft" ? "Draft" : status.dataset.label;
-      parts.push(stateLabel);
-    }
-    if (marker) parts.push(marker);
-    if (needsReview) {
-      const badge = document.createElement("span");
-      badge.className = "side-review-marker";
-      badge.title = reviewHint;
-      if (row.outcome!=="complete") badge.dataset.outcome=row.outcome;
-      badge.setAttribute("aria-hidden","true");
-      badge.append(sidebarGlyph("icon-review"));
-      parts.push(badge);
-      if (badge.dataset.outcome) {
-        const hint = document.createElement("span");
-        hint.className = "side-review-label";
-        hint.setAttribute("aria-hidden","true");
-        hint.textContent = "Needs review";
-        parts.push(hint);
-      }
-    }
-    if (location) {
-      const field = document.createElement("span");
-      field.className = "side-chat-context";
-      field.textContent = location;
-      parts.push(field);
-    }
-    if (row.lineChanges) {
-      const counts = document.createElement("span");
-      counts.className = "side-chat-changes";
-      counts.title = "Recorded lines added and removed across edits in this chat";
-      for (const [kind,sign] of [["added","+"],["removed","−"]]) {
-        const count = document.createElement("span");
-        count.className = "side-lines-"+kind;
-        count.textContent = sign+row.lineChanges[kind];
-        counts.append(count);
-      }
-      parts.push(counts);
-    }
     if (time) {
       const stamp = document.createElement("time");
       stamp.dateTime = row.updatedAt;
       stamp.title = updated;
-      stamp.textContent = compact && time === "Just now" ? "Now" : time;
-      stamp.toggleAttribute("data-now",time==="Just now");
+      stamp.textContent = time==="Just now" ? "Now" : time;
       parts.push(stamp);
     }
-    meta.replaceChildren(...parts);
+    if (extraDraft) parts.push(sidebarStatusGlyph("draft"));
+    if (needsReview) {
+      const badge = document.createElement("span");
+      badge.className = "side-review-marker";
+      badge.title = reviewHint;
+      badge.dataset.outcome = row.outcome;
+      badge.append(sidebarGlyph("icon-review"));
+      parts.push(badge);
+    }
+    const status = document.createElement("span");
+    status.className = "side-row-status";
+    status.dataset.label = label;
+    status.append(sidebarStatusGlyph(symbol));
+    meta.replaceChildren(...parts,status);
     meta.dataset.signature = signature;
   }
-  const description = draftHelp && symbol !== "draft" ? label+" · "+draftHelp : draftHelp || label;
+  const draftDetail = draftHelp || (extraDraft ? "Unsent draft" : "");
+  const description = draftDetail && symbol!=="draft" ? label+" · "+draftDetail : draftDetail || label;
   const reviewDescription=needsReview && (description===reviewLabels[row.outcome] ? "Needs review" : reviewHint);
   button.setAttribute("aria-description",[description,reviewDescription,location,row.replyModel,row.lineChanges && (row.lineChanges.added+" lines added, "+row.lineChanges.removed+" removed across recorded edits"),updated && "Updated "+updated].filter(Boolean).join(" · "));
   if (draftHelp) button.removeAttribute("title");
@@ -2228,8 +2181,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       showSidebarUnread(open,row.unread);
       const heading = document.createElement("span");
       heading.className = "attention-title";
-      heading.append(sidebarStatusGlyph(conversationStatus(row,false)[0]));
-      heading.append(name);
+      heading.append(name,sidebarStatusGlyph(conversationStatus(row,false)[0]));
       if (draft) heading.append(sidebarStatusGlyph("draft"));
       open.append(heading);
       if (skippedReviews.has(skipKey(row))) {
@@ -2561,7 +2513,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
           item.dataset.actionState = actionState;
         }
       } else {
-        item.children[1]?.remove();
+        item.querySelector(".side-row-tools")?.remove();
         delete item.dataset.actionState;
       }
       existing.delete(key);
@@ -2839,7 +2791,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     sectionList.hidden=!!filter && !bySection.size;
     // Unused sections live in Library. Keep populated sections available even when it is folded.
     if (!bySection.size && sectionList.parentElement!==library) library.append(sectionList);
-    else if (bySection.size && sectionList.parentElement===library) library.after(sectionList);
+    else if (bySection.size && sectionList.parentElement===library) by("workspaceProjects").before(sectionList);
     for (const [index,project] of all.entries()) {
       const state = states.get(project.id) || createGroup(project.id);
       states.set(project.id,state);

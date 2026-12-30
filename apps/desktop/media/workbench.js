@@ -3276,6 +3276,13 @@ function setupPermissionLayout(by) {
   window.addEventListener("resize",checkVisibleReply);
   document.addEventListener("visibilitychange",checkVisibleReply);
   document.addEventListener("close",checkVisibleReply,true);
+  // A transient overlay or a native focus change can hide the reply during
+  // its first check. Reuse the same visibility test when the reader returns.
+  transcript.addEventListener("click",checkVisibleReply);
+  transcript.addEventListener("focusin",checkVisibleReply);
+  document.addEventListener("toggle",event=>{
+    if (event.newState==="closed" && event.target.matches("[popover]")) checkVisibleReply();
+  },true);
   transcript.addEventListener("scroll",checkVisibleReply,{passive:true});
   new ResizeObserver(checkVisibleReply).observe(transcript);
   new MutationObserver(checkVisibleReply).observe(main,{attributes:true,attributeFilter:["inert"]});

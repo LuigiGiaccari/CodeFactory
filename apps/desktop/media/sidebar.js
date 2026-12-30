@@ -456,10 +456,9 @@
     if (document.hidden || !isPaneVisible("conversations")) return;
     for (const stamp of by("sideConversationPane").querySelectorAll(".side-chat-meta time")) {
       const time = sidebarTime(stamp.dateTime);
-      const label = time === "Just now" && stamp.closest(".side-chat-compact") ? "Now" : time;
+      const label = time === "Just now" ? "Now" : time;
       if (label && stamp.textContent !== label) {
         stamp.textContent = label;
-        stamp.toggleAttribute("data-now",time==="Just now");
       }
     }
   },60000);
@@ -2435,14 +2434,6 @@
       setConversationTitle(text,name,prefixes.get(name),captions.get(name));
       const draftHelp = session.firstDraft ? "Saved first message. Open to continue writing before sending." : hasText && hasAttachments ? "Unsent text and attachments. Open to continue your message."
         : hasText ? "Unsent text. Open to continue writing." : hasAttachments ? "Unsent attachments. Open to review them." : "";
-      let oldMarker = row.querySelector(".side-draft-marker");
-      if (draft && !oldMarker) {
-        oldMarker = document.createElement("span");
-        oldMarker.className = "side-draft-marker";
-        text.after(oldMarker);
-      } else if (!draft) oldMarker?.remove();
-      if (draft && oldMarker.textContent!==markerLabel) oldMarker.textContent=markerLabel;
-      if (draft) oldMarker.classList.toggle("side-unsent",!session.firstDraft);
       showSidebarStatus(row,{...session,...status,updatedAt:session.updatedAt},draftHelp,hierarchy.pinLocation(session));
       row.querySelector(".side-row-status").classList.toggle("side-open-here",!!current && !!status.currentWindow);
       if (current && status.currentWindow) row.setAttribute("aria-description","Open here · "+row.getAttribute("aria-description"));

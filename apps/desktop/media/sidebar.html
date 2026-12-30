@@ -198,20 +198,6 @@
         <ul id="sidePinnedList" class="side-session-list" aria-label="Pinned conversations"></ul>
         <ul id="sideScopedPins" class="side-session-list" aria-label="Pinned chats from other folders"></ul>
       </details>
-      <details class="side-library-section" id="sideLibrary">
-      <summary>Library</summary>
-      <details class="side-library-section" id="workspaceFilters">
-        <summary>Saved filters</summary>
-        <div id="workspaceFilterList"></div>
-        <button type="button" class="side-small" id="workspaceFilterUndo" hidden></button>
-        <button id="workspaceFilterCreate" class="side-small" type="button" aria-haspopup="dialog">Create filter</button>
-      </details>
-      <details class="side-library-section" id="sideRecents">
-        <summary>Recent</summary>
-        <ul id="sideRecentChats" class="side-session-list" aria-label="Recently updated conversations"></ul>
-        <p id="sideRecentsEmpty" class="side-muted">No recent conversations.</p>
-      </details>
-      </details>
       <section id="sideSections" class="side-library-section" aria-labelledby="sideSectionsHeading">
         <div class="side-library-heading"><h3 id="sideSectionsHeading">Custom sections</h3>
           <button type="button" class="side-small" id="sideNewSection" aria-label="Create custom section" title="Create custom section" aria-haspopup="dialog">+</button>
@@ -314,6 +300,20 @@
         <p id="projectEmpty" class="side-muted">Create a project to group folders and conversations.</p>
         <div id="sideGroups" role="group" aria-label="Chats by project"></div>
       </section>
+      <details class="side-library-section" id="sideLibrary">
+      <summary>Library</summary>
+      <details class="side-library-section" id="workspaceFilters">
+        <summary>Saved filters</summary>
+        <div id="workspaceFilterList"></div>
+        <button type="button" class="side-small" id="workspaceFilterUndo" hidden></button>
+        <button id="workspaceFilterCreate" class="side-small" type="button" aria-haspopup="dialog">Create filter</button>
+      </details>
+      <details class="side-library-section" id="sideRecents">
+        <summary>Recent</summary>
+        <ul id="sideRecentChats" class="side-session-list" aria-label="Recently updated conversations"></ul>
+        <p id="sideRecentsEmpty" class="side-muted">No recent conversations.</p>
+      </details>
+      </details>
       <details id="sideArchive" hidden>
         <summary>Archived chats</summary>
         <ul id="sideArchiveRows" aria-label="Archived conversations"></ul>
