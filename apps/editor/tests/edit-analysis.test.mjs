@@ -83,6 +83,29 @@ test("rename provider rejects dirty buffers, revisions, document changes, mixed 
   await assert.rejects(invoke(),/outside/);
 });
 
+test("installed language check waits for the approved source and its new caller diagnostic, bounded separately from the reply",async t=>{
+  let now=0;
+  t.mock.method(Date,"now",()=>now);
+  const uri="typed/usage.ts", source="typed/measure.ts";
+  const changed="export function measure(n: number) { return n > 0; }\n";
+  const doc={uri:source,getText:()=>now>=23000 ? changed : "original"};
+  const problem=(type,line=1)=>({code:2322,range:{start:{line}},message:"Type '"+type+"' is not assignable to type 'string'."});
+  const vscode={workspace:{textDocuments:[doc]},languages:{getDiagnostics:target=>{
+    assert.equal(target,uri);
+    return now>=24500 ? [problem("boolean")] : [problem("number"),problem("boolean",0)];
+  }}};
+  const wait=()=>languageFlow.waitForDiagnostic(vscode,uri,source,async ms=>{now+=ms;});
+  await wait();
+  assert.equal(now,24500);
+  doc.getText=()=>"original";
+  await assert.rejects(wait(),/did not reload.*measure\.ts/);
+  assert.equal(now,54500);
+  doc.getText=()=>changed;
+  vscode.languages.getDiagnostics=()=>[problem("number")];
+  await assert.rejects(wait(),/boolean error 2322.*usage\.ts.*number/);
+  assert.equal(now,84500);
+});
+
 test("tool-free follow-up and summary requests quoting fixture prompts reach their own provider handlers",()=>{
   for (const prompt of [
     "Rename the measure function to estimate using the language provider.",
