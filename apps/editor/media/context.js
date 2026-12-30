@@ -10,20 +10,45 @@ function mentionAttachmentLinks(by,post,draft) {
     if (!group || pendingId) return;
     if (!group.ids.length) return finishGroup();
     pendingId=group.ids[0];
+    group.restoringOne=!!one;
     summary.hidden=true;
     post("undoAttachmentRemoval",{id:pendingId,draftKey:scope,one});
     draft.refresh();
   }
   function finishGroup() {
-    const restored=group.saved;
+    const restored=group.saved.filter(item=>chips.some(chip=>chip.id===item.id) &&
+      !records.some(row=>row.id===item.id && row.at!==null));
     group=undefined;
-    records=restored;
+    records=records.filter(row=>!restored.some(item=>item.id===row.id));
+    records.push(...restored);
     save();draft.refresh();field.focus();
   }
-  const unresolved=()=>records.find(item=>item.at===null && !records.some(other=>other.id===item.id && other.at!==null));
+  const unresolved=()=>records.find(item=>!item.independent && item.at===null && !records.some(other=>other.id===item.id && other.at!==null));
   function draw() {
     project=undefined;
     if (summary) {
+      const strip=by("mentionIndependent");
+      const independent=new Map(records.filter(item=>item.independent && item.at===null).map(row=>[row.id,row]));
+      strip.hidden=!independent.size;
+      strip.replaceChildren(...Array.from(independent,([id,row])=>{
+        const item=document.createElement("div"), insert=document.createElement("button");
+        insert.type="button";
+        insert.textContent="Insert reference";
+        insert.onclick=()=>{
+          if (field.readOnly || field.disabled || !chips.some(chip=>chip.id===id)) return;
+          const start=field.selectionEnd, prefix=start && !/\s/.test(field.value[start-1]) ? " " : "";
+          const text=prefix+row.token+" ";
+          if (field.value.length+text.length>field.maxLength) return;
+          const at=draft.offset(start)+prefix.length;
+          remember(start,start);
+          field.setRangeText(text,start,start,"end");
+          field.dispatchEvent(new Event("input",{bubbles:true}));
+          add(id,row.token,at);
+          field.focus();
+        };
+        item.append("Kept independently · "+row.token+" ",insert);
+        return item;
+      }));
       summary.hidden=!group || !!pendingId;
       if (group) {
         summary.querySelector("span").textContent="Removed "+group.ids.length+" · Kept "+group.keep.length;
@@ -49,7 +74,7 @@ function mentionAttachmentLinks(by,post,draft) {
     if (many) {
       const restore=by("restoreMentionPath");
       restore.hidden=true;
-      const missing=new Map(records.filter(row=>row.at===null && !records.some(s=>s.id===row.id && s.at!==null)).map(row=>[row.id,row]));
+      const missing=new Map(records.filter(row=>!row.independent && row.at===null && !records.some(s=>s.id===row.id && s.at!==null)).map(row=>[row.id,row]));
       const multiple=missing.size>1;
       many.hidden=apply.hidden=by("mentionBulk").hidden=by("mentionProjection").hidden=!multiple;
       by("mentionKeep").hidden=by("mentionRemove").hidden=multiple;
@@ -62,6 +87,12 @@ function mentionAttachmentLinks(by,post,draft) {
           const total=remaining.reduce((sum,c)=>sum+costs.get(c.id),0);
           const pending=controls.filter(s=>!s.value).length;
           apply.disabled=!!pendingId || !!pending;
+          for (const [id,value] of [["keepRemaining","Keep"],["removeRemaining","Remove"]]) {
+            const button=by(id);
+            button.hidden=!pending || pending===controls.length;
+            button.textContent=value+" remaining ("+pending+")";
+            button.onclick=()=>{ for (const select of controls) if (!select.value) select.value=value.toLowerCase();stage(); };
+          }
           by("mentionProjection").textContent=pending ? pending+" decisions left" : remaining.length ?
             "After applying · "+remaining.map(item=>item.label).join(", ")+(Number.isFinite(total) ? " · ≈"+total.toLocaleString()+" tokens" : "") :
             "After applying · no files · 0 tokens";
@@ -80,7 +111,20 @@ function mentionAttachmentLinks(by,post,draft) {
           select.dataset.id=id;
           select.value=row.decision || "";
           select.onchange=stage;
-          label.append(row.token,select);
+          const inspect=document.createElement("button");
+          inspect.type="button";
+          inspect.textContent=row.token;
+          inspect.onclick=()=>{
+            const dialog=by("mentionReadOnly");
+            dialog.dataset.id=id;
+            by("mentionReadHeading").textContent=row.token;
+            dialog.querySelector("pre").textContent="Loading snapshot…";
+            dialog.showModal();
+            dialog.onclose=()=>select.focus();
+            post("attachmentPreview",{id});
+          };
+          select.setAttribute("aria-label","Choose for "+row.token);
+          label.append(inspect,select);
           controls.push(select);
           return label;
         }));
@@ -89,14 +133,14 @@ function mentionAttachmentLinks(by,post,draft) {
           if (apply.disabled) return;
           const keep=new Set(controls.filter(s=>s.value==="keep").map(s=>s.dataset.id));
           const ids=controls.filter(s=>s.value==="remove").map(s=>s.dataset.id);
-          group={saved:records.map(row=>({...row,decision:""})),ids,keep:[...keep]};
+          group={saved:records.filter(row=>missing.has(row.id)).map(row=>({...row,decision:""})),ids,keep:[...keep]};
           by("mentionReceipt").open=false;
           if (ids.length) {
             pendingId=ids[0];
             apply.disabled=true;
             post("removeAttachment",{id:pendingId,draftKey:scope,choiceIds:ids});
           } else {
-            records=records.filter(row=>!keep.has(row.id));
+            for (const row of records) if (keep.has(row.id)) row.independent=true;
             save();
           }
           draft.refresh();field.focus();
@@ -161,10 +205,6 @@ function mentionAttachmentLinks(by,post,draft) {
     const next=draft.text(), edit=selection;
     selection=undefined;
     if (next===previous) return;
-    if (group) {
-      if (pendingId) group.edited=true;
-      else {group=undefined;draw();}
-    }
     if (!records.length) {previous=next;return;}
     // Constrain the common prefix and suffix to the native edit range. An
     // identical, manually typed @path elsewhere in the draft never takes over.
@@ -221,19 +261,28 @@ function mentionAttachmentLinks(by,post,draft) {
     if (message.draftKey!==scope) return;
     if (message.items) chips=message.items;
     if (group && pendingId && message.removedChoices) {
-      records=records.filter(row=>!group.ids.includes(row.id) && !group.keep.includes(row.id));
+      records=records.filter(row=>!group.ids.includes(row.id));
+      for (const row of records) if (group.keep.includes(row.id)) row.independent=true;
       pendingId=removed=undefined;
-      if (group.edited) group=undefined;
       save();draft.refresh();
       return;
     }
     if (group && pendingId && message.restoredChoices) {
       pendingId=undefined;
-      if (group.edited) {group=undefined;draw();draft.refresh();return;}
       group.ids=group.ids.filter(id=>!message.restoredChoices.includes(id));
-      if (!group.ids.length) finishGroup();
-      else {group.keep.push(...message.restoredChoices);draw();draft.refresh();}
+      if (!group.restoringOne) finishGroup();
+      else {
+        group.keep.push(...message.restoredChoices);
+        group.restoringOne=false;
+        for (const row of group.saved) if (message.restoredChoices.includes(row.id))
+          records.push({...row,independent:true});
+        save();draft.refresh();
+      }
       return;
+    }
+    if (group && message.undoRemoval?.choices && message.undoRemoval.ids) {
+      group.ids=group.ids.filter(id=>message.undoRemoval.ids.includes(id));
+      draw();
     }
     if (group && (message.undoRemoval?.id!==group.ids[0] || message.removedId || message.replacedId)) {group=undefined;draw();}
     if (pendingId && (message.removedId===pendingId || message.restoredId===pendingId)) {
@@ -325,7 +374,9 @@ function mentionAttachmentLinks(by,post,draft) {
   by("mentionKeep").onclick=()=>{
     const item=unresolved();
     if (!item) return;
-    records=records.filter(link=>link.id!==item.id);
+    if (summary) {
+      for (const link of records) if (link.id===item.id) link.independent=true;
+    } else records=records.filter(link=>link.id!==item.id);
     save();draft.refresh();field.focus();
   };
   by("mentionRemove").onclick=()=>{
@@ -620,7 +671,8 @@ function attachmentControls(by,post,draft) {
   function list(selected=by("pendingAttachments").value,appended=false) {
     const select=by("pendingAttachments");
     const previousIndex=select.selectedIndex;
-    select.replaceChildren(...items.map(item=>new Option(item.label,item.id)));
+    select.replaceChildren(...items.map(item=>new Option(item.label+
+      (item.columns?" · cols "+item.columns.first+"–"+(item.columns.last??"end"):""),item.id)));
     if (items.some(item=>item.id===selected)) select.value=selected;
     else if (items.length) select.selectedIndex=Math.min(Math.max(0,previousIndex),items.length-1);
     chips?.listReview();
@@ -717,11 +769,14 @@ function attachmentControls(by,post,draft) {
     } else if (m.type==="attachmentSource" && by("attachmentsDialog").open && m.id===by("pendingAttachments").value && m.request===previewRequest) {
       previewDiff=m.diff ? m : undefined;
       chips?.showSourceStatus(m);
+    } else if (m.type==="attachmentPreview" && by("mentionReadOnly")?.open && m.id===by("mentionReadOnly").dataset.id) {
+      by("mentionReadOnly").querySelector("pre").textContent=m.text || m.caption || "Empty snapshot";
     } else if (m.type==="attachmentPreview" && by("attachmentsDialog").open && m.id===by("pendingAttachments").value) {
       if (m.image) {
         by("attachmentImage").src=m.image;by("attachmentImage").alt=m.name;
         by("attachmentImage").hidden=false;by("attachmentInfo").textContent=m.width+" × "+m.height;
         by("attachmentText").textContent=m.caption || "";
+        chips?.annotationText(m.id,m.caption);
       } else {
         by("attachmentText").textContent=m.text;
         chips?.textPreview(m.format,m.sourceLocation,m.canTrim);

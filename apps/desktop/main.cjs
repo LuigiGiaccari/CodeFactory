@@ -31,7 +31,9 @@ const appId = "tools.codefactory.desktop";
 app.setAppUserModelId(appId);
 const colors = { dark: "#171b20", light: "#f7f9fa" };
 nativeTheme.themeSource = "dark";
-ipcMain.on("codefactory:current-theme",event => { event.returnValue = nativeTheme.themeSource; });
+const resolvedTheme=()=>nativeTheme.shouldUseDarkColors ? "dark" : "light";
+ipcMain.on("codefactory:current-theme",event => { event.returnValue = resolvedTheme(); });
+ipcMain.on("codefactory:theme-preference",event => { event.returnValue = nativeTheme.themeSource; });
 let mainWindow;
 const currentVersion = require("./package.json").version;
 const crashStore = createCrashStore(data, {version:currentVersion});
@@ -43,7 +45,7 @@ function createReviewWindow(parent, title) {
   const window = new BrowserWindow({
     parent, show:false, width: 730, height: 560, title,
     icon: windowIcon,
-    backgroundColor: colors[nativeTheme.themeSource],
+    backgroundColor: colors[resolvedTheme()],
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "review-preload.cjs"),
@@ -123,7 +125,7 @@ async function initialize() {
   } catch (e) {
     if (e.code !== "ENOENT") throw new Error("Cannot read desktop settings.");
   }
-  nativeTheme.themeSource = settings.theme === "light" ? "light" : "dark";
+  nativeTheme.themeSource = ["light","system"].includes(settings.theme) ? settings.theme : "dark";
   let writing = Promise.resolve();
   const save = (updates) => {
     const change = writing.then(async () => {
@@ -771,8 +773,9 @@ async function initialize() {
     if (typeof name !== "string" || !name || !range || !["staged","unstaged","untracked"].includes(kind))
       throw Error("Reopen the change to add it.");
     const label=diffLabel(entry,request);
-    const text=label+" ("+kind+")\n"+hunk;
+    const text=label+" ("+kind+")\n"+(request.excerpt||hunk);
     if (Buffer.byteLength(text)>64*1024) throw Error("This change exceeds the 64 KiB text attachment limit.");
+    if (request.excerpt) return {kind:"text",name:"Requested edits · "+label+" · "+kind+" · "+range[1],text};
     return {kind:"text",name:"Diff · "+label+" · "+kind+" · "+range[1],text,
       sourceDiff:{path:name,kind,repository,subfolder}};
   }
@@ -1134,15 +1137,21 @@ async function initialize() {
     if (!chat) throw Error("Open a workspace conversation to annotate its preview.");
     return trackAction("annotatePreview", chat.browser.annotate(request));
   });
-  ipcMain.handle("codefactory:theme", async (event, theme) => {
-    if (!fromChat(event) || !["dark","light"].includes(theme)) throw Error("Invalid theme.");
-    await save({theme});
-    nativeTheme.themeSource=theme;
+  function broadcastTheme() {
+    const theme=resolvedTheme(), preference=nativeTheme.themeSource;
     for (const win of BrowserWindow.getAllWindows()) {
       win.setBackgroundColor(colors[theme]);
-      win.webContents.send("codefactory:theme-changed",theme);
+      win.webContents.send("codefactory:theme-changed",theme,preference);
     }
-    for (const {view,contents} of conversations.values()) if (view) contents.send("codefactory:theme-changed",theme);
+    for (const {view,contents} of conversations.values()) if (view) contents.send("codefactory:theme-changed",theme,preference);
+  }
+  nativeTheme.on("updated",()=>{ if (nativeTheme.themeSource==="system") broadcastTheme(); });
+  ipcMain.handle("codefactory:theme", async (event, theme) => {
+    if (!fromChat(event) || !["dark","light","system"].includes(theme)) throw Error("Invalid theme.");
+    await save({theme});
+    nativeTheme.themeSource=theme;
+    // The preference may have changed without changing the resolved color.
+    broadcastTheme();
   });
   ipcMain.on("codefactory:request", (event,msg) => {
     const chat = fromChat(event);
@@ -1666,6 +1675,10 @@ async function initialize() {
   });
   // A comparison can request bounded text from an existing draft in this window.
   // Never read from the paths supplied by the UI or open the live source files.
+  function draftFileRevision(item) {
+    if (!item || item.kind==="missing" || !(item.bytes || typeof item.text==="string")) return;
+    return createHash("sha256").update(item.bytes || item.text).digest("hex");
+  }
   ipcMain.handle("codefactory:draft-snapshots",async (event,key,tab)=>{
     const origin=fromChat(event);
     if (!origin || !Number.isSafeInteger(tab)) return [];
@@ -1675,8 +1688,8 @@ async function initialize() {
     if (!entry || !conversations.has(owner.contents)) return [];
     const items=owner.host.draftSnapshots(key) || (!owner.secondary && await primaryAttachments.load(key,entry.workspace));
     if (!items) return [];
-    return [...items].map(([id,item])=>[id,typeof item.text==="string" ?
-      {text:item.text.slice(0,8000),truncated:item.text.length>8000,revision:createHash("sha256").update(item.text).digest("hex")} : null]);
+    return [...items].map(([id,item])=>[id,!draftFileRevision(item) ? null :
+      {text:item.text?.slice(0,8000) ?? "Image snapshot",truncated:item.text?.length>8000,revision:draftFileRevision(item)}]);
   });
   ipcMain.handle("codefactory:check-draft-destinations",async (event,keys)=>{
     const chat=fromChat(event);
@@ -1709,7 +1722,26 @@ async function initialize() {
       if (!copyName && entry.sessionId && other!==chat && other.draftKey===key)
         throw Error("This conversation is open in another tab. Keep editing to preserve both drafts.");
     }
-    const saved=await trackAction("closeSavedConversationTab",chat.host.savePrivateDraft(key,{...entry,copyName:copyName?.trim()},composer),chat.win);
+    const {combineFiles,...draft}=composer;
+    let snapshots;
+    if (combineFiles!==undefined) {
+      if (!copyName || !Array.isArray(combineFiles) || combineFiles.length>8) throw Error("Choose up to eight attachments.");
+      snapshots=new Map();
+      const sources=new Map(), tabs=tabsIn(chat.win);
+      let bytes=0;
+      for (const {tab,id,revision} of combineFiles) {
+        const owner=Number.isSafeInteger(tab) && tabs[tab-1];
+        if (!owner || !conversations.has(owner.contents)) throw Error("Reopen the comparison to refresh the source tabs.");
+        if (!sources.has(owner)) sources.set(owner,owner.host.draftSnapshots(key) ||
+          (!owner.secondary && await primaryAttachments.load(key,entry.workspace)));
+        const item=sources.get(owner)?.get?.(id);
+        if (!revision || draftFileRevision(item)!==revision) throw Error("An attachment changed. Reopen the comparison.");
+        bytes+=item.bytes?.length || 0;
+        if (bytes>8*1024*1024) throw Error("The attached images exceed 8 MiB.");
+        snapshots.set(randomUUID(),item);
+      }
+    }
+    const saved=await trackAction("closeSavedConversationTab",chat.host.savePrivateDraft(key,{...entry,snapshots,copyName:copyName?.trim()},draft),chat.win);
     if (!entry.sessionId) chat.newDraftIds.delete(key.split(".")[0]);
     for (const other of conversations.values()) {
       other.send({type:"savedTabDraft",...saved});
@@ -1955,6 +1987,7 @@ async function initialize() {
     try {
       const flags={matchIn:["title","user","assistant","turn","work"].includes(options?.matchIn) ? options.matchIn : "all",
         wholeWord:options?.wholeWord===true,allWords:options?.allWords===true,
+        numberPrefixes:options?.numberPrefixes===true,
         sameRow:options?.allWords===true && options.sameRow===true && /\s/.test(query.trim()),archivedOnly:options?.archivedOnly===true};
       const key = JSON.stringify([id,query,scope,flags]);
       const cursor = searchContinuation(chat,"projectSearchPage",key,continuation);
@@ -2041,7 +2074,7 @@ async function initialize() {
     const view = ownerWindow ? new WebContentsView({webPreferences}) : undefined;
     const win = ownerWindow || new BrowserWindow({
       title:conversationTitle(), icon:windowIcon, minWidth:430, minHeight:420, width:1180, height:720,
-      backgroundColor:colors[nativeTheme.themeSource], autoHideMenuBar:false, webPreferences,
+      backgroundColor:colors[resolvedTheme()], autoHideMenuBar:false, webPreferences,
     });
     const contents = view?.webContents || win.webContents;
     if (!ownerWindow) {
@@ -2226,8 +2259,8 @@ async function initialize() {
       if (key) return text=>host.attachSelection({kind:"text",name:"Web selection",text},workspace,key);
     }, () => send({type:"openQuickFile"}), () => {
       const key=host.selectionTarget(), workspace=host.activeWorkspace();
-      if (key) return (bytes, caption, id) => host.attachSelection(bytes ?
-        reviewImage("Preview region.png",bytes,caption) : {kind:"text",name:"Preview comment",text:caption},
+      if (key) return (bytes, caption, id, name) => host.attachSelection(bytes ?
+        {...reviewImage("Preview region.png",bytes,caption),captureLabel:name} : {kind:"text",name:"Preview comment",text:caption},
         workspace,key,false,{annotation:true,id});
     },contents);
     let revision = 0, locationRevision = 0;

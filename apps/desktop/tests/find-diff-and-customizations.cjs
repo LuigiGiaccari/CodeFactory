@@ -17,7 +17,7 @@ exports.findDiff=async function findDiff(page) {
   await query.fill("index version");
   assert.equal(await highlight(),"index version","Match spans unchanged text and inline replacement markup");
   await page.locator('#diffFindOptions[aria-expanded=false]').click();
-  const scope=page.getByRole("combobox",{name:"Lines to search"});
+  const scope=page.getByRole("combobox",{name:"Patch side",exact:true});
   assert.equal(await scope.inputValue(),"all");
   await scope.selectOption("added");
   assert.equal(await count.textContent(),"No matches");

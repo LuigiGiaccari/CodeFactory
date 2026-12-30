@@ -183,7 +183,9 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     assert.equal(await review.locator("#attachmentText").textContent(),body);
     assert.ok(await sourceToggle.isDisabled());
     assert.ok(await content.evaluate(el=>{
-      const pre=el.querySelector("pre"), gutter=el.querySelector(".attachment-line-numbers");
+      // Rendered Markdown can contain its own hidden code block before the source.
+      const pre=el.querySelector("#attachmentText"), gutter=el.querySelector(".attachment-line-numbers");
+      if (!pre?.getClientRects().length || !gutter?.getClientRects().length) return false;
       const source=getComputedStyle(pre), numbers=getComputedStyle(gutter);
       return source.lineHeight===numbers.lineHeight && source.backgroundPositionY===numbers.backgroundPositionY &&
         parseFloat(numbers.backgroundPositionY)===7*parseFloat(numbers.lineHeight);

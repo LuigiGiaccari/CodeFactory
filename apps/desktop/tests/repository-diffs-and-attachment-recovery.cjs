@@ -558,7 +558,9 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.getByRole("button",{name:"Preview count.txt",exact:true}).click();
     await page.locator("#compareAttachment").click();
     const changePosition=page.locator("#attachmentChangePosition");
-    assert.equal(await changePosition.textContent(),"Change 1 of 2 · −1 +2");
+    assert.equal(await changePosition.textContent(),"Change 1 of 2 · −1 +2 · Replaced nominal with offline");
+    assert.equal(await attached.locator("del mark").textContent(),"nominal");
+    assert.equal(await disk.locator("ins mark").textContent(),"offline");
     for (const mark of [attached.locator("del[aria-current]"),disk.locator("ins[aria-current]")]) {
       assert.ok(await mark.evaluate(node=>{
         const row=node.getBoundingClientRect(), box=node.closest(".attachment-preview-content").getBoundingClientRect();

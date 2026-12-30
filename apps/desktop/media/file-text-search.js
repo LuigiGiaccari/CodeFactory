@@ -57,7 +57,7 @@ function excerptPlan(picks,padding,keyOf) {
   }
   function extend(list,item,startLine,endLine) {
     const {path,repository,line,revision}=item, previous=list.at(-1);
-    if (previous && keyOf(previous)===keyOf(item) && previous.revision===revision && startLine<=previous.endLine+1) {
+    if (previous && !previous.column && keyOf(previous)===keyOf(item) && previous.revision===revision && startLine<=previous.endLine+1) {
       previous.endLine=endLine;
       previous.lines.push(line);
     } else list.push({path,repository,revision,startLine,endLine,padding,lines:[line]});
@@ -67,6 +67,15 @@ function excerptPlan(picks,padding,keyOf) {
     const firstRange=ranges.length;
     for (const item of lines.sort((a,b)=>a.line-b.line)) {
       const {line}=item;
+      if (!padding && item.only?.length && !item.wholeLine) {
+        const {path,repository,revision}=item;
+        for (const {column,length} of item.only) {
+          const piece={path,repository,revision,startLine:line,endLine:line,lines:[line],column,endColumn:column+length-1,padding:0};
+          previewRanges.push(piece);
+          if (!item.excluded) ranges.push(piece);
+        }
+        continue;
+      }
       const startLine=Math.max(1,line-padding), endLine=line+padding;
       extend(previewRanges,item,startLine,endLine);
       if (item.excluded) continue;
@@ -173,6 +182,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   let selectedPath, selectedRepository, selection;
   const selectionScope=by("fileTextSelectionScope");
   const within=()=>selectedPath && selection?.path===selectedPath && selectionScope.getAttribute("aria-pressed")==="true";
+  const bounds=()=>selection.first+":"+selection.start+"–"+selection.last+":"+(selection.end-1);
   selectionScope.onclick=()=>{
     selectionScope.setAttribute("aria-pressed",String(!within()));
     refresh();
@@ -746,7 +756,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   function showExcerpts(show) {
     const source=selectedPath ? "Find in " +
       (selectedRepository ? [...repository.options].find(option=>option.value===selectedRepository)?.text + " · " : "") + selectedPath : "Find in files";
-    const excluded=show ? picked.size-ranges.reduce((total,range)=>total+range.lines.length,0) : 0;
+    const excluded=show ? [...picked.values()].filter(item=>item.excluded).length : 0;
     by("fileTextHeading").textContent=show ? "Preview excerpts"+(excluded ? " · "+excluded+" excluded" : "") :
       (editing ? "Edit selection · " : "")+source;
     dialog.querySelector(".file-text-query").hidden=show;
@@ -784,7 +794,16 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     const active=[...picked.values()].filter(item=>!item.excluded);
     const outside=active.filter(item=>!selectedHere(item)).length;
     details.hidden=!picked.size;
-    by("fileTextPadding").textContent=" · "+context.selectedOptions[0].text;
+    const exact=active.filter(item=>item.only?.length);
+    const wide=by("fileTextWholeLine");
+    wide.hidden=!exact.length || context.value!=="0";
+    const expanded=exact.length && exact.every(item=>item.wholeLine);
+    wide.textContent=expanded?"Use matched text":"Use whole lines";
+    wide.onclick=()=>{
+      for (const item of exact) item.wholeLine=!expanded;
+      refreshBatch();
+    };
+    by("fileTextPadding").textContent=" · "+(expanded && context.value==="0"?"Whole lines":context.selectedOptions[0].text);
     const excerpts=document.createElement("span");
     excerpts.textContent=" · "+excerptCount();
     by("fileTextSelection").replaceChildren(active.length+" selected",excerpts,
@@ -1029,6 +1048,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     for (const {lines} of groups.values()) for (const {match,check} of lines.values()) {
       const item=picked.get(lineKey(match));
       check.checked=item?.revision===match.revision && !item.excluded;
+      check.syncHits?.();
     }
   }
   function clearPicks(here,key,members) {
@@ -1293,6 +1313,19 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
           const include=document.createElement("label"), check=document.createElement("input");
           check.type="checkbox";
           const chosen=range.lines.map(line=>picked.get(lineKey({...range,line})));
+          if (range.column) {
+            header.textContent="Line "+item.startLine+" · columns "+range.column+"–"+range.endColumn;
+            const section=document.createElement("section"), mark=document.createElement("mark");
+            mark.textContent=item.text;
+            mark.dataset.term=chosen[0].term;
+            const slice=document.createElement("span");
+            slice.dataset.line=item.startLine;
+            slice.append(mark);
+            code.append(slice);
+            section.append(header,code);
+            fileBlock.append(section);
+            continue;
+          }
           const terms=new Map();
           for (const hit of chosen) if (hit.term) terms.set(hit.term,(terms.get(hit.term)||0)+(hit.hits?.length || 1));
           if (terms.size && new Set([...picked.values()].map(item=>item.term)).size>1) {
@@ -1566,11 +1599,11 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     skipped.hidden = true;
     back.hidden = !selectedPath;
     selectionScope.hidden=!selectedPath || selection?.path!==selectedPath || selection.repository!==selectedRepository;
-    if (!selectionScope.hidden) selectionScope.textContent=(within()?"Whole file":"Selection · "+selection.first+"–"+selection.last);
+    if (!selectionScope.hidden) selectionScope.textContent=within()?"Whole file":"Selection · "+bounds();
     filters.hidden = by("fileTextWorkspaceScope").hidden = Boolean(selectedPath);
     acceptFirst = false;
   }
-  const visibleChecks=()=>[...results.querySelectorAll("details[open] input[type=checkbox]")];
+  const visibleChecks=()=>[...results.querySelectorAll("details[open] .file-text-match > input[type=checkbox]")];
   function render(found, query) {
     if (!selectedPath) pages.push(found);
     for (const match of found.matches) {
@@ -1642,8 +1675,11 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
           check.checked=enabled;
           if (enabled) {
             const {path,repository,revision,line}=match;
-            picked.set(key,{path,repository,revision,line,name:fullPath,hits,term:query,matchCase:matchCase.checked,wholeWord:wholeWord.checked,anchor:match.anchor,origin:match});
+            if (within()) context.value="0";
+            picked.set(key,{path,repository,revision,line,name:fullPath,hits,term:query,matchCase:matchCase.checked,
+              wholeWord:wholeWord.checked,anchor:match.anchor,origin:match,only:within()?hits:undefined});
           } else if (picked.has(key)) unselect(picked.get(key),true);
+          check.syncHits?.();
         };
         check.onclick=event=>{
           if (check.checked && inQueue(key)) {
@@ -1685,6 +1721,10 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       const prefix=document.createElement("span");
       prefix.className="search-prefix";
       paintSearchText(prefix,match.text.slice(cursor-left,match.snippetOffset),match.path);
+      if (within()) {
+        if (match.line===selection.first && cursor<selection.start-1) prefix.classList.add("outside-selection");
+        if (match.line===selection.last && start+query.length>=selection.end-1) trailing.classList.add("outside-selection");
+      }
       snippet.append(prefix,mark,trailing);
       matches.push({row,mark,match,query:sourceText});
       Object.assign(line,{left,text:match.text,end:start+query.length,trailing});
@@ -1692,6 +1732,38 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     }
     for (const file of groups.values()) {
       const {group,badge,occurrences,lines}=file;
+      for (const {row,check,hits,match} of lines.values()) {
+        if (hits.length<2) continue;
+        const key=lineKey(match), options=document.createElement("div");
+        row.parentNode.querySelector(".file-match-options")?.remove();
+        options.className="file-match-options";
+        row.after(options);
+        const boxes=hits.map(({column,length},i)=>{
+          const label=document.createElement("label"), box=document.createElement("input");
+          box.type="checkbox";
+          label.append(box,"Hit "+(i+1)+" · cols "+column+"–"+(column+length-1));
+          options.append(label);
+          box.onchange=()=>{
+            const only=hits.filter((_,index)=>boxes[index].checked);
+            check.selectLine(!!only.length);
+            if (only.length && check.checked) {
+              picked.get(key).only=only;
+              context.value="0";
+            }
+            check.syncHits();
+            updateBatch();
+          };
+          return box;
+        });
+        check.syncHits=()=>{
+          const item=picked.get(key);
+          const active=item && !item.excluded && item.revision===match.revision;
+          boxes.forEach((box,i)=>box.checked=!!active && (!item.only || item.only.some(hit=>hit.column===hits[i].column)));
+          check.indeterminate=boxes.some(box=>box.checked) && !boxes.every(box=>box.checked);
+          check.checked=boxes.every(box=>box.checked);
+        };
+        check.syncHits();
+      }
       // A later search page can turn a single row back into a file group.
       group.toggleAttribute("data-single",occurrences===1);
       badge.hidden = occurrences===1;
@@ -1719,7 +1791,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     else if (found.limitReason === "bytes") status.textContent += " Workspace scan stopped at the 32 MiB read limit.";
     else if (found.truncated && !continuation && !found.byteLimited) status.textContent += " Search limit reached.";
     if (selectedPath) {
-      status.textContent += within() ? " Selection · "+selection.first+"–"+selection.last :
+      status.textContent += within() ? " Selection · "+bounds() :
         " Searched " + selectedPath + (found.throughLine ? " through line " + found.throughLine : " through 0 complete lines") + ".";
       if (found.byteLimited) status.textContent += " Search is limited to the first 8 MiB.";
     } else if (found.skippedCount || skippedCount || found.truncated) {
@@ -1746,7 +1818,15 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     for (const label of found.unavailable || []) unavailable.add(label);
     if (unavailable.size) status.textContent += " Unavailable: "+[...unavailable].join(", ")+".";
     dialog.toggleAttribute("data-empty",count===0 && !continuation);
-    retryCase.hidden=!!count || !!continuation || !matchCase.checked;
+    const outside=within() && !count && found.matches.find(m=>m.text.slice(m.snippetOffset,m.snippetOffset+query.length)===query);
+    retryCase.hidden=!!outside || !!count || !!continuation || !matchCase.checked;
+    if (outside) {
+      const widen=document.createElement("button");
+      widen.type="button";
+      widen.textContent="Show outside match at "+outside.line+":"+outside.column;
+      widen.onclick=()=>{selectionScope.click();input.focus();};
+      status.append(" ",widen);
+    }
     retryCase.onclick=()=>{
       matchCase.checked=false;
       refresh();

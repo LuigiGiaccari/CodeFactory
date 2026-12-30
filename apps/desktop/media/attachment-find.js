@@ -136,8 +136,15 @@ function createAttachmentFind(by,dialog,requestCounts) {
     const folder=[...folders].find(option=>option.value===repository);
     const repositoryLabel=folders.length>1 ? folder?.text : "";
     const start=line ?? location.startLine, end=line ?? location.endLine;
-    const reference=(repositoryLabel ? repositoryLabel+"::" : "")+path+":"+start+(end>start ? "-"+end : "");
-    target={path,line:start,endLine:end,repository,repositoryLabel,reference};
+    const partial=start===location.startLine && (location.startColumn || location.endColumn!=null) && end===location.endLine;
+    const column=partial?(location.startColumn||0)+1:undefined;
+    const savedText=partial?attached.textContent.replace(/\r\n?/g,"\n").replace(/\n$/,""):undefined;
+    const endColumn=partial?(location.endColumn??(savedText.split("\n").at(-1).length+(start===end?column-1:0))):undefined;
+    const referenceAt=(a,b)=>(repositoryLabel ? repositoryLabel+"::" : "")+path+":"+a+
+      (partial && endColumn?":"+column+"-"+b+":"+endColumn:b>a?"-"+b:"");
+    const reference=referenceAt(start,end);
+    copy.textContent=partial && endColumn?"Copy exact reference":"Copy line reference";
+    target={path,line:start,endLine:end,repository,repositoryLabel,reference,column,endColumn,savedText};
     copy.disabled=!!repository && !folder;
     openSource.disabled=copy.disabled || by("attachmentSourceReview").dataset.status==="unavailable" || !!location.excerptWarning?.startsWith("Source unavailable");
     openSource.title=openSource.disabled ? "Source unavailable" : "Open "+reference+" on disk";
@@ -148,11 +155,11 @@ function createAttachmentFind(by,dialog,requestCounts) {
     // The first and last preview lines may contain only the selected
     // characters. Interior lines still need to match the complete disk line.
     const startColumn=line===location.startLine ? location.startColumn : undefined;
-    const endColumn=line===location.endLine ? location.endColumn : undefined;
+    const limit=line===location.endLine ? location.endColumn : undefined;
     verify=action=>{
       const previous=target;
       openSource.disabled=copy.disabled=true;
-      document.dispatchEvent(new CustomEvent("verify-attachment-line",{detail:{path,repository,line:previous.line,text,startColumn,endColumn,
+      document.dispatchEvent(new CustomEvent("verify-attachment-line",{detail:{path,repository,line:previous.line,text,startColumn,endColumn:limit,
         done:(matches,context={})=>{
           if (previous!==target || !dialog.open) return;
           openSource.disabled=copy.disabled=false;
@@ -160,7 +167,7 @@ function createAttachmentFind(by,dialog,requestCounts) {
           const selector=document.createElement("select"), description=document.createElement("span");
           selector.setAttribute("aria-label","Choose source line");
           const choose=number=>{
-            const ref=reference.replace(/:\d+$/,":"+number);
+            const ref=referenceAt(number,number);
             target={...saved,line:number,endLine:number,reference:ref,original:number===start};
             openSource.disabled=copy.disabled=false;
             openSource.title="Open "+ref+" on disk";

@@ -61,11 +61,11 @@ function quickLocation(query) {
   // Normalize only numeric locations, leaving punctuation in filenames intact.
   query=query.replace(/:\s*\d+(?:\s*[-–]\s*\d+)?(?:\s*,\s*\d+(?:\s*[-–]\s*\d+)?)*$/,suffix=>
     suffix.replaceAll("–","-").replace(/\s/g,""));
-  query=query.replace(/(:\d+:\d+)\s*–\s*(\d+:\d+)$/,"$1-$2");
+  query=query.replace(/(:\d+:\d+)\s*[-–]\s*(\d+:\d+)(?=["']?$)/,"$1-$2");
   const quoted=/^(["'])(.+)\1(:\d+:\d+-\d+:\d+|:\d+(?:-\d+|:\d+)?(?:,\s*\d+(?:-\d+)?)*)$/.exec(query);
   if (quoted) return quoted[2]+quoted[3];
   const stack=/^at\s+.*?\((.+:\d+:\d+)\)$/.exec(query);
-  const wrapped=/^(["'`])(.+:\d+(?::\d+|-\d+)?)\1$/.exec(query);
+  const wrapped=/^(["'`])(.+:\d+(?::\d+(?:-\d+:\d+)?|-\d+)?)\1$/.exec(query);
   const compiler=/^(.+)\(([1-9]\d*),\s*([1-9]\d*)\)(?:\s*:.*)?$/.exec(query);
   return stack?.[1] || wrapped?.[2] || (compiler ? compiler[1]+":"+compiler[2]+":"+compiler[3] : query);
 }
@@ -79,6 +79,11 @@ function quickColumns(query) {
   if (line>endLine || line===endLine && column>endColumn)
     return {error:"End is before start.",swap:match[1]+":"+endLine+":"+endColumn+"-"+line+":"+column};
   return {path:match[1],line,column,endLine,endColumn};
+}
+
+function quickCharacterBounds(text,start,end) {
+  const splits=offset=>/[\uD800-\uDBFF]/.test(text[offset-1]) && /[\uDC00-\uDFFF]/.test(text[offset]);
+  return [splits(start)?start-1:start,splits(end)?end+1:end];
 }
 
 function quickRanges(query) {
@@ -105,7 +110,28 @@ function csvDelimiter(text) {
   return ",";
 }
 
-function csvRecords(text,problem=()=>{},delimiter=",",skipBlank=false) {
+function csvHeadings(headings,header=true) {
+  const reserved=new Set(header?headings.map(s=>s.trim()):[]), used=new Set();
+  return headings.map((value,i)=>{
+    const label=header?value.trim():"";
+    let name=label||"Column "+(i+1), n=2;
+    if (!label || used.has(name)) {
+      const base=name;
+      while (reserved.has(name) || used.has(name)) name=base+" ("+(n++)+")";
+    }
+    used.add(name);
+    return name;
+  });
+}
+
+function csvLikelyData(rows) {
+  const pattern=row=>row.cells.map(value=>value.trim()===""?"-":Number.isFinite(Number(value))?"n":"t").join("");
+  const first=pattern(rows[0]);
+  return first.includes("n") && rows.slice(1,5).every(row=>pattern(row)===first);
+}
+
+function csvRecords(text,problem=()=>{},delimiter=",",skipBlank=false,trackFields=false) {
+  let fields=[],fieldStart=0,fieldLine=1;
   const rows=[];
   let line=1, start=1, quoted=false, value="", cells=[], closed=false;
   for (let i=0;i<=text.length;i++) {
@@ -121,12 +147,16 @@ function csvRecords(text,problem=()=>{},delimiter=",",skipBlank=false) {
       }
     } else if (ch===undefined || ch==="\n" || ch===delimiter) {
       cells.push(value);
+      if (trackFields) fields.push({first:fieldStart,last:i,line:fieldLine});
+      fieldStart=i+1;
+      fieldLine=line+(ch==="\n"?1:0);
       if (cells.length>80) return problem(start,"Table limit is 80 columns");
       value="";
       closed=false;
       if (ch!==delimiter) {
         if ((ch!==undefined || i>0 && text[i-1]!=="\n") && !(skipBlank && cells.length===1 && cells[0]==="" && start===line && (i===0 || text[i-1]==="\n")))
-          rows.push({cells,start,end:line});
+          rows.push({cells,start,end:line,...(trackFields && {fields})});
+        fields=[];
         cells=[];
         start=++line;
       }
@@ -422,7 +452,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   function showPart(part) {
     line=part.first;
     endLine=part.last;
-    input.value=splitRange.ranges ? splitRange.query : referenceFor(line,endLine);
+    if (!splitRange.unfinished) input.value=splitRange.ranges ? splitRange.query : referenceFor(line,endLine);
     showDestination(results.children[selected]);
     status.textContent="";
     setPreview(true);
@@ -442,7 +472,13 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       available=Number(total);
     }
     if (ticket!==previewVersion || !dialog.open) return;
-    if (splitRange.ranges && available<end) {
+    splitRange.available=available;
+    const complete=splitRange.ranges?.filter(p=>p.last<=available);
+    if (splitRange.ranges && available<end && !complete.length) {
+      showRepairs();
+      return;
+    }
+    function showRepairs() {
       const parts=splitRange.query.slice(splitRange.query.lastIndexOf(":")+1).split(",");
       const prefix=splitRange.query.slice(0,splitRange.query.lastIndexOf(":")+1);
       const repaired=parts.slice();
@@ -460,19 +496,32 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         const trim=first<=available;
         repaired[i]=trim ? first+"-"+available : "";
         const row=document.createElement("div");
-        row.textContent="Range "+(i+1)+" · "+part;
+        row.textContent="Range "+(i+1)+" · ";
+        const field=document.createElement("input");
+        field.size=10;
+        field.value=part;
+        field.setAttribute("aria-label","Correct range "+(i+1));
+        row.append(field);
+        const fix=choice(row,"Apply range",()=>apply(parts.with(i,field.value.trim())));
+        fix.disabled=true;
+        field.oninput=()=>{
+          const [a,b=a]=field.value.split("-").map(Number);
+          fix.disabled=!/^\d+(-\d+)?$/.test(field.value.trim()) || a<1 || b<a || b>available;
+        };
+        field.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();e.stopPropagation();fix.click();}};
         choice(row,trim ? "Trim to "+first+"–"+available : "Drop range",()=>apply(parts.with(i,repaired[i])));
         status.append(row);
       }
       if (issues>1 && repaired.some(Boolean)) choice(status,"Apply all "+issues+" repairs",()=>apply(repaired));
       return;
     }
+    splitRange.showRepairs=showRepairs;
     if (start>available) {
       status.textContent=option.title+" ends at line "+available+". Change the starting line.";
       return;
     }
     const pieces=[];
-    for (const range of splitRange.ranges || [{first:start,last:available}]) {
+    for (const range of complete || [{first:start,last:available}]) {
       for (let first=range.first;first<=range.last;first+=256)
         pieces.push({first,last:Math.min(range.last,first+255)});
     }
@@ -595,6 +644,16 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         accept.hidden=cancel.hidden=true;
       }
     }
+    if (current && (split.unfinished || split.available<split.end && split.ranges)) {
+      add.hidden=true;
+      if (split.unfinished) status.textContent="Unfinished list · Type the next number or remove the comma to attach.";
+      else split.showRepairs();
+      for (const piece of split.pieces) {
+        const button=buttonFor("Preview "+piece.first+"–"+piece.last,()=>showPart(piece));
+        button.setAttribute("aria-pressed",String(piece===current));
+      }
+      return;
+    }
     if (current) {
       partBar.hidden=false;
       const pending=split.pieces.filter(part=>gaps(part).length);
@@ -674,14 +733,16 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         if (savedPlan && ticket===previewVersion) savedPlan.choices=[...choices.keys()];
         add.disabled=!!current.review || present || slots<missing.length+used || choices.has(start);
         select.toggleAttribute("data-checked",!!used);
-        add.textContent=used && !present ? "Add preview only" : single;
-        add.setAttribute("aria-label",used && !present ? add.textContent : accessibleName);
+        const excluded=excludedLines.has(start) && !choices.has(start) && !present;
+        add.textContent=excluded ? "Review excluded "+start+"–"+end : used && !present ? "Add preview only" : single;
+        add.setAttribute("aria-label",excluded || used && !present ? add.textContent : accessibleName);
         add.title=used && !present ? choices.has(start) ? "This part is checked." : add.disabled ?
           "Keep space for the checked parts." : "Attach only lines "+start+"–"+end+" and keep the other checks" : singleTitle;
         for (const box of partBar.querySelectorAll("input")) box.disabled=!box.checked && used+Number(box.dataset.slots)>slots;
         const loading=[...choices.values()].some(v=>v.tokens===undefined);
         const estimate=[...choices.values()].reduce((sum,v)=>sum+(v.tokens || 0),0);
-        budget.textContent=choices.size+" part"+(choices.size===1?"":"s")+" · "+used+" excerpt"+(used===1?"":"s")+" · "+(slots-used)+" slots left ";
+        const countLines=ranges=>ranges.reduce((n,r)=>n+r.last-r.first+1,0);
+        budget.textContent=countLines(checked())+" of "+countLines(split.pieces)+" lines · "+used+" excerpt"+(used===1?"":"s")+" · "+(slots-used)+" slots left ";
         select.disabled=!used || loading || used>slots;
         select.textContent=!used ? "Choose up to "+slots+" excerpts" : "Add selected ("+used+") · "+(loading?"Estimating…":"≈"+estimate+" tokens");
       }
@@ -852,7 +913,12 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         if (ticket===previewVersion) notice.textContent="Copy this reference manually: "+location;
       }
     };
-    add.onclick=()=>submit(missing);
+    add.onclick=()=>{
+      if (!current || !exclusions.get(split.key)?.has(start)) return submit(missing);
+      notice.textContent="Override exclusion for "+start+"–"+end+" only? Other checked parts will stay in the plan.";
+      choice(notice,"Add excluded preview",()=>submit(missing));
+      choice(notice,"Cancel",()=>showPart(current));
+    };
     async function submit(parts,replacing) {
       if (ticket!==previewVersion || !dialog.open) return;
       dialog.inert=true;
@@ -914,7 +980,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     // Keep the result list responsive even for generated files with long lines.
     const from=Math.max(first,start-10), to=Math.min(last,Math.max(end,start+19));
     const language=results.children[selected].dataset.path.split(".").at(-1);
-    let columnNotice="", repair;
+    let columnNotice="", repair, fromColumn=column, throughColumn=endColumn;
     const rows=[];
     for (let n=from;n<=to;n++) {
       const row=document.createElement("span"), text=lines[n-first];
@@ -926,7 +992,13 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       const left=at>=0 && at<=text.length ? Math.max(0,at-45) : 0;
       if (left) row.append("…");
       if (endColumn && n>=start && n<=end) {
-        const lo=n===start?column-1:0, hi=n===end?endColumn:text.length;
+        const begin=n===start?column-1:0, finish=n===end?endColumn:text.length;
+        const [lo,hi]=quickCharacterBounds(text,begin,finish);
+        if (lo!==begin || hi!==finish) {
+          columnNotice=" · The requested boundary splits a character. Expand to include it.";
+          if (n===start) fromColumn=lo+1;
+          if (n===end) throughColumn=hi;
+        }
         if (lo>=text.length && n===start || hi>text.length) {
           columnNotice=" · Check line "+n+" · "+text.length+" characters available.";
           if (text.length) repair={n,length:text.length};
@@ -993,20 +1065,39 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
           add.textContent=duplicate ? "Already in draft" : draft.length>=8 ? "No free slots" : "Add selected text";
         add.disabled=duplicate || draft.length>=8;
         add.title="Attach only the highlighted characters";
-        add.onclick=async()=>{
+        const saveColumns=async(column,endColumn,replacing)=>{
           if (ticket!==previewVersion || !dialog.open) return;
           dialog.inert=true;
           try {
             await attach([{path,repository,revision:file.revision,startLine:start,endLine:end,column,endColumn,
-              lines:Array.from({length:end-start+1},(_,i)=>start+i),padding:0}]);
+              lines:Array.from({length:end-start+1},(_,i)=>start+i),padding:0}],replacing);
             if (ticket===previewVersion) dialog.close();
           } catch (error) {
             if (ticket===previewVersion) {notice.textContent=error.message;refresh.hidden=false;add.disabled=true;}
           } finally {dialog.inert=false;}
         };
+        add.onclick=()=>saveColumns(column,endColumn);
+        if (!duplicate && start===end) {
+          const overlapping=draft.filter(({partial:p})=>p && p.path===path && (p.repository||"")===(repository||"") &&
+            p.revision===file.revision && p.startLine===start && p.endLine===end && !p.includeBreak &&
+            p.first<=endColumn && (p.last??Infinity)>=column);
+          if (overlapping.length) {
+            const size=lines[start-first].length;
+            const left=Math.min(column,...overlapping.map(i=>i.partial.first));
+            const right=Math.max(endColumn,...overlapping.map(i=>i.partial.last??size));
+            const spans=overlapping.map(({partial:p})=>Math.max(column,p.first)+"–"+Math.min(endColumn,p.last??size));
+            notice.append(" · Overlap at columns "+spans.join(", ")+" ");
+            choice(notice,"Merge columns "+left+"–"+right,()=>saveColumns(left,right,{extend:overlapping.map(i=>i.id),mergeColumns:true}));
+            if (!add.disabled) add.textContent="Add separately";
+          }
+        }
       } else {
         action.textContent="Check columns";
-        if (repair) {
+        if (!repair && (fromColumn!==column || throughColumn!==endColumn)) {
+          actions.hidden=clamp.hidden=false;
+          clamp.textContent="Expand to "+start+":"+fromColumn+"–"+end+":"+throughColumn;
+          clamp.onclick=()=>navigate(referenceFor(start)+":"+fromColumn+"-"+end+":"+throughColumn);
+        } else if (repair) {
           actions.hidden=clamp.hidden=false;
           clamp.textContent="Use column "+repair.length+" on line "+repair.n;
           const from=repair.n===start ? Math.min(column,repair.length) : column;
@@ -1222,7 +1313,8 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     resume.hidden=resumeList.hidden=true;
     resumeList.replaceChildren();
     const raw=input.value.trim(), normalized=quickLocation(raw);
-    const query=normalized.replace(/^((?![a-z]+:\/\/).+)#L([1-9]\d*)(?:-L([1-9]\d*))?$/i,
+    const unfinished=/:\d+(?:-\d+)?(?:,\s*\d+(?:-\d+)?)+,$/.test(normalized);
+    const query=(unfinished?normalized.slice(0,-1):normalized).replace(/^((?![a-z]+:\/\/).+)#L([1-9]\d*)(?:-L([1-9]\d*))?$/i,
       (_,path,first,last)=>path+":"+first+(last ? "-"+last : "")), ticket=generation;
     const list=/^.+:(\d+(?:-\d+)?(?:,\s*\d+(?:-\d+)?)+)$/.exec(query);
     if (list) {
@@ -1233,7 +1325,13 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         return repairList(query,parts,reversed,"End is before start.","Swap to "+first+"–"+last,first+"-"+last);
       }
     }
-    const diagnostic=/^(.+:[1-9]\d*:[1-9]\d*):?\s+.+$/.exec(raw) ||
+    const numericList=/^.+:([-\d, ]+,[\d, -]*)$/.exec(query);
+    if (numericList) {
+      const parts=numericList[1].split(",");
+      const bad=parts.findIndex(p=>/^\s*(-\d+|0)$/.test(p));
+      if (bad>=0) return repairList(query,parts,bad,"Use positive line numbers.","Drop this entry","");
+    }
+    const diagnostic=!quickColumns(query) && /^(.+:[1-9]\d*:[1-9]\d*):?\s+.+$/.exec(raw) ||
       /^(.+:[1-9]\d*):\s*(?:warning|error|fatal error|note|info)\b.*$/i.exec(raw);
     if (diagnostic && !raw.includes("://")) {
       status.textContent="Diagnostic location";
@@ -1256,7 +1354,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     }
     const ranges=quickRanges(query);
     const range=ranges || /^(.+):([1-9]\d*)-([1-9]\d*)$/.exec(query);
-    if (ranges) splitRange={query,start:ranges[2],end:ranges[3],ranges:ranges[4]};
+    if (ranges) splitRange={query,unfinished,start:ranges[2],end:ranges[3],ranges:ranges[4]};
     else if (range && Number.isSafeInteger(+range[3]) && +range[3]-range[2]>=256)
       splitRange={query,start:+range[2],end:+range[3]};
     if (!query) {
@@ -1401,4 +1499,4 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   };
 }
 
-if (typeof module!=="undefined") module.exports={csvDelimiter,csvRecords,combineAdjacent,quickLocation,quickRanges,quickColumns,uncoveredLines,quickSpelling,quickRelocation,quickVariantStart};
+if (typeof module!=="undefined") module.exports={csvHeadings,csvLikelyData,quickCharacterBounds,csvDelimiter,csvRecords,combineAdjacent,quickLocation,quickRanges,quickColumns,uncoveredLines,quickSpelling,quickRelocation,quickVariantStart};

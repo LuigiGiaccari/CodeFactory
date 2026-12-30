@@ -38,3 +38,13 @@ test("interleaved pastes cannot be dropped, duplicated or reordered by a rewrite
   assert.equal(result.text,"Revised [lead] then [tail] done [[paste:1]]");
   assert.deepEqual(JSON.parse(result.metadata),[[8,6,1],[20,6,3]]);
 });
+
+test("rewriting an instruction keeps local table and command quote identities",()=>{
+  const text="Inspect.> Dock\n> Failed\n";
+  const source=[[8,7,1,13,null,"0:9:2"],[15,9,2,17,"check · stderr · line 8","1:stderr:8"]];
+  const plan=protectedPasteRewrite(text,source);
+  assert.equal(plan.draft,"Inspect.");
+  const result=plan.apply("Inspect again.");
+  assert.equal(result.text,"Inspect again.> Dock\n> Failed\n");
+  assert.deepEqual(JSON.parse(result.metadata),source.map(([offset,...rest])=>[offset+6,...rest]));
+});

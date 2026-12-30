@@ -205,7 +205,7 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     if (separateComposer) {
       assert.equal(await compose.innerText(),"Back to inbox");
       await compose.click();
-      assert.equal(await compose.innerText(),"Continue draft");
+      assert.equal(await compose.innerText(),"Continue draft · No recipient · "+"Draft for another conversation".slice(0,22));
       assert.ok(await recipient.locator("#refreshMail").isVisible());
       assert.ok(await text.isHidden());
     }

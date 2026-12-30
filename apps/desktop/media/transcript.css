@@ -160,7 +160,10 @@
 #transcriptResults > div[hidden],#transcriptResults button[hidden] {display:none}
 #promptChanges label { padding:4px; cursor:pointer }
 #promptChanges label:hover { background:var(--hover) }
-#promptChanges label:has(:not(:checked)[type=checkbox]) { opacity:.62 }
+#promptChanges label:has(:not(:checked)[type=checkbox]) { color:var(--text) }
+#promptChanges label:has(:not(:checked)[type=checkbox]) ins { color:inherit; font-weight:600 }
+#promptChanges label:has(:not(:checked):not(:disabled)[type=checkbox]) > span::before { content:"Skipped · "; font-weight:600 }
+#promptChanges .draft-result { margin:.3em; font:inherit; white-space:pre-wrap; overflow-wrap:anywhere }
 #promptChanges ins { color:var(--accent); font-weight:600 }
 #promptFind:not([hidden]) { max-height:44vh; overflow-y:auto }
 #promptFind:has(#promptChanges:not([hidden])) {
@@ -576,7 +579,7 @@
 #chat .table-record :is(dt,dd) { padding:8px 4px; margin:0; border-top:1px solid var(--side-edge); overflow-wrap:anywhere }
 #chat .table-record dt { color:var(--secondary) }
 #chat .table-record dt.chosen-field, #chat .table-record button[aria-pressed=true] { color:var(--accent); font-weight:600 }
-#chat .table-record dt.chosen-field::before { content:"✓ " / "Selected " }
+#chat .table-record dt label { cursor:pointer }
 #chat .table-record select { color:var(--text); background:var(--field); padding:4px; border:1px solid var(--side-edge) }
 #chat .table-copy-menu strong { white-space:normal; overflow-wrap:anywhere; max-width:20rem }
 #chat .table-copy-menu .copy-columns { padding:6px; max-width:18rem; white-space:normal; overflow-wrap:anywhere }
@@ -922,3 +925,7 @@ dialog.selected-columns table {border-collapse:collapse}
 }
 #transcriptResults .find-command { grid-column:2; font-weight:550; overflow-wrap:anywhere; max-width:100% }
 #transcriptResults button.relax-find { color:var(--accent); display:inline-flex; width:auto; padding:5px 8px }
+
+#transcriptFind :is(#transcriptQuote,#transcriptEither) { width:auto; padding-inline:5px; font:500 var(--type-meta) var(--ui); color:var(--accent) }
+#transcriptFind #transcriptEither { flex-basis:100%; overflow-wrap:anywhere; height:auto; max-height:4em; overflow:auto }
+#transcriptFind:has(:is(#transcriptEither,#transcriptQuote):not([hidden])) { flex-wrap:wrap }
