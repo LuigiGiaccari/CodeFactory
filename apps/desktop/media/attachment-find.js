@@ -389,6 +389,14 @@ function createAttachmentFind(by,dialog,requestCounts) {
     event.stopPropagation();
   });
   return {close,counts,
+    listChanged() {
+      if (panel.hidden) return;
+      by("allAttachmentFind").hidden=picker.options.length<2;
+      if (all.checked) {
+        refreshCounts();
+        select(index || 0);
+      }
+    },
     comparison:()=>!panel.hidden && input.value && {query:input.value,pattern:pattern(),line:pre===attached ? matchLine : undefined},
     location:()=>location,
     snapshot:()=>!panel.hidden && {query:input.value,side:scope.value,index,...flags()},

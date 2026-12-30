@@ -182,6 +182,30 @@ test("a run queued during deletion stays with its original conversation",async t
   assert.match(events.findLast(m=>m.type==="error").message,/conversation changed/);
 });
 
+test("mode changes publish the committed state without waiting for another session read",async t=>{
+  const events=[], current={mode:"ask"}, saved={mode:"act",compactionCount:3};
+  let reads=0;
+  const engine={
+    models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>[{sessionId:"chat"}],
+    actPermissions:async()=>({current:{},defaults:{}}),conversationHistory:async()=>[],
+    sessionState:async()=>{reads++;return current;},
+    setMode:async({mode,sessionId})=>{
+      assert.equal(sessionId,"chat");
+      assert.equal(mode,"act");
+      return saved;
+    },
+  };
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>"/workspace",getProfile:()=>"",
+    getSelectedSession:()=>"chat",post:m=>events.push(m)});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  const state=()=>events.findLast(m=>m.type==="workflowState");
+  assert.equal(state().state.mode,"ask");
+  await host.handle({type:"setMode",conversationKey:state().conversationKey,mode:"act"});
+  assert.deepEqual(state().state,saved);
+  assert.equal(reads,1);
+});
+
 test("a model save at turn completion stays with its chat when another chat opens",async t=>{
   const events=[], writes=[], selected=new Map(), started=Promise.withResolvers(), completed=Promise.withResolvers();
   const records=["first","second"].map(sessionId=>({sessionId,title:sessionId}));
@@ -210,6 +234,62 @@ test("a model save at turn completion stays with its chat when another chat open
   await Promise.all([switching,stale]);
   assert.deepEqual(writes,[["first","chosen"]]);
   assert.equal(events.findLast(m=>m.type==="ready").sessionId,"second");
+});
+
+test("legacy Act drafts keep their own permissions through edits, restart and workspace selection",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-legacy-draft-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"project"),home=path.join(tmp,"home"),profilePath=path.join(tmp,"profile.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost"},
+    defaultProfile:"default",models:[{id:"sample"}],profiles:[{id:"default",pool:["sample"],rules:[]}]}));
+  const engine=await createEngine({profilePath,home});
+  const four={read:true,edit:true,commands:true,mcp:true}, five={...four,web:true};
+  async function open(folder,stored) {
+    const events=[];
+    const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>folder,getProfile:()=>profilePath,
+      getSetupPermissions:()=>stored,chooseWorkspace:()=>{folder=workspace;return true;},post:event=>events.push(event)});
+    t.after(()=>host.cancel());
+    const ready=()=>events.findLast(event=>event.type==="ready");
+    await host.handle({type:"ready"});
+    const save=async(permissions,previousPermissions)=>{
+      await host.handle({type:"setActPermissions",scope:"conversation",conversationKey:ready().conversationKey,
+        permissions,previousPermissions});
+      return events.at(-1);
+    };
+    return {host,ready,save};
+  }
+  for (const grant of [false,true]) {
+    const current={...four,web:grant,conversations:grant};
+    await engine.setActPermissions({workspace,scope:"defaults",permissions:current});
+    const draft=await open(workspace);
+    for (const key of ["web","conversations"]) {
+      const conflict=await draft.save(four,{...current,[key]:!grant});
+      assert.match(conflict.message,/permissions changed/i);
+    }
+    const saved=await draft.save(five,{...four,web:grant});
+    assert.equal(saved.type,"actPermissions",saved.message);
+    assert.deepEqual(saved.current,{...five,conversations:grant});
+
+    const setup=await open(), edited={...four,edit:false};
+    assert.deepEqual((await setup.save(edited,four)).current,{...current,...edited});
+    // Another window changes defaults before a five-switch Full Automatic edit.
+    const changed={...five,conversations:!grant};
+    await engine.setActPermissions({workspace,scope:"defaults",permissions:changed});
+    const full=await setup.save(five,{...edited,web:grant});
+    assert.deepEqual(full.current,{...five,conversations:grant});
+
+    // A stored Ask every time or Full Automatic override also takes priority.
+    const stored=grant ? five : {read:false,edit:false,commands:false,mcp:false,web:false};
+    const expected={...stored,conversations:grant};
+    const {host,ready}=await open(undefined,stored);
+    assert.deepEqual(ready().actPermissions.current,expected);
+    assert.equal(ready().actPermissions.inheritsDefaults,false);
+    await host.handle({type:"chooseWorkspace"});
+    const sessionId=ready().newDraftSessionId;
+    assert.ok(sessionId);
+    assert.deepEqual((await engine.actPermissions({workspace,sessionId,draftPermissions:changed})).current,expected);
+  }
 });
 
 test("Act defaults survive restart and a private draft keeps its override through its first send",async t=>{

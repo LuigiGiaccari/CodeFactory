@@ -251,7 +251,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   let generation = 0, timer, pending, selected = -1, line, column, endLine, endColumn, validColumns, acceptFirst = false;
   let recent = [];
   let awaitingWorkspace = false;
-  let previewTimer, previewVersion = 0, splitRange, draft=[];
+  let previewTimer, previewVersion = 0, openAfterValidation, splitRange, draft=[];
   const resume=by("quickResume");
   let savedPlan, resuming;
   const plans=new Map(), resumeList=document.createElement("div");
@@ -396,10 +396,6 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   function centerTarget() {
     const active=content.querySelector(".quick-endpoint") || content.querySelector(".quick-line-target");
     if (!active || !content.clientHeight) return;
-    if (endpoints.children.length) {
-      const first=content.querySelector(".quick-line-target"), last=content.querySelector('[data-line="'+endLine+'"]');
-      endpoints.hidden=!last || last.offsetTop+last.offsetHeight-first.offsetTop<=content.clientHeight;
-    }
     const marker=active.querySelector("mark");
     // Keep the requested column visible even when its line wraps many times.
     // Round to a visual line boundary so the preview never opens mid-glyph.
@@ -413,6 +409,14 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     const steps=Math.min(Math.round((ideal-first)/height),Math.floor((max-first)/height));
     content.scrollTop=Math.max(0,first+steps*height);
     if (target+height>content.scrollTop+content.clientHeight) content.scrollTop=max;
+    if (endpoints.children.length) {
+      // Centering one endpoint can clip the other even when the entire range fits.
+      const start=content.querySelector(".quick-line-target").offsetTop;
+      const last=content.querySelector('[data-line="'+endLine+'"]');
+      const bottom=last.offsetTop+last.offsetHeight;
+      endpoints.hidden=bottom-start<=content.clientHeight;
+      if (endpoints.hidden) content.scrollTop=Math.max(bottom-content.clientHeight,Math.min(start,content.scrollTop));
+    }
     content.scrollLeft=marker ? Math.max(0,marker.offsetLeft-content.clientWidth/2) : 0;
   }
   new ResizeObserver(centerTarget).observe(content);
@@ -1150,6 +1154,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         const file=await peek(option.dataset.path,option.dataset.repository,preview.hidden ? end : target,preview.hidden ? end : endLine);
         if (ticket!==previewVersion || !dialog.open) return;
         showExcerpt(file,target);
+        if (validColumns && openAfterValidation===ticket) choose(selected);
       } catch (error) {
         if (ticket===previewVersion && dialog.open) {
           if (line) showDestination(option,true);
@@ -1208,7 +1213,17 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       else if (splitRange.pieces?.length) showPart(splitRange.pieces[0]);
       return;
     }
-    if (endColumn && !validColumns) {input.focus();return;}
+    if (endColumn) {
+      // Only a preview of this result can validate both columns. A new search,
+      // selection or closed preview invalidates the pending Enter request.
+      if (selected!==index) select(index);
+      if (!validColumns) {
+        if (preview.hidden) setPreview(true);
+        openAfterValidation=previewVersion;
+        input.focus();
+        return;
+      }
+    }
     if (!endColumn && option.querySelector("small[data-unavailable]")) {
       dialog.close();
       openFile(path,undefined,undefined,undefined,option.dataset.repository,option.dataset.repositoryLabel);

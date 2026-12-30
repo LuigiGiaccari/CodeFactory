@@ -1402,7 +1402,7 @@
     const positionLabel=by("archiveMatchPosition"), panel=by("archiveMatches");
     const returnHit=by("archiveReturn"), recovery=by("archiveRecover");
     returnHit.hidden=recovery.hidden=true;
-    const query=projectSearch?.query ?? filter.value.trim();
+    const query=group.reference ? "" : projectSearch?.query ?? filter.value.trim();
     const options=by("archiveSearchOptions"), whole=by("archiveWholeWord"), words=by("archiveAllWords");
     const globalFlags=projectSearch?.flags || searchFlags();
     const matchIn=projectSearch ? projectSearch.flags?.matchIn || "all" : chatMatch.value;
@@ -1865,7 +1865,7 @@
     earlier.hidden = newer.hidden = true;
     dialog.showModal();
     const pagePositions=new Map();
-    async function read(pages,paging=false) {
+    async function read(pages,paging=false,focusIndex) {
       if (paging) pagePositions.set(displayed.pages.at(-1),{
         top:messages.scrollTop,first:displayed.page.entries[0]?.index
       });
@@ -1873,7 +1873,14 @@
       loading(true);
       status.textContent = "Loading messages…";
       try {
-        const page = await fetchPage(pages.at(-1));
+        let page = await fetchPage(pages.at(-1));
+        if (!current() || ticket!==generation) return;
+        // A message link can point outside the latest page. Fetch the
+        // cited page directly and keep the latest page reachable.
+        if (focusIndex!==undefined && page.before!=null && focusIndex<page.before) {
+          pages=[undefined,focusIndex+1];
+          page=await fetchPage(pages.at(-1));
+        }
         if (current() && ticket===generation) {
           // Keep the passage under the reader's eyes as older turns arrive.
           // A jump to a search hit still requests only the page containing it.
@@ -1888,6 +1895,15 @@
             const offset=previous ? displayed.page.entries.findIndex(entry=>entry.index===previous.first) : -1;
             render(offset>0 ? {...page,entries:displayed.page.entries.slice(offset)} : page,pages);
             if (previous) messages.scrollTop=previous.top;
+            if (focusIndex!==undefined) {
+              const article=messages.children[page.entries.findIndex(entry=>entry.index===focusIndex)];
+              if (!article) status.textContent="The cited message is unavailable.";
+              else {
+                article.tabIndex=-1;
+                article.focus({preventScroll:true});
+                article.scrollIntoView({block:"start"});
+              }
+            }
           }
         }
       } catch (error) {
@@ -2004,7 +2020,7 @@
       newer.onclick = () => void read(pages.slice(0,-1),true);
       messages.scrollTop = 0;
     }
-    void read(hit ? pageFor(hit) : [undefined]);
+    void read(hit ? pageFor(hit) : [undefined],false,group.focusIndex);
   }
   // Snippets can contain several occurrences. Pick one while navigating and
   // keep every other mark as an underline, even when the group is expanded.
@@ -5365,7 +5381,9 @@
     if (selectedFile===origin.path && selectedRepository===origin.repository) pickerOrigin=origin;
   }
   api.onMessage(m => {
-    if (m.type === "showRowAction" && m.sessionId === activeId && m.workspaceKey === workspaceKey) {
+    if (m.type === "showArchivedReference" && m.workspaceKey === workspaceKey) {
+      openArchive({...m.group,matches:[],reference:true});
+    } else if (m.type === "showRowAction" && m.sessionId === activeId && m.workspaceKey === workspaceKey) {
       const control = {report:"troubleshoot",remove:"deleteChat",fork:"restart"}[m.action];
       if (control) by(control).click();
       else if (m.action === "forkLatest") api.postMessage({type:"forkLatest",conversationKey});

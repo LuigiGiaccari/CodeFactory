@@ -32,6 +32,10 @@ const starterInstruction = "Propose one concise prompt the user could send in th
 
 const sentences = new Intl.Segmenter(undefined,{granularity:"sentence"});
 
+function conversationReferences(text) {
+  return text.match(/(?:codefactory:\/\/chat\/)?\b[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\b(?:\/\d+\b)?/gi) || [];
+}
+
 function followupParagraph(answer) {
   if (answer.finishReason && answer.finishReason !== "stop") return "";
   // Some providers put deliberation in content. Only a terminal structured
@@ -170,7 +174,8 @@ export async function suggest({config,session,input,preferredModel,trackedCall,c
       const answer = await trackedCall("suggestion",{model,connection:config.connection,messages,operationRecovery:eligibleBackup,
         options:completionOptions(config,followup ? {thinking:!!dedicatedModel || preferred.includes(model)} : visibleOnly ? route : {thinking:false},model),signal});
       const expandedDraft = !visibleOnly && answer.text?.trim().length > safe.trim().length*1.5+80;
-      if (answer.toolCalls?.length || !answer.text?.trim() || answer.text.length>24000 || expandedDraft) {
+      const incompleteDraft = !visibleOnly && (answer.receivedRefusal || ["length","content_filter"].includes(answer.finishReason));
+      if (answer.toolCalls?.length || !answer.text?.trim() || answer.text.length>24000 || expandedDraft || incompleteDraft) {
         const error=Object.assign(Error(expandedDraft ? "The suggested edit expanded the draft too much. Your original is intact." : "The provider did not return a usable prompt suggestion."),
           {retryable:!answer.receivedRefusal && answer.finishReason!=="content_filter"});
         await answer.recordUnusable?.(eligibleBackup(error));
@@ -179,8 +184,10 @@ export async function suggest({config,session,input,preferredModel,trackedCall,c
       const text = followup ? followupParagraph(answer) : answer.text.trim();
       const suggestion=clean(text);
       if (!visibleOnly) {
-        const references=safe.match(/(?:codefactory:\/\/chat\/)?\b[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\b(?:\/\d+)?/gi) || [];
-        if (references.some(ref=>!suggestion.includes(ref))) throw Error("The rewrite changed a conversation reference. Your draft is intact.");
+        // A message link ending in /2 is also a prefix of /20. Compare whole references in order.
+        const before=conversationReferences(safe), after=conversationReferences(suggestion);
+        if (before.length!==after.length || before.some((ref,i)=>ref!==after[i]))
+          throw Error("The rewrite changed a conversation reference. Your draft is intact.");
       }
       return {model,suggestion};
     } catch (error) {

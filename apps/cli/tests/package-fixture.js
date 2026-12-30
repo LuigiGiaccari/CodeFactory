@@ -119,7 +119,17 @@ async function stageArchive(directory, extracted) {
 
 export async function setup(t) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"codefactory-cli-"));
-  t.after(() => fs.rm(tmp,{recursive:true,force:true}));
+  const requests = [], stream = {};
+  const server = provider(requests,stream);
+  t.after(async () => {
+    // A locked launcher can make removal fail on Windows. Close the listener
+    // first so a cleanup error cannot leave the test worker running.
+    if (server.listening) await new Promise(resolve => {
+      server.close(resolve);
+      server.closeAllConnections();
+    });
+    await fs.rm(tmp,{recursive:true,force:true,maxRetries:4});
+  });
   const extracted = path.join(tmp,"installed CLI"), bin = path.join(tmp,"bin"), profile = path.join(tmp,"fixture profile.json");
   const home = path.join(tmp,"isolated home");
   await Promise.all([extracted,bin,home].map(directory => fs.mkdir(directory)));
@@ -134,11 +144,8 @@ export async function setup(t) {
     const dirname = await fs.realpath("/usr/bin/dirname").catch(() => fs.realpath("/bin/dirname"));
     await fs.symlink(dirname,path.join(bin,"dirname"));
   }
-  const requests = [], stream = {};
-  const server = provider(requests,stream);
   server.listen(0,"127.0.0.1");
   await once(server,"listening");
-  t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
   const pricing = {currency:"USD",inputPerMillion:2,cacheReadPerMillion:.5,outputPerMillion:5};
   await fs.writeFile(profile,JSON.stringify({
     version:1,connection:{baseURL:"http://127.0.0.1:" + server.address().port + "/v1",timeoutMs:8000},

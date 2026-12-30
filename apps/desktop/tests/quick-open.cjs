@@ -21,6 +21,19 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
       field.selectionEnd === field.selectionStart && document.getElementById("sidePreviewStatus").textContent.includes("Column 6");
   });
   await page.keyboard.press("Control+p");
+  // Enter can arrive before the first search result or its column validation.
+  await input.fill("examples/"+name+":12:2-13:4");
+  await input.press("Enter");
+  await page.waitForFunction(text=>{
+    const field=document.getElementById("sideFilePreview");
+    return document.activeElement===field && field.value.slice(field.selectionStart,field.selectionEnd)===text;
+  },"ine 12 in examples/"+name+"\nLine");
+  await page.keyboard.press("Control+p");
+  await input.fill("examples/"+name+":12:2-13:900");
+  await input.press("Enter");
+  await page.locator("#quickOpenPreviewStatus").filter({hasText:"Check line 13"}).waitFor();
+  assert.ok(await input.isVisible(),"An invalid column must stay in Quick Open for repair");
+  await input.press("Escape");
   await input.fill(name+":8000");
   const options = page.locator("#quickOpenResults [role=option]");
   await options.nth(1).waitFor();
@@ -57,6 +70,14 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   await target.filter({hasText:"Line 46 in examples/"+name}).waitFor();
   assert.equal(await target.count(),5);
   assert.equal(await options.first().locator("strong small").innerText(),"L42–46");
+  await input.fill("examples/"+name+":50-61");
+  await target.nth(11).waitFor();
+  assert.ok(await target.evaluateAll(rows=>{
+    const box=rows[0].parentElement, top=box.getBoundingClientRect().top+box.clientTop;
+    const first=rows[0].getBoundingClientRect().top, end=rows.at(-1).getBoundingClientRect().bottom;
+    if (end-first>box.clientHeight) return !document.getElementById("quickOpenEndpoints").hidden;
+    return first>=top-1 && end<=top+box.clientHeight+1;
+  }),"A range that fits must show both endpoints without scrolling");
   await input.fill("examples/"+name+":1-94");
   const endpoints=page.locator("#quickOpenEndpoints button");
   for (const n of [94,1]) {

@@ -147,13 +147,13 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
       await sender.getByRole("textbox",{name:"Edit queued follow-up"}).press("Control+Enter");
       assert.equal(await sender.locator("#pendingTurns .queue-preview").first().textContent(),revised+pastedLog);
       await sender.locator("#pauseFollowups").click();
+      // Desktop drains two turns in sequence. Check the first reply as soon
+      // as it appears, while the second turn can still have Send disabled.
+      await sender.locator("#chat").getByText("Settlement reference verified.",{exact:true}).waitFor();
     }
     await reply(sender,"Queued build result recorded.");
     assert.deepEqual(probe.followups,managed ? [steer,revised+pastedLog,queued] : [steer,queued]);
     assert.equal(await sender.locator("#prompt").inputValue(),composerDraft);
-    if (managed) {
-      await sender.locator("#chat").getByText("Settlement reference verified.",{exact:true}).waitFor();
-    }
     const senderId=await sender.locator("#sessions").inputValue();
     for (const [frame,count,focus] of [[sender,0,focusSender],[recipient,2,focusRecipient]]) {
       await focus();

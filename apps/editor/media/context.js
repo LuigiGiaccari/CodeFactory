@@ -668,7 +668,7 @@ function attachmentControls(by,post,draft) {
     const id=by("pendingAttachments").value;
     if (id) post("attachmentPreview",{id,request:previewRequest});
   }
-  function list(selected=by("pendingAttachments").value) {
+  function list(selected=by("pendingAttachments").value,appended=false) {
     const select=by("pendingAttachments");
     const previousIndex=select.selectedIndex;
     select.replaceChildren(...items.map(item=>new Option(item.label+
@@ -676,7 +676,8 @@ function attachmentControls(by,post,draft) {
     if (items.some(item=>item.id===selected)) select.value=selected;
     else if (items.length) select.selectedIndex=Math.min(Math.max(0,previousIndex),items.length-1);
     chips?.listReview();
-    if (items.length) preview();
+    if (appended) chips.syncReview();
+    else if (items.length) preview();
     else by("attachmentsDialog").close();
   }
   click("attachSelection",()=>post("attachSelection"));
@@ -730,6 +731,10 @@ function attachmentControls(by,post,draft) {
     } else if (m.type==="linesAdded" && by("selectionDialog").open) by("selectionDialog").close();
     else if (m.type==="attached") {
       links.attached(m);
+      // A preview can overtake a pending attachment save. Adding more
+      // snapshots leaves the reviewed one and its search and trim state intact.
+      const appended=chips && items.length>0 && m.items?.length>items.length &&
+        items.every((item,i)=>item.id===m.items[i].id && item.kind===m.items[i].kind);
       items=m.items||[];
       if (chips && m.draftPaths) items=items.map((item,index)=>({...item,path:m.draftPaths[index]}));
       if (chips) chips.update(items,links.groupActive() || m.undoRemoval?.choices ? undefined : m.undoRemoval,m.draftKey,m.resolvedId);
@@ -746,7 +751,8 @@ function attachmentControls(by,post,draft) {
         // Acknowledge it in place instead of clearing the preview for another Git read.
         if (advance && !next && m.keptRevision && previewDiff?.revision===m.keptRevision) {
           chips.showSourceStatus({...previewDiff,status:"kept",changedAgain:false});
-        } else list(next || (m.returnToSource || advance && m.updatedSource ? m.replacementId : undefined));
+        } else list(next || (m.returnToSource || advance && m.updatedSource ? m.replacementId : undefined),
+          appended && !advance && !m.returnToSource);
         if (next) chips.focusReview();
       }
     } else if (m.type==="reusedAttachments" || m.type==="snapshotComparison") {
