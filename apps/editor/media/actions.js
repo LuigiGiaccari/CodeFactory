@@ -2308,8 +2308,9 @@ function conversationActions(by,post,mailStore) {
   function numberArguments() {
     Array.from(argRows.children).forEach((row,index)=>{
       row.querySelector("span").textContent="Argument "+(index+1);
-      row.querySelector("button").setAttribute("aria-label","Remove argument "+(index+1));
-      const [,insert,up,down]=row.querySelectorAll("button");
+      const [,remove,insert,up,down,pair]=row.children;
+      remove.setAttribute("aria-label","Remove argument "+(index+1));
+      pair.setAttribute("aria-label","Move argument "+(index+1)+" with its value");
       insert.disabled=argRows.childElementCount>=128;
       up.disabled=!index;
       down.disabled=index===argRows.childElementCount-1;
@@ -2359,7 +2360,7 @@ function conversationActions(by,post,mailStore) {
     const pair=document.createElement("div");
     pair.className="job-pair";pair.hidden=true;
     pair.append(action("Move pair up (Alt+Shift+↑)","Pair ↑",()=>movePair(true)),action("Move pair down (Alt+Shift+↓)","Pair ↓",()=>movePair(false)));
-    label.append(pair);
+    pair.setAttribute("role","group");
     input.onkeydown=e=>{
       if (e.altKey && ["ArrowUp","ArrowDown"].includes(e.key)) {e.preventDefault();(e.shiftKey?movePair:move)(e.key==="ArrowUp");}
     };
@@ -2369,7 +2370,7 @@ function conversationActions(by,post,mailStore) {
       undoSplit=undefined;
       numberArguments();updateJobPreview();next.focus();
     });
-    row.append(label,remove,insert,action("Move up (Alt+↑)","↑",()=>move(true)),action("Move down (Alt+↓)","↓",()=>move(false)));
+    row.append(label,remove,insert,action("Move up (Alt+↑)","↑",()=>move(true)),action("Move down (Alt+↓)","↓",()=>move(false)),pair);
     argRows.append(row);
     return input;
   }

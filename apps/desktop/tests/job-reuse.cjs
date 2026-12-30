@@ -49,6 +49,9 @@ exports.start = async function start(page,review,root,browse) {
     await page.locator("#addJobArg").click();
     await page.locator("#jobArgs input").nth(i).fill(value);
   }
+  await page.locator("#addJobArg").click();
+  await page.getByRole("button",{name:"Remove argument 5",exact:true}).click();
+  assert.equal(await page.locator("#jobArgs input").count(),args.length);
   const approval=await review(()=>page.locator("#jobStart").click());
   await approval.getByRole("button",{name:"Run once"}).waitFor();
   assert.equal(await approval.locator("#directory").textContent(),await fs.realpath(cwd));
