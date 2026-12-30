@@ -997,6 +997,11 @@ dialog.git-reader { width:95vw; max-width:95vw; padding:12px; color:var(--text);
 #branchChecksResult { white-space:pre-wrap; overflow-wrap:anywhere; max-height:50vh; overflow:auto }
 #conversationActionsMenu .menu-section { border-top:1px solid var(--side-edge); padding-top:4px; margin-top:4px }
 #conversationMenuTitle { display:block; padding:6px 9px; font-size:var(--type-control); white-space:normal; overflow-wrap:anywhere }
+@media (max-height:500px) {
+  #conversationMenuTitle { padding-block:2px }
+  #conversationActionsMenu .conversation-reference { padding-block:0 2px; margin-bottom:2px }
+  #conversationActionsMenu button:not(#copyConversationId) { padding-block:4px; min-height:28px }
+}
 .conversation-reference { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 4px 4px; padding:6px 5px 9px; border-bottom:1px solid var(--side-edge); color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 .conversation-reference:has([hidden]) { display:none }
 .conversation-reference code { margin-inline-start:auto; font-family:var(--mono); user-select:text }

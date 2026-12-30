@@ -1677,12 +1677,19 @@ function createDesktopTranscript(chat, openRestart) {
       if (failures.length===commands.length) count.classList.add("work-all-failed");
       const diagnostic=element("span","work-diagnostic",diagnostics[0]);
       const status=element("span","work-summary-status");
+      label.append(jump,diagnostic);
       function showStatus() {
         const outcome=target.dataset.failureStatus;
-        status.textContent=diagnostic.textContent.startsWith(outcome) ? "" : outcome;
+        // A missing diagnostic already falls back to the exit label.
+        // Keep only one copy in the heading as the selected failure changes.
+        if (diagnostic.textContent===outcome || diagnostic.textContent.startsWith(outcome+" ")) {
+          status.remove();
+          return;
+        }
+        status.textContent=outcome;
+        diagnostic.before(status);
       }
       showStatus();
-      label.append(jump,status,diagnostic);
       if (failures.length>1) {
         const choose=element("select","work-failure-picker");
         choose.setAttribute("aria-label","Jump to failed command");

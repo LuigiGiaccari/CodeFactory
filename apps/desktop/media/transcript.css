@@ -698,7 +698,7 @@
 }
 #chat .work-count { color: var(--secondary) }
 #chat .work-summary-status { flex:none; font:600 var(--type-meta) var(--ui); color:var(--review-error) }
-#chat .work-summary-status:empty, #chat .turn-work[open] .work-summary-status { display:none }
+#chat .turn-work[open] .work-summary-status { display:none }
 #chat .work-diagnostic {
   flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
   font:600 var(--type-control) var(--ui);

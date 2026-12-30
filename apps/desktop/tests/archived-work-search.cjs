@@ -95,7 +95,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.match(await jump.getAttribute("title"),/failed command 2 of 2/);
     await picker.selectOption("0");
     assert.equal(await work.locator(".work-diagnostic").textContent(),"Exit 1");
-    assert.equal(await work.locator(".work-summary-status").textContent(),"","Do not repeat a fallback exit label");
+    assert.equal(await work.locator(".work-summary-status").count(),0,"Do not repeat a fallback exit label");
     assert.equal(await work.locator(".work-command[data-failed]:focus code").textContent(),"check-release --target harbor-nightly");
     assert.deepEqual(await work.locator(".work-command[data-failed] code").allTextContents(),["check-release --target harbor-nightly","publish-preview"]);
     assert.equal(await work.locator(".work-output").first().innerText(),"Build incomplete");
