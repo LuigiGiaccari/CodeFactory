@@ -172,7 +172,7 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     assert.equal(session.title,title);
     assert.equal(session.firstDraft,true);
     const row='#sideSessionList button[data-session-id="'+session.sessionId+'"]';
-    await page.locator(row).getByText("Draft",{exact:true}).waitFor();
+    await page.locator(row).locator('[data-status="draft"]').waitFor();
     assert.equal(await page.locator("#prompt").inputValue(),other);
     await page.locator("#switchConversationTab").click();
     const restored=await openTab(app,()=>page.getByRole("button",{name:"Reopen closed chat",exact:true}).click());
@@ -186,7 +186,7 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     await app.close();
     app=await launch();
     page=await app.firstWindow();
-    await page.locator(row).getByText("Draft",{exact:true}).waitFor();
+    await page.locator(row).locator('[data-status="draft"]').waitFor();
     await page.locator(row).click();
     await page.locator("#pastedText summary").waitFor();
     assert.equal(await page.locator("#prompt").inputValue(),display);
@@ -224,7 +224,7 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
       await tab.getByRole("button",{name:"Close conversation tab",exact:true}).click();
       await clickAndWaitForTabClose(tab,tab.getByRole("button",{name:"Save draft and close"}));
       const button=page.locator("#sideSessionList button[data-session-id]").filter({hasText:text});
-      await button.getByText("Draft",{exact:true}).waitFor();
+      await button.locator('[data-status="draft"]').waitFor();
       return '#sideSessionList button[data-session-id="'+(await button.getAttribute("data-session-id"))+'"]';
     }
     const discardRow=await saveAnother("Discard this first draft.");
@@ -245,14 +245,14 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     assert.equal(await page.locator('#openConversationTabs [role="tab"]').count(),1);
     assert.equal(await page.locator("#prompt").inputValue(),"Clear this first draft.");
     await page.locator("#prompt").fill("");
-    await page.locator(clearRow).getByText("Draft",{exact:true}).waitFor();
+    await page.locator(clearRow).locator('[data-status="draft"]').waitFor();
     const activeTab=page.locator('#openConversationTabs [role="tab"][aria-selected="true"]');
     assert.match(await activeTab.getAttribute("aria-label"),/Unsent draft/);
     await page.getByRole("button",{name:"Remove release.txt"}).click();
     await page.waitForFunction(()=>!document.querySelector('#openConversationTabs [aria-selected="true"]').title.includes("Unsent draft"));
     await page.locator(clearRow).waitFor({state:"detached"});
     await page.locator("#prompt").fill("I am still writing.");
-    await page.locator(clearRow).getByText("Draft",{exact:true}).waitFor();
+    await page.locator(clearRow).locator('[data-status="draft"]').waitFor();
     await page.locator("#prompt").fill("");
     await page.locator(clearRow).waitFor({state:"detached"});
     await page.locator(row).click();

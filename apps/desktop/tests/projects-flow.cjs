@@ -259,7 +259,8 @@ module.exports = async function verifyProjects(app,page,home) {
   assert.equal(await page.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString()),"reference pressure");
   await page.getByRole("button",{name:"Load messages between these turns"}).waitFor();
   const batchId = await require("./search-scopes.cjs").projectSearch(page,{home:projectHome(home,{id}),first,second});
-  await search.fill("");
+  // Clearing project search repopulates the list above the project controls.
+  await chats.locator("button[data-chat]").first().waitFor();
   await projectAction(page,"folders");
   await folders.getByTitle(first,{exact:true}).click();
   await folders.locator('[aria-current="true"]').filter({hasText:"calibration"}).waitFor();

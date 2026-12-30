@@ -72,7 +72,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   const updated=history.locator(".side-chat-meta time");
   await updated.waitFor({state:"attached"});
   assert.ok((await history.getAttribute("aria-description")).includes(await updated.getAttribute("title")),
-    "The update time stays available when chat state occupies the metadata row");
+    "The update time stays available in contextual help");
   assert.equal(await page.locator("#sideHierarchy .side-session-list .side-title").count(),1);
   assert.notEqual(await history.evaluate(el=>getComputedStyle(el).boxShadow),"none");
   const sidebarWidth = () => page.locator("#workspaceSidebar").evaluate(side=>side.clientWidth);
@@ -137,7 +137,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     const status = control => control.evaluate(button=>{
       const icon=button.querySelector(".side-status-icon");
       return [icon.querySelector("use").getAttribute("href"),getComputedStyle(icon).color,
-        getComputedStyle(button.querySelector(".side-title,.tab-title"),"::before").width];
+        getComputedStyle(button.querySelector(".side-chat-meta,.tab-title"),"::before").width];
     });
     assert.deepEqual(await status(unreadTab),await status(savedPeer));
     const activity=page.locator("#sideAttentionReview");
@@ -228,9 +228,18 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await page.locator("#prompt").focus();
     await page.locator("#prompt").hover();
     if (await page.evaluate(()=>matchMedia("(hover:hover)").matches))
-      assert.equal(await pin.evaluate(node=>getComputedStyle(node.parentElement).opacity),"0");
+      assert.ok(await pin.isHidden());
+    const statusBox=await peerRow.locator(".side-row-status").boundingBox();
     await peerRow.hover();
-    assert.equal(await pin.evaluate(node=>getComputedStyle(node.parentElement).opacity),"1");
+    assert.ok(await pin.isVisible());
+    const pinBox=await pin.boundingBox(), titleBox=await peerRow.locator(".side-title").boundingBox();
+    const metaBox=await peerRow.locator(".side-chat-meta").boundingBox();
+    if (await page.evaluate(()=>matchMedia("(hover:hover)").matches)) {
+      assert.ok(pinBox.x>=titleBox.x+titleBox.width-1 && pinBox.x+pinBox.width<=metaBox.x,
+        "Pin fits between the title and the indicators");
+      assert.deepEqual(await peerRow.locator(".side-row-status").boundingBox(),statusBox,
+        "Revealing Pin keeps the status icon in place");
+    }
     await pin.click();
     await page.locator('#sidePinnedList [data-session-id="'+peerSession+'"]').waitFor();
     await peerRow.hover();
@@ -329,16 +338,15 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
       const title=button.querySelector(".side-title"), bounds=title.getBoundingClientRect();
       const meta=button.querySelector(".side-chat-meta").getBoundingClientRect();
       return {lines:bounds.height/parseFloat(getComputedStyle(title).lineHeight),
-        statusPlaced:button.classList.contains("side-chat-compact") ? meta.left >= bounds.right-1 : meta.top >= bounds.bottom-1};
+        statusPlaced:meta.left >= bounds.right-1 && meta.top < bounds.bottom && meta.bottom > bounds.top};
     });
-    assert.ok(Math.abs(layout.lines-2)<0.1,"Current conversation titles wrap to two lines");
-    assert.ok(layout.statusPlaced,"Metadata stays beside or below the selected title without overlapping");
+    assert.ok(Math.abs(layout.lines-1)<0.1,"The selected conversation title fits on one line");
+    assert.ok(layout.statusPlaced,"Indicators stay beside the selected title without overlapping");
     const inactiveTitle = page.locator("#sidePinnedList").getByRole("button",{name:invoiceTitle,exact:true}).locator(".side-title");
     assert.ok(await inactiveTitle.evaluate(el=>{
       const style=getComputedStyle(el);
-      return el.getBoundingClientRect().height <= 2*parseFloat(style.lineHeight)+1 &&
-        (style.whiteSpace==="nowrap" || style.webkitLineClamp==="2");
-    }),"Inactive titles fit in two lines and leave the full name available in contextual help");
+      return el.getBoundingClientRect().height <= parseFloat(style.lineHeight)+1 && style.whiteSpace==="nowrap";
+    }),"Inactive titles fit on one line and leave the full name available in contextual help");
     await focusTab(app,page);
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].focus());
     await inactiveTitle.hover();
@@ -511,9 +519,9 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await timestamp.waitFor();
     assert.ok(await timestamp.evaluate(stamp=>{
       const time=stamp.getBoundingClientRect(), meta=stamp.parentElement.getBoundingClientRect();
-      const compact=stamp.closest(".side-chat-compact");
-      if (compact && (compact.querySelector(".side-title").getBoundingClientRect().right > time.left+1 ||
-        !compact.getAttribute("aria-description").includes(stamp.title))) return false;
+      const row=stamp.closest("button");
+      if (row.querySelector(".side-title").getBoundingClientRect().right > time.left+1 ||
+        !row.getAttribute("aria-description").includes(stamp.title)) return false;
       return time.left >= meta.left-1 && time.right <= meta.right+1 && time.bottom <= meta.bottom+1;
     }),"The timestamp fits beside the title when there is room");
     await conversationDivider.press("Home");

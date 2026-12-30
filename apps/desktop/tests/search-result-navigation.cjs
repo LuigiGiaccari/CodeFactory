@@ -11,7 +11,7 @@ module.exports = async function verifySearchNavigation(executablePath) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"cf-search-navigation-")));
   const workspace=path.join(root,"Harbor"), home=path.join(root,"data"), desktop=path.join(home,"desktop");
   const project={id:randomUUID(),name:"Delivery",folders:[workspace]};
-  let app;
+  let app, native;
   try {
     await Promise.all([fs.mkdir(workspace),fs.mkdir(desktop,{recursive:true})]);
     async function seed(scope,title,messages) {
@@ -39,9 +39,17 @@ module.exports = async function verifySearchNavigation(executablePath) {
     app=await launchCandidate({executablePath,env,timeout:30000});
     const page=await app.firstWindow();
     page.setDefaultTimeout(12000);
-    await page.waitForFunction(id=>document.querySelector("#sessions").value===id,active);
-    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(720,650));
-    await page.waitForFunction(()=>innerWidth===720 && document.querySelector("#sideToggle").getAttribute("aria-expanded")==="false");
+    native=await app.browserWindow(page);
+    // Windows can defer the responsive layout until the chat window is shown.
+    await native.evaluate(win=>{
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+      win.setContentSize(720,650);
+    });
+    await page.waitForFunction(id=>document.querySelector("#sessions").value===id,active,{polling:100});
+    await page.waitForFunction(()=>matchMedia("(max-width:760px)").matches &&
+      document.querySelector("#sideToggle").getAttribute("aria-expanded")==="false",null,{polling:100});
     await page.keyboard.press("Control+Shift+f");
     const query=page.locator("#sideSessionFilter");
     await query.fill("Tide");
@@ -147,8 +155,9 @@ module.exports = async function verifySearchNavigation(executablePath) {
 
     await fs.writeFile(path.join(workspace,"a.txt"),"tide ".repeat(55)+"\n");
     await fs.writeFile(path.join(workspace,"b.txt"),"tide at noon\n");
-    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1200,760));
-    await page.waitForFunction(()=>innerWidth===1200);
+    await native.evaluate(win=>win.setContentSize(1200,760));
+    await page.waitForFunction(()=>!matchMedia("(max-width:760px)").matches &&
+      document.querySelector("#sideToggle").getAttribute("aria-expanded")==="true",null,{polling:100});
     await page.locator("#sideConversations").click();
     const saved=list.locator('button[data-session-id="'+spare+'"]');
     const draft="Keep my notes while comparing the two readings.";
@@ -209,6 +218,7 @@ module.exports = async function verifySearchNavigation(executablePath) {
     assert.equal(await first.locator("mark").count(),55);
     console.log("File result groups retained keyboard disclosure state and occurrence counts through pagination, source navigation and Back to results.");
   } finally {
+    await native?.dispose();
     if (app) await app.close();
     await fs.rm(root,{recursive:true,force:true,maxRetries:4});
   }
