@@ -11,10 +11,15 @@ test("packaged CLI delivers a note to a busy conversation and isolates a second 
   config.connection.timeoutMs=45000;
   await fs.writeFile(profile,JSON.stringify(config));
   const cli=(args,options)=>json([...args,"--workspace",root],options);
-  const [a,b,foreign]=await Promise.all([
+  // All three commands share the installed launcher. A failed start must not
+  // trigger teardown while another process is still using it.
+  const starts=await Promise.allSettled([
     cli(["run","--prompt","First channel."]),cli(["run","--prompt","Second channel."]),
     json(["run","--workspace",other,"--prompt","Third channel."]),
   ]);
+  const failed=starts.find(result=>result.status==="rejected");
+  if (failed) throw failed.reason;
+  const [a,b,foreign]=starts.map(result=>result.value);
   const recipient=["--session",a.sessionId], sender=["--session",b.sessionId];
   const entered=Promise.withResolvers(), release=Promise.withResolvers();
   stream.hold=()=>{ entered.resolve(); return release.promise; };
