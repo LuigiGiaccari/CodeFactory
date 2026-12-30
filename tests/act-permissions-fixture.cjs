@@ -24,9 +24,22 @@ async function verify(frame, resume) {
   await frame.waitForFunction(() => !!document.getElementById("sessions").value);
   const saved = await frame.locator("#sessions").inputValue();
   const mode = frame.getByRole("combobox",{name:"Conversation mode"});
+  const editor = await frame.locator("#workspaceSidebar").count() === 0;
   const modeColors = new Set();
   for (const value of ["ask","act","plan","act"]) {
+    // The VS Code select changes locally before the extension saves the mode.
+    // Observe the matching session's acknowledgment before testing the button.
+    if (editor) await mode.evaluate((field,{saved,value})=>{
+      delete field.dataset.savedMode;
+      const receive=({data})=>{
+        if (data?.type!=="workflowState" || data.sessionId!==saved || data.state?.mode!==value) return;
+        field.dataset.savedMode=value;
+        window.removeEventListener("message",receive);
+      };
+      window.addEventListener("message",receive);
+    },{saved,value});
     await mode.selectOption(value);
+    if (editor) await frame.locator('#mode[data-saved-mode="'+value+'"]').waitFor({state:"attached",timeout:30000});
     await frame.locator(value === "act" ? "#actPermissions:visible" : "#actPermissions[hidden]").waitFor({state:"attached"});
     modeColors.add(await mode.evaluate(control=>getComputedStyle(control).borderInlineStartColor));
   }

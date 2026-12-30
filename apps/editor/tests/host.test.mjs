@@ -182,6 +182,30 @@ test("a run queued during deletion stays with its original conversation",async t
   assert.match(events.findLast(m=>m.type==="error").message,/conversation changed/);
 });
 
+test("mode changes publish the committed state without waiting for another session read",async t=>{
+  const events=[], current={mode:"ask"}, saved={mode:"act",compactionCount:3};
+  let reads=0;
+  const engine={
+    models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>[{sessionId:"chat"}],
+    actPermissions:async()=>({current:{},defaults:{}}),conversationHistory:async()=>[],
+    sessionState:async()=>{reads++;return current;},
+    setMode:async({mode,sessionId})=>{
+      assert.equal(sessionId,"chat");
+      assert.equal(mode,"act");
+      return saved;
+    },
+  };
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>"/workspace",getProfile:()=>"",
+    getSelectedSession:()=>"chat",post:m=>events.push(m)});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  const state=()=>events.findLast(m=>m.type==="workflowState");
+  assert.equal(state().state.mode,"ask");
+  await host.handle({type:"setMode",conversationKey:state().conversationKey,mode:"act"});
+  assert.deepEqual(state().state,saved);
+  assert.equal(reads,1);
+});
+
 test("a model save at turn completion stays with its chat when another chat opens",async t=>{
   const events=[], writes=[], selected=new Map(), started=Promise.withResolvers(), completed=Promise.withResolvers();
   const records=["first","second"].map(sessionId=>({sessionId,title:sessionId}));

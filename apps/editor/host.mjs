@@ -299,8 +299,8 @@ export function createChatHost(api) {
     await api.setSelectedSession?.(workspace,id);
     await refresh(adoptNewDraft);
   }
-  async function postState(instance) {
-    const state = sessionId && instance.sessionState ? await instance.sessionState({workspace,sessionId}) :
+  async function postState(instance,state) {
+    state ??= sessionId && instance.sessionState ? await instance.sessionState({workspace,sessionId}) :
       {...(workspace && await instance.draftProjectState?.(workspace)),mode,planPath:null,compactionCount:0};
     mode = state.mode;
     restartOrigin = state.forkedFrom;
@@ -726,10 +726,11 @@ export function createChatHost(api) {
         if (message.conversationKey && message.conversationKey !== conversationKey) return;
         if (!["act","ask","plan"].includes(message.mode)) throw Error("Choose a conversation mode.");
         const instance = await getEngine();
-        if (sessionId) await instance.setMode({workspace,sessionId,mode:message.mode});
+        let saved;
+        if (sessionId) saved=await instance.setMode({workspace,sessionId,mode:message.mode});
         else await api.setNewDraftMode?.(workspace,message.mode);
         mode=message.mode;
-        await postState(instance);
+        await postState(instance,saved);
       } else if (message.type === "readPlan" || message.type === "savePlan") {
         if (message.conversationKey!==conversationKey) throw Error("Reopen the plan in its conversation.");
         const instance = await getEngine();

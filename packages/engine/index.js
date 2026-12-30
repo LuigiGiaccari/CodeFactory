@@ -1834,6 +1834,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       return withWorktreeRun(home, workspace, () => withActiveSession(home, workspace, sessionId, async (session, root, save) => {
         session.mode = mode;
         await save();
+        await inheritProjectRoots(session,root,sessionId);
         return stateOf(home, root, session);
       }));
     },
