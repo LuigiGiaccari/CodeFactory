@@ -1777,9 +1777,12 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       },preferencesHome));
     },
     ...mailActions(home),
-    async actPermissions({workspace,sessionId} = {}) {
+    async actPermissions({workspace,sessionId,draftPermissions} = {}) {
       const defaults = await readActDefaults(preferencesHome,workspace);
-      return {defaults,current:sessionId ? sessionPermissions(await readManifest(home,workspace,sessionId)) : {...defaults}};
+      // Stored setup drafts migrate like saved sessions, independently of later defaults.
+      const current = sessionId ? sessionPermissions(await readManifest(home,workspace,sessionId)) :
+        draftPermissions === undefined ? {...defaults} : checkedPermissions(draftPermissions);
+      return {defaults,current};
     },
     async setActPermissions({workspace,sessionId,scope,permissions,previousPermissions,draftMode,draftModel}) {
       if (scope === "defaults") {

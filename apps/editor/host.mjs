@@ -184,12 +184,10 @@ export function createChatHost(api) {
     return engine;
   }
   async function permissionsFor(instance) {
-    const state = await instance.actPermissions({workspace,sessionId});
+    const saved=!sessionId && !workspace && !draftPermissions ? api.getSetupPermissions?.(locationKey()) : undefined;
+    const state = await instance.actPermissions({workspace,sessionId,draftPermissions:saved ?? undefined});
     if (sessionId) return state;
-    if (!workspace && !draftPermissions) {
-      const saved = api.getSetupPermissions?.(locationKey());
-      if (saved) draftPermissions = (await instance.setActPermissions({scope:"conversation",permissions:saved})).current;
-    }
+    if (saved) draftPermissions=state.current;
     displayedDraftPermissions = draftPermissions ?? state.current;
     return {...state,current:displayedDraftPermissions,inheritsDefaults:!draftPermissions};
   }
@@ -487,9 +485,12 @@ export function createChatHost(api) {
             throw Error("Open a trusted CodeFactory window to change default permissions.");
           const unsaved = !sessionId && scope === "conversation";
           const current = unsaved && (draftPermissions ?? (await instance.actPermissions({workspace})).current);
-          if (current && permissions && !Object.hasOwn(permissions,"web")) {
-            permissions = {...permissions,web:current.web};
-            if (previousPermissions) previousPermissions = {web:current.web,...previousPermissions};
+          // Legacy draft controls omit actions they cannot display. Carry the
+          // draft's values forward and still check any explicit prior values.
+          if (current && permissions) for (const key of ["web","conversations"]) {
+            if (Object.hasOwn(permissions,key)) continue;
+            permissions = {...permissions,[key]:current[key]};
+            if (previousPermissions) previousPermissions = {[key]:current[key],...previousPermissions};
           }
           if (current && previousPermissions &&
               Object.keys(current).some(key => current[key] !== previousPermissions[key]))
