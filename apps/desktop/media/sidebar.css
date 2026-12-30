@@ -1275,13 +1275,9 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 :is(.side-session-row,.side-scoped-row):has(> [aria-current=true]) { background:var(--side-selected) }
 #workspaceSidebar .side-session-list button { display:flex; align-items:baseline; gap:6px; width:100%; padding:6px 8px 6px 12px; text-align:left; background:transparent; color:var(--secondary); font:400 var(--type-control) var(--ui) }
 #workspaceSidebar :is(.side-session-row,.side-scoped-row) > button:first-child {
-  flex:1; min-width:0; min-height:30px; align-items:center; padding:3px 5px 3px 8px; color:var(--text); line-height:1.35;
+  flex:1; min-width:0; min-height:30px; align-items:center; padding:3px 4px 3px 8px; gap:3px; color:var(--text); line-height:1.35;
 }
 #workspaceSidebar .side-session-list :is(.side-session-row,.side-scoped-row) .side-title { display:block; line-height:inherit }
-/* Reclaim idle spacing for the title without hiding the menu or read receipt. */
-#workspaceSidebar :is(.side-session-row,.side-scoped-row) > button:first-child:has(:is([data-status=failed],[data-status=stopped])) {
-  padding-inline:5px 1px; gap:3px;
-}
 #workspaceSidebar .side-session-list .title-words > span { display:inline; white-space:inherit }
 .side-session-list .archived-result { white-space:nowrap; font:500 var(--type-meta) var(--ui); color:var(--secondary) }
 .side-chat-meta { anchor-name:--chat-indicators; display:inline-flex; flex:none; align-items:center; gap:3px }

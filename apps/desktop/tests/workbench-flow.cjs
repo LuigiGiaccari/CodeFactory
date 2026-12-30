@@ -34,7 +34,7 @@ module.exports = async function verifyWorkbench(app, page) {
       return send.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
     } finally { toolbar.style.width=previous; }
   }),"The budget button cannot intercept Send while the toolbar unwraps");
-  for (const width of [772,548,528,504,436,416]) assert.ok(await page.locator(".composer-actions").evaluate((toolbar,width)=>{
+  for (const width of [772,548,528,505,504,480,436,416]) assert.ok(await page.locator(".composer-actions").evaluate((toolbar,width)=>{
     const budget=toolbar.querySelector("#editConversationBudget"), context=toolbar.querySelector("#usageContextLabel");
     const gauge=toolbar.querySelector("#composerContextGauge");
     const saved=[toolbar.style.width,budget.textContent,context.textContent,gauge.hidden];
@@ -64,8 +64,13 @@ module.exports = async function verifyWorkbench(app, page) {
             canvas.measureText(text).width>model.clientWidth+1) return false;
       }
       if (!context.getBoundingClientRect().width || context.scrollWidth>context.clientWidth+1) return false;
-      if (width<=436 && controls[2].bottom<=controls[0].top)
-        return controls[2].right<=controls[3].left && controls[3].bottom<=controls[4].top && toolbar.offsetHeight<=75;
+      if (width<=504) {
+        const [mode,modelButton,usage,limit,send]=controls;
+        return usage.width>0 && limit.width>0 && usage.right<=limit.left &&
+          usage.bottom<=mode.top && limit.bottom<=send.top && mode.right<=modelButton.left &&
+          modelButton.right<=send.left && toolbar.offsetHeight<=75 &&
+          getComputedStyle(budget,"::before").content.includes("Budget");
+      }
       return toolbar.offsetHeight<=41 && controls.every((rect,i)=>rect.width>0 &&
         (!i || controls[i-1].right<=rect.left+1) && Math.abs(rect.y+rect.height/2-controls[0].y-controls[0].height/2)<2);
     } finally { [toolbar.style.width,budget.textContent,context.textContent,gauge.hidden]=saved; }
