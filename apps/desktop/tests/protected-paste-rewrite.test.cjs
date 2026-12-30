@@ -15,6 +15,16 @@ test("rewrites omit folded evidence on either side and preserve separators, IDs 
   assert.equal(protectedPasteRewrite(first+" ",[[0,first.length,3]]),undefined);
 });
 
+test("instruction rewrites keep a folded quote's local source and reference controls",()=>{
+  const quote="> A table cell.\n", reference="Report · Row 3";
+  const plan=protectedPasteRewrite("Check "+quote+" again.",[[6,quote.length,2,0,reference]]);
+  assert.equal(plan.draft,"Check [[paste:2]] again.");
+  assert.ok(!JSON.stringify(plan.comparisonFrame).includes(reference));
+  const result=plan.apply("Please check [[paste:2]] again.");
+  assert.equal(result.text,"Please check "+quote+" again.");
+  assert.deepEqual(JSON.parse(result.metadata),[[13,quote.length,2,0,reference]]);
+});
+
 test("interleaved pastes cannot be dropped, duplicated or reordered by a rewrite",()=>{
   const full="A [lead] B [tail] C [[paste:1]]";
   const plan=protectedPasteRewrite(full,[[2,6,1],[11,6,3]]);

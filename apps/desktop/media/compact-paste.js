@@ -4,10 +4,10 @@ function protectedPasteRewrite(full,ranges) {
   const parts=[];
   let at=0, prefix="[[paste:";
   while (full.includes(prefix)) prefix="["+prefix;
-  for (const [start,length,id,sourceIndex] of ranges) {
+  for (const [start,length,id,sourceIndex,reference] of ranges) {
     parts.push({text:full.slice(at,start)});
     const text=full.slice(start,start+length);
-    parts.push({text,id,sourceIndex,marker:prefix+id+"]]",label:pasteLabel(id)});
+    parts.push({text,id,sourceIndex,reference,marker:prefix+id+"]]",label:pasteLabel(id)});
     at=start+length;
   }
   parts.push({text:full.slice(at)});

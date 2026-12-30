@@ -146,6 +146,31 @@ test("copyediting a follow-up skips model classification and preserves the exact
   await assert.rejects(rewrite(fixed.replace(id,"the previous chat")),/changed a conversation reference/);
 });
 
+test("copyediting preserves complete message links and repeated references",async()=>{
+  const link="codefactory://chat/01234567-89ab-4cde-8123-456789abcdef/2";
+  const rewrite=(draft,text)=>suggest({config,session:{messages:[]},input:{draft},clean:value=>value,trackedCall:async()=>({text})});
+  const fixed="Read [the reply]("+link+").";
+  assert.equal((await rewrite("read "+link,fixed)).suggestion,fixed);
+  for (const [draft,text] of [
+    ["Read "+link,"Read "+link+"0."],
+    [link+" then "+link,link],
+    ["Review this.","Review "+link+"."],
+    [link+" then "+link+"0",link+"0 then "+link],
+  ]) await assert.rejects(rewrite(draft,text),/changed a conversation reference/);
+});
+
+test("copyediting never offers a truncated or declined response as a replacement draft",async()=>{
+  for (const response of [{finishReason:"length"},{finishReason:"content_filter"},{receivedRefusal:true}]) {
+    const calls=[];
+    await assert.rejects(suggest({config,session:{messages:[]},input:{draft:"Check all the files."},clean:t=>t,
+      trackedCall:async(_kind,{model})=>{
+        calls.push(model);
+        return {...response,text:"Check all the"};
+      }}),/usable prompt suggestion/);
+    assert.deepEqual(calls,response.finishReason==="length" ? ["first","second"] : ["first"]);
+  }
+});
+
 test("copyediting rejects a rewrite that expands a short request into a plan",async()=>{
   await assert.rejects(suggest({config,session:{messages:[]},input:{draft:"fix teh typos"},clean:t=>t,
     trackedCall:async()=>({text:"Perform a detailed analysis. ".repeat(20)})}),/expanded the draft/);

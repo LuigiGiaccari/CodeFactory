@@ -2659,6 +2659,26 @@ for (const client of ["editor","desktop"]) {
     ui.receive({type:"finished",outcome:"failed"});
     assert.equal(ui.get("mcpSettings").disabled,false);
   });
+  test(client+" keeps the original follow-up when cancelling a rewrite and ignores late replies",()=>{
+    const ui=view(client), conversationKey="saved", text="Verify the build.";
+    ui.receive({type:"ready",sessions:[],presets:[],modelCatalog:[],favoriteModels:[],conversationKey,
+      sessionId:"saved",suggestionReplyIndex:5,savedFollowup:{text}});
+    ui.click("improve");
+    const {ticket}=ui.sent.at(-1);
+    assert.equal(ui.get("cancelRewrite").hidden,false);
+    ui.click("cancelRewrite");
+    assert.equal(ui.sent.at(-1).type,"cancelSuggestion");
+    assert.equal(ui.sent.at(-1).ticket,ticket);
+    assert.equal(ui.get("cancelRewrite").hidden,true);
+    assert.equal(ui.suggestion(),text);
+    assert.equal(ui.get("improve").disabled,false);
+    ui.click("improve");
+    ui.receive({type:"suggestion",ticket,conversationKey,text:"Stale rewrite."});
+    assert.equal(ui.get("cancelRewrite").hidden,false);
+    ui.click("cancelRewrite");
+    ui.click("useFollowup");
+    assert.equal(ui.get("prompt").value,text);
+  });
   test(client+" offers editable inline prompts and ignores stale suggestions",async()=>{
     const ui=view(client),key="current-turn", input=ui.get("prompt");
     const ready={type:"ready",sessions:[],presets:[],modelCatalog:[],favoriteModels:[],conversationKey:key,followups:true};

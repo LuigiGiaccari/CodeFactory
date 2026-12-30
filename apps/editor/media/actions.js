@@ -1251,11 +1251,14 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
       hint.removeAttribute?.("aria-label");
     }
   }
+  function cancelRequest() {
+    if (request) post("cancelSuggestion",{conversationKey:key,ticket:request.ticket});
+    request=undefined;
+  }
   function invalidate(edited=false) {
     clearTimeout(timer);
     timer=undefined;
-    if (request) post("cancelSuggestion",{conversationKey:key,ticket:request.ticket});
-    request=undefined;
+    cancelRequest();
     rewrite=undefined;
     undoRewrite=undefined;
     if (undoButton) undoButton.hidden=true;
@@ -1276,7 +1279,7 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     draw();
   }
   function begin(followup,draft,regenerate=false,plan) {
-    modelFollowup=false;
+    if (followup) modelFollowup=false;
     request={ticket:++ticket,followup,original:composerText(),plan};
     post("suggest",{ticket,conversationKey:key,followup,draft,promptAction:followup ? undefined : plan?.interleaved ? "improveWithPastePositions" : "improve",
       ...(plan && {comparisonFrame:plan.comparisonFrame}),
@@ -1413,8 +1416,11 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     prompt.focus();
   }
   if (by("cancelRewrite")) by("cancelRewrite").onclick=()=>{
-    invalidate();
-    hint.textContent="Prompt improvement cancelled.";
+    if (!request || request.followup) return;
+    // Cancel only the pending edit. The original follow-up and Undo still apply.
+    cancelRequest();
+    draw();
+    if (prompt.value || !ghost) hint.textContent="Prompt improvement cancelled.";
     prompt.focus();
   };
   improve.onclick=()=>improveDraft(false);
