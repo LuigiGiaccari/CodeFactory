@@ -2207,8 +2207,15 @@ function conversationActions(by,post,mailStore) {
       }
     });
   }
+  let refreshingJob;
   function requestJobs() {
-    if (!jobPending && by("jobsDialog").open) post("jobList",{ticket:++jobTicket,id:by("jobList").value});
+    if (jobPending || !by("jobsDialog").open) return;
+    const id=by("jobList").value;
+    // Polls and repeated clicks must not invalidate a slow reply for this job.
+    // Selection changes and explicit actions still get their own tickets.
+    if (refreshingJob?.ticket===jobTicket && refreshingJob.id===id) return;
+    refreshingJob={ticket:++jobTicket,id};
+    post("jobList",refreshingJob);
   }
   function clearJobOutput() {
     selectedJob=undefined;
@@ -2715,6 +2722,7 @@ function conversationActions(by,post,mailStore) {
       checkedFolder={value:by("jobFolder").value,...m};
       updateJobPreview();
     } else if (m.type==="jobs" && m.ticket===jobTicket && by("jobsDialog").open) {
+      refreshingJob=undefined;
       clearTimeout(jobTimer);
       jobWorkspace=m.workspace;
       updateJobPreview();
@@ -2773,6 +2781,7 @@ function conversationActions(by,post,mailStore) {
         mailControls();
       }
       if (m.ticket===jobTicket && by("jobsDialog").open) {
+        refreshingJob=undefined;
         jobControls(false);
         say("jobsDialog",m.message);
       }

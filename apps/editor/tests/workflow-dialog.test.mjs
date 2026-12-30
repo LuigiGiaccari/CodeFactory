@@ -134,6 +134,41 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
   return {get,sent,receive,suggestion,active:()=>active,click:id=>get(id).onclick()};
 }
 
+for (const client of ["editor","desktop"]) test(client+" renders slow job refreshes without losing selection changes",t=>{
+  const ui=view(client), list=ui.get("jobList");
+  ui.get("jobScope").options=[{}];
+  ui.click("jobs");
+  t.after(()=>ui.get("jobsDialog").onclose());
+  function reply({ticket},id,state,output) {
+    const items=["first","second"].map(key=>({id:key,command:"node",args:[key],state:key===id ? state : "succeeded"}));
+    ui.receive({type:"jobs",ticket,workspace:"project",id,items,output:{...items.find(item=>item.id===id),output}});
+  }
+  reply(ui.sent.at(-1),"first","running","");
+  ui.click("jobRefresh");
+  const refresh=ui.sent.at(-1);
+  for (let i=0;i<100;i++) ui.click("jobRefresh");
+  reply(refresh,"first","failed","Background check failed");
+  assert.equal(ui.get("jobState").textContent,"failed");
+  assert.equal(ui.get("jobOutput").textContent,"Background check failed");
+  assert.equal(ui.sent.filter(m=>m.type==="jobList").length,2);
+
+  ui.click("jobRefresh");
+  const stale=ui.sent.at(-1);
+  list.value="second";
+  list.onchange();
+  const next=ui.sent.at(-1);
+  assert.equal(next.id,"second");
+  reply(stale,"first","failed","Old output");
+  assert.equal(list.value,"second");
+  assert.equal(ui.get("jobOutput").textContent,"");
+  ui.receive({type:"error",ticket:next.ticket,message:"Job unavailable"});
+  ui.click("jobRefresh");
+  const retry=ui.sent.at(-1);
+  assert.notEqual(retry.ticket,next.ticket);
+  reply(retry,"second","succeeded","Build succeeded");
+  assert.equal(ui.get("jobOutput").textContent,"Build succeeded");
+});
+
 for (const client of ["editor","desktop"]) test(client+" keeps reopened Git reviews independent of the previous dialog",()=>{
   const ui=view(client), dialog=ui.get("gitReviewDialog"), run=ui.get("runGitReview"), status=ui.get("gitReviewStatus");
   function showPreview() {
