@@ -44,6 +44,7 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     window.setContentSize(460,550);
     return previous;
   });
+  let releaseNotes;
   try {
     await page.waitForFunction(()=>window.innerWidth<=520);
     const narrowPrompt=page.locator("#prompt"), initial=await narrowPrompt.inputValue();
@@ -139,7 +140,26 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     await fs.writeFile(markdown,body);
     await fs.writeFile(notes,paragraph);
     await selectPath(app,page,"#attach",markdown);
-    await selectPath(app,page,"#attach",notes);
+    // Let the first preview overtake the second attachment on fast machines too.
+    await page.getByRole("button",{name:"Preview release-notes.md",exact:true}).waitFor();
+    await page.locator("#attachToggle").click();
+    const choice=await app.evaluateHandle(({dialog},file)=>{
+      const original=dialog.showOpenDialog;
+      let release;
+      const ready=new Promise(resolve=>{release=resolve;});
+      dialog.showOpenDialog=async()=>{
+        dialog.showOpenDialog=original;
+        await ready;
+        return {canceled:false,filePaths:[file]};
+      };
+      return ()=>{dialog.showOpenDialog=original;release();};
+    },notes);
+    releaseNotes=async()=>{
+      await choice.evaluate(release=>release());
+      await choice.dispose();
+      releaseNotes=undefined;
+    };
+    await page.locator("#attach").click();
     await page.getByRole("button",{name:"Preview release-notes.md",exact:true}).click();
     await review.locator("#attachmentSavings summary").click();
     await review.locator("#attachmentEnd").fill("2");
@@ -179,6 +199,11 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     assert.equal(await review.locator("#attachmentEnd").inputValue(),"9");
     assert.equal(await review.locator("#attachmentExcerpt").textContent(),"```js\n  const cents = 12;\n```");
     await review.locator("#attachmentSavings summary").click();
+    await releaseNotes();
+    await review.locator("#pendingAttachments option").filter({hasText:"release-notes.txt"}).waitFor({state:"attached"});
+    assert.equal(await query.inputValue(),"const cents");
+    assert.equal(await review.locator("#attachmentMatchCount").textContent(),"1 of 1 · Line 8");
+    assert.ok(await page.evaluate(()=>CSS.highlights.has("attachment-current")));
     await review.getByRole("button",{name:"Clear attachment search"}).click();
     assert.ok(await query.evaluate(el=>!el.value && document.activeElement===el));
     assert.equal(await review.locator("#attachmentMatchCount").textContent(),"");
@@ -232,6 +257,7 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     for (const name of ["release-notes.md","release-notes.txt"])
       await page.getByRole("button",{name:"Remove "+name,exact:true}).click();
   } finally {
+    await releaseNotes?.();
     await app.evaluate(({BrowserWindow},previous)=>BrowserWindow.getAllWindows()[0].setContentSize(...previous),size);
   }
   await page.getByRole("button",{name:"Preview swatch.js · lines 2–2"}).press("Enter");
