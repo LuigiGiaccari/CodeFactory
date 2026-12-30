@@ -102,7 +102,9 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   assert.equal(await page.locator("#attachmentMatchCount").textContent(),"1 of 1 · Line 6301");
   assert.equal(await page.locator(".attachment-line-numbers").textContent(),"6301");
   await page.locator("#attachmentSourceStatus").filter({hasText:"Matches file on disk"}).waitFor();
-  assert.equal(await page.locator("#attachmentCopyReference").getAttribute("title"),"Copy "+file+":6301 for Quick Open (Ctrl+P)");
+  const offset=line.lastIndexOf(query);
+  assert.equal(await page.locator("#attachmentCopyReference").getAttribute("title"),
+    "Copy "+file+":6301:"+(offset+1)+"-6301:"+(offset+query.length)+" for Quick Open (Ctrl+P)");
   await page.locator("#attachmentFindClose").click();
   await page.locator("#removeAttachment").click();
   await page.locator("#sideFindText").click();
