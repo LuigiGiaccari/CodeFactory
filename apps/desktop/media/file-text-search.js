@@ -1054,7 +1054,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       }
     } else picked.delete(lineKey(item));
     const row=groups.get(fileKey(item))?.lines.get(item.line);
-    if (row) row.check.checked=false;
+    if (row) syncLine(row);
   }
   function refreshBatch() {
     const open=!contents.hidden,top=contents.scrollTop;
@@ -1074,15 +1074,16 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   }
   function clearSelection() {
     picked.clear();
-    for (const check of results.querySelectorAll("input:checked")) check.checked=false;
+    syncChecks();
     updateBatch();
   }
+  function syncLine({match,check}) {
+    const item=picked.get(lineKey(match));
+    check.checked=!!item && item.revision===match.revision && !item.excluded;
+    check.syncHits?.();
+  }
   function syncChecks() {
-    for (const {lines} of groups.values()) for (const {match,check} of lines.values()) {
-      const item=picked.get(lineKey(match));
-      check.checked=item?.revision===match.revision && !item.excluded;
-      check.syncHits?.();
-    }
+    for (const {lines} of groups.values()) for (const row of lines.values()) syncLine(row);
   }
   function clearPicks(here,key,members) {
     const saved=new Map([...picked].map(([key,item])=>[key,{...item}]));
@@ -1372,7 +1373,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
           function updateHit(hit,enabled) {
             hit.excluded=!enabled;
             const row=groups.get(fileKey(hit))?.lines.get(hit.line);
-            if (row && row.match.revision===hit.revision) row.check.checked=enabled;
+            if (row && row.match.revision===hit.revision) syncLine(row);
           }
           function setIncluded(hits,enabled) {
             // A mixed range needs the previous state of each line for Undo.

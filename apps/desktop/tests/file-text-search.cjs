@@ -434,6 +434,14 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.locator("#fileTextPreview").click();
   await manyLine.uncheck();
   assert.equal(await results.locator("summary small").textContent(),"100 hits · 1 line");
+  const firstHit=results.locator(".file-match-options input").first();
+  await firstHit.check();
+  assert.ok(await manyLine.evaluate(line=>line.indeterminate));
+  const details=page.locator("#fileTextDetails");
+  if (await details.getAttribute("aria-expanded")==="false") await details.click();
+  await page.locator("#fileTextSelectedLines .excerpt-remove").click();
+  assert.equal(await results.locator("input:checked, input:indeterminate").count(),0,
+    "Removing a partially selected line clears both the hit and the mixed line checkbox");
   await results.locator("mark").last().click();
   const atPosition = value => page.waitForFunction(value=>document.getElementById("matchPosition").textContent===value,value);
   await atPosition("100 of 100+");
