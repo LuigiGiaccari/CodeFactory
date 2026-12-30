@@ -239,12 +239,13 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   await scope.selectOption({label:path.basename(second)});
   await input.fill(term);
   await page.getByText("2 matches",{exact:true}).waitFor();
+  const source="Turn 1 · You · ";
   const worktreeLabel = path.basename(second) + " · " + branch;
-  assert.deepEqual(new Set(await hits.locator("small").allInnerTexts()),new Set([path.basename(second),worktreeLabel]));
+  assert.deepEqual(new Set(await hits.locator("small").allInnerTexts()),new Set([source+path.basename(second),source+worktreeLabel]));
   await page.locator("#projectFilterToggle").click();
   await scope.selectOption({label:worktreeLabel});
   await page.getByText("1 match",{exact:true}).waitFor();
-  assert.equal(await hits.locator("small").innerText(),worktreeLabel);
+  assert.equal(await hits.locator("small").innerText(),source+worktreeLabel);
   await input.press("Enter");
   await page.locator("#chat article.search-hit:focus").waitFor();
   assert.equal(await page.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString()),term);
