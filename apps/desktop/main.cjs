@@ -1862,6 +1862,14 @@ async function initialize() {
     if (request.type === "openConversationReference") {
       const row=await savedConversation(request.sessionId,origin);
       if (request.workspaceKey !== origin.workspaceKey) return;
+      // Archived chats are excluded from normal resume. Follow their links
+      // in the read-only reader without changing the current conversation.
+      if (row.archived) {
+        const {sessionId,title,projectId,project,folder,treeId,treeLabel}=row;
+        origin.send({type:"showArchivedReference",workspaceKey:request.workspaceKey,
+          group:{sessionId,title,projectId,projectName:project,folder,treeId,treeLabel,focusIndex:request.focusIndex}});
+        return;
+      }
       request={...request,type:row.projectId ? "openProject" : "openSidebarConversation",
         id:row.projectId,folder:row.folder,treeId:row.treeId};
     }
