@@ -44,12 +44,23 @@ async function send(frame,prompt) {
   assert.equal(await composer.inputValue(),"","The editor composer should be empty after Send.");
 }
 async function reply(frame,text) {
+  let phase="reply";
   try {
-    await frame.waitForFunction(expected=>{
+    // Streaming can finish before the host saves the turn and refreshes the
+    // session. Only a matching reply in a running turn starts a completion wait.
+    const check=({expected,phase})=>{
       const row=document.querySelector("#chat > article:last-child");
-      return !document.querySelector("#send").disabled && row?.querySelector("b")?.textContent==="CodeFactory"
-        && row.querySelector(".reply-markdown")?.textContent===expected;
-    },text,{timeout:20000});
+      if (row?.querySelector("b")?.textContent!=="CodeFactory" ||
+          row.querySelector(".reply-markdown")?.textContent!==expected) return false;
+      if (!document.querySelector("#send").disabled) return "ready";
+      if (phase==="reply" && document.querySelector("#turnActivity")?.dataset.running==="true") return "running";
+      return false;
+    };
+    const result=await frame.waitForFunction(check,{expected:text,phase},{timeout:20000});
+    if (await result.jsonValue()==="running") {
+      phase="completion";
+      await frame.waitForFunction(check,{expected:text,phase},{timeout:20000});
+    }
   } catch (error) {
     const observed=await frame.evaluate(expected=>{
       const chat=document.querySelector("#chat"), last=chat?.lastElementChild;
@@ -57,13 +68,15 @@ async function reply(frame,text) {
         .filter(row=>row.querySelector("b")?.textContent==="CodeFactory");
       const body=row=>row?.querySelector(".reply-markdown")?.textContent;
       return {visibility:document.visibilityState,sendDisabled:document.querySelector("#send")?.disabled,
+        running:document.querySelector("#turnActivity")?.dataset.running==="true",
         lastElement:last?.tagName,lastAuthor:last?.querySelector("b")?.textContent,
         lastAssistant:body(replies.at(-1))?.slice(0,500),
         matchedEarlier:replies.some(row=>row!==last && body(row)===expected)};
     },text).catch(readError=>({readError:readError.message}));
-    throw Error("Expected idle editor reply "+JSON.stringify(text)+", observed "+JSON.stringify(observed)+". "+error.message);
+    throw Error("Expected idle editor reply "+JSON.stringify(text)+" during "+phase+", observed "+JSON.stringify(observed)+". "+error.message);
   }
 }
+exports.reply=reply;
 async function fresh(frame) {
   // An empty chat can already be on screen before the host processes New.
   // Wait for this navigation's clear and ready messages before entering text.

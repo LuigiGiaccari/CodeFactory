@@ -1344,11 +1344,14 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
       hint.removeAttribute?.("aria-label");
     }
   }
+  function cancelRequest() {
+    if (request) post("cancelSuggestion",{conversationKey:key,ticket:request.ticket});
+    request=undefined;
+  }
   function invalidate(edited=false) {
     clearTimeout(timer);
     timer=undefined;
-    if (request) post("cancelSuggestion",{conversationKey:key,ticket:request.ticket});
-    request=undefined;
+    cancelRequest();
     rewrite=undefined;
     undoRewrite=undefined;
     if (undoButton) undoButton.hidden=true;
@@ -1369,7 +1372,7 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     draw();
   }
   function begin(followup,draft,regenerate=false,plan) {
-    modelFollowup=false;
+    if (followup) modelFollowup=false;
     request={ticket:++ticket,followup,original:composerText(),plan};
     post("suggest",{ticket,conversationKey:key,followup,draft,promptAction:followup ? undefined : plan?.interleaved ? "improveWithPastePositions" : "improve",
       ...(plan && {comparisonFrame:plan.comparisonFrame}),
@@ -1506,8 +1509,11 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     prompt.focus();
   }
   if (by("cancelRewrite")) by("cancelRewrite").onclick=()=>{
-    invalidate();
-    hint.textContent="Prompt improvement cancelled.";
+    if (!request || request.followup) return;
+    // Cancel only the pending edit. The original follow-up and Undo still apply.
+    cancelRequest();
+    draw();
+    if (prompt.value || !ghost) hint.textContent="Prompt improvement cancelled.";
     prompt.focus();
   };
   improve.onclick=()=>improveDraft(false);
@@ -2431,8 +2437,15 @@ function conversationActions(by,post,mailStore) {
       }
     });
   }
+  let refreshingJob;
   function requestJobs() {
-    if (!jobPending && by("jobsDialog").open) post("jobList",{ticket:++jobTicket,id:by("jobList").value});
+    if (jobPending || !by("jobsDialog").open) return;
+    const id=by("jobList").value;
+    // Polls and repeated clicks must not invalidate a slow reply for this job.
+    // Selection changes and explicit actions still get their own tickets.
+    if (refreshingJob?.ticket===jobTicket && refreshingJob.id===id) return;
+    refreshingJob={ticket:++jobTicket,id};
+    post("jobList",refreshingJob);
   }
   function clearJobOutput() {
     selectedJob=undefined;
@@ -2978,6 +2991,7 @@ function conversationActions(by,post,mailStore) {
       checkedFolder={value:by("jobFolder").value,...m};
       updateJobPreview();
     } else if (m.type==="jobs" && m.ticket===jobTicket && by("jobsDialog").open) {
+      refreshingJob=undefined;
       clearTimeout(jobTimer);
       jobWorkspace=m.workspace;
       updateJobPreview();
@@ -3036,6 +3050,7 @@ function conversationActions(by,post,mailStore) {
         mailControls();
       }
       if (m.ticket===jobTicket && by("jobsDialog").open) {
+        refreshingJob=undefined;
         jobControls(false);
         say("jobsDialog",m.message);
       }

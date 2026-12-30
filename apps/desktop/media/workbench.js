@@ -1128,6 +1128,7 @@ function createAttachmentChips(by, post, review) {
   function syncReview() {
     const count = picker.options.length, current = picker.selectedOptions[0];
     if (!current) return;
+    search.listChanged();
     for (const radio of choices.querySelectorAll("input")) radio.checked=radio.value===current.value;
     reviewWarnings();
     by("attachmentPosition").textContent = (picker.selectedIndex+1)+" of "+count;

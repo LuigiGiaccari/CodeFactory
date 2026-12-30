@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const launchCandidate = require("./launch-candidate.cjs");
+const captureCopy = require("./capture-copy.cjs");
 
 module.exports = async function verifyArchivedWorkSearch(executablePath) {
   const {withSession,organizeSession,listSessions}=await import("../../../packages/engine/sessions.js");
@@ -18,10 +19,25 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
   let app;
   try {
     await Promise.all([fs.mkdir(workspace),fs.mkdir(desktop,{recursive:true})]);
+    const archived=await withSession(projectHome,workspace,undefined,async(session,_dir,save)=>{
+      session.title=archiveTitle;
+      session.outcome="complete";
+      session.messages=Array.from({length:112},(_,i)=>({role:i%2 ? "assistant" : "user",
+        content:i===55 ? "Measure the barometer before boarding. Check the BAROMETER again." : "Archived entry "+i}));
+      for (const i of [14,18,22,30]) {
+        session.messages[i].content+=". "+"A reading near the western pier was saved. ".repeat(2)+
+          "Inspection note "+(i===22 ? "needs review." : "confirmed.");
+      }
+      await save();
+      return session.sessionId;
+    });
+    await organizeSession(projectHome,workspace,{sessionId:archived,action:"archive"});
+    const reference="codefactory://chat/"+archived;
     const active=await withSession(home,workspace,undefined,async(session,dir,save)=>{
       session.title="Harbor smoke tests";
       session.outcome="complete";
-      session.messages=[{role:"user",content:"Check the build."},{role:"assistant",content:"The check failed."}];
+      session.messages=[{role:"user",content:"Check the build. See "+reference+"/0 and "+reference+"."},
+        {role:"assistant",content:"The check failed."}];
       session.restartTurns=[{start:0,endIndex:1}];
       await saveTurnWork(home,dir,session,{files:[{path:"docs/shiplist.md",diffs:["@@ -1,1 +1,1 @@\n-old\n+new"]}],
         commands:[
@@ -36,19 +52,6 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
       await save();
       return session.sessionId;
     });
-    const archived=await withSession(projectHome,workspace,undefined,async(session,_dir,save)=>{
-      session.title=archiveTitle;
-      session.outcome="complete";
-      session.messages=Array.from({length:112},(_,i)=>({role:i%2 ? "assistant" : "user",
-        content:i===55 ? "Measure the barometer before boarding. Check the BAROMETER again." : "Archived entry "+i}));
-      for (const i of [14,18,22,30]) {
-        session.messages[i].content+=". "+"A reading near the western pier was saved. ".repeat(2)+
-          "Inspection note "+(i===22 ? "needs review." : "confirmed.");
-      }
-      await save();
-      return session.sessionId;
-    });
-    await organizeSession(projectHome,workspace,{sessionId:archived,action:"archive"});
     await fs.writeFile(path.join(desktop,"settings.json"),JSON.stringify({workspace,projects:[project],selectedSessions:{[workspace]:active}}));
     const profile=path.join(home,"provider.json");
     await fs.writeFile(profile,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:48999/v1"},
@@ -180,6 +183,20 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await quote.getByRole("button",{name:"Go to reply"}).waitFor();
     await quote.getByRole("button",{name:"Remove quote 1"}).click();
     const reader=page.locator("#archiveReader");
+    // A reference can outlive an archive action in another project. It
+    // should open the cited page without restoring the chat or replacing ours.
+    await chat.getByRole("button",{name:reference+"/0",exact:true}).click();
+    await reader.locator("article:focus").getByText("Archived entry 0",{exact:true}).waitFor();
+    assert.match(await reader.locator("#archiveReaderLocation").textContent(),/Delivery/);
+    await reader.locator("#archiveReaderNewer").click();
+    await reader.getByText("Archived entry 111",{exact:true}).waitFor();
+    await reader.press("Escape");
+    await chat.getByRole("button",{name:reference,exact:true}).click();
+    await reader.getByText("Archived entry 111",{exact:true}).waitFor();
+    await reader.press("Escape");
+    assert.equal(await page.locator("#sessions").inputValue(),active);
+    assert.equal(await page.locator("#prompt").inputValue(),"Keep my unsent draft");
+    assert.deepEqual(await listSessions(projectHome,workspace),[]);
     if (await page.locator("#sideFilterToggle").isHidden()) await page.locator("#sideToggle").click();
     await page.locator("#sideArchive > summary").click();
     const preview=page.locator("#sideArchiveRows .side-archive-preview").filter({hasText:archiveTitle});
@@ -259,12 +276,17 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.equal(await messages.locator(".archive-turn-heading").count(),56);
     assert.equal(await messages.locator(".archive-copy").count(),112);
     const question=messages.locator("article").first();
-    await question.getByRole("button",{name:"Copy turn"}).click();
-    await question.getByText("Turn copied",{exact:true}).waitFor();
-    assert.match(await app.evaluate(({clipboard})=>clipboard.readText()),/Archived entry 0[\s\S]+Archived entry 1/);
-    await question.locator(".archive-copy").click();
-    await question.getByText("Copied with source",{exact:true}).waitFor();
-    assert.doesNotMatch(await app.evaluate(({clipboard})=>clipboard.readText()),/Archived entry 1/);
+    const turnCopy=await captureCopy(app,async()=>{
+      await question.getByRole("button",{name:"Copy turn"}).click();
+      await question.getByText("Turn copied",{exact:true}).waitFor();
+    });
+    assert.match(turnCopy,/Archived entry 0[\s\S]+Archived entry 1/);
+    const messageCopy=await captureCopy(app,async()=>{
+      await question.locator(".archive-copy").click();
+      await question.getByText("Copied with source",{exact:true}).waitFor();
+    });
+    assert.match(messageCopy,/Archived entry 0/);
+    assert.doesNotMatch(messageCopy,/Archived entry 1/);
     await reader.press("Escape");
     assert.ok(await preview.evaluate(button=>document.activeElement===button));
     assert.equal(await chat.evaluate(el=>el.scrollTop),positionBefore);

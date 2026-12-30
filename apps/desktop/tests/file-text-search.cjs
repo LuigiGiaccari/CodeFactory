@@ -443,8 +443,15 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   assert.equal(await results.locator("input:checked, input:indeterminate").count(),0,
     "Removing a partially selected line clears both the hit and the mixed line checkbox");
   await results.locator("mark").last().click();
-  const atPosition = value => page.waitForFunction(value=>document.getElementById("matchPosition").textContent===value,value);
-  await atPosition("100 of 100+");
+  // The counter updates immediately, but the preview loads asynchronously.
+  // Ctrl+F needs a loaded file and F3 needs the intended occurrence.
+  const atPosition = (index,total) => page.waitForFunction(({index,total,needle,upper})=>{
+    const field=document.getElementById("sideFilePreview");
+    const offset=index===106 ? field.value.indexOf(needle) : (index-1)*(upper.length+1);
+    return document.getElementById("matchPosition").textContent===index+" of "+total &&
+      field.selectionStart===offset && field.value.slice(offset,field.selectionEnd)===(index===106 ? needle : upper);
+  },{index,total,needle,upper});
+  await atPosition(100,"100+");
   await fieldAtMatch.press("Control+f");
   await input.fill("a different query");
   await caseOption.check();
@@ -465,23 +472,22 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   }),"The current occurrence stands out among matches on the same line");
   assert.ok(await results.locator("button").last().evaluate(row=>row===document.activeElement));
   await page.keyboard.press("Enter");
-  await atPosition("100 of 100+");
+  await atPosition(100,"100+");
   await fieldAtMatch.press("Control+f");
   await input.fill("another query");
   await input.press("Escape");
   await page.locator('#matchNavigation').waitFor();
   await fieldAtMatch.press("F3");
-  await atPosition("101 of 106");
-  await page.waitForFunction(offset=>document.getElementById("sideFilePreview").selectionStart===offset,100*(needle.length+1));
-  assert.equal(await fieldAtMatch.evaluate(n=>n.value.slice(n.selectionStart,n.selectionEnd)),upper);
+  await atPosition(101,106);
   await fieldAtMatch.press("Shift+F3");
-  await atPosition("100 of 106");
+  await atPosition(100,106);
   await page.locator("#backToMatches").click();
   assert.deepEqual(await results.locator("button").evaluateAll(rows=>rows.map(row=>row.querySelectorAll("mark").length)),[105,1]);
   assert.equal(await more.isVisible(),false);
   await results.locator("button").last().press("Enter");
+  await atPosition(106,106);
   await fieldAtMatch.press("F3");
-  await atPosition("1 of 106");
+  await atPosition(1,106);
   await fieldAtMatch.press("Control+f");
   await more.waitFor();
   assert.ok((await page.locator("#fileTextHeading").innerText()).includes(pagedFile));

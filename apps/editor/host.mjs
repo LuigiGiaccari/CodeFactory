@@ -184,12 +184,10 @@ export function createChatHost(api) {
     return engine;
   }
   async function permissionsFor(instance) {
-    const state = await instance.actPermissions({workspace,sessionId});
+    const saved=!sessionId && !workspace && !draftPermissions ? api.getSetupPermissions?.(locationKey()) : undefined;
+    const state = await instance.actPermissions({workspace,sessionId,draftPermissions:saved ?? undefined});
     if (sessionId) return state;
-    if (!workspace && !draftPermissions) {
-      const saved = api.getSetupPermissions?.(locationKey());
-      if (saved) draftPermissions = (await instance.setActPermissions({scope:"conversation",permissions:saved})).current;
-    }
+    if (saved) draftPermissions=state.current;
     displayedDraftPermissions = draftPermissions ?? state.current;
     return {...state,current:displayedDraftPermissions,inheritsDefaults:!draftPermissions};
   }
@@ -301,8 +299,8 @@ export function createChatHost(api) {
     await api.setSelectedSession?.(workspace,id);
     await refresh(adoptNewDraft);
   }
-  async function postState(instance) {
-    const state = sessionId && instance.sessionState ? await instance.sessionState({workspace,sessionId}) :
+  async function postState(instance,state) {
+    state ??= sessionId && instance.sessionState ? await instance.sessionState({workspace,sessionId}) :
       {...(workspace && await instance.draftProjectState?.(workspace)),mode,planPath:null,compactionCount:0};
     mode = state.mode;
     restartOrigin = state.forkedFrom;
@@ -487,9 +485,12 @@ export function createChatHost(api) {
             throw Error("Open a trusted CodeFactory window to change default permissions.");
           const unsaved = !sessionId && scope === "conversation";
           const current = unsaved && (draftPermissions ?? (await instance.actPermissions({workspace})).current);
-          if (current && permissions && !Object.hasOwn(permissions,"web")) {
-            permissions = {...permissions,web:current.web};
-            if (previousPermissions) previousPermissions = {web:current.web,...previousPermissions};
+          // Legacy draft controls omit actions they cannot display. Carry the
+          // draft's values forward and still check any explicit prior values.
+          if (current && permissions) for (const key of ["web","conversations"]) {
+            if (Object.hasOwn(permissions,key)) continue;
+            permissions = {...permissions,[key]:current[key]};
+            if (previousPermissions) previousPermissions = {[key]:current[key],...previousPermissions};
           }
           if (current && previousPermissions &&
               Object.keys(current).some(key => current[key] !== previousPermissions[key]))
@@ -725,10 +726,11 @@ export function createChatHost(api) {
         if (message.conversationKey && message.conversationKey !== conversationKey) return;
         if (!["act","ask","plan"].includes(message.mode)) throw Error("Choose a conversation mode.");
         const instance = await getEngine();
-        if (sessionId) await instance.setMode({workspace,sessionId,mode:message.mode});
+        let saved;
+        if (sessionId) saved=await instance.setMode({workspace,sessionId,mode:message.mode});
         else await api.setNewDraftMode?.(workspace,message.mode);
         mode=message.mode;
-        await postState(instance);
+        await postState(instance,saved);
       } else if (message.type === "readPlan" || message.type === "savePlan") {
         if (message.conversationKey!==conversationKey) throw Error("Reopen the plan in its conversation.");
         const instance = await getEngine();

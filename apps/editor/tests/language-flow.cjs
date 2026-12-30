@@ -6,6 +6,7 @@ const attachments=require("../../../tests/attachment-fixture.cjs");
 const caller="typed/usage.ts", source="typed/measure.ts";
 const question="Trace the measured type error to its declaration and references.";
 const introduce="Change the inspected fixture so its next edit produces a new type diagnostic.";
+const changedSource="export function measure(n: number) { return n > 0; }\n";
 const rename="Rename the measure function to estimate using the language provider.";
 const renamed="Renamed the declaration and its references.";
 const done="Found the reported error, declaration and reference.";
@@ -27,8 +28,7 @@ exports.reply=function(body) {
     return completion(renamed);
   }
   if (prompt===introduce) {
-    if (last.role==="user") return call("diagnostic-edit","write_file",{path:source,
-      content:"export function measure(n: number) { return n > 0; }\n"});
+    if (last.role==="user") return call("diagnostic-edit","write_file",{path:source,content:changedSource});
     if (last.role==="tool") {
       assert.match(last.content,/New editor diagnostics:[\s\S]*typed\/usage\.ts:2:[0-9]+[^\n]*boolean/i);
       assert.doesNotMatch(last.content,/number.*assignable to type 'string'/);
@@ -55,6 +55,28 @@ exports.reply=function(body) {
   return completion(done);
 };
 
+// Invoking Apply only dismisses the approval. Wait for the editor to reload the
+// write and TypeScript to replace the caller's old 2322 before timing the reply.
+async function waitForDiagnostic(vscode,uri,editedUri,wait=delay) {
+  const deadline=Date.now()+30000;
+  for (;;) {
+    const applied=!editedUri || vscode.workspace.textDocuments.some(doc=>
+      doc.uri.toString()===editedUri.toString() && doc.getText().trim()===changedSource.trim());
+    const problems=vscode.languages.getDiagnostics(uri);
+    if (applied && problems.some(d=>d.code===2322 && (!editedUri ||
+        d.range.start.line===1 && /\bboolean\b/i.test(d.message)))) return;
+    const remaining=deadline-Date.now();
+    if (remaining<=0) {
+      if (!applied) throw Error("The editor did not reload the approved change to "+source+".");
+      const expected=editedUri ? "boolean error 2322 on line 2" : "error 2322";
+      throw Error("Expected TypeScript "+expected+" in "+caller+". Observed: "+
+        JSON.stringify(problems.map(d=>[d.code,d.range.start.line+1,d.message])));
+    }
+    await wait(Math.min(250,remaining));
+  }
+}
+exports.waitForDiagnostic=waitForDiagnostic;
+
 exports.verify=async function(frame,vscode,{send,reply,fresh,native}) {
   const workspace=vscode.workspace.workspaceFolders[0].uri.fsPath;
   const join=name=>path.join(workspace,name);
@@ -67,8 +89,7 @@ exports.verify=async function(frame,vscode,{send,reply,fresh,native}) {
   await vscode.window.showTextDocument(ts,vscode.ViewColumn.Beside);
   const declaration=await vscode.workspace.openTextDocument(vscode.Uri.file(join(source)));
   const originalDeclaration=declaration.getText();
-  for (let i=0;i<120 && !vscode.languages.getDiagnostics(uri).some(d=>d.code===2322);i++) await delay(250);
-  assert.ok(vscode.languages.getDiagnostics(uri).some(d=>d.code===2322),"The installed TypeScript service should report error 2322.");
+  await waitForDiagnostic(vscode,uri);
   await vscode.commands.executeCommand("codefactory.open");
   await fresh(frame);
   const dialog=frame.locator("#editorContextDialog");
@@ -128,6 +149,7 @@ exports.verify=async function(frame,vscode,{send,reply,fresh,native}) {
   await vscode.window.showTextDocument(ts,{viewColumn:vscode.ViewColumn.Three,preview:false,preserveFocus:true});
   await send(frame,introduce);
   await native("Editor diagnostics","ApproveEdit");
+  await waitForDiagnostic(vscode,uri,declaration.uri);
   await reply(frame,"Observed the new boolean diagnostic.");
   await send(frame,rename);
   await native("Semantic rename","ApproveEdit");
