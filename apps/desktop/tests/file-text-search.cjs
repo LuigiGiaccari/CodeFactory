@@ -357,8 +357,13 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   assert.ok(await page.locator("#fileTextSelectedLines").isHidden());
   assert.equal(await page.locator("#fileTextAdd").innerText(),"Add 17 excerpts");
   assert.equal(await page.locator("#fileTextAdd").isDisabled(),true);
-  await excerpts.getByText("Next excerpts").click();
+  await excerpts.getByRole("button",{name:"Next excerpts",exact:true}).click();
+  // Paging rereads files asynchronously. Wait for the final page itself
+  // before exercising the keyboard guard on its only checkbox.
+  await excerpts.getByRole("button",{name:"Next excerpts",exact:true,disabled:true}).waitFor({timeout:60_000});
+  assert.ok(await excerpts.getByRole("button",{name:"Previous excerpts",exact:true}).isEnabled());
   const last=excerpts.getByRole("checkbox",{name:"Include overflow.txt · line 33"});
+  assert.ok(await last.isChecked());
   await last.press("Control+Enter");
   assert.equal(await chips.count(),0);
   await last.click();
