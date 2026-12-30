@@ -413,7 +413,8 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await manyLine.check();
   assert.ok(await page.locator("#fileTextOpen").isHidden());
   const expanded=await page.locator("#fileTextDetails").getAttribute("aria-expanded")==="true";
-  assert.equal(await page.locator("#fileTextPreview").innerText(),expanded ? "Preview" : "Preview excerpts");
+  const compact=await page.evaluate(()=>matchMedia("(max-width:680px)").matches);
+  assert.equal(await page.locator("#fileTextPreview").innerText(),expanded || compact ? "Preview" : "Preview excerpts");
   await more.press("Enter");
   await page.locator("#fileTextStatus").filter({hasText:"Showing the first 100 occurrences."}).waitFor();
   assert.equal(await results.locator("button").count(),1);
@@ -442,9 +443,10 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
     const first=mark.closest("button").querySelector("mark");
     const current=getComputedStyle(mark), other=getComputedStyle(first);
     return mark.hasAttribute("data-target") && !first.hasAttribute("data-target") &&
-      (matchMedia("(forced-colors:active)").matches || current.backgroundColor!==other.backgroundColor) &&
-      current.outlineStyle==="solid" &&
-      parseFloat(current.outlineWidth)>=2 && other.outlineStyle==="none";
+      (matchMedia("(forced-colors:active)").matches
+        ? current.outlineStyle==="solid" && parseFloat(current.outlineWidth)>=2
+        : current.backgroundColor!==other.backgroundColor && current.outlineStyle==="none") &&
+      other.outlineStyle==="none";
   }),"The current occurrence stands out among matches on the same line");
   assert.ok(await results.locator("button").last().evaluate(row=>row===document.activeElement));
   await page.keyboard.press("Enter");

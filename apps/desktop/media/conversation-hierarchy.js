@@ -1947,6 +1947,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     };
     renderAttention(snapshot);
   }
+  let reviewSelection;
   const actions=by("sideAttentionReview").querySelector(".attention-controls");
   new ResizeObserver(()=>{
     by("sideHierarchy").style.setProperty("--review-actions-height",actions.offsetHeight+"px");
@@ -1986,7 +1987,9 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       returned ? "Back to a skipped chat · Still pending review" : "";
     const subject=by("reviewSubject");
     subject.hidden=current<0;
-    subject.lastElementChild.textContent=subject.title=current<0 ? "" : rows[current].title || "New conversation";
+    subject.querySelector("strong").textContent=subject.title=current<0 ? "" : rows[current].title || "New conversation";
+    const count=current>=0 && rows[current].commandFailed;
+    by("reviewFailures").textContent=count ? count+(count===1 ? " command failed" : " commands failed") : "";
     reviewNext.onclick=null;
     if (current<0) return;
     const row=rows[current], target=reviewTarget(row);
@@ -2275,9 +2278,20 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     const previousCurrent=attentionList.querySelector('[aria-current=true]')?.closest("li")?.dataset.key;
     attentionList.replaceChildren(fragment);
     const reviewItem=attentionList.querySelector('[aria-current=true]')?.closest("li");
-    if (reviewItem && !focusKey && previousCurrent!==reviewItem.dataset.key) {
-      requestAnimationFrame(()=>reviewItem.scrollIntoView({block:"nearest"}));
+    if (reviewItem && !focusKey && (previousCurrent!==reviewItem.dataset.key || reviewSelection!==selection)) {
+      requestAnimationFrame(()=>{
+        // A refresh can replace the rows before layout. Resolve the current
+        // item again, and leave subsequent manual scrolling alone.
+        const current=attentionList.querySelector('[aria-current=true]')?.closest("li");
+        if (!current || hierarchy.hidden || filter!=="review" || attentionList.contains(document.activeElement)) return;
+        const area=hierarchy.getBoundingClientRect();
+        const group=current.parentElement.previousElementSibling;
+        const available=area.height-actions.offsetHeight-6;
+        const start=current.getBoundingClientRect().bottom-group.getBoundingClientRect().top<=available ? group : current;
+        hierarchy.scrollTop+=Math.floor(start.getBoundingClientRect().top-area.top-actions.offsetHeight-4);
+      });
     }
+    reviewSelection=selection;
     if (focusKey) {
       const restored = entries.find(item => item.dataset.key === focusKey)?.querySelector("." + focused.className);
       const next=oldIndex>=0 && (reviewable[oldIndex] || reviewable[0]);

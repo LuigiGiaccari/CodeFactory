@@ -37,10 +37,24 @@ function adoControls(by,post,confirmDiscard) {
       problem.textContent=show && !empty ? reason : "";
       problem.hidden=!problem.textContent;
     }
-    const first=fields.find(([label])=>missing.includes(label));
-    if (first) hint.dataset.first=first[1].id;
+    // Retain links across focus changes so validating the previous field never cancels a click.
+    if (!hint.childElementCount) {
+      hint.append(document.createElement("span"));
+      for (const [label,field] of fields) {
+        const link=document.createElement("button");
+        link.type="button";
+        link.textContent=label;
+        link.onclick=()=>{
+          if (field.closest("details")) by("adoDefaults").open=true;
+          field.focus();
+        };
+        hint.append(link);
+      }
+    }
     const hasInvalid=fields.some(([label,field])=>missing.includes(label) && field.value.trim());
-    hint.textContent=first ? missing.length+(hasInvalid ? " to fix" : " missing")+" · Go to "+first[0]+" →" : "";
+    const heading=hasInvalid ? "Check" : "Missing";
+    if (hint.firstChild.textContent!==heading) hint.firstChild.textContent=heading;
+    fields.forEach(([label],i)=>{hint.children[i+1].hidden=!missing.includes(label);});
     hint.hidden=!missing.length;
   }
   function updateStatus() {
@@ -4802,7 +4816,9 @@ function workflowUI(by,post) {
       if (!label) return;
       const previous=pinnedRules?.sources.find(s=>sourceKey(s)===sourceKey(source));
       const change=!pinnedRules?"":!previous?"Added":previous.text===source.text?"Shared":"Changed";
-      label.textContent=[change,source.truncated?"Preview included portion":"Preview instructions"].filter(Boolean).join(" · ");
+      const scope=label.querySelector(".rule-scope");
+      if (scope) scope.textContent=[change,scope.dataset.scope,source.truncated && "Included portion"].filter(Boolean).join(" · ");
+      else label.textContent=[change,source.truncated?"Preview included portion":"Preview instructions"].filter(Boolean).join(" · ");
     });
     pinnedRules?.sources.forEach((source,i)=>{
       const other=sources.find(s=>sourceKey(s)===sourceKey(source));
@@ -4966,11 +4982,16 @@ function workflowUI(by,post) {
           path.textContent=source.path;
           const order=m.sources.length>1 && (index===0 ? "Applied first" : index===m.sources.length-1 ? "Applied last" : "");
           label.textContent=[scope,order].filter(Boolean).join(" · ");
+          label.className="rule-scope";
+          label.dataset.scope=label.textContent;
           item.append(fileGlyph(source.path),path,label);
         } else item.textContent=source.path+" · "+scope;
           if (typeof source.text==="string") {
             const preview=document.createElement("details"), title=document.createElement("summary"), content=document.createElement("pre");
-            title.textContent=source.truncated?"Preview included portion":"Preview instructions";
+            if (typeof fileGlyph==="function") {
+              title.append(...item.childNodes);
+              title.title=source.truncated?"Preview included portion":"Preview instructions";
+            } else title.textContent=source.truncated?"Preview included portion":"Preview instructions";
             content.textContent=source.text;
             content.dataset.path=source.path;
             content.tabIndex=0;

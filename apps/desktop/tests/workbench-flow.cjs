@@ -196,7 +196,11 @@ module.exports = async function verifyWorkbench(app, page) {
   assert.equal(await picker.locator(".tab-choice-row strong").evaluateAll(nodes=>
     new Set(nodes.map(name=>name.getBoundingClientRect().left)).size),1);
   const searchTop=(await page.locator("#tabQuery").boundingBox()).y;
+  const searchDrafts=page.locator("#findTabDrafts");
+  assert.ok(await searchDrafts.isHidden());
   await page.locator("#tabQuery").fill("refunds");
+  assert.ok(await searchDrafts.isVisible());
+  assert.match(await searchDrafts.getAttribute("title"),/refunds/);
   assert.equal((await page.locator("#tabQuery").boundingBox()).y,searchTop);
   assert.match(await picker.locator("mark").first().textContent(),/refunds/i);
   assert.equal(await picker.locator(".review-marker").count(),1);
@@ -256,7 +260,7 @@ module.exports = async function verifyWorkbench(app, page) {
         const hidden=bar.querySelectorAll(":scope > span[hidden]").length;
         const overflow=document.querySelector("#switchConversationTab .tab-overflow");
         return bar.scrollWidth<=bar.clientWidth && bar.querySelector('[aria-selected="true"]')?.offsetWidth>0 &&
-          overflow.textContent===(hidden ? String(hidden) : "") &&
+          overflow.textContent===(hidden ? "+"+hidden : "") &&
           !!overflow.querySelector('[href="#cf-icon-tab-stack"]')===!!hidden;
       }),"Whole tabs and an accurate overflow count at "+width);
       assert.ok(await preview.isVisible());

@@ -69,17 +69,24 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await latest.getAttribute("data-failed"),"true");
   await section.locator("#pinCall").click();
   assert.equal(await latest.getAttribute("data-pinned"),"true");
+  assert.ok(await latest.evaluate(bar=>{
+    const pin=getComputedStyle(bar,"::after");
+    return parseFloat(pin.bottom)+parseFloat(pin.height)<0 &&
+      bar.querySelector(".failure-leader").getBoundingClientRect().bottom<=bar.querySelector("i").getBoundingClientRect().top+1;
+  }),"Chart pin sits below zero and the failure leader ends before the token stack");
   await labels.locator(".pinned.selected.failed").waitFor();
   await latest.press("Home");
   await range.filter({hasText:/Showing 271–/}).waitFor();
   const comparison=section.locator("#callComparison"), fit=section.locator("#fitInferences");
   await comparison.filter({hasText:"#271"}).waitFor();
   assert.equal(await comparison.locator(".comparison-direction").textContent(),"#271 − #370");
-  assert.equal(await comparison.locator("strong #pinCall").innerText(),"Unpin #370");
+  assert.equal(await section.locator("#callNavigation #pinCall").innerText(),"Unpin #370");
+  assert.deepEqual(await comparison.locator("strong").allTextContents().then(cells=>cells.slice(0,3)),["Call","Pinned #370","Selected #271"]);
   assert.match(await comparison.locator(".comparison-fold").innerText(),/Compare calls/);
   if (await fit.getAttribute("aria-pressed")==="true") await fit.click();
   assert.ok(await comparison.evaluate(grid=>{
-    const tint=i=>getComputedStyle(grid.children[i]).backgroundColor;
+    const cells=grid.querySelectorAll(":scope > :is(strong,span)");
+    const tint=i=>getComputedStyle(cells[i]).backgroundColor;
     return tint(2)!==tint(1) && tint(2)===tint(6);
   }),"Selected call has a consistent, distinct column");
   assert.match(await comparison.textContent(),/Pinned #370.*Selected #271.*Tokens.*Duration.*Unknown.*Cost/);
@@ -93,12 +100,12 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.ok(await comparison.evaluate(grid=>{
     const nav=document.querySelector("#callNavigation").getBoundingClientRect();
     const title=document.querySelector(".insights-titlebar").getBoundingClientRect();
-    return nav.top>=title.bottom-1 && grid.firstElementChild.getBoundingClientRect().top>=nav.bottom-1;
+    return nav.top>=title.bottom-1 && grid.querySelector("strong").getBoundingClientRect().top>=nav.bottom-1;
   }),"Call navigation and comparison headings stay clear of the title bar");
   await comparison.getByRole("button",{name:"Swap calls"}).click();
   assert.match(await comparison.textContent(),/Pinned #271.*Selected #370/);
   assert.equal(await comparison.locator(".comparison-direction").textContent(),"#370 − #271");
-  assert.equal(await comparison.locator("strong #pinCall").innerText(),"Unpin #271");
+  assert.equal(await section.locator("#callNavigation #pinCall").innerText(),"Unpin #271");
   await comparison.getByRole("button",{name:"Swap calls"}).click();
   await comparison.getByRole("button",{name:"Collapse comparison"}).click();
   assert.ok(await comparison.getByRole("button",{name:"Expand comparison"}).evaluate(el=>el===document.activeElement));
@@ -119,7 +126,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await section.locator("#exportCalls").click();
   assert.match(await section.locator("#comparedCallName").textContent(),/Pin a call first/);
   await section.locator("#singleCallExport").check();
-  assert.equal(await section.locator("#exportCallRows").textContent(),"1 row · #271 · success");
+  assert.equal(await section.locator("#exportCallRows").textContent(),"Export current call #271 · success");
   assert.equal(await section.locator("#singleCallName").textContent(),"Current call #271 (1)");
   assert.ok(await section.locator("#exportCallScope").isHidden());
   await page.keyboard.press("Escape");

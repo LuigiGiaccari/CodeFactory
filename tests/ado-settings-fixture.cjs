@@ -7,7 +7,13 @@ exports.verify=async function verify(page,desktop=false) {
   await dialog.locator("#adoFields:enabled").waitFor();
   const name=dialog.getByRole("textbox",{name:"Name",exact:true});
   if (desktop) {
-    await dialog.locator("#adoRequired").click();
+    const missing=dialog.locator("#adoRequired");
+    const collection=missing.getByRole("button",{name:"Collection URL"});
+    await collection.click();
+    assert.ok(await dialog.locator("#adoCollection").evaluate(field=>field===document.activeElement));
+    await dialog.locator("#adoCollection").fill("https://ado.example.invalid");
+    assert.ok(await collection.isHidden());
+    await missing.getByRole("button",{name:"Name",exact:true}).click();
     assert.ok(await name.evaluate(field=>field===document.activeElement));
     await dialog.locator("#adoCollection").fill("invalid");
     await name.focus();

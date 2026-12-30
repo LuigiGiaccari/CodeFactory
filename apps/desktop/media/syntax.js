@@ -53,5 +53,26 @@ const desktopSyntax = (() => {
     node.replaceChildren(fragment);
     return true;
   }
-  return {paint};
+  // Tokenize before splitting at a hit. For example, the 001 in gauge001
+  // belongs to the identifier even when only "gauge" is a match.
+  function slices(text,language) {
+    const tokens=document.createDocumentFragment();
+    if (!paint(tokens,text,language)) tokens.append(text);
+    let current=tokens.firstChild, offset=0;
+    // Read ordered, non-overlapping slices with one navigation mark per hit.
+    return (node,start=0,end=text.length)=>{
+      while (current && offset<end) {
+        const next=offset+current.textContent.length;
+        if (next>start) {
+          const part=current.cloneNode(false);
+          part.textContent=current.textContent.slice(Math.max(0,start-offset),end-offset);
+          node.append(part);
+        }
+        if (next>end) break;
+        offset=next;
+        current=current.nextSibling;
+      }
+    };
+  }
+  return {paint,slices};
 })();

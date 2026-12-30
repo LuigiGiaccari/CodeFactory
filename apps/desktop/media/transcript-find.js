@@ -248,10 +248,10 @@ function createPromptFind(by,pastes,links) {
     by("promptBulkHint").textContent=view==="all" ? "Shift-click a range" : "Selection tools apply to all pages";
     preview.disabled=disabled && changes.hidden;
     all.disabled=disabled || !review.hidden || !selected || delta*selected>room;
-    const deleting=!replacement.value && matches.length;
+    const deleting=!replacement.value && !!input.value;
     row.toggleAttribute("data-delete",!!deleting);
-    replace.textContent=deleting ? "Delete match" : "Replace match";
-    preview.textContent=deleting ? "Preview deletion" : "Preview";
+    replace.textContent=deleting ? "Delete one" : "Replace match";
+    preview.textContent=deleting ? "Preview "+selected+(selected===1 ? " deletion" : " deletions") : "Preview";
     all.textContent=matches.length && unchanged.size===matches.length ? "No changes" :
       deleting ? (excluded.size ? "Delete selected" : "Delete all")+" ("+selected+")" :
       (excluded.size || unchanged.size ? "Replace selected" : "Replace all")+(matches.length ? " ("+selected+")" : "");

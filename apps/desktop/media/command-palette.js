@@ -126,13 +126,15 @@
   const actionId = action => action.id || action.target.id;
   const icons = {
     prompt:"search", sideConversations:"conversations",
+    pinCurrent:"pin", browseArchive:"archive", filing:"layers", searchProject:"search",
+    failedCommands:"terminal", browseProjects:"projects", filters:"settings",
     workspaceJump:"switch", chooseWorkspace:"folder", newProject:"projects", workspaceSchedules:"clock", sideFindFile:"search-file",
     sideFindText:"search", railDiffs:"diff", railFiles:"files-right", railBrowser:"browser-right",
     railTerminal:"terminal", trees:"branch", rules:"file", memoryLessons:"bookmark",
     new:"conversations", draftsToggle:"rename", sideFilterToggle:"search", findInConversation:"search", expandPrompt:"expand",
     attach:"file", attachImage:"image", attachSelection:"search-file", attachHighlighted:"copy",
     manageSchedule:"clock", newConversationTab:"conversations", previousActiveChat:"back", switchConversationTab:"search", reopenConversationTab:"restart", importChat:"share",
-    models:"settings", writingTools:"rename", customizations:"layers", improve:"wand", browsePrompts:"clock",
+    models:"settings", writingTools:"settings", customizations:"layers", improve:"wand", browsePrompts:"clock",
     improveWithPastes:"rename", responseDetail:"settings", detailScope:"switch", clearChatDetail:"restart", openInsights:"usage", memory:"bookmark",
     showPlan:"file", executePlan:"play", jobs:"terminal", mail:"conversations", restart:"restart",
     compact:"compact", exportChat:"export", showReport:"file", openIssue:"bug",
@@ -294,17 +296,27 @@
     const query=shortcutQuery(shortcutSearch.value).split(/\s+/);
     const here=row=>row[2]===localContext;
     const named=row=>query.every(term=>normalizeArrows(row[0]).includes(term));
-    const rows=shortcutRows().sort((x,y)=>Number(named(y))-Number(named(x)) || Number(here(y))-Number(here(x)));
+    const rows=shortcutRows().sort((x,y)=>Number(here(y))-Number(here(x)) ||
+      Number(named(y))-Number(named(x)) || x[2].localeCompare(y[2]));
     const highlights=query.filter(Boolean).map(RegExp.escape);
     const pattern=highlights.length ? new RegExp(highlights.join("|"),"giu") : undefined;
     const list = by("shortcutList");
     list.replaceChildren();
+    let previousContext;
     for (const [label,keys,context] of rows) {
       if (!matchesBinding(query,label,keys,context)) continue;
       const item = document.createElement("li"), shortcut = document.createElement("kbd");
       const name=document.createElement("span"), detail=document.createElement("small");
       appendSearchHighlights(name,label,pattern);
-      appendSearchHighlights(detail,(context===localContext ? "Here · " : "In ")+context,pattern);
+      if (previousContext && previousContext!==context) item.className="new-scope";
+      previousContext=context;
+      if (context===localContext) {
+        const marker=document.createElement("b");
+        marker.className="shortcut-here";
+        marker.textContent="Here";
+        detail.append(marker," · ");
+      }
+      appendSearchHighlights(detail,(context===localContext ? "" : "In ")+context,pattern);
       shortcut.textContent = keys;
       item.append(name,shortcut,detail);
       list.append(item);
@@ -415,7 +427,7 @@
     const label = actionName(action);
     name.textContent = label;
     row.setAttribute("aria-labelledby",name.id);
-    row.append(sidebarGlyph("icon-"+icons[action.target.id]),name);
+    row.append(sidebarGlyph("icon-"+(icons[action.id] || icons[action.target.id])),name);
     // Highlight the original text node so matching part of a word never splits its accessible name.
     const text = label.toLowerCase();
     for (const term of terms) {

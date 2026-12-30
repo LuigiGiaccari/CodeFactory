@@ -134,7 +134,11 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
       const state = entry.kind==="chat" && conversationStatus(entry.row,false);
       const exceptional = state && ["waiting","failed","stopped"].includes(state[0]);
       const open=entry.row.currentWindow ? "Current" : entry.row.openTab ? "Tab "+entry.row.openTab.number : "";
-      item.title = [entry.title,open,exceptional && state[1],entry.detail].filter(Boolean).join(" · ");
+      const review=state && needsConversationReview(entry.row);
+      const unread=state && entry.row.unread;
+      const draft=state && (entry.row.hasDraft || entry.row.firstDraft);
+      if (state) item.className="jump-chat";
+      item.title = [entry.title,open,exceptional && state[1],draft && "Draft",unread && "Unread",review && "Needs review",entry.detail].filter(Boolean).join(" · ");
       item.setAttribute("aria-label",item.title);
       // Chats start with a location heading. Give project-first results the
       // same inset so filtering cannot move the first title under the pointer.
@@ -145,10 +149,13 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
       const body=document.createElement("div");
       body.append(exceptional ? sidebarStatusGlyph(state[0]) :
         sidebarGlyph(entry.kind === "project" ? "icon-projects" : "icon-conversations"),title);
-      if (open || exceptional) {
+      if (open || exceptional || review || unread || draft) {
         const badge=document.createElement("span");
         if (open) badge.className="jump-open";
         badge.textContent=[open,exceptional && state[1]].filter(Boolean).join(" · ");
+        if (unread) badge.append(badge.textContent ? " · Unread" : "Unread");
+        if (draft) badge.append(sidebarStatusGlyph("draft"));
+        if (review) badge.append(sidebarGlyph("icon-review"));
         body.append(badge);
       }
       if (entry.kind==="project" || entry.kind==="section") detail.className="jump-kind";

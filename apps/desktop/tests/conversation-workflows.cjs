@@ -155,7 +155,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   assert.equal(counts[1],"Unstaged 1","Mixed files contribute to both counts");
   assert.match(counts[2],/^Untracked [1-9]\d*$/);
   assert.ok(await page.locator("#treeGitKey small").isHidden());
-  for (const [row,icons] of [[changedRow,["staged","rename"]],[newRow,["new-file"]]]) {
+  for (const [row,icons] of [[changedRow,["staged","rename"]],[newRow,["untracked"]]]) {
     const marker=row.locator(".tree-change");
     assert.ok(await marker.isVisible());
     assert.equal(await marker.getAttribute("aria-hidden"),"true");
@@ -499,7 +499,11 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.locator(".rule-search summary").click();
   assert.ok(await page.locator("#ruleFind").isVisible());
   await page.locator(".rule-search summary").click();
-  assert.ok(await source.locator("svg").isVisible());
+  assert.ok(await source.locator("summary svg").isVisible());
+  await source.locator("summary").press("Enter");
+  assert.ok(await source.locator("pre").isVisible());
+  await source.locator("summary").press("Space");
+  assert.ok(await source.locator("pre").isHidden());
   assert.ok(await source.locator("span").isVisible());
   assert.ok(await page.locator("#closeRules svg").isVisible());
   await awaitAction("#lookupRules","ruleSources",{close:"#closeRules"});

@@ -96,16 +96,19 @@
   background:var(--field); border:1px solid var(--border); border-radius:5px;
 }
 #promptFind :is(#promptQuery,#promptReplacement):focus { border-color:var(--accent); outline:1px solid var(--accent) }
-#promptMatchCount { text-align:end }
+#promptMatchCount { text-align:end; margin-inline-start:5px }
 #promptFind :is(#promptEditMatch,#promptReplaceRow button) {
   width:auto; padding-inline:5px; font:400 var(--type-control) var(--ui); color:var(--secondary)
 }
 #promptFind #promptReplaceToggle { display:grid; width:24px; padding:0 }
-#promptFind .find-option { width:26px; height:26px; position:relative; justify-content:center; cursor:pointer; border-radius:4px }
-#promptFind .find-option input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer }
+#promptFind .find-option {
+  flex:none; width:26px; height:26px; position:relative; justify-content:center;
+  cursor:pointer; border-radius:4px; background:var(--field);
+}
+#promptFind .find-option input[type=checkbox] { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer }
 #promptFind .find-option:hover { background:var(--hover) }
-#promptFind .find-option:has(:checked) { color:var(--accent); background:var(--side-selected); box-shadow:inset 0 -2px currentColor }
-#promptFind .find-option:has(:focus-visible) { outline:2px solid var(--focus) }
+#promptFind .find-option:has(:checked) { color:var(--accent); background:var(--side-selected); box-shadow:inset 0 0 0 1.5px currentColor; font-weight:600 }
+#promptFind .find-option:has(:focus-visible) { outline:2px solid var(--focus); outline-offset:1px }
 #promptFind .prompt-match-options:has(label[hidden]) { display:none }
 #promptReplaceToggle[aria-expanded=false] .disclosure-arrow { transform:rotate(-45deg) }
 #promptFind button:disabled { opacity:.5 }
@@ -193,7 +196,10 @@
   font: var(--type-body) var(--ui);
 }
 #chat .chat-turn + .chat-turn { margin-top: 1.5rem }
-#chat .chat-turn + .short-reply, #chat .short-reply + .chat-turn { margin-top:.85rem }
+#chat .chat-turn[data-role="user"] + .chat-turn[data-role="assistant"] { margin-top:1.15rem }
+#chat .chat-turn[data-role="assistant"] + .chat-turn[data-role="user"] { margin-top:1.85rem }
+#chat .chat-turn[data-role="user"] + .chat-turn.short-reply { margin-top:.5rem }
+#chat .chat-turn.short-reply + .chat-turn[data-role="user"] { margin-top:1rem }
 #chat .chat-turn[data-role="user"] {
   width: fit-content;
   max-width: min(90%, 66ch);
@@ -325,6 +331,9 @@
 #chat .reply-table tbody tr:is(:hover,:focus-within,[data-table-match]) td { border-bottom-color:color-mix(in srgb,var(--accent) 55%,var(--canvas)) }
 #chat .reply-table tbody tr:is(:hover,:focus-within,[data-table-match]) td:first-child { box-shadow:inset 3px 0 var(--accent) }
 #chat .expanded-table .reply-table tbody tr:not([data-picked]) td { background:var(--canvas) }
+#chat .reply-table tbody tr:has(td[data-verdict="review"]):not(:hover,:focus-within,[data-table-match],[data-picked]) td {
+  background:color-mix(in srgb,light-dark(#a9640e,#f6cb86) 9%,var(--canvas));
+}
 #chat .expanded-table .reply-table tbody tr[data-picked] td { background:color-mix(in srgb,var(--accent) 15%,var(--canvas)) }
 #chat .expanded-table tbody tr:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
 /* The opaque sticky cell paints over the row outline while panning. Continue
@@ -365,10 +374,12 @@
   background-image:linear-gradient(to left,var(--side-edge) 1px,transparent 1px);
   box-shadow:3px 0 5px -3px color-mix(in srgb,var(--text) 36%,transparent);
 }
-#chat .reply-table[data-more-left][data-panning] th:first-child::before,
-#chat .reply-table[data-more-left][data-panning] td:first-child::after {
-  content:""; position:absolute; inset-block:0; inset-inline-start:100%; width:14px; pointer-events:none;
-  background:linear-gradient(to right,var(--canvas),transparent);
+/* Mask the subpixel seam beside the frozen ID while the next cell moves.
+   Use the pinned cell's own color so review and focus fills stay intact. */
+#chat .reply-table[data-more-left] th:first-child::before,
+#chat .reply-table[data-more-left] td:first-child::after {
+  content:""; position:absolute; inset-block:0; inset-inline-start:100%; width:3px; pointer-events:none;
+  background-color:inherit;
 }
 @container scroll-state(scrollable: inline-end) or scroll-state(scrollable: inline-start) {
   #chat .table-toolbar .table-step { display:grid }
@@ -565,6 +576,17 @@
 #chat .expanded-table tr[data-pinned-source] { outline:2px dashed var(--accent); outline-offset:-2px }
 #chat .table-record dl { overflow:auto; margin:8px 0 0; display:grid; grid-template-columns:minmax(4em,27%) minmax(0,1fr) auto }
 #chat .table-record dl button { align-self:center; font-size:var(--type-meta); min-height:24px; padding:2px 6px }
+#chat .table-record .record-controls { justify-content:flex-start; font-variant-numeric:tabular-nums }
+#chat .record-controls button { min-height:30px; padding:4px 7px; font-size:var(--type-meta) }
+#chat .record-controls .record-close { margin-inline-start:auto }
+#chat .record-controls .ui-icon, #chat .copy-field .ui-icon { width:16px; height:16px }
+#chat .record-controls .copy-feedback:empty { display:none }
+#chat .record-controls .record-field-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+#chat .table-record dl .copy-field {
+  width:30px; height:30px; border-color:transparent; color:var(--secondary); background:transparent;
+}
+#chat .table-record dl .copy-field:is(:focus-visible,:hover) { color:var(--accent); background:var(--hover) }
+#chat .table-record dl .copy-field:focus-visible { outline-offset:-2px }
 #chat .expanded-table th[aria-sort] { cursor:pointer }
 #chat .expanded-table th[aria-sort]::after { content:" ↕" / ""; color:var(--secondary); opacity:.5 }
 #chat .expanded-table th[aria-sort]:is(:focus-visible,:hover)::after { opacity:1 }
@@ -573,7 +595,7 @@
 #chat .expanded-table th:is([aria-sort="ascending"],[aria-sort="descending"]) { color:var(--accent); box-shadow:inset 0 -2px var(--accent) }
 #chat .table-sort-order { font:500 var(--type-meta) var(--ui); color:var(--accent); overflow-wrap:anywhere }
 #chat .table-sort-order:empty { display:none }
-#chat .table-record :is(dt,dd) { padding:8px 4px; margin:0; border-top:1px solid var(--side-edge); overflow-wrap:anywhere }
+#chat .table-record :is(dt,dd) { padding:6px 4px; margin:0; border-top:1px solid var(--side-edge); overflow-wrap:anywhere }
 #chat .table-record dt { color:var(--secondary) }
 #chat .table-record dt.chosen-field, #chat .table-record button[aria-pressed=true] { color:var(--accent); font-weight:600 }
 #chat .table-record dt.chosen-field::before { content:"✓ " / "Selected " }
@@ -675,6 +697,8 @@
   width: calc(100% - 1.5em); vertical-align: middle;
 }
 #chat .work-count { color: var(--secondary) }
+#chat .work-summary-status { flex:none; font:600 var(--type-meta) var(--ui); color:var(--review-error) }
+#chat .work-summary-status:empty, #chat .turn-work[open] .work-summary-status { display:none }
 #chat .work-diagnostic {
   flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
   font:600 var(--type-control) var(--ui);
@@ -720,8 +744,8 @@
 }
 #chat .work-command[data-failed] { scroll-margin-block-start: 1rem }
 #chat .work-command[data-failed] .work-exit { font-variant-numeric:tabular-nums; background:color-mix(in srgb,var(--review-error) 10%,var(--field)); color:var(--review-error); padding:2px 6px; border-radius:4px }
-#chat .work-command[data-failed] { gap:4px; align-items:center }
-#chat .work-command[data-failed] .work-invocation { flex-basis:9rem }
+#chat .work-command[data-failed] { gap:4px }
+#chat .work-command[data-failed] .work-command-controls { flex-basis:calc(9rem + 30px) }
 #chat .work-raw-toggle { display:inline-flex; align-items:center; gap:4px; color:var(--secondary); background:transparent; padding:4px; border:none; font:500 var(--type-meta) var(--ui) }
 #chat .work-raw-toggle:hover { background:var(--hover); color:var(--text) }
 #chat .work-raw-toggle svg { width:14px; height:14px; color:var(--accent) }
@@ -780,23 +804,29 @@
   tab-size: 4;
   font: var(--type-code) var(--mono);
 }
-#chat .work-command { display: flex; align-items: baseline; flex-wrap: wrap; gap: .4rem .8rem; container:work-command / inline-size }
+#chat .work-command { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem .8rem; container:work-command / inline-size }
 #chat .work-command[data-failed] {
   margin-bottom:.55rem; padding:.35rem .4rem; border-radius:5px; background:var(--field);
 }
 #chat .work-command :is(.work-stream,.work-output,.work-path) { margin:0 }
 #chat .work-command .work-output { width:100%; min-width:0; max-height:8rem; white-space:pre-wrap; overflow-wrap:anywhere }
+#chat .work-command-controls { display:flex; flex:1 1 50%; min-width:0 }
 #chat .work-invocation {
-  display:flex; flex:1 1 50%; align-items:baseline; gap:.45rem; min-width:0; text-align:start;
-  font:var(--type-code) var(--mono); color:var(--text); padding:6px; border:1px solid var(--side-edge); background:var(--field);
+  display:flex; flex:1; align-items:center; gap:.45rem; min-width:0; text-align:start;
+  font:var(--type-code) var(--mono); color:var(--text); padding:6px; min-height:32px;
+  border:1px solid var(--side-edge); border-inline-end:none; border-radius:5px 0 0 5px; background:var(--field);
 }
-#chat .work-command .transcript-copy { display:inline-flex; align-items:center; justify-content:center; width:30px; min-height:30px; padding:4px }
+#chat .work-command .transcript-copy {
+  display:inline-flex; align-items:center; justify-content:center; flex:none; width:30px; align-self:stretch;
+  min-height:32px; padding:4px;
+  border:1px solid var(--side-edge); border-inline-start:none; border-radius:0 5px 5px 0; background:var(--field);
+}
+#chat .work-command .transcript-copy:hover { color:var(--accent); background:var(--hover) }
 #chat .work-command .copy-feedback:empty { display:none }
 #chat .work-invocation:hover { background:var(--hover); color:var(--text) }
-#chat .work-invocation::before { content:"▸" / ""; flex:none; color:var(--accent); font:600 var(--type-control) var(--ui) }
-#chat .work-invocation[aria-expanded=true]::before { content:"▾" / "" }
+
 #chat .work-invocation code { min-width:0; font:inherit; white-space:pre-wrap; overflow-wrap:anywhere }
-#chat .work-invocation[aria-expanded=false] code { display:flex; white-space:pre; overflow:hidden }
+#chat .work-invocation[aria-expanded=false] code { display:flex; flex:1; white-space:pre; overflow:hidden }
 #chat .work-invocation[aria-expanded=false] code span { min-width:0; overflow:hidden; text-overflow:ellipsis }
 #chat .work-invocation[aria-expanded=false] code span:first-child { flex:none; max-width:48% }
 #chat .work-invocation[aria-expanded=false] code span:last-child { flex:none; max-width:52%; direction:rtl; text-align:left }
@@ -814,12 +844,12 @@
   border:0; background:transparent; color:var(--text); font:600 var(--type-control) var(--ui);
   white-space:nowrap; overflow:hidden; cursor:pointer;
 }
-#chat .turn-job-toggle::before {
+#chat :is(.turn-job-toggle,.work-invocation)::before {
   content:""; flex:none; width:6px; height:6px; border:solid var(--secondary);
   border-width:0 1.5px 1.5px 0; transform:rotate(-45deg);
 }
-#chat .turn-job-toggle[aria-expanded="true"]::before { transform:rotate(45deg) translateY(-2px) }
-#chat .turn-job-toggle:is(:hover,:focus-visible)::before { border-color:var(--accent) }
+#chat :is(.turn-job-toggle,.work-invocation)[aria-expanded="true"]::before { transform:rotate(45deg) translateY(-2px) }
+#chat :is(.turn-job-toggle,.work-invocation):is(:hover,:focus-visible)::before { border-color:var(--accent) }
 #chat .turn-job code { font:var(--type-code) var(--mono) }
 #chat .turn-job-preview {
   display:flex; flex:1; min-width:0; gap:.75em; text-align:start; font:400 var(--type-code) var(--mono);
@@ -834,8 +864,8 @@
    The LTR isolate preserves the literal order of path separators. */
 #chat .job-target span:first-child { flex-shrink:10000; color:var(--secondary); direction:rtl; text-align:left }
 #chat .job-target span:first-child:has(bdi:not(:empty)) { min-width:2ch }
-#chat .job-target span:nth-child(2) { flex-shrink:0; max-width:100% }
-#chat .job-target span:last-child { direction:rtl; text-align:left }
+#chat .job-target span:nth-child(2) { flex-shrink:0; max-width:100%; color:var(--accent); font-weight:600 }
+#chat .job-target span:last-child { direction:rtl; text-align:left; color:var(--secondary); font-weight:400 }
 #chat .turn-job-detail:not([hidden]) {
   grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px;
   align-items:start; border-top:1px solid var(--side-edge); padding:6px 0 4px .45rem;

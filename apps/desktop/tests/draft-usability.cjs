@@ -63,6 +63,9 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   assert.match(await preview.locator("#jobCommandPreview").innerText(),/node --version/);
   assert.equal(await folder.locator("#jobDirectoryLabel").textContent(),"");
   await page.locator("#jobFolder").fill("notes");
+  assert.ok((await page.locator("#jobWorkspaceName").innerText()).includes(path.basename(project)));
+  assert.ok(await page.locator("#jobWorkspacePath").isVisible());
+  assert.equal(path.relative(project,await page.locator("#jobWorkspaceName").getAttribute("title")),"");
   assert.equal(await folder.locator("#jobDirectoryLabel").innerText(),"In notes");
   await folder.press("Enter");
   assert.ok(await pathDisplay.isVisible());
@@ -169,8 +172,9 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   assert.ok(await result.locator("time[datetime]").isVisible());
   assert.equal(await result.locator(".draft-resume").innerText(),"Resume");
   assert.equal(await result.locator("span").evaluate(el=>getComputedStyle(el).webkitLineClamp),"2");
-  assert.ok(await result.evaluate(el=>el.firstElementChild.matches("span") && !!el.querySelector(".draft-storage time")),
-    "Show draft text before the destination and group its timestamp with its saved state");
+  assert.match(await result.locator("strong .draft-project").textContent(),/draft-scope/);
+  assert.ok(await result.evaluate(el=>el.firstElementChild.matches("strong") && !!el.querySelector("strong + span + .draft-storage time")),
+    "Group the destination above the draft, with the timestamp and saved state below");
   const attachments=drafts.locator(".draft-attachments");
   assert.equal(await attachments.locator("summary").textContent(),"context.txt");
   assert.ok(await attachments.locator(".draft-files").isHidden());

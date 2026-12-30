@@ -158,6 +158,11 @@ module.exports=async function verifyReadingPosition(executablePath) {
     assert.equal(await sample.textContent(),heading+"\n"+passage);
     await page.locator("#passageQuestions").check();
     assert.equal(await sample.textContent(),heading+"\nQuestion · Reading 14 — Check the instrument log for this station.\n"+passage);
+    const quoted=await sample.textContent();
+    await page.locator("#passageRemove").click();
+    assert.equal(await sample.textContent(),"");
+    await page.locator("#undoPassageRemoval").click();
+    assert.equal(await sample.textContent(),quoted);
     await page.locator("#backToPassages").click();
     assert.equal(await page.locator("#bookmarkSearch").inputValue(),"no matching saved passage");
     if (await page.locator("#bookmarkDisplay").isVisible()) await page.locator("#bookmarkDisplay").click();

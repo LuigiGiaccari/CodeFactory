@@ -189,7 +189,7 @@
   const previewInk = by("sidePreviewInk");
   const syntaxText = by("sideSyntax");
   const lineNumbers = by("sideLineNumbers");
-  const readerChanges=by("readerChanges"), readerHunk=by("readerHunk");
+  const readerChanges=by("readerChanges"), readerHunk=by("readerHunk"), readerOverview=by("readerOverview");
   const wrapButton = by("sideWrapLines");
   const viewToggle = by("sideViewToggle"), viewActions = by("sideViewActions");
   // Keep a single set of controls and pressed states as the reader moves
@@ -2484,6 +2484,9 @@
     searchMore.hidden = !(query && searchResult?.continuation);
     by("sideSessionEmpty").hidden = !notice;
     by("sideSessionEmpty").textContent = notice;
+    const matches=searchResult?.groups.reduce((sum,g)=>sum+Number(!!g.titleMatch)+matchCount(g.matches),0);
+    by("sideFiltersDone").textContent=matches && !pendingSearch ?
+      "Show "+matches+(searchResult.continuation ? "+" : "")+(matches===1 ? " match" : " matches") : "Show results";
     filter.placeholder=chatScope.value==="all" ? "Search active chats" : "Search chats";
     by("sideCheckArchive").hidden=by("sideIncludeArchived").hidden=!(query && chatScope.value==="all" && !searchQueue && searchResult?.groups.length===0 && !pendingSearch && !searchResult?.continuation);
     const titles=["all","title"].includes(chatMatch.value);
@@ -2525,7 +2528,6 @@
     if (chatMatch.value==="work" && ["archived","inclusive"].includes(chatScope.value)) chatMatch.value="all";
     filter.oninput();
   };
-  by("sideApplySearch").onclick=()=>{showSearchFilters(false);filter.focus();};
   const checkArchive=by("sideCheckArchive");
   checkArchive.onclick=async()=>{
     const ticket=searchTicket;
@@ -2582,7 +2584,7 @@
       chip.hidden=inlineOptions() || field.parentElement.hidden || !field.checked;
       chip.onclick=()=>{field.checked=false;filter.oninput();filter.focus();};
     }
-    by("sideClearApplied").hidden=inlineOptions() || by("sideResetFilters").hidden;
+    by("sideClearApplied").hidden=!searchOptions.hidden || by("sideResetFilters").hidden;
     fitAppliedFilters();
   }
   function showSearchFilters(show) {
@@ -3514,17 +3516,23 @@
   function alignChanges() {
     if (!previewLines || !readerChanges.childElementCount) return;
     const height=parseFloat(getComputedStyle(filePreview).lineHeight);
+    const extent=Math.max(1,linePosition(previewLines.lineCount));
     for (const mark of readerChanges.children) {
       const start=Number(mark.dataset.line)-previewLines.first;
       const y=linePosition(start);
       mark.style.top=(8+y)+"px";
-      mark.style.height=mark.dataset.end ? linePosition(Number(mark.dataset.end)-previewLines.first+1)-y+"px" : height+"px";
+      const size=mark.dataset.end ? linePosition(Number(mark.dataset.end)-previewLines.first+1)-y : height;
+      mark.style.height=size+"px";
+      const tick=readerOverview.children[mark.dataset.index];
+      tick.style.top="min(calc(100% - 3px), "+(100*y/extent)+"%)";
+      tick.style.height=(100*size/extent)+"%";
     }
   }
   let markerGeneration=0;
   async function loadReaderChanges() {
     const id=previewId, ticket=++markerGeneration;
     readerChanges.replaceChildren();
+    readerOverview.replaceChildren();
     if (!id || !previewLines || fileReader.hidden) return;
     const known=treeRequested && !gitPending && selectedRepository===treeRepository;
     const kinds=known ? gitEdits.get(selectedFile) : ["unstaged","staged"];
@@ -3560,6 +3568,10 @@
         readerHunk.showModal();
         patch.scrollTop=patch.scrollLeft=0;
       };
+      const tick=document.createElement("span");
+      tick.dataset.kind=kind;
+      mark.dataset.index=readerOverview.childElementCount;
+      readerOverview.append(tick);
       readerChanges.append(mark);
     }
     for (const key of by("sidePreviewPane").querySelectorAll(".reader-key")) {
@@ -3762,6 +3774,7 @@
     closeTurnReview();
     previewId = undefined;
     readerChanges.replaceChildren();
+    readerOverview.replaceChildren();
     clearHighlight();
     selectedFile = undefined;
     by("sideRevealFile").hidden = true;
@@ -3839,6 +3852,7 @@
     }
     previewLines=undefined;
     readerChanges.replaceChildren();
+    readerOverview.replaceChildren();
     filePage = undefined;
     largeFile = false;
     by("sideRevealFile").hidden = by("sideSearchCurrentFile").hidden = true;
@@ -4062,6 +4076,17 @@
     if (remaining) { changedFiles.all(); void preview(remaining.path,{saved:remaining}); return; }
     (isPaneVisible("files") ? selected || by("sideFilesRefresh") : by("prompt")).focus();
   };
+  function attachedInTree(path) {
+    return draftItems.flatMap(item=>{
+      const source=item.coverage || item.partial || item.excerpt || item.diffSource;
+      if ((source?.repository || "")!==treeRepository || (source?.path || item.workspacePath || item.sourcePath)!==path) return [];
+      const revision=source?.revision;
+      const range=source?.lines;
+      const location=range?.length ? (range.length===1 ? "line "+range[0] : "lines "+range[0]+"–"+range.at(-1))
+        : item.label || item.name || path;
+      return [location+(revision ? " · version "+revision.slice(0,8) : "")];
+    });
+  }
   function markEdited(row) {
     const path = row.dataset.path;
     if (row.hasAttribute("aria-expanded")) {
@@ -4072,7 +4097,7 @@
       const badge=document.createElement("span"), labels=[];
       badge.className="tree-folder-changes";
       badge.setAttribute("aria-hidden","true");
-      for (const [kind,glyph] of [["staged","icon-staged"],["unstaged","icon-rename"],["untracked","icon-new-file"]]) {
+      for (const [kind,glyph] of [["staged","icon-staged"],["unstaged","icon-rename"],["untracked","icon-untracked"]]) {
         if (!counts[kind]) continue;
         const cell=document.createElement("span");
         cell.dataset.kind=kind;
@@ -4087,10 +4112,20 @@
     }
     const kinds = gitEdits.get(path) || [];
     const inChat = !treeRepository && chatEdits.has(path);
+    const attached=attachedInTree(path);
+    const clip=row.querySelector(".tree-attached");
+    if (attached.length && !clip) {
+      const glyph=sidebarGlyph("icon-paperclip");
+      glyph.classList.add("tree-attached");
+      row.querySelector(".tree-entry-name").after(glyph);
+    } else if (!attached.length) clip?.remove();
+    const description=attached.length ? path+" · Attached to draft · "+attached.join(", ") : path;
+    row.title=description;
+    if (row===document.activeElement) by("treeFocusPath").textContent=description;
     if (!kinds.length && !inChat) {
       if (row.dataset.change) row.querySelector(".tree-change")?.remove();
       delete row.dataset.change;
-      row.setAttribute("aria-description",path);
+      row.setAttribute("aria-description",description);
       return;
     }
     const staged=kinds.includes("staged"), unstaged=kinds.includes("unstaged");
@@ -4100,7 +4135,7 @@
     if (row.dataset.change !== change) {
       row.querySelector(".tree-change")?.remove();
       const marker = document.createElement("span");
-      if (change==="New") marker.append(sidebarGlyph("icon-new-file"));
+      if (change==="New") marker.append(sidebarGlyph("icon-untracked"));
       else if (change==="Chat") marker.append(sidebarGlyph("icon-conversations"));
       else {
         if (staged) marker.append(sidebarGlyph("icon-staged"));
@@ -4113,7 +4148,7 @@
     }
     // The shared help popover reads the same description on hover and keyboard focus.
     row.setAttribute("aria-description",[state,change==="Both" && "Right-click to view the staged changes or the remaining unstaged edits.",
-      inChat && "changed in this chat",path].filter(Boolean).join(" · "));
+      inChat && "changed in this chat",description].filter(Boolean).join(" · "));
   }
   function markEditedRows() {
     for (const row of fileTree.querySelectorAll("button[data-path]")) markEdited(row);
@@ -4153,7 +4188,7 @@
     if (treeRepository===selectedRepository) void loadReaderChanges();
   }
   const treeMenu = createTreeMenu(by);
-  let treeClipboard, treeEditClosing, draftSources=[], draftFiles=[];
+  let treeClipboard, treeEditClosing, draftSources=[], draftFiles=[], draftItems=[];
   function offerReconnect({from,to,directory},token) {
     const count=draftSources.filter(path=>path===from || directory && path.startsWith(from+"/")).length;
     if (!token || !count) return;
@@ -4565,7 +4600,7 @@
       }
     } else {
       groups = [[attach],[["location","Location","folder",{children:explore}],["paths","Copy path","link",{children:paths}]]];
-      if (!repository) groups.push([...editItems,["create","New","new-folder",{children:create}]],remove);
+      if (!repository) groups.push([...editItems,["create","New in "+parentName,"new-folder",{children:create}]],remove);
     }
     treeMenu.open(trigger,ref || treeWorkspace.textContent,directory,groups,run,gitPending ? null : gitEdits.get(ref));
   }
@@ -4620,7 +4655,7 @@
     const name=document.createElement("span");
     name.className="tree-entry-name";
     row.title=entry.path;
-    row.addEventListener("focus",()=>by("treeFocusPath").textContent=entry.path);
+    row.addEventListener("focus",()=>by("treeFocusPath").textContent=row.title || row.getAttribute("aria-description") || entry.path);
     row.addEventListener("blur",()=>by("treeFocusPath").textContent="");
     const stem=document.createElement("span");
     const extension=directory ? undefined : fileExtension(entry.name);
@@ -5374,8 +5409,10 @@
     } else if (m.type === "attached") {
       if (!m.retryToken) by("retrySkippedFiles").hidden=true;
       projectDiffs.setAttached(m.diffKeys);
-      draftFiles=(m.items || []).filter(item=>item.workspacePath);
+      draftItems=(m.items || []).map((item,i)=>({...item,sourcePath:m.draftPaths?.[i]}));
+      draftFiles=draftItems.filter(item=>item.workspacePath);
       draftSources=draftFiles.map(item=>item.workspacePath);
+      markEditedRows();
       quickOpen.attachments(m.items || []);
       if (previewId && !fileReader.hidden) updateSelection();
       textSearch.attachmentBatches(m.items || []);
@@ -5429,7 +5466,12 @@
       treeRequested = false;
       if (isPaneVisible("files") && workspaceKey) { refreshFileChanges(); reloadTree(); }
     } else if (m.type === "resumed" || m.type === "clear") {
-      if (m.type==="clear") { draftFiles=draftSources=[]; quickOpen.attachments([]); textSearch.attachmentBatches([]); }
+      if (m.type==="clear") {
+        draftFiles=draftSources=draftItems=[];
+        markEditedRows();
+        quickOpen.attachments([]);
+        textSearch.attachmentBatches([]);
+      }
       pickerOrigin=undefined;
       fileSessionId = undefined;
       quickOpen.changeScope(true);

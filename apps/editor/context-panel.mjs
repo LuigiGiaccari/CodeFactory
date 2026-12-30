@@ -238,6 +238,10 @@ export function contextPanel(api,getEngine,post) {
         ref.updateOrder=Array.from(sourceUpdates.keys()).indexOf(ref.id);
       }
       if (range && !range.repository) ref.workspacePath=range.path;
+      if (item.sourceDiff) {
+        const {path,repository,subfolder}=item.sourceDiff;
+        ref.diffSource={path:[subfolder,path].filter(Boolean).join("/"),repository};
+      }
       if (item.kind==="selection" && (range?.startColumn || range?.endColumn!==undefined))
         ref.columns={first:1+(range.startColumn||0),last:range.endColumn};
       const excerpt=range?.excerpt;

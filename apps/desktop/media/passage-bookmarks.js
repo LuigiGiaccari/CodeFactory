@@ -156,12 +156,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       sort.value==="turn" ? [...selected].sort((a,b)=>a.index-b.index || a.start-b.start) : [...selected];
     const hidden=items.filter(p=>!visible(p)).length;
     sort.hidden=items.length<2;
-    const removal=by("passageRemove"), controls=editPassage.parentElement;
-    controls.hidden=sort.hidden;
-    const actions=sort.hidden ? sort.parentElement : controls;
-    for (const button of [removal,undoRemoval]) {
-      if (button.parentElement!==actions) actions.moveBefore(button,null);
-    }
+    editPassage.parentElement.hidden=sort.hidden;
     by("passageSummary").textContent=(items.length===1 ? "Insert 1 selected passage" : "Insert "+items.length+" passages")+
       (hidden ? " · "+hidden+" outside filter “"+search.value+"”" : "");
     const current=Math.max(0,Math.min(editPassage.selectedIndex,items.length-1));
@@ -213,6 +208,8 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       (!selected.length ? undoRemoval : sort.hidden ? include : editPassage).focus();
     };
     undoRemoval.hidden=!removed;
+    undoRemoval.title=removed ? "Restore "+source(removed.item)+" to the preview" : "";
+    by("passageRemove").hidden=!items.length;
     undoRemoval.onclick=()=>{
       if (!removed) return;
       selected.splice(Math.max(0,removed.selection),0,removed.item);
@@ -229,11 +226,17 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     by("passageUp").onclick=()=>amend(-1);
     by("passageDown").onclick=()=>amend(1);
     by("passageRemove").onclick=()=>amend(0);
-    const destination=by("passageDestination"), marker=document.createElement("strong"), at=prompt.selectionEnd;
-    marker.textContent=" [Insert here] ";
-    const prefix=prompt.selectionStart!==at ? "After selection · " : "Draft · ";
-    destination.replaceChildren(prefix+(at>32 ? "…" : "")+prompt.value.slice(Math.max(0,at-32),at),marker,
-      prompt.value.slice(at,at+32)+(prompt.value.length>at+32 ? "…" : ""));
+    const destination=by("passageDestination"), at=prompt.selectionEnd;
+    if (!prompt.value) destination.textContent="Start of empty draft";
+    else {
+      const prefix=prompt.selectionStart!==at ? "After selection · " : "Draft · ";
+      const marker=document.createElement("span");
+      marker.className="passage-caret";
+      marker.setAttribute("role","img");
+      marker.setAttribute("aria-label","Insertion point");
+      destination.replaceChildren(prefix+(at>32 ? "…" : "")+prompt.value.slice(Math.max(0,at-32),at),marker,
+        prompt.value.slice(at,at+32)+(prompt.value.length>at+32 ? "…" : ""));
+    }
     by("insertPassages").disabled=!selected.length || prompt.readOnly || prompt.disabled;
   }
   only.onclick=()=>{picked=!picked;render();};
@@ -379,7 +382,8 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     const article=chat.querySelector('article[data-message-index="'+item.index+'"]');
     const prompt=Array.from(chat.querySelectorAll('article[data-role="user"]'))
       .filter(el=>Number(el.dataset.messageIndex)<item.index).at(-1)?.querySelector(".turn-body")?.textContent || item.prompt;
-    by("bookmarkSource").textContent=source(item)+" · Show source"+(prompt ? " · "+prompt.slice(0,120) : "");
+    by("bookmarkTurn").textContent=source(item);
+    by("bookmarkQuestion").textContent=prompt || "";
     const details=by("bookmarkDetails");
     details.open=false;
     details.querySelector("p").textContent=article?.querySelector(".turn-body")?.innerText || [item.context,item.excerpt || item.text].filter(Boolean).join(" … ");

@@ -101,7 +101,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await page.locator('#projectDiffList [data-kind="unstaged"]').count(),0);
     await page.locator("#projectDiffReview code").filter({hasText:"Item 111"}).waitFor();
     const rowPosition=page.locator("#projectDiffList [aria-current] .diff-row-position");
-    await rowPosition.filter({hasText:"File 1 of 104"}).waitFor();
+    await rowPosition.filter({hasText:"Entry 1 of 104"}).waitFor();
     await pathBar.waitFor({state:"hidden"});
     await page.locator("#projectDiffList").evaluate(list=>list.scrollTop=list.scrollHeight);
     await dockedName.waitFor();
@@ -113,7 +113,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await staged.getAttribute("aria-expanded"),"false");
     assert.equal(await listed.getAttribute("data-kind"),"unstaged");
     assert.ok(await page.locator("#projectDiffPages").isHidden());
-    assert.equal(await page.locator("#projectDiffPosition").innerText(),"Staged · File 1 of 104");
+    assert.equal(await page.locator("#projectDiffPosition").innerText(),"Staged · Entry 1 of 104");
     assert.ok((await page.locator("#projectDiffPatch").boundingBox()).height > originalPatch.height);
     await page.locator("#projectDiffFilter").fill("checklist");
     await listed.nth(1).waitFor();
@@ -128,7 +128,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await page.locator("#projectDiffReview code").filter({hasText:"west guide"}).waitFor();
     await pathBar.waitFor({state:"hidden"});
     assert.equal(await page.locator("#projectDiffList [aria-current] > span").innerText(),"west / guide.md");
-    assert.match(await rowPosition.innerText(),/^File [12] of 2$/);
+    assert.match(await rowPosition.innerText(),/^Entry [12] of 2$/);
     assert.equal(await page.locator("#projectDiffList .diff-counts").count(),0);
     const find=page.locator("#projectDiffQuery"), findScope=page.locator("#projectDiffFindScope");
     const hits=page.locator("#projectDiffMatchCount");
@@ -214,7 +214,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.ok(await find.isHidden());
     const skip=page.locator("#diffNextUnreviewed");
     assert.equal(await skip.innerText(),"Skip");
-    assert.equal(await page.locator("#diffWrap").innerText(),"↩ First file");
+    assert.equal(await page.locator("#diffWrap").innerText(),"↩ First entry");
     assert.match(await skip.getAttribute("title"),/east\/guide.md/);
     for (const path of ["east/guide.md","west/guide.md"]) {
       await skip.press("Enter");
@@ -278,7 +278,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await progress.innerText(),"0 of 2 reviewed");
     await setFilters({review:"all",kind:"all"});
     await page.locator("#projectDiffFilter").fill("checklist");
-    await listed.locator(".diff-row-position").filter({hasText:"File 1 of 2"}).waitFor();
+    await listed.locator(".diff-row-position").filter({hasText:"Entry 1 of 2"}).waitFor();
     await page.locator("#projectDiffFindToggle").click();
     await range.selectOption("all");
     await find.fill("Item 22");
@@ -313,7 +313,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.ok(await page.locator("#projectDiffList").isHidden());
     assert.equal(await progress.innerText(),"1 of 2 reviewed");
     await page.locator("#diffNextUnreviewed").click();
-    await listed.locator(".diff-row-position").filter({hasText:"File 2 of 2"}).waitFor();
+    await listed.locator(".diff-row-position").filter({hasText:"Entry 2 of 2"}).waitFor();
     assert.equal(await unstaged.getAttribute("aria-expanded"),"true");
     assert.equal(await staged.getAttribute("aria-expanded"),"false");
     await staged.click();
@@ -333,7 +333,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await page.locator("#projectDiffReview").evaluate(el=>el.style.getPropertyValue("--number-width")),"3ch");
     await pathBar.waitFor({state:"hidden"});
     assert.equal(await listed.locator(":scope > span").innerText(),"checklist.md");
-    assert.equal(await rowPosition.innerText(),"File 1 of 1");
+    assert.equal(await rowPosition.innerText(),"Entry 1 of 1");
     const dockedBar=await listed.boundingBox();
     await jump.scrollIntoViewIfNeeded();
     assert.deepEqual(await listed.boundingBox(),dockedBar,"The file and stage remain pinned above a scrolling patch");

@@ -191,6 +191,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 #multiFolderDialog .scope-parent { min-width:0; color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 #projectReadFolders { min-width:0; border:0; margin:.9rem 0 0; padding:0 }
 #projectReadFolders legend { padding:0 0 .25rem }
+#projectReadFolders label strong::after { content:" · Read only"; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+#projectReadFolders label:not(:focus-within) small,.scope-primary:not(:focus-within) small { display:none }
+#projectScopeCount { display:block }
+#multiFolderDialog:has(#projectPrimary:focus,#projectReadFolders :focus) #projectSharedParent { display:none }
 #projectReadFolders label { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:0 .55rem; padding:.4rem .3rem; cursor:pointer }
 #projectReadFolders label + label { border-top:1px solid var(--side-edge) }
 #projectReadFolders input { grid-row:1 / 3; margin:0 }
@@ -275,6 +279,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceJumpList [aria-selected=true] > div { background:var(--side-selected); box-shadow:inset 2px 0 var(--accent) }
 #workspaceJumpList small { grid-column:2; color:var(--secondary); font:var(--type-meta) var(--ui); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #workspaceJumpList .jump-kind { grid-column:3 }
+#workspaceJumpList .jump-chat > div { padding-inline-start:22px }
+#workspaceJumpList .jump-chat[data-group]::before { padding-inline-start:9px; border-inline-start:2px solid var(--side-edge) }
+#workspaceJumpList .jump-chat > div > span { display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; justify-content:end }
+#workspaceJumpList .jump-chat > div > span svg { width:14px; height:14px; color:var(--accent) }
 #workspaceJumpList li > div > span { grid-column:3; max-width:13em; text-align:end }
 #workspaceJumpList strong { font-weight:400; overflow-wrap:anywhere }
 #workspaceJumpList [aria-selected=true] strong { font-weight:600 }
@@ -326,14 +334,14 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideHierarchy .side-session-list { overflow:visible }
 .side-row-status { display:inline-flex; align-items:center; gap:6px; min-width:0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 .side-review-marker { display:inline-flex; align-items:center; color:var(--secondary); flex:none }
-.side-review-marker .ui-icon { width:15px; height:15px }
+.side-review-marker .ui-icon { width:13px; height:13px }
+.side-session-list button:is(:hover,:focus-visible) .side-chat-meta .side-review-marker { color:var(--accent) }
 .side-group-review { font:500 var(--type-meta) var(--ui); color:var(--secondary); white-space:nowrap; font-variant-numeric:tabular-nums }
 .side-group-toggle[aria-expanded=false] .side-group-review, .side-group-review:empty { display:none }
 @container conversation-pane (max-width:16rem) {
   #workspaceSidebar .side-group-toggle[aria-expanded=true]:has(.side-group-review:not(:empty)) { flex-wrap:wrap }
   .side-group-review:not(:empty) { flex:1 0 100%; padding-inline-start:17px }
 }
-.side-review-marker[data-outcome=failed] { color:light-dark(#ad3d36,#ffa69f) }
 .side-group-activity { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; font:500 var(--type-meta) var(--ui); color:var(--secondary) }
 #workspaceSidebar .side-group-toggle:has(.side-group-activity:not(:empty))[aria-expanded=false] { flex-wrap:wrap }
 .side-group-toggle[aria-expanded=true] .side-group-activity,.side-group-activity:empty { display:none }
@@ -672,6 +680,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 .needs-open .agenda-readiness::before { content:"⚠" / "" }
 #workspaceScheduleLength { margin-inline-start:auto; font:400 var(--type-meta) var(--ui); color:var(--secondary) }
 #workspaceScheduleForm .schedule-message-label { display:flex; align-items:baseline; gap:6px; flex-wrap:wrap }
+.all-need-chat .needs-open .agenda-readiness { display:none }
+#workspaceScheduleList h3:has(.agenda-overdue) { color:var(--secondary) }
+.agenda-overdue { color:var(--review-error) }
+.agenda-overdue .ui-icon { margin-inline-end:5px; vertical-align:-.18em }
 .all-need-chat .agenda-blocked::before { content:"⚠ " / "" }
 .needs-open [data-action="open"] { background:var(--side-selected); color:var(--accent); border-color:currentColor }
 #workspaceScheduleList .agenda-details { line-height:1.25 }
@@ -759,13 +771,16 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #scheduleUnsaved div { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end }
 #scheduleUnsaved #scheduleDiscard { margin-right:auto; color:var(--review-error); background:transparent }
 #workspaceScheduleStatus:empty { display:none }
+#quickOpenFolder { min-width:0; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; font:500 var(--type-meta) var(--ui) }
+#quickOpenFolder:empty { display:none }
 #quickOpenResults {
-  padding:0; margin:8px 0 0; list-style:none; max-height:45vh; overflow:auto;
+  --quick-row:36px;
+  padding:0; margin:8px 0 0; list-style:none; max-height:round(down,45vh,var(--quick-row)); overflow:auto;
   display:grid; grid-template-columns:28px minmax(0,1.15fr) minmax(0,1fr) max-content; column-gap:8px;
 }
 #quickOpenResults:empty { display:none }
 #quickOpenResults li {
-  min-height:32px; box-sizing:border-box; padding:6px 10px; border-inline-start:2px solid transparent; cursor:pointer;
+  min-height:var(--quick-row); box-sizing:border-box; padding:4px 10px; border-inline-start:2px solid transparent; cursor:pointer;
   grid-column:1/-1; display:grid; grid-template-columns:subgrid; align-items:baseline; gap:2px 8px; overflow-wrap:anywhere;
 }
 #quickOpenResults [data-file-icon] { align-self:start; margin-top:2px }
@@ -814,10 +829,10 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #quickOpenDialog[open]:has(#quickOpenPreview:not([hidden])) {
   display:flex; flex-direction:column;
   & > :not(#quickOpenPreview) { flex:none }
-  & #quickOpenResults { max-height:clamp(72px,24dvh,230px) }
+  & #quickOpenResults { max-height:round(down,clamp(72px,24dvh,230px),var(--quick-row)) }
 }
 #quickOpenDialog[open][data-short-preview]:has(#quickOpenPreview:not([hidden])) #quickOpenResults {
-  max-height:clamp(11.5rem, calc(100dvh - 270px), 23rem);
+  max-height:round(down,clamp(11.5rem, calc(100dvh - 270px), 23rem),var(--quick-row));
 }
 #quickOpenDialog[data-short-preview] #quickOpenPreviewText { height:auto; min-height:1.75lh; max-height:5lh }
 #quickOpenPreview:not([hidden]) {
@@ -828,6 +843,10 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #quickOpenWrap { padding:2px 8px; font:500 var(--type-meta) var(--ui) }
 #quickOpenWrap[aria-pressed=true] { color:var(--accent); background:var(--side-selected); border-color:currentColor }
 #quickOpenPreview:has(#quickOpenPreviewText:empty) #quickOpenWrap { display:none }
+#quickOpenPreview[data-out-of-range] { padding-block-start:4px; margin-block-start:4px; border:0 }
+#quickOpenPreview[data-out-of-range] #quickOpenPreviewPath,
+#quickOpenDialog:has(#quickOpenPreview[data-out-of-range]:not([hidden])) small[data-unavailable] { display:none }
+#quickOpenPreview[data-out-of-range] #quickOpenPreviewStatus { color:var(--review-error) }
 #quickOpenPreviewPath { flex:1 1 6rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:600 var(--type-control) var(--ui) }
 #quickOpenPreviewPath:focus-visible { white-space:normal; overflow-wrap:anywhere; outline-offset:1px }
 #quickOpenDialog:has(#quickOpenEndpoints:not([hidden])) #quickOpenResults [aria-selected="true"] small { display:none }
@@ -846,9 +865,24 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #quickOpenDialog :is(#quickOpenCopy,#quickOpenAttach,#quickOpenWrap) { min-height:28px; padding:3px 6px; font:500 var(--type-meta) var(--ui) }
 #quickOpenCopy .ui-icon { width:15px; height:15px; vertical-align:middle }
 #quickOpenRangeActions #quickSubset button[data-checked] { background:var(--accent); color:var(--on-accent) }
+.quick-source { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:minmax(0,1fr); min-height:0 }
+.quick-source:has(#quickOpenPreviewText:empty) { display:none }
+#quickOpenExtent {
+  width:5px; background:var(--side-edge); position:relative; border-radius:4px;
+  margin:5px 0 1px 5px; overflow:hidden; pointer-events:none;
+}
+#quickOpenExtent::before {
+  content:""; position:absolute; inset-inline:0; top:var(--range-start); height:var(--range-size);
+  background:color-mix(in srgb,var(--accent) 45%,transparent); min-height:2px;
+}
+#quickOpenExtent::after {
+  content:""; position:absolute; inset-inline:0; top:min(calc(100% - 5px),var(--range-start)); height:5px;
+  background:var(--accent);
+}
+#quickOpenExtent[data-edge=end]::after { top:max(0px,calc(var(--range-start) + var(--range-size) - 5px)) }
 #quickOpenPreviewText:empty { display:none }
 #quickOpenPreviewText {
-  position:relative; margin:4px 0 0; width:100%; overflow:auto; min-height:4lh; height:min(19lh,53dvh);
+  position:relative; margin:4px 0 0; width:100%; overflow:auto; min-height:0; max-height:min(19lh,53dvh);
   background:var(--canvas); border:1px solid var(--side-edge); border-radius:6px; white-space:pre;
   padding:4px 0; font:400 var(--type-code) var(--mono); tab-size:4; user-select:text;
 }
@@ -882,9 +916,8 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 }
 #commandList .ui-icon { width:16px; height:16px; color:var(--secondary) }
 #commandList [aria-selected="true"] .ui-icon { color:var(--accent) }
-#commandList ::highlight(action-match) { text-decoration:underline 1px var(--secondary) }
-#commandList [aria-selected="true"] ::highlight(action-match),
-#commandList [aria-selected="true"]::highlight(action-match) {
+#commandPalette:modal { margin-block-start:clamp(16px,calc(50dvh - 310px),12dvh) }
+#commandList ::highlight(action-match) {
   background-color:var(--match-bg); color:var(--match-ink); text-decoration:none;
 }
 #commandList [role="option"]:not([aria-disabled]):not([aria-selected="true"]):hover { background:var(--side-bg) }
@@ -931,6 +964,11 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 }
 #fileTextDialog > :is(.side-heading,.file-text-query) { flex:none }
 #fileTextDialog #fileTextExcerpts { flex:1 }
+#fileTextDialog[open]:has(#fileTextExcerpts:not([hidden])) {
+  height:fit-content; max-height:min(44rem,calc(100dvh - 32px)); margin-block:min(5dvh,28px) auto;
+}
+#fileTextDialog[open] #fileTextExcerpts:not([hidden]) { flex:0 1 auto }
+#fileTextDialog:has(#fileTextExcerpts:not([hidden])) #fileTextBatch { flex:none; max-height:40dvh }
 #fileTextColumns {
   display:grid; grid-template-columns:var(--search-check) var(--search-line) 1fr;
   padding:4px 0; border-bottom:1px solid var(--side-edge); color:var(--secondary); font:500 var(--type-meta) var(--ui);
@@ -1066,6 +1104,10 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #fileTextBatch #fileTextClearSelection { order:-1 }
 #fileTextBatch #fileTextSelectedLines { order:-2 }
 #fileTextBatch:has(#fileTextDetails[aria-expanded=true]) :is(#fileTextPreview,#fileTextSelection) > span { display:none }
+@media (max-width:680px) {
+  #fileTextPreview[aria-expanded=false] > span, #fileTextSelection > span:not([data-merged]) { display:none }
+}
+#fileTextSelectedLines .excerpt-source[aria-current] { box-shadow:inset 0 0 0 1px var(--accent) }
 #fileTextAdd:enabled::after { content:" Ctrl+Enter" / ""; font:500 var(--type-meta) var(--ui) }
 @media (max-width:760px) {
   #fileTextBatch:has(#fileTextDetails[aria-expanded=true]) #fileTextAdd::after,
@@ -1105,11 +1147,16 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #fileTextExcerpts section { display:grid; grid-template-columns:minmax(0,1fr); border-block-start:1px solid var(--side-edge) }
 #fileTextExcerpts .excerpt-gap { margin:0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #fileTextExcerpts .excerpt-gap summary {
-  padding:6px var(--search-indent); cursor:pointer; user-select:none; list-style:none; color:var(--accent);
+  display:flex; align-items:center; gap:var(--search-indent);
+  padding:6px 0 6px var(--search-check); cursor:pointer; user-select:none; list-style:none; color:var(--accent);
 }
 #fileTextExcerpts .excerpt-gap summary:hover { background:var(--hover) }
-#fileTextExcerpts .excerpt-gap summary::before { content:"▸"; margin-inline-end:10px }
-#fileTextExcerpts .excerpt-gap[open] summary::before { content:"▾" }
+#fileTextExcerpts .excerpt-gap summary::before {
+  content:""; width:6px; height:6px; margin-inline-start:calc(var(--search-line) - 8px);
+  border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(-45deg);
+}
+#fileTextExcerpts .excerpt-gap[open] summary::before { transform:rotate(45deg) }
+#fileTextExcerpts .excerpt-gap summary::after { content:""; flex:1; border-top:1px dashed var(--side-edge) }
 #fileTextExcerpts .excerpt-gap pre { background:var(--field); max-height:12lh; overflow:auto }
 #fileTextExcerpts .excerpt-current-line { color:var(--secondary); font:500 var(--type-meta) var(--ui) }
 #fileTextDialog #fileTextExcerpts input[type=checkbox] { min-height:0; padding:0 }
@@ -1141,10 +1188,12 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
   #fileTextDialog[open] { padding-inline:12px; --search-indent:7px }
 }
 #fileTextResults code { font:400 var(--type-code) var(--mono) }
-:is(#tabSwitcher,#workspaceJumpList,#fileTextResults,#fileTextExcerpts,#sideSessionList,#projectChats,#draftsList,#memoryRows,#chat) { --match-bg:#d9b469; --match-ink:#272010 }
-:root[data-theme="light"] :is(#tabSwitcher,#workspaceJumpList,#fileTextResults,#fileTextExcerpts,#sideSessionList,#projectChats,#draftsList,#memoryRows,#chat) { --match-bg:#ffdf8d; --match-ink:#462f02 }
+:is(#tabSwitcher,#workspaceJumpList,#fileTextResults,#fileTextExcerpts,#sideSessionList,#projectChats,#draftsList,#memoryRows,#chat,#commandList) { --match-bg:#d9b469; --match-ink:#272010 }
+:root[data-theme="light"] :is(#tabSwitcher,#workspaceJumpList,#fileTextResults,#fileTextExcerpts,#sideSessionList,#projectChats,#draftsList,#memoryRows,#chat,#commandList) { --match-bg:#ffdf8d; --match-ink:#462f02 }
 :is(#tabSwitcher,#workspaceJumpList,#fileTextResults,#fileTextExcerpts,#sideSessionList,#projectChats,#draftsList,#memoryRows) mark { background:var(--match-bg); color:var(--match-ink); border-radius:2px; font-weight:600 }
-#fileTextResults mark[data-target], #fileTextExcerpts mark[aria-current] { outline:2px solid var(--text); outline-offset:1px }
+#fileTextResults mark[data-target], #fileTextExcerpts mark[aria-current] {
+  border-radius:0; font-weight:inherit; outline:none;
+}
 #fileTextResults mark:not([data-target]), #fileTextExcerpts mark:not([aria-current]) {
   text-decoration:underline 1px; text-underline-offset:2px;
 }
@@ -1199,11 +1248,9 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
   .side-search-filters { grid-template-columns:0.9fr 1.1fr }
   .side-search-filters label { grid-template-columns:minmax(0,1fr) }
 }
-#sideApplySearch {display:none}
 @container conversation-pane (max-width:230px) {
   .side-search {flex-wrap:wrap}
   .side-search input {flex-basis:100%}
-  #sideApplySearch {display:inline-block}
   .side-search-filters {max-height:34vh;overflow:auto}
   .side-search-filters label {grid-template-columns:minmax(0,1fr)}
 }
@@ -1228,9 +1275,13 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
   flex:1; min-width:0; min-height:30px; align-items:center; padding:3px 5px 3px 8px; color:var(--text); line-height:1.35;
 }
 #workspaceSidebar .side-session-list :is(.side-session-row,.side-scoped-row) .side-title { display:block; line-height:inherit }
+/* Reclaim idle spacing for the title without hiding the menu or read receipt. */
+#workspaceSidebar :is(.side-session-row,.side-scoped-row) > button:first-child:has(:is([data-status=failed],[data-status=stopped])) {
+  padding-inline:5px 1px; gap:3px;
+}
 #workspaceSidebar .side-session-list .title-words > span { display:inline; white-space:inherit }
 .side-session-list .archived-result { white-space:nowrap; font:500 var(--type-meta) var(--ui); color:var(--secondary) }
-.side-chat-meta { anchor-name:--chat-indicators; display:inline-flex; flex:none; align-items:center; gap:4px }
+.side-chat-meta { anchor-name:--chat-indicators; display:inline-flex; flex:none; align-items:center; gap:3px }
 .side-chat-meta time { display:none; color:var(--secondary); font:400 var(--type-meta) var(--ui); white-space:nowrap; font-variant-numeric:tabular-nums }
 @container conversation-pane (min-width:28rem) {
   .side-chat-meta time { display:inline; margin-inline-end:3px }
@@ -1492,6 +1543,13 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 .side-match-meta,.side-more-matches { grid-column:1 / -1 }
 .side-match-meta { display:flex; align-items:center; justify-content:flex-end; padding-inline-end:4px }
 @media (hover:hover) {
+  /* Title-only hits share the count column with actions, keeping keyboard and
+     pointer access without reserving an empty row for every result. */
+  .side-match-group:has(> .side-match-meta > .side-row-tools:only-child):not(.archived-match,:has(> button.side-match-total)) {
+    & .side-match-meta { grid-area:1 / 2; z-index:1; min-width:0 }
+    &:not(:hover,:focus-within,:has([aria-expanded=true])) .side-match-meta { pointer-events:none }
+    &:is(:hover,:focus-within,:has([aria-expanded=true])) .side-match-total:not(button) { visibility:hidden }
+  }
   /* Hidden pin and menu controls should not take a third of a search preview. */
   .side-match-meta:has(> .side-match) { position:relative; min-height:24px; padding-inline-end:0 }
   .side-match-group:not(:hover,:focus-within,:has(.side-row-tools [aria-expanded=true]))
@@ -1688,6 +1746,7 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #sideTree :is(.tree-change,.tree-folder-changes) .ui-icon { width:15px; height:15px; color:var(--accent) }
 #sideTree .tree-folder-changes span { display:flex; gap:3px; align-items:center }
 #sideTree .tree-change { gap:4px }
+#sideTree .tree-attached { flex:none; width:14px; height:14px; color:var(--secondary) }
 #treeFocusPath { color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere; max-height:3lh; overflow:auto }
 #treeFocusPath:empty, #sideFilesPane:not(:has(#sideTree button:focus-visible)) #treeFocusPath { display:none }
 #sideTree [data-change=Chat] .tree-change .ui-icon { color:var(--secondary) }
@@ -1744,7 +1803,12 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 .side-code-preview:has(#readerChanges [data-kind=staged]):has(#readerChanges [data-kind=unstaged]) {
   --gutter-width:calc(var(--number-gutter,4ch) + 8px);
 }
-.side-code-preview:focus-within { outline:2px solid var(--focus); outline-offset:1px }
+.side-code-preview:focus-within { outline:2px solid var(--focus); outline-offset:-2px }
+.side-code-preview:has(#readerChanges button) { padding-inline-end:11px }
+#readerOverview { position:absolute; inset:6px 3px 6px auto; width:7px; overflow:hidden; pointer-events:none }
+#readerOverview span { position:absolute; width:3px; min-height:3px; background:var(--accent) }
+#readerOverview span[data-kind="unstaged"] { right:0; background:light-dark(#a45300,#ffc16a) }
+#readerChanges:not(:empty) { left:3px }
 #sideLineNumbers { position:absolute; inset:0 auto 0 0; width:var(--gutter-width); margin:0; padding:8px 1ch 28px 0; overflow:hidden; border-right:1px solid var(--side-edge); color:color-mix(in srgb,var(--secondary) 84%,var(--field)); font:inherit; text-align:right; user-select:none; cursor:pointer }
 #sideLineNumbers:hover { background:var(--hover); color:var(--text) }
 #readerChanges { position:absolute; inset:0 auto 0 0; width:12px; overflow:clip; pointer-events:none; font:inherit }
@@ -2019,7 +2083,7 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #projectDiffPath, #projectDiffName { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font:600 var(--type-control) var(--ui) }
 #projectDiffPosition { color:var(--secondary); font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums }
 #projectDiffPane[data-split] #projectDiffPath { flex:0 1 auto; min-width:0 }
-#projectDiffPane[data-split] #projectDiffPosition { margin-inline:5px auto }
+#projectDiffPane[data-split] #projectDiffPosition { margin-inline:5px; flex:none }
 #projectDiffDivider:not([hidden]) {
   cursor:col-resize; touch-action:none; display:grid; place-items:center;
   background:linear-gradient(var(--side-edge),var(--side-edge)) center / 1px 100% no-repeat;
@@ -2282,12 +2346,13 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #diffJumpResults button { border:0; border-radius:0; border-bottom:1px solid var(--side-edge); width:100%; display:block; text-align:start; padding:6px 10px; white-space:normal; overflow-wrap:anywhere; background:transparent; color:var(--text) }
 #diffJumpResults button[aria-current] { background:var(--side-selected); box-shadow:inset 3px 0 var(--accent) }
 #diffJumpResults button:is(:hover,:focus-visible) { background:color-mix(in srgb,var(--accent) 15%,var(--field)) }
-#diffJumpResults button[data-attached] span { color:var(--accent) }
-#diffJumpResults code { display:block; margin-top:2px; font:400 var(--type-control)/1.35 var(--mono); white-space:pre; text-overflow:ellipsis; overflow:hidden; color:var(--secondary) }
+#diffJumpResults button[data-attached] > span { color:var(--accent) }
+#diffJumpResults code { display:block; tab-size:4; margin-top:2px; font:400 var(--type-code) var(--mono); white-space:pre; text-overflow:ellipsis; overflow:hidden; color:var(--secondary) }
 #diffJumpResults code[data-side="+"] { color:light-dark(#175938,#acf0be) }
 #diffJumpResults code[data-side="-"] { color:light-dark(#8a222c,#ffbbb9) }
 #diffJumpResults code > :is(mark,span):first-child { display:inline-block; min-width:4ch; text-align:end }
-#diffJumpResults code .jump-code { color:var(--secondary) }
+#diffJumpResults button code .jump-code { font:inherit; color:var(--text); white-space:inherit }
+#diffJumpResults button code .jump-code span { font:inherit }
 #diffJumpResults code .changed-word { color:var(--text); background:color-mix(in srgb,var(--accent) 25%,var(--surface)); text-decoration:underline }
 #diffJumpResults code[data-side="-"] .changed-word { background:color-mix(in srgb,var(--review-error) 20%,var(--surface)) }
 #diffJumpResults code mark { color:var(--on-accent); background:var(--accent); border-radius:2px }
@@ -2588,7 +2653,8 @@ body.compact-diff #workspaceSidebar { display:none }
 #treeActions .ui-icon { flex:none; width:16px; height:16px }
 #treeCommands button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #treeActions #treeCommands button[aria-expanded="true"]:not(:focus) { background:transparent }
-#treeCommands #treeMenu-paths { width:min(270px,calc(100vw - 28px)) }
+#treeCommands #treeMenu-paths { width:max-content }
+#treeCommands #treeMenu-paths button span { min-width:0 }
 #treeMenu-paths small { display:block; font:400 var(--type-meta) var(--mono); color:var(--secondary); white-space:normal; overflow-wrap:anywhere; text-align:start }
 #treeCommands button[aria-expanded="true"] { background:var(--side-selected); box-shadow:inset -2px 0 var(--accent) }
 #treeCommands[data-open-left] button[aria-expanded="true"] { box-shadow:inset 2px 0 var(--accent) }
@@ -2597,7 +2663,7 @@ body.compact-diff #workspaceSidebar { display:none }
 #treeActions #treeCommands button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
 #treeCommands button[data-command="delete"], #treeCommands button[data-command="delete"] .ui-icon { color:light-dark(#a6262b,#ffaaa0) }
 #treeActions #treeCommands:not(:has(button:enabled:hover)) button:focus, #treeActions #treeCommands button:enabled:hover { background:var(--side-selected) }
-#treeCommands button:is([data-command="attach"],[data-command="stageDiff"]) .ui-icon { color:var(--accent) }
+#treeCommands button:is([data-command="attach"],[data-command="stageDiff"],[data-command="newDiff"]) .ui-icon { color:var(--accent) }
 #treeCommands button[data-command="workDiff"] .ui-icon { color:light-dark(#88530a,#f0c67b) }
 @media (forced-colors:active) {
   #treeActions #treeCommands button:focus { outline:2px solid Highlight; outline-offset:-2px }
@@ -2673,16 +2739,16 @@ body.compact-diff #workspaceSidebar { display:none }
 #draftsDetail:empty, #draftsDialog:has(#draftsDetail:not(:empty)) #draftsScope { display:none }
 #draftsList { list-style:none; overflow:auto; min-height:0; margin:4px 0 0; padding:0; scroll-padding:6px }
 #draftsList li { border-top:1px solid var(--side-edge); display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center }
-#draftsList li[data-location]::before {
-  content:attr(data-location) / ""; grid-column:1/-1; padding:7px 8px; overflow-wrap:anywhere;
-  background:color-mix(in srgb,var(--text) 5%,var(--surface)); color:var(--secondary); font:600 var(--type-meta) var(--ui);
+#draftsList .draft-project {
+  display:inline-block; max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  vertical-align:text-bottom; margin-inline-start:.6em;
 }
-#draftsList li[data-location]:only-child::before { background:transparent; font-weight:400; padding:8px 8px 0 }
+#draftsList li:has(> .draft-attachments) > button:first-child { padding-bottom:2px }
 #draftsList .draft-pick-label { display:flex; gap:4px; align-items:center; font:500 var(--type-meta) var(--ui); padding:4px 8px; cursor:pointer }
 #draftsList .draft-pick-label input { width:1em; margin:0 }
 #draftsList li:has(.draft-pick:checked) { background:var(--side-selected) }
 #savePickedDrafts { align-self:start; background:var(--accent); color:var(--canvas); font-weight:600 }
-#draftsList .draft-storage { text-align:end; align-self:center; white-space:normal; overflow-wrap:anywhere }
+#draftsList .draft-storage { grid-column:1/-1; text-align:start; align-self:center; white-space:normal; overflow-wrap:anywhere }
 #draftsList .draft-attachments { grid-column:1/-1; margin:0 8px 8px; min-width:0; font:500 var(--type-meta) var(--ui); color:var(--accent) }
 #draftsList .draft-attachments summary { cursor:pointer; padding-block:3px; white-space:nowrap }
 #draftsList .draft-attachments summary > span { display:inline-flex; max-width:calc(100% - 2em); vertical-align:bottom }
@@ -2719,10 +2785,10 @@ body.compact-diff #workspaceSidebar { display:none }
 }
 #draftsList :is(small,time) { font:400 var(--type-meta) var(--ui); color:var(--secondary) }
 #draftsList time { font-variant-numeric:tabular-nums }
-#draftsList strong { font-weight:600 }
+#draftsList strong { grid-column:1/-1; font-weight:600 }
 #draftsList button.named-copy > strong { grid-column:1/-1; font:600 var(--type-body) var(--ui); color:var(--text); white-space:normal; overflow-wrap:anywhere }
 #draftsList button.named-copy > span { font-size:var(--type-meta); color:var(--secondary) }
-#draftsList button:has(> span) strong { font:500 var(--type-meta) var(--ui); color:var(--secondary); align-self:center }
+#draftsList button:has(> span) strong { white-space:normal; overflow-wrap:anywhere; font:600 var(--type-control) var(--ui); color:var(--text); align-self:center }
 #draftsList .draft-tab { color:var(--accent); margin-right:6px; font:600 var(--type-meta) var(--ui) }
 #draftsList .draft-files { grid-column:1/-1; white-space:normal; overflow-wrap:anywhere }
 #draftsList .draft-files mark { background:var(--side-selected); color:var(--text); text-decoration:underline; text-underline-offset:2px }
@@ -2751,7 +2817,21 @@ body.compact-diff #workspaceSidebar { display:none }
 }
 #projectSearchDetail { --project-top:calc(var(--detail-height,0px) + var(--query-height,0px)) }
 #projectSearchDetail :is(input,button,select,summary) { scroll-margin-block-start:calc(var(--project-top) + 8px) }
-#projectSearchSummary:not([hidden]) {display:flex;gap:4px;padding:3px 0}
+#projectSearchSummary:not([hidden]):has(button:not([hidden])) {display:flex;gap:4px;padding:3px 0}
+#projectFiltersDone { display:none }
+@container conversation-pane (max-width:320px) {
+  #workspaceSidebar #projectSearchFilters {
+    position:fixed; z-index:12; top:12px; left:clamp(8px,var(--side-width),calc(100vw - 21rem));
+    width:min(20rem,calc(100vw - 16px)); max-height:calc(100dvh - 24px); overflow:auto;
+    padding:12px; box-sizing:border-box; background:var(--surface);
+    border:1px solid var(--side-edge); border-radius:8px; box-shadow:0 6px 20px #0002;
+  }
+  #workspaceSidebar #projectFiltersDone {
+    display:block; margin:9px 0 0 auto; padding:5px 8px; background:var(--accent); color:var(--on-accent)
+  }
+  #projectSearchLocation label { display:block; padding:0 }
+  #projectSearchFilters :is(input,button,select) { scroll-margin-block-start:5px }
+}
 #projectSearchFilters :is(label,select) { font:400 var(--type-meta) var(--ui) }
 #projectSearchFilters label[for] { color:var(--secondary); width:100%; margin-top:4px }
 #projectSearchFilters label:has(+ select[hidden]) { display:none }
@@ -2878,6 +2958,13 @@ body.compact-diff #workspaceSidebar { display:none }
 #workspaceRulePreview p { margin-block:.4rem }
 #workspaceFilterDialog #duplicateFilter { white-space:normal; overflow-wrap:anywhere; text-align:left; color:var(--accent) }
 
+#reviewFailures:not(:empty) { display:block; font-weight:600; color:var(--review-error) }
+#sideReviewNext .short-review { display:none }
+@container conversation-pane (max-width:15rem) {
+  #sideReviewNext .short-review { display:inline }
+  #sideReviewNext :is(.ui-icon:first-child,span:not(.short-review)) { display:none }
+  #workspaceSidebar .attention-controls #skipReview { padding-inline:4px }
+}
 #reviewSubject { flex:1 0 100%; min-width:0; color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
 @media (min-height:510px) {
   #sideHierarchy:has(#reviewSubject:not([hidden])) { scroll-padding-top:var(--review-actions-height) }
@@ -2886,12 +2973,20 @@ body.compact-diff #workspaceSidebar { display:none }
   }
 }
 #reviewSubject strong { color:var(--text); font-weight:600 }
+#reviewSubject:has(#reviewFailures:not(:empty)) {
+  display:block;
+  & > span:first-child { display:none }
+  & strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+}
 #workspaceSidebar .attention-controls:has(#skipReview:not([hidden])) #sideReviewNext { flex:1 1 auto }
 #sideAttentionRows .attention-title .side-status-icon { width:15px; height:15px }
 #workspaceSidebar #sideIncludeArchived, #workspaceSidebar #sideCheckArchive { display:block; width:100%; text-align:start; padding:5px 8px }
 #workspaceSidebar #sideIncludeArchived { background:var(--side-selected); color:var(--accent); font-weight:600 }
 #workspaceSidebar #sideIncludeArchived:hover { background:var(--hover) }
-#workspaceSidebar #sideFiltersDone { color:var(--accent); margin-inline-start:auto }
+#workspaceSidebar #sideFiltersDone { background:var(--accent); color:var(--on-accent); margin-inline-start:auto; padding:5px 8px }
+#sideMatchRules .word-rule-heading { flex-basis:100%; margin-top:3px; font-weight:600 }
+#sideMatchRules:not(:has(.field-rule:not([hidden]))) .word-rule-heading { display:none }
+.search-filter-actions { padding-top:6px; border-top:1px solid var(--side-edge) }
 @media (min-width:680px) and (max-height:680px) {
   #workspaceSidebar #sideSearchOptions {
     position:fixed; z-index:12; left:min(var(--side-width),calc(100vw - 21rem)); top:12px;

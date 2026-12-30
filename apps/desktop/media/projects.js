@@ -7,10 +7,23 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   const undoFolder = by("undoProjectFolder"), folderStatus = by("projectFolderStatus");
   const search = by("projectChatSearch");
   const filterToggle=by("projectFilterToggle"), filters=by("projectSearchFilters");
-  filterToggle.onclick=()=>{
-    filters.hidden=!filters.hidden;
-    filterToggle.setAttribute("aria-expanded",String(!filters.hidden));
-  };
+  function showFilters(show) {
+    filters.hidden=!show;
+    filterToggle.setAttribute("aria-expanded",String(show));
+  }
+  filterToggle.onclick=()=>showFilters(filters.hidden);
+  by("projectFiltersDone").onclick=()=>{showFilters(false);filterToggle.focus();};
+  detail.addEventListener("keydown",event=>{
+    if (event.key!=="Escape" || filters.hidden || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    showFilters(false);
+    filterToggle.focus();
+  });
+  document.addEventListener("pointerdown",event=>{
+    if (!filters.hidden && getComputedStyle(filters).position==="fixed" &&
+        !filters.contains(event.target) && !filterToggle.contains(event.target)) showFilters(false);
+  });
   const sort=by("projectResultOrder");
   const numberQuery=()=>/\d$/u.test(search.value.trim()) && !whole.checked && !words.checked;
   sort.onchange=()=>search.oninput();
@@ -57,6 +70,10 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   detailSize.observe(search.parentElement);
   const resultGroups=new Map();
   const summary=by("projectSearchSummary"), editSearch=by("projectEditSearch"), returnExcerpt=by("projectReturnExcerpt");
+  // The query bar sticks in compact layouts. Offer a shortcut only if it actually leaves view.
+  new IntersectionObserver(([entry])=>{
+    editSearch.hidden=entry.isIntersecting;
+  },{root:pane}).observe(search);
   let previousExcerpt;
   chats.addEventListener("focusin",event=>{
     const row=event.target.closest("[data-key]");
@@ -418,9 +435,10 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
         const actions=activeSearch ? null : actionsButton({...chat,projectId:owner},"project");
         if (query) resultGroups.set(groupKey,{item:button.parentElement,tools:actions,count:chat.snippet.occurrences || 1,
           hasExcerpt:chat.index!==undefined,titleHit:chat.index===undefined,extra:0});
-        if (chat.folder !== sharedFolder || chat.treeId) {
+        const showFolder=chat.folder!==sharedFolder || chat.treeId;
+        if (showFolder || chat.snippet) {
           const folder = document.createElement("small");
-          folder.textContent = locationLabel(chat);
+          folder.textContent = [chat.snippet && kind,showFolder && locationLabel(chat)].filter(Boolean).join(" · ");
           button.append(folder);
         }
         showSidebarPin(button,chat.pinned);
@@ -433,7 +451,6 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
         if (chat.snippet) {
           if (chat.index === undefined) {
             button.firstChild.replaceChildren();
-            button.firstChild.append(kind+" · ");
             button.firstChild.classList.add("project-title-hit");
             navigation.matchText(button.firstChild,chat.snippet,options);
           }
@@ -441,7 +458,6 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
             const snippet = document.createElement("span");
             snippet.className = "project-snippet";
             button.dataset.excerpt="1";
-            snippet.append(kind+(chat.snippet.exchange ? "" : " · "));
             if (chat.snippet.occurrences) snippet.append(chat.snippet.occurrences+" matches · ");
             navigation.matchText(snippet,chat.snippet,options);
             button.append(snippet);
@@ -705,8 +721,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     shared.textContent=common ? parentFolder : "";
     shared.title=parentFolder;
     const primaryParent=by("projectPrimaryParent");
-    primaryParent.textContent=common ? "" : parentFolder;
-    primaryParent.hidden=!!common;
+    primaryParent.textContent=primary.value;
     primaryParent.title=primary.value;
     primary.title=primary.value;
     for (const label of choices.querySelectorAll("label")) label.remove();
@@ -720,8 +735,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
       const name=document.createElement("strong"), parent=document.createElement("small");
       name.textContent=folderName(path);
       parent.className="scope-parent";
-      parent.textContent=common ? "" : parentPath(path);
-      parent.hidden=!!common;
+      parent.textContent=path;
       input.setAttribute("aria-description",path);
       label.append(input,name,parent);
       choices.append(label);
@@ -739,7 +753,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
     by("projectScopePreview").textContent="Write · "+folderLabel(primary.value,availableFolders)+"   /   Read · "+(reads.map(path=>folderLabel(path,availableFolders)).join(", ") || "None");
     by("projectScopePreview").hidden=!count;
     by("projectScopeCount").textContent=count ? count+" read folder"+(count===1 ? "" : "s")+" selected" :
-      "Select at least one additional folder to read.";
+      "Choose at least one folder.";
     by("startMultiChat").disabled=!primary.value || !count;
   };
   primary.onchange=showReadFolders;
@@ -781,6 +795,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   function closeDetail(restoreFocus=false) {
     if (detail.hidden) return;
     const id=detail.dataset.projectId;
+    showFilters(false);
     detail.hidden=true;
     delete detail.dataset.projectId;
     visible=false;

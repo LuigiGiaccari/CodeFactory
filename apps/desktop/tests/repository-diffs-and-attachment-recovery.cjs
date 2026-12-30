@@ -122,7 +122,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.ok(await action("Rename…").evaluate(row=>row===document.activeElement));
     await page.keyboard.press("ArrowUp");
     assert.ok(await action("Copy").evaluate(row=>row===document.activeElement));
-    const paths=action("Copy path"), create=action("New");
+    const paths=action("Copy path"), create=action("New in "+path.basename(primary));
     await paths.press("ArrowRight");
     assert.equal(await paths.getAttribute("aria-expanded"),"true");
     assert.ok(await paths.evaluate(row=>{
@@ -134,6 +134,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.ok(await action("Copy relative path").evaluate(row=>row===document.activeElement));
     await page.keyboard.press("ArrowUp");
     assert.ok(await action("Copy full path").evaluate(row=>row===document.activeElement));
+    assert.equal(await action("Copy full path").locator("small").textContent(),path.join(primary,"count.txt"));
     await page.keyboard.press("ArrowLeft");
     assert.equal(await paths.getAttribute("aria-expanded"),"false");
     assert.ok(await paths.evaluate(row=>row===document.activeElement));
@@ -356,6 +357,9 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await position.click();
     assert.equal(await choices.count(),2);
     assert.match(await choices.first().innerText(),/Lines? \d+.*\n− 2\s+Reading 2\n\+ 2\s+High tide at the quay/);
+    assert.ok(await choices.first().locator(".jump-code").first().evaluate(code=>
+      getComputedStyle(code).fontFamily===getComputedStyle(document.querySelector("#projectDiffReview code")).fontFamily),
+      "Jump previews inherit the diff editor's code font");
     await jumpQuery.fill("Reading 2");
     assert.equal(await choices.first().locator("mark").first().innerText(),"Reading 2");
     await jumpQuery.fill("no such tide");

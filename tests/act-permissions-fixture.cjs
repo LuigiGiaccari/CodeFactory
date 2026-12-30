@@ -3,7 +3,6 @@ const assert = require("node:assert/strict");
 async function verify(frame, resume) {
   const dialog = frame.locator("#actPermissionsDialog");
   const scope = dialog.getByLabel("Apply to");
-  const full = dialog.getByLabel("Full Automatic");
   const read = dialog.locator("#permissionRead");
   const web = dialog.locator("#permissionWeb");
   const trigger = state => frame.getByRole("button", {name:"Permissions · " + state, exact:true});
@@ -37,7 +36,9 @@ async function verify(frame, resume) {
   assert.equal(await web.isChecked(), false);
   await web.check();
   const segmented = await read.getAttribute("type") === "radio";
+  const full = dialog.getByLabel(segmented ? "Allow every action" : "Full Automatic",{exact:true});
   if (segmented) {
+    assert.equal(await dialog.locator("#permissionCount").innerText(),"Custom · 2 automatic · 4 ask");
     assert.equal(await dialog.getByRole("radiogroup").count(),6);
     assert.ok(await dialog.getByRole("radiogroup",{name:"Search the web"}).getByRole("radio",{name:"Auto"}).isChecked());
     assert.equal(await full.evaluate(input=>input.indeterminate),false);

@@ -89,7 +89,7 @@ function modelPicker(by, post, onSelect, desktop) {
     by("sampleStatus").textContent=invalid.length?invalid.join(" and ")+" tokens must be whole numbers from 0 to 1,000,000,000.":
       active && !sample ? "Enter the "+(input.value ? "sample reply" : "input")+" length to estimate the sample cost." :
       "Enter both lengths to estimate standard rates without cache charges.";
-    if (active) by("modelLimitHeading").textContent+=" · Sample "+(input.value||"—")+" in · "+(output.value||"—")+" out"+(invalid.length?" · Check values":"");
+    by("modelSampleHeading").textContent=active ? "Sample cost · "+(input.value||"—")+" in · "+(output.value||"—")+" out"+(invalid.length?" · Check values":"") : "Sample cost";
     by("resetSample").hidden=imageChoices || !active;
     by("modelSampleFilter").hidden=!sample && !sampleOnly;
     by("modelSampleFilter").textContent=sample?"Fits sample":"Fits sample (paused)";
@@ -214,8 +214,8 @@ function modelPicker(by, post, onSelect, desktop) {
       return;
     }
     const limits=document.createElement("details"), summary=document.createElement("summary");
-    summary.textContent=label+" · Limits unavailable";
-    limits.append(summary,capacitySummary(model));
+    summary.textContent=label;
+    limits.append(summary,"Limits unavailable · "+capacitySummary(model));
     detail.replaceChildren(limits);
   }
   function previewCapacity() {
@@ -239,7 +239,7 @@ function modelPicker(by, post, onSelect, desktop) {
     const limit = inputLimit(model);
     const capacity = span("model-capacity", "");
     capacity.dataset.unknown = String(limit === null);
-    const amount = span("model-limit", limit === null ? "Limit unknown" : limit.toLocaleString());
+    const amount = span("model-limit", limit === null ? "? Unknown" : limit.toLocaleString());
     if (limit !== null) amount.append(span("model-unit", " tokens"));
     capacity.append(amount);
     const details=capacitySummary(model);
@@ -599,7 +599,7 @@ function modelPicker(by, post, onSelect, desktop) {
   if (desktop && by("sampleInput")) {
     by("resetSample").onclick=()=>{
       by("sampleInput").value=by("sampleOutput").value="";
-      sampleOnly=false;updateFilters();render();by("modelLimitHeading").focus();
+      sampleOnly=false;updateFilters();render();by("modelSampleHeading").focus();
     };
     by("sampleInput").oninput=by("sampleOutput").oninput=()=>render();
     by("modelKeys").textContent="Tab to a model for limits · ↑ ↓ browse · Enter selects · Esc closes";
@@ -703,7 +703,7 @@ function modelPicker(by, post, onSelect, desktop) {
     fitFilter.hidden = draftEstimate.hidden = !draft;
     if (replyEstimate) by("replyEstimateLabel").hidden=!draft;
     replyWarning();
-    draftEstimate.textContent = draft ? "Estimated input for this draft: " + draft.tokens.toLocaleString() + " tokens" : "";
+    draftEstimate.textContent = draft ? (desktop ? "This draft · ~" : "Estimated input for this draft: ") + draft.tokens.toLocaleString() + " tokens" : "";
     if (!draft && fitsOnly) {
       fitsOnly = false;
       updateFilters();

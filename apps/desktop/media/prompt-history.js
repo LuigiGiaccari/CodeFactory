@@ -51,7 +51,8 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
   function expandPreview(show) {
     if (show) listOffset=list.scrollTop;
     dialog.classList.toggle("expanded-preview",show);
-    expand.textContent=show ? "Back to results" : "Expand preview";
+    expand.title=show ? "Collapse preview and return to results" : "Expand preview";
+    expand.setAttribute("aria-label",expand.title);
     expand.setAttribute("aria-expanded",String(show));
     if (show) preview.focus();
     else list.scrollTop=listOffset;
@@ -372,8 +373,8 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
       showHit(0);
     }
     copy.disabled=quoteBoth.disabled=quoteExchange.disabled=false;
-    quoteBoth.textContent=message.truncated ? "Quote exchange preview" : "Quote exchange";
-    quoteExchange.textContent=message.truncated ? "Quote preview" : "Quote reply";
+    quoteBoth.querySelector("span").textContent=message.truncated ? "Quote both (preview)" : "Quote both";
+    quoteExchange.querySelector("span").textContent=message.truncated ? "Quote preview" : "Quote reply";
     function insertQuote(text,both=false) {
       if (!text?.trim() || !Number.isSafeInteger(message.replyIndex)) return;
       remember();

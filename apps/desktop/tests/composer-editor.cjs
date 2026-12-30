@@ -12,7 +12,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
   await starters.waitFor();
   assert.ok(await starters.evaluate(node=>node.getBoundingClientRect().top>=document.getElementById("composer").getBoundingClientRect().bottom));
   assert.equal(await page.locator("#starterHeading > strong").textContent(),"What should we work on?");
-  assert.equal(await page.locator("#composer > #suggestionRow").count(),1);
+  assert.equal(await page.locator("#starter > #suggestionRow").count(),1);
   assert.equal(await starters.locator("button svg[aria-hidden=true]").count(),3);
   assert.ok(await starters.locator("button").evaluateAll(buttons=>buttons.every(button=>
     button.offsetHeight===buttons[0].offsetHeight && button.offsetHeight>=32 &&
@@ -157,11 +157,14 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.match(await page.locator("#modelKeys").textContent(),/Tab to a model for limits/);
     await page.locator("#modelLimitHeading").click();
     const sampleInput=page.locator("#sampleInput");
+    assert.ok(await sampleInput.isHidden());
+    await page.locator("#modelSampleHeading").click();
     assert.equal(await sampleInput.inputValue(),"");
     assert.match(await sampleInput.getAttribute("placeholder"),/^e\.g\./);
     await sampleInput.fill("0");
     assert.match(await page.locator("#sampleStatus").innerText(),/Enter the sample reply length/);
     await sampleInput.fill("");
+    await page.locator("#modelSampleHeading").click();
     await page.locator("#modelLimitHeading").click();
     const choice = choices.locator(".model-choice");
     const capacityDescription=await choice.getAttribute("aria-description");
@@ -182,9 +185,10 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await page.locator("#modelSearch").focus();
     assert.equal(await capacityDetail.textContent(),expectedDetail,"The capacity stays attributed after focus leaves the model");
     await choice.focus();
-    assert.match(await page.locator("#modelDraftEstimate").innerText(),/Estimated input for this draft: .+ tokens/);
+    assert.match(await page.locator("#modelDraftEstimate").innerText(),/This draft · ~.+ tokens/);
     await page.getByRole("button",{name:"Clear filters",exact:true}).click();
-    await page.locator('[data-model="sample"] .model-limit').filter({hasText:"Limit unknown"}).waitFor();
+    await page.locator('[data-model="sample"] .model-limit').filter({hasText:"? Unknown"}).waitFor();
+    assert.ok(await page.locator("#modelDraftEstimate").evaluate(node=>node.getBoundingClientRect().bottom<=document.querySelector("#modelColumns").getBoundingClientRect().top));
     await page.locator('[data-model="unpriced"] .model-fit').filter({hasText:"Draft too large"}).waitFor();
     const priced = page.locator('[data-model="sample"] .model-choice');
     const free=page.locator('[data-model="quick-edit"]');
@@ -269,8 +273,14 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await page.locator("#promptReplaceAll").innerText(),"No changes");
     assert.ok(await page.locator("#promptReplaceAll").isDisabled());
     await page.locator("#promptReplacement").fill("");
-    assert.equal(await page.locator("#promptReplace").textContent(),"Delete match");
-    assert.equal(await page.locator("#promptPreview").textContent(),"Preview deletion");
+    await page.locator("#promptQuery").fill("absent");
+    assert.equal(await page.locator("#promptPreview").textContent(),"Preview 0 deletions");
+    assert.ok(await page.locator("#promptPreview").isDisabled());
+    await page.locator("#promptQuery").fill("report");
+    assert.equal(await page.locator("#promptPreview").textContent(),"Preview 1 deletion");
+    await page.locator("#promptQuery").fill("port");
+    assert.equal(await page.locator("#promptReplace").textContent(),"Delete one");
+    assert.equal(await page.locator("#promptPreview").textContent(),"Preview 2 deletions");
     assert.equal(await page.locator("#promptReplaceAll").textContent(),"Delete all (2)");
     await page.locator("#promptPreview").click();
     assert.ok(await page.locator("#promptReplaceAll").isVisible());

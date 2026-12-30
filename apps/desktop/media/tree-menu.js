@@ -69,6 +69,10 @@ function createTreeMenu(by) {
     const submenu = commands.querySelector(":popover-open");
     if (!submenu) return;
     const rect = submenu.previousElementSibling.getBoundingClientRect();
+    if (submenu.id==="treeMenu-paths") {
+      const room=left ? rect.left : innerWidth-rect.right;
+      submenu.style.maxWidth=Math.min(innerWidth-gap*2,Math.max(240,room-gap))+"px";
+    }
     const w = submenu.offsetWidth, h = submenu.offsetHeight;
     const x = left ? rect.left-w : rect.right;
     // At very narrow widths overlap the menu, keeping the parent item visible.
@@ -85,7 +89,7 @@ function createTreeMenu(by) {
     const items = [];
     if (kinds.includes("staged")) items.push(["stageDiff","Staged diff","staged"]);
     if (kinds.includes("unstaged")) items.push(["workDiff","Unstaged diff","rename"]);
-    if (kinds.includes("untracked")) items.push(["newDiff","View untracked file diff","new-file"]);
+    if (kinds.includes("untracked")) items.push(["newDiff","View untracked file diff","untracked"]);
     return items;
   }
   function open(source,path,directory,groups,run,changes) {
@@ -118,7 +122,9 @@ function createTreeMenu(by) {
           button.setAttribute("aria-label",label);
           caption.textContent=command==="relative" ? "Relative" : "Full";
           const path=document.createElement("small");
-          path.textContent=sample.length>24 ? sample.slice(0,5)+"…"+sample.slice(-18) : sample;
+          // Let the browser wrap at folder boundaries while retaining the
+          // literal path for copying and for the focused command's description.
+          for (const part of sample.split(/(?<=[\\/])/)) path.append(part,document.createElement("wbr"));
           path.title=sample;
           button.setAttribute("aria-description",sample);
           caption.append(path);

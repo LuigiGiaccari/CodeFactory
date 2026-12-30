@@ -69,6 +69,9 @@ async function verify({app,page,root,calls,waitIdle}) {
   await page.locator("#attachment .attachment-tokens:visible").nth(3).waitFor();
   const share=page.locator("#attachment .file-share");
   await share.waitFor();
+  assert.equal(await page.locator("#attachment .file-scale").count(),4);
+  assert.ok(await page.locator("#draftFileOthers").isHidden());
+  assert.ok(await page.locator("#draftFileNames").isHidden());
   const costs=await page.locator("#attachment .attachment-tokens").evaluateAll(parts=>
     parts.map(part=>Number(part.lastChild.textContent.replace(/\D/g,""))));
   const total=costs.reduce((sum,value)=>sum+value,0);

@@ -653,19 +653,28 @@ function gitReviewControls(by,post,appendFinding,desktop) {
           const checked=totals.included+totals.partial+totals.deferred;
           const hidden=directory.filter(row=>row.label.hidden);
           const hiddenChecked=hidden.filter(row=>row.input.checked).length;
-          const summary=[directory.length>group.length && group.length+" here",
-            hiddenChecked && hiddenChecked+" selected outside filter",
-            (directory.length>group.length ? "Folder · " : "")+checked+" of "+directory.length+" selected",
-            totals.included+" ready",totals.partial && totals.partial+" partial",
-            totals.deferred && totals.deferred+" deferred"].filter(Boolean).join(" · ");
+          // A folder may recur in a later stage group. Totals include those
+          // direct entries and filtered rows, never descendants.
+          const split=directory.length>group.length;
+          const summary=[hiddenChecked && hiddenChecked+" selected outside filter",
+            checked+" of "+directory.length+" selected"+(split ? " in folder" : ""),
+            totals.included!==checked && totals.included+" ready",
+            totals.partial && totals.partial+" partial"].filter(Boolean).join(" · ");
           // A separate heading can stick to the list without turning a click
           // on folder totals into a click on the first patch's checkbox.
           const heading=head.heading??=document.createElement("div");
           heading.className="git-directory";
           const name=document.createElement("strong"), counts=document.createElement("span");
-          name.textContent=(head.directory || "Repository root")+(common ? " · "+head.kind.textContent : "");
+          name.textContent=[head.directory || "Repository root",common && head.kind.textContent,
+            split && group.length+" shown"].filter(Boolean).join(" · ");
           counts.textContent=summary;
-          const label=name.textContent+" · "+summary;
+          if (totals.deferred) {
+            const deferred=document.createElement("b");
+            deferred.className="git-deferred";
+            deferred.textContent=totals.deferred+" deferred";
+            counts.append(" · ",deferred);
+          }
+          const label=name.textContent+" · "+summary+(totals.deferred ? " · "+totals.deferred+" deferred" : "");
           heading.title=label;
           heading.replaceChildren(name,counts);
           head.label.before(heading);
@@ -2206,14 +2215,12 @@ function inferenceHistory(by,desktop) {
         bar.removeAttribute("aria-description");
       }
     }
-    // Keep one live control when rebuilding the table, including an out-of-filter pin.
-    if (desktop && pin.parentElement && pin.parentElement!==by("callNavigation")) by("compareSuccess").before(pin);
+    // The pin stays in call navigation, independent of the comparison layout.
     comparison.replaceChildren();
     comparison.hidden=!baseline || !call;
     if (comparison.hidden) return;
     if (baseline.index===call.index) {
       comparison.textContent="Call #"+baseline.index+" pinned. Choose another call to compare.";
-      if (desktop) comparison.append(" ",pin);
       return;
     }
     const rows=[], complete=[], unreported=[];
@@ -2275,7 +2282,7 @@ function inferenceHistory(by,desktop) {
       const strip=document.createElement("div");
       strip.className="call-actions";
       strip.append(toggleFold(),"Pinned #"+baseline.index+" → #"+call.index+" · Tokens "+
-        delta(numericTokens(baseline),numericTokens(call)),pin);
+        delta(numericTokens(baseline),numericTokens(call)));
       comparison.append(strip);
       return;
     }
@@ -2385,8 +2392,7 @@ function inferenceHistory(by,desktop) {
         missing.onclick=()=>{showMissing=!showMissing;compare(call);by("unreportedTokens").focus();};
         comparison.append(missing);
       }
-      comparison.firstElementChild.replaceChildren(toggleFold());
-      comparison.children[1].append(pin);
+      comparison.prepend(toggleFold());
       const copies=document.createElement("details"), title=document.createElement("summary");
       title.textContent="Copy";
       copies.append(title,copy,all);
@@ -2735,6 +2741,13 @@ function inferenceHistory(by,desktop) {
           const marker=document.createElement("i");
           marker.className="missing";
           button.append(marker);
+        }
+        if (desktop && call.status==="failed") {
+          // A flexible spacer tracks the real stack, including minimum-height token segments.
+          const leader=document.createElement("span");
+          leader.className="failure-leader";
+          leader.setAttribute("aria-hidden","true");
+          button.prepend(leader);
         }
       }
       button.onclick=()=>{clearLookup();select(call);};
@@ -3279,7 +3292,7 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
     by("exportCallScope").textContent=scope;
     const count=history.matchingCalls() ?? cost?.calls ?? 0;
     const {kind,index,pinned,pair,unavailable}=exportRows();
-    by("matchingCallCount").textContent=" ("+count.toLocaleString()+")";
+    by("matchingCallCount").textContent=kind==="matching" ? "" : " ("+count.toLocaleString()+")";
     by("singleCallName").textContent="Current call"+(index ? " #"+index+" (1)" : "");
     by("comparedCallName").textContent="Compared calls"+(pair ? " (2) #"+pinned+" and #"+index :
       !pinned ? " · Pin a call first" : " · Select a different call");
@@ -3304,15 +3317,11 @@ function requestUsage(by,post,history,displayedEstimate,desktop) {
       return row;
     }));
     by("markedCallName").textContent="Marked calls · "+marked.length+(hidden ? " ("+hidden+" outside filter)" : "");
-    const n=kind==="single" ? 1 : kind==="compared" ? 2 : kind==="marked" ? marked.length : count;
-    const rows=n.toLocaleString()+(n===1 ? " row" : " rows");
     by("exportCallRows").textContent=unavailable ? "Selection changed. Choose which rows to save." :
-      rows+" · "+(kind==="marked" ? "#"+marked.slice(0,8).join(", #")+(marked.length>8 ? "…" : "") :
-        kind==="single" ? history.exportLabel(false) : kind==="compared" ?
-        history.exportLabel(true)+" → "+history.exportLabel(false) : ["All matching pages",
-          by("inferenceModel").value && by("inferenceModel").selectedOptions?.[0]?.textContent,
-          failures && "Failed only",by("inferenceOrder").value && by("inferenceOrder").selectedOptions?.[0]?.textContent
-        ].filter(Boolean).join(" · "));
+      kind==="marked" ? "Export "+marked.length+" marked "+(marked.length===1 ? "call" : "calls")+" · #"+marked.slice(0,8).join(", #")+(marked.length>8 ? "…" : "") :
+      kind==="single" ? "Export current call "+history.exportLabel(false) :
+      kind==="compared" ? "Export both calls · "+history.exportLabel(true)+" → "+history.exportLabel(false) :
+      count===1 ? "Export the one matching call." : "Export all "+count.toLocaleString()+" matches, including calls outside this view.";
     for (const [id,label] of [["exportCallsCsv","CSV"],["exportCallsMarkdown","Markdown"]]) {
       const action=by(id);
       action.disabled=!!unavailable;

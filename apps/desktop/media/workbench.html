@@ -10,7 +10,7 @@
     </div>
     <div class="conversation-title-row">
       <h1><button id="conversationTitle" type="button" aria-description="Rename conversation" aria-haspopup="dialog" aria-controls="renameChatDialog" disabled>New conversation</button></h1>
-      <button id="newConversationTab" type="button" aria-label="New conversation tab" title="New conversation tab"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button>
+      <button id="newConversationTab" type="button" aria-label="New conversation tab" title="New chat tab"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button>
       <button id="jobMonitorToggle" type="button" aria-controls="jobMonitorPanel" aria-expanded="false" title="Background jobs" hidden></button>
     </div>
     <nav id="restartLinks" aria-label="Related conversations" hidden>
@@ -23,6 +23,7 @@
     <span>Actions</span><span class="disclosure-arrow" aria-hidden="true"></span>
   </button>
   <div id="conversationActionsMenu" class="workbench-menu" popover="auto" role="group" aria-label="Conversation actions">
+    <strong id="conversationMenuTitle"></strong>
     <div class="conversation-reference"><span id="copyIdStatus" role="status">Conversation ID</span><code id="conversationRef" hidden></code>
       <button id="copyConversationId" type="button" aria-label="Copy full conversation ID" title="Copy full conversation ID"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-copy"/></svg></button></div>
     <button id="findInConversation" type="button" aria-controls="transcriptFind" aria-keyshortcuts="Control+F"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>Find in conversation<kbd aria-hidden="true">Ctrl+F</kbd></button>
@@ -90,6 +91,7 @@
   </div>
   <div class="tab-search-line">
     <input id="tabQuery" type="search" role="combobox" aria-label="Search open and recently closed tabs" aria-expanded="true" aria-controls="tabChoices" aria-autocomplete="list" placeholder="Search by title, project, folder, worktree or status" autocomplete="off" autofocus>
+    <button type="button" id="findTabDrafts" hidden></button>
     <button id="tabFilterToggle" type="button" aria-expanded="false" aria-controls="tabFilters">Filters</button>
   </div>
   <div class="tab-close-tools" id="tabFilters" hidden>
@@ -106,7 +108,6 @@
     <details><summary id="tabFolderShort"></summary><div id="tabChoicePath"></div></details>
     <button id="copyTabFolder" type="button" aria-label="Copy full folder path" title="Copy full folder path"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-copy"/></svg><span role="status">Copy path</span></button>
   </div>
-  <button type="button" id="findTabDrafts" hidden></button>
   <div id="tabEmpty" hidden><span role="status">No matching tabs.</span>
     <button id="clearTabQuery" type="button" hidden>Clear search</button>
   </div>
@@ -353,8 +354,8 @@
         <button type="button" id="findCall" hidden>Go</button>
         <button type="button" id="findAndPinCall" hidden>Go and pin</button>
         <button type="button" id="cancelCallEdit" title="Restore the selected call number (Esc)" hidden>Cancel edit</button>
-        <button type="button" id="pinCall" title="Pin this call as a baseline for comparison">Pin call</button>
         <button type="button" id="compareSuccess" hidden>Compare with next success</button>
+        <button type="button" id="pinCall" title="Pin this call as a baseline for comparison">Pin call</button>
         <button type="button" id="markForExport" hidden>Mark for export</button>
         <span id="exportMarksCount" hidden></span>
         <span role="status" id="callNotice"></span>
@@ -643,9 +644,10 @@
           <button id="attachSelection" type="button">Choose file and lines…</button>
           <button id="attachHighlighted" aria-describedby="attachHighlightDetail" type="button" disabled>Attach highlighted lines</button>
           <small id="attachHighlightDetail">Select lines in a file first.</small>
-          <button id="attachImage" type="button">Attach image</button>
+          <button id="attachImage" type="button" aria-describedby="attachImageHint">Attach image</button>
+          <small id="attachImageHint">Or paste with <kbd>Ctrl+V</kbd></small>
           <button id="editorContext" type="button" hidden>Diagnostics and symbols</button>
-          <small>Drop files onto the message or paste a screenshot with Ctrl+V.</small>
+          <small>Drop files onto the message.</small>
         </div>
         <div class="composer-settings">
           <div class="composer-options" role="group" aria-label="Mode, permissions and model">
@@ -682,7 +684,7 @@
         <button id="improve" type="button" aria-haspopup="dialog" aria-controls="rewriteDialog" title="Improve spelling, grammar and Markdown" disabled>
           <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-wand"/></svg><span class="action-label">Improve prompt</span>
         </button>
-        <button id="writingTools" type="button" popovertarget="writingMenu" aria-label="Options" title="Options"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-rename"/></svg><span class="toolbar-label">Options</span><small id="detailBadge" hidden></small><span class="disclosure-arrow" aria-hidden="true"></span></button>
+        <button id="writingTools" type="button" popovertarget="writingMenu" aria-label="Options" title="Options"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-settings"/></svg><span class="toolbar-label">Options</span><small id="detailBadge" hidden></small><span class="disclosure-arrow" aria-hidden="true"></span></button>
         <div id="writingMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="writingTools">
           <button type="button" id="customizations" aria-haspopup="dialog" aria-controls="customizationsDialog" disabled><span class="action-label">Skills &amp; agents</span></button>
           <button type="button" id="browsePrompts" hidden aria-haspopup="dialog" title="Find a sent prompt and edit or insert it without sending"><span class="action-label">Prompt history…</span></button>
@@ -694,10 +696,10 @@
           </label>
           <div class="response-options">
             <h4 id="responseHeading">Response</h4>
-            <label for="detailScope" class="detail-option">Scope
+            <label for="detailScope" class="detail-option">Apply to
               <select id="detailScope" aria-label="Apply detail to"><option value="all">All chats (default)</option><option value="chat">This chat only</option></select>
             </label>
-            <label for="responseDetail" class="detail-option">Detail
+            <label for="responseDetail" class="detail-option">Reply detail
               <select id="responseDetail" aria-label="Response detail"><option value="compact" selected>Compact</option><option value="default">Model default</option><option value="detailed">Detailed</option></select>
             </label>
             <button id="clearChatDetail" hidden type="button">Use default</button>
@@ -731,6 +733,8 @@
 </dialog>
 <template id="desktopJobLayout">
   <div class="job-location"><div class="job-folder"></div></div>
+  <span id="jobWorkspaceName"></span>
+  <div id="jobWorkspacePath"></div>
   <div id="jobFolderError" role="status" hidden></div>
   <details class="job-preview" hidden>
     <summary class="job-command-line" aria-description="Show the full command and working directory">
@@ -772,7 +776,7 @@
     <button id="closeSchedule" type="button" class="dialog-close" aria-label="Close scheduled follow-up" title="Close scheduled follow-up"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
   <div class="decision-body">
-    <div class="schedule-message"><label for="schedulePrompt">Message</label></div>
+    <div class="schedule-message"><label for="schedulePrompt">Message (required)</label></div>
     <div class="schedule-time"></div>
     <details class="schedule-guidance"><summary>When the chat is closed or a run is missed</summary></details>
   </div>
@@ -789,7 +793,7 @@
 </dialog>
 <template id="desktopPermissionLayout">
   <button type="button" id="dismissPermissions" class="dialog-close" aria-label="Close Act permissions" title="Close Act permissions"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
-  <small>Allow all actions</small>
+  <small>Full Automatic</small>
 </template>
 <template id="desktopMemoryLayout">
   <div class="memory-heading">
@@ -798,7 +802,7 @@
   </div>
   <fieldset id="memoryFields" aria-label="Memory">
     <details id="memorySettings">
-      <summary>Memory settings <span id="memorySettingsState"></span></summary>
+      <summary>Memory settings <span id="memorySettingsState"></span><span id="memoryLearningScope"></span></summary>
       <div id="desktopMemoryLevels"></div>
     </details>
     <div class="memory-layout">
@@ -880,7 +884,14 @@
   </div>
   <form id="bookmarkForm" hidden>
     <blockquote id="bookmarkPreview"></blockquote>
-    <details id="bookmarkDetails"><summary id="bookmarkSource"></summary><p></p></details>
+    <details id="bookmarkDetails">
+      <summary id="bookmarkSource">
+        <strong id="bookmarkTurn"></strong>
+        <span id="bookmarkQuestion"></span>
+        <span class="bookmark-disclosure">Show source <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></span>
+      </summary>
+      <p></p>
+    </details>
     <div><label for="bookmarkLabel">Label (optional)</label><small id="bookmarkLimit" role="status"></small></div>
     <input id="bookmarkLabel" aria-describedby="bookmarkLimit" autocomplete="off" placeholder="What should you remember?">
     <p>Saved on this device for this conversation only.</p>
@@ -913,11 +924,15 @@
     <div class="passage-options">
       <select id="passageEdit" aria-label="Passage to move or remove"></select>
       <button type="button" id="passageUp">Move up</button><button type="button" id="passageDown">Move down</button>
-      <button type="button" id="passageRemove">Remove</button>
-      <button type="button" id="undoPassageRemoval" hidden>Undo removal</button>
     </div>
     <small id="passageDestination"></small>
-    <pre tabindex="0" aria-label="Text to insert"></pre>
+    <div class="passage-sample" tabindex="0" role="region" aria-label="Insertion preview">
+      <pre aria-label="Text to insert"></pre>
+      <div class="passage-actions">
+        <button type="button" id="passageRemove" title="Remove from this insertion only. The bookmark stays saved.">Remove from preview</button>
+        <button type="button" id="undoPassageRemoval" hidden>Undo</button>
+      </div>
+    </div>
     <div><button id="copyPassages" type="button">Copy preview</button> <span id="passageCopyNotice" role="status"></span> <small>Undo in draft with Ctrl+Z</small> <button id="insertPassages" type="button">Insert at cursor</button></div>
   </div>
 </dialog>
@@ -931,7 +946,6 @@
   <div class="checkout-heading">
     <button id="backToHistory" type="button" class="dialog-close" aria-label="Back to history" title="Back to history (Esc)" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
     <h2 id="historyHeading">Prompt history</h2>
-    <button id="historyExpand" type="button" class="side-small" hidden>Expand preview</button>
     <button id="exchangeInChat" type="button" hidden>Open in chat ↗</button>
     <button id="closePromptHistory" type="button" class="dialog-close" aria-label="Close prompt history" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
@@ -965,7 +979,13 @@
     <button id="insertSent" type="button" hidden>Insert sent wording</button>
     <details id="historyAlternative" hidden><summary>Unsent edit</summary><div></div></details>
   </div>
-  <div id="historyPreview" tabindex="0" aria-label="Prompt preview"></div>
+  <div class="history-sample">
+    <div id="historyPreview" tabindex="0" aria-label="Prompt preview"></div>
+    <button id="historyExpand" type="button" class="side-small" aria-controls="historyPreview" aria-expanded="false" aria-label="Expand preview" title="Expand preview" hidden>
+      <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-expand"/></svg>
+      <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8h5V3m9 9h-5v5M3 3l5 5m9 9-5-5"/></svg>
+    </button>
+  </div>
   <div id="historyExchange" hidden>
     <div class="exchange-actions">
       <span id="exchangePosition" role="status" hidden></span>
@@ -992,9 +1012,9 @@
       <div id="exchangeNotice" role="status"></div>
     </div>
     <div class="exchange-actions exchange-footer">
-      <button id="quoteBoth" type="button" disabled title="Insert this question and reply as a labeled quotation at the saved cursor">Quote exchange</button>
+      <button id="quoteBoth" type="button" disabled title="Insert this question and reply as a labeled quotation at the saved cursor"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-conversations"/></svg><span>Quote both</span></button>
       <button id="exchangeQuoteSelection" type="button" hidden>Quote selection</button>
-      <button id="exchangeQuote" type="button" disabled aria-keyshortcuts="Alt+Enter" title="Quote reply in the draft (Alt+Enter)">Quote reply</button>
+      <button id="exchangeQuote" type="button" disabled aria-keyshortcuts="Alt+Enter" title="Quote reply in the draft (Alt+Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v11H9l-5 3v-3H3z"/></svg><span>Quote reply</span></button>
     </div>
   </div>
   <div class="history-actions">
@@ -1243,7 +1263,9 @@
     <label>Usable input <input type="text" id="modelMinInput" size="6" placeholder="e.g. 64K"></label>
     <label>Minimum reply capacity <input type="text" id="modelMinReply" size="6" placeholder="e.g. 4K"></label>
     <small id="modelLimitStatus" role="status"></small>
-      <div id="modelSample"><strong>Sample cost</strong>
+  </details>
+  <details id="modelSample"><summary id="modelSampleHeading">Sample cost</summary>
+      <div class="model-sample-fields">
         <label>Input tokens <input id="sampleInput" type="number" min="0" max="1000000000" placeholder="e.g. 10000" aria-describedby="sampleStatus"></label>
         <label>Sample reply <input id="sampleOutput" type="number" min="0" max="1000000000" placeholder="e.g. 1000" aria-describedby="sampleStatus"></label>
         <small role="status" id="sampleStatus"></small>
@@ -1256,7 +1278,7 @@
   </div>
   <div class="model-footer">
     <span id="estimateProblem" role="status" hidden></span><button type="button" id="clearEstimate" hidden>Clear estimate</button>
-    <label id="replyEstimateLabel" hidden>Expected reply for this draft
+    <label id="replyEstimateLabel" hidden>Expected reply
       <input id="replyEstimate" type="number" aria-describedby="estimateProblem" min="1" max="10000000" step="1" placeholder="Optional" title="Estimated reply tokens for comparing costs only. Does not change the response limit.">
     </label>
   </div>
@@ -1290,7 +1312,7 @@
     <h4>Memory and notes</h4>
     <button class="settings-row settings-link" data-settings-file="user" type="button" aria-haspopup="dialog"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="6" r="3"/><path d="M4 17v-2a6 4 0 0 1 12 0v2Z"/></svg><span>User memory file<small>Personal notes across projects</small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
     <button class="settings-row settings-link" data-settings-file="project" type="button" aria-haspopup="dialog" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-projects"/></svg><span>Project notes · all folders<small id="memoryProject"></small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
-    <button class="settings-row settings-link" data-settings-file="workspace" type="button" aria-haspopup="dialog" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-branch"/></svg><span>Project notes · current repository<small id="memoryWorkspace">Choose a workspace</small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
+    <button class="settings-row settings-link" data-settings-file="workspace" type="button" aria-haspopup="dialog" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-branch"/></svg><span>Project notes · current repository<strong id="memoryRepository"></strong><small id="memoryWorkspace">Choose a workspace</small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
   </section>
   <section id="settingsAppearance" class="settings-group" aria-labelledby="settingsAppearanceHeading" hidden>
     <h3 id="settingsAppearanceHeading" hidden>Appearance</h3>
@@ -1335,7 +1357,7 @@
   </section>
   <section id="settingsUpdates" class="settings-group" aria-labelledby="settingsUpdatesHeading" hidden>
     <h3 id="settingsUpdatesHeading" hidden>Updates</h3>
-    <div class="installed-build">CodeFactory <strong id="desktop-version"></strong> <span>Installed</span></div>
+    <h3 class="installed-build">Installed version <strong id="desktop-version"></strong></h3>
     <ul id="installedHighlights" aria-label="Release highlights" data-version="0.2.54" hidden>
       <li>Chat tabs keep important titles and review indicators visible.</li>
       <li>Git review shows ready and deferred files with remaining space.</li>
