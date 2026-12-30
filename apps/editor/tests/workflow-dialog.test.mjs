@@ -250,9 +250,9 @@ test("Desktop shows one directory heading for each visible group of Git changes"
   const visible=()=>ui.get("gitReviewFiles").children.filter(row=>!row.hidden).map(row=>row.dataset.directory);
   assert.deepEqual(visible(),["src/",undefined,undefined,undefined]);
   const first=ui.get("gitReviewFiles").children[0];
-  assert.equal(first.dataset.groupLabel,"src/ · Staged · 4 of 4 selected · 4 ready");
+  assert.equal(first.dataset.groupLabel,"src/ · Staged · 4 of 4 selected");
   assert.ok(first.children[1].hidden);
-  assert.deepEqual(first.previousSibling.children.map(node=>node.textContent),["src/ · Staged","4 of 4 selected · 4 ready"]);
+  assert.deepEqual(first.previousSibling.children.map(node=>node.textContent),["src/ · Staged","4 of 4 selected"]);
   assert.match(first.children[4]["aria-label"],/1 hunk .*Included lines \+3 −1/);
   assert.equal(first.children[4].textContent,"");
   ui.click("gitReviewFiltersToggle");
@@ -263,10 +263,10 @@ test("Desktop shows one directory heading for each visible group of Git changes"
   path.value="src/t";
   path.oninput();
   assert.deepEqual(visible(),["src/",undefined]);
-  assert.equal(ui.get("gitReviewFiles").children[1].dataset.groupLabel,"src/ · Staged · 2 here · 2 selected outside filter · Folder · 4 of 4 selected · 4 ready");
+  assert.equal(ui.get("gitReviewFiles").children[1].dataset.groupLabel,"src/ · Staged · 2 shown · 2 selected outside filter · 4 of 4 selected in folder");
   path.value="src/th";
   path.oninput();
-  assert.deepEqual(visible(),["src/ · 1 here · 3 selected outside filter · Folder · 4 of 4 selected · 4 ready"]);
+  assert.deepEqual(visible(),["src/ · 1 shown · 3 selected outside filter · 4 of 4 selected in folder"]);
   assert.equal(ui.get("gitReviewFiles").children[2].children[1].hidden,false);
   ui.click("closeGitReview");
 });
@@ -285,7 +285,8 @@ test("Desktop directory scope includes partial and deferred files hidden by a fi
   assert.equal(rows[2].children.at(-1).hidden,false);
   path.value="one.js";
   path.oninput();
-  assert.match(rows[0].dataset.directory,/1 here · 2 selected outside filter · Folder · 3 of 3 selected · 1 ready · 1 partial · 1 deferred/);
+  assert.match(rows[0].dataset.directory,/1 shown · 2 selected outside filter · 3 of 3 selected in folder · 1 ready · 1 partial · 1 deferred/);
+  assert.equal(rows[0].previousSibling.children[1].children.at(-1).className,"git-deferred");
   assert.equal(ui.get("runGitReview").textContent,"Review 2 ready patches · 1 hidden");
   assert.ok(rows.every(row=>row.children[0].checked));
   ui.click("closeGitReview");
@@ -634,7 +635,7 @@ test("Git batches prioritize deferred files, retain explicit exclusions and rest
   assert.equal(ui.get("gitReviewDeferred").textContent,"1 deferred");
   assert.equal(ui.get("gitReviewNextBatch").textContent,"Preview deferred · b.js");
   assert.equal(ui.get("gitReviewNextBatch").dataset.path,"b.js");
-  assert.match(ui.get("gitReviewFiles").children[1].dataset.groupLabel,/^Repository root · Unstaged · 1 here · 1 selected outside filter · Folder · 2 of 3 selected/);
+  assert.match(ui.get("gitReviewFiles").children[1].dataset.groupLabel,/^Repository root · Unstaged · 1 shown · 1 selected outside filter · 2 of 3 selected in folder/);
   assert.deepEqual(ui.get("gitReviewFiles").children.map(item=>item.hidden),[true,false,true]);
   ui.click("gitReviewNextBatch");
   assert.deepEqual([...ui.sent.at(-1).selection],["b"]);
@@ -1110,7 +1111,10 @@ for (const client of ["desktop","editor"]) test(client+" inspects, filters and p
   page([3,4],2);
   assert.match(ui.get("insightStart").textContent,/2026/);
   assert.equal(ui.get("inferenceChart").childElementCount,2);
-  assert.equal(ui.get("inferenceChart").children[0].childElementCount,4);
+  const failedBar=ui.get("inferenceChart").children[0];
+  assert.equal(Array.from(failedBar.children).filter(el=>el.className.startsWith("mix-")).length,4);
+  if (client==="desktop") assert.equal(failedBar.children[0].className,"failure-leader");
+  assert.equal(ui.get("inferenceChart").children[1].childElementCount,4);
   ui.get("inferenceChart").children[0].onclick();
   assert.equal(JSON.parse(ui.get("inferenceJson").textContent).index,3);
   assert.match(ui.get("inferenceDetails").textContent,/Cache read 2/);

@@ -625,7 +625,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     nextPending.disabled=nextPending.hidden=!target;
     const wrap=by("diffWrap");
     wrap.hidden=!target || step>=0;
-    wrap.textContent=wrap.hidden ? "" : destination===0 ? "↩ First file" : "↩ File "+(destination+1);
+    wrap.textContent=wrap.hidden ? "" : destination===0 ? "↩ First entry" : "↩ Entry "+(destination+1);
     nextPending.title=target ? "Skip without marking · "+hint.textContent : "";
     advanceReview.title=target ? "Mark reviewed and open "+hint.textContent : "";
     advanceReview.setAttribute("aria-describedby",wrap.id+" "+hint.id);
@@ -778,7 +778,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (index < 0) progress.setAttribute("aria-label","File review progress");
     if (index >= 0) {
       const name = (repo.options.length > 1 ? repo.selectedOptions[0].text+" · " : "")+sourcePath();
-      rowPosition.textContent = "File "+(index+1)+" of "+matches.length;
+      rowPosition.textContent = "Entry "+(index+1)+" of "+matches.length;
       const position = labels[selected.kind]+" · "+rowPosition.textContent;
       progress.setAttribute("aria-label","File review progress · "+position);
       const shortName = pathLabels.get(selected.path) || selected.path;
@@ -934,13 +934,16 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
           fragment.className="jump-code";
           code.append(fragment);
           if (!requested) pair.push(fragment);
-          if (hit<0) fragment.append(text.slice(0,240));
+          const paint=desktopSyntax.slices(text,selected.path.split(".").at(-1));
+          if (hit<0) paint(fragment,0,240);
           else {
             const mark=document.createElement("mark");
             const end=requested && target.endColumn ? (number===last ? Math.max(hit+1,+target.endColumn) : text.length)
               : hit+(column>=0 ? 1 : query.length);
             mark.textContent=text.slice(hit,end);
-            fragment.append(text.slice(offset,hit),mark,text.slice(end,end+200));
+            paint(fragment,offset,hit);
+            fragment.append(mark);
+            paint(fragment,end,end+200);
           }
           row.append(code);
         }
@@ -1861,7 +1864,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
 // minified sources; those lines still have their full +/- row treatment.
 function emphasizeReplacement(before, after, comparison=false) {
   if (before.textContent.length > 4096 || after.textContent.length > 4096) return;
-  const tokenize = text => text.match(/[\p{L}\p{M}\p{N}_$]+|\s+|[^\s]/gu) || [];
+  const tokenize = text => text.match(/\b\d+\.\d+(?:[eE][+-]?\d+)?\b|[\p{L}\p{M}\p{N}_$]+|\s+|[^\s]/gu) || [];
   const old = tokenize(before.textContent), next = tokenize(after.textContent);
   // Very long identifiers can differ by one character. Split shared ends
   // before token alignment without building a quadratic character matrix.

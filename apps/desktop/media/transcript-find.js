@@ -299,10 +299,10 @@ function createPromptFind(by,pastes,links) {
     result.disabled=delta*selected>room;
     if (result.disabled) result.setAttribute("aria-pressed","false");
     all.disabled=disabled || !review.hidden || !selected || delta*selected>room;
-    const deleting=!replacement.value && matches.length;
+    const deleting=!replacement.value && !!input.value;
     row.toggleAttribute("data-delete",!!deleting);
-    replace.textContent=deleting ? "Delete match" : "Replace match";
-    preview.textContent=deleting ? "Preview deletion" : "Preview";
+    replace.textContent=deleting ? "Delete one" : "Replace match";
+    preview.textContent=deleting ? "Preview "+selected+(selected===1 ? " deletion" : " deletions") : "Preview";
     all.textContent=matches.length && unchanged.size===matches.length ? "No changes" :
       deleting ? (excluded.size ? "Delete selected" : "Delete all")+" ("+selected+")" :
       (excluded.size || unchanged.size ? "Replace selected" : "Replace all")+(matches.length ? " ("+selected+")" : "");

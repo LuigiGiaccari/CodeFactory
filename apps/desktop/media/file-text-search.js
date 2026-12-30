@@ -1,6 +1,5 @@
-// Leave each match as a single navigation target, above the file preview colors.
-function paintSearchText(node,text,path) {
-  if (!desktopSyntax.paint(node,text,path.split(".").at(-1))) node.textContent=text;
+function paintedSearchLine(text,path) {
+  return desktopSyntax.slices(text,path.split(".").at(-1));
 }
 
 function excerptLineRanges(lines,limit=Infinity) {
@@ -133,13 +132,33 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   const returnHit=by("fileTextReturn");
   function offscreen() {
     if (!targetMark?.isConnected || !results.clientHeight) return false;
-    const rect=targetMark.getBoundingClientRect(), box=results.getBoundingClientRect();
-    const header=targetMark.closest("details")?.querySelector("summary");
-    return rect.top<box.top+(header?.offsetHeight || 0) || rect.bottom>box.bottom;
+    const top=targetMark.closest("details")?.querySelector("summary")?.offsetHeight || 0;
+    const row=targetMark.closest(".file-text-match")?.getBoundingClientRect();
+    const box=results.getBoundingClientRect();
+    const rect=row && row.height<=results.clientHeight-top ? row : targetMark.getBoundingClientRect();
+    return rect.top<box.top+top || rect.bottom>box.bottom;
   }
   function updateReturn() { returnHit.hidden=!offscreen(); }
   function revealTarget() {
     if (offscreen()) targetMark.scrollIntoView({block:"center",inline:"nearest"});
+    // Only settle after navigation or a resize. Manual wheel/trackpad scrolling
+    // must not be pulled back to the currently selected match.
+    const row=targetMark?.closest(".file-text-match");
+    if (row && results.clientHeight && results.scrollTop>0) {
+      const box=results.getBoundingClientRect();
+      const header=row.closest("details").querySelector("summary");
+      const top=box.top+header.offsetHeight;
+      for (let first=row; first?.classList.contains("file-text-match"); first=first.previousElementSibling) {
+        const bounds=first.getBoundingClientRect();
+        if (bounds.top>=top-.5) continue;
+        if (bounds.bottom>top+.5 && first!==row) {
+          const down=bounds.bottom-top, up=top-bounds.top;
+          if (row.getBoundingClientRect().bottom+up<=box.bottom+.5) results.scrollTop-=up;
+          else results.scrollTop+=down;
+        }
+        break;
+      }
+    }
     updateReturn();
   }
   returnHit.onclick=()=>{
@@ -162,6 +181,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     targetMark=mark;
     returnHit.hidden=true;
     if (mark) mark.dataset.target="";
+    markCurrentPick();
     showPosition();
     showShortcut();
   }
@@ -176,6 +196,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       fileButtons();
     }
     mark.scrollIntoView({block:"nearest"});
+    revealTarget();
   }
   prevHit.onclick=()=>stepHit(-1,false);
   nextHit.onclick=()=>stepHit(1,false);
@@ -805,6 +826,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     };
     by("fileTextPadding").textContent=" · "+(expanded && context.value==="0"?"Whole lines":context.selectedOptions[0].text);
     const excerpts=document.createElement("span");
+    excerpts.toggleAttribute("data-merged",active.length!==ranges.length);
     excerpts.textContent=" · "+excerptCount();
     by("fileTextSelection").replaceChildren(active.length+" selected",excerpts,
       (picked.size>active.length ? " · "+(picked.size-active.length)+" excluded" : "")+
@@ -820,6 +842,15 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   function blocked() {
     return !ranges.length || ranges.length>remaining() || ranges.some(range=>range.endLine-range.startLine>=256) ||
       !editing && ranges.some(range=>draft?.covered(range));
+  }
+  function markCurrentPick() {
+    tray.querySelector("[aria-current]")?.removeAttribute("aria-current");
+    const hit=matches[targetMark?.dataset.occurrence]?.match;
+    if (!hit) return;
+    const key=lineKey(hit), item=picked.get(key);
+    if (!item || item.excluded || item.revision!==hit.revision) return;
+    const source=[...tray.querySelectorAll(".excerpt-source")].find(node=>node.dataset.key===key);
+    source?.setAttribute("aria-current","true");
   }
   function updateBatch(keepUndo=false) {
     if (!keepUndo) clearUndo=undefined;
@@ -853,6 +884,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         const remove=document.createElement("button"), label=document.createElement("span");
         chip.className="excerpt-chip";
         source.className="excerpt-source";
+        source.dataset.key=lineKey(item);
         remove.className="excerpt-remove";
         remove.type=source.type="button";
         label.textContent="L"+line;
@@ -904,6 +936,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
         begin=end;
       }
     }
+    markCurrentPick();
     if (queued && queued.chat!==chatKey()) queued=undefined;
     queueReview.hidden=nextBatch.hidden=!queued || !!editing;
     if (queued) {
@@ -1021,7 +1054,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       }
     } else picked.delete(lineKey(item));
     const row=groups.get(fileKey(item))?.lines.get(item.line);
-    if (row) row.check.checked=false;
+    if (row) syncLine(row);
   }
   function refreshBatch() {
     const open=!contents.hidden,top=contents.scrollTop;
@@ -1041,15 +1074,16 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
   }
   function clearSelection() {
     picked.clear();
-    for (const check of results.querySelectorAll("input:checked")) check.checked=false;
+    syncChecks();
     updateBatch();
   }
+  function syncLine({match,check}) {
+    const item=picked.get(lineKey(match));
+    check.checked=!!item && item.revision===match.revision && !item.excluded;
+    check.syncHits?.();
+  }
   function syncChecks() {
-    for (const {lines} of groups.values()) for (const {match,check} of lines.values()) {
-      const item=picked.get(lineKey(match));
-      check.checked=item?.revision===match.revision && !item.excluded;
-      check.syncHits?.();
-    }
+    for (const {lines} of groups.values()) for (const row of lines.values()) syncLine(row);
   }
   function clearPicks(here,key,members) {
     const saved=new Map([...picked].map(([key,item])=>[key,{...item}]));
@@ -1232,7 +1266,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
           for (const text of lines) {
             const line=document.createElement("span");
             line.dataset.line=start++;
-            paintSearchText(line,text,range.path);
+            paintedSearchLine(text,range.path)(line);
             code.append(line);
           }
           more.hidden=start>end;
@@ -1339,7 +1373,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
           function updateHit(hit,enabled) {
             hit.excluded=!enabled;
             const row=groups.get(fileKey(hit))?.lines.get(hit.line);
-            if (row && row.match.revision===hit.revision) row.check.checked=enabled;
+            if (row && row.match.revision===hit.revision) syncLine(row);
           }
           function setIncluded(hits,enabled) {
             // A mixed range needs the previous state of each line for Undo.
@@ -1386,19 +1420,17 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
               }
               line.append(toggle);
             }
+            const paint=paintedSearchLine(text,range.path);
             let cursor=0;
             for (const {column,length} of hit?.hits || (hit?.column ? [hit] : [])) {
               const start=column-1, mark=document.createElement("mark");
               mark.dataset.term=hit.term || "";
               mark.textContent=text.slice(start,start+length);
-              const prefix=document.createDocumentFragment();
-              paintSearchText(prefix,text.slice(cursor,start),range.path);
-              line.append(prefix,mark);
+              paint(line,cursor,start);
+              line.append(mark);
               cursor=start+length;
             }
-            const tail=document.createDocumentFragment();
-            paintSearchText(tail,text.slice(cursor),range.path);
-            line.append(tail);
+            paint(line,cursor);
             code.append(line);
           }
           const section=document.createElement("section");
@@ -1707,7 +1739,8 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       let cursor = line.end ?? left;
       if (line.trailing) {
         const end = Math.max(cursor,Math.min(left,line.left+line.text.length));
-        paintSearchText(line.trailing,line.text.slice(cursor-line.left,end-line.left),match.path);
+        line.trailing.replaceChildren();
+        paintedSearchLine(line.text,match.path)(line.trailing,cursor-line.left,end-line.left);
         if (end < left) snippet.append("…");
         cursor = Math.max(cursor,left);
       } else if (left) snippet.append("…");
@@ -1717,10 +1750,11 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       mark.dataset.occurrence = matches.length;
       mark.title = "Column " + match.column;
       const trailing = document.createElement("span");
-      paintSearchText(trailing,match.text.slice(match.snippetOffset+query.length),match.path);
+      const paint=paintedSearchLine(match.text,match.path);
       const prefix=document.createElement("span");
       prefix.className="search-prefix";
-      paintSearchText(prefix,match.text.slice(cursor-left,match.snippetOffset),match.path);
+      paint(prefix,cursor-left,match.snippetOffset);
+      paint(trailing,match.snippetOffset+query.length);
       if (within()) {
         if (match.line===selection.first && cursor<selection.start-1) prefix.classList.add("outside-selection");
         if (match.line===selection.last && start+query.length>=selection.end-1) trailing.classList.add("outside-selection");
@@ -2039,6 +2073,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     const row = resultFocus(matches[selected].row);
     row.focus({preventScroll:true});
     row.scrollIntoView({block:"nearest"});
+    revealTarget();
   }
   document.addEventListener("keydown",event => {
     if (event.key !== "F3" || event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
@@ -2094,6 +2129,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
           selectionAnchor=next;
           updateBatch();
           (index>=0 ? next.nextElementSibling : next).focus();
+          revealTarget();
         }
         return;
       }
@@ -2104,9 +2140,13 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     else if (event.key === "Enter" && inField) {
       if (rows.length) currentLine().click();
       else if (!matches.length) acceptFirst = true;
-    } else if (event.key === "ArrowDown" && rows.length) rows[Math.min(index+1,rows.length-1)].focus();
-    else if (event.key === "ArrowUp" && index >= 0) (rows[index-1] || input).focus();
-    else return;
+    } else if (event.key === "ArrowDown" && rows.length) {
+      rows[Math.min(index+1,rows.length-1)].focus();
+      revealTarget();
+    } else if (event.key === "ArrowUp" && index >= 0) {
+      (rows[index-1] || input).focus();
+      if (index>0) revealTarget();
+    } else return;
     event.preventDefault();
   });
   function showDialog(file) {

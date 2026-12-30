@@ -34,7 +34,7 @@ module.exports = async function verifyWorkbench(app, page) {
       return send.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
     } finally { toolbar.style.width=previous; }
   }),"The budget button cannot intercept Send while the toolbar unwraps");
-  for (const width of [772,548,528,504,436,416]) assert.ok(await page.locator(".composer-actions").evaluate((toolbar,width)=>{
+  for (const width of [772,548,528,505,504,480,436,416]) assert.ok(await page.locator(".composer-actions").evaluate((toolbar,width)=>{
     const budget=toolbar.querySelector("#editConversationBudget"), context=toolbar.querySelector("#usageContextLabel");
     const gauge=toolbar.querySelector("#composerContextGauge");
     const saved=[toolbar.style.width,budget.textContent,context.textContent,gauge.hidden];
@@ -64,8 +64,13 @@ module.exports = async function verifyWorkbench(app, page) {
             canvas.measureText(text).width>model.clientWidth+1) return false;
       }
       if (!context.getBoundingClientRect().width || context.scrollWidth>context.clientWidth+1) return false;
-      if (width<=436 && controls[2].bottom<=controls[0].top)
-        return controls[2].right<=controls[3].left && controls[3].bottom<=controls[4].top && toolbar.offsetHeight<=75;
+      if (width<=504) {
+        const [mode,modelButton,usage,limit,send]=controls;
+        return usage.width>0 && limit.width>0 && usage.right<=limit.left &&
+          usage.bottom<=mode.top && limit.bottom<=send.top && mode.right<=modelButton.left &&
+          modelButton.right<=send.left && toolbar.offsetHeight<=75 &&
+          getComputedStyle(budget,"::before").content.includes("Budget");
+      }
       return toolbar.offsetHeight<=41 && controls.every((rect,i)=>rect.width>0 &&
         (!i || controls[i-1].right<=rect.left+1) && Math.abs(rect.y+rect.height/2-controls[0].y-controls[0].height/2)<2);
     } finally { [toolbar.style.width,budget.textContent,context.textContent,gauge.hidden]=saved; }
@@ -196,7 +201,11 @@ module.exports = async function verifyWorkbench(app, page) {
   assert.equal(await picker.locator(".tab-choice-row strong").evaluateAll(nodes=>
     new Set(nodes.map(name=>name.getBoundingClientRect().left)).size),1);
   const searchTop=(await page.locator("#tabQuery").boundingBox()).y;
+  const searchDrafts=page.locator("#findTabDrafts");
+  assert.ok(await searchDrafts.isHidden());
   await page.locator("#tabQuery").fill("refunds");
+  assert.ok(await searchDrafts.isVisible());
+  assert.match(await searchDrafts.getAttribute("title"),/refunds/);
   assert.equal((await page.locator("#tabQuery").boundingBox()).y,searchTop);
   assert.match(await picker.locator("mark").first().textContent(),/refunds/i);
   assert.equal(await picker.locator(".review-marker").count(),1);
@@ -256,7 +265,7 @@ module.exports = async function verifyWorkbench(app, page) {
         const hidden=bar.querySelectorAll(":scope > span[hidden]").length;
         const overflow=document.querySelector("#switchConversationTab .tab-overflow");
         return bar.scrollWidth<=bar.clientWidth && bar.querySelector('[aria-selected="true"]')?.offsetWidth>0 &&
-          overflow.textContent===(hidden ? String(hidden) : "") &&
+          overflow.textContent===(hidden ? "+"+hidden : "") &&
           !!overflow.querySelector('[href="#cf-icon-tab-stack"]')===!!hidden;
       }),"Whole tabs and an accurate overflow count at "+width);
       assert.ok(await preview.isVisible());

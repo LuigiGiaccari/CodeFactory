@@ -84,6 +84,7 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
     await endpoints.filter({hasText:new RegExp("^L"+n+"$")}).click();
     assert.equal(await target.count(),94);
     assert.equal(await page.locator("#quickOpenPreviewText .quick-endpoint").getAttribute("data-line"),String(n));
+    assert.equal(await page.locator("#quickOpenExtent").getAttribute("data-edge"),n===94 ? "end" : "start");
     assert.ok(await page.locator("#quickOpenPreviewText .quick-endpoint").evaluate(line=>{
       const bounds=line.parentElement.getBoundingClientRect(), rect=line.getBoundingClientRect();
       return rect.top>=bounds.top && rect.bottom<=bounds.bottom;
@@ -116,8 +117,9 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   await target.filter({hasText:"Line 264 in examples/"+name}).waitFor();
   assert.equal(await input.inputValue(),"examples/"+name+":9-264");
   await input.fill("examples/"+name+":9000");
-  await page.locator("#quickOpenPreviewStatus").filter({hasText:"Available lines 1–8100"}).waitFor();
-  assert.match(await options.first().locator("strong small").innerText(),/unavailable/);
+  await page.locator("#quickOpenPreviewStatus").filter({hasText:"Line 9000 is outside lines 1–8100"}).waitFor();
+  await options.first().locator("strong small[data-unavailable]").waitFor({state:"attached"});
+  assert.ok(await options.first().locator("strong small").isHidden());
   assert.ok(await page.locator("#quickOpenFile").isHidden());
   assert.equal(await page.locator("#quickOpenLast").innerText(),"Go to line 8100");
   assert.match(await page.locator(".quick-open-action").innerText(),/Open file/);

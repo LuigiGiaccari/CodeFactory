@@ -62,7 +62,11 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await details.getByRole("button",{name:"Next row"}).click();
   assert.equal(await details.locator("dd").first().textContent(),"Guide");
   assert.equal(await expanded.locator("tr[data-table-match] td").first().innerText(),"Guide");
-  await details.getByRole("button",{name:"Copy value for Item"}).click();
+  const copyField=details.getByRole("button",{name:"Copy value for Item"});
+  const beforeCopy=await copyField.boundingBox();
+  await copyField.click();
+  await copyField.locator('use[href="#cf-icon-reviewed"]').waitFor();
+  assert.deepEqual(await copyField.boundingBox(),beforeCopy);
   assert.equal(await readClipboard(),"Guide");
   await details.getByRole("button",{name:"Selected fields only"}).click();
   assert.equal(await details.locator("dt.chosen-field").count(),2);

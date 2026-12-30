@@ -145,13 +145,16 @@ function createDesktopTranscript(chat, openRestart) {
     let feedbackTimer;
     async function write(text,confirmation="Copied") {
       clearTimeout(feedbackTimer);
+      let copied=false;
       try {
         await window.codefactory.copyText(text);
         feedback.textContent = confirmation;
+        copied=true;
       } catch {
         feedback.textContent = "Copy failed";
       }
       feedbackTimer = setTimeout(() => { feedback.textContent = ""; }, 2200);
+      return copied;
     }
     return {feedback,write};
   }
@@ -178,14 +181,24 @@ function createDesktopTranscript(chat, openRestart) {
       control.onclick=onclick;
       return control;
     }
-    const previous=action("Previous row",()=>show(position-1)), next=action("Next row",()=>show(position+1));
-    const nav=element("div","expanded-table-tools");
+    function iconAction(icon,title,onClick) {
+      const button=action("",onClick);
+      button.title=title;
+      button.setAttribute("aria-label",title);
+      button.append(sidebarGlyph(icon));
+      return button;
+    }
+    const previous=iconAction("icon-back","Previous row",()=>show(position-1));
+    const next=iconAction("icon-forward","Next row",()=>show(position+1));
+    const nav=element("div","expanded-table-tools record-controls");
     const {write,feedback}=clipboardFeedback();
     const headers=Array.from(grid.tHead.rows[0].cells);
     let chosen=selectedColumns();
     const copyFields=indices=>write(indices.map(i=>
       (headers[i].textContent || "Column "+(i+1))+": "+(rows[position].cells[i]?.textContent || "")).join("\n"));
-    const record=action("Copy full record ("+headers.length+" fields)",()=>copyFields(headers.map(h=>h.cellIndex)));
+    const record=action("Copy row",()=>copyFields(headers.map(h=>h.cellIndex)));
+    record.title="Copy full record ("+headers.length+" fields)";
+    record.setAttribute("aria-label",record.title);
     const part=action("",()=>copyFields(chosen));
     const source=action("",()=>details.close("source"));
     source.title="Clear search and restore source order at this row";
@@ -226,7 +239,7 @@ function createDesktopTranscript(chat, openRestart) {
     }
     const differences=action("Copy differences",()=>copyChanges(false));
     const fullDiff=action("Copy all differences",()=>copyChanges(true));
-    const pin=action("Pin row",()=>{
+    const pin=iconAction("icon-pin","Pin row",()=>{
       pinned=pinned ? undefined : rows[position];
       comparison.row=pinned;
       comparison.update();
@@ -237,7 +250,11 @@ function createDesktopTranscript(chat, openRestart) {
       allFields.setAttribute("aria-pressed",String(allFields.getAttribute("aria-pressed")!=="true"));
       show(position);
     });
-    nav.append(scope,previous,heading,next,source,picked,pin,allFields,differences,fullDiff,selectedOnly,part,record,action("Close row",()=>details.close()),feedback);
+    const close=iconAction("icon-close","Close row",()=>details.close());
+    close.classList.add("record-close");
+    const fieldCopy=clipboardFeedback();
+    fieldCopy.feedback.classList.add("record-field-status");
+    nav.append(previous,heading,next,source,pin,record,close,scope,picked,allFields,differences,fullDiff,selectedOnly,part,feedback,fieldCopy.feedback);
     heading.setAttribute("role","status");
     const cue=element("span","table-match-cue");
     nav.append(cue);
@@ -257,7 +274,9 @@ function createDesktopTranscript(chat, openRestart) {
         const key=rows[i].cells[0]?.textContent.trim();
         if (key) heading.textContent+=" · "+(headers[0].textContent || "Column 1")+" "+key.slice(0,48)+(key.length>48 ? "…" : "");
       }
-      source.textContent="Source row "+(Number(rows[i].dataset.sourceRow ?? rows[i].sectionRowIndex)+1);
+      const sourceNumber=Number(rows[i].dataset.sourceRow ?? rows[i].sectionRowIndex)+1;
+      source.textContent="Source "+sourceNumber;
+      source.setAttribute("aria-label","Source row "+sourceNumber);
       previous.disabled=i===0;
       next.disabled=i===rows.length-1;
       fields.replaceChildren();
@@ -269,7 +288,9 @@ function createDesktopTranscript(chat, openRestart) {
       const compare=pinned && rows[i]!==pinned;
       const changed=header=>pinned.cells[header.cellIndex]?.textContent!==rows[i].cells[header.cellIndex]?.textContent;
       const different=compare ? headers.filter(changed) : [];
-      pin.textContent=pinned ? "Unpin source row "+(Number(pinned.dataset.sourceRow ?? pinned.sectionRowIndex)+1) : "Pin row";
+      pin.title=pinned ? "Unpin source row "+(Number(pinned.dataset.sourceRow ?? pinned.sectionRowIndex)+1) : "Pin row";
+      pin.setAttribute("aria-label",pin.title);
+      pin.setAttribute("aria-pressed",String(!!pinned));
       allFields.hidden=!compare;
       const visibleChanges=selectedOnly.getAttribute("aria-pressed")==="true"
         ? different.filter(header=>chosen.includes(header.cellIndex)) : different;
@@ -285,8 +306,15 @@ function createDesktopTranscript(chat, openRestart) {
       for (const header of !compare ? headers : all ? [...different,...headers.filter(item=>!changed(item))] : different) {
         const value=rows[i].cells[header.cellIndex]?.textContent;
         const label=header.textContent || "Column "+(header.cellIndex+1);
-        const copy=action("Copy value",()=>write(value || ""));
-        copy.setAttribute("aria-label","Copy value for "+label);
+        const copy=iconAction("icon-copy","Copy value for "+label,async()=>{
+          const ok=await fieldCopy.write(value || "","Copied "+label);
+          if (!copy.isConnected) return;
+          copy.replaceChildren(ok ? sidebarGlyph("icon-reviewed") : "!");
+          clearTimeout(resetCopy);
+          resetCopy=setTimeout(()=>copy.replaceChildren(sidebarGlyph("icon-copy")),2200);
+        });
+        let resetCopy;
+        copy.classList.add("copy-field");
         const included=chosen.includes(header.cellIndex);
         if (!included && selectedOnly.getAttribute("aria-pressed")==="true") continue;
         const term=element("dt"), pick=element("input"), caption=element("label");
@@ -852,6 +880,7 @@ function createDesktopTranscript(chat, openRestart) {
     // Measure relative to the table, since the first cell itself is sticky.
     // Leave enough space after the last column to align the final page.
     // A native scrollbar or trackpad can still pan inside an oversized cell.
+    let lastPage=false, measuredWidth=0;
     function columnStops() {
       const bounds=grid.getBoundingClientRect(), pinned=columns[0].getBoundingClientRect().width;
       const available=wrapper.clientWidth-pinned;
@@ -866,6 +895,7 @@ function createDesktopTranscript(chat, openRestart) {
         if (stops.at(-1)<overflow-1) stops.push(overflow);
       }
       grid.style.marginInlineEnd=Math.max(0,stops.at(-1)-overflow)+"px";
+      measuredWidth=wrapper.clientWidth;
       return {stops,available};
     }
     function pageColumns(sign) {
@@ -898,6 +928,10 @@ function createDesktopTranscript(chat, openRestart) {
       const left = wrapper.scrollLeft > 1;
       const end = wrapper.getBoundingClientRect().left+wrapper.clientLeft+wrapper.clientWidth;
       const right = grid.getBoundingClientRect().right > end+1;
+      // Window growth clamps scrollLeft before the observer can restore the
+      // trailing margin. Retain the reader's end position through that clamp.
+      if (wrapper.clientWidth===measuredWidth)
+        lastPage=left && wrapper.scrollWidth-wrapper.clientWidth-wrapper.scrollLeft<=1;
       wrapper.toggleAttribute("data-more-left",left);
       wrapper.toggleAttribute("data-more-right",right);
       pin.style.display=left ? "" : "none";
@@ -938,7 +972,9 @@ function createDesktopTranscript(chat, openRestart) {
       for (const entry of entries) if (entry.target===wrapper)
         wrapper.style.setProperty("--table-height",entry.borderBoxSize[0].blockSize+"px");
       wrapper.style.setProperty("--table-edge-height",Math.max(0,Math.min(grid.offsetHeight,wrapper.clientHeight-bar.offsetHeight))+"px");
-      columnStops();
+      const atEnd=lastPage && measuredWidth!==wrapper.clientWidth;
+      const {stops}=columnStops();
+      if (atEnd) wrapper.scrollLeft=stops.at(-1);
       showColumns();
     });
     sizes.observe(wrapper,{box:"border-box"});
@@ -1596,6 +1632,7 @@ function createDesktopTranscript(chat, openRestart) {
         Number.isInteger(command.exitCode) ? "Exit " + command.exitCode : "Exit code unavailable";
       const outcome=[command.cancelled && "Cancelled",command.timedOut && "Timed out",status].filter(Boolean).join(" · ");
       const exit=element("span","work-exit",outcome);
+      if (failed) heading.dataset.failureStatus=command.timedOut ? "Timed out" : status;
       heading.append(exit);
       if (command.jobId) {
         const open=element("button","work-path","Open output");
@@ -1631,8 +1668,11 @@ function createDesktopTranscript(chat, openRestart) {
       toggle.onclick=()=>toggle.setAttribute("aria-expanded",String(toggle.getAttribute("aria-expanded")!=="true"));
       const [copy,feedback]=copyControl("","Copy command",()=>original);
       copy.append(sidebarGlyph("icon-copy"));
-      if (failed) heading.append(toggle,copy,feedback);
-      else heading.prepend(toggle,copy,feedback);
+      // Keep copy and disclosure together when status or output wraps.
+      const controls=element("span","work-command-controls");
+      controls.append(toggle,copy);
+      if (failed) heading.append(controls,feedback);
+      else heading.prepend(controls,feedback);
       if (raw) {
         raw.hidden=true;
         const show=element("button","work-raw-toggle");
@@ -1710,7 +1750,20 @@ function createDesktopTranscript(chat, openRestart) {
       };
       if (failures.length===commands.length) count.classList.add("work-all-failed");
       const diagnostic=element("span","work-diagnostic",diagnostics[0]);
+      const status=element("span","work-summary-status");
       label.append(jump,diagnostic);
+      function showStatus() {
+        const outcome=target.dataset.failureStatus;
+        // A missing diagnostic already falls back to the exit label.
+        // Keep only one copy in the heading as the selected failure changes.
+        if (diagnostic.textContent===outcome || diagnostic.textContent.startsWith(outcome+" ")) {
+          status.remove();
+          return;
+        }
+        status.textContent=outcome;
+        diagnostic.before(status);
+      }
+      showStatus();
       if (failures.length>1) {
         const choose=element("select","work-failure-picker");
         choose.setAttribute("aria-label","Jump to failed command");
@@ -1730,11 +1783,14 @@ function createDesktopTranscript(chat, openRestart) {
           target=failures[choose.selectedIndex];
           jump.setAttribute("aria-controls",target.id);
           diagnostic.textContent=source || diagnostics[choose.selectedIndex];
+          showStatus();
           jump.title="Jump to failed command "+(choose.selectedIndex+1)+" of "+failures.length+" and its recorded output";
         };
         choose.onchange=()=>{choose.syncSelection();jump.click();};
         label.append(choose);
       }
+    } else if (commands.some(command=>command.cancelled)) {
+      label.append(element("span","work-summary-status","Cancelled"));
     }
     panel.append(body);
     function populateOutputs() {

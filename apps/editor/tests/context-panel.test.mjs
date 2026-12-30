@@ -512,6 +512,9 @@ test("Git attachments persist scoped source metadata and accept only a reviewed 
   let panel=await reopen();
   await panel.add(snapshot("first"));
   const [{id}]=panel.references();
+  assert.deepEqual(posts.findLast(post=>post.type==="attached").items[0].diffSource,
+    {path:"apps/ui/a.js",repository:"other"});
+  assert.equal(panel.references()[0].diffSource,undefined,"Tree metadata stays out of send and retry references");
   panel=await reopen();
   await panel.checkSources({draftKey,request:1});
   assert.deepEqual(posts.at(-1),{type:"attachmentChecked",draftKey,request:1,id,status:"changed",diff:true});

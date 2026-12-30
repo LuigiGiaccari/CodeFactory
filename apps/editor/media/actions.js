@@ -2267,6 +2267,10 @@ function conversationActions(by,post,mailStore) {
       if (preview.hidden) preview.open=false;
       error.hidden=field.validity.valid;
       error.textContent=field.validationMessage;
+      const base=by("jobWorkspaceName");
+      base.textContent=jobWorkspace ? " · "+(jobWorkspace.split(/[\\/]/).filter(Boolean).at(-1) || jobWorkspace) : "";
+      base.title=jobWorkspace || "";
+      by("jobWorkspacePath").textContent=jobWorkspace ? "Workspace root · "+jobWorkspace : "";
       const label=by("jobDirectoryLabel");
       label.textContent=!field.validity.valid?"Folder unavailable · Fix":relative && "In "+relative;
       label.classList.toggle("folder-error",!field.validity.valid);
@@ -3036,8 +3040,8 @@ function conversationActions(by,post,mailStore) {
       if (inboxFirst && empty) {
         const heading=document.createElement("strong");
         heading.className="empty-heading";
-        heading.textContent="No messages yet";
-        by("inbox").replaceChildren(heading,"Start a message to another conversation.");
+        heading.textContent="No incoming messages";
+        by("inbox").replaceChildren(heading,"Messages from other conversations appear here.");
       }
       say("mailDialog",m.sent?"Message sent.":!inboxFirst && empty?"No messages received.":"");
     } else if (m.type==="error") {

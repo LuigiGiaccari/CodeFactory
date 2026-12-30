@@ -359,8 +359,13 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   assert.ok(await page.locator("#fileTextSelectedLines").isHidden());
   assert.equal(await page.locator("#fileTextAdd").innerText(),"Add 17 excerpts");
   assert.equal(await page.locator("#fileTextAdd").isDisabled(),true);
-  await excerpts.getByText("Next excerpts").click();
+  await excerpts.getByRole("button",{name:"Next excerpts",exact:true}).click();
+  // Paging rereads files asynchronously. Wait for the final page itself
+  // before exercising the keyboard guard on its only checkbox.
+  await excerpts.getByRole("button",{name:"Next excerpts",exact:true,disabled:true}).waitFor({timeout:60_000});
+  assert.ok(await excerpts.getByRole("button",{name:"Previous excerpts",exact:true}).isEnabled());
   const last=excerpts.getByRole("checkbox",{name:"Include overflow.txt · line 33"});
+  assert.ok(await last.isChecked());
   await last.press("Control+Enter");
   assert.equal(await chips.count(),0);
   await last.click();
@@ -415,7 +420,8 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await manyLine.check();
   assert.ok(await page.locator("#fileTextOpen").isHidden());
   const expanded=await page.locator("#fileTextDetails").getAttribute("aria-expanded")==="true";
-  assert.equal(await page.locator("#fileTextPreview").innerText(),expanded ? "Preview" : "Preview excerpts");
+  const compact=await page.evaluate(()=>matchMedia("(max-width:680px)").matches);
+  assert.equal(await page.locator("#fileTextPreview").innerText(),expanded || compact ? "Preview" : "Preview excerpts");
   await more.press("Enter");
   await page.locator("#fileTextStatus").filter({hasText:"Showing the first 100 occurrences."}).waitFor();
   assert.equal(await results.locator("button").count(),1);
@@ -428,6 +434,14 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.locator("#fileTextPreview").click();
   await manyLine.uncheck();
   assert.equal(await results.locator("summary small").textContent(),"100 hits · 1 line");
+  const firstHit=results.locator(".file-match-options input").first();
+  await firstHit.check();
+  assert.ok(await manyLine.evaluate(line=>line.indeterminate));
+  const details=page.locator("#fileTextDetails");
+  if (await details.getAttribute("aria-expanded")==="false") await details.click();
+  await page.locator("#fileTextSelectedLines .excerpt-remove").click();
+  assert.equal(await results.locator("input:checked, input:indeterminate").count(),0,
+    "Removing a partially selected line clears both the hit and the mixed line checkbox");
   await results.locator("mark").last().click();
   // The counter updates immediately, but the preview loads asynchronously.
   // Ctrl+F needs a loaded file and F3 needs the intended occurrence.
@@ -451,9 +465,10 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
     const first=mark.closest("button").querySelector("mark");
     const current=getComputedStyle(mark), other=getComputedStyle(first);
     return mark.hasAttribute("data-target") && !first.hasAttribute("data-target") &&
-      (matchMedia("(forced-colors:active)").matches || current.backgroundColor!==other.backgroundColor) &&
-      current.outlineStyle==="solid" &&
-      parseFloat(current.outlineWidth)>=2 && other.outlineStyle==="none";
+      (matchMedia("(forced-colors:active)").matches
+        ? current.outlineStyle==="solid" && parseFloat(current.outlineWidth)>=2
+        : current.backgroundColor!==other.backgroundColor && current.outlineStyle==="none") &&
+      other.outlineStyle==="none";
   }),"The current occurrence stands out among matches on the same line");
   assert.ok(await results.locator("button").last().evaluate(row=>row===document.activeElement));
   await page.keyboard.press("Enter");

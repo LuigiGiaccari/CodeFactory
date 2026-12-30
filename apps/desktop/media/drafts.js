@@ -1149,11 +1149,9 @@ function createDraftBrowser(by,api,storage,showComposer) {
         const snippet=row.text.slice(start,tabHit ? index+found[0].length+56 : start+320);
         button.append(text("span",(start ? "…" : "")+snippet+(start+snippet.length<row.text.length ? "…" : ""),mark));
       }
-      button.append(heading,privacy);
-      if (row.originalEditor) {
-        button.classList.add("named-copy");
-        button.prepend(heading);
-      }
+      button.prepend(heading);
+      button.append(privacy);
+      if (row.originalEditor) button.classList.add("named-copy");
       let attachments;
       if (row.files.length) {
         const files=text("small","Files · ");
@@ -1477,6 +1475,14 @@ function createDraftBrowser(by,api,storage,showComposer) {
         after=li;
       }
     }
+    // A project is shared by adjacent results and may include a copy count.
+    // Place it next to the first chat title after grouping is complete.
+    for (const result of list.querySelectorAll("li[data-location]")) {
+      const project=text("small",result.dataset.location);
+      project.className="draft-project";
+      project.setAttribute("aria-hidden","true"); // Already in draftsDetail.
+      result.querySelector("strong").append(project);
+    }
     showPicked();
     privacyFilter.textContent=(privacyFilter.ariaPressed==="true" ? "Show all · " : "Only in one tab · ")+privateCount;
     privacyFilter.hidden=privacyFilter.ariaPressed!=="true" && !privateCount;
@@ -1565,13 +1571,13 @@ function createDraftBrowser(by,api,storage,showComposer) {
   const findTab=by("findTabDrafts");
   findTab.addEventListener("count-drafts",({detail:term})=>{
     clearTimeout(countTimer);
-    const label=findTab.textContent;
+    const label=findTab.title;
     countTimer=setTimeout(async()=>{
       if (!findTab.offsetWidth || dialog.open) return;
       const needle=term.toLowerCase(), edits=window.promptEdits.list();
       try {
         const drafts=await api.listDrafts([...new Set([...localKeys(),...edits.map(item=>item.key)])],true,{needle,words:false});
-        if (!findTab.offsetWidth || dialog.open || findTab.textContent!==label) return;
+        if (!findTab.offsetWidth || dialog.open || findTab.title!==label) return;
         const seen=new Set();
         let count=0,fileHits=0;
         for (const row of drafts) {
@@ -1592,7 +1598,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
           by("tabEmpty").firstElementChild.textContent="No matches in tab titles or drafts.";
           return;
         }
-        findTab.textContent=(fileHits ? label.replace("draft text","drafts")+" · "+fileHits+(fileHits===1 ? " filename match" : " filename matches") : label)+" ("+count+")";
+        findTab.title=(fileHits ? label.replace("draft text","drafts")+" · "+fileHits+(fileHits===1 ? " filename match" : " filename matches") : label);
+        findTab.textContent="Drafts ("+count+")";
       } catch { /* Leave the explicit search available if another tab closed. */ }
     },220);
   });

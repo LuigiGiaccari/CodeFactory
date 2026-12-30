@@ -81,6 +81,8 @@ module.exports = async function checkApplicationMenu(app, page) {
       await group.getByRole("radio",{checked:true}).press("ArrowRight");
       assert.equal(await group.getByRole("radio",{checked:true}).inputValue(),"both");
       assert.deepEqual([await preview("left"),await preview("right")],[true,true]);
+      assert.ok(await placement.locator(".preview-"+tool.toLowerCase()).evaluateAll(icons=>
+        icons.every(icon=>getComputedStyle(icon).outlineStyle==="solid")));
       assert.equal(await page.locator("#rail"+tool).evaluate(button=>button.hidden),false);
       assert.equal(await page.locator("#side"+tool).evaluate(button=>button.hidden),false);
       await group.locator('input[value="'+originalSide+'"]').press("Space");
@@ -101,6 +103,7 @@ module.exports = async function checkApplicationMenu(app, page) {
     await updatesCategory.waitFor();
   }
   assert.equal(await settings.locator("#desktop-version").innerText(), "v"+require("../package.json").version);
+  assert.match(await settings.locator(".installed-build").textContent(),/^Installed version v/);
   assert.ok(await settings.getByRole("button",{name:"Check for updates"}).isVisible());
   await page.locator("#closeSettings").click();
   const setUpdate = state => app.evaluate(({BrowserWindow},state) =>

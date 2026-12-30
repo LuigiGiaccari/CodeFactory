@@ -219,7 +219,10 @@ function createDesktopMemoryBrowser(by, describeNote) {
     const source=turns && learning.checked ? "Learning from turns and errors" :
       turns ? "Learning from turns · Error learning off" :
       learning.checked ? "Learning from errors · Turn learning off" : "Turn and error learning off";
-    by("memorySettingsState").textContent = !enabled ? "Memory off" : learning.disabled ? "Memory on" : "Memory on · "+source;
+    const state=by("memorySettingsState");
+    state.textContent=enabled ? "Memory on" : "Memory off";
+    state.dataset.enabled=String(enabled);
+    by("memoryLearningScope").textContent=enabled && !learning.disabled ? source : "";
     rows.replaceChildren();
     buttons.clear();
     headings.clear();
@@ -328,6 +331,12 @@ function draftItemDisclosure(by) {
   let draft, expanded = false, items = [], largestId, largestShare;
   const info=by("composerInfo"), settings=info.parentElement, header=toggle.parentElement;
   let compact=false;
+  // Measure the actual remainder after the count and live usage controls.
+  // Visibility leaves the flex measurement unchanged as the estimate updates.
+  const estimate=by("draftFileCost");
+  new ResizeObserver(()=>{
+    estimate.toggleAttribute("data-clipped",estimate.scrollWidth>estimate.clientWidth);
+  }).observe(estimate);
   // Use one set of live budget controls and preserve focus as the side pane changes width.
   function placeUsage() {
     const inline=compact && !toggle.hidden && !expanded && !excerpts.childElementCount &&
@@ -366,7 +375,7 @@ function draftItemDisclosure(by) {
     const largest=names.length && items.find(item=>item.id===largestId);
     by("draftFileNames").textContent=largest?.name || "";
     by("draftFileOthers").textContent=largest ? largestShare+" of file tokens" : "";
-    toggle.setAttribute("aria-describedby","draftFileCost draftFileNames draftFileOthers");
+    toggle.setAttribute("aria-describedby",expanded ? "draftFileCost" : "draftFileCost draftFileNames draftFileOthers");
     toggle.title = [label,...names].join("\n");
     if (!grouped && document.activeElement===toggle) by("prompt").focus();
     toggle.hidden = !grouped;
@@ -856,7 +865,7 @@ function createAttachmentChips(by, post, review) {
   function clearShare() {
     for (const open of list.querySelectorAll(".attachment-open[data-share]")) {
       delete open.dataset.share;
-      open.querySelector(".file-share")?.remove();
+      open.querySelector(".file-scale")?.remove();
       describeAttachment(open);
     }
   }
@@ -1433,14 +1442,26 @@ function createAttachmentChips(by, post, review) {
       }
       const text=by("draftFileCost");
       const complete=known===list.childElementCount;
-      text.textContent=complete && largest ? "· ≈"+total.toLocaleString()+" file tokens" : "";
-      if (total && known>1) {
-        const cost=largest.querySelector(".attachment-tokens");
-        const share=Math.round(100*max/total)+"%";
+      text.replaceChildren();
+      if (complete && largest) {
+        const unit=document.createElement("span");
+        unit.textContent="file ";
+        text.append("· ≈"+total.toLocaleString()+" ",unit,"tokens");
+      }
+      if (total && known>1) for (const chip of list.children) {
+        const tokens=costs.get(chip.dataset.id);
+        if (!Number.isFinite(tokens) || tokens<0) continue;
+        const cost=chip.querySelector(".attachment-tokens");
+        const percent=100*tokens/total;
+        const share=Math.round(percent)+"%";
         const mark=document.createElement("span");
-        mark.className="file-share";
-        mark.textContent=share;
-        mark.style.setProperty("--file-share",share);
+        mark.className="file-scale";
+        if (chip===largest) {
+          mark.classList.add("file-share");
+          mark.textContent=share;
+        }
+        // Keep a positive contribution visible even below one pixel.
+        mark.style.setProperty("--file-share",tokens ? "max(1px, "+percent+"%)" : "0%");
         mark.title=share+" of "+(complete ? "" : "known ")+"file tokens";
         mark.setAttribute("aria-hidden","true");
         cost.prepend(mark);
@@ -1667,6 +1688,7 @@ function setupScheduleLayout(by) {
   const message = body.querySelector(".schedule-message");
   message.append(by("scheduleLength"));
   by("schedulePrompt").autofocus = true;
+  by("schedulePrompt").placeholder="Check the north pier seals";
   message.after(by("schedulePrompt"));
   body.querySelector(".schedule-time").append(by("scheduleAt").closest("label"),by("scheduleFrequency").closest("label"));
   const guidance = body.querySelector(".schedule-guidance");
@@ -1714,9 +1736,10 @@ function setupWorkflowDialogs(by) {
   by("jobCommand").setAttribute("aria-required","true");
   by("jobCommand").closest("label").firstChild.textContent="Program (required) ";
   location.prepend(by("jobCommand").closest("label"),by("addJobArg"),by("jobArgs"));
-  by("jobFolder").setAttribute("aria-describedby","jobFolderError");
+  by("jobFolder").setAttribute("aria-describedby","jobWorkspacePath jobFolderError");
+  by("jobFolder").before(jobs.querySelector("#jobWorkspaceName"));
   folder.append(by("jobFolder").closest("label"),by("jobBrowseFolder"));
-  by("jobFields").prepend(location,jobs.querySelector("#jobFolderError"));
+  by("jobFields").prepend(location,jobs.querySelector("#jobWorkspacePath"),jobs.querySelector("#jobFolderError"));
   const preview=jobs.querySelector(".job-preview");
   preview.querySelector(".job-command-line").prepend(by("jobCommandPreview"));
   by("jobsDialog").addEventListener("close",()=>{preview.open=false;});
@@ -1835,7 +1858,8 @@ function setupPermissionLayout(by) {
   const fields = by("permissionFields"), master = fields.querySelector(".permission-master");
   const counts=document.createElement("span");
   counts.id="permissionCount";
-  fields.querySelector("legend").replaceChildren("Approval by action",counts);
+  fields.querySelector("legend").replaceChildren(counts);
+  by("permissionFullLabel").textContent="Allow every action";
   // Keep the original inputs as the Auto values consumed by the shared permission controller.
   for (const label of fields.querySelectorAll("label:not(.permission-master)")) {
     const auto = label.querySelector("input"), ask = document.createElement("input");
@@ -1881,6 +1905,9 @@ function setupPermissionLayout(by) {
   const titleButton = by("conversationTitle"), rename = by("renameChat");
   titleButton.onclick = () => rename.click();
   const syncTitle = () => { titleButton.disabled = rename.hidden || rename.disabled; };
+  by("conversationActionsMenu").addEventListener("beforetoggle", event => {
+    if (event.newState === "open") by("conversationMenuTitle").textContent=titleButton.textContent;
+  });
   syncTitle();
   new MutationObserver(syncTitle).observe(rename,{attributes:true,attributeFilter:["hidden","disabled"]});
   // Keep the primary review action anchored when the visible selection changes.
@@ -2005,7 +2032,7 @@ function setupPermissionLayout(by) {
   const modelResults=modelDialog.querySelector(".model-results");
   const limitRow=document.createElement("div"), limits=modelLayout.querySelector("#modelLimits");
   limitRow.className="model-limit-row";
-  limitRow.append(limits);
+  limitRow.append(limits,modelLayout.querySelector("#modelSample"));
   filterRow.append(by("modelFilters"),modelResults);
   filterRow.after(limitRow,modelLayout.querySelector("#resetSample"),routing);
   // Only a short, passive count can share the summary. Leave Clear filters in tab order.
@@ -2021,7 +2048,9 @@ function setupPermissionLayout(by) {
   const draftFields=document.createElement("div");
   draftFields.className="model-draft-fields";
   draftFields.append(by("modelDraftEstimate"),footer.querySelector("#replyEstimateLabel"));
-  footer.append(draftFields,by("modelKeys"));
+  draftFields.append(footer.querySelector("#estimateProblem"),footer.querySelector("#clearEstimate"));
+  by("modelColumns").before(draftFields);
+  footer.append(by("modelKeys"));
   modelDialog.append(footer);
 
   const usageDetails = by("desktopUsageDetails");
@@ -2083,16 +2112,8 @@ function setupPermissionLayout(by) {
   by("adoName").setAttribute("aria-describedby","adoNameHint");
   by("adoCollection").setAttribute("aria-describedby","adoCollectionHint");
   const save=by("adoForm").querySelector("button[type=submit]");
-  const needed=document.createElement("button");
-  needed.type="button";
+  const needed=document.createElement("div");
   needed.id="adoRequired";
-  needed.title="Go to the first missing or invalid field";
-  needed.onclick=()=>{
-    const field=by(needed.dataset.first);
-    if (!field) return;
-    if (field.closest("details")) by("adoDefaults").open=true;
-    field.focus();
-  };
   needed.setAttribute("aria-live","polite");
   save.before(needed);
   for (const id of ["adoName","adoCollection","adoPatEnv","adoVersion"]) {
@@ -2616,10 +2637,7 @@ function setupPermissionLayout(by) {
     if (message.type === "ready") {
       const firstMessage = !message.sessionId;
       by("composer").closest("main").classList.toggle("new-conversation",firstMessage);
-      // Keep Tab, regenerate and draft handlers on the same live controls.
-      const suggestions=by("suggestionRow"), host=by(firstMessage ? "composer" : "starter");
-      if (suggestions.parentElement!==host)
-        host.moveBefore(suggestions,firstMessage ? host.querySelector(".composer-actions") : null);
+
       by("useFollowup").setAttribute("aria-label",firstMessage ? "Use suggested first message in draft" : "Use suggested follow-up in draft");
     }
     if (message.type !== "desktopSetup") return;
@@ -2653,6 +2671,7 @@ function setupPermissionLayout(by) {
     const workspaceMemory = settings.querySelector('[data-settings-file="workspace"]');
     workspaceMemory.disabled = !message.activePath || !message.profileName;
     const path = message.activePath || "Choose a workspace";
+    by("memoryRepository").textContent=message.activePath ? " · "+(path.split(/[\\/]/).filter(Boolean).at(-1) || path) : "";
     const split = Math.max(0,path.lastIndexOf("/"),path.lastIndexOf("\\"));
     const prefix=path.slice(0,split);
     const parentStart=Math.max(0,prefix.lastIndexOf("/"),prefix.lastIndexOf("\\"));
@@ -2982,6 +3001,11 @@ function setupPermissionLayout(by) {
     query.setAttribute("aria-activedescendant",choice.id);
     choice.scrollIntoView({block:"nearest"});
   }
+  // The folder and filter controls can change height after highlighting the current tab.
+  const keepSelectionVisible=new ResizeObserver(()=>{
+    if (switcher.open) choices.querySelector('[aria-selected=true]')?.scrollIntoView({block:"nearest"});
+  });
+  keepSelectionVisible.observe(choices);
   let localTabs = [], otherTabs = [], recentTabs = [];
   const windows=document.getElementById("tabLocationFilter"), states=document.getElementById("tabStatusFilter");
   const alternate=document.getElementById("previousActiveChat");
@@ -3020,7 +3044,7 @@ function setupPermissionLayout(by) {
   };
   function options(select,values) {
     const current=select.value;
-    select.replaceChildren(...values.map(([value,label,count])=>new Option(label+" ("+count+")",value)));
+    select.replaceChildren(...values.map(([value,label,count])=>new Option(value ? label+" ("+count+")" : label,value)));
     if (current) select.value=current;
   }
   const needsReview=tab=>tab.sessionId && !tab.running && !tab.status && !tab.reviewed && ["complete","failed","cancelled"].includes(tab.outcome);
@@ -3201,7 +3225,8 @@ function setupPermissionLayout(by) {
     clear.onclick=()=>{query.value="";renderChoices();query.focus();};
     const findDrafts=document.getElementById("findTabDrafts");
     findDrafts.hidden=!query.value.trim() || windows.value==="other" || windows.value==="closed";
-    findDrafts.textContent="Search draft text for “"+query.value.trim()+"”";
+    findDrafts.title="Search draft text for “"+query.value.trim()+"”";
+    findDrafts.textContent="Drafts";
     if (!findDrafts.hidden) findDrafts.dispatchEvent(new CustomEvent("count-drafts",{detail:query.value.trim()}));
     highlight((previous && document.getElementById(previous)) || choices.querySelector('[aria-current=true]') || choices.firstElementChild);
   }
@@ -3381,12 +3406,12 @@ function setupPermissionLayout(by) {
       group.hidden=true;
       if (group.classList.contains("unread")) unread++;
       if (group.querySelector(".review-marker")) reviews++;
-      overflow.replaceChildren(stack,String(++hidden));
+      overflow.replaceChildren(stack,"+"+(++hidden));
       if (reviews) overflow.append(pendingEye);
     }
     if (hidden) {
-      const breakdown=hidden+(hidden===1 ? " hidden tab" : " hidden tabs")+" · "+unread+" unread · "+
-        reviews+" need"+(reviews===1 ? "s" : "")+" review";
+      const breakdown=[hidden+(hidden===1 ? " hidden tab" : " hidden tabs"),
+        unread && unread+" unread", reviews && reviews+" need"+(reviews===1 ? "s" : "")+" review"].filter(Boolean).join(" · ");
       showTabs.setAttribute("aria-description",breakdown);
       showTabs.title=breakdown+" · "+showTabs.dataset.tabHint;
     }

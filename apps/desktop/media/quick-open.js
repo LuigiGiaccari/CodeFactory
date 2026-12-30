@@ -229,6 +229,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   const toggle = by("quickOpenPreviewToggle"), preview = by("quickOpenPreview");
   const heading = by("quickOpenPreviewPath"), content = by("quickOpenPreviewText"), notice = by("quickOpenPreviewStatus");
   const actions=by("quickOpenRangeActions"), lastLine=by("quickOpenLast"), whole=by("quickOpenFile");
+  const extent=by("quickOpenExtent"), folderLabel=by("quickOpenFolder");
   const add=by("quickOpenAttach"), reference=by("quickOpenCopy");
   const wrap=by("quickOpenWrap");
   // The result itself handles pointer and keyboard activation. Keep one visible
@@ -435,7 +436,10 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     whole.hidden=!endColumn;
     lastLine.textContent="Go to line "+last;
     lastLine.hidden=!last;
-    if (last) notice.textContent+=" Available lines 1–"+last+".";
+    if (last && line) {
+      preview.toggleAttribute("data-out-of-range",true);
+      notice.textContent=(endLine ? "Lines "+line+"–"+endLine+" are" : "Line "+line+" is")+" outside lines 1–"+last+".";
+    }
     lastLine.onclick=()=>{
       input.value=referenceFor(last);
       input.focus();
@@ -1023,6 +1027,14 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     endpoints.replaceChildren();
     endpoints.hidden=true;
     if (target && endLine>line && !endColumn && !splitRange && start===line && end===endLine) {
+      // Measure against the file, not just the portion rendered in the preview.
+      const total=file.hasNext ? undefined : last;
+      if (total && !file.hasNext && (!file.truncated || file.hasNext===false)) {
+        extent.hidden=false;
+        extent.dataset.edge="start";
+        extent.style.setProperty("--range-start",100*(start-1)/total+"%");
+        extent.style.setProperty("--range-size",100*(end-start+1)/total+"%");
+      }
       for (const n of [start,end]) {
         const jump=document.createElement("button");
         jump.type="button";
@@ -1033,6 +1045,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
           if (!row) return;
           content.querySelector(".quick-endpoint")?.classList.remove("quick-endpoint");
           row.classList.add("quick-endpoint");
+          extent.dataset.edge=n===start ? "start" : "end";
           centerTarget();
           if (matchMedia("(prefers-reduced-motion: no-preference)").matches)
             row.animate([{backgroundColor:"var(--match-bg)"},{backgroundColor:"var(--side-selected)"}],650);
@@ -1123,6 +1136,8 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     const ticket=++previewVersion;
     clearTimeout(previewTimer);
     delete dialog.dataset.shortPreview;
+    extent.hidden=true;
+    preview.removeAttribute("data-out-of-range");
     heading.textContent=heading.title="";
     content.replaceChildren();
     endpoints.hidden=true;
@@ -1238,6 +1253,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     generation++;
     clearTimeout(timer);
     results.replaceChildren();
+    folderLabel.textContent="";
     recent = [];
     line = column = endLine = endColumn = undefined;
     select(-1);
@@ -1252,6 +1268,10 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   function render(files,query = "") {
     const term = query.split(":")[0].replaceAll("\\","/").replace(/^(?:\.\/)+/,"");
     const pattern = term && new RegExp(RegExp.escape(term),"giu");
+    const parentOf=file=>file.path.slice(0,file.path.lastIndexOf("/")+1);
+    const shared=files.length>1 && parentOf(files[0]) &&
+      files.every(f=>f.repository===files[0].repository && parentOf(f)===parentOf(files[0]));
+    folderLabel.textContent=shared ? [files[0].repositoryLabel,parentOf(files[0]),files.length+" files"].filter(Boolean).join(" · ") : "";
     for (const [i,file] of files.entries()) {
       const {path,repository,repositoryLabel} = file;
       const option = document.createElement("li"), split = path.lastIndexOf("/");
@@ -1292,6 +1312,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       }
       if (start) parent.append("…/");
       if (split>=0) appendPickerMatch(parent,path,start,split+1,hits);
+      if (shared) parent.replaceChildren();
       option.setAttribute("aria-label",option.title);
       option.append(fileGlyph(path),name,parent);
       option.onpointermove=event=>{

@@ -433,7 +433,8 @@
       const prefix=time.closest("li").dataset.paused==="true" ? "Paused" : date<=now ? "Overdue" :
         date.toDateString()===now.toDateString() ? "Today" : date.toDateString()===tomorrow.toDateString() ? "Tomorrow" : "";
       const heading=section.querySelector("h3");
-      heading.textContent=[prefix,dayFormat.format(date)].filter(Boolean).join(" · ");
+      if (prefix==="Overdue") heading.replaceChildren(by("agendaOverdue").content.cloneNode(true), " · "+dayFormat.format(date));
+      else heading.textContent=[prefix,dayFormat.format(date)].filter(Boolean).join(" · ");
       const offset=node("small",offsetFormat.formatToParts(date).find(part=>part.type==="timeZoneName")?.value || zone);
       offset.title=zone;
       offset.className="agenda-offset";

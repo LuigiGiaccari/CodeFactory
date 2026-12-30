@@ -179,7 +179,11 @@ module.exports=async function verifyParkedDraft(executablePath) {
     assert.match(await page.locator("#historyPreview").textContent(),/Report reviewed\./);
     assert.equal(await page.locator("#historyInsert").innerText(),"Insert reply");
     const expand=page.locator("#historyExpand");
+    assert.match(await page.locator("#quoteBoth").textContent(),/Quote both/);
+    assert.equal(await expand.getAttribute("aria-label"),"Expand preview");
+    assert.ok(await expand.evaluate(el=>el.previousElementSibling.id==="historyPreview"));
     await expand.click();
+    assert.match(await expand.getAttribute("aria-label"),/Collapse preview/);
     assert.ok(await page.locator("#historyMatches").isHidden());
     assert.match(await page.locator("#historyPreview").textContent(),/Report reviewed\./);
     await expand.click();

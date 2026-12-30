@@ -111,6 +111,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     const days=manager.locator("#workspaceScheduleList h3");
     assert.equal(await days.count(),2,"Overdue and upcoming schedules have separate local date groups");
     assert.match(await days.first().textContent(),/^Overdue · /);
+    assert.ok(await days.first().locator(".agenda-overdue svg").isVisible());
     assert.equal(await days.last().evaluate(day=>getComputedStyle(day).position),"sticky");
     assert.ok(await rows.last().locator("time").evaluate(time=>
       !time.textContent.includes("\n") && time.ariaLabel.endsWith(time.title)));
@@ -120,7 +121,7 @@ module.exports = async function workspaceSchedules(executablePath) {
       const bounds=selector=>row.querySelector(selector).getBoundingClientRect();
       const left=bounds(".agenda-details strong").left;
       return (row.querySelector("time.overdue") ? row.querySelector(".agenda-details .agenda-readiness") :
-        bounds(".agenda-readiness").top>=bounds("time").bottom) &&
+        row.closest(".all-need-chat") ? !bounds(".agenda-readiness").height : bounds(".agenda-readiness").top>=bounds("time").bottom) &&
         left===bounds(".schedule-prompt").left && left===bounds(".agenda-meta small").left;
     })),"Overdue readiness follows the title and upcoming readiness sits under the time");
     const query=manager.locator("#workspaceScheduleQuery"), readiness=manager.locator("#workspaceScheduleReadiness");
@@ -472,11 +473,12 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.equal((await scheduledFollowup(projectHome,later.owner)).nextAt,later.schedule.nextAt);
     const future=rows.filter({hasText:"Tomorrow's review"});
     const preview=future.locator(".schedule-prompt");
-    await future.locator(".agenda-readiness").filter({hasText:"Needs open chat"}).waitFor();
+    await future.locator(".agenda-readiness").filter({hasText:"Needs open chat"}).waitFor({state:"attached"});
     assert.ok(await future.evaluate(li=>{
       const day=li.closest("section");
       const allClosed=[...day.querySelectorAll("li[data-readiness]")].every(row=>row.dataset.readiness==="closed");
-      return day.querySelector("h3").textContent.includes("open chat") && day.classList.contains("all-need-chat")===allClosed;
+      return day.querySelector("h3").textContent.includes("open chat") && day.classList.contains("all-need-chat")===allClosed &&
+        li.querySelector(".agenda-readiness").checkVisibility()===!allClosed;
     }));
     assert.ok(await future.getByRole("button",{name:"Open chat in new tab"}).isVisible());
     await future.getByRole("button",{name:"Show full message"}).waitFor();
