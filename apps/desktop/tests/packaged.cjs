@@ -449,18 +449,21 @@ async function runWorkspace() {
 
 async function runGroups(args) {
   const group = args[1];
-  if (args.length && (args.length !== 2 || args[0] !== "--group" || !["ui","workbench","navigation","drafts","workspace","workflows"].includes(group)))
-    throw Error("Use --group ui, workbench, navigation, drafts, workspace or workflows.");
-  if (group === "workflows" && process.platform !== "win32") throw Error("Desktop workflows require Windows.");
+  const windowsGroups = ["workflows","setup","conversations","queue"];
+  const groups = ["ui","workbench","navigation","drafts","workspace",...windowsGroups];
+  if (args.length && (args.length !== 2 || args[0] !== "--group" || !groups.includes(group)))
+    throw Error("Use --group with one of "+groups.join(", ")+".");
+  if (windowsGroups.includes(group) && process.platform !== "win32") throw Error("Desktop workflows require Windows.");
   // Keep --group ui as the combined entry point for local runs.
   const allUi = !group || group === "ui";
   const workbench=allUi || group === "workbench";
   if (workbench || group === "navigation") await main();
   if (workbench || group === "drafts") await runDrafts();
   if (allUi || group === "workspace") await runWorkspace();
-  if ((!group || group === "workflows") && process.platform === "win32") {
-    await require("./packaged-workflows.cjs")();
-    await require("./queued-attachments.cjs")(path.resolve(process.argv[2]));
+  if ((!group || windowsGroups.includes(group)) && process.platform === "win32") {
+    if (group !== "queue") await require("./packaged-workflows.cjs")(group);
+    if (!group || group === "workflows" || group === "queue")
+      await require("./queued-attachments.cjs")(path.resolve(process.argv[2]));
   }
 }
 

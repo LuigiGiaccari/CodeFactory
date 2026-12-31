@@ -5,6 +5,7 @@ const fs=require("node:fs/promises");
 const http=require("node:http");
 const os=require("node:os");
 const path=require("node:path");
+const {setTimeout:delay}=require("node:timers/promises");
 const launchCandidate=require("./launch-candidate.cjs");
 
 module.exports=async function usageEditsAndProjectScope(executablePath) {
@@ -87,9 +88,22 @@ module.exports=async function usageEditsAndProjectScope(executablePath) {
     assert.deepEqual((await readManifest(home,folders[0],id)).spendingBudget,{currency:"EUR",amount:123.45});
     await amount.fill("12");
     await page.locator("#closeInsights").click();
-    await withSession(home,folders[0],id,async(session,_root,save)=>{
-      session.spendingBudget={currency:"USD",amount:24};await save();
-    });
+    // The test's second writer can race a background session update. Acquire
+    // the real lock before changing the saved threshold, keeping the UI draft.
+    const deadline=performance.now()+5000;
+    for (;;) {
+      try {
+        await withSession(home,folders[0],id,async(session,_root,save)=>{
+          assert.deepEqual(session.spendingBudget,{currency:"EUR",amount:123.45});
+          session.spendingBudget={currency:"USD",amount:24};
+          await save();
+        });
+        break;
+      } catch (error) {
+        if (error.code!=="SESSION_BUSY" || performance.now()>=deadline) throw error;
+        await delay(50);
+      }
+    }
     await open();
     await status.filter({hasText:"The saved threshold changed to USD 24"}).waitFor();
     assert.equal(await amount.inputValue(),"12");

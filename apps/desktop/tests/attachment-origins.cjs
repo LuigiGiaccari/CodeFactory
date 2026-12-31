@@ -66,6 +66,7 @@ async function verify({app,page,root,calls,waitIdle}) {
     await page.locator("#closeAttachments").click();
   }
   await page.locator("#prompt").fill(prompt);
+  await page.locator('#openInsights[aria-busy="false"]').waitFor({state:"attached"});
   await page.locator("#attachment .attachment-tokens:visible").nth(3).waitFor();
   // A fresh estimate replaces the bars after typing. Read the bar, its owner
   // and the figures it represents together, before another render can detach it.

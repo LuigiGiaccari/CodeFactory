@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
-const launchCandidate = require("./launch-candidate.cjs");
+const {launch,restoreWindow} = require("./restore-window.cjs");
 
 module.exports = async function verifyRepositoryReview(executablePath) {
   const {withSession} = await import("../../../packages/engine/sessions.js");
@@ -32,7 +32,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
       models:[{id:"sample"}],profiles:[{id:"standard",pool:["sample"],rules:[]}],defaultProfile:"standard"}));
     const env={...process.env,CODEFACTORY_HOME:home,CODEFACTORY_PROFILE:profile};
     delete env.ELECTRON_RUN_AS_NODE;
-    app=await launchCandidate({executablePath,env});
+    app=await launch({executablePath,env});
     const page=await app.firstWindow();
     const native=await app.browserWindow(page);
     const menuErrors=[];
@@ -45,12 +45,6 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     const viewPicker=page.locator("#sideViewPicker");
     const item=page.locator('#sideTree [data-path="count.txt"]');
     const openFiles=async()=>{
-      // DOM visibility can outlive native visibility. Playwright's pointer
-      // stability check needs animation frames from the Electron window.
-      await native.evaluate(win=>{
-        if (win.isMinimized()) win.restore();
-        win.show();
-      });
       const toggle=page.locator("#sideToggle");
       // Showing the window can deliver a deferred resize. Wait for the
       // always-present toggle to settle before choosing a responsive control.
@@ -62,17 +56,26 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     };
     // Exercise the actual startup layout. Hidden windows can defer resize events.
     await native.evaluate(win=>win.hide());
+    await restoreWindow(native);
     await openFiles();
     assert.ok(await native.evaluate(win=>win.isVisible()),"Files restored the native window");
-    // At drawer widths both Files controls are hidden until the sidebar opens.
+    // Resizing can lose the native window again before switching back to Workspace.
     await native.evaluate(win=>win.setContentSize(1180,720));
+    await native.evaluate(win=>win.hide());
+    await restoreWindow(native);
+    await page.waitForFunction(()=>matchMedia("(min-width:1100px)").matches,null,{polling:100});
     await page.locator("#sideConversations").click();
+    assert.ok(await native.evaluate(win=>win.isVisible()),"Workspace restored the resized window");
+    // At drawer widths both Files controls are hidden until the sidebar opens.
     await native.evaluate(win=>win.setContentSize(720,650));
-    await page.locator('#sideToggle[aria-expanded="false"]').waitFor();
+    await restoreWindow(native);
+    await page.waitForFunction(()=>matchMedia("(max-width:760px)").matches &&
+      document.querySelector('#sideToggle[aria-expanded="false"]'),null,{polling:100});
     await openFiles();
     await viewPicker.selectOption("conversations");
     // Return to the wide layout for side-by-side repository and diff checks.
     await native.evaluate(win=>win.setContentSize(1180,720));
+    await restoreWindow(native);
     await files.waitFor();
     await openFiles();
     console.log("Files opened after window restoration, from the collapsed drawer and from the wide sidebar.");
@@ -305,6 +308,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await fs.unlink(retired);
     readings[1]="High tide at the quay";
     for (let i=2;i<60;i++) readings[i]+=" at the quay";
+    readings[3]="A🌠 Star";
     readings[98]="Low tide at the pier";
     await fs.writeFile(log,readings.join("\n")+"\n");
     await git(secondary,["add","-u"]);
@@ -357,6 +361,17 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     const ranges=Array.from(raw.matchAll(/^@@ (-\d+(?:,\d+)? \+\d+(?:,\d+)?) @@/gm),match=>match[1]);
     assert.equal(ranges.length,2);
     assert.notEqual(ranges[0],ranges[1]);
+    const filterTides=async value=>{
+      if (await collapsedFiles.isVisible()) await collapsedFiles.click();
+      await page.locator("#projectDiffFilter").fill(value);
+      await selectStaged("tide-log.txt");
+    };
+    await filterTides("tide-log.txt:3");
+    await page.locator("#projectDiffReview").getByRole("button",{name:/^Preview · /}).first().click();
+    await page.locator("#diffAttachScope").selectOption("requested");
+    assert.equal(await page.locator("#diffAttachPreview pre").textContent(),"Old 3  -Reading 3\nNew 3  +Reading 3 at the quay");
+    await page.locator("#cancelDiffAttach").click();
+    await filterTides("");
     const position=page.locator("#diffHunkPosition");
     assert.equal(await page.locator("#projectDiffReview .diff-legend").count(),1);
     assert.equal(await page.locator("#projectDiffReview .diff-columns > span").count(),0);
@@ -367,6 +382,13 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.ok(await choices.first().locator(".jump-code").first().evaluate(code=>
       getComputedStyle(code).fontFamily===getComputedStyle(document.querySelector("#projectDiffReview code")).fontFamily),
       "Jump previews inherit the diff editor's code font");
+    await jumpQuery.fill("./tide-log.txt:2,99");
+    assert.deepEqual(await choices.locator(".jump-code").allTextContents(),["High tide at the quay","Low tide at the pier"]);
+    for (const column of [2,3]) {
+      await jumpQuery.fill("tide-log.txt:4:"+column);
+      assert.equal(await choices.locator(".jump-code mark").textContent(),"🌠");
+      assert.equal(await choices.locator(".jump-code").textContent(),readings[3]);
+    }
     await jumpQuery.fill("Reading 2");
     assert.equal(await choices.first().locator("mark").first().innerText(),"Reading 2");
     await jumpQuery.fill("no such tide");
@@ -383,6 +405,9 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.locator("#projectDiffRaw").waitFor();
     assert.ok(await page.locator("#projectDiffPatch").evaluate(el=>el.scrollTop>0));
     await page.locator("#projectDiffPatch").press("Control+f");
+    // Consecutive removed lines point to their own replacements in the raw patch.
+    await page.locator("#projectDiffQuery").fill("-Reading ");
+    assert.equal(await page.locator("#projectDiffDestination").textContent()," · next L3");
     await page.locator("#projectDiffQuery").fill("tide at the");
     await page.locator("#projectDiffMatchCount").filter({hasText:"1 of 2"}).waitFor();
     await page.locator("#projectDiffPatch").press("Alt+j");

@@ -122,7 +122,6 @@ function modelPicker(by, post, onSelect, desktop) {
       notice.textContent = missing ? "Draft model “"+trigger.value+"” is unavailable. Choose a model before sending." : "";
     }
     showTrigger(selected, missing);
-    replyWarning();
     automatic.setAttribute("aria-pressed", String(!trigger.value));
   }
 
@@ -169,6 +168,8 @@ function modelPicker(by, post, onSelect, desktop) {
     trigger.setAttribute("aria-description", detail ? detail + ". " + help : help);
     trigger.setAttribute("aria-label", "Choose model, current selection: " + label + (route?.shortfall ? ". "+route.shortfall : ""));
     trigger.title = detail || help;
+    // The draft's model directive is applied after setDraft, when the trigger updates.
+    replyWarning();
   }
 
   function choose(id) {
@@ -765,7 +766,6 @@ function modelPicker(by, post, onSelect, desktop) {
     } : undefined;
     fitFilter.hidden = draftEstimate.hidden = !draft;
     if (replyEstimate) by("replyEstimateLabel").hidden=!draft;
-    replyWarning();
     draftEstimate.textContent = draft ? (desktop ? "This draft · ~" : "Estimated input for this draft: ") + draft.tokens.toLocaleString() + " tokens" : "";
     if (!draft && fitsOnly) {
       fitsOnly = false;

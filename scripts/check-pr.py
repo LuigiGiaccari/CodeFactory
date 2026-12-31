@@ -213,10 +213,14 @@ def main():
                     def run(*cmd, timeout=300, **options):
                         command(*cmd,cwd=snapshot,env=env,stdout=file,stderr=subprocess.STDOUT,timeout=timeout,**options)
 
+                    def run_suite(*cmd):
+                        # These suites stream progress. Bound stalls separately from total time
+                        # when Git, Electron and Windows installers compete for resources.
+                        run(*cmd,timeout=1320,idle_timeout=240)
+
                     if group == "engine":
                         run(sys.executable, "-m", "unittest", "discover", "-s", "scripts/tests")
-                        # The engine lane includes real Git worktrees and Windows installers.
-                        run("node","scripts/run-tests.js","--suite=engine",timeout=600)
+                        run_suite("node","scripts/run-tests.js","--suite=engine")
                     else:
                         if group == "cli":
                             run(sys.executable,"scripts/package-cli.py")
@@ -238,9 +242,9 @@ def main():
                             run("powershell.exe","-NoProfile","-NonInteractive","-File","apps/desktop/tests/explorer-icon.ps1",
                                 "-Executable",installed/"CodeFactory.exe","-ReferenceIcon",snapshot/"assets/brand/factory-c.ico")
                             # Use the same installation, with a separate process budget for each suite.
-                            for desktop_group in ("workflows","navigation","drafts","workspace"):
-                                run("node","apps/desktop/tests/packaged.cjs",installed/"CodeFactory.exe",
-                                    "--group",desktop_group,timeout=1320,idle_timeout=240)
+                            for desktop_group in ("setup","conversations","queue","navigation","drafts","workspace"):
+                                run_suite("node","apps/desktop/tests/packaged.cjs",installed/"CodeFactory.exe",
+                                          "--group",desktop_group)
                             prefix = "application/resources/app/engine/"
                             license_path = "application/LICENSE-CodeFactory"
                         else:

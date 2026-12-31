@@ -13,25 +13,22 @@ if (!$targetParent -or $source -eq $target -or $source.StartsWith($target + '\',
 if ((Test-Path -LiteralPath $target) -and !(Test-Path -LiteralPath (Join-Path $target 'CodeFactory.exe'))) { throw 'Choose an empty installation path or an existing CodeFactory installation.' }
 $stage = $target + '.staging-' + [Guid]::NewGuid().ToString('N')
 $backup = $target + '.previous-' + [Guid]::NewGuid().ToString('N')
-New-Item -ItemType Directory -Force -Path $targetParent | Out-Null
-try {
-    Copy-Item -LiteralPath $source -Destination $stage -Recurse
-    $targetExe = Join-Path $target 'CodeFactory.exe'
-    $existing = Test-Path -LiteralPath $target
-    $timer = [Diagnostics.Stopwatch]::StartNew()
+function Move-InstallDirectory([string] $From, [string] $To, [switch] $CheckProcesses) {
     while ($true) {
-        $running = @(Get-Process CodeFactory -ErrorAction SilentlyContinue | Where-Object Path -eq $targetExe)
+        $running = @()
+        if ($CheckProcesses) {
+            $running = @(Get-Process CodeFactory -ErrorAction SilentlyContinue | Where-Object Path -eq $targetExe)
+        }
         if (!$running.Count) {
-            if (!$existing) { break }
             try {
-                [IO.Directory]::Move($target, $backup)
-                break
+                [IO.Directory]::Move($From, $To)
+                return
             } catch {
-                # The exiting process can disappear from Get-Process before Windows
-                # releases its image. Retry only the original, atomic backup rename.
+                # Windows can hold files in either tree. Retry just this atomic
+                # rename, within the shared deadline and only while safe to do so.
                 $code = $_.Exception.GetBaseException().HResult -band 0xffff
                 if ($code -notin 5,32,33 -or $timer.Elapsed.TotalSeconds -ge $WaitForExitSeconds -or
-                    (Test-Path -LiteralPath $backup) -or !(Test-Path -LiteralPath $target)) { throw }
+                    (Test-Path -LiteralPath $To) -or !(Test-Path -LiteralPath $From -PathType Container)) { throw }
             }
         } elseif ($timer.Elapsed.TotalSeconds -ge $WaitForExitSeconds) {
             $ids = ($running.Id | Sort-Object) -join ', '
@@ -39,12 +36,26 @@ try {
         }
         Start-Sleep -Milliseconds 250
     }
-    try { [IO.Directory]::Move($stage, $target) } catch {
-        if (Test-Path -LiteralPath $backup) { [IO.Directory]::Move($backup, $target) }
+}
+
+New-Item -ItemType Directory -Force -Path $targetParent | Out-Null
+try {
+    Copy-Item -LiteralPath $source -Destination $stage -Recurse
+    $targetExe = Join-Path $target 'CodeFactory.exe'
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    if (Test-Path -LiteralPath $target) { Move-InstallDirectory $target $backup -CheckProcesses }
+    try { Move-InstallDirectory $stage $target } catch {
+        if ((Test-Path -LiteralPath $backup) -and !(Test-Path -LiteralPath $target)) {
+            [IO.Directory]::Move($backup, $target)
+        }
         throw
     }
 } finally {
-    if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+    if (Test-Path -LiteralPath $stage) {
+        # A persistent lock can also block cleanup. Preserve the installation error.
+        try { Remove-Item -LiteralPath $stage -Recurse -Force }
+        catch { Write-Warning "Could not remove staging directory $stage. $($_.Exception.Message)" }
+    }
 }
 if (!$NoShortcut) {
     $shell = New-Object -ComObject WScript.Shell

@@ -4,7 +4,7 @@ const http=require("node:http");
 const os=require("node:os");
 const path=require("node:path");
 const {once}=require("node:events");
-const launch=require("./launch-candidate.cjs");
+const {launch,restoreWindow}=require("./restore-window.cjs");
 const {png}=require("../../../tests/attachment-fixture.cjs");
 
 async function verify(executablePath) {
@@ -44,6 +44,12 @@ async function verify(executablePath) {
       return page;
     }
     let page=await open();
+    async function clickAfterRestore(button) {
+      const native=await app.browserWindow(page);
+      await restoreWindow(native);
+      assert.ok(await native.evaluate(win=>win.isVisible()),"The queue window must be visible before clicking");
+      await button.click();
+    }
     async function choose(button,file) {
       await app.evaluate(({dialog},file)=>{
         const saved=dialog.showOpenDialog;
@@ -52,7 +58,8 @@ async function verify(executablePath) {
       await button.click();
     }
     const prompt=()=>page.locator("#prompt"), row=()=>page.locator("#pendingTurns li").filter({hasText:"Inspect the receipt."});
-    await prompt().fill("Hold this request.");await page.locator("#send").click();
+    await prompt().fill("Hold this request.");
+    await clickAfterRestore(page.locator("#send"));
     await page.locator("#queueTurn").waitFor();
     await prompt().fill("Inspect the receipt.");
     await page.locator("#attachToggle").click();
@@ -165,21 +172,16 @@ async function verify(executablePath) {
     const savedId=await chat.jsonValue();
     await app.close();app=undefined;
     page=await open();
-    // A restarted window can have a populated DOM before it is drawing frames.
-    // Restore native visibility before waiting for the draft and clicking its queue.
-    const windowAfterRestart=await app.browserWindow(page);
-    await windowAfterRestart.evaluate(win=>{
-      if (win.isMinimized()) win.restore();
-      win.show();
-      win.focus();
-    });
     // Model options load before the suspended queue and its separate draft.
     await page.waitForFunction(id=>document.querySelector("#sessions").value===id &&
       document.querySelector("#followupQueueState").textContent==="Paused" &&
       document.querySelector("#prompt").value==="Keep this draft separate.",savedId);
-    await row().locator(".queue-summary").click();
+    await clickAfterRestore(row().locator(".queue-summary"));
     await row().getByRole("button",{name:"2 files",exact:true}).press("Enter");
-    await row().getByRole("button",{name:/^Preview .*lines 2/}).click();
+    // Exercise a background transition after keyboard expansion, before the next click.
+    const restored=await app.browserWindow(page);
+    await restored.evaluate(win=>win.hide());
+    await clickAfterRestore(row().getByRole("button",{name:/^Preview .*lines 2/}));
     await page.locator("#queuePreviewText").getByText("retained snapshot",{exact:true}).waitFor();
     await page.locator("#queuePreviewDialog").getByRole("button",{name:"Close"}).click();
     const markdown=path.join(workspace,"handoff.md"), rawMarkdown="# Handoff\n\n[A sample link](https://example.com)";

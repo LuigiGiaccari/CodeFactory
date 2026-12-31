@@ -315,7 +315,9 @@ test("CLI from the extracted portable ZIP", async t => {
     await repair.seed(root);
     const ticket = path.join(home, "repair-commands.json");
     await fs.writeFile(ticket, JSON.stringify([repair.testCommand, repair.testCommand]));
-    const result = await json(["run", "--workspace", root, "--prompt", repair.prompt, "--approve-edits", "--command-approvals", ticket]);
+    // This turn runs two real Node test processes in addition to the CLI and six model calls.
+    const result = await json(["run", "--workspace", root, "--prompt", repair.prompt, "--approve-edits", "--command-approvals", ticket],
+      {timeout:45000});
     assert.equal(result.text, repair.success);
     assert.equal(result.cost.calls, 6);
     assert.equal(result.cost.estimatedCalls, 6);

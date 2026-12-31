@@ -112,7 +112,8 @@ exports.verify = async function verify({ app, page, workspace, sourceSession }) 
   await page.locator("#prompt").fill("Keep this draft open.");
   await last.getByRole("button",{name:"the retry guide"}).press("Enter");
   await page.locator("#projectToolDrawer #fileReader[data-docked]").waitFor();
-  await page.waitForFunction(() => document.getElementById("sideFilePreview").value === "Retry guide\n");
+  const guideLoaded = () => page.waitForFunction(() => document.getElementById("sideFilePreview").value === "Retry guide\n");
+  await guideLoaded();
   assert.equal(await page.locator("main").evaluate(main=>main.inert),false);
   assert.deepEqual(await centerFiles.allTextContents(),originalTabs);
   assert.equal(await page.locator('#openConversationTabs [aria-selected="true"]').count(),1);
@@ -121,10 +122,17 @@ exports.verify = async function verify({ app, page, workspace, sourceSession }) 
   assert.equal(await page.locator("#sessions").inputValue(),id);
   assert.equal(await page.locator("#prompt").inputValue(),"Keep this draft open.");
   await last.getByRole("button",{name:"archived notes",exact:true}).click();
-  await page.waitForFunction(() => {
+  const notesLoaded = () => page.waitForFunction(() => {
     const field = document.getElementById("sideFilePreview");
     return field.value.slice(field.selectionStart,field.selectionEnd) === "Older behavior";
   });
+  await notesLoaded();
+  await page.locator("#sideFileBack").click();
+  await guideLoaded();
+  assert.deepEqual(await centerFiles.allTextContents(),originalTabs);
+  await page.locator("#sideFileForward").click();
+  await notesLoaded();
+  assert.deepEqual(await centerFiles.allTextContents(),originalTabs);
   await last.getByRole("button",{name:"src/retry.js:2",exact:true}).click();
   await page.getByText("Line 2",{exact:true}).waitFor();
   await last.getByRole("button",{name:"src/retry.js:42",exact:true}).press("Enter");

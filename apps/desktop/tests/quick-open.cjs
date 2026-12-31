@@ -7,8 +7,9 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   await fs.mkdir(path.join(workspace,"examples"));
   const files = ["examples/"+name,"src/"+name];
   for (const file of files) {
-    const text = Array.from({length:8100},(_,i) => "Line "+(i+1)+" in "+file+(i===8014 ? " tail".repeat(50) : "")).join("\r\n");
-    await fs.writeFile(path.join(workspace,file),text);
+    const lines = Array.from({length:8100},(_,i) => "Line "+(i+1)+" in "+file+(i===8014 ? " tail".repeat(50) : ""));
+    lines.splice(600,3,"A🌠 Star","x🌘"+"p".repeat(44)+"R","a".repeat(1023)+"🌍");
+    await fs.writeFile(path.join(workspace,file),lines.join("\r\n"));
   }
   await page.locator("#sideFindFile").click();
   const input = page.locator("#quickOpenInput");
@@ -67,6 +68,21 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   await page.locator("#quickOpenLast").filter({hasText:"last column"}).click();
   await target.locator("mark").waitFor();
   assert.equal(await input.inputValue(),"examples/"+name+":9:"+(("Line 9 in examples/"+name).length+1));
+  // Both UTF-16 columns of a supplementary character belong to one visible
+  // character. Neither the mark nor the edges of a clipped line may split it.
+  for (const column of [2,3]) {
+    await input.fill("examples/"+name+":601:"+column);
+    await target.locator("mark").waitFor();
+    assert.equal(await target.locator("mark").textContent(),"🌠");
+  }
+  await input.fill("examples/"+name+":602:48");
+  await target.locator("mark").waitFor();
+  assert.equal(await target.textContent(),"…🌘"+"p".repeat(44)+"R");
+  assert.equal(await page.locator('#quickOpenPreviewText [data-line="603"]').textContent(),"a".repeat(1023)+"🌍");
+  await input.fill("examples/"+name+":603:1-603:1025");
+  await target.locator("mark").waitFor();
+  assert.equal(await target.locator("mark").textContent(),"a".repeat(1023)+"🌍");
+  assert.equal(await target.textContent(),"a".repeat(1023)+"🌍");
   await input.fill("examples/"+name+"#L42-L46");
   await target.filter({hasText:"Line 46 in examples/"+name}).waitFor();
   assert.equal(await target.count(),5);
