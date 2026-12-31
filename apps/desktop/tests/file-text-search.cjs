@@ -475,6 +475,9 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await atPosition(100,"100+");
   await fieldAtMatch.press("Control+f");
   await input.fill("another query");
+  // Let the file search complete before Escape. Otherwise the debounce can
+  // hide a lost workspace continuation when F3 crosses the page boundary.
+  await page.locator("#fileTextStatus").filter({hasText:"No matching lines."}).waitFor();
   await input.press("Escape");
   await page.locator('#matchNavigation').waitFor();
   await fieldAtMatch.press("F3");
