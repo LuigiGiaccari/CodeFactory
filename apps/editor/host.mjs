@@ -682,6 +682,12 @@ export function createChatHost(api) {
           result={refreshFailed:true};
         }
         if (key===conversationKey) post("inbox",{...result,ticket:message.ticket,sent});
+      } else if (message.type==="jobEvidence") {
+        const key=conversationKey;
+        try {
+          const result=await (await getEngine()).jobEvidence({workspace,sessionId,id:message.id,compare:message.compare===true});
+          if (key===conversationKey) post("jobEvidence",{id:message.id,ticket:message.ticket,...result});
+        } catch (error) {if (key===conversationKey) post("jobEvidence",{id:message.id,ticket:message.ticket,error:error.message});}
       } else if (message.type==="checkJobFolder") {
       const root=workspace;
       if (!root || message.conversationKey!==conversationKey) return;
@@ -834,7 +840,7 @@ export function createChatHost(api) {
           const result=await instance.reviewGit({workspace,sessionId,target:message.target,ref:message.ref,
             hunkSelection,snapshotIds,priorityId,expandFile:preview && message.expandFile,inspectLine:preview && message.inspectLine,listRevisions:preview && message.listRevisions===true,
             preview,selection:preview ? message.selection : plan.selection,revision:preview ? undefined : plan.revision,
-            reviewedHunks:remaining ? reviewedHunks : undefined,
+            remaining,reviewedHunks:remaining ? reviewedHunks : undefined,
             mode,actPermissions:await permissionsForNewTurn(instance),model:message.model || undefined,profile:message.profile || undefined,
             approveRead:proposal=>api.confirmAction("Allow reading this Git change set?",[workspace,proposal.arguments.target,proposal.arguments.ref].filter(Boolean).join("\n")),
             approveBudget,onUsageChanged,signal:lifetime.signal});
@@ -1096,6 +1102,12 @@ export function createChatHost(api) {
           if (!sessionId) await refreshSession(result.sessionId);
           post("projectActionResult",{workspace,id:result.job.id});
         } catch (error) { post("projectActionResult",{workspace,error:error.message}); }
+      } else if (message.type==="treeOverlap") {
+        const reply={id:message.id,ticket:message.ticket};
+        try {
+          const result=await (await getEngine()).worktreeOverlaps({workspace:baseWorkspace,id:message.id});
+          post("treeOverlapResult",{...reply,...result});
+        } catch (error) {post("treeOverlapResult",{...reply,error:error.message});}
       } else if (message.type==="treeSourceDiff") {
         try {
           if (!baseWorkspace) throw Error("Choose a Git workspace first.");
@@ -1301,7 +1313,9 @@ export function createChatHost(api) {
         await resume(instance,message.sessionId,message.focusIndex,message.focusText);
       } else if (message.type === "run" || message.type==="executePlan") {
         const scheduledId = message[scheduledTrigger];
-        const usesAttachments = message.type === "run" && !message.queued && !message.recalled && message.resumeFailedTurn === undefined && !message[desktopContinuation];
+        const workspaceCheck=message.type==="run" && message.workspaceCheck===true;
+        if (workspaceCheck && (sessionId || message.conversationKey!==conversationKey)) return;
+        const usesAttachments = message.type === "run" && !workspaceCheck && !message.queued && !message.recalled && message.resumeFailedTurn === undefined && !message[desktopContinuation];
         const retryAttachments=message.retryAttachments;
         const attemptedAttachments=usesAttachments ? retryAttachments ?? context.references() : [];
         if (scheduledId && (message.conversationKey !== conversationKey || lifetime.signal.aborted)) return;
@@ -1370,11 +1384,12 @@ export function createChatHost(api) {
                 post("steeringReceived",{conversationKey,items});
               },
             },
-            mode: message.type==="executePlan" ? "act" : mode,
+            mode: workspaceCheck ? "ask" : message.type==="executePlan" ? "act" : mode,
+            ...(workspaceCheck && {toolsEnabled:false}),
             actPermissions:await permissionsForNewTurn(instance),
             responseDetail:detailFor(message),
             executePlan: message.type==="executePlan",
-            attachments: queuedFiles ? queuedFiles.values(refs) : usesAttachments ? context.values(retryAttachments) : [],
+            attachments: workspaceCheck ? await instance.workspaceCheckSources(workspace) : queuedFiles ? queuedFiles.values(refs) : usesAttachments ? context.values(retryAttachments) : [],
             attachmentHeadings: queuedFiles ? queuedFiles.receiptHeadings(refs) : usesAttachments ? context.receiptHeadings(retryAttachments) : undefined,
             editorTools: api.editorContext?.tools,
             rememberModel:typeof message.model === "string" && !message[desktopContinuation],

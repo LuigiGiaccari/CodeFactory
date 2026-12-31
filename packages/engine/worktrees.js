@@ -213,6 +213,25 @@ async function verifyTree(tree) {
 }
 
 const nulPaths = output => output.split("\0").filter(Boolean);
+
+async function changedPaths(tree) {
+  const [tracked,untracked]=await Promise.all([
+    git(tree.path,["diff","--name-only","--no-renames","-z",tree.base,"--"]),
+    git(tree.path,["ls-files","--others","--exclude-standard","-z"]),
+  ]);
+  return new Set([...nulPaths(tracked),...nulPaths(untracked)]);
+}
+
+async function originalRanges(tree,file) {
+  const patch=await git(tree.path,["--literal-pathspecs","diff","--no-ext-diff","--no-textconv","--no-color",
+    "--no-renames","-U0",tree.base,"--",file],{maxBuffer:512*1024});
+  // An insertion occupies the gap between two original lines. Use a doubled
+  // coordinate so adjacent replacements can remain disjoint.
+  return [...patch.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/gm)].map(match=>{
+    const start=Number(match[1]),size=Number(match[2] ?? 1);
+    return size ? [2*start,2*(start+size-1)] : [2*start+1,2*start+1];
+  });
+}
 // Both patches are consumed by git apply, which strips one path component.
 const diffOptions = ["--no-ext-diff","--no-textconv","--no-renames","--binary","--full-index",
   "--src-prefix=a/","--dst-prefix=b/","--no-color"];
@@ -507,6 +526,34 @@ export function worktreeActions({home, config={}, now=Date.now}) {
         throw error;
       }
       return record;
+    },
+    async worktreeOverlaps({workspace,id}) {
+      const current=await fs.realpath(workspace);
+      const trees=(await records(home)).filter(t=>same(t.sourceWorkspace,current) || same(t.workspace,current));
+      const tree=trees.find(item=>item.id===id);
+      if (!tree) throw Error("Select a managed worktree.");
+      await verifyTree(tree);
+      const own=await changedPaths(tree),overlaps=[],unavailable=[];
+      const peers=(await records(home)).filter(t=>same(t.root,tree.root) && t.id!==id);
+      for (const peer of peers) {
+        try {
+          await verifyTree(peer);
+          const files=await changedPaths(peer);
+          const shared=[...own].filter(file=>files.has(file));
+          if (!shared.length) continue;
+          const chats=await listSessions(home,peer.workspace,undefined,false,undefined,{includeDrafts:true});
+          for (const file of shared) {
+            let kind="Shared path · inspect manually";
+            if (tree.base===peer.base) {
+              const [left,right]=await Promise.all([originalRanges(tree,file),originalRanges(peer,file)]);
+              if (left.length && right.length) kind=left.some(([a,b])=>right.some(([c,d])=>a<=d && c<=b)) ?
+                "Overlapping lines" : "Separate hunks";
+            }
+            overlaps.push({file,kind,branch:peer.branch,chats:chats.map(({sessionId,title})=>({sessionId,title}))});
+          }
+        } catch {unavailable.push(peer.branch);}
+      }
+      return {overlaps,unavailable};
     },
     inspectWorktree: input => selected(input,async tree => {
       const tracked=nulPaths(await git(tree.path,["diff","--name-only","--no-renames","-z",tree.base]));

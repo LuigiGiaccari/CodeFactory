@@ -132,11 +132,11 @@ async function inspectCommand(args, root, approveCommand, signal, onCommand) {
   return runCommand({command:git,args:[...options,...tail]}, root, approveCommand, signal, undefined, onCommand);
 }
 
-export async function modeCall(call, {home, root, session, approveEdit, approveCommand, signal, checkpoint, onCommand}) {
+export async function modeCall(call, {home, root, session, approveEdit, approveCommand, signal, checkpoint, onCommand, observeCommand}) {
   const mode = session.mode;
   if (call.name === "run_command") {
     const args=JSON.parse(call.arguments);
-    return mode === "act" ? runCommand(args,root,approveCommand,signal,undefined,onCommand)
+    return mode === "act" ? runCommand(args,root,approveCommand,signal,undefined,onCommand,observeCommand)
       : inspectCommand(args,root,approveCommand,signal,onCommand);
   }
   if (call.name === "write_file" || call.name === "replace_text") {

@@ -208,7 +208,7 @@ function changedLineCounts(before,after) {
   return {added:added-matches[added],removed:removed-matches[added]};
 }
 
-function diff(current,desired,clean,edit) {
+export function diff(current,desired,clean,edit) {
   let before=current?.toString("utf8") ?? "", after=desired?.toString("utf8") ?? "";
   if (!validText(before) || !validText(after) || current && !current.equals(Buffer.from(before)) ||
       desired && !desired.equals(Buffer.from(after))) {

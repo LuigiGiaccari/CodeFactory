@@ -57,7 +57,7 @@ const help = `CodeFactory CLI ${version}
   codefactory history --session <id> [--before <index>] [--limit <count>]
   codefactory history --source <conversation-link> [--workspace <dir>]
   codefactory restart list|preview|fork --session <id> [--turn <number>] [--restore --revision <review-token>]
-  codefactory job start|list|status|output|cancel --session <id> [--id <job>] [--command <program> --arg <value>]
+  codefactory job start|list|status|output|evidence|compare|cancel --session <id> [--id <job>] [--command <program> --arg <value>]
   codefactory message send --session <sender> --to <recipient> --text <message>
   codefactory message inbox --session <recipient> [--before <message-id>]
   codefactory suggest --prompt <draft> [--session <id>] [--model <id>]

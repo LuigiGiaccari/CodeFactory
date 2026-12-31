@@ -69,16 +69,18 @@ export async function reviewEdits({config, model, primary, work, trackedCall, cl
   const excerpts = [];
   let total = 0;
   for (const file of work.files) {
-    for (const diff of file.diffs) {
+    for (const [index,diff] of file.diffs.entries()) {
       total++;
       if (!diff.startsWith("@@") || excerpts.length >= 32) continue;
-      const item = {path:clean(file.path), diff:clean(diff)};
+      const observation=file.observations?.[index];
+      const item = {path:clean(file.path), diff:clean(diff),...(observation && {observation})};
       const input = conversation(reviewInstructions, [...excerpts,item]);
       if (estimateTokens(input) <= limit) excerpts.push(item);
     }
   }
   if (!excerpts.length) return skipped("No recorded text diff fits the reviewer’s context.");
-  const coverage = excerpts.length + " of " + total + " recorded diff excerpts. The review excludes shell changes.";
+  const coverage = excerpts.length + " of " + total + " recorded diff excerpts. "+
+    (excerpts.some(item=>item.observation) ? "Includes changes observed during commands. Concurrent edits may be included." : "No shell changes included.");
   let reviewResponse;
   async function ask(instruction, data, field) {
     reviewResponse = undefined;

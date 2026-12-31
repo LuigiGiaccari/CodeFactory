@@ -7,6 +7,7 @@ import { retainedJobLog } from "./job-log.js";
 import { observeJob } from "./lesson-observations.js";
 import { setWorkspaceStorageAliases } from "./workspace-storage.js";
 import { withWorktreeRun } from "./worktrees.js";
+import { compareEvidence, workspaceEvidence } from "./workspace-evidence.js";
 
 // Each worker owns exactly one approved process tree and one private job directory.
 const [dir,home] = process.argv.slice(2);
@@ -89,6 +90,10 @@ async function run() {
     }
     const state = cancelled ? "cancelled" : ended.exitCode === 0 ? "succeeded" : "failed";
     if (loggedRevision !== revision) await log.save(dir);
+    if (request.evidence?.complete && !cancelled) {
+      const {receipt}=await workspaceEvidence(request.workspace);
+      ended.workspaceAtExit=compareEvidence(request.evidence,receipt);
+    }
     await save(state,ended);
   } finally {
     if (!ended) killGroup(child);

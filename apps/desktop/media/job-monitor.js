@@ -697,6 +697,7 @@ if (typeof document !== "undefined") (() => {
     if (by("jobMonitorState").textContent !== state) by("jobMonitorState").textContent = state;
     cancel.hidden = !active(job);
     reuse.hidden = active(job);
+    by("jobMonitorEvidence").hidden=!["succeeded","failed"].includes(job.state);
     jump.hidden = !search.hidden || job.state !== "failed" || !(job.output || job.truncated);
     cancel.disabled = cancelling === job.id;
     if (!search.hidden && job.log) {

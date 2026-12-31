@@ -224,6 +224,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await reviewButton.getAttribute("aria-pressed"),"false");
     assert.equal(await progress.innerText(),"0 of 2 reviewed");
     assert.ok(await find.isHidden());
+    console.log("Returning from the edited source reopened its diff and cleared the stale review.");
     const skip=page.locator("#diffNextUnreviewed");
     assert.equal(await skip.innerText(),"Skip");
     assert.equal(await page.locator("#diffNextDestination").innerText(),"↩ Next · Untracked east/guide.md");
@@ -338,6 +339,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await page.locator("#projectDiffReview code").filter({hasText:"One more item"}).waitFor();
     assert.equal(await progress.innerText(),"1 of 2 reviewed");
     assert.equal(await reviewButton.getAttribute("aria-pressed"),"false");
+    console.log("Refreshing the diff preserved the staged review and cleared the edited unstaged review.");
     await fs.writeFile(file,"Release checklist\n"+text.replace("Item 22\n","Revised\n"));
     await setFilters({kind:"staged"});
     const jump=page.locator("#projectDiffReview button").filter({hasText:/^111$/});
@@ -466,6 +468,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await find.press("Enter");
     assert.equal(await hits.innerText(),"4 of 11");
     await find.press("Escape");
+    console.log("The working-line jump restored the filtered diff, scroll position and selected match.");
     const longFile=path.join(workspace,"long-a.txt");
     const large=Array.from({length:2100},(_,i)=>"Row "+(i+1)).join("\n");
     await fs.writeFile(longFile,large);
