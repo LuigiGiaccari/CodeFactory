@@ -79,9 +79,13 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed,work
   await prompt.fill("");
   const select = page.locator("#jobMonitorSelect");
   assert.equal(await select.inputValue(),watch);
+  const evidence = page.locator("#jobMonitorEvidence");
+  assert.ok(await evidence.isHidden(),"A running job has no completed test evidence");
   await select.selectOption(first);
   await output.filter({hasText:"Build succeeded"}).waitFor();
+  await evidence.waitFor();
   await page.locator("#jobMonitorClose").press("Enter");
+  assert.ok(await evidence.evaluate(button=>button.hidden),"Closing the panel must clear the previous job’s evidence action");
   await clickTool(page,"#jobs");
   await page.locator("#jobOutput").filter({hasText:"Build succeeded"}).waitFor();
   assert.equal(await page.locator("#jobList").inputValue(),first);

@@ -245,6 +245,7 @@ if (typeof document !== "undefined") (() => {
   const command = by("jobMonitorCommand"), details = by("jobMonitorDetails"), showCommand = by("jobMonitorShowCommand");
   const label = by("jobMonitorLabel");
   const reuse = by("jobMonitorReuse");
+  const evidence = by("jobMonitorEvidence");
   const search = by("jobLogSearch"), query = by("jobLogQuery"), excerpt = by("jobLogExcerpt");
   const refreshLog = by("jobLogRefresh");
   const jump = by("jobMonitorFailure"), expand = by("jobMonitorExpand");
@@ -535,6 +536,7 @@ if (typeof document !== "undefined") (() => {
     toggle.setAttribute("aria-expanded","false");
     selectedId = undefined;
     reuse.hidden = true;
+    evidence.hidden = true;
     setCommandOpen(false);
     label.textContent=command.textContent="";
     select.hidden = true;
@@ -697,7 +699,7 @@ if (typeof document !== "undefined") (() => {
     if (by("jobMonitorState").textContent !== state) by("jobMonitorState").textContent = state;
     cancel.hidden = !active(job);
     reuse.hidden = active(job);
-    by("jobMonitorEvidence").hidden=!["succeeded","failed"].includes(job.state);
+    evidence.hidden = !["succeeded","failed"].includes(job.state);
     jump.hidden = !search.hidden || job.state !== "failed" || !(job.output || job.truncated);
     cancel.disabled = cancelling === job.id;
     if (!search.hidden && job.log) {
@@ -751,6 +753,8 @@ if (typeof document !== "undefined") (() => {
   function openPanel(id,searchLog=false,link) {
     clearSearch();
     jobLink=link;
+    // The selector can still name the last job until the new output arrives.
+    evidence.hidden = true;
     if (output.dataset.job!==id) {
       output.textContent=command.textContent=label.textContent="";
       delete output.dataset.job;
@@ -788,6 +792,7 @@ if (typeof document !== "undefined") (() => {
     selectedId = select.value;
     by("jobs").dataset.inspectedJob = selectedId;
     reuse.hidden = true;
+    evidence.hidden = true;
     cancel.disabled = true;
     request();
   };
