@@ -33,6 +33,45 @@ async function project(t) {
   return {root,sub,home,api:worktreeActions({home,config:{worktrees:{branchPrefix:"reviewer"}}})};
 }
 
+test("managed task overlap distinguishes original line ranges and insertion points",async t=>{
+  const {root,sub,api}=await project(t);
+  await fs.writeFile(path.join(sub,"value.txt"),"first\nmiddle\nlast\n");
+  await git(root,"commit","-qam","Shared lines");
+  const a=await api.createWorktree({workspace:root,title:"First"});
+  const b=await api.createWorktree({workspace:root,title:"Second"});
+  await fs.writeFile(path.join(a.path,"src/value.txt"),"FIRST\nmiddle\nlast\n");
+  await fs.writeFile(path.join(b.path,"src/value.txt"),"first\nmiddle\nLAST\n");
+  const inspect=()=>api.worktreeOverlaps({workspace:root,id:a.id});
+  assert.deepEqual((await inspect()).overlaps,[{file:"src/value.txt",branch:b.branch,chats:[],kind:"Separate hunks"}]);
+  await fs.writeFile(path.join(b.path,"src/value.txt"),"changed\nmiddle\nlast\n");
+  assert.equal((await inspect()).overlaps[0].kind,"Overlapping lines");
+});
+
+test("a failed project action compares with the last passing action across conversations",async t=>{
+  const {root,home}=await project(t),jobs=jobActions(home);
+  const start=async (title,script)=>{
+    const sessionId=await withSession(home,root,undefined,async(session,_root,save)=>{
+      session.title=title; await save(); return session.sessionId;
+    });
+    const job=await jobs.startJob({workspace:root,sessionId,name:"Verify",command:"node",args:["-e",script],approveCommand:()=>true});
+    const scope={workspace:root,sessionId,id:job.id};
+    for (let i=0;i<200;i++) {
+      if (["failed","succeeded"].includes((await jobs.jobStatus(scope)).state)) return scope;
+      await delay(50);
+    }
+    assert.fail("Fixture action did not finish");
+  };
+  const success=await start("First check","console.log('all passed')");
+  assert.equal((await jobs.jobEvidence(success)).status,"Passed on current changes");
+  await fs.writeFile(path.join(root,"src/value.txt"),"revision two\n");
+  assert.deepEqual((await jobs.jobEvidence(success)).changes,["src/value.txt"]);
+  const failed=await start("Second check","console.error('Error: parser failed'); process.exitCode=1");
+  const result=await jobs.jobEvidence({...failed,compare:true});
+  assert.match(result.comparison,/all passed/);
+  assert.match(result.comparison,/Error: parser failed/);
+  assert.ok(result.comparison.includes(success.id));
+});
+
 test("worktree source preview validates typed references and rejects a moved base",async t=>{
   const {root,sub,api}=await project(t);
   assert.equal(await fs.realpath(await api.checkoutRoot({workspace:sub})),await fs.realpath(root));

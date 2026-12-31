@@ -61,6 +61,10 @@ function provider() {
         assert.ok(body.tools.some(tool=>tool.function.name===name));
         message = {role:"assistant",content:null,tool_calls:[{id:"peer-call",type:"function",function:{
           name,arguments:JSON.stringify({conversation,...(!reading && {prompt:"Verify the installer fixture."})})}}]};
+      } else if (typeof prompt==="string" && prompt.includes("Which test command is documented for this workspace?")) {
+        assert.ok(!body.tools?.length);
+        assert.ok(prompt.includes("npm test") && prompt.includes("README.md"));
+        message={role:"assistant",content:"Run npm test. [README.md:2](README.md#L2)"};
       } else if (prompt === "invoke fixture MCP echo") {
         message = {role:"assistant",content:null,tool_calls:[{id:"fixture-echo",type:"function",function:{
           name:"use_mcp_tool",arguments:JSON.stringify({server:"local",tool:"echo",arguments:{message:"Desktop MCP response"}})}}]};

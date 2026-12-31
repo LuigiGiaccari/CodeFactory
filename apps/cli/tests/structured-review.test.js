@@ -91,7 +91,7 @@ test("installed CLI checks only recorded diff excerpts with a metered second mod
   const result = await json(args);
   assert.equal(result.diffReview.status,"complete");
   assert.deepEqual(result.diffReview.findings,["note.txt drops the existing greeting."]);
-  assert.match(result.text,/excludes shell changes/);
+  assert.match(result.text,/No shell changes included/);
   assert.doesNotMatch(result.text,/speculative/);
   assert.equal(result.cost.calls,4);
   const review = requests.filter(r=>r.model==="reviewer");

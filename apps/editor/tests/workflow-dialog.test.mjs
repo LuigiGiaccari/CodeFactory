@@ -517,12 +517,13 @@ for (const client of ["desktop","editor"]) test(client+" keeps Git review choice
   ui.click("gitReviewRefresh");
   assert.deepEqual([...ui.sent.at(-1).selection],["keep","gone"]);
   show([other,{...keep,stamp:"changed"},{...other,id:"new",path:"c.txt"}]);
+  assert.deepEqual([...ui.sent.at(-1).selection],[]);
+  show([other,{...keep,stamp:"changed",selected:false},{...other,id:"new",path:"c.txt"}]);
   const rows=ui.get("gitReviewFiles").children;
-  assert.deepEqual(rows.map(row=>row.children[0].checked),[false,true,false]);
-  assert.deepEqual(rows.map(row=>row.dataset.update),[undefined,"changed","new"]);
+  assert.deepEqual(rows.map(row=>row.children[0].checked),[false,false,false]);
   assert.match(updates.textContent,/1 new .*1 changed.*1 removed.*b\.txt/);
   ui.click("gitReviewRefresh");
-  assert.deepEqual([...ui.sent.at(-1).selection],["keep"]);
+  assert.deepEqual([...ui.sent.at(-1).selection],[]);
   show([]);
   ui.click("gitReviewRefresh");
   assert.deepEqual([...ui.sent.at(-1).selection],[]);

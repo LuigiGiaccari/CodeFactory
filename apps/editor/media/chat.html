@@ -463,7 +463,7 @@
 <dl id="jobPreview"><dt>Working directory</dt><dd id="jobDirectory"></dd><dt>Command preview</dt><dd><code id="jobCommandPreview"></code></dd></dl>
 <button id="jobStart">Review and start</button><hr></div>
 <label id="jobListLabel">Jobs <select id="jobList"></select></label>
-<code id="jobResultCommand" hidden></code><p id="jobState"></p><button id="jobReuse" type="button" hidden>Use this command again</button><button id="jobFindInOutput" type="button" hidden>Find in output</button><pre id="jobOutput"></pre><p role="status"></p><div class="tools"><button id="jobRefresh">Refresh jobs</button><button id="jobCancel">Cancel job</button></div></section>
+<code id="jobResultCommand" hidden></code><p id="jobState"></p><button id="jobInspectEvidence" type="button" hidden>Check tested changes</button><button id="jobCompare" type="button" hidden>Compare with last pass</button><pre id="jobEvidence" hidden></pre><button id="jobReuse" type="button" hidden>Use this command again</button><button id="jobFindInOutput" type="button" hidden>Find in output</button><pre id="jobOutput"></pre><p role="status"></p><div class="tools"><button id="jobRefresh">Refresh jobs</button><button id="jobCancel">Cancel job</button></div></section>
 <section id="workspaceJobContent" hidden>
   <ul id="workspaceJobList" aria-label="Workspace jobs"></ul>
   <section id="workspaceJobResult" aria-label="Job details">
@@ -629,6 +629,7 @@
     <div id="gitReviewMatchCount" role="status"></div>
     <label id="gitReviewBatch" hidden><input type="checkbox" id="gitReviewRemaining"> Skip hunks already reviewed in this comparison</label>
     <div id="gitReviewUpdates" role="status"></div>
+    <details id="gitReviewLedger" hidden><summary>Hunk review progress</summary><ul id="gitReviewLedgerRows"></ul><button id="gitContinueCoverage" type="button">Preview next unreviewed hunks</button></details>
     <div id="gitReviewFiles" role="group" aria-label="Select changes for review"></div>
   </div>
   <p id="gitReviewStatus" role="status"></p><div id="gitReviewResults"></div>
@@ -730,7 +731,8 @@
     </section>
     <section class="tree-target"><h3><label for="treeList">Selected worktree</label></h3>
       <select id="treeList"></select><p id="treeSelectedPath" class="tree-path"></p>
-      <div class="tree-actions"><button id="treeUse">Use worktree</button><button id="treeApply">Apply changes</button></div>
+      <div class="tree-actions"><button id="treeUse">Use worktree</button><button id="treeOverlap">Check branch overlap</button><button id="treeApply">Apply changes</button></div>
+      <pre id="treeOverlapResult" hidden></pre>
       <details id="treePublishForm"><summary>Publish pull request</summary>
         <label>Pull request title <input id="treePublishTitle" maxlength="160"></label><button id="treePublish">Publish pull request</button>
       </details>

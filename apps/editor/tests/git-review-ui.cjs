@@ -7,6 +7,8 @@ exports.reply=body=>{
   if (typeof system!=="string") return;
   if (system.startsWith("Review the supplied Git diff excerpts")) {
     const changes=JSON.parse(body.messages[1].content);
+    if (changes.length===1 && changes[0].scope==="untracked" && changes[0].path==="review-alpha.txt")
+      return {choices:[{message:{role:"assistant",content:'{"findings":[]}'},finish_reason:"stop"}],usage:{prompt_tokens:4,completion_tokens:2}};
     assert.ok(changes.every(item=>item.path==="workflow.txt" && item.scope==="commit"));
     const hunk=changes[0];
     if (!hunk) throw Error("The native Git review omitted workflow.txt.");

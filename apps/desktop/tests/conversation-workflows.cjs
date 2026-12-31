@@ -338,6 +338,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await fs.writeFile(path.join(project,"workflow.txt"),baseline);
   await git("add","workflow.txt");
   await git("-c","user.name=Tester","-c","user.email=tester@example.invalid","commit","-qm","Complete plan");
+  await require("./review-refresh.cjs")(page,project,clickTool,calls);
   await require("../../editor/tests/git-review-ui.cjs").verify(page,baseline.trimEnd());
   await page.waitForFunction(value=>{
     const preview=document.querySelector("#sideFilePreview");

@@ -189,6 +189,13 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     assert.ok(await sender.locator("#sendMail").isDisabled());
     await sender.locator("#recipient").selectOption(recipientId);
     await sender.locator("#mailText").fill(note);
+    if (managed) {
+      await sender.locator("#recipient").selectOption("");
+      assert.equal(await sender.locator("#mailText").inputValue(),"");
+      await sender.locator("#recipient").selectOption(recipientId);
+      assert.equal(await sender.locator("#recipient").inputValue(),recipientId);
+      assert.equal(await sender.locator("#mailText").inputValue(),note);
+    }
     await sender.locator("#sendMail").click();
     await sender.locator("#mailDialog").getByText("Message sent.",{exact:true}).waitFor();
     await sender.locator("#closeMail").click();

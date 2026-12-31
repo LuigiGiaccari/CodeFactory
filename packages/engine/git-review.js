@@ -242,7 +242,7 @@ const patchSalt=randomUUID();
 // Use the very same excerpts and token accounting for the local preview and
 // the paid review. Never trust paths or diff contents from a view.
 export async function reviewChanges({root,target,ref,config,model,clean,trackedCall,signal,preview=false,selection,revision,reviewedHunks,
-    hunkSelection,expandFile,inspectLine,snapshotIds,priorityId}) {
+    hunkSelection,expandFile,inspectLine,snapshotIds,priorityId,completed,remaining=false,onReviewed}) {
   checkedTarget(target,ref);
   if (selection!==undefined && (!Array.isArray(selection) || selection.length>checklistLimit ||
       selection.some(id=>typeof id!=="string" || !/^[a-f0-9]{64}$/.test(id)) ||
@@ -255,6 +255,7 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
   const hunks=[],limit=Math.min(8192,budget(config,model));
   const inputAllowance=Math.max(0,limit-256);
   const files=[],selected=[],inputs=[],snapshot=[];
+  const receipts=[];
   let total=0,reviewed=0,partial=0;
   const groups=await Promise.all(sets.map(set=>listPaths(run,set)));
   for (const [i,paths] of groups.entries()) {
@@ -334,10 +335,14 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
         if (preview || reviewedHunks || hunkSelection) file.stamp=fingerprint([patchSalt,file.id,digest]);
       }
       const pieces=validText(diff) ? diff.match(/^@@ .*?(?=^@@ |(?![\s\S]))/gms) ?? [] : [];
+      const saved=completed?.[file.id];
+      const version=(saved || onReviewed) && fingerprint([file.id,diff]);
+      const done=saved?.version===version ? saved?.indexes : undefined;
+      if (preview && saved) file.progress={total:pieces.length,reviewed:done || [],changed:!done};
       // Only a completed review of this exact patch can cover a hunk. A
       // changed file starts fresh, even if the hunk has the same line range.
       const previous=reviewedHunks?.get(file.id);
-      const covered=previous?.stamp===file.stamp ? previous?.indexes : undefined;
+      const covered=remaining && done ? new Set(done) : previous?.stamp===file.stamp ? previous?.indexes : undefined;
       const available=pieces.length-(covered?.size || 0);
       const choice=hunkSelection?.[file.id];
       if (choice && (choice.stamp!==file.stamp || !Array.isArray(choice.excluded) ||
@@ -352,6 +357,7 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
         continue;
       }
       const omitted=new Set(choice?.excluded);
+      const indexes=[];
       if (preview) {
         file.available=available;
         if (expandFile===file.id) showParts(file,pieces,covered,omitted);
@@ -360,6 +366,7 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
         if (hunks.length>=32) break;
         if (covered?.has(part) || omitted.has(part)) continue;
         if (!include(hunks,file,piece)) continue;
+        if (onReviewed) indexes.push(part);
         file.hunks++;
         if (preview) {
           (file.includedParts ??= []).push(part);
@@ -369,6 +376,7 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
         }
       }
       if (file.hunks) reviewed++;
+      if (indexes.length) receipts.push({id:file.id,version,indexes:[...new Set([...(done || []),...indexes])]});
       if (file.hunks && file.hunks<available) partial++;
       if (!file.hunks || file.hunks<available) file.reason=!pieces.length ? "no reviewable text hunk" :
         !available ? "already reviewed" : omitted.size && file.hunks+omitted.size===available ? "individual selection" : "context or hunk limit";
@@ -480,5 +488,6 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
     const {hunk,line,message}=candidates[i],{path,scope,diff,side}=hunks[hunk];
     return {path,line,scope,message,side,diff,...sourceAt(hunks[hunk],line)};
   });
+  onReviewed?.(receipts);
   return {...summary,findings};
 }
