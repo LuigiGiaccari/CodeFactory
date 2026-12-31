@@ -1984,7 +1984,8 @@ function createDesktopTranscript(chat, openRestart) {
     } else {
       body.classList.add("reply-markdown");
       const markdown = markdownReply(body, {
-        fileReference, codeBlock, tableControls, decorateCell:decorateDesktopCell, headingOffset:2,
+        fileReference, imageReference:(label,target)=>fileReference(label || target,target,false),
+        codeBlock, tableControls, decorateCell:decorateDesktopCell, headingOffset:2,
       });
       // The rendered DOM drops Markdown delimiters and contains UI labels.
       // Preserve the original stream, including its line endings, for copying.

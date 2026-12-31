@@ -157,6 +157,14 @@
   const directoryReads = new WeakMap();
   const filePreview = by("sideFilePreview");
   const fileReader = by("fileReader");
+  const documentDisplay = by("sideDocumentDisplay");
+  const fileDocument = createDocumentPreview(documentDisplay,by("sideDocumentSource"),source => {
+    if (shownLocation) {
+      shownLocation.sourceMode = source;
+      fileTabs.savePosition();
+    }
+  });
+  const linkedDocument = createDocumentPreview(by("linkedFileDisplay"),by("linkedFileSource"));
   const backToChat = by("backToChat");
   const focusFile = by("focusFile");
   let focusOrigin;
@@ -557,14 +565,16 @@
       else showLinkedFile(result,event.detail.line);
     } catch (error) { if (request === linkRequest) by("status").textContent = errorText(error); }
   });
-  function showLinkedFile({file,text,firstLine,truncated},line) {
+  function showLinkedFile(result,line) {
+    const {file,text,firstLine,truncated} = result;
     setProjectTool("linkedFile");
     by("linkedFilePath").textContent = file;
     by("linkedFilePartial").hidden = !truncated;
     const content = by("linkedFileText");
-    content.textContent = text;
+    content.textContent = text || "";
+    linkedDocument.set(result,file,line !== undefined);
     let mark;
-    if (line >= firstLine) {
+    if (text && line >= firstLine) {
       const lines = text.split("\n"), index = line - firstLine;
       if (index < lines.length) {
         mark = document.createElement("mark");
@@ -575,7 +585,7 @@
     }
     updateLayout();
     content.scrollTop = 0;
-    content.focus({preventScroll:true});
+    (linkedDocument.visible ? by("linkedFileDisplay") : content).focus({preventScroll:true});
     mark?.scrollIntoView({block:"nearest"});
   }
   const textSearch = createFileTextSearch(by,
@@ -699,6 +709,7 @@
     setFileFocus(false);
     // Files and Browser share their live controls with the workspace sidebar.
     if (projectTool === "linkedFile" && name !== "linkedFile") {
+      linkedDocument.set();
       by("linkedFileText").replaceChildren();
       by("linkedFilePath").textContent = "";
     }
@@ -4192,7 +4203,7 @@
     fileReader.hidden = !open;
     fileTabs.setVisible(open && !fileReader.hasAttribute("data-docked"));
     updateLayout();
-    if (focus) (open ? filePreview : by("prompt")).focus({preventScroll:true});
+    if (focus) (open ? (fileDocument.visible ? documentDisplay : filePreview) : by("prompt")).focus({preventScroll:true});
   }
   backToChat.onclick = () => {
     if (narrow.matches && drawer.contains(fileReader)) closeProjectTool();
@@ -4223,6 +4234,7 @@
     pagePositions = new Map();
     largeFile = false;
     by("sidePreviewPane").hidden = true;
+    fileDocument.set();
     setPreviewText("");
     lineNumbers.textContent = "";
     markSelected();
@@ -4256,6 +4268,7 @@
     if (!saved && !refresh && !page && diff===undefined && line===undefined) saved=fileTabs.pinned(path,repository);
     rememberFileLocation();
     const previous = shownLocation;
+    fileDocument.set();
     // A tab or recent file starts a new visit. Its selections and page positions
     // can now change without overwriting an earlier stop in Back/Forward.
     if (saved && saved !== previous && !fromHistory) saved={...saved,pagePositions:new Map(saved.pagePositions)};
@@ -4337,7 +4350,25 @@
       markSelected();
       by("sidePreviewPane").hidden = false;
       largeFile = result.size > 512 * 1024;
-      by("sideRevealFile").hidden = by("sideSearchCurrentFile").hidden = false;
+      by("sideRevealFile").hidden = false;
+      const imageOnly = result.display?.kind === "image" && typeof result.text !== "string";
+      by("sideSearchCurrentFile").hidden = imageOnly;
+      function recordVisit() {
+        shownLocation = saved || ((refresh || paging) && previous) || {path};
+        Object.assign(shownLocation,{repository,repositoryLabel:selectedRepositoryLabel,atLine:previewAtLine,page:filePage,pagePositions,
+          revision:result.revision,status:status.textContent,changed:changedFiles.active(),image:imageOnly});
+        rememberFileLocation();
+        if (!refresh || !fileReader.hidden) fileHistory.visit(shownLocation);
+        fileTabs.show(shownLocation,openTab);
+      }
+      if (imageOnly) {
+        setPreviewText("");
+        lineNumbers.textContent = status.textContent = "";
+        fileDocument.set(result,path);
+        recordVisit();
+        if (focus && !fileReader.hidden) documentDisplay.focus({preventScroll:true});
+        return;
+      }
       if (result.truncated && result.firstLine !== undefined) {
         filePage = {startLine:result.firstLine,endLine:result.lastLine,revision:result.revision};
         by("sidePreviousLines").disabled = result.firstLine <= 1;
@@ -4461,12 +4492,7 @@
         }
       }
       selectionCleared = false;
-      shownLocation = saved || ((refresh || paging) && previous) || {path};
-      Object.assign(shownLocation,{repository,repositoryLabel:selectedRepositoryLabel,atLine:previewAtLine,page:filePage,pagePositions,
-        revision:result.revision,status:status.textContent,changed:changedFiles.active()});
-      rememberFileLocation();
-      if (!refresh || !fileReader.hidden) fileHistory.visit(shownLocation);
-      fileTabs.show(shownLocation,openTab);
+      recordVisit();
       void loadReaderChanges();
       if (highlightRange && !highlightLines(page.startLine,page.endLine)) {
         if (previewLines.eof) validateRange();
@@ -4474,8 +4500,16 @@
       }
       alignPreviewInk();
       updateSelection();
+      const restored = saved || (refresh || paging ? previous : undefined);
+      const source = historical || highlightRange || line !== undefined || !!match || !!endLine ||
+        (restored?.sourceMode ?? (restored?.atLine !== undefined || restored?.end > restored?.start));
+      shownLocation.sourceMode = source;
+      fileDocument.set(result,path,source);
+      if (fileDocument.visible && !fileReader.hidden && (focus || document.activeElement === filePreview))
+        documentDisplay.focus({preventScroll:true});
     } catch (error) {
       if (request !== previewRequest) return;
+      fileDocument.set();
       const message = errorText(error);
       if (historical) {
         shownLocation = previous;
