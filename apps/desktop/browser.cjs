@@ -21,10 +21,11 @@ function webAddress(value, typed = false) {
 async function openConversationLink(win, request, dialog, shell) {
   const url = webAddress(request?.url);
   if (!url) throw Error("Choose an HTTP or HTTPS link without credentials.");
-  if (request.choose !== true) {
+  if (request.external === true) {
     await shell.openExternal(url);
     return;
   }
+  if (request.choose !== true) return url;
   const {response} = await dialog.showMessageBox(win, {
     type:"question", message:"Where would you like to open this link?", detail:url,
     buttons:["Built-in browser", "Default browser", "Cancel"], defaultId:0, cancelId:2,

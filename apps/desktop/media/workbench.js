@@ -2513,29 +2513,6 @@ function setupPermissionLayout(by) {
     showMemoryFile(false);
   }
   let selectedFile;
-  document.addEventListener("preview-chat-file",event => {
-    const {file,text,line,firstLine,truncated} = event.detail;
-    selectedFile = undefined;
-    externalFile.hidden = true;
-    fileContents.hidden=false;
-    notesView.hidden=rawMemory.hidden=createNote.hidden=true;
-    by("settingsFileHeading").textContent = "File preview";
-    filePath.textContent = file;
-    fileContents.textContent = text;
-    fileStatus.textContent = truncated ? "Showing part of this file." : "";
-    if (!fileDialog.open) fileDialog.showModal();
-    if (line) {
-      const lines = text.split("\n");
-      const index = line - firstLine;
-      if (index >= 0 && index < lines.length) {
-        const mark = document.createElement("mark");
-        mark.textContent = lines[index];
-        fileContents.replaceChildren(index ? lines.slice(0,index).join("\n")+"\n" : "",mark,
-          index+1 < lines.length ? "\n"+lines.slice(index+1).join("\n") : "");
-        mark.scrollIntoView({block:"nearest"});
-      }
-    }
-  });
   fileDialog.addEventListener("beforetoggle", event => {
     if (event.newState !== "closed") return;
     selectedFile = undefined;

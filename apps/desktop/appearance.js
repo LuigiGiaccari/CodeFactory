@@ -110,7 +110,7 @@ document.addEventListener("DOMContentLoaded", () => {
     button.onclick=async()=>{
       const error=document.getElementById("notesError");
       error.textContent="";
-      try { await window.codefactory.openConversationLink({url}); }
+      try { await window.codefactory.openConversationLink({url,external:true}); }
       catch {error.textContent="Could not open "+url;}
     };
   }

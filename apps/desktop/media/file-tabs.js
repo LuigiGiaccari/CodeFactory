@@ -205,12 +205,12 @@ function createFileTabs(by,storage,open,comparison) {
     } catch { /* A damaged saved entry cannot prevent browsing files. */ }
     render();
   }
-  function show(location) {
+  function show(location, openTab = true) {
     current=location;
     if (location) {
       const key=keyOf(location);
       if (pins.has(key)) { pins.set(key,location); savePosition(); }
-      else transient=location;
+      else if (openTab || (transient && keyOf(transient)===key)) transient=location;
     }
     render();
   }
@@ -238,6 +238,7 @@ function createFileTabs(by,storage,open,comparison) {
     if (changed || movedPreview || movedCurrent) render();
   }
   return {scope,show,close,savePosition,flush,relocate,
+    openCurrentTab() { if (current) show(current); },
     setVisible(value) { if (visible !== value) { visible=value; render(); } },
     roots(values) { roots=new Set(values); if (transient && !allowed(transient)) transient=undefined; render(); },
     pinned(path,repository) { return pins.get(keyOf({path,repository})); }};

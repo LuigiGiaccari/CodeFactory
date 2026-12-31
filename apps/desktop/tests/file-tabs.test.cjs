@@ -110,6 +110,21 @@ test("pins reopen in their own workspace with selection and page metadata, readi
   assert.deepEqual([saved.start,saved.end,saved.direction,saved.top,saved.left],[12,27,"backward",115,20]);
 });
 
+test("a side preview keeps the central file tab until the reader moves it to the center",()=>{
+  const {tabs,strip,readerFilename}=openWindow(new Map());
+  tabs.scope("workspace");
+  tabs.show({path:"draft.txt"});
+  tabs.setVisible(false);
+  tabs.show({path:"guide.md"},false);
+  tabs.show({path:"guide.md",revision:"2"},false);
+  assert.equal(readerFilename.textContent,"guide.md");
+  assert.deepEqual(strip.tabs.map(tab=>tab.dataset.path),["draft.txt"]);
+  tabs.openCurrentTab();
+  tabs.setVisible(true);
+  assert.deepEqual(strip.tabs.map(tab=>tab.dataset.path),["guide.md"]);
+  assert.equal(strip.tabs[0]["aria-selected"],"true");
+});
+
 test("pins with the same relative path respect each chat's repository selection",()=>{
   const {tabs,strip,pin,opened,readerFilename,readerFolder}=openWindow(new Map());
   tabs.scope("workspace");

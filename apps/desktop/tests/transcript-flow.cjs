@@ -276,11 +276,11 @@ module.exports = async function verifyTranscript(app, page, workspace) {
     const uri = require("node:url").pathToFileURL(file).href;
     await emit({type:"resumed",history:[{role:"user",text:"Read <"+uri+"#L2>."}]});
     await page.getByRole("button",{name:"<"+uri+"#L2>",exact:true}).click();
-    const dialog = page.locator("#settingsFileDialog[open]");
-    await dialog.locator("mark").waitFor();
-    assert.equal(await dialog.locator("mark").textContent(),"second line");
-    assert.equal(await dialog.locator("#settingsFilePath").textContent(),file);
-    await dialog.getByRole("button",{name:"Done"}).click();
+    const pane = page.locator("#projectToolDrawer #linkedFilePane");
+    await pane.locator("mark").waitFor();
+    assert.equal(await pane.locator("mark").textContent(),"second line");
+    assert.equal(await pane.locator("#linkedFilePath").textContent(),file);
+    await page.locator("#closeProjectTool").click();
   } finally {
     await app.evaluate(({dialog}) => {dialog.showMessageBox = globalThis.originalConversationDialog; delete globalThis.originalConversationDialog;});
     await fs.rm(outside,{recursive:true,force:true});
