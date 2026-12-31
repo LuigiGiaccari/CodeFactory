@@ -1,9 +1,6 @@
-import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
-import { findExecutable, toolEnvironment } from "./program.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { readJson, updateFile as updatePrivateFile } from "./private-json.js";
 import { correctLesson, forgetLesson, lessonPrompt, listLessons, listOpenOccurrences, observeLesson } from "./project-lessons.js";
@@ -12,9 +9,8 @@ import { storeLearnedNote } from "./turn-memory.js";
 import { changeNotes, readNotes } from "./markdown-memory.js";
 import { workspaceStorageIdentity, workspaceStorageKey } from "./workspace-storage.js";
 import { exportConversation, importConversation } from "./transcript.js";
-import { withWorktreeRun } from "./worktrees.js";
+import { git, withWorktreeRun } from "./worktrees.js";
 
-const exec = promisify(execFile);
 const digest = value => createHash("sha256").update(value).digest("hex");
 const normalize = file => process.platform === "win32" ? file.toLowerCase() : file;
 
@@ -27,15 +23,17 @@ async function workspaceKey(workspace,config) {
     if (path.dirname(dir) === dir) break;
   }
   if (!repository) return digest("folder:" + normalize(root));
-  const git = await findExecutable("git", repository, {outsideWorkspace:true});
-  const run = async args => (await exec(git, ["--no-optional-locks", "-C", repository, ...args],
-    {env:toolEnvironment(),cwd:path.dirname(git),windowsHide:true,timeout:5000,maxBuffer:16384})).stdout.trim();
-  const common = await fs.realpath(path.resolve(repository, await run(["rev-parse","--git-common-dir"])));
-  const registered = (await run(["--git-dir="+common,"worktree","list","--porcelain","-z"])).split("\0")
-    .filter(field=>field.startsWith("worktree ")).map(field=>path.resolve(field.slice(9)));
+  const location = (await git(repository, ["rev-parse","--git-common-dir"])).trim();
+  const common = await fs.realpath(path.resolve(repository, location));
+  let owner = repository;
+  // Only a linked checkout needs to prove it belongs to a different root.
   // A local .git pointer or a copied remote URL cannot claim another project's memories.
-  const owner=registered.some(dir=>path.relative(dir,repository)==="") && path.basename(common)===".git"
-    ? path.dirname(common) : repository;
+  if (path.basename(common)===".git" && path.relative(path.dirname(common),repository)!=="") {
+    const listing = await git(repository, ["--git-dir="+common,"worktree","list","--porcelain","-z"]);
+    const registered = listing.split("\0").some(field=>field.startsWith("worktree ") &&
+      path.relative(path.resolve(field.slice(9)),repository)==="");
+    if (registered) owner = path.dirname(common);
+  }
   for (const [label,roots] of Object.entries(config.memory?.sharedWorkspaces || {})) {
     if (roots.some(dir=>path.relative(dir,owner)==="")) return digest("shared:"+label);
   }
