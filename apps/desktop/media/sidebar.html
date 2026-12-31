@@ -485,6 +485,12 @@
 </nav>
 <aside id="projectToolDrawer" aria-label="Project tool" hidden>
   <button id="closeProjectTool" type="button" aria-label="Close project tool" title="Close project tool"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+  <section id="linkedFilePane" class="side-pane" aria-labelledby="linkedFileHeading" hidden>
+    <div class="side-heading"><h2 id="linkedFileHeading">File preview</h2></div>
+    <div id="linkedFilePath" class="side-muted"></div>
+    <p id="linkedFilePartial" class="side-muted" hidden>Showing part of this file.</p>
+    <pre id="linkedFileText" tabindex="0" aria-labelledby="linkedFilePath"></pre>
+  </section>
   <section id="projectDiffPane" class="side-pane" aria-labelledby="projectDiffHeading" hidden>
     <div class="side-heading">
       <h2 id="projectDiffHeading">File diffs</h2>

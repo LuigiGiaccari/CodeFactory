@@ -104,22 +104,26 @@ exports.verify = async function verify({ app, page, workspace, sourceSession }) 
     };
   },outside);
   await last.getByRole("button",{name:"Outside note",exact:true}).click();
-  const preview = page.locator("#settingsFileDialog[open]");
+  const preview = page.locator("#projectToolDrawer #linkedFilePane");
   await preview.locator("mark").waitFor();
   assert.equal(await preview.locator("mark").textContent(),"Outside the workspace");
-  await preview.getByRole("button",{name:"Done"}).click();
+  await page.locator("#prompt").fill("Keep this draft open.");
   await last.getByRole("button",{name:"the retry guide"}).press("Enter");
+  await page.locator("#projectToolDrawer #fileReader[data-docked]").waitFor();
   await page.waitForFunction(() => document.getElementById("sideFilePreview").value === "Retry guide\n");
-  await page.locator("#backToChat").click();
+  assert.equal(await page.locator("main").evaluate(main=>main.inert),false);
+  assert.equal(await page.locator('#openConversationTabs [aria-selected="true"]').count(),1);
+  const [chatBox, fileBox] = await Promise.all([chat.boundingBox(),page.locator("#fileReader").boundingBox()]);
+  assert.ok(chatBox.width > 0 && fileBox.x >= chatBox.x + chatBox.width - 1);
+  assert.equal(await page.locator("#sessions").inputValue(),id);
+  assert.equal(await page.locator("#prompt").inputValue(),"Keep this draft open.");
   await last.getByRole("button",{name:"archived notes",exact:true}).click();
   await page.waitForFunction(() => {
     const field = document.getElementById("sideFilePreview");
     return field.value.slice(field.selectionStart,field.selectionEnd) === "Older behavior";
   });
-  await page.locator("#backToChat").click();
   await last.getByRole("button",{name:"src/retry.js:2",exact:true}).click();
   await page.getByText("Line 2",{exact:true}).waitFor();
-  await page.locator("#backToChat").click();
   await last.getByRole("button",{name:"src/retry.js:42",exact:true}).press("Enter");
   await page.waitForFunction(() => {
     const field = document.getElementById("sideFilePreview");
@@ -127,7 +131,23 @@ exports.verify = async function verify({ app, page, workspace, sourceSession }) 
   });
   if (process.env.CODEFACTORY_QA_SCREENSHOT_DIR)
     await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"reply-file-reference.png")});
-  await page.locator("#sideConversations").click();
+  await page.locator("#closeProjectTool").click();
+  const size = await app.evaluate(({BrowserWindow})=>{
+    const win = BrowserWindow.getAllWindows()[0], previous = win.getContentSize();
+    win.setContentSize(540,600);
+    return previous;
+  });
+  try {
+    await page.waitForFunction(()=>innerWidth === 540 && !document.querySelector("main").inert);
+    await last.getByRole("button",{name:"the retry guide"}).click();
+    await page.locator("#projectToolDrawer #sideFilePreview:focus").waitFor();
+    await page.locator("#backToChat").click();
+    await page.locator("#prompt:focus").waitFor();
+    assert.equal(await page.locator("#prompt").inputValue(),"Keep this draft open.");
+  } finally {
+    await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),size);
+  }
+  await page.locator("#prompt").fill("");
   await last.getByRole("button",{name:"Earlier decision",exact:true}).click();
   await page.waitForFunction(source => document.getElementById("sessions").value === source &&
     document.activeElement?.dataset.messageIndex === "0",sourceId);

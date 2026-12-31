@@ -89,8 +89,8 @@ function createOutputLinks(api) {
       button.title = "Open " + path + " at line " + ref.line + (ref.column ? ", column " + ref.column : "");
       button.setAttribute("aria-controls","sideFilePreview");
       button.dataset.offset = String(ref.start);
-      button.onclick = () => document.dispatchEvent(new CustomEvent("open-source-location",{
-        detail:{workspaceKey:key,path,line:ref.line,column:ref.column}
+      button.onclick = () => button.dispatchEvent(new CustomEvent("open-source-location",{
+        bubbles:true,detail:{workspaceKey:key,path,line:ref.line,column:ref.column}
       }));
       if (button.dataset.offset === previousFocus) restoreFocus = button;
       appendText(fragment,offset,ref.start);

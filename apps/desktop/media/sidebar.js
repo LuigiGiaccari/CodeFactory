@@ -51,7 +51,7 @@
       applyPlacement(event.target.value);
     };
   }
-  const panes = {diffs:by("projectDiffPane"), files:views.files[1], browser:views.browser[1]};
+  const panes = {diffs:by("projectDiffPane"), linkedFile:by("linkedFilePane"), files:views.files[1], browser:views.browser[1]};
   const backToDiff=by("backToDiff");
   const projectDiffs = createProjectDiffs(by, api.files, errorText,(path,line,source,endLine,column)=>{
     closeProjectTool();
@@ -476,6 +476,12 @@
     showWorkspaceFiles();
     void preview(path,{line,column,...options,focus:true});
   }
+  function openChatWorkspaceFile(path,line,column) {
+    if (projectTool !== "files") setProjectTool("files");
+    changedFiles.all();
+    setDocked(true);
+    void preview(path,{line,column,focus:true});
+  }
   function searchScope(repository) {
     return repository === "*" ? {allRepositories:true,sessionId:fileSessionId} :
       {repository,qualifyRepository:by("fileTextRepository").options.length>1,sessionId:fileSessionId};
@@ -534,15 +540,38 @@
       showDesktopConfirmation(by("status"),"Selection attached to your draft.","attachment");
     },text=>api.copyText(text),()=>JSON.stringify([workspaceKey,conversationKey]),
     (files,page,done)=>fileComparison.fromSearch(files,page,done));
+  let linkRequest = 0;
   by("chat").addEventListener("open-chat-file",async event => {
+    const request = ++linkRequest;
     const key = workspaceKey;
     try {
       const result = await api.openConversationFile({...event.detail,workspaceKey:key});
-      if (!result || key !== workspaceKey) return;
-      if (result.relative !== undefined) openWorkspaceFile(result.relative,result.line);
-      else document.dispatchEvent(new CustomEvent("preview-chat-file",{detail:{...result,line:event.detail.line}}));
-    } catch (error) { by("status").textContent = errorText(error); }
+      if (!result || request !== linkRequest || key !== workspaceKey) return;
+      if (result.relative !== undefined) openChatWorkspaceFile(result.relative,result.line);
+      else showLinkedFile(result,event.detail.line);
+    } catch (error) { if (request === linkRequest) by("status").textContent = errorText(error); }
   });
+  function showLinkedFile({file,text,firstLine,truncated},line) {
+    setProjectTool("linkedFile");
+    by("linkedFilePath").textContent = file;
+    by("linkedFilePartial").hidden = !truncated;
+    const content = by("linkedFileText");
+    content.textContent = text;
+    let mark;
+    if (line >= firstLine) {
+      const lines = text.split("\n"), index = line - firstLine;
+      if (index < lines.length) {
+        mark = document.createElement("mark");
+        mark.textContent = lines[index];
+        content.replaceChildren(index ? lines.slice(0,index).join("\n")+"\n" : "",mark,
+          index+1 < lines.length ? "\n"+lines.slice(index+1).join("\n") : "");
+      }
+    }
+    updateLayout();
+    content.scrollTop = 0;
+    content.focus({preventScroll:true});
+    mark?.scrollIntoView({block:"nearest"});
+  }
   const textSearch = createFileTextSearch(by,
     (query,selectedPath,scope,repo) => api.files({action:"findText",query,workspaceKey,selectedPath,...scope,...searchScope(repo)}),
     (match,query) => preview(match.path,{line:match.line,column:match.column,repository:match.repository,
@@ -561,7 +590,10 @@
   document.addEventListener("open-source-location",event => {
     const ref = event.detail;
     if (ref.workspaceKey !== workspaceKey) return;
-    openWorkspaceFile(ref.path,ref.line,ref.column);
+    if (by("chat").contains(event.target)) {
+      ++linkRequest;
+      openChatWorkspaceFile(ref.path,ref.line,ref.column);
+    } else openWorkspaceFile(ref.path,ref.line,ref.column);
   });
   document.addEventListener("find-attachment-source",async event=>{
     const {name,repository,done}=event.detail;
@@ -658,7 +690,11 @@
     }
     setFileFocus(false);
     // Files and Browser share their live controls with the workspace sidebar.
-    if (projectTool && projectTool !== "diffs") {
+    if (projectTool === "linkedFile" && name !== "linkedFile") {
+      by("linkedFileText").replaceChildren();
+      by("linkedFilePath").textContent = "";
+    }
+    if (projectTool === "files" || projectTool === "browser") {
       by("workspaceSidebar").moveBefore(panes[projectTool], by("sideSettingsSlot"));
     }
     if (!projectTool && name) priorSideView = view;
@@ -669,10 +705,11 @@
     drawer.dataset.tool = name || "";
     drawer.hidden = !name;
     panes.diffs.hidden = name !== "diffs";
+    panes.linkedFile.hidden = name !== "linkedFile";
     if (name) {
       if (view === "files" || view === "browser") view = "conversations";
       if (narrow.matches) expanded = false;
-      if (name !== "diffs") drawer.moveBefore(panes[name], null);
+      if (name === "files" || name === "browser") drawer.moveBefore(panes[name], null);
       drawer.setAttribute("aria-labelledby", panes[name].getAttribute("aria-labelledby"));
     }
     for (const [tool, button] of Object.entries(railButtons)) {
@@ -711,7 +748,7 @@
     const trigger = railButtons[projectTool];
     setProjectTool(undefined);
     updateLayout();
-    if (restoreFocus) trigger?.focus();
+    if (restoreFocus) (trigger && !trigger.hidden ? trigger : by("prompt")).focus();
   }
   for (const [tool, button] of Object.entries(railButtons)) {
     button.onclick = () => {
@@ -796,14 +833,14 @@
     updateFileFocusControls();
     by("sideScrim").hidden = !expanded || !narrow.matches;
     header.inert = expanded && narrow.matches;
-    if (fileReader.hasAttribute("data-docked") && (!isPaneVisible("files") || narrow.matches)) {
+    if (fileReader.hasAttribute("data-docked") && (!isPaneVisible("files") || (narrow.matches && projectTool !== "files"))) {
       rememberFileLocation();
       fileHistory.hide();
       fileReader.hidden = true;
       setDocked(false);
     }
     document.querySelector("main").inert = (!fileReader.hidden && !fileReader.hasAttribute("data-docked")) || header.inert || diffReaderOpen() || (!!projectTool && narrow.matches);
-    fileReader.inert = header.inert || !!toolOverlays();
+    fileReader.inert = header.inert || (!!toolOverlays() && !drawer.contains(fileReader));
     by("centralTabs").inert = header.inert;
     by("projectToolRail").inert = header.inert;
     for (const [name, [tab, pane]] of Object.entries(views)) {
@@ -854,13 +891,13 @@
   };
   by("sideScrim").onclick = by("sideClose").onclick = collapse;
   compactDrawer.addEventListener("change",() => {
-    if (!fileReader.hidden && projectTool !== "diffs" && toolOverlays()) setProjectTool(undefined,true);
+    if (!fileReader.hidden && !drawer.contains(fileReader) && projectTool !== "diffs" && toolOverlays()) setProjectTool(undefined,true);
     updateLayout();
   });
   narrow.addEventListener("change", () => {
     setFileFocus(false);
     expanded = !narrow.matches;
-    if (!fileReader.hidden && projectTool && projectTool !== "diffs" && narrow.matches) setProjectTool(undefined,true);
+    if (!fileReader.hidden && !drawer.contains(fileReader) && projectTool && projectTool !== "diffs" && narrow.matches) setProjectTool(undefined,true);
     updateLayout();
   });
   document.addEventListener("keydown", event => {
@@ -868,7 +905,7 @@
     if (!by("projectContents").hidden && by("projectContents").contains(event.target)) {
       event.preventDefault();
       projectPane.closeDetail(true);
-    } else if (diffOrigin && drawer.contains(event.target)) {
+    } else if ((diffOrigin || narrow.matches) && drawer.contains(event.target)) {
       event.preventDefault();
       closeProjectTool(true);
     } else if (!fileReader.hidden && !fileReader.inert) {
@@ -3883,7 +3920,7 @@
     focusFile.hidden = !expanded && !projectTool;
     focusFile.setAttribute("aria-pressed",String(!!focusOrigin));
     label(focusFile,focusOrigin ? "Restore side panes" : "Focus file");
-    if (projectTool) railButtons[projectTool].setAttribute("aria-expanded",String(!focusOrigin));
+    railButtons[projectTool]?.setAttribute("aria-expanded",String(!focusOrigin));
   }
   function setFileFocus(on) {
     if (on === !!focusOrigin) return;
@@ -3944,7 +3981,7 @@
       projectDiffs.discardReturn();
     }
     if (open) {
-      if (toolOverlays()) setProjectTool(undefined);
+      if (toolOverlays() && !drawer.contains(fileReader)) setProjectTool(undefined);
       if (narrow.matches) expanded = false;
       applyWrap(fileReader.hasAttribute("data-docked"));
     } else {
@@ -3957,7 +3994,10 @@
     updateLayout();
     if (focus) (open ? filePreview : by("prompt")).focus({preventScroll:true});
   }
-  backToChat.onclick = () => setReader(false,true);
+  backToChat.onclick = () => {
+    if (narrow.matches && drawer.contains(fileReader)) closeProjectTool();
+    setReader(false,true);
+  };
   window.addEventListener("codefactory:show-conversation", () => {
     if (diffReaderOpen()) closeProjectTool();
     if (!fileReader.hidden) setReader(false,true);
@@ -5228,12 +5268,16 @@
   });
   linkUpdates.observe(by("chat"),{childList:true,subtree:true});
   async function openConversationLink(event) {
+    const request = ++linkRequest;
     let url;
     try { url = await api.openConversationLink(event.detail); }
-    catch (error) { by("status").textContent = errorText(error); return; }
-    if (!url) return;
+    catch (error) { if (request === linkRequest) by("status").textContent = errorText(error); return; }
+    if (!url || request !== linkRequest) return;
     if (by("planDialog").contains(event.target)) by("planDialog").close();
-    if (!isPaneVisible("browser")) railButtons.browser.click();
+    if (projectTool !== "browser") {
+      setProjectTool("browser");
+      updateLayout();
+    }
     rememberAddress();
     navigating = true;
     api.browser({action:"navigate", url});
@@ -5627,6 +5671,8 @@
       updateDraft(textDrafts,m.draftKey,false);
       updateDraft(attachmentDrafts,m.draftKey,false);
     } else if (m.type === "location" && (m.workspaceChanged || workspaceKey !== m.workspaceKey)) {
+      ++linkRequest;
+      if (projectTool === "linkedFile") closeProjectTool();
       fileComparison.close();
       workspaceKey = m.workspaceKey;
       for (const button of [railButtons.diffs, railButtons.files, by("railTerminal")]) button.disabled = !m.hasWorkspace;
@@ -5672,6 +5718,8 @@
       treeRequested = false;
       if (isPaneVisible("files") && workspaceKey) { refreshFileChanges(); reloadTree(); }
     } else if (m.type === "resumed" || m.type === "clear") {
+      ++linkRequest;
+      if (projectTool === "linkedFile") closeProjectTool();
       if (m.type==="clear") {
         draftFiles=draftSources=draftItems=[];
         markEditedRows();

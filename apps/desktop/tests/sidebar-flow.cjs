@@ -647,7 +647,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
       dialog.showMessageBox=async (_win,options)=>{
         dialog.showMessageBox=original;
         if (options.detail !== url) throw Error("The link chooser showed a different URL");
-        return {response:options.buttons.indexOf("Built-in browser")};
+        return {response:options.buttons.indexOf("Default browser")};
       };
     },url);
     await page.locator("#chat").evaluate((chat,url)=>{
@@ -655,10 +655,11 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     },url);
     const conversationLink = page.locator("#chat").getByRole("link",{name:url,exact:true});
     await conversationLink.click();
-    await eventually(async()=>await app.evaluate(()=>globalThis.testConversationWebLink)===url);
-    await conversationLink.click({modifiers:["Shift"]});
     await browserViewport.waitFor({state:"visible"});
     await eventually(async()=>await attached()===1 && (await webPage(url))?.title==="Second");
+    assert.equal(await page.locator("main").evaluate(main=>main.inert),false);
+    await conversationLink.click({modifiers:["Shift"]});
+    await eventually(async()=>await app.evaluate(()=>globalThis.testConversationWebLink)===url);
     assert.ok(await page.locator("#sideConversationPane").isVisible() ||
       await page.locator("body.side-rail-only").count());
     await railBrowser.click();

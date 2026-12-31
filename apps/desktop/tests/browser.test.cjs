@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {pageSelection, webAddress, viewportBounds, localPreview, annotationRegion, openConversationLink} = require("../browser.cjs");
 
-test("conversation links open directly and can offer a browser choice", async () => {
+test("conversation links default to the built-in browser and can offer a browser choice", async () => {
   const win = {isDestroyed:()=>false};
   const requests = [], opened = [];
   let choice;
@@ -17,7 +17,9 @@ test("conversation links open directly and can offer a browser choice", async ()
     await assert.rejects(choose(unsafe));
   assert.deepEqual(requests,[]);
   const url = "https://example.test/guide";
-  await openConversationLink(win,{url},dialog,shell);
+  assert.equal(await openConversationLink(win,{url},dialog,shell),url);
+  assert.deepEqual(opened,[]);
+  await openConversationLink(win,{url,external:true},dialog,shell);
   assert.deepEqual(opened.splice(0),[url]);
   assert.deepEqual(requests,[]);
   choice = "Cancel";

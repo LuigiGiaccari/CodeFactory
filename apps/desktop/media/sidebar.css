@@ -2490,6 +2490,8 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
   overflow:hidden; border-left:1px solid var(--side-edge); color:var(--text); background:var(--side-bg);
 }
 #projectToolDrawer .side-pane { padding:12px }
+#linkedFilePath { overflow-wrap:anywhere }
+#linkedFileText { flex:1; min-height:0; margin:0; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere }
 #projectToolDrawer[data-tool=files] #sideFilesPane { padding-top:0 }
 #projectToolDrawer[data-tool=files] #sideFilesPane > .side-heading:first-child {
   min-height:39px; margin-inline:-12px; padding-inline:12px 48px; border-bottom:1px solid var(--side-edge);

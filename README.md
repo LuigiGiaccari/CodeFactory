@@ -497,7 +497,7 @@ When you switch chats or restart Desktop, the transcript returns to the message 
 
 Reopen a chat to continue its unsent message. Select **New** to return to an unsent first message in the current workspace.
 
-**Files** opens the active workspace or task worktree. Expand a folder, use **Load more** for a large directory, and select a text file for a read-only preview in the central column. The tree marks edited and new files, including changes recorded in the current conversation. **Refresh** updates the open preview and keeps the expanded folders and reading position. Click a web link in a conversation to open it in your default browser. Shift+click to choose the built-in browser. **Browser** opens HTTP and HTTPS pages beside the conversation and supports back, forward and reload. Switching views keeps the page open. Each conversation tab has its own temporary browsing session. Browsing a page or previewing a file does not attach it to a model request.
+**Files** opens the active workspace or task worktree. Expand a folder, use **Load more** for a large directory, and select a text file for a read-only preview in the central column. The tree marks edited and new files, including changes recorded in the current conversation. **Refresh** updates the open preview and keeps the expanded folders and reading position. Click a web link in a conversation to open it in **Browser** on the right. Shift+click to choose your default browser. The built-in browser supports back, forward and reload. Switching views keeps the page open. Each conversation tab has its own temporary browsing session. Browsing a page or previewing a file does not attach it to a model request.
 
 Choose **Find file** in Files or press **Ctrl+P** to open **Quick Open**. With the search box empty, choose a recently opened file to restore its reading position in this workspace. Type a filename or workspace-relative path to search, or paste an absolute path from the workspace or a folder included in the chat. Each result shows its parent folder. Append a line or a line and column, such as `invoice-total.cjs:15` or `D:\project\src\main.js:42:3`. Use the arrow keys to select a result and Enter to open it.
 
@@ -525,7 +525,7 @@ Use **F3** and **Shift+F3** to step through the matches across files. **Back to 
 
 The results report workspace search limits and files skipped for size. Choose **Search this file** in a text preview, or press **Ctrl+F** with the preview focused, to find matches in that file. Select a short phrase on one line first to fill in the search box. Choose **Back to workspace results** to recover the original query, filters, loaded matches and position after a search in one file. Press **F3** to continue from there. Press **Escape** to return to the same selection and scroll position. The search reads up to 8 MiB and reports the last complete line it checked. In a partial preview, **Previous lines** and **Next lines** move through the file using the displayed line numbers.
 
-In an assistant reply, select a workspace file link or a reference such as `src/retry.js:42` to open the same read-only preview. **Copy reply** keeps the original Markdown.
+In a conversation, select a text file link or a reference such as `src/retry.js:42` to preview it on the right and keep your place in the chat. **Copy reply** keeps the original Markdown.
 
 Desktop marks folded pastes in the draft with numbered labels. Hover over a label or move the caret inside it to preview the first line and identify the corresponding excerpt.
 
