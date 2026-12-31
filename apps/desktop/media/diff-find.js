@@ -2,6 +2,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
   const panel=by("projectDiffFind"), toggle=by("projectDiffFindToggle"), query=by("projectDiffQuery");
   const scope=by("projectDiffFindScope");
   const searchRange=by("projectDiffFindRange"), files=by("projectDiffFindFiles"), skipped=by("projectDiffSkipped");
+  const destination=by("projectDiffDestination");
   const count=by("projectDiffMatchCount"), previous=by("projectDiffFindPrevious"), next=by("projectDiffFindNext");
   new MutationObserver(()=>count.toggleAttribute("data-position",/^\d+ of /.test(count.textContent)))
     .observe(count,{childList:true});
@@ -28,6 +29,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
         (patch.hasAttribute("data-incomplete") ? " in preview" : "");
       previous.disabled=next.disabled=total<2;
     }
+    destination.textContent="";
     next.title="Next match (Enter)";
     if (!search && total>1) {
       const following=(index+1)%total;
@@ -44,7 +46,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
       }
       if (line) {
         next.title="Next match · line "+line+" (Enter)";
-        count.textContent+=" · next L"+line;
+        destination.textContent=" · next L"+line;
       }
     }
     if (index<0 || restoring) return;
@@ -268,6 +270,8 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     if (across) {
       changes.pending();
       const run=search={rows:changes.rows().map(({path,kind})=>({path,kind,count:0}))};
+      destination.textContent="";
+      next.title="Next match (Enter)";
       count.textContent="Searching…";
       delay=setTimeout(()=>scan(run),180);
     }

@@ -111,7 +111,7 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await historyQuery.fill("only the estimates");
     await page.locator("#historyMatches [role=option]").filter({hasText:"Edited"}).waitFor();
     const historyDialog=page.locator("#promptHistoryDialog");
-    await historyDialog.getByRole("button",{name:"Edit a copy",exact:true}).hover();
+    await historyDialog.getByRole("button",{name:"Resume unsent edit",exact:true}).hover();
     await historyDialog.locator("#historyEditNote").filter({hasText:"Return to draft"}).waitFor();
     await historyDialog.getByRole("button",{name:"Insert at cursor",exact:true}).hover();
     await historyDialog.locator("#historyInsertNote").filter({hasText:"without sending or replacing files"}).waitFor();
@@ -129,7 +129,8 @@ module.exports=async function verifyParkedDraft(executablePath) {
     assert.match(await page.locator("#historyHeading").textContent(),/^Original exchange · #\d+$/);
     assert.ok(await page.locator("#promptHistoryDialog .checkout-heading #exchangeInChat").isVisible());
     assert.equal(await page.locator("#exchangePrompt").textContent(),history);
-    assert.ok(await page.locator(".exchange-reply-heading button").evaluateAll(buttons=>{
+    assert.ok(await page.getByRole("button",{name:"Quote question",exact:true}).isVisible());
+    assert.ok(await page.locator("#exchangeCopyPrompt, #exchangeCopy").evaluateAll(buttons=>{
       const [question,reply]=buttons.map(button=>button.getBoundingClientRect());
       return buttons.length===2 && buttons.every(button=>button.querySelector('use[href="#cf-icon-copy"]')) &&
         question.height===reply.height && question.right===reply.right;

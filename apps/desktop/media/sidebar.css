@@ -2335,13 +2335,13 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
   #projectDiffFind:not(:has(#projectDiffFindFiles:not([hidden]))):has(#diffFindOptions[aria-expanded=false]) {
     & .diff-find-filters { grid-column:2; grid-row:1 }
     & .diff-match-controls { grid-column:3/4; grid-row:1 }
-    & #projectDiffMatchCount { grid-column:4; grid-row:1 }
+    & .diff-match-status { grid-column:4; grid-row:1 }
     & #projectDiffFindPrevious { grid-column:5; grid-row:1 }
     & #projectDiffFindNext { grid-column:6; grid-row:1 }
     & #projectDiffFindClose { grid-column:7; grid-row:1 }
   }
 }
-#projectDiffMatchCount { color:var(--secondary); font:500 var(--type-control) var(--ui); font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+.diff-match-status { color:var(--secondary); font:500 var(--type-control) var(--ui); font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
 #diffAttachPreview pre { max-height:52vh; max-width:76vw; overflow:auto }
 #diffSideSummary:not(:empty) { font-size:var(--type-meta); color:var(--secondary) }
 #projectDiffMatchCount:not(:empty) { margin-inline-start:6px }
