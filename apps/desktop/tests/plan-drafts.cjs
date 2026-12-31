@@ -52,7 +52,9 @@ module.exports = async function planDrafts(page,home,original,reviewed) {
   await fs.writeFile(savedPath,competingEdit);
   await dialog.getByRole("button",{name:"Close saved plan"}).click();
   await leave.getByRole("button",{name:"Save and close"}).click();
-  await status.filter({hasText:"plan changed"}).waitFor();
+  await status.filter({hasText:"Comparison out of date"}).waitFor();
+  assert.ok(await dialog.locator("#savePlan").isDisabled());
+  assert.ok(await dialog.locator("#reloadPlan").evaluate(button=>button===document.activeElement));
   assert.equal(await fs.readFile(savedPath,"utf8"),competingEdit);
   assert.equal(await field.inputValue(),recovered);
   await dialog.getByRole("button",{name:"Review latest saved plan"}).click();

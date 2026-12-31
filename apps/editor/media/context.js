@@ -24,6 +24,30 @@ function mentionAttachmentLinks(by,post,draft) {
     save();draft.refresh();field.focus();
   }
   const unresolved=()=>records.find(item=>!item.independent && item.at===null && !records.some(other=>other.id===item.id && other.at!==null));
+  function inspectChoice(id,token,origin,select) {
+    const dialog=by("mentionReadOnly"), status=by("mentionPreviewChoice");
+    dialog.dataset.id=id;
+    by("mentionReadHeading").textContent=token;
+    dialog.querySelector("pre").textContent="Loading snapshot…";
+    function describe() {
+      status.textContent=select ? "Pending · "+(select.value || "undecided") : "Removed · excluded from this message";
+    }
+    for (const action of ["Keep","Remove"]) {
+      const button=by("mentionPreview"+action);
+      button.hidden=!select;
+      button.onclick=()=>{
+        if (!select?.isConnected) return;
+        select.value=action.toLowerCase();
+        select.onchange();
+        describe();
+      };
+    }
+    describe();
+    dialog.showModal();
+    dialog.onclose=()=>origin.focus();
+    post("attachmentPreview",select ? {id} : {id,removedChoice:true,draftKey:scope});
+  }
+  let choicesSnapshot;
   function draw() {
     project=undefined;
     if (summary) {
@@ -46,17 +70,23 @@ function mentionAttachmentLinks(by,post,draft) {
           add(id,row.token,at);
           field.focus();
         };
-        item.append("Kept independently · "+row.token+" ",insert);
+        insert.setAttribute("aria-label","Insert reference for "+row.token);
+        item.append(chips.length===1 ? "Kept independently · " : "Kept independently · "+row.token+" ",insert);
         return item;
       }));
       summary.hidden=!group || !!pendingId;
       if (group) {
         summary.querySelector("span").textContent="Removed "+group.ids.length+" · Kept "+group.keep.length;
         by("undoMentionGroup").onclick=()=>restoreChoices();
-        by("mentionReceipt").querySelector("div").replaceChildren(...[...group.ids,...group.keep].map(id=>{
+        by("mentionReceipt").hidden=!group.ids.length;
+        by("mentionReceipt").querySelector("div").replaceChildren(...group.ids.map(id=>{
           const row=document.createElement("div"), removed=group.ids.includes(id);
           const name=group.saved.find(item=>item.id===id).token;
-          row.append((removed ? "Removed " : "Kept ")+name);
+          const inspect=document.createElement("button");
+          inspect.type="button";
+          inspect.textContent="Removed "+name;
+          inspect.onclick=()=>inspectChoice(id,name,inspect);
+          row.append(inspect);
           if (removed) {
             const restore=document.createElement("button");
             restore.type="button";restore.textContent="Restore";
@@ -76,6 +106,10 @@ function mentionAttachmentLinks(by,post,draft) {
       restore.hidden=true;
       const missing=new Map(records.filter(row=>!row.independent && row.at===null && !records.some(s=>s.id===row.id && s.at!==null)).map(row=>[row.id,row]));
       const multiple=missing.size>1;
+      const undoStage=by("mentionRestoreChoices"), nextChoice=by("mentionNextChoice");
+      if (!multiple || choicesSnapshot?.scope!==scope || choicesSnapshot?.key!==JSON.stringify([...missing.keys()])) choicesSnapshot=undefined;
+      undoStage.hidden=!choicesSnapshot;
+      nextChoice.hidden=true;
       many.hidden=apply.hidden=by("mentionBulk").hidden=by("mentionProjection").hidden=!multiple;
       by("mentionKeep").hidden=by("mentionRemove").hidden=multiple;
       if (multiple) {
@@ -87,15 +121,38 @@ function mentionAttachmentLinks(by,post,draft) {
           const total=remaining.reduce((sum,c)=>sum+costs.get(c.id),0);
           const pending=controls.filter(s=>!s.value).length;
           apply.disabled=!!pendingId || !!pending;
+          const undecided=controls.filter(s=>!s.value);
+          const confirmed=total-undecided.reduce((sum,s)=>sum+costs.get(s.dataset.id),0);
+          nextChoice.hidden=!pending;
+          nextChoice.onclick=()=>{
+            const first=undecided[0];
+            first?.scrollIntoView({block:"nearest"});
+            first?.focus({preventScroll:true});
+          };
           for (const [id,value] of [["keepRemaining","Keep"],["removeRemaining","Remove"]]) {
             const button=by(id);
             button.hidden=!pending || pending===controls.length;
             button.textContent=value+" remaining ("+pending+")";
-            button.onclick=()=>{ for (const select of controls) if (!select.value) select.value=value.toLowerCase();stage(); };
+            button.onclick=()=>chooseMany(value.toLowerCase(),true);
           }
-          by("mentionProjection").textContent=pending ? pending+" decisions left" : remaining.length ?
+          by("mentionProjection").textContent=pending ? pending+(pending===1 ? " decision left" : " decisions left")+
+            (Number.isFinite(confirmed) ? " · ≈"+confirmed.toLocaleString()+" confirmed · "+confirmed.toLocaleString()+"–"+total.toLocaleString()+" possible tokens" : "") : remaining.length ?
             "After applying · "+remaining.map(item=>item.label).join(", ")+(Number.isFinite(total) ? " · ≈"+total.toLocaleString()+" tokens" : "") :
             "After applying · no files · 0 tokens";
+        };
+        function chooseMany(value,onlyEmpty=false) {
+          choicesSnapshot={scope,key:JSON.stringify([...missing.keys()]),values:controls.map(s=>s.value)};
+          for (const select of controls) if (!onlyEmpty || !select.value) select.value=value;
+          undoStage.hidden=false;
+          stage();
+        }
+        undoStage.onclick=()=>{
+          if (!choicesSnapshot) return;
+          controls.forEach((s,i)=>s.value=choicesSnapshot.values[i]);
+          choicesSnapshot=undefined;
+          undoStage.hidden=true;
+          stage();
+          (controls.find(s=>!s.value) || controls[0]).focus();
         };
         function stage() {
           for (const select of controls) missing.get(select.dataset.id).decision=select.value;
@@ -103,7 +160,7 @@ function mentionAttachmentLinks(by,post,draft) {
           refresh();
         }
         for (const [id,value] of [["keepMentions","keep"],["removeMentions","remove"]]) {
-          by(id).onclick=()=>{ for (const select of controls) select.value=value;stage(); };
+          by(id).onclick=()=>chooseMany(value);
         }
         many.replaceChildren(...Array.from(missing,([id,row])=>{
           const label=document.createElement("label"), select=document.createElement("select");
@@ -114,15 +171,7 @@ function mentionAttachmentLinks(by,post,draft) {
           const inspect=document.createElement("button");
           inspect.type="button";
           inspect.textContent=row.token;
-          inspect.onclick=()=>{
-            const dialog=by("mentionReadOnly");
-            dialog.dataset.id=id;
-            by("mentionReadHeading").textContent=row.token;
-            dialog.querySelector("pre").textContent="Loading snapshot…";
-            dialog.showModal();
-            dialog.onclose=()=>select.focus();
-            post("attachmentPreview",{id});
-          };
+          inspect.onclick=()=>inspectChoice(id,row.token,select,select);
           select.setAttribute("aria-label","Choose for "+row.token);
           label.append(inspect,select);
           controls.push(select);
@@ -131,6 +180,7 @@ function mentionAttachmentLinks(by,post,draft) {
         refresh();
         apply.onclick=()=>{
           if (apply.disabled) return;
+          choicesSnapshot=undefined;
           const keep=new Set(controls.filter(s=>s.value==="keep").map(s=>s.dataset.id));
           const ids=controls.filter(s=>s.value==="remove").map(s=>s.dataset.id);
           group={saved:records.filter(row=>missing.has(row.id)).map(row=>({...row,decision:""})),ids,keep:[...keep]};

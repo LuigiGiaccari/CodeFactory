@@ -476,9 +476,17 @@ async function compareFiles(request,folders,checkRoot,replacementDiff,readTextPa
     if (request.ignoreTrailing) text=text.replace(/[ \t]+(?=[\r\n]|$)/g,"");
     return text;
   };
-  const diff=replacementDiff(normalize(before.text),normalize(after.text));
+  let left=normalize(before.text), right=normalize(after.text);
+  // Add only the missing terminator to a nonempty unterminated line. Stripping
+  // a terminator from both files would also erase an extra blank record.
+  if (request.ignoreFinal && !before.more && !after.more) {
+    const ending=/(\r\n|\r|\n)$/;
+    if (left && !ending.test(left) && ending.test(right)) left+=right.match(ending)[0];
+    else if (right && !ending.test(right) && ending.test(left)) right+=left.match(ending)[0];
+  }
+  const diff=replacementDiff(left,right);
   // Identical ranges still need their unchanged context for All lines search.
-  if (!diff.notice && (!diff.changes.length || request.ignoreEndings || request.ignoreTrailing)) {
+  if (!diff.notice && (!diff.changes.length || request.ignoreEndings || request.ignoreTrailing || request.ignoreFinal)) {
     diff.before=before.text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) || [];
     diff.after=after.text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) || [];
   }
@@ -690,8 +698,14 @@ async function attachmentSource(workspace,item,readTextPage,readImage,nearby=fal
   if (first<0 || !lines[last] || selected.length!==item.endLine-item.startLine+1)
     throw Error("Selection no longer exists.");
   const finalLine=selected.at(-1), content=finalLine.replace(/(?:\r\n|\r|\n)$/,"");
-  if (range.startColumn>selected[0].replace(/[\r\n]+$/,"").length || range.endColumn>content.length)
-    throw Error("Selection no longer fits the source lines.");
+  const firstLength=selected[0].replace(/[\r\n]+$/,"").length;
+  if (range.startColumn>firstLength || range.endColumn>content.length ||
+      first===last && range.startColumn>0 && range.startColumn===firstLength) {
+    const changed=range.startColumn>=firstLength && range.startColumn>0;
+    throw Object.assign(Error("Selection no longer fits the source lines."),{
+      shortened:{line:changed?item.startLine:item.endLine,length:changed?firstLength:content.length}
+    });
+  }
   selected[selected.length-1]=range.includeBreak ? finalLine : content.slice(0,range.endColumn);
   const text=selected.join("").slice(range.startColumn);
   if (!text || !text.isWellFormed() || Buffer.byteLength(text)>64*1024) throw Error("Select the text again.");

@@ -68,6 +68,9 @@ module.exports = async function memoryDrafts(page,app) {
   assert.equal(await active.locator("small b").innerText(),"Always");
   await filter.selectOption("workspace");
   assert.equal(await dialog.locator("#memoryMatches").innerText(),"No matching notes.");
+  assert.equal(await text.inputValue(),edited);
+  assert.match(await active.innerText(),/Outside search/);
+  assert.match(await dialog.locator("#memoryStatus").innerText(),/outside the scope filter/);
   assert.ok(await query.isVisible() && await filter.isVisible() && await dialog.locator("#memoryIntro").isHidden());
   await dialog.locator("#memoryReset").click();
   assert.equal(await query.inputValue(),"");

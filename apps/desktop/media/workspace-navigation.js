@@ -77,7 +77,8 @@ function workspaceJumpGroups(matches) {
 }
 if (typeof module !== "undefined") module.exports = {workspaceJumpEntries,workspaceJumpGroups,savedFilterSignature};
 
-function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
+function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[],reviewBadge=()=>"",searchMessages) {
+  const titleOnly=by("jumpTitlesOnly");
   const dialog = by("workspaceJumpDialog"), input = by("workspaceJumpInput"), list = by("workspaceJumpList");
   const status = by("workspaceJumpStatus"), hint=by("workspaceJumpHint"), outcome=by("jumpOutcome");
   const location=by("workspaceJumpLocation"), path=location.querySelector("details");
@@ -138,18 +139,18 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
       const state = entry.kind==="chat" && conversationStatus(entry.row,false);
       const exceptional = state && ["waiting","failed","stopped"].includes(state[0]);
       const open=entry.row.currentWindow ? "Current" : entry.row.openTab ? "Tab "+entry.row.openTab.number : "";
-      const review=state && needsConversationReview(entry.row);
+      const review=state && needsConversationReview(entry.row), warning=state && reviewBadge(entry.row);
       const unread=state && entry.row.unread;
       const draft=state && (entry.row.hasDraft || entry.row.firstDraft);
       if (state) item.className="jump-chat";
-      item.title = [entry.title,open,exceptional && state[1],draft && "Draft",unread && "Unread",review && "Needs review",entry.detail].filter(Boolean).join(" · ");
+      item.title = [entry.title,open,exceptional && state[1],draft && "Draft",unread && "Unread",review && "Needs review",warning,entry.detail].filter(Boolean).join(" · ");
       item.setAttribute("aria-label",item.title);
       // Chats start with a location heading. Give project-first results the
       // same inset so filtering cannot move the first title under the pointer.
       if (groups[index].heading && (index || groups.slice(1).some(group=>group.heading)))
         item.dataset.group = groups[index].heading;
       appendSearchHighlights(title,entry.title,highlight);
-      detail.textContent = groups[index].caption;
+      detail.textContent = [warning,groups[index].caption].filter(Boolean).join(" · ");
       const body=document.createElement("div");
       body.append(exceptional ? sidebarStatusGlyph(state[0]) :
         sidebarGlyph(entry.kind === "project" ? "icon-projects" : "icon-conversations"),title);
@@ -180,8 +181,9 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
     hint.textContent="";
     location.hidden=true;
     path.open=false;
-    matches = entries.filter(entry=>outcome.value==="title" ? parts.every(part=>entry.title.toLowerCase().includes(part)) :
-      (!outcome.value || entry.outcome===outcome.value) && parts.every(part=>entry.search.includes(part))).sort((a,b)=>
+    matches = entries.filter(entry=>
+      (!outcome.value || entry.outcome===outcome.value) &&
+      parts.every(part=>(titleOnly.checked ? entry.title.toLowerCase() : entry.search).includes(part))).sort((a,b)=>
       rank(a)-rank(b) || Number(b.kind==="project")-Number(a.kind==="project") ||
       (b.row.updatedAt || "").localeCompare(a.row.updatedAt || "") || a.title.localeCompare(b.title));
     groups=workspaceJumpGroups(matches);
@@ -190,12 +192,39 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
     input.removeAttribute("aria-activedescendant");
     appendPage();
     select(0,false);
-    if (loaded && !matches.length) status.textContent = "No matching projects, sections or chats.";
+    if (loaded && !matches.length) {
+      status.textContent = "No matching projects, sections or chats.";
+      const offer=(label,action)=>{
+        const button=document.createElement("button");
+        button.type="button";
+        button.textContent=label;
+        button.onclick=action;
+        status.append(button);
+      };
+      if (parts.length===1 && query.length>=4 && query.length<=40) {
+        const choices=new Set();
+        for (const entry of entries) {
+          if (outcome.value && entry.outcome!==outcome.value) continue;
+          for (const word of entry.title.toLowerCase().match(/[\p{L}\d]+/gu) || []) {
+            if (Math.abs(query.length-word.length)>1 || word.length<3) continue;
+            const [a,b]=query.length>word.length ? [query,word] : [word,query];
+            let i=0;
+            while (i<b.length && a[i]===b[i]) i++;
+            if (a.slice(i+1)===b.slice(i+Number(a.length===b.length))) choices.add(word);
+          }
+        }
+        if (choices.size===1) {
+          const word=[...choices][0];
+          offer("Try "+word,()=>{input.value=word;filter();input.focus();});
+        }
+      }
+      if (query && searchMessages) offer("Search messages",()=>{dialog.close();searchMessages(input.value);});
+    }
   }
   list.onscroll = () => {
     if (matches.length > list.childElementCount && list.scrollTop+list.clientHeight >= list.scrollHeight-20) appendPage();
   };
-  input.oninput = outcome.onchange = filter;
+  input.oninput = outcome.onchange = titleOnly.onchange = filter;
   by("clearJumpOutcome").onclick=()=>{ outcome.value=""; filter(); input.focus(); };
   input.onkeydown = event => {
     if (event.isComposing || !["ArrowDown","ArrowUp","Enter"].includes(event.key)) return;
@@ -215,6 +244,7 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
     entries = [];
     loaded = false;
     input.value = outcome.value = "";
+    titleOnly.checked=false;
     filter();
     status.textContent = "Loading projects and chats…";
     dialog.showModal();

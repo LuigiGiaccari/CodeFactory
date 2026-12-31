@@ -139,6 +139,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   let view, region, mounted = false, disposed = false;
   let url = "", title = "", error = "", notice = "", failedUrl;
   let selectionEpoch = 0, selectionMenu, snapshot, previousAnnotation;
+  const savedCaptures=new Map();
   let rejected=false, popupRequest=0, gesture=0, lastPopupGesture=-1;
   let typed, popup, requestingUrl, requestingTitle, findId, findText="", findCount="", stopped=false;
   let matchCase=false, wholeWord=false, wordTicket=0, caseHits=0;
@@ -448,6 +449,18 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   }
   async function annotate(request) {
     if (disposed || win.isDestroyed()) throw Error("The browser is closed.");
+    if (request?.action==="forget") {
+      previousAnnotation=snapshot=undefined;
+      savedCaptures.clear();
+      return;
+    }
+    if (request?.action==="activate") {
+      const entry=savedCaptures.get(request.id);
+      if (!entry || entry.token!==request.token || entry.saving || snapshot?.saving) throw Error("Select the preview area again.");
+      snapshot=entry;
+      previousAnnotation=undefined;
+      return;
+    }
     if (request?.action === "begin") {
       const contents = view?.webContents;
       if (!mounted || !localPreview(contents?.getURL()) || failedUrl || contents.isLoadingMainFrame())
@@ -490,10 +503,13 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
       const id=await attach(bytes,description,current.id,name?name+".png":undefined);
       if (snapshot===current) {
         previousAnnotation=snapshot=undefined;
-        // A fresh capability allows only the latest local capture to be edited.
+        // Keep editing capabilities in this view only, bounded by the draft size.
         if (typeof id==="string" && !textOnly) {
           const token=require("node:crypto").randomUUID();
           snapshot={...current,saving:false,id,token};
+          if (current.id) savedCaptures.delete(current.id);
+          savedCaptures.set(id,snapshot);
+          if (savedCaptures.size>8) savedCaptures.delete(savedCaptures.keys().next().value);
           return {id,token};
         }
       }
@@ -502,6 +518,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   function dispose() {
     if (disposed) return;
     disposed = true;
+    savedCaptures.clear();
     previousAnnotation=snapshot=undefined;
     invalidateSelection();
     region = undefined;

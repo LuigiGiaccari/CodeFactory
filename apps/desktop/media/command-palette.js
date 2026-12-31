@@ -112,6 +112,7 @@
   for (const [id,label,aliases,setting,requirement] of settings)
     actions.push({id,label,aliases,setting,requirement,scope:"Settings",section:"Preferences",target:by("settingsToggle")});
   actions.push(
+    {id:"startAct",label:"Switch to Act",aliases:"mode act",scope:"Conversation",section:"Composer",target:by("prompt")},
     {id:"startAsk",label:"Switch to Ask",aliases:"mode ask question",scope:"Conversation",section:"Composer",target:by("prompt")},
     {id:"toggleSidebar",label:"Sidebar",aliases:"sidebar navigation panel",scope:"Workspace",section:"Navigation",target:by("sideToggle")},
     {id:"quoteMatch",label:"Quote from conversation",aliases:"quote passage reply",scope:"Conversation",section:"Composer",target:by("prompt")},
@@ -246,6 +247,7 @@
     if (id==="pinCurrent") return (currentChat().pinned ? "Unpin" : "Pin")+" current chat";
     if (id==="failedCommands") return label+" · "+failedCommands().reduce((n,node)=>n+parseInt(node.textContent,10),0);
     if (id==="searchProject") return label+" · "+(by("projectChatSearch").dataset.activeProject || "Choose a project");
+    if (target.id==="sideLabel" && sideStateSatisfied()) return "Side question · Already "+(by("sideQuestion").checked ? "on" : "off");
     if (target.id==="sideLabel") return by("sideQuestion").checked ?
       "Return to "+by("mode").selectedOptions[0].textContent+" · Side question is on" : "Turn on side question · Currently off";
     const name=label || target.getAttribute("aria-label") || target.textContent;
@@ -345,12 +347,17 @@
     by("shortcutEmpty").hidden = !!list.childElementCount;
   }
   shortcutSearch.oninput = showShortcuts;
+  function sideStateSatisfied() {
+    const wanted=shortcutQuery(input.value).match(/^(?:turn|switch) (on|off)(?: side question)?$|^(?:turn |switch )?side question (on|off)$/);
+    return !!wanted && by("sideQuestion").checked===((wanted[1] || wanted[2])==="on");
+  }
   function unavailable({target,requirement,setting,id}) {
+    if (target.id==="sideLabel" && sideStateSatisfied()) return "No change needed.";
     if (id==="pinCurrent" && !currentChat().toggle) return conversation;
     if (id==="browseArchive" && by("sideArchive").hidden) return "No archived chats.";
     if (id==="failedCommands" && !failedCommands().length) return "No failed commands in the loaded conversation.";
     if (id==="copyLatest" && !latestReply()) return "No completed reply in this chat.";
-    if ((id==="startPlan" || id==="startAsk") && by("mode").disabled) return "Wait for mode switching to become available.";
+    if ((id==="startPlan" || id==="startAsk" || id==="startAct") && by("mode").disabled) return "Wait for mode switching to become available.";
     if (setting) {
       const control = document.querySelector(setting);
       if (!control || control.hidden || control.disabled) return requirement || "Currently unavailable.";
@@ -422,8 +429,8 @@
     if (action.id==="searchProject") {
       document.dispatchEvent(new Event("search-current-project"));return;
     }
-    if (action.id==="startPlan" || action.id==="startAsk") {
-      by("mode").value=action.id==="startAsk" ? "ask" : "plan";
+    if (action.id==="startPlan" || action.id==="startAsk" || action.id==="startAct") {
+      by("mode").value=action.id.slice(5).toLowerCase();
       by("mode").dispatchEvent(new Event("change",{bubbles:true}));
       by("prompt").focus();return;
     }
@@ -481,6 +488,10 @@
 
     const descriptions = [];
     const scopeHint={
+      startAsk:"Ask mode for this chat · Read only until you switch modes",
+      startAct:"Act in this chat · "+by("actPermissions").textContent.trim(),
+      sideLabel:"Read only for one question · Keeps your current mode",
+      actPermissions:"Change what Act can do in this chat",
       startPlan:"Write a request, then send it to create a plan.",
       sideFilterToggle:"Chat history · All chats",
       mail:"Inbox · "+by("location").textContent,
@@ -543,16 +554,35 @@
   function render(keepSelection = false) {
     const previous = keepSelection && runnable[selected];
     // Resolve previous command names before matching aliases shared with Jump or other reports.
-    const phrase = shortcutQuery(input.value).replace(/(?:…|\.{3})$/,"")
+    const entered=shortcutQuery(input.value).replace(/(?:…|\.{3})$/,"");
+    const phrase = entered
       .replace(/^report\s+conversation$/,"report a bug")
-      .replace(/^search\s+conversations$/,"search messages");
+      .replace(/^search\s+(?:all\s+)?(?:conversations|chats)$/,"search messages")
+      .replace(/^search (?:this )?(?:conversation|chat)$/,"find in this conversation")
+      .replace(/^switch to (light|dark|system)$/,"$1 theme")
+      .replace(/^show archived(?: chats)?$/,"browse archived chats")
+      .replace(/^move (?:the )?files panel$/,"files placement")
+      .replace(/^files$/,"file browser");
+    const chatSearch=entered.startsWith("search ") && (phrase==="search messages" || phrase==="find in this conversation");
+    const scopeChoice=/^read[ -]only$/.test(phrase);
     const terms = phrase ? phrase.split(/\s+/) : [];
     CSS.highlights.set("action-match",new Highlight());
     const blocked = new Map();
     const direct = [], related = [];
     for (const action of actions) {
       const label = actionName(action).toLowerCase();
-      const visible = label + " " + shortcutQuery(shortcutText(action));
+      if (scopeChoice || chatSearch && ["sideFilterToggle","findInConversation"].includes(actionId(action))) {
+        if (scopeChoice && !["startAsk","sideLabel","actPermissions"].includes(actionId(action))) continue;
+        const reason=unavailable(action);
+        if (!reason) direct.push(action);
+        else {
+          if (!blocked.has(reason)) blocked.set(reason,[]);
+          blocked.get(reason).push(action);
+        }
+        continue;
+      }
+      const visible = label + " " + shortcutQuery(shortcutText(action))+
+        (action.target.id==="sideLabel" ? " turn on turn off switch on switch off side question" : "");
       // Include the menu wording when the palette adds context to a short label.
       const menuText = action.target.matches(".workbench-menu button") ?
         (action.target.querySelector(".action-label") || action.target).textContent : "";
@@ -570,8 +600,9 @@
       else related.push(action);
     }
     if (phrase) {
+      const shortcutTerms=terms.filter(term=>!["shortcut","shortcuts","hotkey"].includes(term));
       for (const [i,[name,keys,where]] of shortcutRows().entries()) {
-        if (!matchesBinding(terms,name,keys,where)) continue;
+        if (!matchesBinding(shortcutTerms.length ? shortcutTerms : terms,name,keys,where)) continue;
         const existing=actions.find(action=>actionName(action)===name && shortcutText(action)===keys);
         if (existing && (direct.includes(existing) || related.includes(existing) || unavailable(existing))) continue;
         direct.push({id:"binding-"+i,target:by("shortcutDialog"),label:name+" · "+where+" · View shortcut",shortcut:keys,lookup:name+" "+where});
@@ -579,6 +610,7 @@
     }
     function rank(action) {
       const label = actionName(action).toLowerCase();
+      if (chatSearch && ["sideFilterToggle","findInConversation"].includes(actionId(action))) return label===phrase ? -2 : -1;
       if (action.id==="toggleSidebar" && /^(sidebar|navigation panel)$/.test(phrase)) return -1;
       if (action.id==="copyLatest" && phrase==="copy reply") return -1;
       if (action.id==="failedCommands" && /^(errors?|logs?)$/.test(phrase)) return -1;
@@ -586,7 +618,14 @@
       if (action.id==="browseProjects" && /^projects?$/.test(phrase)) return -1;
       if (action.id==="pinCurrent" && /^(un)?pin$/.test(phrase)) return -1;
       if (action.id==="findDraft" && phrase==="find in draft") return -1;
-      if (isArrow(phrase) && action.lookup) return 0;
+      if (action.id==="startAct" && /^(?:switch to )?act$/.test(phrase)) return -1;
+      if (action.lookup) {
+        if (isArrow(phrase)) return 0;
+        const heading=label.split(" · ")[0].split(/\W+/);
+        const explicit=/[+]|shortcut|hotkey/.test(phrase);
+        const title=terms.every(term=>heading.includes(term) || /^(shortcuts?|hotkey)$/.test(term));
+        return (explicit ? -1 : 4)+(title ? 0 : 1);
+      }
       return label === phrase ? 0 : label.startsWith(phrase) ? 1 : 2;
     }
     // Flatten in display order so arrow keys and Enter always follow the visible results.
@@ -626,7 +665,7 @@
     else input.removeAttribute("aria-describedby");
     if (!keepSelection) list.scrollTop = 0;
     const empty=!runnable.length && !blocked.size;
-    by("commandStatus").textContent=empty ? "No matching actions." : "";
+    by("commandStatus").textContent=scopeChoice ? "Choose how long read-only access should last." : empty ? "No matching actions." : "";
     by("actionCount").textContent=runnable.length ? executable+(executable===1 ? " action" : " actions") : "";
     const jump=by("jumpFromActions"), term=input.value.trim();
     jump.hidden=!term || !empty;
@@ -665,7 +704,7 @@
     }
     if (!keepSelection) list.scrollTop=0;
     fitRows(list,'[role="option"]');
-    select(runnable.includes(previous) ? runnable.indexOf(previous) : runnable.length ? 0 : -1);
+    select(runnable.includes(previous) ? runnable.indexOf(previous) : runnable.length && !scopeChoice ? 0 : -1);
     showScrollEdges(list);
   }
   const observer = new MutationObserver(() => { if (dialog.open) render(true); });
@@ -685,7 +724,7 @@
     if (document.querySelector("dialog[open]")) return;
     const selection=getSelection();
     quoteSelection=by("chat").contains(selection.anchorNode) && by("chat").contains(selection.focusNode) ? selection.toString().trim() : "";
-    cursor=by("prompt").selectionStart;
+    cursor={from:by("prompt").selectionStart,to:by("prompt").selectionEnd};
     commandsOnly.setAttribute("aria-pressed","false");
     input.value = "";
     localContext=document.activeElement.closest("#sideBrowserPane") ? "Browser page" :

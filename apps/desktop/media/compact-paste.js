@@ -275,6 +275,17 @@ function compactPasteControls(prompt,list,status,by) {
           const item=list.querySelector('[data-paste-id="'+block.id+'"]');
           if (item) {item.open=true;item.lastElementChild.focus();}
         };
+        if (block.sourceKey?.startsWith("find:")) {
+          const jump=document.createElement("button");
+          jump.type="button";
+          jump.textContent="Show source";
+          jump.onclick=()=>{
+            const entry=by("chat").querySelector('article[data-message-index="'+block.sourceIndex+'"]');
+            if (entry) entry.scrollIntoView({block:"center"});
+            else status.textContent="Load earlier messages to see this source.";
+          };
+          details.append(jump);
+        }
         details.append(source);
       }
       list.append(details);
@@ -905,6 +916,8 @@ function compactPasteControls(prompt,list,status,by) {
   }
   function restore(full,metadata) {
     undoReplacement=redoQuote=undefined;
+    by("historyInsertSource").hidden=true;
+    by("historyInsertSource").onclick=null;
     by("undoRecallInsert").hidden=true;
     if (editor.open) editor.close();
     let saved;
@@ -1042,8 +1055,10 @@ function compactPasteControls(prompt,list,status,by) {
   // their IDs, original line endings, and positions in both representations.
   function replaceMatches(matches,length,value,links,beforeEdit,format) {
     const full=text(), saved=metadata(), offsets=links?.offsets();
-    // Case-preserving replacements are length-stable for every occurrence.
-    const delta=value.length-length;
+    // Preserve offsets when Unicode case conversion expands one occurrence.
+    const edits=matches.map(({start})=>format ? format(display.slice(start,start+length)) : value);
+    const shifts=[0];
+    for (const edit of edits) shifts.push(shifts.at(-1)+edit.length-length);
     function shift(at,key="start",size=0) {
       let low=0, high=matches.length;
       while (low<high) {
@@ -1052,12 +1067,12 @@ function compactPasteControls(prompt,list,status,by) {
         else high=mid;
       }
       if (low<matches.length && matches[low][key]<at+size)
-        return size ? null : matches[low][key]+low*delta+value.length;
-      return at+low*delta;
+        return size ? null : matches[low][key]+shifts[low]+edits[low].length;
+      return at+shifts[low];
     }
     let from=0, result="";
-    for (const {start} of matches) {
-      result+=display.slice(from,start)+(format ? format(display.slice(start,start+length)) : value);
+    for (const [index,{start}] of matches.entries()) {
+      result+=display.slice(from,start)+edits[index];
       from=start+length;
     }
     for (const block of blocks) block.start=shift(block.start);
@@ -1078,6 +1093,8 @@ function compactPasteControls(prompt,list,status,by) {
   }
   prompt.addEventListener("input",()=>{
     undoReplacement=redoQuote=undefined;
+    by("historyInsertSource").hidden=true;
+    by("historyInsertSource").onclick=null;
     by("undoRecallInsert").hidden=true;
   });
   prompt.addEventListener("keydown",event=>{

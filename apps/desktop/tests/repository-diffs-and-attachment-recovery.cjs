@@ -669,10 +669,10 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     const rows=page.locator("#attachmentChoices label");
     const countRow=rows.filter({hasText:/^count\.txt/});
     await countRow.locator(".attachment-badge").filter({hasText:"Updated"}).waitFor();
-    await rows.filter({hasText:"observations.txt"}).getByText("Original kept",{exact:true}).waitFor();
-    await rows.filter({hasText:"tide-log.txt"}).getByText("Original kept",{exact:true}).waitFor();
+    await rows.filter({hasText:"observations.txt"}).getByText("Kept snapshot",{exact:true}).waitFor();
+    await rows.filter({hasText:"tide-log.txt"}).getByText("Kept snapshot",{exact:true}).waitFor();
     assert.equal(await unresolved.count(),0);
-    assert.deepEqual(await badges.allTextContents(),["Original kept","Updated","Original kept"]);
+    assert.deepEqual(await badges.allTextContents(),["Kept snapshot","Updated","Kept snapshot"]);
     await countRow.click();
     await attached.filter({hasText:"Restored count, corrected"}).waitFor();
     assert.equal(await prompt.inputValue(),"Compare the counts.");

@@ -17,7 +17,7 @@ import { promptDiff } from "./review-diff.js";
 import { routerPreferences } from "./router-settings.js";
 import { dataHome, deleteSession, followupPreference, hasConversationRename, listSessions, organizeSession, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, replyFollowup, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
 import { boundedOutputTokens, complete, estimatedProviderInput, retryOutputTokens } from "./transport.js";
-import { modeCall, modeInstruction, planContents, resumableFailureIndex, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
+import { modeCall, modeInstruction, planCompanions, planContents, resumableFailureIndex, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
 import { budget, compactContext, draftTokenBreakdown, estimateTokens, projected } from "./context.js";
 import { listWorkflows, expandWorkflow } from "./workflows.js";
 import { applyWorkerBudget, withinWorkerBudget } from "./worker-budget.js";
@@ -1819,6 +1819,9 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       const session = await readManifest(home,workspace,sessionId);
       await inheritProjectRoots(session,root,sessionId);
       return stateOf(home,root,session);
+    },
+    async planCompanions({workspace,sessionId}) {
+      return planCompanions(home,await fs.realpath(workspace || process.cwd()),await readManifest(home,workspace,sessionId));
     },
     async readPlan({ workspace, sessionId, companion }) {
       return planContents(home, await fs.realpath(workspace || process.cwd()), await readManifest(home, workspace, sessionId), companion);

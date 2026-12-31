@@ -111,6 +111,7 @@ exports.verify=async ({app,page,workspace,openReview,send,waitIdle})=>{
     try {
       await page.waitForFunction(()=>innerWidth===500 && innerHeight===540);
       assert.equal(await toggle.innerText(),"2 jobs · 1 failed");
+      assert.ok(await toggle.evaluate(el=>!el.closest("[inert]")),"A focused chat must not leave the jobs button behind the narrow search drawer");
       assert.ok((await page.locator("body > header").boundingBox()).height<80);
       await toggle.press("Enter");
       await panel.locator("#jobMonitorOutput").filter({hasText:"Finished first"}).waitFor();
