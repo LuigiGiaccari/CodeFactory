@@ -802,6 +802,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       content = await modeCall(call, {home,root,session,approveEdit:approval,approveCommand,signal,onCommand:recordCommand,
         observeCommand:permissions?.read && call.name==="run_command" ? async()=>{
           const before=await workspaceEvidence(root,{contents:true,signal});
+          if (!before.receipt.head) return;
           return {receipt:before.receipt,finish:async()=>{
             const after=await workspaceEvidence(root,{contents:true});
             const observation=await observedCommandChanges(root,before,after,(left,right)=>evidenceDiff(left,right,reviewText));

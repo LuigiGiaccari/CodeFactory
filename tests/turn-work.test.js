@@ -6,6 +6,7 @@ import path from "node:path";
 import { createEngine } from "../packages/engine/index.js";
 import { readManifest, withSession } from "../packages/engine/sessions.js";
 import { changedFilesInChat, recordedFileAtTurn } from "../packages/engine/history.js";
+import { git } from "../packages/engine/worktrees.js";
 import fixture from "./conversation-fixture.cjs";
 
 test("turn review retains applied diffs and observed command results at the same archived reply",async t=>{
@@ -41,6 +42,9 @@ test("turn review retains applied diffs and observed command results at the same
     }
     if (last.role === "user" && prompt === "Revise") message={role:"assistant",content:null,tool_calls:[
       write("fixture.txt","revised\n","later"),write("second.txt","second","other"),
+    ]};
+    if (last.role==="user" && prompt==="Format") message={role:"assistant",content:null,tool_calls:[
+      tool("run_command",{command:process.execPath,args:["-e","require('node:fs').writeFileSync('fixture.txt','formatted\\n')"]},"formatter"),
     ]};
     return Response.json({choices:[{message,finish_reason:message.tool_calls ? "tool_calls" : "stop"}]});
   });
@@ -108,4 +112,14 @@ test("turn review retains applied diffs and observed command results at the same
   assert.ok(Number.isFinite(Date.parse(failure.lastTurn.endedAt)));
   assert.deepEqual(stopped.entries[0].turnEnd,{outcome:"failed",endedAt:failure.lastTurn.endedAt});
   assert.deepEqual(stopped.entries[0].work.files.map(file=>file.path),["kept.txt"]);
+  await git(workspace,["init","-q"]);
+  await git(workspace,["add","fixture.txt"]);
+  await git(workspace,["-c","user.name=Tester","-c","user.email=fixture@example.invalid","commit","-qm","fixture"]);
+  await fs.writeFile(target,"pending manual edit\n");
+  const formatted=await reopened.run({workspace,prompt:"Format",approveCommand:()=>true});
+  assert.ok(formatted.work?.files.length,"The formatter should produce a recorded command diff");
+  const observed=formatted.work.files.find(file=>file.path==="fixture.txt");
+  assert.match(observed.diffs[0],/-pending manual edit[\s\S]*\+formatted/);
+  assert.match(observed.observations[0],/previously dirty.*concurrent/);
+  assert.equal(formatted.work.commands[0].testedWorkspace.head,(await git(workspace,["rev-parse","HEAD"])).trim());
 });
