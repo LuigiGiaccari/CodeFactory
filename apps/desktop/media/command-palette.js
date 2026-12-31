@@ -594,7 +594,7 @@
       if (action.id==="browseProjects" && /^projects?$/.test(phrase)) return -1;
       if (action.id==="pinCurrent" && /^(un)?pin$/.test(phrase)) return -1;
       if (action.id==="findDraft" && phrase==="find in draft") return -1;
-      if (action.id==="sideFilterToggle" && phrase==="search") return -1;
+      if (actionId(action)==="sideFilterToggle" && phrase==="search") return -1;
       if (isArrow(phrase) && action.lookup) return 0;
       return label === phrase ? 0 : label.startsWith(phrase) ? 1 : 2;
     }

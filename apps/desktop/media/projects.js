@@ -403,7 +403,12 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
           group.item.classList.add("project-match-group");
           group.count+=chat.snippet.occurrences || 1;
           const countText=group.titleHit ? "1 title · "+(group.count-1)+(group.count===2 ? " message hit" : " message hits") : group.count+" matches";
-          group.countText=countText;
+          if (!group.total) {
+            group.total=document.createElement("span");
+            group.total.className="project-match-count";
+            group.item.querySelector("button[data-chat]").append(group.total);
+          }
+          group.total.textContent=countText;
           button.parentElement.remove();
           button.firstChild.replaceChildren();
           button.firstChild.className="project-snippet";
@@ -418,20 +423,11 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
           // independently navigable even if the title matched as well.
           if (!group.hasExcerpt) {
             group.hasExcerpt=true;
-            group.total=document.createElement("span");
-            group.total.className="project-match-count";
-            group.total.textContent=countText;
-            group.item.querySelector("button[data-chat]").append(group.total);
             button.dataset.excerpt="1";
             button.classList.add("project-first-excerpt");
             group.item.append(button);
           } else {
             if (!group.details) {
-              if (!group.total) {
-              group.total=document.createElement("span");
-              group.total.className="project-match-count";
-              group.item.querySelector("button[data-chat]").append(group.total);
-            }
               group.details=document.createElement("details");
               group.caption=document.createElement("summary");
               const text=document.createElement("span");
@@ -452,7 +448,6 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
                 const current=group.item.querySelector("[aria-current=true]");
                 const focused=group.item.contains(document.activeElement) && document.activeElement.dataset?.excerpt;
                 const position=Number(focused || current?.dataset.excerpt || 0)-1;
-                group.total.textContent=group.countText;
                 text.textContent=group.details.open ?
                   (position>=0 ? "Excerpt "+(position+1)+" of "+(group.extra+1)+" · " : "")+"Show fewer" :
                   "Show "+group.extra+" more";
