@@ -15,8 +15,8 @@
       ["workspaceSchedules","Manage scheduled follow-ups","workspace schedules overdue reminders reschedule cancel"],
     ]],
     ["Workspace","Files and tools",[
-      ["sideFindFile","Find file","quick open filename path",workspace],
-      ["sideFindText","Find in files","search workspace contents text",workspace],
+      ["sideFindFile","Quick Open","find file filename path",workspace],
+      ["sideFindText","Search text","find in files search workspace contents",workspace],
       ["railDiffs","","git changes staged unstaged patch",workspace],
       ["railFiles","File browser","explorer folder tree open files on right",workspace],
       ["railBrowser","Web browser","address url open browser on right"],
@@ -188,24 +188,32 @@
       const badge=section.querySelector(".tool-count");
       if (badge.textContent!==count) badge.textContent=count;
     }
+    toolSections.style.removeProperty("max-height");
     updateToolsCue();
     if (!toolSections.scrollTop) fitRows(toolSections,"button:not([hidden]), details:not([open]) summary");
     updateToolsCue();
   }
+  const sectionPicker=by("toolSectionPicker");
   function updateToolsCue() {
     const cue=by("moreTools");
-    // Subtract the short navigation row to avoid keeping it after a resize.
+    // Discount the navigation row so it disappears when the menu fits again.
     cue.hidden=toolSections.scrollHeight<=toolSections.clientHeight+cue.offsetHeight+1;
+    if (!cue.hidden) {
+      const top=toolSections.getBoundingClientRect().top;
+      // The final group can be too short to align with the top edge.
+      const atEnd=toolSections.scrollTop+toolSections.clientHeight>=toolSections.scrollHeight-1;
+      sectionPicker.selectedIndex=atEnd ? sectionPicker.length-1 :
+        Math.max(0,Array.from(sectionPicker.options).findLastIndex(option=>
+          by(option.value).closest("details").getBoundingClientRect().top<=top+1));
+    }
     showScrollEdges(toolSections);
   }
-  for (const jump of by("moreTools").querySelectorAll("button")) {
-    jump.onclick=()=>{
-      const section=by(jump.dataset.section).closest("details");
-      section.open=true;
-      section.querySelector("summary").focus({preventScroll:true});
-      section.scrollIntoView({block:"start"});
-    };
-  }
+  sectionPicker.onchange=()=>{
+    const section=by(sectionPicker.value).closest("details");
+    section.open=true;
+    section.querySelector("summary").focus({preventScroll:true});
+    toolSections.scrollTop+=section.getBoundingClientRect().top-toolSections.getBoundingClientRect().top;
+  };
   toolSections.addEventListener("scroll",updateToolsCue,{passive:true});
   toolSections.addEventListener("toggle",updateTools,true);
   new ResizeObserver(updateToolsCue).observe(toolSections);
@@ -618,6 +626,7 @@
       if (action.id==="browseProjects" && /^projects?$/.test(phrase)) return -1;
       if (action.id==="pinCurrent" && /^(un)?pin$/.test(phrase)) return -1;
       if (action.id==="findDraft" && phrase==="find in draft") return -1;
+      if (actionId(action)==="sideFilterToggle" && phrase==="search") return -1;
       if (action.id==="startAct" && /^(?:switch to )?act$/.test(phrase)) return -1;
       if (action.lookup) {
         if (isArrow(phrase)) return 0;
@@ -639,13 +648,25 @@
     const ranked = direct.filter(action=>!hideHelp || !action.lookup).sort((a,b)=>rank(a)-rank(b)).concat(related);
     const destination = action => action.setting ? "Settings" : action.section==="Files and tools" ? "Panel" :
       action.section || "Keyboard shortcuts";
-    const sections = phrase ? {"Best match":ranked.slice(0,1), ...Object.groupBy(ranked.slice(1),destination)}
+    const combined=phrase && ranked.length>1 && destination(ranked[0])===destination(ranked[1]);
+    const sections = combined ? Object.groupBy(ranked,destination) :
+      phrase ? {"Best match":ranked.slice(0,1), ...Object.groupBy(ranked.slice(1),destination)}
                             : Object.groupBy(direct, action => action.section);
     runnable = Object.values(sections).flat();
     list.replaceChildren(...Object.entries(sections).filter(([,items])=>items.length).map(([scope,items]) => {
       const group = section(scope);
       if (phrase) group.firstElementChild.append(" · "+(scope==="Best match" ? destination(items[0]) : items.length));
       group.append(...items.map(action => commandOption(action,terms)));
+      if (combined && items[0]===ranked[0]) {
+        const first=group.querySelector('[role="option"]');
+        first.dataset.best="Best match";
+        first.setAttribute("aria-description",first.dataset.best);
+        const best=document.createElement("span");
+        best.className="command-best";
+        best.setAttribute("aria-hidden","true");
+        best.textContent=first.dataset.best;
+        first.querySelector("span[id]").append(best);
+      }
       return group;
     }));
     const reasons = [];

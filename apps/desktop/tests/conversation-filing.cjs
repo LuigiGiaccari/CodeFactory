@@ -146,8 +146,11 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   await projectAction(page,"search",destination.name);
   await inProject(page).waitFor();
   await page.locator("#projectChatSearch").fill(title);
-  const hit = inProject(page).filter({has:page.locator(".project-snippet mark")});
+  const hit = inProject(page).and(page.locator(".project-repeated-title"));
   await hit.waitFor();
+  assert.match(await hit.innerText(),/^(Turn|Message) 1 · You$/);
+  assert.ok((await hit.getAttribute("aria-label")).endsWith(title));
+  assert.ok(await inProject(page).first().locator("mark").first().isVisible());
   assert.equal(await page.locator("#projectChats li").count(),1);
   assert.equal(await inProject(page).count(),2);
   assert.equal(await inProject(page).first().locator(".project-match-count").innerText(),"1 title · 1 message hit");
@@ -165,7 +168,7 @@ async function exerciseFiling(page,{title,otherTitle,sessionId,owner,destination
   await position.getByText("Result 2 of 2",{exact:true}).waitFor();
   await page.locator("#chatQuoteHit").waitFor();
   await page.locator("#backToChatSearch").click();
-  await page.locator("#projectChats button[data-chat]:focus .project-snippet mark").waitFor();
+  await page.locator("#projectChats button[data-chat].project-repeated-title:focus").waitFor();
   assert.equal(await page.locator("#projectChatSearch").inputValue(),title);
   assert.equal(await page.locator("#projectDetailTitle").innerText(),destination.name);
   assert.equal(await page.locator("#projectSearchTab").getAttribute("aria-selected"),"true");

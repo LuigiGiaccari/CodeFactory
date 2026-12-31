@@ -142,10 +142,12 @@ module.exports=async function verifyReadingPosition(executablePath) {
     await page.locator("#bookmarkList input").check();
     await page.locator("#bookmarkSearch").fill("no matching saved passage");
     assert.match(await page.locator("#passagesSelected").innerText(),/1 hidden/);
+    assert.equal(await page.locator("#reviewPassages").innerText(),"Preview selected (1)");
     await page.locator("#reviewPassages").click();
     assert.ok(await page.locator("#bookmarkSearch").isHidden());
     assert.ok(await page.locator("#passageOrder").isHidden());
     assert.ok(await page.locator("#passageQuestions").isVisible());
+    assert.equal(await page.locator("#passageReview kbd").innerText(),"Ctrl+Z");
     assert.match(await page.locator("#passageSummary").innerText(),/1 selected/);
     const sample=page.locator("#passageReview pre");
     assert.ok(await sample.locator(".passage-block[aria-current=true]").evaluate(block=>{

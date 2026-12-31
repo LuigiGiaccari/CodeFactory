@@ -68,6 +68,12 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   } finally { await readingWindow.dispose(); }
   assert.equal(await history.locator(".side-status-icon").count(),1);
   assert.ok(await history.locator(".side-open-here .side-status-icon").isVisible());
+  // A project with only pending replies summarizes review at the group level.
+  // The individual marker must still be discoverable without opening the chat.
+  if (await history.evaluate(row=>!!row.closest(".side-group[data-all-pending]"))) {
+    assert.ok(await history.locator("xpath=ancestor::*[@data-all-pending][1]").locator(".side-group-review").first().isVisible());
+    await history.hover();
+  }
   await history.locator(".side-review-marker").waitFor();
   const updated=history.locator(".side-chat-meta time");
   await updated.waitFor({state:"attached"});

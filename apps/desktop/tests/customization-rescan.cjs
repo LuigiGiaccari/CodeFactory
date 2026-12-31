@@ -30,7 +30,8 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     const policyFilter=dialog.locator("#resourceFilter");
     await policyFilter.fill(await builtin.locator("summary").first().evaluate(el=>el.firstChild.textContent));
     const columns=()=>builtin.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length);
-    assert.equal(await dialog.locator("#resourcePolicy").innerText(),"All on demand");
+    assert.ok(await dialog.locator("#resourcePolicy").isHidden());
+    assert.match(await dialog.locator("#resourceCount").innerText(),/Shown on demand/);
     assert.equal(await columns(),3);
     assert.ok(await builtin.locator(".resource-on-demand").getAttribute("aria-label"));
     await policyFilter.fill("");
@@ -50,13 +51,14 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     assert.ok(chatSummary.y>=workspaceSummary.y+workspaceSummary.height && chatSummary.x===workspaceSummary.x);
     assert.equal(await dialog.locator(".resource-on-demand").first().innerText(),"On demand");
     assert.equal(await dialog.locator(".resource-actions .scope-save").innerText(),"Workspace changes save immediately");
+    assert.equal(await dialog.locator("#resourceBulkName").innerText(),"Workspace");
     assert.equal(await dialog.locator(".resource-bulk .scope-save").count(),0);
-    const eligible=(await dialog.locator("#resourceCount").textContent()).match(/of (\d+) enabled/)[1];
-    assert.deepEqual(await dialog.locator(".resource-columns > *").allTextContents(),["Instructions","Tokens","WorkspaceAll "+eligible,"In chat"]);
+    assert.match(await dialog.locator("#resourceCount").textContent(),/of \d+ enabled/);
+    assert.deepEqual(await dialog.locator(".resource-columns > *").allTextContents(),["Instructions","Tokens","WorkspaceAll","In chat"]);
     const bulk=dialog.getByRole("checkbox",{name:"Enable all skills in this workspace"});
     const aligned=async()=>{
       const group=bulk.locator("..");
-      assert.equal(await group.innerText(),"All "+eligible);
+      assert.equal(await group.innerText(),"All");
       assert.ok(await bulk.isVisible());
       const all=await group.boundingBox(), individual=await dialog.locator("#resourceRows [role=switch]").first().boundingBox();
       assert.ok(Math.abs((all.x+all.width/2)-(individual.x+individual.width/2))<1,"The labeled All control aligns with individual switches");
@@ -97,7 +99,7 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     await statusFilter.selectOption("selected");
     assert.ok(await bulk.isDisabled());
     assert.equal(await dialog.locator("#resourceClear").innerText(),"Clear filters to change all");
-    assert.equal(await dialog.locator("#resourceBulkCount").innerText(),"All "+eligible);
+    assert.equal(await dialog.locator("#resourceBulkCount").innerText(),"All");
     assert.ok(await check("fixture-keep").isChecked());
     assert.equal(await check("fixture-gone").count(),0);
     await statusFilter.selectOption("all");

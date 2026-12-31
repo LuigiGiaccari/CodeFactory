@@ -135,9 +135,21 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await page.locator("#projectDiffFindToggle").click();
     await page.locator('#diffFindOptions[aria-expanded=false]').click();
     await findScope.selectOption("added");
-    assert.equal(await page.locator("#diffFindOptions").innerText(),"Added");
+    assert.match(await page.locator("#diffFindOptions").innerText(),/^(Current file|File) · Added$/);
     await find.fill("west");
     await hits.getByText("1 of 1",{exact:true}).waitFor();
+    const range=page.locator("#projectDiffFindRange"), pathFilter=page.locator("#projectDiffFilter");
+    const scopeLabel=page.locator("#diffFindOptions");
+    await pathFilter.fill("west/guide.md:1:1-1:4");
+    await range.selectOption("columns");
+    assert.equal(await scopeLabel.getAttribute("aria-label"),"Scope · Requested text · Added");
+    assert.equal(await scopeLabel.locator("span").last().textContent(),"Columns · Added");
+    await pathFilter.fill("west/guide.md:1");
+    assert.equal(await range.inputValue(),"requested");
+    assert.equal(await scopeLabel.getAttribute("aria-label"),"Scope · Requested lines · Added");
+    await pathFilter.fill("guide");
+    assert.equal(await range.inputValue(),"current");
+    assert.equal(await scopeLabel.getAttribute("aria-label"),"Scope · Current file · Added");
     await page.locator("#projectDiffReview button.diff-new-line").first().click();
     await page.locator("#sidePreviewStatus").filter({hasText:/Line 1/}).waitFor();
     await fs.writeFile(path.join(workspace,"west","guide.md"),"updated guide\n");
@@ -146,7 +158,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await find.inputValue(),"west");
     assert.equal(await findScope.inputValue(),"added");
     assert.equal(await hits.innerText(),"No matches");
-    const range=page.locator("#projectDiffFindRange"), results=page.locator("#projectDiffFindFiles");
+    const results=page.locator("#projectDiffFindFiles");
     const expectCount=async text=>{
       const [position,files]=text.split(" · ");
       await hits.getByText(position,{exact:true}).waitFor();
@@ -215,7 +227,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     console.log("Returning from the edited source reopened its diff and cleared the stale review.");
     const skip=page.locator("#diffNextUnreviewed");
     assert.equal(await skip.innerText(),"Skip");
-    assert.equal(await page.locator("#diffWrap").innerText(),"↩ First entry");
+    assert.equal(await page.locator("#diffNextDestination").innerText(),"↩ Next · Untracked east/guide.md");
     assert.match(await skip.getAttribute("title"),/east\/guide.md/);
     for (const path of ["east/guide.md","west/guide.md"]) {
       await skip.press("Enter");

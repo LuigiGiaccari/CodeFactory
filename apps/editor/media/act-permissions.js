@@ -73,16 +73,19 @@ function actPermissionControls(by, post) {
   function reviewScopes() {
     if (!review) return;
     const table=compare.querySelector("table");
-    table.replaceChildren();
+    const caption=document.createElement("caption");
+    table.replaceChildren(caption);
     const header=table.insertRow();
     for (const name of ["Action","This chat","Defaults"]) {
       const th=document.createElement("th");
       th.scope="col";th.textContent=name;header.append(th);
     }
     const policy=auto=>auto?"Auto":"Ask";
+    const current=edits.get("conversation") || settings.current, defaults=edits.get("defaults") || settings.defaults;
+    let different=0;
     for (const [key,input] of categories) {
       const row=table.insertRow();
-      const current=edits.get("conversation") || settings.current, defaults=edits.get("defaults") || settings.defaults;
+      if (current[key]!==defaults[key]) different++;
       row.toggleAttribute("data-difference",current[key]!==defaults[key]);
       row.insertCell().textContent=by(input.id+"Label").textContent;
       for (const [id,saved] of [["conversation",settings.current],["defaults",settings.defaults]]) {
@@ -92,6 +95,9 @@ function actPermissionControls(by, post) {
         cell.toggleAttribute("data-changed",!!changed);
       }
     }
+    caption.textContent=different ?
+      different+(different===1 ? " action differs" : " actions differ")+" from defaults" :
+      "All "+categories.length+" actions match defaults";
     restore.hidden=!savedGroup || edits.has(savedGroup.id);
     review.hidden=!edits.size;
     review.replaceChildren();

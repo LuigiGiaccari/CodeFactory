@@ -109,7 +109,9 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await commands.fill("file");
   assert.match(await list.locator("#command-filesPlacement").evaluate(node=>node.closest('[role="group"]').querySelector('h3').textContent),/Settings/);
   assert.match(await list.locator("#command-attach").evaluate(node=>node.closest('[role="group"]').querySelector('h3').textContent),/Composer/);
-  assert.match(await list.locator("h3").first().innerText(),/^Best match/);
+  assert.match(await list.locator("h3").first().innerText(),/^Panel · \d+$/);
+  assert.equal(await list.getByRole("option").first().getAttribute("data-best"),"Best match");
+  assert.equal(await list.locator("h3").filter({hasText:/^Panel/}).count(),1);
   assert.match(await page.locator("#commandHeading + #actionCount").innerText(),/^\d+ actions$/);
   await commands.fill("read only");
   assert.equal(await commands.getAttribute("aria-activedescendant"),null);
@@ -120,7 +122,7 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   }
   await commands.fill("search");
   const first = list.getByRole("option").first();
-  assert.equal(await first.getAttribute("id"),"command-sideFilterToggle","The label ranks ahead of the Find in files alias");
+  assert.equal(await first.getAttribute("id"),"command-sideFilterToggle","Search messages remains the default before Search text");
   assert.equal(await commands.getAttribute("aria-activedescendant"),await first.getAttribute("id"));
   assert.ok(await list.getByRole("option",{name:"Search messages",exact:true}).isVisible());
   assert.equal(await first.evaluate(el=>[...CSS.highlights.get("action-match")].find(r=>el.contains(r.startContainer)).toString()),"Search");

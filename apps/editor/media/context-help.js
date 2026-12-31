@@ -43,6 +43,12 @@
       tip.style.top=Math.max(edge,above>=below ? editor.top-gap-tip.offsetHeight : editor.bottom+gap)+"px";
       return;
     }
+    if (owner.id==="switchConversationTab") {
+      const bottom=document.querySelector("body > header")?.getBoundingClientRect().bottom || 0;
+      tip.style.left=Math.max(edge,Math.min(box.left,innerWidth-edge-tip.offsetWidth))+"px";
+      tip.style.top=Math.max(bottom,box.bottom)+gap+"px";
+      return;
+    }
     // Keep neighboring chat rows clickable while a status tooltip is open.
     if (owner.matches(".side-session-list button[data-session-id], .attention-open") &&
         box.right + gap + tip.offsetWidth <= innerWidth - edge) {

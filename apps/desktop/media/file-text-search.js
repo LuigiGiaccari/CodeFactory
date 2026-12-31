@@ -741,7 +741,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
       row.setAttribute("aria-label",caption.textContent);
       edit.type=undo.type="button";
       edit.textContent="Edit selection";
-      edit.title="Change these lines or their surrounding context in Find in files";
+      edit.title="Change these lines or their surrounding context in Search text";
       undo.textContent="Undo batch";
       undo.title="Remove only these search excerpts from the draft";
       const replacing={batch,ids};
@@ -785,8 +785,9 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
 
   const excerptCount=()=>ranges.length+(ranges.length===1 ? " excerpt" : " excerpts");
   function showExcerpts(show) {
+    const returning=!show && !contents.hidden;
     const source=selectedPath ? "Find in " +
-      (selectedRepository ? [...repository.options].find(option=>option.value===selectedRepository)?.text + " · " : "") + selectedPath : "Find in files";
+      (selectedRepository ? [...repository.options].find(option=>option.value===selectedRepository)?.text + " · " : "") + selectedPath : "Search text";
     const excluded=show ? [...picked.values()].filter(item=>item.excluded).length : 0;
     by("fileTextHeading").textContent=show ? "Preview excerpts"+(excluded ? " · "+excluded+" excluded" : "") :
       (editing ? "Edit selection · " : "")+source;
@@ -802,7 +803,10 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     }
     if (!editing) scopeSummary();
     preview.title=show ? "Return to the matching lines" : "Read the full excerpts before attaching them";
-    if (!show) contents.replaceChildren();
+    if (!show) {
+      contents.replaceChildren();
+      if (returning && targetMark?.isConnected) revealTarget();
+    }
   }
   function showFileCounts() {
     const counts=new Map();
@@ -813,6 +817,8 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     }
     for (const [key,file] of groups) {
       const count=counts.get(key);
+      // The position counter already covers a single group of one hit per line.
+      file.badge.toggleAttribute("data-redundant",groups.size===1 && file.occurrences===file.lines.size);
       file.badge.textContent=file.caption+(count ? " · "+count+" selected" : "");
     }
   }
@@ -853,8 +859,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     };
     by("fileTextPadding").textContent=" · "+(expanded && context.value==="0"?"Whole lines":context.selectedOptions[0].text);
     const excerpts=document.createElement("span");
-    excerpts.toggleAttribute("data-merged",active.length!==ranges.length);
-    excerpts.textContent=" · "+excerptCount();
+    if (active.length!==ranges.length) excerpts.textContent=" · "+excerptCount();
     by("fileTextSelection").replaceChildren(active.length+" selected",excerpts,
       (picked.size>active.length ? " · "+(picked.size-active.length)+" excluded" : "")+
       (outside ? " · "+outside+" outside results" : ""));
@@ -870,12 +875,16 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     return !ranges.length || ranges.length>remaining() || ranges.some(range=>range.endLine-range.startLine>=256) ||
       !editing && ranges.some(range=>draft?.covered(range));
   }
+  function selectedHit() {
+    const hit=matches[targetMark?.dataset.occurrence]?.match;
+    const item=hit && picked.get(lineKey(hit));
+    return item && !item.excluded && item.revision===hit.revision ? hit : undefined;
+  }
   function markCurrentPick() {
     tray.querySelector("[aria-current]")?.removeAttribute("aria-current");
-    const hit=matches[targetMark?.dataset.occurrence]?.match;
+    const hit=selectedHit();
     if (!hit) return;
-    const key=lineKey(hit), item=picked.get(key);
-    if (!item || item.excluded || item.revision!==hit.revision) return;
+    const key=lineKey(hit);
     const source=[...tray.querySelectorAll(".excerpt-source")].find(node=>node.dataset.key===key);
     source?.setAttribute("aria-current","true");
   }
@@ -1314,10 +1323,16 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     };
     return gap;
   }
-  async function collect(attach,source,page=0,top=0,restoreMatch) {
+  async function collect(attach,source,page,top=0,restoreMatch) {
     if (reading || (attach ? add : preview).disabled) return;
     const version=selectionVersion;
     const warning=notice.textContent;
+    // Only the initial preview follows the active selection. Explicit paging
+    // and edits inside the preview have their own reading position.
+    const active=!attach && !source && page===undefined && selectedHit();
+    const initial=active ? previewRanges.findIndex(range=>fileKey(range)===fileKey(active) &&
+      range.lines.includes(active.line) && (!range.column || range.column===active.column)) : -1;
+    page ??= initial<0 ? 0 : Math.floor(initial/16)*16;
     // The attach call both validates and publishes snapshots. Keep the
     // visible selection stable until the host commits or rejects the batch.
     if (attach) dialog.inert=true;
@@ -1359,7 +1374,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
             contents.append(button);
           }
         }
-        let previousFile, fileBlock;
+        let previousFile, fileBlock, activeMark;
         for (const [i,item] of selections.entries()) {
           const code=document.createElement("pre");
           const range=request[i], header=document.createElement("div");
@@ -1400,6 +1415,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
             const section=document.createElement("section"), mark=document.createElement("mark");
             mark.textContent=item.text;
             mark.dataset.term=chosen[0].term;
+            if (page+i===initial) activeMark=mark;
             const slice=document.createElement("span");
             slice.dataset.line=item.startLine;
             slice.append(mark);
@@ -1475,6 +1491,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
             for (const {column,length} of hit?.hits || (hit?.column ? [hit] : [])) {
               const start=column-1, mark=document.createElement("mark");
               mark.dataset.term=hit.term || "";
+              if (page+i===initial && hit.line===active.line && (!activeMark || column===active.column)) activeMark=mark;
               mark.textContent=text.slice(start,start+length);
               paint(line,cursor,start);
               line.append(mark);
@@ -1499,7 +1516,7 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
           const currentLine=document.createElement("span");
           currentLine.className="excerpt-current-line";
           const onePerExcerpt=selections.length===all.length && new Set(all.map(mark=>mark.closest("section"))).size===all.length;
-          let current=Math.max(0,marks.indexOf(all[restoreMatch?.index]));
+          let current=Math.max(0,marks.indexOf(activeMark || all[restoreMatch?.index]));
           function reveal(step,scroll=true) {
             marks[current].removeAttribute("aria-current");
             current=(current+step+marks.length)%marks.length;
@@ -1858,6 +1875,8 @@ function createFileTextSearch(by, search, openMatch, currentFile, excerpts, atta
     }
     if (!targetMark) showTarget(matches[0]?.mark);
     const count = matches.length, fileCount = groups.size;
+    const digits=matches.reduce((width,{match})=>Math.max(width,String(match.line).length),2);
+    dialog.style.setProperty("--search-digits",digits);
     showFileCounts();
     continuation = found.continuation;
     showPosition();

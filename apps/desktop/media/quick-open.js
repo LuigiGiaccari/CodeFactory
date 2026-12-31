@@ -289,7 +289,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   enter.textContent="Enter";
   function showDestination(option,unavailable=false) {
     const suffix=line ? "L"+line+(endLine ? "–"+endLine : column ? ":"+column : "") : "";
-    const verb=splitRange && !line ? "Preview part" : unavailable && !endColumn ? "Open file" : "Open";
+    const verb=splitRange && !line ? "Preview part" : unavailable && !endColumn ? "Open without jump" : "Open";
     action.replaceChildren(verb,enter);
     option.append(action);
     const marker=option.querySelector("small");
@@ -483,7 +483,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   function recover(last) {
     actions.hidden=false;
     whole.hidden=!endColumn;
-    lastLine.textContent="Go to line "+last;
+    lastLine.textContent="Go to last line ("+last+")";
     lastLine.hidden=!last;
     if (last && line) {
       preview.toggleAttribute("data-out-of-range",true);
@@ -646,11 +646,14 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     const missing=gaps({first:start,last:end});
     const present=!missing.length, partial=missing.length>1 || missing.length && (missing[0].first!==start || missing[0].last!==end);
     const exact=sameFile.some(({excerpt:e})=>e.revision===file.revision && e.lines.length===end-start+1 && e.lines.every((n,i)=>n===start+i));
+    const range=start!==end;
+    preview.toggleAttribute("data-range",range);
+    reference.setAttribute("aria-label",range ? "Copy range reference for lines "+start+"–"+end : "Copy reference");
     add.disabled=slots<missing.length || present;
     add.textContent=present ? exact ? "Attached" : "Covered by draft" :
       slots<missing.length ? "Need "+missing.length+" slots" : partial ? "Add only missing lines" :
-      "Add to draft";
-    const accessibleName=add.textContent==="Add to draft" ?
+      range ? "Add range" : "Add to draft";
+    const accessibleName=add.textContent==="Add to draft" || add.textContent==="Add range" ?
       "Add "+(start===end ? "line "+start : "lines "+start+"–"+end)+" to draft" : add.textContent;
     add.setAttribute("aria-label",accessibleName);
     add.title=present ? "This range is already in your draft." : slots<missing.length ? "Remove an attachment to make room." :
@@ -1225,6 +1228,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     delete dialog.dataset.shortPreview;
     extent.hidden=true;
     preview.removeAttribute("data-out-of-range");
+    preview.removeAttribute("data-range");
     heading.textContent=heading.title="";
     content.replaceChildren();
     endpoints.hidden=true;

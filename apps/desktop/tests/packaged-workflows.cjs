@@ -535,8 +535,9 @@ async function main(group="workflows") {
     assert.ok(await work.evaluate(panel=>{
       const file=panel.querySelector(".work-links .work-file").getBoundingClientRect();
       const status=panel.querySelector(".work-repository .work-checks").getBoundingClientRect();
-      return file.bottom<status.top && status.right<=panel.getBoundingClientRect().right;
-    }),"PR status is a separate repository action beneath the changed files");
+      return file.right<=status.left && file.top<status.bottom && file.bottom>status.top &&
+        status.right<=panel.getBoundingClientRect().right;
+    }),"The secondary PR action sits beside the changed file when both fit");
     await work.getByRole("button",{name:"Check PR status"}).click();
     await work.getByRole("button",{name:"Refresh PR status"}).waitFor();
     assert.match(await work.locator(".delivery-remote").textContent(),/checkout unavailable|no GitHub HTTPS origin|Select a branch/);
@@ -665,6 +666,11 @@ async function main(group="workflows") {
     const comparison=page.locator("#actPermissionsDialog .decision-body #permissionCompare");
     await comparison.locator("summary").click();
     assert.ok(await comparison.evaluate(node=>node.clientHeight===node.scrollHeight && node.open));
+    assert.ok(await comparison.evaluate(node=>{
+      const changes=node.querySelectorAll("tr[data-difference]").length;
+      const caption=node.querySelector("caption").textContent;
+      return changes ? caption.startsWith(changes+" action") : caption==="All 6 actions match defaults";
+    }));
     await comparison.locator("summary").click();
     const presetCheck=async expected=>{
       const selected=await page.locator("#permissionReset, #permissionCount, .permission-master").evaluateAll(nodes=>

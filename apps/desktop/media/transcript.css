@@ -522,6 +522,10 @@
 #chat .chat-turn[data-role=assistant]:not(.short-reply) > .turn-body.reply-markdown > :is(p,ol,ul,h3,h4,h5,h6,blockquote) {
   margin-inline-start:calc(15px + .55rem);
 }
+@container (max-width:32rem) {
+  #chat .turn-body > .reply-table:not(:has(th:nth-child(5))) table { width:100% }
+  #chat .turn-body > .reply-table:not(:has(th:nth-child(5))) :is(th,td) { padding-inline:.45em }
+}
 @container (min-width:40rem) {
   #chat .turn-body > .reply-table:not(:has(th:nth-child(5))) :is(th,td):first-child {
     padding-inline-start:calc(15px + .55rem);
@@ -567,7 +571,7 @@
 }
 #chat .table-toolbar .transcript-copy:not([hidden]) { display: inline-flex; align-items: center; gap: .45rem }
 #chat .table-record[open] {
-  display:flex; flex-direction:column; width:min(48rem,90vw); max-height:84dvh; box-sizing:border-box;
+  display:flex; flex-direction:column; width:35rem; max-width:90vw; max-height:84dvh; box-sizing:border-box;
   background:var(--canvas); color:var(--text); border:1px solid var(--side-edge); border-radius:12px;
 }
 #chat .table-record::backdrop { background:#0009 }
@@ -600,6 +604,15 @@
 #chat .table-record dl .copy-field:is(:focus-visible,:hover) { color:var(--accent); background:var(--hover) }
 #chat .table-record dl .copy-field:focus-visible { outline-offset:-2px }
 #chat .expanded-table th[aria-sort] { cursor:pointer }
+#chat .expanded-table tr[data-read-target] { outline:2px solid var(--focus); outline-offset:-2px }
+#chat .expanded-table tr[data-read-target] td:first-child { box-shadow:inset 4px 0 var(--focus) }
+/* Keep full captions visible while searching the original header text. */
+#chat .expanded-table:not(:has(.table-search:not([hidden]))) th[data-zone-group] {
+  &::before { content:attr(data-zone-group) / ""; display:block; font:600 var(--type-meta) var(--ui); color:var(--secondary) }
+  &[data-shared-zone]::before { visibility:hidden }
+  & .zone-context { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  & .zone-name { text-transform:capitalize }
+}
 #chat .expanded-table th[aria-sort]::after { content:" ↕" / ""; color:var(--secondary); opacity:.5 }
 #chat .expanded-table th[aria-sort]:is(:focus-visible,:hover)::after { opacity:1 }
 #chat .expanded-table th[aria-sort="ascending"]::after { content:" ↑" / ""; color:var(--accent); opacity:1 }
@@ -610,7 +623,9 @@
 #chat .table-record :is(dt,dd) { padding:6px 4px; margin:0; border-top:1px solid var(--side-edge); overflow-wrap:anywhere }
 #chat .table-record dt { color:var(--secondary) }
 #chat .table-record dt.chosen-field, #chat .table-record button[aria-pressed=true] { color:var(--accent); font-weight:600 }
-#chat .table-record dt label { cursor:pointer }
+#chat .table-record dt label { cursor:pointer; display:grid; grid-template-columns:auto minmax(0,1fr); align-items:baseline; gap:.3em }
+#chat .table-record .record-source { display:inline-flex; align-items:center; gap:4px }
+#chat .table-record .source-order-note { flex-basis:100%; color:var(--secondary); font:var(--type-meta) var(--ui) }
 #chat .table-record select { color:var(--text); background:var(--field); padding:4px; border:1px solid var(--side-edge) }
 #chat .table-copy-menu strong { white-space:normal; overflow-wrap:anywhere; max-width:20rem }
 #chat .table-copy-menu .copy-columns { padding:6px; max-width:18rem; white-space:normal; overflow-wrap:anywhere }
@@ -710,7 +725,11 @@
 }
 #chat .work-count { color: var(--secondary) }
 #chat .work-summary-status { flex:none; font:600 var(--type-meta) var(--ui); color:var(--review-error) }
-#chat .turn-work[open] .work-summary-status { display:none }
+#chat .work-executable {
+  font:500 var(--type-code) var(--mono); max-width:30%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+#chat .work-executable::after { content:" ·"; color:var(--secondary) }
+#chat .turn-work[open] :is(.work-summary-status,.work-executable) { display:none }
 #chat .work-diagnostic {
   flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
   font:600 var(--type-control) var(--ui);
@@ -758,14 +777,12 @@
 #chat .work-command[data-failed] .work-exit { font-variant-numeric:tabular-nums; background:color-mix(in srgb,var(--review-error) 10%,var(--field)); color:var(--review-error); padding:2px 6px; border-radius:4px }
 #chat .work-command[data-failed] { gap:4px }
 #chat .work-command[data-failed] .work-command-controls { flex-basis:calc(9rem + 30px) }
-#chat .work-raw-toggle { display:inline-flex; align-items:center; gap:4px; color:var(--secondary); background:transparent; padding:4px; border:none; font:500 var(--type-meta) var(--ui) }
+#chat .work-raw-toggle { display:inline-flex; align-items:center; gap:4px; min-height:30px; color:var(--accent); background:transparent; padding:4px; border:none; font:600 var(--type-control) var(--ui) }
 #chat .work-raw-toggle:hover { background:var(--hover); color:var(--text) }
 #chat .work-raw-toggle svg { width:14px; height:14px; color:var(--accent) }
-#chat .work-raw-toggle[aria-expanded=false] svg:last-child { transform:rotate(-90deg) }
+#chat .work-raw-toggle[aria-expanded=true] { background:var(--hover); text-decoration:underline; text-underline-offset:3px }
 @container work-command (max-width:30rem) {
-  #chat .work-raw-toggle { min-height:30px; color:var(--accent) }
-  #chat .work-raw-toggle :is(.work-raw-prefix,svg) { display:none }
-  #chat .work-raw-toggle span::first-letter { text-transform:uppercase }
+  #chat .work-raw-toggle { font-size:var(--type-meta) }
   #chat .work-invocation[aria-expanded=false] code[data-middle] span:nth-child(2) {
     font-size:0; flex:none;
   }
@@ -797,9 +814,12 @@
   display:flex; align-items:center; gap:7px; max-width:100%; min-height:28px; padding:3px 7px;
   color:var(--accent); font:500 var(--type-control) var(--ui); text-align:start; overflow-wrap:anywhere;
 }
-#chat .work-repository { display:flex; flex-direction:column; align-items:start; gap:3px }
-#chat .work-links + .work-repository { margin-top:.4rem; border-top:1px solid var(--side-edge); padding-top:.35rem }
-#chat .work-checks { border:0; background:transparent; font-size:var(--type-meta) }
+#chat .work-repository { display:flex; flex-wrap:wrap; align-items:center; gap:.3rem .6rem }
+#chat .work-repository .work-links { min-width:0; flex:1 1 auto }
+#chat .work-repository .work-checks { border:0; background:transparent; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
+#chat .work-repository .work-checks .ui-icon { color:inherit; width:14px; height:14px }
+#chat .work-repository .delivery-remote { flex-basis:100% }
+#chat .work-repository .delivery-remote:empty { display:none }
 #chat .work-file { color:var(--text); background:transparent; border:0 }
 #chat :is(.work-file,.work-checks) .ui-icon { flex:none; color:var(--accent) }
 #chat :is(.work-file,.work-checks):hover { background:var(--hover) }
@@ -874,7 +894,9 @@
 #chat .job-target span { min-width:0; text-overflow:ellipsis; overflow:hidden }
 /* Drop shared ancestors first, retaining the distinguishing folder and leaf.
    The LTR isolate preserves the literal order of path separators. */
-#chat .job-target span:first-child { flex-shrink:10000; color:var(--secondary); direction:rtl; text-align:left }
+#chat .job-target span:first-child { flex-shrink:10000; color:var(--secondary); text-align:left }
+/* Ellipsize the prefix as a single unit instead of exposing half a folder name. */
+#chat .job-target span:first-child bdi { display:inline-block }
 #chat .job-target span:first-child:has(bdi:not(:empty)) { min-width:2ch }
 #chat .job-target span:nth-child(2) { flex-shrink:0; max-width:100%; color:var(--accent); font-weight:600 }
 #chat .job-target span:last-child { direction:rtl; text-align:left; color:var(--secondary); font-weight:400 }

@@ -1263,7 +1263,11 @@ function createAttachmentChips(by, post, review) {
     if (diff) {
       delete symbol.dataset.type;
       symbol.replaceChildren(sidebarGlyph("icon-diff"));
-      name.textContent=diff.label;
+      const file=document.createElement("span"), details=document.createElement("span");
+      file.textContent=diff.filename;
+      details.className="attachment-patch";
+      details.textContent=diff.label.slice(diff.filename.length);
+      name.replaceChildren(file,details);
       open.dataset.path=diff.path;
       return;
     }
@@ -1375,9 +1379,12 @@ function createAttachmentChips(by, post, review) {
     const starter=by("attachmentMessageHint").dataset;
     const filename=diffNames.size===1 && diffNames.values().next().value.path.split("/").at(-1);
     // Keep unusual paths out of the suggestion. The attachment itself retains the exact path.
+    const safeName=filename && /^[\p{L}\p{N}_.-]{1,96}$/u.test(filename);
     if (!diffNames.size) delete starter.change;
     else if (diffNames.size>1) starter.change="Review the attached changes and suggest a focused test.";
-    else starter.change="Review the attached change"+(filename && /^[\p{L}\p{N}_.-]{1,96}$/u.test(filename) ? " in "+filename : "")+" and suggest a focused test.";
+    else starter.change="Review the attached change"+(safeName ? " in "+filename : "")+" and suggest a focused test.";
+    if (safeName) starter.changeFilename=filename;
+    else delete starter.changeFilename;
     const previous = [...list.children];
     const focused = previous.findIndex(chip => chip.contains(document.activeElement));
     for (const chip of previous) {
@@ -1582,6 +1589,11 @@ function setupInferenceViewport(by) {
   const labels=by("inferenceLabels"), locatePinned=by("locatePinned");
   chart.before(viewport);
   const explanation=by("unknownBreakdown");
+  const inputLegend=document.createElement("li"), swatch=document.createElement("i");
+  swatch.className="mix-unknown";
+  swatch.dataset.input="";
+  inputLegend.append(swatch,"Input · breakdown unavailable");
+  chart.nextElementSibling.append(inputLegend);
   chart.nextElementSibling.after(explanation);
   // Keep the per-call explanation available for ranked rows without a chart.
   const missing=by("inferenceMissing");
@@ -2011,7 +2023,7 @@ function setupPermissionLayout(by) {
   const totals = resourceLayout.querySelector(".resource-totals"), bulk = by("resourceFields").querySelector(".resource-bulk");
   bulk.before(totals);
   const workspace=totals.querySelector(".resource-bulk");
-  workspace.firstElementChild.prepend("Workspace · ",by("resourceBulkName"));
+  workspace.firstElementChild.prepend(by("resourceBulkName"));
   workspace.append(by("resourceCount"));
   by("saveCustomizations").before(workspace.querySelector(".scope-save"));
   const chatNote=totals.querySelector(".resource-summary .scope-save");
@@ -2087,9 +2099,9 @@ function setupPermissionLayout(by) {
   const modelResults=modelDialog.querySelector(".model-results");
   const limitRow=document.createElement("div"), limits=modelLayout.querySelector("#modelLimits");
   limitRow.className="model-limit-row";
-  limitRow.append(limits,modelLayout.querySelector("#modelSample"));
+  limitRow.append(limits,modelLayout.querySelector(".model-calculator"));
   filterRow.append(by("modelFilters"),modelResults);
-  filterRow.after(limitRow,modelLayout.querySelector("#resetSample"),routing);
+  filterRow.after(limitRow,routing);
   // Only a short, passive count can share the summary. Leave Clear filters in tab order.
   const fitCount=new ResizeObserver(()=>{
     const short=by("modelClearFilters").hidden && !limits.hidden && modelResults.offsetWidth<100;
@@ -2268,6 +2280,16 @@ function setupPermissionLayout(by) {
   }).observe(navigation);
   historyHeader.after(by("matchingUsage"),by("exportCallOptions"));
   const exportOptions=by("exportCallOptions"), usageBody=usageDialog.querySelector(".insights-body");
+  // Only repair a clipped meter after changing layout. Never snap a user's scroll.
+  function alignHistory() {
+    if (!usageDialog.open || !historyDetails.open || !usageBody.scrollTop) return;
+    const edge=usageBody.getBoundingClientRect().top;
+    const budget=by("conversationSpending").getBoundingClientRect();
+    if (budget.top<edge && budget.bottom>edge)
+      historyDetails.querySelector("summary").scrollIntoView({block:"start"});
+  }
+  historyDetails.addEventListener("toggle",alignHistory);
+  window.addEventListener("resize",alignHistory);
   // On short windows, keep the comparison and selected rows in the normal scroll flow.
   const exportToggle=by("exportCalls"), shortUsage=matchMedia("(max-height: 640px)");
   function revealUsageControls(panel) {
@@ -3024,7 +3046,8 @@ function setupPermissionLayout(by) {
       try { await api.focusSidebarConversation(owner.id,owner.privateCount ? "private" : true); }
       catch (error) { document.getElementById("status").textContent=error.message; }
     };
-    reason.textContent = tab ? tab.closeBlock || "" :
+    reason.textContent = tab ? tab.closeBlock==="Current tab" ? "Enter · Return to chat" :
+      tab.closeBlock==="Unsent draft" ? "Enter · Resume draft" : tab.closeBlock || "" :
       choice && !choice.hasAttribute("data-closed") ? "Close in its own window" : "";
     reason.hidden=!reason.textContent;
     closeSelected.title=closeSelected.hidden ? "" : "Close “"+tab.title+"” without switching chats.";
@@ -3145,7 +3168,7 @@ function setupPermissionLayout(by) {
     cleanup.hidden=!eligible;
     const reviewable=local.filter(({tab})=>needsReview(tab));
     reviewMatches.hidden=eligible>0 || !reviewable.length;
-    reviewMatches.textContent="Review matching tabs ("+reviewable.length+")";
+    reviewMatches.textContent="Review all matches ("+reviewable.length+")";
     reviewMatches.onclick=()=>{
       switcher.close();
       document.dispatchEvent(new CustomEvent("review-matching-tabs",{detail:reviewable.map(({tab})=>tab)}));
@@ -3408,9 +3431,9 @@ function setupPermissionLayout(by) {
   new MutationObserver(checkVisibleReply).observe(main,{attributes:true,attributeFilter:["inert"]});
   function updateTabStrip() {
     const show = localTabs.length + otherTabs.length > 1 || files.childElementCount > 0;
-    const parent = show ? bar.parentElement : title;
+    const parent = show ? bar.parentElement : header;
     if (show) strip.hidden = false;
-    if (add.parentElement !== parent) parent.moveBefore(add,show ? null : title.querySelector("#jobMonitorToggle"));
+    if (add.parentElement !== parent) parent.moveBefore(add,show ? null : document.getElementById("conversationActionsToggle"));
     if (showTabs.parentElement !== parent) parent.moveBefore(showTabs,add);
     if (!show && strip.contains(document.activeElement)) add.focus({preventScroll:true});
     strip.hidden = !show;
@@ -3540,7 +3563,7 @@ function setupPermissionLayout(by) {
     checkVisibleReply();
     const titles = tabs.map(tab => tab.title);
     const prefixes = conversationTitlePrefixes(titles), compactTitles=compactTabTitles(titles,prefixes);
-    const candidates=tabCaptionOptions(titles,compactTitles);
+    const candidates=tabCaptionOptions(titles,compactTitles), shortNames=sidebarCaptions(titles);
     bar.dataset.current = String(current);
     bar.dataset.active = String(message.active);
     const previous = new Map(Array.from(bar.children,el => [el.dataset.id,el]));
@@ -3595,9 +3618,12 @@ function setupPermissionLayout(by) {
       const tail=label.lastElementChild;
       if (compact) {
         // A neighbor can change the shortest safe caption without resizing this tab.
-        const options=candidates.get(tab.title);
-        const preferred=options.find(phrase=>phrase.split(" ").length<=2) || options[0];
-        group.style.setProperty("--caption-width",Array.from(preferred).length+"ch");
+        const names=candidates.get(tab.title), short=shortNames.get(tab.title);
+        const preferred=names.includes(short) ? short : names[0];
+        const options=[preferred,...names.filter(name=>name!==preferred)];
+        measure.style.font=getComputedStyle(tail).font;
+        measure.textContent=preferred;
+        group.style.setProperty("--caption-width",Math.ceil(measure.getBoundingClientRect().width)+"px");
         if (captions.get(tail)?.join("\n")!==options.join("\n")) captionSizes.unobserve(tail);
         captions.set(tail,options);
         tail.dataset.compact=compact;

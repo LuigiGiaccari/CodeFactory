@@ -87,8 +87,8 @@ function createTreeMenu(by) {
 
   function gitActions(kinds=[]) {
     const items = [];
-    if (kinds.includes("staged")) items.push(["stageDiff","Staged diff","staged"]);
-    if (kinds.includes("unstaged")) items.push(["workDiff","Unstaged diff","rename"]);
+    if (kinds.includes("staged")) items.push(["stageDiff","View staged diff","staged"]);
+    if (kinds.includes("unstaged")) items.push(["workDiff","View unstaged diff","rename"]);
     if (kinds.includes("untracked")) items.push(["newDiff","View untracked file diff","untracked"]);
     return items;
   }

@@ -59,7 +59,11 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   assert.equal(await readClipboard(),'Item\tNotes\r\nFlag\tA|B\r\nGuide\t"Say ""hi""\there"');
   await expanded.getByRole("button",{name:"Read row",exact:true}).click();
   const details=expanded.getByRole("dialog",{name:"Row details"});
+  assert.equal(await details.getByRole("button",{name:"Copy full record (3 fields)"}).innerText(),"Copy all 3");
+  assert.equal(await details.getByRole("button",{name:"Copy selected fields (2)"}).innerText(),"Copy selected (2)");
+  assert.ok(await details.locator(".source-order-note").isVisible());
   await details.getByRole("button",{name:"Next row"}).click();
+  assert.ok(await details.getByRole("button",{name:"Go to source row 2"}).isVisible());
   assert.equal(await details.locator("dd").first().textContent(),"Guide");
   assert.equal(await expanded.locator("tr[data-table-match] td").first().innerText(),"Guide");
   const copyField=details.getByRole("button",{name:"Copy value for Item"});

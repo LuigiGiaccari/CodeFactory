@@ -89,7 +89,9 @@ function modelPicker(by, post, onSelect, desktop) {
     by("sampleStatus").textContent=invalid.length?invalid.join(" and ")+" tokens must be whole numbers from 0 to 1,000,000,000.":
       active && !sample ? "Enter the "+(input.value ? "sample reply" : "input")+" length to estimate the sample cost." :
       "Enter both lengths to estimate standard rates without cache charges.";
-    by("modelSampleHeading").textContent=active ? "Sample cost · "+(input.value||"—")+" in · "+(output.value||"—")+" out"+(invalid.length?" · Check values":"") : "Sample cost";
+    const summary=invalid.length ? "Check values" : sample ?
+      sample.input.toLocaleString()+" in · "+sample.output.toLocaleString()+" out" : active ? "Incomplete" : "";
+    by("modelSampleHeading").textContent=summary && !by("modelSample").open ? "Sample cost · "+summary : "Sample cost";
     by("resetSample").hidden=imageChoices || !active;
     by("modelSampleFilter").hidden=!sample && !sampleOnly;
     by("modelSampleFilter").textContent=sample?"Fits sample":"Fits sample (paused)";
@@ -159,6 +161,7 @@ function modelPicker(by, post, onSelect, desktop) {
     trigger.dataset.automatic = String(!trigger.value);
     trigger.dataset.compact = routePending ? "Checking…" : route?.shortfall ? (routeName || label) : route?.warning ? "Check model" :
       route?.directive ? "Draft model" : !trigger.value ? "Auto" : "";
+    trigger.dataset.routed = String(Boolean(routeName && trigger.dataset.compact === "Auto"));
     trigger.dataset.warning = String(Boolean(!routePending && route?.warning));
     const detail = routePending ? "Estimating model…" : route?.warning || (routeName && "Expected model · " + routeName);
     if (desktop) by("expectedModel").textContent = route?.shortfall || detail || "";
@@ -228,7 +231,7 @@ function modelPicker(by, post, onSelect, desktop) {
   }
   function desktopChoice(choice, model, name, pricing, sharedCurrency) {
     const identity = span("model-identity", "");
-    identity.append(span("model-name", name), span("model-expected", "Expected for this draft"));
+    identity.append(span("model-name", name), span("model-expected", "Likely model"));
     const description = model.capabilitiesText || model.description;
     // The catalog generates this fallback even when there is no special capability to show.
     if (description && description !== "Text input") identity.append(span("model-description", description));
@@ -242,7 +245,7 @@ function modelPicker(by, post, onSelect, desktop) {
     const limit = inputLimit(model);
     const capacity = span("model-capacity", "");
     capacity.dataset.unknown = String(limit === null);
-    const amount = span("model-limit", limit === null ? "? Unknown" : limit.toLocaleString());
+    const amount = span("model-limit", limit === null ? "Limit unknown" : limit.toLocaleString());
     if (limit !== null) amount.append(span("model-unit", " tokens"));
     capacity.append(amount);
     const details=capacitySummary(model);
@@ -656,6 +659,7 @@ function modelPicker(by, post, onSelect, desktop) {
     closePicker();
   };
   if (desktop && by("sampleInput")) {
+    by("modelSample").ontoggle=updateSample;
     by("resetSample").onclick=()=>{
       by("sampleInput").value=by("sampleOutput").value="";
       resumeSampleSort=sampleOnly=false;updateFilters();render();by("modelSampleHeading").focus();

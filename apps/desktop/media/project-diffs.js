@@ -255,7 +255,8 @@ function diffChipNames(items) {
     const {path,location,stage,ordinal}=change;
     const name=path.split("/").at(-1);
     const ambiguous=[...changes.values()].some(other=>other.path!==path && other.path.split("/").at(-1)===name);
-    change.label=(ambiguous ? path : name)+" · "+location+" · "+stage+ordinal;
+    change.filename=ambiguous ? path : name;
+    change.label=change.filename+" · "+location+" · "+stage+ordinal;
   }
   return changes;
 }
@@ -693,14 +694,12 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const step=nextReviewStep(false), destination=selectedIndex()+step;
     const target=step && matches[destination];
     const hint=by("diffNextDestination");
-    hint.textContent=target ? labels[target.kind]+" · "+target.path : "";
+    const next=target ? labels[target.kind]+" "+target.path : "";
+    hint.textContent=next ? (step<0 ? "↩ " : "")+"Next · "+next : "";
+    hint.title=hint.textContent;
     nextPending.disabled=nextPending.hidden=!target;
-    const wrap=by("diffWrap");
-    wrap.hidden=!target || step>=0;
-    wrap.textContent=wrap.hidden ? "" : destination===0 ? "↩ First entry" : "↩ Entry "+(destination+1);
-    nextPending.title=target ? "Skip without marking · "+hint.textContent : "";
-    advanceReview.title=target ? "Mark reviewed and open "+hint.textContent : "";
-    advanceReview.setAttribute("aria-describedby",wrap.id+" "+hint.id);
+    nextPending.title=target ? "Skip without marking · "+next : "";
+    advanceReview.title=target ? "Mark reviewed and open "+next : "";
     advanceReview.hidden=!!done || reviewFilter.value==="reviewed" || !target;
     advanceReview.disabled=!revision || nextPending.disabled;
     for (const button of list.querySelectorAll("button[data-path]")) {
@@ -866,10 +865,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       nextFile.disabled = forward.disabled = index === matches.length-1;
     }
     fileBar.hidden = !shortWindow.matches || index < 0;
-    // Keep hunk navigation next to the compact picker without cloning focusable controls.
-    const findPanel=by("projectDiffFind");
-    if (!fileBar.hidden && hunkBar.parentNode!==fileBar) fileBar.moveBefore(hunkBar,null);
-    if (fileBar.hidden && hunkBar.parentNode===fileBar) findPanel.parentNode.moveBefore(hunkBar,findPanel);
+    // Use one keyboard target, beside the file identity in both layouts.
+    const host=fileBar.hidden ? pathBar.parentElement : fileBar;
+    if (hunkBar.parentNode!==host) host.moveBefore(hunkBar,fileBar.hidden ? progress : null);
     updateFilterSummary();
     pane.toggleAttribute("data-file-collapsed",!fileBar.hidden && !browsing);
     watchSelectedRow(list.querySelector('[aria-current="true"]'));
@@ -1138,7 +1136,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       by("diffJumpCase").checked=by("diffJumpWord").checked=false;
     }
     lastJump=identity;
-    reuse.hidden=by("projectDiffFind").hidden || !by("projectDiffQuery").value;
+    const query=by("projectDiffQuery").value;
+    reuse.hidden=by("projectDiffFind").hidden || !query;
+    reuse.textContent="Use “"+query+"”";
+    reuse.title=reuse.textContent;
     jump.showModal();
     showJumpResults();
     jumpQuery.select();
@@ -1160,7 +1161,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const item=hunks[index];
     if (!item) return patch.scrollHeight;
     const target=raw.hidden ? item.section : item.range;
-    return target.getBoundingClientRect().top-patch.getBoundingClientRect().top+patch.scrollTop-patch.clientTop;
+    const pinned=raw.hidden && review.firstElementChild?.classList.contains("diff-legend") ? review.firstElementChild.offsetHeight : 0;
+    return target.getBoundingClientRect().top-patch.getBoundingClientRect().top+patch.scrollTop-patch.clientTop-pinned;
   }
   function selectHunk(index) {
     hunks[activeHunk]?.section?.removeAttribute("data-current");
@@ -1312,9 +1314,6 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         heading.textContent = location;
         const header = document.createElement("div");
         header.className = "diff-columns";
-        const old = document.createElement("span"), current = document.createElement("span");
-        old.textContent = "Old";
-        current.textContent = "New";
         const actions = document.createElement("div");
         actions.className = "diff-hunk-actions";
         const snapshot = {workspaceKey,repository,sessionId,subfolder:child.value,...selected};
@@ -1360,7 +1359,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
           finally { button.removeAttribute("data-adding"); updateAttachmentActions(); }
         };
         actions.append(heading,add);
-        header.append(old,current,actions);
+        header.append(actions);
         section = document.createElement("div");
         section.className = "diff-section";
         hunks.push({...details,section,source});
@@ -1442,6 +1441,19 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       start+=hunk.source[0].length;
       range.setEnd(raw.firstChild,start);
       hunk.range=range;
+    }
+    // A one-change patch has space for both labels beside the range. Longer
+    // patches share a pinned legend while the local range and actions scroll.
+    if (!rawOnly && hunks.length) {
+      const legend=hunks.length===1 ? rows.querySelector(".diff-columns") : document.createElement("div");
+      const old=document.createElement("span"), current=document.createElement("span");
+      old.textContent="Old";
+      current.textContent="New";
+      legend.prepend(old,current);
+      if (hunks.length>1) {
+        legend.className="diff-legend";
+        rows.prepend(legend);
+      }
     }
     review.replaceChildren(rows);
     updateAttachmentActions();
@@ -1747,7 +1759,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       button.dataset.kind = kind;
       button.setAttribute("aria-controls",patch.id);
       button.title = path;
-      button.append(fileGlyph(path),filename);
+      const version=sidebarGlyph(kind==="staged" ? "icon-staged" : kind==="unstaged" ? "icon-rename" : "icon-untracked");
+      version.classList.add("diff-version");
+      button.setAttribute("aria-description",labels[kind]);
+      button.append(fileGlyph(path),version,filename);
       showBadge(button);
       const counts=groups.lineCounts?.[kind]?.[path];
       if (counts?.added || counts?.removed) {

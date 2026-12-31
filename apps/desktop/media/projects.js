@@ -7,9 +7,18 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   const undoFolder = by("undoProjectFolder"), folderStatus = by("projectFolderStatus");
   const search = by("projectChatSearch");
   const filterToggle=by("projectFilterToggle"), filters=by("projectSearchFilters");
+  function alignFilters() {
+    if (filters.hidden || getComputedStyle(filters).position!=="fixed") return;
+    const top=filterToggle.getBoundingClientRect().top;
+    filters.style.setProperty("--filter-top",Math.max(12,Math.min(top,innerHeight-filters.offsetHeight-12))+"px");
+  }
+  new ResizeObserver(alignFilters).observe(filters);
+  window.addEventListener("resize",alignFilters);
+  detail.addEventListener("scroll",alignFilters,true);
   function showFilters(show) {
     filters.hidden=!show;
     filterToggle.setAttribute("aria-expanded",String(show));
+    if (show) alignFilters();
   }
   filterToggle.onclick=()=>showFilters(filters.hidden);
   by("projectFiltersDone").onclick=()=>{showFilters(false);filterToggle.focus();};
@@ -396,26 +405,31 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
           group.item.classList.add("project-match-group");
           group.count+=chat.snippet.occurrences || 1;
           const countText=group.titleHit ? "1 title · "+(group.count-1)+(group.count===2 ? " message hit" : " message hits") : group.count+" matches";
-          group.countText=countText;
+          if (!group.total) {
+            group.total=document.createElement("span");
+            group.total.className="project-match-count";
+            group.item.querySelector("button[data-chat]").append(group.total);
+          }
+          group.total.textContent=countText;
           button.parentElement.remove();
           button.firstChild.replaceChildren();
           button.firstChild.className="project-snippet";
-          button.firstChild.append(kind+(chat.snippet.exchange ? "" : " · "));
           navigation.matchText(button.firstChild,chat.snippet,options);
+          if (group.titleHit && !group.hasExcerpt && !chat.snippet.exchange &&
+              button.firstChild.textContent.trim()===title.trim()) {
+            button.firstChild.textContent=kind;
+            button.setAttribute("aria-label",kind+" · "+title);
+            button.classList.add("project-repeated-title");
+          } else button.firstChild.prepend(kind+(chat.snippet.exchange ? "" : " · "));
           // A title hit has no excerpt. Leave the first message visible and
           // independently navigable even if the title matched as well.
           if (!group.hasExcerpt) {
             group.hasExcerpt=true;
-            group.caption=document.createElement("span");
-            group.caption.className="project-match-count";
-            group.caption.textContent=countText;
-            group.item.querySelector("button[data-chat]").append(group.caption);
             button.dataset.excerpt="1";
             button.classList.add("project-first-excerpt");
             group.item.append(button);
           } else {
             if (!group.details) {
-              group.caption?.remove();
               group.details=document.createElement("details");
               group.caption=document.createElement("summary");
               const text=document.createElement("span");
@@ -437,8 +451,8 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
                 const focused=group.item.contains(document.activeElement) && document.activeElement.dataset?.excerpt;
                 const position=Number(focused || current?.dataset.excerpt || 0)-1;
                 text.textContent=group.details.open ?
-                  title+" · "+(position>=0 ? "Excerpt "+(position+1)+" of "+(group.extra+1)+" · " : "")+"Collapse" :
-                  group.countText+" · "+group.extra+" more";
+                  (position>=0 ? "Excerpt "+(position+1)+" of "+(group.extra+1)+" · " : "")+"Show fewer" :
+                  "Show "+group.extra+" more";
               };
               group.item.addEventListener("focusin",group.update);
               group.item.append(group.details);

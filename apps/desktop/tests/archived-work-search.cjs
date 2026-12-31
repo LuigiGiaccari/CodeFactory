@@ -66,6 +66,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     });
     const jump=work.getByRole("button",{name:"2 failed commands",exact:true});
     assert.equal(await work.evaluate(details=>details.open),false);
+    assert.equal(await work.locator(".work-executable").innerText(),"check-release");
     // Open the ordinary disclosure with the command just below the fold.
     await chat.evaluate(el=>{el.style.maxHeight="185px";el.scrollTop=el.scrollHeight;});
     await work.locator("summary").click({position:{x:12,y:12}});
@@ -95,6 +96,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.equal(await work.locator(".work-command[data-failed]:focus code").textContent(),"publish-preview");
     assert.equal(await work.locator(".work-diagnostic").textContent(),"Error: unreachable host");
     assert.equal(await work.locator(".work-summary-status").textContent(),"Timed out");
+    assert.equal(await work.locator(".work-executable").textContent(),"publish-preview");
     assert.match(await jump.getAttribute("title"),/failed command 2 of 2/);
     await picker.selectOption("0");
     assert.equal(await work.locator(".work-diagnostic").textContent(),"Exit 1");
@@ -454,7 +456,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     assert.equal(await activity.inputValue(),"commands");
     const failedCommand=page.locator("#sideAttentionRows .command-failure").first();
     assert.equal(await failedCommand.innerText(),"2 commands failed");
-    assert.equal(await failedCommand.locator("svg use").getAttribute("href"),"#cf-icon-terminal");
+    assert.equal(await failedCommand.locator("svg use").getAttribute("href"),"#cf-icon-command-error");
     await failedCommand.click();
     await page.locator("#reviewPreviewOutput").filter({hasText:"Build incomplete"}).waitFor();
     await page.locator("#reviewLogQuery").fill("incomplete");

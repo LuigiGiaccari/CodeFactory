@@ -1392,7 +1392,15 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
   function draw() {
     const available=!!ghost && !blocked && !prompt.value;
     if (preview) {
-      preview.textContent=available ? ghost : "";
+      const starter=by("attachmentMessageHint")?.dataset;
+      const filename=available && ghost===starter?.change && starter.changeFilename;
+      if (filename) {
+        const start=ghost.lastIndexOf(" in ")+4;
+        const file=document.createElement("span");
+        file.className="suggestion-file";
+        file.textContent=filename;
+        preview.replaceChildren(ghost.slice(0,start),file,ghost.slice(start+filename.length));
+      } else preview.textContent=available ? ghost : "";
       const caption=sessionId ? "Suggested follow-up" : "Suggested first message";
       by("suggestionCaption").textContent=caption;
       by("suggestionKeys").textContent=available ? caption+". "+ghost+" Press Tab to use this suggestion or Escape to dismiss it." : "";

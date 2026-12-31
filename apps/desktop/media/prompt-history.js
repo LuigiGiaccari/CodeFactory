@@ -188,6 +188,8 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
       lookup && edited ? "Insert unsent edit" : "Insert at cursor";
     insert.title="Insert the "+(source.value==="reply" ? "visible reply as plain text" : "selected wording")+" at the saved cursor (Ctrl+Enter)";
     edit.textContent=edited ? "Resume unsent edit" : "Edit sent prompt";
+    by("historyEditNote").textContent=(edited ? "Resumes your unsent edit." : "Opens a copy.")+
+      " Return to draft restores your text and files.";
     const selection=read().draft?.selection;
     replaceSelection.hidden=!selection || insert.disabled;
     if (selection) {
@@ -299,13 +301,13 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
       quote(item.original,item.messageIndex,false,"Question #"+item.number);
     };
     const caption=copyQuestion.querySelector("span");
-    caption.textContent="Copy question";
+    caption.textContent="Copy prompt";
     copyQuestion.onclick=async()=>{
       try {
         await window.codefactory.copyText(item.original);
         if (read()?.prompts[selected]===item) caption.textContent="Copied";
       } catch {
-        if (read()?.prompts[selected]===item) notice.textContent="Select the question to copy it manually.";
+        if (read()?.prompts[selected]===item) notice.textContent="Select the prompt to copy it manually.";
       }
     };
     clearTimeout(previewTimer);
@@ -345,7 +347,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     if (!by("skipReplies").hidden) by("skipReplies").textContent="Skip "+(end-rank-1)+" replies to #"+(read().prompts[skipTo].number ?? skipTo+1);
     by("returnGroup").hidden=returnIndex===undefined;
     if (returnIndex!==undefined) by("returnGroup").textContent="Back to #"+(read().prompts[returnIndex].number ?? returnIndex+1);
-    copyBoth.textContent="Copy exchange as Markdown";
+    copyBoth.textContent="Copy Markdown";
     copyBoth.disabled=copy.disabled=quoteBoth.disabled=quoteExchange.disabled=true;
     quoteSelection.hidden=true;
     quoteSelection.onclick=null;
@@ -461,7 +463,7 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
     copy.disabled=quoteBoth.disabled=quoteExchange.disabled=false;
     const turn=read().prompts[selected];
     copyBoth.disabled=!!message.truncated;
-    copyBoth.title=message.truncated ? "The full reply exceeds the preview limit" : "Include the turn number, question and reply";
+    copyBoth.title=message.truncated ? "The full reply exceeds the preview limit" : "Copy the turn number, prompt and reply as Markdown";
     copyBoth.onclick=async()=>{
       try {
         await window.codefactory.copyText("## Turn #"+turn.number+"\n\n### Question\n\n"+turn.original+"\n\n### Reply\n\n"+message.reply);
@@ -686,22 +688,21 @@ function createPromptHistory(by,{start,read,load,finish,exchange,showInChat,key,
         const caption=document.createElement("div");
         caption.className="history-caption";
         caption.setAttribute("aria-hidden","true");
-        appendSearchHighlights(caption,before+"…"+after,pattern);
+        appendSearchHighlights(caption,before,pattern);
+        const slot=document.createElement("span");
+        slot.className="history-slot";
+        caption.append(slot);
+        appendSearchHighlights(caption,after,pattern);
         visible.splice(start,0,caption);
         for (let i=start;i<end;i++) {
           const word=document.createElement("strong"), row=rows[i];
           const value=values[i].slice(before.length,values[i].length-after.length);
-          const context=/^\d+[.,?!]?$/u.test(value) && before.match(/\S+\s+$/u)?.[0];
           const snippet=row.lastElementChild, number=row.firstElementChild;
           row.dataset.difference=before.length;
-          if (context && context.length<=40) {
-            number.textContent=number.textContent.replace(/^#/,"Turn ");
-            row.dataset.numericDifference="";
-          }
+          number.textContent=number.textContent.replace(/^#/,"Turn ");
           row.title=values[i];
           row.setAttribute("aria-label",number.textContent+" "+values[i]);
           snippet.replaceChildren();
-          if (row.hasAttribute("data-numeric-difference")) appendSearchHighlights(snippet,context,pattern);
           appendSearchHighlights(word,value,pattern);
           snippet.append(word);
         }

@@ -2347,6 +2347,8 @@
       const total = document.createElement(group.matches.length > 1 ? "button" : "small");
       total.className = "side-match-total";
       total.textContent = countLabel;
+      total.dataset.count=String(count);
+      total.title=countLabel;
       if (!grouped || count>1) item.append(total);
       for (const hit of group.matches) if (hit.snippet.streams) {
         const sources=document.createElement("details"), summary=document.createElement("summary");
@@ -2765,6 +2767,7 @@
     searchMore.hidden = !(query && searchResult?.continuation);
     by("sideSessionEmpty").hidden = !notice;
     by("sideSessionEmpty").textContent = notice;
+    by("sideSessionEmpty").toggleAttribute("data-total",/^\d+ matches? in /.test(notice));
     const matches=searchResult?.groups.reduce((sum,g)=>sum+Number(!!g.titleMatch)+matchCount(g.matches),0);
     by("sideFiltersDone").textContent=matches && !pendingSearch ?
       "Show "+matches+(searchResult.continuation ? "+" : "")+(matches===1 ? " match" : " matches") : "Show results";
@@ -3936,6 +3939,7 @@
   }
   function alignChanges() {
     if (!previewLines || !readerChanges.childElementCount) return;
+    readerOverview.hidden=filePreview.scrollHeight<=filePreview.clientHeight;
     const height=parseFloat(getComputedStyle(filePreview).lineHeight);
     const extent=Math.max(1,linePosition(previewLines.lineCount));
     for (const mark of readerChanges.children) {
@@ -3998,13 +4002,22 @@
     for (const key of by("sidePreviewPane").querySelectorAll(".reader-key")) {
       const kind=key.dataset.kind;
       const targets=[...readerChanges.querySelectorAll('[data-kind="'+kind+'"]')];
-      key.replaceChildren(targets.length+" "+kind+(targets.length===1 ? " edit" : " edits"));
+      const only=targets.length===1 && targets[0];
+      key.replaceChildren();
+      if (!targets.length) continue;
+      if (!only) key.append(targets.length+" "+kind+" edits");
       let current=-1;
-      for (const step of [-1,1]) {
+      for (const step of only ? [1] : [-1,1]) {
         const jump=document.createElement("button");
         jump.type="button";
-        jump.textContent=step===1 ? "↓" : "↑";
-        jump.title=(step===1 ? "Next " : "Previous ")+kind+" change in loaded lines";
+        if (only) {
+          const location=Number(only.dataset.line)>previewLines.last ? "EOF" : "L"+only.dataset.line;
+          jump.textContent=(kind==="staged" ? "Staged" : "Unstaged")+" · "+location;
+          jump.title="Jump to "+only.title;
+        } else {
+          jump.textContent=step===1 ? "↓" : "↑";
+          jump.title=(step===1 ? "Next " : "Previous ")+kind+" change in loaded lines";
+        }
         jump.setAttribute("aria-label",jump.title);
         jump.onclick=()=>{
           current=current===-1 && step===-1 ? targets.length-1 : (current+step+targets.length)%targets.length;
@@ -4038,7 +4051,7 @@
     syncWrapWidth();
   }
   function syncWrapWidth() {
-    if (filePreview.wrap !== "soft") return;
+    if (filePreview.wrap !== "soft") { alignChanges(); return; }
     filePreview.parentElement.style.setProperty("--wrap-width",filePreview.clientWidth+"px");
     alignChanges();
     updateSelection();
@@ -5008,7 +5021,7 @@
     const suffix = directory ? "…" : " in "+parentName+"…";
     const create = [["newFile","New file"+suffix,"new-file"],["newFolder","New folder"+suffix,"new-folder"]];
     const paste = ["paste","Paste…","paste",{shortcut:"Control+V",disabled:!canPaste}];
-    const attach = ["attach",directory ? "Add folder path to chat" : "Add to chat","add-chat"];
+    const attach = ["attach",directory ? "Add folder path to chat" : "Add file to draft","add-chat"];
     const explore = [
       ["reveal","Reveal in File Explorer","reveal"],
       ["terminal","Open in terminal","terminal",{tooltip:terminalHint([repository || primaryPath,folder].filter(Boolean).join("/"))}],
@@ -5638,7 +5651,7 @@
     by("sidePageTitle").textContent = m.title || "";
     by("sidePageTitle").title = m.title || "";
     by("sideBrowserStatus").textContent = ((!addressDraft || m.rejected) && (!m.popup || !popup.hidden) && m.error) || (m.loading ? "Loading page…" : m.notice || "");
-    by("sideBrowserHint").hidden = !!url;
+    by("sideBrowserHint").hidden = !!url || !!m.loading;
     showBrowserLinks();
     by("sideBrowserSelectionHint").hidden = !url;
   }

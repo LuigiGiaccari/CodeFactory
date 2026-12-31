@@ -39,7 +39,8 @@ body > header {
 #openConversationTabs > span:has(.review-marker) { padding-inline-start:2px; min-width:8rem }
 #tabSwitcher .tab-close-tools { align-items:center }
 #tabSwitcher #tabCloseReason { flex:1 1 7em; margin:0 }
-#tabSwitcher #reviewMatchedTabs { margin-inline-start:auto; background:var(--accent); color:var(--on-accent) }
+#tabSwitcher #reviewMatchedTabs { margin-inline-start:auto; background:var(--side-selected); color:var(--accent); border:1px solid var(--side-edge) }
+#tabSwitcher #reviewMatchedTabs:hover { border-color:currentColor }
 #tabFolder:not([hidden]) { display:flex; align-items:start; gap:8px; font:var(--type-meta) var(--ui) }
 #tabFolder details { flex:1; min-width:0 }
 #tabFolder summary { padding-block:5px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
@@ -84,7 +85,10 @@ body > header {
 #modelDialog:has(.model-row[data-expected=true]) .model-routing:has(#modelRouteAction[hidden]) { display:none }
 #modelDialog .model-filter-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 12px }
 #modelDialog .model-limit-row { position:relative; flex:none; display:flex; flex-wrap:wrap; gap:3px 15px }
-#modelDialog .model-limit-row details[open] { flex-basis:100% }
+#modelDialog .model-limit-row :is(#modelLimits[open],.model-calculator:has([open])) { flex-basis:100% }
+.model-calculator { position:relative; min-width:0 }
+.model-calculator:has(#resetSample:not([hidden])) summary { padding-inline-end:4.5em; min-height:28px; line-height:28px }
+#modelDialog #resetSample { position:absolute; inset-inline-end:0; top:0; padding:3px 8px; min-height:26px; font-size:var(--type-meta) }
 #modelDialog .model-limit-row:has(> #modelLimits[hidden]) { display:none }
 #modelDialog .model-limit-row .model-results { position:absolute; inset-inline-end:0; top:0; width:max-content }
 #modelDialog .model-limit-row:has(.model-results):not(:has(details[open])) { padding-inline-end:104px }
@@ -169,13 +173,17 @@ body > header {
 @media (min-width:561px) { #modelColumns :is(.model-input,.model-output)::after { content:"put" } }
 .model-rate-tier { display:block; font-size:var(--type-meta) }
 .model-rate-units { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
-.model-choice > .model-price[data-tier=free] {
+.model-choice > .model-price[data-tier=free]:not(:has(.model-rate)) {
   text-align:center; color:var(--model-accent); font-weight:600;
 }
 .model-rate [data-spacer]::after { content:attr(data-spacer) / ""; visibility:hidden }
 .model-limit .model-unit { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
 .model-limit { font-size:.88em; font-variant-numeric:tabular-nums }
-.model-capacity[data-unknown=true] .model-limit { font-weight:600 }
+.model-capacity[data-unknown=true] .model-limit { color:var(--secondary); text-wrap:balance }
+.model-capacity[data-unknown=true] .model-limit::before {
+  content:"i" / ""; display:inline-block; text-align:center; width:1em; margin-inline-end:.3em;
+  font:600 .85em/1 var(--ui); border:1px solid currentColor; border-radius:50%;
+}
 .model-capacity .model-fit { font-weight:600; font-size:.78em; color:var(--review-error) }
 #modelDialog [aria-pressed=true] > .model-name::before,
 #modelDialog .model-choice[aria-pressed=true] .model-name::before {
@@ -647,10 +655,6 @@ dialog.git-reader { width:95vw; max-width:95vw; padding:12px; color:var(--text);
 #customizationsDialog #resourceFields:has(.all-on-demand) .resource-row {
   grid-template-columns:minmax(0,1fr) min(16%,5.5rem) 4.5rem;
 }
-#resourceFields:has(.all-on-demand) #resourcePolicy {
-  grid-column:1; grid-row:1; justify-self:end; margin-inline-start:6em; color:var(--secondary); text-align:end;
-}
-#resourceFields:has(.all-on-demand) .resource-columns > span:first-child { grid-column:1; grid-row:1; justify-self:start }
 #resourceFields:has(.all-on-demand) .resource-enable-all { grid-column:3 }
 #resourceRows.all-on-demand .resource-on-demand {
   position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
@@ -663,7 +667,7 @@ dialog.git-reader { width:95vw; max-width:95vw; padding:12px; color:var(--text);
   display:flex; flex-wrap:wrap; align-items:baseline; gap:0 4px; font-size:var(--type-control); font-weight:600;
 }
 #customizationsDialog .resource-totals .resource-summary { border-top:1px solid light-dark(#dce3e6,transparent) }
-#customizationsDialog .resource-totals :is(.resource-bulk > span:first-child,.resource-summary strong:first-child) { min-width:min(100%,10rem) }
+#customizationsDialog .resource-totals :is(.resource-bulk > span:first-child,.resource-summary strong:first-child) { min-width:min(100%,6rem) }
 #customizationsDialog .resource-totals .resource-summary:has([data-active=true]) { background:var(--side-selected); color:var(--accent) }
 .resource-summary strong { display:block; margin-bottom:3px }
 #resourceCount { grid-row:2 }
@@ -927,7 +931,7 @@ dialog.git-reader { width:95vw; max-width:95vw; padding:12px; color:var(--text);
 #conversationTitle:disabled { opacity:1; cursor:default }
 #conversationTitle:has(.title-words) { display:flex }
 #conversationTitle .title-words > span { display:inline-block }
-.conversation-title-row > :is(#newConversationTab,#switchConversationTab) { flex:none }
+body > header > :is(#newConversationTab,#switchConversationTab) { flex:none }
 #conversationTitle:is(:hover,:focus-visible):enabled { text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:3px }
 .workspace-picker {
   display: flex;
@@ -1847,7 +1851,10 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
 #conversationSpending:has(#usageSpendingMeter[data-reached=true]) #usageSpendingShare { color:var(--review-error) }
 #nextRequestOverview[data-over-budget=true] #usageContextShare { color:var(--review-error) }
 #usageCostDetails { grid-column:1 / -1 }
-#conversationSpending dt { gap:4px }
+#usageMeters #conversationSpending { grid-template-columns:auto minmax(0,1fr) 1.4rem 24px; column-gap:4px }
+#usageMeters #insightCost { grid-area:1/2/2/4 }
+#usageMeters #usageSpendingShare { grid-column:3/5 }
+#usageMeters .budget-action { grid-area:1/4 }
 #usageMeters #usageCostDetails { font-size:var(--type-meta) }
 :is(#usageContextMeter,#usageSpendingMeter) { display:block; appearance:none; width:100%; height:6px; margin:2px 0 4px }
 :is(#usageContextMeter,#usageSpendingMeter)::-webkit-meter-bar { height:6px; background:var(--field); border:1px solid var(--side-edge); border-radius:4px }
@@ -1895,6 +1902,8 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
 #usageBudgetDetails #budgetForm input { max-width:100% }
 #usageHistoryEntry { display:flex; align-items:center; gap:4px; border-top:1px solid var(--side-edge) }
 #usageHistoryEntry #usageInferenceDetails { flex:1; min-width:0; border:0 }
+/* This summary precedes the sticky navigation, so it needs no reserved toolbar space. */
+#usageInferenceDetails > summary { scroll-margin-block-start:calc(0px - var(--call-nav-height,0px)) }
 #usageFailureLink {
   display:inline-flex; align-items:center; gap:4px; padding:4px 8px; border:0; border-radius:5px;
   background:color-mix(in srgb,var(--review-error) 10%,transparent);
@@ -1957,12 +1966,10 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
 #callComparison .comparison-direction { display:block; font:500 var(--type-meta) var(--ui); color:var(--secondary); font-variant-numeric:tabular-nums }
 #callComparison .call-actions [aria-pressed=true] { background:var(--side-selected) }
 #callComparison .relative { display:block; font-size:var(--type-meta); color:var(--secondary) }
-#callNavigation .call-stepper, #callNavigation .call-match-scope { display:inline-flex; gap:5px; align-items:center; max-width:100% }
-#callNavigation .call-match-scope { flex-wrap:wrap }
+#callNavigation :is(.call-stepper,.call-choices) { display:inline-flex; gap:5px; align-items:center; max-width:100% }
+#callNavigation .call-choices { flex-wrap:wrap }
+#callNavigation #callScopeShortcut { max-width:100%; overflow-wrap:anywhere; white-space:normal }
 #callNavigation #exportMarksCount { color:var(--accent); background:transparent; border-color:transparent }
-@media (max-width:760px) {
-  #callNavigation .call-match-scope { flex-basis:100% }
-}
 #pendingCallExport { color:var(--accent); padding-block:4px }
 #callNavigation label { display:flex; align-items:center; gap:6px; font-weight:600 }
 #callNavigation #callNumber { appearance:textfield; width:6.5ch; padding:3px; min-height:26px; margin:0;
@@ -2117,6 +2124,11 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
   background:repeating-linear-gradient(45deg,transparent 0 12px,color-mix(in srgb,var(--text) 20%,transparent) 12px 13px),
     color-mix(in srgb,var(--secondary) 37%,var(--surface));
 }
+#inferenceChart + .usage-legend .mix-unknown[data-input],
+#insightsDialog .inference-section #inferenceChart .mix-unknown[data-input] {
+  background:repeating-linear-gradient(-45deg,transparent 0 5px,color-mix(in srgb,var(--text) 32%,transparent) 5px 6px),
+    color-mix(in srgb,var(--accent) 45%,var(--surface));
+}
 @media (forced-colors:active) {
   #inferenceChart[data-layout="chart"] button[aria-pressed="true"] { outline-color:Highlight }
   #inferenceChart[data-layout="chart"] button[data-failed]::before { color:Canvas; background:CanvasText }
@@ -2128,10 +2140,15 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
 #selectedInference:not([hidden]) ~ #inferenceDetails { margin:6px 0 0; font:400 var(--type-meta) var(--ui) }
 #selectedInference:not([hidden]) ~ #inferenceMissing { margin-bottom:0 }
 #selectedInference h4 { margin:0; font:600 var(--type-control) var(--ui) }
-#selectedInference .call-heading { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; overflow-wrap:anywhere }
-#selectedInferenceStatus { color:var(--accent); font:600 var(--type-meta) var(--ui) }
-#inferenceChart:has([data-failed][aria-pressed=true]) ~ .call-details #selectedInferenceStatus { color:var(--review-error) }
-#selectedInferenceModel { margin-inline-start:auto; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
+#selectedInference .call-heading { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:baseline; gap:2px 8px; overflow-wrap:anywhere }
+#selectedInferenceModel { text-align:end; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
+#selectedInference .call-outcome { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:2px 12px; color:var(--secondary); font-size:var(--type-meta) }
+#selectedInferenceType:empty { display:none }
+#selectedInferenceStatus { color:var(--text); font-weight:600 }
+#selectedInferenceStatus[data-state=success] { color:var(--accent) }
+#selectedInferenceStatus[data-state=failed] { color:var(--review-error) }
+#selectedInferenceStatus[data-state=success]::before { content:"✓ " / "" }
+#selectedInferenceStatus[data-state=failed]::before { content:"⚠ " / "" }
 #insightsDialog #selectedInference dl { grid-template-columns:repeat(3,minmax(0,1fr)); margin:6px 0 0; gap:6px 12px }
 #inferenceHistoryStats { margin:8px 0 12px; color:var(--secondary) }
 #inferenceHistoryStats summary { cursor:pointer; font:500 var(--type-control) var(--ui) }
@@ -2158,7 +2175,8 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
 #inferenceChart:not(:has(.mix-write)) + .usage-legend li:has(.mix-write),
 #inferenceChart:not(:has(.mix-input)) + .usage-legend li:has(.mix-input),
 #inferenceChart:not(:has(.mix-output)) + .usage-legend li:has(.mix-output),
-#inferenceChart:not(:has(.mix-unknown)) + .usage-legend li:has(.mix-unknown),
+#inferenceChart:not(:has(.mix-unknown:not([data-input]))) + .usage-legend li:has(.mix-unknown:not([data-input])),
+#inferenceChart:not(:has(.mix-unknown[data-input])) + .usage-legend li:has(.mix-unknown[data-input]),
 #inferenceMix:empty { display:none }
 #selectedInferenceCost { font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
 #inferenceMissing { margin:6px 0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
@@ -2167,11 +2185,11 @@ ins .attachment-diff-line::before { content:"+ " attr(data-line) / "" }
   #insightsDialog .inference-section .summary-header:has(#usageFilters) {
     display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(6rem,1fr); gap:5px;
   }
-  #insightsDialog #usageFilters { display:block; grid-column:1/3; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; text-align:start }
-  #insightsDialog #usageFilters[aria-expanded=true] { justify-self:start; grid-column:1/3 }
+  #insightsDialog #inferenceHeading { grid-column:1; font-size:var(--type-meta); overflow-wrap:anywhere }
+  #insightsDialog #usageFilters { display:block; grid-column:2; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; text-align:start }
+  #insightsDialog #usageFilters[aria-expanded=true] { justify-self:start }
   #insightsDialog #exportCalls { grid-column:3; grid-row:1; justify-self:end }
-  #usageFilters[aria-expanded=false] ~ :is(#inferenceOrder,#inferenceModel,#failedInferences),
-  #insightsDialog .summary-header:has(#usageFilters) #inferenceHeading { display:none }
+  #usageFilters[aria-expanded=false] ~ :is(#inferenceOrder,#inferenceModel,#failedInferences) { display:none }
   #usageFilters ~ select { width:100%; min-width:0; text-overflow:ellipsis }
   #inferenceChart[data-ranked=true][data-layout=rows] { max-height:none; overflow:visible; scrollbar-gutter:auto }
   #inferenceChart[data-layout=rows] button span:nth-child(n+3) { font:400 var(--type-meta) var(--ui) }
@@ -2231,19 +2249,22 @@ main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
     :has(#attachmentChips:not([hidden]), #pastedText:not([hidden]), #prompt:disabled, #prompt:read-only)
   ) {
   & #starterHeading { display:block; margin:0 4px 8px }
-  & #starterActions { display:flex; gap:2px; flex-wrap:wrap; margin-top:8px; max-width:32rem }
+  & #starterActions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin-top:8px }
 }
 #starterHeading strong { color:var(--text); font:600 var(--type-title) var(--ui); letter-spacing:-.02em }
 #starterActions button {
-  display:inline-flex; align-items:center; gap:5px; white-space:nowrap; background:transparent; color:var(--secondary);
-  border:1px solid transparent; border-radius:5px; padding:4px 6px; min-height:32px; font:500 var(--type-control) var(--ui);
-  justify-content:center; flex:1 0 auto; background-color:var(--field);
+  display:inline-flex; align-items:center; justify-content:center; gap:5px; white-space:nowrap; min-width:0;
+  background:var(--field); color:var(--secondary); border:1px solid light-dark(var(--side-edge),transparent);
+  border-radius:5px; padding:4px 6px; min-height:32px; font:500 var(--type-control) var(--ui);
+}
+@container (max-width:23rem) {
+  #starterActions button { white-space:normal; overflow-wrap:anywhere }
 }
 @container (max-width:29rem) {
   #starterActions button { padding-inline:4px; font-size:var(--type-meta) }
 }
 #starterActions button:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
-#starterActions .ui-icon { width:15px; height:15px; color:var(--accent) }
+#starterActions .ui-icon { flex:none; width:15px; height:15px; color:var(--secondary) }
 #starterActions button:hover { color:var(--text); background:var(--side-selected) }
 @media (max-height:520px) {
   #starterHeading strong { display:none }
@@ -2289,7 +2310,7 @@ main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
   position:relative;
   flex:1; min-width:0;
   field-sizing: content;
-  min-height: 4.5em;
+  min-height: 2em;
   /* Leave the overflow edge below a complete line, including block padding. */
   max-height: calc(4px + round(down, min(24vh, 13rem) - 4px, 1lh));
   margin: 0;
@@ -2442,6 +2463,8 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 }
 .new-conversation #suggestionCaption, #suggestionOrigin:not([hidden]) { display:block; color:var(--accent); font:600 var(--type-meta) var(--ui) }
 #suggestionText { grid-column:1; overflow-wrap:anywhere; white-space:pre-wrap; text-wrap-style:balance; font:400 var(--type-control) var(--ui) }
+.new-conversation #suggestionText { text-wrap-style:auto }
+.suggestion-file { display:inline-block; max-width:100%; overflow-wrap:anywhere }
 .suggestion-key { grid-column:2; grid-row:1 / 3; color:var(--secondary); white-space:nowrap; font:500 var(--type-meta) var(--ui) }
 #useFollowup kbd { padding:0 4px; background:var(--field); border:1px solid var(--side-edge); border-radius:4px; font:500 var(--type-meta) var(--ui) }
 .new-conversation #useFollowup kbd { padding:2px 6px; color:var(--text); font-size:var(--type-control) }
@@ -2572,7 +2595,9 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 }
 .attachment-symbol::before { content:attr(data-type) }
 .attachment-symbol:has(svg) { display:inline-grid; place-items:center; width:1.35rem }
-.attachment-symbol:has(svg) + .attachment-name { display:block; text-overflow:ellipsis }
+.attachment-symbol:has(svg) + .attachment-name { font-weight:600 }
+.attachment-symbol:has(svg) .ui-icon { color:var(--accent) }
+.attachment-name .attachment-patch { color:var(--secondary); font:400 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums; align-self:center; white-space:pre }
 [data-kind="missing"] .attachment-symbol { color:var(--review-error) }
 .attachment-thumbnail { flex:none; width:2.25rem; height:21px; object-fit:contain; border-radius:3px }
 .composer-actions, .composer-settings, .composer-options { display:flex; align-items:center; min-width:0 }
@@ -2596,7 +2621,7 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 .composer-options :is(select,button) { min-height:31px; background:var(--field); border-color:var(--side-edge); border-radius:0 }
 .composer-options #mode { border-radius:6px 0 0 6px }
 .composer-options #mode:has(+ #actPermissions[hidden]), .composer-options #models { border-radius:6px }
-.composer-options #models { margin-inline-start:6px; border-color:transparent; background:transparent }
+.composer-options #models { margin-inline-start:9px; border-color:transparent; background:transparent }
 .composer-options #models .ui-icon { width:16px; height:16px; order:-1; flex:none }
 .composer-actions :is(#improve,#writingTools) .ui-icon { width:16px; height:16px; flex:none }
 .composer-actions :is(#models,#improve,#writingTools,#editConversationBudget):focus-visible {
@@ -2677,8 +2702,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #writingMenu .response-options {
   padding:6px 2px; scroll-margin-block:4px; background:var(--field); border-radius:6px;
 }
-#responseHeading::after { content:" · All chats"; font-weight:400 }
-.response-options:has(#detailScope [value="chat"]:checked) #responseHeading::after { content:" · This chat" }
+#writingMenu #detailScope:has([value="chat"]:checked) { border-color:var(--accent); color:var(--accent) }
 #writingMenu .detail-option { font-size:var(--type-meta) }
 #responseHeading { margin:0; padding-inline:7px; color:var(--secondary); font:600 var(--type-meta) var(--ui) }
 #writingMenu .response-options label { padding-block:3px }
@@ -2740,9 +2764,9 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,var(--surface));
 }
 #attachMenu small { display:block; max-width:34ch; margin:5px 9px 3px; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
-#attachMenu :is(#attachHighlightDetail,#attachImageHint) { max-width:min(42ch, 70vw); overflow-wrap:anywhere; margin:0 9px 4px 34px }
+#attachMenu #attachHighlightDetail { max-width:min(42ch, 70vw); overflow-wrap:anywhere; margin:0 9px 4px 34px }
 #attachMenu #attachImageHint kbd { font:500 var(--type-meta) var(--mono); color:var(--text) }
-#attachMenu small:last-child { padding-top:8px; border-top:1px solid var(--side-edge) }
+#attachMenu small:last-child { line-height:1.55; padding-top:8px; border-top:1px solid var(--side-edge) }
 .workbench-menu button { display: block; width: 100%; text-align: left; background: transparent; padding: 6px 9px; border: 0; font: inherit }
 .workbench-menu:not(#workspaceMenu) :is(button, label) {
   display:flex; align-items:center; gap:9px; min-height:32px; padding:6px 9px; font:inherit;
@@ -2763,8 +2787,12 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #toolSections summary:focus-visible { outline-offset:-2px }
 #toolSections summary:hover { color:var(--text); background:var(--hover) }
 #toolSections .tool-count { float:right; font-variant-numeric:tabular-nums }
-#moreTools { padding:3px; border-top:1px solid var(--side-edge); text-align:center; font:500 var(--type-meta) var(--ui); color:var(--accent) }
-.workbench-menu kbd, #commandList kbd, #shortcutList kbd {
+#moreTools:not([hidden]) {
+  display:flex; flex:none; align-items:center; justify-content:space-between; gap:8px; padding:5px 9px;
+  border-bottom:1px solid var(--side-edge); font:500 var(--type-meta) var(--ui); color:var(--secondary);
+}
+#toolSectionPicker { min-width:0; flex:1; padding:3px 6px; font:inherit; color:var(--text); background:var(--field); border:1px solid var(--side-edge); border-radius:4px }
+.workbench-menu kbd, #commandList kbd, #shortcutList kbd, #passageReview kbd {
   margin-inline-start:auto; white-space:nowrap; border:1px solid var(--side-edge);
   border-radius:4px; padding:1px 5px; background:var(--field);
   color:var(--secondary); font:400 var(--type-meta) var(--mono);
@@ -2872,7 +2900,13 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 .theme-caption { display:flex; align-items:center; justify-content:space-between; padding:7px 5px 3px; font:500 var(--type-control) var(--ui) }
 .theme-choices :checked ~ .theme-caption::after { content:""; width:5px; height:9px; margin-right:3px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); color:var(--accent) }
 .theme-preview { display:grid; grid-template-columns:23% 1fr; position:relative; overflow:hidden; height:70px; border-radius:4px; background:light-dark(#fbfcfc,#181d21); border:1px solid light-dark(#d6dfe0,#374047) }
-.theme-preview[data-theme="system"] { color-scheme:light dark }
+.theme-preview[data-theme="system"] {
+  color-scheme:light; background:linear-gradient(110deg,#181d21 50%,#fbfcfc 50%);
+}
+.theme-preview[data-theme="system"] .preview-sidebar { color-scheme:dark }
+.theme-preview[data-theme="system"] .preview-chat::after { background:#81908f; box-shadow:0 6px #81908f }
+#theme .theme-caption:has(svg) { justify-content:start; gap:5px }
+#theme .theme-caption:has(svg)::after { margin-inline-start:auto }
 .theme-preview[data-theme="dark"] { color-scheme:dark }
 .theme-preview[data-theme="light"] { color-scheme:light }
 .theme-preview::before { content:""; position:absolute; inset:0; border-radius:inherit; border:1px solid light-dark(#202c3120,#ffffff20) }
@@ -2905,6 +2939,15 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   min-height:44px; margin:0; padding:4px 0; color:var(--text); font:400 var(--type-control) var(--ui);
 }
 #settingsDialog .settings-row select { min-width:0; max-width:62%; text-overflow:ellipsis }
+#settingsDialog .profile-setting { display:grid; grid-template-columns:min(31%,10rem) minmax(0,1fr) max-content }
+#settingsDialog .profile-setting select { grid-column:2/-1; max-width:100%; width:100% }
+#settingsDialog .profile-setting #activeProfile { font-size:inherit; color:var(--text); user-select:text }
+@media (max-width:460px) {
+  #settingsDialog .profile-setting { grid-template-columns:minmax(0,1fr) auto; gap:3px 8px }
+  #settingsDialog .profile-setting #activeProfile { grid-row:2; grid-column:1; font-size:var(--type-meta) }
+  #settingsDialog .profile-setting #setup { grid-column:2; grid-row:1/3 }
+  #settingsDialog .profile-setting select { grid-column:1/-1 }
+}
 #settingsDialog #settingsFiles { height:var(--settings-body) }
 @media (min-width:45rem) {
   #settingsDialog #settingsFiles { padding:12px 16px }
@@ -2987,7 +3030,6 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   #composer:has(#expandPrompt[aria-expanded="true"]) { padding-block:6px }
 }
 @container (max-width:900px) {
-  #prompt { min-height:2em }
   #composer { padding-block-start:8px }
   .composer-dock { padding-bottom:10px }
 }
@@ -3003,7 +3045,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   .composer-options { flex-basis:13.5rem }
   .composer-options:has(#actPermissions[hidden]) { flex-basis:8rem }
 }
-@container composer-toolbar (max-width:504px) {
+.composer-actions:has(#models:is([data-routed=true],[data-automatic=true][aria-busy=true])) { --routed-model:active }
+@container composer-toolbar (max-width:504px) or ((max-width:36rem) and style(--routed-model:active)) {
   .composer-settings { display:contents }
   .composer-options { flex:1 }
   #composerInfo { order:-1; flex-basis:100% }
@@ -3029,7 +3072,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 @container composer-toolbar (25rem < width <= 38rem) {
   #composerInfo .composer-usage button { padding-inline:3px }
 }
-@container composer-toolbar (504px < width <= 38rem) {
+@container composer-toolbar (504px < width <= 38rem) and ((width > 36rem) or (not style(--routed-model:active))) {
   /* Stack the labels inside the buttons to preserve the model name and
      keep both amounts on the same row as Send. */
   #composerInfo .composer-usage:has(#openInsights[data-includes-files=true]:not([data-over-budget=true])) {
@@ -3044,23 +3087,31 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   .composer-settings:has(#openInsights[data-includes-files=true]) .composer-options { flex-basis:14rem }
   #composerInfo .composer-usage #editConversationBudget { padding-inline-start:8px }
 }
+/* Keep the predicted model readable as totals move up beside the controls.
+   Flex wrapping uses the current width of both amounts, including long limits. */
+@container composer-toolbar (width > 36rem) and style(--routed-model:active) {
+  .composer-settings .composer-options:not(:has(#actPermissions[hidden])) { flex-basis:18rem }
+  .composer-settings .composer-options:has(#actPermissions[hidden]) { flex-basis:13rem }
+}
 .composer-options:has(#actPermissions:not([hidden])) { --show-policy:active }
 @container composer-options (max-width:16rem) or ((max-width:20rem) and style(--show-policy:active)) {
   #models[data-compact]:not([data-compact=""]) { width:8.5rem; container:compact-model / inline-size; font-size:0 }
   #models[data-compact]:not([data-compact=""])::before { content:attr(data-compact) / ""; font:500 .8rem/1 var(--ui); overflow:hidden; text-overflow:ellipsis }
   #models[data-compact]:not([data-compact=""]) #modelLabel { display:none }
+  #models[data-routed=true][data-compact] { width:9.5rem }
 }
 /* The permission summary varies by policy. Measure the actual model control
    before adding the second word beside its icon and disclosure arrow. */
 @container composer-options (max-width:15rem) {
-  .composer-options #models { gap:1px; padding-inline:1px; margin-inline-start:8px }
+  .composer-options #models { gap:4px; padding-inline:1px }
   .composer-options #models .ui-icon { width:13px; height:13px }
   .composer-options #mode { padding-inline:2px }
   .composer-options #actPermissions { padding-inline:2px }
-  #models .disclosure-arrow { margin-inline:1px }
 }
 @container compact-model (min-width:7rem) {
   #models[data-compact="Auto"]:not([data-compact=""])::before { content:"Auto model" / "" }
+  #models[data-routed=true][data-compact="Auto"]::before { content:none }
+  #models[data-routed=true][data-compact="Auto"] #modelLabel { display:block; font:500 .8rem/1 var(--ui) }
 }
 @container composer-options (max-width:20rem) {
   .composer-options #actPermissions { gap:2px; padding-inline:3px }
@@ -3069,7 +3120,10 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   .composer-options #models { flex:1 }
 }
 @container compact-model (max-width:3.75rem) {
-  .composer-options #models :is(.ui-icon,.disclosure-arrow) { display:none }
+  .composer-options #models .disclosure-arrow { display:none }
+}
+@container compact-model (max-width:3.125rem) {
+  .composer-options #models .ui-icon { display:none }
 }
 @media (max-width:620px) and (max-height:520px) {
   .conversation-heading { flex-basis:4rem }
@@ -3107,7 +3161,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #settingsDialog #desktop-update-status:empty { display:none }
 #bookmarksDialog #bookmarkNotice, #mailDialog #inbox { font:400 var(--type-control) var(--ui) }
 #bookmarkNotice strong { display:block; font-weight:600; color:var(--text); margin-bottom:4px }
-#bookmarkNotice strong .ui-icon { color:var(--accent); vertical-align:middle }
+#bookmarkNotice b { color:var(--text); font-weight:600 }
 #mailDialog #newMail[aria-expanded=false] { background:var(--accent); color:var(--on-accent); border-color:transparent }
 #mailDialog #refreshMail[aria-busy=true] { color:var(--accent); background:var(--side-selected) }
 @media (prefers-reduced-motion:no-preference) {
@@ -3127,12 +3181,12 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #bookmarkList { margin:0; padding:0; list-style:none; overflow:auto; max-height:56dvh; min-height:min(6rem,20dvh) }
 #bookmarkList li { display:grid; anchor-scope:--bookmark-quote; position:relative; grid-template-columns:auto minmax(0,1fr) 42px; gap:6px; border-top:1px solid var(--side-edge); padding:6px 0; align-items:start }
 #bookmarkList li > input { margin:11px 1px 0 }
-#bookmarkList .bookmark-more { padding:7px; min-height:32px }
+#bookmarkList .bookmark-more { padding:7px; min-height:32px; grid-area:1 / 3; z-index:1 }
 #bookmarkList .bookmark-actions { grid-column:2 / -1; text-align:end }
 #bookmarkList .bookmark-remove { color:light-dark(#a32b20,#ffad9e) }
 #bookmarkList button { background:transparent; border:0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #bookmarkList .bookmark-jump {
-  grid-row:1/3; grid-column:2; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 8px;
+  grid-row:1/3; grid-column:2/-1; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 8px;
   flex:1 1 14rem; text-align:left; min-width:0; white-space:normal; overflow-wrap:anywhere; padding:4px 4px 4px 0;
   font:400 var(--type-control) var(--ui);
 }
@@ -3157,7 +3211,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   position:absolute; position-anchor:--bookmark-quote; inset-inline-end:0; bottom:anchor(bottom);
   min-height:26px; width:5.75rem; padding:2px; color:var(--accent); font-weight:600;
 }
-#bookmarkList li:has(.bookmark-expand:not([hidden])) .bookmark-excerpt { margin-inline-end:3.25rem }
+#bookmarkList li:has(.bookmark-expand:not([hidden])) .bookmark-excerpt { margin-inline-end:6rem }
 #bookmarkList .bookmark-expand::after {
   content:""; display:inline-block; width:.4em; height:.4em; margin:0 0 .2em .55em;
   border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg);
@@ -3194,7 +3248,11 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #passageReview:not(:has(#passageExact:checked)) pre strong[data-hint]::after {
   content:attr(data-hint); color:var(--secondary); font-weight:400;
 }
-#passageDestination { flex:1; white-space:pre-wrap; overflow-wrap:anywhere; max-height:3em; overflow:auto; color:var(--secondary) }
+#passageReview > div:last-child { justify-content:flex-start }
+#passageReview > div:last-child small {
+  margin-inline-start:auto; color:var(--secondary); font:400 var(--type-meta) var(--ui);
+}
+#passageDestination { flex:1 1 11rem; white-space:pre-wrap; overflow-wrap:anywhere; max-height:3em; overflow:auto; color:var(--secondary) }
 #passageDestination strong { color:var(--accent) }
 #passageDestination .passage-caret { display:inline-block; height:1.15em; vertical-align:text-bottom; border-inline-start:2px solid var(--accent); margin-inline:2px }
 #passageReview pre span { cursor:pointer }
@@ -3234,6 +3292,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #bookmarkChoices button:not(#reviewPassages) { padding:4px 6px; font:500 var(--type-meta) var(--ui) }
 #reviewPassages { margin-inline-start:auto }
 #passagesSelected { font:500 var(--type-meta) var(--ui); color:var(--secondary) }
+#passagesSelected:empty { display:none }
 .passage-options:not([hidden]) { display:flex; flex-wrap:wrap; gap:8px; align-items:center; font:400 var(--type-control) var(--ui) }
 #passageSummary { max-height:4.5em; overflow:auto }
 @media (max-height:660px) {
@@ -3260,7 +3319,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #bookmarkList .bookmark-excerpt { grid-column:1 / -1; white-space:pre-line }
 #bookmarkList li:not([data-expanded]) .bookmark-excerpt { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
 #bookmarkList .bookmark-action {
-  grid-area:1 / 2; align-self:center; display:flex; align-items:center; gap:4px;
+  grid-area:1 / 2; align-self:center; display:flex; align-items:center; gap:4px; margin-inline-end:44px;
   font:600 var(--type-meta) var(--ui); color:var(--accent);
 }
 #bookmarkList button:hover { color:var(--text); background:var(--hover) }
@@ -3311,7 +3370,11 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   font-variant-numeric:tabular-nums; min-width:4.5ch; text-align:end;
   padding-inline-end:8px; border-inline-end:1px solid var(--side-edge);
 }
-#historyMatches [data-numeric-difference] small { min-width:10ch }
+#historyMatches [data-difference] small { min-width:10ch }
+#historyMatches .history-slot {
+  display:inline-block; width:3ch; height:1em; vertical-align:text-bottom;
+  background:var(--side-selected); border-bottom:2px solid var(--accent); border-radius:3px 3px 0 0;
+}
 #historyMatches span { min-width:0; overflow-wrap:anywhere; user-select:text }
 :is(#historyMatches,#historyPreview,#exchangePrompt,#exchangeReply) mark {
   color:inherit; font-weight:inherit; background:color-mix(in srgb,var(--accent) 24%,transparent);
@@ -3333,15 +3396,24 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #historyExpand { align-self:flex-start; margin-top:5px; width:32px; min-height:32px; padding:4px; border:none; background:transparent; color:var(--accent) }
 #historyExpand:hover { background:var(--hover) }
 #historyExpand[aria-expanded=true] svg:first-child, #historyExpand[aria-expanded=false] svg:last-child { display:none }
-.history-actions { display:flex; flex:none; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; border-block-start:1px solid var(--side-edge); padding-top:8px }
+.history-actions { display:flex; flex:none; align-items:flex-start; justify-content:flex-end; flex-wrap:wrap; gap:8px; border-block-start:1px solid var(--side-edge); padding-top:8px }
 .history-actions #showExchange { margin-inline-end:auto }
 .history-actions button { white-space:nowrap }
-.history-actions span { flex-basis:100%; text-align:end }
-.history-actions:has(:is(#historyEdit,#historyQuote):is(:hover,:focus-visible)) #historyInsertNote,
-.history-actions:not(:has(#historyEdit:is(:hover,:focus-visible))) #historyEditNote,
-.history-actions:not(:has(#historyQuote:is(:hover,:focus-visible))) #historyQuoteNote,
-.history-actions:has(#historyQuote:hover) #historyEditNote,
-.history-actions:has(#historyEdit:hover) #historyQuoteNote { display:none }
+.history-reuse {
+  display:flex; flex:1 1 19rem; flex-wrap:wrap; justify-content:flex-end; align-items:center;
+  gap:6px; min-width:0; max-width:100%;
+}
+.history-reuse span { flex-basis:100%; text-align:end }
+/* Prefer keyboard focus if the pointer is parked over a different action. */
+.history-reuse:has(:is(#historyEdit,#historyQuote,#historyReplaceSelection):focus-visible) #historyInsertNote,
+.history-reuse:not(:has(button:focus-visible)):has(:is(#historyEdit,#historyQuote,#historyReplaceSelection):hover) #historyInsertNote,
+.history-reuse:has(button:focus-visible) :is(#historyEditNote,#historyQuoteNote,#historyReplaceNote),
+.history-reuse:not(:has(#historyEdit:hover)) #historyEditNote,
+.history-reuse:not(:has(#historyQuote:hover)) #historyQuoteNote,
+.history-reuse:not(:has(#historyReplaceSelection:hover)) #historyReplaceNote { display:none }
+.history-reuse:has(#historyEdit:focus-visible) #historyEditNote,
+.history-reuse:has(#historyQuote:focus-visible) #historyQuoteNote,
+.history-reuse:has(#historyReplaceSelection:focus-visible) #historyReplaceNote { display:block }
 #promptHistoryDialog:has(#historyExchange:not([hidden])) > :not(.checkout-heading,#historyExchange) { display:none }
 #historyExchange:not([hidden]) { display:flex; flex-direction:column; gap:8px; min-height:0 }
 #promptHistoryDialog .checkout-heading { gap:8px }
@@ -3352,6 +3424,11 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 .exchange-footer { justify-content:flex-end; padding-top:8px; border-top:1px solid var(--side-edge) }
 .exchange-footer :is(#quoteBoth,#exchangeQuote) { display:inline-flex; gap:5px; align-items:center; padding:7px 10px }
 .exchange-footer .ui-icon { width:16px; height:16px }
+.exchange-quotes { display:flex; flex-wrap:wrap; gap:5px; justify-content:flex-end; min-width:0 }
+.exchange-footer #copyBoth { margin-inline-end:auto }
+@media (max-width:580px) {
+  .exchange-footer :is(#copyBoth,#quoteBoth,#exchangeQuote) { font:500 var(--type-control) var(--ui); padding:7px 8px }
+}
 #exchangeQuote { color:var(--on-accent); background:var(--accent); padding:7px 12px }
 #exchangeInChat:hover { background:var(--hover) }
 #historyExchange > .exchange-actions:not(:has(> :not([hidden]))) { display:none }
@@ -3510,10 +3587,11 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #openConversationTabs button:focus-visible { outline-offset:-2px }
 /* Size narrow tabs by their compact captions and reserve the close target
    before hover. Full titles remain in the DOM for search and focus help. */
-@container tab-strip (max-width:38rem) {
+@container tab-strip (max-width:50rem) {
   #openConversationTabs [role="tab"] { padding-inline:6px 2px; gap:4px }
   #openConversationTabs > span:has([data-compact]):not(:has([aria-selected=true])) {
-    flex:1 1 calc(var(--caption-width) + 40px + var(--icon-space,0px) + var(--dot-space,0px));
+    flex:0 1 calc(var(--caption-width) + 42px + var(--icon-space,0px) + var(--dot-space,0px) + var(--review-space,0px));
+    &:has(.review-marker) { --review-space:22px }
     &.unread { --dot-space:12px }
     &:has(.side-status-icon:not([data-status="complete"],[data-status="saved"],[data-status="open"])) { --icon-space:20px }
   }
@@ -3565,6 +3643,9 @@ body > header.tab-names-chat:not(:has(#restartLinks:not([hidden]))) {
   }
 }
 #conversationTabBar button:hover { color:var(--fg); background:var(--hover) }
+#openConversationTabs > span:not(:has([aria-selected=true])):is(:hover,:focus-within) { background:var(--hover) }
+#openConversationTabs > span [role=tab]:hover { background:transparent }
+#openConversationTabs > span .close-background-tab:hover { background:var(--side-edge) }
 #openConversationTabs :is(.close-conversation-tab,.close-background-tab) {
   flex:none; width:28px; height:28px; padding:0; margin-inline-end:3px;
 }
@@ -3575,11 +3656,10 @@ body > header.tab-names-chat:not(:has(#restartLinks:not([hidden]))) {
   #openConversationTabs > span:not(:hover,:focus-within) .close-background-tab { opacity:0 }
 }
 #openConversationTabs .close-background-tab:disabled { cursor:help }
-.conversation-title-row:has(> #newConversationTab) { flex-wrap:nowrap }
-.conversation-title-row #newConversationTab { margin-inline-start:auto; order:2 }
+body > header > :is(#newConversationTab,#switchConversationTab):not([hidden]) { width:32px; height:32px; padding:0 }
 #conversationTabBar:has(+ #sideFileTabs:not(:empty)) #newConversationTab { margin-inline-end:8px }
-.conversation-title-row > :is(#newConversationTab,#switchConversationTab) { min-height:28px; color:var(--secondary); background:transparent; border:0; border-radius:4px }
-.conversation-title-row > :is(#newConversationTab,#switchConversationTab):hover { background:var(--hover); color:var(--text) }
+body > header > :is(#newConversationTab,#switchConversationTab) { min-height:28px; color:var(--secondary); background:transparent; border:0; border-radius:4px }
+body > header > :is(#newConversationTab,#switchConversationTab):hover { background:var(--hover); color:var(--text) }
 #centralTabs[hidden] { display:none }
 #chatRemovalTitle { font-weight:600; overflow-wrap:anywhere }
 #chatRemovalDialog button[value="delete"] { color:var(--review-error) }
@@ -3754,11 +3834,15 @@ body > main:has(> .center-file[open]) { position:relative }
 #modelDialog #replyEstimateLabel:not([hidden]) { display:flex; align-items:center; gap:6px; color:inherit; font:400 var(--type-control) var(--ui) }
 #modelDialog #replyEstimate { width:6.5em; flex:none }
 @media (max-width:560px) {
-  #modelDialog :is(#modelLimits,#modelSample) label { display:inline-flex; align-items:center; gap:4px; font:400 var(--type-control) var(--ui) }
-  .model-sample-fields { display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px; line-height:1.35 }
-  #modelSample small { flex-basis:100% }
-  #modelSample input { margin-inline-end:0 }
-  #modelLimits > label input { width:5.25em; margin-inline-end:3px }
+  #modelDialog :is(.model-limit-fields,.model-sample-fields) {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 12px; padding:5px 8px;
+  }
+  #modelDialog :is(#modelLimits,#modelSample) label {
+    display:flex; flex-direction:column; justify-content:end; gap:4px; font:400 var(--type-control) var(--ui);
+  }
+  #modelDialog :is(#modelLimits,#modelSample) small { grid-column:1/-1 }
+  #modelDialog :is(#modelLimits,#modelSample) small:empty {display:none}
+  #modelDialog :is(#modelLimits,#modelSample) input { width:100%; min-width:0; margin:0 }
 }
 
 #permissionCompare tr[data-difference] td:first-child { font-weight:600 }
@@ -3767,13 +3851,14 @@ body > main:has(> .center-file[open]) { position:relative }
 #compactReview { display:none; gap:5px; flex-wrap:wrap; padding-block:4px; align-items:center }
 body:has(#sideToggle[aria-expanded=false]) #compactReview:not([hidden]) { display:flex }
 #compactReview button { font-size:var(--type-meta); padding:4px 8px; color:var(--accent) }
-#modelDialog #resetSample {align-self:flex-start;flex:none;padding:.2em .5em}
 #actPermissionsDialog:has(#permissionCompare[open]), #actPermissionsDialog[data-review] {width:min(43rem,calc(100vw - 24px))}
 #actPermissionsDialog:has(#permissionCompare[open]):not([data-review]) #permissionJump,
 #actPermissionsDialog[data-review] .decision-body > :not(#permissionReview),
 #actPermissionsDialog[data-review] :is(#permissionStatus,#permissionJump button:not(#reviewPermissions)) {display:none}
 #permissionCompare[open] summary {padding:.6em 0}
 #permissionCompare table {table-layout:fixed;border-collapse:collapse}
+#permissionCompare caption { text-align:start; padding-block:4px; font-weight:600 }
+#permissionCompare th:first-child { width:48% }
 #permissionCompare table :is(td,th) {padding:.65em .4em;border-bottom:1px solid var(--side-edge);overflow-wrap:anywhere}
 #permissionCompare td:first-child {position:sticky;left:0;background:var(--field)}
 #actPermissionsDialog[data-review] #permissionReview {margin:0}
@@ -3846,9 +3931,6 @@ body > header #workspaceMenuToggle { font-size:.8125rem }
 #commandPalette .palette-count:has(#commandStatus:empty):has(#shortcutCount[hidden]):has(#commandsOnly[hidden]) { display:none }
 #commandPalette #jumpFromActions { padding:8px; text-align:start; background:var(--side-selected); color:var(--accent); overflow-wrap:anywhere }
 #jumpFromActions .ui-icon { vertical-align:middle; margin-right:6px }
-#toolsMenu #moreTools:not([hidden]) { flex:none; display:flex; gap:5px }
-#toolsMenu #moreTools button { display:flex; justify-content:center; flex:1; color:var(--accent); padding:4px }
-#toolsMenu #moreTools button:hover { background:var(--side-selected) }
 #reportForm .report-footer {flex-wrap:wrap}
 #reportForm :is(#reportHiddenSelection,#reportSavedLink):not([hidden]) {font-size:.88em;color:var(--accent);padding:3px 6px;max-width:100%;white-space:normal}
 #reportForm .report-expand {font-size:.88em;padding:1px 5px;margin-inline:6px}

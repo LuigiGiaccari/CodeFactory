@@ -176,7 +176,8 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   assert.ok(await result.evaluate(el=>el.firstElementChild.matches("strong") && !!el.querySelector("strong + span + .draft-storage time")),
     "Group the destination above the draft, with the timestamp and saved state below");
   const attachments=drafts.locator(".draft-attachments");
-  assert.equal(await attachments.locator("summary").textContent(),"context.txt");
+  assert.equal(await attachments.locator("summary").textContent(),"1 file · context.txt");
+  assert.ok(await attachments.locator("summary .ui-icon").isVisible());
   assert.ok(await attachments.locator(".draft-files").isHidden());
   await attachments.locator("summary").click();
   assert.ok(await attachments.locator(".draft-files").isVisible());
