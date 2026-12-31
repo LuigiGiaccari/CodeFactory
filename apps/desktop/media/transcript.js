@@ -222,7 +222,8 @@ function createDesktopTranscript(chat, openRestart) {
       const current=rows[position];
       scope.disabled=picked.getAttribute("aria-pressed")==="true";
       rows=scope.disabled ? Array.from(grid.tBodies[0].rows).filter(row=>picks.has(row)) : scope.value==="all" ? visible : matches;
-      show(Math.max(0,rows.indexOf(current)));
+      const index=rows.indexOf(current);
+      show(index>=0 ? index : Math.max(0,rows.findIndex(row=>row!==pinned)));
     };
     let pinned=comparison.row;
     function copyChanges(all) {
@@ -348,9 +349,11 @@ function createDesktopTranscript(chat, openRestart) {
           field.append(value.slice(offset));
         }
         if (compare && changed(header)) {
-          const prior=element("del",null,pinned.cells[header.cellIndex]?.textContent || "—");
-          prior.title="Pinned value";
-          field.prepend(prior," → ");
+          const prior=element("div","record-values");
+          prior.append(element("small",null,"Pinned"),element("span",null,pinned.cells[header.cellIndex]?.textContent || "—"),
+            element("small",null,"Current"),element("span"));
+          prior.lastElementChild.append(...field.childNodes);
+          field.append(prior);
           const baseline=pinned.cells[header.cellIndex]?.textContent || "";
           const pinnedCopy=action("Pinned",()=>write(baseline,"Copied pinned "+label));
           pinnedCopy.setAttribute("aria-label","Copy pinned "+label);
@@ -358,8 +361,10 @@ function createDesktopTranscript(chat, openRestart) {
           currentCopy.setAttribute("aria-label","Copy current "+label);
           const both=action("Both",()=>write(baseline+"\t"+(value || ""),"Copied both "+label+" values"));
           both.setAttribute("aria-label","Copy both "+label+" values");
-          const actions=element("div","compare-copy-values");
-          actions.append(pinnedCopy,currentCopy,both);
+          const actions=element("details","compare-copy-values");
+          const menu=element("summary",null,"Copy");
+          menu.setAttribute("aria-label","Copy values for "+label);
+          actions.append(menu,pinnedCopy,currentCopy,both);
           fields.append(term,field,actions);
           continue;
         }
@@ -1248,6 +1253,7 @@ function createDesktopTranscript(chat, openRestart) {
     };
     resetCopy.before(preview);
     const picks=new Set(), pickRows=element("button","side-small");
+    let pickOrder="source", includeNumbers=false;
     pickRows.type="button";
     function summarizePicks() {
       const hidden=[...picks].filter(row=>row.hidden).length;
@@ -1272,6 +1278,8 @@ function createDesktopTranscript(chat, openRestart) {
       order.add(new Option("Source order","source"));
       order.add(new Option("Pick order","pick"));
       number.type="checkbox";
+      order.value=pickOrder;
+      number.checked=includeNumbers;
       label.append(number," Include source row numbers");
       const sourceOrder=[...rows].sort((a,b)=>sourceNumber(a)-sourceNumber(b));
       const ordered=()=>order.value==="pick" ? [...picks] : sourceOrder.filter(row=>picks.has(row));
@@ -1301,7 +1309,7 @@ function createDesktopTranscript(chat, openRestart) {
         for (const row of removed) picks.add(row);
         removed=[];
         sync();
-        keep.focus();
+        (keep.hidden ? preview : keep).focus();
       });
       const matching=rows.filter(row=>!row.hidden), bulk=element("label"), all=element("input"), effect=element("span");
       all.type="checkbox";
@@ -1315,8 +1323,18 @@ function createDesktopTranscript(chat, openRestart) {
         removed=[];
         sync();
       };
-      order.onchange=number.onchange=()=>sync();
-      actions.append(total,preview,bulk,order,label,keep,undo,sheet,source,close,feedback);
+      order.onchange=number.onchange=()=>{
+        pickOrder=order.value;
+        includeNumbers=number.checked;
+        sync();
+      };
+      const reveal=action("Show in table",()=>{
+        dialog.close();
+        const filter=grid.closest("dialog")?.querySelector(".table-filter input:checked");
+        if (filter) filter.click();
+        picks.values().next().value?.scrollIntoView({block:"center"});
+      });
+      actions.append(total,preview,bulk,order,label,keep,reveal,undo,sheet,source,close,feedback);
       const sync=()=>{
         summarizePicks();
         preview.disabled=!picks.size;
@@ -1330,7 +1348,7 @@ function createDesktopTranscript(chat, openRestart) {
         all.indeterminate=selected>0 && !all.checked;
         effect.textContent=all.checked ? "(remove "+selected+")" : "(add "+(matching.length-selected)+")";
         order.hidden=!filtered;
-        head.cells[0].textContent=number.checked ? "Source row · copied" : "Source row";
+        head.cells[0].textContent=number.checked ? "Source row · included in copy" : "Source row";
         const view=filtered ? ordered() : rows;
         let next=body.firstElementChild;
         for (const row of view) {
@@ -1342,8 +1360,8 @@ function createDesktopTranscript(chat, openRestart) {
         const hidden=rows.filter(row=>row.hidden && picks.has(row)).length;
         total.textContent=picks.size+" picked"+(hidden ? " · includes "+hidden+" outside filter" : "");
         sheet.disabled=source.disabled=!picks.size;
-        keep.hidden=!hidden;
-        keep.textContent="Keep matching picks · remove "+hidden;
+        reveal.hidden=keep.hidden=!hidden;
+        keep.textContent=hidden===picks.size ? "Clear all "+hidden+(hidden===1 ? " pick" : " picks") : "Keep matching picks · remove "+hidden;
         undo.hidden=!removed.length;
         feedback.textContent="";
         for (const tr of body.rows) {
@@ -1362,9 +1380,9 @@ function createDesktopTranscript(chat, openRestart) {
         entries.set(row,tr);
         pick.setAttribute("aria-label","Pick source row "+(Number(row.dataset.sourceRow ?? row.sectionRowIndex)+1));
         pick.onchange=()=>{
+          removed=pick.checked ? [] : [...picks];
           if (pick.checked) picks.add(row);
           else picks.delete(row);
-          removed=[];
           sync();
           if (tr.hidden) {
             const available=Array.from(body.rows).filter(r=>!r.hidden);
@@ -1632,6 +1650,8 @@ function createDesktopTranscript(chat, openRestart) {
         Number.isInteger(command.exitCode) ? "Exit " + command.exitCode : "Exit code unavailable";
       const outcome=[command.cancelled && "Cancelled",command.timedOut && "Timed out",status].filter(Boolean).join(" · ");
       const exit=element("span","work-exit",outcome);
+      exit.dataset.commandIndex=commandIndex;
+      exit.dataset.stream="status";
       if (failed) heading.dataset.failureStatus=command.timedOut ? "Timed out" : status;
       heading.append(exit);
       if (command.jobId) {

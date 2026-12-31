@@ -48,6 +48,28 @@ function actPermissionControls(by, post) {
       target.scrollIntoView({block:"nearest"});
     };
   }
+  const restore=review && document.createElement("button");
+  let savedGroup;
+  if(restore) {
+    restore.id="undoSavedPermissions";
+    restore.type="button";
+    restore.hidden=true;
+    status.after(restore);
+    restore.onclick=()=>{
+      if(pending || !savedGroup || edits.has(savedGroup.id)) return;
+      const {id,before,after}=savedGroup;
+      const active=id==="conversation"?settings.current:settings.defaults;
+      if(categories.some(([key])=>active[key]!==after[key])) {
+        status.textContent="Permissions changed again. Review the current settings first.";
+        restore.hidden=true;
+        return;
+      }
+      edits.set(id,before);custom.set(id,before);
+      scope.value=id;showScope();
+      restore.hidden=true;
+      apply.click();
+    };
+  }
   function reviewScopes() {
     if (!review) return;
     const table=compare.querySelector("table");
@@ -70,6 +92,7 @@ function actPermissionControls(by, post) {
         cell.toggleAttribute("data-changed",!!changed);
       }
     }
+    restore.hidden=!savedGroup || edits.has(savedGroup.id);
     review.hidden=!edits.size;
     review.replaceChildren();
     jump.replaceChildren();
@@ -93,11 +116,24 @@ function actPermissionControls(by, post) {
       const proposed=edits.get(id);
       if (!proposed) continue;
       const group=document.createElement("div"), heading=document.createElement("strong");
-      heading.textContent=label;
+      const asks=categories.filter(([key])=>!proposed[key]).map(([, ,name])=>name);
+      heading.textContent=label+" · "+(!asks.length?"Full Automatic":asks.length===categories.length?"Ask every time":"Ask for "+asks.join(", "));
       group.append(heading);
+      let count=0;
       for (const [key,input] of categories) {
-        if (proposed[key]===original[key]) continue;
         const row=document.createElement("div");
+        row.dataset.category=key;
+        if(proposed[key]===original[key]) {
+          const other=id==="defaults"?"conversation":"defaults";
+          const base=id==="defaults"?settings.current:settings.defaults;
+          if(edits.has(other) && edits.get(other)[key]!==base[key]) {
+            row.className="permission-unchanged";
+            row.textContent=by(input.id+"Label").textContent+" · Unchanged";
+            group.append(row);
+          }
+          continue;
+        }
+        count++;
         row.textContent=by(input.id+"Label").textContent+" · "+(proposed[key] ? "Ask → Auto" : "Auto → Ask");
         const undo=document.createElement("button");
         undo.type="button";
@@ -128,8 +164,8 @@ function actPermissionControls(by, post) {
       };
       const changed=document.createElement("button");
       changed.type="button";
-      changed.textContent=label+" · "+(group.childElementCount-1);
-      changed.setAttribute("aria-label","Review "+(group.childElementCount-1)+" changes for "+label);
+      changed.textContent=label+" · "+count;
+      changed.setAttribute("aria-label","Review "+count+" changes for "+label);
       group.tabIndex=-1;
       changed.onclick=()=>{compare.open=false;group.focus();group.scrollIntoView({block:"center"});};
       jump.append(changed);
@@ -232,7 +268,8 @@ function actPermissionControls(by, post) {
 
   let lastSaved="";
   trigger.onclick = () => {
-    lastSaved="";
+    lastSaved="";savedGroup=undefined;
+    if(restore) restore.hidden=true;
     edits.clear(); custom.clear();
     if (compare) {compare.open=false;dialog.removeAttribute("data-review");jump.replaceChildren();}
     if (review) review.hidden=true;
@@ -266,7 +303,7 @@ function actPermissionControls(by, post) {
     const details=by("permissionDiscardList");
     details.replaceChildren(...Array.from(review.children,group=>{
       const section=document.createElement("section");
-      for (const row of group.children) if (row.tagName!=="BUTTON") {
+      for (const row of group.children) if (row.tagName!=="BUTTON" && row.className!=="permission-unchanged") {
         const copy=row.cloneNode(true);
         copy.querySelector("button")?.remove();
         section.append(copy);
@@ -304,6 +341,10 @@ function actPermissionControls(by, post) {
           const receipt=categories.filter(([key])=>previous[key]!==saved[key])
             .map(([key,,label])=>label+" "+(saved[key]?"Auto":"Ask")).join(", ");
           lastSaved="Saved permissions for "+scopeName+" ("+receipt+")";
+          if(restore) {
+            savedGroup={id:scope.value,before:{...previous},after:{...saved}};
+            restore.textContent="Undo changes to "+scopeName;
+          }
           edits.delete(scope.value);
           if (!edits.size) dialog.close();
           else {

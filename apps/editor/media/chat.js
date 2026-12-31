@@ -1763,15 +1763,18 @@ function conversationCitation(label,target) {
       showInterruptedRecall();
     };
   }
-  function insertRecall(sent,previewText) {
+  function insertRecall(sent,previewText,operation) {
     if (!isRecalling() || prompt.readOnly || prompt.disabled) return;
     const text=(previewText ?? (sent ? recall.prompts[recall.index].original : composerText())).replace(/\r\n?/g,"\n"), draft=recall.draft;
     // Work out the insertion before leaving history. An over-limit edit
     // must keep both versions available so the user can shorten it.
-    const at=draft.sourceCaret;
-    const {prefix,suffix}=recallBreaks(draft,text);
+    const selection=operation?.replace && draft.selection;
+    const at=selection ? selection.from : draft.sourceCaret;
+    const {prefix,suffix}=selection ? {prefix:"",suffix:""} : recallBreaks(draft,text);
+    const length=selection ? selection.text.length : 0;
+    const item=recall.prompts[recall.index];
     const value=prefix+text+suffix;
-    if (draft.text.length+value.length>pastes.limit) {
+    if (draft.text.length-length+value.length>pastes.limit) {
       status.textContent="Shorten the recalled text to fit the 200,000 character draft limit.";
       prompt.focus();
       return;
@@ -1780,10 +1783,22 @@ function conversationCitation(label,target) {
     restoreParkedDraft();
     selectDraftRange(at,at);
     const start=prompt.selectionStart;
-    pastes.replaceMatches([{start,source:at}],0,value,context.links,{start:draft.caret,end:draft.caret,scroll:draft.scroll,restoreVersions});
+    pastes.replaceMatches([{start,source:at}],length,value,context.links,{start:draft.caret,end:draft.caret+length,scroll:draft.scroll,restoreVersions});
+    by("undoRecallInsert").hidden=false;
+    const receipt=by("historyInsertSource");
+    receipt.hidden=false;
+    const kind=operation?.source==="reply" ? "Reply" : text===item.original ? "Sent prompt" : "Unsent edit";
+    receipt.textContent=kind+" · #"+item.number;
+    receipt.onclick=()=>{
+      by("historySourceTitle").textContent="Source · Turn #"+item.number;
+      by("historySourceQuestion").textContent=item.original;
+      by("historySourceHeading").textContent=kind;
+      by("historySourceValue").textContent=text;
+      by("historySourceDialog").showModal();
+    };
     const end=start+prefix.length+text.length;
     prompt.focus();
-    prompt.setSelectionRange(end,end);
+    prompt.setSelectionRange(operation?.edit ? start+prefix.length : end,end);
   }
   by("revertRecalledPrompt").onclick=()=>{
     if (!isRecalling()) return;
@@ -1831,8 +1846,15 @@ function conversationCitation(label,target) {
     recall.draft=recallState();
     if (pastes) {
       // Never split a folded label or unlink a file mention at the caret.
-      const offset=pastes.sourceOffset(pastes.selection()[0]);
+      const [left,right]=pastes.selection();
+      const offset=pastes.sourceOffset(left);
       recall.draft.sourceCaret=context.links.afterMention(offset);
+      const finish=pastes.sourceOffset(right);
+      // Selections spanning folded content or a file token stay insertion-only.
+      if (left<right && left===prompt.selectionStart && right===prompt.selectionEnd &&
+          recall.draft.text.slice(offset,finish)===prompt.value.slice(left,right) &&
+          ![...context.links.offsets()].some(([item,at])=>at!==null && at<finish && at+item.token.length>offset))
+        recall.draft.selection={from:offset,text:recall.draft.text.slice(offset,finish)};
       recall.draft.scroll=prompt.scrollTop;
     }
   }
@@ -1844,7 +1866,7 @@ function conversationCitation(label,target) {
       return true;
     },
     read:()=>recall, load:requestOlderPrompts, key:()=>draftKey,
-    quote(text,index,both) {
+    quote(text,index,both,reference) {
       if (both) {
         if (recall?.index<0) parkForRecall();
         const draft=recall?.draft;
@@ -1869,7 +1891,7 @@ function conversationCitation(label,target) {
       const draft=recall?.draft;
       restoreParkedDraft();
       if (draft) selectDraftRange(draft.sourceCaret,draft.sourceCaret);
-      pastes.addQuote(text,index,undefined,draft && {links:context.links,scroll:draft.scroll});
+      pastes.addQuote(text,index,reference,draft && {links:context.links,scroll:draft.scroll});
     },
     showInChat(index,onReveal) {
       return goToReadingPosition({index,offset:12,promptOpen:true,onReveal});
@@ -1902,7 +1924,7 @@ function conversationCitation(label,target) {
             return;
           }
           replace(current.text===item.original && other ? other : current);
-        } else if (insert) insertRecall(insert==="sent" || insert.source==="reply",insert.text);
+        } else if (insert) insertRecall(insert==="sent" || ["reply","sent"].includes(insert.source),insert.text,insert);
       } else if (isRecalling()) describeRecall();
       else if (!recall.prompts.some(editedPrompt)) recall=undefined;
       prompt.focus();
@@ -1958,7 +1980,8 @@ function conversationCitation(label,target) {
       return;
     }
     prompt.focus();
-    prompt.setSelectionRange(event.detail,event.detail);
+    const {from,to}=event.detail;
+    prompt.setSelectionRange(from,to);
     stepRecall(true);
   });
   function stepRecall(older) {
@@ -2078,12 +2101,12 @@ function conversationCitation(label,target) {
   function updateScheduleDraft(text) {
     scheduleDraft = text;
     const excess = text.length - 8000;
-    by("scheduleLength").textContent = excess > 0
+    by("scheduleLength").textContent = text && !text.trim() ? "Message is empty · Enter text to schedule." : excess > 0
       ? "Shorten by " + excess.toLocaleString() + (excess === 1 ? " character" : " characters") + " to schedule (8,000 maximum)."
       : text.length.toLocaleString() + " of 8,000 characters";
-    by("schedulePrompt").setAttribute("aria-invalid",String(excess > 0));
+    by("schedulePrompt").setAttribute("aria-invalid",String(excess > 0 || !!text && !text.trim()));
     by("saveSchedule").disabled = excess > 0 || !text.trim() || savingScheduleEdit || (reviewingKeptSchedule && !!schedule) ||
-      (!editor && by("saveSchedule").dataset.invalidInterval==="true") ||
+      (!editor && (by("saveSchedule").dataset.invalidInterval==="true" || by("scheduleEnd")?.validity?.customError || by("scheduleEnd")?.dataset.checking==="true")) ||
       Boolean(editingSchedule && !matchesSchedule(editingSchedule,schedule));
   }
   if (!editor) window.syncScheduleSave=()=>updateScheduleDraft(by("schedulePrompt").value);
@@ -2165,6 +2188,11 @@ function conversationCitation(label,target) {
   for (const id of ["scheduleCount","scheduleAt","scheduleInterval"]) by(id).oninput=changeScheduleTime;
   function fillScheduleForm(item,draft) {
     scheduleFormRevision=draft?.revision;
+    if (!editor && by("scheduleEnd")?.setCustomValidity) {
+      by("scheduleEnd").value="";
+      by("scheduleEnd").setCustomValidity("");
+      by("scheduleCount").readOnly=false;
+    }
     updateScheduleDraft(item ? item.prompt : reviewingKeptSchedule ? "" : composerText());
     by("schedulePrompt").value=scheduleDraft;
     const suggested=!editor && Number(by("manageSchedule").dataset.suggestedAt);
@@ -3785,6 +3813,7 @@ function conversationCitation(label,target) {
       const recent=!previous && reportHistory.get(reportKey())?.[0];
       const resume=recent?.includeTranscript && recent.selection;
       const changed=(previous || (resume && recent.revision)) && (previous || recent.revision)!==transcriptRevision;
+      if(changed) rangeChoice=priorPicks=undefined;
       if (changed || (resume && recent.count<localMessages.length)) {
         by("reportPicks").replaceChildren();
         reportScope.value="pick";
@@ -4009,9 +4038,10 @@ function conversationCitation(label,target) {
     const term=reportFind.value.toLowerCase(), text=previewText.toLowerCase(), panel=by("reportTranscriptText");
     const hits=[];
     by("reportLocate").hidden=true;
-    if (term) for(let i=text.indexOf(term);i>=0;i=text.indexOf(term,i+term.length)) hits.push(i);
+    if (term && included.length) for(let i=text.indexOf(term);i>=0;i=text.indexOf(term,i+term.length)) hits.push(i);
     const n=hits.length;
-    by("reportHits").textContent=term && !n?"No matches":"";
+    by("reportHits").textContent=term && !n ? (included.length?"No matches in selected JSON":
+      reportScope.value==="range"?"Fix the range to search the preview.":"Select a message to search the preview."):"";
     by("reportPrev").disabled=by("reportNext").disabled=n<2;
     if (!n) {panel.textContent=previewText;return;}
     previewIndex=step?(previewIndex+n+step)%n:0;
@@ -4068,10 +4098,19 @@ function conversationCitation(label,target) {
   }
   function filterPicks() {
     const term=by("reportPickFind").value.trim().toLowerCase(), only=by("reportCheckedOnly").checked;
+    const exact=by("reportExact").checked;
+    function position(text) {
+      const lower=text.toLowerCase();
+      let i=lower.indexOf(term);
+      if(!exact || !term) return i;
+      while(i>=0 && ((/^\d/.test(term) && /\d/.test(lower[i-1])) ||
+        (/\d$/.test(term) && /\d/.test(lower[i+term.length])))) i=lower.indexOf(term,i+1);
+      return i;
+    }
     let visible=0, hidden=0;
     Array.from(by("reportPicks").children).forEach((row,i)=>{
-      const m=localMessages[i], start=m.text.toLowerCase().indexOf(term);
-      const match=start>=0 || (i+1+" "+m.role).toLowerCase().includes(term);
+      const m=localMessages[i], start=position(m.text);
+      const match=start>=0 || position(i+1+" "+m.role)>=0;
       row.hidden=!match || (only && !row.firstChild.checked);
       if (row.hidden && row.firstChild.checked) hidden++;
       if (!row.hidden) {
@@ -4091,12 +4130,57 @@ function conversationCitation(label,target) {
     by("reportShowChecked").hidden=!hidden;
     showHiddenChoices(hidden);
   }
-  by("reportPickFind").oninput=by("reportCheckedOnly").onchange=()=>{restoreReportFilter=undefined;filterPicks();};
+  by("reportExact").onchange=by("reportPickFind").oninput=by("reportCheckedOnly").onchange=()=>{restoreReportFilter=undefined;filterPicks();};
   by("reportSwap").onclick=()=>{
     const from=by("reportFrom"),to=by("reportTo");
     [from.value,to.value]=[to.value,from.value];
     selectTranscript();
   };
+  let rangeChoice, priorPicks;
+  function setReportPicks(indices) {
+    const chosen=new Set(indices);
+    reportScope.value="pick";
+    by("reportPickFind").value="";
+    by("reportCheckedOnly").checked=false;
+    reportScope.onchange();
+    for(const box of by("reportPicks").querySelectorAll("input")) box.checked=chosen.has(Number(box.value));
+    selectTranscript();
+  }
+  by("reportUseRange").onclick=()=>{
+    priorPicks=Array.from(by("reportPicks").querySelectorAll("input:checked"),b=>Number(b.value));
+    const selection=rangeChoice;
+    rangeChoice=undefined;
+    setReportPicks(selection);
+  };
+  by("reportPriorPicks").onclick=()=>{
+    const selection=priorPicks;
+    priorPicks=undefined;
+    setReportPicks(selection);
+  };
+  function reportRangeTools(mode,chosen) {
+    const endpoints=by("reportEndpoints"), extend=by("reportExtend");
+    endpoints.hidden=mode!=="range" || !included.length;
+    if(mode==="range") {
+      rangeChoice=included.length?included:undefined;
+      if(included.length) {
+        const first=included[0],last=included.at(-1);
+        const turn=i=>localMessages.slice(0,i+1).filter(m=>m.role==="user").length;
+        const label=i=>(i+1)+" · "+localMessages[i].role+" · turn "+turn(i);
+        endpoints.querySelector("span").textContent=label(first)+" → "+label(last);
+        const start=localMessages.findLastIndex((m,i)=>i<=first && m.role==="user");
+        const next=localMessages.findIndex((m,i)=>i>last && m.role==="user");
+        const from=start<0?first:start, to=next<0?localMessages.length:next;
+        extend.hidden=from===first && to===last+1;
+        extend.textContent="Complete exchanges · "+(from+1)+"–"+to+" ("+(to-from)+" messages)";
+        extend.onclick=()=>{by("reportFrom").value=from+1;by("reportTo").value=to;selectTranscript();};
+      }
+    }
+    const use=by("reportUseRange"), undo=by("reportPriorPicks");
+    use.hidden=!rangeChoice || (mode!=="pick" && mode!=="range");
+    if(rangeChoice) use.textContent="Use these "+rangeChoice.length+" messages"+(chosen.size?" instead of "+chosen.size+" picks":" as picks");
+    undo.hidden=mode!=="pick" || !priorPicks?.length;
+    by("reportSelectionTools").hidden=use.hidden && undo.hidden;
+  }
   function selectTranscript() {
     const mode=reportScope.value, picks=by("reportPicks"), n=localMessages.length;
     picks.hidden=by("reportPickTools").hidden=mode!=="pick";
@@ -4111,6 +4195,7 @@ function conversationCitation(label,target) {
     included=localMessages.map((_,i)=>i).filter(i=>mode==="all" || (mode==="last" && i>=last) ||
       (mode==="range" && from.validity.valid && to.validity.valid && i+1>=start && i+1<=end) ||
       (mode==="pick" && chosen.has(i)));
+    reportRangeTools(mode,chosen);
     const reverse=mode==="range" && start>end;
     by("reportSwap").hidden=!reverse;
     if (included.length) selectionChanged=false;
@@ -4168,6 +4253,17 @@ function conversationCitation(label,target) {
     by("reportCompare").hidden=!saved || saved.description===description;
     by("reportSavedText").textContent="Saved · "+(saved?.description || "");
     by("reportCurrentText").textContent="Draft · "+description;
+    const delta=by("reportDelta");
+    delta.hidden=true;
+    if(saved?.includeTranscript && saved.revision===transcriptRevision && by("includeTranscript").checked &&
+      saved.selection!==included.join(",") && !reportScope.disabled) {
+      const before=new Set(saved.selection.split(",").map(Number)), after=new Set(included);
+      const diff=(a,b)=>Array.from(a).filter(i=>!b.has(i)).map(i=>i+1).join(", ");
+      const added=diff(after,before), removed=diff(before,after);
+      delta.querySelector("span").textContent=[added && "Added "+added,removed && "Removed "+removed].filter(Boolean).join(" · ");
+      delta.hidden=false;
+      by("reportRestoreSelection").onclick=()=>setReportPicks(before);
+    }
     const status=by("reportChanges");
     status.hidden=!saved;
     status.textContent=saved ? (changes.length?"Unsaved report changes · "+changes.join(", ")+". ":"")+
@@ -4192,6 +4288,9 @@ function conversationCitation(label,target) {
     transcriptTicket++;
     transcriptRevision=undefined;
     previewText="";included=[];localMessages=[];restoreReportFilter=undefined;
+    rangeChoice=priorPicks=undefined;
+    by("reportExact").checked=false;
+    by("reportEndpoints").hidden=by("reportSelectionTools").hidden=by("reportDelta").hidden=true;
     by("reportPickEmpty").hidden=by("reportLocate").hidden=true;
     showHiddenChoices();
     by("reportPicks").replaceChildren();reportScope.value="all";

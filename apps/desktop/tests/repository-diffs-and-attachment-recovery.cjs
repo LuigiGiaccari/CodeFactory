@@ -398,6 +398,9 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.locator("#projectDiffRaw").waitFor();
     assert.ok(await page.locator("#projectDiffPatch").evaluate(el=>el.scrollTop>0));
     await page.locator("#projectDiffPatch").press("Control+f");
+    // Consecutive removed lines point to their own replacements in the raw patch.
+    await page.locator("#projectDiffQuery").fill("-Reading ");
+    assert.equal(await page.locator("#projectDiffDestination").textContent()," · next L3");
     await page.locator("#projectDiffQuery").fill("tide at the");
     await page.locator("#projectDiffMatchCount").filter({hasText:"1 of 2"}).waitFor();
     await page.locator("#projectDiffPatch").press("Alt+j");
@@ -691,10 +694,10 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     const rows=page.locator("#attachmentChoices label");
     const countRow=rows.filter({hasText:/^count\.txt/});
     await countRow.locator(".attachment-badge").filter({hasText:"Updated"}).waitFor();
-    await rows.filter({hasText:"observations.txt"}).getByText("Original kept",{exact:true}).waitFor();
-    await rows.filter({hasText:"tide-log.txt"}).getByText("Original kept",{exact:true}).waitFor();
+    await rows.filter({hasText:"observations.txt"}).getByText("Kept snapshot",{exact:true}).waitFor();
+    await rows.filter({hasText:"tide-log.txt"}).getByText("Kept snapshot",{exact:true}).waitFor();
     assert.equal(await unresolved.count(),0);
-    assert.deepEqual(await badges.allTextContents(),["Original kept","Updated","Original kept"]);
+    assert.deepEqual(await badges.allTextContents(),["Kept snapshot","Updated","Kept snapshot"]);
     await countRow.click();
     await attached.filter({hasText:"Restored count, corrected"}).waitFor();
     assert.equal(await prompt.inputValue(),"Compare the counts.");

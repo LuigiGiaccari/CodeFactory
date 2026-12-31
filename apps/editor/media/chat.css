@@ -474,11 +474,11 @@ body #mode, body #actPermissions[data-automatic="true"] {
 .mcp-env-row label { display:grid; min-width:0; gap:.2rem }
 .mcp-env-row input, .mcp-env-row select { min-width:0; width:100%; box-sizing:border-box }
 .mcp-env-row label:nth-child(3) { grid-column:1 / -1 }
-.mcp-env-row button { grid-column:3; grid-row:1 }
+.mcp-env-row > button { grid-column:3; grid-row:1 }
 @media (max-width:520px) {
   .mcp-env-row { grid-template-columns:minmax(0,1fr) auto }
   .mcp-env-row label:nth-child(2) { grid-column:1 / -1 }
-  .mcp-env-row button { grid-column:2 }
+  .mcp-env-row > button { grid-column:2 }
 }
 #mcpDialog .decision-heading { display:flex; align-items:center; justify-content:space-between; gap:.6rem }
 #mcpDialog:has(#mcpForm[hidden]) .mcp-form-actions { display:none }
@@ -570,6 +570,10 @@ input.resource-switch:checked { background:var(--accent,var(--vscode-button-back
 #planLines > *,#planChecklist label { display:block; padding:.25em }
 #planLines del,#lessonChanges del { background:rgba(222,60,55,.2) }
 #planLines ins,#lessonChanges ins { background:rgba(30,170,98,.24) }
+#planChecklist {max-height: min(54vh,36em)}
+#planBase pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto}
+#planDialog .plan-link {padding:.1em .3em;text-decoration:underline}
+#planDialog .plan-unavailable {font-style:italic}
 #planChecklist input { margin-inline-end:.4em }
 #planOriginal summary,#ruleSources summary,#restartAnswer summary,#lessonHistory summary {cursor:pointer}
 #lessonDetail {white-space:pre-wrap; overflow-wrap:anywhere}
@@ -585,6 +589,8 @@ input.resource-switch:checked { background:var(--accent,var(--vscode-button-back
 
 
 #mailQuote { margin:.4em 0; padding:.45em; border-left:3px solid currentColor;overflow-wrap:anywhere;white-space:pre-wrap }
+#mailDraftItems details,#mailRelated div {white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto;flex-basis:100%}
+#mailSwitch mark {font-weight:bold;text-decoration:underline}
 #mailDraftItems > div,#mailFilters {display:flex;align-items:center;gap:.4em;flex-wrap:wrap;margin:.4em 0}
 #mailDraftItems > div > :first-child {flex:1;min-width:9em;overflow-wrap:anywhere;white-space:normal;text-align:left}
 #mailFilters select,#mailFilters input {min-width:0;max-width:100%;flex:1 1 10em}
@@ -642,5 +648,8 @@ input.resource-switch:checked { background:var(--accent,var(--vscode-button-back
 .ruleWords ins {background:rgba(30,170,98,.24)}
 .ruleWords del {background:rgba(222,60,55,.2)}
 #reportPickTools #reportPickFind {flex:1 1 14em;min-width:0}
-#reportPickTools {gap:.6em}
+#reportPickTools {gap:.6em;flex-wrap:wrap}
+#reportDelta span {max-height:5em;overflow:auto;overflow-wrap:anywhere}
+#reportDelta,#reportEndpoints,#reportSelectionTools {margin:.3em 0;flex-wrap:wrap}
+#reportTranscriptPreview .tools:has(#reportFind) {flex-wrap:wrap}
 #jobCommandPreview .job-highlight {background:Mark;color:MarkText;border-radius:2px}

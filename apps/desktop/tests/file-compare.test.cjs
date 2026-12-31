@@ -71,7 +71,10 @@ test("comparison search includes hidden context and follows each side's absolute
   assert.equal(expanded.rows.filter(row=>row.kind==="context").length,498);
   const found=fileComparisonRows(result,new Set(),"station 309");
   assert.equal(found.matches.length,1);
-  assert.deepEqual(found.rows[found.matches[0]],{kind:"context",text:"station 309\n",before:409,after:509,match:0});
+  const searchGap=found.rows.find(row=>row.kind==="gap");
+  assert.equal(searchGap.hitCount,1);
+  assert.equal(searchGap.expanded,true);
+  assert.deepEqual(found.rows[found.matches[0]],{kind:"context",text:"station 309\n",before:409,after:509,match:0,gap:searchGap});
   assert.ok(found.differences[1]>found.matches[0]);
   assert.equal(found.rows[found.differences[1]].before,599);
 });

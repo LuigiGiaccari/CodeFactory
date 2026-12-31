@@ -256,7 +256,7 @@ function modelPicker(by, post, onSelect, desktop) {
       let fit = "";
       if (!supportsImages(model)) fit = "No image support";
       else if (limit !== null && limit < draft.tokens) fit = "Draft too large · "+(draft.tokens-limit).toLocaleString()+" short";
-      else if (limit !== null) capacity.append(span("model-room",(limit-draft.tokens).toLocaleString()+" left"));
+      else if (limit !== null) capacity.append(span("model-room",(sample?"Draft · ":"")+(limit-draft.tokens).toLocaleString()+" left"));
       if (fit) {
         capacity.append(span("model-fit", fit));
       }
@@ -298,7 +298,7 @@ function modelPicker(by, post, onSelect, desktop) {
       (overCap ? "Reply exceeds " : "Reply ≤ ")+model.maxOutputTokens.toLocaleString()));
     if (draft && model.priceTier!=="free") {
       const estimate=inputCost(model);
-      const cost=span("model-draft-cost",estimate ? "≈ "+estimate.currency+" "+
+      const cost=span("model-draft-cost",estimate ? (sample?"Draft input ≈ ":"≈ ")+estimate.currency+" "+
         estimate.amount.toLocaleString(undefined,{maximumSignificantDigits:4})+" input" : "Input cost unknown");
       cost.title="Estimate for this draft at the full uncached input rate. Excludes output and cache charges.";
       price.append(cost);
@@ -315,7 +315,13 @@ function modelPicker(by, post, onSelect, desktop) {
       }
     }
     const estimate=sampleEstimate(model);
-    if (estimate) identity.append(span("model-draft-cost","Sample · "+estimate.note));
+    if (estimate) {
+      const total=span("model-draft-cost",(estimate.group===0?"Sample total":"Sample")+" · "+estimate.note);
+      total.title=sample.input.toLocaleString()+" input + "+sample.output.toLocaleString()+" reply tokens · standard rates";
+      identity.append(total);
+      if(limit!==null && sample.input<=limit)
+        capacity.append(span("model-room","Sample · "+(limit-sample.input).toLocaleString()+" left"));
+    }
     choice.append(identity, price, capacity);
   }
 
@@ -405,6 +411,26 @@ function modelPicker(by, post, onSelect, desktop) {
     const eligible = model => imageChoices ? imageRoutes.models.includes(model.id) :
       (price === "all" || model.priceTier === price) && (!favoritesOnly || ranks.has(model.id)) && (!fitsOnly || fits(model)) && (!replyOnly || supportsReply(model)) && (!sampleOnly || fitsSample(model));
     const visible=matches.filter(eligible);
+    if(desktop && by("modelLimits")) {
+      const expected=catalog.find(model=>isExpected(model.id));
+      const note=by("modelFilterReason");
+      const excluded=expected && !imageChoices && !visible.includes(expected);
+      note.hidden=!excluded;
+      if(excluded) {
+        const reasons=[];
+        if(!named.includes(expected)) reasons.push("search");
+        if(minimum && (inputLimit(expected)??0)<minimum) reasons.push("input minimum");
+        if(output && (expected.maxOutputTokens??0)<output) reasons.push("reply minimum");
+        if(sampleOnly && !fitsSample(expected)) reasons.push("sample");
+        note.textContent="Filters only affect manual choices. Automatic routing still expects "+
+          (expected.displayName||expected.id)+" · outside "+(reasons.join(", ")||"current filters")+".";
+      }
+      const recent=recentQueries.get(activeChat);
+      const resume=by("modelResumeQuery");
+      resume.hidden=!!search.value || !recent || imageChoices;
+      resume.textContent="Search again · "+(recent||"").slice(0,42);
+      resume.onclick=()=>{search.value=recent;render();search.focus();};
+    }
     const sampleUnknown=by("modelUnknown");
     const showSample=desktop && sampleOnly && sample && !imageChoices;
     if (sampleUnknown) {
@@ -574,6 +600,23 @@ function modelPicker(by, post, onSelect, desktop) {
     filters.hidden = onlyImages;
     automatic.hidden = onlyImages && !imageRoutes.profiles.includes(by("presets").value);
   }
+  const recentQueries=new Map();
+  let activeChat;
+  if(desktop && by("modelLimits")) {
+    const limits=by("modelLimits"), samplePanel=by("modelSample");
+    const compact=document.createElement("button"), resume=document.createElement("button"), note=document.createElement("small");
+    compact.id="modelCollapse";resume.id="modelResumeQuery";note.id="modelFilterReason";
+    resume.type=compact.type="button";
+    compact.textContent="Collapse filters";
+    compact.hidden=resume.hidden=note.hidden=true;
+    limits.before(compact,resume,note);
+    const toggle=()=>{compact.hidden=!limits.open && !samplePanel.open;};
+    limits.addEventListener("toggle",toggle);samplePanel.addEventListener("toggle",toggle);
+    compact.onclick=()=>{
+      limits.open=samplePanel.open=false;
+      (list.querySelector(".model-choice") || search).focus();
+    };
+  }
   function open(onlyImages) {
     setImageChoices(onlyImages);
     by("modelStatus").textContent = "";
@@ -597,6 +640,10 @@ function modelPicker(by, post, onSelect, desktop) {
   };
   if (by("chooseImageModel")) by("chooseImageModel").onclick = () => open(true);
   dialog.onclose = () => {
+    if(desktop && !imageChoices && search.value.trim() && activeChat) {
+      recentQueries.set(activeChat,search.value.trim());
+      if(recentQueries.size>32) recentQueries.delete(recentQueries.keys().next().value);
+    }
     if (!dialog.open && imageChoices) {
       setImageChoices(false);
       search.value = "";
@@ -689,6 +736,7 @@ function modelPicker(by, post, onSelect, desktop) {
   };
   function receive(message,draftModel) {
     if (message.type === "ready") {
+      activeChat=message.draftKey || message.conversationKey;
       catalog = message.modelCatalog;
       imageRoutes = message.imageRoutes;
       favoriteModels = message.favoriteModels;
