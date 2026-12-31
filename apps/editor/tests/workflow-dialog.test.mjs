@@ -980,6 +980,30 @@ test("desktop keeps two interrupted prompt edits independent from the parked dra
   assert.equal(prompt.value,"original");
 });
 
+for (const client of ["desktop","editor"]) test(client+" recalls a prompt after resume while the saved conversation controls are still loading",()=>{
+  const ui=view(client), prompt=ui.get("prompt");
+  prompt.setSelectionRange=(start,end)=>{prompt.selectionStart=start;prompt.selectionEnd=end;};
+  const press=key=>prompt.form.onkeydown({target:prompt,key,preventDefault(){}});
+  ui.receive({type:"clear"});
+  ui.receive({type:"location",workspaceKey:"project",draftKey:"project.saved",conversationKey:"selected"});
+  ui.receive({type:"resumed",sessionId:"other",history:[]});
+  press("ArrowUp");
+  assert.ok(!ui.sent.some(message=>message.type==="promptHistory"));
+  ui.receive({type:"resumed",sessionId:"saved",history:[]});
+  prompt.value="Unsent draft";
+  prompt.setSelectionRange(prompt.value.length,prompt.value.length);
+  prompt.oninput();
+  press("ArrowUp");
+  const request=ui.sent.at(-1);
+  assert.equal(request.type,"promptHistory");
+  assert.equal(request.conversationKey,"selected");
+  ui.receive({type:"ready",sessions:[],conversationKey:"selected",sessionId:"saved",modelCatalog:[],presets:[],favoriteModels:[]});
+  ui.receive({...request,prompts:["Previous prompt"],before:null});
+  assert.equal(prompt.value,"Previous prompt");
+  press("ArrowDown");
+  assert.equal(prompt.value,"Unsent draft");
+});
+
 for (const client of ["desktop","editor"]) test(client+" recalls sent prompts in order and restores its unsent draft",()=>{
   const saved=new Map(), ui=view(client,{saved}), prompt=ui.get("prompt");
   prompt.setSelectionRange=(start,end)=>{prompt.selectionStart=start;prompt.selectionEnd=end;};

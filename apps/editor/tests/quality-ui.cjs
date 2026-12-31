@@ -10,6 +10,19 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   await selectSession(id);
   const rows = frame.locator("#chat article");
   await rows.last().getByText("Pending: validate catalog.csv against the sample rows.",{exact:true}).waitFor();
+  // These are host replies, independent of the webview's animation frames.
+  async function waitForHistory(step,check,value) {
+    try { await frame.waitForFunction(check,value,{polling:100}); }
+    catch (error) {
+      const state=await frame.evaluate(()=>({
+        rows:document.querySelectorAll("#chat article").length,
+        savedControls:!document.querySelector("#conversationRef")?.hidden,
+        recalling:!document.querySelector("#promptRecall")?.hidden,
+        focus:document.activeElement?.id,visibility:document.visibilityState
+      })).catch(()=>undefined);
+      throw Error("Waiting for "+step+" "+JSON.stringify(state)+". "+error.message);
+    }
+  }
   const current = await rows.count();
   assert.ok(current>0 && current<quality.count);
   const field=frame.locator("#prompt");
@@ -18,11 +31,11 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   for (const [arrow,expected] of [["ArrowUp",history[0].content],["ArrowUp",history[1].content],
       ["ArrowDown",history[0].content],["ArrowDown","Unsent draft"]]) {
     await field.press(arrow);
-    await frame.waitForFunction(text=>document.getElementById("prompt").value===text,expected);
+    await waitForHistory("prompt recall "+arrow,text=>document.getElementById("prompt").value===text,expected);
   }
   await field.fill("");
   await frame.locator("#earlier").click();
-  await frame.waitForFunction(count=>document.querySelectorAll("#chat article").length>count,current);
+  await waitForHistory("earlier messages",count=>document.querySelectorAll("#chat article").length>count,current);
   if (inlineRestart) {
     const earlier=frame.locator('#chat article[data-role="user"]').first();
     const index=Number(await earlier.getAttribute("data-message-index"));
@@ -69,7 +82,7 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
     assert.ok(await frame.locator("#restoreSelection").isHidden());
   }
   await frame.locator("#summarizeThrough").click();
-  await frame.waitForFunction(turn=>document.querySelector("#status").textContent==="Summarized through turn "+turn+".",throughTurn);
+  await waitForHistory("compaction through turn "+throughTurn,turn=>document.querySelector("#status").textContent==="Summarized through turn "+turn+".",throughTurn);
   const after = JSON.parse(await fs.readFile(file,"utf8"));
   assert.ok(after.historyParts.messages.length>1);
   assert.equal(after.compaction.strategy,"summary");
