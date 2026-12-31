@@ -1193,7 +1193,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
           summary.title=[file.path || file.name,file.range,count+ranges].filter(Boolean).join(" · ");
           summary.setAttribute("aria-label",summary.title);
           const caption=document.createElement("span");
-          caption.append(name,text("small",file.name.slice(split)+(row.files.length>1 ? " +"+(row.files.length-1) : "")+ranges));
+          const total=text("small",row.files.length+(row.files.length===1 ? " file · " : " files · "));
+          caption.append(sidebarGlyph("icon-paperclip"),total,name,text("small",file.name.slice(split)+(row.files.length>1 ? " +"+(row.files.length-1) : "")+ranges));
           summary.append(caption);
           attachments.append(summary,files);
         }

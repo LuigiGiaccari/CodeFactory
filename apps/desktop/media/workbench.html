@@ -43,6 +43,13 @@
   </button>
   <div id="toolsMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="toolsToggle">
     <button id="openCommandPalette" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+Shift+P">Find an action…<kbd aria-hidden="true">Ctrl+Shift+P</kbd></button>
+    <div id="moreTools" hidden>
+      <span>Jump to</span>
+      <select id="toolSectionPicker" aria-label="Jump to Tools section" aria-controls="toolSections">
+        <option value="workspaceToolsHeading">Workspace</option>
+        <option value="conversationToolsHeading">Conversation</option>
+      </select>
+    </div>
     <div id="toolSections">
     <details class="menu-section" open aria-labelledby="workspaceToolsHeading">
       <summary><span id="workspaceToolsHeading">Workspace</span> <span class="tool-count"></span></summary>
@@ -67,10 +74,6 @@
     </details>
     <div id="workflowState"></div>
     </div>
-    <div id="moreTools" hidden>
-      <button type="button" data-section="workspaceToolsHeading">Workspace</button>
-      <button type="button" data-section="conversationToolsHeading">Conversation</button>
-    </div>
   </div>
   <output id="cost" hidden></output>
   <button id="desktop-install" type="button" aria-describedby="desktop-restart-status" hidden>Restart to update</button>
@@ -91,7 +94,6 @@
   </div>
   <div class="tab-search-line">
     <input id="tabQuery" type="search" role="combobox" aria-label="Search open and recently closed tabs" aria-expanded="true" aria-controls="tabChoices" aria-autocomplete="list" placeholder="Search by title, project, folder, worktree or status" autocomplete="off" autofocus>
-    <button type="button" id="findTabDrafts" hidden></button>
     <button id="tabFilterToggle" type="button" aria-expanded="false" aria-controls="tabFilters">Filters</button>
   </div>
   <div class="tab-close-tools" id="tabFilters" hidden>
@@ -100,6 +102,7 @@
   </div>
   <div class="tab-search-summary">
     <div id="tabMatchSummary" role="status"></div>
+    <button type="button" id="findTabDrafts" hidden></button>
     <div id="tabAppliedFilters"></div>
     <button id="previousActiveChat" type="button" aria-keyshortcuts="Control+Shift+F6" title="Previous active chat (Ctrl+Shift+F6)" hidden>Previous active</button>
   </div>
@@ -351,20 +354,20 @@
       <div id="callNavigation">
         <span id="currentCall" aria-live="polite"></span>
         <span class="call-stepper">
-        <button type="button" id="previousCall" aria-label="Previous call" title="Previous call">‹</button>
-        <label>Call <input type="number" id="callNumber" aria-describedby="callNotice" min="1" step="1" placeholder="#" aria-label="Call number" title="Enter a call number and press Enter"></label>
-        <button type="button" id="nextCall" aria-label="Next call" title="Next call">›</button>
+          <button type="button" id="previousCall" aria-label="Previous call" title="Previous call">‹</button>
+          <label>Call <input type="number" id="callNumber" aria-describedby="callNotice" min="1" step="1" placeholder="#" aria-label="Call number" title="Enter a call number and press Enter"></label>
+          <button type="button" id="nextCall" aria-label="Next call" title="Next call">›</button>
+          <span id="callTotal"></span>
         </span>
         <button type="button" id="findCall" hidden>Go</button>
-        <span class="call-match-scope">
-          <span id="callTotal"></span>
-          <button id="callScopeShortcut" type="button" title="Edit active filters and ranking" hidden></button>
-        </span>
+        <button id="callScopeShortcut" type="button" title="Edit active filters and ranking" hidden></button>
         <button type="button" id="findAndPinCall" hidden>Go and pin</button>
         <button type="button" id="cancelCallEdit" title="Restore the selected call number (Esc)" hidden>Cancel edit</button>
         <button type="button" id="compareSuccess" hidden>Compare with next success</button>
-        <button type="button" id="pinCall" title="Pin this call as a baseline for comparison">Pin call</button>
-        <button type="button" id="markForExport" hidden>Mark for export</button>
+        <span class="call-choices">
+          <button type="button" id="pinCall" title="Pin this call as a baseline for comparison">Pin call</button>
+          <button type="button" id="markForExport" hidden>Mark for export</button>
+        </span>
         <button type="button" id="exportMarksCount" aria-controls="reviewMarkedCalls" hidden></button>
         <span role="status" id="callNotice"></span>
         <span role="status" id="filterSelectionNotice"></span>
@@ -401,7 +404,7 @@
         <span id="exportCallStatus" role="status"></span>
       </div>
       <details id="inferenceHistoryStats"><summary>History details</summary></details>
-      <details id="unknownBreakdown"><summary>Why unclassified?</summary><p>The provider did not report a full token breakdown. Recorded input includes cache reads and writes. Without both counts the uncached share is unknown. Do not add recorded input to the total.</p></details>
+      <details id="unknownBreakdown"><summary>About token counts</summary><p>Recorded input includes cache reads and writes. Striped input lacks a complete cache breakdown and counts once toward the total. Unclassified tokens cannot be attributed to input or output.</p></details>
       <div id="inferenceViewport" hidden>
         <button id="earlierFailure" type="button" aria-controls="inferenceChart" hidden></button>
         <span id="visibleInferences"></span>
@@ -415,8 +418,11 @@
       <section id="selectedInference" aria-labelledby="selectedInferenceHeading" hidden>
         <div class="call-heading">
           <h4 id="selectedInferenceHeading"></h4>
-          <span id="selectedInferenceStatus"></span>
           <span id="selectedInferenceModel" title="Model"></span>
+          <div class="call-outcome">
+            <span id="selectedInferenceType"></span>
+            <span>Outcome <b id="selectedInferenceStatus"></b></span>
+          </div>
         </div>
         <dl class="usage-overview">
           <div><dt>Duration</dt><dd id="selectedInferenceDuration"></dd></div>
@@ -431,7 +437,8 @@
           <dd id="usageContextTrack" hidden><meter id="usageContextMeter" min="0" max="1" value="0" aria-label="Estimated share of usable input capacity"></meter></dd>
         </dl>
         <dl id="conversationSpending">
-          <dt>Chat budget <button id="usageEditThreshold" type="button" aria-label="Edit threshold" title="Edit threshold" aria-expanded="false" aria-controls="usageBudgetDetails"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-rename"/></svg></button></dt>
+          <dt>Chat budget</dt>
+          <dd class="budget-action"><button id="usageEditThreshold" type="button" aria-label="Edit threshold" title="Edit threshold" aria-expanded="false" aria-controls="usageBudgetDetails"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-rename"/></svg></button></dd>
           <dd id="usageSpendingShare" hidden></dd>
           <dd id="usageSpendingTrack" hidden><meter id="usageSpendingMeter" min="0" max="1" value="0" aria-label="Share of spending threshold"></meter></dd>
           <dd id="usageCostDetails" hidden></dd>
@@ -457,7 +464,7 @@
           <ul class="usage-legend" aria-label="Token mix legend">
             <li><i class="mix-read"></i>Cache read <b id="mixReadCount"></b></li><li><i class="mix-write"></i>Cache write <b id="mixWriteCount"></b></li>
             <li><i class="mix-input"></i>Uncached input <b id="mixInputCount"></b></li><li><i class="mix-output"></i>Output <b id="mixOutputCount"></b></li>
-            <li id="mixUnknownLegend"><i class="mix-unknown"></i>Unclassified <b id="mixUnknownCount"></b></li>
+            <li id="mixUnknownLegend"><i class="mix-unknown"></i><span id="mixUnknownLabel">Unclassified</span> <b id="mixUnknownCount"></b></li>
           </ul><span id="usageHits" tabindex="0">Cache hits unavailable</span><span id="usageMixNote"></span>
         </div>
       </section>
@@ -660,9 +667,8 @@
           <button id="attachHighlighted" aria-describedby="attachHighlightDetail" type="button" disabled>Attach highlighted lines</button>
           <small id="attachHighlightDetail">Select lines in a file first.</small>
           <button id="attachImage" type="button" aria-describedby="attachImageHint">Attach image</button>
-          <small id="attachImageHint">Or paste with <kbd>Ctrl+V</kbd></small>
           <button id="editorContext" type="button" hidden>Diagnostics and symbols</button>
-          <small>Drop files onto the message.</small>
+          <small id="attachImageHint">Paste images with <kbd>Ctrl+V</kbd><br>or drop files onto the message.</small>
         </div>
         <div class="composer-settings">
           <div class="composer-options" role="group" aria-label="Mode, permissions and model">
@@ -928,7 +934,7 @@
     <button id="passagesClear" type="button" hidden>Clear hidden selections</button>
     <button id="undoClearPassages" type="button" hidden>Undo clear hidden</button>
     <button id="passagesReset" type="button" hidden>Show all</button>
-    <button id="reviewPassages" disabled type="button">Preview selected</button>
+    <button id="reviewPassages" disabled type="button" aria-live="polite">Preview selected (0)</button>
   </div>
   <div id="passageReview" hidden>
     <div class="passage-options">
@@ -936,7 +942,6 @@
         <option value="turn">Turn order</option><option value="selection">Selection order</option><option value="custom" disabled>Custom</option><option value="recent">Recently edited</option>
       </select>
       <button type="button" id="passageKeep" hidden>Keep matching only</button>
-      <label><input id="passageQuestions" type="checkbox"> Include questions</label>
     </div>
     <div class="passage-options">
       <select id="passageEdit" aria-label="Passage to move or remove"></select>
@@ -947,6 +952,7 @@
         <option value="start">Start</option><option value="cursor" selected>Cursor</option><option value="end">End</option>
       </select>
       <small id="passageDestination"></small>
+      <label><input id="passageQuestions" type="checkbox"> Include questions</label>
     </div>
     <div class="passage-sample" tabindex="0" role="region" aria-label="Insertion preview">
       <pre aria-label="Text to insert"></pre>
@@ -955,7 +961,7 @@
         <button type="button" id="undoPassageRemoval" hidden>Undo</button>
       </div>
     </div>
-    <div><button id="copyPassages" type="button">Copy preview</button> <span id="passageCopyNotice" role="status"></span> <small>Undo in draft with Ctrl+Z</small> <button id="insertPassages" type="button">Insert at cursor</button></div>
+    <div><button id="copyPassages" type="button">Copy preview</button> <span id="passageCopyNotice" role="status"></span> <small>Undo in draft <kbd>Ctrl+Z</kbd></small> <button id="insertPassages" type="button">Insert at cursor</button></div>
   </div>
 </dialog>
 <dialog id="resumeTurnsDialog" aria-labelledby="resumeTurnsHeading">
@@ -1030,8 +1036,8 @@
     </div>
     <div id="exchangeContent" tabindex="0" role="region" aria-label="Original exchange">
       <details id="exchangeEdit" hidden><summary>Unsent edit</summary><div id="exchangeEditedText"></div></details>
-      <div class="exchange-actions exchange-reply-heading"><h3>Sent prompt</h3>
-        <button id="exchangeCopyPrompt" type="button"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-copy"/></svg><span>Copy question</span></button></div>
+      <div class="exchange-actions exchange-reply-heading"><h3>You</h3>
+        <button id="exchangeCopyPrompt" type="button"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-copy"/></svg><span>Copy prompt</span></button></div>
       <div id="exchangePrompt"></div>
       <div class="exchange-actions exchange-reply-heading">
         <h3>CodeFactory</h3>
@@ -1041,20 +1047,24 @@
       <div id="exchangeNotice" role="status"></div>
     </div>
     <div class="exchange-actions exchange-footer">
-      <button id="copyBoth" type="button" disabled>Copy exchange as Markdown</button>
-      <button id="quoteBoth" type="button" disabled title="Insert this question and reply as a labeled quotation at the saved cursor"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-conversations"/></svg><span>Quote both</span></button>
+      <button id="copyBoth" type="button" disabled>Copy Markdown</button>
       <button id="exchangeQuoteSelection" type="button" hidden>Quote selection</button>
-      <button id="exchangeQuote" type="button" disabled aria-keyshortcuts="Alt+Enter" title="Quote reply in the draft (Alt+Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v11H9l-5 3v-3H3z"/></svg><span>Quote reply</span></button>
+      <div class="exchange-quotes">
+        <button id="quoteBoth" type="button" disabled title="Insert this question and reply as a labeled quotation at the saved cursor"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-conversations"/></svg><span>Quote both</span></button>
+        <button id="exchangeQuote" type="button" disabled aria-keyshortcuts="Alt+Enter" title="Quote reply in the draft (Alt+Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v11H9l-5 3v-3H3z"/></svg><span>Quote reply</span></button>
+      </div>
     </div>
   </div>
   <div class="history-actions">
     <button id="showExchange" type="button" disabled title="Read the original sent prompt and reply without editing your draft">Show exchange</button>
-    <button id="historyEdit" type="button" aria-describedby="historyEditNote" title="Recall the selected prompt for editing">Edit a copy</button>
-    <button id="historyQuote" type="button" hidden aria-describedby="historyQuoteNote" aria-keyshortcuts="Alt+Enter" title="Quote reply in the draft (Alt+Enter)">Quote reply</button>
-    <button id="historyInsert" type="button" aria-describedby="historyInsertNote" aria-keyshortcuts="Control+Enter Meta+Enter" title="Insert prompt at the saved cursor (Ctrl+Enter)">Insert at cursor</button>
-    <span id="historyEditNote">Edit a copy in the composer. Return to draft restores your unsent text and files.</span>
-    <span id="historyInsertNote">Insert text at the saved cursor without sending or replacing files. Undo restores your draft.</span>
-    <span id="historyQuoteNote">Quote the matching reply in your draft without sending it.</span>
+    <div class="history-reuse">
+      <button id="historyEdit" type="button" aria-describedby="historyEditNote" title="Recall the selected prompt for editing">Edit a copy</button>
+      <button id="historyQuote" type="button" hidden aria-describedby="historyQuoteNote" aria-keyshortcuts="Alt+Enter" title="Quote reply in the draft (Alt+Enter)">Quote reply</button>
+      <button id="historyInsert" type="button" aria-describedby="historyInsertNote" aria-keyshortcuts="Control+Enter Meta+Enter" title="Insert prompt at the saved cursor (Ctrl+Enter)">Insert at cursor</button>
+      <span id="historyEditNote">Opens a copy. Return to draft restores your text and files.</span>
+      <span id="historyInsertNote">Inserts at cursor without sending or replacing files.</span>
+      <span id="historyQuoteNote">Quotes the matching reply without sending.</span>
+    </div>
   </div>
 </dialog>
 <dialog id="restartEditDialog" aria-labelledby="restartEditTitle">
@@ -1294,19 +1304,23 @@
     <option value="sample">Sample cost by currency</option>
   </select>
   <div class="model-filter-row"></div>
-  <button type="button" id="resetSample" hidden>Reset sample</button>
   <details id="modelLimits"><summary id="modelLimitHeading">Minimum token limits</summary>
-    <label>Usable input <input type="text" id="modelMinInput" size="6" placeholder="e.g. 64K"></label>
-    <label>Minimum reply capacity <input type="text" id="modelMinReply" size="6" placeholder="e.g. 4K"></label>
-    <small id="modelLimitStatus" role="status"></small>
+    <div class="model-limit-fields">
+      <label>Usable input <input type="text" id="modelMinInput" size="6" placeholder="e.g. 64K"></label>
+      <label>Minimum reply capacity <input type="text" id="modelMinReply" size="6" placeholder="e.g. 4K"></label>
+      <small id="modelLimitStatus" role="status"></small>
+    </div>
   </details>
-  <details id="modelSample"><summary id="modelSampleHeading">Sample cost</summary>
+  <div class="model-calculator">
+    <button type="button" id="resetSample" aria-label="Reset sample" hidden>Reset</button>
+    <details id="modelSample"><summary id="modelSampleHeading">Sample cost</summary>
       <div class="model-sample-fields">
         <label>Input tokens <input id="sampleInput" type="number" min="0" max="1000000000" placeholder="e.g. 10000" aria-describedby="sampleStatus"></label>
         <label>Sample reply <input id="sampleOutput" type="number" min="0" max="1000000000" placeholder="e.g. 1000" aria-describedby="sampleStatus"></label>
         <small role="status" id="sampleStatus"></small>
       </div>
-  </details>
+    </details>
+  </div>
   <div id="modelCapacityDetail"></div>
   <div class="model-routing">
     <span id="expectedModel" hidden></span>
@@ -1330,8 +1344,8 @@
   <section id="settingsModels" class="settings-group" aria-labelledby="settingsModelHeading">
     <h3 id="settingsModelHeading" hidden>Models and tools</h3>
     <h4>Models and routing</h4>
-    <div class="settings-row"><span>Provider profile <strong id="activeProfile">None selected</strong></span><button id="setup" type="button">Choose profile</button></div>
-    <label class="settings-row">Routing profile
+    <div class="settings-row profile-setting"><span>Provider profile</span><strong id="activeProfile">None selected</strong><button id="setup" type="button">Choose profile</button></div>
+    <label class="settings-row profile-setting">Routing profile
       <select id="presets" aria-label="Routing profile"><option value="">Default routing profile</option></select>
     </label>
     <button class="settings-row settings-link" id="routerSettings" type="button" aria-haspopup="dialog" aria-controls="routerDialog" disabled>Router settings<span class="disclosure-arrow" aria-hidden="true"></span></button>
@@ -1364,7 +1378,7 @@
         </label>
         <label><input type="radio" name="theme" value="system">
           <span class="theme-preview" data-theme="system" aria-hidden="true"><span class="preview-sidebar"></span><span class="preview-chat"></span></span>
-          <span class="theme-caption">System</span>
+          <span class="theme-caption"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="11" rx="1.5"/><path d="M10 14v3m-4 0h8"/></svg>System</span>
         </label>
       </div>
     </fieldset>

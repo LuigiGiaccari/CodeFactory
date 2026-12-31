@@ -53,6 +53,7 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   assert.equal(await options.first().locator(".quick-open-action").count(),0);
   await input.press("ArrowUp");
   const target=page.locator("#quickOpenPreviewText .quick-line-target");
+  const queryTop=(await input.boundingBox()).y;
   await input.press("Alt+p");
   await target.filter({hasText:"Line 8000 in "+await options.first().getAttribute("data-path")}).waitFor();
   assert.match(await page.locator("#quickOpenPreviewStatus").textContent(),/^Line 8000 of 8100 · Loaded lines .* · Read only$/);
@@ -69,6 +70,10 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   await input.fill("examples/"+name+"#L42-L46");
   await target.filter({hasText:"Line 46 in examples/"+name}).waitFor();
   assert.equal(await target.count(),5);
+  assert.ok(Math.abs((await input.boundingBox()).y-queryTop)<2,"Preview keeps the search input in place");
+  assert.ok(await page.locator("#quickOpenPreviewPath").isHidden());
+  assert.equal(await page.locator("#quickOpenAttach").innerText(),"Add range");
+  assert.match(await page.locator("#quickOpenCopy").getAttribute("aria-label"),/^Copy range reference for lines 42–46$/);
   assert.equal(await options.first().locator("strong small").innerText(),"L42–46");
   await input.fill("examples/"+name+":50-61");
   await target.nth(11).waitFor();
@@ -121,8 +126,8 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   await options.first().locator("strong small[data-unavailable]").waitFor({state:"attached"});
   assert.ok(await options.first().locator("strong small").isHidden());
   assert.ok(await page.locator("#quickOpenFile").isHidden());
-  assert.equal(await page.locator("#quickOpenLast").innerText(),"Go to line 8100");
-  assert.match(await page.locator(".quick-open-action").innerText(),/Open file/);
+  assert.equal(await page.locator("#quickOpenLast").innerText(),"Go to last line (8100)");
+  assert.match(await page.locator(".quick-open-action").innerText(),/Open without jump/);
   assert.equal(await input.inputValue(),"examples/"+name+":9000");
   await page.locator("#quickOpenLast").click();
   await target.filter({hasText:"Line 8100 in examples/"+name}).waitFor();
@@ -218,7 +223,7 @@ module.exports = async function verifyQuickOpen(page,workspace,app) {
   console.log("Quick Open distinguished duplicate names and attached the selected source at the requested line.");
   await page.locator('#filesPlacement input[value="both"]').evaluate(radio => radio.click());
   await page.locator("#sideFiles").click();
-  await page.getByRole("button",{name:"Find in files",exact:true}).click();
+  await page.getByRole("button",{name:"Search text",exact:true}).click();
   const search = page.locator("#fileTextInput"), matches = page.locator("#fileTextResults button");
   const query = "Line 8000 in";
   await search.fill(query);

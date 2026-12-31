@@ -20,6 +20,8 @@ module.exports = async function verifyWorkbench(app, page) {
     return buttons.indexOf("usageFromWritingTools")<buttons.indexOf("sideLabel") &&
       menu.querySelector("#customizations use").getAttribute("href")!==menu.querySelector(".detail-option use").getAttribute("href");
   }),"Writing destinations precede settings and use distinct icons");
+  assert.equal(await page.locator("#responseHeading").evaluate(node=>getComputedStyle(node,"::after").content),"none");
+  assert.equal(await page.locator("#attachMenu > small:last-child kbd").textContent(),"Ctrl+V");
   await cost.filter({hasText:/Est\. < \$0[.,]001 \/ \$5/}).waitFor();
   assert.match(await cost.getAttribute("aria-description"),/USD 0[.,]000632 estimated/);
   assert.match(await cost.getAttribute("title"),/USD 0[.,]000632 estimated/);
@@ -139,6 +141,18 @@ module.exports = async function verifyWorkbench(app, page) {
       }).map(row=>row.id || row.htmlFor));
       assert.deepEqual(badRows,[],menu+" should have consistent icons and readable labels at "+width);
       assert.equal(await page.locator(menu+" #cost").count(),0);
+      if (menu==="#toolsMenu" && width===1280) {
+        const picker=page.locator("#toolSectionPicker");
+        assert.ok(await picker.isHidden(),"No section picker when every command fits");
+        await page.locator(menu).evaluate(el=>el.style.maxHeight="190px");
+        try {
+          await picker.selectOption("conversationToolsHeading");
+          await page.waitForFunction(()=>document.getElementById("toolSections").scrollTop>0);
+          assert.equal(await picker.inputValue(),"conversationToolsHeading");
+          await page.locator("#toolSections").evaluate(el=>el.scrollTop=0);
+          await page.waitForFunction(()=>document.getElementById("toolSectionPicker").value==="workspaceToolsHeading");
+        } finally { await page.locator(menu).evaluate(el=>el.style.removeProperty("max-height")); }
+      }
       await page.keyboard.press("Escape");
       assert.equal(await page.locator(menu).isVisible(), false);
     }
@@ -200,13 +214,13 @@ module.exports = async function verifyWorkbench(app, page) {
   assert.deepEqual(await picker.locator(".tab-choice-number").allTextContents(),["Tab 1","Tab 2","Tab 3","Tab 4"]);
   assert.equal(await picker.locator(".tab-choice-row strong").evaluateAll(nodes=>
     new Set(nodes.map(name=>name.getBoundingClientRect().left)).size),1);
-  const searchTop=(await page.locator("#tabQuery").boundingBox()).y;
+  const searchBox=await page.locator("#tabQuery").boundingBox();
   const searchDrafts=page.locator("#findTabDrafts");
   assert.ok(await searchDrafts.isHidden());
   await page.locator("#tabQuery").fill("refunds");
   assert.ok(await searchDrafts.isVisible());
   assert.match(await searchDrafts.getAttribute("title"),/refunds/);
-  assert.equal((await page.locator("#tabQuery").boundingBox()).y,searchTop);
+  assert.deepEqual(await page.locator("#tabQuery").boundingBox(),searchBox);
   assert.match(await picker.locator("mark").first().textContent(),/refunds/i);
   assert.equal(await picker.locator(".review-marker").count(),1);
   assert.equal(await page.locator("#tabFolderShort").textContent(),"East/Harbor");

@@ -7,6 +7,9 @@ test("short sidebar names agree with tabs and stay distinct across similar chats
   const titles=["Review the east pier instrument inventory","Review the west pier instrument inventory","Verify pier maintenance records"];
   assert.deepEqual([...sidebarCaptions(titles).values()],["East pier","West pier","Maintenance"]);
   assert.equal(sidebarCaptions(["Review the east pier","East pier"]).size,0);
+  assert.deepEqual([...sidebarCaptions(["Prepare the September report","Calibrate the tide gauges"]).values()],
+    ["September report","Tide gauges"]);
+  assert.equal(sidebarCaptions(["Prepare the September report","September report"]).size,0);
 });
 
 test("narrow libraries distinguish the suffix of longer requests",()=>{

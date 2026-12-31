@@ -100,6 +100,16 @@ module.exports = async function workspaceSchedules(executablePath) {
     const pick=manager.locator(".schedule-pick input").first();
     assert.ok((await pick.getAttribute("aria-label")).includes(await pick.locator("../..").locator("time").getAttribute("title")));
     const overdueTitle=await first.locator("time").getAttribute("title");
+    assert.ok(await first.locator("time.overdue .agenda-seconds").first().isVisible());
+    assert.ok(await first.locator("time.overdue .agenda-elapsed").isVisible());
+    const allVisible=manager.locator("#pickVisibleSchedules");
+    assert.ok(await manager.locator("#openScheduleHint").isHidden());
+    await allVisible.check();
+    assert.ok(await pick.isChecked());
+    assert.ok(await manager.locator("#openScheduleHint").isVisible());
+    await allVisible.uncheck();
+    assert.ok(!(await pick.isChecked()));
+    assert.ok(await manager.locator("#openScheduleHint").isHidden());
     assert.ok(await first.locator('.agenda-delivery [data-action="run"] + [data-action="open"]').isVisible());
     const effect=await first.locator('[data-action="run"]').getAttribute("aria-description");
     assert.match(effect,/Skips other missed runs/);
@@ -127,7 +137,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     const query=manager.locator("#workspaceScheduleQuery"), readiness=manager.locator("#workspaceScheduleReadiness");
     assert.equal(await query.getAttribute("placeholder"),"Search follow-ups");
     await query.focus();
-    await manager.locator("#agendaQueryHelp").filter({hasText:"08:30"}).waitFor();
+    assert.ok(await manager.locator("#agendaQueryHelp").isHidden());
+    assert.ok(await manager.locator("#scheduleOccurrence").isHidden());
     const beforeBlur=await first.boundingBox();
     await query.blur();
     assert.equal((await first.boundingBox()).y,beforeBlur.y,"Dismissing the hint must not move the target row");
@@ -138,7 +149,11 @@ module.exports = async function workspaceSchedules(executablePath) {
     await query.fill("Build review "+clockAt(local.schedule.nextAt+45*60000));
     assert.equal(await rows.count(),0);
     assert.ok(await manager.locator("#scheduleClearFilters").isVisible());
+    const filters=manager.locator("#scheduleFilters");
+    await filters.click();
+    await manager.locator("#agendaQueryHelp").filter({hasText:"08:30"}).waitFor();
     await manager.locator("#scheduleOccurrence").selectOption("any");
+    assert.match(await filters.innerText(),/Any upcoming run/);
     await first.getByRole("button",{name:/^Edit run 2 · /}).waitFor();
     await first.getByRole("button",{name:"Edit series",exact:true}).waitFor();
     assert.equal(await first.locator("time").getAttribute("datetime"),new Date(local.schedule.nextAt+45*60000).toISOString());
@@ -162,7 +177,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     await query.fill("delivery release");
     assert.equal(await rows.count(),1);
     assert.match(await first.innerText(),/Weekly release/);
-    const filters=manager.locator("#scheduleFilters");
+    await filters.click();
     assert.ok(await readiness.isHidden());
     await filters.click();
     await readiness.selectOption("ready");

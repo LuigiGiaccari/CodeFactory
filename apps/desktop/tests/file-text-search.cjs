@@ -152,6 +152,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   assert.equal(await page.locator("#fileTextSelectedLines .excerpt-chip:has(.excerpt-source + .excerpt-remove)").count(),3);
   assert.equal(await page.locator("#fileTextAdd").getAttribute("aria-keyshortcuts"),"Control+Enter");
   assert.equal(await page.locator("#fileTextHint").textContent(),"Ctrl+Enter to add");
+  await results.locator(".file-text-match button").first().focus();
   await page.locator("#fileTextPreview").click();
   const excerpts=page.locator("#fileTextExcerpts");
   await excerpts.waitFor();
@@ -225,6 +226,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await input.fill(alert);
   const alarms=results.locator('.file-text-match:has(button[data-path="alerts.txt"]) input');
   for (let i=0;i<5;i++) await alarms.nth(i).check();
+  await alarms.first().focus();
   await page.locator("#fileTextContext").selectOption("1");
   await page.locator("#fileTextPreview").click();
   await excerpts.locator("pre input").nth(2).uncheck();
@@ -320,7 +322,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.locator("#fileTextClearSelection").click();
   await input.fill("overflowTest");
   const checks=results.locator('.file-text-match:has(button[data-path="overflow.txt"]) input');
-  await results.locator("summary small").filter({hasText:"17 matches"}).waitFor();
+  await page.locator("#fileTextPosition").filter({hasText:"1 of 17"}).waitFor();
   assert.equal(await page.locator("#fileTextOpen").innerText(),"Open line 1 ↵");
   await input.press("ArrowDown");
   assert.equal(await page.locator("#fileTextHint").textContent(),"Space to select");
@@ -338,9 +340,16 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   for (let i=0;i<17;i++) await checks.nth(i).check();
   assert.match(await page.locator("#fileTextSelection").textContent(),/^17 selected/);
   assert.equal(await results.locator("input:checked").count(),17);
-  assert.match(await results.locator("summary small").first().innerText(),/17 selected/);
+  assert.ok(await results.locator("summary small").first().isHidden(),"Single-file totals are already in the position and selection rows");
   assert.ok(await page.locator("#fileTextColumns").isVisible());
   await page.locator("#fileTextContext").selectOption("0");
+  await checks.nth(16).focus();
+  await page.locator("#fileTextPreview").click();
+  await excerpts.locator(".excerpt-current-line").filter({hasText:"Line 33"}).waitFor();
+  assert.ok(await excerpts.getByRole("button",{name:"Next excerpts",exact:true}).isDisabled());
+  await page.locator("#fileTextPreview").click();
+  assert.equal(await results.locator("button:has(mark[data-target])").getAttribute("data-line"),"33");
+  await checks.first().focus();
   await page.locator("#fileTextPreview").click();
   await excerpts.locator("section").nth(15).waitFor();
   assert.equal(await excerpts.locator("strong").count(),1);
@@ -419,9 +428,8 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   const manyLine=results.locator("input").first();
   await manyLine.check();
   assert.ok(await page.locator("#fileTextOpen").isHidden());
-  const expanded=await page.locator("#fileTextDetails").getAttribute("aria-expanded")==="true";
   const compact=await page.evaluate(()=>matchMedia("(max-width:680px)").matches);
-  assert.equal(await page.locator("#fileTextPreview").innerText(),expanded || compact ? "Preview" : "Preview excerpts");
+  assert.equal(await page.locator("#fileTextPreview").innerText(),compact ? "Preview" : "Preview excerpts");
   await more.press("Enter");
   await page.locator("#fileTextStatus").filter({hasText:"Showing the first 100 occurrences."}).waitFor();
   assert.equal(await results.locator("button").count(),1);

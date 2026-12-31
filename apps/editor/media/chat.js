@@ -1040,7 +1040,6 @@ function customizationControls(by,post,estimateDraft,desktop) {
     kind=type;
     for (const [name,control] of Object.entries(kinds)) control.setAttribute("aria-pressed",String(name===type));
     rows.scrollTop=0;
-    by("resourceBulkName").textContent="All "+kind+"s";
     restoreFocus=undefined;
     if (loaded) render();
   };
@@ -1177,6 +1176,7 @@ function customizationControls(by,post,estimateDraft,desktop) {
   }
   function render() {
     const items=catalog.filter(item=>item.kind===kind);
+    by("resourceBulkName").textContent=desktop ? "Workspace" : "All "+kind+"s";
     const usable=items.filter(item=>!item.disabled), active=usable.filter(available);
     const total=active.reduce((sum,item)=>sum+item.tokens,0);
     const count=items.filter(item=>!item.missing).length;
@@ -1197,12 +1197,13 @@ function customizationControls(by,post,estimateDraft,desktop) {
         filter.value==="inactive" ? isSelected(item) && !available(item) : true));
     if (desktop) {
       const onDemand=kind==="skill" && shown.length>0 && shown.every(item=>item.onDemand && available(item));
-      by("resourcePolicy").textContent=onDemand ? "All on demand" : "In chat";
+      by("resourcePolicy").hidden=onDemand;
+      by("resourcePolicy").textContent="In chat";
+      if (onDemand) by("resourceCount").textContent+=filtered ? " · Shown on demand" : " · On demand";
       rows.classList.toggle("all-on-demand",onDemand);
       const limited=items.filter(item=>!item.instructions).length;
       if (field==="all" && limited) by("resourceCount").textContent+=" · "+limited+" metadata only";
       by("resourceClear").hidden=!filtered;
-      by("resourceBulkCount").textContent="All "+usable.length.toLocaleString();
       if (filtered) {
         const visible=shown.filter(item=>!item.disabled);
         by("resourceCount").textContent+=" · "+visible.length+" shown";

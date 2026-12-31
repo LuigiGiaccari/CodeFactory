@@ -91,7 +91,7 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
   path.ontoggle=()=>{
     if (path.open) list.children[selected]?.scrollIntoView({block:"nearest"});
   };
-  let entries = [], matches = [], groups = [], selected = 0, request = 0, loaded = false, highlight;
+  let entries = [], matches = [], groups = [], selected = 0, request = 0, loaded = false, highlight, shortNames;
   function nextOtherChat() {
     return matches[selected]?.row.currentWindow ? matches.findIndex(entry=>entry.kind==="chat" && !entry.row.currentWindow) : -1;
   }
@@ -149,6 +149,8 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
       if (groups[index].heading && (index || groups.slice(1).some(group=>group.heading)))
         item.dataset.group = groups[index].heading;
       appendSearchHighlights(title,entry.title,highlight);
+      if (!highlight && entry.kind==="chat" && shortNames.has(entry.title))
+        title.dataset.caption=shortNames.get(entry.title);
       detail.textContent = groups[index].caption;
       const body=document.createElement("div");
       body.append(exceptional ? sidebarStatusGlyph(state[0]) :
@@ -184,6 +186,7 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[]) {
       (!outcome.value || entry.outcome===outcome.value) && parts.every(part=>entry.search.includes(part))).sort((a,b)=>
       rank(a)-rank(b) || Number(b.kind==="project")-Number(a.kind==="project") ||
       (b.row.updatedAt || "").localeCompare(a.row.updatedAt || "") || a.title.localeCompare(b.title));
+    shortNames=sidebarCaptions(entries.filter(entry=>entry.kind==="chat").map(entry=>entry.title));
     groups=workspaceJumpGroups(matches);
     list.replaceChildren();
     list.scrollTop = 0;

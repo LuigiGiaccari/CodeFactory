@@ -145,7 +145,8 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     heading.textContent="Bookmarks";
     const hidden=selected.filter(p=>!visible(p));
     showSelected.disabled=!selected.length;
-    by("passagesSelected").textContent=selected.length+" selected"+(hidden.length ? " · "+hidden.length+" hidden by filter" : "");
+    showSelected.textContent="Preview selected ("+selected.length+")";
+    by("passagesSelected").textContent=hidden.length ? hidden.length+" hidden by filter" : "";
     only.hidden=!selected.length && !picked;
     only.textContent=picked ? "Back to filter" : "Show selected";
     clear.hidden=!hidden.length;
@@ -171,6 +172,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     by("passageSummary").textContent=(items.length===1 ? "Insert 1 selected passage" : "Insert "+items.length+" passages")+
       (hidden ? " · "+hidden+" outside filter “"+search.value+"”" : "");
     keep.hidden=!hidden || hidden===items.length;
+    sort.parentElement.hidden=sort.hidden && keep.hidden;
     keep.onclick=()=>{
       selected=selected.filter(visible);
       removalsInPreview.length=0;
@@ -426,7 +428,11 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       const li=jump.parentElement;
       if (!li || li.hasAttribute("data-expanded")) continue;
       const excerpt=jump.querySelector(".bookmark-excerpt");
-      li.querySelector(".bookmark-expand").hidden=excerpt.scrollHeight<=excerpt.clientHeight;
+      // Test at the full available width, including after a resize. A
+      // visible disclosure reserves space that can itself force wrapping.
+      const expand=li.querySelector(".bookmark-expand");
+      expand.hidden=true;
+      expand.hidden=excerpt.scrollHeight<=excerpt.clientHeight;
     }
   });
   function row(item,index,terms,extra,duplicates=[]) {
@@ -519,11 +525,12 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     const expand=action("","expand",()=>{
       const open=expand.getAttribute("aria-expanded")==="false";
       expand.setAttribute("aria-expanded",String(open));
-      expand.title=expand.textContent=open ? "Show less" : "Show text";
+      expand.title=expand.textContent=open ? "Show less" : "Show more";
       expand.setAttribute("aria-label",expand.title+" · "+source(item));
       li.toggleAttribute("data-expanded",open);
     });
-    expand.title=expand.textContent="Show text";
+    expand.hidden=true;
+    expand.title=expand.textContent="Show more";
     expand.setAttribute("aria-expanded","false");
     expand.setAttribute("aria-label",expand.title+" · "+source(item));
     measureExcerpts.observe(jump);
@@ -580,8 +587,10 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       }
       if (!items.length && !removals.has(key)) {
         const heading=document.createElement("strong");
-        heading.append(sidebarGlyph("icon-bookmark")," No bookmarks yet");
-        notice.append(heading,"Select text in a reply, right-click and choose Bookmark passage.");
+        heading.textContent="No bookmarks yet";
+        const command=document.createElement("b");
+        command.textContent="Bookmark passage";
+        notice.append(heading,"Select text in a reply, right-click and choose ",command,".");
       }
     } catch {
       notice.textContent="Could not read the bookmarks for this conversation.";

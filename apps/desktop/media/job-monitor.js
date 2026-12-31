@@ -232,7 +232,7 @@ function jobSummary(items) {
   const parts=["failed","running","interrupted","cancelled","succeeded"].filter(key=>counts.has(key))
     .map(key=>counts.get(key)+" "+(key==="succeeded"?"passed":key));
   const compact=counts.has("failed") && counts.has("running") ?
-    parts.slice(0,2).join(" · ") : batch.length+" jobs · "+parts[0];
+    parts.slice(0,2).join(" · ") : parts[0]+" · "+batch.length+" jobs";
   return {item,label:parts.join(" · "),compact};
 }
 

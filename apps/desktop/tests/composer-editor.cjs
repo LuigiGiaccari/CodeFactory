@@ -15,8 +15,14 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
   assert.equal(await page.locator("#starter > #suggestionRow").count(),1);
   assert.equal(await starters.locator("button svg[aria-hidden=true]").count(),3);
   assert.ok(await starters.locator("button").evaluateAll(buttons=>buttons.every(button=>
+    Math.abs(button.offsetWidth-buttons[0].offsetWidth)<=1 && button.offsetTop===buttons[0].offsetTop &&
     button.offsetHeight===buttons[0].offsetHeight && button.offsetHeight>=32 &&
     getComputedStyle(button).borderTopStyle==="solid" && getComputedStyle(button).whiteSpace==="nowrap")));
+  assert.ok(await starters.evaluate(node=>{
+    const composer=document.getElementById("composer").getBoundingClientRect();
+    return Math.abs(node.firstElementChild.getBoundingClientRect().left-composer.left)<1 &&
+      Math.abs(node.lastElementChild.getBoundingClientRect().right-composer.right)<1;
+  }),"The three actions span the editable draft");
   const countBefore=requests.length;
   for (const title of ["Explain project","Review changes","Find tests"]) {
     const button=starters.getByRole("button",{name:title,exact:true});
@@ -65,6 +71,14 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
   try {
     await prompt.fill(sample);
     await model.filter({hasText:"Auto · sample"}).waitFor();
+    for (const width of [580,600]) {
+      await resize([width,620]);
+      assert.ok(await model.evaluate(button=>{
+        const label=button.querySelector("#modelLabel"), arrow=button.querySelector(".disclosure-arrow");
+        return label.clientWidth>0 && label.scrollWidth<=label.clientWidth+1 &&
+          arrow.getBoundingClientRect().left-label.getBoundingClientRect().right>=4;
+      }),"The automatic model name stays readable at "+width);
+    }
     await resize([460,480]);
     const text="/model sample review "+"word ".repeat(35);
     await prompt.fill(text);
@@ -100,6 +114,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await expectedRow.getAttribute("data-model"),"sample");
     assert.equal(await expectedRow.locator(".model-choice").getAttribute("aria-pressed"),"false");
     assert.ok(await expectedRow.locator(".model-expected").isVisible());
+    assert.equal(await expectedRow.locator(".model-expected").innerText(),"Likely model");
     assert.ok(await page.locator("#expectedModel").isHidden());
     assert.equal(await page.locator("#modelAutomatic").getAttribute("aria-pressed"),"true");
     await choose("quick-edit");
@@ -163,6 +178,17 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.match(await sampleInput.getAttribute("placeholder"),/^e\.g\./);
     await sampleInput.fill("0");
     assert.match(await page.locator("#sampleStatus").innerText(),/Enter the sample reply length/);
+    const sampleHeading=page.locator("#modelSampleHeading");
+    assert.equal(await sampleHeading.innerText(),"Sample cost");
+    await sampleHeading.click();
+    await sampleHeading.filter({hasText:"Sample cost · Incomplete"}).waitFor();
+    await sampleHeading.click();
+    await page.locator("#sampleOutput").fill("1300");
+    await sampleHeading.click();
+    await sampleHeading.filter({hasText:"Sample cost · 0 in · "+(1300).toLocaleString()+" out"}).waitFor();
+    await page.locator(".model-calculator #resetSample").click();
+    assert.equal(await sampleInput.inputValue(),"");
+    await sampleHeading.click();
     await sampleInput.fill("");
     await page.locator("#modelSampleHeading").click();
     await page.locator("#modelLimitHeading").click();
@@ -187,7 +213,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await choice.focus();
     assert.match(await page.locator("#modelDraftEstimate").innerText(),/This draft · ~.+ tokens/);
     await page.getByRole("button",{name:"Clear filters",exact:true}).click();
-    await page.locator('[data-model="sample"] .model-limit').filter({hasText:"? Unknown"}).waitFor();
+    await page.locator('[data-model="sample"] .model-limit').filter({hasText:"Limit unknown"}).waitFor();
     assert.ok(await page.locator("#modelDraftEstimate").evaluate(node=>node.getBoundingClientRect().bottom<=document.querySelector("#modelColumns").getBoundingClientRect().top));
     await page.locator('[data-model="unpriced"] .model-fit').filter({hasText:"Draft too large"}).waitFor();
     const priced = page.locator('[data-model="sample"] .model-choice');

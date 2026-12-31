@@ -135,7 +135,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await page.locator("#projectDiffFindToggle").click();
     await page.locator('#diffFindOptions[aria-expanded=false]').click();
     await findScope.selectOption("added");
-    assert.equal(await page.locator("#diffFindOptions").innerText(),"Added");
+    assert.match(await page.locator("#diffFindOptions").innerText(),/^(Current file|File) · Added$/);
     await find.fill("west");
     await hits.getByText("1 of 1",{exact:true}).waitFor();
     await page.locator("#projectDiffReview button.diff-new-line").first().click();
@@ -214,7 +214,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.ok(await find.isHidden());
     const skip=page.locator("#diffNextUnreviewed");
     assert.equal(await skip.innerText(),"Skip");
-    assert.equal(await page.locator("#diffWrap").innerText(),"↩ First entry");
+    assert.equal(await page.locator("#diffNextDestination").innerText(),"↩ Next · Untracked east/guide.md");
     assert.match(await skip.getAttribute("title"),/east\/guide.md/);
     for (const path of ["east/guide.md","west/guide.md"]) {
       await skip.press("Enter");

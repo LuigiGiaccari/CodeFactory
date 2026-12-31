@@ -187,9 +187,10 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await marks.nth(1).waitFor();
   const keys=page.locator(".reader-key:visible");
   assert.deepEqual(await keys.evaluateAll(rows=>rows.map(row=>row.dataset.kind)),["staged","unstaged"]);
-  assert.match(await keys.first().textContent(),/^1 staged edit↑/);
-  assert.match(await keys.last().textContent(),/^1 unstaged edit↑/);
-  await keys.last().getByRole("button",{name:"Next unstaged change in loaded lines"}).click();
+  assert.deepEqual(await keys.allTextContents(),["Staged · L1","Unstaged · L1"]);
+  assert.equal(await keys.getByRole("button").count(),2);
+  assert.ok(await page.locator("#readerOverview").isHidden());
+  await keys.last().getByRole("button",{name:/^Jump to Unstaged/}).click();
   assert.equal(await page.evaluate(()=>document.activeElement.dataset.kind),"unstaged");
   assert.ok(await marks.evaluateAll(nodes=>{
     const staged=nodes.find(node=>node.dataset.kind==="staged");
@@ -200,7 +201,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.locator("#sideSelectionCount").filter({hasText:"Line 1 selected"}).waitFor();
   for (const [kind,text] of [["staged","index version"],["unstaged","working version"]]) {
     await changedRow.click({button:"right"});
-    const action=page.getByRole("menuitem",{name:kind==="staged" ? "Staged diff" : "Unstaged diff",exact:true});
+    const action=page.getByRole("menuitem",{name:kind==="staged" ? "View staged diff" : "View unstaged diff",exact:true});
     assert.equal(await action.locator("svg use").getAttribute("href"),kind==="staged" ? "#cf-icon-staged" : "#cf-icon-rename");
     await action.click();
     if (kind==="staged") {

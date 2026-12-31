@@ -32,7 +32,7 @@ function compactTabTitles(titles,prefixes) {
   const reserved=new Set(titles.map(title=>title.slice(prefixes.get(title).length).toLowerCase()));
   for (const title of titles) {
     if (prefixes.get(title)) continue;
-    const subject=title.replace(/^(?:review|verify|check|inspect|investigate|explain|fix|update|find|audit|test)\s+(?:(?:the|an?)\s+)?/iu,"");
+    const subject=title.replace(/^(?:review|verify|check|inspect|investigate|explain|fix|update|find|audit|test|prepare|calibrate)\s+(?:(?:the|an?)\s+)?/iu,"");
     if (!subject || subject===title) continue;
     const words=subject.split(/\s+/);
     // Never splice a long sentence or drop a negation from a request.
@@ -82,7 +82,7 @@ function sidebarCaptions(titles) {
   for (const [title,options] of tabCaptionOptions(titles,compact)) {
     const pair=options.find(option=>option.split(" ").length===2);
     const distinctive=options.find(option=>!option.includes(" "));
-    const label=pair && pair.length<=14 ? pair : distinctive || pair;
+    const label=pair && (pair.length<=14 || pair.length<=16 && title.toLowerCase().endsWith(pair.toLowerCase())) ? pair : distinctive || pair || options[0];
     if (label && label.length<title.length) result.set(title,label);
   }
   // A long request often starts with a generic action. Keep its distinguishing
@@ -144,6 +144,7 @@ function titlePieces(text) {
 }
 
 function setConversationTitle(label,title,prefix="",caption) {
+  label.toggleAttribute("data-long-caption",!!caption && caption.length>12 && caption.includes(" "));
   if (caption) label.dataset.caption=caption;
   else delete label.dataset.caption;
   if (label.textContent===title && (label.querySelector(".side-title-prefix")?.textContent || "")===prefix &&
@@ -944,7 +945,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
   activityFilter.onchange = () => {
     renderAttention(snapshot);
     onSnapshot();
-    hierarchy.scrollTop = 0;
+    hierarchy.scrollTop = queue.scrollTop = 0;
   };
   for (const [id,selection] of [["reviewRemaining","all"],["reviewCommands","commands"]]) {
     by(id).onclick=()=>{
@@ -2068,10 +2069,32 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     };
   }
   let reviewSelection;
-  const actions=by("sideAttentionReview").querySelector(".attention-controls");
-  new ResizeObserver(()=>{
-    by("sideHierarchy").style.setProperty("--review-actions-height",actions.offsetHeight+"px");
-  }).observe(actions);
+  const queue=by("reviewQueue");
+  // Keep the entire current row clear of the controls. Snap to whole rows
+  // only on entry or a layout change, never while the user is scrolling.
+  function revealReview() {
+    if (filter!=="review" || !queue.clientHeight) return;
+    const active=attentionList.contains(document.activeElement) && document.activeElement.closest("li");
+    const current=active || attentionList.querySelector('[aria-current=true]')?.closest("li");
+    if (!current) return;
+    const bounds=queue.getBoundingClientRect();
+    const bottom=current.getBoundingClientRect().bottom;
+    const group=current.parentElement.previousElementSibling;
+    const start=bottom-group.getBoundingClientRect().top<=bounds.height-6 ? group : current;
+    // Near the end there may be too little content below to put the group
+    // at the top. Back up to the nearest complete row that still fits.
+    const top=bounds.top-queue.scrollTop;
+    const limit=top+Math.max(0,queue.scrollHeight-queue.clientHeight);
+    let y=Math.min(start.getBoundingClientRect().top-3,limit);
+    const first=[...attentionList.querySelectorAll("li")].find(row=>{
+      const rect=row.getBoundingClientRect();
+      return rect.top<y && rect.bottom>y;
+    });
+    if (first && bottom-first.getBoundingClientRect().top<=bounds.height) y=first.getBoundingClientRect().top;
+    queue.scrollTop=Math.max(0,Math.floor(y-top));
+    if (queue.scrollHeight<=queue.clientHeight) current.scrollIntoView({block:"nearest"});
+  }
+  new ResizeObserver(()=>requestAnimationFrame(revealReview)).observe(queue);
   function setReviewNext(rows,selection) {
     // Review only saved outcomes, in the same order as the filtered list.
     // Running chats, approvals and questions have their own navigation.
@@ -2110,7 +2133,9 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     subject.hidden=current<0;
     subject.querySelector("strong").textContent=subject.title=current<0 ? "" : rows[current].title || "New conversation";
     const count=current>=0 && rows[current].commandFailed;
-    by("reviewFailures").textContent=count ? count+(count===1 ? " command failed" : " commands failed") : "";
+    const failures=by("reviewFailures");
+    failures.replaceChildren();
+    if (count) failures.append(sidebarGlyph("icon-command-error"),count+(count===1 ? " command failed" : " commands failed"));
     reviewNext.onclick=null;
     compactNext.removeAttribute("title");
     reviewNext.removeAttribute("aria-description");
@@ -2324,7 +2349,12 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
         marker.className="review-next-label";
         heading.append(marker);
       }
-      heading.append(name,sidebarStatusGlyph(conversationStatus(row,false)[0]));
+      heading.prepend(name);
+      const outcome=sidebarStatusGlyph(conversationStatus(row,false)[0]);
+      if (row.commandFailed && kind(row)==="complete") {
+        open.setAttribute("aria-description","Reply complete · "+open.getAttribute("aria-description"));
+      }
+      heading.append(outcome);
       if (draft) heading.append(sidebarStatusGlyph("draft"));
       open.append(heading);
       if (skippedReviews.has(skipKey(row))) {
@@ -2388,7 +2418,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
           evidence.className="command-failure";
           evidence.type="button";
           evidence.title="Preview the failed command and output";
-          evidence.append(sidebarGlyph("icon-terminal"),row.commandFailed===1 ? "1 command failed" : row.commandFailed+" commands failed");
+          evidence.append(sidebarGlyph("icon-command-error"),row.commandFailed===1 ? "1 command failed" : row.commandFailed+" commands failed");
           evidence.onclick=()=>void previewResult(row,true);
           item.append(evidence);
         }
@@ -2430,17 +2460,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
     attentionList.replaceChildren(fragment);
     const reviewItem=attentionList.querySelector('[aria-current=true]')?.closest("li");
     if (reviewItem && !focusKey && (previousCurrent!==reviewItem.dataset.key || reviewSelection!==selection)) {
-      requestAnimationFrame(()=>{
-        // A refresh can replace the rows before layout. Resolve the current
-        // item again, and leave subsequent manual scrolling alone.
-        const current=attentionList.querySelector('[aria-current=true]')?.closest("li");
-        if (!current || hierarchy.hidden || filter!=="review" || attentionList.contains(document.activeElement)) return;
-        const area=hierarchy.getBoundingClientRect();
-        const group=current.parentElement.previousElementSibling;
-        const available=area.height-actions.offsetHeight-6;
-        const start=current.getBoundingClientRect().bottom-group.getBoundingClientRect().top<=available ? group : current;
-        hierarchy.scrollTop+=Math.floor(start.getBoundingClientRect().top-area.top-actions.offsetHeight-4);
-      });
+      requestAnimationFrame(revealReview);
     }
     reviewSelection=selection;
     if (focusKey) {
@@ -2605,6 +2625,7 @@ function createConversationHierarchy(by,api,projectActions,actionsButton,onSnaps
       const total=includeSections ? matchingRows({reviewGroup:true,projectId:id,includeSections},false).length : pending;
       const reviewLabel=total+" to review"+(includeSections ? " in sections" : "");
       review.hidden=!total;
+      group.toggleAttribute("data-all-pending",pending>0 && pending===rows.length);
       const summary=counts.map(([kind,count])=>count+" "+kind).concat(total ? [reviewLabel] : []).join(" · ");
       if (summary!==activity.dataset.summary) {
         activity.dataset.summary=summary;

@@ -110,7 +110,7 @@ exports.verify=async ({app,page,workspace,openReview,send,waitIdle})=>{
     });
     try {
       await page.waitForFunction(()=>innerWidth===500 && innerHeight===540);
-      assert.equal(await toggle.innerText(),"2 jobs · 1 failed");
+      assert.equal(await toggle.innerText(),"1 failed · 2 jobs");
       assert.ok((await page.locator("body > header").boundingBox()).height<80);
       await toggle.press("Enter");
       await panel.locator("#jobMonitorOutput").filter({hasText:"Finished first"}).waitFor();

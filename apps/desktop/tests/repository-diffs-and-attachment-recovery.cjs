@@ -94,7 +94,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
       return commands.querySelector('[data-command="location"]').getBoundingClientRect().top;
     });
     await action("View untracked file diff").waitFor();
-    assert.ok(await action("Add to chat").evaluate(row=>row===document.activeElement));
+    assert.ok(await action("Add file to draft").evaluate(row=>row===document.activeElement));
     assert.equal((await action("Location").boundingBox()).y,locationTop);
     await page.keyboard.press("Escape");
     await item.press("Shift+F10");
@@ -108,7 +108,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     }),"The compact file menu stays inside the pane and clear of the filename");
     assert.equal(await menu.getByRole("menuitem").nth(1).textContent(),"View untracked file diff");
     assert.ok(await item.evaluate(row=>row.classList.contains("tree-target")));
-    assert.ok(await action("Add to chat").evaluate(row=>row===document.activeElement));
+    assert.ok(await action("Add file to draft").evaluate(row=>row===document.activeElement));
     assert.ok(await action("Paste…").isDisabled());
     assert.equal(await action("Paste…").locator("kbd").count(),0);
     assert.ok(await action("Copy").locator("kbd").evaluate(key=>{
@@ -233,7 +233,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await tree.selectOption(secondary);
     await page.locator('#sideTree [data-path="count.txt"][data-change="New"]').waitFor();
     await item.click({button:"right"});
-    await action("Add to chat").waitFor();
+    await action("Add file to draft").waitFor();
     assert.equal(await menu.getByRole("menuitem").count(),4);
     await paths.click();
     assert.ok(await action("Copy full path").isVisible());
@@ -322,6 +322,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.locator("#closeProjectTool").click();
     const diffAttachment=page.getByRole("button",{name:/^Preview Diff .*Shore\/old-count\.txt.*staged/});
     assert.equal(await diffAttachment.locator(".attachment-name").textContent(),"old-count.txt · Removed line 1 · Staged");
+    assert.equal(await diffAttachment.locator(".attachment-patch").textContent()," · Removed line 1 · Staged");
     await diffAttachment.click();
     await page.locator("#attachmentText").filter({hasText:"-retired reading"}).waitFor();
     assert.match(await page.locator("#attachmentText").textContent(),/Shore\/old-count\.txt \(staged\)\n@@ -1 \+0,0 @@\n-retired reading$/);
@@ -353,6 +354,8 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.equal(ranges.length,2);
     assert.notEqual(ranges[0],ranges[1]);
     const position=page.locator("#diffHunkPosition");
+    assert.equal(await page.locator("#projectDiffReview .diff-legend").count(),1);
+    assert.equal(await page.locator("#projectDiffReview .diff-columns > span").count(),0);
     const jumpQuery=page.locator("#diffJumpQuery"), choices=page.locator("#diffJumpResults button");
     await position.click();
     assert.equal(await choices.count(),2);
@@ -379,6 +382,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.locator("#projectDiffQuery").fill("tide at the");
     await page.locator("#projectDiffMatchCount").filter({hasText:"1 of 2"}).waitFor();
     await page.locator("#projectDiffPatch").press("Alt+j");
+    assert.equal(await page.locator("#diffJumpReuse").innerText(),"Use “tide at the”");
     await page.locator("#diffJumpReuse").click();
     assert.equal(await jumpQuery.inputValue(),"tide at the");
     await choices.last().click();

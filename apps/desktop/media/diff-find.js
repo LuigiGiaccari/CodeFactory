@@ -36,7 +36,8 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     CSS.highlights.set("diff-current",current);
     const hit=range.getBoundingClientRect(), view=patch.getBoundingClientRect();
     const header = group.block.closest(".diff-section")?.firstElementChild;
-    const inset = pane.hasAttribute("data-split") && header ? header.offsetHeight : 0;
+    const legend=header && review.querySelector(".diff-legend");
+    const inset=(legend?.offsetHeight || 0)+(pane.hasAttribute("data-split") && header ? header.offsetHeight : 0);
     if (hit.top<view.top+inset || hit.bottom>view.bottom)
       patch.scrollTop+=hit.top-view.top-inset-(patch.clientHeight-inset-hit.height)/2;
     if (hit.left<view.left || hit.right>view.right)
@@ -226,11 +227,14 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
   }
   const options=by("diffFindOptions");
   function describeScope() {
-    const active=[];
-    if (searchRange.value!=="current") active.push(searchRange.selectedOptions[0].text);
-    if (scope.value!=="all") active.push(scope.selectedOptions[0].text);
-    options.textContent=active.join(" · ") || "Scope";
-    options.title=searchRange.selectedOptions[0].text+" · "+scope.selectedOptions[0].text;
+    const range=searchRange.selectedOptions[0].text, side=scope.selectedOptions[0].text;
+    const full=document.createElement("span"), short=document.createElement("span");
+    full.textContent=[range,scope.value==="all" ? "Both sides" : side].join(" · ");
+    short.textContent=[{current:"File",requested:"Lines",all:"All files"}[searchRange.value],
+      {all:"Both",changes:"Changes",added:"Added",removed:"Removed"}[scope.value]].join(" · ");
+    options.replaceChildren(full,short);
+    options.title=range+" · "+side;
+    options.setAttribute("aria-label","Scope · "+options.title);
   }
   options.onclick=()=>{
     options.setAttribute("aria-expanded",String(options.getAttribute("aria-expanded")!=="true"));

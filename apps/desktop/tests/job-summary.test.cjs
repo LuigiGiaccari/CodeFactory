@@ -51,7 +51,7 @@ test("a successful sibling cannot hide the failed job or an active worker",()=>{
   const finished=jobSummary([passed,failed,passed,oldFailure]);
   assert.equal(finished.item,failed);
   assert.equal(finished.label,"1 failed · 2 passed");
-  assert.equal(finished.compact,"3 jobs · 1 failed");
+  assert.equal(finished.compact,"1 failed · 3 jobs");
   const mixed=jobSummary([passed,failed,worker]);
   assert.equal(mixed.item,failed);
   assert.equal(mixed.compact,"1 failed · 1 running");

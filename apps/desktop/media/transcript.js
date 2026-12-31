@@ -196,12 +196,16 @@ function createDesktopTranscript(chat, openRestart) {
     let chosen=selectedColumns();
     const copyFields=indices=>write(indices.map(i=>
       (headers[i].textContent || "Column "+(i+1))+": "+(rows[position].cells[i]?.textContent || "")).join("\n"));
-    const record=action("Copy row",()=>copyFields(headers.map(h=>h.cellIndex)));
+    const record=action("Copy all "+headers.length,()=>copyFields(headers.map(h=>h.cellIndex)));
     record.title="Copy full record ("+headers.length+" fields)";
     record.setAttribute("aria-label",record.title);
     const part=action("",()=>copyFields(chosen));
     const source=action("",()=>details.close("source"));
-    source.title="Clear search and restore source order at this row";
+    source.classList.add("record-source");
+    const sourceLabel=element("span");
+    source.append(sidebarGlyph("icon-back"),sourceLabel);
+    const sourceHint=element("small","source-order-note","Going to source clears search and restores the original order. Use Back to filtered table to return.");
+    sourceHint.hidden=!grid.closest("dialog").querySelector('.table-search:not([hidden]),th[aria-sort]:not([aria-sort="none"])');
     const selectedOnly=action("Selected fields only",()=>{
       selectedOnly.setAttribute("aria-pressed",String(selectedOnly.getAttribute("aria-pressed")!=="true"));
       show(position);
@@ -254,7 +258,7 @@ function createDesktopTranscript(chat, openRestart) {
     close.classList.add("record-close");
     const fieldCopy=clipboardFeedback();
     fieldCopy.feedback.classList.add("record-field-status");
-    nav.append(previous,heading,next,source,pin,record,close,scope,picked,allFields,differences,fullDiff,selectedOnly,part,feedback,fieldCopy.feedback);
+    nav.append(previous,heading,next,source,pin,part,record,close,scope,picked,allFields,differences,fullDiff,selectedOnly,feedback,fieldCopy.feedback,sourceHint);
     heading.setAttribute("role","status");
     const cue=element("span","table-match-cue");
     nav.append(cue);
@@ -262,7 +266,8 @@ function createDesktopTranscript(chat, openRestart) {
       position=i;
       highlight(rows[i]);
       chosen=selectedColumns();
-      part.textContent="Copy selected fields ("+chosen.length+")";
+      part.textContent="Copy selected ("+chosen.length+")";
+      part.setAttribute("aria-label","Copy selected fields ("+chosen.length+")");
       part.title=chosen.map(i=>headers[i].textContent).join(", ");
       part.hidden=chosen.length===headers.length;
       part.disabled=!chosen.length;
@@ -275,8 +280,7 @@ function createDesktopTranscript(chat, openRestart) {
         if (key) heading.textContent+=" · "+(headers[0].textContent || "Column 1")+" "+key.slice(0,48)+(key.length>48 ? "…" : "");
       }
       const sourceNumber=Number(rows[i].dataset.sourceRow ?? rows[i].sectionRowIndex)+1;
-      source.textContent="Source "+sourceNumber;
-      source.setAttribute("aria-label","Source row "+sourceNumber);
+      sourceLabel.textContent="Go to source row "+sourceNumber;
       previous.disabled=i===0;
       next.disabled=i===rows.length-1;
       fields.replaceChildren();
@@ -568,6 +572,28 @@ function createDesktopTranscript(chat, openRestart) {
     for (const action of [resetView,read]) action.addEventListener("click",()=>{
       if (menu.matches(":popover-open")) menu.hidePopover();
     },{capture:true});
+    // The popover takes focus away from the table. Mark exactly which
+    // visible row Enter would open, including after filtering or sorting.
+    let menuRow, previousLabel;
+    menu.addEventListener("beforetoggle",event=>{
+      if (event.newState==="open") {
+        const rows=Array.from(grid.tBodies[0].rows).filter(row=>!row.hidden);
+        menuRow=rows.includes(activeRow) ? activeRow : rows[0];
+        if (!menuRow) return;
+        previousLabel=read.textContent;
+        menuRow.dataset.readTarget="";
+        read.setAttribute("aria-label",read.textContent="Read row "+(rows.indexOf(menuRow)+1));
+      } else if (menuRow) {
+        const row=menuRow;
+        menuRow=undefined;
+        row.removeAttribute("data-read-target");
+        read.setAttribute("aria-label",read.textContent=previousLabel);
+        requestAnimationFrame(()=>{
+          if (dialog.open && !row.hidden && document.activeElement===more && !menu.matches(":popover-open"))
+            returnTo(row,false);
+        });
+      }
+    });
     menu.append(element("small",null,"↑ ↓ Select row · Enter to read"));
     navigation.append(more,menu);
     arrangeActions();
@@ -860,6 +886,23 @@ function createDesktopTranscript(chat, openRestart) {
     const columns = grid.rows[0].cells;
     for (const index of tableGroupStarts(Array.from(columns,cell=>cell.textContent)))
       columns[index].dataset.columnGroup="";
+    // Preserve the exact header text for copy, search and sorting. Only
+    // consecutive, explicitly paired UTC and local columns share a label.
+    const zonePairs=[];
+    for (let i=1;i<columns.length-1;i++) {
+      const first=columns[i], second=columns[i+1];
+      if (first.childElementCount || second.childElementCount) continue;
+      const pair=/^(Start|End) \(UTC\)$/i.exec(first.textContent);
+      if (!pair || second.textContent.toLowerCase()!==pair[1].toLowerCase()+" (local)") continue;
+      zonePairs.push([first,second]);
+      for (const cell of [first,second]) {
+        const title=cell.textContent;
+        cell.dataset.zoneGroup=pair[1];
+        cell.replaceChildren(element("span","zone-context",title.slice(0,pair[1].length+2)),
+          element("span","zone-name",title.slice(pair[1].length+2,-1)),element("span","zone-context",")"));
+      }
+      i++;
+    }
     const range = element("span","table-range");
     const pinned=columns[0].textContent.trim().replace(/\s+/g," ") || "Column 1";
     const pin=sidebarGlyph("icon-pin");
@@ -937,11 +980,14 @@ function createDesktopTranscript(chat, openRestart) {
       pin.style.display=left ? "" : "none";
       steps[0].setAttribute("aria-disabled",String(!left));
       steps[1].setAttribute("aria-disabled",String(!right));
+      // Repeat the group above Local if UTC has scrolled behind the key.
+      const start = columns[0].getBoundingClientRect().right;
+      for (const [first,second] of zonePairs)
+        second.toggleAttribute("data-shared-zone",!left || first.getBoundingClientRect().left>=start-1);
       if (!left && !right) {
         grid.style.removeProperty("clip-path");
         return;
       }
-      const start = columns[0].getBoundingClientRect().right;
       let first, last;
       for (let i=1;i<columns.length;i++) {
         const bounds=columns[i].getBoundingClientRect();
@@ -1564,9 +1610,9 @@ function createDesktopTranscript(chat, openRestart) {
       action.textContent = "Refresh PR status";
     };
     const footer=element("footer","work-repository");
-    footer.append(refresh,remote);
-    if (links.childElementCount) group.append(links);
+    if (links.childElementCount) footer.append(links);
     else links.remove();
+    footer.append(refresh,remote);
     group.append(footer);
     return group;
   }
@@ -1625,6 +1671,7 @@ function createDesktopTranscript(chat, openRestart) {
       const heading=element(failed ? "section" : "h4","work-command");
       if (failed) {
         heading.dataset.failed="";
+        heading.dataset.executable=command.command.split(/[\\/]/).at(-1);
         heading.setAttribute("aria-label","Failed command");
         failures.push(heading);
       }
@@ -1679,7 +1726,7 @@ function createDesktopTranscript(chat, openRestart) {
         show.type="button";
         show.title="Raw output";
         show.setAttribute("aria-label",show.title);
-        show.append(element("span","work-raw-prefix","Raw "),element("span","","output"),sidebarGlyph("icon-chevron-down"));
+        show.append(sidebarGlyph("icon-terminal"),"Output");
         show.setAttribute("aria-expanded","false");
         show.onclick=()=>{
           raw.hidden=!raw.hidden;
@@ -1751,8 +1798,11 @@ function createDesktopTranscript(chat, openRestart) {
       if (failures.length===commands.length) count.classList.add("work-all-failed");
       const diagnostic=element("span","work-diagnostic",diagnostics[0]);
       const status=element("span","work-summary-status");
-      label.append(jump,diagnostic);
+      const executable=element("span","work-executable");
+      label.append(jump,executable,diagnostic);
       function showStatus() {
+        executable.textContent=target.dataset.executable;
+        executable.title=target.querySelector("code").textContent;
         const outcome=target.dataset.failureStatus;
         // A missing diagnostic already falls back to the exit label.
         // Keep only one copy in the heading as the selected failure changes.

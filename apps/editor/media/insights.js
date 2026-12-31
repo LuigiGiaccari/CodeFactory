@@ -1,3 +1,11 @@
+// A recorded input count need not have both cache counters. Relabel only a
+// fully accounted remainder so unexplained provider totals stay unclassified.
+function isInputRemainder(usage,mix) {
+  return mix?.unclassified>0 && !mix.inputReported && !mix.incompleteCalls &&
+    Number.isFinite(usage?.inputTokens) && Number.isFinite(usage?.outputTokens) &&
+    (usage.totalTokens==null || usage.totalTokens===usage.inputTokens+usage.outputTokens) &&
+    usage.inputTokens===(mix.read||0)+(mix.write||0)+mix.unclassified && usage.outputTokens===mix.output;
+}
 function conversationInsights(by,post,estimateDraft,desktop,appendFinding,drafts) {
   const dialog = by("insightsDialog"), detail = by("responseDetail");
   const format = number => Number.isFinite(number) ? number.toLocaleString() : "Unavailable";
@@ -29,6 +37,9 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding,drafts
     const mix = row?.tokenMix;
     const total = classes.reduce((sum,[key])=>sum+(mix?.[key] ?? 0),0);
     const labels = [];
+    const inputRemainder=desktop && isInputRemainder(row?.tokens,mix);
+    const inputLabel="Input · breakdown unavailable";
+    if (desktop) by("mixUnknownLabel").textContent=inputRemainder ? inputLabel : "Unclassified";
     for (const [key,id,label,counter] of classes) {
       const value = mix?.[key] || 0;
       const reported = key === "unclassified" || (key === "input" ? mix?.inputReported : row?.tokens?.[counter] != null);
@@ -36,11 +47,12 @@ function conversationInsights(by,post,estimateDraft,desktop,appendFinding,drafts
         format(value)+(total ? " ("+percent(value/total)+")" : "");
       by("mix"+id+"Bar").style.flexGrow = String(value);
       by("mix"+id+"Count").textContent = description;
-      if (key !== "unclassified" || value) labels.push(label+" "+description);
+      if (key !== "unclassified" || value) labels.push((key==="unclassified" && inputRemainder ? inputLabel : label)+" "+description);
     }
     by("mixUnknownLegend").hidden = !mix?.unclassified;
     const notes = [];
-    if (mix?.unclassified) notes.push("Unclassified tokens lack a complete provider breakdown.");
+    if (mix?.unclassified) notes.push(inputRemainder ? "Input is recorded without a full cache breakdown." :
+      "Unclassified tokens lack a complete provider breakdown.");
     if (mix?.incompleteCalls) notes.push("Incomplete token counts for "+calls(mix.incompleteCalls)+".");
     if (cost?.partialHistory) notes.push("Earlier calls have no usage data.");
     by("usageMixNote").textContent = notes.join(" ");
@@ -2312,6 +2324,7 @@ function inferenceHistory(by,desktop) {
         const cell=document.createElement(heading ? "strong" : "span");
         cell.textContent=text;
         if (desktop && heading && comparison.children.length===3) {
+          cell.textContent=showPercentage ? "Change vs pinned" : "Selected − pinned";
           const direction=document.createElement("small");
           direction.className="comparison-direction";
           direction.textContent=showPercentage ? "% vs #"+baseline.index : "#"+call.index+" − #"+baseline.index;
@@ -2516,10 +2529,11 @@ function inferenceHistory(by,desktop) {
   }
   function breakdown(usage,mix,includeUnclassified) {
     const values=[usage?.cachedInputTokens,usage?.cacheWriteTokens,mix?.inputReported ? mix.input : undefined,usage?.outputTokens];
+    const inputRemainder=desktop && includeUnclassified && isInputRemainder(usage,mix);
     if (includeUnclassified) values.push(mix?.unclassified);
     const reported=[], missing=[];
     for (const [i,value] of values.entries()) {
-      const label=groups[i][1];
+      const label=inputRemainder && groups[i][0]==="unclassified" ? "Input (breakdown unavailable)" : groups[i][1];
       if (Number.isFinite(value) || !desktop) reported.push(label+" "+number(value));
       else missing.push(label);
     }
@@ -2530,7 +2544,9 @@ function inferenceHistory(by,desktop) {
       const matches=Number.isFinite(total) && total===accounted;
       const notices=[];
       const included=matches && Number.isFinite(usage.inputTokens) && Number.isFinite(usage.outputTokens) && derived===total;
-      if (Number.isFinite(usage.inputTokens)) {
+      if (inputRemainder) {
+        if (mix.read || mix.write) notices.push("Input includes the cache counts shown");
+      } else if (Number.isFinite(usage.inputTokens)) {
         notices.push(included ? "Includes "+number(usage.inputTokens)+" recorded input tokens" :
           "Recorded input "+number(usage.inputTokens)+" · Separate provider count");
       } else if (mix?.unclassified) notices.push("Input count unavailable.");
@@ -2709,7 +2725,9 @@ function inferenceHistory(by,desktop) {
       fields.hidden=!call || !single.hidden || chart.dataset.layout==="rows";
       const label=call && ["Call "+call.index,call.kind].filter(Boolean).join(" · ");
       if (!fields.hidden) {
-        by("selectedInferenceHeading").textContent=label;
+        by("selectedInferenceHeading").textContent="Call "+call.index;
+        by("selectedInferenceType").textContent=call.kind ? "Type · "+call.kind : "";
+        by("selectedInferenceStatus").dataset.state=call.status || "";
         fillCallFields("selectedInference",call);
       }
       const details=by("inferenceDetails");
@@ -2772,7 +2790,8 @@ function inferenceHistory(by,desktop) {
     chart.setAttribute("aria-label",ranked ? "Calls by "+order.selectedOptions[0].textContent : "Inferences in chronological order");
     chart.dataset.layout=short ? "rows" : "chart";
     by("inferenceRowHead").hidden=!short;
-    by("inferenceHeading").textContent=ranked ? "Ranked calls" : short ? "Recorded calls" : "Tokens per inference";
+    by("inferenceHeading").textContent=ranked ? "Ranked calls" : short ? "Recorded calls" :
+      desktop ? "Tokens per call" : "Tokens per inference";
     const total=call=>groups.reduce((sum,[key])=>sum+(call.tokenMix?.[key] || 0),0);
     const peak=Math.max(0,...page.map(total));
     if (desktop) {
@@ -2807,6 +2826,7 @@ function inferenceHistory(by,desktop) {
           if (!value) continue;
           const segment=document.createElement("i");
           segment.className="mix-"+(key==="unclassified"?"unknown":key);
+          if (desktop && key==="unclassified" && isInputRemainder(call.usage,call.tokenMix)) segment.dataset.input="";
           segment.style.height=(100*value/peak)+"%";
           button.append(segment);
         }

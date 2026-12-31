@@ -364,7 +364,7 @@
           date.toDateString()===tomorrow.toDateString() ? "Tomorrow" : dayFormat.format(date);
         return day+" · "+clockTime(date);
       });
-      const first=local[0]+"\n"+zone+
+      const first=local[0]+(output===preview ? " · " : "\n")+zone+
         (remaining===null ? " · Repeating" : count===1 ? "" : " · "+count+" runs");
       const labels=local.slice(1,3).map((text,index)=>
         (index+2===remaining ? "Final run · " : "Run "+(index+2)+" · ")+text);
@@ -454,22 +454,23 @@
       const paused=row.dataset.paused==="true";
       const due=new Date(time.dateTime), late=paused ? -1 : now-due;
       time.classList.toggle("overdue",late>=0);
-      let label;
+      const parts=preciseTime.formatToParts(due);
+      time.replaceChildren(...parts.map(({type,value},i)=>{
+        if (type!=="second" && !(type==="literal" && parts[i+1]?.type==="second")) return value;
+        const part=node("span",value);
+        part.className="agenda-seconds";
+        return part;
+      }));
+      let label=time.textContent;
       if (late>=0) {
         const minutes=Math.floor(late/60000);
         const delay=minutes<60 ? minutes+"m" : minutes<1440 ? Math.floor(minutes/60)+"h" : Math.floor(minutes/1440)+"d";
-        time.textContent=minutes<1 ? "Due now" : delay+" late";
+        const elapsed=node("span",minutes<1 ? "Due now" : delay+" late");
+        elapsed.className="agenda-elapsed";
+        time.append(elapsed);
         label=minutes<1 ? "Due now" : "Overdue by "+delay;
-      } else {
-        const parts=preciseTime.formatToParts(due);
-        time.replaceChildren(...parts.map(({type,value},i)=>{
-          if (type!=="second" && !(type==="literal" && parts[i+1]?.type==="second")) return value;
-          const part=node("span",value);
-          part.className="agenda-seconds";
-          return part;
-        }));
       }
-      time.setAttribute("aria-label",(label || time.textContent.replace("\n"," "))+" · "+time.title);
+      time.setAttribute("aria-label",label+" · "+time.title);
       const state=row.dataset.readiness, badge=row.querySelector(".agenda-readiness");
       badge.dataset.state=paused ? "Paused" : late>=0 ? "Overdue" : readinessLabels[state];
       const needsOpen=!paused && late<0 && state==="closed";
@@ -746,9 +747,11 @@
   function updatePicks() {
     const visible=visibleClosed.filter(row=>pickedChats.has(row.id)).length, hidden=pickedChats.size-visible;
     openGroup.hidden=!pickedChats.size && !visibleClosed.length;
-    selectClosed.hidden=!visibleClosed.length;
-    selectClosed.disabled=visible===visibleClosed.length;
-    selectClosed.textContent="Select visible closed chats ("+visibleClosed.length+")";
+    by("pickVisibleGroup").hidden=!visibleClosed.length;
+    selectClosed.checked=visible>0 && visible===visibleClosed.length;
+    selectClosed.indeterminate=visible>0 && visible<visibleClosed.length;
+    selectClosed.nextElementSibling.textContent="Select all visible closed chats ("+visibleClosed.length+")";
+    by("openScheduleHint").hidden=!pickedChats.size;
     by("schedulePickSummary").textContent=pickedChats.size ? visible+" selected in view · "+hidden+" hidden" : "";
     by("clearScheduleChats").hidden=openPicked.hidden=!pickedChats.size;
     openVisible.hidden=!hidden || !visible;
@@ -756,7 +759,13 @@
     openPicked.textContent="Open all selected ("+pickedChats.size+")";
     for (const box of list.querySelectorAll(".schedule-pick input")) box.checked=pickedChats.has(box.closest("li").dataset.scheduleId);
   }
-  selectClosed.onclick=()=>{for (const row of visibleClosed) pickedChats.add(row.id);updatePicks();};
+  selectClosed.onchange=()=>{
+    for (const row of visibleClosed) {
+      if (selectClosed.checked) pickedChats.add(row.id);
+      else pickedChats.delete(row.id);
+    }
+    updatePicks();
+  };
   by("clearScheduleChats").onclick=()=>{pickedChats.clear();updatePicks();};
   openVisible.onclick=()=>openSelected(visibleClosed);
   openPicked.onclick=()=>openSelected(eligibleClosed);
@@ -846,8 +855,10 @@
     if (!row.paused && !hasRun) {
       editButton.setAttribute("aria-label","Edit follow-up");
       if (row.remaining===1 && !row.exceptions?.length) {
-        editButton.textContent="Edit · "+shortDay.format(displayAt);
-        editButton.setAttribute("aria-description",localFormat.format(displayAt));
+        const date=node("small",shortDay.format(displayAt));
+        date.className="agenda-date";
+        timing.append(date);
+        editButton.setAttribute("aria-label","Edit follow-up · "+next.title);
       }
     }
     editButton.type="button";
@@ -1107,7 +1118,9 @@
       if (!latest || !dialog.open || selected) return;
       const {rows,unavailable}=latest;
       const activeFilters=Number(!!project.value)+Number(state.value!=="all")+Number(!!(from.value || to.value));
-      filters.textContent=activeFilters ? "Filters ("+activeFilters+")" : "Filters";
+      const occurrence=by("scheduleOccurrence");
+      filters.textContent=(activeFilters ? "Filters ("+activeFilters+")" : "Filters")+
+        (occurrence.value==="next" ? "" : " · "+occurrence.selectedOptions[0].textContent);
       const now=Date.now(), overdue=filter.value==="overdue", attention=filter.value==="attention";
       const active=rows.filter(row=>!row.paused);
       showCounts(active.map(row=>row.nextAt),unavailable.length>0,now,rows.length);
