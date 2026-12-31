@@ -161,17 +161,28 @@ async function main() {
     await unknownReview.locator("#publish").waitFor();
     assert.equal(await unknownReview.locator("#repository").textContent(), "github.com/LuigiGiaccari/CodeFactory");
     await unknownReview.locator("#back").click();
+    await unknownReview.locator("#description").fill("Rebooted during the night.");
     await closeReview(unknownReview, "#later");
     await quitNormally(app);
     app = undefined;
 
     app = await launch();
+    assert.equal(app.windows().length, 1, "The same report prompted again before the reminder was due");
+    await quitNormally(app);
+    app = undefined;
+
+    await fs.writeFile(path.join(reports, interrupted.reportId + ".deferred"), JSON.stringify({ remindAfter: Date.now() - 1 }));
+    app = await launch();
     const deferred = await reviewWindow(app);
     assert.equal(JSON.parse(await deferred.locator("#diagnostics").textContent()).reportId, interrupted.reportId);
-    await deferred.locator("#description").fill("Keep this report on my machine.");
-    await closeReview(deferred, "#keep");
+    assert.equal(await deferred.locator("#description").inputValue(), "Rebooted during the night.");
+    const closedReview = deferred.waitForEvent("close");
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows().find(win => win.webContents.getURL().endsWith("/media/crash-review.html")).close();
+    });
+    await closedReview;
     await expectMissing(path.join(reports, interrupted.reportId + ".submission.json"));
-    assert.equal((await json(path.join(reports, interrupted.reportId + ".json"))).description, "Keep this report on my machine.");
+    assert.equal((await json(path.join(reports, interrupted.reportId + ".json"))).description, "Rebooted during the night.");
     await quitNormally(app);
     app = undefined;
     await expectMissing(marker);
@@ -183,7 +194,7 @@ async function main() {
     await quitNormally(app);
     app = undefined;
     await expectMissing(marker);
-    console.log("PASS force-killed Desktop recovered an unknown shutdown; defer, keep locally and clean restart preserved consent.");
+    console.log("PASS a deferred report returned after a week and closing it stopped further startup prompts.");
 
     app = await launch();
     const fatalExit = once(app.process(), "exit", {signal:AbortSignal.timeout(15000)});
@@ -196,7 +207,9 @@ async function main() {
     assert.equal(JSON.parse(diagnostics).reason, "uncaught-exception");
     assert.ok(!diagnostics.includes("synthetic private exception message"));
     assert.equal((await names()).length, 3);
+    await fatalReview.locator("#description").fill("Keep this report on my machine.");
     await closeReview(fatalReview, "#keep");
+    assert.equal((await json(path.join(reports, JSON.parse(diagnostics).reportId + ".json"))).description, "Keep this report on my machine.");
     await quitNormally(app);
     app = undefined;
     console.log("PASS a fatal JavaScript exception produced one main-process report without its raw message.");
