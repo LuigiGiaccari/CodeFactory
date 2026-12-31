@@ -103,6 +103,8 @@ exports.verify = async function verify({ app, page, workspace, sourceSession }) 
       return {response:0};
     };
   },outside);
+  const centerFiles = page.locator("#sideFileTabs [role=tab]");
+  const originalTabs = await centerFiles.allTextContents();
   await last.getByRole("button",{name:"Outside note",exact:true}).click();
   const preview = page.locator("#projectToolDrawer #linkedFilePane");
   await preview.locator("mark").waitFor();
@@ -112,6 +114,7 @@ exports.verify = async function verify({ app, page, workspace, sourceSession }) 
   await page.locator("#projectToolDrawer #fileReader[data-docked]").waitFor();
   await page.waitForFunction(() => document.getElementById("sideFilePreview").value === "Retry guide\n");
   assert.equal(await page.locator("main").evaluate(main=>main.inert),false);
+  assert.deepEqual(await centerFiles.allTextContents(),originalTabs);
   assert.equal(await page.locator('#openConversationTabs [aria-selected="true"]').count(),1);
   const [chatBox, fileBox] = await Promise.all([chat.boundingBox(),page.locator("#fileReader").boundingBox()]);
   assert.ok(chatBox.width > 0 && fileBox.x >= chatBox.x + chatBox.width - 1);
@@ -144,6 +147,7 @@ exports.verify = async function verify({ app, page, workspace, sourceSession }) 
     await page.locator("#backToChat").click();
     await page.locator("#prompt:focus").waitFor();
     assert.equal(await page.locator("#prompt").inputValue(),"Keep this draft open.");
+    assert.deepEqual(await centerFiles.allTextContents(),originalTabs);
   } finally {
     await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),size);
   }

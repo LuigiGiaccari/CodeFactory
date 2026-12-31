@@ -480,7 +480,7 @@
     if (projectTool !== "files") setProjectTool("files");
     changedFiles.all();
     setDocked(true);
-    void preview(path,{line,column,focus:true});
+    void preview(path,{line,column,focus:true,fromChatLink:true});
   }
   function searchScope(repository) {
     return repository === "*" ? {allRepositories:true,sessionId:fileSessionId} :
@@ -3947,6 +3947,7 @@
   function setDocked(docked) {
     if (docked) setFileFocus(false);
     treeSplit.set(docked);
+    by("sidePreviewPane").setAttribute("aria-labelledby",docked ? "readerFilename" : "sideFileTitle");
     applyWrap(docked);
     const button = by("toggleFileDock");
     button.setAttribute("aria-pressed",String(docked));
@@ -3970,6 +3971,7 @@
         void preview(location.path,{saved:location});
       }
     }
+    if (!dock) fileTabs.openCurrentTab();
     setDocked(dock);
     updateLayout();
   }
@@ -4044,7 +4046,7 @@
     changePage(first,prior?.revision === filePage.revision ? prior.lastLine : first+127);
   };
   async function preview(path, {diff, line, column, endLine, endColumn, match, focus = false, refresh = false, page, saved,fromTab=false,highlightRange=false,
-    fromHistory=false,diffSource,comparisonSource,savedText,repository=saved?.repository || "",repositoryLabel=saved?.repositoryLabel || ""} = {}) {
+    fromChatLink=false,fromHistory=false,diffSource,comparisonSource,savedText,repository=saved?.repository || "",repositoryLabel=saved?.repositoryLabel || ""} = {}) {
     if (!backToDiff.hidden && diffSource===undefined && !refresh && !page) {
       backToDiff.hidden=true;
       projectDiffs.discardReturn();
@@ -4061,6 +4063,7 @@
     if (saved && saved !== previous && !fromHistory) saved={...saved,pagePositions:new Map(saved.pagePositions)};
     shownLocation = undefined;
     const paging = !!page && !refresh && !saved;
+    const openTab = !fromChatLink && !refresh && !paging;
     const reopening = fromTab && previous?.path === path && (previous.repository || "") === repository;
     if (!match && !refresh && !page && !reopening) textSearch.leavePreview();
     if (focus) changedFiles.all();
@@ -4107,7 +4110,7 @@
       selectedFile = path;
       selectedRepository=repository;
       selectedRepositoryLabel=repositoryLabel;
-      fileTabs.show(fileTabs.pinned(path,repository) || saved || {path,repository,repositoryLabel});
+      fileTabs.show(fileTabs.pinned(path,repository) || saved || {path,repository,repositoryLabel},openTab);
       previewAtLine = atLine;
       markSelected();
       by("sidePreviewPane").hidden = false;
@@ -4263,7 +4266,7 @@
         revision:result.revision,status:status.textContent,changed:changedFiles.active()});
       rememberFileLocation();
       if (!refresh || !fileReader.hidden) fileHistory.visit(shownLocation);
-      fileTabs.show(shownLocation);
+      fileTabs.show(shownLocation,openTab);
       void loadReaderChanges();
       if (highlightRange && !highlightLines(page.startLine,page.endLine)) {
         if (previewLines.eof) validateRange();
