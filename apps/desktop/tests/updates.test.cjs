@@ -316,6 +316,53 @@ test("Windows installer retries the backup rename while a file handle closes", {
   } finally { changes.close(); holder.stdin.end(); await closed; }
 });
 
+for (const wait of [0,5]) test("Windows installer "+(wait ? "retries a locked staged application" : "restores the original when staging stays locked"), {
+  skip: process.platform !== "win32", timeout: 30_000,
+}, async t => {
+  const {root,destination}=await fixture(t);
+  const source=path.join(root,"new"), exe=path.join(destination,"CodeFactory.exe");
+  await Promise.all([fs.mkdir(source),fs.mkdir(destination)]);
+  await fs.writeFile(exe,"old");
+  await fs.writeFile(path.join(source,"CodeFactory.exe"),"updated");
+  // Hold a real non-delete-sharing handle from the end of the copy until the
+  // first retry after backup. This avoids racing a watcher against the rename.
+  const script=`
+    function Copy-Item {
+      param($LiteralPath,$Destination,[switch]$Recurse)
+      Microsoft.PowerShell.Management\\Copy-Item @PSBoundParameters
+      $global:held = [IO.File]::OpenRead((Join-Path $Destination 'CodeFactory.exe'))
+    }
+    function Start-Sleep {
+      param([int]$Milliseconds)
+      if ($global:held -and !(Test-Path -LiteralPath $env:CF_TEST_DESTINATION)) {
+        $global:held.Dispose()
+        $global:held = $null
+        Write-Output 'released staged file'
+      }
+      Microsoft.PowerShell.Utility\\Start-Sleep -Milliseconds $Milliseconds
+    }
+    try {
+      & $env:CF_TEST_INSTALL -Source $env:CF_TEST_SOURCE -Destination $env:CF_TEST_DESTINATION -NoShortcut -WaitForExitSeconds ${wait}
+    } finally { if ($global:held) { $global:held.Dispose() } }
+  `;
+  const install=promisify(execFile)("powershell.exe",["-NoProfile","-NonInteractive","-Command",script],
+    {windowsHide:true,env:{...process.env,CF_TEST_INSTALL:path.join(__dirname,"../install.ps1"),CF_TEST_SOURCE:source,CF_TEST_DESTINATION:destination}});
+  if (wait) assert.match((await install).stdout,/released staged file/);
+  else await assert.rejects(install,error=>{
+    // PowerShell wraps long paths at the console width. Cleanup must not mask the failed move.
+    assert.match(error.stderr.replace(/\s+/g,""),/install\.staging-/);
+    assert.doesNotMatch(error.stderr,/Remove-Item/);
+    return true;
+  });
+  assert.equal(await fs.readFile(exe,"utf8"),wait?"updated":"old");
+  const files=await fs.readdir(root), backups=files.filter(name=>name.startsWith("install.previous-"));
+  assert.equal(backups.length,wait?1:0);
+  if (wait) {
+    assert.equal(await fs.readFile(path.join(root,backups[0],"CodeFactory.exe"),"utf8"),"old");
+    assert.equal(files.some(name=>name.startsWith("install.staging-")),false);
+  }
+});
+
 for (const mode of ["exit","restart","background job","restart with late job"]) test("Windows update handoff on " + mode, {
   skip: process.platform !== "win32", timeout: 60_000,
 }, async t => {
