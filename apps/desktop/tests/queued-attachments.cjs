@@ -165,6 +165,14 @@ async function verify(executablePath) {
     const savedId=await chat.jsonValue();
     await app.close();app=undefined;
     page=await open();
+    // A restarted window can have a populated DOM before it is drawing frames.
+    // Restore native visibility before waiting for the draft and clicking its queue.
+    const windowAfterRestart=await app.browserWindow(page);
+    await windowAfterRestart.evaluate(win=>{
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+    });
     // Model options load before the suspended queue and its separate draft.
     await page.waitForFunction(id=>document.querySelector("#sessions").value===id &&
       document.querySelector("#followupQueueState").textContent==="Paused" &&
