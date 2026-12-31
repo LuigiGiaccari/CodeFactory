@@ -82,8 +82,23 @@ function bookmarkTerms(query,all) {
   const clean=query.trim();
   return clean ? (all ? clean.split(/\s+/) : [clean]) : [];
 }
-function bookmarkMatches(fields,terms) {
-  return terms.every(t=>fields.some(f=>f?.toLowerCase().includes(t.toLowerCase())));
+function bookmarkPattern(term,exact) {
+  const literal=text=>text.replace(/[.*+?^\$\{\}()|[\]\\]/g,"\\$&");
+  return exact ? term.split(/(\d+)/).map((chunk,i)=>i%2 ? "(?<!\\d)"+chunk+"(?!\\d)" : literal(chunk)).join("") : literal(term);
+}
+function bookmarkMatches(fields,terms,exact=false) {
+  return terms.every(t=>{
+    if (!exact) return fields.some(f=>f?.toLowerCase().includes(t.toLowerCase()));
+    const pattern=new RegExp(bookmarkPattern(t,true),"iu");
+    return fields.some(f=>f && pattern.test(f));
+  });
+}
+function distinguishingPrompt(item,duplicates) {
+  if (!item.prompt || duplicates.length<2) return "";
+  const prompts=duplicates.map(other=>other.prompt?.split(/\s+/));
+  const words=item.prompt.split(/\s+/);
+  const n=words.findIndex((word,i)=>prompts.some(other=>other?.[i]!==word));
+  return n<0 ? "" : words.slice(Math.max(0,n-2),n+2).join(" ").slice(0,80);
 }
 
 function passageSections(items,order,questions) {
@@ -155,7 +170,9 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   const undoRemoval=by("undoPassageRemoval");
   const position=by("passagePosition"), keep=by("passageKeep");
   const insertionPoint=()=>position.value==="start" ? 0 : position.value==="end" ? prompt.value.length : prompt.selectionEnd;
+  const numbers=by("bookmarkNumbers");
   const removalsInPreview=[];
+  by("passageAtEnd").onclick=()=>{position.value="end";previewText();position.focus();};
   let customOrder=[], activePassage;
   function previewText() {
     copyNotice.textContent="";
@@ -193,7 +210,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       const block=document.createElement("span"), source=document.createElement("strong");
       block.className="passage-block";
       source.textContent=heading;
-      if (hints[index]) source.dataset.hint=hints[index];
+      if (hints[index]) source.dataset.hint=" · Preview only"+hints[index];
       block.append(source,"\n");
       if (question) {
         const original=document.createElement("span");
@@ -253,6 +270,12 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     by("passageDown").onclick=()=>amend(1);
     by("passageRemove").onclick=()=>amend(0);
     const destination=by("passageDestination"), at=insertionPoint();
+    const before=by("passageBefore"), after=by("passageAfter");
+    before.hidden=!at;
+    after.hidden=at===prompt.value.length;
+    before.textContent=prompt.value.slice(Math.max(0,at-64),at)+"\n\n";
+    after.textContent="\n\n"+prompt.value.slice(at,at+64);
+    by("passageAtEnd").hidden=!at || after.hidden;
     by("insertPassages").textContent="Insert at "+position.value;
     if (!prompt.value) destination.textContent="Start of empty draft";
     else {
@@ -291,13 +314,15 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       include.checked=false;
       reviewOptions=true;
     }
+    const available=active();
+    for (let i=removalsInPreview.length-1;i>=0;i--) {
+      const {item}=removalsInPreview[i];
+      if (!available.some(p=>samePassage(p,item)) || selected.some(p=>samePassage(p,item))) removalsInPreview.splice(i,1);
+    }
     previewText();
-    editPassage.selectedIndex=0;
-    editPassage.onchange();
     (sort.hidden ? include : sort).focus();
   };
   by("backToPassages").onclick=()=>{
-    removalsInPreview.length=0;
     render();
     list.scrollTop=scroll;
     (showSelected.disabled ? search : showSelected).focus({preventScroll:true});
@@ -331,7 +356,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
     return extra<=0;
   }
   label.oninput=validate;
-  search.oninput=mode.onchange=questions.onchange=order.onchange=()=>{
+  search.oninput=mode.onchange=questions.onchange=order.onchange=numbers.onchange=()=>{
     outside=undefined; picked=false; render();
   };
   document.addEventListener("keydown",event=>{
@@ -473,12 +498,8 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       li.dataset.outside="";
       context.prepend("Outside search"+(context.textContent ? " · " : ""));
     }
-    if (!questions.checked && item.prompt && duplicates.length>1) {
-      const prompts=duplicates.map(other=>other.prompt?.split(/\s+/));
-      const words=item.prompt.split(/\s+/);
-      const n=words.findIndex((word,i)=>prompts.some(other=>other?.[i]!==word));
-      if (n>=0) context.append((context.textContent ? " · " : "")+words.slice(Math.max(0,n-2),n+2).join(" ").slice(0,80));
-    }
+    const hint=!questions.checked && distinguishingPrompt(item,duplicates);
+    if (hint) context.append((context.textContent ? " · " : "")+hint);
     jump.append(number,title,context,excerpt);
     if (questions.checked && item.prompt) {
       const question=document.createElement("small");
@@ -488,7 +509,7 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       jump.append(question);
     }
     if (terms.length && !extra) {
-      const pattern=new RegExp(terms.map(term=>RegExp.escape(term)).join("|"),"giu");
+      const pattern=new RegExp(terms.map(term=>bookmarkPattern(term,numbers.checked)).join("|"),"giu");
       for (const field of jump.children) {
         const text=field.textContent;
         let pos=0;
@@ -558,17 +579,18 @@ function createPassageBookmarks({by,chat,status,goTo}) {
       const term=search.value.trim().toLowerCase();
       selected=selected.map(p=>items.find(item=>samePassage(p,item))).filter(Boolean);
       const terms=bookmarkTerms(picked ? "" : term,mode.value==="words");
-      const matches=picked ? items.filter(p=>selected.some(s=>samePassage(p,s))) : items.filter(item=>bookmarkMatches([item.label,item.text,item.excerpt,source(item),questions.checked ? item.prompt : ""],terms));
-      if (order.value==="turn") matches.sort((a,b)=>a.index-b.index || a.start-b.start);
       const keyFor=p=>JSON.stringify([p.label,p.excerpt || p.text]);
-      const duplicates=Map.groupBy(matches,keyFor);
+      const duplicates=Map.groupBy(items,keyFor);
+      const matches=picked ? items.filter(p=>selected.some(s=>samePassage(p,s))) : items.filter(item=>
+        bookmarkMatches([item.label,item.text,item.excerpt,source(item),questions.checked ? item.prompt : distinguishingPrompt(item,duplicates.get(keyFor(item)))],terms,numbers.checked));
+      if (order.value==="turn") matches.sort((a,b)=>a.index-b.index || a.start-b.start);
       list.replaceChildren(...matches.map((item,index)=>row(item,index,terms,false,duplicates.get(keyFor(item)))));
       if (outside && items.some(p=>samePassage(p,outside.item)) && !matches.some(p=>samePassage(p,outside.item)))
         list.insertBefore(row(outside.item,outside.index,[],true),list.children[outside.index] || null);
       prepareReview();
       showUndo((term || picked) ? matches.length+" of "+items.length+" bookmarks. " : "");
       if (!questions.checked && terms.length && !matches.length) {
-        const found=items.filter(item=>bookmarkMatches([item.label,item.text,item.excerpt,source(item),item.prompt],terms));
+        const found=items.filter(item=>bookmarkMatches([item.label,item.text,item.excerpt,source(item),item.prompt],terms,numbers.checked));
         if (found.length) {
           const reveal=document.createElement("button");
           reveal.type="button";
@@ -604,6 +626,9 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   function show() {
     reviewOptions=false;
     position.value="cursor";
+    by("passageExact").checked=false;
+    activePassage=undefined;
+    editPassage.selectedIndex=0;
     removalsInPreview.length=0;
     customOrder=[];
     priorSelections=undefined;
@@ -717,4 +742,4 @@ function createPassageBookmarks({by,chat,status,goTo}) {
   };
 }
 
-if (typeof module!=="undefined") module.exports={passageText,bookmarkTerms,bookmarkMatches,selectedPassage,samePassage,readBookmarks,bookmarkExcerpt,restoreBookmark,restorePreview};
+if (typeof module!=="undefined") module.exports={passageText,bookmarkTerms,bookmarkMatches,distinguishingPrompt,selectedPassage,samePassage,readBookmarks,bookmarkExcerpt,restoreBookmark,restorePreview};

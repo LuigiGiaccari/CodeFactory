@@ -1,6 +1,6 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {passageText,bookmarkTerms,bookmarkMatches,samePassage,readBookmarks,selectedPassage,bookmarkExcerpt,restoreBookmark,restorePreview}=require("../media/passage-bookmarks.js");
+const {passageText,bookmarkTerms,bookmarkMatches,distinguishingPrompt,samePassage,readBookmarks,selectedPassage,bookmarkExcerpt,restoreBookmark,restorePreview}=require("../media/passage-bookmarks.js");
 
 test("passage insertion uses the preview order and includes each source question at most once",()=>{
   const picked=[
@@ -20,6 +20,15 @@ test("all words can span the label, passage and turn without changing phrase sea
   assert.ok(!bookmarkMatches(fields,bookmarkTerms(query,false)));
   assert.ok(!bookmarkMatches(fields,bookmarkTerms("sensor 13",true)));
   assert.ok(bookmarkMatches([...fields,"Check sensor 13"],bookmarkTerms("sensor 13",true)));
+});
+
+test("bookmark search recognizes the distinguishing prompt and keeps complete numbers literal",()=>{
+  const saved=[7,17].map(n=>({text:"All clear",prompt:"Please check sensor ["+n+"] again."}));
+  const fields=saved.map(row=>[row.text,distinguishingPrompt(row,saved)]);
+  assert.equal(fields.filter(values=>bookmarkMatches(values,["7"])).length,2);
+  assert.equal(fields.filter(values=>bookmarkMatches(values,["7"],true)).length,1);
+  assert.ok(bookmarkMatches(fields[0],["[7]","clear"],true));
+  assert.ok(!bookmarkMatches(fields[0],["[70]"],true));
 });
 
 test("passage positions preserve repeated text and inline formatting",()=>{

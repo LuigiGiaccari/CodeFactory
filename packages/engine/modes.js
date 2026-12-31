@@ -77,6 +77,13 @@ export function stateOf(home, root, session) {
     ...(last?.metrics?.outcome === "failed" && Number.isSafeInteger(last.start) && {lastFailedTurnIndex:last.start}) };
 }
 
+export async function planCompanions(home, root, session) {
+  const dir = await safeDirectory(home, root, session);
+  return (await fs.readdir(dir,{withFileTypes:true}))
+    .filter(entry=>entry.isFile() && privateName(entry.name) && entry.name.toLowerCase()!=="plan.md")
+    .map(entry=>entry.name);
+}
+
 export async function planContents(home, root, session, companion) {
   if (companion!==undefined && (!privateName(companion) || companion.toLowerCase()==="plan.md"))
     throw new Error("Choose a Markdown companion in this plan folder.");

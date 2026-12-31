@@ -235,6 +235,8 @@ export function contextPanel(api,getEngine,post) {
     // Keep search metadata local to the composer, out of receipts and retries.
     for (const ref of items) {
       const item=attachments.get(ref.id), range=item.sourceRange;
+      if (item.kind==="image" && /^Viewport [^\n]+\nRegion [^\n]+\n/.test(item.caption||""))
+        ref.annotationComment=item.caption.replace(/^Viewport [^\n]+\nRegion [^\n]+\n/,"");
       if (sourceUpdates.has(ref.id)) {
         ref.updated=true;
         if (sourceUpdates.get(ref.id).group) ref.updateCount=sourceUpdates.get(ref.id).group.size;
@@ -324,7 +326,7 @@ export function contextPanel(api,getEngine,post) {
     if (isDiff(item) && !item.sourceDiff) return {status:"unavailable"};
     let current;
     try { current=await api.readAttachmentSource(draftWorkspace,item); }
-    catch { return {status:"unavailable"}; }
+    catch (error) { return {status:"unavailable",...(error.shortened && {shortened:error.shortened})}; }
     const revision=fingerprint(current);
     if (relocating) return {status:"changed",current,revision:fingerprint({text:JSON.stringify([item.sourceRange?.path || item.sourcePath,revision])})};
     if (revision===fingerprint(item)) return {status:"current"};
@@ -352,7 +354,7 @@ export function contextPanel(api,getEngine,post) {
     const siblings=[...attachments].filter(([,item])=>item.kind==="selection" && item.sourceRange?.path===range.path &&
       (item.sourceRange?.repository || "")===(range.repository || ""));
     if (siblings.length<2) return;
-    const moves=new Map(),rows=[];
+    const moves=new Map(),rows=[],ambiguous=[];
     for (const [id,item] of siblings) {
       const row={from:item.startLine,end:item.endLine};
       const {status}=await compareSource(item);
@@ -366,11 +368,27 @@ export function contextPanel(api,getEngine,post) {
         if ((await compareSource(next)).status!=="current") continue;
       } else {
         const {matches}=await api.readAttachmentSource(draftWorkspace,item,true).catch(()=>({}));
+        if (matches?.length>1) ambiguous.push({id,item,row,next,matches});
         if (matches?.length!==1 || matches[0]===item.startLine) continue;
         next.startLine=matches[0];
         next.endLine=matches[0]+item.endLine-item.startLine;
       }
       row.to=next.startLine;
+      moves.set(id,next);
+    }
+    // A repeated value is safe to propose only if a unique excerpt from
+    // the same source line identifies one of its exact candidate positions.
+    const anchors=[...moves].map(([id,moved])=>[attachments.get(id),moved]);
+    for (const {id,item,row,next,matches} of ambiguous) {
+      if (item.startLine!==item.endLine) continue;
+      const lines=new Set(anchors.filter(([other])=>other.startLine===item.startLine && other.endLine===item.endLine)
+        .map(([,other])=>other.startLine));
+      const [line]=lines;
+      if (lines.size!==1 || !matches.includes(line)) continue;
+      next.startLine=next.endLine=line;
+      if ((await compareSource(next)).status!=="current") continue;
+      row.to=line;
+      row.related=true;
       moves.set(id,next);
     }
     const token=fingerprint({text:JSON.stringify([ref,rows,[...moves.keys()]])});
@@ -441,7 +459,7 @@ export function contextPanel(api,getEngine,post) {
     const {status,revision}=result;
     let {current}=result;
     if (key!==draftKey || attachments.get(id)!==item) return;
-    if (!current) { send({status,invalidLocation:locate});return; }
+    if (!current) { send({status,invalidLocation:locate,...(result.shortened && {shortened:result.shortened})});return; }
     // Re-read on confirmation. Bind the token to the path as well as the bytes,
     // including the case where a file was simply renamed.
     const action=message.type==="resolveAttachmentSource" && (!locate || !!message.revision);
@@ -1078,6 +1096,24 @@ export function contextPanel(api,getEngine,post) {
           break;
         }
         case "keepAnnotationText": {
+          if (Array.isArray(message.ids)) {
+            const ids=new Set(message.ids);
+            if (!ids.size || message.draftKey!==draftKey || [...ids].some(id=>{
+              const item=attachments.get(id);
+              return item?.kind!=="image" || !/^Viewport [^\n]+\nRegion [^\n]+\n/.test(item.caption||"");
+            })) throw Error("The annotations changed. Reopen the selection.");
+            const next=new Map(),swaps=[];
+            for (const [id,item] of attachments) {
+              if (!ids.has(id)) {next.set(id,item);continue;}
+              const text=item.caption.replace(/^Viewport [^\n]+\nRegion [^\n]+\n/,"");
+              const replacementId=append(next,{kind:"text",name:"Preview comment",text});
+              swaps.push({replacedId:id,replacementId,swap:true});
+            }
+            await replace(next,{id:swaps[0].replacedId,swap:true,replacementId:swaps[0].replacementId,
+              label:ids.size+(ids.size===1?" screenshot":" screenshots")+" with comments",previous:attachments,swaps},
+              swaps.length===1 ? swaps[0] : {swaps});
+            break;
+          }
           const image=attachments.get(message.id);
           if (message.draftKey!==draftKey || image?.kind!=="image" || !image.caption)
             throw Error("The annotation changed. Reopen its preview.");
@@ -1197,6 +1233,12 @@ export function contextPanel(api,getEngine,post) {
         }
         case "attachmentThumbnail":
         case "attachmentPreview": {
+          if (message.removedChoice && message.type==="attachmentPreview") {
+            if (!draftKey || message.draftKey!==draftKey || !removedAttachment?.choiceIds?.includes(message.id)) break;
+            const retained=removedAttachment.previous.get(message.id);
+            post("attachmentPreview",{id:message.id,text:retained?.text ?? retained?.caption ?? "Snapshot unavailable."});
+            break;
+          }
           const item=attachments.get(message.id);
           if (message.type==="attachmentThumbnail" && item?.kind!=="image") break;
           if (!item) throw Error("Choose an attachment to review.");

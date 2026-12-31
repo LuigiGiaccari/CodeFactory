@@ -291,7 +291,7 @@
       </div>
       <div class="mcp-group"><h3>Arguments</h3><div id="mcpArgs"></div><details id="mcpAssembled" hidden><summary>Inspect argument order</summary><pre></pre></details><button id="mcpAddArg" type="button">Add argument</button></div>
       <label>Timeout (seconds)<input id="mcpTimeout" type="number" min=".001" max="300" step=".001" required></label>
-      <div class="mcp-group"><h3>Environment variables</h3><div id="mcpEnv"></div><button id="mcpAddEnv" type="button">Add variable</button></div>
+      <div class="mcp-group"><h3>Environment variables</h3><div id="mcpEnv"></div><div id="mcpRemoved" role="status"></div><button id="mcpAddEnv" type="button">Add variable</button></div>
       <label class="mcp-enabled"><input id="mcpEnabled" type="checkbox"> Enabled</label>
     </fieldset>
   </form>
@@ -333,6 +333,7 @@
     <small id="routerModeHint" hidden>Automatic follows the profile as models become eligible. A custom ranking keeps the models you choose.</small>
     <button id="routerUndoRemove" type="button" hidden>Undo removal</button>
     <p id="routerPool" hidden></p>
+    <div id="routerRetained" hidden><span></span> <button type="button">Resume</button> <button id="routerForgetCustom" type="button">Discard custom draft</button></div>
     <ol id="routerOrder" aria-label="Model order"></ol>
     <div id="routerAddRow" class="tools"><select id="routerCandidate" aria-label="Model to add"></select><button id="routerAdd" type="button">Add model</button></div>
   </section>
@@ -497,14 +498,14 @@
   <label>Recipient <select id="recipient" required><option value="">Choose a conversation…</option></select></label>
   <dialog id="mailSwitch" aria-labelledby="mailSwitchHeading">
     <h3 id="mailSwitchHeading">Choose a message</h3>
-    <p id="mailSwitchTarget"></p><p id="mailSwitchExisting"></p>
+    <p id="mailSwitchTarget"></p><p id="mailSwitchExisting"></p><button id="mailNextChange" type="button" hidden>Next difference</button>
     <div class="tools"><button type="button" id="mailStay" autofocus>Keep editing original</button>
     <button type="button" id="mailOther">Open existing draft</button>
     <button type="button" id="mailCarry">Copy text to this chat</button></div>
   </dialog>
-  <blockquote id="mailQuote" hidden></blockquote><button type="button" id="mailExpand" hidden>Show full message</button>
+  <blockquote id="mailQuote" hidden></blockquote><details id="mailRelated" hidden><summary></summary><div></div></details><button type="button" id="mailExpand" hidden>Show full message</button>
   <label>Message to conversation<textarea id="mailText" rows="3" aria-describedby="mailLimit"></textarea></label>
-  <small id="mailLimit" aria-live="polite"></small>
+  <small id="mailLimit" aria-live="polite"></small> <button type="button" id="mailExcess" hidden>Select excess</button>
   <button id="sendMail" disabled>Send message</button></section>
   <div class="mail-toolbar"><h3>Inbox</h3><button type="button" id="mailFresh" hidden>New message</button><button type="button" id="newMail" aria-controls="mailCompose" aria-expanded="false" hidden>New message</button></div>
   <details id="mailDraftList" hidden><summary id="mailDraftCount">Drafts</summary><div id="mailDraftItems"></div></details>
@@ -550,7 +551,13 @@
       <select id="reportScope" aria-label="Conversation text to include"><option value="all">All messages</option><option value="last">Last exchange</option><option value="range">Message range</option><option value="pick">Choose messages</option></select>
       <span id="reportRange" hidden>From <input id="reportFrom" aria-label="First message" type="number" min="1"> to <input id="reportTo" aria-label="Last message" type="number" min="1"></span>
     </div>
+    <div id="reportEndpoints" hidden><span></span> <button type="button" id="reportExtend"></button></div>
+    <div class="tools" id="reportSelectionTools" hidden>
+      <button type="button" id="reportUseRange"></button><button type="button" id="reportPriorPicks">Restore previous choices</button>
+    </div>
     <div id="reportPickTools" hidden class="tools">
+      <label for="reportPickFind">Find messages to include</label>
+      <label><input id="reportExact" type="checkbox"> Exact numbers</label>
       <input type="search" id="reportPickFind" placeholder="Search eligible messages" aria-label="Search eligible messages">
       <label><input id="reportCheckedOnly" type="checkbox"> Selected only</label><small id="reportVisible" role="status"></small>
     </div>
@@ -558,7 +565,8 @@
     <div class="tools" id="reportPickEmpty" hidden><span id="reportPickHint"></span><button type="button" id="reportShowChecked">Show all selected</button><button type="button" id="reportShowEligible">Search all messages</button></div>
 <div id="reportPicks" hidden></div>
 <button type="button" hidden id="reportLocate"></button>
-    <div class="tools"><input type="search" id="reportFind" placeholder="Find in preview" aria-label="Find in preview"><button type="button" id="reportPrev">Previous</button><button type="button" id="reportNext">Next</button><small id="reportHits" role="status"></small></div>
+    <div class="tools" id="reportDelta" hidden role="status"><span></span><button type="button" id="reportRestoreSelection">Restore saved selection</button></div>
+    <div class="tools"><label for="reportFind">Find in selected JSON</label><input type="search" id="reportFind" placeholder="Find in preview" aria-label="Find in preview"><button type="button" id="reportPrev">Previous</button><button type="button" id="reportNext">Next</button><small id="reportHits" role="status"></small></div>
     <pre id="reportTranscriptText" tabindex="0" aria-label="Conversation text in local JSON"></pre>
   </details>
   <details id="reportFiling" open><summary hidden>Automatic issue filing</summary>
@@ -654,6 +662,7 @@
   <div class="tools"><strong id="planDifference"></strong><button type="button" id="planPrev">Previous</button><button id="planNext">Next difference</button>
     <select id="planJump" aria-label="Go to plan change"></select>
     <button type="button" id="planUndecided">Next unresolved</button></div>
+  <details id="planBase"><summary>Original text</summary><pre></pre></details>
   <div id="planLines"></div>
   <div class="tools" id="planRevisit" hidden>
     <button type="button" id="planReviewManual">Revisit this change</button>
@@ -676,7 +685,7 @@
   </div>
 </dialog>
 <dialog id="planNoteDialog"><h3 id="planNoteTitle"></h3><pre id="planNoteText"></pre><button type="button" id="planEditLink" hidden>Edit link</button><form method="dialog"><button>Back to plan</button></form></dialog>
-<dialog id="planLeave" aria-labelledby="planLeaveHeading"><h2 id="planLeaveHeading">Save your changes to this plan?</h2>
+<dialog id="planLeave" aria-labelledby="planLeaveHeading"><h2 id="planLeaveHeading">Save your changes to this plan?</h2><p id="planLeaveSummary"></p>
 <div class="tools"><button id="planKeep" autofocus>Keep editing</button><button id="planDiscard">Discard changes</button><button id="planSaveClose">Save and close</button></div></dialog>
 <dialog id="memoryDialog" aria-labelledby="memoryHeading"><h2 id="memoryHeading">Memory</h2>
 <fieldset id="memoryFields">

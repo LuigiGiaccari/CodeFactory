@@ -246,7 +246,7 @@ function createDesktopMemoryBrowser(by, describeNote) {
     }
     // The shared picker keeps a New note option during loading and filtering.
     const matches = by("memoryMatches"), intro = by("memoryIntro");
-    const noResults = !buttons.size && !matches.hidden;
+    const noResults = !matches.hidden && !Array.from(buttons.keys()).some(id=>!describeNote(id).outside);
     const empty = noResults && !query.value.trim() && !filter.value && !originFilter.value;
     query.hidden = filter.hidden = originFilter.hidden = empty;
     intro.hidden = !empty;
@@ -879,7 +879,7 @@ function createAttachmentChips(by, post, review) {
     if (!chip) return;
     const open=chip.querySelector(".attachment-open");
     delete chip.dataset.sourceResolution;
-    if (status==="kept") chip.dataset.sourceResolution="Original kept";
+    if (status==="kept") chip.dataset.sourceResolution="Kept snapshot";
     else if (status==="current" && chip.hasAttribute("data-updated")) chip.dataset.sourceResolution="Updated";
     if (status==="changed" || status==="unavailable") {
       chip.dataset.sourceWarning=status;
@@ -888,7 +888,7 @@ function createAttachmentChips(by, post, review) {
         "Source unavailable. The attached copy is preserved.");
     } else {
       delete chip.dataset.sourceWarning;
-      describeAttachment(open,open.dataset.path || "");
+      describeAttachment(open,status==="kept"?"Kept snapshot · You chose the attached copy after the source changed.":open.dataset.path || "");
     }
   }
   const textPreview=attachmentTextPreview(by("attachmentText"),by("attachmentSource"),by("attachmentMarkdown"));
@@ -1006,6 +1006,18 @@ function createAttachmentChips(by, post, review) {
     by("attachmentSourceStatus").textContent=result?.changedAgain ?
       (diff ? "The diff changed again. Review the latest version." : "File changed again. Review the latest copy.") : descriptions[status] || "";
     if (candidate) by("attachmentSourceStatus").textContent=(result.changedAgain ? "File changed again. Review " : "Check new source · ")+candidate;
+    if (result?.shortened && !result.invalidLocation) {
+      const current=search.location(),{line,length}=result.shortened;
+      const reselect=document.createElement("button");
+      reselect.type="button";
+      reselect.textContent="Reselect on line "+line;
+      reselect.onclick=()=>{
+        dialog.close();
+        document.dispatchEvent(new CustomEvent("open-attachment-source",{detail:{path:current.path,repository:current.repository,line}}));
+      };
+      locate.hidden=true;
+      by("attachmentSourceStatus").replaceChildren("Line "+line+" now has "+length+" characters. The saved columns no longer fit. ",reselect);
+    }
     if (result?.invalidLocation) by("attachmentSourceStatus").textContent="Cannot use that path. Check the file and its location in this repository.";
     if (candidate && result.duplicate) {
       const inspect=document.createElement("button");
@@ -1078,6 +1090,7 @@ function createAttachmentChips(by, post, review) {
         post("resolveAttachmentSource",{id:result.id,request:result.request,revision:result.revision,group:token,
           ...(candidate && {locate:candidate,keepBoth:result.duplicate})});
       };
+      if (rows.some(row=>row.related)) status.append(" · Matched a repeated value using its companion on the same line.");
       status.append(" · "+rows.map(({from,end,to})=>from+"–"+end+
         (to ? candidate?" exact":" → "+to+"–"+(to+end-from) : " needs review")).join(", ")+" ",related);
     }
@@ -1088,6 +1101,14 @@ function createAttachmentChips(by, post, review) {
       resumeSource=undefined;
     }
     const selected=search.location();
+    const sample=value=>value && value.length<=40 && !value.includes("\n")?value:"";
+    const original=sample(by("attachmentText").textContent), disk=sample(result.text);
+    if (!candidate && !diff && selected?.priorText!==undefined && original) {
+      keep.textContent="Keep "+original;
+      if (disk) updateSource.textContent="Update to "+disk;
+      const previous=sample(selected.priorText);
+      if (previous) by("priorAttachment").querySelector("summary").textContent="Undo would restore "+previous;
+    }
     if (selected?.endLine && !diff) {
       const status=by("attachmentSourceStatus"),context=document.createElement("button");
       context.type="button";
@@ -1114,6 +1135,7 @@ function createAttachmentChips(by, post, review) {
               follow.disabled=true;
               post("resolveAttachmentSource",{id:result.id,request:result.request,revision:result.revision,follow:line});
             };
+            if (disk && original) status.append(" · Update at "+selected.startLine+" uses "+disk+". Follow to "+line+" keeps "+original+".");
             status.append(" ",follow);
           }}}));
       }
@@ -1307,6 +1329,37 @@ function createAttachmentChips(by, post, review) {
   };
   function update(items,undo,draftKey,resolvedId) {
     savings.prune(items);
+    const annotations=items.filter(item=>item.annotationComment), reviewAnnotations=by("reviewAnnotations"), group=by("annotationBatch");
+    if (group.open) group.close();
+    reviewAnnotations.hidden=annotations.length<2;
+    reviewAnnotations.textContent="Review "+annotations.length+" image comments";
+    reviewAnnotations.onclick=()=>{
+      const choices=by("annotationChoices"), convert=by("convertAnnotations");
+      choices.replaceChildren();
+      for (const item of annotations) {
+        const label=document.createElement("label"),box=document.createElement("input"),note=document.createElement("span");
+        box.type="checkbox";
+        box.checked=true;
+        box.value=item.id;
+        note.textContent=item.name+" · "+item.annotationComment;
+        label.append(box,note);
+        choices.append(label);
+      }
+      const selected=()=>Array.from(choices.querySelectorAll("input:checked"),box=>box.value);
+      choices.onchange=()=>{
+        const count=selected().length, remaining=items.filter(item=>item.kind==="image").length-count;
+        convert.disabled=!count;
+        convert.textContent="Convert "+count+" to text";
+        by("annotationRemaining").textContent=remaining?remaining+" images will still need an image-capable model.":"No images will remain.";
+      };
+      choices.onchange();
+      convert.onclick=()=>{
+        group.close();
+        post("keepAnnotationText",{draftKey,ids:selected()});
+      };
+      by("cancelAnnotationBatch").onclick=()=>group.close();
+      group.showModal();
+    };
     by("reusedAttachments").hidden=true;
     if (by("snapshotComparison").open) by("snapshotComparison").close();
     const undoFocused = document.activeElement===by("undoAttachmentRemoval");
@@ -1474,6 +1527,7 @@ function createAttachmentChips(by, post, review) {
     },
     annotationText(id,caption) {
       const offer=by("keepAnnotation");
+      document.dispatchEvent(new CustomEvent("show-annotation-edit",{detail:{id}}));
       if (!caption) return;
       offer.hidden=false;
       offer.querySelector("pre").textContent=caption.replace(/^Viewport [^\n]+\nRegion [^\n]+\n/,"");
@@ -1481,6 +1535,7 @@ function createAttachmentChips(by, post, review) {
     },
     textPreview(format,location,canTrim) {
       const prior=by("priorAttachment"), offer=by("keepAnnotation");
+      by("editAttachedCapture").hidden=true;
       prior.open=offer.open=false;
       offer.hidden=true;
       const columns=location && (location.startColumn || location.endColumn!=null)?

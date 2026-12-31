@@ -109,6 +109,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
     replaceChildren(...children){this.children=children;},
     append(...children){this.children.push(...children);},prepend(...children){this.children.unshift(...children);},add(option){this.children.push(option);},
     get firstElementChild(){return this.children[0];},
+    get lastElementChild(){return this.children.at(-1);},
     get options(){return this.children;},
     before(node){this.previousSibling=node;node.removed=false;},
     cloneNode(){return {...this};},remove(){this.removed=true;},
@@ -315,7 +316,7 @@ test("Desktop estimates filtered Git patches without replacing the checklist or 
   path.value="src/*";
   path.oninput();
   assert.match(ui.get("gitReviewMatchCount").textContent,/literal text/);
-  assert.equal(run.textContent,"Review 3 ready patches · 3 hidden");
+  assert.equal(run.textContent,"Inspect 3 hidden");
   path.value="src/";
   path.oninput();
   ui.click("gitReviewVisible");
@@ -2373,7 +2374,7 @@ for (const client of ["editor","desktop"]) {
       assert.match(ui.get("routerSelectedDetails").textContent,/EUR 2 \/ 8/);
     }
     pick(1);
-    if (client==="desktop") assert.equal(ui.get("routerSelectedDetails").textContent,"Price unknown · Context unknown");
+    if (client==="desktop") assert.equal(ui.get("routerSelectedDetails").textContent,"Price unknown · Input capacity unknown");
     assert.equal(ui.get("routerUp")["aria-label"],"Move Beta up");
     assert.equal(ui.get("routerSave").disabled,true);
     ui.click("routerUp");
