@@ -76,9 +76,28 @@ test("kept reports and edited notes persist across launches while renderer incid
   next.endRun();
 });
 
+test("a deferred report becomes due after one week while fresh incidents stay pending", t => {
+  const { dir, store } = fixture(t);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const old = store.record({ processType: "main", reason: "unexpected-shutdown" });
+  store.keep(old.reportId);
+  store.defer(old.reportId);
+  const fresh = store.record({ processType: "renderer", reason: "crashed" });
+  const next = createCrashStore(dir, { version: "1.2.4" });
+  assert.deepEqual(next.listPending(), [fresh]);
+
+  t.mock.timers.tick(7 * 24 * 60 * 60 * 1000 - 1);
+  assert.deepEqual(next.listPending(), [fresh]);
+  t.mock.timers.tick(1);
+  assert.ok(next.listPending().some(report => report.reportId === old.reportId));
+  next.keep(old.reportId);
+  assert.deepEqual(next.listPending(), [fresh]);
+});
+
 test("repeated crashes keep at most twenty incident files and prune old acknowledgements", t => {
   const { store } = fixture(t);
   const first = store.record({ processType: "renderer", reason: "crashed" });
+  store.defer(first.reportId);
   store.keep(first.reportId);
   let latest;
   for (let i = 0; i < 21; i++) latest = store.record({ processType: "renderer", reason: "oom" });

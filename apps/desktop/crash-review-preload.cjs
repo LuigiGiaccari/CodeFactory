@@ -9,5 +9,6 @@ contextBridge.exposeInMainWorld("crashReview", {
   preview: description => ipcRenderer.invoke("crash-review", "preview", description),
   publish: previewId => ipcRenderer.invoke("crash-review", "publish", previewId),
   keep: description => ipcRenderer.invoke("crash-review", "keep", description),
+  defer: description => ipcRenderer.invoke("crash-review", "defer", description),
   close: () => ipcRenderer.invoke("crash-review", "close"),
 });

@@ -72,6 +72,11 @@ async function reviewPendingCrashes(userData, store, reports, parent) {
     const id = report.reportId;
     const result = await reviewCrash({
       parent, report, file:path.join(store.root,"reports",id + ".json"),
+      presented() { store.keep(id); },
+      defer(description) {
+        store.setDescription(id,description);
+        store.defer(id);
+      },
       keep(description) {
         store.setDescription(id,description);
         store.keep(id);
