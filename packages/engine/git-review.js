@@ -268,6 +268,7 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
           /(?:^|\/)(?:\.env(?:$|\.)|id_(?:rsa|ed25519)$)|\.(?:p12|pfx|key|pem)$/i.test(path);
       const id=fingerprint([root,target,ref,set.name,path]);
       const file={id,scope:set.name,path:clean(path),blocked,selected:!blocked && (!pending || pending.delete(id)),hunks:0};
+      if (preview && !blocked && completed?.[id]) file.progress={unverified:true,reviewed:completed[id].indexes};
       files.push(file);
       if (preview && !blocked && snapshotIds?.has(id) && snapshot.length<40) snapshot.push({file,path,set});
       if (blocked) file.reason="private or unsupported path";
@@ -399,7 +400,10 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
     file.stamp=fingerprint([patchSalt,file.id,fingerprint(patch)]);
     const pieces=patch.match(/^@@ .*?(?=^@@ |(?![\s\S]))/gms) ?? [];
     const previous=reviewedHunks?.get(file.id);
-    const covered=previous?.stamp===file.stamp ? previous.indexes : undefined;
+    const saved=completed?.[file.id];
+    const done=saved && saved.version===fingerprint([file.id,patch]) ? saved.indexes : undefined;
+    if (saved) file.progress={total:pieces.length,reviewed:done || [],changed:!done};
+    const covered=remaining && done ? new Set(done) : previous?.stamp===file.stamp ? previous.indexes : undefined;
     const choice=hunkSelection?.[file.id];
     if (choice && choice.stamp!==file.stamp) {
       file.resetHunks=true;

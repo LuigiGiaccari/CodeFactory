@@ -463,7 +463,12 @@
 <dl id="jobPreview"><dt>Working directory</dt><dd id="jobDirectory"></dd><dt>Command preview</dt><dd><code id="jobCommandPreview"></code></dd></dl>
 <button id="jobStart">Review and start</button><hr></div>
 <label id="jobListLabel">Jobs <select id="jobList"></select></label>
-<code id="jobResultCommand" hidden></code><p id="jobState"></p><button id="jobInspectEvidence" type="button" hidden>Check tested changes</button><button id="jobCompare" type="button" hidden>Compare with last pass</button><pre id="jobEvidence" hidden></pre><button id="jobReuse" type="button" hidden>Use this command again</button><button id="jobFindInOutput" type="button" hidden>Find in output</button><pre id="jobOutput"></pre><p role="status"></p><div class="tools"><button id="jobRefresh">Refresh jobs</button><button id="jobCancel">Cancel job</button></div></section>
+<code id="jobResultCommand" hidden></code><p id="jobState"></p>
+<button id="jobInspectEvidence" type="button" hidden>Check tested changes</button>
+<button id="jobCompare" type="button" hidden>Compare with last pass</button>
+<pre id="jobEvidence" hidden></pre>
+<details id="jobPassingLog" hidden><summary>Open passing run output</summary><pre id="jobPassingOutput"></pre></details>
+<button id="jobReuse" type="button" hidden>Use this command again</button><button id="jobFindInOutput" type="button" hidden>Find in output</button><pre id="jobOutput"></pre><p role="status"></p><div class="tools"><button id="jobRefresh">Refresh jobs</button><button id="jobCancel">Cancel job</button></div></section>
 <section id="workspaceJobContent" hidden>
   <ul id="workspaceJobList" aria-label="Workspace jobs"></ul>
   <section id="workspaceJobResult" aria-label="Job details">

@@ -51,7 +51,7 @@ export async function workspaceEvidence(root,{contents=false,signal}={}) {
           } finally {await handle.close();}
         }
       } catch {complete=false;}
-      files.push({path,stamp:hash(JSON.stringify([tracked?.slice(1,8),digest])),content:digest});
+      files.push({path,stamp:hash(JSON.stringify([tracked?.slice(1,8),digest]))});
     }
     if (await git(root,statusArgs,options)!==status) complete=false;
   } catch {complete=false;}
@@ -77,6 +77,17 @@ export async function observedCommandChanges(root,before,after,render) {
   const prior=new Map(before.receipt.files.map(file=>[file.path,file]));
   const dirty=new Map(after.receipt.files.map(file=>[file.path,file]));
   const sameCommit=before.receipt.head===after.receipt.head;
+  const paths=new Set(comparison.changes);
+  let partial=!before.receipt.complete || !after.receipt.complete;
+  if (!sameCommit) {
+    try {
+      const names=await git(root,["diff","--relative","--name-only","--no-renames","-z",before.receipt.head,after.receipt.head,"--","."],bounds);
+      for (const name of names.split("\0").filter(Boolean)) {
+        if (privatePath(name)) partial=true;
+        else paths.add(name);
+      }
+    } catch {partial=true;}
+  }
   const changes=[];
   async function bytes(snapshot,files,path) {
     if (files.has(path)) return snapshot.data.get(path);
@@ -85,11 +96,11 @@ export async function observedCommandChanges(root,before,after,render) {
     try {return await git(root,["cat-file","blob",snapshot.receipt.head+":./"+path],{...bounds,maxBuffer:256*1024,binary:true});}
     catch (error) {if (error.code===128 && /does not exist|not exist|exists on disk/i.test(error.message)) return null;}
   }
-  for (const path of comparison.changes.slice(0,32)) {
+  for (const path of [...paths].slice(0,32)) {
     const [left,right]=await Promise.all([bytes(before,prior,path),bytes(after,dirty,path)]);
     const note=["Observed during command",prior.has(path) && "previously dirty","concurrent edits may be included"].filter(Boolean).join(" · ");
     const diff=left===undefined || right===undefined ? "Text comparison unavailable." : render(left,right);
     changes.push({path,diff,note});
   }
-  return {changes,partial:!before.receipt.complete || !after.receipt.complete || !sameCommit || comparison.changes.length>32};
+  return {changes,partial:partial || paths.size>32};
 }

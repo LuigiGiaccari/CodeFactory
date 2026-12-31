@@ -65,8 +65,10 @@ test("a failed project action compares with the last passing action across conve
   assert.equal((await jobs.jobEvidence(success)).status,"Passed on current changes");
   await fs.writeFile(path.join(root,"src/value.txt"),"revision two\n");
   assert.deepEqual((await jobs.jobEvidence(success)).changes,["src/value.txt"]);
-  const failed=await start("Second check","console.error('Error: parser failed'); process.exitCode=1");
+  const failed=await start("Second check","require('node:fs').appendFileSync('src/value.txt','changed while running'); console.error('Error: parser failed'); process.exitCode=1");
   const result=await jobs.jobEvidence({...failed,compare:true});
+  assert.equal(result.status,"Workspace changed during this run");
+  assert.equal(result.baselineOutput.trim(),"all passed");
   assert.match(result.comparison,/all passed/);
   assert.match(result.comparison,/Error: parser failed/);
   assert.ok(result.comparison.includes(success.id));

@@ -217,6 +217,10 @@ export function jobActions(home, activeTurn, worker=defaultWorker) {
       const evidence=compareEvidence(request.evidence,current);
       const result={...evidence,commit:request.evidence?.head,currentCommit:current.head};
       if (result.status==="Matches current workspace" && state.state==="succeeded") result.status="Passed on current changes";
+      if (state.workspaceAtExit?.status==="Workspace changed since this run") {
+        result.status="Workspace changed during this run";
+        result.changes=[...new Set([...result.changes,...state.workspaceAtExit.changes])];
+      } else if (state.workspaceAtExit?.status==="Workspace evidence incomplete") result.status="Workspace evidence incomplete at exit";
       if (result.commit!==result.currentCommit && [result.commit,result.currentCommit].every(value=>/^[a-f0-9]{40,64}$/.test(value || ""))) {
         try {
           const names=await git(request.workspace,["diff","--relative","--name-only","--no-renames","-z",result.commit,result.currentCommit,"--","."]);
@@ -240,7 +244,10 @@ export function jobActions(home, activeTurn, worker=defaultWorker) {
       const describe=(job,line)=>[JSON.stringify([job.command,...job.args]),"Folder · "+(job.folder || "."),
         "Commit · "+(job.commit || "unrecorded"),line?.slice(0,2000) || "No differing diagnostic in retained output."].join("\n");
       const difference=compareEvidence(previous.request.evidence,request.evidence);
-      return {...result,comparison:["Last pass · "+baseline.updatedAt+" · "+baseline.id,describe(baseline,diagnostics[0][mismatch]),
+      const baselineOutput=previous.state.output || "(No output)";
+      const preceding=diagnostics[0][mismatch] ?? baselineOutput.trimEnd().split(/\r?\n/).at(-1);
+      return {...result,baselineOutput:(previous.state.truncated ? "[Earlier output omitted]\n" : "")+baselineOutput,
+        comparison:["Last pass · "+baseline.updatedAt+" · "+baseline.id,describe(baseline,preceding),
         "", "Failed run · "+request.startedAt,describe(metadata(request,state),diagnostics[1][mismatch]),
         difference.changes.length && "Different workspace paths · "+difference.changes.join(", "),
         logs.some(log=>log.omittedBytes || log.tailOnly) && "Comparison uses partial retained output."].filter(value=>typeof value==="string").join("\n")};

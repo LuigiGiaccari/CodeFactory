@@ -7,7 +7,7 @@ import { relativeJobFolder } from "./job-store.js";
 export async function workspaceCheckSources(workspace) {
   const root=await fs.realpath(workspace);
   const excerpts=[];
-  for (const name of ["README.md","CONTRIBUTING.md","package.json",".codefactory/actions.json","Makefile","pyproject.toml"]) {
+  for (const name of [".codefactory/actions.json","package.json","README.md","CONTRIBUTING.md","Makefile","pyproject.toml"]) {
     let lines;
     try {
       const {file,stat}=await targetFile(root,name);
@@ -15,7 +15,7 @@ export async function workspaceCheckSources(workspace) {
       lines=(await readText(file,stat,{},undefined,256*1024)).split(/\r?\n/);
     } catch {continue;}
     for (const [index,line] of lines.entries()) {
-      if (!/\b(?:npm (?:run )?test|bun (?:run )?test|(?:cargo|go|dotnet|make) test|pytest|ctest|node --test|check-pr\.py)\b|^\s*"test"\s*:/i.test(line)) continue;
+      if (!/\b(?:(?:npm|bun|pnpm|yarn) (?:run )?test|(?:cargo|go|dotnet|make|mvnw?|gradlew?) test|pytest|ctest|node --test|check-pr\.py)\b|^\s*"test"\s*:/i.test(line)) continue;
       if (line.length>500 || excerpts.some(item=>item.name===name && item.text===line)) continue;
       excerpts.push({kind:"selection",name,startLine:index+1,endLine:index+1,text:line});
       if (excerpts.length===8) return excerpts;

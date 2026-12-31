@@ -2410,6 +2410,7 @@ function conversationActions(by,post,mailStore) {
   for (const id of ["jobInspectEvidence","jobCompare"]) click(id,()=>{
     if (!selectedJob) return;
     by("jobEvidence").hidden=false;
+    by("jobPassingLog").hidden=true;
     by("jobEvidence").textContent="Comparing workspace evidence…";
     post("jobEvidence",{id:selectedJob.id,ticket:++evidenceTicket,compare:id==="jobCompare"});
   });
@@ -2456,6 +2457,7 @@ function conversationActions(by,post,mailStore) {
   }
   function clearJobOutput() {
     evidenceTicket++;
+    by("jobPassingLog").hidden=true;
     by("jobInspectEvidence").hidden=by("jobCompare").hidden=by("jobEvidence").hidden=true;
     selectedJob=undefined;
     by("jobState").textContent="";
@@ -3001,6 +3003,8 @@ function conversationActions(by,post,mailStore) {
       checkedFolder={value:by("jobFolder").value,...m};
       updateJobPreview();
     } else if (m.type==="jobEvidence" && m.ticket===evidenceTicket && selectedJob?.id===m.id && by("jobsDialog").open) {
+      by("jobPassingLog").hidden=!m.baselineOutput;
+      by("jobPassingOutput").textContent=m.baselineOutput || "";
       by("jobEvidence").textContent=m.error || [m.status,m.commit && "Tested commit · "+m.commit,
         m.currentCommit!==m.commit && m.currentCommit && "Current commit · "+m.currentCommit,...(m.changes || []),m.comparison].filter(Boolean).join("\n");
     } else if (m.type==="jobs" && m.ticket===jobTicket && by("jobsDialog").open) {
@@ -3018,7 +3022,7 @@ function conversationActions(by,post,mailStore) {
       }));
       if (m.id) by("jobList").value=m.id;
       const newResult=selectedJob?.id!==m.id || selectedJob?.state!==m.output?.state;
-      if (newResult) {evidenceTicket++;by("jobEvidence").hidden=true;}
+      if (newResult) {evidenceTicket++;by("jobEvidence").hidden=by("jobPassingLog").hidden=true;}
       selectedJob=m.output || m.items.find(j=>j.id===m.id);
       by("jobInspectEvidence").hidden=!["succeeded","failed"].includes(selectedJob?.state);
       by("jobCompare").hidden=selectedJob?.state!=="failed";

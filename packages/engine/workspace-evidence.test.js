@@ -35,6 +35,11 @@ test("evidence distinguishes dirty bytes, staging and untracked content at the s
   assert.match(result.changes.find(row=>row.path==="value.txt").diff,/-two[\s\S]*\+six/);
   assert.match(result.changes.find(row=>row.path==="value.txt").note,/previously dirty/);
   assert.match(result.changes.find(row=>row.path==="new file.txt").diff,/\+generated/);
+  await git(root,["add","."]);
+  await git(root,["-c","user.name=Tester","-c","user.email=fixture@example.invalid","commit","-qm","generated"]);
+  const committed=await observedCommandChanges(sub,baseline,await capture(),(a,b)=>diff(a,b,x=>x));
+  assert.deepEqual(committed.changes.map(item=>item.path).sort(),["new file.txt","value.txt"]);
+  assert.match(committed.changes.find(row=>row.path==="value.txt").diff,/-one[\s\S]*\+six/);
   await fs.writeFile(path.join(sub,".env"),"PRIVATE_FIXTURE");
   const limited=await capture();
   assert.equal(limited.receipt.complete,false);

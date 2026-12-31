@@ -1667,7 +1667,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       updates.title=missing.join("\n");
     }
     if (notices.length) updates.textContent=notices.join(" · ");
-    else if (loaded && refreshTicket===ticket) updates.textContent="Selection kept.";
+    else if (loaded && refreshTicket===ticket && !updates.textContent) updates.textContent="Selection kept.";
     loaded=true;
     const recorded=m.files.filter(item=>item.progress);
     const ledger=by("gitReviewLedger");
@@ -1681,7 +1681,8 @@ function gitReviewControls(by,post,appendFinding,desktop) {
         const total=progress?.total ?? item.available;
         const states=Array.from({length:total || 0},(_,i)=>
           (i+1)+" "+(done.has(i) ? "reviewed" : skipped.has(i) || !item.selected ? "skipped" : "pending"));
-        entry.textContent=[item.scope+" "+item.path,progress?.changed && "changed since review",states.join(", ") ||
+        entry.textContent=[item.scope+" "+item.path,progress?.changed && "changed since review",
+          progress?.unverified && progress.reviewed.length+" previously reviewed · current patch unverified",states.join(", ") ||
           item.reason || (item.selected ? "pending" : "unchecked")].filter(Boolean).join(" · ");
         list.append(entry);
       }
@@ -1873,6 +1874,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     if (reconsider.size) {
       // Re-estimate the accepted subset. The paid plan must match its displayed selection.
       const notice=updates.textContent;
+      refreshTicket=ticket+1;
       preview(selected().filter(id=>!reconsider.has(id)));
       updates.textContent=notice;
     }
