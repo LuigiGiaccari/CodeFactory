@@ -2388,7 +2388,7 @@ function setupPermissionLayout(by) {
   const callDetails=document.createElement("div");
   callDetails.className="call-details";
   by("inferenceDetails").before(callDetails);
-  callDetails.append(by("selectedInference"),by("inferenceDetails"),by("inferenceMissing"));
+  callDetails.append(by("selectedInference"),by("inferenceFailure"),by("inferenceDetails"),by("inferenceMissing"));
   setupInferenceViewport(by);
   usageDetails.remove();
   function resetUsageView() {

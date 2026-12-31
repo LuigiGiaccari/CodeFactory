@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
 
 module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   const {withSession}=await import("../../../packages/engine/sessions.js");
@@ -10,7 +12,8 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
     session.ledger=Array.from({length:370},(_,i)=>({
       model:i<210 && i%2===0 ? "early" : i>=210 && i<252 ? subset : "recent",
       status:i===200 || i===369 ? "failed" : "success",
-      ...(i===369 ? {durationMs:12850} : i===200 ? {durationMs:425} : i===8 ? {durationMs:48000} : {}),
+      ...(i===369 ? {durationMs:12850,failure:{type:"provider",httpStatus:429,providerDetails:{code:"rate_limit_exceeded"}}} :
+        i===200 ? {durationMs:425} : i===8 ? {durationMs:48000} : {}),
       kind:"completion",usage:{inputTokens:i===5 ? 500 : 16,outputTokens:4},
       cost:{amount:i===3 ? 5 : 0.02,currency:"USD",source:"measured"},
     }));
@@ -36,6 +39,8 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await section.locator("#selectedInferenceModel").innerText(),"recent");
   assert.equal(await section.locator(".call-heading #selectedInferenceStatus").innerText(),"failed");
   assert.equal(await section.locator("#selectedInferenceHeading").innerText(),"Call 370");
+  assert.equal(await section.locator(".call-details #inferenceFailureReason").innerText(),"HTTP 429 · rate_limit_exceeded");
+  assert.ok(await section.locator("#inferenceFailure").isVisible());
   assert.equal(await section.locator("#selectedInferenceType").innerText(),"Type · completion");
   assert.equal(await section.locator("#inferenceHeading").innerText(),"Tokens per call");
   assert.equal(await section.locator(".call-stepper #callTotal").innerText(),"of 370");
@@ -351,6 +356,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await bars.locator('[data-label="Duration"]').textContent(),"425 ms");
   const debug=JSON.parse(await section.locator("#inferenceDebug[open] #inferenceJson").innerText());
   assert.deepEqual([debug.index,debug.model,debug.status],[201,"early","failed"]);
+  assert.equal(await section.locator("#inferenceFailureReason").innerText(),"No failure details were recorded for this call.");
   assert.equal(await bars.count(),1);
   assert.ok(await earlier.isHidden());
   assert.equal(await section.locator("#callTotal").textContent(),"Match 1 of 1");
@@ -373,6 +379,26 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await section.locator("#latestInference").click();
   await section.locator('#inferenceChart [data-index="369"]').waitFor();
   assert.equal(await bars.count(),100);
+  await latest.click();
+  await exportCalls.click();
+  await section.locator("#singleCallExport").check();
+  for (const [button,extension] of [["exportCallsCsv","csv"],["exportCallsMarkdown","md"]]) {
+    const file=path.join(home,"failed-call."+extension);
+    await app.evaluate(({dialog},filePath)=>{
+      const original=dialog.showSaveDialog;
+      dialog.showSaveDialog=async()=>{
+        dialog.showSaveDialog=original;
+        return {filePath,canceled:false};
+      };
+    },file);
+    await section.locator("#"+button).click();
+    await section.locator("#exportCallStatus").filter({hasText:path.basename(file)}).waitFor();
+    const report=await fs.readFile(file,"utf8");
+    assert.match(report,/Failure details/);
+    assert.ok(report.replaceAll("\\_","_").includes("HTTP 429 · rate_limit_exceeded"));
+    assert.match(report,/Selected call #370/);
+  }
+  await section.locator("#closeCallExport").click();
   await page.locator("#closeInsights").click();
   await page.locator("#new").click();
   console.log("Usage history finds all 105 earlier model calls, pages through them, and opens Debug on the selected model's failed call.");

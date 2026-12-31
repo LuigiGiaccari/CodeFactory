@@ -125,8 +125,28 @@ export function inferenceModel(entry) {
   return typeof entry.model === "string" && entry.model ? entry.model : null;
 }
 
-// Expose accounting data only. Request bodies and response text are not part
-// of the persistent usage ledger or a conversation summary export.
+// Revalidate imported failures before exposing them in history or exports.
+function inferenceFailure(entry) {
+  if (entry.status !== "failed") return {};
+  const failure = safeCallFailure(entry.failure);
+  const finishReason = failure?.finishReason ?? safeFinishReason(entry.finishReason);
+  const detail = failure?.providerDetails;
+  const status = failure?.httpStatus;
+  const response = failure?.responseHttpStatus;
+  const summary = [
+    failure?.type === "caller_cancelled" && "Cancelled by caller",
+    detail?.reason,
+    status && "HTTP " + status,
+    response && response !== status && "Response HTTP " + response,
+    failure?.transportReason && !(failure.transportReason === "http_error" && status) && failure.transportReason.replaceAll("_"," "),
+    detail?.code, detail?.type !== detail?.code && detail?.type,
+    detail?.param && "Field " + detail.param,
+    finishReason && "Finish reason " + finishReason,
+  ].filter(Boolean).join(" · ");
+  return {...(failure && {failure}), ...(finishReason && {finishReason}),
+    failureSummary:summary || (failure ? "Provider failure. No specific cause was recorded." : "No failure details were recorded for this call.")};
+}
+
 export function inferenceUsage(entry,index) {
   const usage = normalizedUsage(entry.usage);
   const tokenMix = emptyTokenMix();
@@ -135,7 +155,8 @@ export function inferenceUsage(entry,index) {
   const cost = ["estimated","measured"].includes(source) && amount(price) !== undefined && currencyCode(currency)
     ? {source,amount:price,currency:currencyCode(currency)} : {source:"unknown",amount:null,currency:null};
   return {index,model:inferenceModel(entry),kind:entry.kind ?? "completion",status:entry.status ?? "success",
-    usage:usage ?? null,cost,tokenMix,...(count(entry.durationMs) !== undefined && {durationMs:entry.durationMs})};
+    usage:usage ?? null,cost,tokenMix,...(count(entry.durationMs) !== undefined && {durationMs:entry.durationMs}),
+    ...inferenceFailure(entry)};
 }
 
 // Keep unrounded prefix sums so continuing from an archived checkpoint uses

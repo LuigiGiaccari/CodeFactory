@@ -110,6 +110,16 @@ test("a standalone suggestion saves its failure separately and preserves the suc
   const main=await f.run({});
   const suggestion=await f.engine.suggestPrompt({workspace:f.workspace,sessionId:main.sessionId,draft:"fixture-hidden-draft"});
   assert.equal(suggestion.suggestion,"done");
+  const {inferences}=await f.engine.requestInsights({workspace:f.workspace,sessionId:main.sessionId});
+  const failed=inferences.find(call=>call.status==="failed");
+  assert.equal(failed.kind,"suggestion");
+  assert.equal(failed.failure.httpStatus,503);
+  assert.equal(failed.failure.transportReason,"http_error");
+  assert.equal(failed.failure.retryable,true);
+  assert.equal(failed.failureSummary,"HTTP 503");
+  assert.doesNotMatch(JSON.stringify(failed),/fixture-hidden-(provider-message|draft)/);
+  assert.equal(inferences.at(-1).failure,undefined);
+  assert.equal(inferences.at(-1).failureSummary,undefined);
   const report=await f.open(main.sessionId);
   assert.equal(report.operationScope,"standalone");
   assert.deepEqual(report.operationFailures.map(e=>[e.operation,e.httpStatus,e.recovery]),[["suggestion",503,"backup_available"]]);
