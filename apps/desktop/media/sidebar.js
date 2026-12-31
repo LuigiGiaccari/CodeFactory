@@ -903,7 +903,10 @@
   narrow.addEventListener("change", () => {
     setFileFocus(false);
     // Keep an active search in the drawer through the breakpoint.
-    expanded = !narrow.matches || document.activeElement===filter || searchResults.contains(document.activeElement);
+    const focus=document.activeElement;
+    // The results list also holds ordinary chat rows when there is no query.
+    expanded = !narrow.matches || (!search.hidden && (search.contains(focus) ||
+      (!!filter.value.trim() && searchResults.contains(focus))));
     if (!fileReader.hidden && !drawer.contains(fileReader) && projectTool && projectTool !== "diffs" && narrow.matches) setProjectTool(undefined,true);
     updateLayout();
   });
