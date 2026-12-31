@@ -490,7 +490,7 @@
     const scopeHint={
       startAsk:"Ask mode for this chat · Read only until you switch modes",
       startAct:"Act in this chat · "+by("actPermissions").textContent.trim(),
-      sideLabel:"Read only for the next question only · Keeps your current mode",
+      sideLabel:"Read only for one question · Keeps your current mode",
       actPermissions:"Change what Act can do in this chat",
       startPlan:"Write a request, then send it to create a plan.",
       sideFilterToggle:"Chat history · All chats",
@@ -554,13 +554,16 @@
   function render(keepSelection = false) {
     const previous = keepSelection && runnable[selected];
     // Resolve previous command names before matching aliases shared with Jump or other reports.
-    const phrase = shortcutQuery(input.value).replace(/(?:…|\.{3})$/,"")
+    const entered=shortcutQuery(input.value).replace(/(?:…|\.{3})$/,"");
+    const phrase = entered
       .replace(/^report\s+conversation$/,"report a bug")
       .replace(/^search\s+(?:all\s+)?(?:conversations|chats)$/,"search messages")
       .replace(/^search (?:this )?(?:conversation|chat)$/,"find in this conversation")
       .replace(/^switch to (light|dark|system)$/,"$1 theme")
       .replace(/^show archived(?: chats)?$/,"browse archived chats")
+      .replace(/^move (?:the )?files panel$/,"files placement")
       .replace(/^files$/,"file browser");
+    const chatSearch=entered.startsWith("search ") && (phrase==="search messages" || phrase==="find in this conversation");
     const scopeChoice=/^read[ -]only$/.test(phrase);
     const terms = phrase ? phrase.split(/\s+/) : [];
     CSS.highlights.set("action-match",new Highlight());
@@ -568,11 +571,14 @@
     const direct = [], related = [];
     for (const action of actions) {
       const label = actionName(action).toLowerCase();
-      if (scopeChoice) {
-        if (!["startAsk","sideLabel","actPermissions"].includes(actionId(action))) continue;
+      if (scopeChoice || chatSearch && ["sideFilterToggle","findInConversation"].includes(actionId(action))) {
+        if (scopeChoice && !["startAsk","sideLabel","actPermissions"].includes(actionId(action))) continue;
         const reason=unavailable(action);
         if (!reason) direct.push(action);
-        else blocked.set(reason,[action]);
+        else {
+          if (!blocked.has(reason)) blocked.set(reason,[]);
+          blocked.get(reason).push(action);
+        }
         continue;
       }
       const visible = label + " " + shortcutQuery(shortcutText(action))+
@@ -594,8 +600,9 @@
       else related.push(action);
     }
     if (phrase) {
+      const shortcutTerms=terms.filter(term=>!["shortcut","shortcuts","hotkey"].includes(term));
       for (const [i,[name,keys,where]] of shortcutRows().entries()) {
-        if (!matchesBinding(terms,name,keys,where)) continue;
+        if (!matchesBinding(shortcutTerms.length ? shortcutTerms : terms,name,keys,where)) continue;
         const existing=actions.find(action=>actionName(action)===name && shortcutText(action)===keys);
         if (existing && (direct.includes(existing) || related.includes(existing) || unavailable(existing))) continue;
         direct.push({id:"binding-"+i,target:by("shortcutDialog"),label:name+" · "+where+" · View shortcut",shortcut:keys,lookup:name+" "+where});
@@ -603,6 +610,7 @@
     }
     function rank(action) {
       const label = actionName(action).toLowerCase();
+      if (chatSearch && ["sideFilterToggle","findInConversation"].includes(actionId(action))) return label===phrase ? -2 : -1;
       if (action.id==="toggleSidebar" && /^(sidebar|navigation panel)$/.test(phrase)) return -1;
       if (action.id==="copyLatest" && phrase==="copy reply") return -1;
       if (action.id==="failedCommands" && /^(errors?|logs?)$/.test(phrase)) return -1;
@@ -614,7 +622,9 @@
       if (action.lookup) {
         if (isArrow(phrase)) return 0;
         const heading=label.split(" · ")[0].split(/\W+/);
-        return (/[+]|shortcut|hotkey/.test(phrase) ? 0 : 4)+(terms.every(term=>heading.includes(term)) ? 0 : 1);
+        const explicit=/[+]|shortcut|hotkey/.test(phrase);
+        const title=terms.every(term=>heading.includes(term) || /^(shortcuts?|hotkey)$/.test(term));
+        return (explicit ? -1 : 4)+(title ? 0 : 1);
       }
       return label === phrase ? 0 : label.startsWith(phrase) ? 1 : 2;
     }

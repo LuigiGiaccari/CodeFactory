@@ -1469,7 +1469,7 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #workspaceSidebar #sideAttentionRows .command-failure:hover { text-decoration:underline }
 #sideAttentionRows .command-failure .ui-icon { width:13px; height:13px }
 #sideAttentionRows li:has(> :is(.command-failure,.return-queue,.review-reason,.review-reskip)) { flex-wrap:wrap }
-#workspaceSidebar #sideAttentionRows .review-reason { flex:1 0 75%; padding-inline:12px }
+#workspaceSidebar #sideAttentionRows .review-reason { flex:0 0 100%; margin-inline:0; padding:0 8px 0 26px; box-sizing:border-box }
 #workspaceSidebar #sideAttentionRows .review-reskip { flex:0 0 100%; padding:2px 6px 6px 26px; font-size:var(--type-meta); color:var(--accent); text-align:start }
 #workspaceSidebar #sideAttentionRows .return-queue { flex:0 0 100%; padding:2px 6px 5px 26px; font-size:var(--type-meta); color:var(--accent); text-align:start }
 @media(max-height:560px) {

@@ -111,6 +111,13 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   assert.match(await list.locator("#command-attach").evaluate(node=>node.closest('[role="group"]').querySelector('h3').textContent),/Composer/);
   assert.match(await list.locator("h3").first().innerText(),/^Best match/);
   assert.match(await page.locator("#commandHeading + #actionCount").innerText(),/^\d+ actions$/);
+  await commands.fill("read only");
+  assert.equal(await commands.getAttribute("aria-activedescendant"),null);
+  for (const [query,target] of [["act","startAct"],["filter","filters"],["files","railFiles"],["move files panel","filesPlacement"],
+    ["search conversation","findInConversation"],["search all conversations","sideFilterToggle"]]) {
+    await commands.fill(query);
+    assert.equal(await commands.getAttribute("aria-activedescendant"),"command-"+target,query);
+  }
   await commands.fill("search");
   const first = list.getByRole("option").first();
   assert.equal(await first.getAttribute("id"),"command-sideFilterToggle","The label ranks ahead of the Find in files alias");
