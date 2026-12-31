@@ -2636,6 +2636,20 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 }
 #projectToolDrawer .side-pane { padding:12px }
 #linkedFilePath { overflow-wrap:anywhere }
+.document-preview:not([hidden]) {
+  display:flex; flex:1 1 12rem; flex-direction:column; align-self:stretch;
+  min-width:0; min-height:6rem; overflow:auto; overflow-wrap:anywhere;
+}
+.document-preview > article { padding:.65rem .85rem }
+.document-preview img { max-width:100%; height:auto; object-fit:contain }
+.document-preview > img { margin:auto; min-height:0; max-height:100% }
+.document-preview iframe { flex:1; width:100%; min-height:8rem; border:0; background:white; color-scheme:light }
+#sideDocumentSource, #linkedFileSource { align-self:flex-start }
+#sideDocumentSource[aria-pressed=true], #linkedFileSource[aria-pressed=true] { border-color:var(--focus) }
+#fileReader:has(#sideDocumentDisplay:not([hidden])) :is(.side-code-preview,.reader-range,.side-selection-actions,#sideSelectionStatus,#sideWrapLines),
+#sidePreviewPane:has(#sideDocumentDisplay iframe) :is(#sideFilePages,#sidePreviewStatus),
+#linkedFilePane:has(#linkedFileDisplay:not([hidden])) #linkedFileText,
+#linkedFilePane:has(#linkedFileDisplay iframe) #linkedFilePartial { display:none }
 #linkedFileText { flex:1; min-height:0; margin:0; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere }
 #projectToolDrawer[data-tool=files] #sideFilesPane { padding-top:0 }
 #projectToolDrawer[data-tool=files] #sideFilesPane > .side-heading:first-child {

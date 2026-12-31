@@ -67,7 +67,7 @@ function createFileTabs(by,storage,open,comparison) {
       if (!pins.size) storage.removeItem(storageKey());
       else storage.setItem(storageKey(),JSON.stringify([...pins.values()].map(item=>({
         path:item.path,repository:item.repository,repositoryLabel:item.repositoryLabel,
-        atLine:item.atLine,page:item.page,revision:item.revision,status:item.status,
+        atLine:item.atLine,page:item.page,revision:item.revision,status:item.status,sourceMode:item.sourceMode,image:item.image,
         start:item.start,end:item.end,direction:item.direction,top:item.top,left:item.left,
         pagePositions:[...(item.pagePositions || [])]
       }))));
@@ -176,8 +176,8 @@ function createFileTabs(by,storage,open,comparison) {
     pin.title=pinned ? "Unpin this file preview" : "Pin this file preview";
     pin.setAttribute("aria-pressed",String(pinned));
     pin.disabled=!current || (!pinned && !current.revision);
-    comparison?.update(current?.revision && allowed(current) ? current : undefined,
-      list.filter(item=>keyOf(item)!==active && pins.has(keyOf(item))));
+    comparison?.update(current?.revision && !current.image && allowed(current) ? current : undefined,
+      list.filter(item=>keyOf(item)!==active && !item.image && pins.has(keyOf(item))));
   }
   function unpin(key) {
     if (!pins.delete(key)) return;

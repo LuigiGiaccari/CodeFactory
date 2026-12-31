@@ -151,7 +151,7 @@ exports.verify = async function verify({ app, page, workspace, sourceSession }) 
   try {
     await page.waitForFunction(()=>innerWidth === 540 && !document.querySelector("main").inert);
     await last.getByRole("button",{name:"the retry guide"}).click();
-    await page.locator("#projectToolDrawer #sideFilePreview:focus").waitFor();
+    await page.locator("#projectToolDrawer #sideDocumentDisplay:focus").waitFor();
     await page.locator("#backToChat").click();
     await page.locator("#prompt:focus").waitFor();
     assert.equal(await page.locator("#prompt").inputValue(),"Keep this draft open.");

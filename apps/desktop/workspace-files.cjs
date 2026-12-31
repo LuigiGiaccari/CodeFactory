@@ -361,6 +361,82 @@ async function previewStillCurrent(workspace,preview) {
   return fileRevision(stat)===preview.revision;
 }
 
+async function previewBytes(workspace, ref, file, stat, limit) {
+  const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const changed = () => Error("The file changed while reading. Open it again.");
+    if (!sameFile(stat, await handle.stat())) throw changed();
+    const bytes = Buffer.alloc(Math.min(stat.size, limit));
+    let offset = 0;
+    while (offset < bytes.length) {
+      const {bytesRead} = await handle.read(bytes, offset, bytes.length - offset, offset);
+      if (!bytesRead) throw changed();
+      offset += bytesRead;
+    }
+    const current = await locate(workspace, ref, false);
+    if (path.relative(file, current.file) !== "" || !sameFile(stat, current.stat) || !sameFile(stat, await handle.stat()))
+      throw changed();
+    return bytes;
+  } finally { await handle.close(); }
+}
+
+const documentLimit = 16 * 1024 * 1024;
+const imageTypes = new Map(Object.entries({
+  ".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg", ".gif":"image/gif",
+  ".webp":"image/webp", ".svg":"image/svg+xml", ".avif":"image/avif", ".bmp":"image/bmp", ".ico":"image/x-icon",
+}));
+
+function displayKind(ref) {
+  if (imageTypes.has(path.extname(ref).toLowerCase())) return "image";
+  if (/\.(md|markdown|mdown|mkd)$/i.test(ref)) return "markdown";
+  if (/\.html?$/i.test(ref)) return "html";
+}
+
+async function previewForDisplay(root, ref, atLine, readTextPage, page) {
+  const kind = displayKind(ref);
+  if (kind !== "image" || /\.svg$/i.test(ref)) {
+    const preview = await previewFile(root,ref,atLine,readTextPage,page);
+    if ((kind === "html" || kind === "image") && preview.size > documentLimit)
+      preview.rangeNotice = "Rendered previews support files up to 16 MiB. Showing source.";
+    return preview;
+  }
+  try {
+    const {stat} = await locate(root,ref,false);
+    if (stat.size > documentLimit) throw Error("Image previews support files up to 16 MiB.");
+    return {path:ref, revision:fileRevision(stat), size:stat.size};
+  } catch (error) { throw readableError(error); }
+}
+
+// A workspace document can load local styles and pictures. A confirmed external
+// file grants access only to that file.
+function displayDocument(root, preview, includeAssets) {
+  const kind = displayKind(preview.path);
+  if (!kind || kind !== "markdown" && preview.size > documentLimit) return;
+  const id = randomUUID();
+  const url = "cf-preview://" + id + "/" + preview.path.split("/").map(encodeURIComponent).join("/");
+  return {id, root, ref:preview.path, revision:preview.revision, includeAssets, display:{kind,url}};
+}
+
+async function documentResponse(document, url) {
+  const ref = url.pathname.slice(1).split("/").map(decodeURIComponent).join("/");
+  const primary = document.ref === ref;
+  const ext = path.extname(ref).toLowerCase();
+  const type = primary && document.display.kind === "html" ? "text/html; charset=utf-8" :
+    imageTypes.get(ext) || (ext === ".css" && !primary && "text/css; charset=utf-8");
+  if (!type || !primary && !document.includeAssets) return new Response(null,{status:404});
+  const {file,stat} = await locate(document.root,ref,false);
+  if (primary && fileRevision(stat) !== document.revision) return new Response("File changed. Reopen the preview.",{status:409});
+  if (stat.size > documentLimit) return new Response(null,{status:413});
+  const bytes = await previewBytes(document.root,ref,file,stat,documentLimit);
+  const origin = "cf-preview://" + document.id;
+  return new Response(bytes,{headers:{
+    "Content-Type":type, "Cache-Control":"no-store", "X-Content-Type-Options":"nosniff",
+    "Referrer-Policy":"no-referrer",
+    "Content-Security-Policy":"sandbox; default-src 'none'; base-uri 'none'; form-action 'none'; "+
+      "style-src 'unsafe-inline' "+origin+"; img-src data: "+origin,
+  }});
+}
+
 async function previewFile(workspace, ref, atLine, readTextPage, page) {
   try {
     const {file, stat} = await locate(workspace, ref, false);
@@ -410,29 +486,15 @@ async function previewFile(workspace, ref, atLine, readTextPage, page) {
         if (atLine) return {...await previewFile(workspace,ref,undefined,readTextPage),rangeNotice};
       }
     }
-    const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const bytes = await previewBytes(workspace, ref, file, stat, previewLimit);
+    const truncated = bytes.length < stat.size;
+    let text;
     try {
-      const changed = () => Error("The file changed while reading. Open it again.");
-      if (!sameFile(stat, await handle.stat())) throw changed();
-      const bytes = Buffer.alloc(Math.min(stat.size, previewLimit));
-      let offset = 0;
-      while (offset < bytes.length) {
-        const {bytesRead} = await handle.read(bytes, offset, bytes.length - offset, offset);
-        if (!bytesRead) throw changed();
-        offset += bytesRead;
-      }
-      const current = await locate(workspace, ref, false);
-      if (path.relative(file, current.file) !== "" || !sameFile(stat, current.stat) || !sameFile(stat, await handle.stat()))
-        throw changed();
-      const truncated = offset < stat.size;
-      let text;
-      try {
-        // A bounded preview may stop partway through the next UTF-8 character.
-        text = new TextDecoder("utf-8",{fatal:true}).decode(bytes,{stream:truncated});
-      } catch { throw Error("Preview is available for UTF-8 text files only."); }
-      if (/[\x00-\x08\x0e-\x1f\x7f]/u.test(text)) throw Error("Preview is available for UTF-8 text files only.");
-      return {path:ref, text, revision, size:stat.size, truncated,...(rangeNotice ? {rangeNotice} : {})};
-    } finally { await handle.close(); }
+      // A bounded preview may stop partway through the next UTF-8 character.
+      text = new TextDecoder("utf-8",{fatal:true}).decode(bytes,{stream:truncated});
+    } catch { throw Error("Preview is available for UTF-8 text files only."); }
+    if (/[\x00-\x08\x0e-\x1f\x7f]/u.test(text)) throw Error("Preview is available for UTF-8 text files only.");
+    return {path:ref, text, revision, size:stat.size, truncated,...(rangeNotice ? {rangeNotice} : {})};
   } catch (error) { throw readableError(error, "This file no longer exists in the workspace."); }
 }
 
@@ -719,5 +781,5 @@ async function attachmentSource(workspace,item,readTextPage,readImage,nearby=fal
   return {text};
 }
 
-module.exports = {treeOperation,listDirectory, previewFile, previewStillCurrent, compareFiles, findFiles, findText, resolveLocations, searchRepositories,findInRepositories,searchExcerpt,
+module.exports = {previewForDisplay,displayDocument,documentResponse,treeOperation,listDirectory, previewFile, previewStillCurrent, compareFiles, findFiles, findText, resolveLocations, searchRepositories,findInRepositories,searchExcerpt,
   attachmentRange,attachmentSource,discoverDiffRepositories,diffRepositoryRoot};
