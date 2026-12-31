@@ -580,6 +580,11 @@
 #chat .table-record .compare-copy-values button { display:block; margin:3px 0 }
 #chat .table-record .record-values { display:grid; grid-template-columns:auto minmax(0,1fr); gap:5px 8px }
 #chat .record-values small { color:var(--secondary) }
+#chat .picked-columns { margin-bottom:.5rem; max-height:20vh; overflow:auto }
+#chat .picked-columns summary { color:var(--accent); cursor:pointer }
+#chat .picked-columns label { display:inline-flex; gap:.3em; margin:.25rem .4rem; align-items:center }
+#chat .expanded-table .table-add-pick { margin-inline-start:.55em; font-size:var(--type-meta) }
+#chat .expanded-table .table-add-pick::before { content:"+ Pick" }
 #chat .table-record.picked-records[open] { width:min(94vw,82rem); max-width:94vw; overflow:auto }
 #chat .picked-records .expanded-table-tools { gap:8px; justify-content:flex-start; margin-bottom:8px }
 #chat .picked-records .pick-viewport { overflow:auto; min-height:5rem; overscroll-behavior:contain }
@@ -982,7 +987,8 @@ dialog.selected-columns table {border-collapse:collapse}
 #transcriptNotice { color:var(--accent); padding-inline:5px }
 @media(max-height:660px) {
   body:has(#transcriptMatchPanel:not([hidden])) #suggestionRow { display:none!important }
-  #transcriptFind:has(~ #transcriptMatchPanel:not([hidden])) #findReadingOrder { display:none }
+  #transcriptFind:has(~ #transcriptMatchPanel:not([hidden])) #findReadingOrder:not([data-source-turn]) { display:none }
+#findReadingOrder[data-source-turn] { order:0; flex-basis:auto }
 }
 #transcriptResults .find-command { grid-column:2; font-weight:550; overflow-wrap:anywhere; max-width:100% }
 #transcriptResults button.relax-find { color:var(--accent); display:inline-flex; width:auto; padding:5px 8px }
@@ -990,3 +996,13 @@ dialog.selected-columns table {border-collapse:collapse}
 #transcriptFind :is(#transcriptQuote,#transcriptEither) { width:auto; padding-inline:5px; font:500 var(--type-meta) var(--ui); color:var(--accent) }
 #transcriptFind #transcriptEither { flex-basis:100%; overflow-wrap:anywhere; height:auto; max-height:4em; overflow:auto }
 #transcriptFind:has(:is(#transcriptEither,#transcriptQuote):not([hidden])) { flex-wrap:wrap }
+
+#promptFind #promptResultTools:not([hidden]) { display:flex; flex:1 1 auto; flex-wrap:wrap; align-items:center; gap:4px }
+#promptFind #promptCodeOption { white-space:nowrap; display:flex; align-items:center; gap:4px }
+#promptFind #promptSkipCode { min-width:auto; width:auto; flex:none }
+#promptFind[data-complete] > :not(#promptReplaceRow,#promptFindClose),
+#promptFind[data-complete] #promptReplaceRow > :not(#promptReplaceStatus,#promptUndoReplace,#promptNewSearch) { display:none }
+#promptFind[data-complete] #promptReplaceRow { flex:1; border:none }
+#promptFind[data-complete] #promptReplaceStatus { order:-1 }
+#promptSendChoice .tools { display:flex; gap:6px; flex-wrap:wrap }
+#promptCurrentLabel { font-size:var(--type-meta); margin-block:3px }

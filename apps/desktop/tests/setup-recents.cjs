@@ -158,6 +158,9 @@ module.exports = async function setupRecents({app,page,home,one,profile,settings
   await page.waitForFunction(path=>document.querySelector("#workspaceMenuToggle").title===path,copies[0]);
   await fs.writeFile(path.join(copies[0],"README.md"),"## Test\nRun npm test.\n");
   await page.locator("#welcomeCheck").click();
+  await page.locator("#guideSend:enabled").waitFor();
+  assert.match(await page.locator("#guideList").innerText(),/Run npm test/);
+  await page.locator("#guideSend").click();
   await page.getByRole("button",{name:"README.md:2",exact:true}).click();
   await page.waitForFunction(()=>{
     const preview=document.querySelector("#sideFilePreview");

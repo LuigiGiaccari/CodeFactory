@@ -348,7 +348,11 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const review = by("projectDiffReview"), raw = by("projectDiffRaw"), rawToggle = by("projectDiffRawToggle");
   const labels = {staged:"Staged", unstaged:"Unstaged", untracked:"Untracked"};
   const filter = by("projectDiffFilter"), kindFilter = by("projectDiffKind");
-  bindExactPositions(filter,filter.closest(".project-diff-filters"));
+  const exact=bindExactPositions(filter,filter.closest(".project-diff-filters"));
+  function requestedPositions() {
+    const list=exact()?.requested;
+    return list ? list.entries.map(value=>jumpLocation(list.path+":"+value)).filter(Boolean) : [];
+  }
   const reviewFilter=by("projectDiffReviewFilter");
   const filters=by("projectDiffFilters"), filtersToggle=by("projectDiffFiltersToggle"), clearFilters=by("projectDiffClearFilters");
   const reviewLabels=new Map([...reviewFilter.options].map(option=>[option.value,option.textContent]));
@@ -361,7 +365,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const searchRows=()=>unfiltered?.rows || matches;
   const find = createDiffFind(by,pane,patch,review,raw,()=>hunks,{
     rows:searchRows,
-    requested:lineFilter,
+    requested:lineFilter,positions:requestedPositions,
+    returnToTarget:()=>focusFilteredLine(true,coordinateIndex||0),
     focusMatch(index,number) {
       if (!hunks[index]) return;
       manual=false;
@@ -494,7 +499,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const message=outside && !target.lines ? "Outside the "+selected.kind+" revision · "+(sourceLines?"Last line "+sourceLines:"Empty file") :
       context && !target.lines ? "Lines "+target.first+"–"+target.last+" · "+(wanted?"Unchanged context":"Outside the patch")+
         " · No edits in range"+(closest?" · Nearest edit "+closest:"") :
-      target.lines ? "Requested "+target.lines.join(", ")+" · "+(at+1)+" of "+points.length+" · line "+number :
+      target.lines ? "Requested "+target.lines.join(", ")+" · line "+number :
       range ? "Lines "+target.first+"–"+target.last+" · "+(at+1)+" of "+points.length+" patches · line "+number :
       !wanted ? "Line "+target.first+" is outside the patch. Showing nearby line "+number+"." :
       "Line "+number+(column ? " · Column"+(target.endColumn?"s ":" ")+column+(target.endColumn?"–"+target.endColumn:"")+
@@ -514,6 +519,14 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       return button;
     };
     if (manual && find.hasMatch()) action("Back to Find",()=>find.resumeMatch());
+    if (!wanted && !target.lines && exact()) {
+      const {picker}=exact();
+      const available=requestedPositions().findIndex(position=>diffCoordinates(hunks,position).some(p=>p.number===position.first));
+      if (available!==-1) action("Go to requested "+requestedPositions()[available].first,()=>{
+        picker.selectedIndex=available;
+        picker.onchange();
+      });
+    }
     const correct=ref=>{
       filter.value=target.path+":"+ref;
       updateFilterSummary();
@@ -523,6 +536,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       find.toggleView(true);
     };
     if (target.lines) {
+      locationBar.prepend(points.length+" of "+target.lines.length+" in patch · ");
       const missing=target.lines.filter(n=>sourceLines!==undefined && n>sourceLines);
       const skipped=target.lines.filter(n=>!missing.includes(n) && !points.some(p=>p.number===n));
       if (missing.length) {
@@ -578,8 +592,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       locationBar.append(" · Requested position "+(at+1)+" of "+points.length+
         (points[at+1]?" → line "+points[at+1].number:""));
     }
-    const gap=!wanted && diffGap(hunks,target.first,false,workingMap);
-    if (!outside && sourceLines!==undefined && gap?.working) action("Open line "+target.first,()=>{
+    const gap=!wanted && !target.lines && diffGap(hunks,target.first,false,workingMap);
+    if (!outside && !target.endColumn && sourceLines!==undefined && gap?.working) action("Open line "+target.first,()=>{
       returnPoint={button:by("diffHunkPosition"),top:patch.scrollTop,left:patch.scrollLeft,listTop:list.scrollTop};
       openFile(sourcePath(),gap.working,null,undefined,column||undefined);
     });

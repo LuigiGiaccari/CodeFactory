@@ -82,30 +82,34 @@ function exactPositionList(text) {
   if (bad>=0) return {error:"Position "+(bad+1)+" needs a positive line and column, such as 27:14."};
   return {path:match[1],entries:[...new Set(entries)]};
 }
-function bindExactPositions(field,anchor) {
+function bindExactPositions(field,anchor,onList) {
   const host=document.createElement("div");
   host.className="exact-positions";
   host.hidden=true;
   anchor.before(host);
-  let current;
+  let current,active;
   field.addEventListener("input",()=>{
     if (current===field.value) return;
     const requested=exactPositionList(field.value);
     host.replaceChildren();
     host.hidden=!requested;
+    active=undefined;
     if (!requested) return;
     if (requested.error) {host.textContent=requested.error;return;}
     const picker=document.createElement("select"), {path,entries}=requested;
     picker.setAttribute("aria-label","Requested position");
     for (const [i,value] of entries.entries()) picker.add(new Option((i+1)+" of "+entries.length+" · "+value,path+":"+value));
     host.append("Position ",picker);
+    active={host,picker,requested};
+    onList?.(active);
     current=field.value=picker.value;
     picker.onchange=()=>{
       current=field.value=picker.value;
       field.dispatchEvent(new Event("input",{bubbles:true}));
     };
   },true);
-  field.closest("dialog")?.addEventListener("close",()=>{host.hidden=true;current=undefined;});
+  field.closest("dialog")?.addEventListener("close",()=>{host.hidden=true;current=active=undefined;});
+  return ()=>current===field.value ? active : undefined;
 }
 
 function quickColumns(query) {
@@ -273,7 +277,17 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   const input = by("quickOpenInput");
   const results = by("quickOpenResults");
   const status = by("quickOpenStatus");
-  bindExactPositions(input,status);
+  const lists=new Map();
+  const exact=bindExactPositions(input,status,state=>{
+    const {path,entries}=state.requested, query=input.value;
+    const chat=chatKey(), previous=lists.get(chat);
+    const plan=previous?.query===query ? previous : {query,path,entries,scope:repository.value,unchecked:new Set()};
+    lists.set(chat,plan);
+    if (lists.size>40) lists.delete(lists.keys().next().value);
+    state.plan=plan;
+    state.picker.selectedIndex=plan.index||0;
+    state.picker.oninput=()=>{plan.index=state.picker.selectedIndex;};
+  });
   const repository = by("quickOpenRepository");
   const toggle = by("quickOpenPreviewToggle"), preview = by("quickOpenPreview");
   const heading = by("quickOpenPreviewPath"), content = by("quickOpenPreviewText"), notice = by("quickOpenPreviewStatus");
@@ -307,8 +321,21 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   const plans=new Map(), resumeList=document.createElement("div");
   resume.after(resumeList);
   function showPlans() {
-    const choices=[...plans.values()].reverse().filter(p=>p.chat===chatKey()).slice(0,5);
-    for (const [i,plan] of choices.entries()) {
+    const plan=lists.get(chatKey());
+    if (plan) choice(resumeList,"Resume "+plan.path+" · "+plan.entries.length+" positions",()=>{
+      repository.value=plan.scope;
+      input.value=plan.query;
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+      input.focus();
+    });
+    const revisions=new Map();
+    for (const item of [...plans.values()].reverse()) {
+      if (item.chat!==chatKey()) continue;
+      if (!revisions.has(item.list)) revisions.set(item.list,[]);
+      revisions.get(item.list).push(item);
+    }
+    const choices=[...revisions.values()].slice(0,5);
+    for (const [i,[plan,...prior]] of choices.entries()) {
       const row=document.createElement("div"), pick=i ? document.createElement("button") : resume;
       const dismiss=document.createElement("button");
       pick.type=dismiss.type="button";
@@ -320,9 +347,16 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       pick.onclick=()=>resumePlan(plan);
       dismiss.onclick=()=>{plans.delete(plan.id);input.oninput();input.focus();};
       row.append(pick,dismiss);
+      if (prior.length) {
+        const earlier=document.createElement("details"), summary=document.createElement("summary");
+        summary.textContent="Earlier revisions ("+prior.length+")";
+        earlier.append(summary);
+        for (const old of prior) choice(earlier,old.query,()=>resumePlan(old));
+        row.append(earlier);
+      }
       resumeList.append(row);
     }
-    resumeList.hidden=!choices.length;
+    resumeList.hidden=!choices.length && !plan;
   }
   function resumePlan(plan) {
     savedPlan=plan;
@@ -565,7 +599,21 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         choice(row,trim ? "Trim to "+first+"–"+available : "Drop range",()=>apply(parts.with(i,repaired[i])));
         status.append(row);
       }
-      if (issues>1 && repaired.some(Boolean)) choice(status,"Apply all "+issues+" repairs",()=>apply(repaired));
+      if (issues>1 && repaired.some(Boolean)) {
+        const valid=parts.filter((part,i)=>part===repaired[i]);
+        if (valid.length) {
+          status.append(" Omit "+parts.filter((part,i)=>part!==repaired[i]).join(", ")+" ");
+          const original=splitRange.query;
+          choice(status,"Keep "+valid.length+" valid ranges",()=>{
+            navigate(prefix+valid.join(","));
+            const undo=choice(status.parentElement,"Undo omitted ranges",()=>{undo.remove();navigate(original);});
+            input.addEventListener("input",()=>undo.remove(),{once:true});
+            dialog.addEventListener("close",()=>undo.remove(),{once:true});
+          });
+        }
+        if (repaired.some((part,i)=>part && part!==parts[i]))
+          choice(status,"Apply all "+issues+" repairs",()=>apply(repaired));
+      }
       return;
     }
     splitRange.showRepairs=showRepairs;
@@ -652,12 +700,17 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     add.disabled=slots<missing.length || present;
     add.textContent=present ? exact ? "Attached" : "Covered by draft" :
       slots<missing.length ? "Need "+missing.length+" slots" : partial ? "Add only missing lines" :
-      range ? "Add range" : "Add to draft";
+      range ? "Add range" : column ? "Add line "+start : "Add to draft";
     const accessibleName=add.textContent==="Add to draft" || add.textContent==="Add range" ?
       "Add "+(start===end ? "line "+start : "lines "+start+"–"+end)+" to draft" : add.textContent;
     add.setAttribute("aria-label",accessibleName);
     add.title=present ? "This range is already in your draft." : slots<missing.length ? "Remove an attachment to make room." :
       partial ? "Add "+missing.map(p=>p.first+"–"+p.last).join(", ") : "Attach these lines without sending your draft";
+    if (column && !range && !endColumn) {
+      add.onfocus=()=>content.toggleAttribute("data-full-line",true);
+      add.onblur=()=>content.removeAttribute("data-full-line");
+      notice.append(" · Add includes all of line "+start);
+    } else add.onfocus=add.onblur=null;
     if (partial) notice.textContent+=" · Missing "+missing.map(p=>p.first+"–"+p.last).join(", ");
     const buttonFor=(label,action)=>{
       const button=document.createElement("button");
@@ -729,8 +782,11 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       const query=split.ranges ? referenceFor(split.start).replace(/:[0-9]+$/,":")+split.ranges.map(r=>r.first+"-"+r.last).join(",") :
         referenceFor(split.start,split.end);
       const id=JSON.stringify([chatKey(),repository,path,query]);
+      const prior=plans.get(id) || [...plans.values()].reverse().find(p=>p.chat===chatKey() && p.path===path &&
+        p.repository===(repository||"") && p.ranges?.filter(old=>split.ranges?.some(next=>
+          next.first<=old.last && next.last>=old.first)).length>=Math.max(2,p.ranges.length-1));
       plans.delete(id);
-      if (pending.length) savedPlan={id,chat:chatKey(),scope:by("quickOpenRepository").value,query,
+      if (pending.length) savedPlan={id,list:prior?.list || id,ranges:split.ranges,chat:chatKey(),scope:by("quickOpenRepository").value,query,
         first:start,repository:repository||"",path,revision:file.revision,inactive:split.inactive};
       else savedPlan=undefined;
       if (savedPlan) {
@@ -820,6 +876,26 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
         const estimate=[...choices.values()].reduce((sum,v)=>sum+(v.tokens || 0),0);
         const countLines=ranges=>ranges.reduce((n,r)=>n+r.last-r.first+1,0);
         budget.textContent=countLines(checked())+" of "+countLines(split.pieces)+" lines · "+used+" excerpt"+(used===1?"":"s")+" · "+(slots-used)+" slots left ";
+        if (split.ranges) {
+          const omitted=pending.filter(p=>excludedLines.has(p.first)).map(p=>p.first===p.last?p.first:p.first+"–"+p.last);
+          budget.textContent=split.ranges.length+" requested ranges · "+split.pieces.length+" parts"+
+            (omitted.length?" · Excluded "+omitted.join(", "):"")+" · "+used+" excerpts · "+slots+" free now · "+(slots-used)+" left after adding";
+          for (const row of content.querySelectorAll("[data-line]")) {
+            const n=Number(row.dataset.line),part=pending.find(p=>p.first<=n && p.last>=n);
+            if (!part) continue;
+            const selected=choices.has(part.first), active=part===current;
+            let indicator=row.querySelector("button");
+            if (!indicator) {
+              indicator=document.createElement("button");
+              indicator.type="button";
+              row.prepend(indicator);
+            }
+            indicator.textContent=(active?"›":"")+(selected?"✓":"−");
+            indicator.setAttribute("aria-pressed",String(selected));
+            indicator.setAttribute("aria-label",(active?"Preview · ":"")+(selected?"Included":"Excluded")+" · Line "+n);
+            indicator.onclick=()=>partBar.querySelector('input[data-start="'+part.first+'"]')?.click();
+          }
+        }
         select.disabled=!used || loading || used>slots;
         select.textContent=!used ? "Choose up to "+slots+" excerpts" : "Add selected ("+used+") · "+(loading?"Estimating…":"≈"+estimate+" tokens");
       }
@@ -1041,6 +1117,70 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       } finally {dialog.inert=false;}
     }
   }
+  async function showPositions({plan,host,picker},file) {
+    const {path,repository}=results.children[selected].dataset, ticket=previewVersion;
+    const selections=document.createElement("div"), slots=8-draft.length;
+    selections.className="quick-position-list";
+    host.querySelector(".quick-position-list")?.remove();
+    host.append(selections);
+    const entries=[];
+    for (const [index,value] of plan.entries.entries()) {
+      if (ticket!==previewVersion || !dialog.open) return;
+      const [startLine,column,endLine=startLine,endColumn]=value.split(/[:-]/).map(Number);
+      const label=document.createElement("label"), box=document.createElement("input");
+      box.type="checkbox";
+      label.append(box,value);
+      selections.append(label);
+      try {
+        if (endLine<startLine || endLine-startLine>=256 || (endLine===startLine && endColumn<column)) throw Error();
+        const page=await peek(path,repository,startLine,endLine);
+        if (page.revision!==file.revision) throw Error();
+        const offset=startLine-(page.firstLine||1), count=endLine-startLine+1;
+        const lines=page.text.split(/\r\n?|\n/).slice(offset,offset+count);
+        if (lines.length!==count || (endColumn && (column>lines[0].length || endColumn>lines.at(-1).length))) throw Error();
+        const text=endColumn?(lines.slice(0,-1).join("\n")+(count>1?"\n":"")+lines.at(-1).slice(0,endColumn)).slice(column-1):lines[0];
+        if (!text || !text.isWellFormed()) throw Error();
+        const range={path,repository,revision:page.revision,startLine,endLine,
+          ...(endColumn && {column,endColumn}),lines:Array.from({length:count},(_,i)=>startLine+i),padding:0};
+        const present=endColumn ? draft.some(({partial:p})=>p && p.path===path && (p.repository||"")===(repository||"") &&
+          p.revision===file.revision && p.startLine===startLine && p.endLine===endLine && p.first===column && p.last===endColumn) : covered(range);
+        if (present) {
+          label.append(" · Attached");
+          box.disabled=true;
+        } else {
+          box.checked=!plan.unchecked.has(value);
+          entries.push({value,box,range,index,tokens:Math.ceil(new TextEncoder().encode(text).length/4)});
+        }
+      } catch {
+        label.append(" · Check range");
+        box.disabled=true;
+      }
+    }
+    if (ticket!==previewVersion || !dialog.open || !entries.length) return;
+    const next=entries.find(entry=>entry.index>picker.selectedIndex) || entries[0];
+    choice(selections,"Next missing · "+next.value,()=>{picker.selectedIndex=plan.index=next.index;picker.onchange();});
+    const add=choice(selections,"Add selected",async()=>{
+      if (ticket!==previewVersion) return;
+      dialog.inert=true;
+      try {
+        await attach(entries.filter(entry=>entry.box.checked).map(entry=>entry.range));
+        if (ticket===previewVersion) dialog.close();
+      } catch (error) { notice.textContent=error.message; }
+      finally {dialog.inert=false;}
+    });
+    function update() {
+      const picked=entries.filter(entry=>entry.box.checked);
+      add.textContent="Add selected ("+picked.length+") · ≈"+picked.reduce((n,entry)=>n+entry.tokens,0)+" tokens"+
+        (picked.length>slots?" · "+slots+" slots free":"");
+      add.disabled=!picked.length || picked.length>slots;
+    }
+    for (const {box,value} of entries) box.onchange=()=>{
+      if (box.checked) plan.unchecked.delete(value);
+      else plan.unchecked.add(value);
+      update();
+    };
+    update();
+  }
   function showExcerpt(file,target) {
     const lines=file.text.split(/\r\n?|\n/);
     if (!lines.at(-1)) lines.pop();
@@ -1156,6 +1296,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       target ? range(start,end)+(knownEnd ? " of "+last : "") : knownEnd ? range(1,last) : "";
     const partial=(from>1 || !knownEnd || to<last) && !(selection && from===start && to===end);
     notice.textContent=[position,partial && "Loaded "+range(from,to).toLowerCase(),"Read only"].filter(Boolean).join(" · ")+columnNotice;
+    if (exact()) void showPositions(exact(),file);
     if (endColumn) {
       validColumns=!columnNotice;
       if (validColumns) {

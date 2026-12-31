@@ -24,6 +24,7 @@ export function createChatHost(api) {
   let removalTicket;
   const removedNotes=new Map();
   let conversationKey=randomUUID();
+  let checkPreview;
   let baseWorkspace, tree, mode = "act", importFile;
   const reportsByChat=new Map();
   let reportPath, reportId, issuePreview, issueUrl, draftIssueRepository, uncertainSubmission;
@@ -682,6 +683,18 @@ export function createChatHost(api) {
           result={refreshFailed:true};
         }
         if (key===conversationKey) post("inbox",{...result,ticket:message.ticket,sent});
+      } else if (message.type==="previewWorkspaceCheck") {
+        const key=conversationKey;
+        if(key!==message.conversationKey || sessionId) return;
+        try {
+          const info=await (await getEngine()).workspaceCheckSources(workspace,{preview:true,guide:message.guide,line:message.line});
+          if(key!==conversationKey) return;
+          const token=randomUUID();
+          checkPreview={key,token,workspace,excerpts:info.excerpts};
+          post("workspaceCheckPreview",{...info,token});
+        } catch(error) {
+          if(key===conversationKey) post("workspaceCheckPreview",{error:error.message});
+        }
       } else if (message.type==="jobEvidence") {
         const key=conversationKey;
         try {
@@ -1105,7 +1118,7 @@ export function createChatHost(api) {
       } else if (message.type==="treeOverlap") {
         const reply={id:message.id,ticket:message.ticket};
         try {
-          const result=await (await getEngine()).worktreeOverlaps({workspace:baseWorkspace,id:message.id});
+          const result=await (await getEngine()).worktreeOverlaps({workspace:baseWorkspace,id:message.id,details:true,primary:message.primary===true});
           post("treeOverlapResult",{...reply,...result});
         } catch (error) {post("treeOverlapResult",{...reply,error:error.message});}
       } else if (message.type==="treeSourceDiff") {
@@ -1314,7 +1327,15 @@ export function createChatHost(api) {
       } else if (message.type === "run" || message.type==="executePlan") {
         const scheduledId = message[scheduledTrigger];
         const workspaceCheck=message.type==="run" && message.workspaceCheck===true;
-        if (workspaceCheck && (sessionId || message.conversationKey!==conversationKey)) return;
+        let selections, workspaceCheckTitle;
+        if(workspaceCheck) {
+          const {token,indices}=message.check || {};
+          if(!checkPreview || checkPreview.workspace!==workspace || checkPreview.key!==conversationKey ||
+            message.conversationKey!==conversationKey || token!==checkPreview.token || !Array.isArray(indices) ||
+            indices.length>8 || !indices.every(i=>Number.isSafeInteger(i) && checkPreview.excerpts[i])) return;
+          selections=indices.map(i=>checkPreview.excerpts[i]);
+          workspaceCheckTitle="Test commands · "+basename(workspace);
+        }
         const usesAttachments = message.type === "run" && !workspaceCheck && !message.queued && !message.recalled && message.resumeFailedTurn === undefined && !message[desktopContinuation];
         const retryAttachments=message.retryAttachments;
         const attemptedAttachments=usesAttachments ? retryAttachments ?? context.references() : [];
@@ -1333,7 +1354,9 @@ export function createChatHost(api) {
           conversationKey = randomUUID();
           if (scheduledId) api.scheduleChanged?.(api.getEngineScope?.(),workspace,sessionId);
           acceptsSteering = !message.sideQuestion;
-          const activeTitle = !sessionId && (scheduledPrompt || message.prompt)?.trim().slice(0,100);
+          if(workspaceCheck) checkPreview.key=conversationKey;
+          else checkPreview=undefined;
+          const activeTitle = !sessionId && (workspaceCheckTitle || (scheduledPrompt || message.prompt)?.trim().slice(0,100));
           post("running",{conversationKey,sideQuestion:message.sideQuestion === true,...(message.type==="executePlan" && {executingPlan:true}),...(activeTitle && {activeTitle}),...(scheduledPrompt && {scheduledPrompt})});
         }
         if (!scheduledId) start();
@@ -1385,11 +1408,11 @@ export function createChatHost(api) {
               },
             },
             mode: workspaceCheck ? "ask" : message.type==="executePlan" ? "act" : mode,
-            ...(workspaceCheck && {toolsEnabled:false}),
+            ...(workspaceCheck && {toolsEnabled:false,workspaceCheckTitle}),
             actPermissions:await permissionsForNewTurn(instance),
             responseDetail:detailFor(message),
             executePlan: message.type==="executePlan",
-            attachments: workspaceCheck ? await instance.workspaceCheckSources(workspace) : queuedFiles ? queuedFiles.values(refs) : usesAttachments ? context.values(retryAttachments) : [],
+            attachments: workspaceCheck ? selections : queuedFiles ? queuedFiles.values(refs) : usesAttachments ? context.values(retryAttachments) : [],
             attachmentHeadings: queuedFiles ? queuedFiles.receiptHeadings(refs) : usesAttachments ? context.receiptHeadings(retryAttachments) : undefined,
             editorTools: api.editorContext?.tools,
             rememberModel:typeof message.model === "string" && !message[desktopContinuation],

@@ -1,14 +1,27 @@
 (() => {
   function readScheduleClocks(phrase,literal) {
     if (literal) return {phrase,clocks:[]};
-    phrase=phrase.replace(/(\d{1,2}:\d\d(?::\d\d)?(?:\s*[ap]m)?)\s*[-–]\s*(?=\d{1,2}:\d\d)/g,"$1 ");
+    phrase=phrase.replace(/(\d{1,2}:\d\d(?::\d\d)?(?:\s*[ap]m)?)(?:\s*[-–]\s*|\s+to\s+)(?=\d{1,2}:\d\d)/g,"$1 ");
     const pattern=/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?(?:\s*([ap]m))?(?=\s|$)/g;
     const clocks=[...phrase.matchAll(pattern)].filter(c=>!c[4] || +c[1]>=1 && +c[1]<=12);
     // Remove only the matched tokens, preserving the same digits inside words.
-    for (const c of clocks.slice(0,2).reverse()) phrase=phrase.slice(0,c.index)+" "+phrase.slice(c.index+c[0].length);
+    for (const c of clocks.slice().reverse()) phrase=phrase.slice(0,c.index)+" "+phrase.slice(c.index+c[0].length);
     return {phrase:phrase.trim(),clocks};
   }
   const minutes=c=>(c[4] ? +c[1]%12+(c[4]==="pm" ? 12 : 0) : +c[1])*60 + +c[2];
+
+  const seconds=c=>minutes(c)*60+Number(c[3] || 0);
+  const inWindow=(at,start,end)=>start>end ? at>=start || at<=end : !(at<start || at>end);
+  function timeRange(clocks,alternate=false) {
+    const [first,last]=clocks;
+    const start=seconds(first), end=seconds(last)+(last[3] ? 0 : 59);
+    const guess=last[4] && !first[4] && +first[1]>=1 && +first[1]<=12
+      ? (start%43200)+(last[4]==="pm" ? 43200 : 0) : start;
+    // Prefer the shorter forward interval and always offer the other half-day.
+    const options=[guess,(guess+43200)%86400].sort((a,b)=>(end-a+86400)%86400-(end-b+86400)%86400);
+    return last[4] && !first[4] && +first[1]>=1 && +first[1]<=12
+      ? {lo:options[Number(alternate)],hi:end,other:options[Number(!alternate)]} : {lo:start,hi:end};
+  }
 
   const has=(text,term)=>/^\d+$/.test(term) ? (text?.match(/\d+/g) || []).includes(term) :
     text?.toLowerCase().includes(term);
@@ -18,7 +31,7 @@
       has(row.location,term) && (!/^\d+$/.test(term) || terms.length===1 || row.location.toLowerCase().includes(phrase)));
   }
   if (typeof window==="undefined") {
-    module.exports={readScheduleClocks,minutes,matchesAgendaRun};
+    module.exports={readScheduleClocks,minutes,matchesAgendaRun,timeRange,inWindow};
     return;
   }
   const api = window.codefactory, by = id => document.getElementById(id);
@@ -194,6 +207,7 @@
     warning.replaceChildren(matches,offer,node("small"," Closest to suggestion · "+describeStart(closest)));
   }
   function updatePreview() {
+    by("scheduleEditTimeLabel").textContent=singleRun() ? "Run "+runChoice.value+" time (local)" : "Next run (local time)";
     const blank=!prompt.value.trim();
     by("workspaceScheduleLength").textContent=blank ? "Message is empty" : prompt.value.length.toLocaleString()+" of 8,000 characters";
     prompt.setAttribute("aria-invalid",String(blank));
@@ -356,6 +370,14 @@
   lastDay.type="date";
   lastDay.id="scheduleEnd";
   deadline.hidden=true;
+  const basis=node("small","Calculated from last date · up to 10 runs, ending on or before that date. ");
+  basis.id="scheduleCountMode";
+  const fixed=node("button","Use fixed count");
+  fixed.type="button";
+  fixed.onclick=()=>{lastDay.value="";lastDay.oninput();by("scheduleCount").focus();};
+  basis.append(fixed);
+  basis.hidden=true;
+  by("scheduleRecurrence").append(basis);
   deadline.append(lastDay);
   by("scheduleRecurrence").after(deadline);
   lastDay.oninput=()=>by("scheduleAt").oninput();
@@ -379,11 +401,13 @@
       const field=by("scheduleCount");
       deadline.hidden=field.disabled;
       lastDay.disabled=field.disabled;
-      if (field.disabled) lastDay.value="";
-      field.readOnly=!!lastDay.value;
+      field.readOnly=!field.disabled && !!lastDay.value;
+      basis.hidden=!field.readOnly;
+      if (field.readOnly) field.setAttribute("aria-describedby",basis.id);
+      else if (field.getAttribute("aria-describedby")===basis.id) field.removeAttribute("aria-describedby");
       lastDay.dataset.checking="false";
       fieldIssue(lastDay,"");
-      if (lastDay.value && Number.isSafeInteger(nextAt) && (cron || Number.isInteger(intervalMinutes) && intervalMinutes>0)) {
+      if (field.readOnly && Number.isSafeInteger(nextAt) && (cron || Number.isInteger(intervalMinutes) && intervalMinutes>0)) {
         lastDay.dataset.checking="true";
         window.syncScheduleSave?.();
         try {
@@ -1199,7 +1223,7 @@
     review.showModal();
   }
   let latest;
-  let suspendedRange;
+  let suspendedRange, clockChoice={};
   function renderRows(message="",focusId,focusAction) {
       if (!latest || !dialog.open || selected) return;
       const {rows,unavailable}=latest;
@@ -1241,16 +1265,24 @@
       }
       const parsed=readScheduleClocks(phrase,literal), clocks=parsed.clocks;
       phrase=parsed.phrase;
-      const range=clocks.length===2, exact=!range && clocks[0];
-      const lo=range ? minutes(clocks[0]) : from.valueAsNumber/60000;
-      const hi=range ? minutes(clocks[1]) : to.valueAsNumber/60000;
+      const identity=JSON.stringify([raw,from.value,to.value,literal]);
+      if (clockChoice.identity!==identity) clockChoice={identity};
+      const multiple=clocks.length>2, range=clocks.length===2, exact=clocks.length===1 && clocks[0];
+      const both=range && !!(from.value || to.value);
+      const pending=multiple && !clockChoice.list || both && !clockChoice.source;
+      const fields=[from.valueAsNumber/1000,to.valueAsNumber/1000+59];
+      const typed=range && timeRange(clocks,clockChoice.alternate);
+      const useTyped=range && clockChoice.source!=="fields";
+      const [lo,hi]=useTyped ? [typed.lo,typed.hi] : fields;
       const clock=day || clocks.length || from.value || to.value;
       by("scheduleSearchRuns").hidden=!rows.length;
       const timeline=by("scheduleOccurrence").value==="timeline";
       const any=timeline || by("scheduleOccurrence").value==="any", matchesByRow=new Map();
       const conflictNote=by("scheduleTimeConflict");
-      const insideWindow=minute=>lo>hi ? minute>=lo || minute<=hi : !(minute<lo || minute>hi);
-      const outside=!!exact && !insideWindow(minutes(exact));
+      const insideWindow=at=>!pending && inWindow(at,lo,hi) &&
+        (clockChoice.source!=="both" || inWindow(at,...fields)) &&
+        (!exact && !multiple || clocks.some(c=>at>=seconds(c) && at<=seconds(c)+(c[3] ? 0 : 59)));
+      const outside=!!exact && !inWindow(seconds(exact),...fields);
       conflictNote.hidden=!outside && !suspendedRange;
       if (!conflictNote.hidden) {
         const expand=node("button",outside ? "Search outside range" : "Restore time range");
@@ -1281,16 +1313,42 @@
           hint.append(label);
         }
       }
+      const format=(at,precise=true)=>[Math.floor(at/3600),Math.floor(at/60)%60,...(precise?[at%60]:[])].map(n=>String(n).padStart(2,"0")).join(":");
+      const choose=(where,label,update,pressed=false)=>{
+        const button=node("button",label);
+        button.type="button";
+        button.setAttribute("aria-pressed",String(pressed));
+        button.onclick=()=>{update();renderRows();};
+        where.append(" ",button);
+      };
+      if (both || multiple) {
+        conflictNote.hidden=false;
+        if (multiple) {
+          conflictNote.replaceChildren(clocks.length+" times found. Choose how to search.");
+          choose(conflictNote,"Match any time",()=>clockChoice.list=true,clockChoice.list);
+          choose(conflictNote,"Use first two as range",()=>{
+            query.value=[day,phrase,...clocks.slice(0,2).map(c=>c[0].trim())].filter(Boolean).join(" ");
+          });
+        } else {
+          conflictNote.replaceChildren(clockChoice.source ? "Active time filter" : "Two ranges entered. Choose a time filter.");
+          for (const [mode,label] of [["typed","Typed range"],["fields","From and To"],["both","Intersection"]])
+            choose(conflictNote,label,()=>clockChoice.source=mode,clockChoice.source===mode);
+        }
+      }
       hint.querySelector("small")?.remove();
       if (invalid && !literal) hint.prepend(node("small","Use 00:00–23:59, for example 08:30. "));
-      else if (range) hint.prepend(node("small","Time range · "+clocks[0][0].trim()+" to "+clocks[1][0].trim()+" "));
+      else if (range) {
+        const label=node("small","Time range · "+format(typed.lo,!!clocks[0][3])+" to "+format(typed.hi,!!clocks[1][3])+" ");
+        if (typed.other!==undefined) choose(label,"Start at "+format(typed.other,!!clocks[0][3]),()=>clockChoice.alternate=!clockChoice.alternate);
+        hint.prepend(label);
+      }
       hint.hidden=!hint.childNodes.length;
       const overnight=by("overnightRange");
       overnight.hidden=!(lo>hi);
       if (lo>hi) {
         const date=new Date(day+"T12:00:00");
         date.setDate(date.getDate()+1);
-        const hm=n=>String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");
+        const hm=n=>format(n,useTyped && !!(clocks[0][3] || clocks[1][3]));
         overnight.textContent="Overnight · "+(day || "Each day")+" "+hm(lo)+" to "+(day ? localISO(date) : "the next day")+" "+hm(hi);
       }
       const terms=phrase ? phrase.split(/\s+/) : [];
@@ -1300,13 +1358,12 @@
         const dates=datesFor(row);
         const hits=dates.flatMap((at,i)=>{
           const date=new Date(at);
-          const minute=date.getHours()*60+date.getMinutes();
+          const second=(date.getHours()*60+date.getMinutes())*60+date.getSeconds();
           if (timeline && !matchesAgendaRun(row,effectiveRun(row,i+1)?.prompt,terms,phrase)) return [];
-          const within=insideWindow(minute);
+          const within=insideWindow(second);
           const starts=new Date(at);
-          if (lo>hi && minute<=hi) starts.setDate(starts.getDate()-1);
-          return (!day || localISO(starts)===day) && within && (!exact || minute===minutes(exact) &&
-            (!exact[3] || date.getSeconds()===Number(exact[3]))) ?
+          if (lo>hi && second<=hi) starts.setDate(starts.getDate()-1);
+          return (!day || localISO(starts)===day) && within ?
             [{run:i+1,at}] : [];
         });
         if (!any) {
@@ -1343,12 +1400,15 @@
       };
       // Walk local minutes instead of adding 24 hours, including across clock changes.
       suggestedAt=undefined;
-      if (Number.isFinite(lo) || Number.isFinite(hi)) {
+      if (!pending && (Number.isFinite(lo) || Number.isFinite(hi))) {
         const reserved=new Set(active.flatMap(row=>datesFor(row).map(at=>Math.floor(at/60000))));
         for (let t=Math.floor(now/60000)+1;t<=Math.floor(now/60000)+3*1440;t++) {
           const d=new Date(t*60000), m=d.getHours()*60+d.getMinutes();
-          if ((lo>hi ? m>=lo || m<=hi : !(m<lo || m>hi)) && !reserved.has(t)) {
-            suggestedAt=d.getTime();break;
+          const second=m*60+(useTyped && Math.floor(lo/60)===m ? lo%60 : 0);
+          const starts=new Date(d);
+          if (lo>hi && second<=hi) starts.setDate(starts.getDate()-1);
+          if ((!day || localISO(starts)===day) && insideWindow(second) && !reserved.has(t)) {
+            suggestedAt=d.getTime()+second%60*1000;break;
           }
         }
       }
@@ -1610,17 +1670,18 @@
     manage.click();
     delete manage.dataset.scheduleSuffix;
   }
+  const draftTime=new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit"});
   function recurrenceSummary(values) {
     const at=new Date(values.scheduleAt), kind=values.scheduleFrequency;
     if (!Number.isFinite(at.getTime())) return "Choose a start";
-    if (kind==="once") return localFormat.format(at)+" · Once";
-    if (kind==="open") return localFormat.format(at)+" · Until cancelled";
+    if (kind==="once") return draftTime.format(at)+" · Once";
+    if (kind==="open") return draftTime.format(at)+" · Until cancelled";
     const count=Number(values.scheduleCount), interval=Number(values.exactMinutes || Number(values.scheduleInterval)*Number(values.scheduleUnit || 1));
-    if (!(Number.isInteger(count) && count>=2 && count<=10)) return localFormat.format(at)+" · Check run count";
+    if (!(Number.isInteger(count) && count>=2 && count<=10)) return draftTime.format(at)+" · Check run count";
     const weekdays=kind==="weekdays", weekly=kind==="weekly";
     const label=weekdays ? "Weekdays" : weekly ? "Weekly" : "Every "+window.scheduleDuration(interval);
     if (weekdays) while ([0,6].includes(at.getDay())) at.setDate(at.getDate()+1);
-    const start=localFormat.format(at);
+    const start=draftTime.format(at);
     if (weekdays || weekly) {
       at.setSeconds(0,0);
       for (let i=1;i<count;i++) {
@@ -1628,7 +1689,7 @@
       }
     } else if (Number.isInteger(interval) && interval>=1 && interval<=43200) at.setTime(at.getTime()+(count-1)*interval*60000);
     else return start+" · Check interval";
-    return [start,count+" runs",label,"Final run · "+localFormat.format(at)].join(" · ");
+    return [start,count+" runs",label,"Final run · "+draftTime.format(at)].join(" · ");
   }
   function filterScheduleDrafts() {
     const terms=by("scheduleDraftSearch").value.trim().toLowerCase().split(/\s+/);
@@ -1669,7 +1730,7 @@
       if (Number.isFinite(+start)) line.dataset.slot=JSON.stringify([key,+start]);
       const warning=node("small","");
       warning.className="schedule-overlap";
-      caption.append(node("small",recurrence+" · "+(values.schedulePrompt || "No message").slice(0,120)),warning);
+      caption.append(node("small",recurrence+" · "+zone),node("small",(values.schedulePrompt || "No message").slice(0,120)),warning);
       const resume=node("button","Resume"), discard=node("button","Discard");
       resume.type=discard.type="button";
       const current=()=>{

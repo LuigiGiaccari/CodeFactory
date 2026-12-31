@@ -17,6 +17,8 @@ function openWindow(storage,comparison) {
   const document = {createElement:()=>({
     dataset:{}, children:[], setAttribute(name,value) { this[name]=value; },
     append(child) { child.parentElement=this; this.children.push(child); this.textContent=(this.textContent || "")+(child.textContent || ""); },
+    click() { this.onclick(); },
+    replaceChildren(...children) { this.children=children; },
     moveBefore(child) { child.remove(); this.append(child); },
     remove() {
       const siblings=this.parentElement?.children;
@@ -32,7 +34,9 @@ function openWindow(storage,comparison) {
   const readerIdentity=document.createElement(), readerFullPath=document.createElement();
   readerFolder.parentElement={clientWidth:100,get scrollWidth() { return readerFolder.textContent.length; }};
   const glyph={content:{cloneNode:()=>({})}};
-  const controls={sideFileTabs:strip,sidePinFile:pin,sideTabPin:glyph,
+  const switcher=document.createElement();
+  strip.querySelector=selector=>selector==='[aria-selected="true"]' && strip.tabs.find(tab=>tab["aria-selected"]==="true");
+  const controls={sideFileTabs:strip,sideFileSwitcher:switcher,sidePinFile:pin,sideTabPin:glyph,
     sidePreviewActions:document.createElement(),sideCloseFile:document.createElement(),
     sideFileWorkspace:{dataset:{primaryLabel:"ledger"},textContent:"secondary tree"},readerFilename,readerFolder,
     readerIdentity,readerFullPath,sidePreviewHeader:document.createElement()};
@@ -41,11 +45,12 @@ function openWindow(storage,comparison) {
     observe(node) { node.resize=this.resize; }
   }
   const sidebarGlyph=symbol=>({symbol,dataset:{}});
-  const createFileTabs=vm.runInNewContext(source+"\ncreateFileTabs",{document,clearTimeout,setTimeout,ResizeObserver,sidebarGlyph});
+  function Option(label,value) { this.label=label; this.value=value; }
+  const createFileTabs=vm.runInNewContext(source+"\ncreateFileTabs",{document,clearTimeout,setTimeout,ResizeObserver,sidebarGlyph,Option});
   const tabs=createFileTabs(id=>controls[id],{
     getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)
   },location=>opened.push(location),comparison);
-  return {tabs,strip,pin,opened,readerFilename,readerFolder,readerIdentity,readerFullPath};
+  return {tabs,strip,pin,opened,readerFilename,readerFolder,readerIdentity,readerFullPath,switcher};
 }
 
 test("file icons use the filename, preserve test suffixes and fall back to a plain page",()=>{
@@ -216,4 +221,24 @@ test("duplicate file tabs start with their shortest distinguishing parent suffix
     "stripe / common / reconciliation.ts","adyen / common / reconciliation.ts","checkout / reconciliation.ts",
   ]);
   for (const tab of strip.tabs) assert.equal(tab["aria-label"],"Pinned · "+tab.dataset.path);
+});
+
+test("a narrow tab bar keeps the file actions and offers all full paths in a switcher",()=>{
+  const {tabs,strip,pin,opened,switcher}=openWindow(new Map());
+  strip.clientWidth=strip.scrollWidth=285;
+  switcher.offsetWidth=70;
+  tabs.scope("workspace");
+  tabs.setVisible(true);
+  for (const path of ["harbor/config.js","hill/config.js","summary.txt"]) {
+    tabs.show({path,revision:"1"});
+    pin.onclick();
+  }
+  assert.equal(switcher.hidden,false);
+  assert.deepEqual(strip.children.map(group=>group.hidden),[true,true,false]);
+  assert.ok(strip.children.at(-1).contains(pin));
+  assert.match(switcher.children[1].label,/harbor\/config.js/);
+  assert.match(switcher.children[2].label,/hill\/config.js/);
+  switcher.value="1";
+  switcher.onchange();
+  assert.equal(opened[0].path,"hill/config.js");
 });

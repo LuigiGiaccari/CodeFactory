@@ -462,7 +462,11 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await page.locator("#reviewLogQuery").fill("incomplete");
     assert.equal(await page.locator("#reviewLogCount").innerText(),"1 of 1");
     const findLog=page.locator("#reviewLogQuery");
-    await findLog.fill("Exit 1");
+    for (const query of ["exit code 1","exit status 1","Exit 1"]) {
+      await findLog.fill(query);
+      assert.equal(await page.locator("#reviewCommandMatches button").count(),1);
+      assert.match(await page.locator("#reviewCommandMatches").innerText(),/check-release.*Exit 1/);
+    }
     assert.equal(await page.locator("#reviewLogCount").innerText(),"1 command · 0 output lines");
     assert.match(await page.locator("#reviewCommandMatches").innerText(),/check-release.*Exit 1/);
     assert.match(await page.locator("#reviewCommandPicker option:checked").innerText(),/Exit match/);

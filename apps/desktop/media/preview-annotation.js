@@ -22,6 +22,22 @@
     canvas.width=image.naturalWidth;
     canvas.height=image.naturalHeight;
   }
+  const zoom=by("captureZoom");
+  function resizeSource() {
+    const viewport=canvas.parentElement;
+    canvas.style.width=canvas.style.maxWidth=canvas.style.maxHeight="";
+    const factor=Number(zoom.value);
+    if (factor>1) {
+      canvas.style.width=(canvas.getBoundingClientRect().width*factor)+"px";
+      canvas.style.maxWidth=canvas.style.maxHeight="none";
+      if (region) {
+        viewport.scrollLeft=(region.x+region.width/2)*canvas.clientWidth/canvas.width-viewport.clientWidth/2;
+        viewport.scrollTop=(region.y+region.height/2)*canvas.clientHeight/canvas.height-viewport.clientHeight/2;
+      }
+    }
+    draw();
+  }
+  zoom.onchange=resizeSource;
   function show() {
     history.length=0;
     choice.hidden=true;
@@ -32,7 +48,8 @@
     if (staged?.draft) by("annotationError").textContent+=" Attached comment · "+staged.comment;
     paused=false;
     dialog.showModal();
-    draw();
+    zoom.value="1";
+    resizeSource();
     canvas.focus();
   }
   function forget() {
@@ -50,17 +67,37 @@
     dialog.close();
   });
   const attachments=by("attachment");
+  const pausedCapture=by("pausedCapture");
+  document.addEventListener("capture-draft",event=>{
+    const draft=saved.get(event.detail.id)?.staged.draft;
+    if (draft) event.detail.draft={name:draft.name,comment:draft.comment};
+  });
   function syncSaved() {
     const chips=[...attachments.children];
     for (const chip of chips) chip.toggleAttribute("data-paused-capture",!!saved.get(chip.dataset.id)?.staged.draft);
     edit.hidden=!staged || !chips.some(node=>node.dataset.id===staged.id);
-    edit.textContent=staged?.draft?"Resume edit":"Edit annotation";
-    discard.hidden=edit.hidden || !staged?.draft;
+    const pending=chips.map(node=>saved.get(node.dataset.id)?.staged).filter(entry=>entry?.draft);
+    pausedCapture.replaceChildren(...pending.map(item=>new Option(item.draft.name||item.name,item.id)));
+    pausedCapture.hidden=!pending.length || !!(paused && !staged);
+    if (staged?.draft) pausedCapture.value=staged.id;
+    const target=pausedCapture.hidden ? staged : saved.get(pausedCapture.value)?.staged;
+    const title=target?.draft?.name || target?.name || "capture";
+    if (!pausedCapture.hidden) edit.hidden=false;
+    edit.textContent=target?.draft?"Resume "+title:"Edit annotation";
+    discard.hidden=edit.hidden || !target?.draft;
+    discard.textContent="Discard edit · "+title;
+    pausedCapture.onchange=()=>{
+      const entry=saved.get(pausedCapture.value)?.staged;
+      if (!entry) return;
+      edit.textContent="Resume "+(entry.draft.name||entry.name);
+      discard.textContent="Discard edit · "+(entry.draft.name||entry.name);
+    };
   }
   new MutationObserver(syncSaved).observe(attachments,{childList:true});
   discard.onclick=()=>{
-    if (staged) delete staged.draft;
-    paused=false;
+    const target=saved.get(pausedCapture.value)?.staged;
+    if (target) delete target.draft;
+    if (target===staged) paused=false;
     syncSaved();
   };
   document.addEventListener("show-annotation-edit",event=>{
@@ -78,11 +115,25 @@
         canvas.width=image.naturalWidth;
         canvas.height=image.naturalHeight;
         syncSaved();
-        edit.click();
+        editSaved();
       } catch (error) { by("sideBrowserStatus").textContent=error.message; }
     };
   });
-  edit.onclick=()=>{
+  edit.onclick=async()=>{
+    const entry=saved.get(pausedCapture.value);
+    if (entry && entry.staged!==staged) {
+      try {
+        await api.annotatePreview({action:"activate",token:entry.token,id:entry.staged.id});
+        if (!saved.has(entry.staged.id)) return;
+        ({token,image,staged,page,address}=entry);
+        canvas.width=image.naturalWidth;
+        canvas.height=image.naturalHeight;
+        syncSaved();
+      } catch (error) { by("sideBrowserStatus").textContent=error.message;return; }
+    }
+    editSaved();
+  };
+  function editSaved() {
     if (!staged) return;
     const source=staged.draft||staged;
     name.value=source.name;
@@ -207,8 +258,10 @@
     thumbnail.height=Math.max(1,Math.round(source.height*scale));
     thumbnail.getContext("2d").drawImage(source,0,0,thumbnail.width,thumbnail.height);
     details.prepend(thumbnail,document.createElement("br"));
-    by("annotationResume").textContent="Resume "+page;
-    by("annotationFresh").textContent="Capture "+current;
+    if (path(address)===path(by("sideAddress").value) && address!==by("sideAddress").value)
+      details.append(" · Hidden page parameters differ.");
+    by("annotationResume").textContent="Resume "+(name.value||page);
+    by("annotationFresh").textContent="Capture current view";
     dialog.showModal();
   };
   by("annotationResume").onclick=show;

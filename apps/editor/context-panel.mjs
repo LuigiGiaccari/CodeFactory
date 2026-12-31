@@ -237,6 +237,13 @@ export function contextPanel(api,getEngine,post) {
       const item=attachments.get(ref.id), range=item.sourceRange;
       if (item.kind==="image" && /^Viewport [^\n]+\nRegion [^\n]+\n/.test(item.caption||""))
         ref.annotationComment=item.caption.replace(/^Viewport [^\n]+\nRegion [^\n]+\n/,"");
+      if (range) {
+        ref.sourceKey=JSON.stringify([range.repository,range.path]);
+        if (item.startLine===item.endLine && item.text.length<=32 && item.text.trim())
+          ref.excerptLabel=item.text.trim();
+      }
+      if (item.excerptParts?.length) ref.snapshotRanges=item.excerptParts.map(({start,end})=>[start,end]);
+      ref.groupUpdated=[...sourceUpdates.values()].some(entry=>entry.group?.has(ref.id));
       if (sourceUpdates.has(ref.id)) {
         ref.updated=true;
         if (sourceUpdates.get(ref.id).group) ref.updateCount=sourceUpdates.get(ref.id).group.size;
@@ -346,53 +353,68 @@ export function contextPanel(api,getEngine,post) {
     if (batch && snapshot===attachments && key===draftKey)
       post("attachmentChecked",{draftKey:key,request,results:checked.filter(Boolean)});
   }
-  // Match only other selections from the exact same scoped file. Send
-  // coordinates, never the contents of other attachments, to the preview.
+  // Every offered choice is recomputed against the scoped source at confirmation.
+  // Never move two columns from one line to different destinations.
   async function relatedMoves(original,ref) {
-    const range=original.sourceRange;
-    if (!range) return;
-    const siblings=[...attachments].filter(([,item])=>item.kind==="selection" && item.sourceRange?.path===range.path &&
-      (item.sourceRange?.repository || "")===(range.repository || ""));
-    if (siblings.length<2) return;
-    const moves=new Map(),rows=[],ambiguous=[];
-    for (const [id,item] of siblings) {
-      const row={from:item.startLine,end:item.endLine};
-      const {status}=await compareSource(item);
+    const range=original.sourceRange, entries=[], choices=[];
+    const offer=(changes,rows,kind)=>{
+      const token=fingerprint({text:JSON.stringify([ref,kind,rows,[...changes].map(([id,item])=>[id,item.text,item.keptRevision])])});
+      choices.push({token,changes,rows,kind});
+    };
+    for (const [id,item] of attachments) {
+      if (item.kind!=="selection" || item.sourceRange?.path!==range.path ||
+          (item.sourceRange.repository||"")!==(range.repository||"")) continue;
+      const {status,revision}=await compareSource(item);
       if (ref ? status!=="unavailable" : status!=="changed") continue;
-      rows.push(row);
       const sourceRange={...item.sourceRange,path:ref || range.path,revision:undefined,excerpt:undefined};
       const next={...item,sourceRange,keptRevision:undefined};
       if (ref) {
         next.name=ref;
         if (next.sourcePath) next.sourcePath=ref;
-        if ((await compareSource(next)).status!=="current") continue;
-      } else {
-        const {matches}=await api.readAttachmentSource(draftWorkspace,item,true).catch(()=>({}));
-        if (matches?.length>1) ambiguous.push({id,item,row,next,matches});
-        if (matches?.length!==1 || matches[0]===item.startLine) continue;
-        next.startLine=matches[0];
-        next.endLine=matches[0]+item.endLine-item.startLine;
       }
-      row.to=next.startLine;
-      moves.set(id,next);
+      const {matches=[],context={}}=await api.readAttachmentSource(draftWorkspace,next,true).catch(()=>({}));
+      entries.push({id,item,next,revision,matches:ref ? matches.filter(line=>line===item.startLine) : matches,context});
     }
-    // A repeated value is safe to propose only if a unique excerpt from
-    // the same source line identifies one of its exact candidate positions.
-    const anchors=[...moves].map(([id,moved])=>[attachments.get(id),moved]);
-    for (const {id,item,row,next,matches} of ambiguous) {
-      if (item.startLine!==item.endLine) continue;
-      const lines=new Set(anchors.filter(([other])=>other.startLine===item.startLine && other.endLine===item.endLine)
-        .map(([,other])=>other.startLine));
-      const [line]=lines;
-      if (lines.size!==1 || !matches.includes(line)) continue;
-      next.startLine=next.endLine=line;
-      if ((await compareSource(next)).status!=="current") continue;
-      row.to=line;
-      row.related=true;
-      moves.set(id,next);
+    const selected=entries.find(entry=>entry.item===original);
+    if (!selected) return;
+    const peers=entries.filter(({item})=>item.startLine===original.startLine && item.endLine===original.endLine);
+    const row=(entry,to)=>({
+      from:entry.item.startLine,end:entry.item.endLine,to,preview:entry.context[to],
+      start:entry.next.sourceRange.startColumn||0,stop:entry.next.sourceRange.endColumn
+    });
+    const moved=({item,next},line)=>({...next,startLine:line,endLine:line+item.endLine-item.startLine});
+    const common=entry=>entry.matches.filter(line=>entries.every(peer=>
+      peer.item.startLine!==entry.item.startLine || peer.item.endLine!==entry.item.endLine || peer.matches.includes(line)));
+    const exact=new Map(),rows=[];
+    for (const entry of entries) {
+      const targets=common(entry);
+      if (targets.length!==1) continue;
+      const [to]=targets;
+      exact.set(entry.id,moved(entry,to));
+      rows.push({...row(entry,to),related:entry.matches.length>1});
     }
-    const token=fingerprint({text:JSON.stringify([ref,rows,[...moves.keys()]])});
-    return {moves,rows,token};
+    if (exact.has(selected.id) && exact.size>1) offer(exact,rows,ref?"Relink":"Follow");
+    const paired=peers.length>1 && original.startLine===original.endLine;
+    if (!ref && !exact.has(selected.id) && (paired || selected.matches.length>1)) {
+      const targets=new Set(peers.flatMap(entry=>entry.matches));
+      for (const to of targets) {
+        const parts=[], changes=new Map();
+        for (const entry of peers) {
+          const value=moved(entry,to);
+          const preview=peers.find(peer=>peer.context[to])?.context[to];
+          if (!entry.matches.includes(to)) {
+            const {current}=await compareSource(value);
+            if (!current) break;
+            value.text=current.text;
+          }
+          changes.set(entry.id,value);
+          parts.push({...row(entry,to),preview});
+        }
+        if (changes.size===peers.length) offer(changes,parts,"Update");
+      }
+      if (paired) offer(new Map(peers.map(({id,item,revision})=>[id,{...item,keptRevision:revision}])),[],"Keep");
+    }
+    return {choices,paired};
   }
   async function updateSnapshots(message,changes) {
     const group=new Map(),next=new Map();
@@ -470,12 +492,13 @@ export function contextPanel(api,getEngine,post) {
         (other.sourceRange?.repository || "")===(source.sourceRange?.repository || "") &&
         identity(relative.replaceAll("\\","/"))===identity(ref);
     });
-    const group=source.sourceRange && (!action || message.group) && await relatedMoves(item,ref);
+    const group=source.sourceRange && (!action || message.group || message.follow) && await relatedMoves(item,ref);
     if (key!==draftKey || attachments.get(id)!==item) return;
     if (message.group) {
-      if (action && group?.token===message.group && group.moves.size>1 && group.moves.has(id) && revision===message.revision &&
+      const choice=group?.choices.find(entry=>entry.token===message.group);
+      if (action && choice?.changes.has(id) && revision===message.revision &&
           (!duplicate || message.keepBoth===duplicate[0])) {
-        try { await updateSnapshots(message,group.moves); }
+        try { await updateSnapshots(message,choice.changes); }
         catch { send({status:"failed"}); }
         return;
       }
@@ -484,7 +507,7 @@ export function contextPanel(api,getEngine,post) {
     }
     let verified=true;
     if (action && message.follow!==undefined) {
-      if (locate || !source.sourceRange || !Number.isSafeInteger(message.follow) || message.follow<1 ||
+      if (group?.paired || locate || !source.sourceRange || !Number.isSafeInteger(message.follow) || message.follow<1 ||
           Math.abs(message.follow-source.startLine)>25) return;
       const moved={...source,startLine:message.follow,endLine:message.follow+source.endLine-source.startLine,
         sourceRange:{...source.sourceRange,revision:undefined,excerpt:undefined}};
@@ -527,7 +550,8 @@ export function contextPanel(api,getEngine,post) {
     // still exchange status alone, and keep/update still verify the revision.
     if (api.compareAttachment && !current.bytes && !item.bytes)
       data.comparison=api.compareAttachment(item.text,current.text);
-    if (group?.moves.size>1 && group.moves.has(id)) data.group={rows:group.rows,token:group.token};
+    if (group?.choices.length || group?.paired)
+      data.group={paired:group.paired,choices:group.choices.map(({token,rows,kind})=>({token,rows,kind}))};
     send({status,revision,changedAgain:action,...(locate && {candidate:ref}),...(duplicate && {duplicate:duplicate[0]}),...data});
   }
   async function applyLines({id,draftKey:key,startLine,endLine,ranges=[[startLine,endLine]],combine=false}) {
@@ -1105,8 +1129,11 @@ export function contextPanel(api,getEngine,post) {
             const next=new Map(),swaps=[];
             for (const [id,item] of attachments) {
               if (!ids.has(id)) {next.set(id,item);continue;}
-              const text=item.caption.replace(/^Viewport [^\n]+\nRegion [^\n]+\n/,"");
-              const replacementId=append(next,{kind:"text",name:"Preview comment",text});
+              const edit=Array.isArray(message.edits) && message.edits.find(entry=>entry?.id===id);
+              const text=edit ? edit.comment : item.caption.replace(/^Viewport [^\n]+\nRegion [^\n]+\n/,"");
+              if (edit && (typeof text!=="string" || !text.trim() || text.length>1000)) throw Error("Check the paused comment.");
+              const custom=edit && typeof edit.name==="string" && edit.name.trim().slice(0,60).replace(/[<>:"|/\\*\p{Cc}]/gu," ");
+              const replacementId=append(next,{kind:"text",name:custom || item.captureLabel?.replace(/\.png$/i,"") || "Preview comment",text});
               swaps.push({replacedId:id,replacementId,swap:true});
             }
             await replace(next,{id:swaps[0].replacedId,swap:true,replacementId:swaps[0].replacementId,
@@ -1118,7 +1145,7 @@ export function contextPanel(api,getEngine,post) {
           if (message.draftKey!==draftKey || image?.kind!=="image" || !image.caption)
             throw Error("The annotation changed. Reopen its preview.");
           const text=image.caption.replace(/^Viewport [^\n]+\nRegion [^\n]+\n/,"");
-          await addAnnotation({kind:"text",name:"Preview comment",text},message.id);
+          await addAnnotation({kind:"text",name:image.captureLabel?.replace(/\.png$/i,"") || "Preview comment",text},message.id);
           break;
         }
         case "removeAttachment": {

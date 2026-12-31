@@ -807,15 +807,42 @@ function memoryControls(by,post) {
     const duplicate=browser && by("memoryDuplicate");
     if(duplicate) {
       duplicate.replaceChildren();
-      const match=text.value.trim() && [...entries].find(([id,note])=>
-        id!==list.value && note.scope!==scope.value && note.text.trim()===text.value.trim());
+      const create=by("memorySameScope");
+      if(create) {
+        create.hidden=!entries.has(list.value);
+        create.textContent=scope.value==="project"?"New in this project":scope.value==="workspace"?"New in this folder":"New personal note · all projects";
+        create.onclick=()=>{
+          const same=scope.value;
+          by("memoryNew").click();
+          if(!scope.disabled && [...scope.options].some(option=>option.value===same)) {
+            scope.value=same;
+            scope.dispatchEvent(new Event("change",{bubbles:true}));
+            showDestination();
+            text.focus();
+          }
+        };
+      }
+      // Prose similarity is advisory. Keep paths and code case sensitive.
+      const prose=value=>value.trim().split(/(\s+)/).map(word=>/[\\/_.:(){}=]|[\x60]/.test(word.slice(0,-1)) || /[\\/\x60_]/.test(word) ?
+        word : word.toLowerCase().replace(/[,.!?;]+$/g,"")).join("").replace(/\s+/g," ");
+      const candidates=[...entries].filter(([id,note])=>id!==list.value && note.scope!==scope.value);
+      const exact=candidates.find(([,note])=>note.text.trim()===text.value.trim());
+      const match=text.value.trim() && (exact || candidates.find(([,note])=>prose(note.text)===prose(text.value)));
       duplicate.hidden=!match;
       if(match) {
         const [id,note]=match;
-        const inspect=document.createElement("button");
-        inspect.type="button";inspect.textContent="Inspect "+destination(note.scope);
-        inspect.onclick=()=>{filterNotes(id,true);browser.choose(id);};
-        duplicate.append("Same instruction already saved. Save note keeps both. ",inspect);
+        const saved=entries.get(list.value)?.text===text.value;
+        const inspect=button("Inspect "+destination(note.scope),()=>{filterNotes(id,true);browser.choose(id);});
+        const compare=document.createElement("details"), summary=document.createElement("summary");
+        summary.textContent="Compare both notes";
+        compare.append(summary);
+        for(const entry of [{scope:scope.value,text:text.value},note]) {
+          const content=document.createElement("p");
+          content.textContent=destination(entry.scope)+" · "+entry.text;
+          compare.append(content);
+        }
+        duplicate.append((exact?"Same instruction":"Similar instruction")+(saved ?
+          " saved in "+destination(scope.value)+" and "+destination(note.scope)+". " : " already saved. Save note keeps both. "),inspect,compare);
       }
     }
     if (!browser) return;
@@ -1093,7 +1120,14 @@ function memoryControls(by,post) {
           change,draft.previousText===draft.text && label].filter(Boolean).join(" · ");
         if (draft.previousText!==draft.text) {
           const result=document.createElement("span");
-          result.className="memory-result";result.textContent=draft.text;
+          if(n===1 && draft.previousText) {
+            const prior=document.createElement("span");
+            prior.className="memory-result";
+            prior.textContent="Before · "+draft.previousText.slice(0,150)+(draft.previousText.length>150?"…":"");
+            row.append(prior);
+          }
+          result.className="memory-result";
+          result.textContent=(n===1 && draft.previousText?"After · ":"")+draft.text;
           row.append(result);
         }
         if (invalid) row.setAttribute("aria-invalid","true");
@@ -1740,14 +1774,21 @@ function formatJobCommand({command,args}) {
 }
 // Deliberately limited to literal words and balanced quotes. This is a
 // preview for an explicit edit, never a shell or the launch parser.
-function jobSyntaxWarning(text) {
-  let quote="",position,operator;
+function jobSyntaxIssue(text) {
+  let quote="",position,operator,offset;
   for(let i=0;i<text.length;i++) {
     const ch=text[i];
     if (quote) {if (ch===quote) quote="";continue;}
     if (ch==='"' || ch==="'") {quote=ch;position=i+1;}
-    else if (!operator) operator=/^(?:&&|\|\||[|;<>])/.exec(text.slice(i,i+2))?.[0];
+    else if (!operator) {
+      operator=/^(?:&&|\|\||[|;<>])/.exec(text.slice(i,i+2))?.[0];
+      if(operator) offset=i;
+    }
   }
+  return {quote,position,operator,offset};
+}
+function jobSyntaxWarning(text) {
+  const {quote,position,operator}=jobSyntaxIssue(text);
   if (quote) return "Unclosed "+quote+" at character "+position+". Close the quote or confirm the literal name.";
   return operator?"The separator "+operator+" becomes a literal argument. No shell or second command will run.":"";
 }
@@ -1796,7 +1837,7 @@ function jobSplitPlan(pasted,existing,choices=new Map()) {
       if(pair) skip.add(index+1);
     });
   }
-  return {conflicts,words:words.filter((_,i)=>!skip.has(i))};
+  return {conflicts,original:words,omitted:words.filter((_,i)=>skip.has(i)),words:words.filter((_,i)=>!skip.has(i))};
 }
 function splitJobCommand(text) {
   // Do not turn an unquoted Windows application path into a different program.
@@ -1820,7 +1861,7 @@ function splitJobCommand(text) {
   if (started) values.push(token);
   if (!quote && values.length>1 && values[0]) return {command:values.shift(),args:values};
 }
-if (typeof module !== "undefined") module.exports = {mailCutPoint,jobSplitPlan,jobOptionPair,formatJobCommand,splitJobCommand,reconcilePlan,planTasks,mailBytes};
+if (typeof module !== "undefined") module.exports = {mailCutPoint,jobSyntaxIssue,jobSplitPlan,jobOptionPair,formatJobCommand,splitJobCommand,reconcilePlan,planTasks,mailBytes};
 
 // Mail belongs to the sending conversation, including in secondary desktop windows.
 // Separate recipient keys let two windows edit different replies independently.
@@ -2278,6 +2319,14 @@ function conversationActions(by,post,mailStore) {
   function showCleared() {
     const saved=clearedJobs.get(mailOwner)?.[by("jobSaved").value];
     by("jobSavedPreview").textContent=saved?formatJobCommand(saved)+" · "+(saved.folder || "workspace root"):"";
+    const parsed=saved && !saved.literal && splitJobCommand(saved.command);
+    if (parsed) {
+      const plan=jobSplitPlan(parsed.args,saved.args,saved.choices);
+      const choices=plan.conflicts.map(({flag,choice,options})=>flag+" · "+options.find(([id])=>id===choice)[1]+
+        (choice==="both"?" (review repeated values)":""));
+      if (choices.length) by("jobSavedPreview").textContent+="\n"+choices.join(" · ")+"\nProposed split · "+
+        formatJobCommand({command:parsed.command,args:plan.words.map(w=>w.token)});
+    }
   }
   by("jobSaved").onchange=showCleared;
   click("jobUndoClear",()=>{
@@ -2333,24 +2382,74 @@ function conversationActions(by,post,mailStore) {
     updateJobPreview();
     by("jobFolder").focus();
   });
+  const programField=by("jobCommand"), longText=by("jobLongText");
+  function editCommand(text) {
+    programField.value=text;
+    programField.dispatchEvent(new Event("input",{bubbles:true}));
+  }
+  longText.oninput=()=>editCommand(longText.value.replace(/[\r\n]+/g," "));
+  click("jobCopyRest",async()=>{
+    const text=by("jobRemainder").querySelector("pre").textContent;
+    if(window.codefactory?.copyText) await window.codefactory.copyText(text);
+    else await navigator.clipboard.writeText(text);
+    by("jobCopyRest").textContent="Copied";
+  });
+  click("jobCloseRest",()=>by("jobRemainder").hidden=true);
+  function showRepairs(program,split,folder) {
+    if(longText.value!==program) longText.value=program;
+    by("jobLongHeading").textContent=(split?.command || program || "Program")+" · "+(folder || "workspace root");
+    const repair=by("jobRepair");
+    repair.replaceChildren();
+    if (!chooseProgram) return;
+    const {quote,position,operator,offset}=jobSyntaxIssue(program);
+    const input=by("jobLongEdit").open ? longText : programField;
+    if (quote) {
+      evidenceAction(repair,"Locate quote",()=>{
+        input.focus();
+        input.setSelectionRange(position-1,position);
+      });
+      evidenceAction(repair,"Append closing "+quote,()=>{
+        editCommand(program+quote);
+        input.focus();
+        input.setSelectionRange(program.length,program.length+1);
+      });
+    } else if (["&&","||",";","|"].includes(operator) && program.slice(0,offset).trim() && program.slice(offset+operator.length).trim()) {
+      evidenceAction(repair,"Keep first command only",()=>{
+        by("jobRemainder").hidden=false;
+        by("jobRemainder").querySelector("pre").textContent=program.slice(offset);
+        by("jobCopyRest").textContent="Copy remainder";
+        editCommand(program.slice(0,offset).trimEnd());
+        input.focus();
+      });
+    }
+  }
   function showRepeatedOptions(split,choices) {
     const panel=by("jobRepeated"), preview=by("jobSplitPreview");
     panel.replaceChildren();
     preview.textContent="";
+    by("jobOriginal").hidden=!split || undoSplit || literalJob;
     if(!split || undoSplit) return;
     const render=()=>{
       const plan=jobSplitPlan(split.args,jobArguments(),splitChoices());
       const literal=formatJobCommand({command:by("jobCommand").value,args:[]});
-      const heading="Program · "+split.command+" · "+plan.words.length+" arguments";
+      const heading="Program · "+split.command+" · "+plan.words.length+(plan.words.length===1?" argument":" arguments");
       const names={new:"New",old:"Existing",forwarded:"After --"};
-      preview.textContent=(literalJob?"Literal program · ":"Literal alternative · ")+literal+"\n"+
-        (literalJob?"Alternative split · ":"")+heading+"\n"+
+      const command=formatJobCommand({command:split.command,args:plan.words.map(w=>w.token)});
+      by("jobOriginal").querySelector("code").textContent=literal;
+      preview.textContent=(literalJob?"Literal program · "+literal+"\nAlternative split · ":"Proposed split · ")+command+"\n"+
+        (plan.omitted.length?"Omitted · "+plan.omitted.map(w=>JSON.stringify(w.token)).join(" ")+"\n":"")+heading+"\n"+
         plan.words.map(({token,source},i)=>(i+1)+" · "+names[source]+" · "+JSON.stringify(token)).join("\n");
     };
-    for(const {flag,items,signature,choice,options} of jobSplitPlan(split.args,jobArguments(),choices).conflicts) {
+    const plan=jobSplitPlan(split.args,jobArguments(),choices);
+    for(const {flag,items,signature,choice,options} of plan.conflicts) {
       const row=document.createElement("label"), pick=document.createElement("select");
-      row.textContent=flag+" · "+items.map(x=>(x.source==="new"?"Pasted":"Existing")+
-        (x.value===undefined?"":" "+(x.value||'""'))).join(" · ")+" ";
+      row.textContent=flag+" · "+items.map(x=>{
+        const position=x.index+1, previous=plan.original[x.index-1]?.token;
+        const context=previous ? " after "+previous.slice(0,48) : " first";
+        return (x.source==="new"?"Pasted":"Existing")+
+          (x.value===undefined?" #"+position+context:" "+(x.value||'""'));
+      }).join(" · ")+" ";
+      if(items.every(x=>x.value===undefined)) row.append("Keep both preserves repetition. ");
       pick.dataset.signature=signature;
       for(const [key,label] of options) pick.add(new Option(label,key));
       pick.value=choice;
@@ -2400,6 +2499,7 @@ function conversationActions(by,post,mailStore) {
     by("jobLiteral").textContent=invalidQuote?"Confirm literal name":"Use literal program";
     by("jobLiteral").hidden=!chooseProgram;
     by("jobSplitOffer").hidden=!undoSplit && !chooseProgram && (!split || split.args.length+count>128);
+    showRepairs(program,split,folder);
     showRepeatedOptions(split,choices instanceof Map?choices:splitChoices());
     by("jobSplit").textContent=undoSplit?"Undo split":"Split command";
     if (desktopJobs) {
@@ -2548,14 +2648,133 @@ function conversationActions(by,post,mailStore) {
     by("jobCommand").focus();
   }
   click("jobReuse",reuseCommand);
-  let evidenceTicket=0;
-  for (const id of ["jobInspectEvidence","jobCompare"]) click(id,()=>{
+  let evidenceTicket=0, compareTicket;
+  function evidenceNode(parent,tag,text) {
+    const node=document.createElement(tag);
+    node.textContent=text;
+    parent.append(node);
+    return node;
+  }
+  function evidenceAction(parent,text,action) {
+    const b=evidenceNode(parent,"button",text);
+    b.type="button";
+    b.onclick=action;
+    return b;
+  }
+  function clearComparison() {
+    compareTicket=undefined;
+    by("jobPassingLog").open=false;
+    by("jobPassingLog").hidden=by("jobComparison").hidden=true;
+    by("jobCurrentFiles").replaceChildren();
+    by("jobBothFind").value=by("jobPassingOutput").textContent=by("jobDetails").textContent="";
+  }
+  function drawEvidence(m) {
+    by("jobEvidence").textContent=m.error || [m.status,m.commit && "Tested commit · "+m.commit,
+      m.currentCommit!==m.commit && m.currentCommit && "Current commit · "+m.currentCommit].filter(Boolean).join("\n");
+    const files=by("jobCurrentFiles");
+    files.replaceChildren();
+    if (m.launchFiles) {
+      const group=evidenceNode(files,"details","");
+      const counts=new Map();
+      for (const {kind} of m.launchFiles) counts.set(kind,1+(counts.get(kind)||0));
+      const summary=Array.from(counts,([kind,n])=>n+" "+kind).join(" · ") || "No local edits recorded";
+      evidenceNode(group,"summary","At launch · "+summary+(m.incomplete?" · Partial coverage":""));
+      if (m.incomplete) evidenceNode(group,"p","Private, oversized or unavailable files may be omitted. Up to 256 paths are recorded.");
+      for (const file of m.launchFiles) evidenceNode(group,"div",file.kind+" · "+file.path);
+    }
+    for (const {name,availability} of m.paths || []) {
+      if (!desktopJobs || availability!=="open") evidenceNode(files,"div",name+(availability==="open"?"":" · "+availability));
+      else evidenceAction(files,"Open "+name,()=>{
+        const id=m.id,key=jobWorkspaceKey;
+        by("jobsDialog").close();
+        document.dispatchEvent(new CustomEvent("open-source-location",{detail:{workspaceKey:key,path:name,line:1}}));
+        by("jobReturnRun")?.remove?.();
+        const back=evidenceAction(by("backToChat")?.parentElement || by("prompt").parentElement,"Back to job · "+id.slice(0,8),()=>{
+          back.remove(); if (key===jobWorkspaceKey) openJobs(id);
+        });
+        back.id="jobReturnRun";
+        by("backToChat")?.before(back);
+      });
+    }
+    for (const name of (m.changes || []).slice(m.paths?.length||0)) evidenceNode(files,"div",name);
+  }
+  let logPosition=-1;
+  function searchJobLogs(step=0) {
+    const query=by("jobBothFind").value;
+    const matches=[],counts=[];
+    for(const id of ["jobPassingOutput","jobOutput"]) {
+      const node=by(id),text=node.textContent;
+      node.textContent="";
+      const start=matches.length;
+      let pos=0;
+      if(query) {
+        const pattern=new RegExp(query.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g,"\\$&"),"gi");
+        for (const hit of text.matchAll(pattern)) {
+          if(matches.length-start>=1000) break;
+          node.append(text.slice(pos,hit.index));
+          matches.push(evidenceNode(node,"mark",hit[0]));
+          pos=hit.index+hit[0].length;
+        }
+      }
+      node.append(text.slice(pos));
+      counts.push(matches.length-start);
+    }
+    by("jobPreviousHit").disabled=by("jobNextHit").disabled=!matches.length;
+    logPosition=step && matches.length ? (logPosition+step+matches.length)%matches.length : -1;
+    const count=n=>n===1000?"1,000+":String(n);
+    by("jobLogMatches").textContent=query?"Pass "+count(counts[0])+" · Failure "+count(counts[1])+
+      (logPosition<0?"":" · Match "+(logPosition+1)+" of "+matches.length):"";
+    if(logPosition<0) return;
+    if(logPosition<counts[0]) by("jobPassingLog").open=true;
+    const selected=matches[logPosition];
+    selected.style.outline="2px solid currentColor";
+    selected.scrollIntoView({block:"center"});
+  }
+  by("jobBothFind").oninput=()=>searchJobLogs();
+  click("jobPreviousHit",()=>searchJobLogs(-1));
+  click("jobNextHit",()=>searchJobLogs(1));
+  function drawRunComparison(m) {
+    by("jobPassingLog").hidden=!m.baselineOutput;
+    by("jobPassingOutput").textContent=m.baselineOutput || "";
+    const info=m.comparisonInfo,delta=by("jobDelta");
+    by("jobComparison").hidden=!info;
+    if(!info) {
+      evidenceNode(by("jobCurrentFiles"),"p",m.comparison || m.error);
+      return;
+    }
+    delta.replaceChildren();
+    const line=value=>evidenceNode(delta,"div",value);
+    line(info.changed.length ? "Different paths · "+info.changed.join(", ") : "No path differences recorded");
+    for (const [label,run] of [["Passed",info.passed],["Failed",info.failed]]) {
+      line(label+" · "+(run.diagnostic?.slice(0,500) || "No differing diagnostic"));
+      const time=line("");
+      for (const [name,date] of [["Started",run.start],["Finished",run.end]]) {
+        const stamp=jobStart(date);
+        if (!stamp) continue;
+        const b=evidenceAction(time,name+" "+stamp.short,async()=>{
+          if(window.codefactory?.copyText) await window.codefactory.copyText(stamp.iso);
+          else await navigator.clipboard.writeText(stamp.iso);
+          b.textContent="Copied UTC";
+          setTimeout(()=>b.textContent=name+" "+stamp.short,1500);
+        });
+        b.title=stamp.iso+" · Copy UTC";
+      }
+    }
+    line([info.sameCommand && "Same command and folder",info.sameCommit && "Same commit",info.partial && "Partial logs · Earlier output may be missing"].filter(Boolean).join(" · "));
+    by("jobDetails").textContent=m.comparison;
+    searchJobLogs();
+  }
+  function requestEvidence(compare) {
     if (!selectedJob) return;
     by("jobEvidence").hidden=false;
-    by("jobPassingLog").hidden=true;
-    by("jobEvidence").textContent="Comparing workspace evidence…";
-    post("jobEvidence",{id:selectedJob.id,ticket:++evidenceTicket,compare:id==="jobCompare"});
-  });
+    by("jobEvidence").textContent="Checking changes…";
+    by("jobCurrentFiles").replaceChildren();
+    const ticket=++evidenceTicket;
+    if(compare) compareTicket=ticket;
+    post("jobEvidence",{id:selectedJob.id,ticket,compare});
+  }
+  click("jobInspectEvidence",()=>requestEvidence(false));
+  click("jobCompare",()=>requestEvidence(true));
   by("jobFolder").oninput=()=>{++folderTicket;checkedFolder=undefined;undoSplit=undefined;updateJobPreview();};
   by("jobCommand").oninput=argRows.oninput=event=>{
     if (event?.target===by("jobCommand")) literalJob=false;
@@ -2599,7 +2818,7 @@ function conversationActions(by,post,mailStore) {
   }
   function clearJobOutput() {
     evidenceTicket++;
-    by("jobPassingLog").hidden=true;
+    clearComparison();
     by("jobInspectEvidence").hidden=by("jobCompare").hidden=by("jobEvidence").hidden=true;
     selectedJob=undefined;
     by("jobState").textContent="";
@@ -2632,7 +2851,10 @@ function conversationActions(by,post,mailStore) {
   if (by("jobMonitorReuse")) click("jobMonitorReuse",()=>openJobs(by("jobMonitorSelect").value,true));
     if (by("jobMonitorEvidence")) click("jobMonitorEvidence",()=>openJobs(by("jobMonitorSelect").value));
   by("jobsDialog").onclose=()=>clearTimeout(jobTimer);
-  click("jobRefresh",requestJobs);
+  click("jobRefresh",()=>{
+    if(!by("jobInspectEvidence").hidden) requestEvidence(false);
+    requestJobs();
+  });
   by("jobList").onchange=()=>{
     editingJob=false;
     clearJobOutput();
@@ -2743,12 +2965,42 @@ function conversationActions(by,post,mailStore) {
   }
   // Keep the address and original reply id stable while distinguishing versions locally.
   const separateMailKey=key=>[recipientOf(key),key.split("|")[1]||"",crypto.randomUUID()].join("|");
+  let plainQuote;
+  by("mailPlain").onclick=()=>{
+    plainQuote=plainQuote===mailRecipient?undefined:mailRecipient;
+    mailControls();
+  };
+  function renderQuote(text) {
+    const quote=by("mailQuote"), toggle=by("mailPlain");
+    const plain=plainQuote===mailRecipient;
+    toggle.hidden=quote.hidden;
+    toggle.textContent=plain?"Formatted quote":"Plain text";
+    quote.style.whiteSpace="pre-wrap";
+    quote.textContent="Replying to · ";
+    if(plain) {quote.append(text);return;}
+    // Only format text nodes. No links, images, HTML or remote resources.
+    const lines=text.split("\n");
+    lines.forEach((line,i)=>{
+      if(i) quote.append("\n");
+      const content=line.replace(/^(\s*)[-*] /,"$1• ");
+      for(const token of content.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`|\*[^*\n]+\*)/)) {
+        const width=token.startsWith("**")?2:1;
+        if(token.length<=2*width || !["*",String.fromCharCode(96)].includes(token[0]) || !token.endsWith(token[0])) {quote.append(token);continue;}
+        const node=document.createElement(token[0]!=="*"?"code":width===2?"strong":"em");
+        node.textContent=token.slice(width,-width);
+        quote.append(node);
+      }
+    });
+  }
   const continueMail=()=> {
     const value=by("mailText").value;
     if (!value) return "New message";
     const to=recipientOf(mailRecipient);
     const title=mailRecipients.get(to) || mailLabels.get(to) || (to?"Unavailable":"No recipient");
-    return "Continue draft · "+title.slice(0,32)+(to?"":" · "+value.trim().slice(0,22));
+    const quote=sourceQuote(mailRecipient);
+    const index=mailMessages.findIndex(note=>note.id===mailRecipient.split("|")[1] && note.from===to);
+    const newer=index>0 && mailMessages.slice(0,index).some(note=>note.from===to);
+    return "Continue draft · "+title.slice(0,32)+" · "+(quote?"“"+quote.trim().slice(0,36)+"”":value.trim().slice(0,22))+(newer?" · newer message":"");
   };
   function restoreMail(draft) {
     if (pendingMail || !draft || !recoverableMail().includes(draft)) return;
@@ -2818,12 +3070,29 @@ function conversationActions(by,post,mailStore) {
     related.querySelector("div").replaceChildren(...newer.map(note=>{
       const p=document.createElement("p");
       p.textContent=note.text;
+      if(note.id) {
+        const replace=document.createElement("button");
+        replace.type="button";
+        replace.textContent="Reply to this instead";
+        replace.onclick=()=>{
+          const key=replyKey(note.from,note.id), text=by("mailText").value;
+          const destination=mailDrafts.has(key) ? separateMailKey(key) : key;
+          by("mailText").value="";
+          addressMail(destination);
+          by("mailText").value=text;
+          rememberMailDraft();
+          mailControls();
+          by("mailQuote").scrollIntoView({block:"nearest"});
+          by("mailText").focus();
+        };
+        p.append(" ",replace);
+      }
       return p;
     }));
     const quote=sourceQuote(mailRecipient);
     const expanded=expandedQuote===mailRecipient;
     by("mailQuote").hidden=!recipientOf(mailRecipient) || !mailRecipient.split("|")[1];
-    by("mailQuote").textContent="Replying to · "+(quote.length>200 && !expanded?quote.slice(0,200)+"…":quote || "Earlier message");
+    renderQuote(quote.length>200 && !expanded?quote.slice(0,200)+"…":quote || "Earlier message");
     by("mailExpand").hidden=quote.length<=200;
     by("mailExpand").textContent=expanded?"Collapse message":"Show full message";
     by("mailExpand").setAttribute("aria-expanded",String(expanded));
@@ -2844,6 +3113,8 @@ function conversationActions(by,post,mailStore) {
     for(const reply of by("inbox").querySelectorAll("[data-draft]")) {
       const pending=mailDrafts.has(reply.dataset.draft);
       reply.textContent=pending?"Reply draft · Continue reply":"Reply";
+      if(pending && reply.dataset.draft===mailRecipient) reply.setAttribute("aria-current","true");
+      else reply.removeAttribute?.("aria-current");
       reply.setAttribute("aria-label",(pending?"Continue reply to ":"Reply to ")+reply.dataset.sender);
     }
     renderDrafts();
@@ -2880,7 +3151,10 @@ function conversationActions(by,post,mailStore) {
     if (!inboxFirst || !to || !text || (!existing && !recipientOf(mailRecipient))) return addressMail(to,true);
     const from=mailRecipient, owner=mailOwner;
     by("recipient").value=recipientOf(from);
-    by("mailSwitchHeading").textContent=mailRecipients.get(to) || "Choose a message";
+    const identify=id=>id ? (mailRecipients.get(id) || "Chat")+" · "+id.slice(0,8) : "Unaddressed draft";
+    by("mailSwitchHeading").replaceChildren("From "+identify(recipientOf(from)),document.createElement("br"),
+      "To "+identify(to));
+    by("mailSwitchHelp").textContent=sourceQuote(from) ? "Only your text is copied. The quoted message stays with the original draft." : "The original draft stays here.";
     by("mailSwitchTarget").textContent="Current text · "+text;
     by("mailSwitchExisting").textContent=existing?"Existing draft · "+existing:"Only the text will be copied. The original draft and any quote stay here.";
     const next=by("mailNextChange");
@@ -2905,7 +3179,7 @@ function conversationActions(by,post,mailStore) {
       next.onclick=()=>{targets[pos].focus();pos=(pos+1)%targets.length;};
     }
     by("mailOther").textContent=existing?"Open existing draft":"Start empty";
-    by("mailCarry").textContent=existing?"Use current text as a separate draft":"Copy text to this chat";
+    by("mailCarry").textContent=(existing?"Copy as separate draft to ":"Copy text to ")+identify(to);
     by("mailStay").onclick=()=>switchMail.close();
     by("mailOther").onclick=()=>{switchMail.close();addressMail(to);};
     by("mailCarry").onclick=()=>{
@@ -3130,6 +3404,11 @@ function conversationActions(by,post,mailStore) {
         rememberJob();
         if (mailOwner || jobDrafts.has(m.draftKey)) loadJobValues(jobDrafts.get(m.draftKey));
       }
+      if (mailOwner!==m.draftKey) {
+        by("jobReturnRun")?.remove?.();
+        by("jobRemainder").hidden=true;
+        by("jobRemainder").querySelector("pre").textContent="";
+      }
       mailOwner=m.draftKey;
       jobWorkspaceKey=m.hasWorkspace ? m.workspaceKey : undefined;
     } else if (m.type==="deletedChatDraft") {
@@ -3203,11 +3482,9 @@ function conversationActions(by,post,mailStore) {
     else if (m.type==="jobFolderCheck" && m.ticket==="folder-"+folderTicket) {
       checkedFolder={value:by("jobFolder").value,...m};
       updateJobPreview();
-    } else if (m.type==="jobEvidence" && m.ticket===evidenceTicket && selectedJob?.id===m.id && by("jobsDialog").open) {
-      by("jobPassingLog").hidden=!m.baselineOutput;
-      by("jobPassingOutput").textContent=m.baselineOutput || "";
-      by("jobEvidence").textContent=m.error || [m.status,m.commit && "Tested commit · "+m.commit,
-        m.currentCommit!==m.commit && m.currentCommit && "Current commit · "+m.currentCommit,...(m.changes || []),m.comparison].filter(Boolean).join("\n");
+    } else if (m.type==="jobEvidence" && selectedJob?.id===m.id && by("jobsDialog").open) {
+      if (m.ticket===evidenceTicket) drawEvidence(m);
+      if (m.ticket===compareTicket) drawRunComparison(m);
     } else if (m.type==="jobs" && m.ticket===jobTicket && by("jobsDialog").open) {
       refreshingJob=undefined;
       clearTimeout(jobTimer);
@@ -3223,7 +3500,7 @@ function conversationActions(by,post,mailStore) {
       }));
       if (m.id) by("jobList").value=m.id;
       const newResult=selectedJob?.id!==m.id || selectedJob?.state!==m.output?.state;
-      if (newResult) {evidenceTicket++;by("jobEvidence").hidden=by("jobPassingLog").hidden=true;}
+      if (newResult) {evidenceTicket++;clearComparison();by("jobEvidence").hidden=true;}
       selectedJob=m.output || m.items.find(j=>j.id===m.id);
       by("jobInspectEvidence").hidden=!["succeeded","failed"].includes(selectedJob?.state);
       by("jobCompare").hidden=selectedJob?.state!=="failed";
@@ -3237,7 +3514,8 @@ function conversationActions(by,post,mailStore) {
         else if (selectedJob.signal) by("jobState").textContent+=" · "+selectedJob.signal;
         by("jobState").prepend(jobStatusIcon(selectedJob.state));
       }
-      by("jobOutput").textContent=[m.output?.truncated && "[Earlier output omitted]",m.output?.output,m.output?.error].filter(Boolean).join("\n");
+      const latestOutput=[m.output?.truncated && "[Earlier output omitted]",m.output?.output,m.output?.error].filter(Boolean).join("\n");
+      if (by("jobOutput").textContent!==latestOutput) by("jobOutput").textContent=latestOutput;
       jobControls(false);say("jobsDialog",m.items.length?"":"No background jobs.",desktopJobs && !m.items.length);
       if (jobDialogInitial?.ticket===m.ticket && !selectedJob && !by("jobLaunch").hidden &&
           (document.activeElement===jobDialogInitial.focus || document.activeElement===document.body))

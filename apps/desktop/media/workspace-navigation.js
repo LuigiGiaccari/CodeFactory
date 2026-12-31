@@ -77,8 +77,8 @@ function workspaceJumpGroups(matches) {
 }
 if (typeof module !== "undefined") module.exports = {workspaceJumpEntries,workspaceJumpGroups,savedFilterSignature};
 
-function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[],reviewBadge=()=>"",searchMessages) {
-  const titleOnly=by("jumpTitlesOnly");
+function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[],reviewBadge=()=>"",searchMessages,reviewInfo=()=>({})) {
+  const titleOnly=by("jumpTitlesOnly"), notes=by("jumpNotes");
   const dialog = by("workspaceJumpDialog"), input = by("workspaceJumpInput"), list = by("workspaceJumpList");
   const status = by("workspaceJumpStatus"), hint=by("workspaceJumpHint"), outcome=by("jumpOutcome");
   const location=by("workspaceJumpLocation"), path=location.querySelector("details");
@@ -183,9 +183,12 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[],rev
     hint.textContent="";
     location.hidden=true;
     path.open=false;
-    matches = entries.filter(entry=>
-      (!outcome.value || entry.outcome===outcome.value) &&
-      parts.every(part=>(titleOnly.checked ? entry.title.toLowerCase() : entry.search).includes(part))).sort((a,b)=>
+    notes.disabled=titleOnly.checked;
+    const eligible=(entry,mode=outcome.value)=>mode==="skipped" ? entry.skipped : mode==="commands" ? entry.commands : !mode || entry.outcome===mode;
+    const haystack=entry=>titleOnly.checked ? entry.title.toLowerCase() :
+      entry.search+(entry.skipped ? " skipped" : "")+(notes.checked && entry.note ? " "+entry.note.toLowerCase() : "");
+    const contains=entry=>parts.every(part=>haystack(entry).includes(part));
+    matches = entries.filter(entry=>eligible(entry) && contains(entry)).sort((a,b)=>
       rank(a)-rank(b) || Number(b.kind==="project")-Number(a.kind==="project") ||
       (b.row.updatedAt || "").localeCompare(a.row.updatedAt || "") || a.title.localeCompare(b.title));
     shortNames=sidebarCaptions(entries.filter(entry=>entry.kind==="chat").map(entry=>entry.title));
@@ -204,16 +207,21 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[],rev
         button.onclick=action;
         status.append(button);
       };
-      if (parts.length===1 && query.length>=4 && query.length<=40) {
+      if (outcome.value==="failed" && entries.some(entry=>eligible(entry,"commands") && contains(entry)))
+        offer("Show chats with failed commands",()=>{outcome.value="commands";filter();input.focus();});
+      if (parts.length<=12 && query.length<=160) {
         const choices=new Set();
         for (const entry of entries) {
-          if (outcome.value && entry.outcome!==outcome.value) continue;
+          if (!eligible(entry)) continue;
+          const missing=parts.filter(part=>!haystack(entry).includes(part));
+          if (missing.length!==1 || missing[0].length<4 || missing[0].length>40) continue;
+          const term=missing[0];
           for (const word of entry.title.toLowerCase().match(/[\p{L}\d]+/gu) || []) {
-            if (Math.abs(query.length-word.length)>1 || word.length<3) continue;
-            const [a,b]=query.length>word.length ? [query,word] : [word,query];
+            if (Math.abs(term.length-word.length)>1 || word.length<3) continue;
+            const [a,b]=term.length>word.length ? [term,word] : [word,term];
             let i=0;
             while (i<b.length && a[i]===b[i]) i++;
-            if (a.slice(i+1)===b.slice(i+Number(a.length===b.length))) choices.add(word);
+            if (a.slice(i+1)===b.slice(i+Number(a.length===b.length))) choices.add(parts.map(part=>part===term ? word : part).join(" "));
           }
         }
         if (choices.size===1) {
@@ -227,7 +235,7 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[],rev
   list.onscroll = () => {
     if (matches.length > list.childElementCount && list.scrollTop+list.clientHeight >= list.scrollHeight-20) appendPage();
   };
-  input.oninput = outcome.onchange = titleOnly.onchange = filter;
+  input.oninput = outcome.onchange = titleOnly.onchange = notes.onchange = filter;
   by("clearJumpOutcome").onclick=()=>{ outcome.value=""; filter(); input.focus(); };
   input.onkeydown = event => {
     if (event.isComposing || !["ArrowDown","ArrowUp","Enter"].includes(event.key)) return;
@@ -247,7 +255,7 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[],rev
     entries = [];
     loaded = false;
     input.value = outcome.value = "";
-    titleOnly.checked=false;
+    titleOnly.checked=notes.checked=false;
     filter();
     status.textContent = "Loading projects and chats…";
     dialog.showModal();
@@ -256,6 +264,7 @@ function createWorkspaceJump(by,api,openResult,listSections,listRules=()=>[],rev
       const snapshot = await api.sidebarConversations();
       if (ticket !== request || !dialog.open) return;
       entries = workspaceJumpEntries(snapshot,listSections(),listRules());
+      for (const entry of entries) if (entry.kind==="chat") Object.assign(entry,reviewInfo(entry.row));
       loaded = true;
       filter();
     } catch (error) {

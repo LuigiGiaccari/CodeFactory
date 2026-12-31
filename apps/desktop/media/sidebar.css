@@ -1074,6 +1074,8 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 }
 .file-text-group { padding:8px 0 }
 .chat-hit-controls {display:inline-flex; align-items:center; gap:4px; white-space:nowrap; flex-shrink:0}
+#quoteCellOptions:not([hidden]) { display:inline-flex; gap:4px; align-items:center; font-size:var(--type-meta) }
+#quoteCellSample { max-width:min(12em,24vw); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 #chatSearchNavigation:not([hidden]) { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; padding:4px 8px; border-bottom:1px solid var(--side-edge) }
 #chatSearchOrder { font:var(--type-meta) var(--ui); max-width:min(100%,22rem); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--secondary) }
 #chatSearchNavigation[data-local] #chatSearchWithin { color:var(--accent); font-weight:600; font-size:var(--type-control) }
@@ -1573,6 +1575,10 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #archiveReader[open] #archiveReaderMessages { flex:1; max-height:none }
 #archiveMatchPosition { min-height:1.4em }
 #archiveMatches:has(#archiveSummary:not([hidden])) :is(#archiveFragments,#archiveHits,#archiveBack) { display:none }
+#archiveCopyMatch { max-width:min(100%,22rem); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#archiveSplitTerms details { flex:1 1 16rem; min-width:0; overflow-wrap:anywhere }
+#archiveSplitTerms summary { color:var(--accent); cursor:pointer }
+#archiveSplitTerms mark { background:var(--accent); color:var(--side-bg) }
 #archiveSplitTerms:not([hidden]) { flex-basis:100%; display:flex; flex-wrap:wrap; gap:4px; align-items:center }
 #archiveFragments:not([hidden]) { display:flex; gap:4px; flex-basis:100%; min-width:0; flex-wrap:wrap }
 #archiveFragments button { flex:1 1 14rem; min-width:0; white-space:normal; overflow-wrap:anywhere; text-align:left }
@@ -1615,6 +1621,10 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
   width:6px; height:6px; border-radius:50%; background:var(--accent);
 }
 .side-match-title,.side-snippet { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere }
+#workspaceSidebar #sideSessionList .distinct-excerpts button {
+  display:block; max-width:100%; overflow-wrap:anywhere; text-align:start; white-space:normal; padding:4px 6px;
+}
+.distinct-excerpts { border-block:1px solid var(--side-edge); padding:4px 0 }
 .side-match-meta,.side-more-matches { grid-column:1 / -1 }
 .side-match-meta { display:flex; align-items:center; justify-content:flex-end; padding-inline-end:4px }
 @media (hover:hover) {
@@ -1679,7 +1689,11 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #workspaceSidebar #sideSessionList .side-match-group .side-match:has(.command-match-source) {
   display:block; white-space:nowrap; text-align:start; text-overflow:ellipsis;
   & .side-match-role { display:none }
-  & .command-match-source { display:block; overflow:hidden; text-overflow:ellipsis; color:var(--secondary) }
+  & .command-match-source { display:flex; gap:4px; overflow:hidden; color:var(--secondary); font-variant-numeric:tabular-nums }
+  & .command-match-source .program { min-width:0; flex:1 1 auto; overflow:hidden; text-overflow:ellipsis }
+  & .command-match-source .stream { flex:none }
+  &:focus-visible .command-match-source .program { white-space:normal; overflow-wrap:anywhere }
+
   & .side-snippet-before { max-width:32% }
 }
 #workspaceSidebar #sideSessionList .command-stream-hits button { display:block; white-space:normal; overflow-wrap:anywhere; text-align:left }
@@ -2995,6 +3009,8 @@ body.compact-diff #workspaceSidebar { display:none }
 @container browser-pane (max-width:330px) { #sideBrowserPane > .side-heading { flex-wrap:wrap } }
 
 #projectScopePreview { display:block; font-size:var(--type-meta); overflow-wrap:anywhere; max-height:4.5em; overflow:auto }
+#projectChats .project-id-jumps { display:flex; gap:4px; flex-wrap:wrap; flex-basis:100% }
+#projectContents #projectChats .project-id-jumps button { width:auto; padding:3px 6px; flex:none; color:var(--accent) }
 #projectContents #projectChats .project-match-group { flex-wrap:wrap }
 .project-search-options { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:var(--type-meta) }
 #projectMatchIn, #projectChatSource { width:auto; font:inherit; margin:0; padding:2px 6px }
@@ -3212,7 +3228,27 @@ body.compact-diff #workspaceSidebar { display:none }
 .review-log-navigation { display:inline-flex; gap:4px; align-items:center; max-width:100% }
 .review-log-navigation button { flex:none }
 #reviewCopyMenu label:not([hidden]) { display:flex; flex-wrap:wrap; padding:6px; white-space:normal }
-#reviewNumberExample { max-width:20em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#reviewNumberExample { display:block; max-width:24em; white-space:normal; overflow-wrap:anywhere }
+#reviewActiveSource { color:var(--accent); max-width:18rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#reviewChecklist button { display:block; text-align:left; overflow-wrap:anywhere; white-space:normal }
+#reviewChecklist button[aria-current] { color:var(--accent) }
 #reviewSuggestedValues { flex-basis:100%; overflow:auto; max-height:8rem }
 #reviewSuggestedValues button { display:block; white-space:normal; overflow-wrap:anywhere; text-align:left }
 #reviewPreviewFailure mark, #reviewSuggestedValues button:hover { color:var(--accent); background:var(--side-selected) }
+
+#scheduleTimeConflict button[aria-pressed=true] { color:var(--accent); outline:1px solid currentColor }
+
+#draftCopies .extra-line::before { content:"+ Added  "; color:var(--accent); user-select:none }
+#draftCopies .line-gap::before { content:"− Omitted\\A" }
+#draftCopies .line-gap.after-line::before { content:"\\A− Omitted" }
+#mixOutput { flex-basis:100% }
+#mixOutput textarea { display:block; width:100%; min-height:5rem; resize:vertical; font:inherit; background:var(--field); color:var(--text); white-space:pre-wrap }
+#mixFull[open] { width:min(66rem,95vw); height:90dvh; display:flex; flex-direction:column }
+#mixFullText { flex:1; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.55 }
+#mixFullText div { min-height:1lh }
+#mixFullText button { margin-right:12px; color:var(--accent) }
+
+#sectionResumed:not([hidden]), #sectionRemaining { color:var(--accent); font-size:var(--type-meta); margin-block:4px }
+#sectionRemaining { border-top:1px solid var(--side-edge); padding-top:7px }
+#workspaceJumpDialog .jump-options { display:flex; flex-wrap:wrap; gap:4px 12px }
+#workspaceJumpDialog #jumpOutcome { max-width:40vw }
