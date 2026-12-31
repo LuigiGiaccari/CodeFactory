@@ -301,6 +301,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await fs.unlink(retired);
     readings[1]="High tide at the quay";
     for (let i=2;i<60;i++) readings[i]+=" at the quay";
+    readings[3]="A🌠 Star";
     readings[98]="Low tide at the pier";
     await fs.writeFile(log,readings.join("\n")+"\n");
     await git(secondary,["add","-u"]);
@@ -352,6 +353,17 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     const ranges=Array.from(raw.matchAll(/^@@ (-\d+(?:,\d+)? \+\d+(?:,\d+)?) @@/gm),match=>match[1]);
     assert.equal(ranges.length,2);
     assert.notEqual(ranges[0],ranges[1]);
+    const filterTides=async value=>{
+      if (await collapsedFiles.isVisible()) await collapsedFiles.click();
+      await page.locator("#projectDiffFilter").fill(value);
+      await selectStaged("tide-log.txt");
+    };
+    await filterTides("tide-log.txt:3");
+    await page.locator("#projectDiffReview").getByRole("button",{name:/^Preview · /}).first().click();
+    await page.locator("#diffAttachScope").selectOption("requested");
+    assert.equal(await page.locator("#diffAttachPreview pre").textContent(),"Old 3  -Reading 3\nNew 3  +Reading 3 at the quay");
+    await page.locator("#cancelDiffAttach").click();
+    await filterTides("");
     const position=page.locator("#diffHunkPosition");
     const jumpQuery=page.locator("#diffJumpQuery"), choices=page.locator("#diffJumpResults button");
     await position.click();
@@ -360,6 +372,13 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.ok(await choices.first().locator(".jump-code").first().evaluate(code=>
       getComputedStyle(code).fontFamily===getComputedStyle(document.querySelector("#projectDiffReview code")).fontFamily),
       "Jump previews inherit the diff editor's code font");
+    await jumpQuery.fill("./tide-log.txt:2,99");
+    assert.deepEqual(await choices.locator(".jump-code").allTextContents(),["High tide at the quay","Low tide at the pier"]);
+    for (const column of [2,3]) {
+      await jumpQuery.fill("tide-log.txt:4:"+column);
+      assert.equal(await choices.locator(".jump-code mark").textContent(),"🌠");
+      assert.equal(await choices.locator(".jump-code").textContent(),readings[3]);
+    }
     await jumpQuery.fill("Reading 2");
     assert.equal(await choices.first().locator("mark").first().innerText(),"Reading 2");
     await jumpQuery.fill("no such tide");

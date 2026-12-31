@@ -48,8 +48,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     let number=Number(source?.dataset.sourceLine);
     if (!raw.hidden && hunk>=0) {
       const prefix=raw.textContent.slice(hunks[hunk].range.startOffset,range.startOffset).split("\n");
-      number=Number(/^@@ -\d+(?:,\d+)? \+(\d+)/.exec(prefix.shift())?.[1]);
-      number+=prefix.slice(0,-1).filter(line=>/^[ +]/.test(line)).length;
+      number=hunks[hunk].reviewLines[prefix.length-1];
     }
     changes.focusMatch(hunk,number);
   }
@@ -94,11 +93,9 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     const text=raw.textContent, offsets=[];
     for (const hunk of getHunks()) {
       let start=hunk.range.startOffset;
-      let number=Number(/^@@ -\d+(?:,\d+)? \+(\d+)/.exec(hunk.source[0])?.[1]);
-      for (const line of hunk.source) {
-        if (accepts(number) && (added && line.startsWith("+") || removed && line.startsWith("-") || all && line.startsWith(" ")))
+      for (const [i,line] of hunk.source.entries()) {
+        if (accepts(hunk.reviewLines[i]) && (added && line.startsWith("+") || removed && line.startsWith("-") || all && line.startsWith(" ")))
           for (const hit of line.slice(1).matchAll(pattern)) offsets.push(start+1+hit.index);
-        if (line.startsWith("+") || line.startsWith(" ")) number++;
         start=text.indexOf("\n",start)+1;
       }
     }

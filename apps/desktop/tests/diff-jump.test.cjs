@@ -1,6 +1,36 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {changedLineLabel,diffJumpPair,diffJumpLine,diffPattern,diffLineSpan,diffGap,readerChangeMarks,diffChipNames,changedFolders}=require("../media/project-diffs.js");
+const {changedLineLabel,diffJumpPair,diffJumpLine,diffPattern,diffLineSpan,diffGap,readerChangeMarks,
+  diffChipNames,changedFolders,requestedEdits,jumpLocation,jumpReference}=require("../media/project-diffs.js");
+
+test("requested diff attachments pair consecutive replacements by their own new line",()=>{
+  const hunk=["@@ -24,5 +30,5 @@"," context","-old A","-old B","-old C","+new A","+new B","+new C"," context"];
+  assert.equal(requestedEdits(hunk,{first:31,last:31}),"Old 25  -old A\nNew 31  +new A");
+  assert.equal(requestedEdits(hunk,{first:32,last:32}),"Old 26  -old B\nNew 32  +new B");
+  assert.equal(requestedEdits(hunk,{lines:[31,33]}),"Old 25  -old A\nOld 27  -old C\nNew 31  +new A\nNew 33  +new C");
+  assert.equal(requestedEdits(hunk,{first:34,last:34}),"");
+});
+
+test("requested lines omit unmatched removals and keep deletion anchors and no-newline markers straight",()=>{
+  const hunk=["@@ -1,5 +1,3 @@","-first","-extra","+changed"," body","-last","-omitted","\\ No newline at end of file","+end"];
+  assert.equal(requestedEdits(hunk,{lines:[1,3]}),"Old 1  -first\nNew 1  +changed\nOld 4  -last\nNew 3  +end");
+  assert.equal(requestedEdits(["@@ -4,2 +4 @@","-removed"," body"],{lines:[4]}),"Old 4  -removed");
+});
+
+test("diff jumps keep sparse line lists sparse after normalizing relative paths",()=>{
+  const target=jumpLocation("./lib/test.js:32,30,32");
+  assert.deepEqual(target,{first:30,last:32,lines:[30,32],path:"lib/test.js",explicit:true});
+  const hunk=["@@ -30,3 +30,3 @@"," context","-skip","-old","+skip","+requested"];
+  assert.deepEqual(diffLineSpan(hunk,target.first,target.last,false,target.lines).map(row=>row.text),["context","requested"]);
+  assert.deepEqual(diffLineSpan(hunk,target.first,target.last,true,target.lines).map(row=>row.text),["context","old"]);
+});
+
+test("changing patches preserves coordinates even when the displayed path has a different length",()=>{
+  for (const reference of ["./test.js:4:8","./test.js(9,3): error","test.js#L4-L8","test.js:30,32","./test.js:1:3-2:4"]) {
+    const target=jumpLocation(reference), path="lib/test.js";
+    assert.deepEqual(jumpLocation(jumpReference(path,target)),{...target,path});
+  }
+});
 
 test("jump headings distinguish edits from context and use the correct side for deletions",()=>{
   assert.equal(changedLineLabel(["@@ -24,4 +24,4 @@"," a"," b"," c","-old","+new"]),"Line 27");
