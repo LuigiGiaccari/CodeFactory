@@ -5,7 +5,7 @@ const { pathToFileURL } = require("node:url");
 const page = path.join(__dirname, "media", "crash-review.html");
 const pageUrl = pathToFileURL(page).href;
 
-async function reviewCrash({ parent, report, file, preview, publish, keep }) {
+async function reviewCrash({ parent, report, file, preview, publish, keep, presented, defer }) {
   const win = new BrowserWindow({
     ...(parent && { parent, modal: true }),
     width: 680, height: 640, minWidth: 420, minHeight: 360,
@@ -37,12 +37,16 @@ async function reviewCrash({ parent, report, file, preview, publish, keep }) {
     if (outcome !== "later") throw Error("This report has already been reviewed.");
     working = true;
     try {
-      if (action === "preview" || action === "keep") {
+      if (action === "preview" || action === "keep" || action === "defer") {
         reviewedId = undefined;
         if (typeof value !== "string" || value.length > 2000) throw Error("Use up to 2,000 characters for your description.");
-        if (action === "keep") {
-          await keep(value);
-          outcome = "kept";
+        if (action !== "preview") {
+          if (action === "keep") {
+            await keep(value);
+            outcome = "kept";
+          } else {
+            await defer(value);
+          }
           if (!win.isDestroyed()) win.close();
           return;
         }
@@ -63,7 +67,10 @@ async function reviewCrash({ parent, report, file, preview, publish, keep }) {
   });
   try {
     await win.loadFile(page);
-    if (!win.isDestroyed()) win.show();
+    if (!win.isDestroyed()) {
+      win.show();
+      presented();
+    }
     await closed;
     return outcome;
   } finally {
