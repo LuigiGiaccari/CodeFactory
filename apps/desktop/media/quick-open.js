@@ -70,6 +70,44 @@ function quickLocation(query) {
   return stack?.[1] || wrapped?.[2] || (compiler ? compiler[1]+":"+compiler[2]+":"+compiler[3] : query);
 }
 
+// Route each requested position through the same single-location validator as
+// a manually entered reference. Keep an accessible way to revisit the others.
+function exactPositionList(text) {
+  const match=/^(.+?):(\d+:\d+(?:\s*[-–]\s*\d+:\d+)?\s*,.*)$/.exec(text.trim());
+  if (!match) return;
+  const entries=match[2].split(",").map(value=>value.replace(/\s+/g,"").replace("–","-"));
+  if (entries.length>32) return {error:"Use up to 32 positions."};
+  const bad=entries.findIndex(value=>!/^([1-9]\d*):([1-9]\d*)(?:-([1-9]\d*):([1-9]\d*))?$/.test(value) ||
+    value.split(/[:-]/).some(n=>!Number.isSafeInteger(Number(n))));
+  if (bad>=0) return {error:"Position "+(bad+1)+" needs a positive line and column, such as 27:14."};
+  return {path:match[1],entries:[...new Set(entries)]};
+}
+function bindExactPositions(field,anchor) {
+  const host=document.createElement("div");
+  host.className="exact-positions";
+  host.hidden=true;
+  anchor.before(host);
+  let current;
+  field.addEventListener("input",()=>{
+    if (current===field.value) return;
+    const requested=exactPositionList(field.value);
+    host.replaceChildren();
+    host.hidden=!requested;
+    if (!requested) return;
+    if (requested.error) {host.textContent=requested.error;return;}
+    const picker=document.createElement("select"), {path,entries}=requested;
+    picker.setAttribute("aria-label","Requested position");
+    for (const [i,value] of entries.entries()) picker.add(new Option((i+1)+" of "+entries.length+" · "+value,path+":"+value));
+    host.append("Position ",picker);
+    current=field.value=picker.value;
+    picker.onchange=()=>{
+      current=field.value=picker.value;
+      field.dispatchEvent(new Event("input",{bubbles:true}));
+    };
+  },true);
+  field.closest("dialog")?.addEventListener("close",()=>{host.hidden=true;current=undefined;});
+}
+
 function quickColumns(query) {
   const match=/^(.+):(\d+):(\d+)-(\d+):(\d+)$/.exec(query);
   if (!match) return;
@@ -105,6 +143,16 @@ function quickRanges(query) {
 
 // Read-only CSV projection. Preserve physical source positions across quoted
 // newlines. Invalid, paged or very wide documents stay in the source reader.
+function csvRecordRanges(records) {
+  const ranges=[];
+  for (const [first,last] of records) {
+    const previous=ranges.at(-1);
+    if (previous && previous[1]+1===first && last-previous[0]<256) previous[1]=last;
+    else ranges.push([first,last]);
+  }
+  return ranges;
+}
+
 function csvDelimiter(text) {
   for (const delimiter of [",",";","\t"]) if (csvRecords(text,()=>{},delimiter)) return delimiter;
   return ",";
@@ -225,6 +273,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   const input = by("quickOpenInput");
   const results = by("quickOpenResults");
   const status = by("quickOpenStatus");
+  bindExactPositions(input,status);
   const repository = by("quickOpenRepository");
   const toggle = by("quickOpenPreviewToggle"), preview = by("quickOpenPreview");
   const heading = by("quickOpenPreviewPath"), content = by("quickOpenPreviewText"), notice = by("quickOpenPreviewStatus");
@@ -553,7 +602,16 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       resuming=undefined;
       if (match) { showPart(match);return; }
     }
-    if (splitRange.ranges) {showPart(pieces[0]);return;}
+    if (splitRange.ranges) {
+      const requested=splitRange.query.split(":").at(-1).split(",").map(pair=>Number(pair.split("-")[0]));
+      const rank=part=>requested.findIndex(n=>n>=part.first && n<=part.last);
+      if (requested.some((n,i)=>i && n<requested[i-1])) {
+        splitRange.inRequestOrder=true;
+        pieces.sort((a,b)=>(rank(a)<0?Infinity:rank(a))-(rank(b)<0?Infinity:rank(b)));
+      }
+      showPart(pieces[0]);
+      return;
+    }
     status.textContent=option.title+" · "+(available<end ? "File ends at "+available+". " : "")+
       (pieces.length===1 ? "One valid range" : pieces.length+" parts · up to 256 lines each");
     const choices=document.createElement("span");
@@ -653,7 +711,10 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     }
     if (current && (split.unfinished || split.available<split.end && split.ranges)) {
       add.hidden=true;
-      if (split.unfinished) status.textContent="Unfinished list · Type the next number or remove the comma to attach.";
+      if (split.unfinished) {
+        status.textContent="Unfinished list · Type the next number or finish this range.";
+        if (split.incomplete) choice(status,"Use line "+split.incomplete,()=>navigate(split.query+","+split.incomplete));
+      }
       else split.showRepairs();
       for (const piece of split.pieces) {
         const button=buttonFor("Preview "+piece.first+"–"+piece.last,()=>showPart(piece));
@@ -685,8 +746,9 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       if (!exclusions.has(key)) exclusions.set(key,new Set());
       const excludedLines=exclusions.get(key);
       if (pending.length) choice(status,"Next unattached range · "+pending.length,()=>
-        showPart(pending.find(p=>p.first>start) || pending[0]));
+        showPart(pending[(pending.indexOf(current)+1)%pending.length]));
       if (split.ranges) {
+        if (split.inRequestOrder) choice(status,"Use file order",()=>navigate(query));
         const source=split.query.split(":").at(-1).split(",").map(label=>{
           const [first,last=first]=label.split("-").map(Number);
           return {first,last,label};
@@ -717,16 +779,23 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
             source.filter(p=>included.has(p)).map(p=>p.label).join(",")));
           status.append(details);
         }
-        const excluded=pending.filter(p=>excludedLines.has(p.first));
-        if (excluded.length) status.append(" · Kept "+excluded.length+" unchecked · "+excluded.map(p=>p.first+"–"+p.last).join(", "));
+        const excluded=document.createElement("span");
+        status.append(excluded);
+        split.describeExcluded=()=>{
+          const off=pending.filter(p=>excludedLines.has(p.first));
+          excluded.textContent=off.length?" · Kept "+off.length+" unchecked · "+off.map(p=>p.first+"–"+p.last).join(", "):"";
+        };
       }
       if (split.key!==key) {split.key=key;split.choices=new Map();}
+      const small=by("quickCompactRanges");
+      small.textContent=split.pieces.length+" ranges";
+      small.onclick=()=>small.setAttribute("aria-expanded",String(small.getAttribute("aria-expanded")!=="true"));
       const choices=split.choices, subset=(allGaps.length>slots || !!split.ranges) && slots>0 && !stale;
       const budget=document.createElement("span");
       const restored=split.restore;
       split.restore=undefined;
       const resumeChecks=new Set(restored?.revision===file.revision ? restored.choices :
-        split.ranges && !restored && !split.initialized && (allGaps.length<=slots || split.inactive) ? pending.filter(p=>!p.review && !excludedLines.has(p.first)).map(r=>r.first) : []);
+        split.ranges && !restored && !split.initialized && (allGaps.length<=slots || split.inactive || excludedLines.size) ? pending.filter(p=>!p.review && !excludedLines.has(p.first)).map(r=>r.first) : []);
       split.initialized=true;
       if (restored?.choices?.length && !resumeChecks.size) status.textContent+=" · File changed. Review your checks again.";
       const select=document.createElement("button");
@@ -735,6 +804,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       const single=add.textContent,singleTitle=add.title;
       let updateControls;
       function syncSubset() {
+        split.describeExcluded?.();
         updateControls?.();
         const used=checked().length;
         if (savedPlan && ticket===previewVersion) savedPlan.choices=[...choices.keys()];
@@ -766,6 +836,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
           box.type="checkbox";
           box.setAttribute("aria-label","Include "+name);
           box.dataset.slots=ranges.length;
+          box.dataset.start=part.first;
           if (part.review) box.dataset.review="true";
           box.checked=choices.has(part.first);
           box.onchange=async()=>{
@@ -869,7 +940,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
           }
           fill=choice(bar,"Select first "+slots,()=>{
             previous=boxes.map(box=>box.checked);
-            restoreChecks(boxes.map(()=>true));
+            for (const box of boxes) if (!box.checked && !box.dataset.review && !box.disabled && !excludedLines.has(+box.dataset.start)) box.click();
             undoChecks.hidden=false;
             undoChecks.focus();
           });
@@ -879,7 +950,12 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
             fill.focus();
           });
           undoChecks.hidden=true;
-          status.textContent+=" · Unchecked parts stay in the plan for later";
+          status.append(" · Unchecked parts stay in the plan for later");
+          const reset=choice(bar,"Reset exclusions",()=>{
+            excludedLines.clear();
+            syncSubset();
+          });
+          split.toggleReset=()=>{reset.hidden=!excludedLines.size;};
         }
         const changes=document.createElement("small");
         bar.append(changes);
@@ -888,14 +964,18 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
           combine.hidden=!split.ranges || !!split.inactive || !!presentLines.size || combined.length===split.pieces.length;
           combine.textContent="Combine adjacent · "+choices.size+" → "+(choices.size+combined.length-split.pieces.length)+" slots";
           if (fill) {
-            let room=slots;
+            split.toggleReset?.();
+            let room=slots-checked().length;
             const on=[],off=[];
             for (const box of boxes) {
-              const include=!box.dataset.review && Number(box.dataset.slots)<=room;
+              if (box.checked) continue;
+              const include=!box.dataset.review && !excludedLines.has(+box.dataset.start) && Number(box.dataset.slots)<=room;
               if (include) room-=Number(box.dataset.slots);
               if (include!==box.checked) (include?on:off).push(box.getAttribute("aria-label").slice(8));
             }
             fill.disabled=!on.length && !off.length;
+            if (excludedLines.size) fill.textContent="Fill available slots";
+            else fill.textContent="Select first "+slots;
             changes.textContent=off.length ? ["Uncheck "+off.join(", "),on.length ? "check "+on.join(", "):""].filter(Boolean).join(" · ") : "";
           }
         };
@@ -1338,8 +1418,9 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     resume.hidden=resumeList.hidden=true;
     resumeList.replaceChildren();
     const raw=input.value.trim(), normalized=quickLocation(raw);
-    const unfinished=/:\d+(?:-\d+)?(?:,\s*\d+(?:-\d+)?)+,$/.test(normalized);
-    const query=(unfinished?normalized.slice(0,-1):normalized).replace(/^((?![a-z]+:\/\/).+)#L([1-9]\d*)(?:-L([1-9]\d*))?$/i,
+    const partialEnd=/:\d+(?:-\d+)?(?:,\s*\d+(?:-\d+)?)+,\s*([1-9]\d*)-$/.exec(normalized);
+    const unfinished=!!partialEnd || /:\d+(?:-\d+)?(?:,\s*\d+(?:-\d+)?)+,$/.test(normalized);
+    const query=(unfinished?normalized.slice(0,normalized.lastIndexOf(",")):normalized).replace(/^((?![a-z]+:\/\/).+)#L([1-9]\d*)(?:-L([1-9]\d*))?$/i,
       (_,path,first,last)=>path+":"+first+(last ? "-"+last : "")), ticket=generation;
     const list=/^.+:(\d+(?:-\d+)?(?:,\s*\d+(?:-\d+)?)+)$/.exec(query);
     if (list) {
@@ -1379,7 +1460,7 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
     }
     const ranges=quickRanges(query);
     const range=ranges || /^(.+):([1-9]\d*)-([1-9]\d*)$/.exec(query);
-    if (ranges) splitRange={query,unfinished,start:ranges[2],end:ranges[3],ranges:ranges[4]};
+    if (ranges) splitRange={query,unfinished,incomplete:partialEnd?.[1],start:ranges[2],end:ranges[3],ranges:ranges[4]};
     else if (range && Number.isSafeInteger(+range[3]) && +range[3]-range[2]>=256)
       splitRange={query,start:+range[2],end:+range[3]};
     if (!query) {
@@ -1524,4 +1605,4 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
   };
 }
 
-if (typeof module!=="undefined") module.exports={csvHeadings,csvLikelyData,quickCharacterBounds,csvDelimiter,csvRecords,combineAdjacent,quickLocation,quickRanges,quickColumns,uncoveredLines,quickSpelling,quickRelocation,quickVariantStart};
+if (typeof module!=="undefined") module.exports={exactPositionList,csvRecordRanges,csvHeadings,csvLikelyData,quickCharacterBounds,csvDelimiter,csvRecords,combineAdjacent,quickLocation,quickRanges,quickColumns,uncoveredLines,quickSpelling,quickRelocation,quickVariantStart};

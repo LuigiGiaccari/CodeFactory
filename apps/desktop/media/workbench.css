@@ -462,7 +462,12 @@ body > header {
 #gitBatchScope summary { color:var(--accent); cursor:pointer }
 .git-location input[type=number] { width:6em }
 #gitReviewSubsetText { max-height:15vh; overflow:auto }
+#gitReviewRunVisible:enabled, #gitReviewClearHidden { background:var(--accent); color:var(--on-accent) }
+#gitReviewClearHidden:not([hidden]) + #runGitReview:enabled { color:var(--text); background:var(--field) }
+.git-reader-gap { flex-basis:100%; overflow:auto; max-height:16vh; margin:0; font:var(--type-code)/1.45 var(--mono) }
+.review-patch .git-requested-text { background:var(--side-selected); color:var(--text); border-bottom:2px solid var(--accent) }
 #gitReviewVisible { color:var(--accent); border:1px solid currentColor }
+#gitReviewDialog:has(#gitReviewSubset:not([hidden])) #gitReviewVisible { display:none }
 #gitReviewConfirmText details { max-height:20dvh; overflow:auto; overflow-wrap:anywhere; margin-block:5px }
 #gitReviewConfirmText summary { cursor:pointer; color:var(--accent) }
 @media (max-height:720px), (max-width:680px) {
@@ -566,7 +571,7 @@ dialog.git-reader { width:95vw; max-width:95vw; padding:12px; color:var(--text);
 .git-reader > button { margin:0 10px 6px }
 .git-reader-tools, .git-reader-tools > div:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:var(--type-meta); margin-bottom:5px }
 .git-reader-tools :is(input,select,button) { padding:5px 8px; border-radius:5px; background:var(--field); color:var(--text); border:1px solid var(--side-edge) }
-.git-reader .review-patch mark[aria-current], .review-patch [data-requested] { outline:2px solid var(--accent); outline-offset:-2px }
+.git-reader .review-patch mark[aria-current], .review-patch [data-requested]:not([data-start]) { outline:2px solid var(--accent); outline-offset:-2px }
 .review-patch :is(button,span)[hidden] {display:none}
 .review-patch button:not([data-included]) { color:var(--secondary) }
 .git-reader .review-patch { white-space:pre-wrap; overflow-wrap:anywhere; max-height:76vh; overflow:auto; margin:0; font:var(--type-code)/1.45 var(--mono); user-select:text }
@@ -2548,6 +2553,9 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   display:flex; align-items:center; gap:6px; padding:2px; color:var(--review-error);
 }
 #attachmentWarnings button { flex:none }
+.attachment-chip[data-source-resolution="Kept snapshot"] .attachment-open::after {
+  content:"Kept snapshot"; color:var(--accent); font-size:var(--type-meta); white-space:nowrap;
+}
 .attachment-chip[data-source-warning] { border-color:var(--review-error) }
 .attachment-chip[data-source-warning] .attachment-open::after {
   content:"!"; font-weight:700; color:var(--review-error)
@@ -3227,7 +3235,15 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #bookmarksDialog #passageSummary { flex:1; min-width:0 }
 #bookmarksDialog:has(#passageReview:not([hidden])) #bookmarkNotice { display:none }
 #passageEdit { max-width:min(100%,18em) }
-#passageReview pre strong[data-hint]::after {
+#quoteMatchedTurn { width:min(34rem,87vw) }
+#turnQuoteSample { white-space:pre-wrap; overflow-wrap:anywhere; max-height:50vh; overflow:auto }
+#quoteMatchedTurn form { display:flex; flex-wrap:wrap; gap:.4rem }
+#passageReview .draft-edge {
+  color:var(--secondary); white-space:pre-wrap; overflow-wrap:anywhere; font-size:var(--type-meta);
+}
+#passageReview .draft-edge::before { content:"Draft · "; font-weight:600 }
+#passageReview:has(#passageExact:checked) .draft-edge { display:none }
+#passageReview:not(:has(#passageExact:checked)) pre strong[data-hint]::after {
   content:attr(data-hint); color:var(--secondary); font-weight:400;
 }
 #passageReview > div:last-child { justify-content:flex-start }
@@ -3387,13 +3403,15 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 }
 .history-reuse span { flex-basis:100%; text-align:end }
 /* Prefer keyboard focus if the pointer is parked over a different action. */
-.history-reuse:has(:is(#historyEdit,#historyQuote):focus-visible) #historyInsertNote,
-.history-reuse:not(:has(button:focus-visible)):has(:is(#historyEdit,#historyQuote):hover) #historyInsertNote,
-.history-reuse:has(button:focus-visible) :is(#historyEditNote,#historyQuoteNote),
+.history-reuse:has(:is(#historyEdit,#historyQuote,#historyReplaceSelection):focus-visible) #historyInsertNote,
+.history-reuse:not(:has(button:focus-visible)):has(:is(#historyEdit,#historyQuote,#historyReplaceSelection):hover) #historyInsertNote,
+.history-reuse:has(button:focus-visible) :is(#historyEditNote,#historyQuoteNote,#historyReplaceNote),
 .history-reuse:not(:has(#historyEdit:hover)) #historyEditNote,
-.history-reuse:not(:has(#historyQuote:hover)) #historyQuoteNote { display:none }
+.history-reuse:not(:has(#historyQuote:hover)) #historyQuoteNote,
+.history-reuse:not(:has(#historyReplaceSelection:hover)) #historyReplaceNote { display:none }
 .history-reuse:has(#historyEdit:focus-visible) #historyEditNote,
-.history-reuse:has(#historyQuote:focus-visible) #historyQuoteNote { display:block }
+.history-reuse:has(#historyQuote:focus-visible) #historyQuoteNote,
+.history-reuse:has(#historyReplaceSelection:focus-visible) #historyReplaceNote { display:block }
 #promptHistoryDialog:has(#historyExchange:not([hidden])) > :not(.checkout-heading,#historyExchange) { display:none }
 #historyExchange:not([hidden]) { display:flex; flex-direction:column; gap:8px; min-height:0 }
 #promptHistoryDialog .checkout-heading { gap:8px }
@@ -3421,6 +3439,13 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #exchangeReply pre { white-space:pre-wrap }
 #exchangeNotice { color:var(--secondary) }
 #historyInsert { background:var(--accent); color:var(--on-accent,#122328) }
+#historySourceDialog, #replyComparison { width:min(820px,94vw); max-height:84vh; overflow:auto }
+#historySourceDialog pre { white-space:pre-wrap; max-height:28vh; overflow:auto; overflow-wrap:anywhere }
+#historyReplaceSelection { overflow:hidden; text-overflow:ellipsis; max-width:100% }
+#replyComparisonBody { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px 8px; overflow:auto; max-height:55vh; margin-block:10px; white-space:pre-wrap; overflow-wrap:anywhere }
+#replyComparisonBody :is(mark,span) { padding:5px }
+#replyComparisonBody mark { color:var(--text); background:color-mix(in srgb,var(--accent) 18%,transparent) }
+#replyComparisonActions button { flex:1 }
 #attachmentCopyStatus { color:var(--accent); overflow-wrap:anywhere }
 #attachmentCopyStatus select { display:block; min-width:14em; max-width:min(100%,36em); color:var(--text); background:var(--panel) }
 #attachmentCopyStatus:empty { display:none }
@@ -3954,3 +3979,13 @@ body > header #workspaceMenuToggle { font-size:.8125rem }
 #mcpList summary,#mcpAssembled summary { cursor:pointer; color:var(--accent); font-size:var(--type-meta) }
 #mcpList details p { margin:4px 0; overflow-wrap:anywhere }
 #mcpArgs button { padding:3px 7px; font-size:var(--type-meta) }
+
+#actPermissionsDialog[data-review] :is(#savePermissions,#undoSavedPermissions),
+#actPermissionsDialog:not([data-review]) #permissionReview .permission-unchanged {display:none}
+#permissionReview .permission-unchanged {color:var(--muted)}
+#undoSavedPermissions {align-self:flex-start;margin-inline:1rem}
+@media(min-width:650px) {
+  #actPermissionsDialog[data-review] #permissionReview {display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));row-gap:3px}
+  #actPermissionsDialog[data-review] #permissionReview > div {display:grid;grid-row:span 8;grid-template-rows:subgrid;align-items:center}
+  #actPermissionsDialog[data-review] #permissionReview > div > .apply-permission-group {justify-self:start}
+}

@@ -113,6 +113,13 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   assert.equal(await list.getByRole("option").first().getAttribute("data-best"),"Best match");
   assert.equal(await list.locator("h3").filter({hasText:/^Panel/}).count(),1);
   assert.match(await page.locator("#commandHeading + #actionCount").innerText(),/^\d+ actions$/);
+  await commands.fill("read only");
+  assert.equal(await commands.getAttribute("aria-activedescendant"),null);
+  for (const [query,target] of [["act","startAct"],["filter","filters"],["files","railFiles"],["move files panel","filesPlacement"],
+    ["search conversation","findInConversation"],["search all conversations","sideFilterToggle"]]) {
+    await commands.fill(query);
+    assert.equal(await commands.getAttribute("aria-activedescendant"),"command-"+target,query);
+  }
   await commands.fill("search");
   const first = list.getByRole("option").first();
   assert.equal(await first.getAttribute("id"),"command-sideFilterToggle","Search messages remains the default before Search text");

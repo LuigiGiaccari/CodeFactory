@@ -736,7 +736,12 @@ export function createChatHost(api) {
         const instance = await getEngine();
         const text = message.type === "readPlan" ? await instance.readPlan({workspace,sessionId,companion:message.companion})
           : await instance.savePlan({workspace,sessionId,text:message.text,previousText:message.previousText});
-        post("plan",{ticket:message.ticket,text});
+        let companions;
+        if(!message.companion && text.includes("](plan/") && instance.planCompanions && message.conversationKey===conversationKey) {
+          // A failed availability check must never turn a completed plan save into an error.
+          companions=await instance.planCompanions({workspace,sessionId}).catch(()=>undefined);
+        }
+        post("plan",{ticket:message.ticket,text,companions});
       } else if (message.type==="exportInferenceCalls" && api.saveCallReport) {
         const key=message.conversationKey;
         if (!workspace || key!==conversationKey) return;

@@ -255,6 +255,14 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceJumpDialog > :not(ul) { flex:none }
 .jump-search { display:flex; flex-wrap:wrap; gap:6px; margin:12px 0 6px }
 #workspaceJumpInput { flex:1 1 16em }
+#workspaceJumpDialog .jump-title-only,#sectionDraftFilter { display:flex; align-items:center; gap:5px; font-size:var(--type-meta); margin-block:3px }
+#sectionDraftFilter[hidden] { display:none }
+#workspaceJumpDialog .jump-title-only input, #sectionDraftFilter input { width:auto }
+#workspaceJumpStatus button { margin-inline-start:.5rem }
+#sectionCandidates .section-excluded:not([hidden]) { color:var(--accent) }
+#sectionCandidates .section-excluded[hidden] { display:none }
+#sideAttentionRows .skip-note { resize:vertical; white-space:pre-wrap; overflow-wrap:anywhere; field-sizing:content; max-height:8rem }
+#sideAttentionRows .review-reason { overflow-wrap:anywhere; white-space:pre-wrap; margin:4px 8px; color:var(--secondary) }
 .jump-search > div { display:flex; gap:4px; max-width:100% }
 #jumpOutcome { width:auto; field-sizing:content; max-width:100% }
 #workspaceJumpList { list-style:none; min-height:0; max-height:min(calc(47dvh + 40px),390px); overflow:auto; margin:0 0 6px; padding:0 }
@@ -466,7 +474,7 @@ body.side-collapsed #workspaceSidebar { display:none }
   overflow:auto; min-height:min(110px,22dvh); border:1px solid var(--side-edge); border-radius:6px;
   background:var(--field); font:var(--type-code)/1.7 var(--mono); user-select:text;
 }
-#fileCompareDiff:empty { display:none }
+#fileCompareDiff:empty, #fileCompareDiff > div[hidden] { display:none }
 #fileCompareDiff > div {
   display:grid; grid-template-columns:6ch 6ch 2ch minmax(0,1fr); align-items:start; padding:0 10px 0 0;
 }
@@ -600,6 +608,14 @@ body.side-collapsed #workspaceSidebar { display:none }
 #pickVisibleGroup input { margin-inline:6.5px; width:13px; min-height:0; accent-color:var(--accent) }
 #schedulePickSummary:empty { display:none }
 #openScheduleHint { flex-basis:100% }
+#scheduleDraftSearch { margin-inline-start:.5rem; min-width:min(16rem,100%) }
+#scheduleDrafts>div>div[hidden] { display:none }
+#scheduleHidden[open] { flex:1 0 100% }
+#scheduleHidden summary, #scheduleHidden label { display:block; cursor:pointer; padding-block:4px }
+#scheduleHidden>div { max-height:18vh; overflow:auto }
+#scheduleEditReceipt:not([hidden]), #scheduleTimeConflict:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:6px; background:var(--hover) }
+#workspaceScheduleList .schedule-edited { color:var(--accent); font-weight:600 }
+#workspaceScheduleList .schedule-edited summary { cursor:pointer }
 #workspaceScheduleList:has(.schedule-pick) li[data-readiness] { padding-inline-start:28px }
 #workspaceScheduleList .agenda-timing { position:relative }
 #workspaceScheduleList .schedule-pick {
@@ -1061,6 +1077,9 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #chatSearchNavigation:not([hidden]) { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; padding:4px 8px; border-bottom:1px solid var(--side-edge) }
 #chatSearchOrder { font:var(--type-meta) var(--ui); max-width:min(100%,22rem); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--secondary) }
 #chatSearchNavigation[data-local] #chatSearchWithin { color:var(--accent); font-weight:600; font-size:var(--type-control) }
+#chatMatchedFields summary { color:var(--accent); cursor:pointer }
+#chatMatchedFields[open] { flex-basis:100% }
+#chatFieldPreview { margin:4px 0; white-space:pre-wrap; overflow-wrap:anywhere; max-height:16vh; overflow:auto }
 #chatSearchNavigation button { font:500 var(--type-meta) var(--ui); padding:3px 6px }
 #chatLocalOption, #chatSearchWithin { font:var(--type-meta) var(--ui); color:var(--secondary) }
 #chatLocalOption:not([hidden]), #sideMatchRules label:not([hidden]) { display:flex; gap:4px; align-items:center }
@@ -1497,7 +1516,9 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 }
 #workspaceSidebar #sideAttentionRows .command-failure:hover { text-decoration:underline }
 #sideAttentionRows .command-failure .ui-icon { width:13px; height:13px }
-#sideAttentionRows li:has(> :is(.command-failure,.return-queue)) { flex-wrap:wrap }
+#sideAttentionRows li:has(> :is(.command-failure,.return-queue,.review-reason,.review-reskip)) { flex-wrap:wrap }
+#workspaceSidebar #sideAttentionRows .review-reason { flex:0 0 100%; margin-inline:0; padding:0 8px 0 26px; box-sizing:border-box }
+#workspaceSidebar #sideAttentionRows .review-reskip { flex:0 0 100%; padding:2px 6px 6px 26px; font-size:var(--type-meta); color:var(--accent); text-align:start }
 #workspaceSidebar #sideAttentionRows .return-queue { flex:0 0 100%; padding:2px 6px 5px 26px; font-size:var(--type-meta); color:var(--accent); text-align:start }
 @media(max-height:560px) {
   #reviewPreviewDialog:modal { gap:5px; padding:10px }
@@ -1551,6 +1572,8 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 #archiveReader[open] { display:flex; flex-direction:column; height:85dvh }
 #archiveReader[open] #archiveReaderMessages { flex:1; max-height:none }
 #archiveMatchPosition { min-height:1.4em }
+#archiveMatches:has(#archiveSummary:not([hidden])) :is(#archiveFragments,#archiveHits,#archiveBack) { display:none }
+#archiveSplitTerms:not([hidden]) { flex-basis:100%; display:flex; flex-wrap:wrap; gap:4px; align-items:center }
 #archiveFragments:not([hidden]) { display:flex; gap:4px; flex-basis:100%; min-width:0; flex-wrap:wrap }
 #archiveFragments button { flex:1 1 14rem; min-width:0; white-space:normal; overflow-wrap:anywhere; text-align:left }
 #archiveFragments button[aria-current] { color:var(--accent); background:var(--side-selected) }
@@ -1652,6 +1675,13 @@ dialog .dialog-close .ui-icon { width:16px; height:16px }
 .side-snippet { display:inline; color:var(--text) }
 #workspaceSidebar #sideSessionList .command-stream-hits { grid-column:1 / -1; margin:4px 8px; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 .command-stream-hits summary { cursor:pointer }
+#workspaceSidebar #sideSessionList .command-stream-hits button[aria-current] { background:var(--side-selected); color:var(--text); box-shadow:inset 2px 0 var(--accent) }
+#workspaceSidebar #sideSessionList .side-match-group .side-match:has(.command-match-source) {
+  display:block; white-space:nowrap; text-align:start; text-overflow:ellipsis;
+  & .side-match-role { display:none }
+  & .command-match-source { display:block; overflow:hidden; text-overflow:ellipsis; color:var(--secondary) }
+  & .side-snippet-before { max-width:32% }
+}
 #workspaceSidebar #sideSessionList .command-stream-hits button { display:block; white-space:normal; overflow-wrap:anywhere; text-align:left }
 #workspaceSidebar .exchange-speaker { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 #workspaceSidebar button:focus-visible .exchange-speaker, #workspaceSidebar .exchange-speaker.exchange-table { white-space:normal }
@@ -2281,6 +2311,10 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #sideCsvTable tr[data-partial] td { border-block-color:var(--accent) }
 #sideCsvTable button.csv-field { color:inherit; font:inherit; white-space:pre; text-align:left; padding:0; min-width:1ch; min-height:1em }
 #sideCsvTable button.csv-field:hover { text-decoration:underline }
+#sideCsvTable button.csv-field[data-current-field] { outline:2px solid var(--accent); outline-offset:2px }
+#sideCsvTable td:has(.csv-field) { cursor:pointer }
+#sideCsvTools #sideCsvInclude[open][data-expanded] pre { max-height:44vh }
+#sidePreviewPane:has(#sideCsvInclude[open][data-expanded]:not([hidden])) :is(#sideCsvTable,.side-code-preview) { display:none }
 #sideCsvTable .csv-field [data-included] { background:var(--accent); color:var(--surface); font-weight:700 }
 #sideCsvTable .csv-field [data-blank] { font-size:0 }
 #sideCsvTable .csv-field [data-blank]::before { content:attr(data-blank); color:var(--accent); font-size:.95rem; user-select:none }
@@ -2289,6 +2323,16 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #sideCsvTable tr>th:first-child, #sideCsvTable[data-pin] tr>th:nth-child(2) { z-index:3 }
 #sideCsvTable button { color:var(--accent); background:none; border:none; cursor:pointer }
 #treeMoveFolderLabel:not([hidden]) { display:grid; gap:4px }
+.exact-positions:not([hidden]) { display:flex; align-items:center; gap:5px; font-size:var(--type-meta); color:var(--text); flex-wrap:wrap }
+.exact-positions select { color:var(--text); background:var(--field); max-width:100% }
+#quickCompactRanges { display:none }
+@media (max-height:590px) {
+  #quickOpenRangeActions:has(#quickParts:not([hidden])) #quickCompactRanges { display:inline-block }
+  #quickOpenRangeActions #quickCompactRanges[aria-expanded="false"] + #quickParts { display:none }
+  #quickOpenDialog:has(#quickParts:not([hidden])) #quickOpenPreviewText { min-height:4lh }
+  #quickOpenDialog:has(#quickParts:not([hidden])) #quickOpenStatus { max-height:2.5lh; overflow:auto }
+  #quickOpenDialog:has(#quickParts:not([hidden])) .quick-preview-heading { max-height:34vh; overflow:auto }
+}
 #quickParts > span { display:inline-flex; align-items:center; gap:3px }
 #quickParts input { accent-color:var(--accent); margin:0 2px; min-height:0 }
 #quickResume { align-self:flex-start; max-width:100%; overflow-wrap:anywhere }
@@ -2365,7 +2409,7 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 #projectDiffFind:not(:has(#projectDiffFindFiles:not([hidden]))):has(#diffFindOptions[aria-expanded=false]) .diff-match-controls { grid-column:3/-1 }
 @container diff-search (min-width:40rem) {
   #projectDiffFind:not(:has(#projectDiffFindFiles:not([hidden]))):has(#diffFindOptions[aria-expanded=false]) {
-    & #projectDiffMatchCount { grid-column:2; grid-row:1 }
+    & .diff-match-status { grid-column:2; grid-row:1 }
     & #projectDiffFindPrevious { grid-column:3; grid-row:1 }
     & #projectDiffFindNext { grid-column:4; grid-row:1 }
     & .diff-find-filters { grid-column:5; grid-row:1 }
@@ -2373,7 +2417,7 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
     & #projectDiffFindClose { grid-column:7; grid-row:1 }
   }
 }
-#projectDiffMatchCount { color:var(--secondary); font:500 var(--type-control) var(--ui); font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+.diff-match-status { color:var(--secondary); font:500 var(--type-control) var(--ui); font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
 #diffAttachPreview pre { max-height:52vh; max-width:76vw; overflow:auto }
 #diffSideSummary:not(:empty) { font-size:var(--type-meta); color:var(--secondary) }
 #projectDiffMatchCount:not(:empty) { margin-inline-start:6px }
@@ -2629,6 +2673,13 @@ body:has(> #fileReader:not([hidden]) > #sidePreviewPane:not([hidden])) {
 body.compact-diff { --left-track:0px }
 body.compact-diff #workspaceSidebar { display:none }
 #sideScrim { display:none }
+#annotationBatch { width:min(580px,86vw); max-height:80vh; overflow:auto }
+#annotationChoices label { display:flex; align-items:start; gap:8px; padding:8px; white-space:pre-wrap; overflow-wrap:anywhere }
+#annotationChoices label:has(input:checked) { background:var(--side-selected) }
+#convertAnnotations:enabled { color:var(--on-accent); background:var(--accent) }
+#reviewAnnotations { color:var(--accent) }
+:root:not([data-image-warning]) #reviewAnnotations { display:none }
+.attachment-chip[data-paused-capture] .attachment-open::after { content:"Edit paused"; color:var(--accent); font-size:var(--type-meta) }
 #annotationDialog { width:min(80vw,700px); max-width:min(90vw,850px); max-height:90vh; overflow:auto }
 #annotationCanvas { display:block; max-width:100%; max-height:46vh; width:auto; height:auto; cursor:crosshair; touch-action:none }
 #annotationName { width:min(46ch,65%) }

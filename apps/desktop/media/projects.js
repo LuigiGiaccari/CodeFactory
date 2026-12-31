@@ -48,7 +48,9 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
   const positions=new Map();
   const workOffer=by("projectSearchWork"), suggestions=by("projectSuggestions");
   const rowOption=()=>allowWords() && words.checked && /\s/.test(search.value.trim());
-  const prefixOption=()=>rowOption() && sameRow.checked && /"[^"]*\d[^"]*"/.test(search.value);
+  const eitherIds=query=>/^"\d+" OR "\d+"$/.test(query);
+  const prefixOption=()=>rowOption() && sameRow.checked && /\d/.test(search.value) && !eitherIds(search.value.trim());
+  let originalIds;
   const flags=()=>({matchIn:match.value,wholeWord:whole.checked,allWords:words.checked && allowWords(),sameRow:rowOption() && sameRow.checked,
     numberPrefixes:prefixOption() && prefixes.checked,
     ...(activeSearch && {archivedOnly:true})});
@@ -509,7 +511,8 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
       const empty=query && !count && !continuation;
       const descriptors=[searchScope.value && searchScope.selectedOptions[0]?.textContent,
         match.value!=="all" && match.selectedOptions[0].textContent, activeSearch && "Archived",
-        whole.checked && "Whole word",options.flags.allWords && "All words",options.flags.sameRow && "Same row",options.flags.sameRow && /"[^"]*\d[^"]*"/.test(query) && (options.flags.numberPrefixes ? "Number prefixes" : "Exact quoted numbers")];
+        whole.checked && "Whole word",options.flags.allWords && "All words",options.flags.sameRow && "Same row",options.flags.sameRow && /\d/.test(query) &&
+        (eitherIds(query) ? "Either ID" : options.flags.numberPrefixes ? "Partial numbers" : /"[^"]*\d[^"]*"/.test(query) ? "Exact quoted numbers" : "Exact numbers")];
       editSearch.textContent="Edit “"+query+"”"+descriptors.filter(Boolean).map(text=>" · "+text).join("");
       editSearch.title=editSearch.textContent;
       if (query && count && descriptors.some(Boolean) && document.activeElement===search && !filters.hidden)
@@ -530,6 +533,7 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
         action.textContent=label+" · "+hits+(alternate.truncated ? "+" : "")+
           (changes.sameRow ? hits===1 ? " row" : " rows" : hits===1 ? " match" : " matches");
         action.onclick=()=>{
+          if (eitherIds(text)) originalIds={query,partial:prefixes.checked,target:text};
           search.value=text;
           if (changes.wholeWord) whole.checked=true;
           if (changes.numberPrefixes!==undefined) prefixes.checked=changes.numberPrefixes;
@@ -539,7 +543,24 @@ function createProjectActions(by, api, showProjects, openChat, openRename, actio
         };
         suggestions.append(action);
       }
-      if (!continuation && !append && options.flags.sameRow && !query.includes('"')) {
+      const idPair=options.flags.sameRow && /^(\d+)\s+or\s+(\d+)$/i.exec(query);
+      if (idPair && !continuation && !append) {
+        const [,a,b]=idPair;
+        await suggest("Either ID",'"'+a+'" OR "'+b+'"',{sameRow:true,numberPrefixes:false});
+        if (ticket!==historyRequest) return;
+      } else if (options.flags.sameRow && query===originalIds?.target) {
+        const reset=document.createElement("button");
+        reset.type="button";
+        reset.className="side-small";
+        reset.textContent="Back to “"+originalIds.query+"”";
+        reset.onclick=()=>{
+          search.value=originalIds.query;
+          prefixes.checked=originalIds.partial;
+          search.oninput();
+          search.focus();
+        };
+        if (!suggestions.childElementCount) suggestions.append(reset);
+      } else if (!continuation && !append && options.flags.sameRow && !query.includes('"')) {
         const bound=query.replace(/(\S+)\s+(\d+)$/u,'"$1 $2"');
         if (bound!==query) await suggest("Keep "+bound.slice(bound.indexOf('"'))+" together",bound,{sameRow:true,numberPrefixes:false});
         if (ticket!==historyRequest) return;

@@ -176,6 +176,15 @@ function jumpPaths(paths,requested,windows) {
   return unique.filter(path=>clean(path).endsWith("/"+relative));
 }
 
+function repairDiffFilter(value) {
+  const match=/^(.+):([1-9]\d*)-(\d+)$/.exec(value);
+  if (match && +match[2]>+match[3] && +match[3]>0) return {
+    message:"End is before start.",label:"Swap to "+match[3]+"–"+match[2],
+    replacement:match[1]+":"+match[3]+"-"+match[2]};
+  if (/:\d+(?:,\s*\d+)*,\s*$/.test(value)) return {
+    message:"Type the next line number.",label:"Finish list",replacement:value.replace(/,\s*$/,"")};
+}
+
 function jumpLocation(query) {
   query=query.replace(/^(.+?:\d+:\d+):\s*(?:warning|error|note|fatal error)\b.*$/i,"$1");
   const list=/^(.+):([1-9]\d*(?:,\s*[1-9]\d*)+)$/.exec(query);
@@ -302,7 +311,7 @@ function diffCoordinates(hunks,target) {
   return matches.length ? matches : closest ? [closest] : [];
 }
 
-if (typeof module!=="undefined") module.exports={requestedEdits,changedLineLabel,diffCoordinates,jumpLocation,jumpPaths,diffJumpPair,diffPattern,diffJumpLine,diffLineSpan,diffGap,readerChangeMarks,diffChipNames,changedFolders};
+if (typeof module!=="undefined") module.exports={repairDiffFilter,requestedEdits,changedLineLabel,diffCoordinates,jumpLocation,jumpPaths,diffJumpPair,diffPattern,diffJumpLine,diffLineSpan,diffGap,readerChangeMarks,diffChipNames,changedFolders};
 
 function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const list = by("projectDiffList"), patch = by("projectDiffPatch"), status = by("projectDiffStatus");
@@ -311,6 +320,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const review = by("projectDiffReview"), raw = by("projectDiffRaw"), rawToggle = by("projectDiffRawToggle");
   const labels = {staged:"Staged", unstaged:"Unstaged", untracked:"Untracked"};
   const filter = by("projectDiffFilter"), kindFilter = by("projectDiffKind");
+  bindExactPositions(filter,filter.closest(".project-diff-filters"));
   const reviewFilter=by("projectDiffReviewFilter");
   const filters=by("projectDiffFilters"), filtersToggle=by("projectDiffFiltersToggle"), clearFilters=by("projectDiffClearFilters");
   const reviewLabels=new Map([...reviewFilter.options].map(option=>[option.value,option.textContent]));
@@ -416,10 +426,14 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const appliedFilters=by("projectDiffApplied"), stageChoice=appliedFilters.querySelector("select");
   appliedFilters.querySelector("button").onclick=()=>clearFilters.click();
   function lineFilter() {
-    const target=jumpLocation(filter.value.trim());
+    const target=jumpLocation(retained || filter.value.trim());
     if (target?.path && target.last>=target.first && target.first>0 && Number.isSafeInteger(target.last)) return target;
   }
-  let sourceLines, coordinateIndex, locationBar, manual=false;
+  let sourceLines, coordinateIndex, locationBar, manual=false, retained, lastValid;
+  const repair=document.createElement("div");
+  repair.hidden=true;
+  repair.setAttribute("role","status");
+  filter.closest(".project-diff-filters").after(repair);
   function clearCoordinate() {
     locationBar?.remove();
     locationBar=undefined;
@@ -469,6 +483,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       button.disabled=disabled;
       button.onclick=fn;
       locationBar.append(button);
+      return button;
     };
     if (manual && find.hasMatch()) action("Back to Find",()=>find.resumeMatch());
     const correct=ref=>{
@@ -484,7 +499,17 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       const skipped=target.lines.filter(n=>!missing.includes(n) && !points.some(p=>p.number===n));
       if (missing.length) {
         locationBar.append(" · Outside the "+selected.kind+" revision (last line "+sourceLines+") ");
-        for (const n of missing) action("Remove "+n,()=>correct(target.lines.filter(m=>m!==n).join(",")));
+        for (const n of missing) {
+          const field=document.createElement("input");
+          field.type="number";field.min=1;field.max=sourceLines;field.value=n;
+          field.setAttribute("aria-label","Correct line "+n);
+          field.style.width="8ch";
+          locationBar.append(field);
+          const replace=action("Replace "+n,()=>correct([...new Set(target.lines.map(m=>m===n?field.valueAsNumber:m))].join(",")),true);
+          field.oninput=()=>{replace.disabled=!Number.isSafeInteger(field.valueAsNumber) || !field.checkValidity();};
+          field.onkeydown=e=>{if (e.key==="Enter") {e.preventDefault();replace.click();}};
+          action("Remove "+n,()=>correct(target.lines.filter(m=>m!==n).join(",")));
+        }
       }
       if (skipped.length) {
         locationBar.append(" · Between changes ");
@@ -502,9 +527,28 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       action("Correct range",()=>{filter.focus();filter.select();});
     }
     if (wanted && column>text.length && text.length) action("Use column "+text.length,()=>correct(number+":"+text.length));
+    if (target.endColumn && !outside) {
+      const row=hunks.flatMap(h=>diffLineSpan(h.source,target.last,target.last,false))[0];
+      if (!row) {
+        locationBar.append(" · Endpoint "+target.last+":"+target.endColumn+" outside this patch ");
+        const working=workingLineMapper(workingMap), first=working(target.first), last=working(target.last);
+        action("Open requested text",()=>{
+          returnPoint={button:by("diffHunkPosition"),top:patch.scrollTop,left:patch.scrollLeft,listTop:list.scrollTop};
+          openFile(sourcePath(),first,null,last,+target.column,+target.endColumn);
+        },!first || !last);
+      } else if (+target.endColumn>row.text.length) {
+        locationBar.append(" · End column "+target.endColumn+" exceeds "+row.text.length+" characters on line "+target.last+". ");
+        const last=row.text.length;
+        if (last && (range || column<=last)) action("Use end column "+last,()=>correct(target.first+":"+column+"-"+target.last+":"+last));
+      }
+    }
     if (range && points.length>1) {
-      action("Previous in range",()=>focusFilteredLine(true,at-1),!at);
-      action("Next in range",()=>focusFilteredLine(true,at+1),at===points.length-1);
+      const prev=action("Previous in range",()=>focusFilteredLine(true,at-1),!at);
+      const next=action("Next in range",()=>focusFilteredLine(true,at+1),at===points.length-1);
+      if (points[at-1]) prev.title="Previous requested line "+points[at-1].number;
+      if (points[at+1]) next.title="Next requested line "+points[at+1].number;
+      locationBar.append(" · Requested position "+(at+1)+" of "+points.length+
+        (points[at+1]?" → line "+points[at+1].number:""));
     }
     const gap=!wanted && diffGap(hunks,target.first,false,workingMap);
     if (!outside && sourceLines!==undefined && gap?.working) action("Open line "+target.first,()=>{
@@ -1099,6 +1143,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (raw.hidden) hunks[index].section.setAttribute("data-current","");
     else CSS.highlights.set("diff-heading",new Highlight(hunks[index].range));
     by("diffHunkPosition").textContent="Change "+(index+1)+" of "+hunks.length;
+    const destination=item=>changedLineLabel(item.source)||item.location;
+    prevHunk.title=hunks[index-1]?"Previous change · "+destination(hunks[index-1])+" (Alt+Up)":"First change";
+    nextHunk.title=hunks[index+1]?"Next change · "+destination(hunks[index+1])+" (Alt+Down)":"Last change";
+    nextHunk.textContent=hunks[index+1]?"Next · "+destination(hunks[index+1])+" ↓":"Next ↓";
     prevHunk.disabled=index===0;
     nextHunk.disabled=index===hunks.length-1;
   }
@@ -1785,6 +1833,20 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (moved || target) list.querySelector('[aria-current]')?.scrollIntoView({block:"nearest"});
   }
   function applyFilters() {
+    const problem=repairDiffFilter(filter.value);
+    repair.hidden=!problem;
+    if (problem) {
+      const fix=document.createElement("button");
+      fix.type="button";fix.className="side-small";
+      fix.textContent=problem.label;
+      fix.onclick=()=>{filter.value=problem.replacement;applyFilters();filter.focus();};
+      repair.replaceChildren(problem.message+" ",fix);
+      if (lastValid && selected) {retained=lastValid;return;}
+      retained=problem.replacement;
+    } else {
+      retained=undefined;
+      lastValid=filter.value;
+    }
     unfiltered=undefined;
     only.checked=false;
     showAll.hidden=true;

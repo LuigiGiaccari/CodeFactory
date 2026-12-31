@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {matchesWorkspaceRule,filterConversationRows,conversationSearchTargets,groupActivity,conversationTitlePrefixes,
-  compactTabTitles,tabCaptionOptions,sidebarCaptions,chatSearchPreviews,titlePieces,conversationStatus,reviewLineExcerpts,reviewLineMatches,archiveBreadcrumbs} = require("../media/conversation-hierarchy.js");
+  compactTabTitles,tabCaptionOptions,sidebarCaptions,chatSearchPreviews,titlePieces,conversationStatus,reviewHitUnits,reviewLineExcerpts,reviewLineMatches,archiveBreadcrumbs} = require("../media/conversation-hierarchy.js");
 
 test("short sidebar names agree with tabs and stay distinct across similar chats",()=>{
   const titles=["Review the east pier instrument inventory","Review the west pier instrument inventory","Verify pier maintenance records"];
@@ -54,6 +54,9 @@ test("review search keeps line boundaries and copies a matching line only once",
   const single=reviewLineMatches(text,[/pier/gi],false);
   assert.deepEqual(single.hits.map(hit=>hit.start),[0,text.indexOf("pier 2"),text.indexOf("pier 3")]);
   assert.deepEqual(single.lines,["pier 1","valve at pier 2 and pier 3"]);
+  assert.equal(reviewHitUnits(single.hits.length,single.lines.length)," occurrences in 2 lines");
+  assert.equal(reviewHitUnits(2,1)," occurrences in 1 line");
+  assert.equal(reviewHitUnits(2,2),"");
   const grouped=reviewLineMatches(text,[/pier/gi,/valve/gi],true);
   assert.deepEqual(reviewLineExcerpts(text,single.hits,true),[
     {number:1,text:"pier 1",index:0},{number:2,text:"valve"},{number:3,text:"valve at pier 2 and pier 3",index:1}

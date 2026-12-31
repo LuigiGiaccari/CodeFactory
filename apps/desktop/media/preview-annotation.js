@@ -6,23 +6,30 @@
   const name=by("annotationName"), choice=by("annotationChoice"), editor=by("annotationEditor");
   const title=()=>by("sidePageTitle").textContent.split(/[?#]/)[0].replace(/[<>:"|/\\*]/g," ").trim().slice(0,45).replace(/\s+\S*$/u,(tail,at)=>at>28?"":tail) || "Preview region";
   let token, image, region, start, staged, paused, page, address, prior, saving = false;
+  const saved=new Map(), history=[], undo=by("undoCrop"), discard=by("discardAnnotationEdit");
+  function remember(rect) {
+    history.push(rect && {...rect});
+    if (history.length>24) history.shift();
+  }
   function cancelCapture() {
-    if (staged) {paused=false;return;}
+    if (staged) {delete staged.draft;paused=false;syncSaved();return;}
     if (!prior) return forget();
     void api.annotatePreview({action:"cancel",token,restore:true}).catch(()=>{});
     ({token,image,staged,page,address}=prior);
     prior=undefined;
     paused=false;
-    edit.hidden=false;
+    syncSaved();
     canvas.width=image.naturalWidth;
     canvas.height=image.naturalHeight;
   }
   function show() {
+    history.length=0;
     choice.hidden=true;
     editor.hidden=false;
     submit.textContent=staged?"Update annotation":"Add to message";
     text.hidden=!!staged;
     by("annotationError").textContent=paused || staged?"Using the saved capture. The live page may have changed.":"";
+    if (staged?.draft) by("annotationError").textContent+=" Attached comment · "+staged.comment;
     paused=false;
     dialog.showModal();
     draw();
@@ -35,23 +42,63 @@
     edit.hidden=true;
     comment.value="";
   }
-  document.addEventListener("forget-annotation",()=>{forget();dialog.close();});
+  document.addEventListener("forget-annotation",()=>{
+    saved.clear();
+    forget();
+    syncSaved();
+    void api.annotatePreview({action:"forget"}).catch(()=>{});
+    dialog.close();
+  });
   const attachments=by("attachment");
-  new MutationObserver(()=>{
-    if (staged && !saving && ![...attachments.children].some(node=>node.dataset.id===staged.id)) forget();
-  }).observe(attachments,{childList:true});
+  function syncSaved() {
+    const chips=[...attachments.children];
+    for (const chip of chips) chip.toggleAttribute("data-paused-capture",!!saved.get(chip.dataset.id)?.staged.draft);
+    edit.hidden=!staged || !chips.some(node=>node.dataset.id===staged.id);
+    edit.textContent=staged?.draft?"Resume edit":"Edit annotation";
+    discard.hidden=edit.hidden || !staged?.draft;
+  }
+  new MutationObserver(syncSaved).observe(attachments,{childList:true});
+  discard.onclick=()=>{
+    if (staged) delete staged.draft;
+    paused=false;
+    syncSaved();
+  };
+  document.addEventListener("show-annotation-edit",event=>{
+    const entry=saved.get(event.detail.id), button=by("editAttachedCapture");
+    button.hidden=!entry;
+    button.disabled=paused && !staged;
+    button.title=button.disabled?"Finish the pending capture before editing another image.":"";
+    button.textContent=entry?.staged.draft?"Resume paused edit":"Edit this annotation";
+    button.onclick=async()=>{
+      try {
+        await api.annotatePreview({action:"activate",token:entry.token,id:entry.staged.id});
+        if (!saved.has(entry.staged.id)) return;
+        by("attachmentsDialog").close();
+        ({token,image,staged,page,address}=entry);
+        canvas.width=image.naturalWidth;
+        canvas.height=image.naturalHeight;
+        syncSaved();
+        edit.click();
+      } catch (error) { by("sideBrowserStatus").textContent=error.message; }
+    };
+  });
   edit.onclick=()=>{
     if (!staged) return;
-    if (!paused) {
-      name.value=staged.name;
-      comment.value=staged.comment;
-      region={...staged.region};
-    }
+    const source=staged.draft||staged;
+    name.value=source.name;
+    comment.value=source.comment;
+    region=source.region && {...source.region};
     show();
   };
-
-  by("annotationClear").onclick=()=>{region=undefined;draw();canvas.focus();};
+  undo.onclick=()=>{
+    if (!history.length || saving) return;
+    region=history.pop();
+    draw();
+    canvas.focus();
+  };
+  by("annotationClear").onclick=()=>{remember(region);region=undefined;draw();canvas.focus();};
   function draw() {
+    undo.hidden=!history.length;
     ctx.drawImage(image, 0, 0);
     if (region) {
       const {x,y,width,height} = region;
@@ -115,13 +162,25 @@
     drag(event);
   };
   canvas.onpointermove = drag;
-  canvas.onpointerup = event => { drag(event); start = undefined; };
+  canvas.onpointerup = event => {
+    if (start?.id!==event.pointerId) return;
+    drag(event);
+    if (region!==start.rect) remember(start.rect);
+    start=undefined;
+    draw();
+  };
   canvas.onpointercancel = () => { region=start?.rect;start=undefined;draw(); };
   canvas.onkeydown = event => {
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase()==="z") {
+      event.preventDefault();
+      event.stopPropagation();
+      return undo.click();
+    }
     const directions = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
     const steps = directions[event.key];
     if (!steps) return;
     event.preventDefault();
+    remember(region);
     region ??= {x:0,y:0,width:Math.min(32,canvas.width),height:Math.min(32,canvas.height)};
     const [dx,dy] = steps;
     if (event.shiftKey) {
@@ -139,6 +198,15 @@
     if (page===current && address===by("sideAddress").value) return show();
     choice.hidden=false;
     editor.hidden=true;
+    const path=value=>{try {return new URL(value).pathname.slice(-56);} catch {return "";}};
+    const details=by("annotationChoiceDetails");
+    details.textContent="Saved · "+name.value+" · "+path(address)+"  →  Current · "+path(by("sideAddress").value);
+    const thumbnail=document.createElement("canvas"), source=region?pixels:canvas;
+    const scale=Math.min(160/source.width,96/source.height,1);
+    thumbnail.width=Math.max(1,Math.round(source.width*scale));
+    thumbnail.height=Math.max(1,Math.round(source.height*scale));
+    thumbnail.getContext("2d").drawImage(source,0,0,thumbnail.width,thumbnail.height);
+    details.prepend(thumbnail,document.createElement("br"));
     by("annotationResume").textContent="Resume "+page;
     by("annotationFresh").textContent="Capture "+current;
     dialog.showModal();
@@ -186,8 +254,11 @@
       if (result?.id) {
         token=result.token;
         prior=undefined;
+        if (staged) saved.delete(staged.id);
         staged={id:result.id,region:{...region},comment:comment.value,name:name.value};
-        edit.hidden=false;
+        saved.set(staged.id,{token,image,staged,page,address});
+        if (saved.size>8) saved.delete(saved.keys().next().value);
+        syncSaved();
       } else forget();
       dialog.close();
     } catch (error) { by("annotationError").textContent = error.message; }
@@ -203,7 +274,13 @@
   };
   dialog.addEventListener("cancel",event=>{
     if (saving) event.preventDefault();
-    else if (region || comment.value) paused=true;
+    else if (staged || region || comment.value) {
+      paused=true;
+      if (staged) {
+        staged.draft={name:name.value,comment:comment.value,region:region && {...region}};
+        syncSaved();
+      }
+    }
     else cancelCapture();
   });
   dialog.addEventListener("close",()=>{start=undefined;});

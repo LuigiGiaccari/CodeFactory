@@ -230,6 +230,11 @@
         <button id="chatQuoteHit" type="button" title="Add this result to your draft without sending" hidden>Quote result</button>
         <button id="expandCellQuote" type="button" title="Replace this quoted cell in the draft, keeping its position" hidden>Expand quote to row</button>
         <button id="useFindRow" type="button" hidden>Use Find row</button>
+        <details id="chatMatchedFields" hidden>
+          <summary>Quote matched fields</summary>
+          <pre id="chatFieldPreview"></pre>
+          <button type="button" id="chatFieldInsert">Add fields to draft</button>
+        </details>
         <button id="chatQuoteRow" type="button" title="Add the entire row to your draft with column names" hidden>Quote row</button>
         <span class="chat-hit-controls">
         <button id="previousChatHit" type="button" aria-label="Previous search match" title="Previous search match">Previous</button>
@@ -382,6 +387,7 @@
       <button id="latestInference" type="button" hidden>Latest calls</button>
       <p id="proposedThreshold" role="status" hidden></p>
       <div id="exportCallOptions" popover="auto">
+        <button type="button" id="restoreExportFilters" hidden></button>
         <details id="exportCallDetails"><summary>Selection details</summary><span id="exportCallScope"></span></details>
         <fieldset id="callExportScope">
           <legend><span><span id="exportScopeHeading">Rows to save</span><button type="button" id="closeCallExport">Close export ×</button></span></legend>
@@ -527,6 +533,13 @@
         <button type="button" id="promptNumeric" hidden></button>
         <div id="promptIncludeTools" hidden>
           <button type="button" id="promptResult" aria-pressed="false">Result</button>
+          <span id="promptResultTools" hidden>
+            <label><input id="promptMarkChanges" type="checkbox" checked>Highlight</label>
+            <button type="button" id="promptResultTop">Top</button>
+            <button type="button" id="promptResultPrev">Previous change</button>
+            <button type="button" id="promptResultNext">Next change</button>
+            <button type="button" id="promptResultSkip">Next skipped</button>
+          </span>
           <button type="button" id="promptUncheckFiltered" hidden></button>
           <button type="button" id="promptRestoreChecks" hidden>Restore previous checks</button>
           <button type="button" id="promptIncludeAll">Select all matches</button>
@@ -574,6 +587,7 @@
       <button id="undoPromptRewrite" type="button" aria-keyshortcuts="Control+Z Meta+Z" hidden>Undo prompt rewrite</button>
       <div class="recall-confirmation">
         <span role="status">Inserted into draft.</span>
+      <button type="button" class="side-small" id="historyInsertSource" hidden></button>
         <button id="undoRecallInsert" type="button" class="side-small" aria-label="Undo insertion" aria-keyshortcuts="Control+Z Meta+Z" title="Restore the draft from before the insertion (Ctrl+Z)" hidden>Undo</button>
       </div>
       <div id="mentionPicker" hidden><div id="mentionKinds" hidden role="group" aria-label="Filter mentions" title="Switch type with Alt+Right or Alt+Left">
@@ -587,8 +601,8 @@
         <div id="workflowPreview" role="status" hidden></div>
         <button id="workflowSendText" type="button" hidden>Send as text</button>
       </div>
-      <div id="mentionAttachmentChoice" role="group" aria-labelledby="mentionAttachmentMessage" hidden><span id="mentionAttachmentMessage" role="status"></span> <span id="mentionBulk" hidden><button type="button" id="keepMentions">Keep all</button><button type="button" id="removeMentions">Remove all</button><button type="button" id="keepRemaining" hidden></button><button type="button" id="removeRemaining" hidden></button></span>
-        <div id="mentionDecisions" hidden></div><output id="mentionProjection" hidden></output> <button type="button" id="applyMentionDecisions" hidden>Apply choices</button> <button type="button" id="restoreMentionPath" hidden>Restore path</button> <button type="button" id="mentionKeep">Keep attachment</button> <button type="button" id="mentionRemove">Remove attachment</button></div>
+      <div id="mentionAttachmentChoice" role="group" aria-labelledby="mentionAttachmentMessage" hidden><span id="mentionAttachmentMessage" role="status"></span> <span id="mentionBulk" hidden><button type="button" id="keepMentions">Keep all</button><button type="button" id="removeMentions">Remove all</button><button type="button" id="keepRemaining" hidden></button><button type="button" id="removeRemaining" hidden></button><button type="button" id="mentionRestoreChoices" hidden>Restore choices</button></span>
+        <div id="mentionDecisions" hidden></div><output id="mentionProjection" hidden></output> <button type="button" id="mentionNextChoice" hidden>Next undecided</button> <button type="button" id="applyMentionDecisions" hidden>Apply choices</button> <button type="button" id="restoreMentionPath" hidden>Restore path</button> <button type="button" id="mentionKeep">Keep attachment</button> <button type="button" id="mentionRemove">Remove attachment</button></div>
       <div id="mentionIndependent" hidden></div>
       <div id="mentionGroup" hidden><span role="status"></span> <button type="button" id="undoMentionGroup">Undo choices</button><details id="mentionReceipt"><summary>Review files</summary><div></div></details></div>
       <div class="pending-input">
@@ -633,7 +647,8 @@
             aria-description="Review the saved copy before sending. Changes on disk never replace an attachment automatically.">Review</button>
         </div>
         <div id="reusedAttachments" hidden></div>
-        <div id="removedAttachment" hidden><span id="removedAttachmentName" role="status"></span> <button type="button" id="undoAttachmentRemoval">Undo</button></div>
+        <button id="reviewAnnotations" type="button" class="side-small" hidden>Review image comments</button>
+    <div id="removedAttachment" hidden><span id="removedAttachmentName" role="status"></span> <button type="button" id="undoAttachmentRemoval">Undo</button></div>
         <button id="editRetry" type="button" hidden>Edit and retry</button>
         <button id="continueFailedTask" type="button" title="Continue with the selected model or router using the saved tool results and changes" hidden>Continue from saved progress</button>
         <button id="openProviderReport" type="button" hidden>Open provider failure report</button>
@@ -867,7 +882,8 @@
             <button type="button" id="memoryPrevious">Previous match</button>
             <button type="button" id="memoryNext">Next match</button>
           </div>
-          <textarea id="memoryText" aria-label="Note" rows="7" maxlength="8000"></textarea>
+          <div id="memoryDuplicate" role="status" hidden></div>
+              <textarea id="memoryText" aria-label="Note" rows="7" maxlength="8000"></textarea>
           <button type="button" id="memoryOpenFile">Open Markdown file</button>
           <button type="button" id="memoryOrigin" hidden>Open source turn</button>
         </div>
@@ -881,6 +897,15 @@
   </fieldset>
   <p id="memoryStatus" role="status"></p>
 </template>
+<dialog id="quoteMatchedTurn" aria-label="Quote matching lines">
+  <h2>Quote matching lines</h2>
+  <pre id="turnQuoteSample"></pre>
+  <form method="dialog">
+    <button id="quoteMatchedLines" type="button">Quote matching lines</button>
+    <button id="quoteMatchedWord" type="button"></button>
+    <button>Cancel</button>
+  </form>
+</dialog>
 <dialog id="quoteTarget" aria-label="Choose a passage to quote">
   <h2>Which passage should go in the draft?</h2>
   <button type="button" id="quoteProjectTurn"></button>
@@ -901,6 +926,7 @@
     <div id="bookmarkOptions">
       <select id="bookmarkMode" aria-label="Bookmark search mode"><option value="phrase">Phrase</option><option value="words">All words</option></select>
       <select id="bookmarkOrder" aria-label="Bookmark order"><option value="turn">Turn order</option><option value="recent">Recently edited</option></select>
+      <label><input id="bookmarkNumbers" type="checkbox"> Exact numbers</label>
       <label><input id="bookmarkQuestions" type="checkbox"> Show question</label>
     </div>
   </div>
@@ -952,14 +978,18 @@
         <option value="start">Start</option><option value="cursor" selected>Cursor</option><option value="end">End</option>
       </select>
       <small id="passageDestination"></small>
+      <button id="passageAtEnd" class="side-small" type="button" hidden>Use end</button>
+      <label><input id="passageExact" type="checkbox"> Exact text</label>
       <label><input id="passageQuestions" type="checkbox"> Include questions</label>
     </div>
     <div class="passage-sample" tabindex="0" role="region" aria-label="Insertion preview">
+      <div class="draft-edge" id="passageBefore" hidden></div>
       <pre aria-label="Text to insert"></pre>
       <div class="passage-actions">
         <button type="button" id="passageRemove" title="Remove from this insertion only. The bookmark stays saved.">Remove from preview</button>
         <button type="button" id="undoPassageRemoval" hidden>Undo</button>
       </div>
+      <div class="draft-edge" id="passageAfter" hidden></div>
     </div>
     <div><button id="copyPassages" type="button">Copy preview</button> <span id="passageCopyNotice" role="status"></span> <small>Undo in draft <kbd>Ctrl+Z</kbd></small> <button id="insertPassages" type="button">Insert at cursor</button></div>
   </div>
@@ -972,8 +1002,15 @@
 </dialog>
 <dialog id="mentionReadOnly" aria-labelledby="mentionReadHeading">
   <h2 id="mentionReadHeading"></h2>
+  <div class="tools"><span id="mentionPreviewChoice" role="status"></span> <button type="button" id="mentionPreviewKeep">Keep</button> <button type="button" id="mentionPreviewRemove">Remove</button></div>
   <pre tabindex="0"></pre>
   <form method="dialog"><button>Back to decisions</button></form>
+</dialog>
+<dialog id="historySourceDialog" aria-labelledby="historySourceTitle">
+  <h2 id="historySourceTitle"></h2>
+  <h3>Sent prompt</h3><pre id="historySourceQuestion"></pre>
+  <h3 id="historySourceHeading"></h3><pre id="historySourceValue"></pre>
+  <form method="dialog"><button>Return to draft</button></form>
 </dialog>
 <dialog id="promptHistoryDialog" aria-labelledby="historyHeading">
   <div class="checkout-heading">
@@ -997,7 +1034,7 @@
     </div>
   </div>
   <div class="history-stats">
-    <div id="historyCount" role="status"></div><button id="widenHistory" type="button" class="side-small" hidden>Search questions too</button>
+    <div id="historyCount" role="status"></div><button id="historyNumericTurn" type="button" hidden></button><button id="widenHistory" type="button" class="side-small" hidden>Search questions too</button>
     <button id="resetHistorySearch" type="button" class="side-small" hidden>Reset</button>
   </div>
   <div class="exchange-actions" id="turnLookup" hidden>
@@ -1008,6 +1045,9 @@
   <button type="button" id="historyMore" hidden>Load older prompts</button>
   <div id="historyVersion" class="exchange-actions" hidden>
     <select id="historySource" aria-label="Preview version"></select>
+    <button id="historyEditReply" type="button" hidden>Edit reply in draft</button>
+    <button id="historyPin" type="button" hidden>Pin reply</button>
+    <button id="historyCompareReply" type="button" hidden>Compare replies</button>
     <button id="editSentWording" type="button" hidden>Edit sent wording</button>
     <button id="insertSent" type="button" hidden>Insert sent wording</button>
     <details id="historyAlternative" hidden><summary>Unsent edit</summary><div></div></details>
@@ -1022,8 +1062,10 @@
   <div id="historyExchange" hidden>
     <div class="exchange-actions">
       <span id="exchangePosition" role="status" hidden></span>
+      <small>All turns</small>
       <button id="historyEarlier" type="button">Previous turn</button>
       <button id="historyLater" type="button">Next turn</button>
+      <small id="historyHitsLabel" hidden>Search hits</small>
       <button id="exchangePrevious" type="button" hidden>Newer</button>
       <button id="exchangeNext" type="button" hidden>Older</button>
       <button id="returnGroup" type="button" hidden>Return to previous group</button>
@@ -1050,6 +1092,7 @@
       <button id="copyBoth" type="button" disabled>Copy Markdown</button>
       <button id="exchangeQuoteSelection" type="button" hidden>Quote selection</button>
       <div class="exchange-quotes">
+        <button id="exchangeQuotePrompt" type="button">Quote question</button>
         <button id="quoteBoth" type="button" disabled title="Insert this question and reply as a labeled quotation at the saved cursor"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-conversations"/></svg><span>Quote both</span></button>
         <button id="exchangeQuote" type="button" disabled aria-keyshortcuts="Alt+Enter" title="Quote reply in the draft (Alt+Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v11H9l-5 3v-3H3z"/></svg><span>Quote reply</span></button>
       </div>
@@ -1060,12 +1103,19 @@
     <div class="history-reuse">
       <button id="historyEdit" type="button" aria-describedby="historyEditNote" title="Recall the selected prompt for editing">Edit a copy</button>
       <button id="historyQuote" type="button" hidden aria-describedby="historyQuoteNote" aria-keyshortcuts="Alt+Enter" title="Quote reply in the draft (Alt+Enter)">Quote reply</button>
+      <button id="historyReplaceSelection" type="button" aria-describedby="historyReplaceNote" hidden>Replace selection</button>
       <button id="historyInsert" type="button" aria-describedby="historyInsertNote" aria-keyshortcuts="Control+Enter Meta+Enter" title="Insert prompt at the saved cursor (Ctrl+Enter)">Insert at cursor</button>
       <span id="historyEditNote">Opens a copy. Return to draft restores your text and files.</span>
+      <span id="historyReplaceNote">Replaces the selected text in your draft without sending.</span>
       <span id="historyInsertNote">Inserts at cursor without sending or replacing files.</span>
       <span id="historyQuoteNote">Quotes the matching reply without sending.</span>
     </div>
   </div>
+</dialog>
+<dialog id="replyComparison" aria-labelledby="replyComparisonTitle">
+  <div class="checkout-heading"><h2 id="replyComparisonTitle">Compare replies</h2><form method="dialog"><button>Back</button></form></div>
+  <div class="exchange-actions" id="replyComparisonActions"></div>
+  <div id="replyComparisonBody"></div>
 </dialog>
 <dialog id="restartEditDialog" aria-labelledby="restartEditTitle">
   <h2 id="restartEditTitle">Which edit should the sent wording replace?</h2>
@@ -1207,7 +1257,8 @@
       <h4 id="attachmentSavedHeading" hidden>Attached<span id="attachmentOldLines"></span></h4>
       <div class="attachment-preview-content" tabindex="0" role="region" aria-label="Attachment content">
         <details id="priorAttachment" hidden><summary>Preview previous text</summary><pre></pre></details>
-        <details id="keepAnnotation" hidden><summary>Keep comment as text</summary>
+        <button id="editAttachedCapture" type="button" class="side-small" hidden>Edit this annotation</button>
+          <details id="keepAnnotation" hidden><summary>Keep comment as text</summary>
           <p>Replace this image with a text attachment. Other draft content stays in place.</p>
           <pre></pre><button type="button" class="side-small">Replace image with text</button>
         </details>
@@ -1286,7 +1337,7 @@
 <template id="desktopRouterLayout">
   <button type="button" id="routerProfileFile" hidden>Open provider profile file</button>
   <div class="router-selectors"></div>
-  <div class="router-columns" aria-hidden="true"><span>Model</span><span>Input / output per 1M</span><span>Context</span></div>
+  <div class="router-columns" aria-hidden="true"><span>Model</span><span>Input / output per 1M</span><span>Usable input</span></div>
   <div class="router-selected"><strong id="routerSelectedName"></strong><small id="routerSelectedDetails"></small></div>
   <details id="routerDetails"><summary>How routing works</summary></details>
   <details id="routerSuggestions"><summary>Suggestion model</summary></details>

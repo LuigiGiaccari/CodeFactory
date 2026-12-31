@@ -329,7 +329,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.equal(await message.inputValue(),renewed.prompt);
     await runs.fill("0");
     await manager.getByRole("button",{name:"Close scheduled follow-ups"}).click();
-    await unsaved.getByRole("button",{name:"Save changes"}).click();
+    assert.ok(await unsaved.getByRole("button",{name:"Save changes"}).isDisabled());
+    await unsaved.getByRole("button",{name:"Keep editing"}).click();
     assert.ok(await runs.evaluate(field=>!field.validity.valid));
     assert.equal(await runs.inputValue(),"0");
     await message.fill("Review the weekly release report.");

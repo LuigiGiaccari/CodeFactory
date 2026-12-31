@@ -53,8 +53,9 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await explanation.click();
   assert.match(await section.locator(".usage-legend .mix-unknown[data-input]").evaluate(el=>getComputedStyle(el).backgroundImage),/repeating-linear-gradient/);
   const range=section.locator("#visibleInferences");
-  assert.equal(await section.locator("#inferenceDetails").textContent(),"Output 4 + Input (breakdown unavailable) 16 = 20 tokens");
+  assert.equal(await section.locator("#inferenceDetails").evaluate(el=>el.firstChild.textContent),"Output 4 + Input (breakdown unavailable) 16 = 20 tokens");
   assert.equal(await latest.locator(".mix-unknown[data-input]").count(),1);
+  assert.equal(await section.locator("#inferenceDetails .included-input").textContent(),"Includes 16 recorded input tokens");
   await range.filter({hasText:/Showing \d+–370 of 370/}).waitFor();
   assert.equal(await section.locator("#inferencePage").textContent(),"100 of 370 calls loaded");
   assert.ok(await section.locator("#inferenceScale").isVisible());

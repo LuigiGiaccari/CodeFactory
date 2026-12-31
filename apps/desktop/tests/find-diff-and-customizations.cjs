@@ -7,6 +7,8 @@ exports.findDiff=async function findDiff(page) {
   const previousPath=await path.inputValue();
   await patch.press("Control+f");
   await query.fill("VERSION");
+  const destination=page.locator("#projectDiffDestination");
+  assert.equal(await destination.textContent()," · next L1");
   assert.equal(await count.textContent(),"1 of 2");
   await query.press("Enter");
   assert.equal(await count.textContent(),"2 of 2");
@@ -23,6 +25,7 @@ exports.findDiff=async function findDiff(page) {
   assert.equal(await count.textContent(),"No matches");
   await query.fill("version");
   assert.equal(await count.textContent(),"1 of 1");
+  assert.equal(await destination.textContent(),"");
   const currentLine=()=>patch.evaluate(()=>[...CSS.highlights.get("diff-current")][0].startContainer.parentElement.closest("code").textContent);
   assert.match(await currentLine(),/working version/);
   await scope.selectOption("removed");
