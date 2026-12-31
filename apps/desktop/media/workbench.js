@@ -246,7 +246,7 @@ function createDesktopMemoryBrowser(by, describeNote) {
     }
     // The shared picker keeps a New note option during loading and filtering.
     const matches = by("memoryMatches"), intro = by("memoryIntro");
-    const noResults = !buttons.size && !matches.hidden;
+    const noResults = !matches.hidden && !Array.from(buttons.keys()).some(id=>!describeNote(id).outside);
     const empty = noResults && !query.value.trim() && !filter.value && !originFilter.value;
     query.hidden = filter.hidden = originFilter.hidden = empty;
     intro.hidden = !empty;

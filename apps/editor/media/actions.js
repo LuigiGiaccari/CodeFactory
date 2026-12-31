@@ -921,6 +921,11 @@ function memoryControls(by,post) {
     if (!browser) return value ? [value] : [];
     return Array.from(new Set(Array.from(value.matchAll(/"([^"]+)"|([^\s"]+)/g),hit=>hit[1] || hit[2])));
   }
+  function matchesNoteScope(id) {
+    const note=drafts.get(id) ?? noteFor(id);
+    return (!filter.value || note?.scope===filter.value) &&
+      (!originFilter?.value || originFilter.value===(noteFor(id)?.origin ? "learned" : "manual"));
+  }
   function noteDescription(id) {
     const note=noteFor(id);
     const body=drafts.get(id)?.text ?? note?.text ?? "";
@@ -942,7 +947,7 @@ function memoryControls(by,post) {
     const lines=body.trimStart().split(/\r?\n/);
     return {scope:browser && noteScope ? destination(noteScope) : scopeNames[noteScope] ?? noteScope,applyMode:drafts.get(id)?.applyMode ?? note?.applyMode,
       snippet,preview:term ? snippet : lines[0].slice(0,160),dirty:drafts.has(id),origin:note?.origin,
-      terms,body,outside:terms.some(term=>!lower.includes(term.toLowerCase())),
+      terms,body,outside:!matchesNoteScope(id) || terms.some(term=>!lower.includes(term.toLowerCase())),
       excerpt:term ? "" : lines.slice(1).find(line=>line.trim())?.trim().slice(0,120)};
   }
   function optionLabel(id) {
@@ -955,8 +960,7 @@ function memoryControls(by,post) {
     const ids=[...new Set([...entries.keys(),...drafts.keys()])].filter(id=>{
       if (!id) return false;
       const note=drafts.get(id) ?? noteFor(id);
-      if (originFilter?.value && originFilter.value!==(noteFor(id)?.origin ? "learned" : "manual")) return false;
-      return (!filter.value || note.scope===filter.value) && words.every(word=>note.text.toLowerCase().includes(word));
+      return matchesNoteScope(id) && words.every(word=>note.text.toLowerCase().includes(word));
     });
     const active=!!(term || filter.value || originFilter?.value);
     list.replaceChildren(new Option(optionLabel(""),""),...ids.map(id=>new Option(optionLabel(id),id)));
