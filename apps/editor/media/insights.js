@@ -1634,6 +1634,8 @@ function gitReviewControls(by,post,appendFinding,desktop) {
   }
   function showPreview(m) {
     lastPreview=m;
+    const refreshed=refreshTicket===ticket;
+    const reconsider=new Set();
     const existing=new Map(rows.map(row=>[row.id,row]));
     let added=0,changed=0;
     const same=rows.length===m.files.length && m.files.every((item,i)=>item.id===rows[i].id);
@@ -1671,7 +1673,12 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       } else {
         existing.delete(item.id);
       }
-      if (item.stamp && row.stamp && item.stamp!==row.stamp) { update="Changed"; changed++; row.done=false; }
+      if (item.stamp && row.stamp && item.stamp!==row.stamp) {
+        update="Changed"; changed++; row.done=false;
+        if (refreshed && item.selected) reconsider.add(item.id);
+        row.needsDecision=refreshed;
+      }
+      if (row.needsDecision && !refreshed && item.selected) row.needsDecision=false;
       if (item.stamp) row.stamp=item.stamp;
       row.label.classList.remove?.("review-displaced");
       row.scope=item.scope;
@@ -1722,6 +1729,7 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       const category=desktop && ({partial:"Partial",excluded:"Unavailable",deferred:"Deferred",included:"Included"})[coverageOf(row)];
       const postponed=category==="Deferred";
       const detail=category ? [category,!postponed && reason].filter(Boolean).join(" · ") : state;
+      if (row.needsDecision) update="Changed · select again to review";
       if (omissions.get(item.id)?.changed?.length && item.selected) update="Review changed hunks · unchecked until confirmed";
       row.state.textContent=[update,detail].filter(Boolean).join(" · ");
       if (postponed) {
@@ -1754,8 +1762,32 @@ function gitReviewControls(by,post,appendFinding,desktop) {
       updates.title=missing.join("\n");
     }
     if (notices.length) updates.textContent=notices.join(" · ");
-    else if (loaded && refreshTicket===ticket) updates.textContent="Selection kept.";
+    else if (loaded && refreshTicket===ticket && !updates.textContent) updates.textContent="Selection kept.";
     loaded=true;
+    const recorded=m.files.filter(item=>item.progress);
+    const ledger=by("gitReviewLedger");
+    ledger.hidden=!recorded.length;
+    if (recorded.length) {
+      const list=by("gitReviewLedgerRows");
+      list.replaceChildren();
+      for (const item of m.files) {
+        const entry=document.createElement("li"),progress=item.progress;
+        const done=new Set(progress?.reviewed),skipped=new Set(omissions.get(item.id)?.excluded);
+        const total=progress?.total ?? item.available;
+        const states=Array.from({length:total || 0},(_,i)=>
+          (i+1)+" "+(done.has(i) ? "reviewed" : skipped.has(i) || !item.selected ? "skipped" : "pending"));
+        entry.textContent=[item.scope+" "+item.path,progress?.changed && "changed since review",
+          progress?.unverified && progress.reviewed.length+" previously reviewed · current patch unverified",states.join(", ") ||
+          item.reason || (item.selected ? "pending" : "unchecked")].filter(Boolean).join(" · ");
+        list.append(entry);
+      }
+      by("gitContinueCoverage").onclick=()=>{
+        rememberPlan();
+        remaining.checked=true;
+        batch.hidden=false;
+        preview(m.files.filter(file=>file.selected && !(file.progress?.total && file.progress.reviewed.length===file.progress.total)).map(file=>file.id));
+      };
+    }
     const c=m.coverage,extra=c.changes-rows.length;
     const skipped=m.selected-c.reviewed;
     const unchecked=rows.filter(row=>!row.input.checked && !row.input.disabled).length;
@@ -1933,6 +1965,13 @@ function gitReviewControls(by,post,appendFinding,desktop) {
     if (!batch.hidden) {
       status.textContent ||= "Batch preview only. Check the selection and estimate before running.";
       files.querySelector(".git-change:not([hidden]):has(input:checked)")?.scrollIntoView?.({block:"nearest"});
+    }
+    if (reconsider.size) {
+      // Re-estimate the accepted subset. The paid plan must match its displayed selection.
+      const notice=updates.textContent;
+      refreshTicket=ticket+1;
+      preview(selected().filter(id=>!reconsider.has(id)));
+      updates.textContent=notice;
     }
   }
   for (const button of [all,clear]) button.onclick=()=>{

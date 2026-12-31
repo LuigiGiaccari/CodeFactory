@@ -14,6 +14,10 @@ export function jobCommand(engine,action,values,approveCommand) {
   const selection={...scope,id:values.id};
   if (action === "status") return engine.jobStatus(selection);
   if (action === "output") return engine.jobOutput(selection);
+  if (action === "evidence" || action === "compare") {
+    if (values["no-tools"]) throw Error("Workspace tools are disabled for this command.");
+    return engine.jobEvidence({...selection,compare:action==="compare"});
+  }
   if (action === "cancel") return engine.cancelJob(selection);
-  throw Error("Choose job start, list, status, output or cancel.");
+  throw Error("Choose job start, list, status, output, evidence, compare or cancel.");
 }

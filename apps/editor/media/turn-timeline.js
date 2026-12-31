@@ -86,6 +86,12 @@ function createWorkTimeline() {
     }
     disclosure(row,"Command and output",details=>{
       details.append(node("pre",literal));
+      if (command.testedWorkspace) {
+        const {head,files,complete}=command.testedWorkspace;
+        details.append(node("small",[head && "Started on "+head,files.length+" changed paths",
+          !complete && "Partial workspace observation"].filter(Boolean).join(" · ")));
+        if (files.length) details.append(node("pre",files.map(file=>file.path).join("\n")));
+      }
       for (const stream of ["stdout","stderr"]) {
         if (command[stream]) details.append(node("small",command.combinedOutput ? "Combined output" : stream),node("pre",command[stream]));
       }
@@ -107,8 +113,11 @@ function createWorkTimeline() {
     else if (event.kind === "edit" && evidence) {
       edited.add(evidence.path);
       const counts = event.lineChanges;
-      const label = "Edited "+evidence.path+(counts ? "  +"+counts.added+" −"+counts.removed : "");
-      disclosure(list,label,details=>details.append(node("pre",evidence.patch)));
+      const label = (evidence.observation ? "Observed " : "Edited ")+evidence.path+(counts ? "  +"+counts.added+" −"+counts.removed : "");
+      disclosure(list,label,details=>{
+        if (evidence.observation) details.append(node("p",evidence.observation));
+        details.append(node("pre",evidence.patch));
+      });
     } else if (event.kind === "approval") {
       list.append(node("div",event.label+" · "+event.outcome,"activity-decision"));
       pending.delete(event.id);
@@ -154,7 +163,7 @@ function showRecordedActivity(article,work,end) {
     if (event.kind === "command") evidence = work.commands[event.command];
     if (event.kind === "edit") {
       const file = work.files[event.file];
-      if (file) evidence = {path:file.path,patch:file.diffs[event.diff]};
+      if (file) evidence = {path:file.path,patch:file.diffs[event.diff],observation:file.observations?.[event.diff]};
     }
     timeline.add(event,evidence);
   }

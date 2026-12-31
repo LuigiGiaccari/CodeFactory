@@ -2558,6 +2558,8 @@ function conversationCitation(label,target) {
   }
   function updateSend() {
     drawWaiting();
+    if (!editor && by("welcomeCheck")) by("welcomeCheck").hidden=setupIncomplete || !!savedSession || !!locked ||
+      !!prompt.value || !!attachedItems.length || !draftKey || draftBlocked();
     // Ordinary drafts can use the picker immediately. For possible directives
     // only the engine decides whether the text names a model or is an ordinary instruction.
     const retry=by("retryDialog").open;
@@ -4473,7 +4475,7 @@ function conversationCitation(label,target) {
     if (!editor && draftKey) document.dispatchEvent(new CustomEvent("draft-input",{detail:{draftKey,hasText:!!prompt.value.trim()}}));
     estimateDraft();
   };
-  function submit(text,clearComposer,{queued=false,queueFiles,forwardedPrompt,resumeFailedTurn,retryAttachments}={}) {
+  function submit(text,clearComposer,{queued=false,queueFiles,forwardedPrompt,resumeFailedTurn,retryAttachments,workspaceCheck=false}={}) {
     const retry=retryAttachments!==undefined;
     const useDraft = !queued && resumeFailedTurn === undefined && !retry;
     const recalled=useDraft && isRecalling();
@@ -4512,7 +4514,7 @@ function conversationCitation(label,target) {
       submittedDraft=draft;
     }
     lock(true);
-    post("run", { ...insights.detailOverride?.(),prompt: text, conversationKey:reportingKey, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}),...(forwardedPrompt && {forwardedPrompt:true}),
+    post("run", { ...insights.detailOverride?.(),prompt: text, conversationKey:reportingKey, model: by("models").value, profile: by("presets").value,...(workspaceCheck && {workspaceCheck:true}),...(sideQuestion && {sideQuestion}),...(queued && {queued}),...(forwardedPrompt && {forwardedPrompt:true}),
       ...(recalled && {recalled}),...(queueFiles && {queueFiles}),...(retry && {retryAttachments,keepDraftAttachmentIds:context.links?.attachmentIds() || []}),...(resumeFailedTurn !== undefined && {resumeFailedTurn}) });
     return true;
   }
@@ -4522,6 +4524,10 @@ function conversationCitation(label,target) {
     if (text!==expandedWorkflow && /^\/(?:[\w-]+(?:\s|$)|$)/.test(text) && !/^\/model(?:\s|$)/.test(text)) {
       expandWorkflow(text==="/" ? "/workflows" : text);
     } else submit(text,true);
+  };
+  if (!editor && by("welcomeCheck")) by("welcomeCheck").onclick=()=>{
+    if (by("welcomeCheck").hidden || draftBlocked()) return;
+    submit("Which test command is documented for this workspace? Cite the supplied file and line. If no command was found, say so.",false,{workspaceCheck:true});
   };
   by("editRetry").onclick=()=>{
     if ((!failedMessage && !failedAttachments?.length) || locked) return;
@@ -4673,7 +4679,13 @@ function workflowUI(by,post) {
   by("mode").onchange=()=>post("setMode",{mode:by("mode").value,conversationKey});
   click("compact",()=>post("compact",{model:by("models").value,profile:by("presets").value}));
   click("importChat",()=>post("importChat"));
-  const treeActions=["treeUse","treeApply","treeRemove","treePublish"];
+  const treeActions=["treeUse","treeApply","treeRemove","treePublish","treeOverlap"];
+  let overlapTicket=0;
+  click("treeOverlap",()=>{
+    by("treeOverlapResult").hidden=false;
+    by("treeOverlapResult").textContent="Checking managed task branches…";
+    post("treeOverlap",{id:by("treeList").value,ticket:++overlapTicket});
+  });
   let actionWorkspace,trees=[],activeTree,checkoutRoot;
   let baseTicket=0,baseTimer,expectedBase,baseLoaded=false,treeSuffix,diffTicket=0,treeOpener;
   let lastSources, fileButtons=[], sourceText="", matches=[], currentMatch=0;
@@ -4955,6 +4967,8 @@ function workflowUI(by,post) {
     short.setAttribute("aria-label","Show full path for "+by(id+"Name").textContent);
   }
   function showSelectedWorktree() {
+    overlapTicket++;
+    by("treeOverlapResult").hidden=true;
     const selected=trees.find(item=>item.id===by("treeList").value);
     showTreePath("treeSelectedPath",selected?.workspace || selected?.path);
     if (!trees.length) by("treeSelectedPath").textContent="No task worktrees";
@@ -5261,6 +5275,10 @@ function workflowUI(by,post) {
       by("projectActions").hidden=!m.actions?.length;
       by("runProjectAction").disabled=false;
       by("treesDialog").querySelector("[role=status]").textContent=m.notice||"";
+    } else if (m.type==="treeOverlapResult" && m.ticket===overlapTicket && by("treesDialog").open && by("treeList").value===m.id) {
+      const rows=(m.overlaps || []).map(item=>[item.file,item.kind,item.branch,...item.chats.map(chat=>chat.title || chat.sessionId)].join(" · "));
+      by("treeOverlapResult").textContent=m.error || [rows.length ? rows.join("\n") : "No shared paths found in the branches checked.",
+        ...(m.unavailable || []).map(branch=>"Could not inspect "+branch)].join("\n");
     } else if (m.type==="projectActionResult" && by("treesDialog").open && m.workspace===actionWorkspace) {
       by("runProjectAction").disabled=false;
       if (m.error) by("treesDialog").querySelector("[role=status]").textContent=m.error;

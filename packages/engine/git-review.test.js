@@ -53,16 +53,26 @@ test("Git coverage distinguishes stages and only reviews selected, current chang
   assert.ok(chosen.tokens<preview.tokens);
   assert.equal(requests.length,0);
   const run={...input,selection,revision:chosen.revision};
-  const result=await reviewChanges(run);
+  const completed={};
+  const result=await reviewChanges({...run,onReviewed:items=>{
+    for (const {id,...receipt} of items) completed[id]=receipt;
+  }});
   assert.deepEqual(result.coverage,chosen.coverage);
   assert.equal(requests.length,1);
   assert.equal(estimateTokens(requests[0].messages),chosen.tokens);
+  const resume=()=>reviewChanges({...input,preview:true,selection,remaining:true,completed:JSON.parse(JSON.stringify(completed))});
+  const remaining=await resume();
+  assert.equal(remaining.coverage.hunks,0);
+  assert.deepEqual(remaining.files[0].progress.reviewed,[0]);
   assert.match(requests[0].messages[1].content,/staged evidence/);
   assert.match(requests[0].messages[1].content,/redacted/);
   assert.doesNotMatch(requests[0].messages[1].content,/unstaged|sensitive text|do not send/);
   for (const invalid of [[],[selection[0],selection[0]],["../outside"],[preview.files[2].id],[preview.files[1].id]])
     await assert.rejects(reviewChanges({...run,selection:invalid}),/Refresh/);
   await write("fresh.txt","changed after preview\n");
+  const updated=await resume();
+  assert.equal(updated.coverage.hunks,1);
+  assert.equal(updated.files[3].progress.changed,true);
   await assert.rejects(reviewChanges(run),/Refresh/);
   assert.equal(requests.length,1);
 });

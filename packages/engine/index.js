@@ -26,11 +26,12 @@ import { memoryCall, memoryEnabled, memoryPrompt, memoryToolsFor, privateActions
 import { appMemoryGuide } from "./app-memory.js";
 import { withWorktreeRun, worktreeActions } from "./worktrees.js";
 import { jobActions } from "./jobs.js";
-import { projectActions } from "./project-actions.js";
+import { projectActions, workspaceCheckSources } from "./project-actions.js";
 import { jobTools, turnJobTools } from "./agent-jobs.js";
 import { investigationTool, turnInvestigations } from "./investigation.js";
 import {applySemanticRename} from "./semantic-rename.js";
-import { captureEdit, captureEdits, inspectExternalChanges, restartActions, turnPoints } from "./restart.js";
+import { captureEdit, captureEdits, diff as evidenceDiff, inspectExternalChanges, restartActions, turnPoints } from "./restart.js";
+import { observedCommandChanges, workspaceEvidence } from "./workspace-evidence.js";
 import { collectRules, inspectRulePath, focusOn, instructionsChanged, privateRuleFilter, privateToolArguments, rulePaths } from "./rules.js";
 import fs from "node:fs/promises";
 import { mailActions, pendingMail } from "./mail.js";
@@ -700,10 +701,11 @@ async function runTurn(config, home, session, root, save, request, input, permis
   });
   const changedFiles=new Map();
   let reviewerEdited = false;
-  async function recordCommand(proposal,result,cancelled,startedAt) {
+  async function recordCommand(proposal,result,cancelled,startedAt,testedWorkspace) {
     const redact=secondaryFilter();
     const reviewText=text=>redact(clean(text));
-    input.work.commands.push({...result,command:reviewText(proposal.command),args:proposal.args.map(reviewText),
+    input.work.commands.push({...result,...(testedWorkspace && {testedWorkspace:{...testedWorkspace,
+      files:testedWorkspace.files.map(file=>({...file,path:reviewText(file.path)}))}}),command:reviewText(proposal.command),args:proposal.args.map(reviewText),
       ...(cancelled && {cancelled:true}),stdout:reviewText(result.stdout),stderr:reviewText(result.stderr)});
     const command = input.work.commands.length - 1;
     timeline.add({kind:"command",command},input.work.commands[command]);
@@ -798,6 +800,28 @@ async function runTurn(config, home, session, root, save, request, input, permis
     let content;
     try {
       content = await modeCall(call, {home,root,session,approveEdit:approval,approveCommand,signal,onCommand:recordCommand,
+        observeCommand:permissions?.read && call.name==="run_command" ? async()=>{
+          const before=await workspaceEvidence(root,{contents:true,signal});
+          if (!before.receipt.head) return;
+          return {receipt:before.receipt,finish:async()=>{
+            const after=await workspaceEvidence(root,{contents:true});
+            const observation=await observedCommandChanges(root,before,after,(left,right)=>evidenceDiff(left,right,reviewText));
+            const receipt=input.work.commands.at(-1);
+            if (receipt) receipt.workspaceCoverage=observation.partial ? "Partial workspace observation" : "Workspace observed";
+            for (const change of observation.changes) {
+              const key=process.platform==="win32" ? change.path.toLowerCase() : change.path;
+              let file=changedFiles.get(key);
+              if (!file) {
+                file={path:reviewText(change.path),diffs:[]};
+                changedFiles.set(key,file);
+                input.work.files.push(file);
+              }
+              const index=file.diffs.push(change.diff)-1;
+              (file.observations ??= {})[index]=change.note;
+              timeline.add({kind:"edit",file:input.work.files.indexOf(file),diff:index},{path:file.path,patch:change.diff,observation:change.note});
+            }
+          }};
+        } : undefined,
         checkpoint: edit => captureEdit({home,root,session,start,save,recordChange,clean:reviewText},edit)});
       if (parallelReads.has(call.name) && JSON.parse(call.arguments).revision !== undefined) allowInvestigationRounds();
     } catch (error) {
@@ -1640,6 +1664,12 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
           onUsageChanged:input.onUsageChanged,previewFilter:()=>clean});
         try {
           const result=await reviewChanges({root,target:input.target,ref:input.ref,config:active,model,clean,trackedCall,signal:input.signal,
+            completed:session.gitReviewCoverage,remaining:input.remaining===true,
+            onReviewed:input.preview ? undefined : receipts=>{
+              const entries=new Map(Object.entries(session.gitReviewCoverage || {}));
+              for (const {id,...receipt} of receipts) {entries.delete(id);entries.set(id,receipt);}
+              session.gitReviewCoverage=Object.fromEntries([...entries].slice(-2000));
+            },
             hunkSelection:input.hunkSelection,expandFile:input.expandFile,inspectLine:input.inspectLine,snapshotIds:input.snapshotIds,priorityId:input.priorityId,
             preview:input.preview,selection:input.selection,revision:input.revision,reviewedHunks:input.reviewedHunks});
           if (input.preview) return result;
@@ -1744,6 +1774,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     worktreeSourceDiff:({workspace,kind,path})=>readProjectDiff(workspace,kind,path,undefined,{workingLines:false}),
     ...jobActions(home,{prepareLesson:prepareJobLesson}),
     projectActions,
+    workspaceCheckSources,
     async startProjectAction(input) {
       const actions=await projectActions(input);
       const action=actions.find(item=>item.name===input.name);

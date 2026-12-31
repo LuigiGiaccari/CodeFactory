@@ -13,7 +13,8 @@ import { observeJob } from "./lesson-observations.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { findExecutable, toolEnvironment } from "./program.js";
 import { listSessions, readManifest, withSession } from "./sessions.js";
-import { reserveWorktreeRun, withWorktreeRun } from "./worktrees.js";
+import { git, reserveWorktreeRun, withWorktreeRun } from "./worktrees.js";
+import { compareEvidence, workspaceEvidence } from "./workspace-evidence.js";
 
 const defaultWorker = fileURLToPath(new URL("./job-worker.js",import.meta.url));
 const validId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -27,6 +28,8 @@ function metadata(request,state) {
     id:request.id,command:request.command,args:request.args,startedAt:request.startedAt,
     ...(Number.isSafeInteger(request.turnStart) && {turnStart:request.turnStart}),
     ...(request.folder && {folder:request.folder}),
+    ...(request.name && {actionName:request.name}),
+    ...(request.evidence?.head && {commit:request.evidence.head}),
     state:state.state,updatedAt:state.updatedAt,
     ...(state.lastOutputAt !== undefined && {lastOutputAt:state.lastOutputAt}),
     ...(request.lessonWarning && {lessonWarning:request.lessonWarning}),
@@ -139,7 +142,8 @@ export function jobActions(home, activeTurn, worker=defaultWorker) {
         const executable = await findExecutable(proposal.command,cwd);
         input.signal?.throwIfAborted();
         const id=randomUUID(), dir=path.join(parent,id);
-        const request={...proposal,workspace:root,...(folder && {folder}),id,executable,startedAt:new Date().toISOString(),
+        const {receipt:evidence}=await workspaceEvidence(root,{signal:input.signal});
+        const request={...proposal,workspace:root,evidence,...(input.name && {name:input.name}),...(folder && {folder}),id,executable,startedAt:new Date().toISOString(),
           ...(Number.isSafeInteger(activeTurn?.start) && {turnStart:activeTurn.start})};
         if (activeTurn?.prepareLesson) {
           try { request.lesson = await activeTurn.prepareLesson(proposal,root,session.sessionId,activeTurn.start); }
@@ -205,6 +209,48 @@ export function jobActions(home, activeTurn, worker=defaultWorker) {
     async jobStatus(input) {
       const {request,state}=await selected(input);
       return metadata(request,state);
+    },
+    async jobEvidence(input) {
+      const {dir,request,state}=await selected(input);
+      if (!terminal(state.state)) throw Error("Wait for this job to finish.");
+      const {receipt:current}=await workspaceEvidence(request.workspace);
+      const evidence=compareEvidence(request.evidence,current);
+      const result={...evidence,commit:request.evidence?.head,currentCommit:current.head};
+      if (result.status==="Matches current workspace" && state.state==="succeeded") result.status="Passed on current changes";
+      if (state.workspaceAtExit?.status==="Workspace changed since this run") {
+        result.status="Workspace changed during this run";
+        result.changes=[...new Set([...result.changes,...state.workspaceAtExit.changes])];
+      } else if (state.workspaceAtExit?.status==="Workspace evidence incomplete") result.status="Workspace evidence incomplete at exit";
+      if (result.commit!==result.currentCommit && [result.commit,result.currentCommit].every(value=>/^[a-f0-9]{40,64}$/.test(value || ""))) {
+        try {
+          const names=await git(request.workspace,["diff","--relative","--name-only","--no-renames","-z",result.commit,result.currentCommit,"--","."]);
+          result.changes=[...new Set([...result.changes,...names.split("\0").filter(Boolean)])];
+        } catch {result.status+=" · commit comparison unavailable";}
+      }
+      if (!request.evidence) result.status="This job predates workspace evidence";
+      if (!input.compare || state.state!=="failed") return result;
+      const jobs=await listWorkspaceJobs(home,request.workspace);
+      const baseline=jobs.filter(job=>job.state==="succeeded" && job.updatedAt<=request.startedAt &&
+        (request.name ? job.actionName===request.name : !job.actionName && job.command===request.command &&
+          JSON.stringify(job.args)===JSON.stringify(request.args) && job.folder===request.folder))
+        .sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0];
+      if (!baseline) return {...result,comparison:"No earlier passing run found."};
+      const previous=await selected({...input,id:baseline.id,sessionId:baseline.sessionId});
+      const logs=await Promise.all([readJobLog(previous.dir,previous.state),readJobLog(dir,state)]);
+      const diagnostics=logs.map(log=>log.parts.flatMap(part=>part.split(/\r?\n/))
+        .filter(line=>/\b(?:error|fatal|fail(?:ed|ure)?|warning|exception|assertion)\b/i.test(line)));
+      const mismatch=Array.from({length:Math.max(...diagnostics.map(lines=>lines.length))})
+        .findIndex((_,i)=>diagnostics[0][i]!==diagnostics[1][i]);
+      const describe=(job,line)=>[JSON.stringify([job.command,...job.args]),"Folder · "+(job.folder || "."),
+        "Commit · "+(job.commit || "unrecorded"),line?.slice(0,2000) || "No differing diagnostic in retained output."].join("\n");
+      const difference=compareEvidence(previous.request.evidence,request.evidence);
+      const baselineOutput=previous.state.output || "(No output)";
+      const preceding=diagnostics[0][mismatch] ?? baselineOutput.trimEnd().split(/\r?\n/).at(-1);
+      return {...result,baselineOutput:(previous.state.truncated ? "[Earlier output omitted]\n" : "")+baselineOutput,
+        comparison:["Last pass · "+baseline.updatedAt+" · "+baseline.id,describe(baseline,preceding),
+        "", "Failed run · "+request.startedAt,describe(metadata(request,state),diagnostics[1][mismatch]),
+        difference.changes.length && "Different workspace paths · "+difference.changes.join(", "),
+        logs.some(log=>log.omittedBytes || log.tailOnly) && "Comparison uses partial retained output."].filter(value=>typeof value==="string").join("\n")};
     },
     async jobOutput(input) {
       const {dir,request,state}=await selected(input);
