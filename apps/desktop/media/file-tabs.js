@@ -84,7 +84,15 @@ function createFileTabs(by,storage,open,comparison) {
     if (bounds.right > viewport.right) strip.scrollLeft+=bounds.right-viewport.right;
     else if (bounds.left < viewport.left) strip.scrollLeft+=bounds.left-viewport.left;
   }
+  const switcher=by("sideFileSwitcher");
+  function fit() {
+    const groups=[...strip.children], active=strip.querySelector('[aria-selected="true"]');
+    const collapsed=!!active && groups.length>1 && strip.clientWidth+(switcher.hidden?0:switcher.offsetWidth+4)<215+126*(groups.length-1);
+    switcher.hidden=!collapsed;
+    for (const group of groups) group.hidden=collapsed && !group.contains(active);
+  }
   new ResizeObserver(()=>{
+    fit();
     const focused=strip.contains(document.activeElement) && document.activeElement;
     revealTab(focused || strip.querySelector('[aria-selected="true"]'));
   }).observe(strip);
@@ -154,6 +162,13 @@ function createFileTabs(by,storage,open,comparison) {
     }
     for (const group of previous) group.remove();
     strip.hidden=!nodes.length;
+    switcher.replaceChildren(new Option("Files · "+nodes.length,""),...nodes.map((node,index)=>
+      new Option(node.title,String(index))));
+    switcher.onchange=()=>{
+      if (switcher.value!=="") nodes[Number(switcher.value)].click();
+      switcher.value="";
+    };
+    fit();
     const visibleTab=nodes.find(node=>node.dataset.key===focusKey);
     if (focused) visibleTab?.focus({preventScroll:true});
     revealTab(visibleTab);

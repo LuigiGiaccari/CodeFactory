@@ -156,3 +156,25 @@ test("comparison reads only permitted repository files, rejecting incomplete or 
   await fs.unlink(file);
   await assert.rejects(compare(),/no longer exists/);
 });
+
+test("comparison follows the matching content across sides and defers ambiguous choices",()=>{
+  const saved={text:"Station 80",line:80,side:"before",matched:true};
+  const rows=[{before:80,text:"Station 58"},{after:79,text:saved.text}],matches=[0,1];
+  assert.deepEqual(comparisonAnchor({rows,matches},saved,false),{index:1,match:1,missing:false});
+  assert.deepEqual(comparisonAnchor({rows,matches},saved,true),{index:1,match:1,missing:false});
+  rows.push({after:84,text:saved.text});
+  matches.push(2);
+  assert.deepEqual(comparisonAnchor({rows,matches},saved,false),{ambiguous:[1,2]});
+});
+
+test("comparison links one-to-one moves and retains raw counts without pairing ambiguous edits",()=>{
+  const before=["a","b","c","d","e"],after=["b","a","c","f","g"];
+  const view=fileComparisonRows({before,after,changes:[
+    {oldStart:0,oldEnd:1,newStart:0,newEnd:0},
+    {oldStart:2,oldEnd:2,newStart:1,newEnd:2},
+    {oldStart:3,oldEnd:5,newStart:3,newEnd:5}
+  ]});
+  assert.equal(view.rows[view.rows[0].partner].text,"a");
+  assert.deepEqual([view.added,view.removed],[3,3]);
+  assert.deepEqual(view.summary,{moves:1,replacements:0,insertions:2,deletions:2});
+});

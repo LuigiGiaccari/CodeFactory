@@ -754,7 +754,14 @@ async function attachmentSource(workspace,item,readTextPage,readImage,nearby=fal
       const text=(lines.slice(i,i+last-first).join("")+(range.includeBreak ? row : content.slice(0,range.endColumn))).slice(range.startColumn);
       if (text===item.text) matches.push(i+(preview.firstLine||1));
     }
-    return {matches};
+    // Only the explicit preview needs source context. Bound even a single very long line.
+    const context={};
+    for (const line of matches) {
+      const row=lines[line-(preview.firstLine||1)].replace(/[\r\n]+$/,"");
+      const offset=Math.max(0,(range.startColumn||0)-256);
+      context[line]={offset,text:row.slice(offset,offset+4096)};
+    }
+    return {matches,context};
   }
   const selected=lines.slice(first,last+1);
   if (first<0 || !lines[last] || selected.length!==item.endLine-item.startLine+1)

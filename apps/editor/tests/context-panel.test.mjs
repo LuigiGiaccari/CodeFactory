@@ -974,3 +974,39 @@ test("disjoint ranges keep source numbers and undo restores the entire snapshot"
   await panel.handle({type:"undoAttachmentRemoval",id,draftKey});
   assert.deepEqual(panel.values(),[original]);
 });
+
+test("a split pair of column matches requires a common destination and one undo restores both",async()=>{
+  const posts=[],draftKey="ws.test";
+  const pair={3:["gauge002","3.14"],27:["gauge026","1.26"],28:["gauge027","4.77"]};
+  const panel=contextPanel({async readAttachmentSource(_,item,nearby){
+    const column=item.sourceRange.startColumn===13 ? 0 : 1;
+    if (nearby) {
+      const target=column?3:28;
+      return {matches:[target],context:{[target]:{text:"export const "+pair[target].join(" = "),offset:0}}};
+    }
+    return {text:pair[item.startLine][column]};
+  }},async()=>{},(type,message)=>posts.push({type,...message}));
+  await panel.selectDraft(draftKey);
+  for (const [text,startColumn,endColumn] of [["gauge027",13,21],["3.14",24,28]]) {
+    await panel.add({kind:"selection",name:"ship.js",text,startLine:27,endLine:27,
+      sourceRange:{revision:"v1",path:"ship.js",startColumn,endColumn}});
+  }
+  const [{id}]=panel.references();
+  await panel.handle({type:"attachmentPreview",id});
+  const {group,revision}=posts.at(-1);
+  assert.ok(group.paired);
+  assert.equal(group.choices.some(item=>item.kind==="Follow"),false);
+  const choice=group.choices.find(item=>item.rows[0]?.to===28);
+  assert.deepEqual(choice.rows.map(row=>row.to),[28,28]);
+  const accept=()=>panel.handle({type:"resolveAttachmentSource",id,revision,group:choice.token});
+  pair[28][1]="7.33";
+  await accept();
+  assert.deepEqual(panel.values().map(item=>item.text),["gauge027","3.14"]);
+  pair[28][1]="4.77";
+  await accept();
+  assert.deepEqual(panel.values().map(item=>[item.startLine,item.text]),[[28,"gauge027"],[28,"4.77"]]);
+  const updated=posts.findLast(post=>post.type==="attached").items;
+  assert.ok(updated.every(item=>item.groupUpdated));
+  await panel.handle({type:"undoSourceUpdate",draftKey,id:updated[0].id});
+  assert.deepEqual(panel.values().map(item=>[item.startLine,item.text]),[[27,"gauge027"],[27,"3.14"]]);
+});

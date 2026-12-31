@@ -15,6 +15,7 @@ import { findExecutable, toolEnvironment } from "./program.js";
 import { listSessions, readManifest, withSession } from "./sessions.js";
 import { git, reserveWorktreeRun, withWorktreeRun } from "./worktrees.js";
 import { compareEvidence, workspaceEvidence } from "./workspace-evidence.js";
+import { targetFile } from "./workspace.js";
 
 const defaultWorker = fileURLToPath(new URL("./job-worker.js",import.meta.url));
 const validId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -228,6 +229,19 @@ export function jobActions(home, activeTurn, worker=defaultWorker) {
         } catch {result.status+=" · commit comparison unavailable";}
       }
       if (!request.evidence) result.status="This job predates workspace evidence";
+      if (request.evidence) {
+        result.launchFiles=request.evidence.files.map(({path,kind})=>({path,kind:kind || "local"}));
+        result.incomplete=!request.evidence.complete;
+      }
+      result.paths=[];
+      for (const name of result.changes.slice(0,128)) {
+        let availability="unavailable";
+        try {
+          const {stat}=await targetFile(request.workspace,name,{literalGitPath:true,allowMissingParents:true});
+          availability=!stat ? "deleted" : stat.nlink===1 ? "open" : "unavailable";
+        } catch { /* Leave unavailable paths as text. */ }
+        result.paths.push({name,availability});
+      }
       if (!input.compare || state.state!=="failed") return result;
       const jobs=await listWorkspaceJobs(home,request.workspace);
       const baseline=jobs.filter(job=>job.state==="succeeded" && job.updatedAt<=request.startedAt &&
@@ -247,6 +261,14 @@ export function jobActions(home, activeTurn, worker=defaultWorker) {
       const baselineOutput=previous.state.output || "(No output)";
       const preceding=diagnostics[0][mismatch] ?? baselineOutput.trimEnd().split(/\r?\n/).at(-1);
       return {...result,baselineOutput:(previous.state.truncated ? "[Earlier output omitted]\n" : "")+baselineOutput,
+        comparisonInfo:{
+          passed:{start:previous.request.startedAt,end:baseline.updatedAt,diagnostic:preceding},
+          failed:{start:request.startedAt,end:state.updatedAt,diagnostic:diagnostics[1][mismatch]},
+          changed:difference.changes,partial:logs.some(log=>log.omittedBytes || log.tailOnly) || !!previous.state.truncated || !!state.truncated,
+          sameCommand:previous.request.command===request.command && JSON.stringify(previous.request.args)===JSON.stringify(request.args) &&
+            previous.request.folder===request.folder,
+          sameCommit:baseline.commit===request.evidence?.head && !!baseline.commit
+        },
         comparison:["Last pass · "+baseline.updatedAt+" · "+baseline.id,describe(baseline,preceding),
         "", "Failed run · "+request.startedAt,describe(metadata(request,state),diagnostics[1][mismatch]),
         difference.changes.length && "Different workspace paths · "+difference.changes.join(", "),

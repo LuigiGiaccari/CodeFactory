@@ -35,13 +35,13 @@ module.exports = async function verifyPasteAndFilters(page) {
   assert.ok(await page.locator("#promptReplaceAll").isDisabled());
   assert.equal(await page.evaluate(()=>[...CSS.highlights.get("folded-current")][0].toString()),"Second excerpt");
   await page.locator("#promptFoldedEdit").click();
-  assert.equal(await page.locator("#pasteCount").innerText(),"2 of 8");
+  assert.equal(await page.locator("#pasteCount").innerText(),"Match 2 of 8");
   await editor.press("Control+f");
   assert.equal(await page.locator("#pasteQuery").inputValue(),"Second excerpt");
   await page.locator("#pasteNext").click();
-  assert.equal(await page.locator("#pasteCount").innerText(),"3 of 8");
+  assert.equal(await page.locator("#pasteCount").innerText(),"Match 3 of 8");
   await editor.press("Shift+F3");
-  assert.equal(await page.locator("#pasteCount").innerText(),"2 of 8");
+  assert.equal(await page.locator("#pasteCount").innerText(),"Match 2 of 8");
   await dialog.getByRole("button",{name:"Cancel"}).click();
   await query.fill("e");
   await page.locator("#promptReplacement").fill("ee");

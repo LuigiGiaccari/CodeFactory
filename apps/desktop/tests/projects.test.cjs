@@ -132,6 +132,10 @@ test("all words can span a reply, but Same row retains only a single rendered ta
     messages:[{role:"user",content:"Check 170 at Pier 3"},{role:"assistant",content}]});
   const find=async(query,sameRow)=>(await searchSessions(home,workspace,query,undefined,
     {replyBlocks:replySearchBlocks,wholeWord:true,allWords:true,sameRow})).groups;
+  const alternatives=await find('"170" OR "1700" OR "999"',true);
+  assert.deepEqual(alternatives[0].matches[0].snippet.rowKeys,["170","1700"]);
+  assert.equal(alternatives[0].matches[0].snippet.occurrences,2);
+  assert.deepEqual(await find('"17" OR "999"',true),[]);
   const [results]=await find("170 Pier 3",false);
   assert.equal(results.matches.length,2);
   assert.equal(results.matches.find(hit=>hit.index===1).snippet.splitRows,true);

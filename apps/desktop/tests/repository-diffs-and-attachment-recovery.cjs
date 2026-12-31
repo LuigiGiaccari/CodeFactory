@@ -406,8 +406,12 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.ok(await page.locator("#projectDiffPatch").evaluate(el=>el.scrollTop>0));
     await page.locator("#projectDiffPatch").press("Control+f");
     // Consecutive removed lines point to their own replacements in the raw patch.
-    await page.locator("#projectDiffQuery").fill("-Reading ");
-    assert.equal(await page.locator("#projectDiffDestination").textContent()," · next L3");
+    const side=page.locator("#projectDiffFindScope");
+    if(!await side.isVisible()) await page.locator("#diffFindOptions").click();
+    await side.selectOption("removed");
+    await page.locator("#projectDiffQuery").fill("Reading ");
+    assert.equal(await page.locator("#projectDiffDestination").textContent(),"Removed · line 2 · next L3");
+    await side.selectOption("all");
     await page.locator("#projectDiffQuery").fill("tide at the");
     await page.locator("#projectDiffMatchCount").filter({hasText:"1 of 2"}).waitFor();
     await page.locator("#projectDiffPatch").press("Alt+j");

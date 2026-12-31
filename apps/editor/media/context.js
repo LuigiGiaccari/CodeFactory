@@ -29,8 +29,17 @@ function mentionAttachmentLinks(by,post,draft) {
     dialog.dataset.id=id;
     by("mentionReadHeading").textContent=token;
     dialog.querySelector("pre").textContent="Loading snapshot…";
+    const nav=by("mentionPreviewNav"), controls=Array.from(by("mentionDecisions").querySelectorAll("select"));
+    const next=by("mentionPreviewPending"), at=controls.indexOf(select);
+    nav.hidden=at<0 || controls.length<2;
+    const jump=index=>controls[(index+controls.length)%controls.length].previousElementSibling.click();
+    by("mentionPreviewPrev").onclick=()=>jump(at-1);
+    by("mentionPreviewNext").onclick=()=>jump(at+1);
     function describe() {
-      status.textContent=select ? "Pending · "+(select.value || "undecided") : "Removed · excluded from this message";
+      const remaining=controls.slice(at+1).concat(controls.slice(0,at)).find(control=>!control.value);
+      next.disabled=!remaining;
+      next.onclick=()=>jump(controls.indexOf(remaining));
+      status.textContent=select ? (at+1)+" of "+controls.length+" · Pending · "+(select.value || "undecided") : "Removed · excluded from this message";
     }
     for (const action of ["Keep","Remove"]) {
       const button=by("mentionPreview"+action);
@@ -43,14 +52,46 @@ function mentionAttachmentLinks(by,post,draft) {
       };
     }
     describe();
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
     dialog.onclose=()=>origin.focus();
     post("attachmentPreview",select ? {id} : {id,removedChoice:true,draftKey:scope});
+  }
+  function occurrences(token) {
+    const value=field.value, offsets=[];
+    let i=0;
+    while ((i=value.indexOf(token,i))>=0) {
+      if ((!i || /\s/.test(value[i-1])) && !/[\w/\\.#-]/u.test(value[i+token.length] || "")) offsets.push(i);
+      i+=token.length;
+    }
+    return offsets;
+  }
+  function dangling() {
+    if (!group || pendingId) return [];
+    return group.ids.flatMap(id=>{
+      const row=group.saved.find(item=>item.id===id && !records.some(r=>r.token===item.token) &&
+        !group.plain?.has(item.token) && occurrences(item.token).length);
+      return row ? [row] : [];
+    });
   }
   let choicesSnapshot;
   function draw() {
     project=undefined;
     if (summary) {
+      const alerts=by("mentionDangling"), unmatched=dangling();
+      alerts.hidden=!unmatched.length;
+      alerts.replaceChildren(...unmatched.map(row=>{
+        const item=document.createElement("div"), restore=document.createElement("button"), plain=document.createElement("button");
+        restore.type=plain.type="button";
+        restore.textContent="Restore saved copy";
+        plain.textContent="Keep plain text";
+        restore.onclick=()=>restoreChoices(row.id);
+        plain.onclick=()=>{
+          (group.plain ??=new Set()).add(row.token);
+          draw();draft.refresh();
+        };
+        item.append(row.token+" was removed. ",restore,plain);
+        return item;
+      }));
       const strip=by("mentionIndependent");
       const independent=new Map(records.filter(item=>item.independent && item.at===null).map(row=>[row.id,row]));
       strip.hidden=!independent.size;
@@ -71,7 +112,27 @@ function mentionAttachmentLinks(by,post,draft) {
           field.focus();
         };
         insert.setAttribute("aria-label","Insert reference for "+row.token);
-        item.append(chips.length===1 ? "Kept independently · " : "Kept independently · "+row.token+" ",insert);
+        item.append("Kept independently · "+row.token+" ");
+        const offsets=occurrences(row.token);
+        if (!offsets.length) item.append(insert);
+        else {
+          const pick=document.createElement("select"), link=document.createElement("button");
+          if (offsets.length>1) {
+            pick.setAttribute("aria-label","Choose occurrence of "+row.token);
+            offsets.forEach((offset,i)=>pick.add(new Option("Occurrence "+(i+1)+" · character "+(offset+1),offset)));
+            item.append(pick);
+          }
+          link.type="button";
+          link.textContent="Link here";
+          link.setAttribute("aria-label","Link here · "+row.token);
+          link.onclick=()=>{
+            const offset=offsets.length>1 ? Number(pick.value) : offsets[0];
+            if (field.readOnly || field.disabled || !chips.some(chip=>chip.id===id) || !field.value.startsWith(row.token,offset)) return;
+            add(id,row.token,draft.offset(offset));
+            field.focus();field.setSelectionRange(offset,offset+row.token.length);
+          };
+          item.append(link);
+        }
         return item;
       }));
       summary.hidden=!group || !!pendingId;
@@ -106,6 +167,12 @@ function mentionAttachmentLinks(by,post,draft) {
       restore.hidden=true;
       const missing=new Map(records.filter(row=>!row.independent && row.at===null && !records.some(s=>s.id===row.id && s.at!==null)).map(row=>[row.id,row]));
       const multiple=missing.size>1;
+      const linked=chips.filter(item=>!missing.has(item.id));
+      const retained=by("mentionRetained");
+      retained.hidden=!linked.length || !missing.size;
+      retained.textContent="Already linked · "+linked.map(item=>item.label).join(", ");
+      for (const [id,label] of [["keepMentions","Keep all"],["removeMentions","Remove all"]])
+        by(id).textContent=linked.length ? label+" "+missing.size+" pending" : label;
       const undoStage=by("mentionRestoreChoices"), nextChoice=by("mentionNextChoice");
       if (!multiple || choicesSnapshot?.scope!==scope || choicesSnapshot?.key!==JSON.stringify([...missing.keys()])) choicesSnapshot=undefined;
       undoStage.hidden=!choicesSnapshot;
@@ -137,7 +204,7 @@ function mentionAttachmentLinks(by,post,draft) {
           }
           by("mentionProjection").textContent=pending ? pending+(pending===1 ? " decision left" : " decisions left")+
             (Number.isFinite(confirmed) ? " · ≈"+confirmed.toLocaleString()+" confirmed · "+confirmed.toLocaleString()+"–"+total.toLocaleString()+" possible tokens" : "") : remaining.length ?
-            "After applying · "+remaining.map(item=>item.label).join(", ")+(Number.isFinite(total) ? " · ≈"+total.toLocaleString()+" tokens" : "") :
+            "After applying · "+remaining.map(item=>item.label).join(", ")+(Number.isFinite(total) ? " · ≈"+total.toLocaleString()+" tokens at current formatting. File headings and numbering are recalculated after removal." : "") :
             "After applying · no files · 0 tokens";
         };
         function chooseMany(value,onlyEmpty=false) {
@@ -255,7 +322,7 @@ function mentionAttachmentLinks(by,post,draft) {
     const next=draft.text(), edit=selection;
     selection=undefined;
     if (next===previous) return;
-    if (!records.length) {previous=next;return;}
+    if (!records.length && !group) {previous=next;return;}
     // Constrain the common prefix and suffix to the native edit range. An
     // identical, manually typed @path elsewhere in the draft never takes over.
     let first=0, suffix=0;
@@ -293,7 +360,7 @@ function mentionAttachmentLinks(by,post,draft) {
     if (lost.length) undoEdit={text:previous,lost};
     previous=next;
     if (changed) save();
-    else if (unresolved()) draw();
+    else if (unresolved() || group || records.some(row=>row.independent)) draw();
   }
   function add(id,token,at) {
     sync();
@@ -457,7 +524,7 @@ function mentionAttachmentLinks(by,post,draft) {
   },true);
   return {sync,load,remember,add,attached,sendAction,
     trackMention(id,prefix) {mentionUndo={id,prefix,after:draft.text()};},
-    blocked:()=>!!pendingId || !!unresolved(),
+    blocked:()=>!!pendingId || !!unresolved() || dangling().length>0,
     attachmentIds:()=>[...new Set(records.map(record=>record.id))],
     offsets:()=>new Map(records.map(item=>[item,item.at])),
     afterMention(offset) {

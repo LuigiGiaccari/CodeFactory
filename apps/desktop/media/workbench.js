@@ -552,6 +552,7 @@ function attachmentSavings(by) {
   toggle.onclick=()=>{
     excerpt.hidden=!excerpt.hidden;
     toggle.setAttribute("aria-expanded",String(!excerpt.hidden));
+    start.oninput?.();
   };
   panel.ontoggle=()=>{
     box.classList.toggle("trimming",panel.open);
@@ -619,18 +620,46 @@ function attachmentSavings(by) {
     start.value=start.min=end.min=first;
     end.value=end.max=start.max=last;
     const full=tokens(text), keep=by("keepAttachmentRange"), tray=by("keptAttachmentRanges");
-    let keptRanges=[];
+    let keptRanges=[], editing;
+    const cancel=by("cancelRangeAdjustment"), jumps=by("excerptJumps"), legend=by("rangeLegend");
+    cancel.hidden=jumps.hidden=legend.hidden=true;
+    keep.textContent="Keep range";
+    function finishEdit(updated) {
+      const {ranges,previous}=editing;
+      editing=undefined;
+      keep.textContent="Keep range";
+      cancel.hidden=true;
+      [start.value,end.value]=previous;
+      displayKept(updated || ranges);
+      start.oninput();
+      start.focus();
+    }
+    cancel.onclick=()=>finishEdit();
     function displayKept(ranges) {
       keptRanges=ranges;
       tray.hidden=!ranges.length;
       tray.replaceChildren(...ranges.map(([a,b],i)=>{
-        const remove=document.createElement("button");
-        remove.type="button";
-        remove.className="side-small";
-        remove.textContent=a+"–"+b+" ×";
-        remove.title="Stop keeping lines "+a+"–"+b;
-        remove.onclick=()=>{displayKept(ranges.filter((_,n)=>n!==i));start.oninput();};
-        return remove;
+        const remove=document.createElement("button"), edit=document.createElement("button"), group=document.createElement("span");
+        const label=a+"–"+b;
+        remove.type=edit.type="button";
+        remove.className=edit.className="side-small";
+        edit.textContent="Edit "+label;
+        remove.textContent="×";
+        remove.setAttribute("aria-label",remove.title="Remove lines "+label);
+        const others=()=>ranges.filter((_,n)=>n!==i);
+        edit.disabled=remove.disabled=!!editing;
+        remove.onclick=()=>{displayKept(others());start.oninput();};
+        edit.onclick=()=>{
+          editing={ranges,previous:[start.value,end.value]};
+          displayKept(others());
+          start.value=a;end.value=b;
+          keep.textContent="Update range";
+          cancel.hidden=false;
+          start.oninput();
+          start.focus();
+        };
+        group.append(edit,remove);
+        return group;
       }));
     }
     const id=by("pendingAttachments").value;
@@ -646,7 +675,7 @@ function attachmentSavings(by) {
     remember=()=>{
       const closed=!by("attachmentsDialog").open;
       if (closed && !keptRanges.length && start.valueAsNumber===first && end.valueAsNumber===last) return remembered.delete(id);
-      remembered.set(id,{ranges:keptRanges,start:start.value,end:end.value,combine:combine.checked,open:panel.open,
+      remembered.set(id,{ranges:editing?.ranges || keptRanges,start:editing?.previous[0] ?? start.value,end:editing?.previous[1] ?? end.value,combine:combine.checked,open:panel.open,
         closed,query:query.value,context:padding.value});
     };
     by("resumeTrim").onclick=()=>{
@@ -661,6 +690,7 @@ function attachmentSavings(by) {
     };
     by("resetTrim").onclick=()=>{
       remembered.delete(id);
+      if (editing) finishEdit();
       pending.hidden=true;
       start.value=first;
       end.value=last;
@@ -671,6 +701,7 @@ function attachmentSavings(by) {
       start.focus();
     };
     keep.onclick=()=>{
+      if (editing) return finishEdit(JSON.parse(panel.dataset.ranges));
       displayKept(JSON.parse(panel.dataset.ranges));
       start.oninput();
       (by("attachmentFind").hidden ? start : by("attachmentQuery")).select();
@@ -680,7 +711,8 @@ function attachmentSavings(by) {
       toggle.disabled=apply.disabled=keep.disabled=true;
       apply.textContent="Apply selected lines";
       repair.hidden=jump.hidden=offer.hidden=true;
-      box.style.removeProperty("--kept-lines");
+      box.style.removeProperty("--range-tints");
+      jumps.hidden=legend.hidden=true;
       excerpt.hidden=true;
       if (!Number.isInteger(a) || !Number.isInteger(b) || a<first || b>last || a>b) {
         output.textContent="Choose a range within lines "+first+"–"+last+".";
@@ -720,7 +752,7 @@ function attachmentSavings(by) {
       const kept=combine.checked ? tokens(excerpt.textContent) : parts.reduce((sum,part)=>sum+tokens(part),0);
       panel.dataset.saved=String(full-kept);
       output.textContent="Text ≈ "+kept.toLocaleString()+" tokens · save ≈ "+(full-kept).toLocaleString()+" tokens"+
-        (combine.checked ? " · 1 slot · text snapshot" : ranges.length>1 ? " · "+ranges.length+" slots" : "");
+        (combine.checked ? " · 1 slot · text snapshot · File formatting added on attach" : ranges.length>1 ? " · "+ranges.length+" slots" : "");
       if (location?.excerptParts)
         output.textContent+=" · Source lines "+spans.map(part=>part.source.join("–")).join(", ");
       if (parts[0]===text || excerpt.textContent===text) return;
@@ -738,8 +770,33 @@ function attachmentSavings(by) {
       apply.textContent=combine.checked ? "Apply combined excerpt" : "Apply selected lines";
       keep.disabled=ranges.length===8 || JSON.stringify(keptRanges)===panel.dataset.ranges;
       apply.disabled=false;
-      box.style.setProperty("--first-kept",a-first);
-      box.style.setProperty("--kept-lines",b-a+1);
+      if (editing) {keep.disabled=false;apply.disabled=true;}
+      const stops=[...new Set([a,b+1,...keptRanges.flatMap(([l,h])=>[l,h+1])])].sort((x,y)=>x-y);
+      const tints=[];
+      for (let i=0;i<stops.length-1;i++) {
+        const lo=stops[i], active=lo>=a && lo<=b, kept=keptRanges.some(([l,h])=>l<=lo && lo<=h);
+        if (!active && !kept) continue;
+        const color=active ? (kept ? "--range-both" : "--range-active") : "--range-kept";
+        tints.push("linear-gradient(var("+color+") 0 0) 0 "+(lo-first)+"lh/100% "+(stops[i+1]-lo)+"lh no-repeat");
+      }
+      box.style.setProperty("--range-tints",tints.join(","));
+      legend.hidden=!keptRanges.length;
+      jumps.hidden=excerpt.hidden || spans.length<2;
+      if (!jumps.hidden) {
+        const reveal=index=>{
+          const offset=parts.slice(0,index).reduce((n,part)=>n+2+(part.match(/\r\n?|\n/g) || []).length,0);
+          excerpt.scrollTop=offset*Number.parseFloat(getComputedStyle(excerpt).lineHeight);
+          box.scrollTop=(spans[index].lo-first)*Number.parseFloat(getComputedStyle(pre).lineHeight);
+        };
+        jumps.replaceChildren(...spans.map(({source},i)=>{
+          const button=document.createElement("button");
+          button.type="button";
+          button.textContent="View "+source.join("–");
+          button.onclick=()=>reveal(i);
+          return button;
+        }));
+        reveal(Math.max(0,spans.findIndex(({lo,hi})=>a<=hi && b>=lo)));
+      }
       const height=Number.parseFloat(getComputedStyle(pre).lineHeight);
       if (height && ((a-first)*height<box.scrollTop || (a-first+1)*height>box.scrollTop+box.clientHeight))
         box.scrollTop=Math.max(0,(a-first-1)*height);
@@ -788,7 +845,7 @@ function createAttachmentChips(by, post, review) {
     const options=Array.from(picker.options);
     for (let step=1;step<options.length;step++) {
       const {value}=options[(picker.selectedIndex+step)%options.length];
-      if (chipFor(value)?.dataset.sourceWarning) {
+      if (chipFor(value)?.dataset.sourceWarning && chipFor(value).dataset.sourceKey!==chipFor(picker.value)?.dataset.sourceKey) {
         if (advancing) continueComparison={id:value,compare:!by("attachmentOnDisk").hidden};
         return value;
       }
@@ -845,9 +902,12 @@ function createAttachmentChips(by, post, review) {
     const changed=list.querySelectorAll('[data-source-warning="changed"]');
     const unavailable=list.querySelectorAll('[data-source-warning="unavailable"]');
     const first=changed[0] || unavailable[0];
+    const sources=new Set([...unavailable].map(chip=>chip.dataset.sourceKey)).size;
     const message=[
       changed.length && (changed.length===1 ? "1 attachment changed" : changed.length+" attachments changed"),
-      unavailable.length && (unavailable.length===1 ? "1 source unavailable" : unavailable.length+" sources unavailable")
+      unavailable.length && (sources<unavailable.length ?
+        (sources===1 ? "1 file" : sources+" files")+" unavailable · "+unavailable.length+" excerpts" :
+        unavailable.length===1 ? "1 source unavailable" : unavailable.length+" sources unavailable")
     ].filter(Boolean).join(" · ");
     const count=by("attachmentWarningCount");
     if (count.textContent!==message) count.textContent=message;
@@ -1080,19 +1140,37 @@ function createAttachmentChips(by, post, review) {
       return;
     }
     if (result?.group) {
-      const status=by("attachmentSourceStatus"), {rows,token}=result.group;
-      const related=document.createElement("button");
-      related.type="button";
-      related.className="side-small";
-      related.textContent=(candidate?"Relink ":"Follow ")+rows.filter(row=>row.to).length+" exact matches";
-      related.onclick=()=>{
-        related.disabled=true;
-        post("resolveAttachmentSource",{id:result.id,request:result.request,revision:result.revision,group:token,
-          ...(candidate && {locate:candidate,keepBoth:result.duplicate})});
-      };
-      if (rows.some(row=>row.related)) status.append(" · Matched a repeated value using its companion on the same line.");
-      status.append(" · "+rows.map(({from,end,to})=>from+"–"+end+
-        (to ? candidate?" exact":" → "+to+"–"+(to+end-from) : " needs review")).join(", ")+" ",related);
+      const status=by("attachmentSourceStatus"), {paired,choices}=result.group;
+      if (paired) status.append(" · Keep excerpts from the same line together.");
+      else if (choices.length>1) status.append(" · Choose a destination from the matching lines.");
+      for (const {kind,rows,token} of choices) {
+        const card=document.createElement("span"), related=document.createElement("button");
+        card.className="source-destinations";
+        related.type="button";
+        related.className="side-small";
+        related.textContent=kind==="Keep" ? "Keep originals" : kind==="Update" ?
+          "Update "+rows.length+(rows.length===1?" excerpt":" excerpts")+" at line "+rows[0].to :
+          kind+" "+rows.length+" exact matches";
+        related.onclick=()=>{
+          related.disabled=true;
+          post("resolveAttachmentSource",{id:result.id,request:result.request,revision:result.revision,group:token,
+            ...(candidate && {locate:candidate,keepBoth:result.duplicate})});
+        };
+        if (rows.some(row=>row.related)) card.append("Matched a repeated value using its companion on the same line.");
+        for (const {from,to,end,start,stop,preview} of rows) {
+          const code=document.createElement("code");
+          code.append(from+" → "+to+(end>from?"–"+(to+end-from):"")+"  ");
+          if (preview) {
+            const {text,offset}=preview, mark=document.createElement("mark");
+            const low=start-offset,high=end===from && stop!==undefined ? stop-offset : text.length;
+            mark.textContent=text.slice(low,high);
+            code.append(offset?"…":"",text.slice(0,low),mark,text.slice(high),text.length===4096?"…":"");
+          }
+          card.append(code);
+        }
+        card.append(related);
+        status.append(card);
+      }
     }
     if (!changed) return;
     if (refresh || candidate) showComparison(true);
@@ -1120,7 +1198,7 @@ function createAttachmentChips(by, post, review) {
           path:candidate||selected.path,line:Math.max(1,selected.startLine-3),endLine:selected.endLine+3}}));
       };
       status.append(" · Compared lines "+selected.startLine+"–"+selected.endLine+" ",context);
-      if (!candidate && !selected.excerptParts && selected.path) {
+      if (!candidate && !result.group?.paired && !selected.excerptParts && selected.path) {
         const version=findVersion;
         document.dispatchEvent(new CustomEvent("verify-attachment-line",{detail:{path:selected.path,
           repository:selected.repository,line:selected.startLine,startColumn:selected.startColumn,endColumn:selected.endColumn,
@@ -1249,6 +1327,7 @@ function createAttachmentChips(by, post, review) {
     for (const {target} of entries) fitChip(target);
   });
   function labelChip(chip,item,diff) {
+    chip.dataset.sourceKey=item.sourceKey || item.id;
     const missing = item.kind==="missing";
     const open=chip.querySelector(".attachment-open"), remove=chip.querySelector(".attachment-remove");
     open.setAttribute("aria-label",missing ? "Reattach "+item.name : "Preview "+item.label);
@@ -1269,6 +1348,17 @@ function createAttachmentChips(by, post, review) {
       details.textContent=diff.label.slice(diff.filename.length);
       name.replaceChildren(file,details);
       open.dataset.path=diff.path;
+      return;
+    }
+    delete open.dataset.snapshot;
+    if (item.snapshotRanges?.length) {
+      const summary=item.snapshotRanges.length+" ranges · snapshot";
+      name.textContent=item.name.replace(/ · excerpts$/,"")+" · "+summary;
+      const info=name.textContent+" · "+item.snapshotRanges.map(pair=>pair.join("–")).join(", ")+" · Disk edits are not followed";
+      open.dataset.hint=info;
+      open.dataset.snapshot="";
+      open.setAttribute("aria-label","Preview "+info);
+      describeAttachment(open,info);
       return;
     }
     const displayName=item.excerpt?.name || item.name;
@@ -1293,7 +1383,10 @@ function createAttachmentChips(by, post, review) {
     if (item.kind==="selection") {
       const columns=item.columns ? " · cols "+item.columns.first+"–"+(item.columns.last??"end") : "";
       chip.querySelector(".attachment-range").textContent=item.label.slice(item.name.length)+columns;
-      open.dataset.hint+=columns;
+      if (columns && item.excerptLabel) name.textContent=item.excerptLabel;
+      const label=columns && item.excerptLabel ? " · "+item.excerptLabel : "";
+      open.dataset.hint+=columns+label;
+      open.setAttribute("aria-label","Preview "+item.label+columns+label);
       if (columns && !chip.dataset.sourceWarning) describeAttachment(open,(path || item.name)+columns);
     }
   }
@@ -1335,7 +1428,7 @@ function createAttachmentChips(by, post, review) {
     savings.prune(items);
     const annotations=items.filter(item=>item.annotationComment), reviewAnnotations=by("reviewAnnotations"), group=by("annotationBatch");
     if (group.open) group.close();
-    reviewAnnotations.hidden=annotations.length<2;
+    reviewAnnotations.hidden=!annotations.length;
     reviewAnnotations.textContent="Review "+annotations.length+" image comments";
     reviewAnnotations.onclick=()=>{
       const choices=by("annotationChoices"), convert=by("convertAnnotations");
@@ -1348,6 +1441,20 @@ function createAttachmentChips(by, post, review) {
         note.textContent=item.name+" · "+item.annotationComment;
         label.append(box,note);
         choices.append(label);
+        const detail={id:item.id};
+        document.dispatchEvent(new CustomEvent("capture-draft",{detail}));
+        if (detail.draft) {
+          const {comment,name}=detail.draft, field=document.createElement("select");
+          field.setAttribute("aria-label","Comment to use for "+item.name);
+          field.add(new Option("Original · "+item.annotationComment,"original"));
+          field.add(new Option("Paused edit · "+comment,"draft"));
+          field.options[1].disabled=!comment.trim();
+          const block=document.createElement("div");
+          block.append("Paused edit · "+comment,field);
+          choices.append(block);
+          box.onchange=()=>{field.disabled=!box.checked;};
+          box.pendingComment=()=>field.value==="draft"?{id:item.id,comment,name}:undefined;
+        }
       }
       const selected=()=>Array.from(choices.querySelectorAll("input:checked"),box=>box.value);
       choices.onchange=()=>{
@@ -1359,7 +1466,8 @@ function createAttachmentChips(by, post, review) {
       choices.onchange();
       convert.onclick=()=>{
         group.close();
-        post("keepAnnotationText",{draftKey,ids:selected()});
+        const edits=[...choices.querySelectorAll("input:checked")].map(box=>box.pendingComment?.()).filter(Boolean);
+        post("keepAnnotationText",{draftKey,ids:selected(),edits});
       };
       by("cancelAnnotationBatch").onclick=()=>group.close();
       group.showModal();
@@ -1407,7 +1515,7 @@ function createAttachmentChips(by, post, review) {
     summary.textContent="Earlier updates ("+(undoHistory.length-1)+")";
     history.append(summary);
     for (const item of items) {
-      chipFor(item.id).toggleAttribute("data-updated",!!item.updated);
+      chipFor(item.id).toggleAttribute("data-updated",!!(item.updated || item.groupUpdated));
     }
     for (const item of undoHistory) {
       const undo=document.createElement("button"), dismiss=document.createElement("button");
@@ -1761,7 +1869,10 @@ function setupScheduleLayout(by) {
   const guidance = body.querySelector(".schedule-guidance");
   guidance.append(dialog.querySelector(":scope > p"));
   body.append(by("scheduleRecurrence"),by("scheduleTimeScope").parentElement,by("schedulePreview"),guidance,by("scheduleAttachmentNote"));
-  actions.prepend(by("discardScheduleDraft"),by("cancelScheduleEdit"));
+  const filesKept=document.createElement("small");
+  filesKept.id="scheduleFilesKept";
+  filesKept.hidden=true;
+  actions.prepend(filesKept,by("discardScheduleDraft"),by("cancelScheduleEdit"));
   actions.append(by("saveSchedule"));
   existing.append(guidance.cloneNode(true),by("cancelSchedule"),by("editSchedule"));
   form.replaceChildren(body,actions);
@@ -2223,7 +2334,10 @@ function setupPermissionLayout(by) {
   receipt.id="reportSavedLink";inspect.id="reportHiddenSelection";
   receipt.onclick=()=>by("openLocalReport").click();
   reportFooter.prepend(inspect,receipt);
-  reportFooter.append(by("saveLocalReport"));
+  const nextSave=document.createElement("span");
+  nextSave.id="reportNextSave";
+  nextSave.setAttribute("role","status");
+  reportFooter.append(nextSave,by("saveLocalReport"));
   const usageDialog = by("insightsDialog");
   const estimate = by("insightContext"), nextRequest = by("nextRequestOverview");
   estimate.previousElementSibling.remove();

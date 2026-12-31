@@ -8,6 +8,11 @@ module.exports = async function searchNavigationPalette(page,workspace) {
     await page.keyboard.press("Control+Shift+p");
     await commands.fill(query);
   }
+  for (const [query,id] of [["open project","workspaceJump"],["open drafts","draftsToggle"],["open settings","settingsToggle"]]) {
+    await findAction(query);
+    assert.equal(await commands.getAttribute("aria-activedescendant"),"command-"+id,query);
+    await commands.press("Escape");
+  }
   for (const [query,target] of [["theme","#theme input:checked"],["placement","#filesPlacement input:checked"],
     ["browser placement","#browserPlacement input:checked"],["memory file",'[data-settings-file="user"]']]) {
     await findAction(query);

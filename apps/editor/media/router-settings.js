@@ -50,6 +50,18 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     const details=by("routerReviewDetails"),review=by("routerReviewOrders");
     details.replaceChildren();
     for (const [key,label,group] of [["conversation","Conversation",selected],["subagents","Subagents",selected?.subagents]]) {
+      if(group && !orders[key].length && drafts[key]?.length) {
+        const retained=document.createElement("p"), back=document.createElement("button");
+        retained.textContent=label+" · retained custom draft ("+drafts[key].length+"). Automatic is active. Saving all orders or closing these settings discards this draft. ";
+        back.type="button";
+        back.textContent="Review "+label.toLowerCase()+" draft";
+        back.onclick=()=>{
+          by("routerReviewPane").close();
+          target.value=key;target.onchange();mode.value="custom";mode.onchange();
+        };
+        retained.append(back);
+        details.append(retained);
+      }
       if (!group || !changed(orders[key],group.priority)) continue;
       const before=group.priority.length ? group.priority : group.defaultOrder;
       const after=orders[key].length ? orders[key] : group.defaultOrder;
@@ -114,6 +126,16 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
         const rate=id=>id ? modelDetails(id).cost : "None";
         prices.textContent="First choice cost · "+rate(before[0])+" → "+rate(after[0]);
         details.append(prices);
+        const capacity=document.createElement("p");
+        const old=catalog.get(before[0]), next=catalog.get(after[0]);
+        const fmt=n=>Number.isFinite(n) ? n.toLocaleString() : "unknown";
+        const change=field=>fmt(old?.[field])+" → "+fmt(next?.[field])+
+          (next?.[field]<old?.[field] ? " (smaller)" : "");
+        const larger=after.slice(1).find(id=>catalog.get(id)?.inputCapacity>next?.inputCapacity);
+        capacity.textContent="Usable input "+change("inputCapacity")+" · reply limit "+change("maxOutputTokens")+
+          (larger ? " · First larger input fallback: "+displayName(larger)+" ("+fmt(catalog.get(larger).inputCapacity)+")" :
+            " · No verified larger input fallback");
+        details.append(capacity);
       }
       details.append(edit,final);
       if(!counts.some(Boolean)) {
@@ -318,6 +340,26 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
         (saved!==last.index?" in draft · "+(saved<0?"New":"Saved #"+(saved+1)):"");
     }
     if(desktop) {
+      by("routerRestoreList")?.remove?.();
+      const stack=removals[target.value]?.filter(entry=>!order.includes(entry.id)) || [];
+      if(stack.length && priority.length) {
+        const group=document.createElement("details"), title=document.createElement("summary");
+        group.id="routerRestoreList";
+        title.textContent="Restore a removed model · "+stack.length;
+        group.append(title);
+        for(const entry of stack) {
+          const preview=restoreOrder(entry);
+          const row=document.createElement("div"), button=document.createElement("button");
+          button.type="button";
+          button.textContent="Restore "+displayName(entry.id)+" at #"+(preview.indexOf(entry.id)+1);
+          button.onclick=()=>restoreEntry(entry);
+          row.append(button," "+preview.map(displayName).join(" → "));
+          group.append(row);
+        }
+        undo.after(group);
+      }
+    }
+    if(desktop) {
       by("routerHeading").textContent="Router settings · "+(editingSubagents()?"Subagents":"Conversation")+" · "+preset.value;
       const key=target.value, draft=drafts[key], notice=by("routerRetained");
       notice.hidden=!!priority.length || !draft?.length;
@@ -342,7 +384,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     const name = displayName(id);
     if (action === remove) {
       const stack=removals[target.value] ??= [];
-      stack.push({id,index,automatic:!orders[target.value].length});
+      stack.push({id,index,neighbors:[...order],automatic:!orders[target.value].length});
       if (stack.length>10) stack.shift();
       selectedModel = order[Math.min(index, order.length - 1)];
       status.textContent = "Removed " + name + " from the preferred list.";
@@ -363,17 +405,25 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
   up.onclick = () => reorder(up,-1);
   down.onclick = () => reorder(down,1);
   remove.onclick = () => reorder(remove);
-  by("routerUndoRemove").onclick=()=>{
-    const key=target.value, last=removals[key]?.at(-1), order=[...visibleOrder()];
-    if (pending || running || !last || order.includes(last.id)) return;
-    const index=Math.min(last.index,order.length);
-    order.splice(index,0,last.id);
-    orders[key]=last.automatic && !changed(order,modelGroup().defaultOrder) ? [] : order;
-    selectedModel=last.id;
-    removals[key].pop();
+  function restoreOrder(entry) {
+    const order=[...visibleOrder()];
+    const next=entry.neighbors.slice(entry.index).find(id=>order.includes(id));
+    const prior=entry.neighbors.slice(0,entry.index).reverse().find(id=>order.includes(id));
+    const index=next ? order.indexOf(next) : prior ? order.indexOf(prior)+1 : Math.min(entry.index,order.length);
+    order.splice(index,0,entry.id);
+    return order;
+  }
+  function restoreEntry(entry) {
+    const key=target.value;
+    if(pending || running || !entry || visibleOrder().includes(entry.id)) return;
+    const order=restoreOrder(entry);
+    orders[key]=entry.automatic && !changed(order,modelGroup().defaultOrder) ? [] : order;
+    selectedModel=entry.id;
+    removals[key]=removals[key].filter(item=>item!==entry);
     render(true);
-    status.textContent="Restored "+displayName(last.id)+" at number "+(index+1)+".";
-  };
+    status.textContent="Restored "+displayName(entry.id)+" at number "+(order.indexOf(entry.id)+1)+".";
+  }
+  by("routerUndoRemove").onclick=()=>restoreEntry(removals[target.value]?.at(-1));
   by("routerAdd").onclick = () => {
     if (pending || !selected || !modelGroup().pool.includes(candidate.value) || visibleOrder().includes(candidate.value)) return;
     resets.delete(target.value);

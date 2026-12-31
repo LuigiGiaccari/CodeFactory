@@ -59,3 +59,21 @@ test("an occurrence uses the effective message for that run and keeps numeric ti
   assert.equal(matches("Inspect pumps","bay 1"),false);
   assert.equal(matches("Inspect pumps","bay 10 pumps"),true);
 });
+
+test("schedule filters keep second boundaries, natural ranges and both halves of an ambiguous clock",()=>{
+  const {timeRange,inWindow}=require("../media/workspace-schedules.js");
+  const {clocks,phrase}=readScheduleClocks("pier 9:00 to 10:00 pm");
+  assert.equal(phrase,"pier");
+  assert.deepEqual(timeRange(clocks),{lo:21*3600,hi:22*3600+59,other:9*3600});
+  assert.equal(timeRange(clocks,true).lo,9*3600);
+  const {lo,hi}=timeRange(readScheduleClocks("11:59:55 pm–00:00:04").clocks);
+  assert.deepEqual([lo,hi],[86395,4]);
+  assert.deepEqual([86394,86395,0,4,5].map(t=>inWindow(t,lo,hi)),[false,true,true,true,false]);
+});
+
+test("draft matches in inline examples and fenced blocks can be protected without moving prose offsets",()=>{
+  const {outsidePromptCode}=require("../media/transcript-find.js");
+  const source="gate `gate_07` ``a `gate` b``\n~~~text\ngate\n~~~\ngate 2\n```js\ngate";
+  const hits=[...source.matchAll(/gate/g)].map(m=>({start:m.index}));
+  assert.deepEqual(outsidePromptCode(source,hits,4),[hits[0],hits[4]]);
+});

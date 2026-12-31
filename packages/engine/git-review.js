@@ -336,6 +336,9 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
         if (preview || reviewedHunks || hunkSelection) file.stamp=fingerprint([patchSalt,file.id,digest]);
       }
       const pieces=validText(diff) ? diff.match(/^@@ .*?(?=^@@ |(?![\s\S]))/gms) ?? [] : [];
+      if (preview) file.hunkSummary=pieces.slice(0,64).map(piece=>({
+        start:Number(/^@@ -(\d+)/.exec(piece)?.[1]),key:partKey(file,piece)
+      }));
       const saved=completed?.[file.id];
       const version=(saved || onReviewed) && fingerprint([file.id,diff]);
       const done=saved?.version===version ? saved?.indexes : undefined;

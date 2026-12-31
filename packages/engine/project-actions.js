@@ -4,24 +4,45 @@ import { commandProposal } from "./command.js";
 import { readText } from "./text-file.js";
 import { relativeJobFolder } from "./job-store.js";
 
-export async function workspaceCheckSources(workspace) {
+export async function workspaceCheckSources(workspace,{preview=false,guide="",line}={}) {
   const root=await fs.realpath(workspace);
-  const excerpts=[];
-  for (const name of [".codefactory/actions.json","package.json","README.md","CONTRIBUTING.md","Makefile","pyproject.toml"]) {
+  const documents=new Set([".codefactory/actions.json","package.json","README.md","CONTRIBUTING.md","Makefile","pyproject.toml"]);
+  if(guide) {
+    if(typeof guide!=="string" || (!documents.has(guide) && !/\.(?:md|txt|rst|markdown)$/i.test(guide)))
+      throw Error("Choose a Markdown, text or reStructuredText file inside the workspace.");
+    documents.add(guide);
+  }
+  const sources=[], matches=[];
+  for(const name of documents) {
+    const source={name,count:0};
+    sources.push(source);
     let lines;
     try {
       const {file,stat}=await targetFile(root,name);
-      if (!stat || stat.nlink!==1) continue;
+      if(!stat || stat.nlink!==1) {source.status="Missing or unavailable";continue;}
       lines=(await readText(file,stat,{},undefined,256*1024)).split(/\r?\n/);
-    } catch {continue;}
-    for (const [index,line] of lines.entries()) {
-      if (!/\b(?:(?:npm|bun|pnpm|yarn) (?:run )?test|(?:cargo|go|dotnet|make|mvnw?|gradlew?) test|pytest|ctest|node --test|check-pr\.py)\b|^\s*"test"\s*:/i.test(line)) continue;
-      if (line.length>500 || excerpts.some(item=>item.name===name && item.text===line)) continue;
-      excerpts.push({kind:"selection",name,startLine:index+1,endLine:index+1,text:line});
-      if (excerpts.length===8) return excerpts;
+    } catch {source.status="Unchecked · missing, protected or over 256 KiB";continue;}
+    const group=[], seen=new Set();
+    if(guide===name && line) {
+      if(!Number.isSafeInteger(line) || !lines[line-1]?.trim() || lines[line-1].length>500)
+        throw Error("Choose an existing, non-empty line up to 500 characters.");
+      group.push({kind:"selection",name,startLine:line,endLine:line,text:lines[line-1]});
+      seen.add(lines[line-1]);
     }
+    for(const [index,text] of lines.entries()) {
+      if(!/\b(?:(?:npm|bun|pnpm|yarn) (?:run )?test|(?:cargo|go|dotnet|make|mvnw?|gradlew?) test|pytest|ctest|node --test|check-pr\.py)\b|^\s*"test"\s*:/i.test(text)) continue;
+      if(seen.has(text)) continue;
+      if(text.length>500 || group.length===64) {source.status="Partial · up to 64 matches of 500 characters";continue;}
+      seen.add(text);
+      group.push({kind:"selection",name,startLine:index+1,endLine:index+1,text});
+    }
+    source.count=group.length;
+    if(name===guide) matches.unshift(group);
+    else matches.push(group);
   }
-  return excerpts;
+  const excerpts=[];
+  for(let i=0;i<64;i++) for(const group of matches) if(group[i]) excerpts.push(group[i]);
+  return preview ? {excerpts,sources} : excerpts.slice(0,8);
 }
 
 export async function projectActions({workspace}) {

@@ -196,7 +196,7 @@ function createDesktopTranscript(chat, openRestart) {
     let chosen=selectedColumns();
     const copyFields=indices=>write(indices.map(i=>
       (headers[i].textContent || "Column "+(i+1))+": "+(rows[position].cells[i]?.textContent || "")).join("\n"));
-    const record=action("Copy all "+headers.length,()=>copyFields(headers.map(h=>h.cellIndex)));
+    const record=action("Copy all "+headers.length+" fields",()=>copyFields(headers.map(h=>h.cellIndex)));
     record.title="Copy full record ("+headers.length+" fields)";
     record.setAttribute("aria-label",record.title);
     const part=action("",()=>copyFields(chosen));
@@ -235,7 +235,7 @@ function createDesktopTranscript(chat, openRestart) {
       const number=row=>Number(row.dataset.sourceRow ?? row.sectionRowIndex)+1;
       const lines=["Field\tPinned row "+number(pinned)+"\tCurrent row "+number(current)];
       for (const header of headers) {
-        if (!all && selectedOnly.getAttribute("aria-pressed")==="true" && !chosen.includes(header.cellIndex)) continue;
+        if (!all && !chosen.includes(header.cellIndex)) continue;
         const before=pinned.cells[header.cellIndex]?.textContent || "", after=current.cells[header.cellIndex]?.textContent || "";
         if (before!==after) lines.push([header.textContent,before,after].map(value=>value.replace(/\s+/g," ")).join("\t"));
       }
@@ -259,7 +259,7 @@ function createDesktopTranscript(chat, openRestart) {
     close.classList.add("record-close");
     const fieldCopy=clipboardFeedback();
     fieldCopy.feedback.classList.add("record-field-status");
-    nav.append(previous,heading,next,source,pin,part,record,close,scope,picked,allFields,differences,fullDiff,selectedOnly,feedback,fieldCopy.feedback,sourceHint);
+    nav.append(previous,heading,next,source,pin,record,close,scope,picked,allFields,part,differences,fullDiff,selectedOnly,feedback,fieldCopy.feedback,sourceHint);
     heading.setAttribute("role","status");
     const cue=element("span","table-match-cue");
     nav.append(cue);
@@ -297,11 +297,14 @@ function createDesktopTranscript(chat, openRestart) {
       pin.setAttribute("aria-label",pin.title);
       pin.setAttribute("aria-pressed",String(!!pinned));
       allFields.hidden=!compare;
-      const visibleChanges=selectedOnly.getAttribute("aria-pressed")==="true"
-        ? different.filter(header=>chosen.includes(header.cellIndex)) : different;
+      if (compare) {
+        const label=row=>(Number(row.dataset.sourceRow ?? row.sectionRowIndex)+1)+" · "+(row.cells[0]?.textContent.trim().slice(0,20) || "");
+        heading.textContent+=" · Pinned row "+label(pinned)+" → Current row "+label(rows[i]);
+      }
+      const visibleChanges=different.filter(header=>chosen.includes(header.cellIndex));
       differences.hidden=!different.length;
       differences.disabled=!visibleChanges.length;
-      differences.textContent="Copy differences ("+visibleChanges.length+")";
+      differences.textContent="Copy differences · "+visibleChanges.length+(visibleChanges.length===1 ? " field" : " fields");
       fullDiff.hidden=different.length===visibleChanges.length;
       fullDiff.textContent="Copy all differences ("+different.length+")";
       if (pinned?.hidden) heading.textContent+=" · pin filtered out";
@@ -416,6 +419,9 @@ function createDesktopTranscript(chat, openRestart) {
     mode.setAttribute("aria-label","Cell matching");
     mode.add(new Option("Contains","contains"));
     mode.add(new Option("Exact cell","exact"));
+    mode.add(new Option("Exact numbers","numbers"));
+    const precise=button("","Match full numbers only",()=>{mode.value="numbers";refresh();mode.focus();});
+    precise.hidden=true;
     mode.add(new Option("All words in one row","words"));
     const reset=button("Clear search","Clear table search",()=>{
       query.value=column.value=""; mode.value="contains"; only.checked=false; index=0; refresh(); query.focus();
@@ -426,7 +432,7 @@ function createDesktopTranscript(chat, openRestart) {
     const location=button("","Reveal match",()=>move(0));
     location.hidden=true;
     main.append(query,count,previous,next,button("×","Close table search",hide));
-    options.append(column,mode,filter,summary,reset);
+    options.append(column,mode,precise,filter,summary,reset);
     panel.append(main,location,options);
     panel.hidden=true;
     const useHeader=button("Search column","Search the matched column",()=>{
@@ -664,9 +670,22 @@ function createDesktopTranscript(chat, openRestart) {
       // Sorting moves the existing cells. Hold the source cell and exact occurrence.
       const current=groups.find(g=>g.block.closest("tr")===activeRow && index>=g.first && index<g.first+g.offsets.length);
       const offset=current?.offsets[index-current.first];
-      const literal=RegExp.escape(query.value);
+      const literal=mode.value==="numbers" ? conversationLiteralSource(query.value,true) : RegExp.escape(query.value);
       const pattern=query.value && new RegExp(mode.value==="exact" ? "^"+literal+"$" : literal,"giu");
       const value=column.value;
+      precise.hidden=true;
+      if (mode.value==="contains" && /\d/.test(query.value)) {
+        const full=new RegExp(conversationLiteralSource(query.value,true),"iu");
+        let exact=0, all=0;
+        for (const row of grid.tBodies[0].rows) {
+          const cells=value ? [row.cells[Number(value)]] : Array.from(row.cells);
+          if (cells.some(cell=>cell && cell.textContent.search(pattern)>=0)) all++;
+          if (cells.some(cell=>cell && full.test(cell.textContent))) exact++;
+        }
+        precise.hidden=!exact || exact>=all;
+        precise.textContent="Exact numbers · "+exact+(exact===1 ? " row" : " rows");
+        precise.setAttribute("aria-label",precise.textContent);
+      }
       const rowMode=mode.value==="words";
       const words=conversationSearchTerms(query.value).map(term=>
         new RegExp(conversationLiteralSource(term,true),"giu"));
@@ -1120,6 +1139,7 @@ function createDesktopTranscript(chat, openRestart) {
       for (const node of [grid,wrapper,tools,bar]) fit.observe(node);
       window.addEventListener("resize",fitRows);
       dialog.onclose = () => {
+        removalHistory.length=0;
         fit.disconnect();
         window.removeEventListener("resize",fitRows);
         wrapper.removeAttribute("data-fit-rows");
@@ -1298,18 +1318,39 @@ function createDesktopTranscript(chat, openRestart) {
       snapshot.showModal();
     };
     resetCopy.before(preview);
+    const removalHistory=[];
     const picks=new Set(), pickRows=element("button","side-small");
     let pickOrder="source", includeNumbers=false;
     pickRows.type="button";
     function summarizePicks() {
       const hidden=[...picks].filter(row=>row.hidden).length;
-      for (const row of grid.tBodies[0].rows) row.toggleAttribute("data-picked",picks.has(row));
+      const expanded=grid.closest(".expanded-table");
+      for (const row of grid.tBodies[0].rows) {
+        row.toggleAttribute("data-picked",picks.has(row));
+        const cell=expanded && picks.size && !row.hidden && !picks.has(row) && row.querySelector("td:not([hidden])");
+        const old=row.querySelector(".table-add-pick");
+        if (old && old.parentElement===cell) continue;
+        old?.remove();
+        if (!cell) continue;
+        // The label is generated in CSS so cell text stays intact for copy, sort and search.
+        const add=element("button","side-small table-add-pick");
+        add.type="button";
+        add.setAttribute("aria-label","Add source row "+sourceNumber(row)+" to picks");
+        add.onclick=event=>{
+          event.stopPropagation();
+          picks.add(row);
+          summarizePicks();
+          pickRows.focus({preventScroll:true});
+        };
+        cell.append(add);
+      }
       pickRows.hidden=!grid.closest(".expanded-table");
       pickRows.disabled=!selectedColumns().length;
       pickRows.textContent=picks.size ? "Review "+picks.size+" picked"+(hidden ? " · "+hidden+" hidden" : "") : "Pick rows";
     }
     pickRows.onclick=()=>{
-      const dialog=element("dialog","table-record picked-records"), chosen=selectedColumns();
+      const dialog=element("dialog","table-record picked-records");
+      let chosen=selectedColumns();
       const table=element("table"), body=table.createTBody(), head=table.createTHead().insertRow();
       const rows=Array.from(grid.tBodies[0].rows), total=element("strong");
       const {feedback,write}=clipboardFeedback();
@@ -1343,17 +1384,23 @@ function createDesktopTranscript(chat, openRestart) {
       });
       const close=action("Back to table",()=>dialog.close());
       const actions=element("div","expanded-table-tools");
-      let removed=[];
+      function remove(rows) {
+        const before=[...picks], removed=rows.filter(row=>picks.delete(row));
+        if (!removed.length) return;
+        removalHistory.push({before,removed});
+        if (removalHistory.length>20) removalHistory.shift();
+      }
       const keep=action("",()=>{
-        removed=[...picks];
-        for (const row of removed) if (row.hidden) picks.delete(row);
+        remove([...picks].filter(row=>row.hidden));
         sync();
         undo.focus();
       });
       const undo=action("Undo removal",()=>{
+        const {before,removed}=removalHistory.pop();
+        const restored=new Set([...picks,...removed]);
         picks.clear();
-        for (const row of removed) picks.add(row);
-        removed=[];
+        for (const row of before) if (restored.has(row)) picks.add(row);
+        for (const row of restored) picks.add(row);
         sync();
         (keep.hidden ? preview : keep).focus();
       });
@@ -1363,10 +1410,8 @@ function createDesktopTranscript(chat, openRestart) {
       bulk.append(all," Select matching rows ",effect);
       const entries=new Map();
       all.onchange=()=>{
-        for (const row of matching) {
-          if (all.checked) picks.add(row); else picks.delete(row);
-        }
-        removed=[];
+        if (all.checked) for (const row of matching) picks.add(row);
+        else remove(matching);
         sync();
       };
       order.onchange=number.onchange=()=>{
@@ -1379,6 +1424,21 @@ function createDesktopTranscript(chat, openRestart) {
         const filter=grid.closest("dialog")?.querySelector(".table-filter input:checked");
         if (filter) filter.click();
         picks.values().next().value?.scrollIntoView({block:"center"});
+      });
+      const columnsPanel=element("details","picked-columns"), caption=element("summary");
+      const reset=action("Reset to all columns",()=>{
+        for (const input of columnInputs) input.checked=true;
+        sync();
+      });
+      columnsPanel.append(caption,reset);
+      const columnInputs=Array.from(columns,(column,i)=>{
+        const label=element("label"), input=element("input");
+        input.type="checkbox";
+        input.checked=chosen.includes(i);
+        input.onchange=()=>sync();
+        label.append(input,column.textContent || "Column "+(i+1));
+        columnsPanel.append(label);
+        return input;
       });
       actions.append(total,preview,bulk,order,label,keep,reveal,undo,sheet,source,close,feedback);
       const sync=()=>{
@@ -1405,10 +1465,18 @@ function createDesktopTranscript(chat, openRestart) {
         }
         const hidden=rows.filter(row=>row.hidden && picks.has(row)).length;
         total.textContent=picks.size+" picked"+(hidden ? " · includes "+hidden+" outside filter" : "");
-        sheet.disabled=source.disabled=!picks.size;
+        chosen=columnInputs.flatMap((input,i)=>input.checked ? [i] : []);
+        caption.textContent="Export columns · "+chosen.length+" of "+columnInputs.length;
+        for (const row of table.rows)
+          columnInputs.forEach((input,i)=>row.cells[i+1].hidden=!input.checked);
+        sheet.disabled=source.disabled=!picks.size || !chosen.length;
         reveal.hidden=keep.hidden=!hidden;
         keep.textContent=hidden===picks.size ? "Clear all "+hidden+(hidden===1 ? " pick" : " picks") : "Keep matching picks · remove "+hidden;
-        undo.hidden=!removed.length;
+        undo.hidden=!removalHistory.length;
+        if (!undo.hidden) {
+          const {removed}=removalHistory.at(-1);
+          undo.textContent="Undo removal · "+(removed.length===1 ? "row "+sourceNumber(removed[0]) : removed.length+" rows");
+        }
         feedback.textContent="";
         for (const tr of body.rows) {
           const check=tr.querySelector("input");
@@ -1416,9 +1484,9 @@ function createDesktopTranscript(chat, openRestart) {
           tr.hidden=filtered && !check.checked || tr.source.hidden && !check.checked;
         }
       };
-      head.append(element("th",null,"Source row"),...chosen.map(i=>element("th",null,columns[i].textContent)));
+      head.append(element("th",null,"Source row"),...Array.from(columns,column=>element("th",null,column.textContent)));
       for (const row of rows) {
-        if (row.hidden && !picks.has(row)) continue;
+        if (row.hidden && !picks.has(row) && !removalHistory.some(change=>change.removed.includes(row))) continue;
         const tr=body.insertRow(), label=element("label"), pick=element("input");
         pick.type="checkbox";
         pick.checked=picks.has(row);
@@ -1426,9 +1494,8 @@ function createDesktopTranscript(chat, openRestart) {
         entries.set(row,tr);
         pick.setAttribute("aria-label","Pick source row "+(Number(row.dataset.sourceRow ?? row.sectionRowIndex)+1));
         pick.onchange=()=>{
-          removed=pick.checked ? [] : [...picks];
           if (pick.checked) picks.add(row);
-          else picks.delete(row);
+          else remove([row]);
           sync();
           if (tr.hidden) {
             const available=Array.from(body.rows).filter(r=>!r.hidden);
@@ -1438,13 +1505,13 @@ function createDesktopTranscript(chat, openRestart) {
         };
         label.append(pick," "+(Number(row.dataset.sourceRow ?? row.sectionRowIndex)+1)+(row.hidden ? " · hidden" : ""));
         tr.insertCell().append(label);
-        for (const i of chosen) tr.insertCell().textContent=row.cells[i]?.textContent;
+        columnInputs.forEach((_,i)=>tr.insertCell().textContent=row.cells[i]?.textContent);
       }
       dialog.setAttribute("aria-label","Pick rows to copy");
       sync();
       const viewport=element("div","pick-viewport");
       viewport.append(table);
-      dialog.append(actions,viewport);
+      dialog.append(actions,columnsPanel,viewport);
       grid.closest("dialog").append(dialog);
       dialog.onclose=()=>{dialog.remove();pickRows.focus({preventScroll:true});};
       dialog.showModal();
