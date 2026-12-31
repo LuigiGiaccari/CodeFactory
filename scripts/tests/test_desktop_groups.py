@@ -14,7 +14,7 @@ import zipfile
 class DesktopGroups(unittest.TestCase):
     def test_groups_share_installation_and_propagate_failures(self):
         main = runpy.run_path(str(Path(__file__).resolve().parents[1] / "check-pr.py"))["main"]
-        groups = ["workflows", "navigation", "drafts", "workspace"]
+        groups = ["setup", "conversations", "queue", "navigation", "drafts", "workspace"]
         for failure in (None, *groups):
             with self.subTest(failure=failure), TemporaryDirectory() as work:
                 root = Path(work)
