@@ -87,20 +87,22 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
   await groups.nth(1).waitFor();
   assert.deepEqual(await groups.locator("summary").evaluateAll(rows=>rows.map(row=>row.title)),[primaryName+" · "+file,secondaryName+" · "+file]);
   await page.locator("#fileTextInput").press("Enter");
+  const columns=" · cols "+(offset+1)+"–"+(offset+word.length);
+  const selectionChip=name=>page.getByRole("button",{name:"Preview "+name+"/"+file+" · lines 2–2"+columns+" · "+word,exact:true});
   const attach=async name=>{
     await page.waitForFunction(({name,word})=>{
       const field=document.querySelector("#sideFilePreview");
       return field.value.startsWith("// "+name) && field.value.slice(field.selectionStart,field.selectionEnd)===word;
     },{name,word});
     await page.locator("#sideAddSelection").click();
-    await page.getByRole("button",{name:"Preview "+name+"/"+file+" · lines 2–2",exact:true}).waitFor();
+    await selectionChip(name).waitFor();
   };
   await attach(primaryName);
   await page.locator("#sideFileTitle").click();
   await page.locator("#nextMatch").click();
   await attach(secondaryName);
   for (const name of [primaryName,secondaryName]) {
-    const chip=page.getByRole("button",{name:"Preview "+name+"/"+file+" · lines 2–2",exact:true});
+    const chip=selectionChip(name);
     await chip.click();
     assert.equal(await page.locator("#attachmentText").innerText(),word);
     await page.locator("#attachmentFindToggle").click();
