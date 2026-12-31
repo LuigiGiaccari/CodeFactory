@@ -7,6 +7,7 @@ const schema = fs.existsSync(path.join(__dirname, "engine", "desktop-crash.js"))
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const retention = 20;
+const reminderDelay = 7 * 24 * 60 * 60 * 1000;
 const header = { formatVersion: 1, product: "CodeFactory", kind: "desktop-crash" };
 
 function applicationFrames(error) {
@@ -68,7 +69,7 @@ function createCrashStore(userData, { version }) {
   function discardFiles(id) {
     const file = reportPath(id);
     fs.rmSync(file, { force: true });
-    for (const suffix of [".kept", ".submission.json"]) {
+    for (const suffix of [".kept", ".deferred", ".submission.json"]) {
       fs.rmSync(path.join(reports, id + suffix), { force: true });
     }
   }
@@ -91,6 +92,14 @@ function createCrashStore(userData, { version }) {
     for (const record of previous.slice(retention - 1)) discardFiles(record.reportId);
   }
 
+  function isPending({ reportId }) {
+    if (fs.existsSync(path.join(reports, reportId + ".kept"))) return false;
+    try {
+      const { remindAfter } = readJson(path.join(reports, reportId + ".deferred"));
+      return !Number.isFinite(remindAfter) || Date.now() >= remindAfter;
+    } catch { return true; } // A missing or unreadable reminder leaves the report available.
+  }
+
   function newRecord(id, processType, reason) {
     const record = { ...header, reportId: id, createdAt: new Date().toISOString(), version,
       platform: process.platform, architecture: process.arch, processType, reason };
@@ -104,7 +113,7 @@ function createCrashStore(userData, { version }) {
     try {
       fs.mkdirSync(reports, { recursive: true, mode: 0o700 });
       for (const name of fs.readdirSync(reports)) {
-        const suffix = ".json.writing";
+        const suffix = name.endsWith(".deferred.writing") ? ".deferred.writing" : ".json.writing";
         if (name.endsWith(suffix) && uuid.test(name.slice(0, -suffix.length)))
           fs.rmSync(path.join(reports, name), { force: true });
       }
@@ -160,13 +169,18 @@ function createCrashStore(userData, { version }) {
   return {
     root, beginRun, endRun, record,
     listPending() {
-      try { return records().filter(record => !fs.existsSync(path.join(reports, record.reportId + ".kept"))); }
+      try { return records().filter(isPending); }
       catch { return []; }
     },
     keep(id) {
       readReport(id);
       try { fs.writeFileSync(path.join(reports, id + ".kept"), "", { flag: "wx", mode: 0o600 }); }
       catch (error) { if (error.code !== "EEXIST") throw error; }
+    },
+    defer(id) {
+      readReport(id);
+      writeJson(path.join(reports, id + ".deferred"), { remindAfter: Date.now() + reminderDelay });
+      fs.rmSync(path.join(reports, id + ".kept"), { force: true });
     },
     setDescription(id, description) {
       if (typeof description !== "string" || description.trim().length > 2000)

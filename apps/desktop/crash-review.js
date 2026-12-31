@@ -45,7 +45,7 @@ element("back").addEventListener("click", () => {
   show("local");
 });
 element("keep").addEventListener("click", () => run(() => api.keep(element("description").value)));
-element("later").addEventListener("click", () => run(() => api.close()));
+element("later").addEventListener("click", () => run(() => api.defer(element("description").value)));
 element("done").addEventListener("click", () => run(() => api.close()));
 element("publish").addEventListener("click", () => run(async () => {
   const result = await api.publish(previewId);

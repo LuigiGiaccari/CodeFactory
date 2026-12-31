@@ -2609,14 +2609,16 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #composerInfo {
   display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-inline-start:auto; min-width:0;
 }
+/* Wrap long costs inside the budget button so the two controls stay together. */
 .composer-usage {
-  display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center;
+  display:flex; justify-content:flex-end;
   margin-inline-start:auto; gap:2px; min-width:0; color:var(--secondary);
 }
 .composer-usage button {
-  flex:none; max-width:100%; min-height:26px; padding:2px 5px; background:transparent; color:inherit;
+  max-width:100%; min-height:26px; padding:2px 5px; background:transparent; color:inherit;
   border:1px solid transparent; font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
 }
+#openInsights { flex:none }
 #openInsights, #composerContextGauge:not([hidden]) { display:inline-flex; align-items:center; gap:4px }
 #openInsights[data-includes-files=true]:not([data-over-budget=true])::before { content:"Total context" / ""; color:var(--secondary); white-space:nowrap }
 #openInsights[data-includes-files=true] #composerContextGauge span { display:none }

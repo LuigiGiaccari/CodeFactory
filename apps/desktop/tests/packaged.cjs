@@ -143,10 +143,27 @@ async function checkComposerLayout(app, page) {
           return rect.y+rect.height/2;
         }));
       assert.ok(Math.max(...centers)-Math.min(...centers)<1, "Primary composer row wrapped at "+size.join("×"));
-      const usage=await toolbar.locator("#openInsights,#editConversationBudget").evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().toJSON()));
-      assert.equal(usage.length,2);
-      assert.ok(Math.abs(usage[0].y-usage[1].y)<1,"Context and editable budget share one line");
-      assert.ok(usage[0].width>0 && usage[0].right<=usage[1].left && usage[1].right<=size[0],"Context and budget fit beside each other");
+      const rows=await toolbar.locator("#openInsights,#editConversationBudget").evaluateAll((buttons,compact)=>{
+        const measure=()=>buttons.map(button=>({
+          ...button.getBoundingClientRect().toJSON(), text:button.innerText,
+          clipped:button.scrollWidth>button.clientWidth+1 || button.scrollHeight>button.clientHeight+1
+        }));
+        const live=measure();
+        if (!compact || buttons.length!==2) return [live];
+        // Exercise the long summary synchronously, without racing a new estimate.
+        const budget=buttons[1], saved=budget.textContent;
+        try {
+          budget.textContent="Cost ~USD 0.0123 / USD 5 · EUR 0.2 · partial cost";
+          return [live,measure()];
+        } finally { budget.textContent=saved; }
+      },size[0]===460);
+      for (const usage of rows) {
+        const detail=" at "+size.join("×")+" "+JSON.stringify(usage);
+        assert.equal(usage.length,2,"Missing composer usage controls"+detail);
+        assert.ok(Math.abs(usage[0].y-usage[1].y)<1,"Context and editable budget share one line"+detail);
+        assert.ok(usage.every(button=>button.width>0 && !button.clipped) && usage[0].right<=usage[1].left &&
+          usage[1].right<=size[0],"Context and budget fit beside each other"+detail);
+      }
       if (size[0]===460 || size[0]===1180) {
         const options=page.locator("#writingTools");
         await options.focus();
