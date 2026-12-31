@@ -496,6 +496,8 @@
     <div class="side-heading"><h2 id="linkedFileHeading">File preview</h2></div>
     <div id="linkedFilePath" class="side-muted"></div>
     <p id="linkedFilePartial" class="side-muted" hidden>Showing part of this file.</p>
+    <button id="linkedFileSource" type="button" class="side-small" aria-label="Show file source" aria-pressed="false" hidden>Source</button>
+    <div id="linkedFileDisplay" class="document-preview" tabindex="0" aria-labelledby="linkedFilePath" hidden></div>
     <pre id="linkedFileText" tabindex="0" aria-labelledby="linkedFilePath"></pre>
   </section>
   <section id="projectDiffPane" class="side-pane" aria-labelledby="projectDiffHeading" hidden>
@@ -724,6 +726,8 @@
       </details>
       <button id="sideTableToggle" class="side-small" type="button" aria-pressed="false" hidden>Table view</button>
       </div>
+      <button id="sideDocumentSource" type="button" class="side-small" aria-label="Show file source" aria-pressed="false" hidden>Source</button>
+      <div id="sideDocumentDisplay" class="document-preview" tabindex="0" aria-labelledby="readerFilename" hidden></div>
       <div id="sideCsvTable" hidden></div>
       <div class="side-code-preview">
         <pre id="sideLineNumbers" aria-hidden="true" title="Click a line number to select it. Shift+click another to select a range."></pre>

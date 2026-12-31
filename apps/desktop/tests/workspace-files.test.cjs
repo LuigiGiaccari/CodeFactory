@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const {treeOperation, listDirectory, previewFile, findFiles, findText, searchRepositories, findInRepositories,
+const {treeOperation, listDirectory, previewFile, previewForDisplay, displayDocument, documentResponse, findFiles, findText, searchRepositories, findInRepositories,
   attachmentRange,attachmentSource,discoverDiffRepositories,diffRepositoryRoot,searchExcerpt} = require("../workspace-files.cjs");
 
 async function fixture(t) {
@@ -14,6 +14,26 @@ async function fixture(t) {
   await fs.mkdir(other);
   return {workspace,other};
 }
+
+test("document origins serve current files and workspace assets within the preview limit", async t => {
+  const {workspace} = await fixture(t);
+  await fs.writeFile(path.join(workspace,"report.HTML"),"<h1>Report</h1>");
+  await fs.writeFile(path.join(workspace,"report.css"),"h1 {color:teal}");
+  await fs.writeFile(path.join(workspace,"notes.txt"),"Notes");
+  const file = await previewForDisplay(workspace,"report.HTML");
+  const doc = displayDocument(workspace,file,true);
+  const load = (name,document=doc) => documentResponse(document,new URL(name,document.display.url));
+  assert.equal(doc.display.kind,"html");
+  assert.equal(await (await load(doc.display.url)).text(),file.text);
+  assert.match((await load("report.css")).headers.get("Content-Type"),/^text\/css/);
+  assert.equal((await load("notes.txt")).status,404);
+  assert.equal((await load("report.css",displayDocument(workspace,file,false))).status,404);
+  await fs.appendFile(path.join(workspace,"report.HTML")," changed");
+  assert.equal((await load(doc.display.url)).status,409);
+  await fs.writeFile(path.join(workspace,"large.png"),"");
+  await fs.truncate(path.join(workspace,"large.png"),16 * 1024 * 1024 + 1);
+  await assert.rejects(previewForDisplay(workspace,"large.png"),/16 MiB/);
+});
 
 test("checking file destinations is non-mutating and committing checks for conflicts again", async t => {
   const {workspace}=await fixture(t);

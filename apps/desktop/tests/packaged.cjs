@@ -434,6 +434,7 @@ async function runDrafts() {
 }
 
 async function runWorkspace() {
+  await require("./document-previews.cjs")(path.resolve(process.argv[2]));
   await require("./archived-work-search.cjs")(path.resolve(process.argv[2]));
   await require("./background-tabs.cjs")(path.resolve(process.argv[2]));
   await require("./open-conversations.cjs")(path.resolve(process.argv[2]));
