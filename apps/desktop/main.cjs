@@ -992,7 +992,10 @@ async function initialize() {
         const catalog = qualified && await permittedRepositories(chat,workspace,request);
         const scope = JSON.stringify([chat.workspaceKey,chat.host.activeSession(),request.query,request.folder,request.fileGlob,
           request.matchCase,request.wholeWord,request.selectedPath,request.repository,request.allRepositories,catalog && catalog.map(entry=>entry.root)]);
-        const previous = chat.textSearchPage;
+        // Ctrl+F parks the workspace results while searching the preview.
+        // Keep only the latest continuation for each of those two views.
+        const view = request.selectedPath === undefined ? "workspace" : "file";
+        const previous = chat.textSearchPages?.[view];
         if (request.continuation && (request.action !== "findText" || !previous || previous.id !== request.continuation || previous.scope !== scope))
           throw Error("The search results changed. Search again.");
         const cursor = request.continuation ? previous.cursor : undefined;
@@ -1006,9 +1009,11 @@ async function initialize() {
             throw Error("A chat folder changed. Search again.");
           controller.signal.throwIfAborted();
         }
-        if (request.action === "findText") {
+        // An empty query cancels pending work without replacing either page.
+        if (request.action === "findText" && request.query !== "") {
           found.continuation = found.nextCursor ? randomUUID() : undefined;
-          chat.textSearchPage = found.continuation && {id:found.continuation,scope,cursor:found.nextCursor};
+          chat.textSearchPages ??= {};
+          chat.textSearchPages[view] = found.continuation && {id:found.continuation,scope,cursor:found.nextCursor};
           delete found.nextCursor;
         }
         return found;
@@ -2409,6 +2414,7 @@ async function initialize() {
             chat.sidebarSearchRequest=undefined;
           }
           chat.fileSearch?.abort();
+          chat.textSearchPages = undefined;
           chat.fileScope = undefined;
           if (chat.preview?.repository) chat.pendingPreview = chat.previewId = chat.preview = undefined;
         }
@@ -2453,6 +2459,7 @@ async function initialize() {
         if (msg.type === "location" && (msg.workspaceChanged || msg.workspaceKey!==chat.workspaceKey)) {
           chat.searchController?.abort();
           chat.fileSearch?.abort();
+          chat.textSearchPages = undefined;
           chat.projectDiffRequest?.abort();
           chat.diffSearchRequest?.abort();
           chat.reviewCheckRequest?.abort();

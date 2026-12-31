@@ -1073,7 +1073,11 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
       row.style.setProperty("--continuation",Math.min(8,indentation+2)+"ch");
       if (target && n>=start && n<=end) row.className="quick-line-target";
       const at=n===target && column ? column-1 : -1;
-      const left=at>=0 && at<=text.length ? Math.max(0,at-45) : 0;
+      // Columns are UTF-16 offsets. Keep each displayed slice (including the
+      // separate mark node) on character boundaries without changing the address.
+      const offset=at>=0 && at<=text.length ? Math.max(0,at-45) : 0;
+      const [left,right]=quickCharacterBounds(text,offset,offset+1024);
+      let shownEnd=right;
       if (left) row.append("…");
       if (endColumn && n>=start && n<=end) {
         const begin=n===start?column-1:0, finish=n===end?endColumn:text.length;
@@ -1088,18 +1092,21 @@ function createQuickOpen(by, search, openFile, recentFiles, peek, attach, copy, 
           if (text.length) repair={n,length:text.length};
         }
         const mark=document.createElement("mark");
-        mark.textContent=text.slice(lo,Math.min(hi,lo+1024));
-        row.append(text.slice(left,lo),mark,text.slice(hi,left+1024));
+        const [,stop]=quickCharacterBounds(text,lo,Math.min(hi,lo+1024));
+        mark.textContent=text.slice(lo,stop);
+        shownEnd=Math.max(right,stop);
+        row.append(text.slice(left,lo),mark,text.slice(hi,right));
       } else if (at>=0 && at<=text.length) {
         const mark=document.createElement("mark");
-        mark.textContent=text[at] ?? " ";
-        row.append(text.slice(left,at),mark,text.slice(at+1,left+1024));
+        const [lo,hi]=quickCharacterBounds(text,at,at+1);
+        mark.textContent=text.slice(lo,hi) || " ";
+        row.append(text.slice(left,lo),mark,text.slice(hi,right));
       } else {
-        const snippet=text.slice(0,1024);
+        const snippet=text.slice(0,right);
         if (!desktopSyntax.paint(row,snippet,language)) row.append(snippet);
         if (at>text.length) columnNotice=" · Column "+column+" is outside this line.";
       }
-      if (text.length>left+1024) row.append("…");
+      if (text.length>shownEnd) row.append("…");
       rows.push(row);
     }
     content.replaceChildren(...rows);

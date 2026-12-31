@@ -85,6 +85,22 @@ test("native Markdown keeps message boundaries under LF and Windows line endings
   }
 });
 
+test("workspace notes follow registered worktrees even with a large Git listing",async t=>{
+  const {tmp,workspace,other,api}=await setup(t);
+  const linked=path.join(tmp,"linked");
+  const git=(...args)=>promisify(execFile)("git",["-C",workspace,...args],{windowsHide:true});
+  await git("init","--quiet");
+  await git("-c","user.name=Tester","-c","user.email=test@example.invalid","commit","-qm","Initial","--allow-empty");
+  await git("worktree","add","--quiet","--detach",linked);
+  // A long lock reason produces a large listing without creating hundreds of checkouts.
+  await git("worktree","lock","--reason","review ".repeat(2500),linked);
+  const memory=workspace=>api.memoryFilePath({workspace,scope:"workspace"});
+  const original=await memory(workspace);
+  assert.equal(await memory(linked),original);
+  await fs.copyFile(path.join(linked,".git"),path.join(other,".git"));
+  assert.notEqual(await memory(other),original,"Copying the worktree pointer does not register a checkout");
+});
+
 test("private notes require trusted clone groups and reject stale edits",async t=>{
   const {workspace,other,api,home,config}=await setup(t);
   const git=promisify(execFile);

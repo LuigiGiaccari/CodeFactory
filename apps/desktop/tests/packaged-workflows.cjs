@@ -6,6 +6,7 @@ const path = require("node:path");
 const { execFile } = require("node:child_process");
 const { once } = require("node:events");
 const { promisify } = require("node:util");
+const {openTab,focusTab,closeTab} = require("./conversation-tab.cjs");
 const launchCandidate = require("./launch-candidate.cjs");
 const repair = require("../../../tests/repair-fixture.cjs");
 const conversation = require("../../../tests/conversation-fixture.cjs");
@@ -151,28 +152,44 @@ async function selectSetting(page,selector,value) {
   } else await page.locator(selector).selectOption(value);
   await page.locator("#closeSettings").click();
 }
-async function main() {
+async function main(group="workflows") {
   const exe=path.resolve(process.argv[2]);
   const home=await fs.mkdtemp(path.join(os.tmpdir(),"codefactory-ui-"));
   const one=path.join(home,"alpha"), two=path.join(home,"beta");
   const {server,calls,probe,subagents,followupCount}=provider();
-  let app;
+  const settings=path.join(home,"desktop","settings.json");
+  const profile=path.join(home,"profile.json");
+  const mcpLog=path.join(home,"mcp-events");
+  const env={...process.env,CODEFACTORY_HOME:home,CODEFACTORY_PROFILE:path.join(home,"missing.json")};
+  delete env.ELECTRON_RUN_AS_NODE;
+  let app,page;
   const passed=[];
   const pass=name=>{passed.push(name);console.log("PASS "+name);};
   try {
     await Promise.all([one,two,path.join(home,"desktop")].map(dir=>fs.mkdir(dir)));
-    const settings=path.join(home,"desktop","settings.json");
-    await fs.writeFile(settings,"{}");
+    // The conversation fixtures select their own workspace and model. Start
+    // past onboarding when running them independently of setup and repair.
+    await fs.writeFile(settings,JSON.stringify(group==="conversations" ? {workspace:one,profile} : {}));
     server.listen(0,"127.0.0.1"); await once(server,"listening");
-    const profile=path.join(home,"profile.json");
-    const mcpLog=path.join(home,"mcp-events");
     const mcpServers={local:{command:process.execPath,args:[require.resolve("../../../tests/mcp-fixture.cjs")],env:{MCP_FIXTURE_LOG:mcpLog}}};
     await fs.writeFile(profile,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:"+server.address().port+"/v1",stream:false},models:[{id:model}],profiles:[{id:"default",pool:[model],rules:[]}],defaultProfile:"default",mcpServers}));
-    const env={...process.env,CODEFACTORY_HOME:home,CODEFACTORY_PROFILE:path.join(home,"missing.json")};
-    delete env.ELECTRON_RUN_AS_NODE;
     app=await launchCandidate({executablePath:exe,env,timeout:30000});
-    let page=await app.firstWindow();
+    page=await app.firstWindow();
     page.on("pageerror",error=>console.error("Renderer failure:",error.message));
+    if (group==="conversations") {
+      await page.locator("#modelList [data-model="+model+"]").waitFor({state:"attached"});
+      for (const id of ["filesPlacement","browserPlacement"])
+        await page.locator("#"+id+' input[value="both"]').evaluate(radio=>radio.click());
+    } else await setupAndRepair();
+    if (group!=="setup") await conversations();
+    if(process.env.CODEFACTORY_QA_RECEIPT) await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT,JSON.stringify({passed},null,2));
+  } finally {
+    if(app) await app.close();
+    server.closeAllConnections();server.close();
+    await fs.rm(home,{recursive:true,force:true,maxRetries:4});
+  }
+
+  async function setupAndRepair() {
     await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("Choose a provider profile"));
     await page.locator("#theme").waitFor({state:"attached"});
     assert.equal(await page.locator("#theme input:checked").inputValue(),"dark");
@@ -368,7 +385,6 @@ async function main() {
     await waiting.waitFor({state:"attached"});
     const nativeReview = await app.browserWindow(refused);
     await refused.getByRole("button",{name:"Review later"}).click();
-    const {openTab,focusTab,closeTab} = require("./conversation-tab.cjs");
     const peer = await openTab(app,() => page.locator("#newConversationTab").click());
     await peer.getByRole("tab",{name:/Approval needed/}).waitFor();
     if (await peer.locator("#sideToggle").getAttribute("aria-expanded")==="false") await peer.locator("#sideToggle").click();
@@ -607,6 +623,9 @@ async function main() {
     assert.equal(report.lastOutcome, "complete");
     assert.equal(Object.hasOwn(report, "transcript"), false);
     pass("Repair search, failed command, approved edit and passing command; history, costs and private report survive restart");
+  }
+
+  async function conversations() {
     await require("./conversation-workflows.cjs")({app,page,home,port:server.address().port,calls,probe,
       queueApproval,openReview,selectPath,selectSetting,send,waitIdle,pass,followupCount,
       restartDesktop:async()=>{
@@ -734,11 +753,6 @@ async function main() {
     await waitIdle(sender);
     await closeTab(sender);
     pass("Read a saved conversation, declined and approved a prompt delivery, and preserved the recipient draft");
-    if(process.env.CODEFACTORY_QA_RECEIPT) await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT,JSON.stringify({passed},null,2));
-  } finally {
-    if(app) await app.close();
-    server.closeAllConnections();server.close();
-    await fs.rm(home,{recursive:true,force:true,maxRetries:4});
   }
 }
 module.exports = main;

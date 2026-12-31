@@ -180,7 +180,10 @@ export async function setup(t) {
         }
       });
       child.once("error",reject);
-      child.once("close",(code,signal) => resolve({code,signal,out,err}));
+      child.once("close",(code,signal) => {
+        if (child.killed) return reject(Error("Packaged CLI timed out after "+timeout+" ms ("+signal+")."));
+        resolve({code,signal,out,err});
+      });
       child.stdin.on("error",error => { if (error.code !== "EPIPE") reject(error); });
       if (!cancelAtPrompt && !chatLines) child.stdin.end(input);
     });

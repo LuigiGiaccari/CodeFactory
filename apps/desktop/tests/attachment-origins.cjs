@@ -66,26 +66,31 @@ async function verify({app,page,root,calls,waitIdle}) {
     await page.locator("#closeAttachments").click();
   }
   await page.locator("#prompt").fill(prompt);
+  await page.locator('#openInsights[aria-busy="false"]').waitFor({state:"attached"});
   await page.locator("#attachment .attachment-tokens:visible").nth(3).waitFor();
-  const share=page.locator("#attachment .file-share");
-  await share.waitFor();
-  assert.equal(await page.locator("#attachment .file-scale").count(),4);
+  await page.locator("#attachment .file-share").waitFor();
+  // Each estimate replaces the share markers. Read the current marker and its
+  // preview button together from the persistent list, before another refresh.
+  const {costs,scales,title,description,barWidth,largest}=await page.locator("#attachment").evaluate(list=>{
+    const share=list.querySelector(".file-share"), button=share.closest(".attachment-open");
+    return {
+      costs:Array.from(list.querySelectorAll(".attachment-tokens"),part=>Number(part.lastChild.textContent.replace(/\D/g,""))),
+      scales:list.querySelectorAll(".file-scale").length,
+      title:share.title,description:button.ariaDescription,barWidth:getComputedStyle(share,"::before").width,
+      largest:button.dataset.hint,
+    };
+  });
+  assert.equal(scales,4);
   assert.ok(await page.locator("#draftFileOthers").isHidden());
   assert.ok(await page.locator("#draftFileNames").isHidden());
-  const costs=await page.locator("#attachment .attachment-tokens").evaluateAll(parts=>
-    parts.map(part=>Number(part.lastChild.textContent.replace(/\D/g,""))));
   const total=costs.reduce((sum,value)=>sum+value,0);
-  assert.equal(await share.getAttribute("title"),Math.round(100*Math.max(...costs)/total)+"% of file tokens");
-  assert.ok(await share.evaluate(part=>{
-    const button=part.closest(".attachment-open");
-    return button.ariaDescription.includes(part.title) && getComputedStyle(part,"::before").width!=="auto";
-  }),"The token share has a separate bar and a named denominator");
+  assert.equal(title,Math.round(100*Math.max(...costs)/total)+"% of file tokens");
+  assert.ok(description.includes(title) && barWidth!=="auto","The token share has a separate bar and a named denominator");
   assert.ok(await page.locator(".attachment-folder").count()>=2);
   assert.equal(await page.locator("#draftFileCost").textContent(),"· ≈"+total.toLocaleString()+" file tokens");
   const dominates=Math.max(...costs)>total/2;
-  const expectedShare=dominates ? await share.getAttribute("title") : "";
+  const expectedShare=dominates ? title : "";
   assert.equal(await page.locator("#draftFileOthers").textContent(),expectedShare);
-  const largest=await share.evaluate(part=>part.closest(".attachment-chip").querySelector(".attachment-open").dataset.hint);
   await page.locator("#draftItemsToggle").click();
   assert.equal(await page.locator("#draftFileOthers").textContent(),expectedShare);
   assert.equal(await page.locator("#draftFileNames").textContent(),dominates ? names.find(name=>largest.includes(name)) : "");

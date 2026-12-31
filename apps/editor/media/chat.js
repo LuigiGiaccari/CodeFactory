@@ -1412,7 +1412,12 @@ function conversationCitation(label,target) {
   }
   // The attachment store and persisted composer continue to belong to the
   // parked draft. History is an editable text-only preview.
-  let recall, recallTicket=0;
+  let recall, recallTicket=0, resumedHistoryKey;
+  // A resumed transcript can accept history requests before the host finishes
+  // loading the session list and model settings. Keep other actions gated on ready.
+  function hasPromptHistory() {
+    return savedSession || (resumedHistoryKey!==undefined && resumedHistoryKey===reportingKey);
+  }
   function isRecalling() { return recall?.index>=0; }
   function recallState() {
     return {text:composerText(),pastes:pastes?.metadata(),caret:prompt.selectionStart,sideQuestion:by("sideQuestion").checked};
@@ -1855,7 +1860,7 @@ function conversationCitation(label,target) {
   }
   const historyPicker=!pastes || typeof createPromptHistory!=="function" ? undefined : createPromptHistory(by,{
     start() {
-      if (!savedSession || prompt.readOnly || prompt.disabled || recall?.ticket) return false;
+      if (!hasPromptHistory() || prompt.readOnly || prompt.disabled || recall?.ticket) return false;
       parkForRecall();
       if (isRecalling()) recall.prompts[recall.index].state=recallState();
       return true;
@@ -1940,7 +1945,7 @@ function conversationCitation(label,target) {
     return atEdge;
   }
   prompt.form.addEventListener("keydown",event=>{
-    if (event.target!==prompt || event.defaultPrevented || !savedSession || prompt.readOnly || prompt.disabled ||
+    if (event.target!==prompt || event.defaultPrevented || !hasPromptHistory() || prompt.readOnly || prompt.disabled ||
         event.isComposing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey ||
         !["ArrowUp","ArrowDown"].includes(event.key) || prompt.selectionStart!==prompt.selectionEnd ||
         !by("mentionPicker").hidden || !by("workflowPicker").hidden) return;
@@ -1970,7 +1975,7 @@ function conversationCitation(label,target) {
     prompt.setSelectionRange(start+value.length,start+value.length);
   });
   prompt.addEventListener("recall-previous-prompt",event=>{
-    if (!savedSession || prompt.readOnly || prompt.disabled) {
+    if (!hasPromptHistory() || prompt.readOnly || prompt.disabled) {
       status.textContent="Open a conversation with a previous prompt first.";
       return;
     }
@@ -3297,6 +3302,7 @@ function conversationCitation(label,target) {
     insights.receive(m);
     customizations.receive(m);
     if (m.type === "clear" || m.type === "ready") {
+      resumedHistoryKey=undefined;
       budgetLine.hidden = !m.hasProviderBudget;
       budgetDetails.hidden = true;
       budgetText.textContent = m.hasProviderBudget ? "Checking Pliny budget…" : "";
@@ -3718,6 +3724,7 @@ function conversationCitation(label,target) {
       by("openIssue").hidden = true;
       by("cost").textContent = "";
     } else if (m.type === "resumed") {
+      if (m.sessionId && draftKey===workspaceKey+"."+m.sessionId) resumedHistoryKey=reportingKey;
       for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index,entry.work,entry);
       if (!Number.isSafeInteger(m.focusIndex)) groupThinkingRows();
       placeRetry();

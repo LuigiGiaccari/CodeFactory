@@ -40,8 +40,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
         const hunk=getHunks().findLast(h=>h.range.startOffset<=offset);
         if (hunk) {
           const prefix=raw.textContent.slice(hunk.range.startOffset,offset).split("\n");
-          line=Number(/^@@ -\d+(?:,\d+)? \+(\d+)/.exec(prefix.shift())?.[1]);
-          line+=prefix.slice(0,-1).filter(row=>/^[ +]/.test(row)).length;
+          line=hunk.reviewLines[prefix.length-1];
         }
       }
       if (line) {
@@ -69,8 +68,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     let number=Number(source?.dataset.sourceLine);
     if (!raw.hidden && hunk>=0) {
       const prefix=raw.textContent.slice(hunks[hunk].range.startOffset,range.startOffset).split("\n");
-      number=Number(/^@@ -\d+(?:,\d+)? \+(\d+)/.exec(prefix.shift())?.[1]);
-      number+=prefix.slice(0,-1).filter(line=>/^[ +]/.test(line)).length;
+      number=hunks[hunk].reviewLines[prefix.length-1];
     }
     changes.focusMatch(hunk,number);
   }
@@ -120,11 +118,10 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     const text=raw.textContent, offsets=[];
     for (const hunk of getHunks()) {
       let start=hunk.range.startOffset;
-      let number=Number(/^@@ -\d+(?:,\d+)? \+(\d+)/.exec(hunk.source[0])?.[1]);
-      for (const line of hunk.source) {
+      for (const [i,line] of hunk.source.entries()) {
+        const number=hunk.reviewLines[i];
         if (accepts(number) && (added && line.startsWith("+") || removed && line.startsWith("-") || all && line.startsWith(" ")))
           for (const hit of line.slice(1).matchAll(pattern)) if (inside(number,hit.index)) offsets.push(start+1+hit.index);
-        if (line.startsWith("+") || line.startsWith(" ")) number++;
         start=text.indexOf("\n",start)+1;
       }
     }

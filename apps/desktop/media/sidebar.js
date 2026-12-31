@@ -689,6 +689,8 @@
     updateLayout();
   };
   function setProjectTool(name,folded=false) {
+    // Closing or switching the drawer supersedes a link still resolving in the host.
+    ++linkRequest;
     // Measure the outgoing patch before the hidden drawer loses its layout.
     if (projectTool==="diffs" && name!=="diffs") {
       projectDiffs.setVisible(false);
@@ -4246,7 +4248,9 @@
     if (saved && saved !== previous && !fromHistory) saved={...saved,pagePositions:new Map(saved.pagePositions)};
     shownLocation = undefined;
     const paging = !!page && !refresh && !saved;
-    const openTab = !fromChatLink && !refresh && !paging;
+    // Following Back/Forward inside a docked preview keeps the center tab intact.
+    const openTab = !fromChatLink && !refresh && !paging && !(fromHistory && fileReader.hasAttribute("data-docked"));
+    if (!refresh) ++linkRequest;
     const reopening = fromTab && previous?.path === path && (previous.repository || "") === repository;
     if (!match && !refresh && !page && !reopening) textSearch.leavePreview();
     if (focus) changedFiles.all();
@@ -5412,6 +5416,7 @@
   function openAddress() {
     const url = address.value.trim();
     if (!url) return address.focus();
+    ++linkRequest;
     addressDraft=false;
     describeAddress();
     navigating = true;
