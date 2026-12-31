@@ -23,8 +23,8 @@ test("search keeps numeric terms distinct, budgets both speakers and indexes eac
     ];
     session.restartTurns=[{start:0,endIndex:1},{start:2,endIndex:3}];
     await saveTurnWork(home,root,session,{files:[],commands:[
-      {command:"check-release",args:[],exitCode:1,stderr:"Pier 31\nPier 37",stdout:"Pier 2"},
-      {command:"test-pressure",args:[],exitCode:1,stderr:"Pier 3"}
+      {command:"check-release",args:[],exitCode:20,stderr:"Pier 31\r\nPier 37",stdout:"Pier 2"},
+      {command:"test-pressure",args:[],exitCode:2,stderr:"Pier 3"}
     ]});
     await save();
   });
@@ -39,6 +39,11 @@ test("search keeps numeric terms distinct, budgets both speakers and indexes eac
   assert.equal((await matches("Pier 3","work"))[0].snippet.occurrences,undefined);
   const hits=(await matches("pier","work"))[0].snippet;
   assert.equal(hits.occurrences,4);
+  assert.equal(hits.suffix," 31");
+  const [status]=await matches("exit 2","work",false);
+  assert.equal(status.snippet.command,"Command 2 · test-pressure · status");
+  assert.equal(status.snippet.match,"Exit 2");
+  assert.equal(status.snippet.occurrences,undefined);
   assert.deepEqual(hits.streams.map(s=>[s.commandIndex,s.stream,s.first,s.count]),
     [[0,"stderr",0,2],[0,"stdout",2,1],[1,"stderr",3,1]]);
 });
@@ -76,6 +81,12 @@ test("quoted numbers in a row, alternatives and numbered turn ranking retain the
   const [exact]=await search(query,options);
   assert.equal(exact.snippet.occurrences,undefined);
   assert.match(exact.snippet.suffix,/Pier 1\b/);
+  assert.deepEqual(await search("Harbor Pier 1",options),[exact]);
+  assert.equal((await search("Harbor Pier 1",{...options,numberPrefixes:true}))[0].snippet.occurrences,2);
+  assert.deepEqual(await search("1 or 13",options),[]);
+  const [either]=await search('"1" OR "13"',options);
+  assert.equal(either.snippet.match,"1");
+  assert.equal(either.snippet.occurrences,2);
   const [prefix]=await search(query,{...options,numberPrefixes:true});
   assert.equal(prefix.snippet.occurrences,2);
 });

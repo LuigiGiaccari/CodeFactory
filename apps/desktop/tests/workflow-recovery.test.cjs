@@ -1,7 +1,7 @@
 
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {mailBytes,splitJobCommand,reconcilePlan,planTasks}=require("../../editor/media/actions.js");
+const {mailBytes,mailCutPoint,jobSplitPlan,jobOptionPair,splitJobCommand,reconcilePlan,planTasks}=require("../../editor/media/actions.js");
 
 test("plan recovery preserves both independent changes and repeated lines",()=>{
   const base="check\nprepare\ncheck\nrecord\ncheck\n";
@@ -74,4 +74,37 @@ test("repeated checklist titles keep distinct sections and ignore fenced heading
   assert.deepEqual(rows.map(row=>row.section.title),["First","First","Last"]);
   assert.deepEqual(rows[0].section.tasks,rows.slice(0,2).map(row=>row.at));
   assert.deepEqual(rows[2].section.tasks,[rows[2].at]);
+});
+
+test("option decisions preserve forwarded arguments and never cross a source boundary",()=>{
+  function resolve(pasted,existing,choice){
+    const [{signature}]=jobSplitPlan(pasted,existing).conflicts;
+    return jobSplitPlan(pasted,existing,new Map([[signature,choice]])).words.map(w=>w.token);
+  }
+  assert.deepEqual(resolve(["script","--mode","live","--","--mode","rehearsal"],["--mode","draft"],"old"),
+    ["script","--mode","draft","--","--mode","rehearsal"]);
+  assert.deepEqual(resolve(["--verbose"],["input","--verbose"],"old"),["input","--verbose"]);
+  assert.deepEqual(resolve(["script","--x","-4"],["--x","-9"],"new"),["script","--x","-4"]);
+  assert.deepEqual(resolve(["--x","-.5","--x=-8","--x","-2e5"],[],"1"),["--x=-8"]);
+  assert.equal(jobOptionPair(["--","--x","3"],1),false);
+  assert.equal(jobOptionPair(["-a","-b"],0),false);
+  assert.equal(jobOptionPair(["-a","-0.8E-4"],0),true);
+  assert.deepEqual(jobSplitPlan(["--mode","a","--","--mode","b"],[]).conflicts,[]);
+});
+
+test("reusing a job choice requires matching values and sources",()=>{
+  const flags=["--speed","1","--speed","2"];
+  const [{signature}]=jobSplitPlan(flags,[]).conflicts;
+  const saved=new Map([[signature,"1"]]);
+  assert.equal(jobSplitPlan(flags,[],saved).words.length,2);
+  assert.equal(jobSplitPlan([...flags.slice(0,3),"3"],[],saved).words.length,4);
+  assert.equal(jobSplitPlan(flags.slice(0,2),flags.slice(2),saved).words.length,4);
+});
+
+test("message overflow starts at an intact grapheme within the UTF-8 limit",()=>{
+  for(const [text,cut] of [["⚓".repeat(1390),1365],["a".repeat(4095)+"e\u0301",4095],
+    ["a".repeat(4092)+"👋🏽",4092],["a".repeat(4092)+"😀",4094],["",0]]) {
+    assert.equal(mailCutPoint(text),cut);
+    assert.ok(mailBytes(text.slice(0,cut))<=4096);
+  }
 });

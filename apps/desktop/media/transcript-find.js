@@ -2,6 +2,29 @@ function literalFindPattern(text) {
   return new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),"giu");
 }
 
+function promptCaseText(original,value) {
+  if (!original || !value) return value;
+  const lower=original.toLowerCase(), upper=original.toUpperCase();
+  if (upper===lower) return value;
+  if (original===upper) return value.toUpperCase();
+  if (original===lower) return value.toLowerCase();
+  if (original===original[0].toUpperCase()+lower.slice(1)) return value[0].toUpperCase()+value.slice(1).toLowerCase();
+  return value;
+}
+
+// Offsets and replacement lengths are UTF-16 indices, as in the textarea.
+// Case conversion can change the length of one edit but leave its neighbors intact.
+function rebaseSkippedMatches(starts,targets,length) {
+  let index=0,shift=0;
+  const result=[];
+  for (const at of [...starts].sort((a,b)=>a-b)) {
+    while (index<targets.length && targets[index].start+length<=at) shift+=targets[index++].edit.length-length;
+    if (index===targets.length || targets[index].start>=at+length) result.push(at+shift);
+  }
+  return result;
+}
+if (typeof module!=="undefined") module.exports={promptCaseText,rebaseSkippedMatches};
+
 function createPromptFind(by,pastes,links) {
   const prompt=by("prompt"), panel=by("promptFind"), input=by("promptQuery");
   const status=by("promptMatchCount"), previous=by("promptPrevious"), next=by("promptNext");
@@ -13,16 +36,8 @@ function createPromptFind(by,pastes,links) {
   const selection=by("promptSelection"), skipped=by("promptSkipped"), priorExclusions=new Set();
   const selectedOnly=by("promptSelected"), identical=by("promptUnchanged");
   const preserve=by("promptPreserve"), outside=by("promptOutside"), reveal=by("promptRevealTarget");
-  function wording(original) {
-    const value=replacement.value;
-    if (!preserve.checked || !original || !value) return value;
-    const lower=original.toLowerCase(), upper=original.toUpperCase();
-    const result=upper===lower ? value : original===upper ? value.toUpperCase() :
-      original===lower ? value.toLowerCase() : original===original[0].toUpperCase()+lower.slice(1) ?
-      value[0].toUpperCase()+value.slice(1).toLowerCase() : value;
-    // Expanding characters would move subsequent offsets by a different amount.
-    return result.length===value.length ? result : value;
-  }
+  const wording=original=>preserve.checked ? promptCaseText(original,replacement.value) : replacement.value;
+  const changeSize=hit=>(hit?.edit?.length ?? replacement.value.length)-input.value.length;
   const beyond=hit=>scope && !selection.checked && (hit.start<scope.start || hit.start+input.value.length>scope.end);
   let view="all", priorChecks, listTop=0, numericCount;
   const result=by("promptResult"), uncheck=by("promptUncheckFiltered"), restoreChecks=by("promptRestoreChecks");
@@ -32,7 +47,7 @@ function createPromptFind(by,pastes,links) {
     if (!resultActive()) listTop=changes.scrollTop;
     result.setAttribute("aria-pressed",String(!resultActive()));
     showChanges();
-    changes.scrollTop=resultActive() ? 0 : listTop;
+    if (!resultActive()) changes.scrollTop=listTop;
   };
   function resultActive() {return result.getAttribute("aria-pressed")==="true";}
   function visibleHit(hit) {
@@ -63,8 +78,11 @@ function createPromptFind(by,pastes,links) {
   function checkChanges() {
     unchanged.clear();
     const text=prompt.value, length=input.value.length;
-    if (length===replacement.value.length)
-      for (const hit of matches) if (text.startsWith(wording(text.slice(hit.start,hit.start+length)),hit.start)) unchanged.add(hit);
+    for (const hit of matches) {
+      const current=text.slice(hit.start,hit.start+length);
+      hit.edit=wording(current);
+      if (current===hit.edit) unchanged.add(hit);
+    }
     notice.hidden=true;
   }
   function actionable(hit) {return !excluded.has(hit) && !unchanged.has(hit);}
@@ -136,29 +154,86 @@ function createPromptFind(by,pastes,links) {
     target?.focus();
     target?.scrollIntoView({block:"nearest"});
   };
+  const resultTools=by("promptResultTools");
+  by("promptResultTop").onclick=()=>{changes.scrollTop=0;};
+  by("promptMarkChanges").onchange=()=>showChanges();
+  for (const [id,step,wantSkipped] of [["promptResultPrev",-1,false],["promptResultNext",1,false],["promptResultSkip",1,true]]) {
+    by(id).onclick=()=>{
+      for (let n=1;n<=matches.length;n++) {
+        const index=(current+step*n+matches.length)%matches.length;
+        const hit=matches[index];
+        if (wantSkipped ? !excluded.has(hit) || unchanged.has(hit) : !actionable(hit)) continue;
+        show(index);
+        updateButtons();
+        showChanges();
+        return;
+      }
+    };
+  }
   function showChanges() {
     changes.replaceChildren();
     by("promptIncludeTools").hidden=changes.hidden;
     if (changes.hidden) return;
     result.textContent=resultActive() ? "Back to matches" : "Result";
+    resultTools.hidden=!resultActive();
     if (resultActive()) {
       const body=document.createElement("pre"), source=prompt.value, parts=[];
       body.className="draft-result";
       body.tabIndex=0;
-      let offset=0;
-      for (const hit of matches) if (actionable(hit)) {
+      by("promptResultSkip").disabled=!matches.some(hit=>excluded.has(hit) && !unchanged.has(hit));
+      by("promptResultPrev").disabled=by("promptResultNext").disabled=!matches.some(actionable);
+      const markEdits=by("promptMarkChanges").checked;
+      let offset=0,anchor;
+      for (const [index,hit] of matches.entries()) {
         const end=hit.start+input.value.length;
-        parts.push(source.slice(offset,hit.start),wording(source.slice(hit.start,end)));
+        const value=actionable(hit) ? hit.edit : source.slice(hit.start,end);
+        parts.push(source.slice(offset,hit.start));
+        // Bound DOM work for very large drafts while retaining every character.
+        if (index===current || markEdits && !unchanged.has(hit) && Math.abs(index-current)<=1000) {
+          if (parts.length) body.append(parts.join(""));
+          parts.length=0;
+          const span=document.createElement(markEdits ? "mark" : "span");
+          span.textContent=value;
+          if (markEdits && excluded.has(hit)) {span.className="skipped";span.title="Skipped";}
+          if (index===current) {anchor=span;if (markEdits) span.classList.add("current");}
+          body.append(span);
+        } else parts.push(value);
         offset=end;
       }
-      body.textContent=parts.join("")+source.slice(offset);
+      body.append(parts.join("")+source.slice(offset));
       changes.append(body);
+      anchor?.scrollIntoView({block:"center"});
       return;
     }
     // Keep the preview bounded for large pastes. Exclusions span all pages.
     const source=prompt.value, length=input.value.length;
     let offset=0, line=1, cursor=0;
     let remaining=matches.filter(visibleHit).length;
+    const lineResults=new Map();
+    function linePreview(first,last,number) {
+      if (first===last) return;
+      const left=matches[first].start, right=matches[last].start+length;
+      const begin=source.lastIndexOf("\n",left-1)+1, end=source.indexOf("\n",right);
+      let from=begin,value="";
+      for (let i=first;i<=last;i++) {
+        const hit=matches[i];
+        if (!actionable(hit)) continue;
+        value+=source.slice(from,hit.start)+hit.edit;
+        from=hit.start+length;
+      }
+      value+=source.slice(from,end<0 ? source.length : end);
+      lineResults.set(number,value);
+    }
+    let first=0,number=source.slice(0,matches[0]?.start || 0).split("\n").length;
+    for (let i=1;i<=matches.length;i++) {
+      const breaks=i===matches.length ? 0 : source.slice(matches[i-1].start,matches[i].start).split("\n").length-1;
+      if (breaks || i===matches.length) {
+        linePreview(first,i-1,number);
+        first=i;
+        number+=breaks;
+      }
+    }
+    let shownLine;
     function more(limit) {
       let loaded=0;
       for (;offset<matches.length && loaded<limit;offset++) {
@@ -181,14 +256,21 @@ function createPromptFind(by,pastes,links) {
         check.onclick=event=>{
           const anchor=event.shiftKey && lastCheck!==undefined ? lastCheck : index;
           for (let n=Math.min(index,anchor);n<=Math.max(index,anchor);n++)
-            if (!unchanged.has(matches[n]) && visibleHit(matches[n])) include(matches[n],check.checked);
+            if (!unchanged.has(matches[n]) && visibleHit(matches[n])) {
+              include(matches[n],check.checked);
+              if (priorChecks) {
+                if (check.checked) priorChecks.excluded.delete(matches[n]);
+                else priorChecks.excluded.add(matches[n]);
+              }
+            }
           lastCheck=index;
           const filtering=view!=="all";
           updateButtons();
-          if (filtering) {
+          if (filtering || lineResults.size) {
             const top=changes.scrollTop;
             showChanges();
-            changes.scrollTop=view!=="all" ? top : scrollBefore;
+            changes.scrollTop=!filtering || view!=="all" ? top : scrollBefore;
+            changes.querySelector('input[data-index="'+index+'"]')?.focus({preventScroll:true});
           } else if (index!==anchor) {
             syncRows();
           }
@@ -202,6 +284,13 @@ function createPromptFind(by,pastes,links) {
           source.slice(stop,stop+48).split("\n")[0]);
         label.append(check,content);
         entry.append(link,label);
+        if (lineResults.has(line) && shownLine!==line) {
+          const outcome=document.createElement("small");
+          outcome.className="line-result";
+          outcome.textContent="Combined line "+line+" · "+lineResults.get(line);
+          entry.append(outcome);
+          shownLine=line;
+        }
         changes.append(entry);
       }
       if (remaining) {
@@ -212,7 +301,7 @@ function createPromptFind(by,pastes,links) {
         last.textContent="Last match";
         last.onclick=()=>{
           const index=matches.findLastIndex(visibleHit);
-          if (index!==-1) {show(index);updateButtons();align();}
+          if (index!==-1) {show(index);updateButtons();align();showCurrentCheck(true);}
         };
         changes.append(nextPage,last);
       }
@@ -257,8 +346,18 @@ function createPromptFind(by,pastes,links) {
     highlight.append(fragment);
     align();
   }
+  function showCurrentCheck(focus=false) {
+    if (changes.hidden || !matches[current]) return;
+    if (resultActive()) {showChanges();return;}
+    if (!visibleHit(matches[current])) return;
+    const target=()=>changes.querySelector('input[data-index="'+current+'"]');
+    if (!target()) {pageLimit=Math.max(pageLimit,current+1);showChanges();}
+    const check=target();
+    check?.scrollIntoView({block:"nearest"});
+    if (focus) check?.focus({preventScroll:true});
+  }
   function updateButtons() {
-    const delta=replacement.value.length-input.value.length;
+    const delta=changeSize(matches[current]);
     const room=prompt.maxLength-prompt.value.length;
     const disabled=!matches.length || prompt.readOnly;
     replace.disabled=disabled || !review.hidden || !actionable(matches[current]) || delta>room;
@@ -296,9 +395,10 @@ function createPromptFind(by,pastes,links) {
     by("promptBulkHint").textContent=view==="all" ? "Shift-click a range" : "Selection tools apply to all pages";
     if (!reveal.hidden) replace.textContent+=" · reveal first";
     preview.disabled=disabled && changes.hidden;
-    result.disabled=delta*selected>room;
+    const total=preserve.checked ? matches.reduce((sum,hit)=>sum+(actionable(hit) ? changeSize(hit) : 0),0) : delta*selected;
+    result.disabled=total>room;
     if (result.disabled) result.setAttribute("aria-pressed","false");
-    all.disabled=disabled || !review.hidden || !selected || delta*selected>room;
+    all.disabled=disabled || !review.hidden || !selected || total>room;
     const deleting=!replacement.value && !!input.value;
     row.toggleAttribute("data-delete",!!deleting);
     replace.textContent=deleting ? "Delete one" : "Replace match";
@@ -321,6 +421,9 @@ function createPromptFind(by,pastes,links) {
       view="all";
       priorExclusions.clear();
       pageLimit=50;
+    }
+    if (previousQuery!==input.value) {
+      changes.scrollTop=listTop=scrollBefore=0;
     }
     previousQuery=input.value;
     excluded.clear();
@@ -359,7 +462,7 @@ function createPromptFind(by,pastes,links) {
   }
   function apply(batch) {
     if ((batch ? all : replace).disabled || prompt.readOnly) return;
-    const hit=matches[current], caret=hit.start+replacement.value.length;
+    const hit=matches[current], caret=hit.start+hit.edit.length;
     applying=true;
     const targets=batch ? matches.filter(actionable) : [hit];
     const source=prompt.value, skipped=excluded.size;
@@ -368,30 +471,23 @@ function createPromptFind(by,pastes,links) {
     undoSelection={query:input.value,starts:[...priorExclusions],current:hit.start};
     try { pastes.replaceMatches(targets,input.value.length,replacement.value,links,original,preserve.checked ? wording : undefined); }
     finally { applying=false; }
-    const end=batch ? targets[0].start+replacement.value.length : caret;
+    const end=batch ? targets[0].start+targets[0].edit.length : caret;
     undoScope=scope;
     if (scope) {
-      const delta=replacement.value.length-input.value.length;
       let {start,end}=scope;
       for (const target of targets) {
+        const delta=changeSize(target);
         const after=target.start+input.value.length;
         if (after<=scope.start) start+=delta;
         else if (target.start<scope.start) start+=target.start-scope.start;
         if (after<=scope.end) end+=delta;
-        else if (target.start<scope.end) end+=target.start+replacement.value.length-scope.end;
+        else if (target.start<scope.end) end+=target.start+target.edit.length-scope.end;
       }
       setScope({...scope,start,end});
     }
     original={start:end,end,scroll:prompt.scrollTop};
-    // Rebase skipped offsets through the edit. Positions are sorted once
-    // because a user can uncheck rows in any order.
     priorExclusions.clear();
-    let index=0;
-    for (const at of [...undoSelection.starts].sort((a,b)=>a-b)) {
-      while (index<targets.length && targets[index].start+input.value.length<=at) index++;
-      if (index===targets.length || targets[index].start>=at+input.value.length)
-        priorExclusions.add(at+index*(replacement.value.length-input.value.length));
-    }
+    for (const next of rebaseSkippedMatches(undoSelection.starts,targets,input.value.length)) priorExclusions.add(next);
     search(end,true,true);
     notice.hidden=false;
     notice.textContent=(replacement.value ? "Replaced " : "Removed ")+targets.length+
@@ -427,6 +523,7 @@ function createPromptFind(by,pastes,links) {
     if (matches.length) {
       show((current+direction+matches.length)%matches.length);
       updateButtons();
+      showCurrentCheck();
     }
   }
   function close(restore=true,select=false) {
@@ -562,7 +659,37 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   quote.onclick=()=>{
     const range=CSS.highlights.get("transcript-current")?.values().next().value;
     const source=range?.startContainer.parentElement.closest("article[data-message-index]");
-    if (source && chat.contains(source)) pastes.addQuote(range.toString(),Number(source.dataset.messageIndex));
+    if (!source || !chat.contains(source)) return;
+    const index=Number(source.dataset.messageIndex);
+    const turn=Array.from(chat.querySelectorAll('article[data-role="user"]')).filter(el=>Number(el.dataset.messageIndex)<=index).length;
+    const label=pages().length ? "Message "+(index+1) : "Turn "+turn;
+    const speaker=block=>({user:"You",assistant:"Reply",work:"Work"}[kind(block)] || "Message");
+    const active=range.startContainer.parentElement;
+    const add=(text,description)=>pastes.addQuote(text,index,label+" · "+description,undefined,undefined,"find:"+index);
+    const group=groupAt(selected);
+    if (terms.value!=="turn" || !group?.parts?.length) {
+      add(range.toString(),speaker(active));
+      return;
+    }
+    const lines=new Map();
+    for (const part of group.parts) {
+      const text=part.nodes.map(node=>node.data).join("");
+      if (!lines.has(part.block)) lines.set(part.block,new Map());
+      const matches=lines.get(part.block);
+      for (const offset of part.offsets) {
+        const start=text.lastIndexOf("\n",offset-1)+1, end=text.indexOf("\n",offset);
+        matches.set(start,text.slice(start,end<0 ? undefined : end).trim());
+      }
+    }
+    const blocks=[...lines.keys()].sort((a,b)=>a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+    const excerpt=blocks.flatMap(block=>Array.from(lines.get(block)).sort(([a],[b])=>a-b)
+      .map(([,line])=>speaker(block)+" · "+line)).join("\n");
+    const preview=by("quoteMatchedTurn");
+    by("turnQuoteSample").textContent=excerpt.replace(/^/gm,"> ");
+    by("quoteMatchedLines").onclick=()=>{preview.close();add(excerpt,[...new Set(blocks.map(speaker))].join(" + "));};
+    by("quoteMatchedWord").textContent="Only “"+range.toString().slice(0,40)+"”";
+    by("quoteMatchedWord").onclick=()=>{preview.close();add(range.toString(),speaker(active));};
+    preview.showModal();
   };
   collapse.onclick=()=>{
     groupRepeats=!groupRepeats;
@@ -998,6 +1125,17 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
       else markSelected();
       const top=chat.scrollTop;
       revealTranscriptMatch(chat,group,range);
+      if (terms.value==="turn" && group.parts?.length) {
+        const blocks=[...new Set(group.parts.map(part=>part.block.closest(".turn-body") || part.block))];
+        const fit=()=>{
+          if (selected!==index || !blocks.every(block=>block.isConnected)) return;
+          const boxes=blocks.map(block=>block.getBoundingClientRect()).filter(box=>box.height);
+          const start=Math.min(...boxes.map(box=>box.top)), end=Math.max(...boxes.map(box=>box.bottom));
+          if (boxes.length && end-start<=chat.clientHeight)
+            chat.scrollTop+=start-chat.getBoundingClientRect().top-(chat.clientHeight-(end-start))/2;
+        };
+        requestAnimationFrame(fit);
+      }
       if (originAnchor && chat.scrollTop!==top) {
         offerReturn(originAnchor);
         originAnchor=undefined;
@@ -1027,8 +1165,10 @@ function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
     loadPage.hidden=!input.value || !gaps.length;
     loadPage.disabled=!by("cancel").hidden || gaps.at(-1)?.disabled || gaps.at(-1)?.getAttribute("aria-busy")==="true";
     status.disabled=!total;
-    const parts=conversationAlternatives(input.value);
-    either.hidden=!parts;
+    const options=conversationAlternatives(input.value);
+    const parts=options?.filter((choice,i)=>options.findIndex(other=>exact.checked ? choice===other :
+      choice.toLowerCase()===other.toLowerCase())===i);
+    either.hidden=!parts || parts.length<2;
     if (parts) either.textContent=previousMode===undefined ? "Search either “"+parts.join("” or “")+"”" : "Use literal “"+input.value+"”";
     quote.hidden=!article || !article.dataset.messageIndex;
     status.textContent=error || (!input.value ? "" : total ? (terms.value==="turn" ? "Turn " : "")+(selected+1)+" of "+total+(gaps.length ? " in loaded messages" : "") :

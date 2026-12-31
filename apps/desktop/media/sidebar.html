@@ -151,7 +151,8 @@
           <button type="submit" value="cancel">Cancel</button><button type="submit" value="apply">Apply</button></form>
       </dialog>
       <p class="side-muted" id="sideSearchMeaning" hidden></p>
-      <button id="sideSearchEither" type="button" class="side-small" hidden></button>
+      <button id="sideSearchExact" type="button" class="side-small" hidden></button>
+          <button id="sideSearchEither" type="button" class="side-small" hidden></button>
       <button id="sideSearchWork" type="button" class="side-small" hidden></button>
       <button id="sideIncludeArchived" type="button" class="side-small" hidden>Include archived chats</button>
       <button id="sideCheckArchive" type="button" class="side-small" hidden>Count archived matches</button>
@@ -421,6 +422,7 @@
     </div>
     <div id="annotationTools">
       <button id="editAnnotation" class="side-small" hidden type="button">Edit annotation</button>
+      <button id="discardAnnotationEdit" class="side-small" hidden type="button">Discard edit</button>
       <span class="annotation-warning">Text only · Change model to send images</span>
     </div>
     <form id="sideAddressForm">
@@ -598,6 +600,7 @@
         <select id="projectDiffFindRange" aria-label="Search range" title="Search the current patch or the code in all filtered changes, including folded groups">
           <option value="current">Current file</option>
           <option value="requested" disabled>Requested lines</option>
+          <option value="columns" disabled>Requested text</option>
           <option value="all">All changes</option>
         </select>
         <select id="projectDiffFindScope" aria-label="Patch side" title="Limit matches without hiding surrounding code">
@@ -702,6 +705,7 @@
       <label hidden><input type="checkbox" id="sideCsvPin"> Pin first column</label>
       <label hidden><input type="checkbox" id="sideCsvSpaces"> Show spaces and empty fields</label>
       <span id="sideCsvStatus" role="status"></span>
+      <button id="sideCsvRestore" type="button" class="side-small" hidden></button>
       <button id="sideCsvExpand" class="side-small" type="button" hidden>Expand to complete records</button>
       <span id="sideCsvPage" hidden>
         <button id="sideCsvPrevious" type="button">Previous records</button>
@@ -712,6 +716,7 @@
         <summary>Include column names</summary>
         <label hidden><input type="checkbox" id="sideCsvSharedHeader" checked> Include header once</label>
         <pre></pre><button type="button" class="side-small"></button>
+        <button id="sideCsvEnlarge" type="button" class="side-small">Expand preview</button>
       </details>
       <button id="sideTableToggle" class="side-small" type="button" aria-pressed="false" hidden>Table view</button>
       </div>
@@ -759,11 +764,11 @@
     <select id="jumpOutcome" aria-label="Limit jump results">
     <option value="">Status</option><option value="failed">Failed</option><option value="stopped">Stopped</option>
     <option value="running">Running</option><option value="waiting">Waiting</option><option value="complete">Completed</option>
-    <option value="title">Search only titles</option>
     </select>
     <button id="clearJumpOutcome" type="button" class="side-small" aria-label="Clear status filter" title="Clear status filter" hidden>×</button>
     </div>
   </div>
+  <label class="jump-title-only"><input type="checkbox" id="jumpTitlesOnly"> Search only titles</label>
   <div id="workspaceJumpLocation" hidden>
     <strong></strong>
     <details><summary>Full path</summary><div></div></details>
@@ -918,10 +923,11 @@
     <button id="fileTextClearSelection" type="button" title="Uncheck all selected lines">Clear</button>
     <label title="Include this many lines before and after each match. Overlapping ranges are combined.">Context
       <select id="fileTextContext" aria-label="Surrounding lines" title="Include lines above and below each match">
-        <option value="0">Match only</option><option value="1">±1 line</option><option value="2">±2 lines</option>
+        <option value="0">No extra lines</option><option value="1">±1 line</option><option value="2">±2 lines</option>
         <option value="3">±3 lines</option><option value="5">±5 lines</option>
       </select>
     </label>
+    <button id="fileTextExact" type="button" hidden>Use exact hits</button>
     <button id="fileTextWholeLine" type="button" hidden>Use whole lines</button>
     <button id="fileTextPreview" type="button" aria-controls="fileTextExcerpts" aria-expanded="false" title="Read the full excerpts before attaching them">Preview excerpts</button>
     <button id="fileTextEarlier" type="button" hidden>Review earlier selections</button>
@@ -942,18 +948,27 @@
   <button type="button" id="confirmDiffAttach">Add to draft</button>
   <button type="button" id="cancelDiffAttach">Cancel</button>
 </dialog>
-<dialog id="annotationDialog" aria-labelledby="annotationHeading">
+<dialog id="annotationBatch" aria-labelledby="annotationBatchTitle">
+    <h2 id="annotationBatchTitle">Keep screenshot comments as text</h2>
+    <p>Replace selected screenshots with their comments. Your draft stays in order.</p>
+    <div id="annotationChoices"></div>
+    <p id="annotationRemaining" role="status"></p>
+    <button id="convertAnnotations" type="button">Convert selected</button>
+    <button id="cancelAnnotationBatch" type="button">Cancel</button>
+  </dialog>
+  <dialog id="annotationDialog" aria-labelledby="annotationHeading">
   <h2 id="annotationHeading">Comment on preview</h2>
   <div id="annotationChoice" hidden>
     <p>A paused capture belongs to a different page.</p>
-    <button id="annotationResume" type="button"></button>
+    <p id="annotationChoiceDetails"></p>
+      <button id="annotationResume" type="button"></button>
     <button id="annotationFresh" type="button"></button>
   </div>
   <div id="annotationEditor">
   <label>Capture name <input id="annotationName" maxlength="60" type="text"></label>
   <p id="annotationHelp">Drag to select. Drag inside to move or an edge to resize. Use arrows to move and Shift + arrows to resize.</p>
   <canvas id="annotationCanvas" tabindex="0" aria-label="Select preview region" aria-describedby="annotationHelp"></canvas>
-  <p id="annotationRegion" aria-live="polite"></p>
+  <div><span id="annotationRegion" aria-live="polite"></span> <button id="undoCrop" type="button" hidden>Undo crop</button></div>
   <div id="annotationCrop" hidden>
     <button id="annotationClear" type="button">Clear region</button>
     <label>Preview <select id="annotationScale"><option value="fit">Fit entire crop</option><option value="actual">Actual size</option></select></label>
@@ -1007,7 +1022,9 @@
 <div class="file-compare-tools" id="fileCompareOptions">
 <label><input id="fileCompareIgnoreEndings" type="checkbox"> Ignore line endings</label>
 <label><input id="fileCompareIgnoreTrailing" type="checkbox"> Ignore trailing spaces</label>
-<span id="fileCompareSeparators"></span>
+<label><input id="fileCompareIgnoreFinal" type="checkbox"> Ignore final newline</label>
+      <label id="fileCompareCollapseLabel" hidden><input id="fileCompareCollapse" type="checkbox"> Fold matching sections</label>
+      <span id="fileCompareSeparators"></span>
       <button type="button" id="fileCompareFold" hidden>Compact replacements</button>
       <details id="fileCompareFormatting" hidden><summary></summary><pre></pre></details>
 <button id="fileCompareNearest" type="button" hidden></button>
@@ -1056,6 +1073,7 @@
       <div id="quickOpenPreviewStatus" role="status"></div>
       <button id="quickOpenWrap" type="button" class="side-small" aria-pressed="true" aria-controls="quickOpenPreviewText" title="Wrap long lines in this preview">Wrap</button>
       <div id="quickOpenRangeActions" hidden>
+        <button id="quickCompactRanges" type="button" aria-expanded="false" aria-controls="quickParts"></button>
         <span id="quickParts" hidden></span>
         <span id="quickSubset" hidden></span>
         <button type="button" class="side-small" id="quickRefresh" hidden>Refresh preview</button>
@@ -1146,6 +1164,7 @@
           <label><input id="reviewLogWord" type="checkbox"> Whole word</label>
           <label><input id="reviewLogWords" type="checkbox"> All words on one line</label>
           <button type="button" class="side-small" id="reviewRetry" hidden></button>
+          <button id="reviewAlternative" class="side-small" type="button" hidden></button>
           <button type="button" class="side-small" id="reviewExact" hidden></button>
           <span class="review-log-navigation">
           <span id="reviewLogCount" role="status"></span>
@@ -1155,10 +1174,12 @@
           <button type="button" class="side-small" id="reviewNextCommand" hidden>Next matching command</button>
           <button type="button" class="side-small" id="reviewLogOptions" aria-expanded="false">Options</button>
           <button type="button" class="side-small" id="reviewOutputMenu" popovertarget="reviewCopyMenu">Copy output…</button>
+          <span id="reviewCopied" role="status"></span>
           <div id="reviewCopyMenu" popover class="workbench-menu" role="group" aria-label="Copy command output">
           <button type="button" class="side-small" id="reviewDisplayed" hidden>Copy displayed lines</button>
           <button type="button" class="side-small" id="reviewCopyHits" hidden>Copy matching lines</button>
           <label hidden><input type="checkbox" id="reviewNumbered"> Include line numbers <small id="reviewNumberExample"></small></label>
+          <button type="button" class="side-small" id="reviewSummaryCopy">Copy failure summary</button>
           <button type="button" class="side-small" id="reviewLogCopy">Copy this command’s output</button>
           </div>
           <label hidden><input type="checkbox" id="reviewOnlyHits"> Matching lines only</label>
@@ -1203,6 +1224,8 @@
       <label><span id="reviewOldLabel" hidden>Old</span><input type="search" id="reviewFileQuery" aria-label="Filter recorded changes by path" placeholder="Filter by path"></label>
       <label hidden>New<input type="search" id="reviewReplacement" aria-label="New text in this change" placeholder="New text" hidden></label>
     </div>
+    <button id="reviewSwap" type="button" hidden></button>
+    <button id="reviewPartialPair" type="button" hidden></button>
     <span id="reviewPairCount" hidden role="status"></span>
     <div id="reviewSuggestedValues" hidden></div>
     <button id="reviewInspectOld" type="button" class="side-small" hidden>Inspect old values</button>
@@ -1263,7 +1286,9 @@
     <button id="archivePartial" type="button" class="side-small" hidden></button>
     <button id="archiveBack" type="button" class="side-small" hidden>Back to project match</button>
     <select id="archiveHits" aria-label="Matching messages" hidden></select>
-    <div id="archiveFragments" hidden></div>
+<div id="archiveFragments" hidden></div>
+        <div id="archiveSplitTerms" hidden></div>
+        <button id="archiveNextWord" class="side-small" type="button" title="Next occurrence in this turn (Alt+Enter)" hidden>Next word</button>
     <span id="archiveMatchPosition" role="status"></span>
     <button id="archiveReturn" type="button" class="side-small" hidden>Return to match</button>
     <button id="archiveRecover" type="button" class="side-small" hidden></button>
@@ -1289,6 +1314,8 @@
 </dialog>
 <dialog id="sectionChats" class="workspace-dialog" aria-labelledby="sectionChatsTitle">
   <h2 id="sectionChatsTitle"></h2>
+  <div id="sectionReceipt" role="status" hidden><span></span> <button type="button" class="side-small">Undo last move</button></div>
+  <label id="sectionDraftFilter"><input id="sectionDraftsOnly" type="checkbox"> With drafts</label>
   <div class="snapshot-toolbar">
     <button type="button" id="manageSectionMembers" class="side-small">Manage members</button>
     <button type="button" id="selectSectionMatches" class="side-small"></button>
@@ -1379,7 +1406,8 @@
   <div class="tools" id="separateDraft" hidden>
     <label id="mixModeLabel"><input id="mixMode" type="checkbox"> Save combined draft</label>
     <details id="mixDrafts"><summary>Combine changes in a new draft</summary>
-      <p>Start from the left draft. Choose which changes to take from the right. Both originals stay separate.</p>
+      <p>Choose a starting draft, then adjust individual lines. Both originals stay separate.</p>
+      <div class="tools" id="mixStart"></div>
       <div id="mixKey" class="side-muted"></div>
       <div id="mixChoices"></div>
       <label>Attachments <select id="mixAttachments"></select></label>
@@ -1454,6 +1482,7 @@
   </div>
   <div id="workspaceScheduleBody">
   <div id="workspaceScheduleAgenda">
+    <div id="scheduleEditReceipt" class="tools" role="status" hidden></div>
     <div class="agenda-search">
       <input id="workspaceScheduleQuery" type="search" aria-label="Search scheduled follow-ups" aria-describedby="agendaQueryHelp" placeholder="Search follow-ups">
       <button id="scheduleFilters" type="button" aria-expanded="false" aria-controls="scheduleWindow">Filters</button>
@@ -1471,6 +1500,7 @@
     </div>
     <small id="overnightRange" hidden></small>
     <div id="scheduleHint" role="status" hidden></div>
+    <div id="scheduleTimeConflict" role="status" hidden></div>
     <label id="scheduleSearchRuns" hidden>Match dates and times
       <select id="scheduleOccurrence"><option value="next">Next run</option><option value="any">Any upcoming run</option><option value="timeline">Individual runs by time</option></select>
     </label>
@@ -1490,12 +1520,15 @@
     </div>
     <section id="scheduleDrafts" hidden aria-labelledby="scheduleDraftsTitle">
       <strong id="scheduleDraftsTitle">Unscheduled drafts</strong>
+      <input type="search" id="scheduleDraftSearch" placeholder="Search unscheduled drafts" aria-label="Filter draft messages, chats and repeat rules">
+      <small id="scheduleDraftMatchCount" role="status"></small>
       <div></div>
     </section>
     <button id="scheduleLaterRuns" type="button" hidden></button>
     <div id="scheduleOpenGroup" hidden>
       <button id="pickVisibleSchedules" type="button"></button>
       <span class="side-muted" id="schedulePickSummary" role="status"></span>
+      <details id="scheduleHidden" hidden><summary></summary><div></div></details>
       <button id="openVisibleSchedules" type="button"></button>
       <button id="openScheduleChats" type="button">Open selected chats</button>
       <button id="clearScheduleChats" type="button">Clear selection</button>

@@ -65,7 +65,23 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       })]);
   }
   const dirty = () => originalForm !== undefined && originalForm !== formState();
+  const renameWarning="Enter the value again to rename a saved variable.";
+  const removedVariables=new Map();
   function showDirty() {
+    if (desktop) {
+      let missing=false;
+      for(const row of env.children) {
+        const [key,kind,value]=variableFields(row);
+        const renamed=row.dataset.storedKey && key.value!==row.dataset.storedKey;
+        const restore=row.querySelector(".mcp-restore-name");
+        if(restore) restore.hidden=!renamed;
+        if(kind.value==="env" && row.dataset.storedKey) {
+          value.placeholder=renamed?"Enter a new value for this name":"Keep saved value";
+          missing ||= renamed && !value.value;
+        }
+      }
+      if(!missing && status.textContent===renameWarning) status.textContent="";
+    }
     by("mcpUnsaved").hidden = !dirty();
     updateArguments();
     if (desktop && !review.hidden) drawArguments();
@@ -139,6 +155,8 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     form.reset();
     args.replaceChildren();
     env.replaceChildren();
+    by("mcpRemoved")?.replaceChildren();
+    removedVariables.clear();
     editingName = undefined;
   }
   function clearTest() {
@@ -280,7 +298,13 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     summary.hidden=!rows.length;
     summary.querySelector("pre").textContent=[program.value,...rows.map(row=>row.firstElementChild.value)]
       .map(value=>JSON.stringify(value)).join(" ");
+    const values=rows.map(row=>row.firstElementChild.value);
+    const pairs=new Set(argumentFlags(values).filter(f=>f.length===2).map(f=>f.index));
     rows.forEach((row,index)=>{
+      const group=row.querySelector(".mcp-pair");
+      group.hidden=!pairs.has(index);
+      group.firstElementChild.disabled=!index;
+      group.lastElementChild.disabled=index+2>=rows.length || values[index+2]==="--";
       row.querySelector(".arg-up").disabled=!index;
       row.querySelector(".arg-down").disabled=index===rows.length-1;
       row.firstElementChild.setAttribute("aria-label","Program argument "+(index+1));
@@ -313,6 +337,21 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
         move.className=up?"arg-up":"arg-down";
         row.append(move);
       }
+      const group=document.createElement("span");
+      group.className="mcp-pair";
+      for(const up of [true,false]) group.append(button(up?"Pair ↑":"Pair ↓",()=>{
+        const rows=[...args.children], i=rows.indexOf(row), value=rows[i+1];
+        const pairs=argumentFlags(rows.map(r=>r.firstElementChild.value)).filter(f=>f.length===2);
+        if(!value || !pairs.some(f=>f.index===i)) return;
+        const adjacent=pairs.some(f=>f.index===i+(up?-2:2))?2:1;
+        const target=rows[i+(up?-adjacent:1+adjacent)];
+        if(!target) return;
+        changedArguments();
+        if(up) target.before(row,value); else target.after(row,value);
+        showDirty();
+        arg.focus();
+      },up?"Move option and value up":"Move option and value down"));
+      row.append(group);
     }
     args.append(row);
     return arg;
@@ -360,7 +399,27 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
     error.hidden=true;
     nameErrors.set(key,error);
     row.firstElementChild.append(error);
-    row.append(button("Remove", () => { row.remove(); markDuplicateNames(); showDirty(); by("mcpAddEnv").focus(); }, "Remove variable"));
+    if(desktop && storedLiteral) {
+      const restore=button("Restore "+name,()=>{
+        key.value=name;markDuplicateNames();showDirty();key.focus();
+      },"Restore original name "+name);
+      restore.className="mcp-restore-name";
+      restore.hidden=true;
+      row.children[2].append(restore);
+    }
+    row.append(button("Remove", () => {
+      const next=row.nextElementSibling;
+      row.remove();
+      if(desktop && name && by("mcpRemoved")) {
+        const undo=button("Removed "+name+" · Undo",()=>{
+          if(next?.parentNode===env) next.before(row); else env.append(row);
+          removedVariables.delete(row);undo.remove();markDuplicateNames();showDirty();key.focus();
+        },"Restore variable "+name);
+        removedVariables.set(row,name);
+        by("mcpRemoved").append(undo);
+      }
+      markDuplicateNames();showDirty();by("mcpAddEnv").focus();
+    }, "Remove variable"));
     row.dataset.storedKey = storedLiteral ? name : "";
     env.append(row);
     return key;
@@ -409,6 +468,9 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       current.add(key);
       const label=document.createElement("label"), pick=document.createElement("select");
       label.append("Repeated in command · "+name+" ",pick);
+      const positions=document.createElement("small");
+      positions.textContent=flags.map(f=>" #"+(f.index+1)+" · "+f.label).join("  ");
+      label.append(positions);
       pick.append(new Option("Keep all","all"),new Option("Keep first · "+flags[0].label,"first"),
         ...flags.slice(1,-1).map((flag,i)=>new Option("Keep #"+(i+2)+" · "+flag.label,String(i+1))),
         new Option("Keep last · "+flags.at(-1).label,"last"),new Option("Choose several…","some"));
@@ -490,7 +552,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
         }
       }
       else if (old.ambiguous) {
-        choose("Drop switch only · "+old.name,1);
+        choose("Drop switch only · "+old.name+" · keep “"+previous[old.index+1]+"” as an argument",1);
         choose("Drop both · "+old.label,2);
       } else choose("Drop previous",old.length);
       conflicts.append(row);
@@ -752,7 +814,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       if (kind.value === "envFrom") references[key.value] = value.value;
       else if (row.dataset.storedKey && !value.value) {
         if (key.value !== row.dataset.storedKey) {
-          status.textContent = "Enter the value again to rename a saved variable.";
+          status.textContent = renameWarning;
           value.focus();
           return;
         }
@@ -798,11 +860,13 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard, desktop) {
       revision = message.revision;
       servers = message.servers;
       setBusy(false);
+      const removed=[...removedVariables.values()];
       displayList(focusName);
       const saved=desktop && write && servers.find(server=>server.name===focusName);
       status.textContent = saved ? "Saved "+saved.name+(saved.enabled ?
         " · Enabled for the next Act turn." : " · Disabled. Enable this server to use it in Act.") :
         write ? "Saved. Changes apply to the next Act turn." : "";
+      if (saved && removed.length) status.textContent+=" Removed variables · "+removed.join(", ");
       if (write) estimateDraft();
     } else {
       status.textContent = message.message || "The profile changed. Reload the server list.";

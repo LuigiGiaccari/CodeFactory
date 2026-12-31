@@ -17,7 +17,9 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     // Routing order is profile-wide, independent of the current draft.
     const capacity = Number.isFinite(model?.inputCapacity) ? model.inputCapacity.toLocaleString() : "";
     const cost = rates + (pricing ? " input / output per 1M" : "");
-    const description = cost + " · " + (capacity ? capacity + " input tokens" : "Context unknown");
+    const context=model?.contextWindow, reserve=model?.maxOutputTokens;
+    const description = cost + " · " + (capacity ? capacity + " usable input tokens" : "Input capacity unknown")+
+      (context?" · Total context "+context.toLocaleString():"")+(reserve?" · Reply limit "+reserve.toLocaleString():"");
     return {rates,cost,capacity,description};
   }
   const editingSubagents = () => target.value === "subagents";
@@ -114,6 +116,31 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
         details.append(prices);
       }
       details.append(edit,final);
+      if(!counts.some(Boolean)) {
+        const why=document.createElement("p");
+        why.textContent=orders[key].length?
+          "Matches today’s defaults. Custom order stays fixed when eligible models change.":
+          "Automatic follows the profile as eligible models change.";
+        details.append(why);
+        if(orders[key].length) {
+          const follow=document.createElement("button");
+          follow.type="button";follow.textContent="Keep "+label+" automatic";
+          follow.onclick=()=>{
+            if(pending || running) return;
+            by("routerReviewPane").close();
+            target.value=key;target.onchange();mode.value="automatic";mode.onchange();
+          };
+          details.append(follow);
+        }
+      }
+      for(const entry of removals[key]||[]) {
+        const position=before.indexOf(entry.id);
+        if(after.includes(entry.id) || position===entry.index) continue;
+        const line=document.createElement("div");
+        line.textContent=displayName(entry.id)+" · "+(position<0?"Added in draft":"Saved #"+(position+1))+
+          " · Undo restores draft #"+(entry.index+1);
+        details.append(line);
+      }
       for (const change of [...moves,...(shifts.length ? ["Automatic rank shifts",...shifts] : [])]) {
         const line=document.createElement(change==="Automatic rank shifts" ? "strong" : "div");
         line.textContent=change;
@@ -285,7 +312,26 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
     by("routerAddRow").hidden = !available.length;
     const undo=by("routerUndoRemove"), last=removals[target.value]?.at(-1);
     undo.hidden=!last || !priority.length || order.includes(last.id);
-    if (!undo.hidden) undo.textContent="Undo removal · "+displayName(last.id)+" at #"+(last.index+1);
+    if (!undo.hidden) {
+      const group=modelGroup(), saved=(group.priority.length?group.priority:group.defaultOrder).indexOf(last.id);
+      undo.textContent="Undo removal · "+displayName(last.id)+" at #"+(last.index+1)+
+        (saved!==last.index?" in draft · "+(saved<0?"New":"Saved #"+(saved+1)):"");
+    }
+    if(desktop) {
+      by("routerHeading").textContent="Router settings · "+(editingSubagents()?"Subagents":"Conversation")+" · "+preset.value;
+      const key=target.value, draft=drafts[key], notice=by("routerRetained");
+      notice.hidden=!!priority.length || !draft?.length;
+      if(!notice.hidden) {
+        const removed=modelGroup().defaultOrder.filter(id=>!draft.includes(id)).length;
+        notice.querySelector("span").textContent="Custom draft retained · "+draft.length+" models"+(removed?" · "+removed+" removed":"");
+        notice.querySelector("button").onclick=()=>{mode.value="custom";mode.onchange();};
+        by("routerForgetCustom").onclick=()=>{
+          if(pending || running) return;
+          delete drafts[key];delete removals[key];repositioned.delete(key);resets.delete(key);
+          render();mode.focus();
+        };
+      }
+    }
     updateButtons();
     if (focusRow) active?.focus();
   }
@@ -530,7 +576,9 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop
           (group.priority.length?"Custom":"Automatic")+" · "+(displayName(order[0])||"No models")+" · "+
           count+" fallback"+(count===1?"":"s");
         inspect.title="Inspect saved order";
-        inspect.onclick=()=>{target.value=key;target.onchange();list.querySelector("input:checked")?.focus();};
+        inspect.onclick=()=>{target.value=key;target.onchange();list.querySelector("input:checked")?.focus();
+          if(!matchMedia("(prefers-reduced-motion: reduce)").matches)
+            by("routerHeading").animate([{opacity:0.4},{opacity:1}],{duration:420});};
         status.append(inspect);
       }
       if (write) estimateDraft();

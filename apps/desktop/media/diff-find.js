@@ -28,6 +28,25 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
         (patch.hasAttribute("data-incomplete") ? " in preview" : "");
       previous.disabled=next.disabled=total<2;
     }
+    next.title="Next match (Enter)";
+    if (!search && total>1) {
+      const following=(index+1)%total;
+      const group=groups.find(g=>following<g.first+g.offsets.length);
+      const offset=group.offsets[following-group.first];
+      let line=Number(group.block.closest(".diff-code")?.dataset.sourceLine);
+      if (group.block===raw) {
+        const hunk=getHunks().findLast(h=>h.range.startOffset<=offset);
+        if (hunk) {
+          const prefix=raw.textContent.slice(hunk.range.startOffset,offset).split("\n");
+          line=Number(/^@@ -\d+(?:,\d+)? \+(\d+)/.exec(prefix.shift())?.[1]);
+          line+=prefix.slice(0,-1).filter(row=>/^[ +]/.test(row)).length;
+        }
+      }
+      if (line) {
+        next.title="Next match · line "+line+" (Enter)";
+        count.textContent+=" · next L"+line;
+      }
+    }
     if (index<0 || restoring) return;
     const group=groups.find(group=>index<group.first+group.offsets.length);
     const range=renderedTextRange(group,group.offsets[index-group.first],query.value.length);
@@ -71,13 +90,18 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
   }
   function matches(pattern) {
     const all=scope.value==="all", added=scope.value!=="removed", removed=scope.value!=="added";
-    const requested=searchRange.value==="requested" && changes.requested();
+    const exact=searchRange.value==="columns";
+    const requested=(searchRange.value==="requested" || exact) && changes.requested();
+    const inside=(n,offset)=>!exact || (n!==requested.first || offset>=Number(requested.column)-1) &&
+      (n!==requested.last || offset+query.value.length<=Number(requested.endColumn || requested.column));
     const accepts=n=>!requested || (requested.lines ? requested.lines.includes(n) : n>=requested.first && n<=requested.last);
     if (raw.hidden) {
       const rows=renderedTextMatches(review,pattern,"code,.diff-note",".diff-columns,.diff-code > :not(code)");
-      if (requested) return rows.filter(({block})=>{
-        const row=block.closest(".diff-code");
-        return row && accepts(Number(row.dataset.sourceLine)) &&
+      if (requested) return rows.filter(group=>{
+        const row=group.block.closest(".diff-code");
+        const number=Number(row?.dataset.sourceLine);
+        if (exact) group.offsets=group.offsets.filter(n=>inside(number,n));
+        return row && group.offsets.length && accepts(number) &&
           (all || added && row.matches(".diff-add") || removed && row.matches(".diff-remove"));
       });
       if (all) return search ? rows.filter(({block})=>block.closest(".diff-code")) : rows;
@@ -97,7 +121,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
       let number=Number(/^@@ -\d+(?:,\d+)? \+(\d+)/.exec(hunk.source[0])?.[1]);
       for (const line of hunk.source) {
         if (accepts(number) && (added && line.startsWith("+") || removed && line.startsWith("-") || all && line.startsWith(" ")))
-          for (const hit of line.slice(1).matchAll(pattern)) offsets.push(start+1+hit.index);
+          for (const hit of line.slice(1).matchAll(pattern)) if (inside(number,hit.index)) offsets.push(start+1+hit.index);
         if (line.startsWith("+") || line.startsWith(" ")) number++;
         start=text.indexOf("\n",start)+1;
       }
@@ -109,6 +133,8 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     const requested=changes.requested();
     const option=searchRange.querySelector('[value="requested"]');
     option.disabled=!requested;
+    searchRange.querySelector('[value="columns"]').disabled=!requested?.column;
+    if (searchRange.value==="columns" && !requested?.column) searchRange.value=requested?"requested":"current";
     if (!requested && searchRange.value==="requested") searchRange.value="current";
     groups=[];
     total=0;
@@ -122,7 +148,7 @@ function createDiffFind(by,pane,patch,review,raw,getHunks,changes) {
     }
     const breakdown=by("diffSideSummary");
     breakdown.textContent="";
-    if (searchRange.value==="requested" && total) {
+    if (["requested","columns"].includes(searchRange.value) && total) {
       let added=0,removed=0;
       for (const {block,offsets} of groups) {
         if (block===raw) {
