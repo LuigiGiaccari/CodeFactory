@@ -4,7 +4,7 @@ const http=require("node:http");
 const os=require("node:os");
 const path=require("node:path");
 const {once}=require("node:events");
-const launch=require("./launch-candidate.cjs");
+const {launch,restoreWindow}=require("./restore-window.cjs");
 const {png}=require("../../../tests/attachment-fixture.cjs");
 
 async function verify(executablePath) {
@@ -45,13 +45,8 @@ async function verify(executablePath) {
     }
     let page=await open();
     async function clickAfterRestore(button) {
-      // DOM visibility can outlive native visibility. Restore the window at
-      // the pointer transition so Playwright can sample stable animation frames.
       const native=await app.browserWindow(page);
-      await native.evaluate(win=>{
-        if (win.isMinimized()) win.restore();
-        win.show();
-      });
+      await restoreWindow(native);
       assert.ok(await native.evaluate(win=>win.isVisible()),"The queue window must be visible before clicking");
       await button.click();
     }

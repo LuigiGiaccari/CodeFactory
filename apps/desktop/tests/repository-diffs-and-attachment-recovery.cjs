@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
-const launchCandidate = require("./launch-candidate.cjs");
+const {launch,restoreWindow} = require("./restore-window.cjs");
 
 module.exports = async function verifyRepositoryReview(executablePath) {
   const {withSession} = await import("../../../packages/engine/sessions.js");
@@ -32,7 +32,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
       models:[{id:"sample"}],profiles:[{id:"standard",pool:["sample"],rules:[]}],defaultProfile:"standard"}));
     const env={...process.env,CODEFACTORY_HOME:home,CODEFACTORY_PROFILE:profile};
     delete env.ELECTRON_RUN_AS_NODE;
-    app=await launchCandidate({executablePath,env});
+    app=await launch({executablePath,env});
     const page=await app.firstWindow();
     const native=await app.browserWindow(page);
     const menuErrors=[];
@@ -45,12 +45,6 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     const viewPicker=page.locator("#sideViewPicker");
     const item=page.locator('#sideTree [data-path="count.txt"]');
     const openFiles=async()=>{
-      // DOM visibility can outlive native visibility. Playwright's pointer
-      // stability check needs animation frames from the Electron window.
-      await native.evaluate(win=>{
-        if (win.isMinimized()) win.restore();
-        win.show();
-      });
       const toggle=page.locator("#sideToggle");
       // Showing the window can deliver a deferred resize. Wait for the
       // always-present toggle to settle before choosing a responsive control.
@@ -62,17 +56,26 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     };
     // Exercise the actual startup layout. Hidden windows can defer resize events.
     await native.evaluate(win=>win.hide());
+    await restoreWindow(native);
     await openFiles();
     assert.ok(await native.evaluate(win=>win.isVisible()),"Files restored the native window");
-    // At drawer widths both Files controls are hidden until the sidebar opens.
+    // Resizing can lose the native window again before switching back to Workspace.
     await native.evaluate(win=>win.setContentSize(1180,720));
+    await native.evaluate(win=>win.hide());
+    await restoreWindow(native);
+    await page.waitForFunction(()=>matchMedia("(min-width:1100px)").matches,null,{polling:100});
     await page.locator("#sideConversations").click();
+    assert.ok(await native.evaluate(win=>win.isVisible()),"Workspace restored the resized window");
+    // At drawer widths both Files controls are hidden until the sidebar opens.
     await native.evaluate(win=>win.setContentSize(720,650));
-    await page.locator('#sideToggle[aria-expanded="false"]').waitFor();
+    await restoreWindow(native);
+    await page.waitForFunction(()=>matchMedia("(max-width:760px)").matches &&
+      document.querySelector('#sideToggle[aria-expanded="false"]'),null,{polling:100});
     await openFiles();
     await viewPicker.selectOption("conversations");
     // Return to the wide layout for side-by-side repository and diff checks.
     await native.evaluate(win=>win.setContentSize(1180,720));
+    await restoreWindow(native);
     await files.waitFor();
     await openFiles();
     console.log("Files opened after window restoration, from the collapsed drawer and from the wide sidebar.");
