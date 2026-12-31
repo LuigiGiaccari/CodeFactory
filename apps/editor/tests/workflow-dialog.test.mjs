@@ -2040,6 +2040,30 @@ test("desktop keeps mixed currency rates and paid cache-only models explicit",()
   assert.deepEqual(priced.children[1].children.map(rate=>rate.textContent),["3","10"]);
 });
 
+for (const pinned of ["large","small"]) test("desktop checks the draft model's reply limit over the pinned "+pinned+" model",t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const ui=view("desktop"), warning=ui.get("replyWarning"), prompt=ui.get("prompt");
+  const modelCatalog=[{id:"small",maxOutputTokens:512,inputCapacity:4000},{id:"large",maxOutputTokens:4000,inputCapacity:4000}];
+  ui.receive({type:"location",workspaceKey:"project",draftKey:"project.saved",conversationKey:"scope"});
+  ui.receive({type:"ready",sessions:[],conversationKey:"scope",sessionId:"saved",conversationModel:pinned,modelCatalog,favoriteModels:[],presets:[]});
+  Object.assign(ui.get("replyEstimate"),{value:"1000",valueAsNumber:1000,validity:{valid:true}});
+  function estimate(directive) {
+    prompt.value=(directive ? "/model "+directive+" " : "")+"Review the code.";
+    prompt.oninput();
+    t.mock.timers.tick(300);
+    const {ticket}=ui.sent.findLast(m=>m.type==="estimateContext");
+    ui.receive({type:"contextEstimate",ticket,model:directive || pinned,estimatedTokens:200,inputLimit:4000,
+      ...(directive && {requestedModel:directive,modelDirectiveRange:[7,7+directive.length]})});
+  }
+  const override=pinned==="small" ? "large" : "small";
+  estimate(override);
+  assert.equal(ui.get("modelLabel").textContent,"Draft · "+override);
+  assert.equal(warning.hidden,override==="large");
+  assert.equal(ui.get("models").value,pinned);
+  estimate();
+  assert.equal(warning.hidden,pinned==="large");
+});
+
 test("desktop separates the next-request share from exact input and conversation spending",t=>{
   t.mock.timers.enable({apis:["setTimeout"]});
   const ui=view("desktop"), button=ui.get("openInsights"), summary=ui.get("usageContextLabel");
