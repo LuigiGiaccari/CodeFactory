@@ -207,7 +207,7 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   await nav.getByText("Result 61 of 73",{exact:true}).waitFor();
   await nav.getByRole("button",{name:"Next search match"}).click();
   await nav.getByText("Result 62 of 73",{exact:true}).waitFor();
-  await nav.getByRole("button",{name:"Back to search"}).click();
+  await nav.getByRole("button",{name:"Focus results",exact:true}).click();
   await page.waitForFunction(()=>document.querySelectorAll("#projectChats button[data-chat]")[61]===document.activeElement);
   assert.equal(await hits.count(),73);
   await page.keyboard.press("Control+Shift+f");
@@ -266,12 +266,12 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   assert.ok(await nav.getByRole("button",{name:"Next search match"}).isDisabled());
   await nav.getByRole("button",{name:"Previous search match"}).click();
   assert.equal(await current(),"gauge");
-  await nav.getByRole("button",{name:"Back to search"}).click();
+  await nav.getByRole("button",{name:"Focus results",exact:true}).click();
   await page.locator("#projectChats button[data-chat]:focus").waitFor();
   await page.locator("#projectChats button[data-chat]:focus").press("Enter");
   await nav.getByText("Match 2 of 3 · Message 1 of 1",{exact:true}).waitFor();
   assert.equal(await current(),"gauge");
-  await nav.getByRole("button",{name:"Back to search"}).click();
+  await nav.getByRole("button",{name:"Focus results",exact:true}).click();
   await page.locator("#projectChats button[data-chat]:focus").waitFor();
   if (await page.locator("#projectSearchFilters").isHidden()) await page.locator("#projectFilterToggle").click();
   assert.equal(await scope.locator("option:checked").innerText(),worktreeLabel);
