@@ -78,7 +78,7 @@ function createPromptFind(by,pastes,links) {
   result.onclick=()=>{
     if (!resultActive()) listTop=changes.scrollTop;
     result.setAttribute("aria-pressed",String(!resultActive()));
-    showChanges();
+    updateButtons();showChanges();
     if (!resultActive()) changes.scrollTop=listTop;
   };
   function resultActive() {return result.getAttribute("aria-pressed")==="true";}
