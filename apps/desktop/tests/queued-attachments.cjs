@@ -161,9 +161,15 @@ async function verify(executablePath) {
     await fs.writeFile(receipt,"replaced after queuing");
     await prompt().fill("Keep this draft separate.");
     assert.ok(release);release();release=undefined;
-    await page.waitForFunction(()=>document.querySelector("#cancel").disabled && document.querySelector("#sessions").value);
+    const chat=await page.waitForFunction(()=>document.querySelector("#cancel").disabled && document.querySelector("#sessions").value);
+    const savedId=await chat.jsonValue();
     await app.close();app=undefined;
-    page=await open();await row().locator(".queue-summary").click();
+    page=await open();
+    // Model options load before the suspended queue and its separate draft.
+    await page.waitForFunction(id=>document.querySelector("#sessions").value===id &&
+      document.querySelector("#followupQueueState").textContent==="Paused" &&
+      document.querySelector("#prompt").value==="Keep this draft separate.",savedId);
+    await row().locator(".queue-summary").click();
     await row().getByRole("button",{name:"2 files",exact:true}).press("Enter");
     await row().getByRole("button",{name:/^Preview .*lines 2/}).click();
     await page.locator("#queuePreviewText").getByText("retained snapshot",{exact:true}).waitFor();

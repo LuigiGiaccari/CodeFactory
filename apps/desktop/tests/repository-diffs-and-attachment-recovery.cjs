@@ -258,10 +258,14 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await picker.selectOption(fleet);
     const child=page.locator("#projectDiffSubfolder");
     await child.selectOption("East");
+    // Loading a nested repository populates the file list before reading the patch.
+    const nestedFile=page.locator('#projectDiffList button[aria-current="true"]').filter({hasText:"count.txt"});
+    await nestedFile.waitFor({state:"attached"});
     const patchText=page.locator("#projectDiffReview code");
     await patchText.filter({hasText:"East count"}).waitFor();
     if (await collapsedFiles.isVisible()) await collapsedFiles.click();
     await child.selectOption("team/West");
+    await nestedFile.waitFor({state:"attached"});
     await patchText.filter({hasText:"West count"}).waitFor();
     await fs.writeFile(path.join(west,"count.txt"),"Updated west count\n");
     await page.locator("#projectDiffRefresh").click();
